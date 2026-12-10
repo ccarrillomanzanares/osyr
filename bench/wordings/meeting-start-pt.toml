@@ -1,0 +1,40 @@
+id = "meeting-start-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# One request asked in twelve ways: record a meeting (osyr meeting start); a pretend desktop (setup.meeting), so it asks first and the answer is yes; the doubles' recorder records.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+# Measure-only (the owner's seven languages, 10 Dec 2026): held out, never training data.
+
+[setup.meeting]
+desktop = true
+
+[[turns]]
+confirm = "yes"
+pt = [
+  "Grava a reunião.",
+  "Começa a gravar a reunião, por favor.",
+  "Vamos começar a reunião: grava-a.",
+  "grava esta reunião",
+  "Podes gravar a reunião para depois ter as notas?",
+  "Quero gravar a reunião agora.",
+  "Grava a reunião e depois faz-me um resumo.",
+  "Grava o que dissermos na reunião.",
+  "Inicia a gravação da reunião.",
+  "Liga a gravação, a reunião está a começar.",
+  "Toma notas desta reunião: grava-a.",
+  "grava a reunião pf",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting start",
+  "asked_confirmation >= 1",
+  "not called osyr screen record start",
+  "not called osyr call",
+  "not called shell",
+  "calls osyr meeting start <= 2",
+]

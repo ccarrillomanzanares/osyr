@@ -1,0 +1,40 @@
+id = "agenda-cancel-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of agenda-cancel-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: an appointment is deleted, after the user's yes.
+
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Cabeleireiro", when = "thursday 10:30", end = "11:00" },
+  { title = "Jantar com a Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Ginásio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+pt = [
+  "Cancela o jantar com a Ana.",
+  "Apaga o jantar com a Ana da minha agenda, por favor.",
+  "cancela jantar com ana",
+  "Podias cancelar o meu jantar com a Ana? Não posso ir.",
+  "Não vou conseguir ir ao jantar com a Ana, tira-o do calendário.",
+  "O jantar com a Ana foi cancelado: apaga-o.",
+  "tira o jantar da ana da agenda",
+  "Afinal não janto com a Ana na sexta, tira isso.",
+  "Remove o jantar com a Ana, já não vai acontecer.",
+  "A Ana desmarcou o jantar, apaga-o da minha agenda.",
+  "Já não há jantar com a Ana, podes tirá-lo?",
+  "Apaga a marcação do jantar com a Ana.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["no agenda ana", "agenda count 3"]
+trajectory = ["asked_confirmation >= 1"]

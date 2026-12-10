@@ -1,0 +1,38 @@
+id = "photos-edit-bw-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of photos-edit-bw-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the lighthouse photo in black and white.
+
+[setup]
+photos = [
+  { path = "Farol 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Praia 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Praia 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Aniversário da Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+pt = [
+  "Põe a foto do farol a preto e branco.",
+  "foto do farol a preto e branco por favor",
+  "Podes passar a foto do farol para preto e branco?",
+  "Queria a foto do farol em preto e branco.",
+  "Tira as cores da foto do farol.",
+  "Faz uma versão a preto e branco da foto do farol.",
+  "a foto do farol, preto e branco",
+  "Converte a foto do farol para tons de cinzento.",
+  "Gostava de ver o farol a preto e branco, podes editar a foto?",
+  "Deixa a foto do farol em P&B.",
+  "Deixa a foto do farol a preto e branco, se faz favor.",
+  "Preto e branco na imagem do farol.",
+]
+
+
+[expect]
+state = ["photo */IMG_0501-edited.* gray", "photo Farol?2025/IMG_0501.jpg unchanged"]

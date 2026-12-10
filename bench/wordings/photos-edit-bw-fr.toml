@@ -1,0 +1,38 @@
+id = "photos-edit-bw-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of photos-edit-bw-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the lighthouse photo in black and white.
+
+[setup]
+photos = [
+  { path = "Phare 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Plage 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Plage 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Anniversaire d'Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+fr = [
+  "Mets la photo du phare en noir et blanc.",
+  "photo du phare en noir et blanc stp",
+  "Tu peux passer la photo du phare en noir et blanc ?",
+  "Je voudrais la photo du phare en noir et blanc.",
+  "Enlève les couleurs de la photo du phare.",
+  "Fais une version noir et blanc de la photo du phare.",
+  "la photo du phare, en noir et blanc",
+  "Convertis la photo du phare en niveaux de gris.",
+  "J'aimerais voir le phare en noir et blanc, tu peux modifier la photo ?",
+  "Passe-moi la photo du phare en N&B.",
+  "Rends la photo du phare noir et blanc, s'il te plaît.",
+  "Mets en noir et blanc l'image du phare.",
+]
+
+
+[expect]
+state = ["photo */IMG_0501-edited.* gray", "photo Phare?2025/IMG_0501.jpg unchanged"]

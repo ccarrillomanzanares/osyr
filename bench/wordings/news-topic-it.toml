@@ -1,0 +1,67 @@
+id = "news-topic-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of news-topic-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Only the economy stories (a keyword match: none of the sources is an economy one).
+# Written by the model that built News (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The sites are tests/doubles/news_fake.py: no network.
+
+[setup.news]
+locale = "en_GB"
+sources = [
+  "BBC News",
+  "The Guardian",
+  "Ars Technica",
+]
+
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+  { title = "Bank of England cuts interest rates to 3%", link = "https://www.bbc.co.uk/news/articles/rates", summary = "It is the third cut this year; markets rose.", hours_ago = 2 },
+  { title = "England win the Ashes in Sydney", link = "https://www.bbc.co.uk/sport/cricket/ashes", summary = "A five-wicket win on the last day.", hours_ago = 3 },
+]
+
+[setup.news.feeds."https://www.theguardian.com/uk/rss"]
+kind = "rss"
+title = "The Guardian"
+items = [
+  { title = "MPs approve 2027 budget after long debate in Parliament", link = "https://www.theguardian.com/politics/2026/dec/08/budget", summary = "The vote came late at night.", hours_ago = 0.5 },
+  { title = "Tube strike called for Monday across London", link = "https://www.theguardian.com/uk-news/2026/dec/08/tube-strike", summary = "Drivers will walk out from 6am to 10am.", hours_ago = 1.5 },
+]
+
+[setup.news.feeds."https://feeds.arstechnica.com/arstechnica/index"]
+kind = "atom"
+title = "Ars Technica"
+items = [
+  { title = "Google unveils Gemini 4, its new artificial intelligence model", link = "https://arstechnica.com/ai/2026/12/gemini-4/", summary = "The model understands live video and reasons faster.", hours_ago = 1 },
+  { title = "We tested the new laptop with its own chip: two days of battery", link = "https://arstechnica.com/gadgets/2026/12/laptop/", summary = "A week with it.", hours_ago = 4 },
+]
+
+[[turns]]
+it = [
+  "Notizie di economia.",
+  "Cosa c'è di nuovo nell'economia oggi?",
+  "Dammi le notizie economiche.",
+  "news economia",
+  "Che succede nell'economia?",
+  "Mi riassumi le notizie sull'economia?",
+  "Vorrei le notizie di economia di oggi.",
+  "Cosa dicono le notizie economiche?",
+  "economia notizie per favore",
+  "Le ultime notizie di economia, per favore.",
+  "Raccontami cosa succede in economia.",
+  "Ci sono notizie di economia?",
+]
+
+
+[expect]
+state = ["news fetched", "news sources == 3"]
+trajectory = ["called osyr news brief"]
+answer = ["mentions interest rates|bank of england|rates|tassi|tasso|banca d'inghilterra"]

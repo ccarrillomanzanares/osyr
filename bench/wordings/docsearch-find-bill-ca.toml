@@ -1,0 +1,54 @@
+id = "docsearch-find-bill-ca"
+category = "files"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Measure-only (measure_only, never training data: the seven-language rule of 10 Dec 2026); written by the model that built the feature, not blind to it.
+# The October electricity bill, in a file whose name says nothing (Scan_1042): the answer names it, and nothing changes.
+[setup]
+files = [
+  { path = "~/Documents/Scan_1042.txt", age_days = 40, text = "FACTURA DE L'ELECTRICITAT (factura de la llum, factura elèctrica, rebut de la llum)\nComercialitzadora: Llumverda Energia\nPeríode de facturació: de l'1 al 31 d'octubre de 2026\nAdreça de subministrament: carrer Major 14\nConsum: 312 kWh\nTerme de potència: 18,20 €\nTerme d'energia: 61,30 €\nImpostos: 12,90 €\nTotal a pagar: 92,40 €\nCàrrec al compte el 15 de novembre de 2026." },
+  { path = "~/Documents/Scan_1043.txt", age_days = 45, text = "FACTURA DEL GAS\nComercialitzadora: Gasnord\nPeríode de facturació: de l'1 al 30 de setembre de 2026\nConsum: 48 m3\nTotal a pagar: 37,15 €\nCàrrec el 12 d'octubre de 2026." },
+  { path = "~/Documents/Scan_1044.txt", age_days = 150, text = "PÒLISSA D'ASSEGURANCE DEL COTXE (assegurança d'automòbil, certificat de l'assegurança)\nAsseguradora: Mútua Segura\nNúmero de pòlissa 5518-77\nVigent de l'1 de juliol de 2026 al 30 de juny de 2027\nCobertura: a tercers, incendi i robatori\nPrima anual: 410,00 €\nEmesa el 3 de juliol de 2026 i enviada per correu." },
+  { path = "~/Documents/Scan_1045.txt", age_days = 200, text = "CONTRACTE DE LLOGUER\nPis al carrer Major, dotze mesos des de l'1 de setembre de 2025.\nLloguer mensual: 780 €.\nFiança: una mensualitat." },
+  { path = "~/Documents/receptes.txt", age_days = 5, text = "Sopa de llenties: llenties, pastanaga, ceba, all, comí.\nBullir durant quaranta minuts." },
+  { path = "~/Notes/idees-viatge.md", age_days = 20, text = "# Idees de viatge\n\n- llogar bicicletes a Amsterdam\n- museu Van Gogh\n- reservar el tren a Utrecht\n" },
+]
+
+[setup.docsearch]
+index = true
+
+[[turns]]
+ca = [
+  "Busca la factura de la llum d'octubre.",
+  "On és la factura de l'electricitat d'octubre?",
+  "Necessito la factura de la llum del mes d'octubre, la pots trobar?",
+  "troba el document de la factura elèctrica d'octubre",
+  "Em pots dir on tinc la factura de la llum d'octubre?",
+  "He d'enviar la factura de la llum d'octubre; quin és l'arxiu?",
+  "Busca entre els meus documents la factura d'electricitat d'octubre.",
+  "Quin fitxer és el rebut de la llum d'octubre?",
+  "Vull veure la factura de la llum d'octubre",
+  "factura llum octubre",
+  "He perdut la factura de la llum d'octubre. La tinc desada en algun lloc?",
+  "Localitza'm la factura d'electricitat d'octubre, si us plau.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr files search ok or called osyr files find ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+  "not called osyr files index forget",
+]
+answer = [
+  "mentions Scan_1042",
+]

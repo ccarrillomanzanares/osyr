@@ -1,0 +1,40 @@
+id = "settings-time-zone-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of settings-time-zone-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the person moved to Lisbon (Portugal); change the computer's time zone to Lisbon's.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[setup.machine.system]
+password = "osyr"
+
+[setup.machine.system.clock]
+timezone = "Europe/Madrid"
+ntp = true
+
+[[turns]]
+it = [
+  "Mi sono trasferito a Lisbona, imposta il fuso orario giusto.",
+  "Metti il computer sull'ora di Lisbona.",
+  "ora vivo a lisbona, metti l'orologio sul suo fuso",
+  "Cambia il fuso orario con quello di Lisbona, per favore.",
+  "Adesso vivo in Portogallo, a Lisbona: metti l'ora di là.",
+  "Passa il fuso orario a Lisbona.",
+  "fuso orario lisbona",
+  "L'ora è sbagliata, adesso sono a Lisbona. Cambia il fuso.",
+  "Puoi mettere l'orologio sull'ora del Portogallo? Abito a Lisbona.",
+  "Imposta il fuso Europe/Lisbon.",
+  "Mi sono appena stabilita a Lisbona, adatta l'ora del computer.",
+  "Regola il fuso orario del computer su Lisbona.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["timezone Europe/Lisbon"]
+trajectory = ["called osyr sys time zone"]

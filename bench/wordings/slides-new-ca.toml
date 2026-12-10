@@ -1,0 +1,30 @@
+id = "slides-new-ca"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of slides-new-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new presentation of eight slides on a topic (the title slide may be one of the eight or come before them).
+
+[[turns]]
+ca = [
+  "Fes-me vuit diapositives sobre el cicle de l'aigua per a la meva classe.",
+  "Necessito una presentació sobre el cicle de l'aigua per als meus alumnes, vuit diapositives.",
+  "pots preparar 8 diapos que expliquin el cicle de l'aigua? és per a una classe",
+  "Crea una presentació sobre el cicle de l'aigua amb vuit diapositives, si us plau.",
+  "Prepara una presentació per a la classe: el cicle de l'aigua, vuit diapositives.",
+  "8 diapos cicle de l'aigua",
+  "Voldria una presentació de vuit diapositives sobre el cicle de l'aigua.",
+  "Per a demà a classe, fes-me una presentació del cicle de l'aigua, 8 diapositives.",
+  "Una presentació sobre el cicle de l'aigua, vuit diapositives, per a nens de primària.",
+  "Em muntes vuit diapositives sobre el cicle de l'aigua?",
+  "Em cal una presentació de 8 pàgines sobre el cicle de l'aigua.",
+  "Fes una presentació: el cicle de l'aigua en vuit diapositives.",
+]
+
+
+[expect]
+state = ["slides aigua count 8-9"]

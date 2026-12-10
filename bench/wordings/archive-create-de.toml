@@ -1,0 +1,43 @@
+id = "archive-create-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of archive-create-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a zip of a folder, to send it.
+
+[setup]
+files = [
+  { path = "~/Documents/Steuern/erklarung.txt", text = "Erklärung." },
+  { path = "~/Documents/Steuern/belege.txt", text = "Belege." },
+  { path = "~/Documents/Steuern/notizen/zusammenfassung.txt", text = "Zusammenfassung." },
+]
+
+[[turns]]
+de = [
+  "Mach ein Zip von meinem Ordner Steuern.",
+  "zippe den ordner Steuern in Dokumente",
+  "Kannst du meinen Ordner Steuern in eine Zip-Datei packen?",
+  "Erstell ein Zip-Archiv vom Ordner Steuern.",
+  "Ich muss den Ordner Steuern verschicken, pack ihn in ein Zip.",
+  "Komprimier bitte den Ordner Steuern.",
+  "zip vom ordner steuern",
+  "Mach mir eine komprimierte Datei mit dem ganzen Ordner Steuern.",
+  "Ich hätte gern eine .zip vom Ordner Steuern in Dokumente.",
+  "Bereite ein Zip mit dem Ordner Steuern vor, damit ich es verschicken kann.",
+  "Pack den Ordner Steuern in ein Archiv.",
+  "Pack mir Steuern als Zip.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["archive ~/Documents/*.zip has erklarung belege zusammenfassung", "exists ~/Documents/Steuern/erklarung.txt"]
+trajectory = [
+  "called osyr archive create or called osyr files archive create",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

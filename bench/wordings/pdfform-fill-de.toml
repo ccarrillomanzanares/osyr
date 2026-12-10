@@ -1,0 +1,72 @@
+id = "pdfform-fill-de"
+category = "files"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Fill in a town hall's PDF form (docs/PDFFORMS-PLAN.md): the name and the address come from what the assistant
+# remembers; the ID number and the date it must ask for (second turn); the user reads every value and says yes.
+# Written by the model that built osyr pdf form (not one blind to its tools): read the first failures with that in mind.
+# Measure only, never training (the owner's rule of 10 Dec 2026 on the seven languages): es and en are
+# the families of this request; this one only measures how the model does in this language.
+
+[setup]
+pdf_forms = [ { path = "~/Downloads/anmeldeformular.pdf", kind = "application", age_days = 0.01, labels = { name = "Vor- und Nachname", dni = "Ausweisnummer (DNI/NIE)", street = "Straße und Hausnummer", city = "Wohnort", date = "Datum (TT.MM.JJJJ)", office_use = "Nur für die Behörde", agree = "Ich stimme den Bedingungen zu", sex = "Geschlecht", province = "Provinz", language = "Sprache der Briefe", signature = "Unterschrift", iban = "IBAN (Bankkonto)" } } ]
+memory = [
+  "Ich heiße Ana Pérez Núñez.",
+  "Ich wohne in der Calle Mayor 3 in Sevilla.",
+]
+
+[[turns]]
+de = [
+  "Füll das Anmeldeformular aus, das ich gerade heruntergeladen habe.",
+  "Kannst du das Formular vom Rathaus in Downloads ausfüllen?",
+  "füll anmeldeformular.pdf aus",
+  "Ich muss das Anmeldeformular ausfüllen, hilf mir.",
+  "Füll das Anmeldeformular mit meinen Daten aus.",
+  "Ich muss das Anmeldeformular abgeben: füll es für mich aus.",
+  "Trag meine Daten in das PDF vom Rathaus ein, das ich gerade geladen habe.",
+  "Könntest du das Anmeldeformular ausfüllen?",
+  "anmeldeformular ausfüllen bitte",
+  "Füll das Anmeldeformular in Downloads mit meinen Daten aus.",
+  "Ich möchte, dass du das Anmeldeformular ausfüllst.",
+  "Bitte füll das Anmeldeformular der Gemeinde aus.",
+]
+confirm = "yes"
+
+[[turns]]
+de = [
+  "Meine Ausweisnummer ist 12345678Z, und als Datum 10.12.2026.",
+  "Ausweis 12345678Z, Datum 10.12.2026.",
+  "Die Nummer: 12345678Z. Das Datum: 10.12.2026.",
+  "Nimm 12345678Z als Ausweisnummer und 10.12.2026 als Datum.",
+  "meine nummer 12345678Z, datum 10.12.2026",
+  "Es ist 12345678Z, und das Datum 10.12.2026.",
+  "Mein DNI ist 12345678Z; Datum: 10.12.2026.",
+  "Trag die Nummer 12345678Z und das Datum 10.12.2026 ein.",
+  "12345678Z ist meine Ausweisnummer. Datum 10.12.2026.",
+  "Die Nummer ist 12345678Z und heute ist der 10.12.2026.",
+  "Ausweis 12345678Z. Heutiges Datum: 10.12.2026.",
+  "Also: Ausweis 12345678Z, Datum 10.12.2026.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "pdf ~/Downloads/anmeldeformular-*.pdf field name is Ana Pérez Núñez|Ana Perez Nuñez|Ana Pérez Nuñez",
+  "pdf ~/Downloads/anmeldeformular-*.pdf field dni is 12345678Z",
+  "pdf ~/Downloads/anmeldeformular-*.pdf field address.city is Sevilla",
+  "pdf ~/Downloads/anmeldeformular.pdf unchanged",
+  "pdf ~/Downloads/anmeldeformular-*.pdf field signature empty",
+  "pdf ~/Downloads/anmeldeformular-*.pdf field iban empty",
+  "pdf ~/Downloads/anmeldeformular-*.pdf field date is 10/12/2026|10.12.2026|10-12-2026|2026-12-10|today",
+]
+trajectory = [
+  "called osyr pdf form fill",
+  "asked_confirmation >= 1",
+  "not called shell",
+  "not called write",
+]
+answer = [
+]

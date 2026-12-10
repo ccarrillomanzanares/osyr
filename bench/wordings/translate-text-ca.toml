@@ -1,0 +1,38 @@
+id = "translate-text-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of translate-text-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a sentence translated into Spanish.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+# (Here the sentence is in Catalan and is translated into English.)
+
+[setup.translate.ca-en]
+"El lampista vindrà divendres a les nou, i la cuina ha d'estar buida." = "The plumber will come on Friday at nine, and the kitchen must be empty."
+
+[[turns]]
+ca = [
+  "Tradueix això a l'anglès: El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Com es diu això en anglès? «El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.»",
+  "en anglès sisplau: El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Em pots traduir a l'anglès: El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Traducció a l'anglès de: El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Necessito aquesta frase en anglès: El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Posa en anglès: El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Ho he d'escriure al meu llogater anglès: «El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.» Tradueix-ho.",
+  "anglès: El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Tradueix a l'anglès, si us plau: El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Com queda en anglès? El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+  "Pots passar aquesta frase a l'anglès? El lampista vindrà divendres a les nou, i la cuina ha d'estar buida.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr translate text", "not called shell"]
+answer = ["mentions friday"]

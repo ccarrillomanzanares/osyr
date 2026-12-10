@@ -1,0 +1,36 @@
+id = "routine-daily-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
+# A routine (osyr routine, 10 Dec 2026): every day at 8, the weather and the day's appointments. It is set up with the person's yes (the command's own
+# question, with the schedule in words), and its timer is at that time.
+[setup]
+agenda = [
+  { title = "Dentiste", when = "tuesday 17:00" },
+  { title = "Coiffeur", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+fr = [
+  "Chaque jour à 8h, dis-moi la météo et mes rendez-vous.",
+  "tous les jours à 8h la météo et l'agenda du jour",
+  "Peux-tu me dire chaque matin à 8 heures le temps qu'il fait et mes rendez-vous ?",
+  "Programme que tous les jours à huit heures tu me donnes la météo et mes rendez-vous.",
+  "À 8h chaque jour : la météo et mes rendez-vous, s'il te plaît.",
+  "Désormais, tous les matins à 8h, la météo et mes rendez-vous du jour.",
+  "Dis, tu pourrais me donner la météo et mon agenda tous les jours à 8h ?",
+  "chaque jour 8h00 météo + rendez-vous",
+  "Ça m'aiderait que tu me dises la météo et mes rendez-vous chaque matin à 8 heures.",
+  "Je voudrais que tu me donnes la météo et les rendez-vous du jour tous les jours à 8h.",
+  "Tu peux t'occuper de me dire la météo et mon agenda chaque jour à 8h ?",
+  "Tous les matins à 8h, la météo et mes rendez-vous de la journée.",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at *-*-* 08:00:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]

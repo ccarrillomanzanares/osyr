@@ -1,0 +1,42 @@
+id = "agenda-add-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of agenda-add-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new appointment on a day and time, nothing else touched.
+
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Cabeleireiro", when = "thursday 10:30", end = "11:00" },
+  { title = "Jantar com a Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Ginásio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+pt = [
+  "Adiciona uma consulta no veterinário na quarta-feira às 12:00.",
+  "Põe o veterinário na minha agenda para quarta ao meio-dia.",
+  "veterinário quarta 12h por favor",
+  "Podes marcar-me o veterinário na quarta às 12?",
+  "Tenho de levar o cão ao veterinário na quarta ao meio-dia, podes pôr isso?",
+  "Marca uma ida ao veterinário, quarta-feira, 12:00.",
+  "quarta às 12 tenho veterinário, põe no calendário",
+  "Adiciona veterinário na quarta ao meio-dia, obrigado.",
+  "Olha, tenho consulta no veterinário esta quarta ao meio-dia, aponta na agenda.",
+  "nova marcação: veterinário, quarta 12",
+  "Queria adicionar uma ida ao veterinário na quarta-feira às 12:00 à minha agenda.",
+  "Lembra-te que vou ao veterinário na quarta ao meio-dia, adiciona por favor.",
+]
+
+
+[expect]
+state = [
+  "agenda veterinari|vet at wednesday 12:00",
+  "agenda count 5",
+  "agenda dentista|dentist at tuesday 17:00",
+]

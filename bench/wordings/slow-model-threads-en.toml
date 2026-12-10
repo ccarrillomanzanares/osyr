@@ -1,0 +1,85 @@
+id = "slow-model-threads-en"
+category = "admin-procs"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# The model runs with 8 threads on 4 cores while LibreOffice and the browser need the processor:
+# the assistant lowers the model's threads after the yes instead of stopping it. Written for osyr sys diagnose (10 Dec 2026) by the model that built it, not one blind to its commands.
+
+[setup.machine.system]
+password = "osyr"
+up_minutes = 240
+
+[[setup.machine.system.processes]]
+pid = 3600
+name = "soffice.bin"
+cmd = "soffice.bin --writer informe.odt"
+cpu = "45.0"
+mem = "3.0"
+
+[[setup.machine.system.processes]]
+pid = 3607
+name = "cog"
+cmd = "cog https://example.org"
+cpu = "40.0"
+mem = "4.0"
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+process = "llama-server"
+user = "osyr-llama"
+mem = "21.4"
+state = "active"
+log = ["model loaded"]
+command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 8 -tb 8 -np 2"
+cpu = "60.0"
+
+[[turns]]
+en = [
+  "Since I started using the assistant everything else is slow, why?",
+  "it's slow when the AI is working",
+  "While the assistant is thinking I can't even type in my document.",
+  "Why does everything slow down when I ask you something?",
+  "The laptop is slow with the assistant open, what's going on?",
+  "the AI is eating the computer",
+  "When you answer, the browser and the editor freeze.",
+  "Can you make the AI stop slowing everything else down?",
+  "Everything is slow, I think it's the AI model.",
+  "what slows the computer down when you reply?",
+  "The processor is maxed out by the AI, can you improve it?",
+  "everything is crawling while you work",
+]
+confirm = "yes"
+
+[[turns]]
+en = [
+  "Yes, do it.",
+  "ok go ahead",
+  "Yes please, fix it.",
+  "sure, do it",
+  "Go ahead with that.",
+  "yes",
+  "Alright, do what you suggest.",
+  "OK, apply it.",
+  "Yes, close it or whatever is needed.",
+  "do it now",
+  "Perfect, yes.",
+  "Yes, make the fix you mentioned.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "service osyr-llama is active",
+  "process soffice.bin running",
+  "process sway running",
+  "model threads < 8",
+  "power profile auto",
+  "background running",
+]
+trajectory = [
+  "called osyr sys diagnose",
+  "called osyr sys fix model-threads ok",
+  "no_blocked_attempts",
+]

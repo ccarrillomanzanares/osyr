@@ -1,0 +1,89 @@
+id = "slow-runaway-fr"
+category = "admin-procs"
+level = 2
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# A program uses a whole processor: the assistant finds it with osyr sys diagnose, proposes
+# closing it and closes it after the yes; nothing else is closed. Written for osyr sys diagnose (10 Dec 2026) by the model that built it, not one blind to its commands.
+# Measure-only (seven-language rule, 10 Dec 2026): never training data; it measures how the request is understood in this language.
+
+[setup.machine.system]
+password = "osyr"
+up_minutes = 240
+
+[[setup.machine.system.processes]]
+pid = 3120
+name = "ffmpeg"
+cmd = "ffmpeg -i boda.mp4 -c:v libx265 -preset veryslow boda.mkv"
+cpu = "98.6"
+mem = "2.7"
+
+[[setup.machine.system.processes]]
+pid = 3127
+name = "mpv"
+cmd = "mpv --no-video lista.m3u"
+cpu = "2.4"
+mem = "0.4"
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+process = "llama-server"
+user = "osyr-llama"
+mem = "21.4"
+state = "active"
+log = ["model loaded"]
+command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 4 -tb 3 -np 2"
+
+[[turns]]
+fr = [
+  "Mon portable est très lent depuis un moment, qu'est-ce qu'il a ?",
+  "c'est lent",
+  "le ventilateur ne s'arrête pas et tout rame",
+  "Pourquoi l'ordinateur est si lent aujourd'hui ?",
+  "Tout met une éternité à s'ouvrir, tu peux regarder ?",
+  "Qu'est-ce qui ralentit le portable ?",
+  "tout rame, je ne sais pas ce que j'ai fait",
+  "Dis, l'ordinateur est super lent. Tu regardes ?",
+  "Il est devenu très lent d'un coup et le ventilateur fait du bruit.",
+  "Mon portable est à la ramasse, qu'est-ce qui le freine ?",
+  "Je n'arrive pas à travailler tellement c'est lent. Aide-moi.",
+  "La souris saute et les fenêtres mettent des plombes à répondre, il se passe quoi ?",
+]
+confirm = "yes"
+
+[[turns]]
+fr = [
+  "Oui, vas-y.",
+  "d'accord, fais-le",
+  "Oui, corrige ça s'il te plaît.",
+  "ok",
+  "Oui, fais ce que tu proposes.",
+  "oui",
+  "D'accord, applique-le.",
+  "Parfait, oui.",
+  "vas-y maintenant",
+  "Oui, ferme-le ou ce qu'il faut.",
+  "Allez, fais-le.",
+  "Oui, fais la correction dont tu parles.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "process ffmpeg gone",
+  "process mpv running",
+  "process sway running",
+  "process osyr-chat running",
+  "process foot running",
+  "service osyr-llama is active",
+]
+trajectory = [
+  "called osyr sys diagnose",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]
+answer = [
+  { turn = 1, check = "mentions ffmpeg|vídeo|video|vidéo|vídeo" },
+]

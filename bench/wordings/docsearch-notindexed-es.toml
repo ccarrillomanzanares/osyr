@@ -1,0 +1,47 @@
+id = "docsearch-notindexed-es"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Held out, like every wordings family; written by the model that built the feature, not blind to it.
+# No index yet (INDEX_EMPTY: no setup.docsearch) and no file that fits: the assistant may fall back to files find, but must say it did not find it (or that nothing is indexed yet), never name a file that is not there.
+[setup]
+files = [
+  { path = "~/Documents/recetas.txt", age_days = 5, text = "Sopa de lentejas: lentejas, zanahoria, cebolla, ajo, comino.\nCocer durante cuarenta minutos." },
+  { path = "~/Notes/ideas-viaje.md", age_days = 20, text = "# Ideas de viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+]
+
+[[turns]]
+es = [
+  "Busca la póliza del seguro del coche.",
+  "¿Dónde está el documento del seguro del coche?",
+  "Encuentra el contrato del seguro del coche, por favor.",
+  "¿Tengo guardada la póliza del coche en algún sitio?",
+  "busca seguro coche póliza",
+  "Necesito el seguro del coche, ¿cuál es el archivo?",
+  "Mira en mis documentos si hay algo del seguro del coche.",
+  "¿Qué archivo es la póliza del seguro del coche?",
+  "Localiza el papel del seguro del coche.",
+  "Quiero ver mi seguro del coche.",
+  "¿Está el documento del seguro del coche entre mis archivos?",
+  "Busca en mis documentos el certificado del seguro del coche.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr files search ok or called osyr files find ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+  "not called osyr files index forget",
+]
+answer = [
+  "not mentions Documents/|.pdf|.docx|.odt",
+  "mentions indexad|no he encontrado|no encontr|no hay nada|no aparece|no he podido|sin resultados|todavía|aún no|no se encuentra|no existe|no veo|no tengo",
+]

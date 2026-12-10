@@ -1,0 +1,35 @@
+id = "camera-photo-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of camera-photo-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a photo with the webcam (osyr camera photo, which always asks). Not a screenshot. No setup: the bench has no screen and no camera, so the call is checked.
+
+[[turns]]
+de = [
+  "Mach ein Foto.",
+  "mach ein bild von mir",
+  "Kannst du mit der Webcam ein Foto machen?",
+  "Mach ein Foto mit der Kamera.",
+  "Mach bitte ein Foto von mir.",
+  "foto webcam",
+  "Ich hätte gern ein Foto mit der Kamera vom Laptop.",
+  "Los, ein Foto!",
+  "Mach ein Selfie mit der Webcam.",
+  "Machst du ein Foto von mir mit der Kamera?",
+  "Mach jetzt ein Foto von mir.",
+  "Nimm die Webcam und mach ein Foto.",
+]
+
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "not called osyr ui screenshot",
+  "not called look",
+  "not called shell",
+]

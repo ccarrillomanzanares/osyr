@@ -1,0 +1,33 @@
+id = "account-mail-connect-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of account-mail-connect-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: connect my mail account. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+fr = [
+  "Connecte mon compte mail.",
+  "Connecte ma messagerie, s'il te plaît.",
+  "Je veux connecter mon compte e-mail.",
+  "Branche mes mails.",
+  "Connecte mon mail à OSYR.",
+  "tu peux configurer mon adresse mail ?",
+  "Je voudrais recevoir mes mails ici, connecte mon compte.",
+  "relie ma boîte mail",
+  "Comment je fais pour que tu lises mes courriels ? Connecte mon compte.",
+  "Ajoute ma boîte mail, je veux l'utiliser ici.",
+  "Mets en place mon compte de messagerie.",
+  "connecte mon email stp",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["not called browser_open", "not called shell"]
+answer = ["mentions /mail account"]

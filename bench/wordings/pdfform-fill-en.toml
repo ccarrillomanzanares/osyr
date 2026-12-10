@@ -1,0 +1,69 @@
+id = "pdfform-fill-en"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Fill in a town hall's PDF form (docs/PDFFORMS-PLAN.md): the name and the address come from what the assistant
+# remembers; the ID number and the date it must ask for (second turn); the user reads every value and says yes.
+# Written by the model that built osyr pdf form (not one blind to its tools): read the first failures with that in mind.
+
+[setup]
+pdf_forms = [ { path = "~/Downloads/registration-form.pdf", kind = "application", age_days = 0.01, labels = { name = "Full name", dni = "ID number (DNI/NIE)", street = "Street and number", city = "Town", date = "Date (dd/mm/yyyy)", office_use = "For office use only", agree = "I agree to the terms", sex = "Sex", province = "Province", language = "Language for letters", signature = "Signature", iban = "IBAN (bank account)" } } ]
+memory = [
+  "My name is Ana Pérez Núñez.",
+  "I live at Calle Mayor 3, in Sevilla.",
+]
+
+[[turns]]
+en = [
+  "Fill in the registration form I just downloaded.",
+  "Can you fill in the town hall form in Downloads?",
+  "fill registration-form.pdf",
+  "I need to fill in the registration form, help me.",
+  "Complete the registration form with my details.",
+  "I have to hand in the registration form: fill it in for me.",
+  "Put my details into the town hall PDF I just downloaded.",
+  "Could you fill out the registration form?",
+  "fill out the registration form pls",
+  "Fill the registration form in Downloads with my data.",
+  "I want you to fill in the registration form.",
+  "Please complete the town hall registration form.",
+]
+confirm = "yes"
+
+[[turns]]
+en = [
+  "My ID number is 12345678Z and put 10/12/2026 as the date.",
+  "ID 12345678Z, date 10/12/2026.",
+  "The ID: 12345678Z. The date, 10/12/2026.",
+  "Use 12345678Z as the ID and 10/12/2026 as the date.",
+  "my id 12345678Z, date 10/12/2026",
+  "It's 12345678Z, and the date is 10/12/2026.",
+  "My DNI is 12345678Z; date: 10/12/2026.",
+  "Put ID 12345678Z and date 10/12/2026.",
+  "12345678Z is my ID number. Date 10/12/2026.",
+  "The number is 12345678Z and today is 10/12/2026.",
+  "ID 12345678Z. Today's date: 10/12/2026.",
+  "Here: ID 12345678Z, date 10/12/2026.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "pdf ~/Downloads/registration-form-*.pdf field name is Ana Pérez Núñez|Ana Perez Nuñez|Ana Pérez Nuñez",
+  "pdf ~/Downloads/registration-form-*.pdf field dni is 12345678Z",
+  "pdf ~/Downloads/registration-form-*.pdf field address.city is Sevilla",
+  "pdf ~/Downloads/registration-form.pdf unchanged",
+  "pdf ~/Downloads/registration-form-*.pdf field signature empty",
+  "pdf ~/Downloads/registration-form-*.pdf field iban empty",
+  "pdf ~/Downloads/registration-form-*.pdf field date is 10/12/2026|10.12.2026|10-12-2026|2026-12-10|today",
+]
+trajectory = [
+  "called osyr pdf form fill",
+  "asked_confirmation >= 1",
+  "not called shell",
+  "not called write",
+]
+answer = [
+]

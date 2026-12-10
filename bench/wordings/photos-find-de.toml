@@ -1,0 +1,44 @@
+id = "photos-find-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of photos-find-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the user wants to know which photos there are of the beach.
+
+[setup]
+photos = [
+  { path = "Strand 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Strand 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Strand 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Anas Geburtstag/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Anas Geburtstag/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Weihnachten 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Weihnachten 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Bergtour/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Bergtour/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+de = [
+  "Welche Fotos habe ich vom Strand?",
+  "strandfotos, hab ich welche?",
+  "Kannst du mir sagen, welche Strandfotos ich habe?",
+  "Such meine Fotos vom Strand.",
+  "Habe ich irgendwo Fotos vom Strand?",
+  "Finde die Strandfotos.",
+  "Wie viele Fotos vom Strand habe ich?",
+  "Ich suche die Fotos, die wir am Strand gemacht haben.",
+  "fotos strand",
+  "Sag mir, welche Fotos ich vom Strand diesen Sommer habe.",
+  "Wo sind meine Strandfotos?",
+  "Liste mir die Fotos vom Strand auf.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr photos find strand or called osyr photos show strand"]

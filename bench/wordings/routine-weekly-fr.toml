@@ -1,0 +1,36 @@
+id = "routine-weekly-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
+# A routine (osyr routine, 10 Dec 2026): every Monday at 9, a summary of the news and the week's agenda. It is set up with the person's yes (the command's own
+# question, with the schedule in words), and its timer is at that time.
+[setup]
+agenda = [
+  { title = "Dentiste", when = "tuesday 17:00" },
+  { title = "Coiffeur", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+fr = [
+  "Chaque lundi à 9h, résume-moi les actualités et mon agenda de la semaine.",
+  "Tous les lundis à 9 heures, fais-moi un résumé des infos et de mes rendez-vous de la semaine.",
+  "le lundi à 9h résumé des actus et de l'agenda de la semaine",
+  "Programme ça : chaque lundi à 9:00, les actualités résumées et mon agenda de la semaine.",
+  "Peux-tu me résumer les actualités et ma semaine dans l'agenda tous les lundis à neuf heures ?",
+  "À partir de maintenant, le lundi à 9h, dis-moi les nouvelles et ce que j'ai dans la semaine.",
+  "Chaque lundi à 9h, je veux un petit résumé des infos et de ma semaine dans l'agenda.",
+  "tous les lundis 9h résumé actus + agenda semaine stp",
+  "Dis, tu pourrais me faire le point sur l'actu et mes rendez-vous de la semaine chaque lundi à 9h ?",
+  "Chaque lundi à neuf heures : les nouvelles en bref et l'agenda de la semaine.",
+  "Mets en place un résumé hebdomadaire des actualités et de mon agenda le lundi à 9h.",
+  "Tu peux t'occuper de résumer les actus et l'agenda de ma semaine chaque lundi à 9h ?",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at Mon *-*-* 09:00:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]

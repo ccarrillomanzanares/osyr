@@ -25,11 +25,12 @@ import subprocess
 import sys
 import time
 
+from .. import yesno
 from ..result import Result, fail
 
 WAIT = 600            # seconds a pairing waits for the other side (the invite lives 10 minutes)
 JOIN_SETTLE = 60      # seconds the new device waits for the devices list that names it
-YES = ("y", "yes", "s", "si", "sí")
+YES = yesno.YES
 TIMER_HINT = "To sync every 5 minutes: systemctl --user enable --now osyr-sync.timer"
 
 

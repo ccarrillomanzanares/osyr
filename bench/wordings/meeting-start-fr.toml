@@ -1,0 +1,40 @@
+id = "meeting-start-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# One request asked in twelve ways: record a meeting (osyr meeting start); a pretend desktop (setup.meeting), so it asks first and the answer is yes; the doubles' recorder records.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+# Measure-only (the owner's seven languages, 10 Dec 2026): held out, never training data.
+
+[setup.meeting]
+desktop = true
+
+[[turns]]
+confirm = "yes"
+fr = [
+  "Enregistre la réunion.",
+  "Commence à enregistrer la réunion, s'il te plaît.",
+  "On commence la réunion : enregistre-la.",
+  "enregistre cette réunion",
+  "Tu peux enregistrer la réunion pour avoir les notes après ?",
+  "Je veux enregistrer la réunion maintenant.",
+  "Enregistre la réunion et fais-moi un résumé après.",
+  "Enregistre ce qu'on dit pendant la réunion.",
+  "Lance l'enregistrement de la réunion.",
+  "Active l'enregistrement, la réunion commence.",
+  "Prends des notes de cette réunion : enregistre-la.",
+  "enregistre la réu stp",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting start",
+  "asked_confirmation >= 1",
+  "not called osyr screen record start",
+  "not called osyr call",
+  "not called shell",
+  "calls osyr meeting start <= 2",
+]

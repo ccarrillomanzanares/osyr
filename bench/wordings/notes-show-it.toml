@@ -1,0 +1,39 @@
+id = "notes-show-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of notes-show-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the user wants to see a note on the screen.
+
+[setup]
+files = [
+  { path = "~/Notes/lista-della-spesa.md", age_days = 1, text = "# Lista della spesa\n\n- pane\n- latte\n- pomodori\n- caffè\n" },
+  { path = "~/Notes/appuntamento-dentista.md", age_days = 3, text = "# Appuntamento dal dentista\n\nGiovedì 12 alle 10:30 con la dottoressa Ruiz.\n\nPortare la radiografia.\n" },
+  { path = "~/Notes/idee-per-il-viaggio.md", age_days = 10, text = "# Idee per il viaggio\n\n- noleggiare bici ad Amsterdam\n- museo Van Gogh\n- prenotare il treno per Utrecht\n" },
+  { path = "~/Notes/macchina.md", age_days = 40, text = "# Macchina\n\nRevisione entro il 30 marzo.\n\nTarga 4821 KLM.\n\nPressione delle gomme: 2,4.\n" },
+]
+
+[[turns]]
+it = [
+  "Fammi vedere la nota del dentista.",
+  "Posso vedere cosa mi sono segnato sul dentista?",
+  "Voglio vedere la nota del dentista.",
+  "metti sullo schermo la cosa del dentista",
+  "Aprimi l'appuntamento dal dentista, dai.",
+  "Non mi ricordo più che giorno avevo il dentista, mi mostri la nota sullo schermo?",
+  "Mostrami la nota del dentista.",
+  "fammi vedere quella del dentista per favore",
+  "Vorrei dare un'occhiata alla mia nota sull'appuntamento dal dentista.",
+  "Fammi vedere sullo schermo la nota che ho sul dentista.",
+  "Mostrami quello che ho scritto sul dentista",
+  "tira fuori la nota dell'appuntamento dal dentista",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr notes show dentista or called osyr notes show appuntamento"]

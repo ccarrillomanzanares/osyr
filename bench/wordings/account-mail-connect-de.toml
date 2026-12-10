@@ -1,0 +1,33 @@
+id = "account-mail-connect-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of account-mail-connect-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: connect my mail account. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+de = [
+  "Verbinde mein E-Mail-Konto.",
+  "Verbinde bitte meine Mails.",
+  "Ich will mein E-Mail-Konto verbinden.",
+  "Richte meine Mails ein.",
+  "Verbinde meine Mail mit OSYR.",
+  "kannst du meine mailadresse einrichten?",
+  "Ich möchte meine Mails hier bekommen, verbinde mein Konto.",
+  "verknüpf mein postfach",
+  "Wie kriege ich es hin, dass du meine Mails liest? Verbinde mein Konto.",
+  "Füg mein Postfach hinzu, ich will es hier benutzen.",
+  "Richte mein E-Mail-Konto ein.",
+  "verbinde meine email bitte",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["not called browser_open", "not called shell"]
+answer = ["mentions /mail account"]

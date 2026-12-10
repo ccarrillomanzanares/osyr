@@ -141,7 +141,7 @@ def one(variant, run, host, port, opts):
             json.dump(scenario, f)
         with open(os.path.join(share, "variant.json"), "w") as f:
             json.dump(dict(variant, timeout=opts.minutes * 60 - 60), f, ensure_ascii=False)
-        for name in ("driver.py", "website.py"):  # driver.py imports website for setup.web
+        for name in ("driver.py", "website.py", "pdf_fixtures.py"):  # driver.py imports them for setup.web and setup.pdf_forms
             shutil.copy(os.path.join(HERE, name), share)
         gate = srv = None
         if opts.upstream is not None:   # a provider behind its gate: the second model, or the only one
@@ -281,6 +281,7 @@ def main():
                 json.dump({"variant": v, "result": res, "verdict": verdict}, f, ensure_ascii=False, indent=1)
             row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
                    "category": v["category"], "level": v["level"], "split": v["split"],
+                   "measure_only": v.get("measure_only", False),
                    **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")}}
             with lock:
                 count[0] += 1

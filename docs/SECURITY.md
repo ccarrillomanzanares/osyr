@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.47.0 (9 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.51.0 (10 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -116,6 +116,42 @@ instructions.", and the turn counts as tainted until the person's next message. 
 
 Files, the shell, the web and the other tools are not labelled yet (the rest of 1.2 in the plan).
 
+**Routines** (`osyr routine`, 10 Dec 2026; [ROUTINES-PLAN.md](ROUTINES-PLAN.md)). A routine runs the assistant at set
+times (or once) with no one at the computer, so nothing in it can ask and nothing in it may change anything by itself:
+
+- its tools are built in code from what each application declares: capabilities of risk `read`, listed, that open
+  no window and no web address and ask nobody, run; capabilities of risk `create`, `modify` or `send` never run:
+  each call is kept as a draft the person approves later (`routine approve`, whose question shows the call whole);
+  `delete` and `spend` are not offered. Not the browser, not `undo`, not `remember`, not the `osyr` tool or the
+  shell. A call to anything else (also through `app_call`) is refused by code and listed for the person as "needs
+  you"; every question the agent would ask (a remote provider reading an application) is answered "no" and listed
+  the same way. A remote provider reads an application only with the person's saved "always";
+- the weather and the maps, which send their words to a service on the internet, take only places named in the
+  routine's own request (or the saved home): what a run read cannot be carried out in a lookup;
+- the run has no tool that creates, changes or removes a routine, so text it reads (a mail, the news, a note) cannot
+  make one; in the chat, `routine add`, `remove` and `approve` are refused in a turn that read outside content (in a
+  heard turn, their own question is the safeguard), always ask first, never "always"; and what a run wrote
+  (`routine last`, `drafts`, `run-now --wait`) comes back to the chat marked as outside content;
+- a run is one at a time (a lock held by the run's own process), at the lowest priority (Nice 19, idle I/O), in a
+  process group of its own that ends itself after 15 minutes and ends with whoever waits for it; skipped on battery
+  below 30 % (looked at again after waiting for the lock); `routine remove` ends a run going on. At most 10 routines.
+  The list is changed under a lock and written in one step.
+
+**PDF forms** (`osyr pdf form`, 10 Dec 2026; [PDFFORMS-PLAN.md](PDFFORMS-PLAN.md)). `fill` always asks its own
+question (never "always"), which shows every value as it will be written; the token is bound to the file, the values,
+the language and the new file's name. The original is never written: the copy is made in a private 0700 folder, read
+back and compared, then created under a free name (`<name>-filled.pdf`, 0600), never through a link. Signature boxes
+are never filled and nothing is signed or sent. The copy drops the document's scripts and every action that would run
+JavaScript, launch a program, open an address or another file, submit form data or play media. A form's labels and
+options are outside content (the turn is tainted), and with a remote provider the chat asks before the fields are
+sent. qpdf runs at nice 10 with a 1 GB memory limit and a 120 s deadline; a PDF over 100 MB is refused.
+
+**"Why is my laptop slow?"** (`osyr sys diagnose` and `fix`, 10 Dec 2026; [SLOWPC-PLAN.md](SLOWPC-PLAN.md)). The
+diagnosis changes nothing. Every fix asks first; `close` and `stop-service` refuse, by code, the system's programs and
+other users', the desktop, sound, the network, every `osyr` program and unit and the model's server (a fixed list,
+`NEVER_CLOSED` / `NEVER_STOPPED`), and run with the person's rights. The journal lines and process names the diagnosis
+quotes are outside content: its result taints the turn.
+
 The classifier reads text, and a list of patterns can be dodged. It is a guard against mistakes, not a wall. The
 wall is planned (see "What comes next").
 
@@ -209,6 +245,13 @@ Five small helpers need no password: the person's own crontab, ejecting a disk O
 reading the active firewall rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026), and
 the time zone and what closing the lid does (`/usr/lib/osyr/osyr-settings-root timezone AREA/CITY | lid PLUGGED`, `/etc/sudoers.d/zz-osyr-settings`, 9 Dec 2026: a zone must be a compiled zone file of the image's tzdata,
 no `..` or link out; the lid's word is for plugged in only, on battery it always suspends). Each accepts a closed set of arguments.
+Since 10 Dec 2026 (`osyr sys fix`, docs/SLOWPC-PLAN.md) the settings helper has three more words, which any program
+of the person's can use, so each is limited and written to the system journal (`logger -t osyr-settings-root`):
+`power battery|auto` (the power profile, as `osyr sys power apply`; nothing else), `llama-threads N|default` (a cap
+on the local model's threads in `/etc/osyr/llama-threads.conf`, N in ASCII digits 1-256; the model reloads when
+idle, one reload a minute at most however often it is asked) and `background pause|resume` (the daily update
+check stopped for 24 hours at most, after which a timer of its own starts it again; a download already running is
+not touched).
 
 ### 4. The box for programs that do not come with OSYR
 
@@ -642,6 +685,67 @@ ticket valid two minutes; "always" is never offered, as for typing into a progra
 `~/Pictures/Camera` and nowhere else; the trace keeps the result, the time and the picture's size, never the
 picture, its name or its folder. OSYR has no command that records video or sound from the camera, and nothing
 sends a photo by itself: sending one is a mail or a message the person asks for, asked like any other.
+
+### 11c. The index of the documents (10 Dec 2026, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md))
+
+`osyr files search` finds documents by what they say through an index of their text: one SQLite file,
+`~/.local/share/osyr/docsearch.db` (with its `-wal` and `-shm`), mode 0600 in OSYR's own 0700 folder, which
+`osyr/zones.py` already hides from the assistant's shell, its file tools and the box. It holds the indexed files'
+paths, sizes, dates and hashes, their text cut into passages (FTS5), and a meaning vector of 384 bytes per passage.
+Nothing in it leaves the computer by itself, and `osyr backup` leaves it out (it is built again from the files). It
+is deleted with the person's home, or at once with `osyr files index forget` (which also pauses indexing) or
+`rebuild`; both are asked every time from the chat.
+
+**Which folders.** Documents, Downloads, Desktop and Notes, the person's XDG names for the first three, and the
+folders added with `osyr files index add` (less those removed with `remove`). Every one is resolved (links
+followed) and must be **strictly inside the home**: never the home itself, never above it, never a hidden folder or
+a place `zones.hidden()` names. A `user-dirs.dirs` that says `XDG_DESKTOP_DIR="$HOME/"`, or a `~/Documents` that is
+a link to `/` or to the home, is refused (`osyr files index folders` lists what is refused). Inside them, never
+indexed: hidden folders and files (so browser profiles, `~/.ssh`), links, `zones.hidden()`, and files whose name
+says they hold keys or passwords in any of the seven languages (`.kdbx`, `.pem`, `.key`, `.p12`, `id_rsa`,
+"passwords", "contraseñas", "Passwort", "senha", "mot de passe"...). The same check runs again for every indexed
+file at the start of every run, and for every result of a search: a file renamed to a secret name, moved under a
+hidden folder, deleted or in a folder no longer listed leaves the index at once and is never shown.
+
+**Reading hostile files.** PDF and zip-based documents (odt, ods, odp, docx, xlsx, pptx) are read in a child
+process limited to 60 s of processor (pdftotext's included); plain text and web pages are read in the indexer
+itself with linear code and a size cap; a file that cannot be read is marked as an error. The child gets 15 minutes of clock and 384 MB of address space; XML is streamed with expat (no tree; expat refuses
+entity bombs), HTML with `html.parser`, whitespace tidied line by line, at most 400,000 characters a file, 300
+parts and 60 MB uncompressed for a zip document (a part said to be over 20 MB is refused), at most 1.6 MB of
+pdftotext's output. A file that fails or runs out of time is marked and tried again only after 7 days, so no file
+can stop the indexer or be retried in a loop; a pause kills the child within a second.
+
+**The meaning model** runs as `osyr-embed.service`, like the vision model: a `DynamicUser` llama-server with
+`ProtectHome=yes`, no devices, the idle CPU and disk class and a 600 MB memory cap. It never sees a file, only the
+passages the indexer sends it. It listens on a **unix socket** in its own runtime folder
+(`/run/osyr-embed/embed.sock`, a folder only that service can write), and `systemd-socket-proxyd` on
+`127.0.0.1:8086` (held by systemd from boot) forwards only to that path: no other program can take the server's
+place and receive the passages, as it could with a TCP port opened only when the server starts. Any local program
+can ask it for vectors, as it can the agent's model on 8083; it holds nothing of the person's.
+
+**What a remote provider sees.** The passages a search returns are the person's documents: with a remote provider,
+`files search` returns `CONFIRM_REQUIRED` first, naming the provider, with a token bound to the question, and
+`files find --content` asks with a text that says the matching passages go too. `osyr files index` (status), like
+`files list`, runs without a question and returns to whoever reads the answer the paths of up to five files it
+could not read, so a remote provider sees those names. A passage is untrusted text like any file the assistant
+reads: a document that tells the assistant to do something is not an order (bench families with such a passage).
+
+### 11d. Meeting and call notes (10 Dec 2026, [MEETINGS-PLAN.md](MEETINGS-PLAN.md))
+
+A meeting is recorded with the microphone only after the person's own key (Super+Alt+M, which the assistant cannot
+press: `toggle` is refused to it) or a question the assistant must ask (never "always"). The recording starts only
+after the desktop shows the same red band as screen recording, and stops when the band stops beating; a red notice
+stays above full-screen windows. On the locked screen the key only stops a recording. It stops by itself after 2
+hours or with the disk nearly full, and the laptop does not sleep by itself while it records. A call is recorded only
+when asked, after a question that says the others are recorded and that the law may require telling them, and OSYR
+says aloud on the laptop that the call is being recorded.
+
+The audio (Opus) and the transcript are in `~/Recordings` (0600, the folder 0700 when OSYR makes it) and never leave
+the computer by themselves; the transcription is local (whisper.cpp). With a remote provider, the transcript is sent
+for the summary only after a yes. What the model wrote from other people's words (titles, action items) comes back to
+the chat as an application's data, so it taints the turn. Action items go to the agenda only after a question with the
+exact list. `osyr meeting delete` asks, then removes the audio, the transcript and the working files. The trace holds
+durations, counts and phases, never words, titles or paths.
 
 ### 12. OSYR's own servers
 

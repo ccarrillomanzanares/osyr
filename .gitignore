@@ -6,6 +6,7 @@ __pycache__/
 models/*.part
 local/
 models/whisper/
+models/embed/
 
 # permisos locales de Claude Code
 .claude/settings.local.json

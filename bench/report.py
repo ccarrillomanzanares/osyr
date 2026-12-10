@@ -2,8 +2,15 @@
 """Scores of a benchmark run, each with its interval over the families.
 
     report.py RUN_DIR                the scores of one run
-    report.py RUN_DIR BASE_DIR       the same, and the difference with another run
-                                     (same variants, compared one by one)
+    report.py [--gate] RUN_DIR BASE_DIR   the same, and the difference with another run
+                                     (same variants, compared one by one), in all and
+                                     language by language: a change that helps Spanish and
+                                     English but hurts French, Catalan, German, Italian or
+                                     Portuguese shows there (the measure-only families,
+                                     bench/wordings/README.md)
+    --gate                           exit 3 when a language is worse for certain (its whole
+                                     95 % interval under -2 points): the owner's rule for a
+                                     training (10 Dec 2026), the same as for an application
 
 A family's score is the share of its variants that pass (a variant run several
 times counts by its share of passes). A score is the mean of its families'
@@ -17,6 +24,7 @@ import random
 import sys
 
 RESAMPLES = 2000
+WORSE = -0.02   # a language is flagged when its whole 95 % interval is under -2 points
 
 
 def load(folder):
@@ -97,6 +105,46 @@ def table(title, rows, key):
     return "\n".join(text) + "\n"
 
 
+def by_language(rows, base):
+    """The difference with the other run, language by language (same variants): a table, and the languages whose
+    interval is all under WORSE named below it."""
+    text = ["### By language, against the other run (same variants)", "",
+            "| lang | score % | other run % | difference | 95 % interval | families | variants |",
+            "| --- | --- | --- | --- | --- | --- | --- |"]
+    other = groups(base, "lang")
+    worse = []
+    for lang, part in groups(rows, "lang").items():
+        a, b = by_family(part), by_family(other.get(lang, []))
+        d = difference(a, b)
+        if not d:
+            text.append(f"| {lang} | {pct(score(a))} | n/a | n/a | n/a | 0 | 0 |")
+            continue
+        lo, hi = interval(d)
+        common = {f: a[f] for f in d}
+        text.append(f"| {lang} | {pct(score(common))} | {pct(score({f: b[f] for f in d}))} | {100 * score(d):+.1f} | "
+                    f"{100 * lo:+.1f} to {100 * hi:+.1f} | {len(d)} | {sum(len(v) for v in d.values())} |")
+        if hi < WORSE:
+            worse.append(lang)
+    text.append("")
+    text.append(("Worse in " + ", ".join(worse) + f": the whole interval is under {100 * WORSE:+.0f} points."
+                 if worse else f"No language is worse by more than {-100 * WORSE:.0f} points for certain."))
+    text.append("")
+    text.append(f"Language gate: FAILS ({', '.join(worse)})" if worse else "Language gate: passes")
+    return "\n".join(text) + "\n"
+
+
+def languages_worse(rows, base):
+    """The languages whose difference with the other run (same variants) has its whole 95 % interval under WORSE:
+    a training that makes one of them worse fails its gate (the owner, 10 Dec 2026)."""
+    other = groups(base, "lang")
+    out = []
+    for lang, part in groups(rows, "lang").items():
+        d = difference(by_family(part), by_family(other.get(lang, [])))
+        if d and interval(d)[1] < WORSE:
+            out.append(lang)
+    return out
+
+
 def report(rows, base=None):
     text = []
     runs = sorted({r["run"] for r in rows})
@@ -139,17 +187,21 @@ def report(rows, base=None):
                     f"({len(d)} families, {sum(len(v) for v in d.values())} variants in common). "
                     + ("The interval leaves zero out." if lo > 0 or hi < 0 else "The interval includes zero."))
         text.append("")
+        text.append(by_language(rows, base))
     return "\n".join(text)
 
 
 def main():
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    gate = "--gate" in args
+    args = [a for a in args if a != "--gate"]
+    if not args or gate and len(args) < 2:
         print(__doc__)
         return 2
-    rows = load(sys.argv[1])
-    base = load(sys.argv[2]) if len(sys.argv) > 2 else None
+    rows = load(args[0])
+    base = load(args[1]) if len(args) > 1 else None
     print(report(rows, base))
-    return 0
+    return 3 if gate and languages_worse(rows, base) else 0
 
 
 if __name__ == "__main__":

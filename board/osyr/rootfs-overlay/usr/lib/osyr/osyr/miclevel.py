@@ -50,7 +50,12 @@ SPAN_DB = 36.0           # 'osyr audio mic level 0' is this far under the maximu
 # (low is near the floor: on the A8 laptop the right level was 5 dB over it, 0.30 of PipeWire's volume)
 NAMED = {"low": 15, "medium": 45, "high": 100}
 TOLD = {"es": "He bajado la sensibilidad del micrófono porque saturaba.",
-        "en": "I lowered the microphone's sensitivity because it was clipping."}
+        "en": "I lowered the microphone's sensitivity because it was clipping.",
+        "fr": "J'ai baissé la sensibilité du micro parce qu'il saturait.",
+        "ca": "He abaixat la sensibilitat del micròfon perquè saturava.",
+        "de": "Ich habe die Empfindlichkeit des Mikrofons gesenkt, weil es übersteuerte.",
+        "it": "Ho abbassato la sensibilità del microfono perché saturava.",
+        "pt": "Baixei a sensibilidade do microfone porque estava a saturar."}
 
 
 def told(lang):

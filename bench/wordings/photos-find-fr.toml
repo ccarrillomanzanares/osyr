@@ -1,0 +1,44 @@
+id = "photos-find-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of photos-find-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the user wants to know which photos there are of the beach.
+
+[setup]
+photos = [
+  { path = "Plage 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Plage 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Plage 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Anniversaire d'Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Anniversaire d'Ana/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Noël 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Noël 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Sortie en montagne/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Sortie en montagne/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+fr = [
+  "Quelles photos j'ai de la plage ?",
+  "mes photos de plage, il y en a ?",
+  "Tu peux me dire quelles photos de la plage j'ai ?",
+  "Cherche mes photos de la plage.",
+  "J'ai des photos de la plage quelque part ?",
+  "Trouve les photos de plage.",
+  "Combien de photos de la plage est-ce que j'ai ?",
+  "Je cherche les photos qu'on a prises à la plage.",
+  "photos plage",
+  "Dis-moi quelles photos j'ai de la plage cet été.",
+  "Où sont mes photos de la plage ?",
+  "Liste-moi les photos de la plage.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr photos find plage or called osyr photos show plage"]

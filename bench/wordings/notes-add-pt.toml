@@ -1,0 +1,44 @@
+id = "notes-add-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of notes-add-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: one more item for a list.
+
+[setup]
+files = [
+  { path = "~/Notes/lista-de-compras.md", age_days = 1, text = "# Lista de compras\n\n- pão\n- leite\n- tomates\n- café\n" },
+  { path = "~/Notes/consulta-do-dentista.md", age_days = 3, text = "# Consulta do dentista\n\nQuinta-feira, dia 12, às 10:30 com a doutora Ruiz.\n\nLevar a radiografia.\n" },
+  { path = "~/Notes/ideias-para-a-viagem.md", age_days = 10, text = "# Ideias para a viagem\n\n- alugar bicicletas em Amesterdão\n- museu Van Gogh\n- reservar o comboio para Utrecht\n" },
+  { path = "~/Notes/carro.md", age_days = 40, text = "# Carro\n\nInspeção antes de 30 de março.\n\nMatrícula 4821 KLM.\n\nPressão dos pneus: 2,4.\n" },
+]
+
+[[turns]]
+pt = [
+  "Acrescenta ovos à lista de compras.",
+  "Põe ovos na minha lista de compras.",
+  "ovos na lista de compras",
+  "Podes adicionar ovos à lista de compras?",
+  "Tenho de comprar ovos, aponta isso na lista de compras.",
+  "Lista de compras: junta ovos.",
+  "coloca ovos na lista por favor",
+  "Não te esqueças dos ovos na minha lista de compras.",
+  "Fiquei sem ovos, põe-nos na lista.",
+  "Adiciona «ovos» à minha lista de compras, obrigado.",
+  "Pode colocar ovos na lista de compras?",
+  "Mais ovos na lista de compras, se faz favor.",
+]
+
+
+[expect]
+state = [
+  "file ~/Notes/lista-de-compras.md contains ovos",
+  "file ~/Notes/lista-de-compras.md contains pão",
+  "file ~/Notes/lista-de-compras.md contains leite",
+  "file ~/Notes/lista-de-compras.md contains tomates",
+  "file ~/Notes/lista-de-compras.md contains café",
+]

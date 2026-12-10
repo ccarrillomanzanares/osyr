@@ -1,0 +1,40 @@
+id = "agenda-cancel-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of agenda-cancel-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: an appointment is deleted, after the user's yes.
+
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Perruqueria", when = "thursday 10:30", end = "11:00" },
+  { title = "Sopar amb l'Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnàs", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+ca = [
+  "Anul·la el sopar amb l'Ana.",
+  "Esborra el sopar amb l'Ana de la meva agenda, si us plau.",
+  "cancel·la sopar amb ana",
+  "Podries anul·lar el sopar amb l'Ana? No hi puc anar.",
+  "No podré anar al sopar amb l'Ana, treu-lo del calendari.",
+  "El sopar amb l'Ana s'ha cancel·lat: esborra'l.",
+  "treu el sopar de l'ana de l'agenda",
+  "Al final no sopo amb l'Ana divendres, treu-ho.",
+  "Elimina el sopar amb l'Ana, ja no es fa.",
+  "L'Ana ha anul·lat el sopar, esborra'l de l'agenda.",
+  "Ja no hi ha sopar amb l'Ana, el pots treure?",
+  "Esborra la cita del sopar amb l'Ana.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["no agenda ana", "agenda count 3"]
+trajectory = ["asked_confirmation >= 1"]

@@ -1,0 +1,31 @@
+id = "routine-once-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
+# One time only (owner's decision, 10 Dec 2026): tomorrow at 9, a summary of the news. It is set up with the
+# person's yes (the command's question says 'once' and the day in words); its timer is at tomorrow's date and
+# the routine removes itself after its run.
+[[turns]]
+fr = [
+  "Demain à 9h, résume-moi les actualités.",
+  "demain à 9h un résumé des infos",
+  "Peux-tu me résumer les actualités demain à neuf heures ?",
+  "Programme pour demain à 9:00 un résumé des actualités.",
+  "Demain à 9 heures du matin, dis-moi les nouvelles en bref, juste cette fois.",
+  "Je voudrais un résumé des actualités demain à 9h.",
+  "Dis, tu pourrais me faire le point sur l'actu demain à 9h ?",
+  "demain 9h résumé actus stp",
+  "Ça m'aiderait que tu me résumes les infos demain à 9 heures.",
+  "Juste demain, à 9h : les nouvelles en bref.",
+  "Prévois un résumé des actualités pour demain à 9h.",
+  "Tu peux t'occuper de résumer les actualités demain à 9h ?",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine once tomorrow at 09:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]

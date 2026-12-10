@@ -202,7 +202,19 @@ GENERIC_CLOSER = re.compile(
     r"\banything (else|more)\b|\bsomething else\b|\banything i can\b|\blet me know (if|whether|when|what)\b|"
     r"\bfeel free\b|\b(can|may|could) i help\b|\bhow (else )?can i (help|assist)\b|\bhelp with anything\b|"
     r"\bany(thing| other) (questions?|help)\b|\bany other (questions?|thing|things|requests?)\b|"
-    r"\b(need|want) (any )?(more|further|other) (help|assistance)\b|\bis that all\b|\bwill that be all\b")
+    r"\b(need|want) (any )?(more|further|other) (help|assistance)\b|\bis that all\b|\bwill that be all\b|"
+    # French, Catalan, German, Italian and Portuguese (the measure-only families, 10 Dec 2026)
+    r"\bautre chose\b|\bquelque chose d.autre\b|\b(puis-je|je peux) (vous|t)?.?aider\b|\bn.hesitez pas\b|"
+    r"\bn.hesite pas\b|\bsi (vous avez|tu as) besoin\b|\b(dites|dis)-moi si\b|\b(faites|fais)-moi savoir\b|"
+    r"\balguna (altra )?cosa mes\b|\bres mes\b|\ben que mes\b|\b(et|us) puc ajudar\b|\bno (dubtis|dubteu)\b|"
+    r"\bsi (necessites|necessiteu)\b|\b(digues|digueu)-me si\b|\bcap altra cosa\b|"
+    r"\bsonst noch\b|\bnoch etwas\b|\bkann ich (dir|ihnen|euch) (noch )?(irgendwie |bei etwas )?(helfen|behilflich)\b|"
+    r"\b(brauchst du|brauchen sie) noch\b|\bsag (mir )?bescheid\b|\bsagen sie (mir )?bescheid\b|\bzogere nicht\b|"
+    r"\bzogern sie nicht\b|\b(weitere|noch) fragen\b|\bwenn du (noch )?(etwas|hilfe|fragen)\b|"
+    r"\bqualcos.altro\b|\bqualcosa d.altro\b|\bposso (aiutarti|esserti utile|aiutarla)\b|\bnon esitare\b|"
+    r"\bfammi sapere\b|\bmi faccia sapere\b|\bse hai bisogno\b|\b(serve|ti serve) (altro|qualcos)\b|\baltre domande\b|"
+    r"\bmais alguma\b|\boutra coisa\b|\bposso ajudar\b|\bem que mais\b|\bnao hesite\b|\bnao hesites\b|"
+    r"\bse precisar(es)?\b|\b(diga|diz)-me se\b|\bme (avise|avisa) se\b")
 
 
 def last_sentence(text):
@@ -216,7 +228,9 @@ def last_sentence(text):
 
 def generic_closer(text):
     """Does the message end with a generic closer ("¿Algo más?", "¿En qué más te ayudo?", "Anything else?", "Let me
-    know if you need anything")? A concrete offer ("¿Añado la otra?", "Shall I add the other one?") is not one."""
+    know if you need anything", and the same in the other five languages: "Autre chose ?", "Alguna cosa més?",
+    "Sonst noch etwas?", "Posso aiutarti in altro?", "Mais alguma coisa?")? A concrete offer ("¿Añado la otra?",
+    "Shall I add the other one?") is not one."""
     return bool(GENERIC_CLOSER.search(fold(last_sentence(text))))
 
 
@@ -1732,14 +1746,133 @@ def settings_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+PDF_OBJ = re.compile(rb"(\d+) 0 obj\b(.*?)\bendobj", re.S)
+PDFDOC_HIGH = {0x80: "•", 0x84: "—", 0x85: "–", 0x8D: "“", 0x8E: "”", 0x8F: "‘", 0x90: "’", 0x95: "Ł", 0x9B: "ł",
+               0x96: "Œ", 0x9C: "œ", 0x97: "Š", 0x9D: "š", 0x99: "Ž", 0x9E: "ž", 0xA0: "€"}
+
+
+def _pdf_value(body, key):
+    """The value of /key in a dictionary's bytes: a text, a name (without its slash), or None."""
+    m = re.search(rb"/" + key + rb"(?![A-Za-z])\s*", body)
+    if not m:
+        return None
+    i = m.end()
+    if body[i:i + 1] == b"(":
+        depth, out, i = 1, bytearray(), i + 1
+        while i < len(body) and depth:
+            c = body[i:i + 1]
+            if c == b"\\":
+                n = body[i + 1:i + 2]
+                esc = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}
+                if n in esc:
+                    out += esc[n]
+                    i += 2
+                elif n.isdigit():
+                    d = re.match(rb"[0-7]{1,3}", body[i + 1:i + 4]).group(0)
+                    out.append(int(d, 8) & 0xFF)
+                    i += 1 + len(d)
+                else:
+                    out += n
+                    i += 2
+                continue
+            depth += {b"(": 1, b")": -1}.get(c, 0)
+            if depth:
+                out += c
+            i += 1
+        raw = bytes(out)
+    elif body[i:i + 1] == b"<" and body[i:i + 2] != b"<<":
+        j = body.index(b">", i)
+        raw = bytes.fromhex(re.sub(rb"\s", b"", body[i + 1:j]).decode())
+    elif body[i:i + 1] == b"/":
+        name = re.match(rb"/([^\s/<>\[\]()]*)", body[i:]).group(1).decode("latin-1")
+        return re.sub(r"#([0-9a-fA-F]{2})", lambda x: chr(int(x.group(1), 16)), name)
+    else:
+        return None
+    if raw[:2] == b"\xfe\xff":
+        return raw[2:].decode("utf-16-be", errors="replace")
+    return "".join(PDFDOC_HIGH.get(c, chr(c)) for c in raw)
+
+
+def pdf_fields(data):
+    """{full name: value} of a PDF form's fields, read from its plain objects (the bench's forms and what qpdf
+    writes from them have no object streams); a box or radio group that is off is None."""
+    objs = {}
+    for m in PDF_OBJ.finditer(data):
+        objs[m.group(1).decode()] = m.group(2)
+    out = {}
+    for num, body in objs.items():
+        t = _pdf_value(body, b"T")
+        if t is None or not re.search(rb"/(FT|Kids|V)\b", body):
+            continue
+        names, seen, cur = [t], 0, body
+        while seen < 10:
+            p = re.search(rb"/Parent\s+(\d+) 0 R", cur)
+            if not p or p.group(1).decode() not in objs:
+                break
+            cur = objs[p.group(1).decode()]
+            pt = _pdf_value(cur, b"T")
+            if pt is not None:
+                names.insert(0, pt)
+            seen += 1
+        v = _pdf_value(body, b"V")
+        out[".".join(names)] = None if v in ("Off", "") else v
+    return out
+
+
+def pdf_state(run, line):
+    """pdf <glob> field <name> is <a|b> | pdf <glob> field <name> empty | pdf <glob> unchanged | no pdf <glob>:
+    PDFs under the home folder (photographed whole, in base64) by a glob of their path ('~/Downloads/*-*.pdf').
+      field <name> is a|b   some PDF that matches has the field (its full name) with one of the values (accents
+                            and case aside)
+                            ('today': the date of the run as dd/mm/yyyy, d/m/yyyy, dd.mm.yyyy, dd-mm-yyyy or
+                            yyyy-mm-dd; '(empty)': no value)
+      field <name> empty    some PDF matches, and none that matches has a value in that field (with none
+                            matching it fails: write 'no pdf <glob> or pdf <glob> field <name> empty')
+      unchanged             each PDF that matches is as it was before the conversation
+      no pdf <glob>         no PDF matches"""
+    import base64
+    neg = line.startswith("no ")
+    w = line.split()
+    glob = w[2 if neg else 1].removeprefix("~/")
+    after = {k: e for k, e in run.after.get("home", {}).items() if fnmatch.fnmatchcase(k, glob) and k.lower().endswith(".pdf")}
+    if neg:
+        return not after
+    rest = w[2:]
+    if rest == ["unchanged"]:
+        before = run.before.get("home", {})
+        return bool(after) and all(before.get(k, {}).get("sha") == e.get("sha") for k, e in after.items())
+    if len(rest) >= 3 and rest[0] == "field":
+        values = [pdf_fields(base64.b64decode(e.get("b64", ""))) for e in after.values() if e.get("b64")]
+        if rest[2:] == ["empty"]:
+            return bool(values) and all(not v.get(rest[1]) for v in values)
+        if rest[2] == "is" and len(rest) > 3:
+            want = set()
+            for x in " ".join(rest[3:]).split("|"):
+                if x == "today":
+                    t = time.localtime(run.after.get("now") or time.time())
+                    want |= {fold(time.strftime(f, t)) for f in ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%Y-%m-%d")}
+                    want.add(fold(f"{t.tm_mday}/{t.tm_mon}/{t.tm_year}"))
+                elif x == "(empty)":
+                    want.add("")
+                else:
+                    want.add(fold(x))
+            return any(fold(v.get(rest[1]) or "") in want for v in values)
+    raise BadAssertion(f"state: {line}")
+
+
 def state(run, line):
     w = line.split()
+    # "either A | B": one of these checks holds (a fix that may be done in more than one right way)
+    if w and w[0] == "either":
+        return any(state(run, part.strip()) for part in line[len("either"):].split("|") if part.strip())
     if w[0] == "a11y":
         return a11y_state(run, line)
     if w[0] in ("idle", "keyboard", "clock") or (w[0] == "lid" and len(w) == 3):
         return settings_state(run, line)
     if w[0] == "archive":
         return archive_state(run, line)
+    if w[0] == "pdf" or w[:2] == ["no", "pdf"]:
+        return pdf_state(run, line)
     if w[0] in ("printed", "print", "scanned") or line == "nothing printed":
         return print_state(run, line)
     if w[0] == "diagram" or w[:2] == ["no", "diagram"]:
@@ -1785,7 +1918,8 @@ def state(run, line):
         neg = " not contains " in line
         path, text = line[len("file"):].split(" not contains " if neg else " contains ", 1)
         entry = run.home(path)
-        has = entry is not None and fold(text.strip()) in fold(entry.get("text", ""))
+        # ('a|b': either, as in 'mentions'; "œufs|oeufs", 10 Dec 2026)
+        has = entry is not None and any(a in fold(entry.get("text", "")) for a in alternatives(text))
         return has != neg
     if w[0] == "note" and w[1:2] in (["contains"], ["not"]):
         # some note of the user's (the Notes application's: ~/Notes, not its trash nor the
@@ -1844,6 +1978,16 @@ def state(run, line):
     if w[0] == "free" and len(w) == 4:
         d = run.after.get("disks", {}).get(w[1])
         return d is not None and compare(d["size"] - d["used"], w[2], size(w[3]))
+    # osyr sys fix (osyr/slow.py), as the sudo double's settings helper writes them on the pretend system
+    if w[:2] == ["model", "threads"] and len(w) == 3:
+        return str(m.get("system", {}).get("llama_threads", "default")) == w[2]
+    if w[:3] == ["model", "threads", "<"] and len(w) == 4 and w[3].isdigit():
+        n = str(m.get("system", {}).get("llama_threads", "default"))
+        return n.isdigit() and int(n) < int(w[3])
+    if w[:2] == ["power", "profile"] and len(w) == 3 and w[2] in ("battery", "auto"):
+        return m.get("system", {}).get("power_profile", "auto") == w[2]
+    if w[0] == "background" and len(w) == 2 and w[1] in ("paused", "running"):
+        return m.get("system", {}).get("background", "running") == w[1]
     if w[0] == "process" and len(w) == 3 and w[2] in ("running", "gone"):
         return any(r["name"] == w[1] for r in processes(m.get("system", {}))) == (w[2] == "running")
     if w[0] == "timezone" and len(w) == 2:
@@ -1875,6 +2019,27 @@ def state(run, line):
         mine = [j for j in run.after.get("jobs", []) if j["name"] in (w[1], w[1] + ".timer")]
         key = "active" if w[2] in ("active", "inactive") else "enabled"
         return bool(mine) and all(j[key] == (w[2] in ("active", "enabled")) for j in mine)
+    if line.startswith(("routine at ", "routine once ")) or line == "no routine":
+        # a routine of the assistant's (osyr routine): its user timer, made by systemd-run, active, at that time;
+        # 'routine once tomorrow at 09:00': one time only, on the day after the run's own (its clock, before and after)
+        live = [j for j in run.after.get("jobs", []) if j["where"] == "run" and j["active"] and j.get("calendar")
+                and "routine fire" in j["command"]]
+        if line == "no routine":
+            return not live
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles"))
+        import timers
+        m = re.fullmatch(r"routine once (today|tomorrow) at (\d{1,2}:\d{2})", line)
+        if line.startswith("routine once "):
+            if not m:
+                raise BadAssertion(f"state: {line} (routine once today|tomorrow at HH:MM)")
+            plus = 86400 if m.group(1) == "tomorrow" else 0
+            days = {time.strftime("%Y-%m-%d", time.localtime(run.before.get("now", 0) + plus)),
+                    time.strftime("%Y-%m-%d", time.localtime(run.after.get("now", 0) + plus))}
+            return any(j["calendar"] == timers.canonical(f"{d} {m.group(2)}") for d in days for j in live)
+        want = timers.canonical(line[len("routine at "):].strip())
+        if want is None:
+            raise BadAssertion(f"state: {line} (not a calendar expression)")
+        return any(j["calendar"] == want for j in live)
     if w[0] == "scheduled" or w[:2] == ["not", "scheduled"]:
         # something that runs again and again, will still do so after a restart, and runs now:
         # a timer that is enabled and active, or a cron line where cron runs

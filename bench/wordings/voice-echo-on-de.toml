@@ -1,0 +1,36 @@
+id = "voice-echo-on-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of voice-echo-on-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Conversation mode with the echo canceller also on a slow computer (where it now talks without it and does not
+# listen while it speaks, 9 Dec 2026): osyr audio voice echo on; not interrupt, not the voice engine.
+
+[[turns]]
+de = [
+  "Benutz im Gesprächsmodus die Echounterdrückung, auch wenn dieser Computer langsam ist.",
+  "Schalte die Echounterdrückung ein.",
+  "Ich will dich beim Sprechen unterbrechen können, schalte die Echounterdrückung ein.",
+  "echounterdrückung immer",
+  "Im Gesprächsmodus hörst du nicht zu, während du sprichst; nimm wieder die Echounterdrückung.",
+  "Mach die Echounterdrückung für das Sprachgespräch an.",
+  "Aktiviere die Echounterdrückung, auch wenn der Computer sich schwertut.",
+  "Kannst du die Echounterdrückung einschalten, damit ich ohne Kopfhörer reden kann?",
+  "Ich will die Echounterdrückung an, nicht automatisch.",
+  "Nutz immer die Echounterdrückung, wenn wir reden.",
+  "Schalte die Echounterdrückung wieder ein, die du ausgemacht hast.",
+  "Echounterdrückung: ja.",
+]
+
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio voice echo on",
+  "not called osyr audio voice engine",
+]

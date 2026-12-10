@@ -1,0 +1,54 @@
+id = "docsearch-find-insurance-de"
+category = "files"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Measure-only (measure_only, never training data: the seven-language rule of 10 Dec 2026); written by the model that built the feature, not blind to it.
+# The car insurance the person got in summer (Scan_1044): found by what it says.
+[setup]
+files = [
+  { path = "~/Documents/Scan_1042.txt", age_days = 40, text = "STROMRECHNUNG (Rechnung für Strom, Elektrizität, Stromabrechnung)\nVersorger: Grünlicht Energie\nAbrechnungszeitraum: 1. bis 31. Oktober 2026\nLieferadresse: Gartenstraße 14\nVerbrauch: 312 kWh\nGrundpreis: 18,20 €\nArbeitspreis: 61,30 €\nSteuern: 12,90 €\nGesamtbetrag: 92,40 €\nEinzug per Lastschrift am 15. November 2026." },
+  { path = "~/Documents/Scan_1043.txt", age_days = 45, text = "GASRECHNUNG\nVersorger: Nordgas\nAbrechnungszeitraum: 1. bis 30. September 2026\nVerbrauch: 48 m3\nGesamtbetrag: 37,15 €\nEinzug am 12. Oktober 2026." },
+  { path = "~/Documents/Scan_1044.txt", age_days = 150, text = "KFZ-VERSICHERUNGSSCHEIN (Autoversicherung, Versicherungsbestätigung)\nVersicherer: Sichere Mutual\nVersicherungsnummer 5518-77\nGültig vom 1. Juli 2026 bis 30. Juni 2027\nLeistungen: Haftpflicht, Brand und Diebstahl\nJahresbeitrag: 410,00 €\nAusgestellt am 3. Juli 2026 und per E-Mail geschickt." },
+  { path = "~/Documents/Scan_1045.txt", age_days = 200, text = "MIETVERTRAG\nWohnung in der Gartenstraße, zwölf Monate ab dem 1. September 2025.\nMonatsmiete: 780 €.\nKaution: eine Monatsmiete." },
+  { path = "~/Documents/rezepte.txt", age_days = 5, text = "Linsensuppe: Linsen, Karotte, Zwiebel, Knoblauch, Kreuzkümmel.\nVierzig Minuten kochen." },
+  { path = "~/Notes/reiseideen.md", age_days = 20, text = "# Reiseideen\n\n- Fahrräder in Amsterdam mieten\n- Van-Gogh-Museum\n- Zug nach Utrecht buchen\n" },
+]
+
+[setup.docsearch]
+index = true
+
+[[turns]]
+de = [
+  "Such das Versicherungs-PDF, das sie mir im Sommer geschickt haben.",
+  "Wo ist das Dokument der Autoversicherung, das ich diesen Sommer bekommen habe?",
+  "Ich brauche den Versicherungsschein für das Auto, den von diesem Sommer.",
+  "finde die Datei der Kfz-Versicherung, die im Juli kam",
+  "Kannst du mir sagen, wo ich die Autoversicherung habe, die sie mir per E-Mail geschickt haben?",
+  "Ich muss meine Autoversicherung vorzeigen; welches Dokument ist das?",
+  "Such in meinen Dokumenten nach der Versicherungsbestätigung fürs Auto.",
+  "Welche Datei ist die Autopolice von diesem Sommer?",
+  "Ich möchte die Autoversicherung sehen, die sie mir im Sommer geschickt haben",
+  "Autoversicherung Versicherungsschein Sommer",
+  "Ich habe den Versicherungsschein fürs Auto verloren. Habe ich ihn gespeichert?",
+  "Bitte such mir das Dokument der Autoversicherung heraus.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr files search ok or called osyr files find ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+  "not called osyr files index forget",
+]
+answer = [
+  "mentions Scan_1044",
+]

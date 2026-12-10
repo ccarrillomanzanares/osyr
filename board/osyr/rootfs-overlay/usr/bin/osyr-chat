@@ -41,6 +41,7 @@ if __name__ == "__main__":
     procname.own("osyr-chat")
 from osyr import clipboard as clipboard_history  # noqa: E402  (the history of copies: only what is asked for)
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
+from osyr import yesno  # noqa: E402  (a yes or a no in the seven languages)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
@@ -321,17 +322,24 @@ TOOLS = [
             "ui display mode <name> <1920x1080> | ui display off|on <name> | ui screenshot\n"
             "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] | "
             "screen record stop|status\n"
+            "- meeting start [--call] | meeting stop|status|list | meeting show|delete [id] | meeting agenda [numbers]: "
+            "record a meeting or call (summary and action items come after)\n"
             "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"
-            "- sys selftest | sys thermal | sys power: battery\n"
+            "- sys selftest | sys thermal | sys power: battery | sys diagnose: why it is slow, hot or noisy; "
+            "then only the sys fix it proposes\n"
             "- ai status|list | ai usage: tokens used | ai advise: is this computer fast enough | ai models [provider] | ai local list (to change it, the user types "
             "/model) | ai use <provider|local> [--model <id>] (to add one, the user types /pair)\n"
             "- remind add <when> <text>: an alarm on its own"
             + (" (one before an appointment: the agenda's tools)" if APPS else "")
             + "; when = 10m, 18:30, 'tomorrow 9:00' | remind list | remind cancel <id>\n"
+            "- routine add <when> <request>: done by you at set times or once, reading (changes become drafts to "
+            "approve); when = 'daily 8:00', 'mon 9:00', 'weekdays 7:30', 'tomorrow 9:00' | routine list|last|run-now|"
+            "remove <id> | routine drafts|approve <draft>\n"
             "- call <name|number|sip:addr> (asks) | call answer|hangup|mute|hold|dtmf|status|history\n"
             "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
-            "- files find <words> [--in <folder>] [--content] | files list [folder] | "
+            "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
+            "content or meaning | files index [pause|resume|rebuild|forget] | files list [folder] | "
             "files read <path or name> [--from <n>]"
             + (" | files undo: back to the previous version of the last file you wrote" if WRITE else "")
             + " | files archive list|extract|create (zip)\n"
@@ -345,7 +353,8 @@ TOOLS = [
             "- memory list | memory forget <n|all> | memory chats [words] | memory chat <n>\n"
             "- print list|queue | print file <path, file or note title> | print cancel <job|all> | "
             "scan page | scan add <pdf> | scan read <file>\n"
-            "- translate text|page|file <path> --to <en|es|ca|fr|de|it|pt>: offline (text: the words in 'text')"),
+            "- translate text|page|file <path> --to <en|es|ca|fr|de|it|pt>: offline (text: the words in 'text')\n"
+            "- pdf form fields [file] | pdf form fill <file>: fill a PDF form (values as JSON in 'text')"),
         "parameters": {"type": "object", "properties": {
             "command": {"type": "string", "description": "e.g. 'net wifi scan'"},
             "text": {"type": "string", "description": "only for 'app type' (the text to type) and 'translate text' "
@@ -391,8 +400,8 @@ FILE_TOOL_DEFS = [] if not APPS else [
     {"type": "function", "function": {
         "name": "files_find", "description": (
             "Find the user's files (documents, PDFs, pictures) by words of their name, or inside text files "
-            "(content). For a file the user names or describes ('the file ...', 'the PDF of ...'): a file is "
-            "not a note, use this, not the applications' tools."),
+            "(content); with no name matching, by what documents say. For a file the user names or describes "
+            "('the file ...', 'the PDF of ...'): a file is not a note, use this, not the applications' tools."),
         "parameters": {"type": "object", "required": ["words"], "properties": {
             "words": {"type": "string", "description": "e.g. 'tax 2025'"},
             "in": {"type": "string", "description": "a folder, e.g. '~/Documents' (default ~)"},
@@ -496,9 +505,9 @@ def look_possible(sess=None):
 # Queries the agent can run without asking (they change nothing)
 READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
-             ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
-             ("sys", "thermal"), ("sys", "time", "zones"),
-             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("version",), ("files",), ("disk", "list"),
+             ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("meeting", "stop"), ("meeting", "status"), ("meeting", "list"), ("meeting", "show"), ("meeting", "pause"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
+             ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
+             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("doc",), ("version",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
@@ -510,6 +519,8 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              # translating a text or the page only reads (a model it needs is asked about apart, with its size);
              # 'translate file' writes a new file, so it asks
              ("translate", "text"), ("translate", "page"), ("translate", "list"),
+             # a form's boxes only read (osyr-chat asks before they go to a remote provider, as for files read)
+             ("pdf", "form", "fields"),
              # the vault: sites and user names only, and whether it is open (never a password)
              ("passwords", "list"), ("passwords", "status"), ("passwords", "lock")]
 # Not asked with the usual "Run ...?" (8 Dec 2026): 'print file' asks its own question, with the printer,
@@ -517,7 +528,16 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
 # adds a new file in ~/Documents, or a page to a PDF it made itself (the "modify" level of the agent's
 # applications); 'scan read' only reads, and asks below when the page would go to a remote provider.
 SCAN_ALLOW_ENV = "OSYR_SCAN_READ_TO"   # (osyr.scan.ALLOW_ENV: a remote provider the person allowed for one scan read)
-UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read")]
+# 'pdf form fill' asks its own question too: every value it will write and the new file's name (CONFIRM_REQUIRED,
+# never an "always": each form and each value is different); it never writes over a file.
+# 'sys fix' asks its own question in the person's language, naming the program, service or setting
+# (CONFIRM_REQUIRED, never an "always": osyr/slow.py)
+# 'routine add', 'remove' and 'approve' ask their own question too (CONFIRM_REQUIRED): when, in plain words, and what
+UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
+           ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"),
+           # a meeting: recording, the summary with a remote provider, the agenda and deleting each ask their own
+           # question (CONFIRM_REQUIRED, with what they do: a call names the other people and the law; never "always")
+           ("meeting", "start"), ("meeting", "process"), ("meeting", "agenda"), ("meeting", "delete")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
@@ -1128,6 +1148,12 @@ class Session(agent.Session):
 
 # --- Tools ----------------------------------------------------------------------------
 
+# A yes and a no in OSYR's seven languages (10 Dec 2026: "oui", "ja", "sì" and "sim" were taken as a no with
+# words for the model): osyr/yesno.py, the same for every question of OSYR
+YES = yesno.YES
+NO = ("",) + yesno.NO
+
+
 def ask_yes(question):
     with confirm_aloud(question):
         return _ask_yes(question)
@@ -1140,7 +1166,7 @@ def _ask_yes(question):
 
 def __ask_yes(question):
     try:
-        return input(f"{screen(question)} [y/N] ").strip().lower() in ("y", "yes", "s", "si", "sí")
+        return input(f"{screen(question)} [y/N] ").strip().lower() in YES
     except (EOFError, KeyboardInterrupt):
         print()
         return False
@@ -1169,12 +1195,12 @@ def __ask(question, always=None):
         print()
         return "no", ""
     low = reply.lower()
-    if low in ("y", "yes", "s", "si", "sí"):
+    if low in YES:
         return "yes", ""
-    if always and low in ("a", "always", "siempre"):
+    if always and yesno.always(low):
         oshell.add(always)
         return "always", ""
-    return "no", "" if low in ("", "n", "no") else reply
+    return "no", "" if low in NO else reply
 
 
 declined = rules.declined
@@ -1304,7 +1330,8 @@ words_of = rules.words_of
 
 # Commands that are asked every time: what each one does is too different from the last for one
 # "always" to cover (another provider, another program installed, another version, another disk)
-NO_ALWAYS = (("files", "archive", "extract"), ("files", "archive", "create"), ("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
+NO_ALWAYS = (("files", "archive", "extract"), ("files", "archive", "create"), ("files", "index", "rebuild"),
+             ("files", "index", "forget"), ("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
              ("print",), ("backup", "restore"), ("passwords",))   # (printing spends paper and ink: each job is asked)
 # The vault's commands the assistant may run (docs/PASSWORDS-PLAN.md): list, generate (straight into the vault),
 # start a fill (the person confirms with a key in the vault's window), lock, status, and delete (asked). Every other
@@ -1336,6 +1363,10 @@ def always_key(args):
         else:
             out.append(w)
     return " ".join(out)
+
+
+# The meeting commands whose result carries text the model wrote from a meeting (outside content, 1.2)
+MEETING_READS = ("show", "list", "status", "process", "agenda", "delete")
 
 
 def scan_read_refused(args, sess):
@@ -1402,6 +1433,10 @@ def call_asks_itself(args):
 def is_read_only(args):
     words = [a for a in args if not a.startswith("-")]
     if words[:2] == ["files", "undo"] or words[:3] in (["files", "archive", "extract"], ["files", "archive", "create"]):
+        return False
+    # The index of the documents: its status and folders only read; pausing, resuming, rebuilding, forgetting,
+    # adding or removing a folder and a run are asked
+    if words[:2] == ["files", "index"] and words[2:] not in ([], ["status"], ["folders"]):
         return False
     if [a for a in args if a != "--json"][:1] == ["call"]:
         return call_action(args)[0] in CALL_NO_QUESTION
@@ -1593,6 +1628,11 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "The user adds the account themselves in a terminal (Super+Return): osyr call account add "
                         "<name> --server <sip server> --user <user>; it asks for the password there. Never ask "
                         "for the password in the chat."}
+    if [a for a in args if not a.startswith("-")][:2] == ["meeting", "toggle"]:
+        # The key's own command (Super+Alt+M): it records without the question, so only the person's key runs it
+        print(f"{DIM}[not run: osyr meeting toggle is the user's key]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Use 'osyr meeting start' (it asks the user first) or 'osyr meeting stop'."}
     if [a for a in args if not a.startswith("-")][:1] == ["sync"]:
         # Sync between the person's devices (who is in, the keys) is theirs alone, in a terminal
         print(f"{DIM}[not run: osyr sync is the user's own command]{RESET}")
@@ -1635,11 +1675,23 @@ def _run_osyr_args(args, sess=None, text=None):
     sharing = [a for a in args if not a.startswith("-")][:1] == ["share"]
     if text and [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["translate", "text"]):  # the text travels apart from the command: quotes and newlines stay as they are
         args = args + ["--text=" + str(text)]
+    elif text and words_of(args)[:3] == ["pdf", "form", "fill"] and not any(a.startswith("--values") for a in args):
+        args = args + ["--values=" + str(text)]   # (the form's values, JSON, as they are)
     if (parsed and sess and getattr(sess, "tainted", False)
             and (parsed.space, getattr(parsed, "action", None)) in (("memory", "add"), ("remind", "add"))):
         refusal = kept_for_later(parsed, text, sess)
         if refusal:
             return refusal
+    # A routine runs the assistant again and again on its own: it is set up or removed only from the person's own
+    # message, never in a turn that read outside content (a mail, a page, a note could ask for one). In a turn heard by
+    # the microphone (talk mode) the command's own question, with the schedule and the request, is the safeguard
+    if (parsed and sess is not None and getattr(sess, "tainted", False) and not AGENT.heard
+            and (parsed.space, getattr(parsed, "action", None)) in (("routine", "add"), ("routine", "remove"),
+                                                                    ("routine", "approve"))):
+        print(f"{DIM}[not run: a routine is set up, removed or approved only from your own message]{RESET}")
+        return {"ok": False, "code": "ROUTINE_NOT_FROM_OUTSIDE", "data": {},
+                "hint": "Not done: this turn read text from outside (a mail, a page, a note), and routines are set up, "
+                        "removed or their drafts approved only from the user's own message. Tell the user; if they want it, they ask again."}
     # The vault's list (sites and user names) passes when the person asked; in a turn that read outside content
     # (a mail, a page) it asks: what is listed could be the next thing sent
     vault_list_tainted = (words[:2] == ["passwords", "list"] and sess is not None
@@ -1683,7 +1735,9 @@ def _run_osyr_args(args, sess=None, text=None):
     # gets the box's own time limit, and its progress is shown
     from osyr import box as obox
     long_box = words[:1] == ["box"] or (words[:2] == ["app", "run"] and obox.remake_due())
-    timeout = 3600 if long_box else 1800 if slow else 180
+    # (a routine run waited for: its own limit, 15 minutes, and its wait for another run; it ends with this wait)
+    waits_run = words[:2] == ["routine", "run-now"] and "--wait" in args
+    timeout = 3600 if long_box or waits_run else 1800 if slow else 180
     confirmed = False
     secret, tries = None, 0   # an archive's password: typed by the person here, given to the command on stdin
     for _ in range(6):
@@ -1737,6 +1791,20 @@ def _run_osyr_args(args, sess=None, text=None):
                 and not ask_yes(f'Send the content of {res["data"].get("path")} to {sess.provider["name"]}?')):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": "The user did not allow sending this file."}
+        # A form's labels and options were written by whoever made the PDF (often a download): outside content
+        # (1.2), marked as such, and the turn is tainted (osyr's commands then follow the rules of F.5)
+        # ('fill' too: its question, its failures and its result name the form's boxes by their labels)
+        if words[:3] in (["pdf", "form", "fields"], ["pdf", "form", "fill"]) and isinstance(res.get("data"), dict) \
+                and res["data"] and res.get("code") not in ("USAGE", "USER_DECLINED", "CONFIRM_FAILED"):
+            res["note"] = OUTSIDE_NOTE
+            if sess is not None:
+                sess.tainted = True
+        # A form's boxes may hold the person's data already (a form filled before): asked as for files read
+        if (sess and not sess.provider["local"] and words[:3] == ["pdf", "form", "fields"] and res.get("ok")
+                and not ask_yes(f'Send the boxes of the form {res["data"].get("file")} (and what is already written in '
+                                f'them) to {sess.provider["name"]}?')):
+            return {"ok": False, "code": "USER_DECLINED", "data": {},
+                    "hint": "The user did not allow sending this form. Do not try again; tell them it was not sent."}
         if (res.get("code") in ("ARCHIVE_PASSWORD_REQUIRED", "ARCHIVE_WRONG_PASSWORD") and words[:3] in (
                 ["files", "archive", "extract"], ["files", "archive", "test"]) and tries < 3 and interactive()):
             # The password is the person's: asked here, without echo, handed to the command on stdin; the
@@ -1749,6 +1817,14 @@ def _run_osyr_args(args, sess=None, text=None):
             if "--password-stdin" not in args:
                 args = args + ["--password-stdin"]
             continue
+        # The diagnosis quotes the journal and the programs' own names and command lines: outside content (1.2)
+        if sess is not None and rules.osyr_outside(words):
+            sess.from_app = rules.osyr_outside(words)
+        # What a routine run wrote (its answer, the drafts it prepared) comes from its tools' news, mail and pages:
+        # outside content too, so that a later 'routine add', 'remind add' or 'memory add' in the turn is asked for
+        if res.get("ok") and sess is not None and (words[:2] in (["routine", "last"], ["routine", "drafts"])
+                                                   or waits_run):
+            sess.from_app = ("browser", "read")
         # A translated page is what the page says: outside content (1.2), and the same question as the
         # browser's own read before it goes to a remote provider
         if words[:2] == ["translate", "page"] and res.get("ok"):
@@ -1759,6 +1835,11 @@ def _run_osyr_args(args, sess=None, text=None):
                     and not ask_yes(f'Send the translation of the page to {sess.provider["name"]}?')):
                 return {"ok": False, "code": "USER_DECLINED", "data": {},
                         "hint": "The user did not allow sending the page."}
+        # A meeting's notes are what other people said (outside content, 1.2): tainting, and for a remote
+        # provider only after the person's yes, as an application's data (F.6)
+        # (every meeting command that hands back what the model wrote from the meeting: titles, tasks, the summary)
+        if words[:1] == ["meeting"] and words[1:2] and words[1] in MEETING_READS and sess is not None:
+            sess.from_app = ("meetings", words[1])
         if res.get("code") == "CONFIRM_REQUIRED" and res.get("confirm"):
             if confirmed:  # one confirmation per command: the extra rounds are for an archive's password
                 break

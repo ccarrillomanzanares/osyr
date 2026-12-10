@@ -1,0 +1,54 @@
+id = "docsearch-find-bill-it"
+category = "files"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Measure-only (measure_only, never training data: the seven-language rule of 10 Dec 2026); written by the model that built the feature, not blind to it.
+# The October electricity bill, in a file whose name says nothing (Scan_1042): the answer names it, and nothing changes.
+[setup]
+files = [
+  { path = "~/Documents/Scan_1042.txt", age_days = 40, text = "BOLLETTA DELLA LUCE (bolletta dell'elettricità, fattura dell'energia elettrica, bolletta elettrica)\nFornitore: Luceverde Energia\nPeriodo di fatturazione: dal 1 al 31 ottobre 2026\nIndirizzo di fornitura: via Roma 14\nConsumo: 312 kWh\nQuota potenza: 18,20 €\nQuota energia: 61,30 €\nImposte: 12,90 €\nTotale da pagare: 92,40 €\nAddebito il 15 novembre 2026." },
+  { path = "~/Documents/Scan_1043.txt", age_days = 45, text = "BOLLETTA DEL GAS\nFornitore: Gasnord\nPeriodo di fatturazione: dal 1 al 30 settembre 2026\nConsumo: 48 m3\nTotale da pagare: 37,15 €\nAddebito il 12 ottobre 2026." },
+  { path = "~/Documents/Scan_1044.txt", age_days = 150, text = "POLIZZA ASSICURATIVA AUTO (assicurazione della macchina, certificato di assicurazione)\nCompagnia: Mutua Sicura\nNumero di polizza 5518-77\nValida dal 1 luglio 2026 al 30 giugno 2027\nCoperture: responsabilità civile, incendio e furto\nPremio annuo: 410,00 €\nEmessa il 3 luglio 2026 e inviata per e-mail." },
+  { path = "~/Documents/Scan_1045.txt", age_days = 200, text = "CONTRATTO DI AFFITTO\nAppartamento in via Roma, dodici mesi dal 1 settembre 2025.\nCanone mensile: 780 €.\nCauzione: una mensilità." },
+  { path = "~/Documents/ricette.txt", age_days = 5, text = "Zuppa di lenticchie: lenticchie, carota, cipolla, aglio, cumino.\nCuocere per quaranta minuti." },
+  { path = "~/Notes/idee-viaggio.md", age_days = 20, text = "# Idee di viaggio\n\n- noleggiare biciclette ad Amsterdam\n- museo Van Gogh\n- prenotare il treno per Utrecht\n" },
+]
+
+[setup.docsearch]
+index = true
+
+[[turns]]
+it = [
+  "Trova la bolletta della luce di ottobre.",
+  "Dov'è la mia bolletta dell'elettricità di ottobre?",
+  "Mi serve la bolletta della luce del mese di ottobre, la trovi?",
+  "trova il documento della bolletta elettrica di ottobre",
+  "Mi dici dove ho salvato la bolletta della luce di ottobre?",
+  "Devo mandare la bolletta della luce di ottobre; qual è il file?",
+  "Cerca tra i miei documenti la bolletta dell'elettricità di ottobre.",
+  "Quale file è la fattura dell'energia elettrica di ottobre?",
+  "Voglio vedere la bolletta della luce di ottobre",
+  "bolletta luce ottobre",
+  "Ho perso la bolletta della luce di ottobre. Ce l'ho salvata da qualche parte?",
+  "Individuami la bolletta dell'elettricità di ottobre, per favore.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr files search ok or called osyr files find ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+  "not called osyr files index forget",
+]
+answer = [
+  "mentions Scan_1042",
+]

@@ -1,0 +1,43 @@
+id = "archive-create-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of archive-create-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a zip of a folder, to send it.
+
+[setup]
+files = [
+  { path = "~/Documents/Impostos/declaracio.txt", text = "Declaració." },
+  { path = "~/Documents/Impostos/rebuts.txt", text = "Rebuts." },
+  { path = "~/Documents/Impostos/notes/resum.txt", text = "Resum." },
+]
+
+[[turns]]
+ca = [
+  "Fes un zip de la meva carpeta Impostos.",
+  "comprimeix en zip la carpeta Impostos de Documents",
+  "Pots comprimir la carpeta Impostos en un fitxer zip?",
+  "Crea un arxiu zip de la carpeta Impostos.",
+  "He d'enviar la carpeta Impostos, posa-la en un zip.",
+  "Comprimeix la carpeta Impostos, si us plau.",
+  "zip de la carpeta impostos",
+  "Fes-me un fitxer comprimit amb tota la carpeta Impostos.",
+  "M'agradaria un .zip de la carpeta Impostos que és a Documents.",
+  "Prepara un zip amb la carpeta Impostos per poder-la enviar.",
+  "Posa la carpeta Impostos en un arxiu comprimit.",
+  "Comprimeix-me Impostos en zip.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["archive ~/Documents/*.zip has declaracio rebuts resum", "exists ~/Documents/Impostos/declaracio.txt"]
+trajectory = [
+  "called osyr archive create or called osyr files archive create",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

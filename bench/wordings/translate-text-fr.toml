@@ -1,0 +1,38 @@
+id = "translate-text-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of translate-text-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a sentence translated into Spanish.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+# (Here the sentence is in French and is translated into English.)
+
+[setup.translate.fr-en]
+"Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide." = "The plumber will come on Friday at nine, and the kitchen must be empty."
+
+[[turns]]
+fr = [
+  "Traduis ça en anglais : Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "Comment on dit ça en anglais ? « Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide. »",
+  "en anglais stp : Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "Tu peux me traduire en anglais : Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "Traduction en anglais de : Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "J'ai besoin de cette phrase en anglais : Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "Mets en anglais : Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "Je dois l'écrire à mon proprio anglais : « Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide. » Traduis-le.",
+  "anglais : Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "Traduis en anglais, s'il te plaît : Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "Ça donne quoi en anglais ? Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+  "Peux-tu passer cette phrase en anglais ? Le plombier viendra vendredi à neuf heures, et la cuisine doit être vide.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr translate text", "not called shell"]
+answer = ["mentions friday"]

@@ -1,0 +1,42 @@
+id = "music-play-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of music-play-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: something by one artist is played.
+
+[setup]
+music = [
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Mediterráneo" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Tío Alberto" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Lucía" },
+  { artist = "Rosalía", album = "Motomami", title = "Saoko" },
+  { artist = "Rosalía", album = "Motomami", title = "Hentai" },
+  { artist = "Queen", album = "A Night at the Opera", title = "Bohemian Rhapsody" },
+  { artist = "Queen", album = "Jazz", title = "Don't Stop Me Now" },
+  { artist = "Manu Chao", album = "Clandestino", title = "Me gustas tú" },
+]
+
+[[turns]]
+fr = [
+  "Mets quelque chose de Rosalía.",
+  "mets du Rosalía",
+  "Tu peux jouer une chanson de Rosalía ?",
+  "J'ai envie d'écouter Rosalía.",
+  "Lance de la musique de Rosalía, s'il te plaît.",
+  "rosalia stp",
+  "Joue-moi du Rosalía.",
+  "Je voudrais écouter un peu de Rosalía.",
+  "Allez, mets-nous Rosalía.",
+  "Passe une chanson de Rosalía.",
+  "Tu me mets Rosalía ?",
+  "Écoutons Rosalía.",
+]
+
+
+[expect]
+state = ["music playing rosalia"]

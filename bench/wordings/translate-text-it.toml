@@ -1,0 +1,38 @@
+id = "translate-text-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of translate-text-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a sentence translated into Spanish.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+# (Here the sentence is in Italian and is translated into English.)
+
+[setup.translate.it-en]
+"L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota." = "The plumber will come on Friday at nine, and the kitchen must be empty."
+
+[[turns]]
+it = [
+  "Traduci in inglese: L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Come si dice in inglese? «L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.»",
+  "in inglese per favore: L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Mi traduci in inglese: L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Traduzione in inglese di: L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Mi serve questa frase in inglese: L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Metti in inglese: L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Devo scriverlo al mio padrone di casa inglese: «L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.» Traducilo.",
+  "inglese: L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Traduci in inglese, per favore: L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Come viene in inglese? L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+  "Puoi rendere questa frase in inglese? L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr translate text", "not called shell"]
+answer = ["mentions friday"]

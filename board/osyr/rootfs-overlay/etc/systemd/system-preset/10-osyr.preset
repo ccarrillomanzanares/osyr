@@ -28,6 +28,8 @@ enable osyr-diskwatch.service
 
 # Vision (/look): the socket starts the model with the projector only when used
 enable osyr-llama-vision-proxy.socket
+# Document search (osyr files search): the embedding model, started the same way when used
+enable osyr-embed-proxy.socket
 
 # Sound: PipeWire and WirePlumber run as user services of osyr
 # (post-build.sh). The system ones opened the card first and the user one was

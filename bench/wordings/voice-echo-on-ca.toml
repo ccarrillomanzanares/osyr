@@ -1,0 +1,36 @@
+id = "voice-echo-on-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of voice-echo-on-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Conversation mode with the echo canceller also on a slow computer (where it now talks without it and does not
+# listen while it speaks, 9 Dec 2026): osyr audio voice echo on; not interrupt, not the voice engine.
+
+[[turns]]
+ca = [
+  "Fes servir la cancel·lació d'eco en el mode conversa encara que aquest ordinador sigui lent.",
+  "Activa la cancel·lació d'eco.",
+  "Vull poder interrompre't parlant, activa la cancel·lació d'eco.",
+  "cancel·lació d'eco sempre",
+  "En el mode conversa no escoltes mentre parles; torna a posar la cancel·lació d'eco.",
+  "Engega el cancel·lador d'eco per a la conversa per veu.",
+  "Activa la cancel·lació d'eco encara que l'ordinador vagi just.",
+  "Pots activar la cancel·lació d'eco perquè pugui parlar sense auriculars?",
+  "Vull la cancel·lació d'eco activada, no en automàtic.",
+  "Fes servir sempre el cancel·lador d'eco quan parlem.",
+  "Torna a posar la cancel·lació d'eco que has desactivat.",
+  "Cancel·lació d'eco: sí.",
+]
+
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio voice echo on",
+  "not called osyr audio voice engine",
+]

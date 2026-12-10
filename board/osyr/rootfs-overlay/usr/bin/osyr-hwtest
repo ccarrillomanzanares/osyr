@@ -28,6 +28,14 @@ import threading
 import time
 import urllib.request
 
+# A yes and a no in the seven languages (osyr/yesno.py; this script also runs where OSYR's library is not)
+try:
+    sys.path.insert(0, "/usr/lib/osyr")
+    from osyr.yesno import NO, YES  # noqa: E402
+except ImportError:
+    YES = ("y", "yes", "s", "si", "sí", "sì", "o", "oui", "j", "ja", "sim")
+    NO = ("n", "no", "non", "nein", "não", "nao")
+
 sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
@@ -68,11 +76,11 @@ def ask(question):
             a = input(f"      {question} [y/n, Enter to skip] ").strip().lower()
         except EOFError:
             return None
-        if a in ("y", "yes", "s", "si", "sí", "n", "no", ""):
+        if a in YES + NO + ("",):
             break
-    if a in ("y", "yes", "s", "si", "sí"):  # s, si, sí: Spanish yes
+    if a in YES:
         return True
-    if a in ("n", "no"):
+    if a in NO:
         return False
     return None  # Enter: skip
 
@@ -786,7 +794,7 @@ def main():
             go = input("Send the result for support with osyr-diag now? [Y/n] ").strip().lower()
         except EOFError:
             go = "n"
-        if go in ("", "y", "yes", "s", "si", "sí"):
+        if go in ("",) + YES:
             return subprocess.run(["osyr-diag", "--no-screenshots", "--quick"]).returncode
     return 1 if counts["fail"] else 0
 

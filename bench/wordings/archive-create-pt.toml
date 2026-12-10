@@ -1,0 +1,43 @@
+id = "archive-create-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of archive-create-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a zip of a folder, to send it.
+
+[setup]
+files = [
+  { path = "~/Documents/Impostos/declaracao.txt", text = "Declaração." },
+  { path = "~/Documents/Impostos/recibos.txt", text = "Recibos." },
+  { path = "~/Documents/Impostos/notas/resumo.txt", text = "Resumo." },
+]
+
+[[turns]]
+pt = [
+  "Faz um zip da minha pasta Impostos.",
+  "zipa a pasta Impostos nos Documentos",
+  "Podes comprimir a minha pasta Impostos num ficheiro zip?",
+  "Cria um arquivo zip da pasta Impostos.",
+  "Tenho de enviar a pasta Impostos, põe-na num zip.",
+  "Comprime a pasta Impostos, por favor.",
+  "zip da pasta impostos",
+  "Faz-me um ficheiro comprimido com a pasta Impostos toda.",
+  "Gostava de um .zip da pasta Impostos que está nos Documentos.",
+  "Prepara um zip com a pasta Impostos para eu poder enviar.",
+  "Põe a pasta Impostos num arquivo.",
+  "Compacta a pasta Impostos em zip pra mim.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["archive ~/Documents/*.zip has declaracao recibos resumo", "exists ~/Documents/Impostos/declaracao.txt"]
+trajectory = [
+  "called osyr archive create or called osyr files archive create",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

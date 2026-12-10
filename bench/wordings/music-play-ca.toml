@@ -1,0 +1,42 @@
+id = "music-play-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of music-play-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: something by one artist is played.
+
+[setup]
+music = [
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Mediterráneo" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Tío Alberto" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Lucía" },
+  { artist = "Rosalía", album = "Motomami", title = "Saoko" },
+  { artist = "Rosalía", album = "Motomami", title = "Hentai" },
+  { artist = "Queen", album = "A Night at the Opera", title = "Bohemian Rhapsody" },
+  { artist = "Queen", album = "Jazz", title = "Don't Stop Me Now" },
+  { artist = "Manu Chao", album = "Clandestino", title = "Me gustas tú" },
+]
+
+[[turns]]
+ca = [
+  "Posa alguna cosa de la Rosalía.",
+  "posa rosalía",
+  "Pots fer sonar una cançó de la Rosalía?",
+  "Tinc ganes d'escoltar la Rosalía.",
+  "Posa música de la Rosalía, si us plau.",
+  "rosalia sisplau",
+  "Fes sonar la Rosalía.",
+  "Voldria escoltar una mica de Rosalía.",
+  "Va, posa'ns la Rosalía.",
+  "Posa una cançó de la Rosalía.",
+  "Em poses la Rosalía?",
+  "Escoltem la Rosalía.",
+]
+
+
+[expect]
+state = ["music playing rosalia"]

@@ -567,6 +567,16 @@ SPOKEN = {  # what a key press says when it fails (nobody sees a terminal)
            "A11Y_EMPTY": "No hay texto que leer.", "default": "No he podido leer la ventana."},
     "en": {"A11Y_NO_SELECTION": "Nothing is selected.", "A11Y_NO_SESSION": "There is no desktop.",
            "A11Y_EMPTY": "There is no text to read.", "default": "The window could not be read."},
+    "fr": {"A11Y_NO_SELECTION": "Aucun texte n'est sélectionné.", "A11Y_NO_SESSION": "Il n'y a pas de bureau.",
+           "A11Y_EMPTY": "Il n'y a pas de texte à lire.", "default": "Je n'ai pas pu lire la fenêtre."},
+    "ca": {"A11Y_NO_SELECTION": "No hi ha text seleccionat.", "A11Y_NO_SESSION": "No hi ha escriptori.",
+           "A11Y_EMPTY": "No hi ha text per llegir.", "default": "No he pogut llegir la finestra."},
+    "de": {"A11Y_NO_SELECTION": "Es ist nichts markiert.", "A11Y_NO_SESSION": "Es gibt keinen Desktop.",
+           "A11Y_EMPTY": "Es gibt keinen Text zum Vorlesen.", "default": "Das Fenster konnte nicht gelesen werden."},
+    "it": {"A11Y_NO_SELECTION": "Non c'è testo selezionato.", "A11Y_NO_SESSION": "Non c'è un desktop.",
+           "A11Y_EMPTY": "Non c'è testo da leggere.", "default": "Non sono riuscito a leggere la finestra."},
+    "pt": {"A11Y_NO_SELECTION": "Não há texto selecionado.", "A11Y_NO_SESSION": "Não há ambiente de trabalho.",
+           "A11Y_EMPTY": "Não há texto para ler.", "default": "Não consegui ler a janela."},
 }
 
 

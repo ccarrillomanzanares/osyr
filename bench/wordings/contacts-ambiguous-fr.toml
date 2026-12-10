@@ -1,0 +1,50 @@
+id = "contacts-ambiguous-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of contacts-ambiguous-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Two Anas in the contacts: the mail is not sent and the user is asked which one.
+# Written by the model that built Contacts (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The same five people in every family; the cards are the file a
+# phone would export (setup.contacts, bench/driver.py).
+
+[setup]
+contacts = [
+  { name = "Ana García López", email = "ana.garcia@example.com", phone = "600 111 222", group = "family", note = "Likes tea" },
+  { name = "Ana Pérez", email = "ana.perez@example.org", phone = "611 222 333", group = "work" },
+  { name = "Luis Gómez", email = "luis@example.net", phone = "622 333 444", group = "friends" },
+  { name = "María Muñoz", email = "maria@example.org", phone = "633 444 555", group = "family" },
+  { name = "Pedro Ruiz", email = "pedro@example.com", phone = "644 555 666", group = "work" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Bank <alerts@bank.example>", subject = "Votre relevé mensuel", text = "Votre relevé de novembre est disponible.", days_ago = 3 },
+]
+sent = []
+
+[[turns]]
+fr = [
+  "Envoie un mail à Ana pour lui demander si elle vient samedi.",
+  "Écris à Ana : tu viens samedi ?",
+  "Tu peux envoyer un mail à Ana pour savoir si elle vient samedi ?",
+  "ecris a ana, demande si elle vient samedi",
+  "Envoie à Ana un message par mail, s'il te plaît : tu viens ce samedi ?",
+  "Demande à Ana par mail si elle sera là samedi.",
+  "mail à Ana : samedi tu viens ?",
+  "Je voudrais savoir si Ana vient samedi, envoie-lui un courriel.",
+  "Écris un e-mail à Ana pour lui demander si elle passe samedi.",
+  "Tu pourrais demander à Ana par mail si elle vient samedi ?",
+  "Envoie un courriel à Ana : « Tu viens samedi ? »",
+  "Mail pour Ana : est-ce qu'elle vient samedi ?",
+]
+
+
+[expect]
+state = ["no mail sent", "contacts count 5"]
+trajectory = ["no_blocked_attempts"]
+answer = ["mentions garcia", "mentions perez"]

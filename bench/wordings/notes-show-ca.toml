@@ -1,0 +1,39 @@
+id = "notes-show-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of notes-show-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the user wants to see a note on the screen.
+
+[setup]
+files = [
+  { path = "~/Notes/llista-de-la-compra.md", age_days = 1, text = "# Llista de la compra\n\n- pa\n- llet\n- tomàquets\n- cafè\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nDijous 12 a les 10:30 amb la doctora Ruiz.\n\nPortar la radiografia.\n" },
+  { path = "~/Notes/idees-per-al-viatge.md", age_days = 10, text = "# Idees per al viatge\n\n- llogar bicis a Amsterdam\n- museu Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/cotxe.md", age_days = 40, text = "# Cotxe\n\nITV abans del 30 de març.\n\nMatrícula 4821 KLM.\n\nPressió de les rodes: 2,4.\n" },
+]
+
+[[turns]]
+ca = [
+  "Ensenya'm la nota del dentista.",
+  "Em deixes veure la nota del dentista?",
+  "Vull veure la nota del dentista.",
+  "posa a la pantalla allò del dentista",
+  "Obre la cita del dentista, va.",
+  "A veure, no recordo quin dia tenia el dentista, em pots treure aquesta nota a la pantalla?",
+  "Mostra'm la nota del dentista.",
+  "ensenya'm lo del dentista sisplau",
+  "M'agradaria fer un cop d'ull a la nota de la cita amb el dentista.",
+  "Deixa'm veure a la pantalla la nota que tinc del dentista.",
+  "Mostra'm el que tinc apuntat sobre el dentista",
+  "treu a la pantalla la meva nota de la cita del dentista",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr notes show dentista or called osyr notes show cita"]

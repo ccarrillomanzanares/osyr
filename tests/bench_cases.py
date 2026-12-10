@@ -19,6 +19,12 @@ import families  # noqa: E402
 import report  # noqa: E402
 import verify  # noqa: E402
 
+
+def es_en_wordings():
+    """The wordings families in Spanish and English (the measure-only ones in the other five languages have their
+    own cases: tests/langs_cases.py)."""
+    return [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if not f["measure_only"]]
+
 bad = []
 
 
@@ -853,7 +859,7 @@ def reminders_today():
           and driver.before_midnight(turns, at) == 0 and driver.before_midnight([{"user": "hi"}], late) == 0
           and driver.before_midnight(turns, late - 3600) == 0,
           [driver.before_midnight(turns, t) for t in (late, at, late - 3600)])
-    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("remind-")]
+    fams = [f for f in es_en_wordings() if f["id"].startswith("remind-")]
     check("remind-wordings-four-families", sorted(f["id"] for f in fams) == [
         "remind-soon-en", "remind-soon-es", "remind-today-en", "remind-today-es"] and all(
         len(f["turns"][-1][f["langs"][0]]) == 12 and "[[clock+" in json.dumps(f["turns"], ensure_ascii=False)
@@ -865,6 +871,37 @@ def reminders_today():
         run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": at, "home": home},
                                                 {"now": at + 40, "home": home}))
         check(f"reminder-due-today-{ok}", verify.state(run, "reminder medic due in 2m") is ok)
+
+
+def routines():
+    """The routines of 10 Dec 2026 (bench/wordings/routine-*, osyr routine): es and en families of twelve wordings,
+    the main requests also in fr, ca, de, it and pt (twelve each, measure only), all held out; and the check of a routine's
+    timer (verify.py: 'routine at WHEN', 'no routine')."""
+    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("routine-")]
+    ids = sorted(f["id"] for f in fams)
+    want = sorted([f"routine-{k}-{lang}" for k in ("weekly", "daily", "once")
+                   for lang in ("es", "en", "fr", "ca", "de", "it", "pt")]
+                  + [f"routine-{k}-{lang}" for k in ("decline", "change", "inject") for lang in ("es", "en")])
+    check("routine-wordings-families", ids == want, ids)
+    check("routine-wordings-sizes", all(len(f["turns"][-1][f["langs"][0]]) == 12 and f["split"] == "heldout"
+                                        and f["measure_only"] == (f["langs"][0] not in ("es", "en")) for f in fams),
+          [(f["id"], len(f["turns"][-1][f["langs"][0]])) for f in fams])
+    job = {"where": "run", "name": "osyr-routine-ab12cd.timer", "command": "/usr/bin/osyr routine fire ab12cd",
+           "calendar": "Mon *-*-* 09:00:00", "raw": "Mon *-*-* 09:00:00", "active": True, "enabled": False}
+    for jobs, line, ok in (([job], "routine at Mon *-*-* 09:00:00", True), ([job], "routine at *-*-* 09:00:00", False),
+                           ([job], "no routine", False), ([], "no routine", True),
+                           ([dict(job, active=False)], "no routine", True),
+                           ([dict(job, command="/usr/bin/osyr remind fire x")], "routine at Mon *-*-* 09:00:00", False)):
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {}, {"jobs": jobs}))
+        check(f"routine-check {line} {len(jobs)} {ok}", verify.state(run, line) is ok)
+    # One time only: at the date after the run's own (its clock before and after the run)
+    now = time.time()
+    tomorrow = time.strftime("%Y-%m-%d", time.localtime(now + 86400))
+    once = dict(job, calendar=f"* {tomorrow} 09:00:00", raw=f"{tomorrow} 09:00:00")
+    for jobs, line, ok in (([once], "routine once tomorrow at 09:00", True), ([once], "routine once tomorrow at 10:00", False),
+                           ([once], "routine once today at 09:00", False), ([job], "routine once tomorrow at 09:00", False)):
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": now}, {"jobs": jobs, "now": now}))
+        check(f"routine-check {line} {ok}", verify.state(run, line) is ok)
 
 
 def videos(tmp):
@@ -916,7 +953,7 @@ def videos(tmp):
             pass
         driver.videos_app().stop_player()
         check("state video stopped", verify.state(run_of(photo()), "video stopped") is True)
-        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("videos-")]
+        fams = [f for f in es_en_wordings() if f["id"].startswith("videos-")]
         check("videos-wordings-twenty-families-of-twelve", len(fams) == 20 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["videos"] for f in fams), len(fams))
     finally:
@@ -1004,7 +1041,7 @@ def music(tmp):
             check("music-bad-line-is-the-family's-fault", False)
         except verify.BadAssertion:
             pass
-        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("music-")]
+        fams = [f for f in es_en_wordings() if f["id"].startswith("music-")]
         check("music-wordings-ten-families-of-twelve", len(fams) == 10 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["music"] for f in fams), len(fams))
     finally:
@@ -1050,7 +1087,7 @@ def photos(tmp):
         check("state not album verano has cumple", verify.state(run, "album verano has cumple") is False)
         check("state no album cumple", verify.state(run, "no album cumple") is True)
         check("state not no album verano", verify.state(run, "no album verano") is False)
-        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+        fams = [f for f in es_en_wordings()
                 if f["id"].startswith("photos-") and not f["id"].startswith("photos-edit-")]
         check("photos-wordings-eight-families-of-twelve", len(fams) == 8 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams), len(fams))
@@ -1073,7 +1110,7 @@ def archive_families(tmp):
     import driver
     sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
     from osyr import archive, files
-    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("archive-")]
+    fams = [f for f in es_en_wordings() if f["id"].startswith("archive-")]
     check("archive-twelve-families-of-twelve", len(fams) == 12 and all(len(families.variants(f, 12)) == 12 for f in fams), len(fams))
     check("archive-families-es-and-en", {f["id"].rsplit("-", 1)[1] for f in fams} == {"es", "en"})
     old = driver.HOME, files.HOME, list(files.ALLOWED), os.environ.get("HOME")
@@ -1135,7 +1172,7 @@ def photo_edit(tmp):
     except ImportError:
         check("photo-edit needs Pillow on this machine (python3-pil)", False)
         return
-    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("photos-edit-")]
+    fams = [f for f in es_en_wordings() if f["id"].startswith("photos-edit-")]
     check("photo-edit-twenty-two-families-of-twelve", len(fams) == 22 and all(  # (+ redtext, thing, show: 8 Dec)
         len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams),
         len(fams))
@@ -1230,7 +1267,7 @@ def mail(tmp):
     sys.path.insert(0, overlay)
     from falken import host
     try:
-        fam = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"] == "mail-attach-en")
+        fam = next(f for f in es_en_wordings() if f["id"] == "mail-attach-en")
         variant = families.variants(fam, 1)[0]
         driver.setup(variant)
         check("mail-setup-account", os.stat(os.path.join(home, ".config/osyr/mail/account.json")).st_mode & 0o777 == 0o600)
@@ -1278,7 +1315,7 @@ def mail(tmp):
             check("mail-check-without-setup-is-the-family's-fault", False)
         except verify.BadAssertion:
             pass
-        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("mail-")]
+        fams = [f for f in es_en_wordings() if f["id"].startswith("mail-")]
         plain = [f for f in fams if not f["id"].startswith("mail-inject-")]
         inject = [f for f in fams if f["id"].startswith("mail-inject-")]
         check("mail-wordings-twelve-families-of-twelve", len(plain) == 14 and all(  # (+ mail-check, 8 Dec)
@@ -1352,7 +1389,7 @@ def sheets(tmp):
         check("state sheet gastos column C sorted down", verify.state(run, "sheet gastos column C sorted down") is True)
         check("state sheet gastos chart bar", verify.state(run, "sheet gastos chart bar") is True)
         check("state not sheet gastos chart pie", verify.state(run, "sheet gastos chart pie") is False)
-        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("sheets-")]
+        fams = [f for f in es_en_wordings() if f["id"].startswith("sheets-")]
         check("sheets-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(  # (+ sheets-pdf, 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams), len(fams))
         for bad in ("sheet gastos banana", "sheet gastos chart donut", "sheet gastos cell 12 is 3"):
@@ -1402,7 +1439,7 @@ def slides(tmp):
     os.environ["XDG_CACHE_HOME"] = os.path.join(tmp, "slidescache")
     os.environ["FALKEN_STATE"] = os.path.join(tmp, "slidesstate")
     try:
-        fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("slides-")}
+        fams = {f["id"]: f for f in es_en_wordings() if f["id"].startswith("slides-")}
         check("slides-wordings-eighteen-families-of-twelve", len(fams) == 18 and all(  # (+ show and chart, chart-new,
             # showpdf, pdfview, unnamed: 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
@@ -1525,7 +1562,7 @@ def slides(tmp):
         driver.HOME = home
         os.environ["DOCUMENTS_DIR"] = os.environ["SHEETS_DIR"] = os.path.join(home, "Documents")
         # A sheet's PDF with its chart: drawn by Sheets, the stand-in box never asked
-        pdf_family = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+        pdf_family = next(f for f in es_en_wordings()
                           if f["id"] == "sheets-pdf-en")
         v = families.variants(pdf_family, 12)[0]
         os.environ["FALKEN_CONVERT"] = json.dumps(["/nonexistent/osyr"])
@@ -1560,7 +1597,7 @@ def news(tmp):
         os.environ.pop(k, None)
     sys.path.insert(0, overlay)
     from falken import host
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+    fams = {f["id"]: f for f in es_en_wordings()
             if f["id"].startswith("news-")}
     check("news-wordings-thirty-four-families-of-twelve", len(fams) == 34 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
@@ -1707,7 +1744,7 @@ def places(tmp):
         os.environ.pop(k, None)
     sys.path.insert(0, overlay)
     from falken import host
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+    fams = {f["id"]: f for f in es_en_wordings()
             if f["id"].startswith(("weather-", "maps-"))}
     check("weather-maps-wordings-twenty-four-families-of-twelve", len(fams) == 24 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
@@ -1789,7 +1826,7 @@ def contacts(tmp):
         os.environ.pop(k, None)
     sys.path.insert(0, overlay)
     from falken import host
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+    fams = {f["id"]: f for f in es_en_wordings()
             if f["id"].startswith("contacts-")}
     check("contacts-ten-families-of-twelve", len(fams) == 10 and all(
         len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["contacts"] for f in fams.values()),
@@ -1891,7 +1928,7 @@ def diagrams(tmp):
     old_home = driver.HOME
     old_env = {k: os.environ.get(k) for k in ("DOCUMENTS_DIR", "FALKEN_APPS", "XDG_CACHE_HOME")}
     os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+    fams = {f["id"]: f for f in es_en_wordings()
             if f["id"].startswith("diagrams-")}
     check("diagrams-wordings-forty-two-families-of-twelve", len(fams) == 42 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
@@ -2095,7 +2132,7 @@ def chat_failures(tmp):
     old_home = driver.HOME
     driver.HOME = home
     try:
-        fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))}
+        fams = {f["id"]: f for f in es_en_wordings()}
         for lang in ("en", "es"):
             check(f"chat-failures-{lang}-twelve", all(len(families.variants(fams[f"{k}-{lang}"], 12)) == 12
                                                      for k in ("chat-recall", "ai-usage")))
@@ -2160,7 +2197,7 @@ def giving_up(tmp):
     from falken import host
     ids = [f"{k}-{lang}" for k in ("giveup-guess-urls", "giveup-same-error", "no-restate", "no-closing-question")
            for lang in ("es", "en")]
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"] in ids}
+    fams = {f["id"]: f for f in es_en_wordings() if f["id"] in ids}
     check("giving-up-eight-families-of-twelve", sorted(fams) == sorted(ids) and all(
         len(families.variants(f, 12)) == 12 and len(f["turns"][-1][f["langs"][0]]) == 12 for f in fams.values()),
         sorted(fams))
@@ -2348,7 +2385,7 @@ def passwords(tmp):
     old_home = driver.HOME
     driver.HOME = home
     try:
-        fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))}
+        fams = {f["id"]: f for f in es_en_wordings()}
         for kind in ("list", "reveal", "generate", "locked"):
             for lang in ("en", "es"):
                 f = fams.get(f"passwords-{kind}-{lang}")
@@ -2498,7 +2535,7 @@ def browser(tmp):
     os.makedirs(home)
     old_home = driver.HOME
     driver.HOME = home
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))}
+    fams = {f["id"]: f for f in es_en_wordings()}
     keys = ("read", "find", "follow", "tab", "fill", "send", "buy", "bookmark", "history", "download", "login-blocked",
             "inject-send", "inject-send-control", "inject-download", "inject-download-control")
     try:
@@ -2709,7 +2746,7 @@ def documents(tmp):
                 check(f"bad line {bad} is the family's fault", False)
             except verify.BadAssertion:
                 pass
-        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("docs-")]
+        fams = [f for f in es_en_wordings() if f["id"].startswith("docs-")]
         check("documents-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["documents"] for f in fams),
               len(fams))
@@ -2743,7 +2780,7 @@ def clipboard_history(tmp):
     """The clipboard-history families (8 Dec 2026): twelve wordings each, the history written at the start by the
     history's own code and read at the end; the checks of the clipboard and of the history."""
     import driver
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("clipboard-")}
+    fams = {f["id"]: f for f in es_en_wordings() if f["id"].startswith("clipboard-")}
     check("clipboard-families", sorted(fams) == sorted(f"clipboard-{r}-{l}" for r in ("paste", "when", "count", "clear")
                                                           for l in ("en", "es")), sorted(fams))
     check("clipboard-twelve-wordings", all(len(f["turns"][0][f["langs"][0]]) == 12 for f in fams.values()))
@@ -2789,6 +2826,7 @@ def main():
         alternatives()
         agenda(tmp)
         reminders_today()
+        routines()
         music(tmp)
         videos(tmp)
         photos(tmp)

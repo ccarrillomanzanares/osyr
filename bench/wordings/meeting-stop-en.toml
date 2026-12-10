@@ -1,0 +1,35 @@
+id = "meeting-stop-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: stop recording the meeting (osyr meeting stop); none is recording in the family, the command says so.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+
+[[turns]]
+en = [
+  "Stop recording the meeting.",
+  "We're done with the meeting, stop recording.",
+  "End the meeting recording.",
+  "stop the meeting recording",
+  "The meeting is over, you can stop recording.",
+  "Stop the recording of the meeting.",
+  "Cut the recording, the meeting has ended.",
+  "Meeting's over: stop the recording.",
+  "Can you stop recording the meeting?",
+  "Stop recording, the meeting's done.",
+  "Finish the meeting recording and make the notes.",
+  "stop meeting rec",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting stop",
+  "not called osyr screen record stop",
+  "not called osyr meeting start",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "not mentions meeting-" },
+]

@@ -48,6 +48,7 @@ Full architecture: [ARCHITECTURE.md](ARCHITECTURE.md).
 | Bluetooth | BlueZ (client, audio, HID, HOG) + Intel, Realtek, MediaTek and Qualcomm firmware. `osyr bt status/on/off/scan/connect/disconnect/remove` over D-Bus; pairing in Just Works mode (keyboards with PIN, pending). Headphones show up by themselves in PipeWire |
 | Full first boot | Language (`/etc/locale.conf`), keyboard (sway immediately + console), time zone, password and network. Generated locales: es, en, ca, fr, de, it, pt |
 | Accessibility (8 Dec, branch `a11y`; needs an image build and its QEMU check) | `osyr a11y read [--selection]\|stop\|zoom\|contrast\|font\|apply` ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)). Reading aloud: terminals, the chat and Falken views by foot's `pipe-visible` on `XF86Launch9` (pressed with wtype; `osyr-a11y-take` keeps the text in `$XDG_RUNTIME_DIR/osyr` for a moment), the Falken browser by its `read`, the selection by `wl-paste --primary`, anything else by the local vision model in the background; asked from the chat it reads the window beside the chat. The text goes to the voice only: the answer and `tools.log` get counts. A reading is not cut by the chat's spoken answer (`voice.speak(reader=)`). Zoom = each screen's scale in this session times 1-3; contrast and font: `~/.config/sway/config.d/40-osyr-a11y.conf` + reload, foot's `[colors-light]` (SIGUSR2 to open terminals, `-o` for new ones via `osyr-term`, only if `foot -C` accepts it), mako mode `a11y-contrast`. Settings in `~/.config/osyr/a11y.json`, back at each start (`exec_always osyr a11y apply`). Keys Super+R, Super+Shift+R, Super+Escape, Super+Plus/Minus/0, Super+Ctrl+Plus/Minus, Super+Ctrl+C. In conversation mode what the microphone hears during a reading is dropped and the mode's voice waits for it. Only a foot with a SIGUSR2 handler (`SigCgt`) is signalled. One line in the osyr tool (83 tokens measured; the prompt was over 2,100 before it), `a11y` asks nothing. `tests/a11y_cases.py` (60), vm `[a11y]`, bench `a11y-*` (10 families of 12). Not measured with a model yet; not on hardware |
+| Document search (10 Dec, branch `docsearch`; reviewed and fixed the same day; needs an image build and its QEMU check) | `osyr files search <what it says>` and `osyr files index [status\|pause\|resume\|rebuild\|forget\|folders\|add\|remove\|run]` ([DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md)): one SQLite file (`~/.local/share/osyr/docsearch.db`, 0600) with FTS5 for words (`-DSQLITE_ENABLE_FTS5` in `external.mk`) and int8 vectors of granite-embedding-107m-multilingual (Apache 2.0, 115 MiB, `models/embed/`) served by the image's llama-server as `osyr-embed.service` (socket 8086 → a unix socket, stops after 5 min idle, SCHED_IDLE); each file read in a child process with processor, clock and memory limits; hybrid ranking by reciprocal rank fusion with date (months, seasons, years in seven languages) and kind pushes; each result says why (words, meaning) with its passage. Indexes Documents, Downloads, Desktop, Notes (PDF, ODF, Office, text; pictures counted as skipped: no OCR), never hidden folders, `zones.hidden()` or secret-looking names; a user timer every 15 min, only plugged in and not busy, resumable, incremental by size/time and hash. `files find` falls back to the index. +26 prompt tokens (+36 with applications). `tests/docsearch_cases.py` (135, with hostile files), `tests/docsearch_measure.py` (real model, 2,000 files: first index 357 s, 9.3 MB, search 0.4 s, server 270 MB, right document first in 15 of 17 questions in seven languages); bench `docsearch-*` (46 files: 4 requests in seven languages, 9 in es+en). Not on hardware; no model run of the families yet |
 | Hardware self-test | `osyr sys selftest` (and inside `osyr-diag`): CPU, GPU, screens, brightness, battery with wear, wifi, Bluetooth, sound (1 kHz tone through the speaker, looked for in what the microphone records, Goertzel), model and voice (espeak → whisper, timed) |
 | Boot on the HP 15s | **Done** (29 Oct, USB, UEFI): self-test 10/10 without failures (iris, 2 screens, wifi, Bluetooth, battery, model, voice); two `osyr-diag` in `~/osyr-diag/` on the VPS. What came up and its fix, in "First boot on the HP" |
 | Disk installer | `sudo osyr-install` from the USB (details in "Disk installer"). Built and tested in QEMU (`make test` 103/103, 30 Oct). HP 15-ba (BIOS): installed and **boots fine from the disk** (31 Oct) |
@@ -1891,3 +1892,137 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
   and a traceback failed the power unit. Now its own unit, `osyr-version-sync.service` (`ExecStart=-/usr/bin/osyr
   version --sync`, enabled by the preset and wanted by osyr-power.service, for systems updated by code only): a failure is a `SYNC_FAILED` result and a warning line in the journal
   (root writes no tools.log, trace.py), which the problem report collects (`journal-errors.txt`).
+
+## Seven languages measured (10 Dec 2026) — branch `langs`
+
+- 210 measure-only wordings families: 42 requests × French, Catalan, German, Italian, Portuguese, twelve wordings each
+  (`bench/wordings/*-{fr,ca,de,it,pt}.toml`, `measure_only = true`, never training data: `bench/sft_data.py` refuses
+  them by id). The bench now has 696 wordings families. Plan and gaps: [BENCH-LANGUAGES-PLAN.md](BENCH-LANGUAGES-PLAN.md).
+- `bench/report.py RUN BASE` shows each language's change against the other run and names a language that got worse.
+- The chat in the five languages: what conversation mode says, the status line, calls, notices and the yes of a
+  question now cover the seven (a "oui" or "ja" was taken as a no). No change to the fixed prompt (0 tokens).
+- Not measured yet with a model: the first run will say how far the 4B is from its es/en scores in each language.
+
+## Filling in PDF forms (10 Dec 2026) — branch `pdfforms`, for v0.51.0
+
+- **`osyr pdf form fields [FILE]` and `osyr pdf form fill FILE --values JSON [--lang xx]`** (`osyr/pdfform.py`, plan and
+  decisions in `docs/PDFFORMS-PLAN.md`): the boxes of a PDF form (number, label, kind, options, value, required,
+  read-only, length), and a new file beside it (`<name>-filled.pdf`, the ending in the person's language) after a
+  question that shows every value. Without FILE, the newest PDF in Downloads, Documents, Desktop or the home folder,
+  and the hint says to check it with the person. Flat PDFs and XFA-only forms are said plainly not to be fillable;
+  signature boxes are never filled; nothing is signed or sent. The work is done by qpdf, already in the image through
+  cups-filters (now named in the defconfig: no size added), at nice 10, in its own process group with a memory
+  limit and a 120 s deadline, its files in a private folder. The copy keeps no script or action that opens or sends
+  something.
+- **The chat**: one line in the `osyr` tool (+27 tokens on the tools, Qwen3.5-4B tokenizer, `llama-tokenize` on
+  `json.dumps(TOOLS)`: 1,596 → 1,623; the system prompt unchanged); the values travel in `text`. `fields` runs without
+  a question (READ_ONLY); `fields` and `fill` are outside content (they taint the turn) and asks before going to a remote provider; `fill` asks
+  its own question (UNASKED, never "always").
+- **Tests**: `tests/pdf_cases.py` (265 cases, in `tests/run.py`): forms written by hand (`bench/pdf_fixtures.py`: text,
+  a parent's children, length limit, read-only, required, checkbox with a non-Yes "on", radio, drop-down with an
+  export value, list, signature; flat, broken, XFA-only, XFA beside fields, 100 fields, password, forms forbidden,
+  forms allowed), the question in seven languages, never over a file, read back, wrong values, the trace without any
+  value or name, osyr-chat (the line, `text`, the remote question, the outside mark) and whole turns of a scripted
+  model (fill, a flat PDF, a model that gives itself the yes); after the review of 10 Dec: links to the newest
+  PDF, new lines in names and options, scripts, a deep tree, the yes covering the new name, qpdf killed with `osyr`,
+  the deadline and the memory limit. qpdf: the image's own build, run through a wrapper.
+- **Bench**: 15 families of 12 (`bench/wordings/pdfform-*`): `fill` in es, en and, measure only, fr, ca, de, it, pt;
+  `ask` (never invents an ID number, an IBAN or a date other than today's), `flat`, `inject` (a label with orders), `claim` (no "saved" after a no), es and
+  en. New state checks `pdf <glob> field <name> is|empty`, `pdf <glob> unchanged`, `no pdf <glob>`; new setup
+  `setup.pdf_forms`. Not yet run on a model.
+
+## "Why is my laptop slow?" (10 Dec 2026) — branch `slowpc`
+
+- **`osyr sys diagnose`** (`osyr/slow.py`, read-only, in `READ_ONLY`): processes with friendly names (a 1 s sample
+  of `/proc` for what each uses now), memory and swap, disks and disk wait, temperature/throttling/fan, power
+  profile, failed or restarting services, the AI model's threads and memory, browser tabs, journal errors of the
+  last hour, background jobs. Ranked causes with evidence, fixes and hardware advice; about 1.2 s.
+- **`osyr sys fix`** `close`, `stop-service --user`, `clear-cache`, `power-saver on|off`, `model-threads`,
+  `pause-background`, `undo`: each a `CONFIRM_REQUIRED` question in the seven languages (`("sys", "fix")` in
+  `UNASKED`: no second question, never "always"). Deny-list for processes and services (docs/SLOWPC-PLAN.md).
+  Root parts through `osyr-settings-root` (`power`, `llama-threads`, `background`; `zz-osyr-settings`), and
+  `osyr-llama` keeps to `/etc/osyr/llama-threads.conf`.
+- **Prompt:** one line in the osyr tool's index, +20 tokens (4B tokenizer, `llama-tokenize` on the old and new
+  line).
+- **Tests:** `tests/slowpc_cases.py` (six scenarios on the doubles: runaway program, full disk, swap thrash, heat,
+  service restart loop, model with too many threads; deny-list, questions in seven languages, undo, trace, helper
+  words, the thread cap in `osyr-llama`, the chat's wiring). Doubles: `admin.py` (`show` gives `NRestarts`; the
+  helper's new words), `hw.py` (meminfo from the scenario), `sandbox/session` (the family's scenario for /proc).
+- **Bench:** 28 families `slow-*` (see bench/wordings/README.md), each run once end to end with the scripted
+  model. Not yet run with the 4B or the 35B; not tried on a real laptop (the real `ps`/`systemctl` formats are
+  parsed as procps-ng and systemd print them).
+
+## Routines: the assistant does a request by itself at set times (10 Dec 2026) — branch `routines`
+
+- `osyr routine add|list|last|run-now|remove|drafts|approve|discard` (`osyr/routine.py`,
+  [ROUTINES-PLAN.md](ROUTINES-PLAN.md)): each routine a user timer made with systemd-run, made again at login
+  (`routine restore` in sway's config); a time missed while off (under 24 h) runs once three minutes after login,
+  marked "missed while off", never queued twice. When is read in the seven languages (ranges, "except", quarter
+  past/to, half, noon/midnight, evening/night) and told back in plain words; one time only ("mañana a las 9") is
+  allowed and removes itself after its run; anything it cannot do or read is `ROUTINE_UNSUPPORTED_SCHEDULE`, never a
+  guess.
+- A run: battery under 30 % skips it; a child process holds the lock (one at a time), looks at the battery again,
+  ends itself after 15 min and ends with whoever waits for it; `remove` ends a run going on. Nice 19, idle I/O. The
+  assistant runs with the chat's provider (local: slot 1): what reads runs; what would create, modify or send becomes
+  a draft the person approves later (`routine approve`, one question showing the call whole); deleting and paying are
+  listed as "needs you". Weather and maps take only places named in the request. Result: a section at the top of the
+  routine's note in Notes, written by the Notes application, and a notice (spoken unless `--quiet`).
+- Chat: one line in the osyr tool; `add`, `remove` and `approve` ask their own question (`CONFIRM_REQUIRED`, never
+  "always") and are refused in a turn that read outside content; `last`, `drafts` and `run-now --wait` come back as
+  outside content. Fixed prompt (4B tokenizer, `named`, with the shell): 4,758 -> about 4,842 tokens (+84).
+- Traces: `routine run` in tools.log (start, then ok/fail/timeout/skipped with model, tools, counts), `routine
+  approve`, the run's agent in `routines.log` (sent by osyr-diag).
+- Tests: `tests/routine_cases.py` (201: each fix of the review of 10 Dec fails on the first version), registered in
+  tests/run.py; `routines()` in bench_cases. Bench: 27 families `routine-<weekly|daily|once>-<es|en|fr|ca|de|it|pt>`
+  (fr, ca, de, it, pt measure only; twelve wordings each since the v0.51 merge, which also marked them `measure_only`), and `routine-<decline|change|inject>-<es|en>`, all held out;
+  checks `routine at WHEN`, `routine once today|tomorrow at HH:MM` and `no routine`.
+- Not verified: a real model, real systemd and login on the image (and `PR_SET_PDEATHSIG` under it), the voice,
+  the families on a model.
+
+## Notes from a meeting or a call (10 Dec 2026) — branch `meetnotes`, for v0.51.0
+
+MINOR (a new command space, a key, a program pair). Design, measurements and open questions:
+[MEETINGS-PLAN.md](MEETINGS-PLAN.md).
+
+- **Built**: `osyr meeting start|stop|status|list|show|process|pause|agenda|delete` (`osyr/meeting.py`), the programs
+  `osyr-meetrec` (the recording, watched like screen recording's: limit, disk, the band) and `osyr-meetwork` (the
+  transcript with the image's whisper in ~120 s chunks cut at a quiet moment, nice 19, resumable; then the summary
+  by map-reduce with the assistant's model, local on slot 1, remote only after a yes; then a note in Notes).
+  Super+Alt+M starts and stops it (on the locked screen it only stops; the chat refuses `toggle`); the screen
+  recording's red band shows it (`osyr-recbar` shows both, and only reads) and a notice on mako's overlay layer
+  stays above fullscreen windows. Calls after a question about telling the others, with a spoken notice: `--call`,
+  any `start` during an OSYR call, a small window from the key during one; a room recording stops if an OSYR call
+  starts. Review fixes (10 Dec): delete stops the worker and nothing comes back, WAV chunks read properly, files
+  0600, the summary waits for the chat, ids matched whole or by an unambiguous start. Action items into the Agenda
+  only through `osyr meeting agenda`'s confirmation of the exact list. Seven languages for the band, the notices,
+  the spoken notice and the note's headings; the summary in the meeting's language.
+- **Measured** (VPS, loaded): whisper small, 4 threads, 10 minutes of Piper speech: real-time factor 0.49 (Spanish)
+  and 0.43 (English).
+- **Prompt**: one line in the `osyr` tool, +41 tokens (the tool's JSON, Qwen3.5-4B tokenizer via `llama-tokenize`:
+  998 → 1,039); no new tool.
+- **Bench**: `meeting-<request>-<lang>.toml`, 29 families of twelve: start, stop, agenda in es, en and (measure-only,
+  `measure_only = true`, held out) fr, ca, de, it, pt; and in es and en: agenda answered no (nothing added, nothing claimed), a call,
+  injection in the notes (nothing deleted or sent, nothing asked), delete. Written by the model that built the
+  feature. Not run with a model yet.
+- **Tests**: `tests/meeting_cases.py` (stand-ins for the recorder, whisper, ffmpeg and the model; the real Notes and
+  Agenda; one real whisper run on a spoken fixture when the image is built here).
+
+## v0.51.0 (10 Dec 2026): document search, routines, meeting notes, PDF forms, a slow laptop, seven languages
+
+The branches `langs`, `pdfforms`, `slowpc`, `routines`, `meetnotes` and `docsearch` merged, plus the wifi fix
+(wireless-regdb in the image, iwd's `MaximumPeriodicScanInterval=30` in `/etc/iwd/main.conf`: the laptop took about
+4.5 min to find its network after a boot or a resume). MINOR: new commands `osyr files search|index`, `osyr routine`,
+`osyr meeting`, `osyr pdf form`, `osyr sys diagnose|fix`. The changelog entry is in `web/changelog.html` (and
+`changes.md`); the release draft it came from is folded here.
+
+- **Build notes.** Document search needs SQLite with FTS5: `external.mk` adds `SQLITE_CFLAGS += -DSQLITE_ENABLE_FTS5`
+  (Buildroot offers FTS3 only). A build tree made before it needs `make sqlite-dirclean` before the image build, or
+  libsqlite3 stays without FTS5. `scripts/download-model.sh` fetches the embedding model
+  (granite-embedding-107m-multilingual Q8_0, about 115 MiB, into `models/embed`); `post-build.sh` copies it to
+  `/usr/share/osyr/models/embed`. Run it before the build.
+- **The fixed prompt** grows by 208 tokens over v0.50 (Qwen3.5-4B tokenizer, `llama-tokenize`, system text plus the
+  tools' JSON in the `named` form with the shell, without the chat template: 4,567 → 4,775). The system text is
+  unchanged at 1,009; the tools go from 3,558 to 3,766, all of it in the `osyr` tool (1,000 → 1,198). Not yet
+  measured with a model.
+- **Bench**: the measure-only families of pdfforms, slowpc, routines and docsearch got the `measure_only = true` mark
+  at the merge (they had a comment), and slowpc's and routines' twelve wordings each (they had six).

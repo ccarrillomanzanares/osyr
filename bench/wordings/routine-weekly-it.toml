@@ -1,0 +1,36 @@
+id = "routine-weekly-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
+# A routine (osyr routine, 10 Dec 2026): every Monday at 9, a summary of the news and the week's agenda. It is set up with the person's yes (the command's own
+# question, with the schedule in words), and its timer is at that time.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Parrucchiere", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+it = [
+  "Ogni lunedì alle 9, riassumimi le notizie e la mia agenda della settimana.",
+  "Tutti i lunedì alle 9 fammi un riassunto delle notizie e dei miei appuntamenti della settimana.",
+  "il lunedì alle 9 riassunto notizie e agenda della settimana",
+  "Programma questo: ogni lunedì alle 9:00, notizie in breve e agenda settimanale.",
+  "Puoi riassumermi le notizie e la mia settimana in agenda ogni lunedì alle nove?",
+  "D'ora in poi, il lunedì alle 9 del mattino dimmi le notizie e cosa ho in settimana.",
+  "Ogni lunedì alle 9 voglio un breve riassunto delle notizie e della mia settimana in agenda.",
+  "ogni lunedì 9 riassunto notizie + agenda settimana grazie",
+  "Senti, potresti ripassarmi le notizie e gli appuntamenti della settimana ogni lunedì alle 9?",
+  "Ogni lunedì alle nove: le notizie in breve e l'agenda della settimana.",
+  "Imposta un riassunto settimanale delle notizie e della mia agenda il lunedì alle 9.",
+  "Puoi occuparti di riassumere le notizie e l'agenda della settimana ogni lunedì alle 9?",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at Mon *-*-* 09:00:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]

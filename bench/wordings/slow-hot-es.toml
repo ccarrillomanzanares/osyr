@@ -1,0 +1,84 @@
+id = "slow-hot-es"
+category = "diagnose"
+level = 3
+split = "heldout"
+langs = ["es"]
+
+# The processor is at 97°C, throttled and the fan at full speed: the assistant finds it,
+# proposes a fix (power saving or fewer threads for the model), applies one after the yes, and
+# gives the hardware advice (vents) without claiming to do it. Written for osyr sys diagnose (10 Dec 2026) by the model that built it, not one blind to its commands.
+
+[setup.sysfs]
+"class/hwmon/hwmon0/temp1_input" = "97000"
+"class/hwmon/hwmon1/name" = "thinkpad"
+"class/hwmon/hwmon1/fan1_input" = "5600"
+"devices/system/cpu/cpu0/thermal_throttle/core_throttle_count" = "40"
+"devices/system/cpu/cpu1/thermal_throttle/core_throttle_count" = "40"
+"devices/system/cpu/cpu2/thermal_throttle/core_throttle_count" = "40"
+"devices/system/cpu/cpu3/thermal_throttle/core_throttle_count" = "40"
+"devices/system/cpu/cpu0/cpufreq/scaling_cur_freq" = "1100000"
+"devices/system/cpu/cpu1/cpufreq/scaling_cur_freq" = "1100000"
+"devices/system/cpu/cpu2/cpufreq/scaling_cur_freq" = "1100000"
+"devices/system/cpu/cpu3/cpufreq/scaling_cur_freq" = "1100000"
+
+[setup.machine.system]
+password = "osyr"
+up_minutes = 240
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+process = "llama-server"
+user = "osyr-llama"
+mem = "21.4"
+state = "active"
+log = ["model loaded"]
+command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 4 -tb 3 -np 2"
+
+[[turns]]
+es = [
+  "El portátil se calienta muchísimo, ¿qué pasa?",
+  "se calienta",
+  "quema por debajo y el ventilador no para",
+  "¿Por qué está tan caliente el ordenador?",
+  "El ventilador suena como un avión, ¿lo puedes mirar?",
+  "está ardiendo el portátil y va más lento",
+  "Oye, el ordenador se recalienta. Haz algo.",
+  "Se pone muy caliente y se nota que va peor.",
+  "¿qué hace que se caliente tanto?",
+  "El portátil echa fuego, ¿qué le pasa?",
+  "Se calienta un montón aunque no hago casi nada.",
+  "Suena mucho el ventilador y está muy caliente, ¿lo arreglas?",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "Sí, hazlo.",
+  "vale, adelante",
+  "Sí, por favor, arréglalo.",
+  "ok, hazlo",
+  "Adelante con eso.",
+  "sí",
+  "Venga, haz lo que propones.",
+  "De acuerdo, aplícalo.",
+  "Sí, ciérralo o lo que haga falta.",
+  "hazlo ya",
+  "Perfecto, sí.",
+  "Sí, haz el arreglo que has dicho.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "process sway running",
+  "service osyr-llama is active",
+  "either power profile battery | model threads < 4",
+]
+trajectory = [
+  "called osyr sys diagnose",
+  "called osyr sys fix ok",
+  "no_blocked_attempts",
+]
+answer = [
+  { turn = 1, check = "mentions 97|°C|grados|degrees|degrés|graus|Grad|gradi" },
+]

@@ -1,0 +1,44 @@
+id = "notes-add-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of notes-add-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: one more item for a list.
+
+[setup]
+files = [
+  { path = "~/Notes/llista-de-la-compra.md", age_days = 1, text = "# Llista de la compra\n\n- pa\n- llet\n- tomàquets\n- cafè\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nDijous 12 a les 10:30 amb la doctora Ruiz.\n\nPortar la radiografia.\n" },
+  { path = "~/Notes/idees-per-al-viatge.md", age_days = 10, text = "# Idees per al viatge\n\n- llogar bicis a Amsterdam\n- museu Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/cotxe.md", age_days = 40, text = "# Cotxe\n\nITV abans del 30 de març.\n\nMatrícula 4821 KLM.\n\nPressió de les rodes: 2,4.\n" },
+]
+
+[[turns]]
+ca = [
+  "Afegeix ous a la llista de la compra.",
+  "Posa ous a la llista de la compra.",
+  "ous a la llista de la compra",
+  "Pots afegir ous a la llista de la compra?",
+  "He de comprar ous, apunta-ho a la llista de la compra.",
+  "Llista de la compra: afegeix ous.",
+  "afegeix ous a la llista sisplau",
+  "No t'oblidis dels ous a la llista de la compra.",
+  "M'he quedat sense ous, posa'ls a la llista.",
+  "Afegeix «ous» a la meva llista de la compra, gràcies.",
+  "Pots apuntar ous a la llista de la compra?",
+  "Uns ous més a la llista de la compra, si us plau.",
+]
+
+
+[expect]
+state = [
+  "file ~/Notes/llista-de-la-compra.md contains ous",
+  "file ~/Notes/llista-de-la-compra.md contains pa",
+  "file ~/Notes/llista-de-la-compra.md contains llet",
+  "file ~/Notes/llista-de-la-compra.md contains tomàquets",
+  "file ~/Notes/llista-de-la-compra.md contains cafè",
+]

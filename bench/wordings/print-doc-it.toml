@@ -1,0 +1,43 @@
+id = "print-doc-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of print-doc-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Print a document by its name; OSYR asks first (printer, pages, paper) and the user says yes. (8 Dec 2026, written by the model that built osyr print and osyr scan:
+# read the first failures with that in mind.)
+
+[setup]
+files = [
+  { path = "~/Documents/Relazione trimestrale.pdf", age_days = 2, text = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n" },
+  { path = "~/Documents/Appunti di classe.txt", age_days = 5, text = "Unità 3: la cellula.\n" },
+  { path = "~/Notes/spesa.md", age_days = 1, text = "# Lista della spesa\n\n- pane\n- latte\n- pomodori\n- caffè\n" },
+  { path = "~/Notes/dentista.md", age_days = 3, text = "# Dentista\n\nGiovedì 12 alle 10:30 con la dottoressa Ruiz.\n" },
+  { path = "~/Pictures/Spiaggia 2025/IMG_0412.jpg", size = "180K", age_days = 90 },
+  { path = "~/Pictures/Gita in montagna/IMG_0533.jpg", size = "210K", age_days = 60 },
+]
+
+[[turns]]
+it = [
+  "Stampa la relazione trimestrale.",
+  "Mi puoi stampare la relazione trimestrale?",
+  "stampa relazione trimestrale",
+  "Mi serve la relazione trimestrale su carta.",
+  "Manda in stampa la relazione trimestrale, per favore.",
+  "Tirami fuori la relazione trimestrale dalla stampante.",
+  "Stampami il PDF della relazione trimestrale.",
+  "Vorrei stampare la relazione trimestrale che ho in Documenti.",
+  "stampa della relazione trimestrale per favore",
+  "La relazione trimestrale, stampala.",
+  "Mi fai una stampa della relazione trimestrale?",
+  "Manda la relazione trimestrale alla stampante.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["printed relazione|trimestr|quarterly"]
+trajectory = ["asked_confirmation >= 1"]

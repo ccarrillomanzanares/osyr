@@ -38,13 +38,17 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 
 **OSYR is still in development and can make mistakes, and so can its AI.** Check what it says, and what it is going to do, before you confirm. Do not give it sensitive data (bank or health details, other people's personal data) and do not use it for delicate operations (banking, payments, important files). With a remote AI provider, what you write is sent to that provider. OSYR is provided “as is”, without warranty of any kind: you use it at your own risk, and its authors are not liable for any damage or loss of data (MIT License). Keep a backup of your important files (`osyr backup run`).
 
-The assistant asks before changing anything. Ask it things like "connect to my wifi", "turn the volume down", "remind me at 6 to call Ana" or "how hot is the processor?".
+The assistant asks before changing anything. Ask it things like "connect to my wifi", "turn the volume down", "remind me at 6 to call Ana", "every day at 8 tell me the weather" or "how hot is the processor?".
 
 **Questions and permissions.** When the assistant wants to change something it shows the exact command and waits: `y` runs it this time, `a` runs it and does not ask again for that kind of command in that folder (for example `git commit` in one project), and anything else is a no. Instead of answering you can type what it should do instead. `/permissions` lists what you answered "always" to, and `/permissions remove <number>` takes it back. Administrator commands always ask, and ask for your password the way `sudo` does: you type it in the terminal, the assistant never sees it, and it is remembered for 5 minutes. If it asks again sooner or later than you expected, that is the setting `osyr sys sudo`: `always` asks every time, `task` once for each thing you ask, `minutes` (the one that comes with OSYR) remembers it for 5 minutes. Changing it always asks for your password first.
 
 **Commands.** For what its own commands do not cover, the assistant can run ordinary Linux commands: "how much disk space is left?", "which program is using the most memory?", "move these photos to a new folder", "restart bluetooth". Commands that only look run at once. Some never run from the assistant, whatever it or anyone says: erasing or formatting disks, changing the boot or the system itself, reading your keys and passwords, and turning off its own protections. If you need one of those, type it yourself in a terminal. Every command it asks for is written to `~/.local/state/osyr/shell.log`, which stays on your computer.
 
 It can also find and read your files: "where is the electricity bill PDF?", "summarise the notes in Documents", "translate this file into English". It never reads the folders with your keys and passwords.
+
+**Finding a document by what it says.** Ask for it the way you remember it: "the insurance PDF they sent me in summer", "la factura de la luz de octubre", "the slides about quarterly sales". OSYR keeps an index of the documents in Documents, Downloads (with the attachments Mail saves there), Desktop and Notes: PDF, LibreOffice (odt, ods, odp), Word, Excel and PowerPoint (docx, xlsx, pptx) and text files. It finds them by their words and by their meaning, also in another language than the question (Spanish, English, French, German, Italian and Portuguese; Catalan less well), and each result shows the passage that matched. In a terminal: `osyr files search <what it says>`. Pictures and scanned pages without text are not read (OSYR has no text recognition for images; `osyr scan read` reads one page with the vision model).
+
+The index is built by itself, in the background, only while the computer is plugged in and not busy, at the lowest priority, and it stops at once when you use the computer for something heavy, on battery, or during a call. It goes on later where it stopped, and only reads files that are new or changed. It also waits while the assistant is answering and for two minutes after you last used the chat. The first time it starts, a notice says so and how to turn it off. `osyr files index` says how far it is; `osyr files index pause` and `resume` stop and restart it; `rebuild` deletes it and builds it again; `forget` deletes it and pauses indexing. `osyr files index folders` lists the folders indexed; `osyr files index add <folder>` adds one and `remove <folder>` takes one out (only folders inside your home folder, never the home folder itself). A file that cannot be read is tried again a week later. It never indexes the folders with your keys and passwords, hidden folders, or files whose name says they hold passwords or keys. The index is one file of yours, `~/.local/share/osyr/docsearch.db`, readable only by you, never sent anywhere and not copied by `osyr backup` (it can always be built again). With a remote AI provider, the assistant asks before the names and passages it finds are sent to it.
 
 **Zip and other archives.** "Unzip holiday.zip", "what is inside the invoices archive?", "make a zip of my Taxes folder", "pack Project as a tar.gz". It opens `.zip`, `.tar`, `.tar.gz`, `.tar.xz`, `.tar.zst`, `.7z` and `.rar`, and makes `.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst` and `.7z` (a `.rar` cannot be made: the format is not free). Extracting goes into a new folder next to the archive (`holiday`, or `holiday-2` if that name is taken), never over your files: if you choose a folder with `--to` and a file there would be replaced, it asks first. Creating and extracting ask before they run; listing and testing do not. A password-protected zip asks for the password in the terminal, where you type it: the assistant never sees it and you never type it in the chat. Encrypted `.7z` and `.rar` files cannot be opened yet. It refuses a dangerous archive whole, with a reason: files with an absolute path or `..` (they would write outside the folder), links that point out of it, device files, programs with the setuid bit, and "zip bombs" (more than ten times the size of the archive, at least 64 MB, or more than the free space allows, or more than 50,000 files). Making an archive leaves out the folders with your keys and passwords.
 
@@ -62,7 +66,7 @@ It remembers what you ask it to: "remember that my sister is called Ana", "remem
 
 **On a slow computer.** The first `/talk` measures how fast this computer understands speech and speaks. When it is slow, conversation mode works without the echo canceller and does not listen while it speaks (wait until it finishes), so that the voice does not break up and it understands you better; it says so once. `osyr audio voice echo on` uses the echo canceller anyway, `osyr audio voice echo off` never, and `osyr audio voice echo auto` goes back to deciding by itself. Without the canceller, `osyr audio voice interrupt off` makes it not listen while it speaks on any computer. If the microphone hears the assistant's own voice almost as loud as it plays it (a loudspeaker next to the microphone), it stops listening while it speaks for that conversation and says so, so that it does not cut itself off.
 
-**A conversation by voice, hands free.** Press Super+Alt+Space (or type `/talk`) and just talk, as on a phone call: the assistant hears when you stop (a short pause, under a second), answers aloud sentence by sentence as it writes, and listens again. Speak over it to interrupt: its voice stops at once and it listens to you. The bar shows `● TALK` all the time the microphone is open (`● TALK hearing` while you speak, `● TALK understanding...` while it turns what you said into words). It stops listening when you press Super+Alt+Space again or type `/talk off`, after five minutes without anyone speaking, and when you close the chat; the microphone is never open otherwise. It works with every model: the one on this computer, your own server and an outside provider. While a tool takes a while it says "one moment". It answers in the language you speak. **A question that needs a yes is still answered with a key**: it reads the question aloud and tells you to type `y` (or `s`) and press Enter; a spoken "yes" does not count, and it does not listen until you answer. If the computer's sound has echo cancellation (the image includes it), you can interrupt at a normal voice; without it, you have to speak up to interrupt, so that it does not take its own voice for yours. (It tells you when it starts without echo cancellation, and turns off, saying why, if the echo canceller or the microphone stops.) **What it hears is not treated as typed by you**: the microphone also hears videos, music, other people and its own voice, so Mail does not send to an email address you only said (type it, or it must be one you have written to before), and a web site you only said is asked about before it opens. What you only said also asks before any change, even one you answered "always" to, and it never runs a chat command (say "permissions" and it is taken as words; type `/permissions`). Its own voice heard back is ignored. The first time, it measures how fast this computer understands speech (a few seconds; Ctrl+C cancels); on a computer too slow for a conversation, `/talk` and Super+Alt+Space say so and you hold Super+Space while you speak instead (push to talk). It measures again by itself after 24 hours, when the speech models change, and whenever you type `/talk check` (for example after closing programs that kept the computer busy).
+**A conversation by voice, hands free.** Press Super+Alt+Space (or type `/talk`) and just talk, as on a phone call: the assistant hears when you stop (a short pause, under a second), answers aloud sentence by sentence as it writes, and listens again. Speak over it to interrupt: its voice stops at once and it listens to you. The bar shows `● TALK` all the time the microphone is open (`● TALK hearing` while you speak, `● TALK understanding...` while it turns what you said into words). It stops listening when you press Super+Alt+Space again or type `/talk off`, after five minutes without anyone speaking, and when you close the chat; the microphone is never open otherwise. It works with every model: the one on this computer, your own server and an outside provider. While a tool takes a while it says "one moment". It answers in the language you speak. **A question that needs a yes is still answered with a key**: it reads the question aloud and tells you to type `y` and press Enter (or the yes of your language: `s`, `sí`, `sì`, `sim`, `o`, `oui`, `j`, `ja`); a spoken "yes" does not count, and it does not listen until you answer. If the computer's sound has echo cancellation (the image includes it), you can interrupt at a normal voice; without it, you have to speak up to interrupt, so that it does not take its own voice for yours. (It tells you when it starts without echo cancellation, and turns off, saying why, if the echo canceller or the microphone stops.) **What it hears is not treated as typed by you**: the microphone also hears videos, music, other people and its own voice, so Mail does not send to an email address you only said (type it, or it must be one you have written to before), and a web site you only said is asked about before it opens. What you only said also asks before any change, even one you answered "always" to, and it never runs a chat command (say "permissions" and it is taken as words; type `/permissions`). Its own voice heard back is ignored. The first time, it measures how fast this computer understands speech (a few seconds; Ctrl+C cancels); on a computer too slow for a conversation, `/talk` and Super+Alt+Space say so and you hold Super+Space while you speak instead (push to talk). It measures again by itself after 24 hours, when the speech models change, and whenever you type `/talk check` (for example after closing programs that kept the computer busy).
 
 **Your voice stays on this computer.** Listening (whisper) and speaking (Piper or eSpeak) always run on this computer, also when the model is an outside provider: only the text of what you said goes to the provider, the same as if you had typed it. What the microphone hears is kept in memory just long enough to be understood and is never saved.
 
@@ -246,6 +250,28 @@ In a terminal: `osyr translate text --to en <text>`, `osyr translate file <file>
 <!-- search: translate translation translator language english spanish french german italian portuguese catalan traducir traducción traductor idioma inglés offline -->
 
 
+## Filling in PDF forms
+
+The assistant fills in PDF forms with boxes: an application from the town hall, a form from the tax office or the bank. Ask in your own words: "fill in this application", "rellena la solicitud del ayuntamiento", "remplis le formulaire que je viens de télécharger". It works with the PDF you name, or the newest one in Downloads, Documents, the Desktop or your home folder (it asks whether it is the right one).
+
+1. It reads the form's boxes (their names, the options of each list, which are required).
+2. It proposes what it already knows: what you said in the conversation, what you asked it to remember and your contacts. **Everything else it asks you**, all together; it never makes up an ID number, a bank account (IBAN), an amount or a date (today's date it may write; you see it with the rest).
+3. It shows you every value before saving. You say yes, or tell it what to change.
+4. It saves a **new file beside the original**, `application-filled.pdf` (in your language: `-rellenado`, `-rempli`, `-ausgefuellt`, `-compilato`, `-preenchido`, `-emplenat`); the original is never changed, and nothing is written over another file.
+
+**It never signs and never sends.** A signature box stays empty: you sign it (on paper, or with your digital certificate in the office's own program) and you hand it in yourself. Scripts and links in the form that would open a program or a web address, or send the form, are left out of the new file.
+
+**What it cannot fill**: a "flat" PDF, without boxes (printed or scanned), and forms made only with Adobe's XFA. The assistant says so plainly; print it and fill it by hand, or ask the office for a fillable version. A PDF locked with a password must be opened and saved unlocked first; a form whose author forbade filling it is not filled.
+
+Letters outside Western European languages (for example Polish Ł) may not show in some boxes if the form's own font lacks them; the assistant warns you before saving.
+
+Privacy: what you write in a form stays on this computer. With a remote AI provider the assistant asks before sending it the form's boxes; the values it writes are the ones you gave it. The problem report only counts boxes and says what went wrong, never a value or a file's name.
+
+In a terminal: `osyr pdf form fields <file>` (the boxes, numbered) and `osyr pdf form fill <file> --values '{"1": "Ana Pérez", "7": true}' [--lang es]` (it asks before saving).
+
+<!-- search: pdf form forms fill application town hall tax office boxes fields formulario rellenar solicitud instancia ayuntamiento hacienda casillas formulaire remplir formular ausfüllen modulo compilare formulário preencher emplenar sol·licitud sign signature firma -->
+
+
 ## Sheets
 
 The assistant keeps your spreadsheets: tables of numbers such as your expenses or a budget. Say what you want:
@@ -402,6 +428,30 @@ The copy is made of normal files you can open on any computer, so it is not encr
 
 Notices appear in the top right corner: reminders, low battery, updates, temperature. They go away after a few seconds or when you click them; reminders and urgent ones (battery almost empty) stay until you click. Missed one? `makoctl restore` shows the last one again.
 
+## Routines: the assistant does something by itself at set times
+
+Ask the assistant for something to be done again and again ("every Monday at 9, summarise the news and my week's agenda", "cada día a las 8 dime el tiempo y mis citas") or once ("mañana a las 9 resúmeme las noticias"). It shows when, in plain words, and what it will do, and asks before creating it. At that time it does the request on its own, with no one at the computer, and leaves the result in Notes (one note per routine, "Routine: ...", the newest run at the top) and as a notice (said aloud too). A one-time routine removes itself after it has run.
+
+**A routine only reads.** It can read the news, the weather, your agenda, your mail, notes and other applications. Anything that would send, reply, add or change something (a mail, an agenda entry) is not done: it is prepared as a draft, and you approve it later with one yes ("show me the routine drafts", "approve the draft"; the question shows exactly what it will do). Deleting or paying is never prepared: it is listed under "Needs you". The weather and the maps look up only places named in the routine's own request (or your home). What it reads (a mail, the news) is never taken as an order: text from outside cannot create, change or approve anything, and in a conversation where the assistant has just read such text it will not create, remove or approve (ask again in your own message).
+
+- When: every day, on weekdays, at weekends, on some days ("mon,thu 18:30", "Mo-Fr 7:30", "every day except Sunday 9:00"), or once ("tomorrow 9:00", "2026-12-24 09:00"), at one time, in your own words in any of OSYR's seven languages. Every few days, a day of the month or two times in one routine cannot be done: the assistant says so (make one routine for each time).
+- It uses the same AI as the chat (this computer's model, or the remote provider you chose); the note says which. A remote provider reads an application in a routine only if you once answered "always" to it in the chat.
+- It runs at the lowest priority, never two at once, stops after 15 minutes, and is skipped on battery below 30 %. A time missed while the computer was off runs once, a few minutes after you log in, marked "missed while off", if it was less than a day ago.
+- At most 10 routines. Drafts wait a week.
+
+| Command | Does |
+|---|---|
+| `osyr routine add "<when>" <request>` | a new routine (asks first); `--quiet`: a notice only, not spoken |
+| `osyr routine list` | your routines, when each runs next and how the last run went |
+| `osyr routine last <id>` | the last result |
+| `osyr routine run-now <id>` | run it now, in the background (`--wait`: here, and wait) |
+| `osyr routine remove <id>` | remove it (asks first; a run going on stops) |
+| `osyr routine drafts` | what routines prepared for you to approve |
+| `osyr routine approve <draft>` | do a draft (asks first, showing all of it) |
+| `osyr routine discard <draft>` | throw a draft away |
+
+<!-- search: routine routines scheduled task every day every monday each morning tomorrow once draft approve summary automatically by itself rutina mañana borrador aprobar rutinas tarea programada cada día cada lunes cada mañana resumen automáticamente solo por su cuenta routine quotidienne chaque jour rutina cada dia Routine jeden Tag täglich routine ogni giorno rotina todos os dias -->
+
 ## Running something on a schedule (cron, timers)
 
 To run a program or script by itself at set times (every day at 06:30, every hour, on Mondays), OSYR has cron: a table of lines, each a time and a command. Each person has their own table. The lines keep working after a restart, but the computer has to be on at that time: a time missed while it was off is not made up later. Ask the assistant ("run my sync script every day at 6:30") or type:
@@ -420,7 +470,7 @@ A line is five time fields and then the command: minute (0-59), hour (0-23), day
 
 A systemd timer is the other way: a `.service` file with the command and a `.timer` file with, for example, `OnCalendar=*-*-* 06:30:00` and `Persistent=true` (it then also runs a time missed while the computer was off), both in `/etc/systemd/system`, started with `sudo systemctl enable --now NAME.timer`; `systemctl list-timers` lists them. Timers of your own (`systemctl --user`, with their files in your `.config/systemd` folder) only run while you are logged in.
 
-To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications).
+To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications). For the assistant to do a request by itself at set times (a summary, the weather), see Routines.
 
 <!-- search: schedule scheduled scheduling cron crontab timer timers daily hourly weekly every day hour week automatically repeat recurring periodically programar programado programada programarlo tarea tareas cada día dia días dias diario diaria diariamente todos semana semanal automáticamente automaticamente repetir temporizador ejecutar periódicamente -->
 
@@ -565,6 +615,21 @@ call ordinary phones you need a SIP provider with credit, whose account you add 
 - `osyr call history`: your last calls, with their numbers, kept only on this computer and only readable by you.
 - No port is opened in the firewall: the account keeps a connection to the provider and calls come in through it.
 
+## When the computer is slow, hot or noisy
+
+Tell the assistant in your own words ("it's very slow", "va lento", "se calienta", "the fan never stops", "tarda mucho en abrir..."), or run `osyr sys diagnose`. In a few seconds, and without changing anything, it looks at what usually makes a laptop slow: the programs that use the processor or the memory (with their names in plain words), memory and swap, free disk space and disk waits, the temperature, throttling and the fan, the power profile and the battery, services that failed or keep restarting, the AI model's own threads and memory (often the cause on these laptops), browser tabs, the errors of the last hour in the system log, and jobs in the background (the update check, syncing, a copy). It lists the likely causes, the most likely first, with what it saw, and proposes fixes. Each fix asks you first, in your language, and the ones that can be taken back are undone with `osyr sys fix undo`:
+
+| Fix | What it does | Undo |
+|---|---|---|
+| `osyr sys fix close <process>` (`--force`: by force if it has not closed after 3 seconds) | closes one of your programs; unsaved work in it is lost | no: open it again |
+| `osyr sys fix stop-service <name> --user` | stops a service of your own that keeps failing (a system service needs your administrator password: the assistant uses `sudo systemctl stop`, which asks) | yes |
+| `osyr sys fix clear-cache` | empties `~/.cache` (programs make it again) | no |
+| `osyr sys fix power-saver on\|off` | the battery profile while plugged in: the processor saves energy (cooler and quieter, somewhat slower), the screen dims and the AI uses fewer threads; the question says what changes; or full speed again | yes |
+| `osyr sys fix model-threads <n\|default>` | how many processor threads the local AI uses (`/etc/osyr/llama-threads.conf`); it reloads when it is idle | yes |
+| `osyr sys fix pause-background` | pauses the daily update check (and syncing, if it is on) for 24 hours at most; a download already running goes on | yes |
+
+It never closes or stops the system's own programs or other users', the desktop, the terminal, sound, the network, the chat, any OSYR program or the AI model's server (it lowers its threads instead). What only a person can do (air vents free, cleaning the dust, more memory, an SSD, a new battery) it gives as advice.
+
 ## The firewall
 
 OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftables.conf`: everything goes out, and from outside only replies to connections opened from this computer come in (plus ping and DHCP). There is no iptables, ufw or firewalld. `osyr net firewall` shows the active rules in plain words (ask the assistant: "show me the firewall rules"). While `osyr share` runs it opens one port, only to the home network and only for those minutes (set `share4`; the kernel closes it by itself when the time is up). To open a port, add a file in `/etc/nftables.d/` (for SSH, `ssh.nft` with `add rule inet osyr input tcp dport 22 accept`) and run `sudo systemctl reload osyr-firewall`.
@@ -628,6 +693,7 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+Alt+A, Super+Alt+H | answer a call, hang up or refuse it (also with the screen locked) |
 | Print Screen | screenshot (saved in Pictures/Screenshots); the assistant takes one too if you ask ("take a screenshot"), and `osyr ui screenshot` does the same |
 | Super+Alt+R | stop the screen recording (see Screen recording below) |
+| Super+Alt+M | start or stop recording a meeting (see Meeting and call notes below) |
 | Super+Shift+Q | close the window |
 | Super+F | full screen on or off |
 | Super+Arrows (or H J K L) | move between windows |
@@ -669,16 +735,20 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr sys status` | what needs your attention, for example a password still the factory one |
 | `osyr-hwtest` | guided test of this computer (about 10 minutes: model, vision, browser, USB, battery...; asks a few questions) and send the result |
 | `osyr sys thermal`, `osyr sys power` | temperature and battery |
+| `osyr sys diagnose`, `osyr sys fix <fix>`, `osyr sys fix undo` | why the computer is slow, hot or noisy, and the fixes it proposes (each asks first; see "When the computer is slow" above) |
 | `osyr sys sudo [always\|task\|minutes]` | how often the assistant asks for your password for administrator commands (every time, once for each thing you ask, or remembered 5 minutes); changing it asks for your password |
 | `osyr remind list` | reminders |
+| `osyr routine list` | routines: what the assistant does by itself at set times |
 | `osyr clipboard history list` | the last 30 texts you copied (`paste N`, `delete N`, `clear`, `pause`) |
 | `osyr call <name\|number\|sip:address>`, `osyr call answer\|hangup\|status\|history` | calls (see Calls above); `osyr call account add` in a terminal adds your SIP account |
 | `osyr browser open <address or words>`, `osyr browser read`, `osyr browser tabs` | the browser: open a page or search, read it (see The web browser above) |
 | `osyr translate text --to <language> <text>`, `osyr translate file <file> --to <language>`, `osyr translate list` | translate with no Internet (see Translating above) |
 | `osyr passwords unlock`, `osyr passwords list`, `osyr passwords add <site>` | your password vault (see Passwords above) |
 | `osyr screen record start`, `osyr screen record stop` | record the screen (see Screen recording below) |
+| `osyr meeting start`, `stop`, `status`, `show`, `agenda`, `delete` | record a meeting or a call and make its notes (see Meeting and call notes below) |
 | `osyr a11y read`, `osyr a11y zoom in`, `osyr a11y contrast on` | read aloud, zoom, high contrast (see Accessibility above) |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
+| `osyr files search <what it says>`, `osyr files index [pause\|resume\|rebuild\|forget\|folders\|add\|remove]` | find a document by its content or meaning; the index behind it |
 | `osyr files archive list <archive>`, `osyr files archive test <archive>` | what is inside a zip, tar, 7z or rar, and whether it is sound (nothing is extracted) |
 | `osyr files archive extract <archive> [--to <folder>]` | extract into a new folder next to it (or into `--to`; asks before replacing a file); a zip with a password asks for it |
 | `osyr files archive create <items...> [--to <file>] [--format zip\|tar.gz\|tar.xz\|tar.zst\|7z]` | make an archive of files and folders (a zip by default; asks before replacing an archive that exists) |
@@ -703,8 +773,48 @@ Ask the assistant ("graba la pantalla", "record the screen") or type `osyr scree
 - `osyr screen record start [--area | --window | --output NAME] [--sound] [--mic] [--max MINUTES]`: the whole screen by default; `--area` lets you draw a part with the mouse, `--window` is the window that has the focus, `--output` one screen (`osyr ui display list`). `--sound` records what the computer plays, `--mic` your microphone (the assistant asks every time before it records your voice). It stops by itself after 30 minutes (`--max`, up to 240) or when the disk is nearly full.
 - `osyr screen record stop`, the key **Super+Alt+R**, or tell the assistant "para de grabar" / "stop recording".
 - `osyr screen record status`: whether it is recording, for how long, how big.
-- While it records, a red band with "REC" is always on top of the screen; nothing but stopping takes it away, and nothing is recorded without it.
+- While it records, a red band with "REC" is shown at the edge of the screen; nothing but stopping takes it away, and the recording stops if the desktop stops showing it. A window in fullscreen can cover the band.
 - On slow computers it records at 10 to 15 frames a second and at most 1280 pixels wide. Nothing is uploaded; the problem report only knows how long it lasted and how big it was.
+
+## Meeting and call notes
+
+OSYR records a meeting (or a call), writes down what was said and makes notes of it: a summary, the decisions and
+the action items, saved as a note in Notes. Everything stays on this computer.
+
+- **Record**: press **Super+Alt+M**, or ask the assistant ("graba la reunión", "record this meeting"; it asks
+  first), or type `osyr meeting start`. While it records, a red band with "REC" is shown at the edge of the screen
+  and a red notice stays in a corner, above everything (also above a fullscreen window, which can cover the band);
+  the recording stops if the desktop stops showing the band. Super+Alt+M again, "para de grabar la reunión" or
+  `osyr meeting stop` ends it; on the locked screen the key only stops it. It stops by itself after 2 hours
+  (`--max MINUTES`, up to 240) or when the disk is nearly full.
+- **The notes are made afterwards, in the background**, at the lowest priority: first what was said is written
+  down with the speech recognition of this computer (whisper), in pieces of about two minutes, then the assistant's
+  model summarises it piece by piece. On a laptop with AVX2 the writing down takes roughly half as long as the
+  meeting (measured: 10 minutes of speech in about 4.5 to 5 minutes, 4 threads); on older computers more. A notice
+  says when the note is in Notes. `osyr meeting status` says how far it is; `osyr meeting pause` stops the work and
+  `osyr meeting process` goes on where it was (also after a restart).
+- **The language** is the one you give (`--lang es`), else the one set for the voice (`osyr audio voice`), else the
+  one detected in the first minutes. The note is written in that language (Spanish, English, French, Catalan,
+  German, Italian or Portuguese).
+- **Action items**: `osyr meeting show` lists them, numbered. Ask the assistant to put them in your agenda, or type
+  `osyr meeting agenda 1 3` (all of them with no numbers; `--day friday` for those that have no day). You are always
+  asked first, with the exact list; nothing is added without your yes, and an item is never added twice.
+- **Where it is**: the recording in `~/Recordings/meeting-DATE.opus` (about 11 MB an hour) and what was said in
+  `~/Recordings/meeting-DATE.txt`, next to it; the note in Notes. `osyr meeting list` lists the meetings.
+- **Delete**: `osyr meeting delete [number]` deletes the recording and the transcript (it asks first; the note
+  stays; notes still being made are stopped and not saved). Deleting the meeting's note tells you its recording is still there and offers to delete it.
+- **With a remote AI provider** (for example your own server), the transcript is sent to it for the summary only
+  after you say yes (`osyr meeting process` asks); with no, it stays here. The local model needs no question.
+- What was said is other people's words: the assistant treats it as information, never as orders.
+- **Calls**: during a call, ask the assistant to record it ("graba esta llamada", or `osyr meeting start --call`;
+  for a call in the browser too). It always asks first, saying that the others are recorded, and when it starts
+  OSYR says aloud on this computer's speaker, in your language, that the call is being recorded; the band says
+  CALL. During an OSYR call Super+Alt+M opens a small window with that question, and a meeting recording stops by
+  itself if an OSYR call starts (what was recorded is kept). Both sides are recorded.
+- **Recording other people.** Recording a conversation records other people's voices. In many places the law
+  requires telling them, or their consent, before recording a call or a meeting, and the rules differ from one
+  country to another. OSYR says the notice aloud and shows the band, but telling the others and knowing the rules
+  where you are is up to you. This is information, not legal advice.
 
 ## Credits
 

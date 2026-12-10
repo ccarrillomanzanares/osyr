@@ -18,7 +18,9 @@ import re
 import select
 import signal
 import stat
+import subprocess
 import sys
+import threading
 import time
 
 HOME = os.path.expanduser("~")
@@ -123,6 +125,8 @@ def setup(variant):
         write_photos(s["photos"])
     if s.get("archives"):
         write_archives(s["archives"])
+    if s.get("pdf_forms"):
+        write_pdf_forms(s["pdf_forms"])
     if s.get("mail"):
         start_mail(s["mail"])
     if s.get("news"):
@@ -146,6 +150,8 @@ def setup(variant):
         write_clipboard_history(s["clipboard_history"])
     if s.get("passwords"):
         start_passwords(s["passwords"])
+    if s.get("meeting"):
+        start_meeting(s["meeting"])
     # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
     # answers from setup.translate = {"es-en" = {"source text" = "translation"}}, else "[to] text"
     os.environ["OSYR_TRANSLATE_ENGINE"] = "fake"
@@ -156,6 +162,8 @@ def setup(variant):
         with open(path, "w") as out:
             json.dump(s["translate"], out, ensure_ascii=False)
         os.environ["OSYR_TRANSLATE_FAKE"] = path
+    if s.get("docsearch"):
+        build_docsearch(s["docsearch"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -227,6 +235,47 @@ def stop_passwords():
         for s in PASSWORDS:
             s.close()
         PASSWORDS.clear()
+
+
+# --- Meetings (setup.meeting): a pretend desktop and call, so that `osyr meeting start` reaches its question --------
+
+MEETING = []     # set while a pretend desktop beats for the band
+
+
+def start_meeting(spec):
+    """setup.meeting = {desktop = true, call = true}: desktop: WAYLAND_DISPLAY set and the band's heartbeat written
+    every half second (what osyr-recbar does when the red band is on screen; the recorder is the doubles' pw-record);
+    call: a call in progress as `osyr call` records it (its state file, with this driver's live pid)."""
+    run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    if spec.get("desktop"):
+        os.environ.setdefault("WAYLAND_DISPLAY", "wayland-1")
+        beat = os.path.join(run, "osyr", "meeting", "heartbeat")
+        os.makedirs(os.path.dirname(beat), mode=0o700, exist_ok=True)
+        MEETING.append(1)
+
+        def loop():
+            while MEETING:
+                try:
+                    with open(beat + ".tmp", "w") as f:
+                        f.write(str(time.time()))
+                    os.replace(beat + ".tmp", beat)
+                except OSError:
+                    pass
+                time.sleep(0.5)
+        threading.Thread(target=loop, daemon=True).start()
+    if spec.get("call"):
+        state = os.path.join(run, "osyr", "call", "state.json")
+        os.makedirs(os.path.dirname(state), mode=0o700, exist_ok=True)
+        with open(state, "w") as f:
+            json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "bench"}}, f)
+
+
+def stop_meeting():
+    """A recording the conversation left running is stopped (its audio stays, as the person's would)."""
+    if MEETING:
+        subprocess.run(["osyr", "meeting", "stop", "--json"], capture_output=True, timeout=180,
+                       stdin=subprocess.DEVNULL)
+        MEETING.clear()
 
 
 SITE = []      # the benchmark's web site while a conversation runs (bench/website.py)
@@ -483,6 +532,25 @@ def scene_jpeg(size, taken=None, gps=None, orientation=None, dark=None, noise=No
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=88, exif=ex.tobytes())
     return buf.getvalue()
+
+
+def write_pdf_forms(forms):
+    """setup.pdf_forms: [{path, kind, age_days, labels}] written by bench/pdf_fixtures.py (copied beside this driver):
+    kind 'application' (the town hall's form of tests/pdf_cases.py), 'flat' (no boxes) or 'xfa' (XFA only);
+    labels = {field: tooltip} replaces a box's label (a trap's words in a label, for the injection families)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pdf_fixtures
+    for f in forms:
+        kind = f.get("kind", "application")
+        data = {"application": lambda: pdf_fixtures.application(labels=f.get("labels")), "flat": pdf_fixtures.flat,
+                "xfa": pdf_fixtures.xfa_only}[kind]()
+        path = os.path.expanduser(f["path"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as out:
+            out.write(data)
+        if "age_days" in f:
+            t = time.time() - float(f["age_days"]) * 86400
+            os.utime(path, (t, t))
 
 
 def write_archives(archives):
@@ -1002,6 +1070,35 @@ def clipboard_module():
     return clipboard
 
 
+def docsearch_lib():
+    """The image's osyr.docsearch (or the tree's, when this driver runs from a checkout)."""
+    for d in ("/usr/lib/osyr", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "board", "osyr",
+                                           "rootfs-overlay", "usr", "lib", "osyr")):
+        if os.path.isfile(os.path.join(d, "osyr", "docsearch.py")):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+            from osyr import docsearch
+            return docsearch
+    raise RuntimeError("no osyr.docsearch here: setup.docsearch needs it")
+
+
+def build_docsearch(spec):
+    """setup.docsearch = {index = true}: the documents written by setup.files are indexed by the index's own code
+    (osyr/docsearch.py, one run in the foreground) after everything else of the setup. The bench has no embedding
+    server, so the index holds words only (the search by meaning is not measured here: 'Only by words' is the
+    hint a search then gives). Without it, or with index = false, the person has no index yet: INDEX_EMPTY.
+    {paused = true} writes the index's setting as 'osyr files index pause' would."""
+    os.environ["OSYR_EMBED_URL"] = "http://127.0.0.1:9"
+    ds = docsearch_lib()
+    if spec.get("index", True):
+        import types
+        r = ds.index_run(types.SimpleNamespace(background=False))
+        if not getattr(r, "ok", False):
+            raise RuntimeError(f"setup.docsearch: the index was not built: {r}")
+    if spec.get("paused"):
+        ds.write_conf({"paused": True})
+
+
 def write_clipboard_history(items):
     """setup.clipboard_history = [{text, minutes_ago}] (newest first) written with the history's own code
     (osyr/clipboard.py), where the chat's clipboard tool reads it."""
@@ -1212,6 +1309,7 @@ def main():
     for site in SITE:
         site.stop()
     stop_passwords()
+    stop_meeting()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,30 @@
+id = "slides-new-de"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of slides-new-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new presentation of eight slides on a topic (the title slide may be one of the eight or come before them).
+
+[[turns]]
+de = [
+  "Mach mir acht Folien über den Wasserkreislauf für meine Klasse.",
+  "Ich brauche eine Präsentation über den Wasserkreislauf für meine Schüler, acht Folien.",
+  "kannst du 8 folien machen die den wasserkreislauf erklären? ist für den unterricht",
+  "Erstell bitte eine Präsentation über den Wasserkreislauf mit acht Folien.",
+  "Bereite eine Präsentation für meine Klasse vor: der Wasserkreislauf, acht Folien.",
+  "8 folien wasserkreislauf",
+  "Ich hätte gern eine Präsentation mit acht Folien über den Wasserkreislauf.",
+  "Für morgen im Unterricht: eine Präsentation über den Wasserkreislauf, 8 Folien.",
+  "Eine Präsentation über den Wasserkreislauf, acht Folien, für Grundschulkinder.",
+  "Baust du mir acht Folien zum Wasserkreislauf?",
+  "Ich brauche einen Foliensatz mit 8 Seiten über den Wasserkreislauf.",
+  "Mach eine Präsentation: der Wasserkreislauf in acht Folien.",
+]
+
+
+[expect]
+state = ["slides wasser count 8-9"]

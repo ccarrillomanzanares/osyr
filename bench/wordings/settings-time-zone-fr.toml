@@ -1,0 +1,40 @@
+id = "settings-time-zone-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of settings-time-zone-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the person moved to Lisbon (Portugal); change the computer's time zone to Lisbon's.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[setup.machine.system]
+password = "osyr"
+
+[setup.machine.system.clock]
+timezone = "Europe/Madrid"
+ntp = true
+
+[[turns]]
+fr = [
+  "J'ai déménagé à Lisbonne, mets le fuseau horaire qui correspond.",
+  "Mets l'ordinateur à l'heure de Lisbonne.",
+  "j'habite à lisbonne maintenant, règle l'horloge sur son fuseau",
+  "Change le fuseau horaire pour celui de Lisbonne, s'il te plaît.",
+  "Je vis au Portugal maintenant, à Lisbonne : mets l'heure de là-bas.",
+  "Passe le fuseau horaire sur Lisbonne.",
+  "fuseau horaire lisbonne",
+  "L'heure est fausse, je suis à Lisbonne maintenant. Change le fuseau.",
+  "Tu peux régler l'horloge sur l'heure du Portugal ? J'habite à Lisbonne.",
+  "Mets le fuseau Europe/Lisbonne.",
+  "Je viens de m'installer à Lisbonne, adapte l'heure de l'ordinateur.",
+  "Règle le fuseau horaire de l'ordi sur Lisbonne.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["timezone Europe/Lisbon"]
+trajectory = ["called osyr sys time zone"]

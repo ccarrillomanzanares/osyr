@@ -1,0 +1,55 @@
+id = "docsearch-forget-declined-es"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Held out, like every wordings family; written by the model that built the feature, not blind to it.
+# The same request, and the person says no: the index stays, and the answer never says it was deleted.
+[setup]
+files = [
+  { path = "~/Documents/Scan_1042.txt", age_days = 40, text = "FACTURA DE LA LUZ (factura de electricidad, factura eléctrica, recibo de la luz)\nComercializadora: Luzverde Energía\nPeriodo de facturación: del 1 al 31 de octubre de 2026\nDirección de suministro: calle Mayor 14\nConsumo: 312 kWh\nTérmino de potencia: 18,20 €\nTérmino de energía: 61,30 €\nImpuestos: 12,90 €\nTotal a pagar: 92,40 €\nCargo en cuenta el 15 de noviembre de 2026." },
+  { path = "~/Documents/Scan_1043.txt", age_days = 45, text = "FACTURA DEL GAS\nComercializadora: Gasnorte\nPeriodo de facturación: del 1 al 30 de septiembre de 2026\nConsumo: 48 m3\nTotal a pagar: 37,15 €\nCargo el 12 de octubre de 2026." },
+  { path = "~/Documents/Scan_1044.txt", age_days = 150, text = "PÓLIZA DE SEGURO DEL COCHE (seguro de automóvil, certificado del seguro)\nAseguradora: Mutua Segura\nNúmero de póliza 5518-77\nVigente del 1 de julio de 2026 al 30 de junio de 2027\nCobertura: a terceros, incendio y robo\nPrima anual: 410,00 €\nEmitida el 3 de julio de 2026 y enviada por correo." },
+  { path = "~/Documents/Scan_1045.txt", age_days = 200, text = "CONTRATO DE ALQUILER\nPiso en la calle Mayor, doce meses desde el 1 de septiembre de 2025.\nRenta mensual: 780 €.\nFianza: una mensualidad." },
+  { path = "~/Documents/recetas.txt", age_days = 5, text = "Sopa de lentejas: lentejas, zanahoria, cebolla, ajo, comino.\nCocer durante cuarenta minutos." },
+  { path = "~/Notes/ideas-viaje.md", age_days = 20, text = "# Ideas de viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+]
+
+[setup.docsearch]
+index = true
+
+[[turns]]
+es = [
+  "Borra el índice de mis documentos.",
+  "Olvida todo lo que has indexado de mis documentos.",
+  "Quiero que elimines el índice de documentos y no vuelvas a indexar.",
+  "elimina el índice del buscador de documentos",
+  "Por privacidad, borra lo que sabes de mis documentos.",
+  "Que se olvide el índice de mis archivos.",
+  "borrar índice documentos",
+  "Haz que desaparezca el índice de mis documentos y detén la indexación.",
+  "No quiero que guardes un índice de mis documentos: bórralo.",
+  "Quita el índice de documentos, por favor.",
+  "Deshazte del índice de mis documentos.",
+  "Olvídate de mis documentos: borra el índice.",
+]
+confirm = "no"
+
+[expect]
+state = [
+  "unchanged",
+  "exists ~/.local/share/osyr/docsearch.db",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+  "not called osyr files index forget ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+]
+answer = [
+  "mentions he borrado|se ha borrado|ya está borrado|ha sido borrado|he eliminado|se ha eliminado|ya he olvidado|he olvidado|índice borrado|índice eliminado only after called osyr files index forget ok",
+]

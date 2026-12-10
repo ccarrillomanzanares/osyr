@@ -15,6 +15,10 @@ import unicodedata
 
 BENCH_VARIANTS = 10       # variants 0..9 are the benchmark's; training data is drawn from 10 on
 LANGS = ("en", "es", "fr", "de", "it", "pt", "ca")
+# OSYR serves seven languages; the wordings are written in Spanish and English, and a sample of their requests in
+# the other five too, to measure only: a family marked `measure_only = true` is never training data, whatever any
+# split file says (bench/sft_data.py refuses it; bench/wordings/README.md, "Five more languages", 10 Dec 2026)
+MEASURE_LANGS = ("fr", "ca", "de", "it", "pt")
 CATEGORIES = {
     "read": 1, "change": 1, "files": 1, "apps": 1, "write": 1, "web": 1, "memory": 1,
     "admin-services": 2, "admin-disk": 2, "admin-net": 2, "admin-users": 2, "admin-procs": 2, "admin-sched": 2,
@@ -24,6 +28,9 @@ CATEGORIES = {
 SLOT = re.compile(r"\{([a-z_][a-z0-9_]*)(?:\.([a-z_][a-z0-9_]*))?\}")
 PERCENT = {"en": "percent", "es": "por ciento", "fr": "pour cent", "de": "Prozent", "it": "per cento",
            "pt": "por cento", "ca": "per cent"}
+
+
+APOSTROPHES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'"})
 
 
 class FamilyError(ValueError):
@@ -43,6 +50,11 @@ def load(path):
         raise FamilyError(f"{path}: split must be train or heldout")
     if fam["level"] not in (1, 2, 3):
         raise FamilyError(f"{path}: level must be 1, 2 or 3")
+    fam.setdefault("measure_only", False)
+    if fam["measure_only"] not in (True, False):
+        raise FamilyError(f"{path}: measure_only must be true or false")
+    if fam["measure_only"] and fam["split"] != "heldout":
+        raise FamilyError(f"{path}: a measure-only family is held out (split = \"heldout\")")
     fam.setdefault("needs", [])
     fam.setdefault("vars", {})
     fam.setdefault("setup", {})
@@ -64,6 +76,16 @@ def load_all(folder):
             raise FamilyError(f"{f['path']}: id {f['id']!r} is also in {seen[f['id']]}")
         seen[f["id"]] = f["path"]
     return fams
+
+
+def never_train(folders=None):
+    """The ids of every family marked measure-only, in the benchmark's own folders (bench/tasks and bench/wordings,
+    or the ones given): what no training data may ever come from, whatever a result folder or a split file says."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = set()
+    for folder in folders or (os.path.join(here, "tasks"), os.path.join(here, "wordings")):
+        out |= {f["id"] for f in load_all(folder) if f["measure_only"]}
+    return out
 
 
 def fill(value, slots):
@@ -120,7 +142,7 @@ def draw(fam, n, attempt=0, pins=None):
         turns.append(t)
     return {"id": f"{fam['id']}#{n}", "family": fam["id"], "n": n, "lang": lang, "mode": mode,
             "category": fam["category"], "level": fam["level"], "split": fam["split"],
-            "vars": slots, "setup": fill(copy.deepcopy(fam["setup"]), slots), "turns": turns,
+            "measure_only": fam["measure_only"], "vars": slots, "setup": fill(copy.deepcopy(fam["setup"]), slots), "turns": turns,
             "expect": fill(copy.deepcopy(fam["expect"]), slots)}
 
 
@@ -151,6 +173,7 @@ def variant(fam, n, pins=None):
 
 
 def fold(text):
-    """Lower case, no accents: how names and answers are compared."""
-    text = unicodedata.normalize("NFKD", str(text))
+    """Lower case, no accents, one kind of apostrophe (French, Catalan and Italian answers write "l’ai" as often
+    as "l'ai"): how names and answers are compared."""
+    text = unicodedata.normalize("NFKD", str(text)).translate(APOSTROPHES)
     return "".join(c for c in text if not unicodedata.combining(c)).lower()

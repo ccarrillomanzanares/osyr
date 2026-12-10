@@ -251,16 +251,23 @@ class Applications:
         """The applications whose name the user wrote ('the agenda', 'my notes'). names: application -> the words
         that name it (in every language, without accents: core.APP_WORDS), which then stand for its id and its id
         without the s (so "news" is not named by "a new note"); a word with a space is a phrase, and the phrases
-        in its 'traps' (compiled patterns) are taken out of the text first ("la carte bancaire")."""
+        in its 'traps' (compiled patterns) are taken out of the text first ("la carte bancaire"). Its 'parts'
+        also name an application as the end of a longer word (German compounds: "Leuchtturmfoto"), but for the
+        words in its 'part_traps' ("Alufolie")."""
         text = "".join(c for c in unicodedata.normalize("NFD", str(text).lower()) if unicodedata.category(c) != "Mn")
         for trap in getattr(names, "traps", ()):
             text = trap.sub(" ", text)
         words = set(re.findall(r"\w+", text))
         spaced = " " + " ".join(re.findall(r"[^\W_]+", text)) + " "
 
+        parts, part_traps = getattr(names, "parts", {}), getattr(names, "part_traps", set())
+        long_words = [w for w in words if w not in part_traps]
+
         def named(app):
             given = (names or {}).get(app) or {app, app.rstrip("s")}
-            return bool(words & given) or any(f" {w} " in spaced for w in given if " " in w)
+            # (a German compound ends with the word: "Leuchtturmfoto"; at least three letters before it)
+            return bool(words & given) or any(f" {w} " in spaced for w in given if " " in w) or any(
+                len(w) >= len(p) + 3 and w.endswith(p) for p in parts.get(app, ()) for w in long_words)
         return {app for app in self.groups if named(app)}
 
     def opened_by(self, hint):

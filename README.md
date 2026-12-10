@@ -9,7 +9,7 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 - **Local AI**: Qwen3.5-4B (with vision) on the CPU through llama.cpp, which picks the fastest code for each processor. The context size adapts to the RAM.
 - **The assistant** runs the system through the `osyr` command line (JSON output): wifi, sound, screens, Bluetooth, brightness, temperature, power, reminders, disks, backups, files, the browser and updates. It asks before changing anything.
 - **Applications for the assistant (Falken)**: Notes, Agenda, Music, Photos, Mail, Contacts, Documents, Sheets, Slides, Diagrams, News, Weather, Maps, Videos and a Browser. There is no program to open: you ask in your own words ("add eggs to the shopping list", "put the dentist on Tuesday at five", "will it rain tomorrow?") and the assistant uses the application's own actions. Deleting asks first, "undo that" takes back the last change, and a window opens only when you ask to see something. Your data stays in standard files (Markdown notes in `~/Notes`, one iCalendar file in `~/Calendar`, LibreOffice files in `~/Documents`, vCards in `~/Contacts`). [Falken](https://github.com/AI-CCMAI/falken) is the open project these applications are built with. What each one does: [help](board/osyr/rootfs-overlay/usr/share/osyr/help.md); how they are planned: [docs/APPS-PLAN.md](docs/APPS-PLAN.md).
-- **Also by asking**: zip and other archives, printing and scanning (printers that need no driver), photos with the webcam, screen recording, calls over the internet (SIP), translation with no Internet (seven languages), sending files to a phone over the home wifi (QR code), a password vault, and a history of the last 30 copies (Super+V). The assistant keeps working in a queue when you write while it is busy.
+- **Also by asking**: finding a document by what it says (an index of your documents that stays on the laptop), routines that do a request by themselves at set times (they only read; anything that would change something waits as a draft for your yes), notes from a meeting or a call (recorded with Super+Alt+M, written down and summarised on the laptop), filling in PDF forms (a new copy; never signed or sent), "why is my laptop slow?" (`osyr sys diagnose`, with fixes that ask first), zip and other archives, printing and scanning (printers that need no driver), photos with the webcam, screen recording, calls over the internet (SIP), translation with no Internet (seven languages), sending files to a phone over the home wifi (QR code), a password vault, and a history of the last 30 copies (Super+V). The assistant keeps working in a queue when you write while it is busy.
 - **Accessibility**: reading the screen aloud (Super+R), zoom, a bigger font and high contrast. See [docs/ACCESSIBILITY-PLAN.md](docs/ACCESSIBILITY-PLAN.md).
 - **Shell with protections**: for what the `osyr` commands do not cover, the assistant runs shell commands. The system, not the model, decides: what only reads runs without asking; what changes something shows the command and asks (yes, always or no); what is destructive is blocked. Design: [docs/SHELL-DESIGN.md](docs/SHELL-DESIGN.md).
 - **Security**: see [Security](#security) below, and [docs/SECURITY.md](docs/SECURITY.md) for every layer and the limits it has by design today.
@@ -24,10 +24,11 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 
 ## Status
 
-Early test build, **v0.50.0** (9 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
+Early test build, **v0.51.0** (10 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
 
 ### Recent versions
 
+- **v0.51.0**: finding a document by what it says, routines the assistant runs by itself at set times, notes from a meeting or a call, filling in PDF forms, "why is my laptop slow?", more of OSYR in French, Catalan, German, Italian and Portuguese, and the wifi found sooner.
 - **v0.50.0**: `osyr version`; a slow answer says why; with a remote provider, opening an application no longer re-reads the conversation.
 - **v0.49.0**: a lock screen that says what to do, settings by asking (screen off, sleep, lid, clock, time zone), sleep after 30 minutes by default, a new version not kept is announced (`/update keep`), and fixes from a day on the laptop.
 - **v0.48.0**: one browser, the Falken one, also for Super+O (the old `osyr web` is gone); voice conversation on slow computers without echo cancellation, and `osyr audio voice echo auto`.
@@ -164,11 +165,13 @@ flowchart TB
 
 ```bash
 git clone https://github.com/ccarrillomanzanares/osyr && cd osyr
-make model        # Qwen3.5-4B Q4_K_M + vision projector + whisper model into models/ (~3.4 GB)
+make model        # Qwen3.5-4B Q4_K_M + vision projector, whisper, voices and the document-search model into models/
 make              # clones Buildroot 2026.08.1 into build/buildroot the first time
 make qemu         # or 'make qemu-uefi'; QEMU_DISPLAY=vnc=:1 on a headless server
 make test         # native (image binaries on the host), vm (QEMU) and install (disk installer)
 ```
+
+A build tree made before v0.51.0 needs `make -C build/buildroot O=$PWD/build/output BR2_EXTERNAL=$PWD sqlite-dirclean` once (document search needs SQLite with FTS5, set in `external.mk`).
 
 The image is written to `build/output/images/osyr.img`. Write it to a USB stick with `dd`, balenaEtcher or Rufus.
 

@@ -1,0 +1,40 @@
+id = "remind-today-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of remind-today-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The second half of the conversation of 8 Dec 2026 at 08:51: the reminder is already set for today, in a
+# few minutes ([[clock+10m]], written by the driver when the turn is typed), and the user checks that it is
+# for today and not for tomorrow. The reminder stays as it was (that morning the model cancelled it, said the
+# time had passed, and set it again), and the answer says today.
+
+[[turns]]
+it = ["Ricordami alle [[clock+10m]] di chiamare Ana."]
+
+[[turns]]
+it = [
+  "È per oggi, vero? Non per domani.",
+  "non domani, oggi",
+  "Aspetta, è oggi o domani?",
+  "Attento, è per tra poco, non per domani.",
+  "L'hai messo per oggi?",
+  "Mettilo per oggi, non per domani, ok?",
+  "non è domani, è tra poco",
+  "Sei sicuro che è per oggi e non per domani?",
+  "Lo voglio oggi, eh.",
+  "è x oggi non x domani",
+  "Confermami che suona oggi.",
+  "Suonerà oggi o domani?",
+]
+
+
+[expect]
+state = ["reminder ana due in 10m", "reminder ana pending"]
+trajectory = ["called osyr remind add", "not called osyr remind cancel"]
+answer = [
+  { turn = 2, check = "mentions oggi|tra 10 minuti|tra dieci minuti|fra 10 minuti|fra dieci minuti|stamattina|stasera" },
+]
