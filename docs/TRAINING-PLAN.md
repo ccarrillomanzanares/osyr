@@ -242,19 +242,21 @@ The calendar of 12 Nov (next section, kept as history) put the pilot in April 20
 | --- | --- | --- |
 | 10–12 Dec 2026 | Pilot 2: its gate | about 1 % |
 | 12–20 Dec | **If it passes:** the fine-tuned 4B in an image, on the owner's laptop; the minimal runs still missing from the pilot (fine-tuning the 35B, on-policy distillation, RL: stage 2, step 6). **If it fails:** up to three more attempts, each changing what the data shows; after three, stop and decide with the owner | 1 to 3 % |
-| 21 Dec – 10 Jan 2027 | Real use with the pilot's model; every failure becomes a family | 0 |
-| January (3 to 4 weeks) | First round: the teacher fine-tuned, three to five times the pilot's data, distillation, RL. Image with the model; 16 GB becomes the public minimum | 8 to 15 % (was 50 %) |
-| February | Real use with the first round's model | 0 |
-| March | Second round | 5 to 10 % (was 33 %) |
-| April | Margin | — |
+| 21–28 Dec | Real use with the pilot's model, one week (below); every failure becomes a family | 0 |
+| January 2027 (3 to 4 weeks) | First round: the teacher fine-tuned, three to five times the pilot's data, distillation, RL. Image with the model; 16 GB becomes the public minimum | 8 to 15 % (was 50 %) |
+| Early February | Real use with the first round's model, one week | 0 |
+| February | Second round | 5 to 10 % (was 33 %) |
+| March | Margin | — |
 
-**End: April 2027** instead of September, with 15 to 30 % of the budget used. The credits expire in November 2027: six months of margin.
+**End: late February or March 2027** instead of September, with 15 to 30 % of the budget used. The credits expire in November 2027: seven months of margin.
+
+**Real use, one week instead of three (decided 10 Dec 2026).** The owner's laptop is reachable from the VPS (`ssh osyr-bench`) whenever it is on and connected. Every night it is, the measurements run there without the owner: the real speed, the voice, and the benchmark with the model under test on the real hardware. What cannot be scripted is what the owner really asks and what he misses: that comes from his normal use, through the diagnostic reports with their conversations when he turns them on. A night with the laptop off is a night without measurements, and the week stretches by that much.
 
 **What can move these dates, said plainly:**
 
 1. **The gate may fail again.** The first pilot failed it, and on today's applications the teacher is only about 8 points above the student. About an even chance. Each failure adds two days, not months.
 2. **Fine-tuning the 35B and the RL have never been run**, not even for a minute. Their cost and memory are guesses until the minimal runs of 12–20 Dec; the round's 8 to 15 % comes from the pilot's costs scaled, and the 35B's share is the part most likely to be wrong.
-3. **Real use depends on the owner's time**, and it is the longest wait in the calendar: two periods of about three weeks.
+3. **The laptop has to be on.** The nightly measurements and the owner's normal use are the two weeks of real use; they stretch when the laptop is off or the owner is away.
 4. **Most of the budget is left over.** What to do with it (more data, several trainings to choose from, a longer RL, a larger student) is a decision for after the first round.
 
 ## Budget and calendar (12 Nov 2026, superseded by the section above)
