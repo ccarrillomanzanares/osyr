@@ -1,6 +1,6 @@
 # Private calls — plan (10 Dec 2026)
 
-Status (v0.54.0 adds the personal call link, 5.7 and 7.8): **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
+Status (v0.54.0 ships everything below: the call, verified contacts, the TURN relay, the personal call link, 5.7 and 7.8; group calls are not in it): **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
 (P1-P4 merged; section 7.2); the independent review's findings fixed on branch `calls-fix` (section 7.3).
 **Milestone 2 started: the desktop media helper `osyr-call-rtc` is built and talks to the page (branch
 `calls-rtc`, section 7.4)**; `osyr call private` (P5, section 7.5) runs on it and calls a browser end to end

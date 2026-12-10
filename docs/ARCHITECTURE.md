@@ -382,8 +382,14 @@ on the server (`osyr call card`, the listener `osyr-call-ring.service`, off by d
   media keys, on its standard input. About 3.1 MB in the image.
 - **Server** (`scripts/call-server.py`, at call.ccmai.org behind Cloudflare): it only passes sealed messages between
   the two sides and holds rooms in memory, never on disk; it never gets keys, voice or names.
-- **Not yet**: a relay (TURN), so two sides that cannot reach each other directly (often on mobile data) do not
-  connect; video; the Android app's side ([CALLS-ANDROID.md](CALLS-ANDROID.md)).
+- **Relay**: coturn on the same server (`turn.ccmai.org`, UDP and TCP 3478 and a relay port range, short-lived
+  credentials from the call server for room members only) for sides that cannot reach each other directly (mobile
+  data, strict networks); it carries only sealed frames. The page and the helper take its address from `turn.cred`.
+- **Identity and links**: `osyr call verify|unverify` (card keys proven inside the sealed signalling, kept in
+  `verified.json`), the check code read aloud (`say-code`), and `osyr call mylink` (a personal link, `#r2.` form,
+  that rings the person's OSYR from any browser; the caller is unknown, hours and rotation, limits on the server).
+  The RTP audio-level header extension is removed from every SDP.
+- **Not yet**: group calls, video, the Android app's side ([CALLS-ANDROID.md](CALLS-ANDROID.md)).
 
 ## Model and training
 

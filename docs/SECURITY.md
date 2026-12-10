@@ -909,7 +909,9 @@ durations, counts and phases, never words, titles or paths.
 The receiver of problem reports runs as an account of its own, from code installed outside any checkout, with no
 view of `/home` and no network beyond its own machine (`scripts/osyr-diag-receiver.service`). The try-it page,
 where visitors ran sessions on the server, was removed on 8 Dec 2026 by the owner's decision, with its service,
-accounts and settings.
+accounts and settings. Since 10 Dec 2026 the same server also runs the call server (call.ccmai.org, section 10c) and
+the TURN relay for calls (coturn, which passes only sealed frames), each under its own account; the sync server is
+in 12b.
 
 From the review of 5 Dec 2026, on the project's server:
 

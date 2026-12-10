@@ -2528,7 +2528,7 @@ Branches `calls` (private calls: page, server, `osyr-call-rtc` with the packages
 merging: the ring listener `osyr-calld-ring` now carries its own process name (`sandbox_cases` own-name-asked), and
 the schedule's per-run logs are recorded as never sent in `diag_cases` (they live outside the state folder
 osyr-diag reads). Docs for the release: changelog, README, ARCHITECTURE ("Private calls"), SECURITY 10c, help.md
-(no relay yet: mobile networks may fail), about page. Not yet in a built image.
+(at that point no relay yet; the TURN relay came later the same day), about page. Not yet in a built image.
 
 Verified contacts and the check code read aloud (CALLS-PLAN 5.6, 7.7; owner approved): OSYR-to-OSYR rings prove each
 card key inside the sealed signalling before any media; `osyr call verify|unverify <contact>`, `osyr call say-code
@@ -2570,3 +2570,10 @@ server that stores them today and has a quantum computer later ("store now, open
   v1 rotation taken with "pq": False; keys.json v1 -> v2), `tests/sync_e2e_cases.py` (+13: devices updated from v1
   publish their key, a rotation goes v2 to the updated one and v1 to the old one, nothing lost, no ML-KEM warned),
   and the earlier sync suites unchanged and passing.
+
+## v0.54.0 documentation review (11 Dec 2026) — branch `docs054`
+
+README, changelog (and `changes.md`, regenerated), the about page, ARCHITECTURE ("Private calls": relay, verified contacts,
+personal link), SECURITY (12) and this log now describe the release as it is: the relay, verified contacts, the check code
+read aloud, the personal call link, the plain invitation mail, no audio-level extension, `osyr schedule`, post-quantum sync
+v2, `aspm=0` for the RTL8723BE and no keyboard-only programs for the assistant. Group calls are not in v0.54.0.
