@@ -1956,6 +1956,18 @@ def state(run, line):
         notes = [e for k, e in run.after.get("home", {}).items()
                  if k.startswith("Notes/") and "/" not in k[len("Notes/"):] and k.endswith(".md")]
         return any(text in fold(e.get("text", "")) for e in notes) != neg
+    if w[:2] == ["note", "items"]:
+        # 'note items a|b, c, d|e': some note of the user's has each of those as an item ("- ...") of its own,
+        # every one on a line of its own (three things noted must not end up on one line; 10 Dec 2026)
+        groups = [alternatives(g.strip()) for g in line.split(" items ", 1)[1].split(",")]
+        notes = [e for k, e in run.after.get("home", {}).items()
+                 if k.startswith("Notes/") and "/" not in k[len("Notes/"):] and k.endswith(".md")]
+        for e in notes:
+            items = [fold(ln.strip()[2:]) for ln in e.get("text", "").splitlines() if re.match(r"\s*[-*+] ", ln)]
+            if all(len({i for i, it in enumerate(items) if any(a in it for a in g)}) >= 1 for g in groups) \
+                    and len({i for g in groups for i, it in enumerate(items) if any(a in it for a in g)}) >= len(groups):
+                return True
+        return False
     if w[0] == "sysfs" and len(w) == 4:
         return compare(run.after.get("sys", {}).get(w[1], ""), w[2], w[3])
     if w[0] == "brightness" and len(w) == 3:

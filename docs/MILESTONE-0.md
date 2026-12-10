@@ -2313,3 +2313,18 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
   talk hears it). The loudness detector itself drops Piper's "sim" (and a few 10 dB quieter short words) before the
   voice check: not changed here. whisper wrote nothing for some of Piper's one-word answers ("vale", Italian "no").
 
+## Notes keeps a list as a list (10 Dec 2026) — branch `noteslist`, for the next release
+
+- **Reported by the owner:** he asked the assistant to note cucumbers, chicken and meat; the model sent three plain
+  lines, the Notes view joined them into one (a paragraph's lines are joined with spaces) and it took two rewrites as
+  a "- " list to fix.
+- **Fixed in Falken** (branch `notes-list`, `apps/notes/notes_app.py` `as_list`): in what the agent gives to
+  `create`, `add`, `change` and `rewrite`, a block of several lines with no blank line between, each up to 40
+  characters, none ending like a sentence (`.,;:!?`) or with a form of its own (item, heading, quote, table, fence),
+  is stored as items, `- `. A block `rewrite` gives back unchanged and what the person wrote by hand are never
+  converted; hand-wrapped prose (longer lines) stays a paragraph. The view is not changed: a line break inside a
+  Markdown paragraph is a space, and showing it as a break only in Notes would read the same file differently
+  elsewhere. Copied with `scripts/falken-sync.sh`.
+- **Bench:** `notes-list-items-<es|en>` (twelve wordings: "note cucumbers, chicken and meat" in a new note; the note
+  must hold one item per thing, each on its own line: new state check `note items a|b, c, d`), and measure-only in
+  fr, ca, de, it and pt.
