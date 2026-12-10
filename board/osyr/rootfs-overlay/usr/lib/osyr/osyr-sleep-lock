@@ -5,10 +5,12 @@ Run by osyr-sleep-lock.service (root, part of sleep.target: every suspend or hib
 started it: the lid, `sudo -n systemctl suspend` from the low battery or the idle time, a menu). For every person's
 desktop (a sway of a uid of 1000 or more; the login screen's osyr-greeter, 970, has none) it asks that sway to run
 `osyr-idle sleep-lock` (the password vault, then the lock, with the picture drawn last minute), as the person, and
-then waits until the lock is on screen: $XDG_RUNTIME_DIR/osyr/ready written by swaylock, with a swaylock of that
-person running. If sway cannot be asked, logind's lock is sent instead (swayidle's `lock`: osyr-idle lock-fast).
-At most WAIT seconds; then the computer sleeps anyway (a laptop at 3 % must not die awake) and the journal says
-the screen was NOT locked. A screen already locked is confirmed at once (osyr-idle does nothing the second time).
+then waits until the lock is on screen: $XDG_RUNTIME_DIR/osyr/ready-PID (PID: that sway's), a regular file written
+by swaylock, with a swaylock of that desktop running (its SWAYSOCK is that sway's). Every desktop is asked at once,
+two of one person included, and each is confirmed by itself. If sway cannot be asked, logind's lock is sent instead
+(swayidle's `lock`: osyr-idle lock-fast, which waits for a lock being drawn). At most WAIT seconds in all; then the
+computer sleeps anyway (a laptop at 3 % must not die awake) and the journal says the screen was NOT locked (the
+unit's TimeoutStartSec leaves time for that line). A screen already locked is confirmed at once.
 
 Why here: swayidle's before-sleep needs a sleep inhibitor from logind, and without polkit logind gives none to the
 person ("Failed to send sleep inhibit signal: Permission denied"): the lock ran only after waking up, and the
@@ -30,14 +32,8 @@ RUN_USER = os.environ.get("OSYR_RUN_USER", "/run/user")
 SWAYMSG = os.environ.get("OSYR_SWAYMSG", "/usr/bin/swaymsg")
 LOGINCTL = os.environ.get("OSYR_LOGINCTL", "/usr/bin/loginctl")
 WAIT = float(os.environ.get("OSYR_SLEEP_LOCK_WAIT", "8"))
+ASK = 3.0            # seconds for sway (or logind) to take the request, inside WAIT
 FIRST_UID = 1000
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-try:
-    from osyr import procname
-    procname.own("osyr-sleep-lock")      # its own name in ps and the journal, not python3
-except Exception:
-    pass
 
 
 def log(msg):
@@ -70,26 +66,51 @@ def processes():
     return out
 
 
-def desktops():
-    """{uid: [sway pid, ...]} of the people's desktops."""
-    d = {}
-    for pid, uid, comm in processes():
-        if comm == "sway" and uid >= FIRST_UID:
-            d.setdefault(uid, []).append(pid)
-    return d
+def environ_has(pid, entry):
+    try:
+        with open(os.path.join(PROC, str(pid), "environ"), "rb") as f:
+            return entry.encode() in f.read().split(b"\0")
+    except OSError:
+        return False
 
 
-def socket_of(uid, pids):
-    """sway's IPC socket for this person (sway-ipc.UID.PID.sock in their runtime folder, a socket they own)."""
-    for pid in pids:
-        p = os.path.join(RUN_USER, str(uid), f"sway-ipc.{uid}.{pid}.sock")
+class Desktop:
+    """One sway of one person: its socket (SWAYSOCK of everything it starts) and its ready file."""
+
+    def __init__(self, uid, pid):
+        self.uid, self.pid = uid, pid
+        self.run = os.path.join(RUN_USER, str(uid))
+        self.sock = os.path.join(self.run, f"sway-ipc.{uid}.{pid}.sock")
+        self.ready = os.path.join(self.run, "osyr", f"ready-{pid}")
+        self.how = "none"
+        self.asking = None
+
+    def name(self):
+        return f"uid={self.uid} sway={self.pid}"
+
+    def socket_ok(self):
+        """sway's IPC socket is there: a socket (not a link) the person owns."""
         try:
-            st = os.lstat(p)
+            st = os.lstat(self.sock)
         except OSError:
-            continue
-        if stat.S_ISSOCK(st.st_mode) and st.st_uid == uid:
-            return p
-    return None
+            return False
+        return stat.S_ISSOCK(st.st_mode) and st.st_uid == self.uid
+
+    def locked(self, procs):
+        """swaylock said the screen is locked (its ready file: a regular file, never a link followed, not empty)
+        and a swaylock of this desktop is running."""
+        try:
+            st = os.lstat(self.ready)
+        except OSError:
+            return False
+        if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
+            return False
+        return any(u == self.uid and c == "swaylock" and environ_has(p, f"SWAYSOCK={self.sock}")
+                   for p, u, c in procs)
+
+
+def desktops():
+    return [Desktop(uid, pid) for pid, uid, comm in sorted(processes()) if comm == "sway" and uid >= FIRST_UID]
 
 
 def as_person(uid):
@@ -100,67 +121,73 @@ def as_person(uid):
     return {"user": uid, "group": pw.pw_gid, "extra_groups": []}
 
 
-def ask_sway(uid, sock):
-    """sway runs `osyr-idle sleep-lock` in the person's session. True if sway took the command."""
-    env = {"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": os.path.join(RUN_USER, str(uid))}
+def ask_sway(d):
+    """sway runs `osyr-idle sleep-lock` in the person's session (started now, not waited for here)."""
+    env = {"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": d.run}
     try:
-        p = subprocess.run([SWAYMSG, "-s", sock, "exec", "osyr-idle sleep-lock"], env=env, timeout=3,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           **as_person(uid))
-        return p.returncode == 0
+        return subprocess.Popen([SWAYMSG, "-s", d.sock, "exec", "osyr-idle sleep-lock"], env=env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                **as_person(d.uid))
     except (OSError, subprocess.SubprocessError, KeyError):
-        return False
+        return None
 
 
-def logind_lock():
+def finished(p, until):
+    """The exit code of p, waited for until that moment (killed then: None)."""
     try:
-        return subprocess.run([LOGINCTL, "lock-sessions"], timeout=3, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+        return p.wait(timeout=max(0.0, until - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+        return None
 
 
-def locked(uid, procs):
-    """swaylock said the screen is locked (ready written) and a swaylock of this person is running."""
+def logind_lock(until):
     try:
-        ready = os.path.getsize(os.path.join(RUN_USER, str(uid), "osyr", "ready")) > 0
+        p = subprocess.Popen([LOGINCTL, "lock-sessions"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
     except OSError:
         return False
-    return ready and any(u == uid and c == "swaylock" for _, u, c in procs)
+    return finished(p, until) == 0
 
 
 def main():
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from osyr import procname
+        procname.own("osyr-sleep-lock")      # its own name in ps and the journal, not python3
+    except Exception:
+        pass
     start = time.monotonic()
+    deadline = start + WAIT
     found = desktops()
     if not found:
         log("no desktop to lock")
         return 0
-    how = {}
-    need_logind = False
-    for uid, pids in sorted(found.items()):
-        sock = socket_of(uid, pids)
-        if sock and ask_sway(uid, sock):
-            how[uid] = "sway"
-        else:
-            how[uid] = "logind"
-            need_logind = True
-    if need_logind:
-        ok = logind_lock()
-        for uid in how:
-            if how[uid] == "logind" and not ok:
-                how[uid] = "none"
-    waiting = set(found)
+    for d in found:                     # every desktop asked at once
+        if d.socket_ok():
+            d.asking = ask_sway(d)
+    ask_until = start + min(ASK, WAIT / 3)  # (a sway that hangs leaves time for logind's lock and the wait)
+    for d in found:
+        if d.asking is not None and finished(d.asking, ask_until) == 0:
+            d.how = "sway"
+    if any(d.how != "sway" for d in found):
+        ok = logind_lock(min(deadline, time.monotonic() + ASK))
+        for d in found:
+            if d.how != "sway" and ok:
+                d.how = "logind"
+    waiting = list(found)
     while waiting:
         procs = processes()
-        for uid in sorted(waiting):
-            if locked(uid, procs):
-                log(f"screen locked uid={uid} by={how[uid]} seconds={time.monotonic() - start:.1f}")
-                waiting.discard(uid)
-        if not waiting or time.monotonic() - start >= WAIT:
+        for d in list(waiting):
+            if d.locked(procs):
+                log(f"screen locked {d.name()} by={d.how} seconds={time.monotonic() - start:.1f}")
+                waiting.remove(d)
+        if not waiting or time.monotonic() >= deadline:
             break
         time.sleep(0.1)
-    for uid in sorted(waiting):
-        log(f"screen NOT locked uid={uid} by={how[uid]} seconds={time.monotonic() - start:.1f}: sleeping anyway")
+    for d in waiting:
+        log(f"screen NOT locked {d.name()} by={d.how} seconds={time.monotonic() - start:.1f}: sleeping anyway")
     return 0
 
 

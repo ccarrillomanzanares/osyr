@@ -2324,21 +2324,30 @@ picture (up to 4 s), with nothing held meanwhile.
 
 - **`osyr-sleep-lock.service`** (`/usr/lib/osyr/osyr-sleep-lock`, root, `Before=sleep.target`, wanted by
   `sleep.target.d/osyr-sleep-lock.conf`): before every suspend or hibernation it asks each person's sway (uid 1000 or
-  more, its IPC socket owned by that person; `swaymsg` run as the person) to run `osyr-idle sleep-lock`, or sends
-  `loginctl lock-sessions` if sway cannot be asked, then waits until swaylock's ready file exists with a swaylock of
-  that person running (8 s at most; then it sleeps anyway and says so in the journal). It runs before systemd-sleep
-  freezes `user.slice`. Polkit was not added: one rule would need polkitd and its JavaScript engine as root.
+  more, its IPC socket owned by that person; `swaymsg` run as the person) to run `osyr-idle sleep-lock`, all at
+  once (3 s at most to answer, a third of the wait in the tests), or sends `loginctl lock-sessions` for those sway
+  could not take, then waits until each desktop's `ready-PID` (a regular file, not a link) exists with a swaylock
+  whose SWAYSOCK is that sway's (8 s at most in all; then it sleeps anyway and says so in the journal). Two desktops
+  of one person are confirmed separately. It runs before systemd-sleep freezes `user.slice`. Polkit was not added:
+  one rule would need polkitd and its JavaScript engine as root.
 - **swayidle without `before-sleep`** (it can no longer fail to get the inhibitor); `osyr-idle sleep-lock` stays, run
   by the hook. The login screen (greetd, `osyr-greeter`, cage) is untouched: it has no sway, and nothing to lock.
-- **One lock at a time** (`osyr-idle` `do_lock`): `flock -w 1` on `$XDG_RUNTIME_DIR/osyr/lock.flock`, held by the
-  swaylock watcher until the swaylock ends (swaylock itself does not get the descriptor). A call while another is
-  locking or the screen is locked returns at once with `ALREADY_LOCKING` / `ALREADY_LOCKED`; a lock file that cannot
-  be opened still locks.
-- **Tests:** `tests/sleeplock_cases.py` (new: asks sway, waits for the lock, already locked at once, a stale ready
-  file is not a lock, gives up after the wait and still sleeps, logind when there is no socket / a link / sway
-  refuses, no desktop and the login screen ignored, the unit and drop-in); `tests/settings_cases.py` (five calls at
-  once give one swaylock and four `ALREADY_LOCKING`; a call while locked; a new lock after unlocking; a lock without
-  the lock file); swayidle's arguments in `idle_cases.py`, `settings_cases.py`, `passwords_cases.py` and
+- **One lock at a time** (`osyr-idle` `do_lock`): a flock on `$XDG_RUNTIME_DIR/osyr/lock-PID.flock` (PID: the
+  sway's, from SWAYSOCK; the ready file, exit code and pid files are per desktop too), held by the swaylock watcher
+  until the swaylock ends (swaylock itself does not get the descriptor). A key or the idle time waits 1 s, then
+  says `ALREADY_LOCKING` / `ALREADY_LOCKED`; logind's lock and the one before sleeping wait up to 5 s for a lock
+  being drawn and are done when it is up (or lock themselves if it gives up). A swaylock that does not lock in time
+  (3 s for those, 10 s otherwise) is ended by its own pid and a plain one tried, so the flock is never kept by a
+  hung swaylock. A lock file that cannot be opened still locks.
+- **Tests:** `tests/sleeplock_cases.py` (new: asks sway, waits for the lock, already locked at once; not a lock: a
+  stale ready file, a ready file that is a link, another desktop's swaylock; gives up after the wait and still
+  sleeps; two desktops asked in parallel and confirmed one by one; a hung sway bounded, then logind; logind when
+  there is no socket / a link / sway refuses; no desktop and the login screen ignored; the root path runs swaymsg as
+  the person; the unit, its drop-in, its sandbox and its timeout; with `OSYR_TEST_ROOT=1`, the hook as root in a
+  transient unit with the unit's sandbox, connecting as the person to a socket in /run/user, passed on the VPS);
+  `tests/settings_cases.py` (calls while one draws give one swaylock and `ALREADY_LOCKING`; logind's lock waits for
+  the one being drawn and says `ALREADY_LOCKED`; a call while locked says `ALREADY_LOCKED`; a new lock after
+  unlocking; a hung swaylock ended, then plain; per-desktop files; a lock without the lock file); swayidle's arguments in `idle_cases.py`, `settings_cases.py`, `passwords_cases.py` and
   `vm-checks.sh` (`sleep-lock-hook`: the unit is in sleep.target's dependencies and the hook locks a running desktop).
   Not tried on a real suspend yet: the VPS QEMU has no S3 worth testing and no image was built for this branch; the
   first laptop test of the next image closes the lid and checks `journalctl -t osyr-sleep-lock`.

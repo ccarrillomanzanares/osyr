@@ -983,7 +983,7 @@ pkill -x swaylock; sleep 1
 systemctl list-dependencies --plain sleep.target 2>/dev/null | grep -q osyr-sleep-lock.service \
     && ! echo "$(idleargs)" | grep -q before-sleep && pass sleep-lock-unit || fail sleep-lock-unit "$(systemctl list-dependencies --plain sleep.target 2>&1 | tr '\n' ' ')"
 out=$(S /usr/lib/osyr/osyr-sleep-lock 2>&1)
-if echo "$out" | grep -q "screen locked uid=$(id -u) by=sway" && pgrep -x swaylock >/dev/null; then pass sleep-lock-hook
+if echo "$out" | grep -q "screen locked uid=$(id -u) sway=[0-9]* by=sway" && pgrep -x swaylock >/dev/null; then pass sleep-lock-hook
 else fail sleep-lock-hook "$out"; fi
 # a second lock while locked does nothing (one Super+Ctrl+L gave 7 attempts on the laptop)
 osyr-idle lock-now; n=$(pgrep -x swaylock | wc -l)
