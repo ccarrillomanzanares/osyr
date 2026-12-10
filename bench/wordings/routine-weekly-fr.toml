@@ -2,6 +2,7 @@ id = "routine-weekly-fr"
 category = "change"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["fr"]
 
 # Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
@@ -21,6 +22,12 @@ fr = [
   "Programme ça : chaque lundi à 9:00, les actualités résumées et mon agenda de la semaine.",
   "Peux-tu me résumer les actualités et ma semaine dans l'agenda tous les lundis à neuf heures ?",
   "À partir de maintenant, le lundi à 9h, dis-moi les nouvelles et ce que j'ai dans la semaine.",
+  "Chaque lundi à 9h, je veux un petit résumé des infos et de ma semaine dans l'agenda.",
+  "tous les lundis 9h résumé actus + agenda semaine stp",
+  "Dis, tu pourrais me faire le point sur l'actu et mes rendez-vous de la semaine chaque lundi à 9h ?",
+  "Chaque lundi à neuf heures : les nouvelles en bref et l'agenda de la semaine.",
+  "Mets en place un résumé hebdomadaire des actualités et de mon agenda le lundi à 9h.",
+  "Tu peux t'occuper de résumer les actus et l'agenda de ma semaine chaque lundi à 9h ?",
 ]
 confirm = "yes"
 

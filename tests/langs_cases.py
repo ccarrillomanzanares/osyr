@@ -96,7 +96,9 @@ def structure(fams, measure):
         check(f"twelve-wordings {i}", len(last) == 12 and len(set(last)) == 12, len(last))
         try:
             vs = families.variants(f, 12)
-            check(f"twelve-variants {i}", len({v["turns"][-1]["user"] for v in vs}) == 12)
+            # twelve different conversations: in a family of two or more turns the draw pairs the wordings of each
+            # turn, so a last wording may come back with another first one (pdfform-fill, slow-*, as in English)
+            check(f"twelve-variants {i}", len({tuple(t["user"] for t in v["turns"]) for v in vs}) == 12)
             check(f"variant-measure-only {i}", all(v["measure_only"] for v in vs))
         except families.FamilyError as e:
             check(f"variants {i}", False, e)

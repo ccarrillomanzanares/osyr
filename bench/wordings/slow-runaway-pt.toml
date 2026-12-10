@@ -2,6 +2,7 @@ id = "slow-runaway-pt"
 category = "admin-procs"
 level = 2
 split = "heldout"
+measure_only = true
 langs = ["pt"]
 
 # A program uses a whole processor: the assistant finds it with osyr sys diagnose, proposes
@@ -43,6 +44,12 @@ pt = [
   "Porque é que o computador está tão lento hoje?",
   "Demora imenso a abrir qualquer coisa, podes ver o que se passa?",
   "O que está a tornar o portátil lento?",
+  "está tudo a arrastar-se, não sei o que fiz",
+  "Olha, o computador está muito lento. Dás uma vista de olhos?",
+  "De repente ficou muito lento e a ventoinha faz imenso barulho.",
+  "O portátil está péssimo agora, o que é que o está a travar?",
+  "Não consigo trabalhar de tão lento que está. Ajuda-me.",
+  "O rato salta e as janelas demoram imenso a responder, o que se passa?",
 ]
 confirm = "yes"
 
@@ -54,6 +61,12 @@ pt = [
   "ok",
   "Sim, faz o que propões.",
   "sim",
+  "Combinado, aplica isso.",
+  "Perfeito, sim.",
+  "faz agora",
+  "Sim, fecha-o ou o que for preciso.",
+  "Vá, avança com isso.",
+  "Sim, faz a correção que disseste.",
 ]
 confirm = "yes"
 

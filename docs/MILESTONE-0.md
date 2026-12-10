@@ -1973,7 +1973,7 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
   approve`, the run's agent in `routines.log` (sent by osyr-diag).
 - Tests: `tests/routine_cases.py` (201: each fix of the review of 10 Dec fails on the first version), registered in
   tests/run.py; `routines()` in bench_cases. Bench: 27 families `routine-<weekly|daily|once>-<es|en|fr|ca|de|it|pt>`
-  (fr, ca, de, it, pt measure only, six wordings), and `routine-<decline|change|inject>-<es|en>`, all held out;
+  (fr, ca, de, it, pt measure only; twelve wordings each since the v0.51 merge, which also marked them `measure_only`), and `routine-<decline|change|inject>-<es|en>`, all held out;
   checks `routine at WHEN`, `routine once today|tomorrow at HH:MM` and `no routine`.
 - Not verified: a real model, real systemd and login on the image (and `PR_SET_PDEATHSIG` under it), the voice,
   the families on a model.

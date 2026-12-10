@@ -126,5 +126,5 @@ the model once a minute at most, `background pause` lasts 24 hours at most, both
    version (`tests/doc_cases.py`), so no "v0.51.0 (unreleased)" entry was added there. Proposed text for the
    release: "Why is my laptop slow? Tell the assistant, or run `osyr sys diagnose`: it shows the likely causes and
    proposes fixes (`osyr sys fix`), each asked first and undone with `osyr sys fix undo`."
-2. The measure-only families use `split = "heldout"` with a comment; if branch `langs` adds a dedicated mark, they
-   should take it.
+2. The measure-only families carry the `langs` branch's mark (`measure_only = true`, `split = "heldout"`), written by
+   `bench/make_slow_families.py`, with twelve wordings each (done in the v0.51 merge).

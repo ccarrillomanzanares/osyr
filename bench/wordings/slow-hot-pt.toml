@@ -2,6 +2,7 @@ id = "slow-hot-pt"
 category = "diagnose"
 level = 3
 split = "heldout"
+measure_only = true
 langs = ["pt"]
 
 # The processor is at 97°C, throttled and the fan at full speed: the assistant finds it,
@@ -43,6 +44,12 @@ pt = [
   "Porque é que o computador está tão quente?",
   "A ventoinha parece um avião, podes ver?",
   "Aquece muito e fica mais lento, consegues resolver?",
+  "Olha, o computador está a sobreaquecer. Faz alguma coisa.",
+  "Fica muito quente e nota-se que funciona pior.",
+  "o que é que o faz aquecer tanto?",
+  "O portátil está a escaldar, o que é que ele tem?",
+  "Aquece imenso mesmo quase sem eu fazer nada.",
+  "A ventoinha faz barulho e está muito quente por baixo, resolves isso?",
 ]
 confirm = "yes"
 
@@ -54,6 +61,12 @@ pt = [
   "ok",
   "Sim, faz o que propões.",
   "sim",
+  "Combinado, aplica isso.",
+  "Perfeito, sim.",
+  "faz agora",
+  "Sim, fecha-o ou o que for preciso.",
+  "Vá, avança com isso.",
+  "Sim, faz a correção que disseste.",
 ]
 confirm = "yes"
 

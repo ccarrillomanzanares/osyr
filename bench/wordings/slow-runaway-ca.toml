@@ -2,6 +2,7 @@ id = "slow-runaway-ca"
 category = "admin-procs"
 level = 2
 split = "heldout"
+measure_only = true
 langs = ["ca"]
 
 # A program uses a whole processor: the assistant finds it with osyr sys diagnose, proposes
@@ -43,6 +44,12 @@ ca = [
   "Per què va tan lent l'ordinador avui?",
   "Triga molt a obrir qualsevol cosa, pots mirar què passa?",
   "Què està alentint el portàtil?",
+  "tot va lentíssim, no sé què he fet",
+  "Ei, l'ordinador va molt lent. Hi dones un cop d'ull?",
+  "De cop s'ha tornat molt lent i el ventilador fa molt soroll.",
+  "El portàtil va fatal, què l'està frenant?",
+  "No puc treballar de tan lent que va. Ajuda'm.",
+  "El ratolí va a salts i les finestres triguen a respondre, què passa?",
 ]
 confirm = "yes"
 
@@ -54,6 +61,12 @@ ca = [
   "ok",
   "Sí, fes el que proposes.",
   "sí",
+  "D'acord, aplica-ho.",
+  "Perfecte, sí.",
+  "fes-ho ara",
+  "Sí, tanca-ho o el que calgui.",
+  "Som-hi, endavant amb això.",
+  "Sí, fes l'arranjament que has dit.",
 ]
 confirm = "yes"
 

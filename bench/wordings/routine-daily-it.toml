@@ -2,6 +2,7 @@ id = "routine-daily-it"
 category = "change"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["it"]
 
 # Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
@@ -21,6 +22,12 @@ it = [
   "Programma che tutti i giorni alle otto mi dici il meteo e gli appuntamenti.",
   "Alle 8 di ogni giorno: previsioni del tempo e i miei appuntamenti, per favore.",
   "D'ora in poi, ogni mattina alle 8, il meteo e gli appuntamenti del giorno.",
+  "Senti, potresti dirmi il meteo e cosa ho in agenda ogni giorno alle 8?",
+  "ogni giorno 8:00 meteo + appuntamenti",
+  "Mi sarebbe utile se mi dicessi il meteo e gli appuntamenti ogni mattina alle 8.",
+  "Voglio che ogni giorno alle 8 mi dica il meteo e gli appuntamenti di quel giorno.",
+  "Puoi occuparti di dirmi il meteo e l'agenda ogni giorno alle 8?",
+  "Ogni mattina alle 8, il meteo e i miei appuntamenti della giornata.",
 ]
 confirm = "yes"
 

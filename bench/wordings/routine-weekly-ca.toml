@@ -2,6 +2,7 @@ id = "routine-weekly-ca"
 category = "change"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["ca"]
 
 # Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
@@ -21,6 +22,12 @@ ca = [
   "Programa això: cada dilluns a les 9:00, resum de notícies i agenda setmanal.",
   "Em pots resumir les notícies i la meva setmana a l'agenda cada dilluns a les nou?",
   "A partir d'ara, els dilluns a les 9 del matí digues-me les notícies i què tinc aquesta setmana.",
+  "Cada dilluns a les 9 vull un resum curt de les notícies i de la meva setmana a l'agenda.",
+  "tots els dilluns 9h resum notícies + agenda setmana sisplau",
+  "Ei, em podries repassar les notícies i les cites de la setmana cada dilluns a les 9?",
+  "Cada dilluns a les nou: les notícies en resum i l'agenda de la setmana.",
+  "Configura un resum setmanal de les notícies i de la meva agenda els dilluns a les 9.",
+  "T'encarregues de resumir les notícies i l'agenda de la setmana cada dilluns a les 9?",
 ]
 confirm = "yes"
 

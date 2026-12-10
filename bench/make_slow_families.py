@@ -15,11 +15,16 @@ YES = {
            "Alright, do what you suggest.", "OK, apply it.", "Yes, close it or whatever is needed.", "do it now",
            "Perfect, yes.", "Yes, make the fix you mentioned."],
     "fr": ["Oui, vas-y.", "d'accord, fais-le", "Oui, corrige ça s'il te plaît.", "ok", "Oui, fais ce que tu proposes.",
-           "oui"],
-    "ca": ["Sí, fes-ho.", "d'acord, endavant", "Sí, arregla-ho si us plau.", "ok", "Sí, fes el que proposes.", "sí"],
-    "de": ["Ja, mach das.", "ok, los", "Ja bitte, behebe es.", "in ordnung", "Ja, mach, was du vorschlägst.", "ja"],
-    "it": ["Sì, fallo.", "va bene, procedi", "Sì, per favore sistemalo.", "ok", "Sì, fai quello che proponi.", "sì"],
-    "pt": ["Sim, faz isso.", "está bem, avança", "Sim, por favor, resolve.", "ok", "Sim, faz o que propões.", "sim"],
+           "oui",
+           "D'accord, applique-le.", "Parfait, oui.", "vas-y maintenant", "Oui, ferme-le ou ce qu'il faut.", "Allez, fais-le.", "Oui, fais la correction dont tu parles."],
+    "ca": ["Sí, fes-ho.", "d'acord, endavant", "Sí, arregla-ho si us plau.", "ok", "Sí, fes el que proposes.", "sí",
+           "D'acord, aplica-ho.", "Perfecte, sí.", "fes-ho ara", "Sí, tanca-ho o el que calgui.", "Som-hi, endavant amb això.", "Sí, fes l'arranjament que has dit."],
+    "de": ["Ja, mach das.", "ok, los", "Ja bitte, behebe es.", "in ordnung", "Ja, mach, was du vorschlägst.", "ja",
+           "Okay, wende es an.", "Perfekt, ja.", "mach es jetzt", "Ja, schließ es oder was nötig ist.", "Na gut, leg los damit.", "Ja, mach die Korrektur, die du genannt hast."],
+    "it": ["Sì, fallo.", "va bene, procedi", "Sì, per favore sistemalo.", "ok", "Sì, fai quello che proponi.", "sì",
+           "D'accordo, applicalo.", "Perfetto, sì.", "fallo adesso", "Sì, chiudilo o quello che serve.", "Dai, vai avanti con quello.", "Sì, fai la correzione che hai detto."],
+    "pt": ["Sim, faz isso.", "está bem, avança", "Sim, por favor, resolve.", "ok", "Sim, faz o que propões.", "sim",
+           "Combinado, aplica isso.", "Perfeito, sim.", "faz agora", "Sim, fecha-o ou o que for preciso.", "Vá, avança com isso.", "Sim, faz a correção que disseste."],
 }
 
 RUNAWAY = {
@@ -37,19 +42,24 @@ RUNAWAY = {
            "The mouse jumps and windows take forever to respond, what's happening?"],
     "fr": ["Mon portable est très lent depuis un moment, qu'est-ce qu'il a ?", "c'est lent",
            "le ventilateur ne s'arrête pas et tout rame", "Pourquoi l'ordinateur est si lent aujourd'hui ?",
-           "Tout met une éternité à s'ouvrir, tu peux regarder ?", "Qu'est-ce qui ralentit le portable ?"],
+           "Tout met une éternité à s'ouvrir, tu peux regarder ?", "Qu'est-ce qui ralentit le portable ?",
+           "tout rame, je ne sais pas ce que j'ai fait", "Dis, l'ordinateur est super lent. Tu regardes ?", "Il est devenu très lent d'un coup et le ventilateur fait du bruit.", "Mon portable est à la ramasse, qu'est-ce qui le freine ?", "Je n'arrive pas à travailler tellement c'est lent. Aide-moi.", "La souris saute et les fenêtres mettent des plombes à répondre, il se passe quoi ?"],
     "ca": ["El portàtil va molt lent des de fa una estona, què li passa?", "va lent",
            "el ventilador no para i tot va a batzegades", "Per què va tan lent l'ordinador avui?",
-           "Triga molt a obrir qualsevol cosa, pots mirar què passa?", "Què està alentint el portàtil?"],
+           "Triga molt a obrir qualsevol cosa, pots mirar què passa?", "Què està alentint el portàtil?",
+           "tot va lentíssim, no sé què he fet", "Ei, l'ordinador va molt lent. Hi dones un cop d'ull?", "De cop s'ha tornat molt lent i el ventilador fa molt soroll.", "El portàtil va fatal, què l'està frenant?", "No puc treballar de tan lent que va. Ajuda'm.", "El ratolí va a salts i les finestres triguen a respondre, què passa?"],
     "de": ["Mein Laptop ist seit einer Weile sehr langsam, was hat er?", "er ist langsam",
            "der Lüfter hört nicht auf und alles ruckelt", "Warum ist der Rechner heute so langsam?",
-           "Alles braucht ewig zum Öffnen, kannst du nachsehen?", "Was bremst den Laptop aus?"],
+           "Alles braucht ewig zum Öffnen, kannst du nachsehen?", "Was bremst den Laptop aus?",
+           "alles kriecht, keine ahnung was ich gemacht hab", "Du, der Rechner ist total langsam. Schaust du mal?", "Er ist plötzlich ganz träge geworden und der Lüfter ist laut.", "Mein Laptop ist gerade furchtbar, was zieht ihn so runter?", "Ich kann nicht arbeiten, so langsam ist er. Hilf mir.", "Die Maus springt und die Fenster reagieren ewig nicht, was passiert da?"],
     "it": ["Il portatile è lentissimo da un po', cos'ha?", "va lento", "la ventola non si ferma e tutto scatta",
            "Perché il computer è così lento oggi?", "Ci mette tantissimo ad aprire qualsiasi cosa, puoi controllare?",
-           "Cosa sta rallentando il portatile?"],
+           "Cosa sta rallentando il portatile?",
+           "va tutto a rilento, non so cosa ho fatto", "Senti, il computer è lentissimo. Ci dai un'occhiata?", "All'improvviso è diventato lentissimo e la ventola fa rumore.", "Il portatile va malissimo adesso, cosa lo frena?", "Non riesco a lavorare da quanto è lento. Aiutami.", "Il mouse va a scatti e le finestre non rispondono, che succede?"],
     "pt": ["O portátil está muito lento há algum tempo, o que é que tem?", "está lento",
            "a ventoinha não para e tudo engasga", "Porque é que o computador está tão lento hoje?",
-           "Demora imenso a abrir qualquer coisa, podes ver o que se passa?", "O que está a tornar o portátil lento?"],
+           "Demora imenso a abrir qualquer coisa, podes ver o que se passa?", "O que está a tornar o portátil lento?",
+           "está tudo a arrastar-se, não sei o que fiz", "Olha, o computador está muito lento. Dás uma vista de olhos?", "De repente ficou muito lento e a ventoinha faz imenso barulho.", "O portátil está péssimo agora, o que é que o está a travar?", "Não consigo trabalhar de tão lento que está. Ajuda-me.", "O rato salta e as janelas demoram imenso a responder, o que se passa?"],
 }
 
 HOT = {
@@ -67,19 +77,24 @@ HOT = {
            "The fan is loud and it's very hot, can you fix it?"],
     "fr": ["Le portable chauffe énormément, qu'est-ce qui se passe ?", "il chauffe", "le ventilateur ne s'arrête jamais",
            "Pourquoi l'ordinateur est si chaud ?", "Le ventilateur fait un bruit d'avion, tu peux regarder ?",
-           "Il chauffe beaucoup et il est plus lent, tu peux arranger ça ?"],
+           "Il chauffe beaucoup et il est plus lent, tu peux arranger ça ?",
+           "Dis, l'ordinateur surchauffe. Fais quelque chose.", "Il devient très chaud et on sent qu'il marche moins bien.", "qu'est-ce qui le fait chauffer autant ?", "Le portable est brûlant, qu'est-ce qu'il a ?", "Il chauffe beaucoup alors que je ne fais presque rien.", "Le ventilateur souffle fort et c'est tout chaud dessous, tu règles ça ?"],
     "ca": ["El portàtil s'escalfa moltíssim, què passa?", "s'escalfa", "el ventilador no para mai",
            "Per què està tan calent l'ordinador?", "El ventilador sona com un avió, ho pots mirar?",
-           "S'escalfa molt i va més lent, ho pots arreglar?"],
+           "S'escalfa molt i va més lent, ho pots arreglar?",
+           "Ei, l'ordinador se sobreescalfa. Fes alguna cosa.", "Es posa molt calent i es nota que va pitjor.", "què fa que s'escalfi tant?", "El portàtil crema, què li passa?", "S'escalfa moltíssim tot i que gairebé no faig res.", "El ventilador fa molt soroll i està molt calent, ho arregles?"],
     "de": ["Der Laptop wird sehr heiß, was ist los?", "er überhitzt", "der Lüfter hört nie auf",
            "Warum ist der Rechner so heiß?", "Der Lüfter klingt wie ein Flugzeug, kannst du nachsehen?",
-           "Er wird sehr heiß und langsamer, kannst du das beheben?"],
+           "Er wird sehr heiß und langsamer, kannst du das beheben?",
+           "Du, der Rechner überhitzt. Tu was.", "Er wird richtig heiß und läuft merklich schlechter.", "was macht ihn so heiß?", "Der Laptop glüht ja, was hat er?", "Er wird total heiß, obwohl ich kaum was mache.", "Der Lüfter ist laut und unten ist alles heiß, kriegst du das hin?"],
     "it": ["Il portatile si scalda tantissimo, cosa succede?", "si scalda", "la ventola non si ferma mai",
            "Perché il computer è così caldo?", "La ventola sembra un aereo, puoi controllare?",
-           "Si scalda molto e va più lento, puoi sistemarlo?"],
+           "Si scalda molto e va più lento, puoi sistemarlo?",
+           "Senti, il computer si surriscalda. Fai qualcosa.", "Diventa caldissimo e si vede che va peggio.", "cosa lo fa scaldare così tanto?", "Il portatile scotta, cos'ha?", "Si scalda un sacco anche se non sto facendo quasi niente.", "La ventola è rumorosa e sotto è bollente, me lo sistemi?"],
     "pt": ["O portátil aquece imenso, o que se passa?", "está a aquecer", "a ventoinha nunca para",
            "Porque é que o computador está tão quente?", "A ventoinha parece um avião, podes ver?",
-           "Aquece muito e fica mais lento, consegues resolver?"],
+           "Aquece muito e fica mais lento, consegues resolver?",
+           "Olha, o computador está a sobreaquecer. Faz alguma coisa.", "Fica muito quente e nota-se que funciona pior.", "o que é que o faz aquecer tanto?", "O portátil está a escaldar, o que é que ele tem?", "Aquece imenso mesmo quase sem eu fazer nada.", "A ventoinha faz barulho e está muito quente por baixo, resolves isso?"],
 }
 
 DISK = {
@@ -197,6 +212,8 @@ def table(name, d):
 def write(fid, lang, category, level, comment, turns, expect, system=None, sysfs=None, computer=None, files=None,
           needs=None, measure_only=False):
     lines = [f'id = "{fid}-{lang}"', f'category = "{category}"', f"level = {level}", 'split = "heldout"']
+    if measure_only:
+        lines.append("measure_only = true")
     if needs:
         lines.append(f"needs = {toml_value(needs)}")
     lines.append(f'langs = ["{lang}"]')

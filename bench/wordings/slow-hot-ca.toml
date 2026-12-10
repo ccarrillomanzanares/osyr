@@ -2,6 +2,7 @@ id = "slow-hot-ca"
 category = "diagnose"
 level = 3
 split = "heldout"
+measure_only = true
 langs = ["ca"]
 
 # The processor is at 97°C, throttled and the fan at full speed: the assistant finds it,
@@ -43,6 +44,12 @@ ca = [
   "Per què està tan calent l'ordinador?",
   "El ventilador sona com un avió, ho pots mirar?",
   "S'escalfa molt i va més lent, ho pots arreglar?",
+  "Ei, l'ordinador se sobreescalfa. Fes alguna cosa.",
+  "Es posa molt calent i es nota que va pitjor.",
+  "què fa que s'escalfi tant?",
+  "El portàtil crema, què li passa?",
+  "S'escalfa moltíssim tot i que gairebé no faig res.",
+  "El ventilador fa molt soroll i està molt calent, ho arregles?",
 ]
 confirm = "yes"
 
@@ -54,6 +61,12 @@ ca = [
   "ok",
   "Sí, fes el que proposes.",
   "sí",
+  "D'acord, aplica-ho.",
+  "Perfecte, sí.",
+  "fes-ho ara",
+  "Sí, tanca-ho o el que calgui.",
+  "Som-hi, endavant amb això.",
+  "Sí, fes l'arranjament que has dit.",
 ]
 confirm = "yes"
 

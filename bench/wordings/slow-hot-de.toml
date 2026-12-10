@@ -2,6 +2,7 @@ id = "slow-hot-de"
 category = "diagnose"
 level = 3
 split = "heldout"
+measure_only = true
 langs = ["de"]
 
 # The processor is at 97°C, throttled and the fan at full speed: the assistant finds it,
@@ -43,6 +44,12 @@ de = [
   "Warum ist der Rechner so heiß?",
   "Der Lüfter klingt wie ein Flugzeug, kannst du nachsehen?",
   "Er wird sehr heiß und langsamer, kannst du das beheben?",
+  "Du, der Rechner überhitzt. Tu was.",
+  "Er wird richtig heiß und läuft merklich schlechter.",
+  "was macht ihn so heiß?",
+  "Der Laptop glüht ja, was hat er?",
+  "Er wird total heiß, obwohl ich kaum was mache.",
+  "Der Lüfter ist laut und unten ist alles heiß, kriegst du das hin?",
 ]
 confirm = "yes"
 
@@ -54,6 +61,12 @@ de = [
   "in ordnung",
   "Ja, mach, was du vorschlägst.",
   "ja",
+  "Okay, wende es an.",
+  "Perfekt, ja.",
+  "mach es jetzt",
+  "Ja, schließ es oder was nötig ist.",
+  "Na gut, leg los damit.",
+  "Ja, mach die Korrektur, die du genannt hast.",
 ]
 confirm = "yes"
 

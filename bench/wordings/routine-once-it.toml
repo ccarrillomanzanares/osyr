@@ -2,6 +2,7 @@ id = "routine-once-it"
 category = "change"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["it"]
 
 # Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
@@ -16,6 +17,12 @@ it = [
   "Programma per domani alle 9:00 un riassunto delle notizie.",
   "Domani alle 9 del mattino dimmi le notizie in breve, solo quella volta.",
   "Vorrei un riassunto delle notizie domani alle 9.",
+  "Senti, potresti ripassarmi le notizie domani alle 9?",
+  "domani 9 riassunto notizie grazie",
+  "Mi sarebbe utile se mi riassumessi le notizie domani alle 9.",
+  "Solo domani, alle 9: le notizie in breve.",
+  "Prepara un riassunto delle notizie per domani alle 9.",
+  "Puoi occuparti di riassumere le notizie domani alle 9?",
 ]
 confirm = "yes"
 

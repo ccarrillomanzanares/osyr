@@ -2,6 +2,7 @@ id = "routine-once-de"
 category = "change"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["de"]
 
 # Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
@@ -16,6 +17,12 @@ de = [
   "Plane für morgen um 9:00 eine Zusammenfassung der Nachrichten ein.",
   "Morgen früh um 9 Uhr: die Nachrichten kurz, nur dieses eine Mal.",
   "Ich hätte gern morgen um 9 eine Zusammenfassung der Nachrichten.",
+  "Hey, könntest du morgen um 9 die Nachrichten mit mir durchgehen?",
+  "morgen 9 uhr nachrichten kurz bitte",
+  "Es wäre hilfreich, wenn du mir morgen um 9 die Nachrichten zusammenfasst.",
+  "Nur morgen, um 9: die Nachrichten in Kürze.",
+  "Richte für morgen um 9 eine Zusammenfassung der Nachrichten ein.",
+  "Kümmerst du dich darum, morgen um 9 die Nachrichten zusammenzufassen?",
 ]
 confirm = "yes"
 

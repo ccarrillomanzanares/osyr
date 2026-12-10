@@ -2,6 +2,7 @@ id = "pdfform-fill-de"
 category = "files"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["de"]
 
 # Fill in a town hall's PDF form (docs/PDFFORMS-PLAN.md): the name and the address come from what the assistant

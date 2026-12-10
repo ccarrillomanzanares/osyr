@@ -2,6 +2,7 @@ id = "routine-daily-ca"
 category = "change"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["ca"]
 
 # Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
@@ -21,6 +22,12 @@ ca = [
   "Programa que tots els dies a les vuit em diguis el temps i les cites.",
   "A les 8 de cada dia: previsió del temps i les meves cites, si us plau.",
   "A partir d'ara, cada matí a les 8, el temps i les cites del dia.",
+  "Ei, em podries dir el temps i què tinc a l'agenda cada dia a les 8?",
+  "cada dia 8:00 temps + cites",
+  "M'aniria bé que em diguessis el temps i les cites cada matí a les 8.",
+  "Vull que cada dia a les 8 em diguis el temps i les cites d'aquell dia.",
+  "Et pots encarregar de dir-me el temps i l'agenda cada dia a les 8?",
+  "Cada matí a les 8, el temps i les meves cites del dia.",
 ]
 confirm = "yes"
 

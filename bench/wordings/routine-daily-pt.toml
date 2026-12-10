@@ -2,6 +2,7 @@ id = "routine-daily-pt"
 category = "change"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["pt"]
 
 # Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
@@ -21,6 +22,12 @@ pt = [
   "Programa para todos os dias às oito me dizeres o tempo e os compromissos.",
   "Às 8 de cada dia: previsão do tempo e os meus compromissos, por favor.",
   "A partir de agora, todas as manhãs às 8, o tempo e os compromissos do dia.",
+  "Olha, podias dizer-me o tempo e o que tenho na agenda todos os dias às 8?",
+  "todos os dias 8:00 tempo + compromissos",
+  "Dava-me jeito que me dissesses o tempo e os compromissos todas as manhãs às 8.",
+  "Quero que todos os dias às 8 me digas o tempo e os compromissos desse dia.",
+  "Podes encarregar-te de me dizer o tempo e a agenda todos os dias às 8?",
+  "Todas as manhãs às 8, o tempo e os meus compromissos do dia.",
 ]
 confirm = "yes"
 
