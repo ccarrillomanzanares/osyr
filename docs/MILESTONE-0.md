@@ -1894,21 +1894,27 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
 
 ## Routines: the assistant does a request by itself at set times (10 Dec 2026) — branch `routines`
 
-- `osyr routine add|list|last|run-now|remove` (`osyr/routine.py`, [ROUTINES-PLAN.md](ROUTINES-PLAN.md)): each routine a
-  user timer made with systemd-run, made again at login (`routine restore` in sway's config); a time missed while off
-  (under 24 h) runs once three minutes after login, marked "missed while off". When is read in the seven languages
-  and told back in plain words in the person's language.
-- A run: battery under 30 % skips it, a lock keeps runs one at a time, Nice 19 and idle I/O, its own process group
-  ended after 15 min. The assistant runs with the chat's provider (local: slot 1), only the applications'
-  capabilities of risk `read` (no window, no web address, no browser, no undo, no remember, no osyr or shell), a
-  code guard on every call, `needs_you` and the headless UI's "no" listed for the person. Result: a notice (spoken
-  unless `--quiet`) and a report in `~/Documents/Routines/`.
-- Chat: one line in the osyr tool; `add` and `remove` ask their own question (`CONFIRM_REQUIRED`, never "always") and
-  are refused in a turn that read outside content (`ROUTINE_NOT_FROM_OUTSIDE`). Fixed prompt (4B tokenizer, `named`,
-  with the shell): 4,758 -> 4,818 tokens (+60).
-- Traces: `routine run` in tools.log (start, then ok/fail/timeout/skipped with model, tools, counts), the run's agent
-  in `routines.log` (sent by osyr-diag).
-- Tests: `tests/routine_cases.py` (103), registered in tests/run.py; `routines()` in bench_cases. Bench: 20 families
-  `routine-<weekly|daily>-<es|en|fr|ca|de|it|pt>` (fr, ca, de, it, pt measure only, six wordings), and
-  `routine-<decline|change|inject>-<es|en>`, all held out; new checks `routine at WHEN` and `no routine`.
-- Not verified: a real model, real systemd and login on the image, the voice, the families on a model.
+- `osyr routine add|list|last|run-now|remove|drafts|approve|discard` (`osyr/routine.py`,
+  [ROUTINES-PLAN.md](ROUTINES-PLAN.md)): each routine a user timer made with systemd-run, made again at login
+  (`routine restore` in sway's config); a time missed while off (under 24 h) runs once three minutes after login,
+  marked "missed while off", never queued twice. When is read in the seven languages (ranges, "except", quarter
+  past/to, half, noon/midnight, evening/night) and told back in plain words; one time only ("mañana a las 9") is
+  allowed and removes itself after its run; anything it cannot do or read is `ROUTINE_UNSUPPORTED_SCHEDULE`, never a
+  guess.
+- A run: battery under 30 % skips it; a child process holds the lock (one at a time), looks at the battery again,
+  ends itself after 15 min and ends with whoever waits for it; `remove` ends a run going on. Nice 19, idle I/O. The
+  assistant runs with the chat's provider (local: slot 1): what reads runs; what would create, modify or send becomes
+  a draft the person approves later (`routine approve`, one question showing the call whole); deleting and paying are
+  listed as "needs you". Weather and maps take only places named in the request. Result: a section at the top of the
+  routine's note in Notes, written by the Notes application, and a notice (spoken unless `--quiet`).
+- Chat: one line in the osyr tool; `add`, `remove` and `approve` ask their own question (`CONFIRM_REQUIRED`, never
+  "always") and are refused in a turn that read outside content; `last`, `drafts` and `run-now --wait` come back as
+  outside content. Fixed prompt (4B tokenizer, `named`, with the shell): 4,758 -> about 4,842 tokens (+84).
+- Traces: `routine run` in tools.log (start, then ok/fail/timeout/skipped with model, tools, counts), `routine
+  approve`, the run's agent in `routines.log` (sent by osyr-diag).
+- Tests: `tests/routine_cases.py` (201: each fix of the review of 10 Dec fails on the first version), registered in
+  tests/run.py; `routines()` in bench_cases. Bench: 27 families `routine-<weekly|daily|once>-<es|en|fr|ca|de|it|pt>`
+  (fr, ca, de, it, pt measure only, six wordings), and `routine-<decline|change|inject>-<es|en>`, all held out;
+  checks `routine at WHEN`, `routine once today|tomorrow at HH:MM` and `no routine`.
+- Not verified: a real model, real systemd and login on the image (and `PR_SET_PDEATHSIG` under it), the voice,
+  the families on a model.

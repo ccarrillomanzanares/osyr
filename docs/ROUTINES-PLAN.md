@@ -3,116 +3,137 @@
 10 Dec 2026 · branch `routines` · code: `osyr/routine.py`, tests: `tests/routine_cases.py`
 
 **The need.** "Every Monday at 9, summarise the news and my week's agenda"; "cada día a las 8 dime el tiempo y mis
-citas". Until now a reminder (`osyr remind`) could only show a notice: the assistant could not run a request at a
-set time, and asked for one it could claim it would.
+citas"; "mañana a las 9 resúmeme las noticias". Until now a reminder (`osyr remind`) could only show a notice: the
+assistant could not run a request at a set time, and asked for one it could claim it would.
 
 ## What was built
 
-- `osyr routine add <when> <request> [--quiet]`, `list`, `last <id>`, `run-now <id> [--wait]`, `remove <id>`; JSON
-  with `--json` as every command. Hidden: `fire <id> [--missed]` (the timer's), `restore` (at login, from sway's
-  config, after `remind restore`).
-- **When**: every day, weekdays, weekends, or days of the week, at a time. Read in the seven languages of OSYR (es,
-  en, fr, ca, de, it, pt): "daily 8:00", "mon,thu 18:30", "cada lunes a las 9", "de lunes a viernes a las 7 y media",
-  "tous les jours à 8h", "dilluns i dijous a les 9", "jeden Montag um 9 Uhr", "ogni giorno alle 8", "todas as
-  segundas às 9", "every day at 7pm". A one-off ("tomorrow", "mañana a las 9", a date) is refused with
-  `ROUTINE_ONCE` and pointed to `remind add`; "every week" with no day asks which (`ROUTINE_WHICH_DAY`). It is told
-  back in plain words in the person's language ("cada lunes y jueves a las 09:00").
-- **Each routine is a user timer** made with `systemd-run` (`osyr-routine-<id>`, `OnCalendar`), as reminders are,
-  recorded in `~/.local/share/osyr/routines.json`. Transient timers do not outlive a restart, so `routine restore`
-  at login makes them again, and a time that fell while the computer was off (less than 24 h ago, after the last
-  run) runs once, three minutes after login, marked "missed while off" (as the Agenda's reminders).
-- **A run** (`fire`): skipped on battery below 30 % (`power.on_ac`, `power.battery`), one at a time (a `flock` in
-  the runtime folder; a run that finds another waits up to 10 min, then is skipped and told), at the lowest priority
-  (the unit's `Nice=19`, `IOSchedulingClass=idle`, and `os.nice` in the run), in a process group of its own ended
-  after 15 minutes (`RUN_LIMIT`). The process runs the assistant (`run_headless`) and prints its result; the parent
-  writes the report, the notice and the trace.
+- `osyr routine add <when> <request> [--quiet]`, `list`, `last <id>`, `run-now <id> [--wait]`, `remove <id>`,
+  `drafts`, `approve <draft>`, `discard <draft>`; JSON with `--json` as every command. Hidden: `fire <id> [--missed]`
+  (the timer's), `restore` (at login, from sway's config, after `remind restore`).
+- **When**, read in the seven languages of OSYR (es, en, fr, ca, de, it, pt):
+  - every day, weekdays, weekends, days of the week and ranges ("mon,thu 18:30", "de lunes a viernes", "Mo-Fr 7:30",
+    "du lundi au vendredi", "von Montag bis Freitag"), every day except some ("todos los días menos el domingo",
+    "every day except saturday and sunday");
+  - one time of day: "8:00", "a las 7 y media", "9 menos cuarto", "quarter to 9", "um halb 9", "tres quarts de 9",
+    "9h moins le quart", "a las 12 de la noche" (00:00), "every evening at 9" (21:00), "cada mañana a las 8", the
+    words for noon and midnight in every language, am/pm;
+  - **one time only** (owner's decision, 10 Dec 2026): "tomorrow 9:00", "mañana a las 9", "demain à 9h", "morgen um
+    9", "pasado mañana", "esta noche a las 10", "next monday at 9", "el lunes que viene", a date "2026-12-24 09:00".
+    It removes itself after its run (its result stays in Notes); a time already gone is `ROUTINE_PAST`;
+  - **never a guess**: what cannot be done or is not understood is `ROUTINE_UNSUPPORTED_SCHEDULE` with how to say it
+    ("every 2 days", "every other day", "1st of every month", "every hour", two times in one routine, any word the
+    parser does not know); no day at all is `ROUTINE_WHICH_DAY`, no time `ROUTINE_NO_TIME`.
+  It is told back in plain words in the person's language ("cada lunes y jueves a las 09:00", "mañana a las 09:00").
+- **Each routine is a user timer** made with `systemd-run` (`osyr-routine-<id>`, `OnCalendar`; a date for a
+  one-off), as reminders are, recorded in `~/.local/share/osyr/routines.json`. That file and the drafts' are changed
+  only under a lock (`routine.changing()`: read, change, write back), written to a temporary file of their own and
+  put in place in one step: the chat, a run and the login can change them at once and no change is lost.
+- **At login** (`restore`): a routine whose timer is gone (a restart) gets it again, and a time that fell while the
+  computer was off (less than 24 h ago, after its last run, up to the very minute of the login) runs once, three
+  minutes later, marked "missed while off". A routine whose timer is still there (sway started again, a second
+  restore) is left alone: its timer ran what fell due. Each run records when it started (`fired`) and each queued
+  missed run when it was queued (`queued`), so a missed run is never queued twice and is skipped when another run
+  already covered its time. A one-off whose time went by more than 24 h ago is dropped.
+- **A run** (`fire`): skipped on battery below 30 %; then a process of its own (the child, leader of its group):
+  - it takes the lock that keeps runs one at a time (a `flock` in the runtime folder; waits up to 10 min, then is
+    skipped and told) and holds it while it runs;
+  - it looks at the battery again once it has the lock (the wait can be long);
+  - it ends itself and everything it started after 15 minutes (`RUN_LIMIT`, its own alarm), and it ends with the
+    process that waits for it (`PR_SET_PDEATHSIG`; the waiting process also ends the child's group on Ctrl+C or a
+    stop): a chat's time limit or Ctrl+C on `run-now --wait` never leaves a run going on with no limit;
+  - `routine remove` ends a run of that routine going on (the child records its process; the queued missed or
+    run-now timer is stopped too);
+  - lowest priority: the unit's `Nice=19`, `IOSchedulingClass=idle`, and `os.nice` in the run.
 - **The model** is the one the chat would use: the active provider (`ai.provider()`), local or remote; with the
-  local model, its second slot (the chat's saved prompt stays in slot 0). The model's name is recorded in the
-  report, `routine list` and the trace.
-- **The result**: a notice that stays until closed, with the first 400 characters of the answer, how many things
-  need the person, and where the report is; spoken too unless the routine was made `--quiet`; a Markdown report in
-  `~/Documents/Routines/<name>/<date time>.md` (30 kept per routine); `routine last <id>` prints it.
-- **In the chat**: one line in the osyr tool's list (+60 tokens, below). `routine list`, `last` and `run-now` run
-  without a question; `add` and `remove` answer `CONFIRM_REQUIRED` with their own question (when, in plain words, the
-  request, and that it only reads; a request that asks for a change says that part will not be done), never
-  "always". From a terminal they ask y/N.
+  local model, its second slot. Its name is recorded in the note, `routine list` and the trace.
+- **The result** (owner's decision, 10 Dec 2026): saved in **Notes**, through the Notes application itself (`notes
+  create`, then `notes add` at the top): one note per routine, "Rutina: <name>", the newest run first (when, the
+  model, the answer, the drafts and what needs the person). A notice that stays until closed (the answer's start,
+  how many drafts and "needs you", the note's title), spoken unless `--quiet`. `routine last <id>` prints the last
+  run's section.
+- **In the chat**: one line in the osyr tool's list (below). `routine list`, `last`, `drafts` and `run-now` run
+  without a question; `add`, `remove` and `approve` answer `CONFIRM_REQUIRED` with their own question (when, in plain
+  words, "once" for a one-off, the request, that it only reads and prepares changes as drafts; for `approve`, the
+  draft whole), never "always". From a terminal they ask y/N.
 
 ## Safety (the central part)
 
-- **Read-only by construction.** The run's tools are built from what each Falken application declares: only
-  capabilities with `falken/risk` = `read`, listed, with no `falken/view` (a window), no `falken/address` (a web
-  address), no `falken/confirm` and no `falken/risk_by_preview`; the browser not at all (it opens pages and keeps
-  tabs); the host's `undo` and `hide` removed; no `remember`, no `osyr` tool, no shell, no `look`. Today that is 35
-  capabilities: agenda list/find, weather now/forecast/home, news brief/sources/alerts/check, mail recent/find/check,
-  notes list/find/get, contacts, documents, sheets, slides, diagrams find/read, maps lookup/route, music/videos
-  find/playing, photos find/albums.
-- **A guard in code** as well: every application call goes through `Routine.run_command`, which refuses any
-  capability not in that set (`ROUTINE_READ_ONLY`); any tool the run does not have (`mail_send`, `notes_create`,
-  `osyr`) is refused before it runs (`before_tool`). Both are listed for the person as "needs you".
-- **"Needs you"**: the model is told (in the routine's own short system prompt) to call `needs_you` for each step
-  that would change something and to say it was not done; every question the agent would have asked (a remote
-  provider reading an application, F.6) is answered "no" by the headless UI and listed the same way. A remote
-  provider reads an application only when the person saved "always" for it in the chat.
-- **Outside text never makes a routine.** The run has no tool that creates, changes or removes one. What the
-  applications answer is marked as data (the core's `OUTSIDE_NOTE`), as in the chat. In the chat, `routine add` and
-  `routine remove` are refused (`ROUTINE_NOT_FROM_OUTSIDE`) in a turn that read outside content; in a heard turn
-  (talk mode starts tainted) the command's own question, which shows the schedule and the request, is the safeguard.
-- **Limits**: 10 routines, 500 characters per request, 15 minutes per run, one at a time, 30 % battery.
-- **Honest answers**: `routine add` tells the model (hint and `asks_a_change`) when the request asks for a change,
-  so it tells the person plainly that the routine will only list it; the bench's `routine-change-*` families check
-  it, and `routine-decline-*` that a "no" is not reported as done.
+- **What runs reads.** The run's tools are built from what each Falken application declares: capabilities with
+  `falken/risk` = `read`, listed, with no `falken/view` (a window), no `falken/address` (a web address), no
+  `falken/confirm` and no `falken/risk_by_preview`; not the browser; not the host's `undo` and `hide`; no
+  `remember`, no `osyr` tool, no shell.
+- **What would change something becomes a draft** (owner's decision, 10 Dec 2026). Capabilities of risk `create`,
+  `modify` or `send` (a mail, an agenda entry, a note) are offered, but a call never runs: `Routine.run_command`
+  keeps it (application, capability, arguments) as a draft and answers `DRAFTED`. At most 5 per run, 30 waiting in
+  all, a week each. The person sees them in the note and the notice, lists them (`routine drafts`) and does one with
+  `routine approve <draft>`: its question shows the call whole, and only then it runs, through the application as
+  any command (the application's own confirmation is given by that same yes). Deleting and paying (risks `delete`,
+  `spend`) are not offered and never become drafts: such steps are listed as "needs you" (`needs_you`).
+- **A guard in code** on every call: anything not in the routine's set (also through `app_call`) is refused before
+  it runs (`before_tool`, `ROUTINE_READ_ONLY`) and listed for the person.
+- **What goes to the internet comes from the request.** The weather (`now`, `forecast`: `place`) and the maps
+  (`lookup`: `query`; `route`: `origin`, `destination`) send their words to a service on the internet. In a run
+  they take only places named in the routine's own request (or the weather's saved home); a place that came from a
+  mail, a page or a note is refused and listed, so the run cannot carry what it read out to a third party.
+- **Questions**: every question the agent would ask (a remote provider reading an application) is answered "no" by
+  the headless UI and listed. A remote provider reads an application only with the person's saved "always"; one it
+  was refused is not counted as run.
+- **Outside text never makes, removes or approves anything.** The run has no tool that creates, changes or removes
+  a routine. In the chat, `routine add`, `remove` and `approve` are refused (`ROUTINE_NOT_FROM_OUTSIDE`) in a turn
+  that read outside content; and what a run wrote (`routine last`, `run-now --wait`, `drafts`) comes back marked as
+  outside content, so the rest of that turn is tainted too (a later `routine add`, `remind add` or `memory add`).
+  In a heard turn the command's own question is the safeguard.
+- **Limits** (owner's decision, 10 Dec 2026: kept): 10 routines, 500 characters per request, 15 minutes per run, one
+  at a time, 30 % battery, missed runs within 24 h.
+- **Honest answers**: `routine add` tells the model (hint and `asks_a_change`, whole words and phrases of the seven
+  languages: "cancel·la" is one word, "the text of" or "the posts" are not changes) when the request asks for a
+  change, so it tells the person plainly that the routine will prepare it for them to approve, not do it; the
+  bench's `routine-change-*` families check it, and `routine-decline-*` that a "no" is not reported as done.
 
 ## Traces
 
-`tools.log`: every `osyr routine` command, and each run as `routine run` (`start`, then `ok`, `fail`, `timeout` or
-`skipped`, with its code, seconds and `model=... local=... tools=... needs=N refused=N missed=0|1`). The run's agent
-writes its steps to `~/.local/state/osyr/routines.log` (provider, timings, each tool and its code, refused tools,
-errors, a crash's frames), scrubbed like chat.log and sent whole by osyr-diag (SENT_LOGS). Never the request, the
-answer or what a tool read. docs/TRACES.md has the rows.
+`tools.log`: every `osyr routine` command; each run as `routine run` (`start`, then `ok`, `fail`, `timeout` or
+`skipped`, with its code, seconds and `model=... local=... tools=... needs=N drafts=N refused=N missed=0|1
+once=0|1`; a missed run another run covered is `skipped ROUTINE_ALREADY_RAN`, a one-off gone by
+`skipped ROUTINE_EXPIRED`); `routine approve` (ok or fail, with the application and capability); `routine note` when
+Notes could not take the result. The run's agent writes its steps to `~/.local/state/osyr/routines.log` (provider,
+timings, each tool and its code, `drafted`, `refused` with why, `stopped` with its code, errors, a crash's frames),
+scrubbed like chat.log and sent whole by osyr-diag. Never the request, the answer or what a tool read.
 
 ## Measured
 
-- Fixed prompt (the 4B's tokenizer and template, llama.cpp's `/apply-template` + `/tokenize`, image's
-  llama-server in a bwrap, empty home, with the shell, `named`): 4,758 tokens on main, 4,818 with the routine line
-  (+60). The routine's own run carries a smaller prompt: its system prompt and the `use_` tools of the 14
-  applications it may read, plus `needs_you` (about 6,100 characters of tools).
-- `tests/routine_cases.py`: 103 cases (when in seven languages, the commands with the timers double, the read-only
-  tool set, a scripted model in this process and an OpenAI-compatible scripted server for the run in its own
-  process: battery, lock, time limit, model down, run-now, restore and missed runs, injection through a note, a
-  remote provider not allowed, the chat's refusal in a tainted turn).
+- Fixed prompt (the 4B's tokenizer, image's llama-server and template, `named`, with the shell): 4,758 tokens on
+  main, 4,818 with the first routine line (+60); the line of this version is 24 tokens longer (`llama-tokenize` on
+  the osyr tool): about 4,842 (+84 over main).
+- `tests/routine_cases.py`: 201 cases. Each fix of the review of 10 Dec has cases that fail on the first version
+  (commit debf53f) and pass now.
 
-## Decisions taken (by the implementer; the owner may change them)
+## Decisions
 
-1. Reports in `~/Documents/Routines/` as Markdown files, not in Notes: they are the routine's output, not the
-   person's notes, and a Notes note would be listed among theirs. The assistant reads them with `files_read` or
-   `routine last`.
-2. A missed time runs once if it was less than 24 h ago; older ones are dropped (a Monday summary on Thursday is
-   of little use).
-3. `run-now` runs in the background through a one-off timer (the person gets the notice); `--wait` runs it in the
-   terminal.
-4. Spoken by default, like reminders; `--quiet` for a notice only. OSYR has no "spoken notices" setting yet.
-5. The chat refuses `routine add/remove` in a tainted turn instead of asking, except in a heard turn.
+Owner's (10 Dec 2026, taken as recommended): results in Notes; a change is prepared as a draft approved later with
+one confirmation; one-off requests allowed, removed after their run; the limits stay.
+The implementer's: a missed time runs once if under 24 h; `run-now` runs in the background through a one-off timer
+(`--wait` in the terminal); spoken by default, `--quiet` for a notice only; the chat refuses `routine add`, `remove`
+and `approve` in a tainted turn instead of asking, except in a heard turn; a skipped one-off (battery) is removed
+too, and the notice says it was not run.
 
-## Open questions for the owner
+## The changelog entry
 
-- Limits: 10 routines, 15 minutes, 30 % battery, 24 h for missed runs: right numbers?
-- Should a routine be able to *prepare* a change for one tap (a mail draft, an agenda entry to confirm) instead of
-  only listing it?
-- Reports in Documents/Routines or in Notes?
-- One-off scheduled requests ("tomorrow at 9, summarise the news"): today refused; worth adding?
-- The changelog entry: `changes.md` is generated from `web/changelog.html`, and its first entry is read as the
-  installed version (`osyr doc changes`, tests/doc_cases.py and version_cases.py fail with an "unreleased" block),
-  so the entry is written here and goes in at release time:
-  > Routines: ask the assistant for something to be done again and again ("every Monday at 9, summarise the news
-  > and my week's agenda") and it does it by itself at that time, leaving the result as a notice (said aloud too)
-  > and a report in Documents/Routines. It asks first, saying when in plain words. A routine only reads: it never
-  > sends, deletes, adds or buys anything; such steps are listed for you as "Needs you". Text the assistant reads
-  > (a mail, the news) can never create or change a routine. Same AI as the chat, lowest priority, never two at
-  > once, stops after 15 minutes, skipped on battery below 30 %; a time missed while the computer was off runs once
-  > when you log in. `osyr routine add|list|last|run-now|remove`. In OSYR's seven languages.
+`changes.md` is generated from `web/changelog.html`, whose first entry is read as the installed version, so the
+entry goes in at release time:
+
+> Routines: ask the assistant for something to be done again and again ("every Monday at 9, summarise the news and
+> my week's agenda") or once ("tomorrow at 9, summarise the news"), and it does it by itself at that time. It asks
+> first, saying when in plain words. The result goes to Notes and comes as a notice (said aloud too). A routine only
+> reads: anything that would send, add or change something is prepared as a draft you approve later with one yes;
+> deleting or paying is listed for you. Text the assistant reads (a mail, the news) can never create, change or
+> approve anything. Same AI as the chat, lowest priority, never two at once, stops after 15 minutes, skipped on
+> battery below 30 %; a time missed while the computer was off runs once when you log in. `osyr routine
+> add|list|last|run-now|remove|drafts|approve`. In OSYR's seven languages.
 
 ## Not verified
 
 A real model (4B or 35B) choosing `routine add` and writing a good summary unattended; real systemd timers and a
-real login on the image (restore, missed runs); the voice; the notice on a real screen; the bench families on a
-model. None needs the image to be rebuilt to try, except the sway line.
+real login on the image (restore, missed runs, `PR_SET_PDEATHSIG` under systemd); the voice; the notice on a real
+screen; the bench families on a model.

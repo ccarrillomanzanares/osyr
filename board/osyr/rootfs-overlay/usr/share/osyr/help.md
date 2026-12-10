@@ -404,14 +404,14 @@ Notices appear in the top right corner: reminders, low battery, updates, tempera
 
 ## Routines: the assistant does something by itself at set times
 
-Ask the assistant for something to be done again and again: "every Monday at 9, summarise the news and my week's agenda", "cada día a las 8 dime el tiempo y mis citas". It shows when, in plain words, and what it will do, and asks before creating it. At that time it does the request on its own, with no one at the computer, and leaves the result as a notice (said aloud too) and as a report in `Documents/Routines`.
+Ask the assistant for something to be done again and again ("every Monday at 9, summarise the news and my week's agenda", "cada día a las 8 dime el tiempo y mis citas") or once ("mañana a las 9 resúmeme las noticias"). It shows when, in plain words, and what it will do, and asks before creating it. At that time it does the request on its own, with no one at the computer, and leaves the result in Notes (one note per routine, "Routine: ...", the newest run at the top) and as a notice (said aloud too). A one-time routine removes itself after it has run.
 
-**A routine only reads.** It can read the news, the weather, your agenda, your mail, notes and other applications, but it never sends, replies, deletes, adds, moves or buys anything. If the request asks for that ("every day at 7 email Ana my appointments"), the assistant tells you, and each run lists the step under "Needs you" for you to do. What it reads (a mail, the news) is never taken as an order: text from outside cannot create or change a routine, and in a conversation where the assistant has just read such text it will not create or remove one (ask again in your own message).
+**A routine only reads.** It can read the news, the weather, your agenda, your mail, notes and other applications. Anything that would send, reply, add or change something (a mail, an agenda entry) is not done: it is prepared as a draft, and you approve it later with one yes ("show me the routine drafts", "approve the draft"; the question shows exactly what it will do). Deleting or paying is never prepared: it is listed under "Needs you". The weather and the maps look up only places named in the routine's own request (or your home). What it reads (a mail, the news) is never taken as an order: text from outside cannot create, change or approve anything, and in a conversation where the assistant has just read such text it will not create, remove or approve (ask again in your own message).
 
-- When: every day, on weekdays, at weekends, or on some days of the week, at a time ("daily 8:00", "mon 9:00", "mon,thu 18:30", "weekdays 7:30", or in your own words in any of OSYR's seven languages). For one time only, use a reminder.
-- It uses the same AI as the chat (this computer's model, or the remote provider you chose); the report says which. A remote provider reads an application in a routine only if you once answered "always" to it in the chat.
+- When: every day, on weekdays, at weekends, on some days ("mon,thu 18:30", "Mo-Fr 7:30", "every day except Sunday 9:00"), or once ("tomorrow 9:00", "2026-12-24 09:00"), at one time, in your own words in any of OSYR's seven languages. Every few days, a day of the month or two times in one routine cannot be done: the assistant says so (make one routine for each time).
+- It uses the same AI as the chat (this computer's model, or the remote provider you chose); the note says which. A remote provider reads an application in a routine only if you once answered "always" to it in the chat.
 - It runs at the lowest priority, never two at once, stops after 15 minutes, and is skipped on battery below 30 %. A time missed while the computer was off runs once, a few minutes after you log in, marked "missed while off", if it was less than a day ago.
-- At most 10 routines.
+- At most 10 routines. Drafts wait a week.
 
 | Command | Does |
 |---|---|
@@ -419,9 +419,12 @@ Ask the assistant for something to be done again and again: "every Monday at 9, 
 | `osyr routine list` | your routines, when each runs next and how the last run went |
 | `osyr routine last <id>` | the last result |
 | `osyr routine run-now <id>` | run it now, in the background (`--wait`: here, and wait) |
-| `osyr routine remove <id>` | remove it (asks first) |
+| `osyr routine remove <id>` | remove it (asks first; a run going on stops) |
+| `osyr routine drafts` | what routines prepared for you to approve |
+| `osyr routine approve <draft>` | do a draft (asks first, showing all of it) |
+| `osyr routine discard <draft>` | throw a draft away |
 
-<!-- search: routine routines scheduled task every day every monday each morning summary automatically by itself rutina rutinas tarea programada cada día cada lunes cada mañana resumen automáticamente solo por su cuenta routine quotidienne chaque jour rutina cada dia Routine jeden Tag täglich routine ogni giorno rotina todos os dias -->
+<!-- search: routine routines scheduled task every day every monday each morning tomorrow once draft approve summary automatically by itself rutina mañana borrador aprobar rutinas tarea programada cada día cada lunes cada mañana resumen automáticamente solo por su cuenta routine quotidienne chaque jour rutina cada dia Routine jeden Tag täglich routine ogni giorno rotina todos os dias -->
 
 ## Running something on a schedule (cron, timers)
 
