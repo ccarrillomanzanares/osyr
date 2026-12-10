@@ -249,6 +249,22 @@ def reports():
     check("report-fr-row", m is not None, text[-600:])
     text = report.report(rows[:144], base[:144])
     check("report-nothing-worse", "No language is worse" in text, text[-300:])
+    # the owner's rule (10 Dec 2026): a training's gate fails when a language is worse for certain
+    check("report-language-gate-fails", "Language gate: FAILS (fr)" in report.report(rows, base))
+    check("report-language-gate-passes", "Language gate: passes" in text, text[-300:])
+    check("languages-worse-function", report.languages_worse(rows, base) == ["fr"]
+          and report.languages_worse(rows[:144], base[:144]) == [])
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, rs in (("ft", rows), ("base", base)):
+            os.makedirs(os.path.join(tmp, name))
+            with open(os.path.join(tmp, name, "results.jsonl"), "w") as f:
+                f.writelines(json.dumps(r) + "\n" for r in rs)
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "bench", "report.py"), *a],  # noqa: E731
+                                        capture_output=True, text=True, timeout=120)
+        check("report-gate-exit-fails", run("--gate", os.path.join(tmp, "ft"), os.path.join(tmp, "base")).returncode == 3)
+        check("report-no-gate-exit-zero", run(os.path.join(tmp, "ft"), os.path.join(tmp, "base")).returncode == 0)
+        check("report-gate-same-run-passes",
+              run("--gate", os.path.join(tmp, "base"), os.path.join(tmp, "base")).returncode == 0)
 
 
 def closers():

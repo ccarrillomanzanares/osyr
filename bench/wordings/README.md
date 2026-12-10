@@ -418,6 +418,12 @@ so that every model, the base and a fine-tuned one, is measured in all seven, an
 English but hurts the others shows (`bench/report.py RUN BASE`, "By language, against the other run": a language
 whose whole 95 % interval is under −2 points is named).
 
+- **The gate of a training fails on a worse language** (the owner, 10 Dec 2026: the same rule as for an
+  application): `bench/report.py --gate RUN BASE` exits 3 and says `Language gate: FAILS (...)` when any language's
+  95 % interval (families resampled) is all under −2 points. On the `pilot2` branch, `bench/pilot2_gate.py` must get
+  the same rule (a fifth rule, over the held-out kinds of every language, these families included) before the next
+  training is gated: `report.languages_worse(rows, base)` is the function to call.
+
 - **Never training data.** Each says `measure_only = true` (and `split = "heldout"`, which the mark requires).
   `bench/sft_data.py` refuses a result folder with one of them by its id, read from these files, whatever the
   folder's rows or a split file (`--split-file`, pilot 2) say; `families.never_train()` lists them. On the `pilot2`

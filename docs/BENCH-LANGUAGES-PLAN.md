@@ -40,14 +40,18 @@ Fixed:
 - Application words (`APP_WORDS_BY_APP`, used under the "fixed" tool form): "organigramme", "logigramme",
   "Flussdiagramm", "Ablaufdiagramm", "fluxograma", "actu", "Bild/Bilder", "Folie/Folien" were missing.
 
-Not fixed here (open):
-- German compounds ("Leuchtturmfoto", "Wirtschaftsnachrichten", "Strandfotos") do not name an application under
-  "fixed": only whole words are matched. A suffix match for German would find them; not done, it needs its own
-  traps.
-- The other command-line questions of OSYR (`[y/N]` in `models`, `box`, `ai`, `translate`, `share`, `image`,
-  `passwords`, `sync`) still take only the Spanish and English yes.
-- `PROBE` and `TTS_PROBE` (the sentences that measure the speech speed) are Spanish or English; a French speaker's
-  computer is measured with the English one.
+Closed in a second round (same day, the coordinator's request):
+- **Every `[y/N]` question** of OSYR reads its answer with one helper, `osyr/yesno.py` (yes, no and "always" of the
+  seven): models, box, ai, translate, share, image, update, camera, drive, pair, call, sync, passwords, osyr-chat,
+  osyr-firstboot, osyr-install, osyr-hwtest (a fallback list where OSYR's library is missing); osyr-diag, a shell
+  script, has the same words in its patterns. `tests/yesno_cases.py` fails if a file keeps its own list.
+- `PROBE` and `TTS_PROBE` (the sentences that measure the speech speed) in the seven. A speed measured before with
+  the English sentence is kept until the next measurement (24 hours, or `/talk check`).
+- **German compounds** name an application under "fixed": `APP_WORD_PARTS` words also match as the end of a longer
+  word after three letters or more ("Leuchtturmfoto", "Wirtschaftsnachrichten", "Zahnarzttermin",
+  "Ausgabentabelle"), but not "karte" or "bild" (Speisekarte, Vollbild) nor the compounds of `APP_PART_TRAPS`
+  ("Alufolie", "Sprachnachrichten", "Blickkontakt"). Over every family of the bench, the only new matches are German
+  wordings naming their own application.
 
 ## For the changelog of the next version
 
@@ -59,10 +63,14 @@ Not written into `changes.md` here: a heading `## v0.51.0 (unreleased)` there is
 - More words name an application in the five languages ("organigramme", "Flussdiagramm", "fluxograma", "actu", "Bilder", "Folien").
 - The benchmark measures every model in all seven languages: 42 requests are also asked in French, Catalan, German, Italian and Portuguese, never used to train a model, and the report shows each language's change.
 
+## Decided by the owner (10 Dec 2026)
+
+- 42 requests per language is enough for now.
+- The gate of a training fails when any language's 95 % interval is all under −2 points, the same rule as for an
+  application: `bench/report.py --gate` (exit 3); `bench/pilot2_gate.py` (branch `pilot2`) is to call
+  `report.languages_worse` before the next training.
+
 ## Open questions for the owner
 
-- Is the sample the right size, or should every request get its five languages (1,215 families more)?
-- Should the gate of a training (pilot 2's rules) fail on a language that got worse, as it fails on an application?
-  Today the report only names it.
 - The families were written by the model that wrote the tooling and knew OSYR's commands; a native speaker's reading,
   or a second model blind to the commands, would make them fairer.
