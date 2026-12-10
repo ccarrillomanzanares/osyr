@@ -156,6 +156,8 @@ def setup(variant):
         with open(path, "w") as out:
             json.dump(s["translate"], out, ensure_ascii=False)
         os.environ["OSYR_TRANSLATE_FAKE"] = path
+    if s.get("docsearch"):
+        build_docsearch(s["docsearch"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1000,6 +1002,35 @@ def clipboard_module():
         sys.path.insert(0, "/usr/lib/osyr")
     from osyr import clipboard
     return clipboard
+
+
+def docsearch_lib():
+    """The image's osyr.docsearch (or the tree's, when this driver runs from a checkout)."""
+    for d in ("/usr/lib/osyr", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "board", "osyr",
+                                           "rootfs-overlay", "usr", "lib", "osyr")):
+        if os.path.isfile(os.path.join(d, "osyr", "docsearch.py")):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+            from osyr import docsearch
+            return docsearch
+    raise RuntimeError("no osyr.docsearch here: setup.docsearch needs it")
+
+
+def build_docsearch(spec):
+    """setup.docsearch = {index = true}: the documents written by setup.files are indexed by the index's own code
+    (osyr/docsearch.py, one run in the foreground) after everything else of the setup. The bench has no embedding
+    server, so the index holds words only (the search by meaning is not measured here: 'Only by words' is the
+    hint a search then gives). Without it, or with index = false, the person has no index yet: INDEX_EMPTY.
+    {paused = true} writes the index's setting as 'osyr files index pause' would."""
+    os.environ["OSYR_EMBED_URL"] = "http://127.0.0.1:9"
+    ds = docsearch_lib()
+    if spec.get("index", True):
+        import types
+        r = ds.index_run(types.SimpleNamespace(background=False))
+        if not getattr(r, "ok", False):
+            raise RuntimeError(f"setup.docsearch: the index was not built: {r}")
+    if spec.get("paused"):
+        ds.write_conf({"paused": True})
 
 
 def write_clipboard_history(items):
