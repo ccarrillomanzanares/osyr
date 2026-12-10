@@ -2490,7 +2490,7 @@ picture (up to 4 s), with nothing held meanwhile.
 
 - **No editor for the assistant (10 Dec 2026, branch `editor`):** see `docs/SHELL-DESIGN.md`, "No keyboard, no editor". `/usr/lib/osyr/no-editor` (EDITOR/VISUAL/GIT_EDITOR/SYSTEMD_EDITOR in the assistant's commands), the guard's `wants_editor` with a hint per case, 25 new guard cases, family `schedule-no-editor` in seven languages. Not run on an image.
 
-## Private calls, milestone 1 (10 Dec 2026) — branch `calls`, not merged
+## Private calls, milestone 1 (10 Dec 2026) — branch `calls` (merged for v0.54.0)
 
 Call anyone by a link, no account or phone number; plan and status in `docs/CALLS-PLAN.md` (sections 7.1, 7.2).
 Built and tested: the crypto core (`callcrypto.js` + Python reference, X-Wing = X25519 + ML-KEM-768, check code,
@@ -2516,3 +2516,12 @@ silence) and `tests/call_page/rtc.js` (Chromium page to helper, both directions:
 server reads no SDP or address). Both packages also built with Buildroot against the image's toolchain (separate
 output); that binary passes the same tests.
 Not yet tried on a laptop with a real microphone, not yet in an image. Next: `osyr call private` (P5) on top.
+
+## v0.54.0 integration (10 Dec 2026) — branch `v054`
+
+Branches `calls` (private calls: page, server, `osyr-call-rtc` with the packages `libdatachannel` and `osyr-call-rtc`,
+`osyr call private|link|card|listen`) and `schedule` (`osyr schedule`) merged on top of v0.53.0. Fixed while
+merging: the ring listener `osyr-calld-ring` now carries its own process name (`sandbox_cases` own-name-asked), and
+the schedule's per-run logs are recorded as never sent in `diag_cases` (they live outside the state folder
+osyr-diag reads). Docs for the release: changelog, README, ARCHITECTURE ("Private calls"), SECURITY 10c, help.md
+(no relay yet: mobile networks may fail), about page. Not yet in a built image.

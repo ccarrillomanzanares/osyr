@@ -10,7 +10,7 @@ timer has Persistent=true: a time missed while the computer was off runs once at
   osyr-schedule-NAME.timer     OnCalendar=..., Persistent=true, WantedBy=timers.target
 
 and is recorded in ~/.local/share/osyr/schedule.json (name, id, command, when). The log of a schedule is
-~/.local/share/osyr/schedule/NAME.log, kept to the last LOG_MAX bytes; each run writes "=== run ..." before its
+~/.local/share/osyr/schedule/<name>.log, kept to the last LOG_MAX bytes; each run writes "=== run ..." before its
 output and "=== end: RESULT, exit N ===" after it ('osyr schedule logs NAME' reads them back, marked as outside
 content: a command's output may quote mails or pages). Adding, replacing and removing ask first, like a routine's;
 in the chat they are refused in a turn that read outside content. Every command leaves its line in tools.log

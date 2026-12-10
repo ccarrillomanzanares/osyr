@@ -4,6 +4,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from osyr import procname  # noqa: E402
+procname.own("osyr-calld-ring")
 from osyr.call import private  # noqa: E402
 
 sys.exit(private._main_listen())

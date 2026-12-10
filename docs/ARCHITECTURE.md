@@ -180,6 +180,7 @@ does not have. Image: greetd 1.2 MB, cage 86 KB (about 1.35 MB with the code and
 | `osyr pdf form` | `fields`, `fill` | Fill in a PDF form into a new copy, after a question that shows every value; never signed or sent (v0.51.0, [PDFFORMS-PLAN.md](PDFFORMS-PLAN.md)) |
 | `osyr routine` | `add`, `list`, `last`, `run-now`, `remove`, `drafts`, `approve`, `discard` | Requests the assistant runs by itself at set times, read-only; changes wait as drafts (v0.51.0, [ROUTINES-PLAN.md](ROUTINES-PLAN.md)) |
 | `osyr schedule` | `add`, `list`, `remove`, `run-now`, `logs` | Runs a command or script at set times (systemd user timers in `~/.config/systemd/user`, enabled, `Persistent=true`; output kept in `~/.local/share/osyr/schedule/NAME.log`); asks before adding, replacing and removing; no editor or crontab needed |
+| `osyr call` | `<contact\|number\|sip:address>`, `answer`, `hangup`, `mute`, `hold`, `dtmf`, `status`, `history`, `account`, `private`, `link`, `card`, `listen` | SIP calls with baresip (v0.47.0); private calls with no account or phone number by a link or a ring, voice end to end with post-quantum keys (v0.54.0, [CALLS-PLAN.md](CALLS-PLAN.md) and "Private calls" below) |
 | `osyr meeting` | `start`, `stop`, `status`, `list`, `show`, `process`, `pause`, `agenda`, `delete` | Record a meeting or a call, transcribe it locally and summarise it into Notes (v0.51.0, [MEETINGS-PLAN.md](MEETINGS-PLAN.md)) |
 
 The CLI is written in Python and is also the basis of the verifiers: each test case checks the final state with `osyr ... --json`.
@@ -362,6 +363,27 @@ The three pieces are kept from the previous project, but local by default, with 
 **Vision.** Qwen3.5-4B is already multimodal, so `look()` works without a network: it takes a screenshot, scales the image down to a low token budget and asks the model itself. For documents or dense screens, `look()` uses the server model if available. Agent priority: first `osyr ... --json` or the browser DOM, vision only when there is no other source.
 
 **WarGames interface.** The identity is kept: silent boot with a banner, phosphor terminal (green, amber, white, cyan), typewriter effect with a tick and movie quotes. Minimal desktop with sway (reads the i3 configuration) and the foot terminal; the theme is applied with `osyr ui theme` (since 10 Dec 2026: dark by default, light, high contrast, and classic, the green phosphor; an accent colour with `osyr ui accent`; [LOOK-PLAN.md](LOOK-PLAN.md)). The agent console is the main screen, and graphical applications open in other workspaces.
+
+### Private calls (v0.54.0)
+
+Plan, protocol and review: [CALLS-PLAN.md](CALLS-PLAN.md). A call to anyone, with no phone number or account:
+`osyr call private <contact>` (or "call Ana" when she has no SIP address) makes a room on the call server, mails her a
+one-person link itself (after the person's yes) and starts a detached session process that holds the link's secret.
+She opens the link in a browser (the page `usr/share/osyr/call/`, the same one served at https://call.ccmai.org,
+seven languages, its files pinned by hash); people with OSYR can be rung instead through a call card and a mailbox
+on the server (`osyr call card`, the listener `osyr-call-ring.service`, off by default).
+
+- **Keys and check code** in Python (`osyr/call/callcrypto.py`, `rtc.py`, `private.py`; the page has the same code in
+  `callcrypto.js`): X-Wing (X25519 + ML-KEM-768), commit-then-reveal, a 4-emoji check code, sealed signalling.
+- **Media** in a small C++ helper, `osyr-call-rtc` (packages `package/libdatachannel`, v0.23.2 with its bundled
+  libjuice, usrsctp, libsrtp and plog, and `package/osyr-call-rtc`, source in the tree): WebRTC voice, Opus, every
+  frame sealed with AES-256-GCM inside DTLS-SRTP, a playout buffer, sound through pipewire-pulse with the echo
+  canceller. WPE WebKit cannot seal frames (no working Encoded Transform), hence the helper. It gets only the two
+  media keys, on its standard input. About 3.1 MB in the image.
+- **Server** (`scripts/call-server.py`, at call.ccmai.org behind Cloudflare): it only passes sealed messages between
+  the two sides and holds rooms in memory, never on disk; it never gets keys, voice or names.
+- **Not yet**: a relay (TURN), so two sides that cannot reach each other directly (often on mobile data) do not
+  connect; video; the Android app's side ([CALLS-ANDROID.md](CALLS-ANDROID.md)).
 
 ## Model and training
 

@@ -650,6 +650,8 @@ it (`--phone`).
 - If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
   The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes
   nothing.
+- There is no relay server yet: the two sides must reach each other directly. On wifi and most home networks that
+  works; on mobile data (or a strict company network) a call may not connect. Try again on wifi if it does not.
 
 ## When the computer is slow, hot or noisy
 

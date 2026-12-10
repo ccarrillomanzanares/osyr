@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.53.0 (10 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.54.0 (10 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -632,6 +632,41 @@ apart, and the administrator password goes to `sudo`.
   and how long it took; never a number, an address or a name (checked by `tests/call_cases.py`).
 - **Later, when the passwords vault exists** (the `passwords` branch), the account's password moves there from
   `secrets/`: `store.read_password` and `store.save_password` are the only two places to change.
+
+### 10c. Private calls (v0.54.0, [CALLS-PLAN.md](CALLS-PLAN.md))
+
+`osyr call private`, `osyr call link` and `osyr call card`: a call by a link or a ring, with no phone number or
+account. What protects what:
+
+- **End to end, post-quantum.** The two sides agree keys with X-Wing (X25519 + ML-KEM-768, FIPS 203), commit first
+  and reveal after, so the check code cannot be ground; every voice frame is sealed with AES-256-GCM inside WebRTC's
+  own DTLS-SRTP. DTLS-SRTP alone is not post-quantum; the inner frame layer is, so voice recorded today cannot be
+  read later with a quantum computer. Both screens show the same 4 pictures only when nobody is in the middle.
+- **The server only introduces the two sides.** call.ccmai.org (`scripts/call-server.py`, behind Cloudflare, its
+  own account) passes sealed messages between the two sides and holds rooms in memory only, never on disk; a room
+  is gone seconds after the call ends. It never gets keys, voice, names or the link's secret (it gets a hash), and
+  it logs counts and error codes, no ids or addresses. Rooms need a small proof of work and are limited per
+  visitor. What it and Cloudflare do see: that a room was opened, the two addresses, sizes and times.
+- **The link** works for one person (a room that was joined or ended cannot be opened again with it) and for an
+  hour at most if nobody joins.
+- **The assistant never sees the link, the pictures, the keys or the address.** The command asks the person ("Send
+  a private call link to Ana (address) by mail?"), sends the mail itself, and its answer, the traces and the
+  status say only that a link went. `link` and `card` show their text only to a person at a terminal (and put it
+  in the clipboard, marked so the clipboard history does not keep it).
+- **No protection, no call.** If frames do not really seal and arrive (an old browser, a broken helper), the call
+  stops instead of going on unprotected. The voice helper `osyr-call-rtc` gets only the two media keys, on its
+  standard input; what the other side sends is rebuilt from known fields with size limits before it reaches it.
+  Its security review (CALLS-PLAN.md 7.6) fixed a crash, key text left in memory, RTP length checks and unbounded
+  queues, each with a test.
+- **Ringing** needs your call card (`osyr call card`), and the listener is off until you turn it on. A ring is
+  sealed to your keys (kept in `~/.config/osyr/call/secrets/`, 0600); the name shown comes from your contacts,
+  never from what the caller says.
+- **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
+  pinned by hash in this repository and served with a strict content security policy, and the check code still
+  catches a middle-man while the page is honest. The link stays in the guest's browser history (single use and the
+  hour bound the harm). The other side sees your address (the call is direct). There is no relay (TURN) yet: two
+  sides that cannot reach each other directly, often on mobile data, do not connect. Not yet tried with a laptop's
+  own microphone and echo canceller.
 
 ### 11. What leaves the computer
 

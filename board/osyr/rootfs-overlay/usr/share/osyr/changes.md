@@ -1,6 +1,12 @@
 # OSYR: what each version brought
 
 
+## v0.54.0 — 2026-12-10
+### changes
+- Private calls, with no phone number and no account. Ask "call Ana" (or "send Ana a call link"), or type `osyr call private Ana`: if she has no SIP address, OSYR asks you first, then mails her a link itself. She opens it in any recent browser, on a phone or a computer, installs nothing and talks to you. Both screens show 4 pictures: say them to each other, and if they differ, hang up. The voice is encrypted from one end to the other with protection against future quantum computers (X25519 + ML-KEM-768, and AES-256-GCM on every piece of voice). The call server, call.ccmai.org, only introduces the two sides: it never gets the keys or the voice and keeps nothing after the call. The assistant never sees the link, the pictures or her address. `osyr call link` makes a link you send yourself (one person, an hour at most); `osyr call card` gives you a card so that people who have OSYR can ring you directly, once you turn the listener on. The image grows by about 3.1 MB.
+- Not yet tried: a private call from a laptop's own microphone and echo canceller (tested between OSYR and a browser on our server, and from a browser to a phone on wifi). There is no relay server yet, so a call on mobile data or a strict company network may not connect; on wifi it should.
+- Run a program or script by itself at set times: "run my sync script every day at 6:30", or `osyr schedule add "/home/osyr/scripts/sync.sh" --at 06:30 --days daily`. It asks first, keeps working after a restart, runs a time missed while the computer was off at the next login, and keeps what each run printed (`osyr schedule logs`). Also `osyr schedule list`, `run-now` and `remove`. No editor or crontab needed; asking for `crontab -e` points to it first.
+
 ## v0.53.0 — 2026-12-10
 ### changes
 - A login screen. When an installed computer asks for your password at start, it does so on a full screen in your look and language: the ccmai logo in your accent colour, your user name, the password field (one asterisk per key), the clock, the version and the network. Nothing changes on the USB stick or on an encrypted disk, which start without asking. If the screen cannot start or stops answering, the text login of before asks instead; Ctrl+Alt+F2 opens a text console at any time. The image grows by about 1.4 MB.
@@ -73,19 +79,3 @@
 - Videos: a player that is slow to start (9 seconds on an older laptop) is waited for, instead of being reported as failed.
 - Voice: one word that speech recognition repeated many times ("nueve nueve nueve…") is no longer taken as what you said; real repetitions ("no, no, no") are kept.
 - Screen recording's sway settings had an error (`tray_output`) that sway reported at every start.
-
-## v0.48.0 — 2026-12-09
-### changes
-- Breaking (in 0.x): the old `osyr web` command is removed, together with its WebDriver. There is one browser now, the Falken one: ask the assistant, or use `osyr browser open`, `osyr browser read` and `osyr browser tabs` in a terminal.
-- Super+O opens an address or a search in the Falken browser, the same browser the assistant reads and acts on, where you can sign in to Google too.
-- On a slow computer, voice conversation now talks without echo cancellation and does not listen while it speaks. If you had turned echo cancellation on with `osyr audio voice echo on` before this version, it is now automatic: run it again to keep it on.
-- News finds a site's feed by itself: "add https://blog.example" works with any page of the site, through the feed the page names or the usual feed addresses, always on that same site (each redirect is checked). A blog's comment feeds are left out, and a site that refuses feed readers is now said so plainly.
-- The assistant gives up on what keeps failing: after a few failed tries of the same kind (the same error from an application, or pages of one site that are not found) it stops, tells you what failed, and asks you. It no longer repeats what it already told you, and does not end its answers with "anything else?".
-- Help: a new "Copy and paste" section (Ctrl+Shift+C and Ctrl+Shift+V in the chat and terminals, Ctrl+C and Ctrl+V in windows, the middle click, Super+V).
-- `osyr audio voice echo auto` is the new default: the first `/talk` measures how fast this computer understands and speaks, and turns the echo canceller off when it is slow. `echo on` and `echo off` are kept and win over it.
-### fixes
-- The sound echo canceller (in voice conversation and in calls) worked at a cycle of 5 ms, too short for a slow processor, and lost pieces of sound; it now works at 40 ms, one whole block of its own.
-- A call that came in while voice conversation was starting, or coming back after an earlier call, was missed: conversation now pauses for it.
-- Help, the README and the documentation reviewed against the system as it is.
-### known limits
-- The new echo canceller cycle and the light conversation mode have been measured with the image's sound system on this build server, not yet on a slow laptop or in a real call.
