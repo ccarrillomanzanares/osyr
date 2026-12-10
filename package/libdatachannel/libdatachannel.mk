@@ -17,6 +17,8 @@ LIBDATACHANNEL_LICENSE_FILES = LICENSE deps/libjuice/LICENSE deps/usrsctp/LICENS
 	deps/libsrtp/LICENSE deps/plog/LICENSE
 LIBDATACHANNEL_INSTALL_STAGING = YES
 LIBDATACHANNEL_DEPENDENCIES = openssl
+# the bundled libsrtp refuses a build in its source tree
+LIBDATACHANNEL_SUPPORTS_IN_SOURCE_BUILD = NO
 
 # Measured in the P4 spike (10 Dec 2026): ~1 min, 3.0 MB stripped, needs only
 # libssl/libcrypto and libstdc++ at run time.

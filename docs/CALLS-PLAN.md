@@ -464,6 +464,11 @@ now (`tests/call_server_cases.py`, `tests/callcrypto_cases.py` + `callcrypto_tes
   and the reverse): same 4 emoji, the page hears the helper, the helper's output carries the page's 440 Hz, frames
   opened with none dropped on both sides, the server reads only commit/hello/reveal/confirm (no SDP, candidate or
   address) and never the link secret or psk, hang-up from either side reaches the other.
+- **Buildroot**: both packages built in a separate small output against the image's toolchain (external, gcc 15,
+  no PulseAudio there): libdatachannel 2 min with OpenSSL; `osyr-call-rtc` 0.35 MB unstripped, needing
+  libdatachannel, libssl/libcrypto, libopus, libstdc++ (+ libpulse-simple in the image). That target binary, run
+  through the target's own loader, passes all of `tests/call_rtc_cases.py`. libsrtp needs an out-of-source build
+  (`_SUPPORTS_IN_SOURCE_BUILD = NO`).
 - **Not yet**: a laptop with a real microphone and the echo canceller; an image with it; P5 on top (contacts, mail,
   window, history, traces). ICE candidates: the helper gathers host (and STUN, when given) candidates; it skips
   mDNS (`.local`) candidates, which Chrome sends only when the page has no microphone permission.

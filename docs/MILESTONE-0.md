@@ -2352,5 +2352,6 @@ on its stdin. Same guard as the page: silence until frames really seal and arriv
 Tested on the VPS (host build, `scripts/call-rtc-hostbuild.sh`): `tests/call_rtc_cases.py` (vectors, playout,
 helper to helper through the real call server: each side hears the other's tone, none dropped; a wrong key gives
 silence) and `tests/call_page/rtc.js` (Chromium page to helper, both directions: same emoji, voice both ways, the
-server reads no SDP or address). Packages built with Buildroot against the image's toolchain (separate output).
+server reads no SDP or address). Both packages also built with Buildroot against the image's toolchain (separate
+output); that binary passes the same tests.
 Not yet tried on a laptop with a real microphone, not yet in an image. Next: `osyr call private` (P5) on top.
