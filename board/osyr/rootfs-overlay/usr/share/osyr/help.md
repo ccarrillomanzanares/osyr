@@ -139,7 +139,7 @@ The assistant finds your photos and keeps your albums. Say what you want as you 
 
 **Where the photos go.** In the `Pictures` folder of your home, in any folders you like. The assistant knows when a photo was taken from the photo itself (or from its name), and where from the names of its folders ("Beach 2025"). It never changes a photo: no rename, no move.
 
-**Albums** are normal `.m3u8` lists in `Pictures/Albums`: a photo can be in several albums and nothing is copied. The version before each change is kept in `Pictures/Albums/.versions`; "undo that" takes it back. The pictures show in the window in the terminal (foot); in a terminal that cannot draw them, the window gives the names.
+**Albums** are normal `.m3u8` lists in `Pictures/Albums`: a photo can be in several albums and nothing is copied. The version before each change is kept in `Pictures/Albums/.versions`; "undo that" takes it back. The pictures show in the window in the terminal (foot), each with its own colours, finely dithered, so skies and faces look smooth (a big photo takes a moment the first time it is drawn); in a terminal that cannot draw them, the window gives the names.
 
 **Editing a photo.** Ask for it in words; there is nothing to click:
 

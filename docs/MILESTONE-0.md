@@ -2266,3 +2266,41 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
     the third try showed the lock in Spanish (`docs/look/login-qemu-locked.png`) and the journal said so; after the
     login nothing of `osyr-greeter` was left; Ctrl+Alt+F2 gave a text login; the screen frozen (SIGSTOP) → after
     63 s the text login with `screen-stopped` above it. Not checked: the simpledrm → amdgpu swap (needs the A8).
+
+## v0.53.0 (10 Dec 2026): the login screen, photos, the v0.52.0 laptop fixes
+
+The branches `login`, `v052fix` and `photoq` merged, with the laptop test log of 10 Dec (`laptop-v052`); `voicenoise`
+(noise in conversation mode) and `ivory` (the light look in warm ivory) are expected before the build, and their
+changelog lines are drafts marked `<!-- pending: voicenoise -->` and `<!-- pending: ivory -->` in
+`web/changelog.html`, to drop with the line (and `scripts/changes-md.py` run again) if a branch does not land. MINOR:
+two new packages (`greetd`, `cage`), a new login screen and lock picture, new behaviour (the shell guard's package
+managers, diagnose's `model-busy` cause, the font cache at login, faillock), a new log field (`update image apply`'s
+`kind`, `copied`, `fetched`, `bytes`). The changelog entry is in `web/changelog.html` (and `changes.md`, so
+`osyr version` says 0.53.0).
+
+- **Falken**: `usr/lib/falken` is `photo-quality` 8f28315, which Falken's `main` merged as 07364c6 with no other
+  change to the files OSYR ships (`git diff 8f28315 07364c6` is empty). Falken's own `reference/README.md` already
+  describes the per-photo palette and the dither: nothing to add there.
+- **Build notes** (a build tree made before this version):
+  - greetd (`package/greetd`, `BR2_PACKAGE_GREETD=y`, a cargo package: Buildroot vendors its crates on the first
+    download, so the build needs the network once; hash `greetd-0.10.3-git4-cargo6.tar.gz`) and Buildroot's cage
+    (`BR2_PACKAGE_CAGE=y`, on the wlroots sway already uses) need nothing by hand: the changed defconfig makes `make`
+    apply it again. The host Rust (`host-rust-bin`, already built for other packages) is reused. The new account
+    `osyr-greeter` (uid 970, `users.txt`) and `/home/osyr` at 0700 (`permissions.txt`) come with every build.
+  - FTS5: the main build tree's per-package copies of `libsqlite3.so.3.53.4` were replaced with sqlite's own (the
+    quick way of README's build notes, applied before this build): all 19 have `fts5vocab` (checked 10 Dec,
+    evening). `build/output/target` still had the old library before the build: target-finalize copies the
+    per-package targets again and `post-build.sh` must print "libsqlite3.so.3.53.4 has FTS5"; if it stops with
+    "has no full-text search (FTS5)", the per-package fix did not take. vm's docsearch checks then confirm it on
+    the image.
+  - `post-build.sh` also dates the font folders each build (Inter seen after an update) and checks the version
+    against the newest changelog entry: a build started before this branch is merged says 0.52.0 and has to run
+    `make` again once it is (only post-build and the image steps run).
+  - Nothing else: no new model, `make model` unchanged, no firmware change.
+- **Image**: about +1.4 MB for the login screen (greetd 1.2 MB, cage 86 KB, code and settings); the photo change
+  is code only.
+- **The fixed prompt** does not change: the shell guard's package-manager hint and `osyr sys power`'s usage line
+  are tool answers, not part of the prompt.
+- **Not yet on hardware**: the login screen (QEMU only; the AMD A8's simpledrm → amdgpu swap is the open case),
+  the lock picture's new layout, the photo palette's speed on the A8 (expected 2-3 times the VPS's 0.8 s for a
+  12-megapixel photo), and the drafts' voice check.

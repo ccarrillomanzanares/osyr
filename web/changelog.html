@@ -57,6 +57,28 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.53.0 — 2026-12-10</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>A login screen. When an installed computer asks for your password at start, it does so on a full screen in your look and language: the ccmai logo in your accent colour, your user name, the password field (one asterisk per key), the clock, the version and the network. Nothing changes on the USB stick or on an encrypted disk, which start without asking. If the screen cannot start or stops answering, the text login of before asks instead; Ctrl+Alt+F2 opens a text console at any time. The image grows by about 1.4 MB.</li>
+<li>The lock screen looks like the login screen: the logo, your user name, a small ring in the middle, the version, the time it was locked and the network.</li>
+<li>After 10 wrong passwords within 15 minutes, the account waits 5 minutes before it accepts the right one, at the login screen and at the text login alike (the screen says so in your language; restarting also ends the wait). Your home folder is now readable only by you.</li>
+<li>Photos look like photos. Each photo is drawn with its own colours and a fine dither, so a sky or a face is smooth instead of a few flat bands like an old 256-colour screen. The first draw of a big photo takes a moment longer.</li>
+<!-- pending: voicenoise --><li>In a voice conversation, sounds that are not a voice (typing, a knock on the table, a cough) are ignored in silence instead of getting "I did not understand that" each time; that message now comes only after someone spoke for a while. Whispering is not heard either: speak in your normal voice.</li>
+<!-- pending: ivory --><li>The light look is a warm ivory, like cream paper, instead of cool white and grey, on the desktop, the login screen and the lock screen.</li>
+<li>Asking to update the system with apt, dnf or pacman is pointed to <code>/update</code> (OSYR has no package manager; programs go in the box with <code>osyr box install</code>).</li>
+<li>"Why is my laptop slow?" now says when the AI model itself is busy reading or answering.</li>
+<li>The bar shows a short model name ("QWEN4 35B") instead of the model's file name.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>Finding a document by what it says really works now: the images of v0.51.0 and v0.52.0 were built without the full-text search it needs. The build now stops if it is missing, and a build without it says plainly that the search is not available, instead of failing in the background every 15 minutes.</li>
+<li>The Inter font of the new look is used after <code>osyr update image</code> too (an old font list was kept).</li>
+<li>"Why is my laptop slow?" no longer names its own check as the cause.</li>
+<li>The update log says how each update went: by files or the whole image, how many files were copied or downloaded, and how much.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.52.0 — 2026-12-10</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
