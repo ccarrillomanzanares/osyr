@@ -2267,12 +2267,58 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
     login nothing of `osyr-greeter` was left; Ctrl+Alt+F2 gave a text login; the screen frozen (SIGSTOP) → after
     63 s the text login with `screen-stopped` above it. Not checked: the simpledrm → amdgpu swap (needs the A8).
 
+## Noise is not "I didn't catch that" (10 Dec 2026) — branch `voicenoise`, for the next release
+
+- **Reported by the owner:** in conversation mode, typing on another keyboard, a knock on the table or a burp made
+  the assistant say "No te he entendido" every time. His laptop's chat.log (10 Dec, 19:01-19:12, v0.52.0, no echo
+  canceller: slow computer): 10 `unclear` in 10 minutes, every one `chars: 1`, for utterances of 0.7 to 10.2 s at
+  -36 to -12 dB, 15-30 dB over a floor of -42 to -47 dB; on 9 Dec the same (1-letter `unclear` for 1.8-19.6 s).
+  The loudness detector took the noise for speech, whisper read it as one letter, and a 1-letter transcription was
+  always answered with "unclear". With the image's whisper-server and small model on synthetic typing, knocks and a
+  burp, whisper wrote " y" each time (avg_logprob -1.6 to -1.8).
+- **Fixed** (`osyr/talk.py`):
+  - A voice check on each utterance (`voice_seconds`): 20 ms frames over the room that are periodic at a pitch of
+    80-500 Hz (autocorrelation of the sound low-passed to ~1 kHz at 4 kHz, with a dip between lag 0 and the peak:
+    low noise is alike at every short lag), in runs of 60 ms or more that are not a ring (a knock: loudest at once and
+    10 dB down within 60 ms; a vowel holds). Pure Python, 10-40 ms per second of sound on the VPS.
+  - Under 60 ms of voice the utterance is a noise: not sent to whisper (an 8 s burst of typing no longer costs 11 s of
+    whisper on the laptop), nothing said or shown, traced as `noise` `no voice`. Over the voice, such a sound does not
+    barge in (neither the short-word barge-in nor the sustained one, which now also needs voice in its last second).
+  - "I didn't catch that" only after 0.8 s or more of voice with whisper giving a letter or a grunt; shorter, it is
+    `noise` `no words`, silent. Grunts and hesitations in the seven languages (eh, mmm, hmm, äh, euh...) and a lone
+    "you" no longer count as words. Words whisper itself does not believe (mean avg_logprob under -1.5; the request is
+    now always verbose_json, which costs nothing more with `-nt`) from under 0.8 s of voice are `noise` `unsure`.
+  - Short real answers still pass: Piper's "sí", "no", "vale", "yes", "no" have 0.08-0.36 s of voice (over 60 ms),
+    also 10 dB quieter, and were read at -0.07 to -0.42; its "sí", misread as "Siu", at -0.9 to -1.23 (it still
+    reaches the model, as before: hence -1.5).
+- **Measured** on fixtures (`tests/voice_cases.py` `noise-*`, 45 cases at first; Piper speech in `tests/data/voice/`):
+  typing (3 s and 8 s), two and three knocks, two burps and a white-noise burst all pass the loudness detector and
+  all give 0.00 s of voice; the 14 speech fixtures (es/en, normal and -10 dB) all pass, and so does "¿qué hora es?"
+  spoken over typing. The code before this branch said "No te he entendido" for the typing, knock and burp fixtures.
+- **Not done:** whisper's `no_speech_prob` (0.0 for every sound in this build: not usable); real recordings of the
+  owner's noises (none were kept: audio is never saved). Bench: `talk-noisy-es/en` have one more wording each.
+- **After the independent review (same branch):** "unclear" from 0.35 s of voice (was 0.8: a short question
+  whisper misread must get "I didn't catch that", not silence); pitch 60-500 Hz (deep voices of 65-75 Hz gave
+  0.00 s before), `PITCH_R` 0.45, runs of 40 ms, and a run must keep a steady pitch (period within 10% from frame
+  to frame, or an octave off): Piper's "yes" 0.08 → 0.12-0.14 s of voice, "sí" 0.20. Typing, knocks and white
+  noise stay under 0.06 s; a synthetic burp (rough pulses at 55-75 Hz, where deep voices are) now reaches
+  0.04-0.2 s, so it may go to whisper: its "y" is then let go as `no words` (under 0.35 s). "mhm", "mm-hmm",
+  "uh-huh" and "hein" are answers, and "ja", "sì", "já", "né", "oc" short words. Piper fixtures in fr, ca, de, it and
+  pt ("oui", "non", "sí", "ja", "nein", "sì", "no", "sim", "não" and a "what time is it?" in each), measured with
+  whisper small: -0.03 to -0.87, 10 dB quieter up to -1.62 (a "sí" read as "a todos."), a one-word "Si" at -1.28;
+  so `unsure` needs two words or more. `heard` counts (noise, kept, unclear) in each `noise` trace and in `off`, to
+  tune the check with real voices. A short word over the answer with the canceller (echo at -45 dB) still barges in
+  (`live-short-no/para-over-the-voice-aec-barges-in`).
+- **Known limits:** whispered speech has no pitch and is not heard in conversation mode (help.md says so; push to
+  talk hears it). The loudness detector itself drops Piper's "sim" (and a few 10 dB quieter short words) before the
+  voice check: not changed here. whisper wrote nothing for some of Piper's one-word answers ("vale", Italian "no").
+
 ## v0.53.0 (10 Dec 2026): the login screen, photos, the v0.52.0 laptop fixes
 
-The branches `login`, `v052fix` and `photoq` merged, with the laptop test log of 10 Dec (`laptop-v052`); `voicenoise`
-(noise in conversation mode) and `ivory` (the light look in warm ivory) are expected before the build, and their
-changelog lines are drafts marked `<!-- pending: voicenoise -->` and `<!-- pending: ivory -->` in
-`web/changelog.html`, to drop with the line (and `scripts/changes-md.py` run again) if a branch does not land. MINOR:
+The branches `login`, `v052fix`, `photoq` and `voicenoise` merged, with the laptop test log of 10 Dec
+(`laptop-v052`); `ivory` (the light look in warm ivory) is expected before the build, and its changelog line is a
+draft marked `<!-- pending: ivory -->` in `web/changelog.html`, to drop with the line (and `scripts/changes-md.py`
+run again) if the branch does not land. MINOR:
 two new packages (`greetd`, `cage`), a new login screen and lock picture, new behaviour (the shell guard's package
 managers, diagnose's `model-busy` cause, the font cache at login, faillock), a new log field (`update image apply`'s
 `kind`, `copied`, `fetched`, `bytes`). The changelog entry is in `web/changelog.html` (and `changes.md`, so
@@ -2303,4 +2349,4 @@ managers, diagnose's `model-busy` cause, the font cache at login, faillock), a n
   are tool answers, not part of the prompt.
 - **Not yet on hardware**: the login screen (QEMU only; the AMD A8's simpledrm → amdgpu swap is the open case),
   the lock picture's new layout, the photo palette's speed on the A8 (expected 2-3 times the VPS's 0.8 s for a
-  12-megapixel photo), and the drafts' voice check.
+  12-megapixel photo), and the voice check on real noises (fixtures only).

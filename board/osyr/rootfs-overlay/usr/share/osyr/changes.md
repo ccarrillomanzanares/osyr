@@ -7,7 +7,7 @@
 - The lock screen looks like the login screen: the logo, your user name, a small ring in the middle, the version, the time it was locked and the network.
 - After 10 wrong passwords within 15 minutes, the account waits 5 minutes before it accepts the right one, at the login screen and at the text login alike (the screen says so in your language; restarting also ends the wait). Your home folder is now readable only by you.
 - Photos look like photos. Each photo is drawn with its own colours and a fine dither, so a sky or a face is smooth instead of a few flat bands like an old 256-colour screen. The first draw of a big photo takes a moment longer.
-- In a voice conversation, sounds that are not a voice (typing, a knock on the table, a cough) are ignored in silence instead of getting "I did not understand that" each time; that message now comes only after someone spoke for a while. Whispering is not heard either: speak in your normal voice.
+- In a voice conversation, sounds that are not a voice (typing, a knock on the table, a cough) are ignored in silence instead of getting "I did not understand that" each time; that message now comes only after someone really spoke. Short answers such as "mhm", "ja" or "sì" still count. Whispering is not heard: speak in your normal voice.
 - The light look is a warm ivory, like cream paper, instead of cool white and grey, on the desktop, the login screen and the lock screen.
 - Asking to update the system with apt, dnf or pacman is pointed to `/update` (OSYR has no package manager; programs go in the box with `osyr box install`).
 - "Why is my laptop slow?" now says when the AI model itself is busy reading or answering.

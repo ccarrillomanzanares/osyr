@@ -28,7 +28,7 @@ Early test build, **v0.53.0** (10 Dec 2026). It boots in QEMU (BIOS and UEFI) an
 
 ### Recent versions
 
-- **v0.53.0**: a login screen in your look (the ccmai logo in your accent, the text login as fallback) with a lock screen to match and a wait after 10 wrong passwords, photos in their real colours, document search that really works, and fixes from the v0.52.0 laptop test.
+- **v0.53.0**: a login screen in your look (the ccmai logo in your accent, the text login as fallback) with a lock screen to match and a wait after 10 wrong passwords, photos in their real colours, voice conversations that ignore noise, document search that really works, and fixes from the v0.52.0 laptop test.
 - **v0.52.0**: a new look (dark by default, light, high contrast or the classic green one, an accent colour, a thin bar on top, the Inter font), the chat waits for the network after a start instead of falling back at once, the AI's saved state kept across updates, wifi firmware for the RTL8723BE, and a plain answer on computers without a battery.
 - **v0.51.0**: finding a document by what it says, routines the assistant runs by itself at set times, notes from a meeting or a call, filling in PDF forms, "why is my laptop slow?", more of OSYR in French, Catalan, German, Italian and Portuguese, and the wifi found sooner.
 - **v0.50.0**: `osyr version`; a slow answer says why; with a remote provider, opening an application no longer re-reads the conversation.
