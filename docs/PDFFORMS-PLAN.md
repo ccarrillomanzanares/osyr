@@ -78,17 +78,9 @@ person's.
     filled" for now. No separate "my details" store for now (the person's own data is what they asked the assistant
     to remember).
 
-## For the release notes
+## The changelog
 
-`changes.md` is generated from `web/changelog.html` (`scripts/changes-md.py`), and its first entry is what the system
-says it is: an "unreleased" entry there would make it claim v0.51.0. The entry, to put in the changelog at release:
-
-> The assistant fills in PDF forms (an application from the town hall, a tax form): it reads the form's boxes, proposes
-> what it knows from the conversation, your memory and your contacts, asks for everything else (never guessing an ID
-> number, an IBAN or a date other than today's), shows every value before saving and saves a new file beside the original
-> (`<name>-filled.pdf`, the ending in your language). It never signs or sends. Flat or scanned PDFs and XFA-only forms
-> are said plainly not to be fillable. Scripts and links that would open or send something are left out of the copy. New commands `osyr pdf form fields` and `osyr pdf form fill`. (MINOR: a new
-> command.)
+Written into the v0.51.0 entry of `web/changelog.html` (and so `changes.md`) when the version was cut, 10 Dec 2026.
 
 ## Open questions for the owner
 

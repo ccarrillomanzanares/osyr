@@ -171,7 +171,11 @@ def main():
         check("post-build-build-info", p.returncode == 0 and bi.get("VERSION") == want and "COMMIT" in bi, p.stdout + p.stderr)
         check("post-build-os-release", rel.get("NAME") == "OSYR" and rel.get("VERSION_ID") == want
               and rel.get("PRETTY_NAME") == f'"OSYR {want}"' and rel.get("BUILDROOT_VERSION") == "2026.08.1", open(os.path.join(t, "etc/os-release")).read())
-        check("shipped-changes-agree", version.newest() == re.search(r"<h2>v(\d+\.\d+\.\d+) ", page).group(1), version.newest())
+        saved, doc.CHANGES = doc.CHANGES, os.path.join(SHIPPED, "share/osyr/changes.md")  # the shipped file, not the fixture
+        try:
+            check("shipped-changes-agree", version.newest() == want, version.newest())
+        finally:
+            doc.CHANGES = saved
 
     # the assistant: the command is in its index and is read-only
     chat = open(os.path.join(SHIPPED, "bin", "osyr-chat")).read()

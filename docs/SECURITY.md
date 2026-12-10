@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.47.0 (9 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.51.0 (10 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -136,6 +136,21 @@ times (or once) with no one at the computer, so nothing in it can ask and nothin
   process group of its own that ends itself after 15 minutes and ends with whoever waits for it; skipped on battery
   below 30 % (looked at again after waiting for the lock); `routine remove` ends a run going on. At most 10 routines.
   The list is changed under a lock and written in one step.
+
+**PDF forms** (`osyr pdf form`, 10 Dec 2026; [PDFFORMS-PLAN.md](PDFFORMS-PLAN.md)). `fill` always asks its own
+question (never "always"), which shows every value as it will be written; the token is bound to the file, the values,
+the language and the new file's name. The original is never written: the copy is made in a private 0700 folder, read
+back and compared, then created under a free name (`<name>-filled.pdf`, 0600), never through a link. Signature boxes
+are never filled and nothing is signed or sent. The copy drops the document's scripts and every action that would run
+JavaScript, launch a program, open an address or another file, submit form data or play media. A form's labels and
+options are outside content (the turn is tainted), and with a remote provider the chat asks before the fields are
+sent. qpdf runs at nice 10 with a 1 GB memory limit and a 120 s deadline; a PDF over 100 MB is refused.
+
+**"Why is my laptop slow?"** (`osyr sys diagnose` and `fix`, 10 Dec 2026; [SLOWPC-PLAN.md](SLOWPC-PLAN.md)). The
+diagnosis changes nothing. Every fix asks first; `close` and `stop-service` refuse, by code, the system's programs and
+other users', the desktop, sound, the network, every `osyr` program and unit and the model's server (a fixed list,
+`NEVER_CLOSED` / `NEVER_STOPPED`), and run with the person's rights. The journal lines and process names the diagnosis
+quotes are outside content: its result taints the turn.
 
 The classifier reads text, and a list of patterns can be dodged. It is a guard against mistakes, not a wall. The
 wall is planned (see "What comes next").
@@ -714,6 +729,23 @@ can ask it for vectors, as it can the agent's model on 8083; it holds nothing of
 `files list`, runs without a question and returns to whoever reads the answer the paths of up to five files it
 could not read, so a remote provider sees those names. A passage is untrusted text like any file the assistant
 reads: a document that tells the assistant to do something is not an order (bench families with such a passage).
+
+### 11d. Meeting and call notes (10 Dec 2026, [MEETINGS-PLAN.md](MEETINGS-PLAN.md))
+
+A meeting is recorded with the microphone only after the person's own key (Super+Alt+M, which the assistant cannot
+press: `toggle` is refused to it) or a question the assistant must ask (never "always"). The recording starts only
+after the desktop shows the same red band as screen recording, and stops when the band stops beating; a red notice
+stays above full-screen windows. On the locked screen the key only stops a recording. It stops by itself after 2
+hours or with the disk nearly full, and the laptop does not sleep by itself while it records. A call is recorded only
+when asked, after a question that says the others are recorded and that the law may require telling them, and OSYR
+says aloud on the laptop that the call is being recorded.
+
+The audio (Opus) and the transcript are in `~/Recordings` (0600, the folder 0700 when OSYR makes it) and never leave
+the computer by themselves; the transcription is local (whisper.cpp). With a remote provider, the transcript is sent
+for the summary only after a yes. What the model wrote from other people's words (titles, action items) comes back to
+the chat as an application's data, so it taints the turn. Action items go to the agenda only after a question with the
+exact list. `osyr meeting delete` asks, then removes the audio, the transcript and the working files. The trace holds
+durations, counts and phases, never words, titles or paths.
 
 ### 12. OSYR's own servers
 

@@ -48,11 +48,9 @@ beside the 4B, so it is slower while the chat works. Both transcripts read right
 - The agenda is filled by `osyr meeting agenda` with a confirmation of the exact list, not by the model calling
   `agenda_add` item by item: the yes is the program's, not the model's good behaviour.
 
-## For changes.md (when the release's heading is written)
+## The changelog
 
-Not added to `changes.md` here: its newest heading is read as the installed version.
-
-- Notes from a meeting or a call: press Super+Alt+M (or ask the assistant, which asks first) to record a meeting with the microphone; a red band and a red notice show while it records. Afterwards, in the background and at the lowest priority, OSYR writes down what was said with this computer's speech recognition (in pieces, resumable, with progress: `osyr meeting status`), and the assistant's model summarises it in pieces into a note in Notes: a summary, the decisions and the action items, in the meeting's language (any of OSYR's seven). The action items can go into the agenda, always after a question with the exact list (`osyr meeting agenda`). The recording (Opus, about 11 MB an hour) and the transcript are in `~/Recordings`, and stay on this computer; with a remote AI provider the transcript is sent for the summary only after a yes. A call is recorded only when asked for, after a question, and OSYR says aloud that the call is being recorded. Deleting the meeting's note offers to delete its recording; `osyr meeting delete` deletes it. Help: "Meeting and call notes", with a note on recording other people.
+Written into the v0.51.0 entry of `web/changelog.html` (and so `changes.md`) when the version was cut, 10 Dec 2026.
 
 ## The owner's decisions (10 Dec 2026)
 

@@ -107,16 +107,6 @@ only (the bench has no embedding server, so meaning is not measured there); the 
   SCHED_IDLE), battery detection.
 - A model run (bench): the families are written; whether the 4B uses `files search` well is not measured.
 
-## Changelog entry for the release
+## Changelog entry
 
-`changes.md` is made from `web/changelog.html` by `scripts/changes-md.py` (and `tests/doc_cases.py` fails while
-they differ, or when its first entry is not a released version), so the entry waits for the release:
-
-- Find a document by what it says, not only by its name: "the insurance PDF they sent me in summer", "la factura de
-  la luz de octubre". `osyr files search` (and the assistant) looks in an index of your documents (Documents,
-  Downloads, Desktop, Notes: PDF, LibreOffice, Word, Excel, PowerPoint and text) by their words and their meaning,
-  in several languages, and shows the passage that matched. The index is built in the background only while the
-  computer is plugged in and free, at the lowest priority; `osyr files index` shows it and pauses, resumes,
-  rebuilds or deletes it. It stays on the computer, readable only by you; keys, passwords and hidden folders are
-  never indexed. When nothing has the words in its name, `osyr files find` now also looks in the index. The image
-  adds a small model for meaning (about 115 MB).
+Written into the v0.51.0 entry of `web/changelog.html` (and so `changes.md`) when the version was cut, 10 Dec 2026.

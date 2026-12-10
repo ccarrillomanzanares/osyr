@@ -2006,3 +2006,23 @@ MINOR (a new command space, a key, a program pair). Design, measurements and ope
   feature. Not run with a model yet.
 - **Tests**: `tests/meeting_cases.py` (stand-ins for the recorder, whisper, ffmpeg and the model; the real Notes and
   Agenda; one real whisper run on a spoken fixture when the image is built here).
+
+## v0.51.0 (10 Dec 2026): document search, routines, meeting notes, PDF forms, a slow laptop, seven languages
+
+The branches `langs`, `pdfforms`, `slowpc`, `routines`, `meetnotes` and `docsearch` merged, plus the wifi fix
+(wireless-regdb in the image, iwd's `MaximumPeriodicScanInterval=30` in `/etc/iwd/main.conf`: the laptop took about
+4.5 min to find its network after a boot or a resume). MINOR: new commands `osyr files search|index`, `osyr routine`,
+`osyr meeting`, `osyr pdf form`, `osyr sys diagnose|fix`. The changelog entry is in `web/changelog.html` (and
+`changes.md`); the release draft it came from is folded here.
+
+- **Build notes.** Document search needs SQLite with FTS5: `external.mk` adds `SQLITE_CFLAGS += -DSQLITE_ENABLE_FTS5`
+  (Buildroot offers FTS3 only). A build tree made before it needs `make sqlite-dirclean` before the image build, or
+  libsqlite3 stays without FTS5. `scripts/download-model.sh` fetches the embedding model
+  (granite-embedding-107m-multilingual Q8_0, about 115 MiB, into `models/embed`); `post-build.sh` copies it to
+  `/usr/share/osyr/models/embed`. Run it before the build.
+- **The fixed prompt** grows by 208 tokens over v0.50 (Qwen3.5-4B tokenizer, `llama-tokenize`, system text plus the
+  tools' JSON in the `named` form with the shell, without the chat template: 4,567 → 4,775). The system text is
+  unchanged at 1,009; the tools go from 3,558 to 3,766, all of it in the `osyr` tool (1,000 → 1,198). Not yet
+  measured with a model.
+- **Bench**: the measure-only families of pdfforms, slowpc, routines and docsearch got the `measure_only = true` mark
+  at the merge (they had a comment), and slowpc's and routines' twelve wordings each (they had six).

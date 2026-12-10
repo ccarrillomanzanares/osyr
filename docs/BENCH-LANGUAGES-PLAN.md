@@ -53,15 +53,9 @@ Closed in a second round (same day, the coordinator's request):
   ("Alufolie", "Sprachnachrichten", "Blickkontakt"). Over every family of the bench, the only new matches are German
   wordings naming their own application.
 
-## For the changelog of the next version
+## The changelog
 
-Not written into `changes.md` here: a heading `## v0.51.0 (unreleased)` there is read as the installed version
-(`osyr version`, `tests/doc_cases.py`, `bench/verify.py installed_version`). To add when the version is cut:
-
-- More of OSYR speaks French, Catalan, German, Italian and Portuguese, not only Spanish and English: what conversation mode says aloud ("One moment", "I'm listening", how to confirm, the notices of a slow computer and of the echo), the status line while the assistant reads and writes, the ringing notice of a call and its spoken "answer"/"hang up" words ("réponds", "abnehmen", "rispondi", "atende"...), the microphone and screen-reading messages, and the message when a task is given up.
-- A question can be answered yes in every language: "oui", "o", "ja", "j", "sì" and "sim" now mean yes (they were taken as a no with words for the assistant), and "non", "nein" and "não" mean no.
-- More words name an application in the five languages ("organigramme", "Flussdiagramm", "fluxograma", "actu", "Bilder", "Folien").
-- The benchmark measures every model in all seven languages: 42 requests are also asked in French, Catalan, German, Italian and Portuguese, never used to train a model, and the report shows each language's change.
+Written into the v0.51.0 entry of `web/changelog.html` (and so `changes.md`) when the version was cut, 10 Dec 2026.
 
 ## Decided by the owner (10 Dec 2026)
 

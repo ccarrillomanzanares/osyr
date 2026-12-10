@@ -144,7 +144,7 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 
 | Namespace | Examples | Purpose |
 | --- | --- | --- |
-| `osyr sys` | `status`, `selftest`, `thermal`, `power`, `sudo`, `time` | Warnings, hardware test, temperature, battery, the administrator password's memory, date and time zone |
+| `osyr sys` | `status`, `selftest`, `thermal`, `power`, `sudo`, `time`, `diagnose`, `fix` | Warnings, hardware test, temperature, battery, the administrator password's memory, date and time zone; why the laptop is slow and the fixes, each asked first and undone with `fix undo` (v0.51.0, [SLOWPC-PLAN.md](SLOWPC-PLAN.md)) |
 | `osyr net` | `status`, `wifi scan`, `wifi connect` | Wired network and wifi |
 | `osyr app` | `list`, `run <name> [file]`, `stop`, `type <name> <text>`, `key <name> <combos>` | Open and close applications, the base's and the box's; type and press keys in an open one (always asks first: see MILESTONE-0, 4 Dec) |
 | `osyr svc` | `list`, `start`, `stop`, `enable` | systemd services |
@@ -155,6 +155,10 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 | `osyr a11y` | `read [--selection]`, `stop`, `zoom`, `contrast`, `font` | Accessibility: the screen read aloud (its text never reaches the model), zoom, high contrast, font size ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)) |
 | `osyr doc` | `osyr doc wifi` | OSYR documentation as short text, the RAG source |
 | `osyr print`, `osyr scan` | `print list`, `print file`, `print queue`; `scan page`, `scan add`, `scan read` | Driverless printers and scanners, network and USB (8 Dec 2026; printing always asks first) |
+| `osyr files` | `find`, `list`, `read`, `search`, `index`, `archive` | The person's files; `search` finds a document by its words and meaning through a local index (v0.51.0, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md)) |
+| `osyr pdf form` | `fields`, `fill` | Fill in a PDF form into a new copy, after a question that shows every value; never signed or sent (v0.51.0, [PDFFORMS-PLAN.md](PDFFORMS-PLAN.md)) |
+| `osyr routine` | `add`, `list`, `last`, `run-now`, `remove`, `drafts`, `approve`, `discard` | Requests the assistant runs by itself at set times, read-only; changes wait as drafts (v0.51.0, [ROUTINES-PLAN.md](ROUTINES-PLAN.md)) |
+| `osyr meeting` | `start`, `stop`, `status`, `list`, `show`, `process`, `pause`, `agenda`, `delete` | Record a meeting or a call, transcribe it locally and summarise it into Notes (v0.51.0, [MEETINGS-PLAN.md](MEETINGS-PLAN.md)) |
 
 The CLI is written in Python and is also the basis of the verifiers: each test case checks the final state with `osyr ... --json`.
 

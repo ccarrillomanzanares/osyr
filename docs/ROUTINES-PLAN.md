@@ -120,17 +120,7 @@ too, and the notice says it was not run.
 
 ## The changelog entry
 
-`changes.md` is generated from `web/changelog.html`, whose first entry is read as the installed version, so the
-entry goes in at release time:
-
-> Routines: ask the assistant for something to be done again and again ("every Monday at 9, summarise the news and
-> my week's agenda") or once ("tomorrow at 9, summarise the news"), and it does it by itself at that time. It asks
-> first, saying when in plain words. The result goes to Notes and comes as a notice (said aloud too). A routine only
-> reads: anything that would send, add or change something is prepared as a draft you approve later with one yes;
-> deleting or paying is listed for you. Text the assistant reads (a mail, the news) can never create, change or
-> approve anything. Same AI as the chat, lowest priority, never two at once, stops after 15 minutes, skipped on
-> battery below 30 %; a time missed while the computer was off runs once when you log in. `osyr routine
-> add|list|last|run-now|remove|drafts|approve`. In OSYR's seven languages.
+Written into the v0.51.0 entry of `web/changelog.html` (and so `changes.md`) when the version was cut, 10 Dec 2026.
 
 ## Not verified
 
