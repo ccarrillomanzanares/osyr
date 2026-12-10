@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="osyr-call-api" content="/call/api/v1">
+<title>Private call</title>
+<link rel="stylesheet" href="call.css">
+</head>
+<body>
+<main id="app" aria-live="polite">
+  <header>
+    <h1 id="t-title">Private call</h1>
+    <label class="lang"><span id="t-language">Language</span>
+      <select id="lang"></select>
+    </label>
+  </header>
+
+  <section id="view-start" hidden>
+    <p id="t-intro"></p>
+    <button id="btn-start" class="primary" type="button"></button>
+    <p id="t-mic" class="note"></p>
+  </section>
+
+  <section id="view-wait" hidden>
+    <p id="status" class="status" role="status"></p>
+  </section>
+
+  <section id="view-code" hidden>
+    <h2 id="t-code-title"></h2>
+    <ul id="code" class="code" aria-labelledby="t-code-title"></ul>
+    <p id="t-code-help"></p>
+    <button id="btn-differ" class="danger" type="button"></button>
+  </section>
+
+  <section id="view-call" hidden>
+    <p id="call-status" class="status" role="status"></p>
+    <div class="controls">
+      <button id="btn-mute" type="button" aria-pressed="false"></button>
+      <button id="btn-hangup" class="danger" type="button"></button>
+    </div>
+  </section>
+
+  <p id="error" class="error" role="alert" hidden></p>
+  <p id="warn" class="warn" role="status" hidden></p>
+  <p id="ended" class="status" role="status" hidden></p>
+
+  <audio id="remote" autoplay playsinline></audio>
+
+  <footer>
+    <p id="t-footer" class="note"></p>
+    <details><summary id="t-details"></summary>
+      <p id="frames" class="note"></p>
+    </details>
+  </footer>
+</main>
+<script src="callcrypto.js"></script>
+<script src="call.js"></script>
+</body>
+</html>

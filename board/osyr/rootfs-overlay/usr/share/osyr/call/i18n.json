@@ -1,0 +1,1022 @@
+{
+ "version": 1,
+ "order": [
+  "es",
+  "en",
+  "fr",
+  "ca",
+  "de",
+  "it",
+  "pt"
+ ],
+ "langs": {
+  "es": {
+   "name": "Español",
+   "s": {
+    "title": "Llamada privada",
+    "intro": "Una llamada de voz cifrada de extremo a extremo, sin cuenta ni número de teléfono. Tu voz va directa a la otra persona; el servidor solo os presenta.",
+    "start": "Empezar la llamada",
+    "mic_note": "El navegador te pedirá permiso para usar el micrófono.",
+    "connecting": "Conectando de forma segura…",
+    "waiting_caller": "Esperando a la otra persona…",
+    "code_title": "Código de comprobación",
+    "code_help": "Decid estos cuatro dibujos en voz alta. Tienen que ser los mismos en las dos pantallas. Si no coinciden, cuelga: alguien está en medio.",
+    "differ": "No coinciden: colgar",
+    "connected": "En llamada, cifrada de extremo a extremo",
+    "mute": "Silenciar micrófono",
+    "unmute": "Activar micrófono",
+    "muted": "Micrófono silenciado",
+    "hangup": "Colgar",
+    "ended": "La llamada ha terminado.",
+    "ended_other": "La otra persona ha colgado.",
+    "unsupported": "Este navegador no puede hacer una llamada privada (le falta el cifrado de fotogramas de WebRTC). Prueba con una versión reciente de Chrome, Firefox o Safari. No se usa ninguna alternativa sin protección.",
+    "no_link": "Falta el enlace de la llamada o está incompleto. Pide uno nuevo a quien te llamó.",
+    "no_mic": "No se pudo usar el micrófono. Permítelo en el navegador y vuelve a intentarlo.",
+    "not_secure": "NO SEGURO: la conexión se ha parado porque no se pudo comprobar el cifrado. No hables. Pide un enlace nuevo.",
+    "gone": "Este enlace ya se usó o ha caducado. Pide uno nuevo. Si no lo abriste tú, alguien más lo usó antes: no te fíes de él.",
+    "network": "No se pudo contactar con el servidor de llamadas. Comprueba tu conexión.",
+    "limit": "El servidor está ocupado o ha alcanzado su límite. Inténtalo más tarde.",
+    "ice_failed": "No se pudo establecer la conexión directa (tu red o la de la otra persona la bloquea). Prueba con otra red, por ejemplo datos móviles o wifi.",
+    "voice_unreadable": "Aviso: llega voz de la otra persona que no se puede abrir. Puede ser un fallo o un ataque; no digas nada delicado.",
+    "language": "Idioma",
+    "details": "Detalles técnicos",
+    "frames": "Fotogramas de voz: enviados {sent}, abiertos {opened}, descartados {dropped}",
+    "footer": "Nada se instala. Esta página no guarda nada en tu dispositivo."
+   }
+  },
+  "en": {
+   "name": "English",
+   "s": {
+    "title": "Private call",
+    "intro": "An end-to-end encrypted voice call, with no account and no phone number. Your voice goes straight to the other person; the server only introduces you.",
+    "start": "Start the call",
+    "mic_note": "Your browser will ask for permission to use the microphone.",
+    "connecting": "Connecting securely…",
+    "waiting_caller": "Waiting for the other person…",
+    "code_title": "Check code",
+    "code_help": "Read these four pictures aloud to each other. They must be the same on both screens. If they differ, hang up: someone is in the middle.",
+    "differ": "They differ: hang up",
+    "connected": "In call, end-to-end encrypted",
+    "mute": "Mute microphone",
+    "unmute": "Unmute microphone",
+    "muted": "Microphone muted",
+    "hangup": "Hang up",
+    "ended": "The call has ended.",
+    "ended_other": "The other person hung up.",
+    "unsupported": "This browser cannot make a private call (it lacks WebRTC frame encryption). Try a recent version of Chrome, Firefox or Safari. No unprotected fallback is used.",
+    "no_link": "The call link is missing or incomplete. Ask the person who called you for a new one.",
+    "no_mic": "The microphone could not be used. Allow it in the browser and try again.",
+    "not_secure": "NOT SECURE: the connection was stopped because the encryption could not be verified. Do not talk. Ask for a new link.",
+    "gone": "This link was already used or has expired. Ask for a new one. If you did not open it before, someone else used it first: do not trust it.",
+    "network": "The call server could not be reached. Check your connection.",
+    "limit": "The server is busy or has reached its limit. Try again later.",
+    "ice_failed": "The direct connection could not be made (your network or the other person's blocks it). Try another network, such as mobile data or wifi.",
+    "voice_unreadable": "Warning: voice is arriving from the other person that cannot be opened. It may be a fault or an attack; say nothing sensitive.",
+    "language": "Language",
+    "details": "Technical details",
+    "frames": "Voice frames: sent {sent}, opened {opened}, dropped {dropped}",
+    "footer": "Nothing is installed. This page stores nothing on your device."
+   }
+  },
+  "fr": {
+   "name": "Français",
+   "s": {
+    "title": "Appel privé",
+    "intro": "Un appel vocal chiffré de bout en bout, sans compte ni numéro de téléphone. Votre voix va directement à l'autre personne ; le serveur ne fait que vous présenter.",
+    "start": "Démarrer l'appel",
+    "mic_note": "Votre navigateur demandera l'autorisation d'utiliser le microphone.",
+    "connecting": "Connexion sécurisée…",
+    "waiting_caller": "En attente de l'autre personne…",
+    "code_title": "Code de vérification",
+    "code_help": "Lisez ces quatre images à voix haute. Elles doivent être les mêmes sur les deux écrans. Si elles diffèrent, raccrochez : quelqu'un s'est glissé au milieu.",
+    "differ": "Ils diffèrent : raccrocher",
+    "connected": "En appel, chiffré de bout en bout",
+    "mute": "Couper le microphone",
+    "unmute": "Réactiver le microphone",
+    "muted": "Microphone coupé",
+    "hangup": "Raccrocher",
+    "ended": "L'appel est terminé.",
+    "ended_other": "L'autre personne a raccroché.",
+    "unsupported": "Ce navigateur ne peut pas faire d'appel privé (il n'a pas le chiffrement des trames WebRTC). Essayez une version récente de Chrome, Firefox ou Safari. Aucune solution de repli non protégée n'est utilisée.",
+    "no_link": "Le lien de l'appel est absent ou incomplet. Demandez-en un nouveau à la personne qui vous appelle.",
+    "no_mic": "Le microphone n'a pas pu être utilisé. Autorisez-le dans le navigateur et réessayez.",
+    "not_secure": "NON SÉCURISÉ : la connexion a été arrêtée car le chiffrement n'a pas pu être vérifié. Ne parlez pas. Demandez un nouveau lien.",
+    "gone": "Ce lien a déjà été utilisé ou a expiré. Demandez-en un nouveau. Si vous ne l'aviez pas ouvert, quelqu'un d'autre l'a utilisé avant : ne lui faites pas confiance.",
+    "network": "Le serveur d'appels est injoignable. Vérifiez votre connexion.",
+    "limit": "Le serveur est occupé ou a atteint sa limite. Réessayez plus tard.",
+    "ice_failed": "La connexion directe n'a pas pu être établie (votre réseau ou celui de l'autre personne la bloque). Essayez un autre réseau, par exemple les données mobiles ou le wifi.",
+    "voice_unreadable": "Attention : une voix de l'autre personne arrive mais ne peut pas être ouverte. Panne ou attaque possible ; ne dites rien de sensible.",
+    "language": "Langue",
+    "details": "Détails techniques",
+    "frames": "Trames de voix : envoyées {sent}, ouvertes {opened}, rejetées {dropped}",
+    "footer": "Rien n'est installé. Cette page ne stocke rien sur votre appareil."
+   }
+  },
+  "ca": {
+   "name": "Català",
+   "s": {
+    "title": "Trucada privada",
+    "intro": "Una trucada de veu xifrada d'extrem a extrem, sense compte ni número de telèfon. La teva veu va directa a l'altra persona; el servidor només us presenta.",
+    "start": "Comença la trucada",
+    "mic_note": "El navegador et demanarà permís per usar el micròfon.",
+    "connecting": "Connectant de manera segura…",
+    "waiting_caller": "Esperant l'altra persona…",
+    "code_title": "Codi de comprovació",
+    "code_help": "Digueu aquests quatre dibuixos en veu alta. Han de ser els mateixos a les dues pantalles. Si no coincideixen, pengeu: algú és enmig.",
+    "differ": "No coincideixen: penjar",
+    "connected": "En trucada, xifrada d'extrem a extrem",
+    "mute": "Silencia el micròfon",
+    "unmute": "Activa el micròfon",
+    "muted": "Micròfon silenciat",
+    "hangup": "Penjar",
+    "ended": "La trucada ha acabat.",
+    "ended_other": "L'altra persona ha penjat.",
+    "unsupported": "Aquest navegador no pot fer una trucada privada (no té el xifratge de fotogrames de WebRTC). Prova una versió recent de Chrome, Firefox o Safari. No s'usa cap alternativa sense protecció.",
+    "no_link": "Falta l'enllaç de la trucada o és incomplet. Demana'n un de nou a qui et truca.",
+    "no_mic": "No s'ha pogut usar el micròfon. Permet-ho al navegador i torna-ho a provar.",
+    "not_secure": "NO SEGUR: la connexió s'ha aturat perquè no s'ha pogut comprovar el xifratge. No parlis. Demana un enllaç nou.",
+    "gone": "Aquest enllaç ja s'ha usat o ha caducat. Demana'n un de nou. Si no l'havies obert tu, algú altre l'ha usat abans: no te'n refiïs.",
+    "network": "No s'ha pogut contactar amb el servidor de trucades. Comprova la connexió.",
+    "limit": "El servidor està ocupat o ha arribat al límit. Torna-ho a provar més tard.",
+    "ice_failed": "No s'ha pogut establir la connexió directa (la teva xarxa o la de l'altra persona la bloqueja). Prova una altra xarxa, per exemple dades mòbils o wifi.",
+    "voice_unreadable": "Avís: arriba veu de l'altra persona que no es pot obrir. Pot ser un error o un atac; no diguis res delicat.",
+    "language": "Llengua",
+    "details": "Detalls tècnics",
+    "frames": "Fotogrames de veu: enviats {sent}, oberts {opened}, descartats {dropped}",
+    "footer": "No s'instal·la res. Aquesta pàgina no desa res al teu dispositiu."
+   }
+  },
+  "de": {
+   "name": "Deutsch",
+   "s": {
+    "title": "Privater Anruf",
+    "intro": "Ein Sprachanruf mit Ende-zu-Ende-Verschlüsselung, ohne Konto und ohne Telefonnummer. Ihre Stimme geht direkt zur anderen Person; der Server stellt Sie nur vor.",
+    "start": "Anruf starten",
+    "mic_note": "Ihr Browser fragt nach der Erlaubnis, das Mikrofon zu benutzen.",
+    "connecting": "Sichere Verbindung wird aufgebaut …",
+    "waiting_caller": "Warte auf die andere Person …",
+    "code_title": "Prüfcode",
+    "code_help": "Lesen Sie diese vier Bilder einander laut vor. Sie müssen auf beiden Bildschirmen gleich sein. Wenn nicht, legen Sie auf: Jemand hört mit.",
+    "differ": "Sie unterscheiden sich: auflegen",
+    "connected": "Im Gespräch, Ende-zu-Ende-verschlüsselt",
+    "mute": "Mikrofon stummschalten",
+    "unmute": "Mikrofon einschalten",
+    "muted": "Mikrofon stummgeschaltet",
+    "hangup": "Auflegen",
+    "ended": "Der Anruf ist beendet.",
+    "ended_other": "Die andere Person hat aufgelegt.",
+    "unsupported": "Dieser Browser kann keinen privaten Anruf führen (ihm fehlt die WebRTC-Frame-Verschlüsselung). Versuchen Sie eine aktuelle Version von Chrome, Firefox oder Safari. Es wird kein ungeschützter Ersatz benutzt.",
+    "no_link": "Der Anruflink fehlt oder ist unvollständig. Bitten Sie die anrufende Person um einen neuen.",
+    "no_mic": "Das Mikrofon konnte nicht benutzt werden. Erlauben Sie es im Browser und versuchen Sie es erneut.",
+    "not_secure": "NICHT SICHER: Die Verbindung wurde gestoppt, weil die Verschlüsselung nicht geprüft werden konnte. Sprechen Sie nicht. Fordern Sie einen neuen Link an.",
+    "gone": "Dieser Link wurde schon benutzt oder ist abgelaufen. Fordern Sie einen neuen an. Wenn Sie ihn nicht selbst geöffnet haben, war jemand anderes zuerst da: Trauen Sie ihm nicht.",
+    "network": "Der Anrufserver ist nicht erreichbar. Prüfen Sie Ihre Verbindung.",
+    "limit": "Der Server ist ausgelastet oder hat sein Limit erreicht. Versuchen Sie es später erneut.",
+    "ice_failed": "Die direkte Verbindung kam nicht zustande (Ihr Netz oder das der anderen Person blockiert sie). Versuchen Sie ein anderes Netz, etwa mobile Daten oder WLAN.",
+    "voice_unreadable": "Warnung: Von der anderen Person kommt Sprache an, die sich nicht öffnen lässt. Es kann ein Fehler oder ein Angriff sein; sagen Sie nichts Heikles.",
+    "language": "Sprache",
+    "details": "Technische Details",
+    "frames": "Sprachframes: gesendet {sent}, geöffnet {opened}, verworfen {dropped}",
+    "footer": "Es wird nichts installiert. Diese Seite speichert nichts auf Ihrem Gerät."
+   }
+  },
+  "it": {
+   "name": "Italiano",
+   "s": {
+    "title": "Chiamata privata",
+    "intro": "Una chiamata vocale cifrata end-to-end, senza account né numero di telefono. La tua voce va direttamente all'altra persona; il server vi presenta soltanto.",
+    "start": "Avvia la chiamata",
+    "mic_note": "Il browser chiederà il permesso di usare il microfono.",
+    "connecting": "Connessione sicura in corso…",
+    "waiting_caller": "In attesa dell'altra persona…",
+    "code_title": "Codice di controllo",
+    "code_help": "Leggete ad alta voce questi quattro disegni. Devono essere uguali su entrambi gli schermi. Se differiscono, riagganciate: qualcuno è in mezzo.",
+    "differ": "Non coincidono: riaggancia",
+    "connected": "In chiamata, cifrata end-to-end",
+    "mute": "Disattiva il microfono",
+    "unmute": "Riattiva il microfono",
+    "muted": "Microfono disattivato",
+    "hangup": "Riaggancia",
+    "ended": "La chiamata è terminata.",
+    "ended_other": "L'altra persona ha riagganciato.",
+    "unsupported": "Questo browser non può fare una chiamata privata (manca la cifratura dei frame WebRTC). Prova una versione recente di Chrome, Firefox o Safari. Non si usa alcuna alternativa non protetta.",
+    "no_link": "Il link della chiamata manca o è incompleto. Chiedine uno nuovo a chi ti chiama.",
+    "no_mic": "Non è stato possibile usare il microfono. Consentilo nel browser e riprova.",
+    "not_secure": "NON SICURO: la connessione è stata fermata perché non è stato possibile verificare la cifratura. Non parlare. Chiedi un nuovo link.",
+    "gone": "Questo link è già stato usato o è scaduto. Chiedine uno nuovo. Se non l'avevi aperto tu, qualcun altro l'ha usato prima: non fidarti.",
+    "network": "Impossibile contattare il server delle chiamate. Controlla la connessione.",
+    "limit": "Il server è occupato o ha raggiunto il limite. Riprova più tardi.",
+    "ice_failed": "Non è stato possibile stabilire la connessione diretta (la tua rete o quella dell'altra persona la blocca). Prova un'altra rete, per esempio dati mobili o wifi.",
+    "voice_unreadable": "Attenzione: dall'altra persona arriva voce che non si può aprire. Può essere un guasto o un attacco; non dire nulla di delicato.",
+    "language": "Lingua",
+    "details": "Dettagli tecnici",
+    "frames": "Frame vocali: inviati {sent}, aperti {opened}, scartati {dropped}",
+    "footer": "Non si installa nulla. Questa pagina non salva nulla sul tuo dispositivo."
+   }
+  },
+  "pt": {
+   "name": "Português",
+   "s": {
+    "title": "Chamada privada",
+    "intro": "Uma chamada de voz cifrada de ponta a ponta, sem conta nem número de telefone. A sua voz vai direta à outra pessoa; o servidor apenas vos apresenta.",
+    "start": "Iniciar a chamada",
+    "mic_note": "O navegador vai pedir permissão para usar o microfone.",
+    "connecting": "A ligar de forma segura…",
+    "waiting_caller": "À espera da outra pessoa…",
+    "code_title": "Código de verificação",
+    "code_help": "Digam estes quatro desenhos em voz alta. Têm de ser iguais nos dois ecrãs. Se forem diferentes, desliguem: há alguém pelo meio.",
+    "differ": "São diferentes: desligar",
+    "connected": "Em chamada, cifrada de ponta a ponta",
+    "mute": "Silenciar microfone",
+    "unmute": "Ativar microfone",
+    "muted": "Microfone silenciado",
+    "hangup": "Desligar",
+    "ended": "A chamada terminou.",
+    "ended_other": "A outra pessoa desligou.",
+    "unsupported": "Este navegador não consegue fazer uma chamada privada (falta-lhe a cifragem de tramas WebRTC). Experimente uma versão recente do Chrome, Firefox ou Safari. Não é usada nenhuma alternativa sem proteção.",
+    "no_link": "A ligação da chamada falta ou está incompleta. Peça uma nova a quem lhe ligou.",
+    "no_mic": "Não foi possível usar o microfone. Permita-o no navegador e tente de novo.",
+    "not_secure": "NÃO SEGURO: a ligação foi parada porque não foi possível verificar a cifragem. Não fale. Peça uma nova ligação.",
+    "gone": "Esta ligação já foi usada ou expirou. Peça uma nova. Se não a abriu antes, outra pessoa usou-a primeiro: não confie.",
+    "network": "Não foi possível contactar o servidor de chamadas. Verifique a ligação.",
+    "limit": "O servidor está ocupado ou atingiu o limite. Tente mais tarde.",
+    "ice_failed": "Não foi possível fazer a ligação direta (a sua rede ou a da outra pessoa bloqueia-a). Tente outra rede, por exemplo dados móveis ou wifi.",
+    "voice_unreadable": "Aviso: chega voz da outra pessoa que não pode ser aberta. Pode ser uma falha ou um ataque; não diga nada delicado.",
+    "language": "Idioma",
+    "details": "Detalhes técnicos",
+    "frames": "Tramas de voz: enviadas {sent}, abertas {opened}, descartadas {dropped}",
+    "footer": "Nada é instalado. Esta página não guarda nada no seu dispositivo."
+   }
+  }
+ },
+ "emoji": [
+  {
+   "g": "🐶",
+   "n": {
+    "es": "perro",
+    "en": "dog",
+    "fr": "chien",
+    "ca": "gos",
+    "de": "Hund",
+    "it": "cane",
+    "pt": "cão"
+   }
+  },
+  {
+   "g": "🐱",
+   "n": {
+    "es": "gato",
+    "en": "cat",
+    "fr": "chat",
+    "ca": "gat",
+    "de": "Katze",
+    "it": "gatto",
+    "pt": "gato"
+   }
+  },
+  {
+   "g": "🐴",
+   "n": {
+    "es": "caballo",
+    "en": "horse",
+    "fr": "cheval",
+    "ca": "cavall",
+    "de": "Pferd",
+    "it": "cavallo",
+    "pt": "cavalo"
+   }
+  },
+  {
+   "g": "🐮",
+   "n": {
+    "es": "vaca",
+    "en": "cow",
+    "fr": "vache",
+    "ca": "vaca",
+    "de": "Kuh",
+    "it": "mucca",
+    "pt": "vaca"
+   }
+  },
+  {
+   "g": "🐷",
+   "n": {
+    "es": "cerdo",
+    "en": "pig",
+    "fr": "cochon",
+    "ca": "porc",
+    "de": "Schwein",
+    "it": "maiale",
+    "pt": "porco"
+   }
+  },
+  {
+   "g": "🐭",
+   "n": {
+    "es": "ratón",
+    "en": "mouse",
+    "fr": "souris",
+    "ca": "ratolí",
+    "de": "Maus",
+    "it": "topo",
+    "pt": "rato"
+   }
+  },
+  {
+   "g": "🐰",
+   "n": {
+    "es": "conejo",
+    "en": "rabbit",
+    "fr": "lapin",
+    "ca": "conill",
+    "de": "Hase",
+    "it": "coniglio",
+    "pt": "coelho"
+   }
+  },
+  {
+   "g": "🐻",
+   "n": {
+    "es": "oso",
+    "en": "bear",
+    "fr": "ours",
+    "ca": "ós",
+    "de": "Bär",
+    "it": "orso",
+    "pt": "urso"
+   }
+  },
+  {
+   "g": "🐼",
+   "n": {
+    "es": "panda",
+    "en": "panda",
+    "fr": "panda",
+    "ca": "panda",
+    "de": "Panda",
+    "it": "panda",
+    "pt": "panda"
+   }
+  },
+  {
+   "g": "🦁",
+   "n": {
+    "es": "león",
+    "en": "lion",
+    "fr": "lion",
+    "ca": "lleó",
+    "de": "Löwe",
+    "it": "leone",
+    "pt": "leão"
+   }
+  },
+  {
+   "g": "🐸",
+   "n": {
+    "es": "rana",
+    "en": "frog",
+    "fr": "grenouille",
+    "ca": "granota",
+    "de": "Frosch",
+    "it": "rana",
+    "pt": "sapo"
+   }
+  },
+  {
+   "g": "🐵",
+   "n": {
+    "es": "mono",
+    "en": "monkey",
+    "fr": "singe",
+    "ca": "mico",
+    "de": "Affe",
+    "it": "scimmia",
+    "pt": "macaco"
+   }
+  },
+  {
+   "g": "🐔",
+   "n": {
+    "es": "gallina",
+    "en": "hen",
+    "fr": "poule",
+    "ca": "gallina",
+    "de": "Huhn",
+    "it": "gallina",
+    "pt": "galinha"
+   }
+  },
+  {
+   "g": "🐧",
+   "n": {
+    "es": "pingüino",
+    "en": "penguin",
+    "fr": "manchot",
+    "ca": "pingüí",
+    "de": "Pinguin",
+    "it": "pinguino",
+    "pt": "pinguim"
+   }
+  },
+  {
+   "g": "🐦",
+   "n": {
+    "es": "pájaro",
+    "en": "bird",
+    "fr": "oiseau",
+    "ca": "ocell",
+    "de": "Vogel",
+    "it": "uccello",
+    "pt": "pássaro"
+   }
+  },
+  {
+   "g": "🐢",
+   "n": {
+    "es": "tortuga",
+    "en": "turtle",
+    "fr": "tortue",
+    "ca": "tortuga",
+    "de": "Schildkröte",
+    "it": "tartaruga",
+    "pt": "tartaruga"
+   }
+  },
+  {
+   "g": "🐍",
+   "n": {
+    "es": "serpiente",
+    "en": "snake",
+    "fr": "serpent",
+    "ca": "serp",
+    "de": "Schlange",
+    "it": "serpente",
+    "pt": "cobra"
+   }
+  },
+  {
+   "g": "🐟",
+   "n": {
+    "es": "pez",
+    "en": "fish",
+    "fr": "poisson",
+    "ca": "peix",
+    "de": "Fisch",
+    "it": "pesce",
+    "pt": "peixe"
+   }
+  },
+  {
+   "g": "🐙",
+   "n": {
+    "es": "pulpo",
+    "en": "octopus",
+    "fr": "pieuvre",
+    "ca": "pop",
+    "de": "Krake",
+    "it": "polpo",
+    "pt": "polvo"
+   }
+  },
+  {
+   "g": "🐝",
+   "n": {
+    "es": "abeja",
+    "en": "bee",
+    "fr": "abeille",
+    "ca": "abella",
+    "de": "Biene",
+    "it": "ape",
+    "pt": "abelha"
+   }
+  },
+  {
+   "g": "🦋",
+   "n": {
+    "es": "mariposa",
+    "en": "butterfly",
+    "fr": "papillon",
+    "ca": "papallona",
+    "de": "Schmetterling",
+    "it": "farfalla",
+    "pt": "borboleta"
+   }
+  },
+  {
+   "g": "🐌",
+   "n": {
+    "es": "caracol",
+    "en": "snail",
+    "fr": "escargot",
+    "ca": "cargol",
+    "de": "Schnecke",
+    "it": "lumaca",
+    "pt": "caracol"
+   }
+  },
+  {
+   "g": "🐘",
+   "n": {
+    "es": "elefante",
+    "en": "elephant",
+    "fr": "éléphant",
+    "ca": "elefant",
+    "de": "Elefant",
+    "it": "elefante",
+    "pt": "elefante"
+   }
+  },
+  {
+   "g": "🐫",
+   "n": {
+    "es": "camello",
+    "en": "camel",
+    "fr": "chameau",
+    "ca": "camell",
+    "de": "Kamel",
+    "it": "cammello",
+    "pt": "camelo"
+   }
+  },
+  {
+   "g": "🌳",
+   "n": {
+    "es": "árbol",
+    "en": "tree",
+    "fr": "arbre",
+    "ca": "arbre",
+    "de": "Baum",
+    "it": "albero",
+    "pt": "árvore"
+   }
+  },
+  {
+   "g": "🌵",
+   "n": {
+    "es": "cactus",
+    "en": "cactus",
+    "fr": "cactus",
+    "ca": "cactus",
+    "de": "Kaktus",
+    "it": "cactus",
+    "pt": "cacto"
+   }
+  },
+  {
+   "g": "🌻",
+   "n": {
+    "es": "girasol",
+    "en": "sunflower",
+    "fr": "tournesol",
+    "ca": "gira-sol",
+    "de": "Sonnenblume",
+    "it": "girasole",
+    "pt": "girassol"
+   }
+  },
+  {
+   "g": "🌹",
+   "n": {
+    "es": "rosa",
+    "en": "rose",
+    "fr": "rose",
+    "ca": "rosa",
+    "de": "Rose",
+    "it": "rosa",
+    "pt": "rosa"
+   }
+  },
+  {
+   "g": "🍄",
+   "n": {
+    "es": "seta",
+    "en": "mushroom",
+    "fr": "champignon",
+    "ca": "bolet",
+    "de": "Pilz",
+    "it": "fungo",
+    "pt": "cogumelo"
+   }
+  },
+  {
+   "g": "🍎",
+   "n": {
+    "es": "manzana",
+    "en": "apple",
+    "fr": "pomme",
+    "ca": "poma",
+    "de": "Apfel",
+    "it": "mela",
+    "pt": "maçã"
+   }
+  },
+  {
+   "g": "🍌",
+   "n": {
+    "es": "plátano",
+    "en": "banana",
+    "fr": "banane",
+    "ca": "plàtan",
+    "de": "Banane",
+    "it": "banana",
+    "pt": "banana"
+   }
+  },
+  {
+   "g": "🍇",
+   "n": {
+    "es": "uvas",
+    "en": "grapes",
+    "fr": "raisin",
+    "ca": "raïm",
+    "de": "Trauben",
+    "it": "uva",
+    "pt": "uvas"
+   }
+  },
+  {
+   "g": "🍓",
+   "n": {
+    "es": "fresa",
+    "en": "strawberry",
+    "fr": "fraise",
+    "ca": "maduixa",
+    "de": "Erdbeere",
+    "it": "fragola",
+    "pt": "morango"
+   }
+  },
+  {
+   "g": "🍋",
+   "n": {
+    "es": "limón",
+    "en": "lemon",
+    "fr": "citron",
+    "ca": "llimona",
+    "de": "Zitrone",
+    "it": "limone",
+    "pt": "limão"
+   }
+  },
+  {
+   "g": "🍒",
+   "n": {
+    "es": "cerezas",
+    "en": "cherries",
+    "fr": "cerises",
+    "ca": "cireres",
+    "de": "Kirschen",
+    "it": "ciliegie",
+    "pt": "cerejas"
+   }
+  },
+  {
+   "g": "🥕",
+   "n": {
+    "es": "zanahoria",
+    "en": "carrot",
+    "fr": "carotte",
+    "ca": "pastanaga",
+    "de": "Karotte",
+    "it": "carota",
+    "pt": "cenoura"
+   }
+  },
+  {
+   "g": "🌽",
+   "n": {
+    "es": "maíz",
+    "en": "corn",
+    "fr": "maïs",
+    "ca": "blat de moro",
+    "de": "Mais",
+    "it": "mais",
+    "pt": "milho"
+   }
+  },
+  {
+   "g": "🍞",
+   "n": {
+    "es": "pan",
+    "en": "bread",
+    "fr": "pain",
+    "ca": "pa",
+    "de": "Brot",
+    "it": "pane",
+    "pt": "pão"
+   }
+  },
+  {
+   "g": "🧀",
+   "n": {
+    "es": "queso",
+    "en": "cheese",
+    "fr": "fromage",
+    "ca": "formatge",
+    "de": "Käse",
+    "it": "formaggio",
+    "pt": "queijo"
+   }
+  },
+  {
+   "g": "🍕",
+   "n": {
+    "es": "pizza",
+    "en": "pizza",
+    "fr": "pizza",
+    "ca": "pizza",
+    "de": "Pizza",
+    "it": "pizza",
+    "pt": "pizza"
+   }
+  },
+  {
+   "g": "🍪",
+   "n": {
+    "es": "galleta",
+    "en": "cookie",
+    "fr": "biscuit",
+    "ca": "galeta",
+    "de": "Keks",
+    "it": "biscotto",
+    "pt": "bolacha"
+   }
+  },
+  {
+   "g": "☕",
+   "n": {
+    "es": "café",
+    "en": "coffee",
+    "fr": "café",
+    "ca": "cafè",
+    "de": "Kaffee",
+    "it": "caffè",
+    "pt": "café"
+   }
+  },
+  {
+   "g": "🎂",
+   "n": {
+    "es": "tarta",
+    "en": "cake",
+    "fr": "gâteau",
+    "ca": "pastís",
+    "de": "Kuchen",
+    "it": "torta",
+    "pt": "bolo"
+   }
+  },
+  {
+   "g": "⚽",
+   "n": {
+    "es": "balón",
+    "en": "ball",
+    "fr": "ballon de foot",
+    "ca": "pilota",
+    "de": "Ball",
+    "it": "pallone",
+    "pt": "bola"
+   }
+  },
+  {
+   "g": "🎸",
+   "n": {
+    "es": "guitarra",
+    "en": "guitar",
+    "fr": "guitare",
+    "ca": "guitarra",
+    "de": "Gitarre",
+    "it": "chitarra",
+    "pt": "guitarra"
+   }
+  },
+  {
+   "g": "🎺",
+   "n": {
+    "es": "trompeta",
+    "en": "trumpet",
+    "fr": "trompette",
+    "ca": "trompeta",
+    "de": "Trompete",
+    "it": "tromba",
+    "pt": "trompete"
+   }
+  },
+  {
+   "g": "🚗",
+   "n": {
+    "es": "coche",
+    "en": "car",
+    "fr": "voiture",
+    "ca": "cotxe",
+    "de": "Auto",
+    "it": "auto",
+    "pt": "carro"
+   }
+  },
+  {
+   "g": "🚲",
+   "n": {
+    "es": "bicicleta",
+    "en": "bicycle",
+    "fr": "vélo",
+    "ca": "bicicleta",
+    "de": "Fahrrad",
+    "it": "bicicletta",
+    "pt": "bicicleta"
+   }
+  },
+  {
+   "g": "✈",
+   "n": {
+    "es": "avión",
+    "en": "plane",
+    "fr": "avion",
+    "ca": "avió",
+    "de": "Flugzeug",
+    "it": "aereo",
+    "pt": "avião"
+   }
+  },
+  {
+   "g": "🚀",
+   "n": {
+    "es": "cohete",
+    "en": "rocket",
+    "fr": "fusée",
+    "ca": "coet",
+    "de": "Rakete",
+    "it": "razzo",
+    "pt": "foguetão"
+   }
+  },
+  {
+   "g": "⛵",
+   "n": {
+    "es": "velero",
+    "en": "sailboat",
+    "fr": "voilier",
+    "ca": "veler",
+    "de": "Segelboot",
+    "it": "barca a vela",
+    "pt": "veleiro"
+   }
+  },
+  {
+   "g": "🏠",
+   "n": {
+    "es": "casa",
+    "en": "house",
+    "fr": "maison",
+    "ca": "casa",
+    "de": "Haus",
+    "it": "casa",
+    "pt": "casa"
+   }
+  },
+  {
+   "g": "⛰",
+   "n": {
+    "es": "montaña",
+    "en": "mountain",
+    "fr": "montagne",
+    "ca": "muntanya",
+    "de": "Berg",
+    "it": "montagna",
+    "pt": "montanha"
+   }
+  },
+  {
+   "g": "☀",
+   "n": {
+    "es": "sol",
+    "en": "sun",
+    "fr": "soleil",
+    "ca": "sol",
+    "de": "Sonne",
+    "it": "sole",
+    "pt": "sol"
+   }
+  },
+  {
+   "g": "🌙",
+   "n": {
+    "es": "luna",
+    "en": "moon",
+    "fr": "lune",
+    "ca": "lluna",
+    "de": "Mond",
+    "it": "luna",
+    "pt": "lua"
+   }
+  },
+  {
+   "g": "⭐",
+   "n": {
+    "es": "estrella",
+    "en": "star",
+    "fr": "étoile",
+    "ca": "estrella",
+    "de": "Stern",
+    "it": "stella",
+    "pt": "estrela"
+   }
+  },
+  {
+   "g": "☁",
+   "n": {
+    "es": "nube",
+    "en": "cloud",
+    "fr": "nuage",
+    "ca": "núvol",
+    "de": "Wolke",
+    "it": "nuvola",
+    "pt": "nuvem"
+   }
+  },
+  {
+   "g": "❄",
+   "n": {
+    "es": "copo de nieve",
+    "en": "snowflake",
+    "fr": "flocon de neige",
+    "ca": "floc de neu",
+    "de": "Schneeflocke",
+    "it": "fiocco di neve",
+    "pt": "floco de neve"
+   }
+  },
+  {
+   "g": "🔥",
+   "n": {
+    "es": "fuego",
+    "en": "fire",
+    "fr": "feu",
+    "ca": "foc",
+    "de": "Feuer",
+    "it": "fuoco",
+    "pt": "fogo"
+   }
+  },
+  {
+   "g": "🔑",
+   "n": {
+    "es": "llave",
+    "en": "key",
+    "fr": "clé",
+    "ca": "clau",
+    "de": "Schlüssel",
+    "it": "chiave",
+    "pt": "chave"
+   }
+  },
+  {
+   "g": "🔔",
+   "n": {
+    "es": "campana",
+    "en": "bell",
+    "fr": "cloche",
+    "ca": "campana",
+    "de": "Glocke",
+    "it": "campana",
+    "pt": "sino"
+   }
+  },
+  {
+   "g": "⚓",
+   "n": {
+    "es": "ancla",
+    "en": "anchor",
+    "fr": "ancre",
+    "ca": "àncora",
+    "de": "Anker",
+    "it": "ancora",
+    "pt": "âncora"
+   }
+  },
+  {
+   "g": "🎁",
+   "n": {
+    "es": "regalo",
+    "en": "gift",
+    "fr": "cadeau",
+    "ca": "regal",
+    "de": "Geschenk",
+    "it": "regalo",
+    "pt": "presente"
+   }
+  },
+  {
+   "g": "🎈",
+   "n": {
+    "es": "globo",
+    "en": "balloon",
+    "fr": "baudruche",
+    "ca": "globus",
+    "de": "Luftballon",
+    "it": "palloncino",
+    "pt": "balão"
+   }
+  }
+ ]
+}
