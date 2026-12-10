@@ -849,6 +849,18 @@ From the review of 5 Dec 2026, on the project's server:
 - A program that crashes no longer starts the system's crash reporter as administrator: it is turned off.
 - The web server's own status page is turned off, and the site is reached only through the CDN in front.
 
+### 12b. Sync between a person's devices ([SYNC-PROTOCOL.md](SYNC-PROTOCOL.md))
+
+`osyr sync` (off until the person turns it on) encrypts everything on the device before it goes to the person's
+sync server; the server stores only sealed blobs and cannot read them. Items are AES-256-GCM with 256-bit keys.
+Since protocol v2 (10 Dec 2026) the keys that travel through the server (when a device is added, and the new key
+after one is forgotten) are **post-quantum**: sealed with X-Wing (ML-KEM-768 together with X25519) to the receiving
+device, so a server that keeps them today cannot open them later with a quantum computer. What is **not**
+post-quantum: who sent a key is still proven with X25519 (with the 6 check digits the person compares when
+pairing, and a yes for every key change); forging that needs a quantum computer at the moment of the attack, not
+later. Devices paired before v2 make their post-quantum key at their first start after the update; until a device
+has done so, keys sent to it are X25519 only, and both sides say so.
+
 ### 13. The password vault
 
 Since v0.47.0 (design in [`PASSWORDS-PLAN.md`](PASSWORDS-PLAN.md)).

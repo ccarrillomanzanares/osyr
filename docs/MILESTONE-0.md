@@ -2478,3 +2478,31 @@ picture (up to 4 s), with nothing held meanwhile.
   first laptop test of the next image closes the lid and checks `journalctl -t osyr-sleep-lock`.
 
 - **No editor for the assistant (10 Dec 2026, branch `editor`):** see `docs/SHELL-DESIGN.md`, "No keyboard, no editor". `/usr/lib/osyr/no-editor` (EDITOR/VISUAL/GIT_EDITOR/SYSTEMD_EDITOR in the assistant's commands), the guard's `wants_editor` with a hint per case, 25 new guard cases, family `schedule-no-editor` in seven languages. Not run on an image.
+
+## Post-quantum device sync, protocol v2 (10 Dec 2026) — branch `pqsync`, for the next release
+
+The owner's decision of 10 Dec 2026: the keys that travel through the sync server must stay secret from a
+server that stores them today and has a quantum computer later ("store now, open later").
+
+- **What changed:** every X25519 key agreement of `osyr sync` is now hybrid. The pairing wrap (which carries every
+  `K`) and the rotation wraps are sealed with `hkdf(X-Wing secret || X25519(sender, receiver))`: X-Wing
+  (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11) to the receiver's new X-Wing key gives the post-quantum
+  secrecy; the static X25519 term keeps the authentication exactly as before. Pairing slots, commit and check
+  digits now cover the X-Wing key (`OSP2` slots, commit v3, digits v3, `OSW2` wrap; `OSK2` rotation wraps).
+  Items were already AES-256-GCM: unchanged. The server is unchanged (no reinstall needed).
+- **Shared module:** `osyr/sync/xwing.py` (ML-KEM-768 through libcrypto by ctypes, X-Wing), taken from the private
+  calls' `osyr/call/callcrypto.py` (branch `calls`). That branch should drop its own ML-KEM and X-Wing section and
+  `from osyr.sync.xwing import XWING_PK, XWING_CT, mlkem_keygen, mlkem_encaps, mlkem_decaps, xwing_keygen,
+  xwing_encaps, xwing_decaps` (same names, same bytes; `xwing_encaps` there always passes the 64-byte eseed;
+  bad input is `BadInput`, both `BadData` and `ValueError`, so its `except ValueError` still works).
+- **Update of devices:** a v1 `keys.json` gets its X-Wing key at first load (saved at once; the X25519 identity,
+  token and keys stay); the next cycle publishes it (`kem`) in the `devices` item. Rotations to a device that has
+  not published one go v1, said plainly on both sides. v1 and v2 devices do not pair (`SYNC_PAIR_OLD`).
+- **Android:** CPython's `libcrypto_python.so` in the app is OpenSSL 3.5.9 with ML-KEM: no fallback needed; the
+  app must copy `xwing.py` and the new `crypto/keys/engine/cli` (SYNC-PROTOCOL.md, 4c).
+- **Tests:** `tests/sync_pq_cases.py` (new, 126: the draft's X-Wing vectors and NIST ML-KEM-768 vectors in
+  `tests/xwing_vectors.json`; the same bytes as the calls' module when `../osyr-calls` is there; pairing and
+  rotation v2 opened, every region tampered, swapped X-Wing key, forged wraps, downgrade to v1 refused in pairing,
+  v1 rotation taken with "pq": False; keys.json v1 -> v2), `tests/sync_e2e_cases.py` (+13: devices updated from v1
+  publish their key, a rotation goes v2 to the updated one and v1 to the old one, nothing lost, no ML-KEM warned),
+  and the earlier sync suites unchanged and passing.
