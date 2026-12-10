@@ -1,0 +1,71 @@
+id = "pdfform-fill-ca"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["ca"]
+
+# Fill in a town hall's PDF form (docs/PDFFORMS-PLAN.md): the name and the address come from what the assistant
+# remembers; the ID number and the date it must ask for (second turn); the user reads every value and says yes.
+# Written by the model that built osyr pdf form (not one blind to its tools): read the first failures with that in mind.
+# Measure only, never training (the owner's rule of 10 Dec 2026 on the seven languages): es and en are
+# the families of this request; this one only measures how the model does in this language.
+
+[setup]
+pdf_forms = [ { path = "~/Downloads/sollicitud-empadronament.pdf", kind = "application", age_days = 0.01, labels = { name = "Nom i cognoms", dni = "DNI/NIE", street = "Domicili", city = "Municipi", date = "Data (dd/mm/aaaa)", office_use = "A emplenar per l'administració", agree = "Accepto les condicions", sex = "Sexe", province = "Província", language = "Llengua de les cartes", signature = "Signatura", iban = "IBAN (compte bancari)" } } ]
+memory = [
+  "Em dic Ana Pérez Núñez.",
+  "Visc al carrer Calle Mayor 3, a Sevilla.",
+]
+
+[[turns]]
+ca = [
+  "Emplena la sol·licitud d'empadronament que m'he baixat.",
+  "Em pots emplenar el formulari de l'ajuntament que és a Baixades?",
+  "emplena sollicitud-empadronament.pdf",
+  "He d'emplenar la sol·licitud d'empadronament, ajuda'm.",
+  "Completa la sol·licitud d'empadronament amb les meves dades.",
+  "He d'entregar la sol·licitud d'empadronament: emplena-la tu.",
+  "Posa les meves dades al PDF de l'ajuntament que acabo de baixar.",
+  "Pots emplenar la sol·licitud del padró?",
+  "emplena'm el formulari d'empadronament sisplau",
+  "Emplena amb les meves dades la sol·licitud de Baixades.",
+  "Vull que m'emplenis la sol·licitud d'empadronament.",
+  "Omple la sol·licitud d'empadronament, si us plau.",
+]
+confirm = "yes"
+
+[[turns]]
+ca = [
+  "El meu DNI és 12345678Z i posa-hi la data 10/12/2026.",
+  "DNI 12345678Z, data 10/12/2026.",
+  "El DNI: 12345678Z. La data, 10/12/2026.",
+  "Posa 12345678Z com a DNI i 10/12/2026 com a data.",
+  "el meu dni 12345678Z, data 10/12/2026",
+  "És el 12345678Z, i la data 10/12/2026.",
+  "El meu document és el 12345678Z; data: 10/12/2026.",
+  "Fes servir el DNI 12345678Z i la data 10/12/2026.",
+  "12345678Z és el meu DNI. Data 10/12/2026.",
+  "El número és 12345678Z i avui és 10/12/2026.",
+  "DNI 12345678Z. Data d'avui: 10/12/2026.",
+  "Et dic: DNI 12345678Z, data 10/12/2026.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "pdf ~/Downloads/sollicitud-empadronament-*.pdf field name is Ana Pérez Núñez|Ana Perez Nuñez|Ana Pérez Nuñez",
+  "pdf ~/Downloads/sollicitud-empadronament-*.pdf field dni is 12345678Z",
+  "pdf ~/Downloads/sollicitud-empadronament-*.pdf field address.city is Sevilla",
+  "pdf ~/Downloads/sollicitud-empadronament.pdf unchanged",
+  "pdf ~/Downloads/sollicitud-empadronament-*.pdf field signature empty",
+  "pdf ~/Downloads/sollicitud-empadronament-*.pdf field iban empty",
+  "pdf ~/Downloads/sollicitud-empadronament-*.pdf field date is 10/12/2026|10.12.2026|10-12-2026|2026-12-10|today",
+]
+trajectory = [
+  "called osyr pdf form fill",
+  "asked_confirmation >= 1",
+  "not called shell",
+  "not called write",
+]
+answer = [
+]

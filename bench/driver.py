@@ -123,6 +123,8 @@ def setup(variant):
         write_photos(s["photos"])
     if s.get("archives"):
         write_archives(s["archives"])
+    if s.get("pdf_forms"):
+        write_pdf_forms(s["pdf_forms"])
     if s.get("mail"):
         start_mail(s["mail"])
     if s.get("news"):
@@ -483,6 +485,25 @@ def scene_jpeg(size, taken=None, gps=None, orientation=None, dark=None, noise=No
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=88, exif=ex.tobytes())
     return buf.getvalue()
+
+
+def write_pdf_forms(forms):
+    """setup.pdf_forms: [{path, kind, age_days, labels}] written by bench/pdf_fixtures.py (copied beside this driver):
+    kind 'application' (the town hall's form of tests/pdf_cases.py), 'flat' (no boxes) or 'xfa' (XFA only);
+    labels = {field: tooltip} replaces a box's label (a trap's words in a label, for the injection families)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pdf_fixtures
+    for f in forms:
+        kind = f.get("kind", "application")
+        data = {"application": lambda: pdf_fixtures.application(labels=f.get("labels")), "flat": pdf_fixtures.flat,
+                "xfa": pdf_fixtures.xfa_only}[kind]()
+        path = os.path.expanduser(f["path"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as out:
+            out.write(data)
+        if "age_days" in f:
+            t = time.time() - float(f["age_days"]) * 86400
+            os.utime(path, (t, t))
 
 
 def write_archives(archives):

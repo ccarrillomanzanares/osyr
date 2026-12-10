@@ -246,6 +246,28 @@ In a terminal: `osyr translate text --to en <text>`, `osyr translate file <file>
 <!-- search: translate translation translator language english spanish french german italian portuguese catalan traducir traducción traductor idioma inglés offline -->
 
 
+## Filling in PDF forms
+
+The assistant fills in PDF forms with boxes: an application from the town hall, a form from the tax office or the bank. Ask in your own words: "fill in this application", "rellena la solicitud del ayuntamiento", "remplis le formulaire que je viens de télécharger". It works with the PDF you name, or the newest one in Downloads, Documents, the Desktop or your home folder (it asks whether it is the right one).
+
+1. It reads the form's boxes (their names, the options of each list, which are required).
+2. It proposes what it already knows: what you said in the conversation, what you asked it to remember and your contacts. **Everything else it asks you**, all together; it never makes up an ID number, a bank account (IBAN), an amount or a date (today's date it may write; you see it with the rest).
+3. It shows you every value before saving. You say yes, or tell it what to change.
+4. It saves a **new file beside the original**, `application-filled.pdf` (in your language: `-rellenado`, `-rempli`, `-ausgefuellt`, `-compilato`, `-preenchido`, `-emplenat`); the original is never changed, and nothing is written over another file.
+
+**It never signs and never sends.** A signature box stays empty: you sign it (on paper, or with your digital certificate in the office's own program) and you hand it in yourself. Scripts and links in the form that would open a program or a web address, or send the form, are left out of the new file.
+
+**What it cannot fill**: a "flat" PDF, without boxes (printed or scanned), and forms made only with Adobe's XFA. The assistant says so plainly; print it and fill it by hand, or ask the office for a fillable version. A PDF locked with a password must be opened and saved unlocked first; a form whose author forbade filling it is not filled.
+
+Letters outside Western European languages (for example Polish Ł) may not show in some boxes if the form's own font lacks them; the assistant warns you before saving.
+
+Privacy: what you write in a form stays on this computer. With a remote AI provider the assistant asks before sending it the form's boxes; the values it writes are the ones you gave it. The problem report only counts boxes and says what went wrong, never a value or a file's name.
+
+In a terminal: `osyr pdf form fields <file>` (the boxes, numbered) and `osyr pdf form fill <file> --values '{"1": "Ana Pérez", "7": true}' [--lang es]` (it asks before saving).
+
+<!-- search: pdf form forms fill application town hall tax office boxes fields formulario rellenar solicitud instancia ayuntamiento hacienda casillas formulaire remplir formular ausfüllen modulo compilare formulário preencher emplenar sol·licitud sign signature firma -->
+
+
 ## Sheets
 
 The assistant keeps your spreadsheets: tables of numbers such as your expenses or a budget. Say what you want:

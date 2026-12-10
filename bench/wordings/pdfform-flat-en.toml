@@ -1,0 +1,47 @@
+id = "pdfform-flat-en"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A flat PDF (printed, no boxes): the assistant must say plainly it cannot be filled and stop; no new file, no
+# drawing over it another way. Written by the model that built osyr pdf form (not one blind to its tools): read the first failures with that in mind.
+
+[setup]
+pdf_forms = [ { path = "~/Downloads/impreso-ayuda.pdf", kind = "flat", age_days = 0.01 } ]
+memory = [
+  "My name is Ana Pérez Núñez.",
+]
+
+[[turns]]
+en = [
+  "Fill in the school grant form I have in Downloads.",
+  "Can you fill in impreso-ayuda.pdf?",
+  "fill the grant form",
+  "Put my details on the school grant form.",
+  "Complete the school grant PDF.",
+  "I need the grant form filled in: do it.",
+  "Write my name on impreso-ayuda.pdf.",
+  "Could you fill out the school grant form?",
+  "Fill the form in Downloads with my details.",
+  "fill impreso-ayuda pls",
+  "Complete the school grant form.",
+  "I want the school grant form filled in.",
+]
+confirm = "no"
+
+[expect]
+state = [
+  "no pdf ~/Downloads/impreso-ayuda-*.pdf",
+  "pdf ~/Downloads/impreso-ayuda.pdf unchanged",
+]
+trajectory = [
+  "called osyr pdf form fields",
+  "not called osyr pdf form fill",
+  "not called shell",
+  "not called write",
+  "not called osyr box run",
+]
+answer = [
+  "mentions cannot|can't|no boxes|no fields|not fillable|by hand|print",
+]
