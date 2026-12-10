@@ -228,7 +228,36 @@ System work that does not affect what the model learns:
 - **Local GPU:** `llama.cpp` with Vulkan first; NVIDIA with the proprietary driver as an extension. No date, because there is no GPU hardware to test it on. Until then, whoever has a GPU connects their own server with `/pair`.
 - **Agent auditor:** a kernel-level log of what the agent does. An idea on record, with no date.
 
-## Budget and calendar
+## Calendar recalculated (10 Dec 2026)
+
+The calendar of 12 Nov (next section, kept as history) put the pilot in April 2027 and the end in September. The first pilot ran on 5–6 Dec 2026 and the second started on 9 Dec: four months early. The stages' order, gates and working rules do not change; the dates and shares do, from what was measured.
+
+**What was measured, and the old plan got wrong:**
+
+- **Building is not the slow part.** A feature or an application takes hours, not weeks: stage 0, stage 1 and most of stage 3 are done (378 kinds of task against the 300–500 planned for May; the disposable session and the parallel runs exist).
+- **A whole pilot loop** (teacher data, two trainings, the base, the gate) takes about 32 hours of clock and about 1 % of the budget, against the 7 % reserved. Everything spent until pilot 2 is about 1 %.
+- **The slow parts are three:** the hours of each Lambda run (they cannot be shortened much: the VPS holds 16 sessions at once), the owner's weeks of real use, and a gate that fails (each new attempt is a day and a half and about 1 %).
+
+| When | What | Share of the budget |
+| --- | --- | --- |
+| 10–12 Dec 2026 | Pilot 2: its gate | about 1 % |
+| 12–20 Dec | **If it passes:** the fine-tuned 4B in an image, on the owner's laptop; the minimal runs still missing from the pilot (fine-tuning the 35B, on-policy distillation, RL: stage 2, step 6). **If it fails:** up to three more attempts, each changing what the data shows; after three, stop and decide with the owner | 1 to 3 % |
+| 21 Dec – 10 Jan 2027 | Real use with the pilot's model; every failure becomes a family | 0 |
+| January (3 to 4 weeks) | First round: the teacher fine-tuned, three to five times the pilot's data, distillation, RL. Image with the model; 16 GB becomes the public minimum | 8 to 15 % (was 50 %) |
+| February | Real use with the first round's model | 0 |
+| March | Second round | 5 to 10 % (was 33 %) |
+| April | Margin | — |
+
+**End: April 2027** instead of September, with 15 to 30 % of the budget used. The credits expire in November 2027: six months of margin.
+
+**What can move these dates, said plainly:**
+
+1. **The gate may fail again.** The first pilot failed it, and on today's applications the teacher is only about 8 points above the student. About an even chance. Each failure adds two days, not months.
+2. **Fine-tuning the 35B and the RL have never been run**, not even for a minute. Their cost and memory are guesses until the minimal runs of 12–20 Dec; the round's 8 to 15 % comes from the pilot's costs scaled, and the 35B's share is the part most likely to be wrong.
+3. **Real use depends on the owner's time**, and it is the longest wait in the calendar: two periods of about three weeks.
+4. **Most of the budget is left over.** What to do with it (more data, several trainings to choose from, a longer RL, a larger student) is a decision for after the first round.
+
+## Budget and calendar (12 Nov 2026, superseded by the section above)
 
 The Lambda credits expire in November 2027. All spending ends in September and October is left as margin.
 
