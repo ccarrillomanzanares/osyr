@@ -123,6 +123,27 @@ Wayland, for three reasons:
 
 The cost: xdotool does not work on Wayland. Screenshots and keyboard input are done with grim and wtype, which have to be packaged (they are small).
 
+### Login (graphical screen, 10 Dec 2026)
+
+Who logs in without a password is decided by `/usr/lib/osyr/osyr-getty` on tty1, as since v0.38.0 (the USB stick
+always; an encrypted disk once per start; an unencrypted disk never). The automatic logins are `agetty
+--autologin` as before. When a password is needed, `osyr-getty` waits for a graphics card udev has finished with
+(up to 45 s: the AMD A8 laptop's card comes after the login starts, see "Could not take device" in MILESTONE-0.md),
+then runs **greetd** as its child. greetd (root, PAM service `greetd`, the console's stack) runs the screen,
+`/usr/lib/osyr/osyr-greeter`, as the account `osyr-greeter`: a launcher that starts **cage** (a kiosk compositor on
+the same wlroots as sway; pixman if the GPU probe or the first start fails) with **foot** full screen, in which the
+same program draws the screen with terminal text and one sixel picture (the ccmai logo and "CCMAI", drawn with
+Pillow in the accent colour). The screen talks to greetd over its socket (4-byte length + JSON: `create_session`,
+`post_auth_message_response`, `start_session`), and asks it to start `bash -l` on tty1, so `.bash_profile` runs
+`osyr-session` exactly as after the console's login. The look, accent, language and keyboard come from
+`/var/lib/osyr/login-look.conf`, which the person's session writes through `osyr-settings-root login-look` at each
+login and after each change (`osyr-login-sync`, `osyr/login.py`); the screen never reads the home. The screen marks
+itself shown (`/run/osyr-greeter/ready`); `osyr-getty` gives the text login when it is not shown within 3 minutes or
+greetd ends, and keeps the text login for the rest of that start. Why this shape: greetd keeps PAM and the session
+out of the screen's process (the screen has no privilege), cage and foot are small and already share the image's
+libraries, and the screen is ~600 lines of Python with tests, where a GTK greeter would bring a toolkit the image
+does not have. Image: greetd 1.2 MB, cage 86 KB (about 1.35 MB with the code and settings).
+
 **Using it by voice has consequences for the model:** short spoken answers (no tables or code), tolerance to recognition errors and spoken confirmations. They go into the benchmark and the training data as a mode of their own.
 
 ## The osyr CLI and its JSON contract

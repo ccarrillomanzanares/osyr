@@ -1,0 +1,13 @@
+config BR2_PACKAGE_GREETD
+	bool "greetd"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	depends on BR2_PACKAGE_LINUX_PAM
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  A minimal login manager: a root daemon that does PAM and starts the
+	  session, and a greeter that runs as an unprivileged user and asks
+	  through a JSON socket. OSYR's graphical login screen
+	  (/usr/lib/osyr/osyr-greeter, docs/ARCHITECTURE.md "Login").
+	  Only the greetd daemon is installed (not agreety nor fakegreet).
+
+	  https://git.sr.ht/~kennylevinsen/greetd

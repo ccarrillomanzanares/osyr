@@ -1,21 +1,22 @@
 """The locked screen says what to do (9 Dec 2026: "al bloquear la pantalla se queda en negro y no sabe uno
-qué hacer").
+qué hacer"), and since 10 Dec 2026 it looks like the login screen (osyr-greeter, osyr/login.py).
 
 swaylock draws a background picture and its ring, and no text of its own. Just before it starts, osyr-idle has
-this module draw the picture (/usr/lib/osyr/osyr-lockimage) in the person's look (osyr ui theme: the dark or light
-ground with Inter, black with the WarGames green in the classic one, white and yellow on black in high contrast): the
-word "Locked" above the ring, "Type your password and press Enter." below it and, smaller, when it was locked. All in the
-person's language. The ring is always shown (indicator-idle-visible in /etc/swaylock/config).
+this module draw the picture (/usr/lib/osyr/osyr-lockimage) in the person's look, laid out as the login screen: the
+ccmai logo in the accent with "CCMAI" under it, the user's name, the ring in the middle where the login screen has its
+password field (swaylock 1.8 always draws its ring in the middle of the screen: the picture is built around it), what
+to do under it, and at the bottom the OSYR version, when it was locked (with the date, in the person's language) and
+the network. The colours are the login screen's (login.colours), the ring's the look's swaylock file's.
 
 Why a picture and not a swaylock with a clock (docs/MILESTONE-0.md, "The lock screen says what to do"): no fork with
 a clock and a free text is in Buildroot, swaylock-effects is an older fork of the program that guards the session,
 and a patch of our own to swaylock is C in that same program: a fault in it leaves the person in front of a red
 screen with no way in. Pillow is already in the image. The price: the time shown is when it was locked, not a live
-clock, and it says so ("Locked at 14:32").
+clock, and it says so ("Locked at 14:32"); the network is the one at that moment.
 
-Never anything private: no notification, no name, no window. Only fixed words, the time and the date.
+Never anything private: no notification, no window. The login name (shown by the login screen too), fixed words, the
+time, the date, the version and the network's name.
 """
-import locale
 import os
 import time
 
@@ -32,15 +33,33 @@ def rgb(hexrgb):
 
 def look():
     """(background, title, text, small text, the font's file) of the person's look; the classic one if it cannot
-    be read."""
+    be read. The colours are the login screen's."""
     try:
-        from . import theme
-        bg, title, text, small, base = theme.lock_colours()
+        from . import login, theme
+        eff = theme.effective()
+        base = theme.lock_colours(eff)[4]
+        c = login.colours(eff["theme"], eff["accent"])
     except Exception:  # noqa: BLE001 (the lock never waits on the look)
         return (0, 0, 0), GREEN, GREEN, DIM, FONT
     font = UI_FONT if base in ("dark", "light") and os.path.exists(UI_FONT) else FONT
-    return rgb(bg), rgb(title), rgb(text), rgb(small), font
-RING = 98   # swaylock's indicator-radius + indicator-thickness (/etc/swaylock/config), in logical pixels
+    return rgb(c["bg"]), rgb(c["fg"]), rgb(c["fg"]), rgb(c["dim"]), font
+
+
+def look_full():
+    """{"theme", "accent", colours...} for the picture; the classic look if it cannot be read."""
+    try:
+        from . import login, theme
+        eff = theme.effective()
+        return dict(login.colours(eff["theme"], eff["accent"]), theme=eff["theme"], accent=eff["accent"])
+    except Exception:  # noqa: BLE001
+        from . import login
+        return dict(login.colours("classic", "blue"), theme="classic", accent="blue")
+
+
+# swaylock's indicator-radius + indicator-thickness (/etc/swaylock/config and /etc/osyr/theme/swaylock-*.conf), in
+# logical pixels: small, where the login screen has its password field; classic keeps the ring of before
+RING = {"classic": 98}
+RING_DEFAULT = 50
 
 WORDS = {
     "en": ("Locked", "Type your password and press Enter.", "Locked at {t}",
@@ -106,29 +125,37 @@ def screen_size():
 
 
 def lines(now=None, lang=None):
-    """The three lines of the picture: (title, what to do, when it was locked)."""
-    from . import ui
+    """The three lines of the picture: (title, what to do, when it was locked · the date, in the person's language)."""
+    from . import login, ui
     lang, (title, line, when, _) = words(lang)
-    try:
-        locale.setlocale(locale.LC_TIME, "")
-    except locale.Error:
-        pass
     lt = time.localtime(now)
-    date = f'{time.strftime("%A", lt)} {lt.tm_mday} {time.strftime("%B", lt)}'
-    return title, line, when.format(t=time.strftime(ui.clock_format(), lt).lstrip("0")) + " · " + date
+    return title, line, when.format(t=time.strftime(ui.clock_format(), lt).lstrip("0")) + " · " + \
+        login.date_only(lang, lt)
 
 
-def render(path, now=None, lang=None, size=None):
+def user_name():
+    import pwd
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return ""
+
+
+def render(path, now=None, lang=None, size=None, network=None):
     """Draws the picture into path (PNG). Raises when it cannot: osyr-idle then locks without it."""
     from PIL import Image, ImageDraw, ImageFont
+    from . import login
     width, height, scale = size or screen_size()
+    lang_code, _ = words(lang)
     title, line, stamp = lines(now, lang)
-    bg, c_title, c_text, c_small, font = look()
-    img = Image.new("RGB", (width, height), bg)
+    c = look_full()
+    col = {k: rgb(v) for k, v in c.items() if k not in ("theme", "accent")}
+    font = UI_FONT if c["theme"] in ("dark", "light", "contrast") and os.path.exists(UI_FONT) else FONT
+    img = Image.new("RGB", (width, height), col["bg"])
     d = ImageDraw.Draw(img)
     unit = max(14, height // 30)
 
-    def face(size, weight):
+    def face(size, weight=None):
         f = ImageFont.truetype(font, size)
         if weight and font != FONT:
             try:
@@ -137,18 +164,37 @@ def render(path, now=None, lang=None, size=None):
                 pass
         return f
 
-    def text(s, y, size, colour, weight=None):
+    def text(s, x, y, size, colour, weight=None, anchor="mm", limit=0.9):
         f = face(size, weight)
-        while d.textlength(s, font=f) > width * 0.9 and size > 10:
+        while d.textlength(s, font=f) > width * limit and size > 10:
             size -= 2
             f = face(size, weight)
-        d.text((width / 2, y), s, font=f, fill=colour, anchor="mm")
+        d.text((x, y), s, font=f, fill=colour, anchor=anchor)
 
-    ring = RING * scale
+    ring = RING.get(c["theme"], RING_DEFAULT) * scale
     mid = height / 2
-    text(title, mid - ring - unit * 2.2, int(unit * 2.4), c_title, "SemiBold")
-    text(line, mid + ring + unit * 1.8, int(unit * 1.3), c_text)
-    text(stamp, mid + ring + unit * 3.6, int(unit * 0.9), c_small)
+    # above the ring: the user's name, then the logo with CCMAI (as on the login screen)
+    name_y = mid - ring - unit * 1.4
+    if user_name():
+        text(user_name(), width / 2, name_y, int(unit * 1.1), col["fg"], "SemiBold")
+    room = name_y - unit * 1.2 - unit * 0.8
+    logo_h = int(max(0, min(height * 0.30, room)))
+    if logo_h >= 40:
+        logo = login.logo_image(logo_h, c["theme"], c["accent"], UI_FONT, FONT)
+        img.paste(logo, (int((width - logo.size[0]) / 2), int(name_y - unit * 1.2 - logo_h)))
+    # under the ring: what to do
+    text(f"{title} · {line}", width / 2, mid + ring + unit * 1.6, int(unit * 1.0), col["dim"])
+    # the bottom line: version, when it was locked and the date, the network
+    small = int(unit * 0.8)
+    foot = height - unit * 0.9
+    text(login.osyr_version(), unit, foot, small, col["dim"], anchor="lm", limit=0.3)
+    text(stamp, width / 2, foot, small, col["fg"], limit=0.45)
+    try:
+        net = network if network is not None else login.network_label(lang_code)
+    except Exception:  # noqa: BLE001 (the network's name is never a reason to lock without the picture)
+        net = ""
+    if net:
+        text(net, width - unit, foot, small, col["dim"], anchor="rm", limit=0.3)
     tmp = path + ".tmp"
     img.save(tmp, "PNG")
     os.replace(tmp, path)

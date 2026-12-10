@@ -366,6 +366,34 @@ person chose at the first start. Forgotten, it is not recoverable from the conso
 stick and takes the files from the disk (unencrypted) or reinstalls. The lock screen and `sudo` are unchanged.
 Later, several users: the login user is one variable in that script, `LOGIN_USER=` in the record can override it.
 
+**The login screen** (10 Dec 2026). When a password is asked at start, a graphical screen asks it in place of the
+console's `osyr login:` (the ccmai logo in the person's accent, the user's name, the password field showing one
+asterisk per character, the clock, the version and the network's name). Who decides is unchanged: the same
+`osyr-getty`, the same three cases; the automatic logins never reach the screen. How it is kept safe:
+
+- **The password is checked by the same PAM stack as the console.** `greetd` (root, run by `osyr-getty` only when a
+  password is needed) does PAM with `/etc/pam.d/greetd`, line for line `/etc/pam.d/login` (a test checks it): the
+  same `pam_unix` check and its delay after a wrong password, the same session (`pam_systemd`, `pam_env`). The
+  screen adds its own wait after the third wrong password (5 s, then 10, up to 30). The password never goes to a
+  log: the screen logs "wrong password (try n)", never what was typed (tested).
+- **The screen runs as its own account, `osyr-greeter`** (uid 970): no password and no shell (nothing logs in as it; its PAM
+  service `greetd-greeter` accepts that one account only, for greetd's credentials step, and no other), no home, in no
+  group. Its slice
+  (`user-970.slice.d`) denies every IP address (`IPAddressDeny=any`): the network's name comes from the kernel by
+  netlink, which is not IP. greetd's socket belongs to that account only.
+- **It never reads the person's home.** What it needs of the person (look, accent, language, keyboard) is copied by
+  the person's own session into `/var/lib/osyr/login-look.conf` through `osyr-settings-root login-look`, four words
+  of fixed lists, written whole by root (0644); the screen reads it without following a link, only if it is a
+  regular file owned by root and not writable by others, at most 4 KB, and takes only known values (anything else:
+  the default look in English). And the person's home is now `0700` (`permissions.txt`, and `tmpfiles.d` at every
+  start for installed disks and updated computers): before, it was `0755`, readable by every account of the system.
+- **No new setuid program**, no new service listening. greetd and cage are the only new programs (Buildroot's cage;
+  greetd 0.10.3 packaged in `package/greetd`).
+- **There is always a way in.** Anything that goes wrong (a piece missing, no graphics card after 45 s, the screen
+  not shown within 3 minutes, greetd or the screen ending) brings the console's text login, and the rest of that
+  start uses it (`/run/osyr/greeter-failed`). `osyr.login=text` on the kernel's line asks for it; the recovery entry
+  of the boot menu does not use tty1's login at all. Ctrl+Alt+F2 gives another text console, as before.
+
 ### 8. The screen lock
 
 The screen locks after twenty minutes without use (a setting) and always before suspending. From v0.37.0 the
@@ -385,6 +413,13 @@ only when swaylock ends with 0; the screen reader takes the screen as locked wit
 or when `pgrep` cannot tell. The lock before sleeping and logind's lock do not wait for a picture (the one drawn in the
 last minute, or none), so they are on screen before the laptop sleeps. If swaylock fails with the picture it is
 started once more without it.
+
+From 10 Dec 2026 the picture is laid out as the login screen (the owner's request): the ccmai logo and "CCMAI", the
+login name (the same one the login screen shows, never anything else of the person's), a smaller ring in the middle
+where the login screen has its field, the version, when it was locked and the date, and the network's name at that
+moment. The lock itself is unchanged: the same swaylock (ext-session-lock), the same PAM check, the same
+fallback without the picture; only its ring is smaller (radius 44, the classic look keeps 90) and the light look's
+ground is white.
 
 ### 9. The network and the firewall
 

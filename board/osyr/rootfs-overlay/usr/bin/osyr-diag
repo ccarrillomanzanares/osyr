@@ -239,7 +239,9 @@ SENT_LOGS="chat.log chat.log.old apps.log apps.log.old tools.log tools.log.old r
 # news.log (News: feeds fetched, briefings, alerts) likewise: apps/news-steps.txt.
 # recorder.log and run.log (screen recording, in the runtime folder): only screenrec.txt, scrubbed by osyr/screen.py diag_text.
 # contacts.log (Contacts: each call's name, code and counts) likewise: apps/contacts-steps.txt.
-NEVER_SENT_LOGS="recorder.log run.log shell.log shell.log.old passwords.log passwords.log.old browser-link.log browser-link.log.old mail.log mail.log.old photos.log photos.log.old videos.log videos.log.old office.log office.log.old news.log news.log.old weather.log weather.log.old maps.log maps.log.old contacts.log contacts.log.old"
+# cage.log (the login screen's compositor, /run/osyr-greeter, not the person's): its tail is in the journal
+# (osyr-greeter) when it fails, which the report already carries.
+NEVER_SENT_LOGS="cage.log recorder.log run.log shell.log shell.log.old passwords.log passwords.log.old browser-link.log browser-link.log.old mail.log mail.log.old photos.log photos.log.old videos.log videos.log.old office.log office.log.old news.log news.log.old weather.log weather.log.old maps.log maps.log.old contacts.log contacts.log.old"
 statedir="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
 for f in $SENT_LOGS; do
     copy "$statedir/$f" "$f"

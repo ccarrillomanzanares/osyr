@@ -441,7 +441,7 @@ def lock_picture():
     ink = tuple(int(theme.PALETTES["dark"]["ink"][i:i + 2], 16) for i in (0, 2, 4))
     check("lock-picture-dark", img.getpixel((2, 2)) == (0x0c, 0x0f, 0x14) and ink in {img.getpixel((x, y)) for x in range(0, 640, 2) for y in range(0, 360, 2)},
           img.getpixel((2, 2)))
-    for look, bg in (("light", (0xe9, 0xec, 0xf1)), ("classic", (0, 0, 0))):
+    for look, bg in (("light", (0xff, 0xff, 0xff)), ("classic", (0, 0, 0))):
         theme.save({"theme": look, "accent": "blue"})
         path = os.path.join(HOME, f"lock-{look}.png")
         lockscreen.render(path, lang="es", size=(640, 360, 1.0))
@@ -475,7 +475,7 @@ def lock_ring():
     for base, rel in (("dark", "etc/swaylock/config"), ("light", "etc/osyr/theme/swaylock-light.conf")):
         conf = dict(l.split("=", 1) for l in overlay(rel).splitlines() if "=" in l and not l.startswith("#"))
         ring, ground = conf["ring-color"], conf["inside-color"]
-        check(f"lock-ring-{base}", ring == theme.LOCK_RING[base] and ground == theme.PALETTES[base]["ground"]
+        check(f"lock-ring-{base}", ring == theme.LOCK_RING[base] and ground == theme.LOCK_GROUND[base]
               and theme.contrast(ring, ground) >= 3, (ring, ground, theme.contrast(ring, ground)))
 
 

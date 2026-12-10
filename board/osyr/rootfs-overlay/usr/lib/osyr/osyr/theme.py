@@ -26,6 +26,7 @@ import os
 import re
 import tempfile
 
+from . import login
 from .result import Result, fail
 
 THEMES = ("dark", "light", "contrast", "classic")
@@ -48,6 +49,8 @@ PALETTES = {
 # The lock screen's ring while nobody types: at least 3:1 on the ground (WCAG's non-text contrast), so the
 # screen never looks empty (etc/swaylock/config, etc/osyr/theme/swaylock-light.conf)
 LOCK_RING = {"dark": "5d6678", "light": "707a8c"}
+# The lock's ground: the login screen's (osyr/login.py colours): white in the light look (10 Dec 2026)
+LOCK_GROUND = {"dark": PALETTES["dark"]["ground"], "light": "ffffff"}
 
 # The 16 colours of the terminals, readable on their panel (tests/theme_cases.py checks every colour 1-6 at 4.5:1)
 ANSI = {
@@ -473,7 +476,7 @@ def lock_colours(eff=None):
     if eff["base"] == "classic":
         return "000000", "00ff66", "00ff66", "00aa44", "classic"
     p = PALETTES[eff["base"]]
-    return p["ground"], p["ink"], p["ink"], p["dim"], eff["base"]
+    return LOCK_GROUND[eff["base"]], p["ink"], p["ink"], p["dim"], eff["base"]
 
 
 # --- The bar's words (osyr-status) --------------------------------------------------------------------
@@ -584,7 +587,7 @@ def theme_cmd(args):
         r.data.update(theme="contrast", base=st["theme"])
         r.text = described(eff) + ("" if r.data.get("applied") else " (from the next login)")
         r.trace = f"theme=contrast base={st['theme']} applied={str(r.data.get('applied')).lower()}"
-        return r
+        return r          # (a11y.contrast copied it to the login screen)
     with changing():
         st = load()
         st["theme"] = v
@@ -597,6 +600,7 @@ def theme_cmd(args):
     eff = effective(st)
     r = Result(True, "OK", dict(eff, applied=applied), text=described(eff) + ("" if applied else " (from the next login)"))
     r.trace = f"theme={v} accent={st['accent']} applied={str(applied).lower()}"
+    login.sync_later("theme")
     return r
 
 
@@ -620,6 +624,7 @@ def accent_cmd(args):
     r = Result(True, "OK", dict(eff, applied=applied),
                text=f"Accent: {v}." + note + ("" if applied else " (from the next login)"))
     r.trace = f"accent={v} theme={eff['theme']} applied={str(applied).lower()}"
+    login.sync_later("accent")
     return r
 
 

@@ -9,6 +9,9 @@ mkdir -p "$LOG_DIR"
 TRACE=/usr/lib/osyr/osyr-trace
 [ -x "$TRACE" ] || TRACE=true
 /usr/lib/osyr/osyr-skel-sync || "$TRACE" skel-sync fail "EXIT_$?"
+# The login screen's copy of the look, the language and the keyboard (docs/ARCHITECTURE.md "Login"): in the
+# background, never in the session's way; traced (login-look)
+/usr/lib/osyr/osyr-login-sync login >/dev/null 2>&1 &
 
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=sway

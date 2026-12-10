@@ -1,22 +1,53 @@
 #!/bin/sh
-# OSYR — starts the console login on tty1 (getty@tty1.service.d/autologin.conf).
-# It decides whether the user is logged in without a password, then execs agetty:
+# OSYR — starts the login on tty1 (getty@tty1.service.d/autologin.conf).
+# It decides whether the user is logged in without a password:
 #   - running from the USB stick (no installation record, no /home in fstab): automatic
 #     login at every start, as always.
 #   - installed with an encrypted /home: automatic login ONCE per start. The disk
 #     passphrase already stood in front. The flag below lives in /run (gone at each
-#     start): after a logout, or a session that ended, the next getty asks the password.
+#     start): after a logout, or a session that ended, the next login asks the password.
 #   - installed without encryption: never automatic; the person types the password.
-# Anything unclear (unreadable record, flag that cannot be written) ends in the plain
-# login prompt, never in a console without one. A person who has forgotten the password
+# Anything unclear (unreadable record, flag that cannot be written) ends in the password
+# login, never in a console without one. A person who has forgotten the password
 # starts the USB stick, or the recovery entry of the boot menu.
+#
+# When a password is needed, the graphical login screen comes first (10 Dec 2026,
+# docs/ARCHITECTURE.md "Login"): greetd, run here as a child, shows /usr/lib/osyr/osyr-greeter
+# (foot in cage, as the user osyr-greeter) and starts the session the way the console does
+# (a login shell on tty1, whose .bash_profile runs osyr-session). The automatic logins stay
+# exactly as before (agetty --autologin). The text login of before is the way out of EVERY
+# failure: a piece missing, no graphics card after the wait, the screen not shown in time,
+# greetd or the screen ending. After one failure the rest of this start uses the text login
+# (/run/osyr/greeter-failed says why); "osyr.login=text" on the kernel's line asks for it.
 # Usage: osyr-getty <tty> <term>.  osyr-getty --decide prints "autologin <user>" or
-# "password" and changes nothing (tests, osyr-hwtest).
+# "password"; --decide-screen prints "graphical" or "text <why>"; neither changes anything
+# (tests, osyr-hwtest).
 INFO=${OSYR_INSTALL_INFO:-/etc/osyr/install.conf}
 FSTAB=${OSYR_FSTAB:-/etc/fstab}
 FLAG=${OSYR_LOGIN_FLAG:-/run/osyr/autologin-done}
 AGETTY=${OSYR_AGETTY:-/sbin/agetty}
+GREETD=${OSYR_GREETD:-/usr/bin/greetd}
+GREETD_CONF=${OSYR_GREETD_CONF:-/etc/greetd/osyr.toml}
+GREETER=${OSYR_GREETER:-/usr/lib/osyr/osyr-greeter}
+CAGE=${OSYR_CAGE:-/usr/bin/cage}
+FOOT=${OSYR_FOOT:-/usr/bin/foot}
+FAILED=${OSYR_GREETER_FAILED:-/run/osyr/greeter-failed}
+ISSUE=${OSYR_LOGIN_ISSUE:-/run/osyr/login-issue}
+READY=${OSYR_GREETER_READY:-/run/osyr-greeter/ready}
+USER_FILE=${OSYR_LOGIN_USER_FILE:-/run/osyr/login-user}
+CMDLINE=${OSYR_CMDLINE:-/proc/cmdline}
+DRI=${OSYR_DRI:-/dev/dri}
+GPU_WAIT=${OSYR_GPU_WAIT:-45}
+SHOW_WAIT=${OSYR_GREETER_TIMEOUT:-180}   # seconds for the screen to show (a slow laptop from USB, QEMU without KVM)
+GREETER_USER=${OSYR_GREETER_USER:-osyr-greeter}
 LOGIN_USER=osyr   # the one place that names the user who logs in; install.conf may say LOGIN_USER=
+
+# Every step to the journal (tag osyr-login); no password ever passes through here
+log() {
+    if [ -n "$OSYR_LOGIN_LOG" ]; then printf '%s %s\n' "${2:-info}" "$1" >> "$OSYR_LOGIN_LOG"
+    else printf '%s\n' "$1" | systemd-cat -t osyr-login -p "${2:-info}" 2>/dev/null; fi
+    return 0
+}
 
 installed=no
 [ -e "$INFO" ] && installed=yes
@@ -26,16 +57,32 @@ MODE=autologin
 WHO=$LOGIN_USER
 if [ "$installed" = yes ]; then
     MODE=password
+    u=$(sed -n 's/^LOGIN_USER=\([a-z_][a-z0-9_-]*\)$/\1/p' "$INFO" 2>/dev/null | tail -n 1)
+    [ -n "$u" ] && WHO=$u
     # only an explicit "ENCRYPTED=yes" keeps the automatic login
     if grep -qx 'ENCRYPTED=yes' "$INFO" 2>/dev/null; then
-        u=$(sed -n 's/^LOGIN_USER=\([a-z_][a-z0-9_-]*\)$/\1/p' "$INFO" 2>/dev/null | tail -n 1)
-        [ -n "$u" ] && WHO=$u
         [ -e "$FLAG" ] || MODE=autologin
     fi
 fi
 
+# "graphical", or "text <why>": every piece there, nothing failed before at this start, nobody asked for text
+screen_choice() {
+    if grep -qw 'osyr.login=text' "$CMDLINE" 2>/dev/null; then echo "text asked"; return; fi
+    if [ -e "$FAILED" ]; then echo "text failed-before"; return; fi
+    for b in "$GREETD" "$GREETER" "$CAGE" "$FOOT"; do
+        [ -x "$b" ] || { echo "text missing-$(basename "$b")"; return; }
+    done
+    [ -r "$GREETD_CONF" ] || { echo "text missing-config"; return; }
+    id "$GREETER_USER" >/dev/null 2>&1 || { echo "text no-greeter-user"; return; }
+    echo graphical
+}
+
 if [ "$1" = "--decide" ]; then
     [ "$MODE" = autologin ] && echo "autologin $WHO" || echo password
+    exit 0
+fi
+if [ "$1" = "--decide-screen" ]; then
+    if [ "$MODE" = autologin ]; then echo "text autologin"; else screen_choice; fi
     exit 0
 fi
 
@@ -45,5 +92,105 @@ if [ "$MODE" = autologin ] && [ "$installed" = yes ]; then
 fi
 if [ "$MODE" = autologin ]; then
     exec "$AGETTY" --autologin "$WHO" --noclear "$@"
+fi
+
+# A graphics card udev has finished with (tagged for the seat): on the slow AMD A8 laptop the card
+# came 2 s after the login started and udev's queue stayed busy until 27 s (docs/MILESTONE-0.md,
+# "Could not take device"). Up to GPU_WAIT seconds.
+gpu_ready() {
+    for c in "$DRI"/card[0-9]*; do
+        [ -e "$c" ] || continue
+        [ -n "$OSYR_DRI" ] && return 0      # tests: a file is enough
+        udevadm info -q property -n "$c" 2>/dev/null | grep -q '^TAGS=.*:seat:' && return 0
+    done
+    return 1
+}
+
+# The text console back after a graphical failure: screen and keyboard in text mode
+vt_text() {
+    [ -n "$OSYR_TEST" ] && return 0
+    python3 -I -c '
+import fcntl, os
+fd = os.open("/dev/tty1", os.O_RDWR | os.O_NOCTTY)
+try:
+    fcntl.ioctl(fd, 0x4B3A, 0)    # KDSETMODE KD_TEXT
+    fcntl.ioctl(fd, 0x4B45, 3)    # KDSKBMODE K_UNICODE
+finally:
+    os.close(fd)' 2>/dev/null || log "could not put tty1 back in text mode" warning
+}
+
+GREETD_RC=
+graphical() {
+    if ! gpu_ready; then
+        log "waiting for the graphics card (up to ${GPU_WAIT}s)"
+        t=0
+        while ! gpu_ready && [ "$t" -lt "$GPU_WAIT" ]; do
+            udevadm settle --timeout=1 2>/dev/null
+            sleep 1
+            t=$((t + 1))
+        done
+        gpu_ready || return 2
+        log "graphics card ready after about ${t}s"
+    fi
+    { mkdir -p "$(dirname "$USER_FILE")" && printf '%s\n' "$WHO" > "$USER_FILE.tmp" && chmod 644 "$USER_FILE.tmp" \
+        && mv -f "$USER_FILE.tmp" "$USER_FILE"; } 2>/dev/null || return 3
+    rm -f "$READY"
+    log "starting greetd for the login screen"
+    if [ -n "$OSYR_LOGIN_LOG" ]; then "$GREETD" --config "$GREETD_CONF" & else
+        systemd-cat -t greetd "$GREETD" --config "$GREETD_CONF" & fi
+    pid=$!
+    trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 0' TERM HUP INT
+    t=0
+    while [ ! -e "$READY" ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid"; GREETD_RC=$?
+            return 4
+        fi
+        if [ "$t" -ge "$SHOW_WAIT" ]; then
+            log "the login screen did not show in ${SHOW_WAIT}s: stopping greetd (pid $pid)" err
+            kill -TERM "$pid" 2>/dev/null
+            sleep 3
+            kill -KILL "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            return 5
+        fi
+        sleep 1
+        t=$((t + 1))
+    done
+    log "login screen shown after ${t}s"
+    wait "$pid"; GREETD_RC=$?
+    return 4
+}
+
+choice=$(screen_choice)
+if [ "$choice" != graphical ]; then
+    log "text login on tty1: ${choice#text }"
+    exec "$AGETTY" --noclear "$@"
+fi
+graphical
+case $? in
+    2) why=no-graphics-card ;;
+    3) why=cannot-write-run ;;
+    4) why="greetd-ended-$GREETD_RC" ;;
+    5) why=screen-not-shown ;;
+    *) why=unknown ;;
+esac
+trap - TERM HUP INT
+# what the screen left running ends with it (its own user's sessions only)
+# (logind resets tty1 when those sessions end: wait for it, up to 10 s, so it does not wipe the message below)
+if [ -z "$OSYR_TEST" ]; then
+    loginctl terminate-user "$GREETER_USER" 2>/dev/null
+    t=0
+    while loginctl show-user "$GREETER_USER" >/dev/null 2>&1 && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done
+    sleep 1
+fi
+log "text login on tty1: $why" warning
+{ mkdir -p "$(dirname "$FAILED")" && echo "$why $(date +%s)" > "$FAILED"; } 2>/dev/null
+vt_text
+msg="OSYR: the login screen could not start ($why); log in here."
+printf '\033[0m\033[H\033[2J\n%s\n\n' "$msg"
+# agetty shows it too, above its usual greeting: tty1 can be reset after the line above is printed
+if printf '%s\n\n' "$msg" > "$ISSUE.tmp" 2>/dev/null && mv -f "$ISSUE.tmp" "$ISSUE" 2>/dev/null; then
+    exec "$AGETTY" --issue-file "$ISSUE:/etc/issue:/run/issue.d:/etc/issue.d" --noclear "$@"
 fi
 exec "$AGETTY" --noclear "$@"

@@ -167,6 +167,8 @@ def keyboard(args):
     r = Result(True, "OK", {"layout": code, "name": known[code], "applied": applied},
                text=f"Keyboard: {known[code]} ({code})." + ("" if applied else " (from the next login)"))
     r.trace = f"layout={code} applied={str(applied).lower()}"
+    from . import login
+    login.sync_later("keyboard")
     return r
 
 
