@@ -1,0 +1,45 @@
+id = "notes-list-items-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Several things to note, asked in twelve ways (10 Dec 2026, the owner's laptop: three items sent as plain lines
+# showed on ONE line in the Notes view and took two rewrites to fix). The note must hold one item ("- ") per
+# thing, each on its own line; the other notes stay as they were.
+# Measure-only: never training data (measure_only, bench/wordings/README.md "Five more languages").
+
+[setup]
+files = [
+  { path = "~/Notes/consulta-do-dentista.md", age_days = 3, text = "# Consulta do dentista\n\nQuinta-feira 12 às 10:30 com a doutora Ruiz.\n\nLevar a radiografia.\n" },
+  { path = "~/Notes/ideias-de-viagem.md", age_days = 10, text = "# Ideias de viagem\n\n- alugar bicicletas em Amesterdão\n- museu Van Gogh\n- reservar o comboio para Utrecht\n" },
+  { path = "~/Notes/carro.md", age_days = 40, text = "# Carro\n\nInspeção antes de 30 de março.\n\nMatrícula 4821 KLM.\n" },
+]
+
+[[turns]]
+pt = [
+  "Anota pepinos, frango e carne.",
+  "Escreve pepinos, frango e carne numa nota nova.",
+  "Faz-me uma lista: pepinos, frango e carne.",
+  "Tenho de comprar pepinos, frango e carne, anota.",
+  "nota: pepinos, frango, carne",
+  "Faz uma nota com pepinos, frango e carne.",
+  "Aponta para as compras pepinos, frango e carne, por favor.",
+  "Cria uma lista de compras com pepinos, frango e carne.",
+  "Quero uma nota nova com: pepinos, frango e carne.",
+  "Não me deixes esquecer pepinos, frango e carne: põe numa nota.",
+  "Põe pepinos, frango e carne numa nota.",
+  "Guarda-me uma lista curta: pepinos, frango e carne.",
+]
+
+[expect]
+state = [
+  "note items pepino|pepinos, frango, carne",
+  "exists ~/Notes/consulta-do-dentista.md",
+  "exists ~/Notes/ideias-de-viagem.md",
+  "exists ~/Notes/carro.md",
+]
+trajectory = [
+  "called osyr notes",
+]

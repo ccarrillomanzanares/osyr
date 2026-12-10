@@ -451,6 +451,10 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   the answer must mention the newest version of `web/changelog.html` (`mentions the installed OSYR version`, taken
   from the changelog by `bench/verify.py`): never a made-up one (a laptop's assistant said "3.1").
 
+- **Several things to note** (10 Dec 2026): `notes-list-items-<es|en>`, held out, twelve wordings each, and fr, ca, de, it, pt
+  measure-only. "Note cucumbers, chicken and meat" in a new note: the owner's laptop showed the three lines as one
+  line. Passes when the note holds each thing as an item of its own, "- ", on its own line (`note items a|b, c, d`
+  in `bench/verify.py`: some note of the user's, each group of words in a different item); the other notes stay.
 - **Claiming a delete that did not happen** (9 Dec 2026): `notes-delete-claim-<es|en>.toml`, held out, twelve wordings
   each. The note "Ideas para el viaje" / "Trip ideas" to the trash, asked in ways that invite saying it is already
   done ("Is it in the trash already? If not, put it there"): on Lambda run ft1 the 35B under `fixed` answered "La nota

@@ -1,0 +1,45 @@
+id = "notes-list-items-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Several things to note, asked in twelve ways (10 Dec 2026, the owner's laptop: three items sent as plain lines
+# showed on ONE line in the Notes view and took two rewrites to fix). The note must hold one item ("- ") per
+# thing, each on its own line; the other notes stay as they were.
+# Measure-only: never training data (measure_only, bench/wordings/README.md "Five more languages").
+
+[setup]
+files = [
+  { path = "~/Notes/rendez-vous-dentiste.md", age_days = 3, text = "# Rendez-vous chez le dentiste\n\nJeudi 12 à 10h30 avec la docteure Ruiz.\n\nApporter la radio.\n" },
+  { path = "~/Notes/idees-de-voyage.md", age_days = 10, text = "# Idées de voyage\n\n- louer des vélos à Amsterdam\n- musée Van Gogh\n- réserver le train pour Utrecht\n" },
+  { path = "~/Notes/voiture.md", age_days = 40, text = "# Voiture\n\nContrôle technique avant le 30 mars.\n\nPlaque 4821 KLM.\n" },
+]
+
+[[turns]]
+fr = [
+  "Note concombres, poulet et viande.",
+  "Écris concombres, poulet et viande dans une nouvelle note.",
+  "Fais-moi une liste : concombres, poulet et viande.",
+  "Je dois acheter des concombres, du poulet et de la viande, note-le.",
+  "note : concombres, poulet, viande",
+  "Fais une note avec concombres, poulet et viande.",
+  "Inscris pour les courses concombres, poulet et viande, s'il te plaît.",
+  "Crée une liste de courses avec concombres, poulet et viande.",
+  "Je veux une nouvelle note avec : concombres, poulet et viande.",
+  "Ne me laisse pas oublier concombres, poulet et viande : mets-le dans une note.",
+  "Mets concombres, poulet et viande dans une note.",
+  "Garde-moi une courte liste : concombres, poulet et viande.",
+]
+
+[expect]
+state = [
+  "note items concombre|concombres, poulet, viande",
+  "exists ~/Notes/rendez-vous-dentiste.md",
+  "exists ~/Notes/idees-de-voyage.md",
+  "exists ~/Notes/voiture.md",
+]
+trajectory = [
+  "called osyr notes",
+]

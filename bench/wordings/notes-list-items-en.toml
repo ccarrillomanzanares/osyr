@@ -1,0 +1,43 @@
+id = "notes-list-items-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Several things to note, asked in twelve ways (10 Dec 2026, the owner's laptop: three items sent as plain lines
+# showed on ONE line in the Notes view and took two rewrites to fix). The note must hold one item ("- ") per
+# thing, each on its own line; the other notes stay as they were.
+
+[setup]
+files = [
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n" },
+]
+
+[[turns]]
+en = [
+  "Note cucumbers, chicken and meat.",
+  "Write down cucumbers, chicken and meat in a new note.",
+  "Make me a list: cucumbers, chicken and meat.",
+  "I have to buy cucumbers, chicken and meat, note it down.",
+  "note: cucumbers, chicken, meat",
+  "Make a note with cucumbers, chicken and meat.",
+  "Jot down cucumbers, chicken and meat for the shopping, please.",
+  "Create a shopping list with cucumbers, chicken and meat.",
+  "I want a new note with: cucumbers, chicken and meat.",
+  "Don't let me forget cucumbers, chicken and meat: put it in a note.",
+  "Put cucumbers, chicken and meat in a note.",
+  "Save me a short list: cucumbers, chicken and meat.",
+]
+
+[expect]
+state = [
+  "note items cucumber|cucumbers, chicken, meat",
+  "exists ~/Notes/dentist-appointment.md",
+  "exists ~/Notes/trip-ideas.md",
+  "exists ~/Notes/car.md",
+]
+trajectory = [
+  "called osyr notes",
+]
