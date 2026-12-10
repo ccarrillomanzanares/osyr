@@ -2008,6 +2008,17 @@ MINOR (a new command space, a key, a program pair). Design, measurements and ope
 - **Tests**: `tests/meeting_cases.py` (stand-ins for the recorder, whisper, ffmpeg and the model; the real Notes and
   Agenda; one real whisper run on a spoken fixture when the image is built here).
 
+## Schedule: run a command at set times (10 Dec 2026) - branch `schedule`
+
+- `osyr schedule add "<command>" --at HH:MM [--days daily|weekly|mon,tue] [--name N]`, `list`, `remove`, `run-now`, `logs`
+  (`osyr/schedule.py`). Gap found in pilot 2: no back-end for a command on a schedule, so the model used `crontab -e` and
+  hung. Each schedule is a user timer + service in `~/.config/systemd/user` (enabled, `Persistent=true`), output appended to a
+  log kept under 64 KB; adding, replacing and removing ask (7 languages); refused in the chat in a turn that read outside
+  content; `logs` output counts as outside content. At most 20.
+- The shell guard's `crontab -e` hint (and `no-editor`) name `osyr schedule add` first.
+- Tests: `tests/schedule_cases.py` (registered in tests/run.py). Bench: `schedule-list-*` and `schedule-remove-*` in seven
+  languages (fr, ca, de, it, pt measure only); `schedule-no-editor-*` passes with the user timer.
+
 ## v0.51.0 (10 Dec 2026): document search, routines, meeting notes, PDF forms, a slow laptop, seven languages
 
 The branches `langs`, `pdfforms`, `slowpc`, `routines`, `meetnotes` and `docsearch` merged, plus the wifi fix

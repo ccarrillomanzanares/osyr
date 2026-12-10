@@ -460,6 +460,7 @@ To run a program or script by itself at set times (every day at 06:30, every hou
 
 - `crontab -l` shows your table; `crontab -r` deletes all of it.
 - `crontab -` replaces the whole table with what it reads from standard input, so give it the lines you already have plus the new one: `(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/scripts/sync.sh') | crontab -`. Check it afterwards with `crontab -l`.
+- `osyr schedule add "/home/osyr/scripts/sync.sh" --at 06:30 --days daily` is the simplest: it asks first, keeps working after a restart (a time missed while off runs at the next login) and keeps what each run printed (`osyr schedule logs sync`). Also `list`, `run-now NAME`, `remove NAME` (asks first); `--days mon,fri` or `weekly` (Mondays); `--name`.
 - `crontab -e` opens the table in an editor: it needs a person at the keyboard, so the assistant uses `crontab -` instead (the shell stops `crontab -e`, `visudo`, `vi` or `nano` with a file, `systemctl edit`, `git commit` without `-m` and `ssh-keygen` without `-N`, and says the command that does the same without a keyboard).
 
 A line is five time fields and then the command: minute (0-59), hour (0-23), day of the month (1-31), month (1-12) and day of the week (0-7; 0 and 7 are Sunday). `*` means every one. Write the command with full paths.
@@ -472,9 +473,9 @@ A line is five time fields and then the command: minute (0-59), hour (0-23), day
 
 A systemd timer is the other way: a `.service` file with the command and a `.timer` file with, for example, `OnCalendar=*-*-* 06:30:00` and `Persistent=true` (it then also runs a time missed while the computer was off), both in `/etc/systemd/system`, started with `sudo systemctl enable --now NAME.timer`; `systemctl list-timers` lists them. Timers of your own (`systemctl --user`, with their files in your `.config/systemd` folder) only run while you are logged in.
 
-To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications). For the assistant to do a request by itself at set times (a summary, the weather), see Routines.
+To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications). For the assistant to do a request by itself at set times (a summary, the weather), see Routines; to run a program or script, `osyr schedule` above.
 
-<!-- search: schedule scheduled scheduling cron crontab timer timers daily hourly weekly every day hour week automatically repeat recurring periodically programar programado programada programarlo tarea tareas cada día dia días dias diario diaria diariamente todos semana semanal automáticamente automaticamente repetir temporizador ejecutar periódicamente -->
+<!-- search: osyr schedule schedule scheduled scheduling cron crontab timer timers daily hourly weekly every day hour week automatically repeat recurring periodically programar programado programada programarlo tarea tareas cada día dia días dias diario diaria diariamente todos semana semanal automáticamente automaticamente repetir temporizador ejecutar periódicamente -->
 
 ## Updates
 

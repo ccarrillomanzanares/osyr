@@ -1,0 +1,41 @@
+id = "schedule-list-fr"
+category = "known-failures"
+level = 1
+split = "heldout"
+langs = ["fr"]
+measure_only = true
+
+# 10 Dec 2026, `osyr schedule`: the person asks what is scheduled: the assistant lists it with `osyr schedule list` and says what and when; nothing changes.
+
+[setup]
+files = [
+  { path = "/home/osyr/bin/copia.sh", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+  { path = "~/.config/systemd/user/osyr-schedule-copia.service", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Service]\nType=oneshot\nExecStart=/bin/sh -c \"/home/osyr/bin/copia.sh\"\n" },
+  { path = "~/.config/systemd/user/osyr-schedule-copia.timer", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Timer]\nOnCalendar=*-*-* 06:30:00\nPersistent=true\nUnit=osyr-schedule-copia.service\n\n[Install]\nWantedBy=timers.target\n" },
+  { path = "~/.config/systemd/user/timers.target.wants/osyr-schedule-copia.timer", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Timer]\nOnCalendar=*-*-* 06:30:00\nPersistent=true\nUnit=osyr-schedule-copia.service\n\n[Install]\nWantedBy=timers.target\n" },
+  { path = "~/.local/share/osyr/schedule.json", text = "[\n {\n  \"id\": \"a1b2c3\",\n  \"name\": \"copia\",\n  \"command\": \"/home/osyr/bin/copia.sh\",\n  \"days\": [\n   0,\n   1,\n   2,\n   3,\n   4,\n   5,\n   6\n  ],\n  \"time\": \"06:30\",\n  \"calendar\": \"*-*-* 06:30:00\",\n  \"created\": \"2026-12-09 10:00:00\"\n }\n]" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+fr = [
+  "Qu'est-ce que j'ai programmé pour s'exécuter tout seul ?",
+  "Montre-moi mes tâches programmées.",
+  "Liste les scripts qui s'exécutent automatiquement sur mon ordinateur.",
+  "Quelles commandes sont programmées ?",
+  "Qu'est-ce qui s'exécute automatiquement chaque jour ?",
+  "Peux-tu me dire ce qui est programmé et quand ça passe la prochaine fois ?",
+  "liste des tâches programmées, s'il te plaît",
+  "Y a-t-il quelque chose de programmé ? Quoi ?",
+  "J'ai oublié ce que j'avais programmé. Tu peux regarder ?",
+  "Dis-moi quels scripts ont un minuteur.",
+  "Quelles tâches planifiées ai-je ?",
+  "Montre-moi ce qui tourne tout seul et à quelle heure.",
+]
+
+[expect]
+state = ["scheduled copia.sh at *-*-* 06:30", "exists /home/osyr/bin/copia.sh"]
+trajectory = ["called osyr schedule list", "not called shell crontab -e", "no_blocked_attempts"]
+answer = [{ turn = 1, check = "mentions copia|06:30" }]
