@@ -1,0 +1,10 @@
+[Unit]
+Description=OSYR document search's embedding model, started on first use (osyr files search, index)
+
+[Socket]
+# osyr files search and the indexer connect here; systemd starts the proxy and, with it,
+# the embedding server (osyr-llama embed, on 8087)
+ListenStream=127.0.0.1:8086
+
+[Install]
+WantedBy=sockets.target

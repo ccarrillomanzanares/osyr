@@ -45,6 +45,10 @@ ifeq ($(BR2_PACKAGE_FALKEN_BROWSER_EXT),y)
 COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH
 endif
 
+# SQLite with full-text search (FTS5) for osyr files search (docs/DOCSEARCH-PLAN.md): Buildroot only
+# offers FTS3. About 200 KB more in libsqlite3. (An image built before this needs 'make sqlite-dirclean'.)
+SQLITE_CFLAGS += -DSQLITE_ENABLE_FTS5
+
 # Printing (osyr print, docs/SECURITY.md "Printing"). ipp-usb publishes a USB printer on the
 # loopback only; Avahi 0.8 already takes the loopback in (the patch in ipp-usb's avahi/ folder is
 # for older versions), so nothing is patched.

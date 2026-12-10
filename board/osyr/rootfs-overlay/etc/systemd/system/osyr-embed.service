@@ -1,0 +1,26 @@
+[Unit]
+Description=OSYR embedding model for document search (llama-server --embedding)
+ConditionPathExistsGlob=/usr/share/osyr/models/embed/*.gguf
+StopWhenUnneeded=yes
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/osyr-llama embed
+# Active only once it answers: the proxy waits for this before passing on the first request
+ExecStartPost=/bin/sh -c 'for i in $(seq 120); do curl -sf -m 2 http://127.0.0.1:8087/health >/dev/null && exit 0; sleep 0.25; done; exit 1'
+TimeoutStartSec=60
+DynamicUser=yes
+ProtectSystem=strict
+# It never sees the person's files: only the passages sent to it over the loopback
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# The lowest priority: indexing in the background never takes the processor from the person or the
+# agent's model (a search is made while the agent's model waits for its answer, so it is not slowed)
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+MemoryMax=600M
+OOMScoreAdjust=800

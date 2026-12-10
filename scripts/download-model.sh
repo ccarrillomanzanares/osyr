@@ -39,6 +39,12 @@ WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
 mkdir -p "$DEST/whisper"
 get "$WHISPER_URL/ggml-small-q5_1.bin" "whisper/ggml-small-q5_1.bin" ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
 
+# Document search (osyr files search): IBM's granite-embedding-107m-multilingual (Apache 2.0; 12 languages,
+# among them es, en, fr, de, it and pt), Q8_0, ~115 MB; post-build.sh copies it to /usr/share/osyr/models/embed
+mkdir -p "$DEST/embed"
+get "https://huggingface.co/bartowski/granite-embedding-107m-multilingual-GGUF/resolve/main/granite-embedding-107m-multilingual-Q8_0.gguf" \
+    "embed/granite-embedding-107m-multilingual-Q8_0.gguf" 15691dfe830257f569a1e3521977351d16eac18e48e414908dc98ed9b8455e07
+
 # Voices for reading aloud (Piper, packaged for sherpa-onnx): one per language
 # offered at first boot, LANGUAGE:VOICE:SPEAKER:SHA256 of the .tar.bz2. Only
 # licenses that allow any use: non-commercial ones are out (lessac and what was
@@ -76,4 +82,4 @@ for v in $PIPER_VOICES; do
     echo "$name:$sid" > "$DEST/piper/$lang/voice"
     rm -rf "$x" "$tmp"
 done
-ls -lh "$DEST"/*.gguf "$DEST"/whisper/*.bin "$DEST"/piper/*/model.onnx
+ls -lh "$DEST"/*.gguf "$DEST"/embed/*.gguf "$DEST"/whisper/*.bin "$DEST"/piper/*/model.onnx
