@@ -223,6 +223,166 @@ vectors) is P5's choice.
 **Recommendation: T3 + Cloudflare STUN for the first milestone (no server change), then T1** once the owner
 opens the ports; T1b only if failures behind 443-only networks show up in the traces.
 
+### 4.4.1 TURN on the VPS: install plan
+
+Status: **planned, nothing installed** (written 10 Dec 2026, branch `turn`). The code half is done and tested
+without any server: `call-server.py` issues credentials (`turn.cred`, section 5.2), the guest page
+(`call.js` `turnServers()`) and the desktop (`rtc.py` `turn_ice()`) use them and fall back to STUN only when the
+server has no TURN, says no, or fails. Until the owner installs coturn the server has no secret and answers
+`none`, so today's behaviour is unchanged.
+
+**Choices**
+
+- coturn 4.6.1 from the Ubuntu 26.04 package (`apt install coturn`), as the `turnserver` user.
+- Name `turn.ccmai.org`, **DNS only (grey cloud)**: the Cloudflare proxy carries HTTP/WebSocket, not TURN/UDP.
+  It reveals the origin IP to anyone who resolves the name. The web stays protected (Apache takes only
+  Cloudflare, with its client certificate; the 443 rule is untouched), but the 35B/Caddy on 8443 and any other
+  listener must stay closed in the Contabo panel too (today only 443 is open, so nothing changes).
+- **Phase 1, no certificate**: STUN/TURN on 3478 UDP and TCP, relay range UDP 49160-49200. The media is already
+  sealed end to end (frame keys the relay never sees) inside DTLS-SRTP, so TURN without TLS leaks nothing new;
+  TLS would only hide that a call exists and get past UDP-blocking networks (TCP 3478 does the second part for
+  most of them).
+- **Phase 2 only if the traces show failures on 443-only networks**: `turns:` on 5349/tcp. It needs a public
+  certificate (Cloudflare's Origin CA is not trusted by phones). Port 80 is closed on purpose, so the way is
+  DNS-01 through the Cloudflare API (a token that can edit DNS of the zone: an owner decision) or HTTP-01 with
+  80 opened for a minute (not wanted). TURN on 443 itself is not possible: 443 on this IP is Apache (T1b).
+- Credentials: coturn REST API style (`use-auth-secret`). The call server and coturn share one secret; the call
+  server hands `username = "<unix expiry>:<8 random hex>"`, `credential = base64(HMAC-SHA1(secret, username))` to
+  a member of a live, joined room (side + cap, 4 per side, expiry = end of the room at most 4 h + 60 s). No
+  accounts, no identity in the username, a strange client without a room gets nothing.
+
+**Ports to open in the Contabo panel (inbound, IPv4 and IPv6 if the panel asks)**
+
+| Port | Protocol | What | Phase |
+|---|---|---|---|
+| 3478 | UDP | STUN/TURN | 1 |
+| 3478 | TCP | TURN over TCP | 1 |
+| 49160-49200 | UDP | relay ports (41: one per allocation, about 20 calls at once; widen to 49152-49251 for 50) | 1 |
+| 5349 | TCP | TURN over TLS | 2, later |
+
+Everything else stays closed. Outbound is open already. Keep 443 as is; 80 stays closed.
+
+**DNS (owner, Cloudflare panel)**: `turn` type A, content `31.220.80.78`, proxy status **DNS only** (grey cloud),
+TTL auto. Optional: `turn` AAAA `2a02:c207:2311:7361::1`, also grey (helps IPv6 mobile networks; coturn then
+listens on both; then deny the v6 address as a peer too, below).
+
+**Commands for later** (after the owner's yes; run as `ccmai`, with sudo)
+
+```
+sudo apt install coturn
+S=$(openssl rand -hex 32)
+sudo install -d -m 0750 -o root -g osyr-call /etc/osyr-call
+printf '%s\n' "$S" | sudo install -m 0640 -o root -g osyr-call /dev/stdin /etc/osyr-call/turn-secret
+# write /etc/turnserver.conf from the config below (static-auth-secret=$S), then:
+sudo chown root:turnserver /etc/turnserver.conf && sudo chmod 0640 /etc/turnserver.conf
+sudo systemctl edit coturn          # the sandbox drop-in below
+sudo systemctl enable --now coturn
+# call server: a drop-in for osyr-call.service
+sudo systemctl edit osyr-call       # LoadCredential + ExecStart, below
+sudo systemctl restart osyr-call
+```
+
+`/etc/turnserver.conf` (0640 root:turnserver; the secret lives here and in `/etc/osyr-call/turn-secret` only):
+
+```
+listening-port=3478
+listening-ip=31.220.80.78
+relay-ip=31.220.80.78
+min-port=49160
+max-port=49200
+realm=turn.ccmai.org
+fingerprint
+use-auth-secret
+static-auth-secret=<the secret>
+secure-stun                 # no unauthenticated STUN answers: no reflection helper for spoofed UDP
+no-rfc5780
+no-stun-backward-compatibility
+no-tcp-relay                # TURN is for UDP voice; no RFC 6062 TCP connections out of the VPS
+no-multicast-peers
+no-loopback-peers
+no-cli
+no-software-attribute
+stale-nonce=600
+# quotas: one call = 2 allocations (one per side) with their own credential
+user-quota=2
+total-quota=60
+max-bps=64000               # bytes/s per allocation (about 512 kbit/s; voice needs about 60 kbit/s); raise for video
+bps-capacity=2000000        # bytes/s for the whole server (about 16 Mbit/s)
+# peers a caller may NOT make the relay talk to (the classic TURN SSRF hole)
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.0.0.0-192.0.0.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
+denied-peer-ip=224.0.0.0-255.255.255.255
+denied-peer-ip=31.220.80.78
+denied-peer-ip=::1
+denied-peer-ip=::
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff
+denied-peer-ip=2a02:c207:2311:7361::1
+# logs: no addresses. Default level only logs session lines with IPs, so send them nowhere;
+# turn `verbose` on and a log file only for a debugging hour, then remove it.
+no-stdout-log
+log-file=/dev/null
+```
+
+Sandbox drop-in (`/etc/systemd/system/coturn.service.d/sandbox.conf`): `NoNewPrivileges=yes`,
+`ProtectSystem=strict`, `ReadWritePaths=/var/lib/turn`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`,
+`ProtectKernelTunables/Modules/ControlGroups=yes`, `ProtectProc=invisible`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`,
+`RestrictNamespaces=yes`, `LockPersonality=yes`, `MemoryDenyWriteExecute=yes`, `SystemCallFilter=@system-service`,
+`CapabilityBoundingSet=` (empty: all ports are above 1024), `MemoryMax=256M`, `TasksMax=128`, `LimitNOFILE=4096`.
+(Check `systemd-analyze security coturn` after; the 26.04 unit may already set some.)
+
+Call-server drop-in: `LoadCredential=turn-secret:/etc/osyr-call/turn-secret` and
+`ExecStart=` (empty, then) `... serve --port 8094 --max-waits 60 --turn-secret-file %d/turn-secret
+--turn-url turn:turn.ccmai.org:3478?transport=udp --turn-url turn:turn.ccmai.org:3478?transport=tcp`. (`%d` is
+the credentials directory; the secret file is not readable by anyone else.) The call page and Apache need the new
+`call.js` pin and CSP hash from this branch (`scripts/call-page-pin.py` already rewrote `call.html`, `csp.txt` and
+`osyr-call-apache.conf`), so the installed Apache snippet must be refreshed at the same time.
+
+**fail2ban: not needed.** There is no password to guess (a 256-bit shared secret, credentials expire with the
+room); abuse is bounded by quotas. Rate limits for asking credentials are in the call server (4 per side per room,
+the per-visitor limits, a room must exist and be joined).
+
+**Tests to run once installed** (from a Docker container or the laptop, never from the VPS itself, where "local"
+is exempt from some rules): (1) `turnutils_uclient` with a credential from `turn.cred`: allocation works, an
+allocation to 127.0.0.1, 10.0.0.1, 172.17.0.1, 169.254.169.254, `[::1]` and 31.220.80.78 is refused 403; (2) an
+expired username (`<past>:x`) and a wrong password are refused 401; (3) a fifth credential in a room gets 429;
+(4) STUN with no credential gets no answer (`secure-stun`); (5) a phone on mobile data to a laptop, forced relay
+(a test-only relay-only switch, not in the page yet: D10), both a page call and a helper call; (6) `ss -ulnp` shows only 3478 and the relay
+range; `nmap -sU` from outside sees nothing else; (7) a helper call through the relay (libdatachannel v0.23.2's `IceServer(url)` was read: it splits `user:pass@host` with a regex and percent-decodes both, so the encoded `:` and `+/=` are right; only the real call proves it).
+
+**Cost.** Opus CBR 32-40 kbit/s of payload, plus per packet (50/s) RTP 12 + SRTP tag 10 + our frame tag + UDP 8 +
+IP 20 + TURN channel header 4, about 55-60 kbit/s on the wire per direction. A relayed call crosses the VPS four
+times (a in, b out, b in, a out): about 120 kbit/s **out** and 120 kbit/s in, so about 54 MB/h out (108 MB/h both
+ways). 1000 relayed call-hours a month would be about 54 GB out. The 1-in-5 calls that need the relay, for a
+single user, are a few GB a year. The owner should read his plan's traffic line in the Contabo panel (not
+checked: I have no access) but at this size it cannot matter; the 16 Mbit/s `bps-capacity` also caps the worst case at
+about 5 TB/month if someone saturated it for a whole month, which `total-quota=60` and the room-bound credentials make hard.
+
+**What changes for D10 (hide your IP from the other person).** With a relay, "relay-only" becomes possible
+(`iceTransportPolicy: "relay"` in the page, only relay candidates in the helper): the other side then sees the VPS's
+address, never yours; our server sees both addresses (it already sees the setup's) and nothing else. Costs: every
+packet crosses the VPS (the ~54 MB/h above, plus latency of the detour), a dead relay means no call (fail closed,
+never fall back to direct), and calls then depend on the relay's 20-call capacity. Not built yet: D10's wording
+decides when (default direct for contacts, relay-only for link calls to non-contacts); the credentials are already
+there for it, so it is a small page/helper switch after D1a is installed. Also note: even in the default direct
+mode, a call that falls back to the relay already hides each side's address from the other.
+
+**Decisions for the owner (D1a installs this)**
+
+1. Yes to D1a (own coturn) over D1b (Cloudflare TURN: no install, but a Cloudflare token and 1 TB free).
+2. Contabo panel: open 3478/UDP, 3478/TCP and 49160-49200/UDP (phase 1). Nothing else.
+3. Cloudflare DNS: `turn` A 31.220.80.78, DNS only (grey). AAAA 2a02:c207:2311:7361::1, DNS only, optional.
+4. Phase 2 (TLS on 5349) later, with a Cloudflare DNS-edit token for DNS-01, or never (3478/TCP only).
+5. D10 default after the relay exists (a) or (b).
+
 ## 5. Protocol (version 1)
 
 ### 5.1 The link
@@ -250,6 +410,7 @@ logs). Responses within 25 s (long-poll; Cloudflare cuts at 100 s). Stdlib only,
 | `room.send` | `room, side ("a"/"b"), cap, seq, blob` (≤ 8 KB, base64) | `ok` |
 | `room.recv` | `room, side, cap, after` | messages of the other side after `after`, or `[]` at 25 s |
 | `room.end` | `room, cap` | room and its messages dropped now |
+| `turn.cred` | `room, side, cap` | time-limited TURN credentials (section 4.4.1), room members only; `none` when the server has no TURN |
 | `box.open` | `box_hash`, `pow` | a mailbox for rings (OSYR devices; `box` known only to the device and its contacts) |
 | `box.ring` | `box, blob` (sealed to the owner, section 5.5) | `ok` / `limit` |
 | `box.wait` | `box, after` | rings, or `[]` at 25 s |

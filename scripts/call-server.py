@@ -22,6 +22,10 @@ gets, so the answer tells nobody which rooms exist.
         (long poll, answers at 25 s with an empty list) + joined + ended | gone. Messages up to `after` are dropped.
         One wait per room and side: a new one answers the older one at once (empty list).
   room.end    {room, cap}                  -> ok | gone. Messages dropped now, the room is forgotten 10 s later.
+  turn.cred   {room, side, cap}            -> ok + urls, username, credential, ttl | none | gone | limit. Time-limited
+        TURN credentials for the two sides of a live room (coturn "use-auth-secret", docs/CALLS-PLAN.md 4.4.1):
+        username "<unix expiry>:<8 random hex>", credential base64(HMAC-SHA1(secret, username)). Expiry = the end of
+        the room (at most 4 h) + 60 s. 4 per side per room. "none" when this server has no TURN configured.
   box.open    {box, box_hash, challenge, pow} -> ok | exists | limit. Mailbox for rings; box_hash = SHA-256 of `key`.
   box.ring    {box, blob}                  -> ok | gone | limit. Anyone who knows `box` (the call card) may ring.
   box.wait    {box, key, after}            -> ok + rings [{n, blob}] with n > after (long poll) | gone. Only the
@@ -65,6 +69,7 @@ Limits: members, lobby, knocks per visitor per hour, sends per member and bytes 
 unread messages per member, plus the global byte budget, per-visitor waits and MAX_WAITS shared with 1:1.
 
 Usage: call-server.py serve [--port 8094] [--pow-bits 16] [--max-ttl 3600] [--group-max 8]
+                            [--turn-secret-file F --turn-url turns:turn.ccmai.org:5349?transport=tcp ...]
 """
 import argparse
 import base64
@@ -108,6 +113,10 @@ CHALLENGE_TTL = 120
 MAX_RINGS_PENDING = 16
 RING_TTL, BOX_TTL = 3600, 7 * 86400
 POW_BITS = 16
+TURN_PER_SIDE = 4                  # credentials issued per side per room
+TURN_GRACE = 60                    # seconds a credential outlives its room
+TURN_MIN_SECRET = 32               # bytes
+TURN_URL_RE = re.compile(r"(turn|turns|stun):[A-Za-z0-9.\-\[\]:]{3,100}(\?transport=(udp|tcp))?")
 POW_PREFIX = b"osyr-call pow v1"
 # (events, seconds) per visitor (an IPv4 address or an IPv6 /48)
 LIM_ROOMS = (20, 3600)
@@ -172,6 +181,7 @@ class Room:
         self.n = {"a": 0, "b": 0}
         self.sent_bytes = 0                # blob characters ever sent into this room
         self.waiter = {"a": None, "b": None}   # the one long poll per side (a token)
+        self.turn_n = {"a": 0, "b": 0}     # TURN credentials issued
         self.cond = cond
 
 
@@ -709,8 +719,12 @@ class GroupMixin:
 class App(GroupMixin):
     """The state of one server: rooms, mailboxes, per-visitor counters. `clock` is injectable for tests."""
 
-    def __init__(self, clock=time.monotonic, pow_bits=POW_BITS, max_ttl=MAX_TTL, wait_s=WAIT_S, group_max=GROUP_DEFAULT_MAX):
+    def __init__(self, clock=time.monotonic, pow_bits=POW_BITS, max_ttl=MAX_TTL, wait_s=WAIT_S, group_max=GROUP_DEFAULT_MAX,
+                 turn_secret=None, turn_urls=(), wall=time.time):
         self.clock, self.pow_bits, self.max_ttl, self.wait_s = clock, pow_bits, max_ttl, wait_s
+        self.wall = wall                        # unix time: coturn reads the expiry in the username as such
+        self.turn_secret = turn_secret if turn_secret and len(turn_secret) >= TURN_MIN_SECRET else None
+        self.turn_urls = list(turn_urls) if self.turn_secret else []
         self.lock = threading.Lock()
         self.rooms, self.boxes = {}, {}
         self.hits = collections.defaultdict(lambda: collections.defaultdict(collections.deque))
@@ -825,7 +839,7 @@ class App(GroupMixin):
         """Returns (http status, answer dict). `d` is a decoded JSON object."""
         op = d.get("op")
         fn = {"pow.challenge": self.pow_challenge, "room.create": self.room_create, "room.join": self.room_join, "room.send": self.room_send,
-              "room.recv": self.room_recv, "room.end": self.room_end, "box.open": self.box_open,
+              "room.recv": self.room_recv, "room.end": self.room_end, "turn.cred": self.turn_cred, "box.open": self.box_open,
               "box.ring": self.box_ring, "box.wait": self.box_wait,
               **{"group." + n: getattr(self, "group_" + n) for n in (
                   "create", "knock", "wait", "members", "admit", "deny", "remove", "lock", "unlock", "invite",
@@ -918,6 +932,31 @@ class App(GroupMixin):
             self.stats["wrong_cap"] += 1
             return None
         return r, side
+
+    def turn_cred(self, who, d):
+        why = self.check_room_shape(d)
+        if why:
+            return self.bad(why)
+        if not self.turn_secret or not self.turn_urls:
+            return 200, {"r": "none"}
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            sr = self.side_room(who, d)
+            if sr is None or sr[0].ended_at is not None or not sr[0].joined:
+                return 200, {"r": "gone"}
+            r, side = sr
+            if r.turn_n[side] >= TURN_PER_SIDE:
+                self.stats["limit_turn"] += 1
+                return 429, {"r": "limit"}
+            r.turn_n[side] += 1
+            left = max(0, r.expires - self.clock())
+            ttl = int(left) + TURN_GRACE
+            user = "%d:%s" % (int(self.wall()) + ttl, secrets.token_hex(4))
+            mac = hmac.new(self.turn_secret, user.encode(), hashlib.sha1).digest()
+            self.stats["turn_cred"] += 1
+            return 200, {"r": "ok", "urls": self.turn_urls, "username": user,
+                         "credential": base64.b64encode(mac).decode(), "ttl": ttl}
 
     def check_room_shape(self, d, side=True):
         if not (isinstance(d.get("room"), str) and HEX32.fullmatch(d["room"])):
@@ -1246,9 +1285,21 @@ def main(argv=None):
     s.add_argument("--max-waits", type=int, default=MAX_WAITS,
                    help="long polls in all; behind Apache keep it well under its MaxRequestWorkers, since each "
                         "long poll holds one Apache worker and the rest of the site needs the others")
+    s.add_argument("--turn-secret-file", help="coturn's static-auth-secret (at least 32 bytes), read once at start")
+    s.add_argument("--turn-url", action="append", default=[],
+                   help="a TURN/STUN URL handed to room members with credentials; repeatable")
     args = p.parse_args(argv)
+    secret = None
+    if args.turn_secret_file:
+        with open(args.turn_secret_file, "rb") as f:
+            secret = f.read().strip()
+        if len(secret) < TURN_MIN_SECRET:
+            p.error("the TURN secret must be at least %d bytes" % TURN_MIN_SECRET)
+        if not args.turn_url or not all(TURN_URL_RE.fullmatch(u) for u in args.turn_url):
+            p.error("--turn-url is required with a secret and must look like turns:host:5349?transport=tcp")
     MAX_WAITS = max(MAX_WAITS_PER_BUCKET, min(args.max_waits, MAX_WAITS))
-    app = App(pow_bits=args.pow_bits, max_ttl=min(args.max_ttl, MAX_TTL), group_max=args.group_max)
+    app = App(pow_bits=args.pow_bits, max_ttl=min(args.max_ttl, MAX_TTL), group_max=args.group_max,
+              turn_secret=secret, turn_urls=args.turn_url)
     srv = make_server(app, args.port)
     threading.Thread(target=upkeep_loop, args=(app,), daemon=True).start()
     print(f"call-server on 127.0.0.1:{srv.server_address[1]}, RAM only", flush=True)
