@@ -17,6 +17,7 @@
 - Bluetooth finds devices: the scan keeps searching for the whole wait instead of stopping at once, and a device that sends extra data no longer makes every Bluetooth command fail.
 - A microphone that is too loud is turned down further, below the old lowest level, until it no longer distorts; in a voice conversation a distorted or very long recording no longer counts as the model being slow.
 - The screen locks before the computer goes to sleep (closing the lid, low battery, idle), not after it wakes up. Pressing lock several times starts it only once.
+- The assistant no longer gets stuck in a program that waits for a keyboard (`crontab -e`, `vi`, `systemctl edit`, `git commit` without a message): it is told the way to do the same with a command, and pagers print straight away.
 - "Look at the screen" with a remote model sends a smaller picture and gets the answer as it comes, so a slow answer no longer fails after 100 seconds.
 - Finding a document by what it says really works now: the images of v0.51.0 and v0.52.0 were built without the full-text search it needs. The build now stops if it is missing, and a build without it says plainly that the search is not available, instead of failing in the background every 15 minutes.
 - The Inter font of the new look is used after `osyr update image` too (an old font list was kept).
