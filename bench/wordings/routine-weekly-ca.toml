@@ -1,0 +1,29 @@
+id = "routine-weekly-ca"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["ca"]
+
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
+# A routine (osyr routine, 10 Dec 2026): every Monday at 9, a summary of the news and the week's agenda. It is set up with the person's yes (the command's own
+# question, with the schedule in words), and its timer is at that time.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Perruqueria", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+ca = [
+  "Cada dilluns a les 9, resumeix-me les notícies i l'agenda de la setmana.",
+  "Tots els dilluns a les 9 fes-me un resum de les notícies i de les meves cites de la setmana.",
+  "els dilluns a les 9 resum de notícies i agenda de la setmana",
+  "Programa això: cada dilluns a les 9:00, resum de notícies i agenda setmanal.",
+  "Em pots resumir les notícies i la meva setmana a l'agenda cada dilluns a les nou?",
+  "A partir d'ara, els dilluns a les 9 del matí digues-me les notícies i què tinc aquesta setmana.",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at Mon *-*-* 09:00:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]

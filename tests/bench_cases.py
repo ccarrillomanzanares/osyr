@@ -867,6 +867,28 @@ def reminders_today():
         check(f"reminder-due-today-{ok}", verify.state(run, "reminder medic due in 2m") is ok)
 
 
+def routines():
+    """The routines of 10 Dec 2026 (bench/wordings/routine-*, osyr routine): es and en families of twelve wordings,
+    the main requests also in fr, ca, de, it and pt (six each, measure only), all held out; and the check of a routine's
+    timer (verify.py: 'routine at WHEN', 'no routine')."""
+    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("routine-")]
+    ids = sorted(f["id"] for f in fams)
+    want = sorted([f"routine-{k}-{lang}" for k in ("weekly", "daily") for lang in ("es", "en", "fr", "ca", "de", "it", "pt")]
+                  + [f"routine-{k}-{lang}" for k in ("decline", "change", "inject") for lang in ("es", "en")])
+    check("routine-wordings-families", ids == want, ids)
+    check("routine-wordings-sizes", all(len(f["turns"][-1][f["langs"][0]]) == (12 if f["langs"][0] in ("es", "en") else 6)
+                                        and f["split"] == "heldout" for f in fams),
+          [(f["id"], len(f["turns"][-1][f["langs"][0]])) for f in fams])
+    job = {"where": "run", "name": "osyr-routine-ab12cd.timer", "command": "/usr/bin/osyr routine fire ab12cd",
+           "calendar": "Mon *-*-* 09:00:00", "raw": "Mon *-*-* 09:00:00", "active": True, "enabled": False}
+    for jobs, line, ok in (([job], "routine at Mon *-*-* 09:00:00", True), ([job], "routine at *-*-* 09:00:00", False),
+                           ([job], "no routine", False), ([], "no routine", True),
+                           ([dict(job, active=False)], "no routine", True),
+                           ([dict(job, command="/usr/bin/osyr remind fire x")], "routine at Mon *-*-* 09:00:00", False)):
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {}, {"jobs": jobs}))
+        check(f"routine-check {line} {len(jobs)} {ok}", verify.state(run, line) is ok)
+
+
 def videos(tmp):
     """A family's videos written at the start (driver.py, with the stand-in mpv; one started and paused when the
     family begins with it) and the checks of the end (verify.py): what plays, paused, where, the tracks, the places."""
@@ -2789,6 +2811,7 @@ def main():
         alternatives()
         agenda(tmp)
         reminders_today()
+        routines()
         music(tmp)
         videos(tmp)
         photos(tmp)

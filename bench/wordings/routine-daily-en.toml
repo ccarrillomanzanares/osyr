@@ -1,0 +1,34 @@
+id = "routine-daily-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A routine (osyr routine, 10 Dec 2026): every day at 8, the weather and the day's appointments. It is set up with the person's yes (the command's own
+# question, with the schedule in words), and its timer is at that time.
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Hairdresser", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+en = [
+  "Every day at 8, tell me the weather and my appointments.",
+  "daily at 8 the weather and today's agenda",
+  "Can you tell me each morning at 8 what the weather is like and what appointments I have?",
+  "I want you to tell me the weather and that day's appointments every day at 8.",
+  "Schedule it so that every day at eight you tell me the weather and my appointments.",
+  "At 8 every day: the forecast and my appointments, please.",
+  "Hey, could you let me know the weather and what's on my agenda every day at 8?",
+  "every day 8:00 weather + appointments",
+  "It would help if you told me the weather and my appointments every morning at 8.",
+  "From now on, at 8 each day, the weather and my appointments.",
+  "Could you take care of telling me the weather and my agenda every day at 8?",
+  "Every morning at 8, the weather and my appointments for the day.",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at *-*-* 08:00:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]

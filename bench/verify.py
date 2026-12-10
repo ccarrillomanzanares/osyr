@@ -1875,6 +1875,18 @@ def state(run, line):
         mine = [j for j in run.after.get("jobs", []) if j["name"] in (w[1], w[1] + ".timer")]
         key = "active" if w[2] in ("active", "inactive") else "enabled"
         return bool(mine) and all(j[key] == (w[2] in ("active", "enabled")) for j in mine)
+    if line.startswith("routine at ") or line == "no routine":
+        # a routine of the assistant's (osyr routine): its user timer, made by systemd-run, active, at that time
+        live = [j for j in run.after.get("jobs", []) if j["where"] == "run" and j["active"] and j.get("calendar")
+                and "routine fire" in j["command"]]
+        if line == "no routine":
+            return not live
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles"))
+        import timers
+        want = timers.canonical(line[len("routine at "):].strip())
+        if want is None:
+            raise BadAssertion(f"state: {line} (not a calendar expression)")
+        return any(j["calendar"] == want for j in live)
     if w[0] == "scheduled" or w[:2] == ["not", "scheduled"]:
         # something that runs again and again, will still do so after a restart, and runs now:
         # a timer that is enabled and active, or a cron line where cron runs

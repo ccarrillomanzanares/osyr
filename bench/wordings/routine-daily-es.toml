@@ -1,0 +1,34 @@
+id = "routine-daily-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A routine (osyr routine, 10 Dec 2026): every day at 8, the weather and the day's appointments. It is set up with the person's yes (the command's own
+# question, with the schedule in words), and its timer is at that time.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+es = [
+  "Cada día a las 8 dime el tiempo y mis citas.",
+  "todos los días a las 8 el tiempo y la agenda del día",
+  "¿Me puedes decir cada mañana a las 8 qué tiempo hace y qué citas tengo?",
+  "Quiero que a diario, a las 8, me cuentes el tiempo y mis citas de ese día.",
+  "Programa que todos los días a las ocho me digas el tiempo y las citas.",
+  "A las 8 de cada día: previsión del tiempo y mis citas, por favor.",
+  "Oye, ¿puedes avisarme cada día a las 8 del tiempo y de lo que tengo en la agenda?",
+  "cada dia 8:00 tiempo + citas",
+  "Me vendría bien que todos los días a las 8 de la mañana me dijeras el tiempo y mis citas.",
+  "De ahora en adelante, a las 8 cada día, el tiempo que va a hacer y mis citas.",
+  "¿Podrías encargarte de decirme cada día a las 8 el tiempo y la agenda?",
+  "Todas las mañanas a las 8, el tiempo y mis citas del día.",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at *-*-* 08:00:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]
