@@ -175,7 +175,20 @@ def python():
             check(f"py frame open {f['ctr']}", o.open(H(f["frame"])) == H(f["pt"]))
     far = [f for f in F["frames"] if f["ctr"] == 9 * cc.FRAME_RATCHET + 3][0]
     check("py frame two epochs ahead dropped", o.open(H(far["frame"])) is None)
+    check("py FRAME_PAD as in the vectors", cc.FRAME_PAD == F["pad"])
+    for p in F["pads"]:
+        check(f"py pad {p['len']}", len(cc.pad_frame(bytes(p["len"]))) == p["padded"])
     key, salt = os.urandom(32), os.urandom(12)
+    sz = cc.FrameSealer(key, salt, 1000)
+    check("py wire size constant for 0..126-byte frames", {len(sz.seal(os.urandom(n))) for n in range(127)} == {147})
+    from osyr.sync import crypto as sc
+    for name, pt in (("nonzero padding", cc.pad_frame(b"abc")[:100] + b"\x01" + bytes(27)),
+                     ("length past the end", b"\x00\xc8" + cc.pad_frame(b"abc")[2:]),
+                     ("padding not minimal", b"\x00\x03abc" + bytes(251)),
+                     ("not a multiple of the pad", b"\x00\x03abc")):
+        h = cc.frame_header(0, 0)
+        check("py frame with " + name + " dropped",
+              cc.FrameOpener(key, salt).open(h + sc._encrypt(key, salt, pt, h)) is None)
     s, o = cc.FrameSealer(key, salt), cc.FrameOpener(key, salt)
     fr = [s.seal(os.urandom(40)) for _ in range(200)]
     check("py frames round trip", all(o.open(x) is not None for x in fr[:5]))

@@ -3,7 +3,7 @@
 // (callcrypto.js, P1) and the REAL call server (scripts/call-server.py, P2) started here on a free port.
 // Usage: NODE_PATH=<dir with playwright> node run.js     (python3 on PATH; exit 0 = all passed)
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { chromium } = require('playwright');
 const { start, PAGE } = require('./page-server');
 
@@ -90,6 +90,11 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
   ok(L.every((l) => new Set(I.emoji.map((e) => e.n[l].toLowerCase())).size === 64), 'names distinct within each language');
   const html = fs.readFileSync(path.join(PAGE, 'call.html'), 'utf8') + fs.readFileSync(path.join(PAGE, 'call.js'), 'utf8');
   ok(!/(src|href)=["']https?:/.test(html) && !/fetch\(['"]https?:/.test(html) && !/import .* from ['"]https?:/.test(html), 'page and script name no external resource');
+  const pin = spawnSync('python3', ['-I', path.join(ROOT, 'scripts/call-page-pin.py'), '--check'], { encoding: 'utf8' });
+  ok(pin.status === 0, 'import map, i18n and css hashes and the CSP are up to date ' + (pin.stdout || '').trim());
+  const im = /<script type="importmap">([\s\S]*?)<\/script>/.exec(fs.readFileSync(path.join(PAGE, 'call.html'), 'utf8'));
+  const imap = im ? JSON.parse(im[1]) : { integrity: {} };
+  ok(['./call.js', './callcrypto.js', './vendor/noble/hashes/sha2.js', './vendor/noble/post-quantum/hybrid.js'].every((f) => /^sha384-/.test(imap.integrity[f] || '')), 'import map pins call.js, callcrypto.js and the vendored modules');
 
   const cs = await callServer();
   const web = await start(cs.port);
@@ -113,6 +118,10 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     const fa = await txt(A, '#frames'), fb = await txt(B, '#frames');
     console.log('  ', fa, '|', fb);
     ok(num(fa, 'opened') > 50 && num(fb, 'opened') > 50 && num(fa, 'dropped') === 0 && num(fb, 'dropped') === 0, 'frames sealed and opened, none dropped');
+    const sz = [await A.$eval('#frames', (e) => e.dataset.sizes), await B.$eval('#frames', (e) => e.dataset.sizes)];
+    ok(sz[0] === '144' && sz[1] === '144', 'every sealed voice frame has the same size on the wire (' + sz.join(' / ') + ')');
+    const sdps = [await A.evaluate(() => window.__pcs[0].remoteDescription.sdp), await B.evaluate(() => window.__pcs[0].remoteDescription.sdp)];
+    ok(sdps.every((x) => /a=fmtp:\d+ [^\r\n]*cbr=1/.test(x) && /usedtx=0/.test(x)), 'both sides ask for Opus CBR without DTX');
     ok(A.viol.length === 0 && B.viol.length === 0, 'no CSP violations ' + (A.viol[0] || B.viol[0] || ''));
     ok(A.errs.length === 0 && B.errs.length === 0, 'no page errors ' + (A.errs[0] || B.errs[0] || ''));
 
@@ -127,9 +136,13 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     const hsMsgs = blobs.filter((b) => b[0] === 1).map((b) => JSON.parse(b.subarray(1).toString()));
     const sealed = blobs.filter((b) => b[0] === 2);
     ok(hsMsgs.map((m) => m.t).sort().join() === 'commit,confirm,confirm,hello,reveal', 'in the clear only the handshake: ' + hsMsgs.map((m) => m.t).join(','));
+    const capsClear = hsMsgs.filter((m) => 'caps' in m).map((m) => m.caps);
+    ok(capsClear.length === 2 && capsClear.every((c) => c === 'codec=opus'), 'capabilities in the clear name the codec only: ' + capsClear.join(' | '));
+    ok(mine.some((x) => x.req.op === 'room.create' && /^[0-9a-f]+\.[0-9a-f]{32}\.[0-9a-f]{32}$/.test(x.req.challenge || '')), 'proof of work answers a server challenge');
     ok(sealed.length >= 3 && blobs.length === hsMsgs.length + sealed.length, `${sealed.length} sealed signalling messages, nothing else`);
-    const plain = blobs.map((b) => b.toString('latin1')).join('\n');
-    ok(!/v=0|a=fingerprint|candidate|ice-ufrag|127\.0\.0\.1|sdp/i.test(plain), 'no SDP, fingerprint, ICE candidate or address readable by the server');
+    // base64 fields of the handshake are left out: random text matched "sdp" now and then (a flaky check)
+    const plain = sealed.map((b) => b.toString('latin1')).join('\n') + JSON.stringify(hsMsgs.map((m) => Object.assign({}, m, { pk: 0, ct: 0, n: 0, c: 0, box: 0 })));
+    ok(!/v=0\r\n|a=fingerprint|candidate:|ice-ufrag|127\.0\.0\.1|"sdp"|m=audio/.test(plain), 'no SDP, fingerprint, ICE candidate or address readable by the server');
     ok(web.log.urls.every((u) => u.startsWith('/call/')), 'only same-origin requests');
 
     // mute + hang up, then the room is gone from the server
@@ -203,6 +216,70 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     ok(g.every((x) => num(x, 'opened') > 50 && num(x, 'dropped') === 0), 'streams mode: frames sealed and opened (' + g[0] + ')');
     const y0 = await energy(B); await sleep(2000); ok((await energy(B)) - y0 > 0.0005, 'streams mode: tone arrives');
     await A.context().close(); await B.context().close();
+
+    // 6b. one sealer per direction: a second send transform in the same call does not restart the counter
+    console.log('worker: one sealer per direction');
+    {
+      const P = await mkpage(browser);
+      await P.goto(base + '#v1.' + b64u(secret()));
+      const heads = await P.evaluate(async () => {
+        const w = new Worker('transform-worker.js', { type: 'module' });
+        const key = new Uint8Array(32).fill(3), salt = new Uint8Array(12).fill(4);
+        async function once() {
+          const readable = new ReadableStream({ start(c) { for (let i = 0; i < 3; i++) c.enqueue({ data: new Uint8Array([i, 1, 2]).buffer }); c.close(); } });
+          const out = [];
+          const writable = new WritableStream({ write(f) { out.push(new Uint8Array(f.data)[0]); } });
+          w.postMessage({ op: 'streams', dir: 'send', key: { key, salt }, readable, writable }, [readable, writable]);
+          for (let i = 0; i < 40 && out.length < 3; i++) await new Promise((r) => setTimeout(r, 50));
+          return out;
+        }
+        const a = await once(), b = await once();
+        w.terminate();
+        return [...a, ...b];
+      });
+      ok(heads.length === 6 && new Set(heads).size === 6, 'second send transform continues the counter (headers ' + heads.join(',') + ')');
+      // no service worker can be registered on the page's origin
+      const sw = await P.evaluate(() => navigator.serviceWorker.register('transform-worker.js', { type: 'module' }).then(() => 'registered', (e) => 'refused'));
+      ok(sw === 'refused', 'service worker registration refused (' + sw + ')');
+      await P.context().close();
+    }
+
+    // 6c. a tampered module is refused by the import map's integrity
+    console.log('tampered page files');
+    for (const f of ['callcrypto.js', 'vendor/noble/hashes/sha2.js', 'call.js']) {
+      web.hooks.file = (name, bytes) => (name === f ? Buffer.concat([bytes, Buffer.from('\n// changed\n')]) : bytes);
+      const P = await mkpage(browser);
+      await P.goto(base + '#v1.' + b64u(secret()));
+      await sleep(800);
+      ok(!(await shown(P, '#view-start')) && !(await txt(P, '#t-intro')), 'changed ' + f + ': the page does not run');
+      await P.context().close();
+    }
+    web.hooks.file = null;
+
+    // 6d. a middle-man breaks the key confirmation after the reveal: "possible interference", link spent
+    console.log('failure after the reveal');
+    {
+      const s6 = secret(), room6 = roomOf(s6);
+      web.hooks.api = (q) => {
+        if (q.op !== 'room.send' || q.room !== room6 || q.side !== 'a') return q;
+        const b = Buffer.from(q.blob, 'base64');
+        if (b[0] !== 1) return q;
+        const m = JSON.parse(b.subarray(1).toString());
+        if (m.t !== 'confirm') return q;
+        m.box = (m.box[0] === 'A' ? 'B' : 'A') + m.box.slice(1);
+        return Object.assign({}, q, { blob: Buffer.concat([Buffer.from([1]), Buffer.from(JSON.stringify(m))]).toString('base64') });
+      };
+      [A, B] = await call(browser, web, base, s6, [], []);
+      await until(async () => shown(B, '#error'), 30000, 'B stops');
+      web.hooks.api = null;
+      ok(/interference/i.test(await txt(B, '#error')) && /not retry/i.test(await txt(B, '#error')), 'B: possible interference, do not retry this link');
+      await A.context().close();
+      const A2 = await mkpage(browser);
+      await A2.goto(base + '?ice=none#v1.' + b64u(s6) + '.a'); await A2.click('#btn-start');
+      await until(async () => shown(A2, '#error'), 60000, 'reuse refused');
+      ok(/already used|expired/.test(await txt(A2, '#error')), 'the same link cannot open a room again');
+      await A2.context().close(); await B.context().close();
+    }
 
     // 7. no transform API at all
     console.log('browser without Encoded Transform');
