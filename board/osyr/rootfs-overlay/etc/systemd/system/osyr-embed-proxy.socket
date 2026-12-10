@@ -3,7 +3,7 @@ Description=OSYR document search's embedding model, started on first use (osyr f
 
 [Socket]
 # osyr files search and the indexer connect here; systemd starts the proxy and, with it,
-# the embedding server (osyr-llama embed, on 8087)
+# the embedding server (osyr-llama embed, on the unix socket /run/osyr-embed/embed.sock)
 ListenStream=127.0.0.1:8086
 
 [Install]

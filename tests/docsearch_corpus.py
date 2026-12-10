@@ -217,6 +217,46 @@ def make(home, n=2000, seed=7):
     return {"targets": targets, "secrets": secrets, "count": made}
 
 
+def hostile(folder):
+    """Files made to hurt an indexer (the review of 10 Dec 2026): each must be read in seconds, in little memory,
+    or marked unreadable, and never stop the rest. {name: path}."""
+    os.makedirs(folder, exist_ok=True)
+    out = {}
+
+    def put(name, data, mode="wb"):
+        out[name] = os.path.join(folder, name)
+        with open(out[name], mode) as f:
+            f.write(data)
+    # Long runs of spaces before a line end: quadratic for the regex [ \t]+\n (it hung for minutes)
+    with zipfile.ZipFile(os.path.join(folder, "spaces.docx"), "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", b"<w:document xmlns:w='w'><w:p><w:t>start" + b" " * 3_000_000
+                   + b"x</w:t></w:p><w:p><w:t>" + (b" \t" * 200_000 + b"y\n") * 3 + b"</w:t></w:p></w:document>")
+    out["spaces.docx"] = os.path.join(folder, "spaces.docx")
+    # Unclosed tags and script: quadratic for <(script|style)\b.*?</\1> and <[^>]+>
+    put("tags.html", b"<html><body>Visible words here." + b"<script>" * 2000 + b"<" * 400_000
+        + b"<style" + b" a" * 300_000 + b"</body>")
+    # Many big parts of tiny elements: a whole tree of each was 430-520 MB
+    with zipfile.ZipFile(os.path.join(folder, "cells.xlsx"), "w", zipfile.ZIP_DEFLATED) as z:
+        for i in range(8):
+            z.writestr(f"xl/worksheets/sheet{i + 1}.xml", b"<a>" + b"<b>x</b>" * 2_400_000 + b"</a>")
+    out["cells.xlsx"] = os.path.join(folder, "cells.xlsx")
+    # Nested 200,000 deep
+    with zipfile.ZipFile(os.path.join(folder, "deep.odt"), "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("content.xml", b"<a>" * 200_000 + b"deepword" + b"</a>" * 200_000)
+    out["deep.odt"] = os.path.join(folder, "deep.odt")
+    # An entity bomb (expat refuses it)
+    put("laughs.docx.xml", b"")
+    with zipfile.ZipFile(os.path.join(folder, "laughs.docx"), "w") as z:
+        ents = "".join(f'<!ENTITY l{i} "' + f"&l{i - 1};" * 10 + '">' for i in range(1, 10))
+        z.writestr("word/document.xml", f'<!DOCTYPE d [<!ENTITY l0 "lol">{ents}]><d><p>&l9;</p></d>')
+    out["laughs.docx"] = os.path.join(folder, "laughs.docx")
+    os.remove(out.pop("laughs.docx.xml"))
+    # A PDF the stand-in pdftotext never finishes (its name says 'hang'): the deadline marks it
+    _pdf(os.path.join(folder, "hang-report.pdf"), "This never ends")
+    out["hang-report.pdf"] = os.path.join(folder, "hang-report.pdf")
+    return out
+
+
 if __name__ == "__main__":
     import sys
     print(make(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 2000))

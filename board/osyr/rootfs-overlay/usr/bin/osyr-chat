@@ -1405,8 +1405,9 @@ def is_read_only(args):
     words = [a for a in args if not a.startswith("-")]
     if words[:2] == ["files", "undo"] or words[:3] in (["files", "archive", "extract"], ["files", "archive", "create"]):
         return False
-    # The index of the documents: its status only reads; pausing, resuming, rebuilding, forgetting and a run are asked
-    if words[:2] == ["files", "index"] and words[2:] not in ([], ["status"]):
+    # The index of the documents: its status and folders only read; pausing, resuming, rebuilding, forgetting,
+    # adding or removing a folder and a run are asked
+    if words[:2] == ["files", "index"] and words[2:] not in ([], ["status"], ["folders"]):
         return False
     if [a for a in args if a != "--json"][:1] == ["call"]:
         return call_action(args)[0] in CALL_NO_QUESTION

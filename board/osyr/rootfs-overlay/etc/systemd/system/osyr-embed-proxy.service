@@ -6,7 +6,9 @@ After=osyr-embed.service
 [Service]
 # After 5 min without connections the proxy exits; the server (StopWhenUnneeded)
 # stops with it and frees its memory (~150 MB). Next time, the socket starts it.
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=5min 127.0.0.1:8087
+# It forwards only to the server's unix socket, in a folder only that service can write: a program that took
+# a port first could not stand in for the server
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=5min /run/osyr-embed/embed.sock
 DynamicUser=yes
 PrivateTmp=yes
 PrivateDevices=yes

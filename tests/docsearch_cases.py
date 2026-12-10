@@ -28,7 +28,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zipfile
+import resource
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,11 +47,14 @@ for k in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "OSYR_CHAT_REMOTE", "OSYR_DOCSEARC
     os.environ.pop(k, None)
 # pdftotext (poppler, in the image): where the computer running the tests has none, a stand-in that
 # reads the text of the corpus's own simple PDFs ("(...) Tj")
-if not shutil.which("pdftotext"):
+# (always the stand-in, also where pdftotext exists: a file whose name says 'hang' makes it never finish)
+if True:
     fake = os.path.join(WORK, "bin")
     os.makedirs(fake)
     with open(os.path.join(fake, "pdftotext"), "w") as f:
-        f.write("#!/usr/bin/env python3\nimport re, sys\nraw = open(sys.argv[-2], 'rb').read().decode('latin-1')\n"
+        f.write("#!/usr/bin/env python3\nimport re, sys, time\n"
+                "if 'hang' in sys.argv[-2]:\n    time.sleep(3600)\n"
+                "raw = open(sys.argv[-2], 'rb').read().decode('latin-1')\n"
                 "if not raw.startswith('%PDF'): sys.exit(1)\n"
                 "print('\\n'.join(m.replace('\\\\(', '(').replace('\\\\)', ')') for m in "
                 "re.findall(r'\\(((?:\\\\.|[^\\\\)])*)\\) Tj', raw)))\n")
@@ -192,10 +197,22 @@ def extraction_cases():
           and not any(docsearch.secret_name(n) for n in ("factura.pdf", "poliza.pdf", "notes.md")))
     check("terms", docsearch.query_terms("la factura de la luz de octubre") == ["factura", "luz", "octubre"],
           docsearch.query_terms("la factura de la luz de octubre"))
-    check("time-hint", docsearch.time_hint(["verano", "2026"]) == ({6, 7, 8}, 2026) and
-          docsearch.time_hint(["octobre"]) == ({10}, None) and docsearch.time_hint(["outubro"]) == ({10}, None))
-    check("about", docsearch.about(docsearch.query_terms("the insurance PDF they sent me in summer")) == "insurance",
-          docsearch.about(docsearch.query_terms("the insurance PDF they sent me in summer")))
+    th = docsearch.time_hint
+    check("time-hint", th("el seguro de verano 2026")[:2] == ({6, 7, 8}, 2026) and th("facture d'octobre")[:2] ==
+          ({10}, None) and th("a fatura de outubro")[:2] == ({10}, None), (th("el seguro de verano 2026"),))
+    q = "the insurance PDF they sent me in summer"
+    check("about", docsearch.about(docsearch.query_terms(q), th(q)[2]) == "insurance",
+          docsearch.about(docsearch.query_terms(q), th(q)[2]))
+    # Real words that are also months or seasons stay words (the review's cases): no date, and in the search
+    for q, word in (("estate planning documents", "estate"), ("facturas de Marco", "marco"),
+                    ("the fall of rome essay", "fall"), ("letter about my son", "son"),
+                    ("il mandato del sindaco", "mandato")):
+        months, _, used = th(q)
+        check(f"word-not-time {word}", not months and word in docsearch.query_terms(q) and
+              word in docsearch.about(docsearch.query_terms(q), used) and
+              word in docsearch.fts_query([w for w in docsearch.words_of(q)[1]]), (months, docsearch.query_terms(q)))
+    check("time-in-context", th("the bill from last fall")[0] == {9, 10, 11} and th("in estate 2025")[:2] ==
+          ({6, 7, 8}, 2025) and th("de marco")[0] == {3}, (th("the bill from last fall"), th("de marco")))
 
 
 def index_cases(corpus):
@@ -400,12 +417,284 @@ def chat_cases():
     ro = chat.is_read_only
     check("chat-search-free", ro(["files", "search", "factura", "luz", "--json"]))
     check("chat-status-free", ro(["files", "index"]) and ro(["files", "index", "status", "--json"]))
-    for w in ("pause", "resume", "rebuild", "forget", "run"):
+    check("chat-folders-free", ro(["files", "index", "folders", "--json"]))
+    for w in ("pause", "resume", "rebuild", "forget", "run", "add", "remove"):
         check(f"chat-index-{w}-asks", not ro(["files", "index", w, "--json"]))
     check("chat-rebuild-no-always", chat.always_key(["files", "index", "rebuild"]) == "" and
           chat.always_key(["files", "index", "forget"]) == "" and chat.always_key(["files", "index", "pause"]) != "")
     line = chat.TOOLS[0]["function"]["description"]
     check("chat-line", "files search <what it says>" in line and "files index [pause|resume|rebuild|forget]" in line)
+
+
+def hostile_cases():
+    """Files made to hurt the indexer: each read within seconds and little memory, or marked, never retried in a
+    loop, and the rest indexed. (Before the review's fixes: spaces.docx and tags.html hung for minutes in a regular
+    expression, cells.xlsx took 430-520 MB, a PDF that never ended was waited for 120 s and then again every run.)"""
+    folder = os.path.join(HOME, "Documents", "hostile")
+    made = docsearch_corpus.hostile(folder)
+    for name in ("spaces.docx", "tags.html", "cells.xlsx", "deep.odt", "laughs.docx"):
+        t = time.monotonic()
+        try:
+            text, _ = docsearch.extract_isolated(made[name], docsearch.kind_of(name))
+            got = ("ok", len(text))
+        except docsearch.Unreadable as e:
+            got = ("unreadable", str(e))
+        took = time.monotonic() - t
+        check(f"hostile-fast {name}", took < 20, f"{took:.1f} s {got}")
+        if name == "tags.html":
+            check("hostile-html-text", got[0] == "ok" and got[1] > 0, got)
+        if name == "cells.xlsx":
+            check("hostile-cells-capped", got == ("ok", got[1]) and got[1] <= docsearch.TEXT_MAX, got)
+        if name == "laughs.docx":
+            check("hostile-entities-refused", got == ("unreadable", "BAD_XML") or (got[0] == "ok" and got[1] < 1000), got)
+    # The memory of reading the big sheet, in a process of its own (the extraction's real peak)
+    code = ("import sys, resource; sys.path.insert(0, sys.argv[1]); from osyr import docsearch; "
+            "docsearch.extract(sys.argv[2], 'sheet'); print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)")
+    out = subprocess.run([sys.executable, "-I", "-c", code, LIB, made["cells.xlsx"]], capture_output=True, text=True)
+    peak = int(out.stdout.strip() or 0) // 1024
+    check("hostile-cells-memory", out.returncode == 0 and 0 < peak < 120, f"{peak} MB {out.stderr[-200:]}")
+    # In a run: the hanging PDF hits the deadline and is marked; the rest is indexed; the next run does not try it
+    old = docsearch.EXTRACT_WALL
+    docsearch.EXTRACT_WALL = 3
+    try:
+        t = time.monotonic()
+        r = run()
+        took = time.monotonic() - t
+        check("hostile-run", r.ok and r.data["error"] >= 1 and r.data["skipped_why"].get("timeout") == 1 and took < 60,
+              (took, r.data))
+        db = docsearch.connect()
+        st = dict(db.execute("SELECT path, status FROM files WHERE path LIKE ?", (folder + "/%",)).fetchall())
+        db.close()
+        check("hostile-others-indexed", st.get(made["spaces.docx"]) == "ok" and st.get(made["tags.html"]) == "ok"
+              and st.get(made["hang-report.pdf"]) == "error", st)
+        r = run()
+        check("hostile-not-retried", r.data["new"] == 0 and r.data["changed"] == 0 and r.data["error"] == 0, r.data)
+        # ...until RETRY_DAYS have gone by
+        db = docsearch.connect()
+        db.execute("UPDATE files SET indexed = indexed - ? WHERE status = 'error'", (docsearch.RETRY_DAYS * 86400 + 60,))
+        db.commit()
+        db.close()
+        r = run()
+        check("hostile-retried-later", r.data["skipped_why"].get("timeout") == 1 and r.data["changed"] == r.data["error"],
+              r.data)
+        # A pause while a file is being read: obeyed within seconds, the file not marked
+        db = docsearch.connect()
+        db.execute("UPDATE files SET indexed = 0 WHERE status = 'error'")
+        db.commit()
+        db.close()
+        docsearch.EXTRACT_WALL = 600
+        threading.Timer(1.5, lambda: docsearch.pause(Args())).start()
+        t = time.monotonic()
+        r = run()
+        took = time.monotonic() - t
+        check("pause-within-seconds", r.data["stopped"] == "paused" and took < 6 and r.data["changed"] == 0,
+              (took, r.data))
+        docsearch.resume(Args())
+    finally:
+        docsearch.EXTRACT_WALL = old
+    import shutil as sh
+    sh.rmtree(folder)
+    run()
+
+
+def privacy_cases():
+    """Only folders strictly inside the home, links resolved: never the home, never above it."""
+    real = os.path.realpath(HOME)
+    cfg = os.path.join(HOME, ".config", "user-dirs.dirs")
+    os.makedirs(os.path.dirname(cfg), exist_ok=True)
+    with open(cfg, "w") as f:
+        f.write('XDG_DESKTOP_DIR="$HOME/"\nXDG_DOCUMENTS_DIR="$HOME/.."\nXDG_DOWNLOAD_DIR="/etc"\n')
+    rts = docsearch.roots()
+    check("xdg-home-refused", real not in rts and os.path.dirname(real) not in rts and "/etc" not in rts and
+          all(p.startswith(real + "/") for p in rts), rts)
+    os.remove(cfg)
+    link = os.path.join(HOME, "Desktop")
+    moved = os.path.join(HOME, "Desktop.real")
+    os.rename(link, moved)
+    for target in ("/", HOME):
+        os.symlink(target, link)
+        check(f"link-refused {target}", all(p.startswith(real + "/") and p != real for p in docsearch.roots()) and
+              docsearch.folder_refused(link) == "NOT_INSIDE_HOME", docsearch.roots())
+        os.remove(link)
+    os.rename(moved, link)
+    for bad in ("~", "/", "/etc", "~/..", "~/.ssh", "~/.local/share/osyr"):
+        r = docsearch.add_folder(Args(folder=bad))
+        check(f"add-refused {bad}", not r.ok and r.code == "INDEX_FOLDER_REFUSED", r.code)
+    proj = os.path.join(HOME, "Projects")
+    os.makedirs(proj, exist_ok=True)
+    with open(os.path.join(proj, "plan.txt"), "w") as f:
+        f.write("Plan del proyecto Quetzalcoatl para el jardin.")
+    docsearch.kick = lambda: False
+    r = docsearch.add_folder(Args(folder="~/Projects"))
+    check("add-folder", r.ok and "~/Projects" in r.data["folders"], (r.code, r.data))
+    run()
+    check("added-indexed", paths(search("Quetzalcoatl"))[:1] == ["~/Projects/plan.txt"])
+    r = docsearch.folders(Args())
+    check("folders-list", "~/Projects" in r.data["folders"])
+    r = docsearch.remove_folder(Args(folder="~/Projects"))
+    check("remove-folder", r.ok and "~/Projects" not in r.data["folders"])
+    check("removed-not-shown", "~/Projects/plan.txt" not in paths(search("Quetzalcoatl")))
+    r = docsearch.remove_folder(Args(folder="~/Notes"))
+    check("remove-default", r.ok and "~/Notes" not in r.data["folders"])
+    r = run()
+    check("removed-purged", r.data["removed"] >= 2, r.data)
+    docsearch.add_folder(Args(folder="~/Notes"))
+    run()
+
+
+def stale_cases(corpus):
+    """What left the allowed places goes, even when a run stops early, and is never shown by a search."""
+    t = corpus["targets"]
+    docs = os.path.join(HOME, "Documents")
+    a = os.path.join(docs, "carta-tia.txt")
+    b = os.path.join(docs, "receta-tia.txt")
+    c = os.path.join(docs, "viaje-tia.txt")
+    for p, text in ((a, "Carta de la tía Wilhelmina sobre la herencia."), (b, "Receta de la tía Wilhelmina."),
+                    (c, "Viaje de la tía Wilhelmina a Oporto.")):
+        with open(p, "w") as f:
+            f.write(text)
+    run()
+    check("stale-before", len(paths(search("Wilhelmina"))) == 3, paths(search("Wilhelmina")))
+    os.rename(a, os.path.join(docs, "passwords-tia.txt"))        # a secret name now
+    os.makedirs(os.path.join(docs, ".privado"), exist_ok=True)
+    os.rename(b, os.path.join(docs, ".privado", "receta-tia.txt"))  # under a hidden folder
+    os.remove(c)
+    # A search alone drops them (and takes them out of the index)
+    r = search("Wilhelmina")
+    check("stale-search-drops", paths(r) == [], paths(r))
+    db = docsearch.connect()
+    n = db.execute("SELECT COUNT(*) FROM files WHERE path LIKE '%tia%'").fetchone()[0]
+    db.close()
+    check("stale-search-purges", n == 0, n)
+    # And a run that stops at once still removes them
+    for p, text in ((a, "Otra carta de Wilhelmina."), (c, "Otro viaje de Wilhelmina.")):
+        with open(p, "w") as f:
+            f.write(text)
+    run()
+    os.rename(a, os.path.join(docs, "contraseñas-tia.txt"))
+    os.remove(c)
+    with open(os.path.join(docs, "nuevo-tia.txt"), "w") as f:
+        f.write("Nada que ver.")
+    real, calls = docsearch.busy_reason, [0]
+
+    def soon(background, started):
+        calls[0] += 1
+        return "load" if calls[0] > 1 else None
+    docsearch.busy_reason, old_check = soon, docsearch.CHECK_EVERY
+    docsearch.CHECK_EVERY = 0
+    try:
+        r = run()
+    finally:
+        docsearch.busy_reason, docsearch.CHECK_EVERY = real, old_check
+    db = docsearch.connect()
+    left = [p for (p,) in db.execute("SELECT path FROM files WHERE path LIKE '%tia%'")]
+    db.close()
+    check("stale-partial-run", r.data["stopped"] == "load" and r.data["removed"] >= 2 and
+          not any("contrase" in p or p == c for p in left), (r.data, left))
+    run()
+
+
+def move_title_cases():
+    """A renamed file is found by its new name, no longer by its old one."""
+    docs = os.path.join(HOME, "Documents")
+    old = os.path.join(docs, "factura-zarzamora.txt")
+    with open(old, "w") as f:
+        f.write("Total 92,40 kWh")
+    run()
+    check("title-before", paths(docsearch.search(Args(words=["zarzamora"])))[:1] == ["~/Documents/factura-zarzamora.txt"])
+    new = os.path.join(docs, "seguro-frambuesa.txt")
+    os.rename(old, new)
+    r = run()
+    check("title-moved", r.data["moved"] == 1, r.data)
+    check("title-new-found", paths(search("frambuesa"))[:1] == ["~/Documents/seguro-frambuesa.txt"])
+    check("title-old-gone", paths(search("zarzamora")) == [], paths(search("zarzamora")))
+    db = docsearch.connect()
+    title = db.execute("SELECT title FROM files WHERE path = ?", (new,)).fetchone()[0]
+    db.close()
+    check("title-row", title == "seguro frambuesa", title)
+
+
+def consent_cases():
+    os.environ["OSYR_CHAT_REMOTE"] = "Claude"
+    try:
+        f = files.find(Args(words=["potencia", "contratada"], inside="~", content=True))
+        check("consent-says-passages", f.code == "CONFIRM_REQUIRED" and "passages" in f.hint and "Claude" in f.hint, f.hint)
+        f = files.find(Args(words=["potencia", "contratada"], inside="~", content=True, confirm=f.confirm))
+        check("consent-then-index", f.ok and f.data.get("by_index") and f.data["files"][0].get("snippet"), f.data)
+    finally:
+        os.environ.pop("OSYR_CHAT_REMOTE")
+
+
+class Slots(http.server.BaseHTTPRequestHandler):
+    busy = False
+
+    def do_GET(self):
+        out = json.dumps([{"id": 0, "is_processing": Slots.busy}]).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+def busy_cases():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slots)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    old = docsearch.AGENT_SLOTS
+    docsearch.AGENT_SLOTS = f"http://127.0.0.1:{srv.server_address[1]}/slots"
+    from osyr import power, idle
+    real_ac, real_busy = power.on_ac, idle.busy
+    power.on_ac, idle.busy = (lambda: True), (lambda: None)
+    chat_log = os.path.join(trace.state_dir(), "chat.log")
+    try:
+        if os.path.exists(chat_log):
+            os.utime(chat_log, (0, 0))
+        check("idle-not-busy", docsearch.busy_reason(True, time.monotonic()) is None,
+              docsearch.busy_reason(True, time.monotonic()))
+        Slots.busy = True
+        check("model-busy", docsearch.busy_reason(True, time.monotonic()) == "model")
+        check("model-busy-hand-run", docsearch.busy_reason(False, time.monotonic()) is None)
+        Slots.busy = False
+        os.makedirs(os.path.dirname(chat_log), exist_ok=True)
+        with open(chat_log, "a") as f:
+            f.write("{}\n")
+        check("chat-busy", docsearch.busy_reason(True, time.monotonic()) == "chat")
+        os.utime(chat_log, (0, 0))
+    finally:
+        docsearch.AGENT_SLOTS = old
+        power.on_ac, idle.busy = real_ac, real_busy
+        srv.shutdown()
+
+
+def notice_cases():
+    from osyr import notify, power
+    sent = []
+    real_send, real_ac = notify.send, power.on_ac
+    notify.send = lambda *a, **k: sent.append(a) or True
+    power.on_ac = lambda: True
+    real_busy = docsearch.busy_reason
+    docsearch.busy_reason = lambda background, started: docsearch.paused() and "paused" or None
+    try:
+        c = docsearch.read_conf()
+        c.pop("noticed", None)
+        docsearch.write_conf(c)
+        run(background=True)
+        run(background=True)
+        check("first-notice-once", len(sent) == 1 and "pause" in sent[0][1], sent)
+    finally:
+        notify.send, power.on_ac, docsearch.busy_reason = real_send, real_ac, real_busy
+
+
+def unit_cases():
+    """The embedding server listens on a unix socket only its service can create; the proxy goes nowhere else."""
+    unit = open(os.path.join(OVERLAY, "etc", "systemd", "system", "osyr-embed-proxy.service")).read()
+    check("proxy-to-socket", "systemd-socket-proxyd --exit-idle-time=5min /run/osyr-embed/embed.sock" in unit)
+    srv = open(os.path.join(OVERLAY, "etc", "systemd", "system", "osyr-embed.service")).read()
+    check("server-runtime-dir", "RuntimeDirectory=osyr-embed" in srv and "--unix-socket /run/osyr-embed/embed.sock" in srv)
+    launcher = open(os.path.join(OVERLAY, "usr", "bin", "osyr-llama")).read()
+    check("server-on-socket", '--host "${EMBED_SOCKET:-/run/osyr-embed/embed.sock}"' in launcher and "8087" not in launcher)
 
 
 def main():
@@ -421,6 +710,14 @@ def main():
     pause_cases()
     no_embedder_cases()
     cli_cases(corpus)
+    hostile_cases()
+    privacy_cases()
+    stale_cases(corpus)
+    move_title_cases()
+    consent_cases()
+    busy_cases()
+    notice_cases()
+    unit_cases()
     forget_cases()
     chat_cases()
     server.shutdown()

@@ -144,8 +144,9 @@ def find(args):
     if provider and args.content and terms:
         token = hashlib.sha256("\0".join(["files-find", provider, root] + terms).encode()).hexdigest()[:12]
         if getattr(args, "confirm", None) != token:
-            question = (f"Look inside the text files of {short(root)} for: {' '.join(terms)}. "
-                        f"The names of the files that hold these words go to {provider}.")
+            question = (f"Look inside the text files and documents of {short(root)} for: {' '.join(terms)}. "
+                        f"The names of the files that hold these words, and the passages of your documents "
+                        f"that match them, go to {provider}.")
             return Result(False, "CONFIRM_REQUIRED", {"in": short(root)}, question, confirm=token, text=question)
     hits, partial = search(args.content)
     dirs = folders(root, terms) if terms else []
