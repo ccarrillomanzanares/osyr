@@ -2328,3 +2328,14 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
 - **Bench:** `notes-list-items-<es|en>` (twelve wordings: "note cucumbers, chicken and meat" in a new note; the note
   must hold one item per thing, each on its own line: new state check `note items a|b, c, d`), and measure-only in
   fr, ca, de, it and pt.
+
+## Private calls, milestone 1 (10 Dec 2026) — branch `calls`, not merged
+
+Call anyone by a link, no account or phone number; plan and status in `docs/CALLS-PLAN.md` (sections 7.1, 7.2).
+Built and tested: the crypto core (`callcrypto.js` + Python reference, X-Wing = X25519 + ML-KEM-768, check code,
+AES-256-GCM voice frames; `tests/callcrypto_cases.py`), the call server (`scripts/call-server.py`, RAM only;
+`tests/call_server_cases.py`), and the guest page (`usr/share/osyr/call/`, 7 languages). `tests/call_page/run.js`
+calls browser to browser through the real server: same 4 emoji, voice both ways, nothing secret on the server.
+WPE cannot seal frames (stub transform), so OSYR's own side will be a small libdatachannel helper
+(`osyr-call-rtc`, ~3 MB). Next (milestone 2): that helper and `osyr call private`, ringing, TURN, the install on
+ccmai.org (owner's decision), the Android hand-off.

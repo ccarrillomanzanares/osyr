@@ -275,6 +275,18 @@
    }
   },
   {
+   "g": "🦁",
+   "n": {
+    "es": "león",
+    "en": "lion",
+    "fr": "lion",
+    "ca": "lleó",
+    "de": "Löwe",
+    "it": "leone",
+    "pt": "leão"
+   }
+  },
+  {
    "g": "🐴",
    "n": {
     "es": "caballo",
@@ -287,15 +299,15 @@
    }
   },
   {
-   "g": "🐮",
+   "g": "🦄",
    "n": {
-    "es": "vaca",
-    "en": "cow",
-    "fr": "vache",
-    "ca": "vaca",
-    "de": "Kuh",
-    "it": "mucca",
-    "pt": "vaca"
+    "es": "unicornio",
+    "en": "unicorn",
+    "fr": "licorne",
+    "ca": "unicorn",
+    "de": "Einhorn",
+    "it": "unicorno",
+    "pt": "unicórnio"
    }
   },
   {
@@ -311,15 +323,15 @@
    }
   },
   {
-   "g": "🐭",
+   "g": "🐘",
    "n": {
-    "es": "ratón",
-    "en": "mouse",
-    "fr": "souris",
-    "ca": "ratolí",
-    "de": "Maus",
-    "it": "topo",
-    "pt": "rato"
+    "es": "elefante",
+    "en": "elephant",
+    "fr": "éléphant",
+    "ca": "elefant",
+    "de": "Elefant",
+    "it": "elefante",
+    "pt": "elefante"
    }
   },
   {
@@ -335,18 +347,6 @@
    }
   },
   {
-   "g": "🐻",
-   "n": {
-    "es": "oso",
-    "en": "bear",
-    "fr": "ours",
-    "ca": "ós",
-    "de": "Bär",
-    "it": "orso",
-    "pt": "urso"
-   }
-  },
-  {
    "g": "🐼",
    "n": {
     "es": "panda",
@@ -359,51 +359,15 @@
    }
   },
   {
-   "g": "🦁",
+   "g": "🐓",
    "n": {
-    "es": "león",
-    "en": "lion",
-    "fr": "lion",
-    "ca": "lleó",
-    "de": "Löwe",
-    "it": "leone",
-    "pt": "leão"
-   }
-  },
-  {
-   "g": "🐸",
-   "n": {
-    "es": "rana",
-    "en": "frog",
-    "fr": "grenouille",
-    "ca": "granota",
-    "de": "Frosch",
-    "it": "rana",
-    "pt": "sapo"
-   }
-  },
-  {
-   "g": "🐵",
-   "n": {
-    "es": "mono",
-    "en": "monkey",
-    "fr": "singe",
-    "ca": "mico",
-    "de": "Affe",
-    "it": "scimmia",
-    "pt": "macaco"
-   }
-  },
-  {
-   "g": "🐔",
-   "n": {
-    "es": "gallina",
-    "en": "hen",
-    "fr": "poule",
-    "ca": "gallina",
-    "de": "Huhn",
-    "it": "gallina",
-    "pt": "galinha"
+    "es": "gallo",
+    "en": "rooster",
+    "fr": "coq",
+    "ca": "gall",
+    "de": "Hahn",
+    "it": "gallo",
+    "pt": "galo"
    }
   },
   {
@@ -419,18 +383,6 @@
    }
   },
   {
-   "g": "🐦",
-   "n": {
-    "es": "pájaro",
-    "en": "bird",
-    "fr": "oiseau",
-    "ca": "ocell",
-    "de": "Vogel",
-    "it": "uccello",
-    "pt": "pássaro"
-   }
-  },
-  {
    "g": "🐢",
    "n": {
     "es": "tortuga",
@@ -440,18 +392,6 @@
     "de": "Schildkröte",
     "it": "tartaruga",
     "pt": "tartaruga"
-   }
-  },
-  {
-   "g": "🐍",
-   "n": {
-    "es": "serpiente",
-    "en": "snake",
-    "fr": "serpent",
-    "ca": "serp",
-    "de": "Schlange",
-    "it": "serpente",
-    "pt": "cobra"
    }
   },
   {
@@ -479,18 +419,6 @@
    }
   },
   {
-   "g": "🐝",
-   "n": {
-    "es": "abeja",
-    "en": "bee",
-    "fr": "abeille",
-    "ca": "abella",
-    "de": "Biene",
-    "it": "ape",
-    "pt": "abelha"
-   }
-  },
-  {
    "g": "🦋",
    "n": {
     "es": "mariposa",
@@ -503,39 +431,15 @@
    }
   },
   {
-   "g": "🐌",
+   "g": "🌷",
    "n": {
-    "es": "caracol",
-    "en": "snail",
-    "fr": "escargot",
-    "ca": "cargol",
-    "de": "Schnecke",
-    "it": "lumaca",
-    "pt": "caracol"
-   }
-  },
-  {
-   "g": "🐘",
-   "n": {
-    "es": "elefante",
-    "en": "elephant",
-    "fr": "éléphant",
-    "ca": "elefant",
-    "de": "Elefant",
-    "it": "elefante",
-    "pt": "elefante"
-   }
-  },
-  {
-   "g": "🐫",
-   "n": {
-    "es": "camello",
-    "en": "camel",
-    "fr": "chameau",
-    "ca": "camell",
-    "de": "Kamel",
-    "it": "cammello",
-    "pt": "camelo"
+    "es": "tulipán",
+    "en": "tulip",
+    "fr": "tulipe",
+    "ca": "tulipa",
+    "de": "Tulpe",
+    "it": "tulipano",
+    "pt": "tulipa"
    }
   },
   {
@@ -563,30 +467,6 @@
    }
   },
   {
-   "g": "🌻",
-   "n": {
-    "es": "girasol",
-    "en": "sunflower",
-    "fr": "tournesol",
-    "ca": "gira-sol",
-    "de": "Sonnenblume",
-    "it": "girasole",
-    "pt": "girassol"
-   }
-  },
-  {
-   "g": "🌹",
-   "n": {
-    "es": "rosa",
-    "en": "rose",
-    "fr": "rose",
-    "ca": "rosa",
-    "de": "Rose",
-    "it": "rosa",
-    "pt": "rosa"
-   }
-  },
-  {
    "g": "🍄",
    "n": {
     "es": "seta",
@@ -596,6 +476,54 @@
     "de": "Pilz",
     "it": "fungo",
     "pt": "cogumelo"
+   }
+  },
+  {
+   "g": "🌍",
+   "n": {
+    "es": "mundo",
+    "en": "globe",
+    "fr": "Terre",
+    "ca": "món",
+    "de": "Erde",
+    "it": "mondo",
+    "pt": "mundo"
+   }
+  },
+  {
+   "g": "🌙",
+   "n": {
+    "es": "luna",
+    "en": "moon",
+    "fr": "lune",
+    "ca": "lluna",
+    "de": "Mond",
+    "it": "luna",
+    "pt": "lua"
+   }
+  },
+  {
+   "g": "🔥",
+   "n": {
+    "es": "fuego",
+    "en": "fire",
+    "fr": "feu",
+    "ca": "foc",
+    "de": "Feuer",
+    "it": "fuoco",
+    "pt": "fogo"
+   }
+  },
+  {
+   "g": "🌈",
+   "n": {
+    "es": "arcoíris",
+    "en": "rainbow",
+    "fr": "arc-en-ciel",
+    "ca": "arc de Sant Martí",
+    "de": "Regenbogen",
+    "it": "arcobaleno",
+    "pt": "arco-íris"
    }
   },
   {
@@ -647,18 +575,6 @@
    }
   },
   {
-   "g": "🍋",
-   "n": {
-    "es": "limón",
-    "en": "lemon",
-    "fr": "citron",
-    "ca": "llimona",
-    "de": "Zitrone",
-    "it": "limone",
-    "pt": "limão"
-   }
-  },
-  {
    "g": "🍒",
    "n": {
     "es": "cerezas",
@@ -668,6 +584,18 @@
     "de": "Kirschen",
     "it": "ciliegie",
     "pt": "cerejas"
+   }
+  },
+  {
+   "g": "🍋",
+   "n": {
+    "es": "limón",
+    "en": "lemon",
+    "fr": "citron",
+    "ca": "llimona",
+    "de": "Zitrone",
+    "it": "limone",
+    "pt": "limão"
    }
   },
   {
@@ -695,30 +623,6 @@
    }
   },
   {
-   "g": "🍞",
-   "n": {
-    "es": "pan",
-    "en": "bread",
-    "fr": "pain",
-    "ca": "pa",
-    "de": "Brot",
-    "it": "pane",
-    "pt": "pão"
-   }
-  },
-  {
-   "g": "🧀",
-   "n": {
-    "es": "queso",
-    "en": "cheese",
-    "fr": "fromage",
-    "ca": "formatge",
-    "de": "Käse",
-    "it": "formaggio",
-    "pt": "queijo"
-   }
-  },
-  {
    "g": "🍕",
    "n": {
     "es": "pizza",
@@ -731,27 +635,15 @@
    }
   },
   {
-   "g": "🍪",
+   "g": "🍔",
    "n": {
-    "es": "galleta",
-    "en": "cookie",
-    "fr": "biscuit",
-    "ca": "galeta",
-    "de": "Keks",
-    "it": "biscotto",
-    "pt": "bolacha"
-   }
-  },
-  {
-   "g": "☕",
-   "n": {
-    "es": "café",
-    "en": "coffee",
-    "fr": "café",
-    "ca": "cafè",
-    "de": "Kaffee",
-    "it": "caffè",
-    "pt": "café"
+    "es": "hamburguesa",
+    "en": "burger",
+    "fr": "hamburger",
+    "ca": "hamburguesa",
+    "de": "Burger",
+    "it": "hamburger",
+    "pt": "hambúrguer"
    }
   },
   {
@@ -767,15 +659,51 @@
    }
   },
   {
-   "g": "⚽",
+   "g": "🍪",
    "n": {
-    "es": "balón",
-    "en": "ball",
-    "fr": "ballon de foot",
-    "ca": "pilota",
-    "de": "Ball",
-    "it": "pallone",
-    "pt": "bola"
+    "es": "galleta",
+    "en": "cookie",
+    "fr": "biscuit",
+    "ca": "galeta",
+    "de": "Keks",
+    "it": "biscotto",
+    "pt": "bolacha"
+   }
+  },
+  {
+   "g": "🍩",
+   "n": {
+    "es": "dónut",
+    "en": "doughnut",
+    "fr": "donut",
+    "ca": "dònut",
+    "de": "Donut",
+    "it": "ciambella",
+    "pt": "donut"
+   }
+  },
+  {
+   "g": "🧀",
+   "n": {
+    "es": "queso",
+    "en": "cheese",
+    "fr": "fromage",
+    "ca": "formatge",
+    "de": "Käse",
+    "it": "formaggio",
+    "pt": "queijo"
+   }
+  },
+  {
+   "g": "🏀",
+   "n": {
+    "es": "baloncesto",
+    "en": "basketball",
+    "fr": "basket",
+    "ca": "bàsquet",
+    "de": "Basketball",
+    "it": "pallacanestro",
+    "pt": "basquete"
    }
   },
   {
@@ -803,195 +731,27 @@
    }
   },
   {
-   "g": "🚗",
+   "g": "🥁",
    "n": {
-    "es": "coche",
-    "en": "car",
-    "fr": "voiture",
-    "ca": "cotxe",
-    "de": "Auto",
-    "it": "auto",
-    "pt": "carro"
+    "es": "tambor",
+    "en": "drum",
+    "fr": "tambour",
+    "ca": "tambor",
+    "de": "Trommel",
+    "it": "tamburo",
+    "pt": "tambor"
    }
   },
   {
-   "g": "🚲",
+   "g": "🎈",
    "n": {
-    "es": "bicicleta",
-    "en": "bicycle",
-    "fr": "vélo",
-    "ca": "bicicleta",
-    "de": "Fahrrad",
-    "it": "bicicletta",
-    "pt": "bicicleta"
-   }
-  },
-  {
-   "g": "✈",
-   "n": {
-    "es": "avión",
-    "en": "plane",
-    "fr": "avion",
-    "ca": "avió",
-    "de": "Flugzeug",
-    "it": "aereo",
-    "pt": "avião"
-   }
-  },
-  {
-   "g": "🚀",
-   "n": {
-    "es": "cohete",
-    "en": "rocket",
-    "fr": "fusée",
-    "ca": "coet",
-    "de": "Rakete",
-    "it": "razzo",
-    "pt": "foguetão"
-   }
-  },
-  {
-   "g": "⛵",
-   "n": {
-    "es": "velero",
-    "en": "sailboat",
-    "fr": "voilier",
-    "ca": "veler",
-    "de": "Segelboot",
-    "it": "barca a vela",
-    "pt": "veleiro"
-   }
-  },
-  {
-   "g": "🏠",
-   "n": {
-    "es": "casa",
-    "en": "house",
-    "fr": "maison",
-    "ca": "casa",
-    "de": "Haus",
-    "it": "casa",
-    "pt": "casa"
-   }
-  },
-  {
-   "g": "⛰",
-   "n": {
-    "es": "montaña",
-    "en": "mountain",
-    "fr": "montagne",
-    "ca": "muntanya",
-    "de": "Berg",
-    "it": "montagna",
-    "pt": "montanha"
-   }
-  },
-  {
-   "g": "☀",
-   "n": {
-    "es": "sol",
-    "en": "sun",
-    "fr": "soleil",
-    "ca": "sol",
-    "de": "Sonne",
-    "it": "sole",
-    "pt": "sol"
-   }
-  },
-  {
-   "g": "🌙",
-   "n": {
-    "es": "luna",
-    "en": "moon",
-    "fr": "lune",
-    "ca": "lluna",
-    "de": "Mond",
-    "it": "luna",
-    "pt": "lua"
-   }
-  },
-  {
-   "g": "⭐",
-   "n": {
-    "es": "estrella",
-    "en": "star",
-    "fr": "étoile",
-    "ca": "estrella",
-    "de": "Stern",
-    "it": "stella",
-    "pt": "estrela"
-   }
-  },
-  {
-   "g": "☁",
-   "n": {
-    "es": "nube",
-    "en": "cloud",
-    "fr": "nuage",
-    "ca": "núvol",
-    "de": "Wolke",
-    "it": "nuvola",
-    "pt": "nuvem"
-   }
-  },
-  {
-   "g": "❄",
-   "n": {
-    "es": "copo de nieve",
-    "en": "snowflake",
-    "fr": "flocon de neige",
-    "ca": "floc de neu",
-    "de": "Schneeflocke",
-    "it": "fiocco di neve",
-    "pt": "floco de neve"
-   }
-  },
-  {
-   "g": "🔥",
-   "n": {
-    "es": "fuego",
-    "en": "fire",
-    "fr": "feu",
-    "ca": "foc",
-    "de": "Feuer",
-    "it": "fuoco",
-    "pt": "fogo"
-   }
-  },
-  {
-   "g": "🔑",
-   "n": {
-    "es": "llave",
-    "en": "key",
-    "fr": "clé",
-    "ca": "clau",
-    "de": "Schlüssel",
-    "it": "chiave",
-    "pt": "chave"
-   }
-  },
-  {
-   "g": "🔔",
-   "n": {
-    "es": "campana",
-    "en": "bell",
-    "fr": "cloche",
-    "ca": "campana",
-    "de": "Glocke",
-    "it": "campana",
-    "pt": "sino"
-   }
-  },
-  {
-   "g": "⚓",
-   "n": {
-    "es": "ancla",
-    "en": "anchor",
-    "fr": "ancre",
-    "ca": "àncora",
-    "de": "Anker",
-    "it": "ancora",
-    "pt": "âncora"
+    "es": "globo",
+    "en": "balloon",
+    "fr": "baudruche",
+    "ca": "globus",
+    "de": "Luftballon",
+    "it": "palloncino",
+    "pt": "balão"
    }
   },
   {
@@ -1007,15 +767,255 @@
    }
   },
   {
-   "g": "🎈",
+   "g": "🔑",
    "n": {
-    "es": "globo",
-    "en": "balloon",
-    "fr": "baudruche",
-    "ca": "globus",
-    "de": "Luftballon",
-    "it": "palloncino",
-    "pt": "balão"
+    "es": "llave",
+    "en": "key",
+    "fr": "clé",
+    "ca": "clau",
+    "de": "Schlüssel",
+    "it": "chiave",
+    "pt": "chave"
+   }
+  },
+  {
+   "g": "🔨",
+   "n": {
+    "es": "martillo",
+    "en": "hammer",
+    "fr": "marteau",
+    "ca": "martell",
+    "de": "Hammer",
+    "it": "martello",
+    "pt": "martelo"
+   }
+  },
+  {
+   "g": "💡",
+   "n": {
+    "es": "bombilla",
+    "en": "light bulb",
+    "fr": "ampoule",
+    "ca": "bombeta",
+    "de": "Glühbirne",
+    "it": "lampadina",
+    "pt": "lâmpada"
+   }
+  },
+  {
+   "g": "📚",
+   "n": {
+    "es": "libros",
+    "en": "books",
+    "fr": "livres",
+    "ca": "llibres",
+    "de": "Bücher",
+    "it": "libri",
+    "pt": "livros"
+   }
+  },
+  {
+   "g": "🔔",
+   "n": {
+    "es": "campana",
+    "en": "bell",
+    "fr": "cloche",
+    "ca": "campana",
+    "de": "Glocke",
+    "it": "campana",
+    "pt": "sino"
+   }
+  },
+  {
+   "g": "🚲",
+   "n": {
+    "es": "bicicleta",
+    "en": "bicycle",
+    "fr": "vélo",
+    "ca": "bicicleta",
+    "de": "Fahrrad",
+    "it": "bicicletta",
+    "pt": "bicicleta"
+   }
+  },
+  {
+   "g": "🚗",
+   "n": {
+    "es": "coche",
+    "en": "car",
+    "fr": "voiture",
+    "ca": "cotxe",
+    "de": "Auto",
+    "it": "auto",
+    "pt": "carro"
+   }
+  },
+  {
+   "g": "🚀",
+   "n": {
+    "es": "cohete",
+    "en": "rocket",
+    "fr": "fusée",
+    "ca": "coet",
+    "de": "Rakete",
+    "it": "razzo",
+    "pt": "foguetão"
+   }
+  },
+  {
+   "g": "🚂",
+   "n": {
+    "es": "tren",
+    "en": "train",
+    "fr": "train",
+    "ca": "tren",
+    "de": "Zug",
+    "it": "treno",
+    "pt": "comboio"
+   }
+  },
+  {
+   "g": "🚁",
+   "n": {
+    "es": "helicóptero",
+    "en": "helicopter",
+    "fr": "hélicoptère",
+    "ca": "helicòpter",
+    "de": "Hubschrauber",
+    "it": "elicottero",
+    "pt": "helicóptero"
+   }
+  },
+  {
+   "g": "🏠",
+   "n": {
+    "es": "casa",
+    "en": "house",
+    "fr": "maison",
+    "ca": "casa",
+    "de": "Haus",
+    "it": "casa",
+    "pt": "casa"
+   }
+  },
+  {
+   "g": "👑",
+   "n": {
+    "es": "corona",
+    "en": "crown",
+    "fr": "couronne",
+    "ca": "corona",
+    "de": "Krone",
+    "it": "corona",
+    "pt": "coroa"
+   }
+  },
+  {
+   "g": "💎",
+   "n": {
+    "es": "diamante",
+    "en": "diamond",
+    "fr": "diamant",
+    "ca": "diamant",
+    "de": "Diamant",
+    "it": "diamante",
+    "pt": "diamante"
+   }
+  },
+  {
+   "g": "🎩",
+   "n": {
+    "es": "chistera",
+    "en": "top hat",
+    "fr": "haut-de-forme",
+    "ca": "barret de copa",
+    "de": "Zylinder",
+    "it": "cilindro",
+    "pt": "cartola"
+   }
+  },
+  {
+   "g": "👓",
+   "n": {
+    "es": "gafas",
+    "en": "glasses",
+    "fr": "lunettes",
+    "ca": "ulleres",
+    "de": "Brille",
+    "it": "occhiali",
+    "pt": "óculos"
+   }
+  },
+  {
+   "g": "🧦",
+   "n": {
+    "es": "calcetines",
+    "en": "socks",
+    "fr": "chaussettes",
+    "ca": "mitjons",
+    "de": "Socken",
+    "it": "calzini",
+    "pt": "meias"
+   }
+  },
+  {
+   "g": "🌂",
+   "n": {
+    "es": "paraguas",
+    "en": "umbrella",
+    "fr": "parapluie",
+    "ca": "paraigua",
+    "de": "Regenschirm",
+    "it": "ombrello",
+    "pt": "guarda-chuva"
+   }
+  },
+  {
+   "g": "🐝",
+   "n": {
+    "es": "abeja",
+    "en": "bee",
+    "fr": "abeille",
+    "ca": "abella",
+    "de": "Biene",
+    "it": "ape",
+    "pt": "abelha"
+   }
+  },
+  {
+   "g": "🦀",
+   "n": {
+    "es": "cangrejo",
+    "en": "crab",
+    "fr": "crabe",
+    "ca": "cranc",
+    "de": "Krabbe",
+    "it": "granchio",
+    "pt": "caranguejo"
+   }
+  },
+  {
+   "g": "🐸",
+   "n": {
+    "es": "rana",
+    "en": "frog",
+    "fr": "grenouille",
+    "ca": "granota",
+    "de": "Frosch",
+    "it": "rana",
+    "pt": "sapo"
+   }
+  },
+  {
+   "g": "🦉",
+   "n": {
+    "es": "búho",
+    "en": "owl",
+    "fr": "hibou",
+    "ca": "mussol",
+    "de": "Eule",
+    "it": "gufo",
+    "pt": "coruja"
    }
   }
  ]

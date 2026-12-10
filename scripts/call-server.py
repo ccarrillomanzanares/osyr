@@ -572,7 +572,7 @@ def main(argv=None):
     app = App(pow_bits=args.pow_bits, max_ttl=args.max_ttl)
     srv = make_server(app, args.port)
     threading.Thread(target=upkeep_loop, args=(app,), daemon=True).start()
-    print(f"call-server on 127.0.0.1:{args.port}, RAM only", flush=True)
+    print(f"call-server on 127.0.0.1:{srv.server_address[1]}, RAM only", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -1,7 +1,8 @@
 # Private calls — plan (10 Dec 2026)
 
-Status: **design; P1 (crypto core) built** on branch `calls-p1` (section 7.1). Branch `calls`. Owner's request of 10 Dec 2026: call anyone with no
-phone number and no account. Decisions the owner still has to take are in section 9; until then the
+Status: **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
+(P1-P4 merged; section 7.2). Not installed on ccmai.org, nothing in OSYR yet (milestone 2). Owner's request of 10 Dec 2026:
+call anyone with no phone number and no account. Decisions the owner still has to take are in section 9; until then the
 recommendations (marked **rec.**) are what the pieces assume.
 
 ## 1. Goals
@@ -339,13 +340,35 @@ PIDs and check ports are free first.
   files): both implementations must give the same bytes. `tests/callcrypto_cases.py` runs Python and the JS
   in headless Chromium (no node on the VPS).
 
+### 7.2 Integration and milestone 1 (10 Dec 2026)
+
+- The page (P3) now runs on P1's real API: `call.js`, `transform-worker.js` are ES modules importing
+  `callcrypto.js` (`Caller`/`Guest`, `receive(msg)`, `sealSignal`/`openSignalJSON`, `FrameSealer`/`FrameOpener`);
+  P3's stub is gone. Blob framing inside `room.send` (the page's, base64): `0x01 || JSON` for the handshake
+  messages, `0x02 || u32 n || box` for sealed signalling. All sends go through one queue, so sealed counters
+  arrive in order.
+- `i18n.json` "emoji" is P1's `SAS_EMOJI` (order and English names are normative), with names in the 7 languages,
+  distinct within each language; the page test checks it against `callcrypto.js`.
+- **P4's guard**: the mic track starts disabled (silent frames still flow) and is enabled only when the worker has
+  sealed 5 frames and seen the other side's frames arrive; if not within 3 s of `connected`, the call stops with
+  "this browser cannot make a private call". Tested with a pass-through transform standing in for WebKit's stub.
+- `call-server.py` (P2) unchanged except that it prints the real port (`--port 0` for tests). P2's mailbox ops
+  (`box.*`) differ from the plan's table (owner key for `box.wait`); fine for now, P5 follows P2's docstring.
+- `tests/call_page/run.js` (headless Chromium, fake microphones) runs the REAL server on a free port behind a
+  logging proxy: same 4 emoji, tone heard both ways (`totalAudioEnergy`), frames sealed and opened with none
+  dropped, the server never sees the link secret, psk or media keys and reads only commit/hello/reveal/confirm
+  (no SDP, fingerprint, candidate or address), the room is ended at hang-up and forgotten 11 s later; a second
+  guest and a wrong link secret are refused; a broken frame key gives silence + warning; the stub transform stops
+  the call; `createEncodedStreams` path; no transform API → refused before contacting the server; 7 languages.
+  Firefox and WebKit not run here (only Chromium is installed for Playwright on the VPS).
+
 ## 8. First milestone (one day)
 
 **Deliverable: browser-to-browser post-quantum-encrypted voice through a call server, with the check code, and
 the spike's answer on OSYR's own window.**
 
 1. P1, P2, P3 and P4 start together (four agents).
-2. By the end of the day: two headless browsers (Chromium and Firefox) on the VPS, with fake microphones, call each
+2. **Done (10 Dec 2026, Chromium only; section 7.2).** Two headless browsers on the VPS, with fake microphones, call each
    other through `call-server.py` running **locally** (127.0.0.1, no VPS config touched); the test shows the
    same 4 emoji on both, the tone arrives, a wrong key gives silence, the server holds nothing 10 s after the end.
 3. The same page opened from a phone through the owner's laptop or a tunnel, once the owner says yes to P8
@@ -353,7 +376,10 @@ the spike's answer on OSYR's own window.**
 4. P4 answered (section 4.3.1): WPE does not do `RTCRtpScriptTransform` (stub in its GStreamer backend), so the
    desktop uses option B (libdatachannel helper); MILESTONE-0.md says so when the work starts.
 
-Milestone 2: OSYR integration (P5, P6), ringing between OSYR devices, Android (P9), TURN (P7). Milestone 3: video
+Milestone 2: OSYR integration (P5, P6) with the `osyr-call-rtc` helper (section 4.3.1; new Buildroot packages
+`libdatachannel` and `osyr-call-rtc`, frames sealed with OpenSSL and checked against `tests/call_vectors.json`),
+ringing between OSYR devices (§5.5), Android hand-off (P9), TURN (P7, D1), install on ccmai.org (P8, D11),
+Firefox/Safari runs of the page test. Milestone 3: video
 (VP8/Opus, same frame encryption; needs libvpx or openh264 in the image: licence check first, no x264).
 
 ## 9. Decisions for the owner (recommendation first)
