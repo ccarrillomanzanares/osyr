@@ -314,15 +314,16 @@ def image():
     check("Super+O runs osyr-web-prompt", "bindsym $mod+o exec osyr-web-prompt" in sway)
     check("Super+O opens the Falken browser, not the old osyr web", "osyr browser open" in prompt
           and "osyr web" not in prompt.replace("osyr web.", ""), prompt)
-    check("Super+O keeps the launcher's look and a notice on failure", '-N 000000 -n 00ff66 -S 00ff66 -s 000000' in prompt
-          and "notify.send" in prompt)
+    check("Super+O keeps the launcher's look (osyr-menu) and a notice on failure", "/usr/lib/osyr/osyr-menu" in prompt
+          and "exec /usr/lib/osyr/osyr-menu --run" in sway and "notify.send" in prompt)
     with tempfile.TemporaryDirectory() as t:  # the prompt, run with a wmenu that answers and an osyr that notes what it got
         for name, body in (("wmenu", 'cat >/dev/null; printf "%s" "$FAKE_TYPED"\n'),
                            ("osyr", 'printf "%s\\n" "$@" >>"$FAKE_ARGS"\n[ -z "$FAKE_FAIL" ]\n')):
             with open(os.path.join(t, name), "w") as f:
                 f.write("#!/bin/sh\n" + body)
             os.chmod(os.path.join(t, name), 0o755)
-        env = dict(os.environ, PATH=t + ":" + os.environ["PATH"], FAKE_ARGS=os.path.join(t, "args"))
+        env = dict(os.environ, PATH=t + ":" + os.environ["PATH"], FAKE_ARGS=os.path.join(t, "args"),
+                   OSYR_MENU=os.path.join(t, "wmenu"))
         for typed in ("train times to Valencia", "--version flag git", "--new-tab", ""):
             subprocess.run(["sh", prompt_path], env=dict(env, FAKE_TYPED=typed), capture_output=True, timeout=30)
         got = open(os.path.join(t, "args")).read().split("\n") if os.path.exists(os.path.join(t, "args")) else []

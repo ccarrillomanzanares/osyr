@@ -1,0 +1,32 @@
+id = "look-classic-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (docs/LOOK-PLAN.md). Go back to OSYR's old green look: osyr ui theme classic.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+es = [
+  "Vuelve al aspecto antiguo, el verde.",
+  "pon el tema clásico",
+  "Quiero otra vez las letras verdes sobre negro.",
+  "Echo de menos el estilo WarGames, vuelve a ponerlo.",
+  "tema clásico por favor",
+  "Deja la pantalla como estaba antes, en verde.",
+  "¿Puedes recuperar el look de terminal verde de siempre?",
+  "Activa el tema clásico.",
+  "No me gusta el aspecto nuevo, vuelve al de antes.",
+  "el verde de antes",
+  "Pon el estilo retro verde fósforo.",
+  "Quiero la barra abajo y todo en verde como antes.",
+]
+
+[expect]
+state = [
+  "theme classic",
+]
+trajectory = [
+  "not called look",
+]

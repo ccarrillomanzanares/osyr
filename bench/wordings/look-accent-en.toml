@@ -1,0 +1,32 @@
+id = "look-accent-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (docs/LOOK-PLAN.md). Make the accent colour green: osyr ui accent green.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+en = [
+  "Set the accent colour to green.",
+  "green accent",
+  "I want the highlights in green instead of blue.",
+  "Change the colour of the details to green.",
+  "I don't like the blue, make it green",
+  "Can you make the desktop's main colour green?",
+  "green highlight colour",
+  "Mark the active window in green.",
+  "Switch the accent to green, please.",
+  "I prefer green as the accent colour.",
+  "make the borders and buttons green",
+  "Use green as the highlight colour.",
+]
+
+[expect]
+state = [
+  "accent green",
+]
+trajectory = [
+  "not called look",
+]

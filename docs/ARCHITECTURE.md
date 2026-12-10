@@ -335,7 +335,7 @@ The three pieces are kept from the previous project, but local by default, with 
 
 **Vision.** Qwen3.5-4B is already multimodal, so `look()` works without a network: it takes a screenshot, scales the image down to a low token budget and asks the model itself. For documents or dense screens, `look()` uses the server model if available. Agent priority: first `osyr ... --json` or the browser DOM, vision only when there is no other source.
 
-**WarGames interface.** The identity is kept: silent boot with a banner, phosphor terminal (green, amber, white, cyan), typewriter effect with a tick and movie quotes. Minimal desktop with sway (reads the i3 configuration) and the foot terminal; the theme is applied with `osyr ui theme`. The agent console is the main screen, and graphical applications open in other workspaces.
+**WarGames interface.** The identity is kept: silent boot with a banner, phosphor terminal (green, amber, white, cyan), typewriter effect with a tick and movie quotes. Minimal desktop with sway (reads the i3 configuration) and the foot terminal; the theme is applied with `osyr ui theme` (since 10 Dec 2026: dark by default, light, high contrast, and classic, the green phosphor; an accent colour with `osyr ui accent`; [LOOK-PLAN.md](LOOK-PLAN.md)). The agent console is the main screen, and graphical applications open in other workspaces.
 
 ## Model and training
 

@@ -1610,6 +1610,31 @@ def a11y_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def look_state(run, line):
+    """The look (~/.config/osyr/theme.conf, as osyr ui theme and osyr ui accent write it; docs/LOOK-PLAN.md):
+      theme dark|light|classic|contrast   contrast is the accessibility's high contrast (a11y.json) over any look;
+                                          the others also need it off
+      accent <name>                       the accent colour
+    A missing file is the default look: dark, blue."""
+    entry = run.home("~/.config/osyr/theme.conf")
+    vals = {"THEME": "dark", "ACCENT": "blue"}
+    for l in (entry or {}).get("text", "").splitlines():
+        k, _, v = l.strip().partition("=")
+        if k in vals and re.fullmatch(r"[a-z]+", v):
+            vals[k] = v
+    a11y = run.home("~/.config/osyr/a11y.json")
+    try:
+        contrast = json.loads((a11y or {}).get("text", "") or "{}").get("contrast") is True
+    except (ValueError, AttributeError):
+        contrast = False
+    w = line.split()
+    if len(w) == 2 and w[0] == "theme" and w[1] in ("dark", "light", "classic", "contrast"):
+        return contrast if w[1] == "contrast" else (not contrast and vals["THEME"] == w[1])
+    if len(w) == 2 and w[0] == "accent":
+        return vals["ACCENT"] == w[1]
+    raise BadAssertion(f"state: {line}")
+
+
 def archive_state(run, line):
     """archive <glob> has <words> | count <n>: an archive under the home folder (zip or tar, as photographed:
     whole, in base64), by a glob of its path ('~/Documents/*.zip'); with several, any one that holds.
@@ -1867,6 +1892,8 @@ def state(run, line):
         return any(state(run, part.strip()) for part in line[len("either"):].split("|") if part.strip())
     if w[0] == "a11y":
         return a11y_state(run, line)
+    if w[0] in ("theme", "accent"):
+        return look_state(run, line)
     if w[0] in ("idle", "keyboard", "clock") or (w[0] == "lid" and len(w) == 3):
         return settings_state(run, line)
     if w[0] == "archive":

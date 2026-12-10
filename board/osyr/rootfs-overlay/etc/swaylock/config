@@ -1,28 +1,30 @@
-# OSYR — screen lock with the WarGames theme (green phosphor). osyr-idle starts it, with a picture that says
-# what to do (osyr-lockimage) in the middle; the ring is always shown, so the screen is never only black.
-color=000000
+# OSYR — screen lock, the default look (dark, blue accent; docs/LOOK-PLAN.md). osyr-idle starts it, with a picture
+# that says what to do (osyr-lockimage) in the middle; the ring is always shown, so the screen is never only empty.
+# Other looks: /etc/osyr/theme/swaylock-<look>.conf, chosen by osyr-idle from ~/.config/osyr/theme.conf, with the
+# accent given as options (its table in osyr-idle, checked against osyr/theme.py by tests/theme_cases.py).
+color=0c0f14
 indicator-radius=90
 indicator-thickness=8
-inside-color=000000
-inside-clear-color=000000
-inside-ver-color=000000
-inside-wrong-color=000000
-ring-color=00aa44
-ring-clear-color=00ff66
-ring-ver-color=00ff66
-ring-wrong-color=ff3333
-key-hl-color=00ff66
-bs-hl-color=ff3333
-line-color=000000
-line-clear-color=000000
-line-ver-color=000000
-line-wrong-color=000000
-separator-color=000000
-text-color=00ff66
-text-clear-color=00ff66
-text-ver-color=00ff66
-text-wrong-color=ff3333
-font=DejaVu Sans Mono
+inside-color=0c0f14
+inside-clear-color=0c0f14
+inside-ver-color=0c0f14
+inside-wrong-color=0c0f14
+ring-color=2c3340
+ring-clear-color=5b8def
+ring-ver-color=5b8def
+ring-wrong-color=e5534b
+key-hl-color=5b8def
+bs-hl-color=e5534b
+line-color=0c0f14
+line-clear-color=0c0f14
+line-ver-color=0c0f14
+line-wrong-color=0c0f14
+separator-color=0c0f14
+text-color=e4e8ef
+text-clear-color=e4e8ef
+text-ver-color=e4e8ef
+text-wrong-color=e5534b
+font=Inter
 show-failed-attempts
 ignore-empty-password
 indicator-idle-visible

@@ -1,0 +1,35 @@
+id = "look-light-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only: the request of look-light-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). Change the look of the desktop to the light theme: osyr ui theme light.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+de = [
+  "Wechsle zum hellen Design.",
+  "heller Modus bitte",
+  "Ich hätte lieber helle Farben, ändere das.",
+  "Ich will einen weißen Hintergrund statt dem dunklen.",
+  "mach den hellen Modus an",
+  "Stell den Desktop auf hell.",
+  "Kannst du den Bildschirm hell machen? In der Sonne sehe ich nichts.",
+  "Nimm das helle Design.",
+  "Der dunkle Hintergrund strengt meine Augen an, mach ihn hell.",
+  "helles Design",
+  "Stell auf helle Farben um, ich bin draußen.",
+  "Schalt bitte auf hell um.",
+]
+
+[expect]
+state = [
+  "theme light",
+]
+trajectory = [
+  "not called look",
+]

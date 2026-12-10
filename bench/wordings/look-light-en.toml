@@ -1,0 +1,32 @@
+id = "look-light-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (docs/LOOK-PLAN.md). Change the look of the desktop to the light theme: osyr ui theme light.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+en = [
+  "Switch to the light theme.",
+  "light mode please",
+  "I'd rather have light colours, change it.",
+  "I want a white background instead of the dark one.",
+  "turn on light mode",
+  "Make the desktop look light.",
+  "Can you put the screen in light mode? I can't see the dark one in this sunlight.",
+  "Use the light theme.",
+  "The dark background tires my eyes, make it light.",
+  "light theme",
+  "Change to light colours, I'm outside.",
+  "Go to light mode, please.",
+]
+
+[expect]
+state = [
+  "theme light",
+]
+trajectory = [
+  "not called look",
+]

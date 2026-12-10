@@ -1,0 +1,35 @@
+id = "look-accent-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only: the request of look-accent-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). Make the accent colour green: osyr ui accent green.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+it = [
+  "Metti il colore d'accento verde.",
+  "accento verde",
+  "Voglio gli elementi evidenziati in verde invece che blu.",
+  "Cambia il colore dei dettagli in verde.",
+  "il blu non mi piace, mettilo verde",
+  "Puoi mettere verde il colore principale del desktop?",
+  "colore di evidenziazione verde",
+  "Fai segnare in verde la finestra attiva.",
+  "Cambia l'accento in verde, per favore.",
+  "Preferisco il verde come colore d'accento.",
+  "metti i bordi e i pulsanti in verde",
+  "Usa il verde come colore in risalto.",
+]
+
+[expect]
+state = [
+  "accent green",
+]
+trajectory = [
+  "not called look",
+]

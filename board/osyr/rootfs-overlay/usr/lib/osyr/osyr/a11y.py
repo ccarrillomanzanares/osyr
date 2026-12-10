@@ -235,8 +235,11 @@ bar osyr {
 """
 
 
-def bar_font(font):
-    return max(BAR_FONT, round(BAR_FONT * font / DEFAULTS["font"]))
+def bar_font(font, base=None):
+    """The bar's and titles' size for a terminal font size: the look's own size (theme.BAR_SIZE) scaled alike."""
+    from . import theme
+    size = theme.BAR_SIZE.get(base or theme.load()["theme"], BAR_FONT)
+    return max(size, round(size * font / DEFAULTS["font"]))
 
 
 def sway_text(st):
@@ -245,8 +248,10 @@ def sway_text(st):
     if st["contrast"]:
         parts.append(CONTRAST_SWAY)
     if st["font"] != DEFAULTS["font"]:
-        size = bar_font(int(st["font"]))
-        parts.append(f"font pango:{FOOT_FONT} {size}\nbar osyr font pango:{FOOT_FONT} {size}\n")
+        from . import theme
+        base = theme.load()["theme"]
+        size, family = bar_font(int(st["font"]), base), theme.ui_font(base)
+        parts.append(f"font pango:{family} {size}\nbar osyr font pango:{family} {size}\n")
     if not parts:
         return ""
     return "# OSYR — accessibility (written by 'osyr a11y'; changed by it, not by hand)\n" + "".join(parts)
@@ -275,8 +280,13 @@ def write_sway(st):
 
 
 def foot_overrides(st=None):
+    """foot's -o options: the look's palette and padding (osyr ui theme), then high contrast and the font size."""
     st = st or load()
-    out = []
+    try:
+        from . import theme
+        out = theme.foot_overrides()
+    except Exception:  # noqa: BLE001 (the look never costs the person their terminal)
+        out = []
     if st["contrast"]:
         out += ["-o", "initial-color-theme=light"]
     if st["font"] != DEFAULTS["font"]:
@@ -714,8 +724,14 @@ def contrast(args):
     write_sway(st)
     applied = apply_look(st, True, True)
     if applied:
-        foot_theme(st["contrast"])
+        n = foot_theme(st["contrast"])
         mako_mode(st["contrast"])
+        if n and not st["contrast"]:
+            # back to the palette each terminal started with: the look chosen since (osyr ui theme) on top of it
+            from . import theme
+            time.sleep(0.3)
+            look = theme.load()
+            theme.recolour_terminals(look["theme"], look["accent"])
     r = Result(True, "OK", {"contrast": st["contrast"], "applied": applied},
                text=f"High contrast {'on' if st['contrast'] else 'off'}." + ("" if applied else " (from the next login)"))
     r.trace = f"contrast={'on' if st['contrast'] else 'off'} applied={str(applied).lower()}"
@@ -752,8 +768,10 @@ def font(args):
 def apply(args):
     """At every start and reload of sway (exec_always): the settings back in place. Never reloads sway
     unless its file was out of date (then once: the reload runs this again, and finds it in date)."""
-    st = load()
-    if write_sway(st) and in_session():
+    from . import theme
+    st, look = load(), theme.load()
+    changed = theme.write_sway(look)    # (the look's file too: osyr ui theme; one reload for both)
+    if write_sway(st) | changed and in_session():
         display.swaymsg("reload")
         return Result(True, "OK", {"reloaded": True}, text="Reloaded.")
     if not in_session():
@@ -762,8 +780,10 @@ def apply(args):
     if st["contrast"]:  # (terminals start in high contrast through osyr-term: none is signalled here)
         display.swaymsg("[all]", "border", "pixel", "3")
     mako_mode(st["contrast"])
+    theme.mako_mode(look["theme"])
     r = Result(True, "OK", {"applied": True}, text=described(st))
-    r.trace = f"zoom={st['zoom']:g} contrast={'on' if st['contrast'] else 'off'} font={st['font']}"
+    r.trace = (f"zoom={st['zoom']:g} contrast={'on' if st['contrast'] else 'off'} font={st['font']} "
+               f"theme={look['theme']} accent={look['accent']}")
     return r
 
 

@@ -1,5 +1,8 @@
 #!/usr/bin/python3 -I
-"""OSYR — swaybar status line: the camera and the microphone when in use, model, how full the chat's context is, network, battery, temperature, free RAM and time.
+"""OSYR — swaybar status line: the camera and the microphone when in use, the assistant, how full the chat's context is, network, volume, battery, temperature, free RAM and time.
+
+In the dark and light looks (osyr ui theme) it speaks swaybar's JSON protocol, in the system's language, and shows
+the context, the CPU and the memory only when they need attention; in the classic look, the one line of before.
 
 A single long-running process (it does not start an interpreter every 5 s). The
 network comes from osyr.net, the same code as 'osyr net status'. OSYR_SYSFS
@@ -19,7 +22,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-status")
-from osyr import ai as aiconf, audio, camera, net, notify, security, talk, thermal, ui, voice  # noqa: E402
+from osyr import ai as aiconf, audio, camera, net, notify, security, talk, theme, thermal, ui, voice  # noqa: E402
 from osyr.call import store as calls  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -55,32 +58,46 @@ def remote_label(p):
     return f"{name} {model[:24]}"
 
 
-def ai():
+def ai_state():
+    """('remote', label, answering) | ('ready'|'loading'|'off', '', True)."""
     p = aiconf.provider()
     if not p["local"]:  # make it visible that conversations leave the computer
-        return f"AI REMOTE {remote_label(p)}" + ("" if remote_up(p) else " DOWN")
+        return "remote", remote_label(p), remote_up(p)
     try:
         with urllib.request.urlopen(LLAMA, timeout=1) as r:
             if r.status == 200:
-                return "AI ONLINE"
+                return "ready", "", True
     except OSError:
         pass
     rc = subprocess.run(["systemctl", "-q", "is-active", "osyr-llama.service"]).returncode
-    return "AI LOADING" if rc == 0 else "AI OFFLINE"
+    return ("loading" if rc == 0 else "off"), "", True
 
 
-def network():
+def ai(state=None):
+    kind, label, up = state or ai_state()
+    if kind == "remote":
+        return f"AI REMOTE {label}" + ("" if up else " DOWN")
+    return {"ready": "AI ONLINE", "loading": "AI LOADING", "off": "AI OFFLINE"}[kind]
+
+
+def network_state():
+    """('wifi', ssid) | ('eth', '') | ('off', '') | ('?', '')."""
     try:
         ifaces = net.status(check_internet=False).data.get("interfaces", [])
     except Exception:
-        return "NET ?"
+        return "?", ""
     for i in ifaces:  # connected wifi first, then wired with an address
         if i["type"] == "wifi" and i.get("ssid") and i["ipv4"]:
-            return f'WIFI {i["ssid"]}'
+            return "wifi", i["ssid"]
     for i in ifaces:
         if i["type"] == "ethernet" and i["ipv4"]:
-            return "ETH"
-    return "NET OFF"
+            return "eth", ""
+    return "off", ""
+
+
+def network(state=None):
+    kind, ssid = state or network_state()
+    return {"wifi": f"WIFI {ssid}", "eth": "ETH", "off": "NET OFF"}.get(kind, "NET ?")
 
 
 ALERTED = {}  # battery -> last threshold notified (10, 5, 3)
@@ -151,7 +168,8 @@ def time_left(bat, st):
     return f" {int(hours)}:{int(hours * 60) % 60:02d}"
 
 
-def battery():
+def battery_state():
+    """[(capacity text, status, time left text)] of each battery; the low battery warnings on the way."""
     out = []
     for bat in sorted(glob.glob(os.path.join(SYSFS, "class", "power_supply", "BAT*"))):
         try:
@@ -159,20 +177,30 @@ def battery():
             st = open(os.path.join(bat, "status")).read().strip()
         except OSError:
             continue
-        mark = {"Charging": "+", "Full": ""}.get(st, "")
         try:
             battery_alert(bat, int(cap), st)
         except ValueError:
             pass
-        out.append(f"BAT {cap}%{mark}{time_left(bat, st)}")
-    return " ".join(out)
+        out.append((cap, st, time_left(bat, st)))
+    return out
 
 
-def sound():
+def battery(state=None):
+    state = battery_state() if state is None else state
+    return " ".join(f"BAT {cap}%{ {'Charging': '+', 'Full': ''}.get(st, '')}{left}" for cap, st, left in state)
+
+
+def volume():
+    """(percent, muted) or None."""
     try:
         v = audio.get_volume(audio.SINK)
     except Exception:
-        return ""
+        return None
+    return v
+
+
+def sound(v=False):
+    v = volume() if v is False else v
     if v is None:
         return ""
     return "VOL MUTE" if v[1] else f"VOL {v[0]}%"
@@ -265,12 +293,12 @@ def cpu_use(path="/proc/stat"):
     return "" if USE["percent"] is None else f"{USE['percent']}%"
 
 
-def cpu_heat():
-    """CPU 23% 71°C; HOT from 90; THROTTLED if it was throttled in the last 5 s."""
+def heat_state():
+    """(use text, temperature or None, throttled, hot): the CPU since the last redraw; the 'very hot' notice."""
     use = cpu_use()
     t, _, _ = thermal.cpu_temp()
     if t is None:
-        return f"CPU {use}" if use else ""
+        return use, None, False, False
     n = thermal.throttle_count()
     throttled = n is not None and HEAT["throttles"] is not None and n > HEAT["throttles"]
     HEAT["throttles"] = n
@@ -279,7 +307,15 @@ def cpu_heat():
         notify.send(f"CPU very hot: {round(t)}°C", "The AI will run slower. Check that the air vents are not blocked.")
     elif t < thermal.HOT - 5:
         HEAT["alerted"] = False
-    mark = " THROTTLED" if throttled else (" HOT" if t >= thermal.HOT else "")
+    return use, t, throttled, t >= thermal.HOT
+
+
+def cpu_heat(state=None):
+    """CPU 23% 71°C; HOT from 90; THROTTLED if it was throttled in the last 5 s."""
+    use, t, throttled, hot = state or heat_state()
+    if t is None:
+        return f"CPU {use}" if use else ""
+    mark = " THROTTLED" if throttled else (" HOT" if hot else "")
     return f"CPU {use + ' ' if use else ''}{round(t)}°C{mark}"
 
 
@@ -287,28 +323,40 @@ def context_file():
     return os.path.join(voice.runtime_dir(), "osyr", "context.json")
 
 
-def context():
-    """How full the chat's conversation is for the model in use, 'CTX 34%': what the last request
-    took (the prompt and the answer) out of that model's context, as osyr-chat writes it after each
-    answer (context.json). Nothing when no chat is open; the newest open chat when there are several."""
+def context_percent():
+    """How full the chat's conversation is for the model in use, 34: what the last request took (the prompt and
+    the answer) out of that model's context, as osyr-chat writes it after each answer (context.json). None when no
+    chat is open; the newest open chat when there are several."""
     try:
         with open(context_file()) as f:
             c = json.load(f)
         os.kill(int(c["pid"]), 0)  # the chat that wrote it is still open
         used, size = int(c["used"]), int(c["n_ctx"])
     except (OSError, ValueError, KeyError, TypeError):
-        return ""
+        return None
     if size <= 0:
+        return None
+    return min(100, round(100 * used / size))
+
+
+def context(pct=False):
+    """'CTX 34%', ' FULL' from 90."""
+    pct = context_percent() if pct is False else pct
+    if pct is None:
         return ""
-    pct = min(100, round(100 * used / size))
     return f"CTX {pct}%" + (" FULL" if pct >= 90 else "")
 
 
-def mem_free():
+def mem_gb():
     for line in open("/proc/meminfo"):
         if line.startswith("MemAvailable:"):
-            return "RAM {:.1f}G free".format(int(line.split()[1]) / 1048576)
-    return ""
+            return int(line.split()[1]) / 1048576
+    return None
+
+
+def mem_free(gb=False):
+    gb = mem_gb() if gb is False else gb
+    return "" if gb is None else "RAM {:.1f}G free".format(gb)
 
 
 def clock():
@@ -319,10 +367,91 @@ def clock():
 
 
 def line():
+    """The classic bar (osyr ui theme classic): one line of text, as it was until December 2026."""
     CAMERA["text"] = cam()
     parts = [CAMERA["text"], call(), mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(),
              clock()]
     return " | ".join(p for p in parts if p)
+
+
+# --- The bar of the dark and light looks (osyr ui theme; docs/LOOK-PLAN.md) ------------------------------------------
+# swaybar's JSON protocol: one block per piece, in the person's language (osyr/theme.py BAR_WORDS). Quiet: the
+# assistant, the network, the volume, the battery and the time always; the chat's context from 75 %, the CPU only
+# hot or slowed, the memory under 1 GB; the camera, the microphone and calls always first and in red.
+CONTEXT_SHOWN, RAM_LOW_GB = 75, 1.0
+
+
+def esc(text):
+    """Text for pango markup: a network's name is chosen by whoever set up the router."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def block(name, text, colour=None, bold=False, gap=18):
+    b = {"name": name, "full_text": f"<b>{esc(text)}</b>" if bold else esc(text), "markup": "pango",
+         "separator": False, "separator_block_width": gap}
+    if colour:
+        b["color"] = "#" + colour
+    return b
+
+
+def dot(colour):
+    return {"name": "dot", "full_text": "●", "color": "#" + colour, "separator": False, "separator_block_width": 6}
+
+
+def blocks(look, words, s):
+    """The blocks from the pieces' states `s` (a dict: cam, call, mic, ai, ctx, net, vol, bat, heat, ram, clock)."""
+    contrast = look["theme"] == "contrast"
+    base = look["base"] if look["base"] in theme.PALETTES else "dark"
+    p = theme.PALETTES[base]
+    red = None if contrast else p["urgent"]
+    green, amber = ("4cbc78", "d9a520") if base == "dark" else ("1f7a4a", "8a6400")
+    if contrast:                                # (high contrast: the bar's own white; only the dot is yellow)
+        green = amber = None
+    dim = None if contrast else p["dim"]
+    out = []
+    for key in ("cam", "call", "mic"):          # what watches or listens: never quiet
+        if s.get(key):
+            out.append(block(key, s[key], red, bold=True))
+    kind, label, up = s["ai"]
+    if kind == "remote":
+        text = words["remote"].format(name=label) + ("" if up else f" ({words['down']})")
+        colour = (amber or "ffff00") if up else (red or "ff6060")
+    else:
+        text, colour = words[kind], {"ready": green, "loading": amber, "off": red}[kind] or "ff6060"
+    out += [dot("ffff00" if contrast else colour), block("ai", text, dim, gap=22)]
+    if s.get("ctx") is not None and s["ctx"] >= CONTEXT_SHOWN:
+        out.append(block("ctx", words["context"].format(n=s["ctx"]), amber if s["ctx"] < 90 else red))
+    use, t, throttled, hot = s["heat"]
+    if throttled or hot:
+        out.append(block("cpu", words["throttled" if throttled else "hot"] + (f" {round(t)}°C" if t else ""), red))
+    if s.get("ram") is not None and s["ram"] < RAM_LOW_GB:
+        out.append(block("ram", "RAM " + words["lowram"].format(n=f"{s['ram']:.1f}"), amber))
+    kind, ssid = s["net"]
+    out.append(block("net", {"wifi": f"Wi-Fi {ssid}", "eth": words["wired"], "off": words["nonet"]}.get(kind, "?"),
+                     None if kind in ("wifi", "eth") else dim))
+    v = s.get("vol")
+    if v is not None:
+        out.append(block("vol", f"Vol {words['muted']}" if v[1] else f"Vol {v[0]}%", dim if v[1] else None))
+    for cap, st, left in s.get("bat") or []:
+        extra = f" {words['charging']}" if st == "Charging" else (left.strip() and f" · {left.strip()}")
+        low = cap.isdecimal() and int(cap) <= 10 and st == "Discharging"
+        out.append(block("bat", f"Bat {cap}%{extra}", red if low else None))
+    out.append(block("clock", s["clock"], bold=True, gap=0))
+    return out
+
+
+def states():
+    CAMERA["text"] = cam()
+    return {"cam": CAMERA["text"], "call": call(), "mic": mic(), "ai": ai_state(), "ctx": context_percent(),
+            "net": network_state(), "vol": volume(), "bat": battery_state(), "heat": heat_state(), "ram": mem_gb(),
+            "clock": clock()}
+
+
+def look_now():
+    try:
+        return theme.effective()
+    except Exception:  # noqa: BLE001 (the bar is never lost to the look)
+        return {"theme": "classic", "base": "classic", "accent": "blue", "contrast": False}
 
 
 def main():
@@ -342,8 +471,16 @@ def main():
             f.write(str(os.getpid()))
     except OSError:
         pass
+    look = look_now()            # (read once: a new look reloads sway, which starts the bar again)
+    words = theme.bar_words()
+    plain = look["base"] == "classic"
+    if not plain:
+        print(json.dumps({"version": 1}) + "\n[", flush=True)
     while True:
-        print(line(), flush=True)
+        if plain:
+            print(line(), flush=True)
+        else:
+            print(json.dumps(blocks(look, words, states()), ensure_ascii=False) + ",", flush=True)
         # (after the line is out: the notice above fullscreen windows, then a waiting photo is told it is shown)
         camera.show("" if CAMERA["text"] == "CAM ?" else CAMERA["text"])
         signal.sigtimedwait({signal.SIGUSR1}, 5)  # five seconds, or at once when a redraw is asked
