@@ -291,7 +291,8 @@ const PREFIX_KEY = '1000009d012a80026801', PREFIX_DELTA = '110000';
     ok(cap.every((c) => c.ext === false && c.pad === false), 'no RTP header extension and no padding on any video packet');
 
     const mine = apiLog().filter((x) => x.req && x.req.room === room);
-    const traffic = mine.map((x) => x.raw + JSON.stringify(x.res)).join('\n');
+    // (sealed blobs are random base64: dropped before the search, or "vp8" turns up by chance; what is in them is sealed)
+    const traffic = mine.map((x) => x.raw + JSON.stringify(x.res)).join('\n').replace(/"(blob|a|box|b)":"[A-Za-z0-9+/=_-]{16,}"/g, '"$1":""');
     ok(!/v=0|m=video|VP8|candidate|page\.video/i.test(traffic), 'the call server saw no SDP, no video line and no video state');
     ok(names.every((n) => !traffic.includes(n)), 'no name reached the call server');
     for (const Q of P) ok(Q.viol.length === 0 && Q.errs.length === 0, 'no CSP violation or page error ' + (Q.viol[0] || Q.errs[0] || ''));
