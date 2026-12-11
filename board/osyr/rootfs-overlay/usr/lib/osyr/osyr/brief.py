@@ -8,8 +8,8 @@ facts instead of calling four applications itself.
     osyr brief status                          whether it is on, and when
 
 Every part is read through its Falken application, in parallel, each with a time limit: agenda.list (today),
-mail.recent (the unread ones of the last days; "important" = from someone in the contacts or someone the user has
-written to, decided here, never by the model), weather.forecast (today, at the home place) and news.brief (the
+mail.unread (the unread ones of the last days; "important" = flagged on the server, or from someone in the
+contacts or written to: Mail's own rule, never the model's), weather.forecast (today, at the home place) and news.brief (the
 first headline of each section, then the second...). A part that is not set up or does not answer is named as
 missing, never invented. Mail subjects and headlines are other people's words: in the chat the result is outside
 content (the turn is tainted); in a routine run they reach the model only as data, with no tool at all.
@@ -30,7 +30,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from . import trace
 from .result import Result, fail
@@ -157,72 +157,19 @@ def agenda_part():
     return {"events": events, "total": int(data.get("total") or len(events))}
 
 
-ADDRESS = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
-
-
-def known_addresses():
-    """The addresses of the people the user knows: the contacts file and whom they have written to (the To and Cc
-    of the copy of Sent). Read here, never asked of the model."""
-    home = os.path.expanduser("~")
-    known = set()
-    try:
-        with open(os.path.join(home, "Contacts", "contacts.vcf"), encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if line.split(":", 1)[0].split(";")[0].upper().split(".")[-1] == "EMAIL":
-                    known.update(a.lower() for a in ADDRESS.findall(line))
-    except OSError:
-        pass
-    sent = os.path.join(home, "Mail", "Sent")
-    files = []
-    for sub in ("cur", "new"):
-        try:
-            d = os.path.join(sent, sub)
-            files += [os.path.join(d, n) for n in os.listdir(d)]
-        except OSError:
-            continue
-    files.sort(key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0, reverse=True)
-    for path in files[:300]:
-        try:
-            with open(path, "rb") as f:
-                head = f.read(16384).split(b"\r\n\r\n", 1)[0].split(b"\n\n", 1)[0].decode("utf-8", "replace")
-        except OSError:
-            continue
-        head = re.sub(r"\r?\n[ \t]+", " ", head)
-        for line in head.splitlines():
-            if line.lower().startswith(("to:", "cc:")):
-                known.update(a.lower() for a in ADDRESS.findall(line))
-    return known
-
-
-def mail_date(text):
-    try:
-        return datetime.strptime(str(text or ""), "%a %d %b %Y %H:%M")
-    except ValueError:
-        return None
-
-
-def mail_part(now=None):
-    ok, code, data = call("mail.recent", {"count": 20})
+def mail_part():
+    """Mail's own reading of the unread mails of the last days (mail.unread): the important ones (flagged on the
+    server, or from someone in the contacts or written to; decided by Mail, never by the model) named, the others
+    counted."""
+    ok, code, data = call("mail.unread", {"days": MAIL_DAYS, "count": MAIL_SHOWN})
     if not ok:
         return {"error": code}
-    now = now or datetime.now()
-    since = now - timedelta(days=MAIL_DAYS)
-    known = known_addresses()
-    unread, important = [], []
-    for m in data.get("mails") or []:
-        if not m.get("unread"):
-            continue
-        d = mail_date(m.get("date"))
-        if d is not None and d < since:
-            continue
-        unread.append(m)
-        sender = str(m.get("from") or "")
-        addr = (ADDRESS.findall(sender) or [""])[-1].lower()
-        if addr and addr in known:
-            name = re.sub(r"\s*<[^>]*>\s*$", "", sender).strip() or addr
-            important.append({"n": m.get("n"), "from": cut(name, 50), "subject": cut(m.get("subject"), 90)})
-    return {"unread": len(unread), "important": important[:MAIL_SHOWN],
-            "others": len(unread) - min(len(important), MAIL_SHOWN)}
+    important = []
+    for m in data.get("important") or []:
+        name = re.sub(r"\s*<[^>]*>\s*$", "", str(m.get("from") or "")).strip() or str(m.get("from") or "")
+        important.append({"n": m.get("n"), "from": cut(name, 50), "subject": cut(m.get("subject"), 90),
+                          "why": m.get("why")})
+    return {"unread": int(data.get("unread") or 0), "important": important, "others": int(data.get("others") or 0)}
 
 
 def weather_part():

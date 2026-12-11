@@ -16,9 +16,10 @@ JSON) and decides by code what is important; the model only tells it.
 - `osyr brief [--skip agenda,mail,weather,news] [--aloud]`: the brief now. Every part through its Falken application,
   as the chat runs them (the host, no window), each in a thread, `OSYR_BRIEF_LIMIT` (25 s) for all:
   - **agenda**: `agenda.list` today, at most 8, time and title (and place);
-  - **mail**: `mail.recent` (20): the unread mails of the last 3 days; **important** = the sender's address is in the
-    contacts file or in the To/Cc of the copy of Sent (someone the person has written to). At most 5 named (sender's
-    name, subject, and its `n` for `mail.open`); the others only counted. Read and old mails are left out;
+  - **mail**: `mail.unread` (Falken 18cb747, not listed to the model): the unread mails of the Inbox of the last 3
+    days; **important** = flagged on the server, or from someone in the contacts or someone the person has written
+    to (Mail's own known-people rule, the one its sending uses). At most 5 named, flagged first (sender's name,
+    subject, why, and its `n` for `mail.open`); the others only counted. Read and old mails are left out;
   - **weather**: `weather.forecast` today at the home place: sky, min, max, rain;
   - **news**: `news.brief`: the first story of each section, then the second, up to 5 (title, source, `n`).
   A part that fails or is not set up goes under `missing` with its code (`NO_HOME`, `NO_SOURCES`, `NO_ACCOUNT`,
@@ -67,9 +68,15 @@ a sender, a subject or a headline.
 
 ## Decisions
 
-Implementer's: important = contact or written-to (no flags: the Falken mail app does not expose them; a
-`mail.unread` capability in Falken would let it use the server's flags and the mail app's own known-people rule,
-proposed for the Falken repository); the last 3 days; one daily brief; spoken by default like routines.
+Implementer's: important = flagged, a contact or someone written to, decided by Mail (`mail.unread`, added to Falken
+for this on 11 Dec 2026 together with the flagged mark in the Maildir copy; not listed, so the chat's prompt does not
+grow); the last 3 days; one daily brief; spoken by default like routines.
+
+Bench overlap (11 Dec 2026): four wordings of `weather-morning-<es|en>` said only "morning briefing" / "parte de la
+mañana", which since the brief could mean either (and the brief already carries the weather). That family is
+training data in the pilot splits, so they were reworded to name the news ("news briefing", "parte de noticias");
+accepting `brief` there would have trained the model that "add the weather to my briefing" is answered by reading a
+brief, which changes nothing.
 
 ## Not verified
 
