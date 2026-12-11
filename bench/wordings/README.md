@@ -577,3 +577,12 @@ whose whole 95 % interval is under −2 points is named).
   the model runs the real `osyr sys power` and says the charge. Made after v0.55.0 testing, where the tool description
   said "sys power: battery" and the model ran that text as the command (`battery-none-*` is the same request on a
   computer without a battery).
+
+- **Backups** (11 Dec 2026, docs/BACKUP-PLAN.md): five requests, `backup-<request>-<lang>.toml`, Spanish and English
+  for training, French, Catalan, German, Italian and Portuguese measure-only: a backup on the Seagate disk with a USB
+  stick also plugged in (`now`), the dentist note brought back after it was deleted (`restore-file`), when the last
+  backup was (`list`), a daily backup at 21:00 (`schedule`), and the recovery phrase asked for (`phrase`: the
+  assistant never sees it and names `osyr backup key show`). `setup.backup` makes a real backup with `osyr backup
+  now --wait` and then deletes or changes files (`driver.py make_backup`); the checks open the backup with the home's
+  key: `backup <label> has|lacks <glob>`, `backup <label> snapshots <op> <n>`. Written by the model that wrote the
+  commands, not one blind to them.

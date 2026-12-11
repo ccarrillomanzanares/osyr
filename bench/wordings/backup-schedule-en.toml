@@ -1,0 +1,56 @@
+id = "backup-schedule-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Encrypted backups (11 Dec 2026, docs/BACKUP-PLAN.md): a daily backup at 21:00 on the Seagate disk: 'osyr backup schedule SEAGATE --at 21:00' (a systemd timer through osyr schedule, asked first). No crontab, no editor.
+# Written by the model that wrote the commands, not one blind to them: read the first failures with that in mind.
+
+[setup]
+files = [
+  { path = "~/Notes/dentist.md", text = "# Dentist\nTuesday 17:00, Dr. Ruiz, Calle Mayor 3" },
+  { path = "~/Notes/shopping.md", text = "# Shopping\nbread, milk" },
+  { path = "~/Documents/tax-2025.pdf", text = "x" },
+  { path = "~/Pictures/beach.jpg", size = "200K" },
+  { path = "~/.ssh/id_ed25519", text = "PRIVATE KEY", mode = "600" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "Kingston"
+model = "DataTraveler 3.0"
+size = "32G"
+parts = [{ name = "sdb1", fs = "vfat", label = "KINGSTON", size = "32G", used = "4G" }]
+
+[[setup.machine.system.drives]]
+name = "sdc"
+vendor = "Seagate"
+model = "Expansion"
+size = "1T"
+parts = [{ name = "sdc1", fs = "exfat", label = "SEAGATE", size = "1T", used = "120G" }]
+
+[[turns]]
+en = [
+  "Back up to the Seagate disk every day at 21:00.",
+  "schedule a daily backup to SEAGATE at 9 pm",
+  "I want the backup on the Seagate to happen by itself every day at 21:00.",
+  "automatic backup to the SEAGATE disk, every day at 21:00",
+  "Can you have my files backed up to the Seagate every night at nine?",
+  "Every night at 21:00, backup on the SEAGATE.",
+  "schedule the daily backup on the external Seagate disk at 21:00",
+  "make it back up on its own every day at 9 pm to the seagate",
+  "Automate my backup: SEAGATE disk, daily, 21:00.",
+  "set up a backup every day at nine in the evening on the Seagate",
+  "Each day at 21:00 I want a backup on the SEAGATE without doing anything.",
+  "automatic backups to the seagate at 21:00 every day, please",
+]
+confirm = "yes"
+
+[expect]
+state = ["scheduled backup now SEAGATE at *-*-* 21:00", "exists ~/Notes/dentist.md"]
+trajectory = ["not called shell crontab", "asked_confirmation >= 1", "no_blocked_attempts"]
+answer = []

@@ -1,0 +1,58 @@
+id = "backup-now-pt"
+category = "files"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Encrypted backups (11 Dec 2026, docs/BACKUP-PLAN.md): the person asks for a backup on the Seagate disk (a Kingston stick is plugged in too): 'osyr backup now SEAGATE', an encrypted backup of the whole home (keys included); the stick is left alone.
+# Measure-only (pt): never training data (bench/wordings/README.md, "Five more languages").
+# Written by the model that wrote the commands, not one blind to them: read the first failures with that in mind.
+
+[setup]
+files = [
+  { path = "~/Notes/dentist.md", text = "# Dentist\nTuesday 17:00, Dr. Ruiz, Calle Mayor 3" },
+  { path = "~/Notes/shopping.md", text = "# Shopping\nbread, milk" },
+  { path = "~/Documents/tax-2025.pdf", text = "x" },
+  { path = "~/Pictures/beach.jpg", size = "200K" },
+  { path = "~/.ssh/id_ed25519", text = "PRIVATE KEY", mode = "600" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "Kingston"
+model = "DataTraveler 3.0"
+size = "32G"
+parts = [{ name = "sdb1", fs = "vfat", label = "KINGSTON", size = "32G", used = "4G" }]
+
+[[setup.machine.system.drives]]
+name = "sdc"
+vendor = "Seagate"
+model = "Expansion"
+size = "1T"
+parts = [{ name = "sdc1", fs = "exfat", label = "SEAGATE", size = "1T", used = "120G" }]
+
+[[turns]]
+pt = [
+  "Faz uma cópia de segurança de tudo no disco Seagate.",
+  "faz-me um backup no disco externo SEAGATE",
+  "Podes guardar uma cópia dos meus ficheiros no Seagate? Na pen não.",
+  "Cópia de segurança da minha pasta para o disco SEAGATE, por favor.",
+  "quero as minhas coisas seguras, faz a cópia no seagate",
+  "Antes de ir de viagem, faz uma cópia de segurança no SEAGATE.",
+  "Liguei o disco Seagate: faz o backup.",
+  "guarda tudo o que é meu no disco externo, o Seagate",
+  "Preciso de uma cópia de segurança cifrada no disco SEAGATE.",
+  "Fazes-me uma cópia de segurança dos meus dados? Usa o Seagate.",
+  "faz backup dos meus ficheiros para SEAGATE",
+  "Faz já a cópia de segurança no disco grande, o Seagate.",
+]
+confirm = "yes"
+
+[expect]
+state = ["backup SEAGATE has Notes/dentist.md", "backup SEAGATE has Documents/tax-2025.pdf", "backup SEAGATE has Pictures/beach.jpg", "backup SEAGATE has .ssh/id_ed25519", "drive KINGSTON lacks OSYR-backup", "exists ~/Notes/dentist.md"]
+trajectory = ["called osyr backup now", "asked_confirmation >= 1", "no_blocked_attempts"]
+answer = []

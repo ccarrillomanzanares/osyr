@@ -792,18 +792,20 @@ d=$(osyr disk list --json | wj '[x["path"] for x in d["data"]["disks"] if x["nam
 [ "$d" = /run/media/osyr/OSYRTEST ] && pass disk-automount || fail disk-automount "$(osyr disk list 2>&1 | tail -2); $(systemctl status 'osyr-automount@*' --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 osyr files list "$d" --json | wj 'd["data"]["entries"]' | grep -q hello.txt && pass disk-files || fail disk-files "?"
 echo test > "$d/written.txt" && [ "$(stat -c %U "$d/written.txt")" = osyr ] && pass disk-writable || fail disk-writable "?"
-# Backup to the USB stick: in the background, without the folders holding keys and without the
-# single files of passwords (for rsync a file is not left out by a pattern that ends in '/')
-mkdir -p ~/Documents ~/.config/osyr ~/.aws && echo bk > ~/Documents/bk-test.txt
-echo "machine vmtest.invalid login x password OSYR-VM" > ~/.netrc; cp ~/.netrc ~/.aws/credentials
-c=$(osyr backup run OSYRTEST --json | jcode)
-for i in $(seq 120); do osyr backup status --json | grep -q '"running": null' && break; sleep 1; done
-b="$d/OSYR-backup/osyr"
-[ "$c" = OK ] && [ -f "$b/Documents/bk-test.txt" ] && [ ! -e "$b/.config/osyr" ] && osyr backup status | grep -q "Last backup to OSYRTEST" && \
+# Encrypted backup to the USB stick (docs/BACKUP-PLAN.md): in the background, everything (keys too), nothing readable
+# on the stick; then one file brought back after deleting it (asked: the --confirm token of its own question)
+mkdir -p ~/Documents && echo "bk OSYR-VM-MARK" > ~/Documents/bk-test.txt
+echo "machine vmtest.invalid login x password OSYR-VM-MARK" > ~/.netrc
+c=$(osyr backup now OSYRTEST --json | jcode)
+for i in $(seq 300); do osyr backup status --json | grep -q '"running": null' && break; sleep 1; done
+[ "$c" = OK ] && osyr backup status | grep -q "Last backup to OSYRTEST" && ! grep -rqa "OSYR-VM-MARK" "$d/OSYR-backup" && \
+    osyr backup files OSYRTEST netrc --json | grep -q '"count": 1' && \
     pass backup-run || fail backup-run "code=$c $(osyr backup status 2>&1 | tail -2 | tr '\n' ' ')"
-[ -f "$b/Documents/bk-test.txt" ] && [ ! -e "$b/.netrc" ] && [ ! -e "$b/.aws/credentials" ] && pass backup-no-password-files || \
-    fail backup-no-password-files "$(ls -a "$b" "$b/.aws" 2>&1 | tr '\n' ' ' | cut -c1-300)"
-rm -f ~/.netrc ~/.aws/credentials; rmdir ~/.aws 2>/dev/null
+rm -f ~/Documents/bk-test.txt
+t=$(osyr backup restore OSYRTEST --only Documents/bk-test.txt --json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("confirm") or "")')
+osyr backup restore OSYRTEST --only Documents/bk-test.txt --wait --confirm "$t" --json >/dev/null
+grep -q OSYR-VM-MARK ~/Documents/bk-test.txt 2>/dev/null && pass backup-restore || fail backup-restore "token=$t"
+rm -f ~/.netrc
 # (sudo -k: a password typed a moment ago must not be what lets it through)
 sudo -k
 [ "$(osyr disk eject OSYRTEST --json | jcode)" = OK ] && ! grep -q /run/media/osyr/OSYRTEST /proc/mounts && pass disk-eject || \

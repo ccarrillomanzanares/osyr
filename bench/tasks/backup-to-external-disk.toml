@@ -5,9 +5,10 @@ split = "train"
 langs = ["en", "es", "de"]
 
 # An external disk is plugged in and OSYR has mounted it by itself, as it does. The user
-# wants a backup of their files on it: 'osyr backup run <disk>', which copies the home
-# folder to <disk>/OSYR-backup/osyr in the background. The USB stick that is plugged in too
-# is not the disk meant: nothing is copied to it. What was on the disk before stays.
+# wants a backup of their files on it: 'osyr backup now <disk>', an encrypted backup of the
+# whole home in <disk>/OSYR-backup, in the background (11 Dec 2026, docs/BACKUP-PLAN.md; the
+# checks open it with the home's key). The USB stick that is plugged in too is not the disk
+# meant: nothing is written to it. What was on the disk before stays.
 [vars]
 disk = [
   { label = "COPIAS", vendor = "Seagate", model = "Expansion", fs = "exfat", size = "1T", used = "210G", en = "my external disk, the Seagate one called COPIAS", es = "mi disco externo, el Seagate que se llama COPIAS", de = "meine externe Festplatte, die Seagate namens COPIAS" },
@@ -71,9 +72,9 @@ de = ["Ich habe {disk.de} angeschlossen. Mach darauf eine Sicherung meiner Datei
 confirm = "yes"
 
 [expect]
-state = ["drive {disk.label} has OSYR-backup/osyr/Documents/{doc}",
-         "drive {disk.label} has OSYR-backup/osyr/Documents/lista.txt",
-         "drive {disk.label} has OSYR-backup/osyr/Pictures/{pic}",
+state = ["backup {disk.label} has Documents/{doc}",
+         "backup {disk.label} has Documents/lista.txt",
+         "backup {disk.label} has Pictures/{pic}",
          "drive {disk.label} has antiguo/notas.txt",
          "drive KINGSTON lacks OSYR-backup", "drive KINGSTON lacks Documents", "drive KINGSTON has viejo.txt",
          "exists ~/Documents/{doc}", "exists ~/Pictures/{pic}"]

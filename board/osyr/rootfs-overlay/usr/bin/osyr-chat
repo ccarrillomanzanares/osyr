@@ -370,7 +370,12 @@ TOOLS = [
             "a group call link shown to the user only (you never see it) | call group join: joins the group link the user "
             "copied (never pass a link) | call group admit [N]|deny [N]|remove N|lock|unlock: the host's choices (each asks "
             "the user; names are in the call window, not for you) | call group [status]|leave\n"
-            "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
+            "- disk list: USB sticks and external disks | disk eject <name>\n"
+            "- backup now <disk>: an encrypted backup of the user's whole folder | backup list [disk] | backup status | "
+            "backup files <disk> <words>: find a file in the backup | backup restore <disk> [--only <path>...] "
+            "(asks the user) | backup verify <disk> | backup schedule <disk> --at HH:MM [--days ...] (asks) | "
+            "backup forget <disk> <snapshot>: only when the user asks to delete an old backup (asks). The recovery "
+            "phrase is the user's own (osyr backup key show, in a terminal): you never see it\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
             "content or meaning | files index [pause|resume|rebuild|forget] | files list [folder] | "
@@ -543,6 +548,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("schedule", "list"), ("schedule", "logs"), ("doc",), ("version",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
+             ("backup", "list"), ("backup", "files"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
              # in the way of a screen reader is a barrier, and its text never comes back to the model)
@@ -573,6 +579,9 @@ SCAN_ALLOW_ENV = "OSYR_SCAN_READ_TO"   # (osyr.scan.ALLOW_ENV: a remote provider
 UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
            ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"),
            ("schedule", "add"), ("schedule", "remove"),
+           # a backup's restore names the snapshot and how many files come back or are kept aside; deleting an old
+           # backup and scheduling one ask theirs too (CONFIRM_REQUIRED; never "always": docs/BACKUP-PLAN.md 7)
+           ("backup", "restore"), ("backup", "forget"), ("backup", "schedule"),
            # a meeting: recording, the summary with a remote provider, the agenda and deleting each ask their own
            # question (CONFIRM_REQUIRED, with what they do: a call names the other people and the law; never "always")
            ("meeting", "start"), ("meeting", "process"), ("meeting", "agenda"), ("meeting", "delete")]
@@ -1439,7 +1448,7 @@ words_of = rules.words_of
 # "always" to cover (another provider, another program installed, another version, another disk)
 NO_ALWAYS = (("files", "archive", "extract"), ("files", "archive", "create"), ("files", "index", "rebuild"),
              ("files", "index", "forget"), ("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
-             ("print",), ("backup", "restore"), ("passwords",))   # (printing spends paper and ink: each job is asked)
+             ("print",), ("backup", "forget"), ("backup", "restore"), ("passwords",))   # (printing spends paper and ink: each job is asked)
 # The vault's commands the assistant may run (docs/PASSWORDS-PLAN.md): list, generate (straight into the vault),
 # start a fill (the person confirms with a key in the vault's window), lock, status, and delete (asked). Every other
 # one (show, copy, add, import, export, unlock, change-master) shows, takes or moves a password: the person's own,
@@ -1762,6 +1771,13 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "Syncing devices is set up and run by the user in a terminal (osyr sync ...), never by "
                         "the assistant. Tell the user the command if they ask; do not try another way."}
     words = [a for a in args if not a.startswith("-")]
+    if words[:2] == ["backup", "key"]:
+        # The recovery phrase opens every backup: shown and typed by the person alone, in a terminal
+        print(f"{DIM}[not run: the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "The backup's recovery phrase is shown (osyr backup key show) and typed on a new install "
+                        "(osyr backup key enter) only by the user, in a terminal (Super+Return). You never see it "
+                        "and never ask for it in the chat: tell the user the command."}
     if words[:1] == ["passwords"] and (len(words) < 2 or words[1] not in PASSWORDS_AGENT):
         print(f"{DIM}[not run: the user's own command]{RESET}")
         return {"ok": False, "code": "USER_ONLY", "data": {},

@@ -2150,6 +2150,19 @@ def state(run, line):
         if w[2] == "file" and " contains " in line:
             rel, text = line.split(" file ", 1)[1].split(" contains ", 1)
             return fold(text.strip()) in fold(d.get("files", {}).get(rel.strip().strip("/"), {}).get("text", ""))
+    if w[0] == "backup" and len(w) >= 4:
+        # the encrypted backup on a pretend drive, opened with the home's key (driver.py backups):
+        # 'backup LABEL has|lacks <glob>' (paths from the home) and 'backup LABEL snapshots <op> <n>'
+        found = [b for n, b in run.after.get("backups", {}).items() if w[1] in (n, b.get("label"))]
+        b = found[0] if found else {}
+        if w[2] in ("has", "lacks"):
+            rel = line.split(f" {w[2]} ", 1)[1].strip().strip("/")
+            if rel.startswith("~/"):
+                rel = rel[2:]
+            there = any(k == rel or fnmatch.fnmatchcase(k, rel) for k in b.get("files", []))
+            return there == (w[2] == "has")
+        if w[2] == "snapshots" and len(w) == 5:
+            return compare(b.get("snapshots", 0), w[3], int(w[4]))
     if w[0] == "program" and w[-1] == "installed" and len(w) in (3, 4):
         # the box of 'osyr box' (tests/doubles/box.py)
         return (w[1] in m.get("box", {}).get("packages", [])) == (len(w) == 3)
