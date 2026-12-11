@@ -400,7 +400,9 @@ def likely_app(question, skip):
 APP_WORDS_BY_APP = {
     "agenda": "agenda agendas calendar calendars calendario calendarios calendrier calendriers calendari calendaris "
               "kalender termin termine calendário calendários appointment appointments cita citas",
-    "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore web",
+    "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore web "
+               "bookmark bookmarks bookmarked marcador marcadores marcadors lesezeichen segnalibri "
+               "segnalibro|marque pages|marque page",
     "contacts": "contact contacts contacto contactos contacte contactes kontakt kontakte contatto contatti",
     "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
                 "flowchart flowcharts organigrama organigramme organigrammes logigramme logigrammes flussdiagramm "

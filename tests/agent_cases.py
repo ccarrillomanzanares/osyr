@@ -591,7 +591,9 @@ def fixed_cases(check, agent):
                  # a web address names the browser, and the words inside it name nothing (11 Dec 2026)
                  "what does http://127.0.0.1:41871/weather say about today?": {"browser"},
                  "¿Qué tiempo hace según www.tiempo.es/madrid?": {"browser", "weather"},
-                 "guarda https://recipes.example/notes en mis notas": {"browser", "notes"}}
+                 "guarda https://recipes.example/notes en mis notas": {"browser", "notes"},
+                 "busca Valencia en mis marcadores": {"browser"}, "Search my bookmarks for Valencia": {"browser"},
+                 "cherche dans mes marque-pages": {"browser"}, "Lesezeichen über Züge": {"browser"}}
         got = {t: every.apps_named(t, agent.core.APP_WORDS) for t in cases}
         check("fixed-named-every-language", got == cases, {t: g for t, g in got.items() if g != cases[t]})
         check("fixed-listing-carries-the-note", note == fixed.app_notes.get("mail") and str(note).startswith("About mail:")
