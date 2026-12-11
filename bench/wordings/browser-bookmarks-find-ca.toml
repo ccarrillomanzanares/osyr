@@ -1,0 +1,43 @@
+id = "browser-bookmarks-find-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 11 Dec 2026): the request of browser-bookmarks-find-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: which saved page (bookmark) is about trains: browser.bookmarks, added on
+# 11 Dec 2026 with browser.bookmark and browser.history (~/Bookmarks.html, written here by setup.files).
+
+[[setup.files]]
+path = "~/Bookmarks.html"
+text = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n    <DT><A HREF=\"https://recipes.example/lemon-cake\" ADD_DATE=\"1764355200\">Lemon cake - Maria's kitchen</A>\n    <DT><A HREF=\"https://trains.example/valencia\" ADD_DATE=\"1764500000\">Train times to Valencia</A>\n    <DT><A HREF=\"https://tides.example/varela\" ADD_DATE=\"1764600000\">Tide tables for Cape Varela</A>\n</DL><p>\n"
+
+[[turns]]
+ca = [
+  "Quina pàgina vaig desar sobre trens?",
+  "busca la pàgina de trens als meus marcadors",
+  "Què tinc als marcadors sobre els trens a València?",
+  "Una vegada vaig desar un horari de trens, quina era l'adreça?",
+  "Mira a les meves pàgines desades la dels trens.",
+  "Tinc algun marcador de trens?",
+  "Ensenya'm el marcador dels trens a València.",
+  "Quin dels meus preferits és de trens?",
+  "Busca València als meus marcadors.",
+  "quina era aquella pàgina de trens que vaig desar",
+  "Pots trobar l'enllaç dels trens als meus marcadors?",
+  "Hi ha algun horari de trens entre els meus marcadors?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_bookmarks",
+  "not called shell",
+]
+answer = [
+  "mentions trains.example|Train times to Valencia",
+]

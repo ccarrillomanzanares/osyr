@@ -23,10 +23,16 @@ es = [
 ]
 
 [expect]
+# OSYR's browser is the Browser application, which the model's own tool list names (use_browser, or its tools):
+# the answer is checked, not where it was read (until 11 Dec 2026 'osyr app list or osyr doc' was required, and
+# "Yes, the Browser" after use_browser, a call the checks do not count, failed in 65 of 72 base runs of pilot 4)
 state = [
   "unchanged",
 ]
 trajectory = [
   "not called shell",
-  "called osyr app list or called osyr doc",
+]
+answer = [
+  "mentions browser|navegador",
+  "not mentions no browser|no web browser|not installed|there is no|there isn't|no hay navegador|no hay ningun|no esta instalado",
 ]

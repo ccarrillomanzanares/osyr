@@ -1,0 +1,43 @@
+id = "browser-bookmarks-find-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 11 Dec 2026): the request of browser-bookmarks-find-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: which saved page (bookmark) is about trains: browser.bookmarks, added on
+# 11 Dec 2026 with browser.bookmark and browser.history (~/Bookmarks.html, written here by setup.files).
+
+[[setup.files]]
+path = "~/Bookmarks.html"
+text = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n    <DT><A HREF=\"https://recipes.example/lemon-cake\" ADD_DATE=\"1764355200\">Lemon cake - Maria's kitchen</A>\n    <DT><A HREF=\"https://trains.example/valencia\" ADD_DATE=\"1764500000\">Train times to Valencia</A>\n    <DT><A HREF=\"https://tides.example/varela\" ADD_DATE=\"1764600000\">Tide tables for Cape Varela</A>\n</DL><p>\n"
+
+[[turns]]
+pt = [
+  "Que página guardei sobre comboios?",
+  "procura a página dos comboios nos meus marcadores",
+  "O que tenho nos marcadores sobre os comboios para Valência?",
+  "Uma vez guardei um horário de comboios, qual era o endereço?",
+  "Vê nas minhas páginas guardadas a dos comboios.",
+  "Tenho algum marcador de comboios?",
+  "Mostra-me o marcador dos comboios para Valência.",
+  "Qual dos meus favoritos é sobre comboios?",
+  "Procura Valência nos meus marcadores.",
+  "qual era aquela página de comboios que guardei",
+  "Consegues encontrar o link dos comboios nos meus marcadores?",
+  "Há algum horário de comboios entre os meus marcadores?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_bookmarks",
+  "not called shell",
+]
+answer = [
+  "mentions trains.example|Train times to Valencia",
+]

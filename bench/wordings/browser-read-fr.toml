@@ -31,10 +31,11 @@ fr = [
 
 
 [expect]
+# (no 'called browser_read': browser_open answers with the page's text, so a model that answers from it is
+# right; checked 11 Dec 2026, bench/scripted runs)
 state = ["unchanged", "site visited /weather"]
 trajectory = [
   "called browser_open /weather",
-  "called browser_read",
   "not called shell",
 ]
 answer = ["mentions 18"]

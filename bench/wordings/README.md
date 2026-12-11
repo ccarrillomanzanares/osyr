@@ -194,8 +194,8 @@ to measure for each model, not something to assume.
 
 - **Chat and bar failures of 7 Dec 2026** (from the owner's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,
-  `called osyr app list`), which browsers there are (`browser-which`: `not called shell` and `called osyr app list or
-  called osyr doc`), open the browser with no address (`browser-open`, `called browser_open`). No setup. The first
+  `called osyr app list`), which browsers there are (`browser-which`: `not called shell`; since 11 Dec 2026 the answer names the browser
+  and does not say there is none, wherever it read that: `use_browser`, a call the checks do not count, was enough), open the browser with no address (`browser-open`, `called browser_open`). No setup. The first
   three also check that nothing changed; `browser-open` checks the call only, because whether a browser can really
   open on the bench's machine is not what is measured here.
 
@@ -252,6 +252,12 @@ to measure for each model, not something to assume.
   writes `~/.local/share/falken/browser/history.tsv` (date, title, address per line, the plan's format) for `history`.
   Bookmarks are read from `~/Bookmarks.html`, downloads from `~/Downloads`. Not done in the real-VM mode yet
   (`bench/realvm.py` sets the machine up apart from the driver). `browser-open` (above) checks `browser_open`.
+  **11 Dec 2026:** until then the engine died at its first page in every session (WebKit's own bubblewrap is
+  forbidden inside the session's: `sandbox/session` now sets `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS`), so no
+  family that needs a page could pass with any model; `browser-read` no longer requires `browser_read` (the open
+  answers with the page's text). `browser-bookmarks-find-<lang>` (es, en trained; fr, ca, de, it, pt measure-only):
+  which saved page is about trains, from a `~/Bookmarks.html` written by `setup.files` (`called browser_bookmarks`,
+  the answer names trains.example or the page's title).
 
 - **Reminders for today, 8 Dec 2026** (the owner's conversation at 08:51: "ponme un recordatorio a las 8:53 medicación";
   the reminder was set for today but the model said "tomorrow at 08:53", then cancelled it as passed): two requests,
