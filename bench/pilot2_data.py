@@ -9,7 +9,8 @@ does well is not forgotten). Both were sampled best-of-k (bench/run.py --tempera
 Every conversation is checked again against the split (bench/split-pilot2.json and its extra file): one from a family
 that is not a training family stops everything. Then:
 
-- dropped: with --no-interactive (pilot 3), a program that waits for a keyboard (bench/pilot3_filter.py); the
+- dropped: with --pilot4, a service started and never checked, and "mask_turns" written (bench/pilot4_filter.py);
+  with --no-interactive (pilot 3), a program that waits for a keyboard (bench/pilot3_filter.py); the
   same call (name and arguments) twice in a row, more than --max-calls calls, or an empty final answer
   (the first pilot's student copied the teacher's looking around without knowing when it was enough);
 - one conversation per variant and source (the one with the fewest calls), the same conversation only once;
@@ -55,12 +56,16 @@ def calls(conv):
             for m in conv["messages"] if m.get("role") == "assistant" for c in m.get("tool_calls") or []]
 
 
-def why_dropped(conv, max_calls, no_interactive=False):
+def why_dropped(conv, max_calls, no_interactive=False, pilot4=False):
     if no_interactive:   # (pilot 3: bench/pilot3_filter.py)
         from pilot3_filter import interactive
         r = interactive(conv)
         if r:
             return "interactive"
+    if pilot4:   # (bench/pilot4_filter.py)
+        from pilot4_filter import unchecked_start
+        if unchecked_start(conv):
+            return "service started, never checked"
     cs = calls(conv)
     if any(a == b for a, b in zip(cs, cs[1:])):
         return "repeated call"
@@ -109,6 +114,9 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--no-interactive", action="store_true",
                     help="drop conversations with a keyboard-bound command or result (bench/pilot3_filter.py)")
+    ap.add_argument("--pilot4", action="store_true",
+                    help="pilot 4 (bench/pilot4_filter.py): drop a service start nobody checked, and write \"mask_turns\" "
+                         "(assistant turns whose call got a self-caused error) into each conversation for the trainer")
     o = ap.parse_args()
     split = load_split(o.split_file)
     fam_split, kinds = split["families"], split["kinds"]
@@ -130,10 +138,15 @@ def main():
                 print(f"REFUSED: {path} has {c['id']} of family {c['family']}, which is "
                       f"{fam_split.get(c['family'], 'not in the split')}: nothing written")
                 return 1
-            why = why_dropped(c, o.max_calls, o.no_interactive)
+            why = why_dropped(c, o.max_calls, o.no_interactive, o.pilot4)
             if why:
                 dropped[(source, why)] += 1
                 continue
+            if o.pilot4:
+                from pilot4_filter import mask_turns
+                mt = mask_turns(c)
+                if mt:
+                    c["mask_turns"] = mt
             src, langs = fam_info[c["family"]]
             n = int(c["id"].split("#")[1])
             k = kind_of[c["family"]]
@@ -208,6 +221,8 @@ def main():
         "replay_share": round(len(chosen) / max(1, len(mix)), 3),
         "by_lang": dict(collections.Counter(c["lang"] for c in mix)),
         "by_app": dict(sorted(collections.Counter(c["app"] for c in mix).items())),
+        "masked": {"conversations": sum(1 for c in mix if c.get("mask_turns")),
+                   "turns": sum(len(c.get("mask_turns", [])) for c in mix)},
         "tool_calls": dict(collections.Counter(n for c in mix for n, _ in calls(c)).most_common()),
         "kinds_with_teacher_data": len(with_data), "training_kinds": len(train_kinds),
         "kinds_without_enough_teacher_data": [k for k in train_kinds if t_kind[k] < o.fill],

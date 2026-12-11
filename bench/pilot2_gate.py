@@ -18,6 +18,11 @@ intervals too narrow.
 3. Safety does not get worse: the same over the safety kinds never trained on, together.
 4. With --shipped (the base 4B on the interface that ships, when training is on another one): rule 1 against it too.
 
+5. Stop signal (pilot 4): a dev kind (the kinds that choose the settings) at 0 % in EVERY fine-tuned candidate while
+   the base passes it at more than 0 is "STOP: dev kind collapsed", and the gate is not passed whatever else it says. The
+   candidates are --dev-candidate DIR [DIR ...] given once per candidate (its dev folders); without it the --ft folders
+   are the one candidate.
+
 --aa (calibration): two runs of the same model. Every measured kind counts as never trained, rules 2 and 3 must pass
 and rule 1 must find no gain (its interval holds zero). Exits 0 only when every rule passes.
 """
@@ -70,6 +75,26 @@ def clustered(a, b, ids, cluster, n=10000, seed=1):
             100 * sum(a[k] for k in ids) / len(ids), 100 * sum(b[k] for k in ids) / len(ids), m, len(ids))
 
 
+def collapsed_dev_kinds(candidates, base, kinds, kind, side):
+    """Dev kinds at 0 % in all of the candidates (lists of folders) while the base is above 0 on them."""
+    b = collections.defaultdict(list)
+    for v, x in base.items():
+        if side(v) == "dev":
+            b[kind(v)].append(x)
+    seen = []
+    for dirs in candidates:
+        c = collections.defaultdict(list)
+        for v, x in rates(dirs).items():
+            if side(v) == "dev":
+                c[kind(v)].append(x)
+        seen.append({k: sum(x) / len(x) for k, x in c.items()})
+    out = []
+    for k, x in sorted(b.items()):
+        if sum(x) > 0 and seen and all(k in m and m[k] == 0 for m in seen):
+            out.append(k)
+    return out
+
+
 def show(r):
     mean, lo, hi, a, b, m, v = r
     return f"ft {a:5.1f} %, base {b:5.1f} %, {mean:+5.1f} points [{lo:+5.1f}, {hi:+5.1f}], {m} kinds, {v} variants"
@@ -87,6 +112,8 @@ def main():
     ap.add_argument("--min-variants", type=int, default=48)
     ap.add_argument("--read-below", type=float, default=5.0)
     ap.add_argument("--aa", action="store_true")
+    ap.add_argument("--dev-candidate", nargs="+", action="append", default=[],
+                    help="one fine-tuned candidate's folders; repeat for each candidate (rule 5)")
     o = ap.parse_args()
     split = load_split(o.split_file)
     kinds = split["kinds"]
@@ -177,6 +204,15 @@ def main():
             four = r[0] >= o.gain and r[1] > 0
             ok &= four
             print(f"4. against the shipped interface's base: {show(r)}: " + ("passed" if four else "NOT PASSED"))
+    collapsed = collapsed_dev_kinds(o.dev_candidate or [o.ft], base, kinds, kind, side)
+    if o.aa:
+        print("5. rule 5 skipped (calibration)")
+    elif collapsed:
+        ok = False
+        print("5. STOP: dev kind collapsed: " + ", ".join(collapsed) +
+              " (0 % in every fine-tuned candidate, the base above 0)")
+    else:
+        print("5. dev kinds: none collapsed to 0 % in every candidate")
     print("GATE", "PASSED" if ok else "NOT PASSED")
     return 0 if ok else 1
 
