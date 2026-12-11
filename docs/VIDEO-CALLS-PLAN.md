@@ -291,21 +291,28 @@ restart with a key-frame request and the camera stays as the person left it (no 
 
 ### 8.4 The forwarder (`osyr-sfu`)
 
-What changes, all without a key:
-- Media engine: Opus **and VP8** (VP9 later); video m-lines in the offer: one `sendonly` camera, one `sendonly`
-  screen, `max-1` `recvonly` camera positions and **one** `recvonly` screen position. Audio checks unchanged
-  (sizes 84-91, no extensions).
-- Interceptors **on video legs only**: NACK (answered from a 1 s buffer per stream of the sealed packets it sent;
-  its own NACKs to the sender), PLI/FIR from receivers forwarded to the sender (at most one per stream per second,
-  plus one on a join, a reconnect and a subscription change), receiver reports, REMB to the sender = lowest
-  estimate among its receivers, `transport-wide-cc` per leg if V-D5 says yes. Audio legs keep the empty registry.
-- Size and rate checks per kind: video payloads 16-1200 bytes; per member token buckets (camera 600 kbit/s, screen
-  1.5 Mbit/s, 250 packets/s), the global `--video-out-mbps`; one screen sender per group (first come; the next gets
-  `busy`).
-- Subscriptions: a member's `subscribe {slots}` over its signalling (the call server relays it with a ticket of a
-  new kind `s`, so the forwarder never learns the room id); max 8 video positions forwarded per receiver.
-- Counters only in the log, as now; `--capture` (tests) records payload sizes to check the buckets.
-- Load test again (`sfu-load --video`): 10 groups of 8 with cameras, CPU and bandwidth, every frame delivered.
+**Built on the branch `videocalls-sfu` (piece V5, 11 Dec 2026; not installed); measured numbers and the full list in
+GROUP-CALLS-PLAN 7.6 "Video (V5)".** What it does, all without a key:
+- Media engine: Opus **and VP8** (VP9 later); video m-lines in the offer, after the audio ones: one `sendonly` camera,
+  one `sendonly` screen, `max-1` `recvonly` camera positions and **one** `recvonly` screen position (video only in
+  groups of up to 8; anything else is refused). Audio checks unchanged (sizes 84-91, no extensions).
+- RTCP on video legs only, **handled by the forwarder itself instead of pion interceptors** (the registry stays empty,
+  so audio is untouched): NACK answered from a 1 s buffer of the packets sent on that leg, its own NACKs to a sender,
+  PLI/FIR from receivers forwarded to the sender as one PLI (at most one per source stream per second), a PLI to each
+  sender when a member connects, and to a source whose position waits for a key frame. **Differs from the plan:** no
+  `transport-wide-cc` (decision V-D5 not taken: no video header extension is registered at all) and no REMB; a
+  receiver's weakness is not reported to the sender yet.
+- A position starts, and switches source, only at a key frame (the synthetic prefix, 5.5); packets before it are held.
+- Size and rate checks per kind: video payloads **1-1300 bytes** (plan said 16-1200) with a valid VP8 descriptor and,
+  on a frame start, a whole prefix; per member and stream token buckets (camera 600 kbit/s, screen 1.5 Mbit/s,
+  250 packets/s), the global `--video-out-mbps` (new video packets are dropped above it; voice never); one screen
+  sender per group (first come; the others' screen packets are dropped and counted, released after 3 s of silence).
+  **Differs:** the next sharer is not told `busy` by the forwarder (it only counts `drop_busy`); the call server's
+  `screen` message is the place for that.
+- Not built: `subscribe {slots}` (receiver subscriptions); each other member keeps its camera position.
+- Counters only in the log, as now; `--capture` (tests) records video payload heads, in and out.
+- Load test (`sfu-load --video`): 4 groups of 8 with cameras and voice, 20 s: every packet delivered to every other
+  member, ~0.27 core per call of 8 (10 groups of 8 not run here).
 
 ## 9. Milestones (agent days; tests in each)
 

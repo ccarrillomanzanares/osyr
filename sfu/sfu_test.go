@@ -28,7 +28,9 @@ var testSecret = []byte(strings.Repeat("k", 40))
 
 const testGroup = "00112233445566778899aabbccddeeff"
 
-func testServer(t *testing.T) *Server {
+func testServer(t *testing.T) *Server { return testServerWith(t, nil) }
+
+func testServerWith(t *testing.T, mod func(*config)) *Server {
 	t.Helper()
 	api, cc, err := buildAPI("127.0.0.1", 0, "", true)
 	if err != nil {
@@ -36,7 +38,11 @@ func testServer(t *testing.T) *Server {
 	}
 	cfg := config{secret: testSecret, maxGroups: 8, maxMembers: 8, maxPeers: 64, minPayload: 84, maxPayload: 91,
 		rateBytes: 12000, burstBytes: 12000, ratePkts: 60, burstPkts: 60, connectTimeout: 30 * time.Second,
-		maxLife: time.Hour, gatherTimeout: 5 * time.Second, lease: time.Minute}
+		maxLife: time.Hour, gatherTimeout: 5 * time.Second, lease: time.Minute,
+		camBytes: 75000, scrBytes: 187500, videoPPS: 250, maxVideo: 1300}
+	if mod != nil {
+		mod(&cfg)
+	}
 	return newServer(cfg, []*webrtc.API{api}, []*consentConn{cc})
 }
 
