@@ -897,6 +897,19 @@ ticket valid two minutes; "always" is never offered, as for typing into a progra
 picture, its name or its folder. OSYR has no command that records video or sound from the camera, and nothing
 sends a photo by itself: sending one is a mail or a message the person asks for, asked like any other.
 
+**Video calls (built, not yet in the image; [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md) 8.2).** The call's camera and
+screen are read by `osyr-call-capture`, its own process: it can open the camera only after the bar has shown
+`● CAM call` (the same nonce gate as a photo: no "go <nonce>" on its stdin, no open), never picks an infrared camera,
+and closes the device the moment the call process closes its stdin or stops it. It can capture the screen or one
+window through sway's own protocols (no portal, nothing in PipeWire), but never a window of the password vault,
+an `osyr-secret` window or the call's own video window: a share of one is refused, and a whole-screen share sends
+black while one is open. The other side's video is shown by `osyr-call-view`, which only draws the frames it is
+given. Neither holds a key or can reach the network: both run under a seccomp filter that refuses every socket but
+a Unix one (the Wayland socket), and io_uring. Limits: until boxes and these helpers run under Wayland security
+contexts, any program of the person's can use the same capture protocols (as `grim` does), and the decoding of the
+other side's VP8 happens in the helper that holds the call keys (frames are authenticated first, so only a call
+member can feed it).
+
 ### 11c. The index of the documents (10 Dec 2026, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md))
 
 `osyr files search` finds documents by what they say through an index of their text: one SQLite file,
