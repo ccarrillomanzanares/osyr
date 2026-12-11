@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import threading
+import unicodedata
 import time
 import urllib.error
 import urllib.parse
@@ -301,6 +302,52 @@ def spoken_notice(line, lang):
 # only in some phrases is taken out of those (APP_TRAPS: "la carte bancaire" is no map, "ponte en contacto" no
 # contact, "la nota del examen" no note). A word with a space is matched as a phrase (the weather's "qué tiempo":
 # "tiempo" alone is everyday time). apps_named compares them without accents and in lower case.
+# App-hopping (pilot 3, 11 Dec 2026, news-addsite: "add this paper to my news" went use_notes, notes_find "paper", then
+# use_slides, and so on, never to the news). After two different applications have answered a search with nothing in
+# one turn, the result of that second search says where the request most likely belongs: the first of these whose
+# words are in the question and which the model has not already searched. Words, without accents, of the seven languages
+LIKELY_APP = (
+    ("news", r"\b(papers?|newspapers?|news ?sites?|rss|feeds?|bbc|headlines?|periodicos?|diarios?|noticias?|"
+             r"fuentes? de noticias|journal|journaux|quotidien|zeitung|nachrichten|giornale|notizie|jornal|diari|"
+             r"noticies)\b|alert(a|e|s)?\b.*\b(news|noticias)"),
+    ("mail", r"\b(e-?mails?|correos?|correus?|courriels?|mensajes? de|inbox|bandeja|posta|nachricht(en)?)\b"),
+    ("agenda", r"\b(appointments?|meetings?|citas?|reuniones?|reunions?|rendez-vous|termine?|appuntamenti?|"
+               r"agenda|calendar|calendario)\b"),
+    ("contacts", r"\b(contacts?|contactos?|contactes?|contatti?|kontakte?|phone numbers?|telefono|telefon)\b"),
+    ("music", r"\b(songs?|music|canciones|cancion|musica|musique|lieder|canzoni)\b"),
+    ("maps", r"\b(map|maps|route|directions?|mapa|ruta|itinerari[oe]?|karte|mappa)\b"),
+    ("weather", r"\b(weather|forecast|rain|clima|lluvia|meteo|wetter|pluie|pioggia)\b"),
+    ("diagrams", r"\b(diagrams?|flowcharts?|diagramas?|diagrames|diagrammes?|organigram\w*)\b"),
+    ("documents", r"\b(documents?|documentos?|dokument\w*|documenti)\b"),
+    ("sheets", r"\b(spreadsheets?|sheets?|hojas? de calculo|tableur|tabelle)\b"),
+    ("slides", r"\b(slides?|presentations?|presentacion(es)?|diapositivas?|folien)\b"),
+    ("photos", r"\b(photos?|pictures?|fotos?|fotografias?|bilder)\b"),
+    ("notes", r"\b(notes?|notas?|notizen?)\b"),
+    ("browser", r"\b(websites?|web pages?|urls?|https?|www|pagina web|sitio web)\b"),
+)
+EMPTY_FIND_CAPS = {"find", "search", "list"}
+
+
+def empty_find(res):
+    """Did this result answer a search with nothing? (ok, and its 'total' is 0 or every list in it is empty)"""
+    data = res.get("data") if isinstance(res, dict) else None
+    if not isinstance(res, dict) or res.get("ok") is not True or not isinstance(data, dict):
+        return False
+    if data.get("total") == 0:
+        return True
+    lists = [v for v in data.values() if isinstance(v, list)]
+    return bool(lists) and not any(lists)
+
+
+def likely_app(question, skip):
+    """The application a request most likely belongs to by its words, not in skip; None if none shows."""
+    text = "".join(c for c in unicodedata.normalize("NFD", str(question or "").lower()) if unicodedata.category(c) != "Mn")
+    for app, pattern in LIKELY_APP:
+        if app not in skip and re.search(pattern, text):
+            return app
+    return None
+
+
 APP_WORDS_BY_APP = {
     "agenda": "agenda agendas calendar calendars calendario calendarios calendrier calendriers calendari calendaris "
               "kalender termin termine calendário calendários appointment appointments cita citas",
@@ -1738,11 +1785,44 @@ class Agent:
                 self.ui.say(f"{D}[{call['name']}: same result as before]{R}")
                 self.trace("tool", tool=call["name"], code="REPEATED")
                 return json.dumps({"ok": False, "code": "REPEATED", "data": {},
-                                   "hint": "You already made this call in this turn and the result is the same "
-                                           "(it is above). Do not make it again: answer the user with what you "
-                                           "have, or try something different."})
+                                   "hint": self.repeated_hint(getattr(sess, "result", None))})
             seen[key] = same
-        return self.give_up_after(call["name"], args, out, sess)
+        return self.hop_notice(call["name"], args, self.give_up_after(call["name"], args, out, sess), sess)
+
+    def hop_notice(self, name, args, out, sess):
+        """A search with nothing in it, the second from a different application in this turn: the result says
+        which application the request most likely belongs to (LIKELY_APP), once per application."""
+        res = getattr(sess, "result", None)
+        app, capability = self.call_kind(name, args)
+        if capability not in EMPTY_FIND_CAPS or app not in getattr(self.apps, "groups", {}) or not empty_find(res):
+            return out
+        empties = getattr(sess, "empty_apps", None)
+        if empties is None:
+            empties = sess.empty_apps = []
+        if app not in empties:
+            empties.append(app)
+        if len(empties) < 2:
+            return out
+        guess = likely_app(getattr(sess, "question", ""), set(empties) | getattr(sess, "hopped", set()))
+        if not guess:
+            return out
+        sess.hopped = getattr(sess, "hopped", set()) | {guess}
+        self.trace("hop", apps=list(empties), likely=guess)
+        note = (f" Two applications ({', '.join(empties)}) had nothing for this request. Its words point to "
+                f"{guess}: open it with use_{guess} and look there.")
+        return self.to_model(dict(res, hint=str(res.get("hint") or "") + note), sess)
+
+    @staticmethod
+    def repeated_hint(res):
+        """What the model is told when it makes the same call again with the same result. A call written wrong
+        (BAD_ARGS, USAGE) says what was wrong with it (pilot 3, 11 Dec 2026: diagrams_new without its description,
+        sent again the same, and then given up): the hint of that first result, cut short, and what to do."""
+        if isinstance(res, dict) and res.get("code") in ("BAD_ARGS", "USAGE") and res.get("hint"):
+            return ("You made this same call again and it failed the same way: " + clip(str(res["hint"]), 300)
+                    + " Change the call as that says (add or correct that argument) and call again; "
+                      "repeating it unchanged cannot work.")
+        return ("You already made this call in this turn and the result is the same (it is above). Do not make it "
+                "again: answer the user with what you have, or try something different.")
 
     def app_call_target(self, args):
         """The call an app_call stands for: (call, args) of the application's own tool, or the result that
@@ -2079,6 +2159,7 @@ class Agent:
         # (give_up_after: failures by kind, the kinds refused from now on, and the pages of each site read in this
         # turn and how many brought nothing new)
         sess.fails, sess.give_up, sess.pages, sess.blank = {}, {}, {}, {}
+        sess.empty_apps, sess.hopped = [], set()  # (hop_notice: applications whose search found nothing)
         sess.step, sess.told_step = 0, None
         sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
         sess.noticed = False  # the person was told the first word is slow to come (wait_notice: once a turn)

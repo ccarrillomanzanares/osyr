@@ -659,6 +659,14 @@ def fixed_cases(check, agent):
         codes = [json.loads(me.run_tool(bad, sess))["code"] for _ in range(3)]
         check("fixed-refused-app-call-repeats", codes[0] == "USAGE" and codes[1:] == ["REPEATED"] * 2 and sess.ran is None,
               codes)
+        rep = json.loads(me.run_tool(bad, sess))
+        check("repeated-names-the-bad-call", rep["code"] == "REPEATED" and "failed the same way" in rep["hint"]
+              and "args" in rep["hint"], rep)
+        bare = me.repeated_hint({"ok": True, "code": "OK"})
+        check("repeated-plain-when-it-was-no-bad-call", "the result is the same" in bare and "failed" not in bare, bare)
+        longer = me.repeated_hint({"ok": False, "code": "BAD_ARGS", "hint": "Call diagrams_new again with description, "
+                                   "for example: " + "x" * 900})
+        check("repeated-hint-cut", len(longer) < 700 and "description" in longer, len(longer))
         none = {"id": "b", "name": "app_call", "arguments": json.dumps({"tool": "notes_delete", "args": None, "note": "x"})}
         check("fixed-null-args-refused", json.loads(me.run_tool(none, sess))["code"] == "USAGE" and sess.ran is None, "")
         # A hint that names other tools, after a long answer: the tools come first, whole, and the answer is cut
@@ -976,6 +984,36 @@ def cold_cases(check, agent):
           == "news" and me.opened_app(tl("use_mail"), json.dumps(tl("use_mail", "use_news"))) == "news"
           and me.opened_app(tl("use_mail"), json.dumps(tl("use_mail"))) is None and me.opened_app(tl("a"), "not json")
           is None)
+    # App-hopping: two applications with nothing for the request, then the likely one is named (pilot 3, news-addsite)
+    hop = core.Agent.__new__(core.Agent)
+    hop.trace = lambda *a, **k: None
+    hop.tool_output = 5000
+    hop.apps = types.SimpleNamespace(groups={"notes": [], "slides": [], "news": []},
+                                     tools={"notes_find": ("notes", "find"), "slides_find": ("slides", "find"),
+                                            "notes_create": ("notes", "create")})
+    sess = types.SimpleNamespace(question="Add this paper to my news: https://paper.example/")
+    empty = {"ok": True, "code": "OK", "data": {"notes": [], "total": 0}, "hint": "No note has those words."}
+
+    def hopped(tool, res):
+        sess.result = res
+        return hop.hop_notice(tool, {}, json.dumps(res), sess)
+    check("hop-first-empty-find-silent", json.loads(hopped("notes_find", empty))["hint"] == "No note has those words.", "")
+    second = json.loads(hopped("slides_find", {**empty, "data": {"slides": [], "total": 0}}))
+    check("hop-second-names-the-likely-app", "use_news" in second["hint"] and "notes, slides" in second["hint"]
+          and second["hint"].startswith("No note has those words."), second)
+    check("hop-once-per-app", "use_news" not in json.loads(hopped("slides_find", {**empty, "data": {"slides": [], "total": 0}}))["hint"],
+          "")
+    sess.question, sess.empty_apps, sess.hopped = "something else entirely", [], set()
+    hopped("notes_find", empty)
+    check("hop-no-guess-no-hint", "use_" not in json.loads(hopped("slides_find", empty))["hint"], "")
+    sess.question, sess.empty_apps, sess.hopped = "add this paper", [], set()
+    found = {"ok": True, "code": "OK", "data": {"notes": [{"id": 1}], "total": 1}}
+    hopped("notes_find", found)
+    check("hop-a-find-with-results-is-not-empty", sess.empty_apps == [] and not core.empty_find(found)
+          and core.empty_find(empty) and not core.empty_find({"ok": False, "data": {"total": 0}}), sess.empty_apps)
+    check("hop-likely-words", core.likely_app("Añade este periódico a mis noticias", set()) == "news"
+          and core.likely_app("Zeitung hinzufügen", set()) == "news" and core.likely_app("alerta de noticias", {"news"}) is None
+          and core.likely_app("hello", set()) is None, "")
 
 
 def fit_cases(check, agent):

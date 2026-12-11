@@ -1381,7 +1381,7 @@ def run_shell(command, sess, timeout=None):
                 pass
     oshell.audit(**log, answer=answer, code=res.get("code"), exit=res.get("data", {}).get("exit"),
                  seconds=res.get("data", {}).get("seconds"))
-    return res
+    return oshell.after_start(command, res, sess.cwd)
 
 
 def run_write(kind, args, sess):
