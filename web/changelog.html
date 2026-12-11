@@ -57,6 +57,23 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.56.0 — 2026-12-11</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>Group calls on ccmai.org take up to 8 people: its forwarder runs since 11 December. Every group now goes through it from the first two people (one connection each, sealed voice it cannot open), so <code>osyr call group</code> rings up to 7 contacts. On a call server without a working forwarder, groups go through its relay and take 4, as before.</li>
+<li>A group call where no voice can get through within 30 seconds now ends and says so ("no sound reaches anyone"; <code>NO_MEDIA</code> for the assistant), and the call page says "in group call" only once the voice really flows.</li>
+<li>The chat's status words (thinking, working…) follow the language you write in, then your system language, instead of always the voice setting's.</li>
+<li>The assistant's list of commands gives the battery command as it really is (<code>osyr sys power</code>, no arguments), so it no longer tries <code>sys power: battery</code>.</li>
+<li>A private call link that no longer works says why (it expired, the caller stopped waiting, it opens only once), in seven languages.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>Calls from OSYR work again: in v0.54.0 and v0.55.0 the image build broke the call helper (<code>osyr-call-rtc</code>: "Exec format error"), so private and group calls made by OSYR itself could not start. Calls from a browser were not affected.</li>
+<li>A group call made by OSYR found the forwarder only when started from a test; from <code>osyr call group</code> a fifth person ended the call ("no relay").</li>
+<li>A call invitation by mail that the mail server accepted is never reported as not sent, so the assistant no longer sends it twice; the call stays open while the mail may have gone.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.55.0 — 2026-12-11</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

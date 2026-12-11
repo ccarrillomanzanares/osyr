@@ -2604,3 +2604,28 @@ v2, `aspm=0` for the RTL8723BE and no keyboard-only programs for the assistant. 
   happens when the forwarder cannot be reached), SECURITY. Tests: the call page's "no SDP readable" checks in
   `tests/call_page/rtc.js` and `private.js` no longer match random sealed bytes (`/sdp/i` over base64 failed ~4 %
   of runs).
+
+## v0.56.0 (11 Dec 2026): calls from OSYR fixed, groups through the forwarder — branch `v056`
+
+Version by docs/VERSIONING.md: **MINOR** (a changed visible behaviour: every group goes through the forwarder by
+default; new `NO_MEDIA` result; status words follow the chat's language), with fixes.
+
+- **The call helper (critical):** `board/osyr/post-build.sh` removed every CR byte from `usr/bin/osyr-*`, ELF programs
+  included, so `osyr-call-rtc` was broken ("Exec format error") in v0.54.0 and v0.55.0: calls made by OSYR could not
+  start. The pass now skips ELF files; `tests/buildchecks_cases.py` checks it and parses the target's ELF headers.
+- **Groups through the forwarder from the start** (decision of 11 Dec 2026, GROUP-CALLS-PLAN.md 7.6): in the mesh every
+  member is relay-only, and ccmai.org's coturn refuses relay-to-relay paths (its own IP is a denied peer), so groups
+  of 2-4 never connected while the page said "in group call". Now the host asks `group.sfu` before making the group
+  and makes it "sfu" when the call server has a forwarder that answers (the call server checks `osyr-sfu` with an
+  empty renew, kept 5 s) and the forwarder URL can be derived; the mesh is only the fallback. `GroupSession` passes
+  `sfu_url` (it was empty: a fifth member ended with `no_relay`). No connection within 30 s ends the call `no_media`
+  (`NO_MEDIA`); the page says "in group call" only once a connection works. coturn unchanged.
+- **1:1 calls** cannot hit the relay-to-relay refusal: neither side is relay-only (STUN + TURN), so a direct or
+  relay-to-reflexive path is used; when none exists the call fails as `ice_failed`, never "connected".
+- **Chat:** the tool list gives `sys power` as it is (bench families `battery-level-*`, es+en trained, five
+  measure-only); the status words follow the request's language (`detect_language`: all seven scored, a clear
+  margin or none), then LANG, then the voice setting.
+- **Already on main since v0.55.0:** a mail invitation the server accepted is never reported as not sent; a call link
+  that no longer works says why; G7 (the forwarder live on ccmai.org).
+- Docs updated: README, changelog and `changes.md`, help, the about page, ARCHITECTURE, SECURITY, TRACES,
+  GROUP-CALLS-PLAN. The call page is re-pinned (the vhost's CSP takes the hash in `csp.txt`).

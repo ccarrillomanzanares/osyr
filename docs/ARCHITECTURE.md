@@ -391,8 +391,9 @@ on the server (`osyr call card`, the listener `osyr-call-ring.service`, off by d
   The RTP audio-level header extension is removed from every SDP.
 - **Group calls** (v0.55.0, [GROUP-CALLS-PLAN.md](GROUP-CALLS-PLAN.md)): `osyr call group` (ring contacts, or a group
   link; the host admits, refuses, removes, locks), sender keys over pairwise X-Wing with one group check code, always
-  through the relay. A mesh up to 4; 5 to 8 through the forwarder `osyr-sfu` (`sfu/`, Go and pion), which is not
-  installed on ccmai.org yet, so groups there take 4.
+  through ccmai.org's servers. Since v0.56.0 every group goes through the forwarder `osyr-sfu` (`sfu/`, Go and
+  pion; live on ccmai.org since 11 Dec 2026, up to 8) from the start, when the call server has one that answers; a
+  mesh through the relay (up to 4) only on a call server without it. No voice within 30 s ends the call (`NO_MEDIA`).
 - **Not yet**: video, the Android app's side ([CALLS-ANDROID.md](CALLS-ANDROID.md)).
 
 ## Model and training

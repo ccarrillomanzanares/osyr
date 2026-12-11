@@ -1,6 +1,18 @@
 # OSYR: what each version brought
 
 
+## v0.56.0 — 2026-12-11
+### changes
+- Group calls on ccmai.org take up to 8 people: its forwarder runs since 11 December. Every group now goes through it from the first two people (one connection each, sealed voice it cannot open), so `osyr call group` rings up to 7 contacts. On a call server without a working forwarder, groups go through its relay and take 4, as before.
+- A group call where no voice can get through within 30 seconds now ends and says so ("no sound reaches anyone"; `NO_MEDIA` for the assistant), and the call page says "in group call" only once the voice really flows.
+- The chat's status words (thinking, working…) follow the language you write in, then your system language, instead of always the voice setting's.
+- The assistant's list of commands gives the battery command as it really is (`osyr sys power`, no arguments), so it no longer tries `sys power: battery`.
+- A private call link that no longer works says why (it expired, the caller stopped waiting, it opens only once), in seven languages.
+### fixes
+- Calls from OSYR work again: in v0.54.0 and v0.55.0 the image build broke the call helper (`osyr-call-rtc`: "Exec format error"), so private and group calls made by OSYR itself could not start. Calls from a browser were not affected.
+- A group call made by OSYR found the forwarder only when started from a test; from `osyr call group` a fifth person ended the call ("no relay").
+- A call invitation by mail that the mail server accepted is never reported as not sent, so the assistant no longer sends it twice; the call stays open while the mail may have gone.
+
 ## v0.55.0 — 2026-12-11
 ### changes
 - Private group calls: `osyr call group` rings your contacts ("group call with Ann and Luke"), or `osyr call group link` makes a link you share and you let people in one by one (the host says yes or no, can remove someone or lock the call). Everyone sees the same group check code, each voice is sealed on its own computer with the same post-quantum protection as a private call, and the call always goes through ccmai.org's relay, so nobody's address reaches the others. People without OSYR join from the same browser page as a private call. Up to 4 people today: with 5 to 8 the voice has to go through a small forwarder (`osyr-sfu`, in this release's sources) that only passes sealed packets along and cannot hear anything, and ccmai.org does not run it yet. Until it does, a fifth person who opens the link waits and the host cannot let them in, and `osyr call group` rings at most 3 contacts.
@@ -76,11 +88,3 @@
 ### fixes
 - A question can be answered yes in every language: "oui", "ja", "sì" and "sim" now mean yes (they were taken as a no), and "non", "nein" and "não" mean no.
 - Wifi: after starting or waking up, the laptop could take about 4.5 minutes to find its network. It now looks again at least every 30 seconds, and the system has the signed list of the radio rules of each country (wireless-regdb), so the wifi no longer stays on the most limited worldwide rules.
-
-## v0.50.0 — 2026-12-09
-### changes
-- New command `osyr version` (and `--json`): which OSYR this is, with its commit, the build date, the system slot (A or B), the commit of the last code update if there was one, and the AI model in use. The assistant runs it without asking and always uses it to tell the version: asked "osyr version", it once answered "3.1", which it had made up.
-- The system knows its OSYR version: `/etc/osyr/build-info` has `VERSION=`, and `/etc/os-release` says `NAME=OSYR`, `VERSION_ID` and `PRETTY_NAME="OSYR 0.50.0"` (it said Buildroot's version, 2026.08.1; that one is now `BUILDROOT_VERSION`). A code update (`osyr update code apply`) and its undo write them again, and so does every start of the computer, so systems updated by code only catch up too.
-- When the assistant is slow to answer, it now says why and what helps: reading the instructions (first answer), re-reading the conversation because its tools changed (for example "Opening News means re-reading the conversation: it will take about 5 min"), with the time inside the sentence and the application's name in your language, or just reading. When the wait is 2 minutes or more and the conversation is long, it suggests (on the screen; the hands-free voice leaves it out, since a spoken command is not run) `/new`, which now starts a new conversation as `/clear` does. In English, Spanish, French, Catalan, German, Italian and Portuguese.
-- With a remote AI provider (for example the larger model on your own server), opening an application (Notes, Mail, News...) no longer makes the assistant read the whole conversation again: its list of tools stays the same, and an application's tools come in its answer when it is opened. A day of use with the server's model had 8 such re-reads of 6 to 25 minutes. In a test of 932 conversations that model did as well this way (71 % of the tasks right, against 70 %); the model of this computer did worse (56 % against 63 %), so it keeps the earlier way. The way follows the provider in use: if the server cannot be reached and the chat falls back to the model of this computer, or after `/ai` switches provider, it changes with it.
-- With a remote provider, an application named in your language ("borra la nota", "mira el correo") is recognised as one named in English, in the singular and the plural of the seven languages ("öffne das Dokument", "apri la mappa", "Wetter"), but not in phrases where the word means something else ("la carte bancaire", "ponte en contacto", "la nota del examen"): before, the server's model once answered "La nota está en la papelera" without deleting anything.
