@@ -7,7 +7,8 @@
  *   0x01 || UTF-8 JSON {"p":G,"m":{..}}     a GroupMember pair-handshake message (commit, hello, reveal, confirm)
  *   0x02 || u32 G || u32 n || box           a GroupMember control message sealed on pair generation G (k_sig, counter n)
  *   0x03 || u32 G || u32 n || box           a page message sealed the same way, on the same pair chain and counter:
- *        {"t":"page.sdp","d":{type,sdp}}, {"t":"page.ice","c":{..}}, {"t":"page.name","n":".."}. Domain separation:
+ *        {"t":"page.sdp","d":{type,sdp}}, {"t":"page.ice","c":{..}}, {"t":"page.name","n":".."} (and, from a rung OSYR
+ *        guest to an OSYR host, {"t":"page.ticket","k":..}: ignored here, a page never rings). Domain separation:
  *        page types all begin "page." (GroupMember's parser refuses them) and the page refuses any other type; the
  *        kind byte says which reader opens it. Every sealed plaintext (control too) is JSON padded with spaces to
  *        one of PAD_CLASSES bytes, so sizes tell little (review G4.7, G4.10); boxes are not base64'd twice.
@@ -244,6 +245,7 @@ async function onApp(frm, b) {
   if (typeof msg.t !== 'string' || !msg.t.startsWith('page.')) throw new X.Fail('not_secure');   // a control box moved here
   if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); render(); return; }
   if (msg.t === 'page.sdp') return onSdp(frm, msg.d);
+  if (msg.t === 'page.ticket') return;   // a rung OSYR guest proves its ticket to an OSYR host (G5); a page never rings
   if (msg.t === 'page.ice') {
     const P = peers.get(frm);
     if (!P || !msg.c || typeof msg.c !== 'object') return;

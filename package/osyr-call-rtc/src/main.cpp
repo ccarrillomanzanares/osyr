@@ -7,6 +7,8 @@
 // (osyr/call/callcrypto.py, osyr/call/rtc.py): this program never sees the link secret, and gets only the two
 // media keys, on its standard input.
 //
+// Group calls (several connections, sender keys, a mixer): groupcall.cpp, chosen by a first line {"op":"group"}.
+//
 // Protocol: one JSON object per line. In (stdin):
 //   {"op":"keys","send":{"key":hex32,"salt":hex12},"recv":{...}}   first; nothing starts without it
 //   {"op":"start","role":"offer"|"answer","ice":["stun:host:port", ...]}
@@ -31,6 +33,8 @@
 // Logs: libdatachannel's to stderr at warning level or above (--verbose for debug); never keys.
 
 #include "audio.hpp"
+#include "groupcall.hpp"
+#include "io.hpp"
 #include "framecrypt.hpp"
 #include "playout.hpp"
 #include "rtp.hpp"
@@ -51,9 +55,8 @@
 #include <mutex>
 #include <thread>
 
-using json = nlohmann::json;
 using namespace osyr;
-using Clock = std::chrono::steady_clock;
+
 
 #ifndef OSYR_RTC_VERSION
 #define OSYR_RTC_VERSION "dev"
@@ -67,36 +70,7 @@ static constexpr size_t MAX_SDP = 65536;            // a remote description
 static constexpr size_t MAX_PENDING_ICE = 64;       // candidates held until the remote description
 static constexpr size_t MAX_REMOTE_ICE = 256;       // remote candidates in all (more are ignored)
 
-// ---------- output ----------
-
-static std::mutex out_m;
-static void emit(const json &j) {
-    std::lock_guard<std::mutex> l(out_m);
-    std::string s = j.dump();
-    s.push_back('\n');
-    size_t o = 0;
-    while (o < s.size()) {
-        ssize_t w = ::write(1, s.data() + o, s.size() - o);
-        if (w <= 0) return;
-        o += (size_t)w;
-    }
-}
-
-static bool unhex(const std::string &h, size_t len, Bytes &out) {
-    if (h.size() != 2 * len) return false;
-    out.assign(len, 0);
-    for (size_t i = 0; i < 2 * len; i++) {
-        char c = h[i];
-        int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-        if (v < 0) { wipe(out); return false; }
-        out[i / 2] = (uint8_t)(out[i / 2] << 4 | v);
-    }
-    return true;
-}
-
-static double now_ms() {
-    return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
-}
+// (emit, unhex, now_ms: io.hpp)
 
 // ---------- the call ----------
 
@@ -454,35 +428,62 @@ int main(int argc, char **argv) {
                     [](rtc::LogLevel, std::string message) { std::cerr << message << std::endl; });
     emit({{"ev", "hello"}, {"version", OSYR_RTC_VERSION}});
 
+    // The first line decides the mode: {"op":"group",...} = a group call (groupcall.cpp), anything else 1:1.
+    std::unique_ptr<GroupHandler> group;
+    bool decided = false;
+    auto alive = [&]() { return group ? group->running() : (bool)call.running; };
+    auto failed = [&](const std::string &why, const std::string &detail) {
+        if (group) group->error(why, detail); else call.error(why, detail);
+    };
+    auto one_line = [&](std::string &line) {
+        if (!decided) {
+            decided = true;
+            json j;
+            try { j = json::parse(line); } catch (const std::exception &) { j = nullptr; }
+            if (j.is_object() && j.value("op", "") == "group") group = make_group_call(call.audio);
+        }
+        if (!group) return call.on_line(line);
+        json j;
+        try { j = json::parse(line); } catch (const std::exception &) { return group->error("bad_input", "not JSON"); }
+        if (!j.is_object()) return group->error("bad_input", "not an object");
+        try { group->on_line(j); } catch (const std::exception &) { group->error("bad_input", j.value("op", "")); }
+    };
+
     std::string buf;
     buf.reserve(MAX_LINE + 65536);  // never reallocated: no stale copy of a line (the keys) is left behind
     static char chunk[65536];
-    while (call.running) {
+    while (alive()) {
         struct pollfd p = {0, POLLIN, 0};
         int r = poll(&p, 1, 100);
         if (r > 0) {
             ssize_t n = ::read(0, chunk, sizeof chunk);
-            if (n <= 0) { call.stop("input closed", call.exit_code); break; }
-            if (buf.size() + (size_t)n > MAX_LINE + 65536) { call.error("bad_input", "line too long"); break; }
+            if (n <= 0) {
+                if (group) group->stop("input closed", group->exit_code()); else call.stop("input closed", call.exit_code);
+                break;
+            }
+            if (buf.size() + (size_t)n > MAX_LINE + 65536) { failed("bad_input", "line too long"); break; }
             buf.append(chunk, (size_t)n);
             OPENSSL_cleanse(chunk, (size_t)n);
-            if (buf.find('\n') == std::string::npos && buf.size() > MAX_LINE) { call.error("bad_input", "line too long"); break; }
+            if (buf.find('\n') == std::string::npos && buf.size() > MAX_LINE) { failed("bad_input", "line too long"); break; }
             size_t nl;
-            while (call.running && (nl = buf.find('\n')) != std::string::npos) {
+            while (alive() && (nl = buf.find('\n')) != std::string::npos) {
                 std::string line = buf.substr(0, nl);
                 OPENSSL_cleanse(buf.data(), nl);
                 buf.erase(0, nl + 1);
-                if (!line.empty()) call.on_line(line);
+                if (!line.empty()) one_line(line);
                 OPENSSL_cleanse(line.data(), line.size());
             }
         }
-        if (call.running) call.tick();
+        if (alive()) { if (group) group->tick(); else call.tick(); }
     }
     OPENSSL_cleanse(buf.data(), buf.size());
-    call.finish();
-    emit({{"ev", "ended"}, {"why", call.end_why}});
+    int code;
+    std::string why;
+    if (group) { group->finish(); code = group->exit_code(); why = group->end_why(); }
+    else { call.finish(); code = call.exit_code; why = call.end_why; }
+    emit({{"ev", "ended"}, {"why", why}});
     // (Cleanup only starts the shutdown: wait for it, or a certificate still being made in its thread pool
     // when a call ends at once crashes the exit)
     rtc::Cleanup().wait_for(std::chrono::seconds(10));
-    return call.exit_code;
+    return code;
 }
