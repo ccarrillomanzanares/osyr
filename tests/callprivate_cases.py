@@ -302,6 +302,72 @@ def people(**kw):
     return lambda words: [ana] if "ana" in ct.fold(words) else []
 
 
+def mail_outcome_cases(r, r3, lookup, start, started):
+    """What Mail answered, read by osyr call private (11 Dec 2026), on a server of its own (the room limit)."""
+    proc = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "scripts", "call-server.py"), "serve", "--port", "0",
+                             "--pow-bits", "8"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    first = proc.stdout.readline()
+    srv3 = pv.Server(f"http://127.0.0.1:{int(first.split(':')[1].split(',')[0])}/call/api/v1")
+    try:
+        _mail_outcome_cases(r, r3, lookup, start, started, srv3)
+    finally:
+        proc.terminate()   # (our own child, by its handle)
+        proc.wait(timeout=5)
+
+
+def _mail_outcome_cases(r, r3, lookup, start, started, srv3):
+    # 11 Dec 2026: the mail server accepted the mail but Mail's check of it could not be completed (NOT_VERIFIED in
+    # v0.54): the call goes on exactly as after a checked send (room kept, waiting) and the agent is told not to resend
+    for got, state in (((True, "UNCONFIRMED"), "sent_unconfirmed"), ((None, "SEND_FAILED"), "maybe_sent")):
+        started.clear()
+        sent_once = []
+        r5b = pc.private_call(ns(["private", "Ana"], confirm=r.confirm), lookup,
+                              lambda a, s_, b, got=got: sent_once.append(b) or got, srv3, start)
+        check("private-mail-" + state + "-goes-on", r5b.ok and r5b.code == "OK" and len(started) == 1
+              and r5b.data.get("mail") == state and r5b.data.get("state") == "waiting" and len(sent_once) == 1,
+              str(r5b.as_dict()))
+        check("private-mail-" + state + "-says-do-not-resend", "do NOT send it again" in (r5b.hint or "")
+              or "Do NOT send it again" in (r5b.hint or ""), r5b.hint)
+        check("private-mail-" + state + "-room-alive", srv3.call("room.join", room=cc.derive_link(started[0][1])["room"].hex(),
+              join=cc.derive_link(started[0][1])["join"].hex()).get("r") == "ok")
+        srv3.call("room.end", room=cc.derive_link(started[0][1])["room"].hex(), cap=started[0][2])   # (the server's room limit)
+        check("private-mail-" + state + "-no-address-or-link", "ana@example.org" not in json.dumps(r5b.as_dict())
+              and "#v1" not in json.dumps(r5b.as_dict()) + (r5b.text or ""))
+    check("private-mail-sent-says-it-went-out", "WENT OUT" in (r3.hint or ""), r3.hint)
+    # What Mail answered, read by the call: only a real refusal is a failure
+    from types import SimpleNamespace as _R
+    outcomes = [pc.mail_outcome(_R(ok=True, code="OK", hint=None, unconfirmed=False)),
+                pc.mail_outcome(_R(ok=True, code="OK", hint="x", unconfirmed=True)),
+                pc.mail_outcome(_R(ok=False, code="NOT_VERIFIED", hint=None)),
+                pc.mail_outcome(_R(ok=False, code="SEND_FAILED", hint=None)),
+                pc.mail_outcome(_R(ok=False, code="APP_ERROR", hint=None)),
+                pc.mail_outcome(_R(ok=False, code="NO_NETWORK", hint=None)),
+                pc.mail_outcome(_R(ok=False, code="SEND_REFUSED", hint=None)),
+                pc.mail_outcome(_R(ok=False, code="NOT_SENT", hint=None)),
+                pc.mail_outcome(_R(ok=False, code="APP_BROKEN", hint=None))]
+    check("private-mail-outcomes", outcomes == [(True, "OK"), (True, "UNCONFIRMED"), (True, "UNCONFIRMED"),
+                                                (None, "SEND_FAILED"), (None, "APP_ERROR"), (False, "NO_NETWORK"),
+                                                (False, "SEND_REFUSED"), (False, "NOT_SENT"), (False, "APP_BROKEN")],
+          outcomes)
+    # Mail broke during the send (an exception in this command): maybe sent, the room stays, never a second mail
+    from osyr import falkencli as _fc
+    real_run = _fc.run
+
+    def broken_run(app, words, as_json=False):
+        raise RuntimeError("mail broke")
+    _fc.run = broken_run
+    try:
+        got = pc._mail_run("ana@example.org", "s", "b")
+    finally:
+        _fc.run = real_run
+    check("private-mail-exception-is-maybe-sent", got == (None, "RUNTIMEERROR"), got)
+    # A definite "not sent" ends the room (the link in the draft is dead)
+    started.clear()
+    r5c = pc.private_call(ns(["private", "Ana"], confirm=r.confirm), lookup, lambda a, s_, b: (False, "NOT_SENT"), srv3,
+                          start)
+    check("private-mail-not-sent-ends", r5c.code == "CALL_MAIL_FAILED" and not started, r5c.code)
+
+
 def command_cases(card_text):
     started, mailed = [], []
     peer_cards = []
@@ -334,34 +400,7 @@ def command_cases(card_text):
     fail_mail = lambda a, s, b: (False, "NO_NETWORK")          # noqa: E731
     r5 = pc.private_call(ns(["private", "Ana"], confirm=r.confirm), lookup, fail_mail, srv, start)
     check("private-mail-failure", r5.code == "CALL_MAIL_FAILED" and not started and "ana@example.org" not in json.dumps(r5.as_dict()), r5.code)
-    # 11 Dec 2026: the mail server accepted the mail but Mail's check of it could not be completed (NOT_VERIFIED in
-    # v0.54): the call goes on exactly as after a checked send (room kept, waiting) and the agent is told not to resend
-    for got, state in (((True, "UNCONFIRMED"), "sent_unconfirmed"), ((None, "SEND_FAILED"), "maybe_sent")):
-        started.clear()
-        sent_once = []
-        r5b = pc.private_call(ns(["private", "Ana"], confirm=r.confirm), lookup,
-                              lambda a, s_, b, got=got: sent_once.append(b) or got, srv, start)
-        check("private-mail-" + state + "-goes-on", r5b.ok and r5b.code == "OK" and len(started) == 1
-              and r5b.data.get("mail") == state and r5b.data.get("state") == "waiting" and len(sent_once) == 1,
-              str(r5b.as_dict()))
-        check("private-mail-" + state + "-says-do-not-resend", "do NOT send it again" in (r5b.hint or "")
-              or "Do NOT send it again" in (r5b.hint or ""), r5b.hint)
-        check("private-mail-" + state + "-room-alive", srv.call("room.join", room=cc.derive_link(started[0][1])["room"].hex(),
-              join=cc.derive_link(started[0][1])["join"].hex()).get("r") == "ok")
-        check("private-mail-" + state + "-no-address-or-link", "ana@example.org" not in json.dumps(r5b.as_dict())
-              and "#v1" not in json.dumps(r5b.as_dict()) + (r5b.text or ""))
-    check("private-mail-sent-says-it-went-out", "WENT OUT" in (r3.hint or ""), r3.hint)
-    # What Mail answered, read by the call: only a real refusal is a failure
-    from types import SimpleNamespace as _R
-    outcomes = [pc.mail_outcome(_R(ok=True, code="OK", hint=None, unconfirmed=False)),
-                pc.mail_outcome(_R(ok=True, code="OK", hint="x", unconfirmed=True)),
-                pc.mail_outcome(_R(ok=False, code="NOT_VERIFIED", hint=None)),
-                pc.mail_outcome(_R(ok=False, code="SEND_FAILED", hint=None)),
-                pc.mail_outcome(_R(ok=False, code="NO_NETWORK", hint=None)),
-                pc.mail_outcome(_R(ok=False, code="SEND_REFUSED", hint=None))]
-    check("private-mail-outcomes", outcomes == [(True, "OK"), (True, "UNCONFIRMED"), (True, "UNCONFIRMED"),
-                                                (None, "SEND_FAILED"), (False, "NO_NETWORK"), (False, "SEND_REFUSED")],
-          outcomes)
+    mail_outcome_cases(r, r3, lookup, start, started)
     # contact without a way
     r6 = pc.private_call(ns(["private", "Ana"]), people(emails=[]), mail, srv, start)
     check("private-no-route", r6.code == "CALL_NO_ROUTE", r6.code)

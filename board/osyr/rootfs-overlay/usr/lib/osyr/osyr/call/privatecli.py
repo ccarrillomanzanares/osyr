@@ -100,15 +100,17 @@ def send_link_mail(addr, name, link, mail=None, ttl=None):
 # when its check could not be completed or did not find it (11 Dec 2026: a check that timed out became NOT_VERIFIED,
 # the room was closed, the agent said nothing went out, the guest got a dead link)
 SENT_UNCONFIRMED = ("NOT_VERIFIED",)
-# Mail's answer when the mail may have left (the connection broke after the data was given): never sent again by itself
-MAYBE_SENT = ("SEND_FAILED",)
+# Mail's answers when the mail may have left: the connection broke after the mail was given (SEND_FAILED), or Mail
+# itself did not answer in time or broke during the send (APP_ERROR: e.g. the server took it, then the copy to Sent
+# was slow). Never sent again by itself
+MAYBE_SENT = ("SEND_FAILED", "APP_ERROR")
 
 
 def mail_outcome(r):
     """(ok, code) of Mail's answer to a send: (True, "OK") sent and checked; (True, "UNCONFIRMED") accepted by the mail
     server, its check not completed; (None, code) it may have gone out; (False, code) it was not sent."""
     if r.ok:
-        return True, ("UNCONFIRMED" if getattr(r, "unconfirmed", False) or "Do NOT do it again" in str(r.hint or "")
+        return True, ("UNCONFIRMED" if getattr(r, "unconfirmed", False) or "Do NOT send it again" in str(r.hint or "")
                       else "OK")
     if r.code in SENT_UNCONFIRMED:
         return True, "UNCONFIRMED"
@@ -129,7 +131,8 @@ def _mail_run(addr, subject, body):
             r = falkencli.run("mail", words + ["--confirm", r.confirm], True)
         return mail_outcome(r)
     except Exception as e:  # noqa: BLE001 (a broken Mail is an answer, not a crash)
-        return False, type(e).__name__[:24].upper() or "ERROR"
+        # (it broke somewhere in the send, perhaps after the server took the mail: maybe sent, never sent again)
+        return None, type(e).__name__[:24].upper() or "ERROR"
     finally:
         if old is None:
             os.environ.pop("FALKEN_TYPED", None)
