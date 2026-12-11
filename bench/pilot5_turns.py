@@ -142,8 +142,12 @@ def library(logs):
                 lib.setdefault("pending", []).append((ns, tl, sysm))
     pend = lib.pop("pending", [])
     out = {}
+    # (of the requests with the same applications open, the one with the longest descriptions: fit() shortens them
+    # when a turn would not fit (sess.compact), and those lists are not what the others were sent)
     for ns, tl, sysm in pend:
-        out.setdefault(open_set(ns, apps), (tl, sysm))
+        k = open_set(ns, apps)
+        if k not in out or len(json.dumps(tl)) > len(json.dumps(out[k][0])):
+            out[k] = (tl, sysm)
     # each application's note, as it joins the system text when it opens: what one open adds to none open
     notes = {}
     base = out.get(frozenset())
@@ -157,18 +161,39 @@ def library(logs):
     return {"lists": out, "notes": notes}, sorted(apps)
 
 
+SENT = re.compile(r"\n\n\[sent [^\]\n]*\]$")
+
+
+def sft_bare(text):
+    """A user message without the time the chat adds at its end (bench/sft_data.py bare)."""
+    return SENT.sub("", text or "")
+
+
 HINT_APP = re.compile(r"(?<![\w.])([a-z]+)_\w")
 
 
-def rebuild_turns(conv, lib, apps):
+def pilot4_named(text, apps):
+    """The applications pilot 4's chat named in a request (agent/apps.py apps_named without the word lists, the rule
+    of its runs): a word that is an application's id or its id without the s, without accents, in lower case."""
+    import unicodedata
+    text = "".join(c for c in unicodedata.normalize("NFD", str(text or "").lower()) if unicodedata.category(c) != "Mn")
+    words = set(re.findall(r"\w+", text))
+    return {a for a in apps if words & {a, a.rstrip("s")}}
+
+
+def rebuild_turns(conv, lib, apps, named=pilot4_named):
     """The turns of a conversation without them: the applications open at each assistant turn, from the last
-    request's list (what was open at the end) and the conversation (when each opened: after the turn that called
+    request's list (what was open at the end), the request (named by it: open from the start; named(text, apps), pilot
+    4's rule by default) and the conversation (when each opened: after the turn that called
     its use_ tool or whose result's hint named one of its tools; else from the start, named by the
     request), then the list and system text of a logged request with exactly those open. None if one is missing."""
     final_open = open_set(names(conv.get("tools")), apps)
     msgs = conv["messages"]
     turns = assistant_turns(conv)
-    opened_at = {}   # app -> the first assistant turn index at which it was open (after the opening turn)
+    # app -> the first assistant turn index at which it was open (after the opening turn); one the request named is
+    # open from the start, even when the model's first call is its use_ tool (that call is then unlisted: masked)
+    first = next((m for m in msgs if m.get("role") == "user"), {})
+    opened_at = {a: -1 for a in named(sft_bare(first.get("content")), apps) if a in final_open}
     for k, i in enumerate(turns):
         nxt = turns[k + 1] if k + 1 < len(turns) else None
         if nxt is None:
@@ -246,9 +271,11 @@ def main(argv):
                 continue
             got, lists, systems = r
             tt = {t["at"]: t for t in c["turns"]}
-            same_t += all(names(lists[g["tools"]]) == names(c["tool_lists"][tt[g["at"]]["tools"]]) for g in got)
+            # (the whole list, descriptions and order included, as the trainer renders it)
+            same_t += all(json.dumps(lists[g["tools"]], sort_keys=True)
+                          == json.dumps(c["tool_lists"][tt[g["at"]]["tools"]], sort_keys=True) for g in got)
             same_s += all(systems[g["system"]] == c["systems"][tt[g["at"]]["system"]] for g in got)
-        print(f"{n} conversations with logged turns: rebuilt tools equal in {same_t}, system text equal in {same_s}, "
+        print(f"{n} conversations with logged turns: rebuilt tools (whole lists) equal in {same_t}, system text equal in {same_s}, "
               f"{missing} not rebuilt")
         return 0
     print(__doc__)

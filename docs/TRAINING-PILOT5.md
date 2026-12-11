@@ -20,7 +20,9 @@ call of a tool missing from the list it was rendered with (most often `use_mail`
   same variant sampled again), the latest at or before the conversation's last request, on the same slot first.
   On pilot 4's teacher runs every turn's request was found (0 missing of 5,062 conversations).
 - `bench/pilot2_data.py --pilot5` (implies `--pilot4`; module `bench/pilot5_turns.py`):
-  - a conversation with a turn whose request is not known is dropped;
+  - a conversation with a turn whose request is not known is dropped; when a source (teacher or replay) loses more
+    than `--max-unknown` (5 %) of its conversations so, the build stops (exit 3, nothing written): its request logs
+    are missing, and a mixture of the other source alone would be built without anyone noticing;
   - a turn that calls a tool its own request did not list (a `use_` of an application already open, a made-up name)
     is masked: in the context, out of the loss (none in pilot 4's data once each turn has its own list);
   - each conversation is written as one record per run of consecutive turns answered under the same tools and system
@@ -31,11 +33,13 @@ call of a tool missing from the list it was rendered with (most often `use_mail`
     not list. One that does stops the build (exit 4, `CHECK:` lines, no mixture written).
 - `bench/pilot5_turns.py rebuild`: pilot 4's replay request logs were not copied back from the instance, so for the
   rebuild below its turns were rebuilt from the conversation (an application opens after the turn that called its
-  `use_` tool or whose hint named one of its tools; one whose tool is called first was named from the start) and the
-  list of a logged teacher request with the same applications open; the system text is the conversation's own
-  without the notes of the applications not open yet. Against the teacher's logged turns (`pilot5_turns.py compare`)
-  the rebuilt lists are the same in 5,047 of 5,062 conversations and the system texts in 5,006 (the misses: an
-  application the chat closed to make room, a memory block added during the conversation). In pilot 5 the mixture is
+  `use_` tool or whose hint named one of its tools; one the request names by pilot 4's rule, or whose tool is called
+  first, is open from the start, so a first `use_` of a named application is unlisted and masked) and the list of a
+  logged teacher request with the same applications open (of those, the one with the longest descriptions: `fit()`
+  shortens them when a turn does not fit); the system text is the conversation's own without the notes of the
+  applications not open yet. Against the teacher's logged turns (`pilot5_turns.py compare`, whole lists with their
+  descriptions and order) the rebuilt lists are the same in 5,055 of 5,062 conversations and the system texts in
+  5,014 (the misses: an application the chat closed to make room, a memory block added during the conversation). In pilot 5 the mixture is
   built on the instance, where every request log is, and the rebuild is not used.
 
 **Pilot 4's mixture rebuilt with the fix** (on the VPS, from the runs of `12110626`, the same settings):
@@ -43,7 +47,7 @@ call of a tool missing from the list it was rendered with (most often `use_mail`
 | | pilot 4 | pilot 5 data path |
 |---|---|---|
 | conversations | 5,932 (4,859 teacher, 1,073 replay) | 5,918 (4,859 teacher, 1,059 replay: 14 replay without a rebuilt turn) |
-| training records | 5,932 | 8,959 (2,688 conversations have more than one list) |
+| training records | 5,932 | 8,957 (2,688 conversations have more than one list) |
 | trained turns | 20,257 | 20,151 |
 | conversations teaching a call of an unlisted tool | 2,665 (45 %) | 0 |
 | trained turns calling an unlisted tool | 2,822 | 0 (hard check passed) |
@@ -57,16 +61,21 @@ Tests: `tests/pilot5_cases.py`.
 
 ## 2. The chat (`agent/core.py`), under "named"
 
-- **Applications named by the word lists** (`_turn` and `fit()`): `apps_named` gets `APP_WORDS`, the words of the seven
-  languages that "fixed" already used. Without them an application was named by its id and its id without the "s", so
-  "Make a new presentation" opened news (`slides-new-en` 6 of 36), while Spanish "noticias" named nothing. Now "new"
-  names nothing and "noticias", "Nachrichten", "notizie", "actualités"... name news.
+- **Applications named by a strict word list** (`_turn` and `fit()`): `apps_named` gets `APP_NAMED`: the
+  applications' names and the words that mean nothing else, in the seven languages, with phrases that name nothing
+  taken out (a screenshot, a video call). Without a list an application was named by its id and its id without the
+  "s", so "Make a new presentation" opened news (`slides-new-en` 6 of 36), while Spanish "noticias" named nothing.
+  The broader `APP_WORDS` of "fixed" is not used here: a named application's tools come first and `fit()` never
+  closes it, and its words had false names ("cita de Einstein" the agenda, "He lied" music, "foto de pantalla"
+  photos, "la carte du restaurant" maps, "un calcul" sheets, "el clima en la oficina" weather, "en la web" the
+  browser). Now "new" names nothing; "noticias", "Nachrichten", "notizie", "actualités", "les nouvelles" name news;
+  not "jornal" nor "infos" (a newspaper or some information is not always the News application).
 - **`use_X` of an application already listed** answers `OPEN` with its tool names and says they were already listed and
   nothing was done yet (under "fixed", with the listing again): never an unknown tool.
 - **App-hopping guard** (`hop_guard`): when three applications were opened with `use_` in one turn and none of their
   tools used, the next `use_` still opens what it names, but its hint names the ones opened unused and the application
   the request most likely belongs to (`likely_app`, the LIKELY_APP words): call its tools if they are listed, else open
-  it. Once per guessed application and turn; traced as `hop`. Pilot 4's fine-tuned model opened notes, mail,
+  it. Once a turn (the guess comes from the request's words and does not change); traced as `hop`. Pilot 4's fine-tuned model opened notes, mail,
   diagrams, documents... until the request was too long for the server (233 of 7,212 held-out runs).
 - **The open result says that nothing was done yet**: "Nothing was done yet: the tools of browser are listed for you
   now. Call the one the user's request needs to do it." (it was "The tools of browser are given to you now", which

@@ -44,7 +44,7 @@ OPEN = {"ok": True, "code": "OPEN", "data": {"tools": ["news_brief", "news_add"]
 OK = {"ok": True, "code": "OK", "data": {}}
 
 # the chat's requests of one conversation: use_news, then news_add, then the answer
-user = {"role": "user", "content": "add the BBC to my news"}
+user = {"role": "user", "content": "add the BBC, please"}   # (names no application)
 h1 = [user]
 h2 = h1 + [call(0, "use_news"), result(0, OPEN)]
 h3 = h2 + [call(1, "news_add"), result(1, OK)]
@@ -121,6 +121,28 @@ hinted = [messages[0], user, call(0, "osyr"), result(0, dict(OK, hint="look in t
           call(1, "news_brief"), result(1, OK), final]
 rb = P.rebuild_turns({"tools": [tool(n) for n in NEWS], "messages": hinted}, lib, apps)
 check("rebuild: opened by a hint", [P.names(rb[1][t["tools"]]) for t in rb[0]], [set(BASE), set(NEWS), set(NEWS)])
+# named by the request (pilot 4's rule: the id) and opened again with its use_ first: the list has its tools from the
+# start, no use_news, so that call is unlisted and masked, never trained
+again_named = [messages[0], {"role": "user", "content": "add the BBC to my news"}, call(0, "use_news"), result(0, OPEN),
+               call(1, "news_add"), result(1, OK), final]
+rb = P.rebuild_turns({"tools": [tool(n) for n in NEWS], "messages": again_named}, lib, apps)
+check("rebuild: named, use_ first: news listed from the start", [P.names(rb[1][t["tools"]]) for t in rb[0]],
+      [set(NEWS)] * 3)
+rc = {"messages": again_named, "turns": rb[0], "tool_lists": rb[1], "systems": rb[2]}
+check("rebuild: named, use_ first: that call is unlisted", P.unlisted(rc), [2])
+check("rebuild: named, use_ first: masked in the records", P.check(P.segments(dict(rc, mask_turns=P.unlisted(rc)))), [])
+check("pilot4_named: the id and the id without s", (P.pilot4_named("a new note", apps), P.pilot4_named("noticias", apps)),
+      ({"news", "notes"}, set()))
+# the library keeps the whole descriptions, not a list fit() shortened
+with tempfile.TemporaryDirectory() as t:
+    short = [dict(tool(n), function=dict(tool(n)["function"], description="")) for n in NEWS]
+    log = os.path.join(t, "gate.jsonl")
+    with open(log, "w") as f:
+        for tl in ([tool(n) for n in BASE], short, [tool(n) for n in NEWS]):
+            f.write(json.dumps({"t": 1, "slot": 0, "body": {"messages": [{"role": "system", "content": SYS1}],
+                                                             "tools": tl}}) + "\n")
+    lb, _ = P.library([log])
+    check("library: the longest descriptions", lb["lists"][frozenset({"news"})][0][1]["function"]["description"], "d")
 check("rebuild: an open set no request had", P.rebuild_turns({"tools": [tool(n) for n in ["notes_find"]],
                                                              "messages": named}, lib, apps), None)
 
@@ -147,7 +169,16 @@ with tempfile.TemporaryDirectory() as t:
     code, rows, said = build(again)
     check("build: an unlisted use_ is masked", (code, [r["mask_turns"] for r in rows or []]), (0, [[], [2, 4]]))
     code, rows, said = build(dict(conv, turns=turns3, tool_lists=lists3))
-    check("build: a turn without its request is dropped", ("a turn's request not known" in said, rows), (True, []))
+    check("build: a source losing its requests stops", (code, rows, "request is not known" in said), (3, None, True))
+    with open(src, "w") as f:   # one of 21 (under 5 %): dropped, the build goes on
+        for n in range(20):
+            f.write(json.dumps(dict(conv, id=f"news-add-en#{n}")) + "\n")
+        f.write(json.dumps(dict(conv, id="news-add-en#20", turns=turns3, tool_lists=lists3)) + "\n")
+    p = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "bench", "pilot2_data.py"), out, f"teacher={src}",
+                        "--split-file", sp, "--pilot5", "--min-kinds", "0", "--min-gain", "0", "--min-gain-kinds", "0",
+                        "--cap-wording", "100"], capture_output=True, text=True)
+    check("build: a few unknown are dropped", (p.returncode, "a turn's request not known\": 1" in p.stdout),
+          (0, True))
     # the hard check: a segmenting bug (every record given the last list) stops the build
     with open(os.path.join(t, "broken.py"), "w") as f:
         f.write("import pilot5_turns as P\no = P.segments\nP.segments = lambda c: [dict(r, tools=c['tool_lists'][-1]) "
