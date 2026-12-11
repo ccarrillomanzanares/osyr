@@ -482,11 +482,17 @@ PERSON_ONLY = ("on", "add", "join", "forget", "off")
 
 def run(args):
     """`osyr sync ...`: the person's alone."""
+    if os.geteuid() == 0:
+        # (sudo osyr sync add: root's sync would be another person's, and sudo has no terminal for the questions)
+        return fail("NOT_AS_ROOT", "Run osyr sync without sudo: sync belongs to your own user.")
     if getattr(args, "json", False) or os.environ.get("OSYR_CHAT_SESSION"):
-        return fail("USER_ONLY", "Sync is set up and run by the user in a terminal (osyr sync), never by the "
-                                 "assistant. Tell the user; do not try another way.")
+        what = f"osyr sync {args.action}" if getattr(args, "action", None) else "osyr sync"
+        return fail("USER_ONLY", f"The chat refuses this on purpose: sync shows keys and asks the user questions, so "
+                                 f"only the user runs it, in a terminal. Tell the user exactly: open a terminal with "
+                                 f"Super+Return and run {what} there. Do not try another way.")
     if args.action in PERSON_ONLY and not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return fail("USER_ONLY", f"osyr sync {args.action} asks the user questions: run it in a terminal.")
+        return fail("USER_ONLY", f"osyr sync {args.action} asks the user questions: open a terminal with Super+Return "
+                                 f"and run it there.")
     from .client import Refused as ServerRefused, SyncError
     try:
         from .crypto import Unavailable

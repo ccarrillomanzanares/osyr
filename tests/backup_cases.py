@@ -411,6 +411,13 @@ def main():
     # the phrase is the person's: never without a terminal, never in JSON
     ks = backup.key(argparse.Namespace(what="show", json=True)).as_dict()
     check("key-show-user-only", ks["code"] == "USER_ONLY" and phrase not in json.dumps(ks), ks)
+    _euid = os.geteuid
+    os.geteuid = lambda: 0   # (sudo osyr backup key show)
+    try:
+        kr = backup.key(argparse.Namespace(what="show", json=False)).as_dict()
+    finally:
+        os.geteuid = _euid
+    check("key-as-root-refused", kr["code"] == "NOT_AS_ROOT" and "without sudo" in json.dumps(kr), kr)
 
     # not connected: a scheduled run is skipped, a normal one fails
     sk = backup.now(ns(where="NOSUCHDISK", scheduled=True)).as_dict()

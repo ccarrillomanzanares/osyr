@@ -176,12 +176,24 @@ def gate_cases():
         rc = cli.main(["sync", "now", "--json"])
     r = json.loads(out.getvalue().strip().splitlines()[-1])
     check("cli-json-refused", rc == 1 and r["code"] == "USER_ONLY", r)
+    # sudo osyr sync add: refused first, with what to do (not "run it in a terminal": it was one)
+    real_euid = os.geteuid
+    os.geteuid = lambda: 0
+    try:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = cli.main(["sync", "add"])
+        check("cli-as-root-refused", rc == 1 and "NOT_AS_ROOT" in out.getvalue() and "without sudo" in out.getvalue(),
+              out.getvalue())
+    finally:
+        os.geteuid = real_euid
     os.environ["OSYR_CHAT_SESSION"] = "20261207-100000.json"
     try:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             rc = cli.main(["sync", "devices"])
-        check("cli-in-chat-session-refused", rc == 1 and "never by the assistant" in out.getvalue(), out.getvalue())
+        check("cli-in-chat-session-refused", rc == 1 and "Super+Return" in out.getvalue()
+              and "osyr sync devices" in out.getvalue(), out.getvalue())
     finally:
         os.environ.pop("OSYR_CHAT_SESSION", None)
     out = io.StringIO()
