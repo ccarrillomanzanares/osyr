@@ -92,6 +92,8 @@ let topology = 'mesh', sfu = null, sfuOn = false;   // G6: the forwarder connect
 let sfuBroken = 0, sfuLegAt = 0, sfuDisc = 0, sfuOpening = false, netFail = 0;   // reconnecting (5.8)
 let mediaSince = 0, mediaOk = false;   // the first connection opened; whether any one ever connected
 let work = Promise.resolve();
+const videoPeers = new Set();   // members whose page.name said "v":1: only they get page.video (an older OSYR
+                                // ends the call on a page message it does not know)
 // video (V6): only on the forwarder; vOk = this page can; peerVideo: slot -> {cam, share} as its page.video said
 let vOk = false, vWarn = null, scrBase = 0, scrLostAt = 0, busyName = null;
 const SHARE_LOST_MS = 4000;
@@ -305,7 +307,7 @@ async function onApp(frm, b) {
   catch (e) { if (inRoster()) throw new X.Fail('not_secure'); return; }
   if (!msg || typeof msg !== 'object') throw new X.Fail('not_secure');
   if (typeof msg.t !== 'string' || !msg.t.startsWith('page.')) throw new X.Fail('not_secure');   // a control box moved here
-  if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); render(); return; }
+  if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); if (msg.v === 1 && !videoPeers.has(frm)) { videoPeers.add(frm); enqueue(afterChange).catch(fail); } render(); return; }
   if (msg.t === 'page.sdp') return sfuOn || topology === 'sfu' ? undefined : onSdp(frm, msg.d, msg.leg === undefined ? 0 : msg.leg, msg.r);   // G6: no mesh on the forwarder
   if (msg.t === 'page.rejoin') return onPairRejoin(frm, msg.leg);
   if (msg.t === 'page.ticket') return;
@@ -331,7 +333,7 @@ async function sealApp(peer, obj) {
 }
 
 async function peerGone(p) {
-  closePeer(p); names.delete(p); nameSent.delete(p); peerVideo.delete(p); videoSent.delete(p);
+  closePeer(p); names.delete(p); nameSent.delete(p); peerVideo.delete(p); videoSent.delete(p); videoPeers.delete(p);
   present = present.filter((x) => x !== p);
   admitted.delete(p);
   if (member.roster.includes(p)) hold(member.roster.filter((x) => x !== p && !member.gone.has(x)).length >= 2);
@@ -356,9 +358,9 @@ async function afterChange() {
   if (!sfuOn && F.wantSfu(false, member.roster, topology) && !(member.host === slot && member.roster.length < 2)) await toSfu();
   for (const [p] of member.pairs) {
     if (member.gone.has(p) || !member.readyPair(p)) continue;
-    if (!nameSent.has(p)) { nameSent.add(p); await sealApp(p, { t: 'page.name', n: myName }); }
+    if (!nameSent.has(p)) { nameSent.add(p); await sealApp(p, { t: 'page.name', n: myName, v: 1 }); }
     const vk = videoKey();
-    if (sfuOn && (videoSent.has(p) ? videoSent.get(p) !== vk : vk !== '00')) { videoSent.set(p, vk); await sealApp(p, { t: 'page.video', cam: cam.on, share: scr.on }); }
+    if (sfuOn && videoPeers.has(p) && (videoSent.has(p) ? videoSent.get(p) !== vk : vk !== '00')) { videoSent.set(p, vk); await sealApp(p, { t: 'page.video', cam: cam.on, share: scr.on }); }
     if (!sfuOn && topology !== 'sfu' && !peers.has(p)) await openPeer(p);
   }
   await updateCode();

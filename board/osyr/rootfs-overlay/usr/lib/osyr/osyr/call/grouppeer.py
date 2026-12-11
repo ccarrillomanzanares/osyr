@@ -729,7 +729,7 @@ class GroupPeer:
                 self._seal_app(p, {"t": "page.ticket", "k": self.ticket_e2e})
             if p not in self.name_sent:
                 self.name_sent.add(p)
-                self._seal_app(p, {"t": "page.name", "n": self.my_name})
+                self._seal_app(p, {"t": "page.name", "n": self.my_name, "v": 1})   # (v: it knows page.video)
             if p not in self.peers and not self.sfu_on and self.topology != "sfu":
                 self._open_peer(p)
         self._update_code()

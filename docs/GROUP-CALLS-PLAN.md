@@ -551,6 +551,14 @@ and per leg (SRTP itself is cheap). The unit caps it at 4 cores (`GOMAXPROCS=4`,
 calls of 8 at once, far above what OSYR needs now; batching sends (`sendmmsg`) is the fix if it ever matters.
 Traffic: an 8-member call is ~3.5 Mbit/s both ways, ~1.6 GB per hour.
 
+**Video in the page (V6, 11 Dec 2026, branch `videocalls`).** Only on the forwarder (a mesh group stays voice-only).
+Each frame is sealed with the member's group video key for that track (`"osyr-group track key v1"||t||slot||epoch`,
+VIDEO-CALLS-PLAN 5.1), changed with the voice keys at every epoch; the sealers live across reconnect legs. What a
+member shows goes over the sealed pair channel as `{"t":"page.video","cam":bool,"share":bool}`, and only to members
+whose `page.name` said `"v":1` (an OSYR before this release ends the call on a page message it does not know;
+`grouppeer.py` now says `"v":1` and keeps the counts). One share at a time: the Share button says who already shares;
+a share the forwarder drops gives up after ~4 s. OSYR members (the helper) have no group video yet: voice only.
+
 **Video (V5, built on the branch `videocalls-sfu`, 11 Dec 2026; `docs/VIDEO-CALLS-PLAN.md` 8.4).** The same
 forwarder carries sealed video. A member's offer is audio only, exactly as above, or audio followed by video m-lines in
 a fixed order: one `sendonly` (its camera), one `sendonly` (its screen share), `max-1` `recvonly` camera positions and

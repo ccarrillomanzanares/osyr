@@ -1,6 +1,13 @@
 # Private video calls and screen sharing — plan (11 Dec 2026)
 
-Status: **plan only, nothing built.** The owner approved video and screen sharing in OSYR's private calls, 1:1 and
+Status: **built on branch `videocalls` (11 Dec 2026), not yet released or deployed; needs the laptop test.** What
+exists: the frame format (V1, JS/Python/C++ with shared vectors), the page 1:1 (V2/V3) and in groups on the forwarder
+(V6), the forwarder's video (V5), the helper's 1:1 video (V4), `osyr-call-capture` and `osyr-call-view` (V7), the
+OSYR Python side (V8/V9: `osyr call camera|share|video`, the call window's `c`/`s` keys, `media.py`, the bar's
+`● CAM call` gate and `● SHARE`, look/screenshot refusal). V0's question is answered: Chromium accepts the synthetic
+VP8 prefix (the page tests pass colours both ways). Not built: OSYR group video in the helper (`sender_key` track keys,
+`subscribe`): an OSYR member of a group stays voice-only and sees no tiles. Each section below says "as built" where
+it differs from the plan. The owner approved video and screen sharing in OSYR's private calls, 1:1 and
 groups, on 11 Dec 2026. It builds on [CALLS-PLAN.md](CALLS-PLAN.md) (1:1, the helper `osyr-call-rtc`) and
 [GROUP-CALLS-PLAN.md](GROUP-CALLS-PLAN.md) (sender keys, the forwarder `osyr-sfu`), and on the camera rules of
 [CAMERA-PLAN.md](CAMERA-PLAN.md) and SECURITY.md 11b. Reconnect-on-network-change (branch `reconnect`, in progress

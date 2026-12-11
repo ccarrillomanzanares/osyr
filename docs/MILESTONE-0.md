@@ -2645,3 +2645,33 @@ default; new `NO_MEDIA` result; status words follow the chat's language), with f
   that no longer works says why; G7 (the forwarder live on ccmai.org).
 - Docs updated: README, changelog and `changes.md`, help, the about page, ARCHITECTURE, SECURITY, TRACES,
   GROUP-CALLS-PLAN. The call page is re-pinned (the vhost's CSP takes the hash in `csp.txt`).
+
+## Video calls and screen sharing (11 Dec 2026) — branch `videocalls`, for the next release
+
+The plan is [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md) (owner's decisions of 11 Dec: 360p 15 fps, window share by
+default, the assistant never sees video, TURN 2 Mbit/s, groups through the forwarder). A MINOR release (new commands
+and a visible change).
+
+- **Frames** (V1): `videocrypto.js`/`.py` and the helper's `videocrypt.cpp`, one set of vectors
+  (`tests/video_vectors.json`): per-track keys and counters, KIDs, padding to buckets, the synthetic VP8 prefix.
+- **Page** (V2/V3, V6): camera and window share in 1:1 and in groups on the forwarder (mesh groups stay voice-only);
+  `"v":1` in the first sdp, sealed `video`/`page.video` state (only to members that said they know it), per-track
+  guard, always-visible notices, 7 languages. Permissions-Policy `camera=(self), display-capture=(self)`.
+- **Forwarder** (V5, `sfu/video.go`): camera and screen positions, one sharer per group, key-frame switching, NACK/PLI.
+- **Helper** (V4, 0.3.0): VP8 with libvpx, own RFC 7741 packetizer, `--view-fd`; answers a browser's video m-lines
+  even when video is off (inactive, VP8 only).
+- **Capture and window** (V7): `osyr-call-capture` (V4L2 behind the bar's gate, sway screen/window capture, private
+  windows black or refused) and `osyr-call-view` (app id `osyr-call-video`); seccomp, no network, no keys.
+- **OSYR** (V8/V9): `osyr call camera on|off`, `share [window|screen]|stop`, `video`; ON only by the person (window
+  keys `c`/`s`, a terminal yes; USER_ONLY from the assistant); `media.py` moves whole frames; `● CAM call` and `● SHARE`
+  in the bar; look, `osyr ai look` and `osyr ui screenshot` refuse while a call shows video (`LOOK_CALL_VIDEO`,
+  `UI_CALL_VIDEO`); the shell guard refuses the media programs.
+- **Bench**: call-camera-on, call-share (explain, never do), call-camera-off, call-share-stop; es+en,
+  fr/ca/de/it/pt measure-only.
+- **Tests**: `videocrypto_cases.py`, `videocrypto_test.mjs`, `callvideo_cases.py`, `callvideo_e2e_cases.py`,
+  `call_rtc_video_cases.py`, `call_capture_cases.py`, `sfu` Go tests, page `video.js` (incl. OSYR <-> page),
+  `group_video.js`, `reconnect.js` 1v.
+- **Open**: OSYR group video in the helper; decoding in the viewer instead of the helper (8.2); a whole-screen share
+  goes black while the call's own video window is open (it is a private window): owner's choice; the laptop test
+  (real webcam, its light only after the gate, HiDPI, CPU at 1080p); the deployer updates the vhost's
+  Permissions-Policy and CSP hash.
