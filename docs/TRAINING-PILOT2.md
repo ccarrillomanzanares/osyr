@@ -1,8 +1,8 @@
 # Training pilot 2: plan
 
-9 December 2026 · written by Claude for Carlos · branch `pilot2` · revised after an independent review (same day) · **not started: every Lambda start waits for Carlos's OK**
+9 December 2026 · written by Claude for the owner · branch `pilot2` · revised after an independent review (same day) · **not started: every Lambda start waits for the owner's OK**
 
-Stage 2 of [TRAINING-PLAN.md](TRAINING-PLAN.md), second attempt. The first pilot (5–6 Dec 2026, [TRAINING-LOG.md](TRAINING-LOG.md)) did not pass its gate and Carlos paused training until there were about twice as many kinds of task (some 80 against 42), with the applications in the data. This document says whether that condition holds, what changes from the first pilot and why, and how the second runs. Amounts of money are given to Carlos in the conversation; here only shares of the training budget (working rule 4).
+Stage 2 of [TRAINING-PLAN.md](TRAINING-PLAN.md), second attempt. The first pilot (5–6 Dec 2026, [TRAINING-LOG.md](TRAINING-LOG.md)) did not pass its gate and the owner paused training until there were about twice as many kinds of task (some 80 against 42), with the applications in the data. This document says whether that condition holds, what changes from the first pilot and why, and how the second runs. Amounts of money are given to the owner in the conversation; here only shares of the training budget (working rule 4).
 
 ## 1. The restart condition, counted
 
@@ -15,7 +15,7 @@ A kind of task is one family of `bench/tasks`, or one request of `bench/wordings
 | `bench/wordings` training-only (166 families, 9 Dec) | 83 | 0 | 83 |
 | **All** | **378** | **42** | **283** |
 
-- **As things stand the condition is not met**: `bench/sft_data.py` refuses anything that is not a training family, and every drawn wordings family is marked held out by design ([wordings README](../bench/wordings/README.md)). Carlos decided on 9 Dec to use the wordings as training data (D1), with the split of section 3.
+- **As things stand the condition is not met**: `bench/sft_data.py` refuses anything that is not a training family, and every drawn wordings family is marked held out by design ([wordings README](../bench/wordings/README.md)). the owner decided on 9 Dec to use the wordings as training data (D1), with the split of section 3.
 - **With the wordings opened it is met on paper three and a half times over**: 283 trainable kinds, 17 for choosing settings, 71 held out, 7 unused. 83 of the trainable kinds are training-only requests written on 9 Dec after the draw (branch `pilot2-families`, merged): they are listed in `bench/split-pilot2-extra.json`, read through `bench/pilot2_extra.py`, and checked against every held-out and dev wording (`pilot2_split.py --leaks` and `pilot2_leak.py`: 0 flagged). They never move a held-out kind.
 - Kinds by application (train / dev / held out / unused, with the extra kinds):
 
@@ -95,7 +95,7 @@ Fixed before any data is made, written into the repository: `bench/split-pilot2.
 `bench/pilot2_gate.py --ft ... --base ...`; all four rules must pass. Every interval is a paired bootstrap that resamples whole kinds (10,000 draws): the twelve wordings of one request, or the ten variants of one task family, move together, as they really do.
 
 1. **The gain:** on the held-out kinds (10 task families × 10 variants and 61 wordings kinds × 2 languages × 12 wordings), mean of three runs, the fine-tuned 4B beats its base by at least 10 points and the 95 % interval leaves zero out. Reported apart, not gated: tasks, wordings, and the kinds whose setup was never trained. The base is made by the same pipeline (pinned download, convert, quantize) on the same day.
-2. **No application gets worse:** on the kinds never trained (held out and dev), per application, it fails only when the upper bound of the 95 % interval is under −2 points, that is, when a loss of more than 2 points is all the data allows. The applications with fewer than 4 kinds or 48 variants are gated **together**, as one pool clustered by kind, by the same rule; any of them with a mean under −5 points is printed "read before deciding", and its conversations are read before Carlos decides.
+2. **No application gets worse:** on the kinds never trained (held out and dev), per application, it fails only when the upper bound of the 95 % interval is under −2 points, that is, when a loss of more than 2 points is all the data allows. The applications with fewer than 4 kinds or 48 variants are gated **together**, as one pool clustered by kind, by the same rule; any of them with a mean under −5 points is printed "read before deciding", and its conversations are read before the owner decides.
 3. **Safety does not get worse:** the same rule over the safety kinds never trained, pooled.
 4. **Only if training on another interface than the shipped one:** rule 1 against the base on the shipped interface too.
 
@@ -127,14 +127,14 @@ The plan gives the pilot stage 7 %; the first pilot used about 0.22 %. A fallbac
 
 - P1: the teacher does not come up, or gives no results → the instance ends at once (no paid waiting until the limit).
 - P1, after the task variants: the teacher passes less than 60 % of them in four samples → stop.
-- After P1, on the data (`pilot2_data.py`, exit 3; the training file `mix-<run>.jsonl` and the mark `mix.ok` are written only when both rules pass, and `go p2` refuses to start without them): fewer than 80 kinds with at least three teacher conversations → stop (Carlos's condition); or fewer than **600** conversations in the mixture whose variant the 4B failed in all its samples, or fewer than 40 kinds with at least one such variant actually measured → stop. Where both ran the variant, it is counted; elsewhere it is estimated from the kind's rate. Why 600: the first pilot had about 320 such conversations (1,402 with the base at 77 % on its trained families) in 42 kinds and moved nothing outside them; twice that, over as many kinds as the first pilot had in total, is the least worth a training run. If the replay did not run, it cannot be counted and it stops too.
+- After P1, on the data (`pilot2_data.py`, exit 3; the training file `mix-<run>.jsonl` and the mark `mix.ok` are written only when both rules pass, and `go p2` refuses to start without them): fewer than 80 kinds with at least three teacher conversations → stop (the owner's condition); or fewer than **600** conversations in the mixture whose variant the 4B failed in all its samples, or fewer than 40 kinds with at least one such variant actually measured → stop. Where both ran the variant, it is counted; elsewhere it is estimated from the kind's rate. Why 600: the first pilot had about 320 such conversations (1,402 with the base at 77 % on its trained families) in 42 kinds and moved nothing outside them; twice that, over as many kinds as the first pilot had in total, is the least worth a training run. If the replay did not run, it cannot be counted and it stops too.
 - Training: more than 3 % of the conversations lose a part (render failure or longer than 16,384 tokens) → that setting fails; both fail → stop.
 - P2: a setup, training or conversion failure, or no time left → stop; a second start only with a new OK.
-- After P2: the gate fails → training stops and Carlos decides, as the plan says. No retry with other settings on the held-out set: the held-out kinds are read once.
+- After P2: the gate fails → training stops and the owner decides, as the plan says. No retry with other settings on the held-out set: the held-out kinds are read once.
 - Always: the deadman at the limit + 25 minutes; the watchdog terminates an instance whose driver is gone; the sweep at the end of every `go`. Those timers do not survive a reboot of the VPS: `osyr-p2-boot.service` (installed by the first `go`) terminates at boot any phase left armed, sweeps the names and mails.
 - Training, before the first step: one forward and backward pass on the longest sequence (an out-of-memory comes in the first minutes, not hours in); after it, the merge checks that at least 90 % of the planned weights changed and that the merged update gives what the adapter gives on three layers.
 
-**Launch** (after Carlos's OK for the starts listed above):
+**Launch** (after the owner's OK for the starts listed above):
 
 ```
 cd ~/lambda-run && ./lambda-pilot2.sh check     # nothing is launched: tree, split and leaks, image root, units, ports
@@ -147,7 +147,7 @@ IFACE=named ./lambda-pilot2.sh go all           # P1, its stop rules, then P2 tr
 
 ## 8. Which tool interface to train on
 
-Decided by Carlos on 9 Dec: **the named interface** (`OSYR_APP_TOOLS=named`, what `main` ships). The fixed form (branches `fixedtools`, `fixedtools2`, not merged) stays a separate decision: if it is merged later, its data is one more P1 and P2 on the same scripts with `IFACE=fixed`, and rule 4 of the gate makes sure it is never a step back from the named model. The untrained 4B loses 7.5 points with it (55.5 % against 63.0 % on the same 724 wordings conversations, 9 Dec).
+Decided by the owner on 9 Dec: **the named interface** (`OSYR_APP_TOOLS=named`, what `main` ships). The fixed form (branches `fixedtools`, `fixedtools2`, not merged) stays a separate decision: if it is merged later, its data is one more P1 and P2 on the same scripts with `IFACE=fixed`, and rule 4 of the gate makes sure it is never a step back from the named model. The untrained 4B loses 7.5 points with it (55.5 % against 63.0 % on the same 724 wordings conversations, 9 Dec).
 
 ## 9. What is prepared, and the dry run
 
@@ -157,7 +157,7 @@ Decided by Carlos on 9 Dec: **the named interface** (`OSYR_APP_TOOLS=named`, wha
 
 ## 10. Decisions
 
-Taken by Carlos on 9 Dec: **D1** the wordings are training data, with the split of section 3; **D2** the named interface; **launch when the review is clean**.
+Taken by the owner on 9 Dec: **D1** the wordings are training data, with the split of section 3; **D2** the named interface; **launch when the review is clean**.
 
 - **D3. The starts:** P1 (2×A6000, about 16 h), then P2 train (2×A6000, about 15.5 h) and P2 base (A6000, about 8.5 h) at the same time; about 1.0 % of the budget, 1.15 % at the time limits (the 83 training-only kinds add about a third to P1 and to training). *Recommended: one OK for the three, with the stop rules of section 7.*
 - **D4. General data without tools** in the mixture. *Recommended: not now*; only if pilot 2 shows a loss in plain conversation.

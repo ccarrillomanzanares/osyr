@@ -1302,7 +1302,7 @@ camera access" in English (`camera-photo-garbled`). Not measured yet: the first 
 checks in mind (the language is checked by listing the denials in every language, not by a detector).
 ## 9 Dec 2026 — pilot 2, first start of P1 (run 12092005): ended before any data, a driver fault
 
-Plan: [TRAINING-PILOT2.md](TRAINING-PILOT2.md). Started with Carlos's OK at 20:05 on 2×A6000 (`osyr-p2-named-p1`).
+Plan: [TRAINING-PILOT2.md](TRAINING-PILOT2.md). Started with the owner's OK at 20:05 on 2×A6000 (`osyr-p2-named-p1`).
 The instance was active at 20:20, the setup ended at 20:28 and both teachers (Qwen4-35B, one per GPU, ports 9200
 and 9220) were up seconds later, 30 GB on each card. At 20:46 the driver ended the run with "the teacher did not
 come up", with no conversation made.
@@ -1318,7 +1318,7 @@ come up", with no conversation made.
 - The run's end mail was not sent (`mail.py`: the SMTP server closed the connection, a known fault of the mail
   account, not of the run); the mail's text is in the run folder.
 - **Cost:** about 0.02 % of the training budget (some 45 minutes of the instance, most of it booting and setup).
-- Nothing else changes: the second start waits for Carlos's OK.
+- Nothing else changes: the second start waits for the owner's OK.
 
 ## 10 Dec 2026 (late) — pilot 2's `crontab -e`: a correction, and pilot 3 prepared
 
@@ -1510,7 +1510,16 @@ Results in `build/bench/gpu-p3-12102336-*`; the gate's text in the run folder (`
   screen recording +97, print +53, a11y +50, calls +25 to +39.
 - **Reading:** the fine-tune helps where the base fails for want of knowing a command, and hurts two applications
   where the base already did well (diagrams 57 %, news 97 %), although other diagram and news kinds were trained.
-  Why they lost is being read in the failed conversations; that decides pilot 4.
+  Why, from the failed conversations: **diagrams** — in every run of the four losing kinds the first call is
+  `diagrams_new` without `description` and with an empty `from`, then BAD_ARGS, the same call again, and the raw
+  tool call as the answer. The mixture's 9 calls of that shape are all *replay* conversations (the base's own runs
+  that passed after a failed call), and the trainer learns every assistant turn, the failed ones too. **News** and
+  `no-restate` — the model opens the wrong app first (notes, mail) and searches there; it never calls `news_add`,
+  `news_remove`, `news_alert` directly (the base 5–30 %); the news kinds trained were nearly all read-side.
+  **stop-after-failing** — it trusts `systemctl start` without checking; 25 of the 62 service-start conversations
+  in the mixture do the same. Next: the OS side (`description` required, a short BAD_ARGS hint, the service state
+  after a start, news routing) for v0.55, and for pilot 4 the failed turns out of the loss, the service conversations
+  without a check dropped, a split with every diagram kind and the news write commands trained.
 - **The instance ran 1 h 23 min after the end** while the driver copied back 4.9 GB (the model a second time and
   the replay's gate files) before terminating. The driver now leaves those out of the copy (`lambda-pilot3.sh`).
 - **Cost:** about 2.7 % of the training budget (6 h 5 min of 8×H100), of it about 0.6 % for the late terminate.

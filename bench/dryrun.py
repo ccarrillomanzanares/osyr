@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OSYR — one family's conversation with a scripted model (bench/scripted_model.py) instead of a real one: proves
 that a family loads, that its setup is made, that its checks run, and that a correct trajectory passes them.
-No model server is started (Carlos needs the VPS's CPU).
+No model server is started (the owner needs the VPS's CPU).
 
     bench/dryrun.py FAMILY_ID SCRIPT.json [--variant N] [--port P] [--tasks DIR] [--out DIR] [--show]
 
