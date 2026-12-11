@@ -396,7 +396,7 @@ def chat_os_cases(check, agent):
     nothing was done yet, and the guard against opening one application after another."""
     local = {"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"}
     named, fixed = agent.Applications("named"), agent.Applications("fixed")
-    W = agent.core.APP_WORDS
+    W = agent.core.APP_NAMED   # (under "named": the strict lists; "fixed" keeps APP_WORDS)
 
     def tool(name, **args):
         return {"id": "", "name": name, "arguments": json.dumps(args)}
@@ -414,6 +414,24 @@ def chat_os_cases(check, agent):
           {t: named.apps_named(t, W) for t in news})
     check("named-nothing-in-everyday-sentences", all(named.apps_named(t, W) == set() for t in nothing),
           {t: named.apps_named(t, W) for t in nothing})
+    # (words that name an application only in some phrases: not under "named", where a named application's tools
+    # come first and are never closed; review of pilot 5, 11 Dec 2026), in the seven languages
+    false = ["Busca una cita de Einstein", "He lied to me about it", "Haz una foto de pantalla",
+             "Je veux voir la carte du restaurant", "Fais un calcul rapide", "Hace frío: el clima en la oficina es malo",
+             "Búscalo en la web", "Find a quote by Einstein", "Take a screenshot", "Start a video call with Ana",
+             "Fes una foto de pantalla", "Busca-ho a la web", "Was ist das Klima im Büro?", "Er hat ein Lied gesungen",
+             "Mach ein Bildschirmfoto", "Fai una foto dello schermo", "Fammi un calcolo", "Cerca sul web",
+             "Tira uma foto da tela", "Faz um cálculo", "Procura na web", "une photo d’écran", "Lance un appel vidéo"]
+    wrong = {t: named.apps_named(t, W) for t in false if named.apps_named(t, W)}
+    check("named-no-false-names", not wrong, wrong)
+    truly = {"Lis-moi les nouvelles": "news", "Abre el calendario": "agenda", "Öffne den Terminkalender": "agenda",
+             "Zeig mir die Wirtschaftsnachrichten": "news", "abre el navegador": "browser",
+             "haz una hoja de cálculo": "sheets", "crée une feuille de calcul": "sheets", "¿Qué tiempo hace mañana?":
+             "weather", "Quel temps fera-t-il demain ?": "weather", "Che tempo fa domani?": "weather",
+             "Apri le mappe": "maps", "Obre el correu": "mail", "Spiel Musik": "music", "Mostra le foto del mare":
+             "photos", "Abre os contactos": "contacts", "Apri il documento": "documents", "Öffne meine Notizen": "notes"}
+    wrong = {t: named.apps_named(t, W) for t in truly if named.apps_named(t, W) != {truly[t]}}
+    check("named-true-names", not wrong, wrong)
     check("named-every-app-has-words", all(W.get(a) for a in named.groups), [a for a in named.groups if not W.get(a)])
     # (in a turn: the first request already lists slides' tools and not news')
     for question, want, other in ((slides[0], "slides", "news"), (news[1], "news", "slides")):
@@ -463,7 +481,13 @@ def chat_os_cases(check, agent):
               and "use_news" in fourth["hint"] and "documents" in sess.open_apps
               and [e for e, kw in traced if e == "hop"] == ["hop"], (fourth["hint"], traced))
         fifth = json.loads(me._run_tool(tool("use_music"), {}, sess))
-        check(f"hop-guard-{form}-once-per-app", "use_news" not in fifth["hint"] and "diagrams, documents, mail, notes" in fifth["hint"], fifth["hint"])
+        check(f"hop-guard-{form}-once-per-turn", "used none" not in fifth["hint"]
+              and [e for e, kw in traced if e == "hop"] == ["hop"], fifth["hint"])
+        # the next turn may say it again, with the same guess
+        sess.hop_guarded, sess.opened_unused, sess.used_apps = False, {"notes", "mail", "diagrams"}, set()
+        sixth = json.loads(me._run_tool(tool("use_sheets"), {}, sess))
+        check(f"hop-guard-{form}-guess-stays", "use_news" in sixth["hint"] or "news, whose tools" in sixth["hint"],
+              sixth["hint"])
         # a tool of an application in use: it is no longer an unused one
         sess2 = me.session(dict(local))
         sess2.question = "Add this paper to my news"

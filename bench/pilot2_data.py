@@ -121,6 +121,9 @@ def main():
     ap.add_argument("--pilot4", action="store_true",
                     help="pilot 4 (bench/pilot4_filter.py): drop a service start nobody checked, and write \"mask_turns\" "
                          "(assistant turns whose call got a self-caused error) into each conversation for the trainer")
+    ap.add_argument("--max-unknown", type=float, default=0.05,
+                    help="--pilot5: the build stops when a source loses more than this share of its conversations to "
+                         "a turn whose request is not known (a missing or wrong request log)")
     ap.add_argument("--pilot5", action="store_true",
                     help="pilot 5 (bench/pilot5_turns.py, implies --pilot4): each turn with its own request's tools and "
                          "system text, one record per run of turns under one list, and the hard check of the calls")
@@ -135,6 +138,7 @@ def main():
 
     by_source = collections.defaultdict(list)
     dropped = collections.Counter()
+    read = collections.Counter()   # conversations read, per source
     for spec in o.inputs:
         source, _, path = spec.partition("=")
         if source not in ("teacher", "replay") or not path:
@@ -147,6 +151,7 @@ def main():
                 print(f"REFUSED: {path} has {c['id']} of family {c['family']}, which is "
                       f"{fam_split.get(c['family'], 'not in the split')}: nothing written")
                 return 1
+            read[source] += 1
             why = why_dropped(c, o.max_calls, o.no_interactive, o.pilot4)
             if why:
                 dropped[(source, why)] += 1
@@ -269,6 +274,11 @@ def main():
           f"{len(with_data)} kinds with at least {o.fill} teacher conversations of {len(train_kinds)} training kinds; "
           f"gain {gain}; languages {manifest['by_lang']}; dropped {manifest['dropped']}")
     stop = []
+    for src in sorted(read):   # (a source whose request logs are missing would leave a mixture of the other alone)
+        lost = dropped[(src, "a turn's request not known")]
+        if o.pilot5 and lost > o.max_unknown * read[src]:
+            stop.append(f"{src}: {lost} of {read[src]} conversations have a turn whose request is not known "
+                        f"(over {o.max_unknown:.0%}: are its request logs all there?)")
     if len(with_data) < o.min_kinds:
         stop.append(f"{len(with_data)} kinds with teacher data, under the {o.min_kinds} the owner asked for")
     if gain is not None and (gain["conversations"] < o.min_gain or gain["kinds"] < o.min_gain_kinds):
