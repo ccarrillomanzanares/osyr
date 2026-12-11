@@ -37,13 +37,14 @@ moved, a measured close-wording neighbour would go to train with it and what tha
 happened here). Afterwards it tries to hold out `HOLD` (news-tech, news-topic), keeps every application that had a held-out
 kind with one, and keeps at least two held-out injections.
 
-Result: 440 kinds, train 295, dev 30, held out 96, unused 19 (the draw's own: close to a held-out kind). Six kinds
-moved to train: diagrams-activity (dev), diagrams-flowchart, diagrams-states, news-alert, news-browse, news-remove (held
-out). Every diagram `kind` value and every news write command now has a training kind. Leak check: 0. The measure-only
-languages (fr, ca, de, it, pt) of training kinds are unused, as before. There is no extra file: the families written
-after pilot 2 are drawn with the rest.
+Result (after the merge of v0.55, 446 kinds): train 294, dev 27, held out 106, unused 19 (the draw's own: close to a
+held-out kind). The new `diagrams-copy` family is a COVER group of its own (the tool is new in v0.55, so it must be taught)
+and is trained; the other new kinds fall where the draw puts them: `news-paper`, `service-start-dies` and `schedule-script`
+held out, `call-group` and `call-group-link` trained. Cover moved five kinds to train (orgchart, copy, news-remove, news-alert,
+news-browse). Every diagram `kind` value and every news write command has a training kind. Leak check: 0. The measure-only
+languages (fr, ca, de, it, pt) of training kinds are unused, as before. There is no extra file.
 
-What is left measured: diagrams has c4lines, classes and step held out and context and rename dev. News has addsite and
+What is left measured: diagrams has c4lines, classes, step, shown and webapp held out and context dev. News has addsite, paper and
 four injection kinds (inject-alert and inject-remove, each with its control) held out: only one positive news write
 command (add a site) is measured. `HOLD` could not be honoured: news-tech and news-topic are close to the training
 injection kind `news-inject`, which is not moved. The gate's application rule (at least 4 kinds and 48 variants)
@@ -59,3 +60,12 @@ Launch: `~/lambda-run/lambda-pilot4.sh` and `remote/pilot4.sh` (copies of pilot 
 `~/lambda-run/pilot4/`, `--pilot4`, `split-pilot4.json` and every candidate's dev folders passed to the gate).
 
 Tests: `tests/pilot4_cases.py`.
+
+## 5. v0.55 code under the v0.54 image root
+
+The image root stays v0.54 (its commit is an ancestor of the tree's). In every session the tree's `rootfs-overlay` replaces the
+root's code (`sandbox/session`, `OSYR_SANDBOX_CODE`, Falken apps included), so the tools the model sees and the teacher's and the
+replay's conversations (their `tools` lists are recorded from the session's requests) come from the tree, not from the root:
+`diagrams_new` without `from`, `diagrams_copy`, the service post-start check, the news routing. The harness setup checks
+`osyr schedule` and the no-editor script as before and now also that `diagrams.copy` is in the code the session runs;
+`lambda-pilot4.sh check` checks the same in the tree.

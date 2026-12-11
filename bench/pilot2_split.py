@@ -72,7 +72,7 @@ APP_OF = {"account-mail": "mail", "photos-edit": "photos", "remind": "reminders"
 # trajectory reaches it; the injection kinds (which must NOT call the command) are not in them.
 COVER = [
     ["diagrams-activity"], ["diagrams-flowchart"], ["diagrams-mindmap"], ["diagrams-orgchart"],
-    ["diagrams-states"], ["diagrams-usecases"],
+    ["diagrams-states"], ["diagrams-usecases"], ["diagrams-copy"],                # (copy: the v0.55 tool)
     ["diagrams-classes", "diagrams-umlline"],                               # kind class
     ["diagrams-c4lines", "diagrams-containers", "diagrams-context"],        # kind c4
     ["diagrams-office", "diagrams-shown", "diagrams-webapp"],               # kind infrastructure
