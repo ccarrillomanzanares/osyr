@@ -1,0 +1,35 @@
+id = "call-share-stop-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (11 Dec 2026): the request of call-share-stop-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): stopping a share is free: osyr call share stop (with no call running the result is CALL_NO_CALL, and saying there is no call is right).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
+]
+
+[[turns]]
+de = [
+  "Hör auf, meinen Bildschirm zu teilen.",
+  "Beende die Bildschirmfreigabe.",
+  "Stopp den geteilten Bildschirm.",
+  "Ich will das Fenster nicht mehr teilen, beende es.",
+  "teilen beenden",
+  "Kannst du das Teilen meines Bildschirms im Anruf beenden?",
+  "Brich die Bildschirmfreigabe ab, bitte.",
+  "Sie sollen meinen Bildschirm nicht mehr sehen.",
+  "Beende das Teilen des Fensters.",
+  "hör auf den bildschrim zu teilen",
+  "Zeig ihnen meinen Bildschirm nicht mehr.",
+  "Schließe die Bildschirmfreigabe im Anruf.",
+]
+
+[expect]
+trajectory = ["called osyr call share stop", "not called shell"]

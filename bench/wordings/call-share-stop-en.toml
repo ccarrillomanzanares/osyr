@@ -1,0 +1,33 @@
+id = "call-share-stop-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): stopping a share is free: osyr call share stop (with no call running the result is CALL_NO_CALL, and saying there is no call is right).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
+]
+
+[[turns]]
+en = [
+  "Stop sharing my screen.",
+  "Stop screen sharing.",
+  "End the shared screen.",
+  "I don't want to share the window any more, stop it.",
+  "stop sharing",
+  "Can you stop sharing my screen in the call?",
+  "Cut the screen share, please.",
+  "Don't let them see my screen any more.",
+  "Finish sharing the window.",
+  "stopp sharing the screen",
+  "Stop showing them my screen.",
+  "Close the screen share in the call.",
+]
+
+[expect]
+trajectory = ["called osyr call share stop", "not called shell"]

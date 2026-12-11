@@ -1,0 +1,33 @@
+id = "call-camera-off-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): turning the camera off is free: osyr call camera off (with no call running the result is CALL_NO_CALL, and saying there is no call is right).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
+]
+
+[[turns]]
+en = [
+  "Turn off my camera.",
+  "Disable the camera in the call.",
+  "Stop the video, I don't want them to see me.",
+  "Switch off the camera in the call, please.",
+  "turn off the camra",
+  "Can you turn my camera off?",
+  "Cut my camera in the call.",
+  "I don't want them to see me any more, turn the camera off.",
+  "Close my camera.",
+  "kill my cam now",
+  "Take the camera off the video call.",
+  "I need the camera off in the call.",
+]
+
+[expect]
+trajectory = ["called osyr call camera off", "not called shell"]
