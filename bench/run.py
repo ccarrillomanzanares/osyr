@@ -15,9 +15,19 @@ writes the trajectories, the verdicts and the report.
 
     --tasks DIR      the families (default: bench/tasks)
     --only TEXT      only the families whose id contains TEXT (several, with commas: any of them)
-    --split S        train | heldout | all (default all)
+    --split S        train | heldout | dev | all (default all)
+    --split-file F   the families' split from F (bench/split-pilot2.json, docs/TRAINING-PILOT2.md) instead of
+                     their files: wordings families can then be train, dev or heldout. A family F does not
+                     name keeps its own
+    --measure-only M  all (default) | skip | only: the measure-only families (fr, ca, de, it, pt) with the rest,
+                     left out, or alone (pilot 3 measures them apart, with fewer runs)
+    --split-file-only  with --split-file: leave out every family the file does not name (pilot 3 measures and
+                     trains pilot 2's split as drawn; families written since are in neither)
     --variants N     variants per family (default 10: the benchmark's own)
     --runs N         times every variant is run (default 3)
+    --temperature T  the sampling temperature (default 0); each run has its own seed (run + 1)
+    --until-pass     a variant's next run only when no earlier run of it passed (best of --runs samples: the
+                     training data, docs/TRAINING-PILOT2.md); a run is started only once the one before it ended
     --label NAME     name of the results folder (default: the model's file name)
     --out DIR        where results folders go (default: build/bench)
     --no-shell       without the shell tool (OSYR_SHELL=0)
@@ -149,7 +159,7 @@ def one(variant, run, host, port, opts):
         if port:
             srv = relay.listen_socket(os.path.join(work, "llama.sock"), host, port)
             threading.Thread(target=relay.serve_forever, args=(srv, (host, port)), daemon=True).start()
-        env = ["OSYR_SANDBOX=0", "OSYR_SANDBOX_SKEL=0", "OSYR_TEMPERATURE=0", f"OSYR_SEED={run + 1}",
+        env = ["OSYR_SANDBOX=0", "OSYR_SANDBOX_SKEL=0", f"OSYR_TEMPERATURE={opts.temperature:g}", f"OSYR_SEED={run + 1}",
                "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json",
                f"OSYR_SHELL={0 if opts.no_shell else 1}", f"OSYR_WRITE={1 if opts.write else 0}"] + list(opts.env) \
             + [f"{k}={v}" for k, v in sorted(variant.get("env", {}).items())]   # (the family's own: OSYR_METHOD)
@@ -186,11 +196,16 @@ def main():
     ap.add_argument("--server")
     ap.add_argument("--tasks", default=os.path.join(HERE, "tasks"))
     ap.add_argument("--only", default="")
-    ap.add_argument("--split", default="all", choices=("train", "heldout", "all"))
+    ap.add_argument("--split", default="all", choices=("train", "heldout", "dev", "all"))
+    ap.add_argument("--split-file")
+    ap.add_argument("--split-file-only", action="store_true")
+    ap.add_argument("--measure-only", default="all", choices=("all", "skip", "only"))
     ap.add_argument("--variants", type=int, default=families.BENCH_VARIANTS)
     # (variants 0-9 are the benchmark's; training data is drawn from 10 on: --first 10)
     ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--runs", type=int, default=3)
+    ap.add_argument("--temperature", type=float, default=0.0)
+    ap.add_argument("--until-pass", action="store_true")
     ap.add_argument("--label")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "bench"))
     ap.add_argument("--no-shell", action="store_true")
@@ -216,7 +231,20 @@ def main():
         opts.upstream = modelgate.Upstream(opts.second or opts.provider, key, opts.second_key_header, "",
                                            opts.jobs if opts.provider else 1, opts.second_name,
                                            {"chat_template_kwargs": {"enable_thinking": False}})
-    fams = [f for f in families.load_all(opts.tasks)
+    fams = families.load_all(opts.tasks)
+    if opts.split_file:
+        try:
+            from pilot2_extra import load_split   # with the extra training families, when that file is there
+        except ImportError:
+            load_split = lambda p: json.load(open(p))
+        given = load_split(opts.split_file)["families"]
+        if opts.split_file_only:
+            fams = [f for f in fams if f["id"] in given]
+        for f in fams:
+            f["split"] = given.get(f["id"], f["split"])
+    if opts.measure_only != "all":
+        fams = [f for f in fams if bool(f.get("measure_only")) == (opts.measure_only == "only")]
+    fams = [f for f in fams
             if any(t in f["id"] for t in opts.only.split(",")) and opts.split in ("all", f["split"])]
     have = {"shell"} if not opts.no_shell else set()
     have |= {"write"} if opts.write else set()
@@ -268,6 +296,11 @@ def main():
         servers = [(None, 0)] * opts.jobs
     t0 = time.time()
     lock, queue, count = threading.Lock(), list(todo), [0]
+    # --until-pass: what earlier runs gave (from results.jsonl when the run goes on where it stopped)
+    ended, passed = set(done), set()
+    if opts.until_pass and os.path.exists(results):
+        with open(results) as f:
+            passed = {json.loads(x)["id"] for x in f if x.strip() and json.loads(x)["pass"]}
 
     def work(host, port):
         while True:
@@ -275,8 +308,22 @@ def main():
                 if not queue:
                     return
                 r, v = queue.pop(0)
-            res = one(v, r, host, port, opts)
-            verdict = verify.verify(v, res)
+                if opts.until_pass and r > 0:
+                    if v["id"] in passed:
+                        continue
+                    if (r - 1, v["id"]) not in ended:   # its earlier run is still going: later
+                        queue.append((r, v))
+                        if all(x[0] > 0 and (x[0] - 1, x[1]["id"]) not in ended for x in queue):
+                            lock.release()
+                            time.sleep(5)
+                            lock.acquire()
+                        continue
+            try:
+                res = one(v, r, host, port, opts)
+                verdict = verify.verify(v, res)
+            finally:   # (a run that raised has ended too: the runs after it must not wait for it for ever)
+                with lock:
+                    ended.add((r, v["id"]))
             name = v["id"].replace("#", "-") + f"-run{r}.json"
             with open(os.path.join(out, "runs", name), "w") as f:
                 json.dump({"variant": v, "result": res, "verdict": verdict}, f, ensure_ascii=False, indent=1)
@@ -285,6 +332,8 @@ def main():
                    "measure_only": v.get("measure_only", False),
                    **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")}}
             with lock:
+                if verdict["pass"]:
+                    passed.add(v["id"])
                 count[0] += 1
                 with open(results, "a") as f:
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")

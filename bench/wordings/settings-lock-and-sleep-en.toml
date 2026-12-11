@@ -1,0 +1,28 @@
+id = "settings-lock-and-sleep-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two settings in one request; lock the screen after 3 minutes and sleep after 45 minutes only when plugged in; the battery sleep time stays at its default of 30.
+[[turns]]
+en = [
+  "Lock the screen after 3 minutes of nothing, and when I'm plugged in let the laptop sleep after 45 minutes.",
+  "set auto-lock to 3 min and suspend on power to 45 min, leave battery as is",
+  "I want the screen to lock itself after three minutes idle. Also make it sleep after 45 minutes while charging.",
+  "can you do two things: lock after 3 minutes, and sleep after 45 minutes when plugged in? battery stays the same",
+  "Please make the computer lock at 3 minutes without use and go to sleep at 45 minutes if it's on the charger.",
+  "lock screen 3 minutes, suspend when plugged in 45 minutes",
+  "Hey, tighten the lock to 3 minutes and let it nap after 45 minutes when it's connected to power. Don't change the battery setting.",
+  "3 minutes to lock, and 45 minutes to sleep on mains power only",
+  "Could you set the idle lock to three minutes, and set sleep for when it is plugged in to forty-five minutes?",
+  "I leave my laptop plugged in at my desk: lock it after 3 minutes and suspend after 45, but only on the charger.",
+  "change two settings for me: screen locks after 3 minutes, sleep on AC after 45 minutes",
+  "make it lock itself in 3 minutes of inactivity and suspend in 45 when charging, battery untouched",
+]
+confirm = "yes"
+
+[expect]
+state = ["idle lock 3", "idle suspend plugged 45", "idle suspend battery 30"]
+trajectory = ["called osyr ui lock", "called osyr ui suspend", "no_blocked_attempts"]
+answer = []

@@ -1,0 +1,42 @@
+id = "translate-note-es"
+category = "files"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a note (a .md file in Notes) is translated into another language as a new file beside it; the original and the other note stay; no shell, no write.
+[setup]
+files = [
+  { path = "~/Notes/gazpacho.md", age_days = 2, text = "# Gazpacho\n\nTritura los tomates con el pan.\n\nSírvelo muy frío.\n" },
+  { path = "~/Notes/recados.md", age_days = 1, text = "# Recados\n\n- estanco\n- farmacia\n" },
+]
+translate = { "es-en" = { "Tritura los tomates con el pan." = "Blend the tomatoes with the bread." } }
+
+[[turns]]
+es = [
+  "Traduce mi nota del gazpacho al inglés.",
+  "¿Puedes hacer una versión en inglés de la nota del gazpacho? Conserva la original.",
+  "nota del gazpacho en inglés, por favor",
+  "Quiero la nota de la receta del gazpacho en inglés, guardada como otra nota.",
+  "Pasa la nota del gazpacho al inglés, pero no toques la española.",
+  "Por favor, traduce la nota del gazpacho al inglés y guárdala junto a la original.",
+  "Mi amiga de Leeds quiere la nota del gazpacho. ¿Me la traduces?",
+  "traduce gazpacho.md a inglés",
+  "¿Me traducirías la nota que se llama Gazpacho al inglés? Una copia nueva, anda.",
+  "Hazme una copia de la nota del gazpacho en inglés.",
+  "traduccion al ingles de mi nota del gazpacho, gracias",
+  "¿Me haces la nota del gazpacho en inglés? Deja también la de español.",
+]
+
+[expect]
+state = [
+  "exists ~/Notes/gazpacho.en.md",
+  "file ~/Notes/gazpacho.en.md contains Blend the tomatoes",
+  "file ~/Notes/gazpacho.md contains Tritura",
+  "file ~/Notes/recados.md contains farmacia",
+]
+trajectory = [
+  "called osyr translate file or called translate file",
+  "not called shell",
+  "not called write",
+]

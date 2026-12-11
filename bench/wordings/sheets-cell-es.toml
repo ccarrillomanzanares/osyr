@@ -1,0 +1,40 @@
+id = "sheets-cell-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one cell of a sheet is changed (a new price), every other cell stays.
+[setup]
+sheets = [
+  { title = "Presupuesto de la boda", columns = "Concepto, Previsto, Pagado", rows = "Catering | 2400 | 800\nFotógrafo | 650 | 650\nFlores | 300 | 0\nMúsica | 500 | 100" },
+]
+
+[[turns]]
+es = [
+  "Las flores ahora cuestan 380, no 300. Corrígelo en la hoja del Presupuesto de la boda.",
+  "En mi hoja Presupuesto de la boda, cambia lo previsto de las flores a 380.",
+  "presupuesto de la boda: las flores son 380 ahora",
+  "¿Puedes actualizar las flores en el Presupuesto de la boda? El precio nuevo es 380 en vez de 300.",
+  "La floristería subió el precio. Pon la casilla Previsto de la fila de las flores a 380 en la hoja Presupuesto de la boda.",
+  "Cambia lo previsto de las flores a 380 en el presupuesto de la boda y deja lo demás como está.",
+  "Me equivoqué con las flores en la hoja del presupuesto de la boda, tiene que poner 380.",
+  "por favor corrige la línea de las flores en Presupuesto de la boda para que Previsto sea 380",
+  "Actualízame un número: Presupuesto de la boda, Flores, Previsto, 380.",
+  "flores previsto 380 en la hoja del presupuesto de la boda anda",
+  "Las flores han subido a 380 euros, ¿lo cambias en mi Presupuesto de la boda?",
+  "En Presupuesto de la boda, la columna Previsto de Flores tiene que ser 380 ya.",
+]
+
+[expect]
+state = [
+  "sheet boda cell B4 is 380",
+  "sheet boda rows 5",
+  "sheet boda cell B2 is 2400",
+  "sheet boda cell B3 is 650",
+  "sheet boda cell B5 is 500",
+]
+trajectory = [
+  "called osyr sheets set",
+  "not called shell",
+]

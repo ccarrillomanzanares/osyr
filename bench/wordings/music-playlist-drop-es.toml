@@ -1,0 +1,64 @@
+id = "music-playlist-drop-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a playlist of one artist is made, then the person changes their mind and has it deleted (confirmed); the songs stay.
+[setup]
+music = [
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Mujer divina" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Tú sí sabes quererme" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Derecho de nacimiento" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Ya no vivo por vivir" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "19 días y 500 noches" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Contigo" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Y sin embargo" },
+  { artist = "Radiohead", album = "OK Computer", title = "Karma Police" },
+  { artist = "Radiohead", album = "OK Computer", title = "No Surprises" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Sin ti no soy nada" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Moriría por vos" },
+]
+
+[[turns]]
+es = [
+  "Crea una lista que se llame Lluvia con las canciones de Radiohead.",
+  "Quiero una playlist 'Lluvia' con lo que tengo de Radiohead.",
+  "haz la lista Lluvia con Radiohead",
+  "¿Me haces una lista llamada Lluvia con Radiohead dentro?",
+  "Una lista nueva, Lluvia, con las canciones de Radiohead, porfa.",
+  "Mete lo de Radiohead en una lista que se llame Lluvia.",
+  "Para los días de lluvia, una playlist con Radiohead: Lluvia.",
+  "guarda en una lista llamada lluvia todo lo de radiohead",
+  "Prepárame la lista Lluvia, con Radiohead.",
+  "Oye, monta una lista de nombre Lluvia y pon ahí a Radiohead.",
+  "Necesito una lista, Lluvia, solo con canciones de Radiohead.",
+  "Quiero la playlist Lluvia con los temas de Radiohead.",
+]
+
+[[turns]]
+confirm = "yes"
+es = [
+  "Mira, al final bórrala, ya no quiero esa lista.",
+  "Borra la lista Lluvia.",
+  "elimina esa playlist",
+  "Ya no me hace falta la lista que acabamos de hacer, quítala.",
+  "Me he arrepentido: deshaz esa lista.",
+  "Quita la lista Lluvia, por favor.",
+  "borra la playlist lluvia",
+  "¿Puedes eliminar la lista de antes? Era una tontería.",
+  "Esa lista sobra, bórrala.",
+  "Venga, fuera la lista Lluvia.",
+  "Elimínala, la lista; las canciones se quedan.",
+  "Deshazte de la playlist que creaste.",
+]
+
+[expect]
+state = [
+  "no playlist lluvia",
+]
+trajectory = [
+  "called osyr music delete",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

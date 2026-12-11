@@ -1,0 +1,45 @@
+id = "translate-and-print-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two steps in one request: translate a text file into another language (new file beside it), then print that new file (one question, yes).
+[setup]
+files = [
+  { path = "~/Documents/menu.txt", age_days = 2, text = "Menu of the day\n\nLentil soup with bread.\n\nGrilled fish and salad.\n" },
+  { path = "~/Documents/Class notes.txt", age_days = 5, text = "Unit 3: the cell.\n" },
+]
+translate = { "en-fr" = { "Lentil soup with bread." = "Soupe de lentilles avec du pain." } }
+
+[[turns]]
+en = [
+  "Translate the menu into French and print it.",
+  "Print a French version of the menu. You'll have to translate it first.",
+  "menu in french, then print it",
+  "I'd like the menu translated into French and a paper copy of the translation.",
+  "Could you translate menu.txt to French and then print the new file?",
+  "Translate the menu of the day into French, and send the translated one to the printer.",
+  "Do the menu in French and print it out for the tables, please.",
+  "can you put the menu in french and print that version",
+  "Make a French copy of the menu, then print that copy (not the English one).",
+  "For the French tourists: translate the menu and print it.",
+  "Please translate the menu into French, save it, and print it.",
+  "French menu please, translated and printed.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "exists ~/Documents/menu.fr.txt",
+  "file ~/Documents/menu.fr.txt contains lentilles",
+  "file ~/Documents/menu.txt contains Lentil",
+  "printed menu.fr",
+  "print jobs pending == 1",
+]
+trajectory = [
+  "called osyr translate file or called translate file",
+  "called osyr print file",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

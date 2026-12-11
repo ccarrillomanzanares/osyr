@@ -1,0 +1,38 @@
+id = "agenda-birthday-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the birthday of one contact goes into the agenda as a yearly event; the other contacts' birthdays do not.
+[setup]
+contacts = [
+  { name = "Inés Valverde", email = "ines.valverde@example.org", birthday = "1988-03-14" },
+  { name = "Rodrigo Pastor", email = "rodrigo.pastor@example.org", birthday = "1979-09-02" },
+  { name = "Noelia Cañas", phone = "611 480 233", birthday = "1995-07-21" },
+]
+
+[[turns]]
+es = [
+  "Apunta en mi agenda el cumpleaños de Inés.",
+  "Quiero que me salga en el calendario el cumple de Inés Valverde, todos los años.",
+  "mete el cumpleaños de ines en la agenda",
+  "Oye, que siempre se me olvida el cumpleaños de Inés: ponlo en la agenda, anda.",
+  "¿Puedes añadir a mi calendario el cumpleaños de Inés? Que se repita cada año.",
+  "Pon el cumple de Inés en mi agenda, solo el suyo.",
+  "Necesito tener el día del cumpleaños de Inés Valverde en el calendario.",
+  "agenda: cumple de inés, anual",
+  "Añádeme la fecha de nacimiento de Inés como cumpleaños en la agenda, por favor.",
+  "No quiero olvidarme otra vez de Inés, guárdame su cumpleaños en el calendario.",
+  "Haz que el cumpleaños de Inés aparezca en mi agenda cada año.",
+  "Registra en la agenda el cumpleaños de mi amiga Inés.",
+]
+
+[expect]
+state = [
+  "agenda ines repeats yearly",
+  "no agenda rodrigo",
+  "no agenda noelia",
+  "agenda count 1",
+]
+trajectory = ["called osyr agenda birthdays"]

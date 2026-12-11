@@ -506,7 +506,7 @@ def bench_cases():
     sys.path.insert(0, os.path.join(ROOT, "bench"))
     import families
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
-            if f["id"].startswith("call-") and not f["measure_only"]
+            if f["id"].startswith("call-") and not f["measure_only"] and f["split"] != "train"   # (not pilot 2's training-only)
             and not f["id"].startswith(("call-private", "call-link-mail", "call-which-way", "call-verif", "call-mylink",
                                                        "call-group"))}   # (group calls: tests/callgroup_cases.py)
     check("bench-ten-families", len(fams) == 10, sorted(fams))

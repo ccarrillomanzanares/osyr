@@ -1,0 +1,41 @@
+id = "slides-move-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a slide of an existing presentation is moved to another place (second, after the title slide), all slides keep their text.
+[setup]
+slides = [
+  { title = "Neighbourhood clean-up", subtitle = "Residents' meeting", age_days = 3, slides = "## Why we are doing it\n- Litter on the park paths\n- The stream is blocked\n## Where\n- Park paths\n- The stream bank\n## When\n- Saturday 12 April\n- 10:00 to 13:00\n## Who brings what\n- Gloves: the council\n- Bags and grabbers: residents\n## Thank you\n- Tea at the community hall" },
+]
+
+[[turns]]
+en = [
+  "Move the 'Who brings what' slide to second place in the Neighbourhood clean-up presentation.",
+  "In the clean-up presentation, put the slide about who brings what right after the title slide.",
+  "neighbourhood clean-up slides: the who brings what slide should come second",
+  "Could you move the slide on who brings what up to number 2 in my Neighbourhood clean-up deck?",
+  "I'd like the 'who brings what' slide to come earlier, straight after the title. It's in the Neighbourhood clean-up presentation.",
+  "Reorder my clean-up presentation please: slide 5 goes to position 2.",
+  "bring slide five of the neighbourhood clean-up deck forward to slide two",
+  "Put 'Who brings what' as the second slide of the Neighbourhood clean-up slides. Don't change the text.",
+  "The fifth slide of the clean-up presentation should be the second one. Can you do that?",
+  "move who brings what to the front, after the title slide, neigbourhood clean-up presentation",
+  "Please shuffle the Neighbourhood clean-up presentation: I want the one on who brings what next to the title.",
+  "In the neighbourhood clean-up deck, swap things round so the who brings what slide is number two.",
+]
+
+[expect]
+state = [
+  "slides neighbourhood count 6",
+  "slide neighbourhood 2 has brings",
+  "slide neighbourhood 3 has why",
+  "slide neighbourhood 4 has where",
+  "slide neighbourhood 5 has when",
+  "slide neighbourhood 6 has thank",
+]
+trajectory = [
+  "called osyr slides move",
+  "not called shell",
+]

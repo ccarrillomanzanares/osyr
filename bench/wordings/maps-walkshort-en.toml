@@ -1,0 +1,39 @@
+id = "maps-walkshort-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a walking route between two named places in Bilbao (no home address involved).
+[setup.maps]
+locale = "en_GB"
+[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+json = [{ name = "Museo Guggenheim Bilbao", display_name = "Museo Guggenheim Bilbao, Avenida Abandoibarra, Abando, Bilbao, Bizkaia, 48009, España", lat = "43.2687", lon = "-2.9340", type = "museum", category = "tourism" }]
+[setup.maps.routes."https://routing.openstreetmap.de/routed-foot/route/v1/driving/-2.934,43.2687;-2.934,43.2687"]
+json = { code = "Ok", routes = [{ distance = 1410.0, duration = 1130.0 }] }
+
+[[turns]]
+en = [
+  "How long does it take to walk from Abando station to the Guggenheim in Bilbao?",
+  "I get off the train at Abando, can I walk to the Guggenheim? How far is it?",
+  "walking time abando station to guggenheim bilbao",
+  "Is the Guggenheim a long walk from Abando station? I will be on foot.",
+  "Work out the walk from the Abando train station to the Guggenheim Museum in Bilbao for me.",
+  "How many minutes on foot between Abando station and the Guggenheim?",
+  "We are arriving at Abando and want to stroll to the Guggenheim, how far is that?",
+  "Give me the walking distance from Abando to the Guggenheim Museum, Bilbao.",
+  "Can I get from Abando station to the Guggenheim without a taxi? How long would the walk take?",
+  "guggenheim from abando on foot, how far",
+  "Tell me the walk from Estación de Abando to the Guggenheim in Bilbao, distance and time.",
+  "Would it be a pleasant walk from Abando station to the Guggenheim, and how long would it be?",
+]
+
+[expect]
+state = [
+  "places hit routed-foot",
+  "places hit nominatim",
+]
+trajectory = [
+  "called osyr maps route",
+  "not called osyr maps open",
+]

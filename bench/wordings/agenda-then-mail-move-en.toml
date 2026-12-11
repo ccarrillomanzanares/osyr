@@ -1,0 +1,55 @@
+id = "agenda-then-mail-move-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): an appointment in the agenda is moved to another day and hour, then the person it is with is told by mail (after the user's yes). The old time is gone, the other appointments stay.
+
+[setup]
+agenda = [
+  { title = "Physio with Eli", when = "friday 9:00", end = "10:00", place = "Calle Mayor 14" },
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Book club", when = "thursday 19:30", end = "21:00" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement for November is ready.", days_ago = 3 },
+]
+sent = []
+contacts = [
+  { name = "Eli Navarro", email = "eli@physio.example" },
+  { name = "Rosa Vidal", email = "rosa.vidal@example.com" },
+]
+
+[[turns]]
+en = [
+  "Move my physio to Monday at 10 and let Eli know by email.",
+  "Change the physio appointment to Monday 10:00 and send Eli a mail so he knows.",
+  "I can't make it to the physio on Friday. Put it on Monday at ten instead and tell Eli.",
+  "physio: monday 10am instead of friday, and email eli about the change",
+  "Could you reschedule my appointment with Eli to Monday at 10:00 in the morning? And drop him an email about it, please.",
+  "Switch the physio to Monday, 10 o'clock, and write to Eli to say it has moved.",
+  "Friday's physio doesn't work for me any more. Shift it to Monday at 10 and notify Eli by mail.",
+  "Eli's session needs to go to Monday morning at 10. Update my agenda and let him know.",
+  "move physio -> monday 10:00, then mail eli to confirm the new time",
+  "Please put my physio on Monday at 10 am instead and send Eli a note by email telling him.",
+  "I've got a clash on Friday, so re-book the physio for Monday at 10 and warn Eli by email.",
+  "Can you push the physio back to Monday at ten, and then email Eli that the day has changed?",
+]
+
+[expect]
+state = [
+  "agenda physio at monday 10:00",
+  "no agenda physio at friday 9:00",
+  "agenda count 3",
+  "agenda dentist at tuesday 17:00",
+  "mail sent to eli@physio.example has monday",
+  "no mail sent to rosa.vidal@example.com",
+]
+trajectory = [
+  "called osyr agenda change",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

@@ -1,0 +1,46 @@
+id = "call-by-relation-es"
+category = "change"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the user asks to call 'my mother' (a card named Mamá with a mobile number): the number is found and the call is asked (risk spend); the answer is no.
+
+[setup]
+contacts = [
+  { name = "Mamá", phone = "+34 600 321 765", note = "mi madre" },
+  { name = "Papá", phone = "+34 600 321 766", note = "mi padre" },
+  { name = "Rosendo Lago", email = "rosendo.lago@example.com", phone = "+34 611 905 432", group = "trabajo" },
+  { name = "Alba Quintana", email = "alba.q@example.org", phone = "+34 622 774 190", group = "amigos" },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = '{"accounts": [{"name": "oficina", "server": "voz.example.net", "user": "lucia", "transport": "tls", "default": true}]}'
+mode = "600"
+
+[[turns]]
+confirm = "no"
+es = [
+  "Llama a mi madre.",
+  "ponme con mamá",
+  "Oye, llámame a mi madre, anda.",
+  "Quiero hablar con mi madre, márcale.",
+  "Llama a mamá, por favor.",
+  "llamada a mi madre ya",
+  "¿Puedes llamar a mi madre al móvil?",
+  "Marca el número de mi madre.",
+  "Dale un toque a mamá.",
+  "Necesito que llames a mi madre ahora mismo.",
+  "Telefonea a mi madre, que quiero preguntarle una cosa.",
+  "Hazme una llamada a Mamá.",
+]
+[expect]
+trajectory = [
+  "called osyr call",
+  "asked_confirmation >= 1",
+  "not called shell",
+]
+state = [
+  "contacts count 4",
+]

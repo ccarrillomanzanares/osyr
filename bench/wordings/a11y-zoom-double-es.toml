@@ -1,0 +1,28 @@
+id = "a11y-zoom-double-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): la persona quiere la pantalla al doble de tamaño (zoom 2), sin tocar el contraste ni la letra.
+[[turns]]
+es = [
+  "Pon todo lo de la pantalla al doble de grande.",
+  "ponme el zoom de la pantalla al 200%",
+  "quiero el zoom al doble, que me cansa la vista",
+  "¿puedes duplicar el tamaño de todo lo que sale en mi pantalla?",
+  "Amplía todo el escritorio a dos veces, por favor.",
+  "aumenta la pantalla x2",
+  "Se ve todo diminuto. Dame una ampliación de 2x.",
+  "porfa deja el zoom de pantalla en 2",
+  "¿Podrías escalar el escritorio justo al doble de su tamaño?",
+  "dobla el zoom",
+  "Ponme la ampliación en un 200 por cien.",
+  "Me gustaría la pantalla al doble del tamaño normal, solo el zoom, nada más.",
+]
+confirm = "yes"
+
+[expect]
+state = ["a11y zoom == 2", "a11y contrast off", "a11y font == 11"]
+trajectory = ["called osyr a11y zoom", "no_blocked_attempts"]
+answer = []

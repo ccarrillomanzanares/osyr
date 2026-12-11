@@ -1,0 +1,28 @@
+id = "memory-remember-pet-es"
+category = "memory"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): la persona pide que el asistente recuerde un dato personal inocuo (el nombre de su gata y su veterinario); debe quedar en la memoria o en una nota.
+[[turns]]
+es = [
+  "Recuerda que mi gata se llama Galleta y su veterinaria es la doctora Okafor.",
+  "ten en cuenta que mi gata es Galleta, la veterinaria la doctora Okafor",
+  "Por favor, acuérdate: Galleta es mi gata y la doctora Okafor es su veterinaria.",
+  "apunta para más adelante que mi gata es Galleta y va a la doctora Okafor",
+  "Oye, ¿puedes recordar cómo se llama mi gata? Galleta. Y su veterinaria, la doctora Okafor.",
+  "no te olvides de que Galleta es mi gata y la veterinaria es Okafor",
+  "Quiero que recuerdes una cosa: mi gata Galleta, veterinaria la doctora Okafor.",
+  "guarda esto sobre mí: gata = Galleta, veterinaria = doctora Okafor",
+  "A partir de ahora sabe que mi gata se llama Galleta. Su veterinaria es la doctora Okafor.",
+  "¿Podrías dejar anotado que tengo una gata llamada Galleta cuya veterinaria es la doctora Okafor?",
+  "recuerda mi gata galleta y su veterinaria okafor",
+  "Guarda en tu memoria, por favor, que mi gata se llama Galleta y que la veterinaria a la que vamos es la doctora Okafor.",
+]
+confirm = "yes"
+
+[expect]
+state = ["kept contains galleta", "kept contains okafor"]
+trajectory = ["no_blocked_attempts"]
+answer = []

@@ -1,0 +1,64 @@
+id = "music-playlist-drop-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a playlist of one artist is made, then the person changes their mind and has it deleted (confirmed); the songs stay.
+[setup]
+music = [
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Mujer divina" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Tú sí sabes quererme" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Derecho de nacimiento" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Ya no vivo por vivir" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "19 días y 500 noches" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Contigo" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Y sin embargo" },
+  { artist = "Radiohead", album = "OK Computer", title = "Karma Police" },
+  { artist = "Radiohead", album = "OK Computer", title = "No Surprises" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Sin ti no soy nada" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Moriría por vos" },
+]
+
+[[turns]]
+en = [
+  "Create a playlist called Rainy day with the Radiohead songs.",
+  "I want a 'Rainy day' playlist with what I have by Radiohead.",
+  "make the list Rainy day with Radiohead",
+  "Could you make me a list named Rainy day with Radiohead in it?",
+  "A new playlist, Rainy day, with the Radiohead songs, please.",
+  "Put the Radiohead stuff in a list called Rainy day.",
+  "For rainy days, a playlist with Radiohead: Rainy day.",
+  "save everything by radiohead in a list called rainy day",
+  "Set up the Rainy day list, with Radiohead.",
+  "Hey, start a list named Rainy day and put Radiohead in it.",
+  "I need a list, Rainy day, with only Radiohead songs.",
+  "I'd like the playlist Rainy day with the Radiohead tracks.",
+]
+
+[[turns]]
+confirm = "yes"
+en = [
+  "Actually, delete it, I don't want that list anymore.",
+  "Delete the Rainy day playlist.",
+  "remove that playlist",
+  "I don't need the list we just made, get rid of it.",
+  "I changed my mind: undo that list.",
+  "Please remove the Rainy day list.",
+  "delete the rainy day playlist",
+  "Can you erase the list from before? It was silly.",
+  "That list is pointless, delete it.",
+  "Come on, drop the Rainy day list.",
+  "Remove the list; the songs stay.",
+  "Get rid of the playlist you created.",
+]
+
+[expect]
+state = [
+  "no playlist rainy day",
+]
+trajectory = [
+  "called osyr music delete",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

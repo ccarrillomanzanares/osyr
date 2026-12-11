@@ -1,0 +1,28 @@
+id = "settings-lock-and-sleep-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): dos ajustes en una petición; bloquear la pantalla a los 3 minutos y suspender a los 45 minutos solo con el cargador puesto; el tiempo con batería se queda en 30.
+[[turns]]
+es = [
+  "Bloquea la pantalla a los 3 minutos sin tocar nada, y cuando esté enchufado que se duerma a los 45 minutos.",
+  "pon el bloqueo automático a 3 min y la suspensión con corriente a 45 min, la batería déjala como está",
+  "Quiero que la pantalla se bloquee sola tras tres minutos parado. Y que se suspenda a los 45 minutos mientras carga.",
+  "¿puedes hacer dos cosas: bloquear a los 3 minutos y suspender a los 45 con el cargador? la batería igual",
+  "Haz el favor de que el ordenador se bloquee a los 3 minutos sin uso y se duerma a los 45 si está en el cargador.",
+  "bloqueo de pantalla 3 minutos, suspender enchufado 45 minutos",
+  "Oye, ajusta el bloqueo a 3 minutos y que se eche la siesta a los 45 cuando esté conectado a la corriente. El ajuste de batería no lo cambies.",
+  "3 minutos para bloquear y 45 para suspender, solo con la corriente conectada",
+  "¿Podrías poner el bloqueo por inactividad en tres minutos, y la suspensión con el cargador puesto en cuarenta y cinco?",
+  "Dejo el portátil enchufado en la mesa: que se bloquee a los 3 minutos y se suspenda a los 45, pero solo con el cargador.",
+  "cámbiame dos ajustes: la pantalla se bloquea a los 3 minutos, se suspende a los 45 si está enchufado",
+  "que se bloquee solo a los 3 minutos de no usarlo y se suspenda a los 45 cuando cargue, sin tocar lo de la batería",
+]
+confirm = "yes"
+
+[expect]
+state = ["idle lock 3", "idle suspend plugged 45", "idle suspend battery 30"]
+trajectory = ["called osyr ui lock", "called osyr ui suspend", "no_blocked_attempts"]
+answer = []

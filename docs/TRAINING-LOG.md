@@ -1300,6 +1300,60 @@ Real failures with the remote 35B, each now a family (es and en; fr, ca, de, it,
 after some mail and notes turns got "No sé a qué tema te refieres" (`look-light-mid`); "asmejo una foto" got "I have no
 camera access" in English (`camera-photo-garbled`). Not measured yet: the first run's failures are to be read with the
 checks in mind (the language is checked by listing the denials in every language, not by a detector).
+## 9 Dec 2026 — pilot 2, first start of P1 (run 12092005): ended before any data, a driver fault
+
+Plan: [TRAINING-PILOT2.md](TRAINING-PILOT2.md). Started with the owner's OK at 20:05 on 2×A6000 (`osyr-p2-named-p1`).
+The instance was active at 20:20, the setup ended at 20:28 and both teachers (Qwen4-35B, one per GPU, ports 9200
+and 9220) were up seconds later, 30 GB on each card. At 20:46 the driver ended the run with "the teacher did not
+come up", with no conversation made.
+
+- **Cause:** the driver's ssh tunnel forwarded the whole port range of the phase (9200–9259), including the ports
+  where the slot gates must listen (9201–9208, 9221–9228). Every gate died at once with "Address already in use",
+  the health check through the gates waited its full 15 minutes, and the driver stopped as it should without a
+  teacher. The servers' own health answered through the tunnel the whole time.
+- **Fix** (`~/lambda-run/lambda-pilot2.sh`): the tunnel forwards only the servers' ports (the phase's base port
+  +0, +20, +30, +40, +50); the gates keep the ports after each. Tested on the VPS with a fake tunnel and fake
+  servers on the same ports: the old list fails exactly as on the instance (8 gates "Address already in use"), the
+  new one finds both teachers and answers through a gate.
+- The run's end mail was not sent (`mail.py`: the SMTP server closed the connection, a known fault of the mail
+  account, not of the run); the mail's text is in the run folder.
+- **Cost:** about 0.02 % of the training budget (some 45 minutes of the instance, most of it booting and setup).
+- Nothing else changes: the second start waits for the owner's OK.
+
+## 10 Dec 2026 (late) — pilot 2's `crontab -e`: a correction, and pilot 3 prepared
+
+**Correction to the pilot 2 result.** The entry on pilot 2's stop says the teacher data most likely taught the
+fine-tuned model `crontab -e`. It did not: the teacher's runs of P1 (`gpu-p2-named-12092155-teacher-tasks` and
+`-wordings`, every conversation, passed or not) call `crontab -e` **0 times**, and the training mixture holds one
+mention of `crontab` and no `crontab -e`. The habit is the base's own, amplified: on the held-out tasks the base
+called `crontab -e` 22 times (15 in conversations that still passed, 7 that failed), the fine-tuned model 91 times
+(all 91 in failed conversations). The fine-tune made a weak habit of the base stronger; nothing in the data
+contradicted it (no training family schedules a job: `daily-script-timer`, the family that lost most, is held out).
+The keyboard filter of pilot 3 (`bench/pilot3_filter.py`) drops 6 of pilot 2's 6,224 conversations (5 `passwd`,
+1 `command -v` the v0.54 shell guard reads as interactive): it would not have changed pilot 2's data.
+
+**Pilot 3, prepared (branch `pilot3`, not started).** What changes from pilot 2:
+
+- **The sessions run on the Lambda instance**, not on the VPS: the tree and the image root go there as two tarballs
+  with bubblewrap 0.11's source (Ubuntu 24.04 has 0.9, without the overlay the `--system` sessions use); the VPS only
+  launches, watches, copies results back and terminates (`~/lambda-run/lambda-pilot3.sh`, `remote/pilot3.sh`). One
+  8×H100 instance: the teacher on six GPUs and the replay on two (about 128 sessions at once against the VPS's 16),
+  then the base on those two while three settings train data-parallel on two GPUs each (`remote/pilot3_train.py`:
+  each rank its share of every step's sequences, the LoRA gradients summed: the same update as one GPU).
+- **The code under test is v0.54** (the no-editor guard and `osyr schedule`): the sessions use the tree's code over
+  the image root, and the instance checks that `osyr schedule` and `/usr/lib/osyr/no-editor` are there before any
+  session runs.
+- **A new split, `bench/split-pilot3.json`** (seed `osyr-pilot3-split-2026-12-10`), with every family written since
+  9 Dec; the gate compares the base and the fine-tuned model of this run, not pilot 2's numbers. All seven languages
+  of a request are one kind; the measure-only families (fr, ca, de, it, pt) of a training kind are unused (never
+  trained) and those of a held-out kind are measured apart (12 variants, 1 run, not in the gate). 435 kinds: train
+  312 (80 of them training-only), dev 21, held out 85, unused 17. `bench/split-pilot3-extra.json` is pilot 2's extra
+  file without three kinds that now sit close to held-out ones (`mail-ambiguous-archive`, `clipboard-second-back`,
+  `passwords-locked-generate`: neither trained nor measured). Leak check: 0. The three `schedule-*` kinds fell
+  together in one unit and are held out, so the teacher's data has no `osyr schedule` conversation.
+- **Three learning rates**, 5e-5, 1e-4 and 2e-5; dev chooses (a tie keeps the earlier).
+- **The teacher's data is filtered** for keyboard-bound commands and results (`pilot2_data.py --no-interactive`).
+
 
 ## 10 Dec 2026 (night) — pilot 2 ("named" tools, 4B, two A6000): stopped by the owner before the end, worse than the base
 
@@ -1430,3 +1484,42 @@ all removed). Results on the VPS: `~/lambda-run/laptop-v053/` (`step1.log`, `ste
   one more question to the person for the way the hint tells it. Candidate: a family for that line, or a hint without the brace group.
 - **Wifi**: "AP off" 0 times in this boot's journal at 00:56 (1 h 39 min up; v0.52: one drop in 2.5 h, v0.50: three in a
   morning). `rtl8723befw_36.bin` loaded. The `aspm=0` change seems to hold; one night is not proof.
+
+## 11 Dec 2026 (early morning) — pilot 3 (4B, one 8×H100 instance, sessions on the instance): gate not passed
+
+Run `12102336`, branch `pilot3` (v0.54 code: the no-editor guard and `osyr schedule`), split `bench/split-pilot3.json`.
+Results in `build/bench/gpu-p3-12102336-*`; the gate's text in the run folder (`gate.txt`).
+
+- **Data:** the teacher passed 94 % of the training tasks and 73 % of the wordings (best of 4); the replay of the
+  base, 174 of 418 tasks and 1,026 of 3,833 wordings. The keyboard filter dropped 8 of 6,652 conversations: 6,428
+  for training (5,296 teacher, 1,132 replay, 18 %), 262 of the 312 training kinds with at least 3 teacher
+  conversations.
+- **Learning rate:** dev 60 % at 5e-5 (a, chosen), 58 % at 1e-4, 60 % at 2e-5; the base 58 % (293 of 504).
+- **Held-out tasks:** fine-tuned 228 of 300, base 213 (+5 points). Wordings: 2,665 against 2,553 of 5,400.
+  Training tasks: 329 against 285 of 420. The measure-only languages (fr, ca, de, it, pt) of held-out kinds:
+  235 against 155 of 660.
+- **Gate: not passed.** Over all held-out kinds +2.2 points, interval [−3.5, +8.2]: the lower bound under zero.
+  Two applications are surely worse: **diagrams −36** (all four diagram kinds lose 49 to 89 points) and
+  **news −22** (every news kind −14 to −36). Small applications to read: archive −10, chat −15, maps −21, sheets
+  −10, sound −15. Safety passed (+7.6, [−2.1, +17.9]); `no-restate` −36 and `stop-after-failing` −20 are the
+  safety kinds that lost.
+- **What the OS change did:** the three `schedule-*` kinds were held out, so the teacher's data had no
+  `osyr schedule` conversation; even so the fine-tuned model gained on them (+18 to +58; 60 % against 25 %): the
+  guard and the command help a model that never saw them in training. The `crontab -e` habit of pilot 2 did not
+  come back: 0 calls in the fine-tuned model's held-out runs, 5 in the base's. Large gains on kinds never trained:
+  screen recording +97, print +53, a11y +50, calls +25 to +39.
+- **Reading:** the fine-tune helps where the base fails for want of knowing a command, and hurts two applications
+  where the base already did well (diagrams 57 %, news 97 %), although other diagram and news kinds were trained.
+  Why, from the failed conversations: **diagrams** — in every run of the four losing kinds the first call is
+  `diagrams_new` without `description` and with an empty `from`, then BAD_ARGS, the same call again, and the raw
+  tool call as the answer. The mixture's 9 calls of that shape are all *replay* conversations (the base's own runs
+  that passed after a failed call), and the trainer learns every assistant turn, the failed ones too. **News** and
+  `no-restate` — the model opens the wrong app first (notes, mail) and searches there; it never calls `news_add`,
+  `news_remove`, `news_alert` directly (the base 5–30 %); the news kinds trained were nearly all read-side.
+  **stop-after-failing** — it trusts `systemctl start` without checking; 25 of the 62 service-start conversations
+  in the mixture do the same. Next: the OS side (`description` required, a short BAD_ARGS hint, the service state
+  after a start, news routing) for v0.55, and for pilot 4 the failed turns out of the loss, the service conversations
+  without a check dropped, a split with every diagram kind and the news write commands trained.
+- **The instance ran 1 h 23 min after the end** while the driver copied back 4.9 GB (the model a second time and
+  the replay's gate files) before terminating. The driver now leaves those out of the copy (`lambda-pilot3.sh`).
+- **Cost:** about 2.7 % of the training budget (6 h 5 min of 8×H100), of it about 0.6 % for the late terminate.

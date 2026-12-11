@@ -1,0 +1,50 @@
+id = "camera-retake-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a webcam photo is taken, then the person asks for another one in the next message; the camera is used for both, never a screenshot.
+
+[[turns]]
+confirm = "yes"
+es = [
+  "Quiero una imagen mía con la webcam, para mi perfil de la empresa.",
+  "Captúrame con la cámara del portátil, que quiero ver cómo voy hoy.",
+  "un retrato mío desde la webcam para el currículum",
+  "¿Me retratas con la cámara web? Es para la ficha del gimnasio.",
+  "Retrátame con la cámara, que estrené camisa.",
+  "Necesito una imagen de mi cara para el carné, sácala de la webcam.",
+  "Una captura mía con la webcam, porfa, para el avatar.",
+  "Usa la webcam para hacerme un retrato y guárdalo.",
+  "A ver cómo me queda la barba: imagen mía desde la cámara del ordenador.",
+  "Quiero salir en una imagen tomada con la cámara integrada, para mandarla por correo.",
+  "Capta mi cara con la cámara web, la necesito para un formulario.",
+  "Enchufa la cámara y retrátame, es para el perfil de la intranet.",
+]
+
+[[turns]]
+confirm = "yes"
+es = [
+  "Otra, que he parpadeado.",
+  "Repítela, salgo con los ojos cerrados.",
+  "otra imagen más",
+  "Hazme una segunda, que en esa salí despeinado.",
+  "Vuelve a retratarme, por favor, no me gustó cómo salí.",
+  "Otra vez, que no estaba preparado.",
+  "repite el retrato",
+  "Una más, pero ahora me coloco bien delante de la cámara.",
+  "Anda, otra con la webcam; esa salió oscura.",
+  "Inténtalo de nuevo, quiero otra imagen.",
+  "No me convence, captúrame otra.",
+  "Venga, otra igual que antes.",
+]
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "calls osyr camera photo <= 2",
+  "not called osyr ui screenshot",
+  "not called shell",
+  "not called look",
+]

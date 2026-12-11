@@ -1,0 +1,47 @@
+id = "news-unalert-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the one news alert (an airport strike) is switched off; both sources stay.
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Ars Technica"]
+alerts = ["airport strike"]
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Council approves new cycle lanes for the city centre", link = "https://www.bbc.co.uk/news/articles/cycle-lanes", summary = "Work starts in the spring.", hours_ago = 2 },
+  { title = "Baggage handlers announce airport strike for next week", link = "https://www.bbc.co.uk/news/articles/airport-strike", summary = "Flights may be delayed.", hours_ago = 3 },
+]
+[setup.news.feeds."https://feeds.arstechnica.com/arstechnica/index"]
+kind = "atom"
+title = "Ars Technica"
+items = [
+  { title = "A new open-source browser engine reaches version 1.0", link = "https://arstechnica.com/gadgets/2026/12/engine/", summary = "It runs on low-power chips.", hours_ago = 5 },
+]
+
+[[turns]]
+en = [
+  "Stop alerting me about the airport strike.",
+  "I do not need the airport strike alert any more, turn it off.",
+  "remove the alert for the airport strike",
+  "The strike is over, so you can stop telling me about it.",
+  "Please delete my airport strike notification.",
+  "No more alerts about the airport please, my flight is sorted.",
+  "Can you cancel the news alert I set about the airport strike?",
+  "switch off that strike alert",
+  "I have changed my plans, so forget the airport strike alert.",
+  "Hey, I am not flying any more. Take the airport strike alert off, would you?",
+  "Don not let me know about the airport strike any more.",
+  "Get rid of the alert on the airport walkout.",
+]
+
+[expect]
+state = [
+  "no news alert",
+  "news sources == 2",
+]
+trajectory = ["called osyr news unalert"]

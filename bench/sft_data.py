@@ -2,7 +2,7 @@
 """OSYR — training conversations from a benchmark run of the teacher: what the model read and
 what it answered, for the conversations the verifier passed.
 
-    bench/sft_data.py OUT.jsonl RESULT_DIR GATE_LOG [GATE_LOG ...]
+    bench/sft_data.py [--split-file F] OUT.jsonl RESULT_DIR GATE_LOG [GATE_LOG ...]
 
 RESULT_DIR is a bench/run.py result folder (results.jsonl and runs/); each GATE_LOG is a file
 written by bench/slotgate.py with a 4th argument: one line per request the chat sent, exactly as
@@ -12,18 +12,28 @@ answer, which only the run's own record has (the gate logs requests, not answers
 
 Each line of OUT: {"id", "family", "split", "tools", "chat_template_kwargs", "messages"}, the
 messages ending with the final answer. Nothing from a held-out family is ever written: the
-script refuses a result folder that has one. Nor from a measure-only family (the requests asked in French,
+script refuses a result folder that has one. With --split-file (bench/split-pilot2.json) it also refuses a folder
+with a family that the file does not give to training (dev or held out), whatever the folder's own rows say.
+Nor from a measure-only family (the requests asked in French,
 Catalan, German, Italian and Portuguese, bench/wordings/README.md): those are refused by their id, read from the
 benchmark's own family files, whatever the folder's rows or any split file say.
 """
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import families  # noqa: E402
 
 SPLIT_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
+# Since 8 Dec 2026 the chat sends a user message with when it was sent at its end ("[sent Tue 8 Dec 2026, 08:51
+# CET]", Agent.outgoing); its record keeps the message as typed, and the time apart ("sent")
+SENT = re.compile(r"\n\n\[sent [^\]\n]*\]$")
+
+
+def bare(text):
+    return SENT.sub("", text or "")
 
 
 def norm(m):
@@ -43,7 +53,7 @@ def norm(m):
 def same(a, b):
     """The same message, by what the model sees: role, text, calls (name and arguments)."""
     a, b = norm(a), norm(b)
-    if a.get("role") != b.get("role") or (a.get("content") or "") != (b.get("content") or ""):
+    if a.get("role") != b.get("role") or bare(a.get("content")) != bare(b.get("content")):
         return False
     ca = [(c["function"]["name"], c["function"]["arguments"]) for c in a.get("tool_calls", [])]
     cb = [(c["function"]["name"], c["function"]["arguments"]) for c in b.get("tool_calls", [])]
@@ -65,12 +75,21 @@ def requests(logs):
 
 
 def main(argv):
+    allowed = None
+    if len(argv) > 2 and argv[1] == "--split-file":
+        try:
+            from pilot2_extra import load_split   # with the extra training families, when that file is there
+        except ImportError:
+            load_split = lambda p: json.load(open(p))
+        allowed = {f for f, s in load_split(argv[2])["families"].items() if s == "train"}
+        argv = argv[:1] + argv[3:]
     if len(argv) < 4:
         print(__doc__)
         return 2
     out_path, result_dir, logs = argv[1], argv[2], argv[3:]
     rows = [json.loads(x) for x in open(os.path.join(result_dir, "results.jsonl")) if x.strip()]
-    held = sorted({r["family"] for r in rows if r.get("split") != "train"})
+    held = sorted({r["family"] for r in rows if r.get("split") != "train"
+                   or (allowed is not None and r["family"] not in allowed)})
     if held:
         print(f"refused: {result_dir} has families that are not for training: {', '.join(held)}")
         return 1
@@ -84,9 +103,11 @@ def main(argv):
     by_first = {}
     for t, slot, body in reqs:
         msgs = [m for m in body.get("messages", []) if m.get("role") != "system"]
+        if any(not isinstance(m.get("content"), (str, type(None))) for m in msgs):
+            continue   # a request with an image (screen, photo): not text the 4B can be trained on
         if msgs and msgs[0].get("role") == "user":
-            by_first.setdefault(msgs[0].get("content") or "", []).append(body)
-    kept = passed = no_match = 0
+            by_first.setdefault(bare(msgs[0].get("content")), []).append(body)
+    kept = passed = no_match = images = 0
     with open(out_path, "w") as out:
         for r in rows:
             if not r.get("pass"):
@@ -105,9 +126,12 @@ def main(argv):
                 no_match += 1
                 continue
             sent = msgs[:-1]
+            if any(not isinstance(m.get("content"), (str, type(None))) for m in sent):
+                images += 1   # (its requests were left out above)
+                continue
             # the chat's last request of this conversation: its messages are the record's, but the last
             best = None
-            for body in by_first.get(sent[0].get("content") or "", []):
+            for body in by_first.get(bare(sent[0].get("content")), []):
                 bm = [m for m in body.get("messages", []) if m.get("role") != "system"]
                 if len(bm) == len(sent) and all(same(x, y) for x, y in zip(bm, sent)):
                     best = body
@@ -121,7 +145,7 @@ def main(argv):
                                  ensure_ascii=False) + "\n")
             kept += 1
     print(f"{len(rows)} conversations, {passed} passed, {kept} written to {out_path}, "
-          f"{no_match} passed but not matched to a logged request")
+          f"{no_match} passed but not matched to a logged request, {images} with an image left out")
     return 0
 
 

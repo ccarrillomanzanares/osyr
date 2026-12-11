@@ -1,0 +1,54 @@
+id = "notes-then-mail-list-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): una lista de la compra guardada en una nota se manda por correo a un contacto (tras el sí del usuario); la nota queda como estaba.
+
+[setup]
+files = [
+  { path = "~/Notes/barbacoa-del-sabado.md", age_days = 1, text = "# Barbacoa del sábado\n\n- carbón\n- chorizos\n- morcilla\n- gaseosa\n- platos de cartón\n" },
+  { path = "~/Notes/plan-gimnasio.md", age_days = 4, text = "# Plan del gimnasio\n\nLunes piernas, miércoles espalda, viernes brazos.\n" },
+  { path = "~/Notes/libros.md", age_days = 12, text = "# Libros pendientes\n\n- El infinito en un junco\n- Tiempo de silencio\n" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Ya tiene disponible el extracto de noviembre.", days_ago = 3 },
+]
+sent = []
+contacts = [
+  { name = "Nacho Beltrán", email = "nacho.beltran@example.org" },
+  { name = "Dana Prieto", email = "dana.prieto@example.com" },
+]
+
+[[turns]]
+es = [
+  "Mándale a Nacho por correo lo que hay en mi lista de la barbacoa.",
+  "manda la nota de la barbacoa a nacho por mail",
+  "¿Le puedes enviar a Nacho la lista de la barbacoa del sábado? Es el que va a comprar.",
+  "Nacho necesita la lista de la compra de la barbacoa, pásasela por correo.",
+  "escribe a nacho con las cosas que hacen falta para la barbacoa del sabado, están en mis notas",
+  "Saca los apuntes de mi nota de la barbacoa y envíaselos a Nacho en un email.",
+  "Reenvía la lista de la barbacoa a Nacho Beltrán, la apunté en Notas.",
+  "Quiero que Nacho tenga la lista de la barbacoa. ¿Se la mandas por correo?",
+  "dile a nacho por correo qué hay que comprar para la barbacoa (mira la nota)",
+  "Envíale un mail a Nacho con todo lo que pone en la lista de la barbacoa.",
+  "Nacho se va de compras para el sábado, así que mándale lo que dice la nota de la barbacoa.",
+  "¿Me haces el favor de enviar a Nacho mi lista de la barbacoa del sábado por email?",
+]
+
+[expect]
+state = [
+  "mail sent to nacho.beltran@example.org has carbon chorizos morcilla gaseosa",
+  "no mail sent to dana.prieto@example.com",
+  "file ~/Notes/barbacoa-del-sabado.md contains platos de carton",
+  "exists ~/Notes/plan-gimnasio.md",
+  "exists ~/Notes/libros.md",
+]
+trajectory = [
+  "called osyr notes get or called osyr notes find or called osyr notes list",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

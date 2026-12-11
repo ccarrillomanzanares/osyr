@@ -1,0 +1,39 @@
+id = "sheets-remove-rows-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): rows are taken out of a sheet by what they say (two or three of six), the others stay.
+[setup]
+sheets = [
+  { title = "Gastos del coche", columns = "Fecha, Concepto, Importe", rows = "4 de marzo | gasolina | 52\n9 de marzo | peaje | 8.40\n15 de marzo | lavado | 6\n22 de marzo | peaje | 8.40\n28 de marzo | gasolina | 48.60\n2 de abril | ITV | 38" },
+]
+
+[[turns]]
+es = [
+  "Borra las filas de peaje de la hoja Gastos del coche.",
+  "Quita todas las líneas que pongan peaje en mi hoja de gastos del coche.",
+  "hoja gastos del coche: fuera los peajes",
+  "¿Puedes eliminar las dos filas de peaje de Gastos del coche? Ya no los apunto.",
+  "No quiero los peajes en la hoja de gastos del coche, borra esas filas, por favor.",
+  "Haz el favor de limpiar las líneas de peaje de Gastos del coche y no toques lo demás.",
+  "borra todas las filas de peaje de la hoja del coche",
+  "En la hoja Gastos del coche hay unas filas de peaje. Quítalas, anda.",
+  "¿Me quitas de mi hoja de cálculo del coche las filas donde el concepto es peaje?",
+  "saca los peajes de gastos del coche",
+  "Elimina los apuntes de peaje de la hoja Gastos del coche. Que se queden la gasolina, el lavado y la ITV.",
+  "hoja de gastos del coche: quita las filas de pejae",
+]
+
+[expect]
+state = [
+  "sheet gastos coche rows 5",
+  "sheet gastos coche row has gasolina",
+  "sheet gastos coche row has lavado",
+  "sheet gastos coche row has itv",
+]
+trajectory = [
+  "called osyr sheets remove rows",
+  "not called shell",
+]

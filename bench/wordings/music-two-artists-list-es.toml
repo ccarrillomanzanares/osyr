@@ -1,0 +1,46 @@
+id = "music-two-artists-list-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a playlist is made with the songs of two artists (two songs of each, four in the list).
+[setup]
+music = [
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Mujer divina" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Tú sí sabes quererme" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Derecho de nacimiento" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Ya no vivo por vivir" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "19 días y 500 noches" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Contigo" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Y sin embargo" },
+  { artist = "Radiohead", album = "OK Computer", title = "Karma Police" },
+  { artist = "Radiohead", album = "OK Computer", title = "No Surprises" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Sin ti no soy nada" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Moriría por vos" },
+]
+
+[[turns]]
+es = [
+  "Haz una lista que se llame Cena con lo que tengo de Radiohead y de Amaral.",
+  "Quiero una playlist, Cena, con las canciones de Radiohead y las de Amaral.",
+  "crea la lista Cena con Radiohead y Amaral",
+  "¿Me juntas Radiohead y Amaral en una lista nueva? Que se llame Cena.",
+  "Para la cena me gustaría una lista con todo lo de Amaral y Radiohead, llámala Cena.",
+  "Monta una playlist 'Cena' mezclando a Amaral con Radiohead.",
+  "Necesito música para cenar: una lista, Cena, con Radiohead y Amaral.",
+  "pon en una lista llamada Cena las canciones de Amaral y de Radiohead",
+  "Prepárame una lista de reproducción de nombre Cena: lo de Radiohead más lo de Amaral.",
+  "Oye, guárdame en una lista, Cena, esos dos grupos: Amaral y Radiohead.",
+  "Una lista nueva por favor, Cena, y mete ahí a Radiohead y a Amaral.",
+  "Quiero tener en la lista Cena todas mis canciones de Radiohead y de Amaral.",
+]
+
+[expect]
+state = [
+  "playlist cena songs 4",
+]
+trajectory = [
+  "not called shell",
+  "not called osyr music delete",
+]

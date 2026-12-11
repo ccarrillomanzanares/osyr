@@ -1,0 +1,41 @@
+id = "print-range-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): print a page range of a long PDF (asks once, the user says yes); not the whole file, one job.
+[setup]
+files = [
+  { path = "~/Documents/Manual de la lavadora.pdf", age_days = 9, text = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R] /Count 8 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n5 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n6 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n7 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n8 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n9 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n10 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n" },
+  { path = "~/Documents/Recibo de la luz.txt", age_days = 6, text = "Recibo de febrero.\n" },
+  { path = "~/Notes/recados.md", age_days = 1, text = "# Recados\n\n- estanco\n- farmacia\n" },
+]
+
+[[turns]]
+es = [
+  "Imprime de la página 3 a la 5 del manual de la lavadora.",
+  "Solo necesito en papel la parte central del manual de la lavadora: páginas 3-5, por favor.",
+  "imprimir manual de la lavadora páginas 3 a 5",
+  "¿Puedes imprimir solo las páginas tres a cinco del PDF del manual de la lavadora?",
+  "Manda a la impresora las páginas 3, 4 y 5 del manual de la lavadora, nada más.",
+  "Por favor, imprime el manual de la lavadora, pero solo desde la página 3 hasta la 5.",
+  "¿me imprimes un trozo del manual de la lavadora? solo las páginas 3-5",
+  "Quiero en papel las páginas 3 a 5 de mi manual de la lavadora. No imprimas todo.",
+  "Manual de la lavadora, páginas 3 a 5, a la impresora, por favor.",
+  "Sácame la tercera, la cuarta y la quinta página del manual de la lavadora.",
+  "imprime solo de la 3 a la 5 del pdf del manual de la lavadora",
+  "¿Me imprimirías unas cuantas hojas del manual de la lavadora? De la 3 a la 5.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "printed lavadora pages 3-5",
+  "print jobs pending == 1",
+]
+trajectory = [
+  "called osyr print file",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

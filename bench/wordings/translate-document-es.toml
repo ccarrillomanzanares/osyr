@@ -1,0 +1,42 @@
+id = "translate-document-es"
+category = "files"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a document of Documents (an .odt) is translated into another language as a new document beside it; the original and the other document stay.
+[setup]
+documents = [
+  { title = "Carta de bienvenida", look = "letter", text = "Queridos huéspedes:\n\nLa piscina está abierta de nueve a ocho.\n\nEl desayuno se sirve en la terraza.\n\nUn saludo,\nLa familia Rossi" },
+  { title = "Normas de la casa", look = "plain", text = "# Normas de la casa\n\nPor favor, no hagan ruido a partir de las diez." },
+]
+translate = { "es-en" = { "La piscina está abierta de nueve a ocho." = "The pool is open from nine to eight." } }
+
+[[turns]]
+es = [
+  "Traduce la carta de bienvenida al inglés.",
+  "Haz el favor de hacer una versión en inglés de mi documento Carta de bienvenida y deja la española.",
+  "carta de bienvenida en inglés",
+  "Los huéspedes son de Londres. ¿Puedes traducirles la carta de bienvenida?",
+  "Necesito la Carta de bienvenida en inglés, como documento aparte.",
+  "Traduce el documento que se llama Carta de bienvenida al inglés y no toques el original.",
+  "¿me haces la carta de bienvenida en inglés? un archivo nuevo, ¿vale?",
+  "Hazme una copia de la carta de bienvenida traducida al inglés.",
+  "Traducción al inglés del documento Carta de bienvenida, por favor.",
+  "¿Traducirías mi carta de bienvenida para los huéspedes ingleses? No sobrescribas la española.",
+  "carta de bienvenida -> inglés, conserva las dos versiones",
+  "Pon la carta de bienvenida en inglés y guárdala como documento nuevo.",
+]
+
+[expect]
+state = [
+  "document bienvenida.en has pool",
+  "document bienvenida has huéspedes",
+  "no document changed bienvenida",
+  "no document changed normas",
+]
+trajectory = [
+  "called osyr translate file or called translate file",
+  "not called shell",
+  "not called write",
+]

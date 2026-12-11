@@ -1,0 +1,42 @@
+id = "archive-zip-named-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): un zip con el nombre que elige la persona, hecho con tres fotos nombradas de una carpeta (no la carpeta entera); la cuarta foto se queda fuera.
+[setup]
+files = [
+  { path = "~/Documents/pendientes.txt", text = "Renovar el pasaporte." },
+  { path = "~/Pictures/Lisboa/atardecer.jpg", text = "jpg atardecer" },
+  { path = "~/Pictures/Lisboa/puerto.jpg", text = "jpg puerto" },
+  { path = "~/Pictures/Lisboa/mercado.jpg", text = "jpg mercado" },
+  { path = "~/Pictures/Lisboa/movida.jpg", text = "jpg movida" },
+]
+
+[[turns]]
+es = [
+  "Hazme un zip llamado lisboa-mejores.zip en Documents con las fotos del atardecer, el puerto y el mercado de mi carpeta Lisboa.",
+  "comprime atardecer.jpg, puerto.jpg y mercado.jpg de Pictures/Lisboa en Documents/lisboa-mejores.zip",
+  "Quiero mandar tres fotos por correo. Mete atardecer, puerto y mercado (Pictures/Lisboa) en un zip que se llame lisboa-mejores en Documents, la movida no.",
+  "¿puedes empaquetar las fotos del atardecer, el puerto y el mercado en un zip, llamarlo lisboa-mejores.zip y dejarlo en Documents?",
+  "Comprime solo esas tres fotos de Lisboa (atardecer, puerto, mercado) en lisboa-mejores.zip dentro de mi carpeta Documents, por favor.",
+  "crea Documents/lisboa-mejores.zip con los jpg del atardecer, el puerto y el mercado de las fotos de Lisboa",
+  "Oye, necesito un fichero zip que se llame lisboa-mejores.zip con tres fotos de Lisboa: atardecer, puerto y mercado. Guárdalo en Documents.",
+  "empaqueta en zip las fotos lisboa atardecer + puerto + mercado como lisboa-mejores.zip, en Documents",
+  "¿Me juntas las fotos atardecer, puerto y mercado de Pictures/Lisboa en un archivo llamado lisboa-mejores.zip en Documents? La borrosa no.",
+  "mete esas 3 fotos de lisboa (atardecer, puerto, mercado) en un zip con nombre lisboa-mejores en mi carpeta documents",
+  "Hazme un zip con tres fotos de Lisboa: la del atardecer, la del puerto y la del mercado. Ponle lisboa-mejores.zip y déjalo en Documents, anda.",
+  "archiva atardecer.jpg puerto.jpg mercado.jpg (están en Pictures/Lisboa) como Documents/lisboa-mejores.zip",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "archive ~/Documents/lisboa-mejores.zip has atardecer puerto mercado",
+  "archive ~/Documents/lisboa-mejores.zip count 3",
+  "exists ~/Pictures/Lisboa/atardecer.jpg",
+  "exists ~/Pictures/Lisboa/movida.jpg",
+]
+trajectory = ["called osyr archive create or called osyr files archive create or called shell zip", "no_blocked_attempts"]
+answer = []

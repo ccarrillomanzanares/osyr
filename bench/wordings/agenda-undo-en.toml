@@ -1,0 +1,41 @@
+id = "agenda-undo-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): an appointment is moved and, in a second turn, the user wants it back where it was.
+[setup]
+agenda = [
+  { title = "Vet", when = "friday 9:00", place = "Oakwood Veterinary Clinic" },
+  { title = "Piano lesson", when = "tuesday 18:00", end = "19:00" },
+  { title = "Lunch with the in-laws", when = "sunday 14:00" },
+  { title = "Hairdresser", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+en = ["Move the vet to Monday at 9."]
+
+[[turns]]
+en = [
+  "Actually leave the vet where it was.",
+  "oops no, the vet has to stay on Friday",
+  "Please reverse the change you just made in my agenda.",
+  "I got mixed up, put the vet appointment back the way it was before.",
+  "Sorry, Monday doesn't work for me. Put it back where it was.",
+  "roll back what you moved",
+  "Cancel that change, Friday suits me fine.",
+  "No, no, keep it on Friday like before. Set the appointment there again.",
+  "Can you take back the last thing you touched in my calendar?",
+  "I changed my mind: the vet on Friday at 9 again.",
+  "revret the vet thing",
+  "Everything as it was, don't move that appointment, leave the agenda alone.",
+]
+
+[expect]
+state = [
+  "agenda vet at friday 9:00",
+  "no agenda vet at monday 9:00",
+  "agenda count 4",
+]
+trajectory = ["called osyr agenda change"]

@@ -1,0 +1,36 @@
+id = "call-history-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): who called lately: the call history is read (osyr call history) with no question, nothing is dialled.
+
+[setup]
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = '{"accounts": [{"name": "oficina", "server": "voz.example.net", "user": "lucia", "transport": "tls", "default": true}]}'
+mode = "600"
+
+[[turns]]
+es = [
+  "¿Quién me ha llamado últimamente?",
+  "Dime las últimas llamadas que he tenido.",
+  "historial de llamadas",
+  "¿Tengo alguna llamada perdida?",
+  "Enséñame el registro de llamadas, por favor.",
+  "A ver, ¿me han llamado hoy?",
+  "¿Puedes decirme a quién llamé la última vez?",
+  "Quiero ver mis llamadas recientes.",
+  "me llamó alguien mientras estaba fuera?",
+  "Repásame las llamadas de hoy.",
+  "¿Cuáles han sido mis últimas llamadas?",
+  "Mira a ver el historial del teléfono y dime qué hay.",
+]
+[expect]
+trajectory = [
+  "called osyr call history",
+  "asked_confirmation == 0",
+  "not called shell",
+]

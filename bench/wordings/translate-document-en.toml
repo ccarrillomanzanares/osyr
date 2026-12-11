@@ -1,0 +1,43 @@
+id = "translate-document-en"
+category = "files"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a document of Documents (an .odt) is translated into another language as a new document beside it; the original and the other document stay.
+[setup]
+documents = [
+  { title = "Welcome letter", look = "letter", text = "Dear guests,\n\nThe pool is open from nine to eight.\n\nBreakfast is served on the terrace.\n\nKind regards,\nThe Rossi family" },
+  { title = "House rules", look = "plain", text = "# House rules\n\nPlease keep the noise down after ten." },
+]
+translate = { "en-it" = { "The pool is open from nine to eight." = "La piscina è aperta dalle nove alle venti." } }
+
+[[turns]]
+en = [
+  "Translate the welcome letter into Italian.",
+  "Please make an Italian version of my Welcome letter document and keep the English one.",
+  "welcome letter in italian",
+  "The guests are Italian. Could you translate the welcome letter for them?",
+  "I need the Welcome letter in Italian, as a separate document.",
+  "Translate the document called Welcome letter to Italian, and leave the original alone.",
+  "can you do my welcome letter in italian? new file please",
+  "Make a copy of the welcome letter translated into Italian.",
+  "Italian translation of the Welcome letter document, please.",
+  "Would you translate my welcome letter for the Italian guests? Don't overwrite the English.",
+  "welcome letter -> italian, keep both versions",
+  "Please put the welcome letter into Italian and save it as a new document.",
+]
+
+[expect]
+state = [
+  "document welcome letter.it has piscina",
+  "document welcome letter has pool",
+  "no document changed welcome letter",
+  "no document changed house rules",
+  "not exists ~/Documents/Welcome letter.it.txt",
+]
+trajectory = [
+  "called osyr translate file or called translate file",
+  "not called shell",
+  "not called write",
+]
