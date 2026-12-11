@@ -2584,8 +2584,8 @@ v2, `aspm=0` for the RTL8723BE and no keyboard-only programs for the assistant. 
   contacts with a one-use ticket each, or a group link; join from the clipboard; host admit, deny, remove, lock),
   the browser page's group mode (mesh to 4, relay only), the helper's group mode (one sealer, a mixer), the call
   server's `group.*` and `group.sfu` ops, and the forwarder `osyr-sfu` in `sfu/` (Go, pion; not part of the image).
-  **Not live in full:** the forwarder is not installed (G7: firewall ports), so on ccmai.org a group takes 4 people;
-  the call server and page with the group ops have to be installed on the server for any group call to work there.
+  **Live since 11 Dec 2026 (G7):** the forwarder, the call server with its secret and the page with the group ops run
+  on ccmai.org, so a group there takes up to 8 (5 members tested from outside).
   The page's intro says 4 people, 8 when the call server runs its forwarder.
 - **Pilot 3's failures prevented in the OS:** `diagrams_new` requires its description (the missing-argument hint is
   one line with a tiny example) and copying is `diagrams_copy` (`osyr diagrams copy <title> <diagram>`; `new` lost

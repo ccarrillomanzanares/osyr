@@ -2,15 +2,7 @@
 
 Status: **shipped in v0.55.0 (11 Dec 2026)**: G1 (group crypto), G2 (server), G3 (page, mesh to 4), G5 (OSYR joins:
 helper v2, `GroupPeer`, `osyr call group`, §7.5), G6 (the forwarder `osyr-sfu` and its mode in page, helper and
-Python, §7.6) and G8 (words, bench families). **G7 is not done: the forwarder is not installed on ccmai.org** (it
-needs ports opened in the provider's firewall), so the call server runs without `--sfu-secret-file`, answers
-`sfu: false`, and a group there takes 4 people: hosts cannot admit a fifth and `osyr call group` rings at most 3.
-The call server and page with the group ops must be installed on the server (section 7.6, "Install") before
-any group call works there. Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
-"in the same way" as the 1:1 private calls of `docs/CALLS-PLAN.md` (read it first: this plan only says what changes).
-Same promises: a link, no account, no phone number, post-quantum end-to-end encryption, a server that only introduces
-and forgets, a check code people compare by voice. Decisions for the owner are in section 11; until then the
-recommendations (marked **rec.**) are what the pieces assume.
+Python, §7.6) and G8 (words, bench families). **G7 done on 11 Dec 2026:** the forwarder runs on ccmai.org (UDP 49210-49260 open, `/sfu/` proxied), the call server has `--sfu-secret-file` and answers `sfu: true`, and the server and page with the group ops are live, so a group there takes up to 8. Tested from outside (a home network): 5 members joined the live forwarder in 1.9 s. Not yet tested: a real 5-person call with phones on mobile data.
 
 ## 1. Goals and non-goals
 
@@ -544,7 +536,7 @@ and per leg (SRTP itself is cheap). The unit caps it at 4 cores (`GOMAXPROCS=4`,
 calls of 8 at once, far above what OSYR needs now; batching sends (`sendmmsg`) is the fix if it ever matters.
 Traffic: an 8-member call is ~3.5 Mbit/s both ways, ~1.6 GB per hour.
 
-**Install (G7, owner's yes; nothing of this is done).**
+**Install (G7, owner's yes; done 11 Dec 2026 as below; `sfu-load` filters its own candidates to loopback, so a test from outside needs a copy without `SetIPFilter`).**
 1. Build: `cd sfu && CGO_ENABLED=0 go build -trimpath -o osyr-sfu .` (here or on another machine: one static binary;
    Go is not on the VPS and need not be). `go test ./...` first.
 2. `sudo install -d -m 755 /opt/osyr-sfu && sudo install -m 755 sfu/osyr-sfu /opt/osyr-sfu/`
