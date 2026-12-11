@@ -5,8 +5,10 @@ Usage: tests/filekey_cases.py     prints the cases that fail; exit code 1 if any
 Without a key nothing changes: the call card, the personal link, the verified contacts, a SIP password and the sync's
 keys.json are written byte for byte as before (plain JSON/text, 0600) and read as before. With a key they are sealed
 (MAGIC, nonce, AES-256-GCM with the file's name in the AAD), read back, refused with another key or without one
-(Locked, an OSError, so readers see "none"), refused when moved into another file's place or changed; reseal() turns a
-plain file into a sealed one once; files outside the secrets folder (the contacts' public cards) stay plain.
+(Locked, an OSError, which the readers raise: never taken as "no file"), refused when moved into another file's place
+or changed, and never replaced by a writer (no new identity, no lost verified contacts, no new sync keys); with a key
+a plain file is refused too, except through reseal(), the one-time migration; files outside the secrets folder (the
+contacts' public cards) stay plain.
 It works in a temporary folder; nothing outside it is written.
 """
 import json
@@ -80,8 +82,12 @@ check("nokey-sync-load", keys.load_state(sync_dir, migrate=False)[1].private == 
 
 # --- with a key: sealed -------------------------------------------------------------------------------------
 filekey.set_key(K1)
+check("plain-refused-before-migration", raises(pv.card_load, filekey.Locked))
+check("plain-not-replaced-before-migration", raises(lambda: pv.mylink_save(ml), filekey.Locked))
 check("reseal-card", filekey.reseal(store.card_file()) and filekey.is_sealed(raw(store.card_file())))
 check("reseal-once", not filekey.reseal(store.card_file()))
+for p_ in (pv.mylink_file(), trust.path(), store.secret_path("acct"), kj):
+    check("reseal-" + os.path.basename(p_), filekey.reseal(p_) and filekey.is_sealed(raw(p_)))
 check("sealed-card-load", pv.card_load() == c)
 check("sealed-card-0600", os.stat(store.card_file()).st_mode & 0o777 == 0o600)
 check("sealed-no-plain-text", c["seed"].encode() not in raw(store.card_file()) and c["key"].encode() not in raw(store.card_file()))
@@ -100,25 +106,46 @@ keys.save_state(None, dev, sync_dir)
 check("sealed-sync", filekey.is_sealed(raw(kj)) and keys.load_state(sync_dir, migrate=False)[1].private == dev.private)
 check("sealed-sync-0600", os.stat(kj).st_mode & 0o777 == 0o600)
 
-# --- refused: another key, no key, moved, changed --------------------------------------------------------------
+# --- refused, and never replaced: another key, no key, moved, changed, a plain file put in place -------------
+before = {p_: raw(p_) for p_ in (store.card_file(), pv.mylink_file(), trust.path(), kj)}
 filekey.set_key(K2)
-check("other-key-card-none", pv.card_load() is None)
-check("other-key-locked", raises(lambda: filekey.read_text(store.card_file()), filekey.Locked))
-check("other-key-sync-refused", raises(lambda: keys.load_state(sync_dir, migrate=False), OSError))
+check("other-key-card-locked", raises(pv.card_load, filekey.Locked))
+check("other-key-mylink-locked", raises(pv.mylink_load, filekey.Locked))
+check("other-key-trust-locked", raises(trust.load, filekey.Locked))
+check("other-key-sync-refused", raises(lambda: keys.load_state(sync_dir, migrate=False), filekey.Locked))
 check("other-key-password-none", store.read_password("acct") is None)
+# the reviewer's case: Ana marked with key 1; marking Bea with key 2 fails, Ana stays verified with key 1
+check("other-key-mark-refused", raises(lambda: trust.mark("Bea2", b"m" * 1216), filekey.Locked))
+check("other-key-card-not-remade", raises(lambda: pv.card_create("X"), filekey.Locked))
+check("other-key-mylink-not-remade", raises(lambda: pv.mylink_save(pv.mylink_new("X", None)), filekey.Locked))
+check("other-key-sync-not-replaced", raises(lambda: keys.save_state(None, keys.Device("d2", os.urandom(32), os.urandom(32), "t", "https://y"), sync_dir), filekey.Locked))
+check("other-key-password-not-replaced", raises(lambda: store.save_password("acct", "pw-3"), filekey.Locked))
+check("other-key-nothing-replaced", all(raw(p_) == b for p_, b in before.items()))
 filekey.set_key(None)
-check("no-key-card-none", pv.card_load() is None and pv.mylink_load() is None and trust.load() == {})
+check("no-key-locked", raises(pv.card_load, filekey.Locked) and raises(pv.mylink_load, filekey.Locked)
+      and raises(trust.load, filekey.Locked))
 check("no-key-sync-refused", raises(lambda: keys.load_state(sync_dir, migrate=False), filekey.Locked))
+check("no-key-mark-refused", raises(lambda: trust.mark("Bea2", b"m" * 1216), filekey.Locked))
+check("no-key-nothing-replaced", all(raw(p_) == b for p_, b in before.items()))
 filekey.set_key(K1)
+check("key1-ana-still-verified", trust.state("Ana", b"k" * 1216) == "verified" and trust.state("Bea2", b"m" * 1216) == "new")
+# a plain file put in place of a sealed one (by someone without the key) is refused, and not replaced
+fake = dict(c, key="00" * 32)
+with open(store.card_file(), "w") as f:
+    json.dump(fake, f)
+check("plain-swap-refused", raises(pv.card_load, filekey.Locked))
+with open(store.card_file(), "wb") as f:
+    f.write(before[store.card_file()])
+check("card-back", pv.card_load() == c)
 card_bytes = raw(store.card_file())
 with open(pv.mylink_file(), "wb") as f:   # the sealed card put in the personal link's place
     f.write(card_bytes)
-check("moved-file-refused", pv.mylink_load() is None and raises(lambda: filekey.read_text(pv.mylink_file()), filekey.Locked))
+check("moved-file-refused", raises(pv.mylink_load, filekey.Locked))
 bad = bytearray(card_bytes)
 bad[-1] ^= 1
 with open(store.card_file(), "wb") as f:
     f.write(bad)
-check("changed-file-refused", pv.card_load() is None)
+check("changed-file-refused", raises(pv.card_load, filekey.Locked))
 check("short-file-refused", raises(lambda: filekey.open_bytes(filekey.MAGIC + b"x", "private.json"), filekey.Locked))
 check("bad-key-size", raises(lambda: filekey.set_key(b"short"), ValueError))
 check("reseal-missing", not filekey.reseal(os.path.join(HOME, "nope")))

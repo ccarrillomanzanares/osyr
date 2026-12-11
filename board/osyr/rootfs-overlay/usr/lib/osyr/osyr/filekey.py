@@ -10,9 +10,13 @@ osyr/sync/keys.save_state) seal what they write, and their readers open it:
 
 The file's own name is in the AAD, so one sealed file cannot be put in another's place (the call card in place of the
 personal link). Without a key (the laptop, or set_key(None)): seal() returns the data unchanged and open() returns a
-plain file unchanged, so every file and test of the laptop stays byte for byte as it was. A sealed file read without
-the key, or one that does not open, raises Locked (an OSError: readers that treat a missing file as "none yet" do so).
-reseal(path) turns an existing plain file into a sealed one (the phone's first start after the update).
+plain file unchanged, so every file and test of the laptop stays byte for byte as it was.
+With a key, a PLAIN file is refused too (Locked): a file put in place by someone without the key is never taken as
+ours. The one way a plain file becomes ours is reseal(path), the one-time migration the phone runs at each start
+before anything reads (files written plain before the update); after it every file is sealed.
+A sealed file read without the key, or one that does not open, raises Locked (an OSError). Readers must NOT take
+Locked as "no file yet": they raise it, and writers call guard(path) first, so a file that is there but does not
+open is never replaced (a new call identity, an empty list of verified contacts, new sync keys).
 """
 import os
 
@@ -55,8 +59,11 @@ def seal(data, path):
 
 
 def open_bytes(raw, path):
-    """The plain bytes of what was read from `path` (a plain file is returned as it is)."""
+    """The plain bytes of what was read from `path`. Without a key a plain file is returned as it is; with a key
+    only a sealed one opens (a plain one is refused: reseal() is the one-time migration)."""
     if not is_sealed(raw):
+        if _key is not None:
+            raise Locked(f"{os.path.basename(path)} is not sealed, and this process expects it sealed")
         return raw
     if _key is None:
         raise Locked(f"{os.path.basename(path)} is sealed and this process has no key")
@@ -76,6 +83,18 @@ def read_text(path):
     with os.fdopen(fd, "rb") as f:
         raw = f.read()
     return open_bytes(raw, path).decode("utf-8")
+
+
+def guard(path):
+    """Before replacing `path`: Locked when it is there but does not open (sealed with another key, changed, or
+    sealed and this process has no key; or plain while a key is set). Nothing when it is missing or opens."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    with os.fdopen(fd, "rb") as f:
+        raw = f.read()
+    open_bytes(raw, path)
 
 
 def reseal(path):

@@ -113,7 +113,10 @@ def write_private(path, text):
     private_dir(os.path.dirname(path))
     data = text.encode("utf-8")
     if sealed_here(path):
+        filekey.guard(path)   # (a sealed file that does not open is never replaced: Locked)
         data = filekey.seal(data, path)
+    elif os.path.dirname(os.path.abspath(path)) == os.path.abspath(secrets_dir()):
+        filekey.guard(path)   # (no key: a sealed file there is the phone's, never replaced)
     tmp = f"{path}.{os.getpid()}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     try:

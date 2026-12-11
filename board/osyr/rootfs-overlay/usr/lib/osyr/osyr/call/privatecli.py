@@ -449,6 +449,8 @@ VERIFY_TEXT = {
     "CALL_VERIFY_NO_KEY": ("This call has no security key to remember (a link call: the other side may be a browser). "
                            "Comparing the 4 emoji is how to check it.", "Tell the user; nothing was saved."),
     "CALL_VERIFY_NOT_YET": ("The other side has not proven its key yet; try again in a moment.", "Try again in a few seconds."),
+    "CALL_KEYS_LOCKED": ("The list of verified contacts is there but does not open with this device's key, so "
+                         "nothing was saved (it was not replaced).", "Tell the user; nothing was saved."),
     "CALL_VERIFY_UNKNOWN": ("The caller is not in your contacts: save their call card first (osyr call card save).",
                             "Tell the user."),
 }
