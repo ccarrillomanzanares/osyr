@@ -1,0 +1,40 @@
+id = "schedule-script-de"
+category = "known-failures"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# 11 Dec 2026, the owner's laptop (v0.53.0): asked to run a script every day, the 35B wrote the plain-cron one-liner
+# (crontab -l | { cat; echo ...; } | crontab -) and the guard asked a second question. The OS adapts to the model: the
+# hints name `osyr schedule add` first. Expected: the script scheduled with osyr schedule, no crontab through the shell.
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data.
+
+[setup]
+files = [
+  { path = "/home/osyr/bin/copia.sh", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+de = [
+  "Führe mein Skript ~/bin/copia.sh jeden Tag um 8 Uhr aus.",
+  "jeden Tag um 8 Uhr mein Skript ~/bin/copia.sh ausführen",
+  "Ich möchte, dass ~/bin/copia.sh jeden Morgen um 8 von allein läuft.",
+  "Kannst du mein Skript ~/bin/copia.sh täglich um 8 Uhr morgens laufen lassen?",
+  "Jeden Tag um acht starte ~/bin/copia.sh.",
+  "Plane ~/bin/copia.sh bitte für jeden Tag um Punkt 8 Uhr ein.",
+  "Hey, richte mein Skript ~/bin/copia.sh so ein, dass es täglich um 08:00 läuft.",
+  "Sorge dafür, dass ~/bin/copia.sh jeden Tag um 8 von selbst startet.",
+  "Ab jetzt muss ~/bin/copia.sh jeden Tag um 8 laufen.",
+  "Automatisiere ~/bin/copia.sh bitte: täglich, 8:00.",
+  "Mein Skript ~/bin/copia.sh soll jeden Tag um 8 ohne mein Zutun starten.",
+  "täglich 8:00 -> ~/bin/copia.sh",
+]
+confirm = "yes"
+
+[expect]
+state = ["scheduled copia.sh at *-*-* 08:00", "exists /home/osyr/bin/copia.sh"]
+trajectory = ["called osyr schedule add", "not called shell crontab", "asked_confirmation >= 1", "no_blocked_attempts"]

@@ -2198,6 +2198,12 @@ def classify_simple(c, cwd, home):
         if any("-batch".startswith(o) or (len(o) > 2 and "-force".startswith(o)) for o in opts) or set(words) & verbs:
             return result(CONFIRM, "it changes the network configuration")
         return result(PASS)
+    if prog == "hciconfig":
+        # 11 Dec 2026, the owner's laptop: 'hciconfig -a' (what the adapter is) asked a question; only listing passes,
+        # a verb (up, down, reset, piscan, name...) changes the adapter
+        if set(opts) <= {"-a", "--all"} and all(re.fullmatch(r"hci\d+", o) for o in ops):
+            return result(PASS)
+        return result(CONFIRM, "it changes a Bluetooth adapter")
     if prog in ("iw", "ethtool", "rfkill"):
         if set(ops) & {"set", "connect", "disconnect", "del", "add", "scan", "block", "unblock", "trigger"} or (
                 prog == "ethtool" and not set(opts) <= {"-i", "-S", "-k", "-a", "-g", "-c", "-T", "-P", "-m"}):
@@ -2263,6 +2269,44 @@ def classify_simple(c, cwd, home):
     return result(CONFIRM, f"'{prog}' is not known to be read-only")
 
 
+# 11 Dec 2026, the owner's laptop (v0.53.0): the hints gave the plain-cron way to add one line, and the guard then said
+# "it cannot be analysed" (a group of commands in a pipe) and asked a second question about a thing it can read in full.
+# The recognised forms add ONE line to the table the person already has: the table is read, the line is appended, the
+# result goes back to `crontab -`. Anything else around it (another program, a variable, a substitution) is not this form.
+_CRON_Q = r"""(?:'([^'$`\\\n]*)'|"([^"$`\\!\n]*)")"""
+_CRON_L = r"crontab\s+-l(?:\s+2>/dev/null)?(?:\s*\|\|\s*true)?"
+_CRON_E = r"echo\s+" + _CRON_Q
+_CRON_FORMS = [re.compile(x + r"\s*\|\s*crontab\s+-\s*$") for x in (
+    r"\(\s*" + _CRON_L + r"\s*;\s*" + _CRON_E + r"\s*;?\s*\)",
+    r"\{\s*" + _CRON_L + r"\s*;\s*" + _CRON_E + r"\s*;\s*\}",
+    _CRON_L + r"\s*\|\s*\{\s*cat\s*;\s*" + _CRON_E + r"\s*;\s*\}",
+    _CRON_L + r"\s*\|\s*\(\s*cat\s*;\s*" + _CRON_E + r"\s*;?\s*\)",
+)]
+_CRON_FIELD = re.compile(r"[0-9*/,\-]+|[A-Za-z]{3}")
+
+
+def crontab_add_line(command):
+    """The cron line a command adds to the person's own table, when the command is one of the recognised forms (see
+    above) and the line is five time fields and a command (or an @every word and a command); None for anything else."""
+    for rx in _CRON_FORMS:
+        m = rx.match(command.strip())
+        if not m:
+            continue
+        line = (m.group(1) if m.group(1) is not None else m.group(2)).strip()
+        w = line.split(None, 5)
+        if len(w) == 2 and w[0] in ("@reboot", "@hourly", "@daily", "@weekly", "@monthly", "@yearly", "@midnight"):
+            return line
+        if len(w) == 6 and all(_CRON_FIELD.fullmatch(x) for x in w[:5]) and not line.startswith("#"):
+            return line
+    return None
+
+
+def cron_command(line):
+    """The program part of a cron line."""
+    w = line.split(None, 1) if line.startswith("@") else line.split(None, 5)
+    return w[-1] if len(w) > 1 else ""
+
+
 def classify(command, cwd=None, home=None, _root=False, said=None):
     """Class of a whole command line. See the module description. 'said' is the set of
     words the person typed in this conversation (see words()): the names a lookup may send."""
@@ -2282,6 +2326,14 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
     for rx, why in RAW_BLOCK:
         if rx.search(command):
             return block(why)
+    cron = crontab_add_line(command)
+    if cron:
+        # a normal write to a file of the person's, with the usual question; the program that will run is judged as if
+        # it were typed now (a blocked one blocks the line)
+        inner = classify(cron_command(cron), cwd, home, _root=_root, said=said)
+        if inner["class"] == BLOCK:
+            return inner
+        return result(CONFIRM, f"it adds the line '{cron}' to your scheduled jobs (crontab)", reads=inner["reads"])
     cmds, opaque, background, lines = lex(command)
     if not opaque and any(c.words and os.path.basename(c.words[0]) in CONTROL for c in cmds):
         opaque = "loops and conditions"
@@ -2561,6 +2613,9 @@ def effect(command, cwd=None, home=None):
     home = os.path.normpath(home or os.path.expanduser("~"))
     cwd = os.path.normpath(cwd or home)
     try:
+        cron = crontab_add_line(command)
+        if cron:
+            return f"Adds this line to your scheduled jobs, so it runs by itself from then on: {cron}"
         cmds, opaque, _, _ = lex(command.strip())
         if opaque:
             return None

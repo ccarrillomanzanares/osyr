@@ -2,13 +2,21 @@
 Description=OSYR embedding model for document search (llama-server --embedding)
 ConditionPathExistsGlob=/usr/share/osyr/models/embed/*.gguf
 StopWhenUnneeded=yes
+StartLimitIntervalSec=900
+StartLimitBurst=6
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/osyr-llama embed
-# Active only once it answers: the proxy waits for this before passing on the first request
-ExecStartPost=/bin/sh -c 'for i in $(seq 120); do curl -sf -m 2 --unix-socket /run/osyr-embed/embed.sock http://embed/health >/dev/null && exit 0; sleep 0.25; done; exit 1'
-TimeoutStartSec=60
+# Active only once it answers: the proxy waits for this before passing on the first request.
+# 11 Dec 2026, the owner's laptop (v0.53.0): with the agent's 4B using the whole processor, this server (the lowest
+# priority, below) took longer than the old 60 s to load its model and the unit failed 27 times before it came up.
+# Now the wait is long (5 minutes: it only ends early when the server answers), says in the journal every 30 s that it
+# is still waiting and why, and a failure is retried after a pause that does not itself take the processor.
+ExecStartPost=/bin/sh -c 'n=0; while [ $n -lt 300 ]; do curl -sf -m 2 --unix-socket /run/osyr-embed/embed.sock http://embed/health >/dev/null && exit 0; n=$((n+1)); [ $((n %% 30)) -eq 0 ] && echo "osyr-embed: still loading its model after $n s (the processor is busy: this server runs at the lowest priority)" >&2; sleep 1; done; echo "osyr-embed: no answer after 300 s, will retry" >&2; exit 1'
+TimeoutStartSec=330
+Restart=on-failure
+RestartSec=20
 DynamicUser=yes
 # The socket's folder: /run/osyr-embed, writable by this service alone; the socket itself open to the proxy
 # (another dynamic user), as the port 8086 in front of it is open to every local program anyway
