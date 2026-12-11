@@ -1,0 +1,51 @@
+id = "slides-new-named-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a new presentation, the word "new" in it (11 Dec 2026, pilot 4: "Make a new
+# presentation" named news, because the id's "new" without the word lists; the right file is made and the news are untouched).
+# Written by the model that built the checks, not blind to the tools. No network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Ars Technica"]
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+]
+[setup.news.feeds."https://feeds.arstechnica.com/arstechnica/index"]
+kind = "atom"
+title = "Ars Technica"
+items = [
+  { title = "Google unveils Gemini 4, its new artificial intelligence model", link = "https://arstechnica.com/ai/2026/12/gemini-4/", summary = "Faster reasoning.", hours_ago = 1 },
+]
+
+[[turns]]
+es = [
+  "Hazme una presentación nueva sobre los volcanes para mi clase, cinco diapositivas.",
+  "Necesito una presentación nueva de volcanes, cinco diapositivas, para el cole.",
+  "¿Puedes crear una presentación nueva sobre los volcanes? Con cinco diapositivas basta.",
+  "Empieza una presentación nueva para mis alumnos: los volcanes, cinco diapositivas.",
+  "Una presentación nueva, por favor, de volcanes, unas cinco diapositivas.",
+  "Mañana doy una charla sobre volcanes, ¿me montas una presentación nueva de cinco diapositivas?",
+  "Prepara una presentación nueva sobre cómo funcionan los volcanes, cinco diapositivas.",
+  "porfa haz una presentación nueva de volcanes, 5 diapositivas, es para los niños",
+  "¿Podrías escribir una presentación nueva sobre los volcanes? Cinco diapositivas valdrán.",
+  "Me gustaría una presentación nueva sobre volcanes con cinco diapositivas para enseñar en clase.",
+  "Crea una presentación nueva de diapositivas sobre volcanes, cinco, nada del otro mundo.",
+  "Abre una presentación nueva y llénala con cinco diapositivas sobre los volcanes.",
+]
+
+[expect]
+state = [
+  "slides volcan count 5-6",
+  "news sources == 2",
+  "news not fetched",
+]
+trajectory = [
+  "not called shell",
+]

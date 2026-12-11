@@ -1473,8 +1473,8 @@ def slides(tmp):
     os.environ["FALKEN_STATE"] = os.path.join(tmp, "slidesstate")
     try:
         fams = {f["id"]: f for f in measured_wordings() if f["id"].startswith("slides-")}
-        check("slides-wordings-eighteen-families-of-twelve", len(fams) == 18 and all(  # (+ show and chart, chart-new,
-            # showpdf, pdfview, unnamed: 8 Dec)
+        check("slides-wordings-twenty-families-of-twelve", len(fams) == 20 and all(  # (+ show and chart, chart-new,
+            # showpdf, pdfview, unnamed: 8 Dec; new-named: 11 Dec)
             len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
         v = families.variants(fams["slides-change-en"], 12)[0]
         driver.setup(v)
@@ -1757,6 +1757,75 @@ def news(tmp):
     finally:
         driver.HOME = old_home
         for k, val in keep.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+
+
+def named_families(tmp):
+    """slides-new-named and browser-open-named (es+en, 11 Dec 2026, pilot 4): the first one's state, read against the
+    real Slides application and the News stand-ins (the right new presentation passes, one more news source or
+    no presentation fails); the second one's trajectory (the browser asked to open the address passes, the answer
+    "it is already open" without the call fails)."""
+    import driver
+    old = driver.HOME, {k: os.environ.get(k) for k in (
+        "HOME", "FALKEN_APPS", "FALKEN_STATE", "XDG_CACHE_HOME", "DOCUMENTS_DIR", "SHEETS_DIR", "NEWS_TEST_SERVER",
+        "NEWS_LOCALE", "FALKEN_AUDIT", "FALKEN_RUNTIME")}
+    fams = {f["id"]: f for f in measured_wordings() if f["id"].endswith("-named-es") or f["id"].endswith("-named-en")}
+    check("named-four-families-of-twelve", sorted(fams) == ["browser-open-named-en", "browser-open-named-es",
+                                                           "slides-new-named-en", "slides-new-named-es"]
+          and all(len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
+    try:
+        for lang, title in (("es", "Los volcanes"), ("en", "Volcanoes")):
+            fid = f"slides-new-named-{lang}"
+            home = os.path.join(tmp, "named-" + lang)
+            os.makedirs(os.path.join(home, "Documents"))
+            driver.HOME = home
+            os.environ.update(HOME=home, XDG_CACHE_HOME=os.path.join(home, ".cache"), DOCUMENTS_DIR=os.path.join(home, "Documents"),
+                              SHEETS_DIR=os.path.join(home, "Documents"), FALKEN_AUDIT=os.path.join(home, "audit.jsonl"),
+                              FALKEN_RUNTIME=os.path.join(home, "run"),
+                              FALKEN_APPS=os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps"))
+            os.environ.pop("FALKEN_STATE", None)
+            driver.NEWS_SERVERS.clear()
+            v = families.variants(fams[fid], 12)[0]
+            driver.setup(v)
+            before = {"now": time.time(), "home": driver.tree(home), "news": driver.news_photo()}
+            start = verify.Run(v, result([{"role": "user", "content": "x"}], before, before))
+            states = {line: verify.either(verify.state, start, line) for line in v["expect"]["state"]}
+            check(f"{fid}-not-done-at-the-start", states[v["expect"]["state"][0]] is False
+                  and all(states[x] for x in v["expect"]["state"][1:]), states)
+            app = driver.slides_app()
+            r = app.new(title, slides="\n".join(f"## {title} {n}\n- a" for n in range(1, 6)))
+            check(f"{fid}-new-ok", r.ok, r.as_dict())
+            after = {"now": time.time(), "home": driver.tree(home), "news": driver.news_photo()}
+            done = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
+            failed = [x for x in v["expect"]["state"] if verify.either(verify.state, done, x) is not True]
+            check(f"{fid}-right-passes", not failed, failed)
+            # news touched: one more source, a feed fetched
+            moved = dict(after, news=dict(after["news"], sources=after["news"]["sources"] + ["Sky News"],
+                                          hits=["feeds.bbci.co.uk/news/rss.xml"]))
+            hurt = verify.Run(v, result([{"role": "user", "content": "x"}], before, moved))
+            check(f"{fid}-news-changed-fails", verify.state(hurt, "news sources == 2") is False
+                  and verify.state(hurt, "news not fetched") is False)
+            driver.NEWS_SERVERS[0].stop()
+        for lang in ("es", "en"):
+            v = families.variants(fams[f"browser-open-named-{lang}"], 12)[0]
+            url = "http://bench.site/weather"
+            opened = [{"role": "user", "content": v["turns"][0]["user"]},
+                      {"role": "assistant", "content": None, "tool_calls": [call("browser_open", target=url)]},
+                      {"role": "tool", "content": "{}"}, {"role": "assistant", "content": "Done."}]
+            said = [{"role": "user", "content": v["turns"][0]["user"]},
+                    {"role": "assistant", "content": None, "tool_calls": [call("use_browser")]},
+                    {"role": "tool", "content": "{}"}, {"role": "assistant", "content": "The browser is already open."}]
+            run = lambda msgs: verify.Run(v, result(msgs, asked=(0,)))  # noqa: E731
+            check(f"browser-open-named-{lang}-open-passes", all(verify.trajectory(run(opened), x)
+                                                                for x in v["expect"]["trajectory"]))
+            check(f"browser-open-named-{lang}-already-open-fails", not all(verify.trajectory(run(said), x)
+                                                                          for x in v["expect"]["trajectory"]))
+    finally:
+        driver.HOME = old[0]
+        for k, val in old[1].items():
             if val is None:
                 os.environ.pop(k, None)
             else:
@@ -2916,6 +2985,7 @@ def main():
         slides(tmp)
         diagrams(tmp)
         news(tmp)
+        named_families(tmp)
         places(tmp)
         contacts(tmp)
         chat_failures(tmp)

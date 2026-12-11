@@ -1813,6 +1813,31 @@ class Agent:
                 f"{guess}: if the request is about that, open it with use_{guess} and look there.")
         return self.to_model(dict(res, hint=str(res.get("hint") or "") + note), sess)
 
+    def hop_guard(self, app, res, sess):
+        """App-hopping (pilot 4, 11 Dec 2026: the fine-tuned model opened notes, mail, diagrams, documents... one use_
+        after another until the context was full, never the application the request was about). When three or more
+        applications were opened in this turn with none of their tools used, this use_ still opens what it names, but
+        its hint says which were opened unused and where the request most likely belongs (LIKELY_APP), once per
+        application."""
+        unused = sorted(a for a in getattr(sess, "opened_unused", set()) if a not in getattr(sess, "used_apps", set()))
+        if len(unused) < 3:
+            return res
+        guess = likely_app(getattr(sess, "question", ""), getattr(sess, "hopped", set()))
+        if guess:
+            sess.hopped = getattr(sess, "hopped", set()) | {guess}
+        self.trace("hop", apps=unused, likely=guess)
+        if not guess:
+            tail = ("Use a tool of the application the request is about, or answer the user.")
+        elif guess == app:
+            tail = f"This one, {app}, is the likely one for the request: call one of its tools."
+        elif guess in self.apps.groups and guess in sess.open_apps:
+            tail = (f"The request most likely belongs to {guess}, whose tools are already listed: call one of them.")
+        else:
+            tail = f"The request most likely belongs to {guess}: open it with use_{guess}."
+        note = (f" You have opened {', '.join(unused)} in this turn and used none of them; opening more does not do "
+                f"the request. {tail}")
+        return dict(res, hint=str(res.get("hint") or "") + note)
+
     @staticmethod
     def repeated_hint(res):
         """What the model is told when it makes the same call again with the same result. A call written wrong
@@ -2032,17 +2057,36 @@ class Agent:
                 return self.handed(name, res, sess)
         elif name in self.apps.stubs:
             app = self.apps.stubs[name]
+            # (an application whose tools are already listed in this request, named by the person or opened before:
+            # the answer is OPEN with its tool names and says so, never UNKNOWN_TOOL; pilot 4, 11 Dec 2026: the model
+            # asked for use_X again after the chat had listed X's tools and did not know what to do next)
+            already = app in (getattr(sess, "listed", set()) if self.apps.form == "fixed" else sess.open_apps)
             sess.open_apps.add(app)
             sess.opened_now = getattr(sess, "opened_now", set()) | {app}
-            res = self.open_listing(app, sess) if self.apps.form == "fixed" else {
-                "ok": True, "code": "OPEN", "data": {"tools": [t["function"]["name"] for t in self.apps.groups[app]]},
-                "hint": f"The tools of {app} are given to you now: call the one the user's request needs."}
+            if self.apps.form == "fixed":
+                res = self.open_listing(app, sess)
+                if already:
+                    res["hint"] = (f"The tools of {app} were already listed to you; nothing was done yet. Call the "
+                                   f"one the user's request needs (the listing is repeated here).")
+            else:
+                names = [t["function"]["name"] for t in self.apps.groups[app]]
+                # ("Nothing was done yet": the 4B read "The tools of browser are given to you now" as the browser
+                # being open and answered that it was; pilot 4, 11 Dec 2026)
+                res = {"ok": True, "code": "OPEN", "data": {"tools": names},
+                       "hint": (f"The tools of {app} were already listed to you; nothing was done yet. Call the one "
+                                f"the user's request needs to do it." if already else
+                                f"Nothing was done yet: the tools of {app} are listed for you now. Call the one the "
+                                f"user's request needs to do it.")}
+            if not already:
+                res = self.hop_guard(app, res, sess)  # (the ones opened before this one)
+                sess.opened_unused = getattr(sess, "opened_unused", set()) | {app}
         elif name in self.apps.one:
             res = self.run_app_action(name, args, sess)
         elif name in self.apps.tools:
             res = self.run_application(name, args, sess)
             # (called without its use_ tool: it is open from now on, so its note comes with what it answered)
             app = self.apps.tools[name][0]
+            sess.used_apps = getattr(sess, "used_apps", set()) | {app}  # (hop_guard: this one is not unused)
             if app in self.apps.groups and app not in getattr(sess, "open_apps", {app}):
                 sess.open_apps.add(app)
                 sess.opened_now = getattr(sess, "opened_now", set()) | {app}
@@ -2165,6 +2209,7 @@ class Agent:
         sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
         sess.noticed = False  # the person was told the first word is slow to come (wait_notice: once a turn)
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
+        sess.opened_unused, sess.used_apps = set(), set()  # (hop_guard: opened with use_ / their tools called, this turn)
         sess.opened_now = set()  # applications opened in this turn (a use_ tool, a hint, choose): fit() keeps them
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)
@@ -2247,7 +2292,9 @@ class Agent:
         if apps.stubs and sess.tools and apps.form == "fixed":
             self.open_named(messages, sess)
         elif apps.stubs and sess.tools:
-            sess.open_apps |= apps.apps_named(messages[start].get("content"))
+            # (with the word lists, as under "fixed": without them an application is named by its id and its id without the
+            # s, so "Make a new presentation" named news; pilot 4, 11 Dec 2026)
+            sess.open_apps |= apps.apps_named(messages[start].get("content"), APP_WORDS)
             # (and those already used in this conversation: a resumed one too)
             sess.open_apps |= {apps.tools[c["function"]["name"]][0] for m in messages for c in m.get("tool_calls") or []
                                if isinstance(c, dict) and (c.get("function") or {}).get("name") in apps.tools
@@ -2438,7 +2485,7 @@ class Agent:
             used = {self.apps.tools[n][0] for n in calls if n in self.apps.tools}
             used |= {self.apps.stubs[n] for n in calls if n in self.apps.stubs}  # (opened by the model in this turn)
             used |= getattr(sess, "opened_now", set())  # (by a hint or by choose_app, before the model saw them)
-            for app in sorted(sess.open_apps - used - self.apps.apps_named(messages[start].get("content"))):
+            for app in sorted(sess.open_apps - used - self.apps.apps_named(messages[start].get("content"), APP_WORDS)):
                 sess.open_apps.discard(app)
                 done.append("closed " + app)
                 if excess() <= 0:
