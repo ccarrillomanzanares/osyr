@@ -70,6 +70,8 @@ WORDS = {
            "n_end": "Llamada privada terminada", "ended": "Llamada privada terminada.",
            "win_title": "Llamada privada", "win_code": "Código de comprobación (decidlo en voz alta; si no coincide, cuelga)",
            "win_keys": "h + Intro: colgar · m + Intro: silenciar", "win_wait": "Esperando…", "win_on": "En llamada",
+           "n_reconnecting": "Llamada privada: se ha perdido la conexión, reconectando…", "n_reconnected": "Llamada privada: conexión recuperada",
+           "win_reconnecting": "Conexión perdida: reconectando…", "lost": "La conexión se perdió y no se pudo recuperar.",
            "no_helper": "Este equipo aún no tiene el programa de voz de las llamadas privadas.",
            "link_in_clip": "El enlace está en el portapapeles; envíalo tú por el medio que prefieras.",
            "card_in_clip": "La tarjeta está en el portapapeles; pásala a quien quieras que te llame.",
@@ -99,6 +101,8 @@ WORDS = {
            "n_end": "Private call ended", "ended": "Private call ended.",
            "win_title": "Private call", "win_code": "Check code (say it out loud; if it differs, hang up)",
            "win_keys": "h + Enter: hang up · m + Enter: mute", "win_wait": "Waiting…", "win_on": "In a call",
+           "n_reconnecting": "Private call: connection lost, reconnecting…", "n_reconnected": "Private call: connection restored",
+           "win_reconnecting": "Connection lost: reconnecting…", "lost": "The connection was lost and could not be restored.",
            "no_helper": "This computer does not have the private-call voice program yet.",
            "link_in_clip": "The link is in the clipboard; send it yourself in whatever way you like.",
            "card_in_clip": "The card is in the clipboard; give it to whoever should be able to ring you.",
@@ -128,6 +132,8 @@ WORDS = {
            "n_end": "Appel privé terminé", "ended": "Appel privé terminé.",
            "win_title": "Appel privé", "win_code": "Code de vérification (dites-le à voix haute ; s'il diffère, raccrochez)",
            "win_keys": "h + Entrée : raccrocher · m + Entrée : couper le micro", "win_wait": "En attente…", "win_on": "En appel",
+           "n_reconnecting": "Appel privé : connexion perdue, reconnexion…", "n_reconnected": "Appel privé : connexion rétablie",
+           "win_reconnecting": "Connexion perdue : reconnexion…", "lost": "La connexion a été perdue et n'a pas pu être rétablie.",
            "no_helper": "Cet ordinateur n'a pas encore le programme vocal des appels privés.",
            "link_in_clip": "Le lien est dans le presse-papiers ; envoie-le toi-même comme tu veux.",
            "card_in_clip": "La carte est dans le presse-papiers ; donne-la à qui doit pouvoir t'appeler.",
@@ -157,6 +163,8 @@ WORDS = {
            "n_end": "Trucada privada acabada", "ended": "Trucada privada acabada.",
            "win_title": "Trucada privada", "win_code": "Codi de comprovació (digueu-lo en veu alta; si no coincideix, penja)",
            "win_keys": "h + Retorn: penjar · m + Retorn: silenciar", "win_wait": "Esperant…", "win_on": "En trucada",
+           "n_reconnecting": "Trucada privada: s'ha perdut la connexió, reconnectant…", "n_reconnected": "Trucada privada: connexió recuperada",
+           "win_reconnecting": "Connexió perduda: reconnectant…", "lost": "S'ha perdut la connexió i no s'ha pogut recuperar.",
            "no_helper": "Aquest equip encara no té el programa de veu de les trucades privades.",
            "link_in_clip": "L'enllaç és al porta-retalls; envia'l tu pel mitjà que vulguis.",
            "card_in_clip": "La targeta és al porta-retalls; dona-la a qui t'hagi de poder trucar.",
@@ -186,6 +194,8 @@ WORDS = {
            "n_end": "Privater Anruf beendet", "ended": "Privater Anruf beendet.",
            "win_title": "Privater Anruf", "win_code": "Prüfcode (laut sagen; wenn er sich unterscheidet, auflegen)",
            "win_keys": "h + Eingabe: auflegen · m + Eingabe: stumm", "win_wait": "Warte…", "win_on": "Im Gespräch",
+           "n_reconnecting": "Privater Anruf: Verbindung verloren, verbinde neu…", "n_reconnected": "Privater Anruf: Verbindung wiederhergestellt",
+           "win_reconnecting": "Verbindung verloren: verbinde neu…", "lost": "Die Verbindung ging verloren und konnte nicht wiederhergestellt werden.",
            "no_helper": "Dieser Computer hat das Sprachprogramm für private Anrufe noch nicht.",
            "link_in_clip": "Der Link liegt in der Zwischenablage; schick ihn selbst, wie du möchtest.",
            "card_in_clip": "Die Karte liegt in der Zwischenablage; gib sie dem, der dich anrufen können soll.",
@@ -215,6 +225,8 @@ WORDS = {
            "n_end": "Chiamata privata terminata", "ended": "Chiamata privata terminata.",
            "win_title": "Chiamata privata", "win_code": "Codice di verifica (ditelo ad alta voce; se è diverso, riaggancia)",
            "win_keys": "h + Invio: riagganciare · m + Invio: silenzio", "win_wait": "In attesa…", "win_on": "In chiamata",
+           "n_reconnecting": "Chiamata privata: connessione persa, riconnessione…", "n_reconnected": "Chiamata privata: connessione ripristinata",
+           "win_reconnecting": "Connessione persa: riconnessione…", "lost": "La connessione si è persa e non è stato possibile ripristinarla.",
            "no_helper": "Questo computer non ha ancora il programma vocale delle chiamate private.",
            "link_in_clip": "Il link è negli appunti; mandalo tu nel modo che preferisci.",
            "card_in_clip": "La scheda è negli appunti; dalla a chi deve poterti chiamare.",
@@ -244,6 +256,8 @@ WORDS = {
            "n_end": "Chamada privada terminada", "ended": "Chamada privada terminada.",
            "win_title": "Chamada privada", "win_code": "Código de verificação (dizei-o em voz alta; se for diferente, desliga)",
            "win_keys": "h + Enter: desligar · m + Enter: silenciar", "win_wait": "À espera…", "win_on": "Em chamada",
+           "n_reconnecting": "Chamada privada: ligação perdida, a restabelecer…", "n_reconnected": "Chamada privada: ligação restabelecida",
+           "win_reconnecting": "Ligação perdida: a restabelecer…", "lost": "A ligação perdeu-se e não foi possível restabelecê-la.",
            "no_helper": "Este computador ainda não tem o programa de voz das chamadas privadas.",
            "link_in_clip": "A ligação está na área de transferência; envia-a tu pelo meio que preferires.",
            "card_in_clip": "O cartão está na área de transferência; dá-o a quem deva poder ligar-te.",
@@ -807,7 +821,7 @@ def emoji_names(indexes, language=None):
 # The room, the handshake, the sealed signalling and the helper's protocol are osyr/call/rtc.py's Peer (one
 # implementation, also used by the helper's own tests); Session adds what the person and the assistant see.
 
-REASONS = {"identity": "IDENTITY_FAILED", "hangup": "ended", "other": "ended_other", "not_secure": "NOT_SECURE", "no_frames": "NOT_PRIVATE",
+REASONS = {"lost": "CONNECTION_LOST", "identity": "IDENTITY_FAILED", "hangup": "ended", "other": "ended_other", "not_secure": "NOT_SECURE", "no_frames": "NOT_PRIVATE",
            "ice_failed": "ICE_FAILED", "network": "NO_NETWORK", "limit": "LIMIT", "no_helper": "NO_HELPER",
            "audio": "NO_AUDIO", "helper": "HELPER_ENDED", "no_keys": "INTERNAL", "bad_input": "INTERNAL",
            "internal": "INTERNAL"}
@@ -891,6 +905,16 @@ class Session:
             self.state, self.answered = "active", True
             self.write_state()
             self.trace("connected", "OK")
+        elif kind == "state" and data == "reconnecting":      # plan 5.8: the path broke, a new one is being made
+            self.state = "reconnecting"
+            self.write_state()
+            self.trace("reconnecting", "RECONNECTING")
+            self.notice(words("n_reconnecting"), "", "osyr-call-private")
+        elif kind == "state" and data == "reconnected":
+            self.state = "active"
+            self.write_state()
+            self.trace("reconnected", "OK")
+            self.notice(words("n_reconnected"), "", "osyr-call-private")
         elif kind == "guard":
             self.trace("guard", "OK")
         elif kind == "stats" and isinstance(data, dict):
@@ -989,6 +1013,8 @@ class Session:
                            "name": self.name, "answered": self.answered, "seconds": seconds, "kind": "private"})
         if self.reason == "IDENTITY_FAILED":
             self.notice(words("n_fail"), words("identity_fail", who=self.name or words("unknown")), "osyr-call-private")
+        elif self.reason == "CONNECTION_LOST":
+            self.notice(words("n_fail"), words("lost"), "osyr-call-private")
         elif not ok:
             self.notice(words("n_fail"), self.reason or "", "osyr-call-private")
         else:

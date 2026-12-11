@@ -11,20 +11,26 @@
 //
 // Protocol: one JSON object per line. In (stdin):
 //   {"op":"keys","send":{"key":hex32,"salt":hex12},"recv":{...}}   first; nothing starts without it
-//   {"op":"start","role":"offer"|"answer","ice":["stun:host:port", ...]}
+//   {"op":"start","role":"offer"|"answer","ice":["stun:host:port", ...],"rejoin":bool,"relay":bool}
+//                                rejoin: a failed path is reported as a state, not an error (OSYR's Python makes a
+//                                new leg or ends the call); relay: TURN candidates only (tests, and later D10)
+//   {"op":"restart","ice":[..]}  (rejoin only) a new leg, plan 5.8: the connection is made again with the same role
+//                                and keys; the frame counters go on (never restarted under the same key)
 //   {"op":"signal","m":M}        M = the page's signalling message: {"t":"sdp","d":{"type","sdp"}} or
 //                                {"t":"ice","c":{"candidate","sdpMid",...}}
 //   {"op":"mute","on":true|false}
 //   {"op":"stop"}                (end of input also stops)
 // Out (stdout):
 //   {"ev":"hello","version":".."}                {"ev":"signal","m":M}  (to seal and send to the other side)
-//   {"ev":"state","s":"connecting|connected|disconnected|failed|closed"}
+//   {"ev":"state","s":"connecting|connected|disconnected|failed|closed"}   (also "disconnected" when no packet came
+//                                for QUIET_MS on a connected path, and "connected" again when packets come back)
 //   {"ev":"guard","ok":true}     the microphone is live: our frames are sealed and the other side's arrive
 //   {"ev":"stats",...}           every second once connected (counts only; rtp_ext = packets that came with an RTP
 //                                header extension, ext_ids = the RFC 8285 ids seen in them: a test maps them to the
 //                                URIs of the SDP to check that no audio-level extension arrives, which would tell
 //                                anyone on the path who talks when. The helper itself never offers or answers any.)
 //   {"ev":"error","why":"bad_input|no_keys|audio|ice_failed|no_frames|internal","detail":".."}
+//                                (ice_failed only without rejoin)
 //   {"ev":"ended","why":".."}    last line; the exit status is 0 for a normal stop, 1 after an error
 // Guard (plan 4.3.1, the same as the page): the microphone's sound is replaced by silence (still encoded and
 // sealed) until 5 frames have been sealed and sent and at least one frame of the other side has arrived; if
@@ -64,6 +70,7 @@ using namespace osyr;
 
 static constexpr int GUARD_SENT = 5;
 static constexpr int GUARD_MS = 3000;
+static constexpr double QUIET_MS = 2500;            // connected, yet no packet for this long: "disconnected" (5.8)
 static constexpr int BLOCK = Playout::BLOCK;
 static constexpr size_t MAX_LINE = 1u << 20;        // one stdin line
 static constexpr size_t MAX_SDP = 65536;            // a remote description
@@ -90,13 +97,19 @@ struct Call {
     std::shared_ptr<rtc::Track> track;
     std::mutex pc_m;
     std::string role;
+    bool rejoin = false, relay = false;
+    std::atomic<uint64_t> leg{0};
+    std::vector<rtc::IceServer> ice_servers;
     bool remote_set = false;
     std::vector<rtc::Candidate> pending_ice;
     size_t remote_ice = 0;
     int opus_pt = 111;
     uint32_t ssrc = 0;
 
-    std::atomic<bool> connected{false}, guard_ok{false}, muted{false};
+    std::atomic<bool> connected{false}, guard_ok{false}, muted{false}, quiet{false};
+    std::atomic<double> last_rx{0};
+    std::atomic<bool> await_media{false};
+    std::atomic<double> block_until{0};   // test builds: the media path is "broken" (test_block) until then
     Clock::time_point connected_at;
     std::atomic<uint64_t> sent{0}, opened{0}, dropped{0}, seal_fail{0}, rtp_in{0}, rtp_ext{0};
     std::atomic<uint64_t> ext_seen[4] = {{0}, {0}, {0}, {0}};
@@ -131,6 +144,12 @@ struct Call {
         RtpInfo r;
         if (!rtp_payload(b, pkt.size(), opus_pt, r)) return;
         rtp_in++;
+        last_rx = now_ms();
+        if (await_media.exchange(false)) {   // a new leg carries the other side's voice: connected (5.8)
+            quiet = false;
+            if (!connected) { connected_at = Clock::now(); connected = true; }
+            emit({{"ev", "state"}, {"s", "connected"}});
+        } else if (quiet.exchange(false)) emit({{"ev", "state"}, {"s", "connected"}});   // the path came back by itself
         if (b[0] & 0x10) {  // a header extension came: note its ids (they travel outside the payload encryption)
             rtp_ext++;
             rtp_ext_ids(b, pkt.size(), [this](unsigned id) { if (id < 256) ext_seen[id / 64] |= (uint64_t)1 << (id % 64); });
@@ -177,7 +196,7 @@ struct Call {
             ts += BLOCK;
             std::shared_ptr<rtc::Track> t;
             { std::lock_guard<std::mutex> l(pc_m); t = track; }
-            if (!t || !t->isOpen()) continue;
+            if (!t || !t->isOpen() || now_ms() < block_until) continue;
             const int16_t *src = (guard_ok && !muted) ? pcm : zero;
             int n = opus_encode(enc, src, BLOCK, opus, sizeof opus);
             if (n < 0) continue;
@@ -216,8 +235,9 @@ struct Call {
         pack->addToChain(std::make_shared<rtc::RtcpSrReporter>(cfg));
         pack->addToChain(std::make_shared<rtc::RtcpReceivingSession>());
         t->setMediaHandler(pack);
-        t->onMessage([this](rtc::binary b) {
-            if (!running) return;
+        const uint64_t my_leg = leg;
+        t->onMessage([this, my_leg](rtc::binary b) {
+            if (!running || my_leg != leg || now_ms() < block_until) return;   // (an old leg's last packets)
             try { on_rtp(b); } catch (const std::exception &) { dropped++; }  // (never out through libdatachannel)
         }, nullptr);
         std::lock_guard<std::mutex> l(pc_m);
@@ -236,23 +256,51 @@ struct Call {
         if (pc) return error("bad_input", "started twice");
         role = j.value("role", "");
         if (role != "offer" && role != "answer") return error("bad_input", "role");
-        rtc::Configuration c;
+        rejoin = j.value("rejoin", false);
+        relay = j.value("relay", false);
+        if (!read_ice(j)) return;
+        make_pc();
+        mic_thread = std::thread(&Call::mic_loop, this);
+        speaker_thread = std::thread(&Call::speaker_loop, this);
+    }
+
+    bool read_ice(const json &j) {
+        ice_servers.clear();
         if (j.contains("ice")) {
-            if (!j["ice"].is_array()) return error("bad_input", "ice");
+            if (!j["ice"].is_array() || j["ice"].size() > 8) { error("bad_input", "ice"); return false; }
             for (auto &u : j["ice"]) {
-                if (!u.is_string()) return error("bad_input", "ice");
-                try { c.iceServers.emplace_back(u.get<std::string>()); } catch (const std::exception &) { return error("bad_input", "ice server"); }
+                if (!u.is_string()) { error("bad_input", "ice"); return false; }
+                try { ice_servers.emplace_back(u.get<std::string>()); } catch (const std::exception &) { error("bad_input", "ice server"); return false; }
             }
         }
-        if (RAND_bytes(reinterpret_cast<unsigned char *>(&ssrc), sizeof ssrc) != 1) return error("internal", "random");
-        pc = std::make_shared<rtc::PeerConnection>(c);
-        pc->onLocalDescription([](rtc::Description d) {
+        return true;
+    }
+
+    // One PeerConnection per leg (plan 5.8): a new leg replaces it after the path broke; the sealer, the opener and
+    // their counters stay (a frame counter never restarts under the same key), so do the microphone and speaker.
+    void make_pc() {
+        rtc::Configuration c;
+        c.iceServers = ice_servers;
+        if (relay) c.iceTransportPolicy = rtc::TransportPolicy::Relay;
+        uint32_t s2;
+        if (RAND_bytes(reinterpret_cast<unsigned char *>(&s2), sizeof s2) != 1) return error("internal", "random");
+        ssrc = s2;
+        auto p = std::make_shared<rtc::PeerConnection>(c);
+        const uint64_t my_leg = leg;
+        p->onLocalDescription([](rtc::Description d) {
             emit({{"ev", "signal"}, {"m", {{"t", "sdp"}, {"d", {{"type", d.typeString()}, {"sdp", std::string(d)}}}}}});
         });
-        pc->onLocalCandidate([](rtc::Candidate cand) {
+        p->onLocalCandidate([](rtc::Candidate cand) {
             emit({{"ev", "signal"}, {"m", {{"t", "ice"}, {"c", {{"candidate", cand.candidate()}, {"sdpMid", cand.mid()}, {"sdpMLineIndex", 0}}}}}});
         });
-        pc->onStateChange([this](rtc::PeerConnection::State s) {
+        p->onStateChange([this, my_leg](rtc::PeerConnection::State s) {
+            if (my_leg != leg) return;   // an old leg closing
+            if (s == rtc::PeerConnection::State::Connected && my_leg > 0) {
+                // a later leg counts as connected only once the other side's packets arrive on it (5.8)
+                last_rx = now_ms();
+                await_media = true;
+                return;
+            }
             const char *name = "connecting";
             switch (s) {
             case rtc::PeerConnection::State::New: name = "new"; break;
@@ -266,14 +314,44 @@ struct Call {
             if (s == rtc::PeerConnection::State::Connected && !connected) {
                 connected_at = Clock::now();
                 connected = true;
-            } else if (s == rtc::PeerConnection::State::Failed) error("ice_failed");
+            } else if (s == rtc::PeerConnection::State::Failed && !rejoin) error("ice_failed");
+            // (with rejoin, OSYR's Python decides: a new leg, or the end when its window is over)
         });
+        { std::lock_guard<std::mutex> l(pc_m); pc = p; }
         if (role == "offer") {
             setup_track(pc->addTrack(audio_desc("0", "minptime=10;useinbandfec=1;cbr=1;usedtx=0")));
             pc->setLocalDescription(rtc::Description::Type::Offer);
         }
-        mic_thread = std::thread(&Call::mic_loop, this);
-        speaker_thread = std::thread(&Call::speaker_loop, this);
+    }
+
+    // {"op":"restart"}: the path broke; close this leg's connection and make the next one with the same role (the
+    // offerer offers again at once, the answerer waits for the new offer). Only after a start with "rejoin".
+    void restart(const json &j) {
+        if (!pc) return error("bad_input", "restart before start");
+        if (!rejoin) return error("bad_input", "restart without rejoin");
+        if (j.contains("ice") && !read_ice(j)) return;
+        std::shared_ptr<rtc::PeerConnection> old;
+        {
+            std::lock_guard<std::mutex> l(pc_m);
+            track.reset();
+            old = pc;
+        }
+        leg++;
+        if (old) {
+            old->onStateChange(nullptr);
+            old->onLocalCandidate(nullptr);
+            old->onLocalDescription(nullptr);
+            old->close();
+        }
+        remote_set = false;
+        pending_ice.clear();
+        remote_ice = 0;
+        connected = false;     // (the guard's clock starts again at the next "connected")
+        last_rx = 0;
+        quiet = false;
+        await_media = false;
+        playout.reset();       // the other side's new connection numbers its packets anew
+        make_pc();
     }
 
     void on_signal(const json &m) {
@@ -353,6 +431,10 @@ struct Call {
                 }
                 if (!ok) return error("bad_input", "keys");
             } else if (op == "start") start(j);
+            else if (op == "restart") restart(j);
+#ifdef OSYR_RTC_TEST_HOOKS
+            else if (op == "test_block") block_until = now_ms() + j.value("ms", 1e12);   // every leg until then
+#endif
             else if (op == "signal") on_signal(j.at("m"));
             else if (op == "mute") muted = j.value("on", true);
             else if (op == "stop") stop("stopped", exit_code);
@@ -363,6 +445,11 @@ struct Call {
     }
 
     void tick() {  // every ~100 ms on the main thread
+        // Voice is CBR without DTX both ways (silence and mute are frames too), so a connected path without a packet
+        // for QUIET_MS is broken: said at once as "disconnected" (libjuice itself says "failed" only after its 30 s
+        // consent timeout), so that OSYR can start a new leg (plan 5.8). Packets again: "connected".
+        if ((connected || await_media) && last_rx > 0 && now_ms() - last_rx > QUIET_MS && !quiet.exchange(true))
+            emit({{"ev", "state"}, {"s", "disconnected"}});
         if (connected && !guard_ok && Clock::now() - connected_at > std::chrono::milliseconds(GUARD_MS))
             return error("no_frames");
         static Clock::time_point last;

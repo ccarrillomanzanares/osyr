@@ -39,6 +39,8 @@ endif()
 install(TARGETS osyr-call-rtc RUNTIME DESTINATION bin)
 
 if(OSYR_RTC_TESTS)
+  # test builds only (never the image's): {"op":"test_block"} drops this side's media as a broken path would (plan 5.8)
+  target_compile_definitions(osyr-call-rtc PRIVATE OSYR_RTC_TEST_HOOKS)
   add_executable(framecrypt-test tests/framecrypt_test.cpp)
   target_include_directories(framecrypt-test PRIVATE ${NLOHMANN_JSON_INCLUDE})
   target_link_libraries(framecrypt-test PRIVATE osyrframe)

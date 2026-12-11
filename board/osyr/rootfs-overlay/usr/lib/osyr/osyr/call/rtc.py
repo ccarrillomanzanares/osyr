@@ -28,6 +28,19 @@ and both card keys. Media starts only when the other's mac is right; a wrong one
 Blob framing inside room.send (the page's): 0x01 || JSON (handshake), 0x02 || u32 n || box (sealed signalling).
 Guard (4.3.1): the helper keeps the microphone silent until its frames are sealed and the other side's arrive and
 stops with no_frames otherwise; Python checks it again: no "guard" event GUARD_S after "connected" ends the call.
+
+Reconnecting (plan 5.8, owner's decision of 11 Dec 2026: a call survives a network change). Each side's first sdp
+carries "r": 1 (it can rejoin; older sides ignore the field). When both said so and the path breaks (the helper's
+"failed", or "disconnected" for DISC_S), the call is "reconnecting" (event ("state", "reconnecting")) for at most
+RECONNECT_S: the offerer (side a) closes the connection and makes a new one, a "leg" (helper op "restart"), whose
+offer goes out sealed as {"t":"sdp","d":..,"leg":L}; the answerer (b) asks for one with sealed {"t":"rejoin","leg":L}
+and answers an offer of a higher leg with a new connection of its own. Candidates carry their leg; older legs' are
+dropped. A leg that is not connected in LEG_S is followed by the next one. Same keys and counters (the helper keeps its
+sealer and opener: a frame counter never restarts under the same key), the same sealed signalling chain (the server
+sees only more sealed messages, as for the first offer), no new handshake, no new link use. Signalling survives the
+drop: failed polls and sends are retried (a send with the same seq and blob, which the server does not queue twice;
+a sealed message whose counter was already opened is skipped) until the window ends. Not back within RECONNECT_S:
+the call ends with "lost" (bye sent if the other side can still be reached, room ended).
 """
 import base64
 import hashlib
@@ -55,6 +68,10 @@ GUARD_S = 5                         # Python's own check, after the helper's (3 
 MAX_SDP = 32768                     # the most the other side may make the helper parse
 MAX_CANDIDATE = 1024
 ID_S = 15                           # the other side proves its card key within this after the keys, or the call ends
+RECONNECT_S = 45                    # plan 5.8: a broken path has this long to come back, or the call ends ("lost")
+DISC_S = 0.5                        # "disconnected" for this long counts as broken (the helper says it after 2.5 s without a packet)
+LEG_S = 12                          # a new leg not connected by then: the next one
+REJOIN_V = 1                        # the "r" of the first sdp: this side can rejoin
 
 
 class CallEnded(Exception):
@@ -191,7 +208,7 @@ class Peer:
     """One side of a private call through the call server (P2's API), media through RtcHelper."""
 
     def __init__(self, side, secret, api, helper, ice=None, ttl=TTL, timeout=30, cap=None, identity=None,
-                 no_turn=False):
+                 no_turn=False, rejoin=True, relay=False, reconnect_s=RECONNECT_S):
         assert side in ("a", "b")
         self.side, self.timeout = side, timeout
         if callable(api):
@@ -221,6 +238,22 @@ class Peer:
         self.identity = identity            # {"seed": 32 bytes, "pk": this card's key, "peer": the other's} or None
         self._id_out = self._id_in = None
         self.id_proven = False
+        # reconnecting (plan 5.8)
+        self.rejoin = rejoin                # this side offers to rejoin ("r" in its first sdp)
+        self.relay = relay                  # TURN only (tests; D10 later)
+        self.reconnect_s = reconnect_s
+        self.peer_rejoin = False            # the other side's first sdp said it can
+        self.leg = 0
+        self._sdp0 = False                  # the first (leg 0) sdp from the other side came
+        self._leg_answered = set()          # side a: legs whose answer came
+        self.broken_since = 0               # monotonic time the path broke (0: not reconnecting)
+        self.leg_started = 0
+        self._disc_since = 0
+        self._hint_at = 0
+        self.reconnects = 0                 # how many times the path broke (and came back, or not)
+        self._ice_used = None
+        self._rj = threading.RLock()
+        self._ticking = False
 
     # --- server ---
     def _urllib_api(self, op, **body):
@@ -243,8 +276,22 @@ class Peer:
 
     def _post_locked(self, blob):
         self.seq += 1
-        r = self.api("room.send", room=self.room, side=self.side, cap=self.cap, seq=self.seq,
-                     blob=base64.b64encode(blob).decode())
+        body = dict(room=self.room, side=self.side, cap=self.cap, seq=self.seq, blob=base64.b64encode(blob).decode())
+        first = None
+        while True:
+            try:
+                r = self.api("room.send", **body)
+                break
+            except CallEnded as e:
+                # (plan 5.8: once keyed, a send that could not reach the server is tried again, with the same seq and
+                # blob, until the reconnect window ends; the server does not queue a retry twice)
+                if e.why != "network" or not self.sealed_ready or not self.rejoin or self.finished.is_set():
+                    raise
+                now = time.monotonic()
+                first = first or now
+                if now - (self.broken_since or first) > self.reconnect_s:
+                    raise CallEnded("lost")
+                time.sleep(1)
         if r.get("r") != "ok":
             raise CallEnded("gone")
 
@@ -293,16 +340,21 @@ class Peer:
         self.cap = r["cap"]
 
     def _recv_loop(self):
-        fails = 0
+        fails, first = 0, None
         while not self.finished.is_set():
             try:
                 r = self.api("room.recv", room=self.room, side=self.side, cap=self.cap, after=self.after)
-                fails = 0
+                fails, first = 0, None
             except CallEnded:
                 if self.finished.is_set():
                     return
                 fails += 1
-                if fails > 4:
+                now = time.monotonic()
+                first = first or now
+                if self.sealed_ready and self.rejoin:     # plan 5.8: the signalling waits out a network change
+                    if now - (self.broken_since or first) > self.reconnect_s:
+                        raise CallEnded("lost")
+                elif fails > 4:
                     raise CallEnded("network")
                 time.sleep(min(fails, 3))
                 continue
@@ -330,17 +382,30 @@ class Peer:
             if not self.sealed_ready:
                 raise cc.NotSecure("sealed before keys")
             n = struct.unpack(">I", b[1:5])[0]
+            if n < self.hs.recv_n:
+                return   # a retried send that was already opened (plan 5.8): nothing new
             msg = json.loads(self.hs.open_signal({"t": "sealed", "n": n, "box": cc.b64url(b[5:])}))
             if isinstance(msg, dict) and msg.get("t") == "bye":
-                raise CallEnded("other")
+                raise CallEnded("lost" if msg.get("lost") is True else "other")   # lost: its window ended (5.8)
             if isinstance(msg, dict) and msg.get("t") in ("id", "idok"):
                 self._on_identity(msg)
                 return
             if self.identity and not self.id_proven:
                 raise cc.NotSecure("signal before the other side proved its card key")
+            if isinstance(msg, dict) and msg.get("t") == "rejoin":
+                self._on_rejoin(msg)
+                return
+            leg = msg.get("leg", 0) if isinstance(msg, dict) else 0
+            if type(leg) is not int or not 0 <= leg < 2 ** 31:
+                raise cc.NotSecure("bad leg")
             clean = clean_signal(msg)
             if clean is None:
                 raise cc.NotSecure("unknown signal")
+            if clean["t"] == "sdp":
+                if not self._on_sdp_leg(leg, clean["d"]["type"], msg.get("r")):
+                    return
+            elif leg != self.leg:
+                return   # a candidate of another leg
             if clean["t"] == "ice" and not clean["c"]["candidate"]:
                 return   # end of candidates
             self.helper.send({"op": "signal", "m": clean})
@@ -399,7 +464,116 @@ class Peer:
             threading.Thread(target=self._helper_loop, args=(self.helper,), daemon=True).start()
         self.helper.give_keys(self.hs.media_keys())
         ice = list(self.ice) + self._turn_servers()
-        self.helper.send({"op": "start", "role": "offer" if self.side == "a" else "answer", "ice": ice})
+        self._ice_used = ice
+        self.helper.send({"op": "start", "role": "offer" if self.side == "a" else "answer", "ice": ice,
+                          "rejoin": bool(self.rejoin), "relay": bool(self.relay)})
+        if self.rejoin and not self._ticking:
+            self._ticking = True
+            threading.Thread(target=self._ticker, daemon=True).start()
+
+    # --- reconnecting (plan 5.8) ---
+    def _on_sdp_leg(self, leg, typ, r):
+        """An sdp of the other side: True when it goes to the helper. Leg 0 is the call's first offer/answer (its "r"
+        says the other side can rejoin); a higher leg only when both said so: an offer of a newer leg (side b: a new
+        connection first), or the answer of the current leg (side a). Older legs are dropped; anything else is not
+        secure."""
+        with self._rj:
+            if leg == 0:
+                if self._sdp0:
+                    if self.leg > 0:
+                        return False      # (a stale first sdp after a rejoin: nothing to do)
+                    raise cc.NotSecure("a second sdp")
+                self._sdp0 = True
+                self.peer_rejoin = type(r) is int and r >= REJOIN_V
+                return True
+            if not (self.rejoin and self.peer_rejoin and self._sdp0):
+                raise cc.NotSecure("a rejoin nobody agreed to")
+            if leg < self.leg:
+                return False
+            if self.side == "b" and typ == "offer" and leg > self.leg:
+                self._begin_reconnect()
+                self.leg = leg
+                self.leg_started = time.monotonic()
+                self.helper.send({"op": "restart", "ice": self._ice_used or []})
+                return True
+            if self.side == "a" and typ == "answer" and leg == self.leg and leg not in self._leg_answered:
+                self._leg_answered.add(leg)
+                return True
+            raise cc.NotSecure("unexpected sdp")
+
+    def _on_rejoin(self, msg):
+        leg = msg.get("leg")
+        if self.side != "a" or type(leg) is not int or not 0 < leg < 2 ** 31:
+            raise cc.NotSecure("bad rejoin")
+        with self._rj:
+            if not (self.rejoin and self.peer_rejoin) or leg <= self.leg or self.finished.is_set():
+                return            # (already on that leg or a newer one)
+            self._begin_reconnect()
+            self._new_leg(leg)
+
+    def _begin_reconnect(self):
+        with self._rj:
+            if self.broken_since or self.finished.is_set():
+                return
+            self.broken_since = time.monotonic()
+            self.reconnects += 1
+        self.on_event("state", "reconnecting")
+
+    def _new_leg(self, leg=None):
+        """Side a: the next connection (the helper closes the old one and offers again with the same keys)."""
+        with self._rj:
+            self.leg = leg if leg is not None else self.leg + 1
+            self.leg_started = time.monotonic()
+            self.helper.send({"op": "restart", "ice": self._ice_used or []})
+
+    def _broken(self):
+        """The path broke: reconnect if both sides can, else end as before (ice_failed)."""
+        if self.finished.is_set():
+            return
+        with self._rj:
+            if not (self.rejoin and self.peer_rejoin):
+                pass
+            else:
+                fresh = not self.broken_since
+                self._begin_reconnect()
+                if self.side == "a":
+                    if fresh or time.monotonic() - self.leg_started > 1:
+                        self._new_leg()
+                else:
+                    self._hint()
+                return
+        self._end("ice_failed")
+
+    def _hint(self):
+        """Side b: ask the offerer for a new leg (sealed; sent from its own thread: a send may wait out the drop)."""
+        self._hint_at = time.monotonic()
+        want = self.leg + 1
+
+        def go():
+            try:
+                self.send_signal({"t": "rejoin", "leg": want})
+            except CallEnded as e:
+                self._end(e.why)
+            except (cc.NotSecure, RuntimeError):
+                self._end("not_secure")
+        threading.Thread(target=go, daemon=True).start()
+
+    def _ticker(self):
+        while not self.finished.wait(0.5):
+            now = time.monotonic()
+            if self._disc_since and not self.broken_since and self.peer_rejoin and now - self._disc_since > DISC_S:
+                self._disc_since = 0
+                self._broken()
+            if not self.broken_since:
+                continue
+            if now - self.broken_since > self.reconnect_s:
+                self._end("lost")
+                return
+            with self._rj:
+                if self.side == "a" and now - self.leg_started > LEG_S:
+                    self._new_leg()
+                elif self.side == "b" and now - max(self._hint_at, self.leg_started) > LEG_S:
+                    self._hint()
 
     def _turn_servers(self):
         """Short-lived TURN credentials from the call server (room members only); none on any failure."""
@@ -416,9 +590,25 @@ class Peer:
             kind = ev.get("ev")
             try:
                 if kind == "signal" and not self.finished.is_set():
-                    self.send_signal(ev.get("m"))
+                    m = ev.get("m")
+                    if isinstance(m, dict):
+                        m = dict(m)
+                        if self.leg:
+                            m["leg"] = self.leg
+                        elif m.get("t") == "sdp" and self.rejoin:
+                            m["r"] = REJOIN_V
+                    self.send_signal(m)
                 elif kind == "state":
                     s = ev.get("s")
+                    if s == "connected":
+                        self._disc_since = 0
+                        if self.broken_since:
+                            self.broken_since = 0
+                            self.on_event("state", "reconnected")
+                    elif s == "disconnected":
+                        self._disc_since = self._disc_since or time.monotonic()
+                    elif s == "failed" and self.rejoin:
+                        self._broken()
                     if s == "connected" and not self.connected:
                         self.connected = True
                         t = threading.Timer(GUARD_S, self._guard_check)
@@ -460,7 +650,7 @@ class Peer:
             self.finished.set()
         if self.sealed_ready and why != "other":
             try:   # tells the other side at once (any reason: an error here is an end there)
-                self.send_signal({"t": "bye"})
+                self.send_signal({"t": "bye", "lost": True} if why == "lost" else {"t": "bye"})
             except (CallEnded, cc.NotSecure):
                 pass
         if self.helper is not None:

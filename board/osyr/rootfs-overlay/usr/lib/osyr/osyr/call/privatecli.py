@@ -538,7 +538,8 @@ def render(state, language=None):
             lines += [pv.words("win_changed"), ""]
         if t in ("new", "changed") and c.get("peer") not in (None, "", "guest") and code:
             lines += [pv.words("win_ask"), ""]
-        lines.append(pv.words("win_on") if c.get("state") == "active" else pv.words("win_wait"))
+        st = c.get("state")
+        lines.append(pv.words("win_on") if st == "active" else pv.words("win_reconnecting") if st == "reconnecting" else pv.words("win_wait"))
         lines += ["", pv.words("win_keys")]
         return "\n".join(lines)
     finally:

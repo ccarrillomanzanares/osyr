@@ -39,6 +39,15 @@
  * addresses). The mesh through TURN is only the fallback for a server without a forwarder.
  * No media (v0.55.0 test): a connection opened and none connected within NO_MEDIA_MS ends the call ("no_media");
  * the status says "in group call" only once a connection carries the call, never on the code alone.
+ * Reconnecting (CALLS-PLAN 5.8, owner's decision of 11 Dec 2026): a forwarder connection that fails, or stays
+ * "disconnected" for DISC_MS while someone else is in the epoch, is made again with a FRESH ticket (group.sfu gives one
+ * only to a present member: a removed member never comes back this way, and the forwarder refuses a kicked slot), the
+ * same worker and sender keys (one sealer, its counter goes on); a new attempt every LEG_MS, for at most RECONNECT_MS,
+ * then the call ends ("lost"). In the mesh (fallback) a broken pair gets a new connection the same way: the higher
+ * slot offers again with {"t":"page.sdp","d":..,"leg":L}, the lower slot asks with {"t":"page.rejoin","leg":L}; only
+ * between roster members over their sealed pair, and only when both first page.sdp said "r":1. The status says
+ * "reconnecting" meanwhile. Polls and sends wait out the drop (same seq and blob on a retry; a sealed message whose
+ * counter was already opened is skipped).
  * Not here yet: pair re-handshakes every 30 min (plan 5.2 step 9), verified-contact badges, who-is-talking. */
 import * as C from './callcrypto.js';
 import * as G from './groupcrypto.js';
@@ -47,6 +56,7 @@ import * as F from './group-sfu.js';
 let MAX = F.MESH_MAX;            // G6: up to SFU_MAX when the server has a forwarder (group.create says so)
 const SFU_MAX = 8, TTL = 3600, GUARD_SENT = 5, GUARD_MS = 8000, HOLD_MS = 10000, PENDING_MS = 5000, NO_MEDIA_MS = 30000;
 const NAME_BYTES = 60, KNOCK_PAD = 160;
+const RECONNECT_MS = 45000, DISC_MS = 1500, LEG_MS = 12000, REJOIN_V = 1;   // plan 5.8 of CALLS-PLAN
 export const PAD_CLASSES = [160, 640, 2560, 5120];
 const K_HS = 1, K_CTL = 2, K_PAGE = 3;
 const AUDIO_LEVEL = /^a=extmap:\d+(\/[a-z]+)? urn:ietf:params:rtp-hdrext:(ssrc|csrc)-audio-level/i;
@@ -64,7 +74,8 @@ const admitted = new Set();      // host: slots it admitted itself (or inherited
 const pending = new Map();       // host: slot -> {since, msgs} from slots not (yet) admitted by this host
 const unadmitted = new Set();    // host: slots the server added without this host's admit
 let holdSince = 0, holdEpoch = 0, wasHost = false;
-let topology = 'mesh', sfu = null, sfuOn = false, sfuTries = 0;   // G6: the forwarder connection (group-sfu.js)
+let topology = 'mesh', sfu = null, sfuOn = false;   // G6: the forwarder connection (group-sfu.js)
+let sfuBroken = 0, sfuLegAt = 0, sfuDisc = 0, sfuOpening = false, netFail = 0;   // reconnecting (5.8)
 let mediaSince = 0, mediaOk = false;   // the first connection opened; whether any one ever connected
 let work = Promise.resolve();
 const t = (k, v) => X.t(k, v);
@@ -109,8 +120,19 @@ export function padJSON(obj) {  // JSON + spaces to the next size class (JSON.pa
   const out = new Uint8Array(n).fill(0x20); out.set(j);
   return out;
 }
+async function netWait() {     // a request failed in the call: wait a little, or end when the window is over (5.8)
+  const now = Date.now();
+  netFail = netFail || now;
+  if (now - Math.min(netFail, sfuBroken || now) > RECONNECT_MS) throw new X.Fail('lost');
+  await X.sleep(1000);
+}
 async function post(to, obj) {
-  const r = await X.api('group.send', { room: roomHex, slot, cap, to, seq: ++seq, blob: X.b64.enc(encodeBlob(obj)) });
+  const body = { room: roomHex, slot, cap, to, seq: ++seq, blob: X.b64.enc(encodeBlob(obj)) };
+  let r;
+  for (;;) {
+    try { r = await X.api('group.send', body); netFail = 0; break; }
+    catch (e) { if (e.kind !== 'network' || !member || finished) throw e; await netWait(); }   // same seq and blob
+  }
   if (r.r === 'limit') throw new X.Fail('limit');
   return r.r;                    // ok | absent (the peer left meanwhile) | gone (we were removed: recv says so)
 }
@@ -210,8 +232,14 @@ async function recvLoop() {
   let fails = 0;
   while (!finished) {
     let r;
-    try { r = await X.api('group.recv', { room: roomHex, slot, cap, after }); fails = 0; }
-    catch (e) { if (e.kind === 'aborted' || finished) return; if (++fails > 4) throw e; await X.sleep(1000 * fails); continue; }
+    try { r = await X.api('group.recv', { room: roomHex, slot, cap, after }); fails = 0; netFail = 0; }
+    catch (e) {
+      if (e.kind === 'aborted' || finished) return;
+      fails++;
+      if (e.kind === 'network') await netWait();     // plan 5.8: the signalling waits out a network change
+      else if (fails > 4) throw e; else await X.sleep(1000 * fails);
+      continue;
+    }
     if (r.r !== 'ok') return end('g_removed');
     for (const m of r.msgs || []) {
       after = Math.max(after, m.n);
@@ -234,6 +262,10 @@ async function onMsg(m) {
   }
   let kind = 0, b = null;
   try { [kind, b] = decodeBlob(X.b64.dec(m.blob)); } catch (e) { kind = 0; }
+  if (kind === K_CTL || kind === K_PAGE) {    // a retried send that was already opened (5.8): nothing new
+    const gens = member.pairs.get(m.from), hs = gens && gens.get(b.p), box = b.m || b.a;
+    if (hs && hs.ready && box && box.n < hs.recvN) return;
+  }
   if (kind === K_PAGE) await onApp(m.from, b);
   else await sendOut(await member.receive(m.from, kind ? b : {}));
   await afterChange();
@@ -255,11 +287,12 @@ async function onApp(frm, b) {
   if (!msg || typeof msg !== 'object') throw new X.Fail('not_secure');
   if (typeof msg.t !== 'string' || !msg.t.startsWith('page.')) throw new X.Fail('not_secure');   // a control box moved here
   if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); render(); return; }
-  if (msg.t === 'page.sdp') return sfuOn || topology === 'sfu' ? undefined : onSdp(frm, msg.d);   // G6: no mesh on the forwarder
+  if (msg.t === 'page.sdp') return sfuOn || topology === 'sfu' ? undefined : onSdp(frm, msg.d, msg.leg === undefined ? 0 : msg.leg, msg.r);   // G6: no mesh on the forwarder
+  if (msg.t === 'page.rejoin') return onPairRejoin(frm, msg.leg);
   if (msg.t === 'page.ticket') return;   // a rung OSYR guest proves its ticket to an OSYR host (G5); a page never rings
   if (msg.t === 'page.ice') {
     const P = peers.get(frm);
-    if (!P || !msg.c || typeof msg.c !== 'object') return;
+    if (!P || !msg.c || typeof msg.c !== 'object' || (msg.leg === undefined ? 0 : msg.leg) !== P.leg) return;
     if (P.remoteSet) await P.pc.addIceCandidate(msg.c).catch(() => {}); else if (P.iceQ.length < 64) P.iceQ.push(msg.c);
     return;
   }
@@ -345,20 +378,28 @@ function attach(rtp, dir, conn) {
   }
 }
 
-async function openPeer(p) {
+async function openPeer(p, keep) {
   const cfg = { iceServers: [await turnEntry()], iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle' };
   if (X.mode() === 'streams') cfg.encodedInsertableStreams = true;
   const pc = new RTCPeerConnection(cfg);
-  const P = { pc, conn: ++connN, remoteSet: false, iceQ: [], sdpDone: false, state: 'new', connectedAt: 0 };
+  const P = Object.assign({ pc, conn: ++connN, remoteSet: false, iceQ: [], sdpDone: false, state: 'new', connectedAt: 0,
+    leg: 0, peerR: false, broken: 0, legAt: Date.now(), hintAt: 0, disc: 0, answered: new Set() }, keep || {}, { pc, conn: connN, remoteSet: false, iceQ: [], state: 'new', legAt: Date.now(), disc: 0 });
   peers.set(p, P);
   if (!mediaSince) mediaSince = Date.now();
   pc.onicecandidate = (e) => {
-    if (e.candidate && e.candidate.candidate && / typ relay/.test(e.candidate.candidate)) enqueue(() => sealApp(p, { t: 'page.ice', c: e.candidate.toJSON() })).catch(fail);
+    if (peers.get(p) !== P) return;
+    if (e.candidate && e.candidate.candidate && / typ relay/.test(e.candidate.candidate)) enqueue(() => sealApp(p, Object.assign({ t: 'page.ice', c: e.candidate.toJSON() }, P.leg ? { leg: P.leg } : {}))).catch(fail);
   };
   pc.onconnectionstatechange = () => {
     if (peers.get(p) !== P) return;
     P.state = pc.connectionState;
-    if (P.state === 'connected' && !P.connectedAt) { P.connectedAt = Date.now(); mediaOk = true; }
+    if (P.state === 'connected') {
+      P.disc = 0;
+      if (!P.connectedAt) { P.connectedAt = Date.now(); mediaOk = true; }
+      P.ever = true;
+      if (P.broken) { P.broken = 0; }
+    } else if (P.state === 'disconnected') P.disc = P.disc || Date.now();
+    else if (P.state === 'failed') enqueue(() => pairBroken(p)).catch(fail);
     render();
   };
   pc.ontrack = (e) => {
@@ -369,21 +410,55 @@ async function openPeer(p) {
     $('g-audio').append(a); P.audio = a;
     const pl = a.play(); if (pl && pl.catch) pl.catch(() => {});
   };
-  if (slot > p) {                                  // the higher slot offers, once
+  if (slot > p) {                                  // the higher slot offers, once per connection
     const tr = pc.addTransceiver(stream.getAudioTracks()[0], { direction: 'sendrecv', streams: [stream] });
     noLevels(tr);
     attach(tr.sender, 'send', P.conn);
     await pc.setLocalDescription(localDesc(await pc.createOffer()));
-    await sealApp(p, { t: 'page.sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } });
+    await sealApp(p, Object.assign({ t: 'page.sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } }, P.leg ? { leg: P.leg } : { r: REJOIN_V }));
   }
 }
 
-async function onSdp(p, d) {
-  if (!d || typeof d.sdp !== 'string' || d.sdp.length > 20000) throw new X.Fail('not_secure');
-  if (!peers.has(p)) await openPeer(p);
+// ---------- reconnecting in the mesh (5.8): a new connection for a broken pair ----------
+async function newPairLeg(p, leg) {
   const P = peers.get(p);
-  if (P.sdpDone) throw new X.Fail('not_secure');   // one offer and one answer per connection, never a renegotiation
-  P.sdpDone = true;
+  const keep = { leg, peerR: P.peerR, broken: P.broken || Date.now(), sdpDone: true, answered: P.answered, ever: true };   // (connectedAt anew: the guard checks the new connection)
+  closePeer(p);
+  await openPeer(p, keep);
+}
+async function pairBroken(p) {
+  const P = peers.get(p);
+  if (!P || !P.peerR || !P.ever || !member.roster.includes(p) || sfuOn || P.broken) return;   // (never connected: no path at all, not a drop)
+  P.broken = Date.now();
+  if (slot > p) await newPairLeg(p, P.leg + 1); else await pairHint(p);
+}
+async function pairHint(p) { const P = peers.get(p); P.hintAt = Date.now(); await sealApp(p, { t: 'page.rejoin', leg: P.leg + 1 }); }
+async function onPairRejoin(p, leg) {
+  if (!Number.isInteger(leg) || leg < 1 || slot < p) throw new X.Fail('not_secure');
+  const P = peers.get(p);
+  if (!P || !P.peerR || !member.roster.includes(p) || leg <= P.leg) return;
+  if (!P.broken) P.broken = Date.now();
+  await newPairLeg(p, leg);
+}
+
+async function onSdp(p, d, leg, r) {
+  if (!d || typeof d.sdp !== 'string' || d.sdp.length > 20000) throw new X.Fail('not_secure');
+  if (!Number.isInteger(leg) || leg < 0) throw new X.Fail('not_secure');
+  if (leg) {           // a later connection of this pair (5.8): never a renegotiation of one
+    const Q = peers.get(p);
+    if (!Q || !Q.peerR || !member.roster.includes(p)) throw new X.Fail('not_secure');
+    if (leg < Q.leg) return;
+    if (slot < p && d.type === 'offer' && leg > Q.leg) await newPairLeg(p, leg);
+    else if (!(slot > p && d.type === 'answer' && leg === Q.leg && !Q.answered.has(leg))) throw new X.Fail('not_secure');
+    peers.get(p).answered.add(leg);
+  } else {
+    if (!peers.has(p)) await openPeer(p);
+    const Q = peers.get(p);
+    if (Q.sdpDone) { if (Q.leg) return; throw new X.Fail('not_secure'); }   // one offer and one answer per connection
+    Q.sdpDone = true;
+    Q.peerR = Number.isInteger(r) && r >= REJOIN_V;
+  }
+  const P = peers.get(p);
   if (slot < p && d.type === 'offer') {
     await P.pc.setRemoteDescription(remoteDesc(d));
     const tr = P.pc.getTransceivers()[0];
@@ -394,7 +469,7 @@ async function onSdp(p, d) {
     attach(tr.sender, 'send', P.conn);
     P.remoteSet = true;
     await P.pc.setLocalDescription(localDesc(await P.pc.createAnswer()));
-    await sealApp(p, { t: 'page.sdp', d: { type: 'answer', sdp: P.pc.localDescription.sdp } });
+    await sealApp(p, Object.assign({ t: 'page.sdp', d: { type: 'answer', sdp: P.pc.localDescription.sdp } }, P.leg ? { leg: P.leg } : { r: REJOIN_V }));
   } else if (slot > p && d.type === 'answer') {
     await P.pc.setRemoteDescription(remoteDesc(d)); P.remoteSet = true;
   } else throw new X.Fail('not_secure');
@@ -423,17 +498,54 @@ async function openSfu() {
   if (!mediaSince) mediaSince = Date.now();
   const conn = ++connN;
   const cfgExtra = X.mode() === 'streams' ? { encodedInsertableStreams: true } : {};
-  sfu = await F.open({ X, cfgExtra, stream, max: MAX, room: roomHex, slot, cap, conn, attach, localDesc, remoteDesc, noLevels,
+  sfuLegAt = Date.now();
+  const me = await F.open({ X, cfgExtra, stream, max: MAX, room: roomHex, slot, cap, conn, attach, localDesc, remoteDesc, noLevels,
     audioParent: $('g-audio'),
     onState: (st) => {
-      if (st === 'connected') mediaOk = true;
+      if (sfu !== me && sfu !== null) return;
+      if (st === 'connected') { mediaOk = true; sfuDisc = 0; if (sfuBroken) { sfuBroken = 0; statusKey = 'g_connected'; } }
+      else if (st === 'disconnected') sfuDisc = sfuDisc || Date.now();
+      else if (st === 'failed' && !finished) sfuLost();
       render();
-      if (st === 'failed' && !finished) {   // a new path (network change): a fresh ticket, at most 3 times
-        const old = sfu; sfu = null; if (old) old.close();
-        if (++sfuTries > 3) return fail(new X.Fail('network'));
-        enqueue(openSfu).catch(fail);
-      }
     } });
+  sfu = me;
+}
+// The forwarder path broke (a network change): a fresh ticket and a new connection, again every LEG_MS (5.8).
+function sfuLost() {
+  if (finished) return;
+  if (!sfuBroken) { sfuBroken = Date.now(); statusKey = 'g_reconnecting'; render(); }
+  sfuAgain();
+}
+function sfuAgain() {
+  if (sfuOpening || finished) return;
+  sfuOpening = true;
+  const old = sfu; sfu = null; if (old) old.close();
+  sfuLegAt = Date.now();
+  enqueue(async () => {
+    for (;;) {
+      try { await openSfu(); break; } catch (e) {
+        if ((e.kind !== 'network' && e.kind !== 'no_relay') || finished) throw e;   // (no_relay: the forwarder is down for now)
+        if (Date.now() - sfuBroken > RECONNECT_MS) throw new X.Fail('lost');
+        await X.sleep(1500);
+      }
+    }
+  }).catch(fail).finally(() => { sfuOpening = false; });
+}
+function reconnectTick(now) {
+  if (sfu && sfuDisc && !sfuBroken && now - sfuDisc > DISC_MS && member.roster.length >= 2) { sfuDisc = 0; sfuLost(); }
+  if (sfuBroken) {
+    if (now - sfuBroken > RECONNECT_MS) return fail(new X.Fail('lost'));
+    if (now - sfuLegAt > LEG_MS) sfuAgain();
+  }
+  for (const [p, P] of peers) {
+    if (P.disc && P.ever && !P.broken && now - P.disc > DISC_MS) { P.disc = 0; enqueue(() => pairBroken(p)).catch(fail); }
+    if (!P.broken) continue;
+    if (now - P.broken > RECONNECT_MS) {          // this pair is gone for good: "no path", as before
+      P.broken = 0; P.state = 'failed'; try { P.pc.close(); } catch (e) { /* ignore */ }
+      if (![...peers.values()].some((Q) => Q.state === 'connected')) return fail(new X.Fail('lost'));
+    } else if (slot > p && now - P.legAt > LEG_MS) enqueue(() => newPairLeg(p, P.leg + 1)).catch(fail);
+    else if (slot < p && now - Math.max(P.hintAt, P.legAt) > LEG_MS) enqueue(() => pairHint(p)).catch(fail);
+  }
 }
 
 // Mic on once frames really pass the worker; a connection whose frames never reach it stops the call.
@@ -449,6 +561,7 @@ function guardTick() {
   if (finished) return;
   const now = Date.now();
   if (holdSince && now - holdSince > HOLD_MS) return fail(new X.Fail('not_secure'));   // the leaver must not hear on
+  reconnectTick(now); if (finished) return;
   if (mediaSince && !mediaOk && now - mediaSince > NO_MEDIA_MS) return fail(new X.Fail('no_media'));   // no path at all
   for (const [p, q] of pending) if (now - q.since > PENDING_MS && !unadmitted.has(p)) { unadmitted.add(p); render(); }
   for (const [, P] of peers) {
@@ -473,7 +586,7 @@ async function hostLoop() {
   while (!finished && member.host === slot) {
     let r;
     try { r = await X.api('group.members', { room: roomHex, cap, after: v }); fails = 0; }
-    catch (e) { if (finished || e.kind === 'aborted') break; if (++fails > 4) break; await X.sleep(1000 * fails); continue; }
+    catch (e) { if (finished || e.kind === 'aborted') break; if (++fails > 4 && e.kind !== 'network') break; await X.sleep(1000 * Math.min(fails, 3)); continue; }
     if (r.r !== 'ok') break;
     v = r.v; present = r.members; lobby = r.lobby; locked = r.locked;
     for (const k of lobby) if (!lobbyNames.has(k.knock)) lobbyNames.set(k.knock, k.blob ? await openName(s, link.room, k.blob) : null);
@@ -598,7 +711,7 @@ function fail(e) {
   const kind = (e && e.kind && e.kind !== 'aborted') ? e.kind : (e && e.why ? 'not_secure' : 'network');
   const wasMember = member && cap !== null;
   teardown();
-  X.error(kind);
+  if (kind === 'lost') X.ended('lost'); else X.error(kind);   // lost: the reconnect window ended (5.8)
   if (wasMember) X.api('group.leave', { room: roomHex, slot, cap }).catch(() => {});
 }
 async function hangup() {
@@ -654,7 +767,8 @@ async function start() {
     X.show('gcall'); render();
     guardTimer = setInterval(() => {
       if (member && member.active !== lastActive) { lastActive = member.active; activeSince = Date.now(); }
-      statusKey = shown.code && mediaOk ? 'g_connected' : 'g_connecting';   // never "in call" without a path
+      const brokenNow = sfuBroken || [...peers.values()].some((P) => P.broken);
+      statusKey = brokenNow ? 'g_reconnecting' : shown.code && mediaOk ? 'g_connected' : 'g_connecting';   // never "in call" without a path
       guardTick(); updateCode().then(render).catch(() => {});
     }, 1000);
     if (!isHost) await enqueue(async () => { await sendOut(await member.connect(host)); });

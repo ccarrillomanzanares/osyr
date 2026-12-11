@@ -456,8 +456,9 @@ goes back to the mesh in that call**: every member sees the same rosters (they a
 sticky flag on the server tells a late joiner of a group that shrank to 4 or fewer; a server that lies about it only
 breaks the call (the forwarder sees sealed frames, and mesh connections are relay-only). On the switch the mesh
 connections close and one forwarder connection opens (at most ~1-2 s without voice). A host makes groups of up to 8
-(`SFU_MAX`) when the server has a forwarder, else 4. Mesh offers that arrive after the switch are ignored. The page
-retries a failed forwarder connection with a fresh ticket 3 times; the per-connection frame guard (8 s) applies to it.
+(`SFU_MAX`) when the server has a forwarder, else 4. Mesh offers that arrive after the switch are ignored. A failed
+or silent forwarder connection is made again with a fresh ticket, every 12 s for at most 45 s (CALLS-PLAN 5.8, page and
+OSYR); the per-connection frame guard (8 s) applies to each new one.
 **Helper** (`osyr-call-rtc`): op `{"op":"sfu","positions":N,"ice":[]}` closes the mesh connections and opens one
 connection, id 65536 (offer out and answer in as `signal` events/ops with that id); any frame on it that opens with a
 roster member's key, not its own, is played, one playout per sending slot, into the same mixer; `peer` is refused
@@ -580,11 +581,11 @@ and `group.create` with `sfu: false`, so nobody ever tries the forwarder: groups
 waits in the lobby, the page's "let in" button is greyed and `osyr call group admit` answers `CALL_GROUP_FULL`. Since
 v0.56.0 a call server WITH the secret also checks that the forwarder answers on its control URL (an empty `renew`,
 the answer kept 5 s) before saying it has one, so while `osyr-sfu` is down new groups are made as mesh groups instead
-of failing. A group already on the forwarder when it goes down still ends with `network` (the page reconnects up to
-3 times, OSYR not at all).
+of failing. A group already on the forwarder when it goes down reconnects (fresh tickets) if it is back
+within 45 s, else ends with "lost" (CALLS-PLAN 5.8).
 
-Not yet: UDP-blocked networks (above), IPv6 media (IPv4 only, above), `GroupPeer` re-joining the forwarder after a failed connection (the page retries 3
-times; OSYR ends the call with `network`).
+Not yet: UDP-blocked networks (above), IPv6 media (IPv4 only, above), pair re-handshakes every 30 min. (Re-joining the forwarder or a
+mesh pair after a network change: done, CALLS-PLAN 5.8.)
 
 ## 8. Clients
 

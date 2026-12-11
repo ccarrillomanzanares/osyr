@@ -680,6 +680,9 @@ it (`--phone`).
 - When the two sides cannot reach each other directly (mobile data, a strict company network), the call goes through
   ccmai.org's own relay (TURN), which passes only the sealed voice: it never has the keys. The relay then sees both
   addresses instead of each side seeing the other's.
+- If your network changes during the call (wifi to mobile data, a short cut), the call says "reconnecting" and comes
+  back by itself with the same protection; if it cannot within 45 seconds, it ends and says the connection was lost
+  (`CONNECTION_LOST` for the assistant).
 
 ### Private group calls (up to 8 people)
 
@@ -720,6 +723,8 @@ since 11 December 2026; see the last point). Some can be on OSYR, others in a br
   (`osyr call group admit` says the call is full).
 - If no voice can get through within 30 seconds (a network that blocks it), the call ends and says so ("no sound
   reaches anyone"; `NO_MEDIA` for the assistant) instead of looking connected.
+- If your network changes during a group call, it says "reconnecting" and you come back in by yourself (the same
+  pictures, nobody has to let you in again); after 45 seconds without a way back it ends ("connection lost").
 
 ## When the computer is slow, hot or noisy
 

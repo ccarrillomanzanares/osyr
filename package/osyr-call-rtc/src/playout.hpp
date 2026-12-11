@@ -35,6 +35,7 @@ public:
     // now_ms: arrival time (any monotonic clock, milliseconds).
     void push(uint16_t seq, uint32_t rtp_ts, std::vector<uint8_t> opus, double now_ms);
     void pull(int16_t *pcm);  // BLOCK samples
+    void reset();             // a new connection (plan 5.8): forget the queue and the sequence, keep the decoder
     PlayoutStats stats();
 
 private:

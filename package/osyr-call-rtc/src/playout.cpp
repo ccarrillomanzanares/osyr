@@ -24,6 +24,13 @@ Playout::Playout() {
 
 Playout::~Playout() { opus_decoder_destroy(dec_); }
 
+void Playout::reset() {
+    std::lock_guard<std::mutex> l(m_);
+    q_.clear();
+    started_ = playing_ = have_transit_ = false;
+    lost_run_ = 0;
+}
+
 void Playout::push(uint16_t seq, uint32_t rtp_ts, std::vector<uint8_t> opus, double now_ms) {
     std::lock_guard<std::mutex> l(m_);
     int64_t ext;
