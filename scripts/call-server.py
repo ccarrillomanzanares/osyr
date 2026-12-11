@@ -78,6 +78,11 @@ and never sees a name, key or SDP; link guests' IPs are never given to anyone, m
   group.recv   {room, slot, cap, after}    -> ok + msgs [{n, from, seq, blob} | {n, from, gone: true}] + ended + host | gone
         (long poll). `from` is stamped from the sender's cap; per recipient the order is the order of arrival, and a
         member's leave or removal is a {from: slot, gone: true} entry in that same order (before what follows it).
+  group.sfu    {room, slot, cap}           -> ok + ticket + max | none | wait | gone | limit. A 60 s ticket for the
+        forwarder (osyr-sfu, plan 7.6), for a present member once the group has 2 members; 16 per slot. Leaves,
+        removals and the end are sent to the forwarder as kicks. Only with --sfu-secret-file ("none" without).
+        group.create answers "sfu": true|false so the host's page knows whether more than 4 may join. The first
+        ticket marks the group's topology "sfu" (group.knock/wait then say so): members never go back to the mesh.
   turn.cred    {room, slot, cap}           -> as for 1:1 (below), for a present member once the group has 2 members
         (else "wait"); 4 per slot. A credential cannot be revoked (coturn's REST secret): it ends with the group.
   group.leave  {room, slot, cap}           -> ok. The host leaving hands the host rights to the lowest slot left;
@@ -87,6 +92,7 @@ unread messages per member, plus the global byte budget, per-visitor waits and M
 
 Usage: call-server.py serve [--port 8094] [--pow-bits 16] [--max-ttl 3600] [--group-max 8]
                             [--turn-secret-file F --turn-url turns:turn.ccmai.org:5349?transport=tcp ...]
+                            [--sfu-secret-file F --sfu-control http://127.0.0.1:8096/v1]
 """
 import argparse
 import base64
@@ -138,6 +144,8 @@ MAX_RETIRED = 200000
 POW_BITS = 16
 TURN_PER_SIDE = 4                  # credentials issued per side per room
 TURN_GRACE = 60                    # seconds a credential outlives its room
+SFU_TICKET_TTL = 60                # a forwarder join ticket (group.sfu) lives this long
+SFU_PER_SLOT = 16                  # forwarder tickets per member (a switch to the forwarder or a reconnection each)
 TURN_MIN_SECRET = 32               # bytes
 TURN_URL_RE = re.compile(r"(turn|turns|stun):[A-Za-z0-9.\-\[\]:]{3,100}(\?transport=(udp|tcp))?")
 POW_PREFIX = b"osyr-call pow v1"
@@ -762,11 +770,103 @@ class GroupMixin:
             return self._gpoll(who, g, ("slot", slot), evaluate, {"msgs": [], "ended": False, "host": g.host})
 
 
-class App(GroupMixin):
+class SfuMixin:
+    """Group calls through the forwarder (osyr-sfu, docs/GROUP-CALLS-PLAN.md 7.6, piece G6). Only with
+    --sfu-secret-file. group.sfu gives a present member a join ticket for the forwarder (60 s, the forwarder checks
+    it with the shared secret: sfu/internal/ticket for the format); a member who leaves or is removed, and a group
+    that ends, are kicked out of the forwarder too (a ticket of kind k/e POSTed to --sfu-control, in the background).
+    The forwarder never learns the room id: its group id is an HMAC of it."""
+
+    def _sfu_init(self, secret, control):
+        self.sfu_secret = secret if secret and len(secret) >= TURN_MIN_SECRET else None
+        self.sfu_control = control if self.sfu_secret else None
+        self.sfu_jobs = collections.deque(maxlen=1000)
+        self.sfu_wake = threading.Event()
+        if self.sfu_control:
+            threading.Thread(target=self._sfu_sender, daemon=True).start()
+
+    def sfu_ticket(self, room, slot, mx, kind):
+        gid = hmac.new(self.sfu_secret, b"osyr-sfu group v1|" + room.encode(), hashlib.sha256).hexdigest()[:32]
+        body = "1.%s.%d.%d.%d.%s" % (gid, slot, mx, int(self.wall()) + SFU_TICKET_TTL, kind)
+        return body + "." + hmac.new(self.sfu_secret, b"osyr-sfu ticket v1|" + body.encode(), hashlib.sha256).hexdigest()
+
+    def _sfu_room(self, g):
+        return next((r for r, x in self.groups.items() if x is g), None)
+
+    def _sfu_kick(self, g, slot, kind):
+        """Lock held: queue a kick (slot) or end (whole group) for the forwarder, if this group ever used it."""
+        if self.sfu_control and getattr(g, "sfu_used", False):
+            room = self._sfu_room(g)
+            if room is not None:
+                self.sfu_jobs.append(self.sfu_ticket(room, slot, g.max, kind))
+                self.sfu_wake.set()
+
+    def _sfu_sender(self):
+        import urllib.request
+        while True:
+            self.sfu_wake.wait()
+            self.sfu_wake.clear()
+            while self.sfu_jobs:
+                t = self.sfu_jobs.popleft()
+                try:
+                    req = urllib.request.Request(self.sfu_control, data=json.dumps({"op": "kick", "ticket": t}).encode(),
+                                                 headers={"content-type": "application/json"}, method="POST")
+                    urllib.request.urlopen(req, timeout=3).read()
+                    self.stats["sfu_kick"] += 1
+                except Exception as e:       # kind only
+                    self.stats["sfu_kick_" + type(e).__name__] += 1
+
+    def _drop_member(self, g, s):
+        super()._drop_member(g, s)
+        self._sfu_kick(g, s, "k")
+
+    def _end(self, g):
+        if g.ended_at is None:
+            self._sfu_kick(g, 0, "e")
+        super()._end(g)
+
+    def group_create(self, who, d):
+        code, res = super().group_create(who, d)
+        if res.get("r") == "ok":
+            res["sfu"] = bool(self.sfu_secret)     # the host's page caps a group at 4 without a forwarder
+        return code, res
+
+    def group_sfu(self, who, d):
+        """group.sfu {room, slot, cap} -> ok + ticket + max | none | wait | gone | limit."""
+        why = self._check_gshape(d)
+        if why:
+            return self.bad(why)
+        if not good_int(d.get("slot"), 0, 255):
+            return self.bad("slot")
+        if not self.sfu_secret:
+            return 200, {"r": "none"}
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            g = self.glive(d["room"])
+            if g is None or g.ended_at is not None:
+                return 200, {"r": "gone"}
+            s = self.member_of(who, g, d)
+            if s is None:
+                return 200, {"r": "gone"}
+            if not g.started or len(g.members) < 2:
+                return 200, {"r": "wait"}
+            n = getattr(g, "sfu_n", {})
+            if n.get(s, 0) >= SFU_PER_SLOT:
+                self.stats["limit_sfu"] += 1
+                return 429, {"r": "limit"}
+            n[s] = n.get(s, 0) + 1
+            g.sfu_n, g.sfu_used = n, True
+            g.topology = "sfu"                     # sticky: later joiners go straight to the forwarder (group.wait)
+            self.stats["sfu_ticket"] += 1
+            return 200, {"r": "ok", "ticket": self.sfu_ticket(d["room"], s, g.max, "j"), "max": g.max}
+
+
+class App(SfuMixin, GroupMixin):
     """The state of one server: rooms, mailboxes, per-visitor counters. `clock` is injectable for tests."""
 
     def __init__(self, clock=time.monotonic, pow_bits=POW_BITS, max_ttl=MAX_TTL, wait_s=WAIT_S, group_max=GROUP_DEFAULT_MAX,
-                 turn_secret=None, turn_urls=(), wall=time.time):
+                 turn_secret=None, turn_urls=(), wall=time.time, sfu_secret=None, sfu_control=None):
         self.clock, self.pow_bits, self.max_ttl, self.wait_s = clock, pow_bits, max_ttl, wait_s
         self.wall = wall                        # unix time: coturn reads the expiry in the username as such
         self.turn_secret = turn_secret if turn_secret and len(turn_secret) >= TURN_MIN_SECRET else None
@@ -784,6 +884,7 @@ class App(GroupMixin):
         self.pow_key = secrets.token_bytes(32)  # challenges die with the process
         self.stats = collections.Counter()      # counters for the log: kinds only, never ids
         self._group_init(group_max)
+        self._sfu_init(sfu_secret, sfu_control)
 
     # -- limits (call with the lock held) ----------------------------------------------------
     def limited(self, who, kind, lim, add=True):
@@ -902,7 +1003,7 @@ class App(GroupMixin):
               "link.off": self.link_off, "link.get": self.link_get, "link.ring": self.link_ring,
               **{"group." + n: getattr(self, "group_" + n) for n in (
                   "create", "knock", "wait", "members", "admit", "deny", "remove", "lock", "unlock", "invite",
-                  "send", "recv", "leave", "end")}}.get(op) if isinstance(op, str) else None
+                  "send", "recv", "leave", "end", "sfu")}}.get(op) if isinstance(op, str) else None
         if fn is None:
             return 400, {"error": "unknown op"}
         with self.lock:
@@ -1514,7 +1615,17 @@ def main(argv=None):
     s.add_argument("--turn-secret-file", help="coturn's static-auth-secret (at least 32 bytes), read once at start")
     s.add_argument("--turn-url", action="append", default=[],
                    help="a TURN/STUN URL handed to room members with credentials; repeatable")
+    s.add_argument("--sfu-secret-file", help="the secret shared with osyr-sfu (at least 32 bytes): enables group.sfu")
+    s.add_argument("--sfu-control", default="http://127.0.0.1:8096/v1", help="osyr-sfu's local URL, for kicks")
     args = p.parse_args(argv)
+    sfu_secret = None
+    if args.sfu_secret_file:
+        with open(args.sfu_secret_file, "rb") as f:
+            sfu_secret = f.read().strip()
+        if len(sfu_secret) < TURN_MIN_SECRET:
+            p.error("the forwarder secret must be at least %d bytes" % TURN_MIN_SECRET)
+        if not re.fullmatch(r"http://(127\.0\.0\.1|\[::1\]|localhost):\d{1,5}/[A-Za-z0-9/_.-]*", args.sfu_control):
+            p.error("--sfu-control must be a local http URL")
     secret = None
     if args.turn_secret_file:
         with open(args.turn_secret_file, "rb") as f:
@@ -1525,7 +1636,7 @@ def main(argv=None):
             p.error("--turn-url is required with a secret and must look like turns:host:5349?transport=tcp")
     MAX_WAITS = max(MAX_WAITS_PER_BUCKET, min(args.max_waits, MAX_WAITS))
     app = App(pow_bits=args.pow_bits, max_ttl=min(args.max_ttl, MAX_TTL), group_max=args.group_max,
-              turn_secret=secret, turn_urls=args.turn_url)
+              turn_secret=secret, turn_urls=args.turn_url, sfu_secret=sfu_secret, sfu_control=args.sfu_control)
     srv = make_server(app, args.port)
     threading.Thread(target=upkeep_loop, args=(app,), daemon=True).start()
     print(f"call-server on 127.0.0.1:{srv.server_address[1]}, RAM only", flush=True)

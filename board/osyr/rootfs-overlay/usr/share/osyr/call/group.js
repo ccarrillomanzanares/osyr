@@ -1,4 +1,5 @@
-/* OSYR private GROUP call page, mesh up to 4 (docs/GROUP-CALLS-PLAN.md sections 5-9, piece G3). Loaded by call.js
+/* OSYR private GROUP call page: mesh up to 4, through the forwarder above (docs/GROUP-CALLS-PLAN.md sections 5-9,
+ * pieces G3 and G6: group-sfu.js says when and how). Loaded by call.js
  * for #g1.<s> (guest: knocks and waits in the lobby) and #g1.<s>.h (host: makes the group, admits, denies,
  * removes, locks). Crypto: groupcrypto.js (G1), whose header and plan 5.3 are the byte-exact definition; server ops:
  * scripts/call-server.py group.* (G2).
@@ -35,8 +36,10 @@
  * Not here yet: pair re-handshakes every 30 min (plan 5.2 step 9), verified-contact badges, who-is-talking. */
 import * as C from './callcrypto.js';
 import * as G from './groupcrypto.js';
+import * as F from './group-sfu.js';
 
-const MAX = 4, TTL = 3600, GUARD_SENT = 5, GUARD_MS = 8000, HOLD_MS = 10000, PENDING_MS = 5000;
+let MAX = F.MESH_MAX;            // G6: up to SFU_MAX when the server has a forwarder (group.create says so)
+const SFU_MAX = 8, TTL = 3600, GUARD_SENT = 5, GUARD_MS = 8000, HOLD_MS = 10000, PENDING_MS = 5000;
 const NAME_BYTES = 60, KNOCK_PAD = 160;
 export const PAD_CLASSES = [160, 640, 2560, 5120];
 const K_HS = 1, K_CTL = 2, K_PAGE = 3;
@@ -55,6 +58,7 @@ const admitted = new Set();      // host: slots it admitted itself (or inherited
 const pending = new Map();       // host: slot -> {since, msgs} from slots not (yet) admitted by this host
 const unadmitted = new Set();    // host: slots the server added without this host's admit
 let holdSince = 0, holdEpoch = 0, wasHost = false;
+let topology = 'mesh', sfu = null, sfuOn = false, sfuTries = 0;   // G6: the forwarder connection (group-sfu.js)
 let work = Promise.resolve();
 const t = (k, v) => X.t(k, v);
 const $ = (id) => X.$(id);
@@ -244,7 +248,7 @@ async function onApp(frm, b) {
   if (!msg || typeof msg !== 'object') throw new X.Fail('not_secure');
   if (typeof msg.t !== 'string' || !msg.t.startsWith('page.')) throw new X.Fail('not_secure');   // a control box moved here
   if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); render(); return; }
-  if (msg.t === 'page.sdp') return onSdp(frm, msg.d);
+  if (msg.t === 'page.sdp') return sfuOn ? undefined : onSdp(frm, msg.d);   // G6: no mesh once on the forwarder
   if (msg.t === 'page.ticket') return;   // a rung OSYR guest proves its ticket to an OSYR host (G5); a page never rings
   if (msg.t === 'page.ice') {
     const P = peers.get(frm);
@@ -285,10 +289,11 @@ async function afterChange() {
     const want = [slot, ...ready].sort((a, b) => a - b);
     if (want.length >= 2 && want.some((p) => !member.roster.includes(p))) await sendOut(await member.newEpoch(want));
   }
+  if (!sfuOn && F.wantSfu(false, member.roster, topology)) await toSfu();
   for (const [p] of member.pairs) {
     if (member.gone.has(p) || !member.readyPair(p)) continue;
     if (!nameSent.has(p)) { nameSent.add(p); await sealApp(p, { t: 'page.name', n: myName }); }
-    if (!peers.has(p)) await openPeer(p);
+    if (!sfuOn && !peers.has(p)) await openPeer(p);
   }
   await updateCode();
   if (member.epoch && shown.code && member.epoch !== lastCodeEpoch) {
@@ -395,6 +400,30 @@ function closePeer(p) {
   if (P.audio) { P.audio.srcObject = null; P.audio.remove(); }
 }
 
+// ---------- G6: the forwarder ----------
+// Once on, for the rest of the call: the mesh connections close and one connection to the forwarder carries
+// this member's voice and everybody else's (group-sfu.js).
+async function toSfu() {
+  sfuOn = true;
+  for (const p of [...peers.keys()]) closePeer(p);
+  await openSfu();
+}
+async function openSfu() {
+  if (finished) return;
+  const conn = ++connN;
+  const cfgExtra = X.mode() === 'streams' ? { encodedInsertableStreams: true } : {};
+  sfu = await F.open({ X, cfgExtra, stream, max: MAX, room: roomHex, slot, cap, conn, attach, localDesc, remoteDesc, noLevels,
+    audioParent: $('g-audio'),
+    onState: (st) => {
+      render();
+      if (st === 'failed' && !finished) {   // a new path (network change): a fresh ticket, at most 3 times
+        const old = sfu; sfu = null; if (old) old.close();
+        if (++sfuTries > 3) return fail(new X.Fail('network'));
+        enqueue(openSfu).catch(fail);
+      }
+    } });
+}
+
 // Mic on once frames really pass the worker; a connection whose frames never reach it stops the call.
 let lastDrop = 0, lastOpen = 0, badWindows = 0;
 function onStats(st) {
@@ -412,6 +441,10 @@ function guardTick() {
   for (const [, P] of peers) {
     const c = wstats.conns && wstats.conns[P.conn];
     if (P.connectedAt && member.active && now - Math.max(P.connectedAt, activeSince) > GUARD_MS && !(c && c.sent > 0 && c.seen > 0)) return fail(new X.Fail('unsupported'));
+  }
+  if (sfu && sfu.connectedAt && member.active && member.roster.length >= 2) {
+    const c = wstats.conns && wstats.conns[sfu.conn];
+    if (now - Math.max(sfu.connectedAt, activeSince) > GUARD_MS && !(c && c.sent > 0 && c.seen > 0)) return fail(new X.Fail('unsupported'));
   }
   const dd = wstats.dropped - lastDrop, dop = wstats.opened - lastOpen;
   lastDrop = wstats.dropped; lastOpen = wstats.opened;
@@ -536,6 +569,7 @@ function teardown() {
   clearInterval(guardTimer);
   X.abort();
   for (const p of [...peers.keys()]) closePeer(p);
+  if (sfu) { sfu.close(); sfu = null; }
   if (worker) { try { worker.terminate(); } catch (e) { /* ignore */ } }
   if (stream) for (const tr of stream.getTracks()) tr.stop();
 }
@@ -578,8 +612,9 @@ async function start() {
     let host = 0;
     if (isHost) {
       X.show('globby'); statusKey = 'connecting'; $('g-status').textContent = t('connecting'); $('g-cancel').hidden = true;
-      const r = await X.api('group.create', Object.assign({ room: roomHex, join_hash: X.hex(link.joinHash), max: MAX, topology: 'mesh', ttl: TTL }, await X.pow(roomHex)));
+      const r = await X.api('group.create', Object.assign({ room: roomHex, join_hash: X.hex(link.joinHash), max: SFU_MAX, topology: 'mesh', ttl: TTL }, await X.pow(roomHex)));
       if (r.r !== 'ok') throw new X.Fail(r.r === 'limit' ? 'limit' : 'gone');
+      if (r.sfu === true) MAX = SFU_MAX;   // G6: more than 4 only with a forwarder
       cap = r.cap; slot = r.slot; present = [slot];
     } else {
       X.show('globby'); statusKey = 'g_knocking'; $('g-status').textContent = t('g_knocking'); $('g-cancel').hidden = false;
@@ -594,6 +629,8 @@ async function start() {
       }
       if (w.state === 'denied') { teardown(); return X.ended('g_denied'); }
       cap = w.cap; slot = w.slot; host = w.host;
+      if (w.topology === 'sfu') topology = 'sfu';   // G6: the group is already on the forwarder
+      if (Number.isInteger(w.max)) MAX = Math.min(Math.max(w.max, 2), 32);
     }
     member = await G.GroupMember.create(s, slot, { caps: 'codec=opus', host });
     mirrorKeys(member);

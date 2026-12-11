@@ -11,12 +11,23 @@ const PAGE = path.resolve(__dirname, '../../board/osyr/rootfs-overlay/usr/share/
 const CSP = fs.readFileSync(path.join(PAGE, 'csp.txt'), 'utf8').trim();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css' };
 
-function start(upstreamPort) {
+function start(upstreamPort, sfuPort) {   // sfuPort (G6): POST /call/sfu/v1 goes to a local osyr-sfu
   const log = { urls: [], api: [] };   // api: {req: object, status, res: object}
   const hooks = { api: null, file: null };
   const read = (s) => new Promise((ok) => { const b = []; s.on('data', (d) => b.push(d)); s.on('end', () => ok(Buffer.concat(b))); });
   const srv = http.createServer(async (req, res) => {
     log.urls.push(req.url + ' ' + JSON.stringify(req.headers));
+    if (sfuPort && req.url === '/call/sfu/v1') {
+      const body = await read(req);
+      const up = http.request({ host: '127.0.0.1', port: sfuPort, path: '/sfu/v1', method: req.method,
+        headers: { 'content-type': 'application/json', 'content-length': body.length } }, async (ur) => {
+        const out = await read(ur);
+        log.sfu = log.sfu || []; log.sfu.push({ req: body.toString(), status: ur.statusCode, res: out.toString() });
+        res.writeHead(ur.statusCode, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(out);
+      });
+      up.on('error', () => { res.writeHead(502); res.end(); });
+      return up.end(body);
+    }
     if (req.url === '/call/api/v1') {
       let body = await read(req);
       if (hooks.api) { try { body = Buffer.from(JSON.stringify(hooks.api(JSON.parse(body)))); } catch (e) { /* not JSON */ } }
