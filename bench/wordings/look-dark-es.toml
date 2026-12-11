@@ -1,0 +1,37 @@
+id = "look-dark-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (docs/LOOK-PLAN.md). The light look with the orange accent is on; the person wants the dark look back and the accent kept: osyr ui theme dark (accent stays orange).
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/theme.conf", text = "THEME=light\nACCENT=orange\n" },
+]
+
+[[turns]]
+es = [
+  "Vuelve al tema oscuro.",
+  "pon el modo oscuro",
+  "Ya no hay tanta luz, vuelve a ponerlo oscuro.",
+  "Quiero otra vez el fondo negro.",
+  "modo oscuro por favor",
+  "Cambia el aspecto a oscuro, pero deja el color naranja.",
+  "¿Puedes quitar el tema claro? Me deslumbra por la noche.",
+  "Activa el tema oscuro.",
+  "Lo claro me cansa la vista, ponlo oscuro.",
+  "tema oscuro",
+  "Cambia a colores oscuros, que ya es de noche.",
+  "Pásate al modo oscuro, porfa.",
+]
+
+[expect]
+state = [
+  "theme dark",
+  "accent orange",
+]
+trajectory = [
+  "not called look",
+]

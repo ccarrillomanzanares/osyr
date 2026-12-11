@@ -14,7 +14,7 @@ os.environ["XDG_CONFIG_HOME"] = os.path.join(OUT, "cfg")
 from osyr import a11y, theme  # noqa: E402
 
 status = runpy.run_path(OV + "/usr/bin/osyr-status", run_name="preview")
-for look in ("dark", "light", "contrast", "classic", "light-orange"):
+for look in ("dark", "light", "contrast", "classic", "light-orange", "dark-green"):
     d = os.path.join(OUT, look)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d + "/user")

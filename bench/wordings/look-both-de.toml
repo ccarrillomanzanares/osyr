@@ -1,0 +1,40 @@
+id = "look-both-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only: the request of look-both-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). The classic green look is on; the person asks in one sentence for the light look with a teal accent: osyr ui theme light and osyr ui accent teal.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/theme.conf", text = "THEME=classic\nACCENT=blue\n" },
+]
+
+[[turns]]
+de = [
+  "Stell das helle Design mit der Akzentfarbe Petrol ein.",
+  "helles Design und Akzent Petrol",
+  "Ich will einen hellen Bildschirm mit Hervorhebungen in Petrol.",
+  "Wechsle auf hell und nimm Petrol als Hauptfarbe.",
+  "heller Modus mit Petrol-Akzenten, bitte",
+  "Weg mit dem alten Grün: helles Design, Akzent Petrol.",
+  "Kannst du es hell machen, mit Teal als Akzent?",
+  "Aktiviere das helle Design und setz den Akzent auf Petrol.",
+  "heller Hintergrund, Akzentfarbe Petrol",
+  "Ich mag helle Farben mit Petrol als Akzent.",
+  "Mach es hell, mit den Rändern in Petrol.",
+  "Ändere das Aussehen: hell, Akzent Petrol.",
+]
+
+[expect]
+state = [
+  "theme light",
+  "accent teal",
+]
+trajectory = [
+  "not called look",
+]

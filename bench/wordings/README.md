@@ -313,6 +313,11 @@ to measure for each model, not something to assume.
   not shown; the checks `theme dark|light|classic|contrast` and `accent <name>` read `~/.config/osyr/theme.conf`
   (and `a11y.json`: `theme contrast` is the accessibility's high contrast; the other looks need it off). Written by
   the model that built `osyr ui theme` (the same caveat as Slides).
+  Two more since 11 Dec 2026, in the same seven languages, each starting from a look written by `setup.files`
+  (`~/.config/osyr/theme.conf`): `look-dark` (light with the orange accent on; back to dark, the accent kept:
+  `theme dark`, `accent orange`) and `look-both` (classic on; the light look with a teal accent asked in one sentence:
+  `theme light`, `accent teal`). The colour's name in each language (verde azulado, sarcelle, Petrol, azul-petróleo...)
+  is part of what they measure.
 
 - **Printing and scanning** (8 Dec 2026): nine requests, `print-<request>-<es|en>.toml` and `scan-<request>-<es|en>.toml`,
   written by the model that built `osyr print` and `osyr scan` (the same caveat as Slides). Print a PDF by its name

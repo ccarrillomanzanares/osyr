@@ -2,7 +2,7 @@
 
 Approved by the owner on 10 Dec 2026 from a sketch (dark and light palettes, a thin bar on top, Inter for the interface,
 gaps, one accent colour), on one condition: OSYR's and Falken's philosophy stays intact. Branch `look`, from `v051`.
-Previews of the real configuration files: [look/](look/) (`dark.png`, `light.png`, `light-orange.png`,
+Previews of the real configuration files: [look/](look/) (`dark.png`, `dark-green.png`, `light.png`, `light-orange.png`,
 `contrast.png`, `classic.png`), made by `scripts/look-preview.sh`.
 
 ## 1. The philosophy, and where it is written
@@ -34,7 +34,7 @@ Previews of the real configuration files: [look/](look/) (`dark.png`, `light.png
 | Fixed text only | Every file written (sway, foot options, mako modes, swaylock options) comes from the tables of `theme.py`; nothing typed reaches a file. Programs keep the system's own configuration files (`foot -c /etc/xdg/foot/foot.ini`, `swaylock -C /etc/…`, `mako -c /etc/…`), as before | Same rule as `osyr a11y`'s file: no new way for a program to change the session's settings |
 | sway | Default look in `/etc/osyr/theme/sway.conf` (its generated part checked by the tests); others in `~/.config/sway/config.d/30-osyr-theme.conf`, read before the accessibility's `40-…` so high contrast always wins. Gaps 8 px (none with a single window, `smart_gaps`), 2 px borders, the accent on the focused window, Inter SemiBold titles | sway cannot round windows: gaps and thin borders give the "cards" of the sketch. Mako's notifications are rounded (10 px) |
 | The bar | On top, 26 px at Inter 10, taller with a bigger font (`osyr a11y font`, `theme.bar_height`); swaybar's JSON blocks (pango): camera/microphone/calls in red first, a dot and "Assistant ready / starting / off / Assistant: <provider>", network, volume, battery, date and time; the chat's context only from 75 %, the CPU only hot or slowed, memory only under 1 GB. Seven languages, the short labels too (`theme.BAR_WORDS`: Wi-Fi/WLAN, Vol, Bat/Akku, CAM/CÁMARA...). Classic keeps the one line of before, word for word | Same process (`osyr-status`), same 5 s cycle and the same immediate redraw on SIGUSR1: formatting a redraw takes ~11 µs. A provider outside the computer is still named on the bar |
-| Terminals | foot's `[colors-dark]` is the dark palette (16 colours readable at 4.5:1 on the panel, tested), cursor in the accent, 12×10 padding. Other looks: `-o colors-dark.…` from `osyr-term` (only if `foot -C` accepts them, as the accessibility's). The same options reach every terminal OSYR opens (`a11y.terminal`: the QR code, the vault, a meeting's question, a translation), so in the classic look all of them are exactly v0.51's. Terminals already open are recoloured at once by the standard colour sequences (OSC 4/10/11/12) written to their own terminal | DejaVu Sans Mono stays: no new monospace in the image. High contrast is still foot's `[colors-light]`, switched by SIGUSR2/SIGUSR1 |
+| Terminals | foot's `[colors-dark]` is the dark palette (16 colours readable at 4.5:1 on the panel, tested), cursor in the accent, 12×10 padding, JetBrains Mono 11 with DejaVu Sans Mono after it (since 11 Dec 2026; `theme.foot_font`). Other looks: `-o colors-dark.…` from `osyr-term` (only if `foot -C` accepts them, as the accessibility's). The same options reach every terminal OSYR opens (`a11y.terminal`: the QR code, the vault, a meeting's question, a translation), so in the classic look all of them are exactly v0.51's. Terminals already open are recoloured at once by the standard colour sequences (OSC 4/10/11/12) written to their own terminal | JetBrains Mono (+300 KB, OFL) as in the approved sketch; DejaVu Sans Mono stays for the characters it lacks (the views' ☐ ☑) and alone in the classic look; `osyr a11y font` keeps the look's font at the new size. High contrast is still foot's `[colors-light]`, switched by SIGUSR2/SIGUSR1 |
 | Falken views | `FALKEN_VIEW_STYLE=framed` (`falken/view.py`, set by `osyr` except in the classic look): the status beside the title, a dim rule under it and above the footer, the footer's keys in bold. The body does not move, the default frame is unchanged (Falken's own `tests/test_view.py` pass) | Still only bold, dim, italic and reverse: the view follows the terminal's palette, so every look and high contrast apply to it; applications get no drawing power. In the Falken repository too (branch `view-framed`, with its test, merged into Falken's `main` for v0.52.0); `usr/lib/falken/VERSION` names the Falken commit copied and `tests/theme_cases.py` fails if a sync loses it |
 | Notifications | mako: Inter 10, rounded, the bar's colour; modes `theme-light`, `theme-classic`; the accessibility's mode stays last | The red of a critical notice, the camera and a recording stays in every look (a deeper red on light) |
 | Lock (laid out as the login screen since 10 Dec 2026: logo, "CCMAI", the login name, a ring of radius 44 where the login screen has its field, version, lock time with the date in the person's language and the network; light is warm ivory; `docs/look/lock-*.png`) | `/etc/swaylock/config` is the dark look; `/etc/osyr/theme/swaylock-{light,contrast,classic}.conf`; osyr-idle picks it (`lock_look`, fixed names only, its accent table checked against `theme.py`); the lock picture in the look's colours with Inter. The ring while nobody types is at least 3:1 on the ground (`theme.LOCK_RING`) | The lock in high contrast was point 3 of the accessibility plan: done. Nothing private on it, as before |
@@ -79,8 +79,15 @@ wording is "warm ivory": no brand's name, logo or fonts. Previews: `docs/look/li
 
 - **Image**: +860 KB (Inter 4.1, one variable font, `package/inter-font`, OFL; fontconfig maps the name "Inter" to its
   family "Inter Variable"). Buildroot has no Inter: its Cantarell (0.0.25, 2016) and Inconsolata (2009, one weight) were
-  the alternatives; JetBrains Mono was left out, DejaVu Sans Mono (already in the image, wide Unicode coverage for the
-  views' ☐ ☑ ─ │) stays for terminals. Configuration and code: a few tens of KB.
+  the alternatives. Configuration and code: a few tens of KB.
+- **JetBrains Mono** (11 Dec 2026, the sketch's terminal font, at the owner's go): +300 KB (2.304, the upright variable
+  font only, `package/jetbrains-mono-font`, OFL-1.1, from the release zip; Buildroot has none). foot asks for
+  `JetBrains Mono:size=11,DejaVu Sans Mono:size=11`, and fontconfig (`/etc/fonts/local.conf`) puts DejaVu Sans Mono
+  right after it, then the colour emoji: DejaVu (already in the image, wide Unicode coverage) draws the views' ☐ ☑
+  and takes its place if it is ever missing. Classic keeps DejaVu Sans Mono alone (`-o font=` from `osyr-term`), so
+  it is still v0.51's terminal. Its lines are a little taller than DejaVu's (1.32 against 1.16 em): about five rows
+  fewer on a 768-pixel screen (37 against 42 at size 11). Checked on the test laptop (v0.55, foot 1.26) with the font in the user's folder:
+  fontconfig's order, and `foot -C` accepting every look's options and a bigger font; vm `[look]` checks it in the image.
 - **RAM**: no new resident process. The bar is the same process; the font is memory-mapped and shared by sway,
   swaybar, mako and wmenu (under 1 MB of page cache). `osyr-menu` is a Python start before wmenu: ~60 ms and ~14 MB
   for that moment, freed when wmenu starts (exec).
@@ -100,7 +107,8 @@ wording is "warm ivory": no brand's name, logo or fonts. Previews: `docs/look/li
   (Inter when `OSYR_TEST_INTER` or the system has it; it says so when it falls back). Updated: `a11y_cases` (the bar font follows the look), `settings_cases` (lock
   picture and swaylock options), `factory_cases` (the title is `heading`), `browser_cases` (`osyr-menu`).
 - vm `[look]`: Inter found, foot accepts every look's options, light/classic/dark move the bar, traced.
-- Bench: `look-light`, `look-classic`, `look-accent` in es, en (train and measure) and fr, ca, de, it, pt
+- Bench: `look-light`, `look-classic`, `look-accent`, and since 11 Dec `look-dark` (back from light, the accent kept)
+  and `look-both` (light and a teal accent in one sentence, from classic), in es, en (train and measure) and fr, ca, de, it, pt
   (`measure_only`, held out); checks `theme <name>`, `accent <name>` (`bench/verify.py`).
 
 ## 5. Not done, and why
@@ -108,6 +116,8 @@ wording is "warm ivory": no brand's name, logo or fonts. Previews: `docs/look/li
 - Rounded window corners and shadows: sway has none (SwayFX would be a fork of the compositor).
 - Icons on the bar: words are clearer for the screen reader and need no icon font.
 - The chat's own text keeps its current marks (dim, `>`): changing the chat's output was left for its own branch.
+- An open terminal keeps its font when the look changes (classic's DejaVu Sans Mono or the others' JetBrains Mono):
+  colours change at once, the font with the next terminal opened.
 - Live recolouring of an open terminal cannot change foot's dim blending: in a terminal opened in the dark look and
   switched to light, dim text is darker rather than lighter until it is opened again; a later high-contrast off puts
   back the colours it started with, then the look's are written again.

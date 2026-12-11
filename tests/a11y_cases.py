@@ -88,6 +88,10 @@ def sway_file():
     check("theme-bar-id", "    id osyr\n" in theme, "the bar has no id")
 
 
+# The default look's terminal font at size 14: JetBrains Mono, DejaVu Sans Mono after it (osyr/theme.py foot_font)
+FONT14 = "JetBrains Mono:size=14,DejaVu Sans Mono:size=14"
+
+
 def foot():
     check("foot-plain", a11y.foot_command(dict(a11y.DEFAULTS)) == ["foot", "-c", a11y.FOOT_INI])
     real = subprocess.run
@@ -95,13 +99,13 @@ def foot():
 
     def fake(cmd, **kw):
         seen.append(cmd)
-        return types.SimpleNamespace(returncode=0 if "font=DejaVu Sans Mono:size=14" in cmd else 1)
+        return types.SimpleNamespace(returncode=0 if "font=" + FONT14 in cmd else 1)
     subprocess.run = fake
     try:
         a11y._CHECKED.clear()
         c = a11y.foot_command({"zoom": 1, "contrast": True, "font": 14})
         check("foot-options", c == ["foot", "-c", a11y.FOOT_INI, "-o", "initial-color-theme=light", "-o",
-                                    "font=DejaVu Sans Mono:size=14"] and seen and seen[0][:2] == ["foot", "-C"], (c, seen))
+                                    "font=" + FONT14] and seen and seen[0][:2] == ["foot", "-C"], (c, seen))
         a11y._CHECKED.clear()
         c = a11y.foot_command({"zoom": 1, "contrast": True, "font": 11})
         check("foot-refused-plain", c == ["foot", "-c", a11y.FOOT_INI], c)
@@ -324,7 +328,7 @@ def term():
     open(os.path.join(HOME, "foot-ok"), "w").close()
     got = run(lib)
     check("term-options", got == ["-c", a11y.FOOT_INI, "-o", "initial-color-theme=light", "-o",
-                                  "font=DejaVu Sans Mono:size=14", "--title", "T"], got)
+                                  "font=" + FONT14, "--title", "T"], got)
     os.unlink(a11y.conf_path())
 
 
