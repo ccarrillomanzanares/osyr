@@ -52,17 +52,27 @@ class Kicks(http.server.BaseHTTPRequestHandler):
     got = []
     fail = 0          # answer this many requests with 503 (a forwarder restarting)
     renews = []
+    alive = []        # the call server's liveness checks (an empty renew)
+    down = False      # answer them 503 (osyr-sfu not running)
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         d = json.loads(self.rfile.read(n))
-        if Kicks.fail > 0:
+        if d.get("op") == "renew" and d.get("tickets") == []:
+            Kicks.alive.append(d)
+            if Kicks.down:
+                self.send_response(503)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        elif Kicks.fail > 0:
             Kicks.fail -= 1
             self.send_response(503)
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        (Kicks.renews if d.get("op") == "renew" else Kicks.got).append(d)
+        if not (d.get("op") == "renew" and d.get("tickets") == []):
+            (Kicks.renews if d.get("op") == "renew" else Kicks.got).append(d)
         b = b'{"r":"ok"}'
         self.send_response(200)
         self.send_header("Content-Length", str(len(b)))
@@ -198,6 +208,31 @@ def main():
 
     log = json.dumps(dict(app0.stats))
     check("the log has counters only", room not in log and "sfu_ticket" in log, log)
+
+    # -- the forwarder down (review of v0.56.0): the secret alone is not a forwarder -------------------------------
+    check("the forwarder's liveness was checked (an empty renew)", len(Kicks.alive) >= 1, len(Kicks.alive))
+    dead = socket.socket()
+    dead.bind(("127.0.0.1", 0))
+    dead_port = dead.getsockname()[1]
+    dead.close()                          # (nothing listens there)
+    appd, srvd = C.start(sfu_secret=SECRET, sfu_control="http://127.0.0.1:%d/v1" % dead_port)
+    room, join, st, r = GS.new_group(srvd, mx=8, topo="mesh")
+    check("forwarder down: create says sfu: false", r.get("r") == "ok" and r.get("sfu") is False, r)
+    st, a = post(srvd, {"op": "group.sfu", "room": "ab" * 16, "slot": 0, "cap": "cd" * 16})
+    check("forwarder down: group.sfu -> none (the host makes a mesh group)", a == {"r": "none"}, a)
+    check("forwarder down: counted by kind only", any(k.startswith("sfu_down_") for k in appd.stats), dict(appd.stats))
+    appc, srvc = C.start(sfu_secret=SECRET, sfu_control=control)
+    Kicks.down, n0 = False, len(Kicks.alive)
+    check("forwarder up: alive", appc.sfu_alive() and len(Kicks.alive) == n0 + 1)
+    Kicks.down = True
+    check("the answer is kept a few seconds (no check per request)", appc.sfu_alive() and len(Kicks.alive) == n0 + 1)
+    appc.sfu_alive_at = -1e9
+    check("forwarder stopped: not alive after the cache", appc.sfu_alive() is False and len(Kicks.alive) == n0 + 2)
+    st, a = post(srvc, {"op": "group.sfu", "room": "ab" * 16, "slot": 0, "cap": "cd" * 16})
+    check("forwarder stopped: group.sfu -> none", a == {"r": "none"}, a)
+    Kicks.down = False
+    appc.sfu_alive_at = -1e9
+    check("forwarder back: alive again", appc.sfu_alive() is True)
 
     # -- the real forwarder, if built ---------------------------------------------------------------
     binp = os.environ.get("SFU_BIN")

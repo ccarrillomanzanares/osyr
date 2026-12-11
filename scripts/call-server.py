@@ -80,8 +80,9 @@ and never sees a name, key or SDP; link guests' IPs are never given to anyone, m
         member's leave or removal is a {from: slot, gone: true} entry in that same order (before what follows it).
   group.sfu    {room, slot, cap}           -> ok + ticket + max | none | wait | gone | limit. A 60 s ticket for the
         forwarder (osyr-sfu, plan 7.6), for a present member once the group has 2 members; 16 per slot. Leaves,
-        removals and the end are sent to the forwarder as kicks. Only with --sfu-secret-file ("none" without).
-        group.create answers "sfu": true|false so the host's page knows whether more than 4 may join. The first
+        removals and the end are sent to the forwarder as kicks. Only with --sfu-secret-file and while the forwarder
+        answers on --sfu-control (an empty renew, the answer kept 5 s): "none" otherwise, so new groups use the mesh.
+        group.create answers "sfu": true|false the same way, so the host's page knows whether more than 4 may join. The first
         ticket marks the group's topology "sfu" (group.knock/wait then say so): members never go back to the mesh.
   turn.cred    {room, slot, cap}           -> as for 1:1 (below), for a present member once the group has 2 members
         (else "wait"); 4 per slot. A credential cannot be revoked (coturn's REST secret): it ends with the group.
@@ -144,6 +145,8 @@ MAX_RETIRED = 200000
 POW_BITS = 16
 TURN_PER_SIDE = 4                  # credentials issued per side per room
 TURN_GRACE = 60                    # seconds a credential outlives its room
+SFU_ALIVE_S = 5                    # how long the answer of the forwarder's liveness check is kept
+SFU_ALIVE_TIMEOUT = 1.5            # and how long that check may take
 SFU_TICKET_TTL = 60                # a forwarder join ticket (group.sfu) lives this long
 SFU_PER_SLOT = 16                  # forwarder tickets per member (a switch to the forwarder or a reconnection each)
 SFU_RENEW = 120                   # the lease round: present members renewed at the forwarder (its --lease is 300 s)
@@ -787,6 +790,8 @@ class SfuMixin:
         self.sfu_jobs = collections.deque(maxlen=1000)      # [ticket, expiry (wall), next try (monotonic), wait]
         self.sfu_wake = threading.Event()
         self.sfu_renew = renew
+        self.sfu_alive_at, self.sfu_alive_ok = -1e9, False   # the last check of the forwarder (monotonic), its answer
+        self.sfu_alive_lock = threading.Lock()
         if self.sfu_control:
             threading.Thread(target=self._sfu_sender, daemon=True).start()
 
@@ -818,12 +823,34 @@ class SfuMixin:
             if self.groups.get(room) is not g and self.sfu_control:
                 self._sfu_queue(room, 0, g.max, "e")
 
-    def _sfu_post(self, body):
+    def _sfu_post(self, body, timeout=3):
         import urllib.request
         req = urllib.request.Request(self.sfu_control, data=json.dumps(body).encode(),
                                      headers={"content-type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=3) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read() or b"{}")
+
+    def sfu_alive(self):
+        """Is the forwarder up? Only then does this server say it has one (group.create "sfu", group.sfu), so groups
+        fall back to the mesh while osyr-sfu is down (review of v0.56.0: the secret alone proves nothing). An empty
+        renew on its control URL, answered "ok"; the answer is kept SFU_ALIVE_S seconds, one check at a time (the
+        others use the last answer). Without a control URL (tests that give only a secret) it counts as up."""
+        if not self.sfu_secret:
+            return False
+        if not self.sfu_control:
+            return True
+        if time.monotonic() - self.sfu_alive_at < SFU_ALIVE_S or not self.sfu_alive_lock.acquire(blocking=False):
+            return self.sfu_alive_ok
+        try:
+            try:
+                ok = self._sfu_post({"op": "renew", "tickets": []}, timeout=SFU_ALIVE_TIMEOUT).get("r") == "ok"
+            except Exception as e:       # kind only
+                self.stats["sfu_down_" + type(e).__name__] += 1
+                ok = False
+            self.sfu_alive_ok, self.sfu_alive_at = ok, time.monotonic()
+            return ok
+        finally:
+            self.sfu_alive_lock.release()
 
     def _sfu_renew_tickets(self):
         """Lock held: a renew ticket for every present member of every live group that used the forwarder."""
@@ -882,7 +909,7 @@ class SfuMixin:
     def group_create(self, who, d):
         code, res = super().group_create(who, d)
         if res.get("r") == "ok":
-            res["sfu"] = bool(self.sfu_secret)     # the host's page caps a group at 4 without a forwarder
+            res["sfu"] = self.sfu_alive()          # the host's page caps a group at 4 without a (working) forwarder
         return code, res
 
     def group_sfu(self, who, d):
@@ -892,7 +919,7 @@ class SfuMixin:
             return self.bad(why)
         if not good_int(d.get("slot"), 0, 255):
             return self.bad("slot")
-        if not self.sfu_secret:
+        if not self.sfu_alive():               # (no forwarder, or it is down: the mesh, never a dead end)
             return 200, {"r": "none"}
         with self.lock:
             if self.wrong_blocked(who):

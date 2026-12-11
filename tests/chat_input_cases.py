@@ -14,6 +14,7 @@ import io
 import json
 import os
 import pty
+import re
 import sys
 import tempfile
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
@@ -236,6 +237,33 @@ def chat_cases():
     chat.WAIT["progress"] = {"total": 22000, "cache": 4096, "processed": 6144, "time_ms": 200000.0, "at": time.monotonic()}
     pct, left = chat.waiting_left()
     check("chat-estimate-from-progress", 46 < pct < 47 and 380 < left < 385, (pct, left))
+
+    # The status line's language is the chat's (v0.55.0 test: Spanish words in an English chat, voice.json said "es")
+    chat.WAIT.clear()
+    old_lang, old_usual = os.environ.get("LANG"), chat.voice.usual_language
+    chat.voice.usual_language = lambda: "es"
+    try:
+        os.environ["LANG"] = "en_US.UTF-8"
+        check("chat-status-lang-LANG-beats-voice", chat.status_lang() == "en", chat.status_lang())
+        chat.WAIT.update(lang="fr")
+        check("chat-status-lang-request-wins", chat.status_lang() == "fr", chat.status_lang())
+        chat.WAIT.clear()
+        os.environ["LANG"] = "C.UTF-8"
+        check("chat-status-lang-voice-last", chat.status_lang() == "es", chat.status_lang())
+        os.environ["LANG"] = "en_US.UTF-8"
+        words = chatline.status_text(chat.status_lang(), "reading", first=True)
+        check("chat-status-words-english", words == chatline.status_text("en", "reading", first=True) and words != chatline.status_text("es", "reading", first=True), words)
+        check("chat-usual-language-is-LANG", chat.Chat.usual_language(None) == "en", chat.Chat.usual_language(None))
+    finally:
+        chat.voice.usual_language = old_usual
+        if old_lang is None:
+            os.environ.pop("LANG", None)
+        else:
+            os.environ["LANG"] = old_lang
+    # The prompt's command lines are commands, never "name: value" that reads as one (the 35B ran `sys power: battery`)
+    desc = next(t["function"]["description"] for t in chat.TOOLS if t["function"]["name"] == "osyr")
+    check("chat-prompt-sys-power-real-syntax", "sys power: battery" not in desc and "| sys power: shows the battery" in desc
+          and "sys power: battery" not in chat.system_prompt(), desc.count("sys power"))
 
 
 def main():

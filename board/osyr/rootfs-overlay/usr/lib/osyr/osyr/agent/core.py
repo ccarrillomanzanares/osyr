@@ -94,17 +94,65 @@ STOPPED_SAID = {"es": "No he podido terminarlo: lo intenté varias veces y falla
                       "procedere?",
                 "pt": "Não consegui terminar: tentei várias vezes e falhava sempre da mesma forma. Como queres "
                       "continuar?"}
-# The words that tell a question's language apart, tried in this order (Catalan and Portuguese before Spanish: they
-# share many words; a letter only one of them writes decides first)
-TURN_WORDS = (
-    ("ca", r"[·]|l'|d'aqu| (els|les|amb|meu|meva|aquest|aquesta|vull|afegeix|posa'?m?|esborra|també|què|és) "),
-    ("pt", r"[ãõ]| (não|nao|uma|meu|minha|você|voce|quero|põe|poe|acrescenta|também|obrigad[oa]) "),
-    ("es", r"[ñ¿¡]| (el|los|las|mis?|por|para|añade|pon|quiero|qué|también) "),
-    ("it", r" (gli|della|nella|dello|mio|mia|voglio|aggiungi|metti|per favore|grazie|anche|questo|questa) "),
-    ("fr", r"[çœ]|qu'| (le|les|du|des|mon|ma|mes|est|je|veux|ajoute|mets|s'il|pour|avec) "),
-    ("de", r"[äöüß]| (der|die|das|und|ich|mein|meine|bitte|ist|nicht|mit) "),
-    ("en", r" (the|my|to|and|please|add|what|is|it|of|i) "),
-)
+# The words that tell a question's language apart: each language's own words, those far more typical of it than of
+# the other six (nothing two Romance languages share: "les", "per", "para", "el", "l'" and "d'" count for nobody;
+# "l'oreal" is no evidence of Catalan). detect_language scores all seven and picks one only by a clear margin.
+TURN_WORDS = {
+    "es": "los las mis añade añadir añádele pon ponme quiero quieres qué también recuérdame recuerdame recuerda "
+          "llama llamar llámame cuánto cuál cómo dónde hoy tiempo tengo hay hace batería estoy puedes dime "
+          "muéstrame muestrame enséñame mañana",
+    "en": "the my to and please add what what's whats is it of i remind call weather battery how much tomorrow today "
+          "list shopping show open can you do have stock set are for with tell me about on",
+    "fr": "le ma mon mes ajoute ajouter mets mettre veux voudrais rappelle appelle appeler quelle quel est je pour avec "
+          "du des plaît météo meteo demain aujourd'hui peux vous dis montre ouvre courses ça et pas "
+          "combien batterie",
+    "ca": "els amb meu meva meus aquest aquesta vull voldria afegeix posa esborra també què és avui demà bateria "
+          "llista truca trucar recorda recordar tinc puc pots quin quina quant obre digues estic dona",
+    "de": "der die das und ich mein meine meinen bitte ist nicht mit erinnere erinnern rufe anrufen ruf wetter akku "
+          "morgen heute einkaufsliste füge hinzu wie viel zeig zeige öffne kannst du mir was wann zu auf von "
+          "brauche habe",
+    "it": "gli della nella dello mio mia mie miei voglio vorrei aggiungi metti favore grazie anche questo questa ricordi "
+          "ricorda ricordami chiamare chiama domani oggi batteria meteo spesa quale come mostrami apri dimmi "
+          "sono posso puoi ho di delle dei",
+    "pt": "não nao uma meu minha minhas você voce quero põe poe acrescenta também obrigado obrigada lembra lembrar "
+          "lembre ligar liga amanhã hoje previsão estou tenho pode mostra diz os as do da dos das são ao pra "
+          "compras",
+}
+# a letter (or sign) only one of the seven writes counts twice
+TURN_CHARS = {"es": "ñ¿¡", "pt": "ãõ", "de": "äöüß", "fr": "œ", "ca": "·"}
+_TURN_INDEX = {}
+for _lang, _words in TURN_WORDS.items():
+    for _w in _words.split():
+        _TURN_INDEX.setdefault(_w, set()).add(_lang)
+# (a word listed by two languages counts for neither)
+_TURN_INDEX = {w: next(iter(ls)) for w, ls in _TURN_INDEX.items() if len(ls) == 1}
+TURN_MIN_SCORE = 2   # evidence the best language needs...
+TURN_MARGIN = 2      # ...and its lead over the second best
+
+
+def detect_language(text):
+    """The language of a typed request from its words, one of es, en, fr, ca, de, it, pt; None when it is not
+    clear (short, brand names, greetings, words the languages share): the caller then uses its own fallback."""
+    t = str(text or "").lower()
+    score = {}
+    for w in re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", t):   # (an apostrophe's first part: l', d', qu': no evidence)
+        lang = _TURN_INDEX.get(w)
+        if lang is None and "'" in w:   # (recorda'm: the word before it; l'ajoute: the word after it)
+            before, after = w.split("'", 1)
+            lang = _TURN_INDEX.get(before) or _TURN_INDEX.get(after)
+        if lang:
+            score[lang] = score.get(lang, 0) + 1
+    for lang, chars in TURN_CHARS.items():
+        if any(c in t for c in chars):
+            score[lang] = score.get(lang, 0) + 2
+    ranked = sorted(score.items(), key=lambda kv: -kv[1])
+    if not ranked or ranked[0][1] < TURN_MIN_SCORE:
+        return None
+    if len(ranked) > 1 and ranked[0][1] - ranked[1][1] < TURN_MARGIN:
+        return None
+    return ranked[0][0]
+
+
 # A remote llama.cpp server with at least this context is given every application's tools from the start
 # (all_tools: opening one would change the tools, which its template writes before everything else). All the
 # tools are some 14,000 tokens (the applications' 11,601 more than their use_ tools, 8 Dec 2026): with 32,768 the
@@ -1196,7 +1244,7 @@ class Agent:
         tps = None if p.get("local") else self.speeds.get(p)
         every = self.all_tools(p) if not p.get("local") else False
         t0 = time.monotonic()
-        lang = getattr(sess, "spoken_lang", None) or self.usual_language()
+        lang = getattr(sess, "spoken_lang", None) or self.turn_language(sess)  # (typed: from its words; else the usual one)
         self.voice("reading", {"unread": unread, "tps": tps, "first": first, "lang": lang})
 
         def fire():
@@ -2017,11 +2065,7 @@ class Agent:
     def turn_language(self, sess):
         """The language of this turn's question, from its words (for a fixed line only: the seven of OSYR, the
         five that are not Spanish or English since 10 Dec 2026); else the usual language."""
-        q = f" {str(getattr(sess, 'question', '') or '').lower()} "
-        for lang, words in TURN_WORDS:
-            if re.search(words, q):
-                return lang
-        return self.usual_language()
+        return detect_language(getattr(sess, "question", "")) or self.usual_language()
 
     def _run_tool(self, call, args, sess):
         name = call["name"]

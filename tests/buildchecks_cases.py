@@ -7,6 +7,10 @@
     fontconfig cache stayed valid. post-build.sh dates them with each build, and osyr/fontcache.py (called by
     osyr-skel-sync at login) runs fc-cache once per new image, traced as 'fonts'.
 
+And one of the v0.55.0 test (11 Dec 2026): the post-build pass that removes CR from the overlay scripts also
+ran on /usr/bin/osyr-call-rtc, an ELF program from its package, and its 0x0d bytes went with it ("Exec format
+error"; broken in v0.54.0 and v0.55.0). The pass now skips ELF files; the cases below run it on a fake target.
+
 Usage: tests/buildchecks_cases.py     prints the cases that fail; exit code 1 if any.
 """
 import json
@@ -93,6 +97,51 @@ def font_dates_cases():
     check("post-build-no-fonts-ok", run_section(code, os.path.join(TMP, "nofonts")).returncode == 0)
 
 
+def elf_sane(path):
+    """True when an ELF64 header still makes sense (sizes of its tables, program headers inside the file)."""
+    import struct
+    with open(path, "rb") as f:
+        data = f.read()
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2:
+        return False
+    phoff, = struct.unpack_from("<Q", data, 32)
+    ehsize, phentsize, phnum, shentsize = struct.unpack_from("<HHHH", data, 52)
+    return ehsize == 64 and phentsize == 56 and shentsize == 64 and 0 < phnum < 64 and phoff + phnum * 56 <= len(data)
+
+
+def lf_pass_cases():
+    code = section("# --- Overlay scripts: LF first", "# --- end of the LF pass")
+    check("post-build-has-lf-pass", bool(code))
+    if not code:
+        return
+    t = os.path.join(TMP, "lf")
+    os.makedirs(os.path.join(t, "usr/bin"))
+    # A small but valid-looking ELF64 header whose fields hold 0x0d bytes (as the real osyr-call-rtc did)
+    import struct
+    hdr = bytearray(64)
+    hdr[:16] = b"\x7fELF\x02\x01\x01" + bytes(9)
+    struct.pack_into("<HHIQQQIHHHHHH", hdr, 16, 3, 0x3e, 1, 0x0d0d, 64, 0x0d00, 0, 64, 56, 13, 64, 0, 0)
+    elf = bytes(hdr) + b"\r\n" * 400 + b"\x0d" * 64
+    with open(os.path.join(t, "usr/bin/osyr-call-rtc"), "wb") as f:
+        f.write(elf)
+    with open(os.path.join(t, "usr/bin/osyr-script"), "wb") as f:
+        f.write(b"#!/bin/sh\r\necho hi\r\n")
+    check("lf-fake-elf-is-sane", elf_sane(os.path.join(t, "usr/bin/osyr-call-rtc")))
+    p = run_section(code, t)
+    check("lf-pass-runs", p.returncode == 0, p.stderr)
+    check("lf-pass-leaves-elf-untouched", open(os.path.join(t, "usr/bin/osyr-call-rtc"), "rb").read() == elf)
+    check("lf-pass-fixes-scripts", open(os.path.join(t, "usr/bin/osyr-script"), "rb").read() == b"#!/bin/sh\necho hi\n")
+    # The real build tree, when there is one: every ELF program among usr/bin/osyr-* must still be a sane ELF
+    real = os.path.join(ROOT, "build", "output", "target", "usr", "bin")
+    if os.path.isdir(real):
+        for name in sorted(os.listdir(real)):
+            f = os.path.join(real, name)
+            if name.startswith("osyr") and os.path.isfile(f):
+                with open(f, "rb") as fh:
+                    if fh.read(4) == b"\x7fELF":
+                        check(f"target-elf-sane-{name}", elf_sane(f), "the ELF header was changed after the package built it")
+
+
 def tools_log():
     try:
         with open(trace.log_path()) as f:
@@ -150,6 +199,7 @@ def fontcache_cases():
 
 
 def main():
+    lf_pass_cases()
     fts5_cases()
     font_dates_cases()
     fontcache_cases()

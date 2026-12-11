@@ -193,7 +193,7 @@ def ring(args, words, lookup=None, server=None, start=None, window=None):
         return fail("CALL_RING_FAILED", "Tell the user no ring went out (their devices may be off); they can make a "
                     "group link instead: osyr call group link.", data, text="The rings did not go out.")
     (start or grp.start_session)({"host": True, "secret": g["s"], "cap": g["cap"], "tickets": tickets,
-                                  "name": grp.own_name(mine), "server": srv.url, "max": g["max"]})
+                                  "name": grp.own_name(mine), "server": srv.url, "max": g["max"], "topology": g.get("topology", "mesh")})
     _trace("start", "OK", f"ring {len(rung)}")
     window()
     text = (f"Ringing {', '.join(rung)} into a private group call." +
@@ -222,7 +222,7 @@ def link(args, server=None, start=None, put=None, qr=None, window=None):
         return fail("CALL_NO_PLACE", "The link could not be shown (no terminal and no clipboard): nothing was made. "
                     "Tell the user to run osyr call group link in a terminal.", text="The link could not be shown or copied.")
     (start or grp.start_session)({"host": True, "secret": g["s"], "cap": g["cap"], "name": grp.own_name(),
-                                  "server": srv.url, "max": g["max"]})
+                                  "server": srv.url, "max": g["max"], "topology": g.get("topology", "mesh")})
     _trace("start", "OK", "link")
     window()
     note = grp.words("link_in_clip") if "clipboard" in where else "The group link is above."

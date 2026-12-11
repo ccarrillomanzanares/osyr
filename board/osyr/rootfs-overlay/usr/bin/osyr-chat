@@ -346,7 +346,8 @@ TOOLS = [
             "- meeting start [--call] | meeting stop|status|list | meeting show|delete [id] | meeting agenda [numbers]: "
             "record a meeting or call (summary and action items come after)\n"
             "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"
-            "- sys selftest | sys thermal | sys power: battery | sys diagnose: why it is slow, hot or noisy; "
+            "- sys selftest | sys thermal | sys power: shows the battery level and whether it is charging (it takes no arguments) | "
+            "sys diagnose: why it is slow, hot or noisy; "
             "then only the sys fix it proposes\n"
             "- ai status|list | ai usage: tokens used | ai advise: is this computer fast enough | ai models [provider] | ai local list (to change it, the user types "
             "/model) | ai use <provider|local> [--model <id>] (to add one, the user types /pair)\n"
@@ -834,8 +835,15 @@ def _keyboard_free():
             st.resume()
 
 
+def typed_language():
+    """The language of a typed chat when the words say nothing: LANG; voice's setting only if LANG is not a language."""
+    env = os.environ.get("LANG", "")[:2].lower()
+    return env if env.isalpha() and len(env) == 2 else (voice.usual_language() or "en")[:2]
+
+
 def status_lang():
-    return (WAIT.get("lang") or voice.usual_language() or "en")[:2]
+    # (the chat's language: the request's own, found from its words in the agent; else LANG; voice's setting last)
+    return (WAIT.get("lang") or typed_language())[:2]
 
 
 def status_is(state, **kw):
@@ -1167,7 +1175,7 @@ class Chat(agent.Agent):
         return heat()
 
     def usual_language(self):
-        return (voice.usual_language() or "en")[:2]
+        return typed_language()
 
     def trace(self, event, **kw):
         dbg(event, **kw)

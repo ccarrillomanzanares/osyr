@@ -948,6 +948,41 @@ def cold_cases(check, agent):
     check("cold-progress-is-not-the-answer", ui.seen == [("reading", True, "es"), ("progress", 0), ("progress", 2048),
                                                           ("arrives",)]
           and ui.pieces[:1] == ["Hola."], (ui.seen, ui.pieces))
+    # Typed (no spoken_lang): the status words follow the request's own words, not the usual language of the UI
+    ui2 = ProgressUI()
+    me2 = fresh(ui2)
+    me2.usual_language = lambda: "es"
+    me2.request = lambda messages, s: io_.BytesIO(b"".join(lines))
+    sess2 = me2.session({"local": False, "name": "vps", "url": "http://127.0.0.1:1/v1", "llama_cpp": True})
+    me2.turn([{"role": "system", "content": "fixed"}], sess2, "What is my battery level?")
+    check("cold-typed-request-language", ui2.seen[0] == ("reading", True, "en"), ui2.seen[:1])
+    # The request's language from its words (review of 11 Dec 2026): all seven scored, a clear winner or None
+    detect = core.detect_language
+    lang_cases = {
+        "fr": ["ajoute les tomates à ma liste", "rappelle-moi d'appeler mon médecin demain", "quelle est la météo aujourd'hui ?",
+               "est-ce que je peux avoir le niveau de la batterie, s'il te plaît", "ouvre mes notes et montre-moi la liste"],
+        "en": ["what is l'oreal stock", "remind me to call my mum tomorrow", "add milk to my shopping list please",
+               "what is the weather today", "how much battery do I have left"],
+        "it": ["mi ricordi di chiamare mio fratello domani", "aggiungi il latte alla mia lista della spesa",
+               "che tempo fa oggi, grazie", "quanto è carica la batteria? dimmi", "apri le mie note e mostrami l'ultima"],
+        "es": ["recuérdame llamar a mi madre mañana", "añade leche a la lista de la compra", "¿qué tiempo hace hoy?",
+               "cuánto queda de batería, dime", "quiero llamar a mi hermano"],
+        "ca": ["afegeix els tomàquets a la meva llista", "recorda'm de trucar a la mare demà", "quin temps fa avui?",
+               "quant de bateria em queda? també vull saber l'hora", "vull esborrar aquesta nota"],
+        "de": ["erinnere mich morgen daran, meine Mutter anzurufen", "füge Milch zu meiner Einkaufsliste hinzu",
+               "wie ist das Wetter heute?", "wie viel Akku habe ich noch, bitte", "öffne meine Notizen und zeig mir die letzte"],
+        "pt": ["lembra-me de ligar à minha mãe amanhã", "acrescenta leite à minha lista de compras",
+               "qual é a previsão do tempo hoje? obrigado", "quanto de bateria tenho? não sei", "quero abrir as minhas notas"],
+    }
+    bad = [(t, want, detect(t)) for want, texts in lang_cases.items() for t in texts if detect(t) != want]
+    check("detect-language-seven", not bad, bad)
+    unclear = ["ok", "hola", "", "Netflix", "l'Oréal", "d'accord", "hello", "bonjour", "Spotify Premium", "12:30", "no", "sí"]
+    check("detect-language-unclear-is-none", all(detect(t) is None for t in unclear), [(t, detect(t)) for t in unclear])
+    me3 = fresh(FakeUI())
+    me3.usual_language = lambda: "de"
+    check("detect-turn-language-fallback", me3.turn_language(types.SimpleNamespace(question="ok")) == "de"
+          and me3.turn_language(types.SimpleNamespace(question="ajoute les tomates à ma liste")) == "fr",
+          me3.turn_language(types.SimpleNamespace(question="ok")))
     check("cold-answers-what-counts", not core.answers({"choices": [{"delta": {"role": "assistant", "content": None}}]})
           and not core.answers({"choices": [], "usage": {}}) and core.answers({"choices": [{"delta": {"content": "x"}}]})
           and core.answers({"choices": [{"delta": {"tool_calls": [{"index": 0}]}}]})

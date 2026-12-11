@@ -11,8 +11,12 @@ for f in "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* \
          "$TARGET_DIR"/usr/lib/osyr/osyr/*.py "$TARGET_DIR"/usr/lib/osyr/osyr/agent/*.py \
          "$TARGET_DIR"/usr/share/osyr/skel/.bash_profile; do
     [ -f "$f" ] || continue
+    # Text only: an ELF program (osyr-call-rtc, from its package) has 0x0d bytes that are not line ends,
+    # and removing them broke it ("Exec format error" in v0.54.0 and v0.55.0)
+    [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] && continue
     tr -d '\r' < "$f" > "$f.lf" && mv -f "$f.lf" "$f"
 done
+# --- end of the LF pass
 chmod 0755 "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* "$TARGET_DIR"/usr/lib/osyr/osyr-* "$TARGET_DIR"/usr/lib/osyr/no-editor
 # The user's shell files are shipped in skel/ (the code updater never writes in /home);
 # the image starts with them in place and osyr-skel-sync keeps them up to date.

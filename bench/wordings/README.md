@@ -571,3 +571,9 @@ whose whole 95 % interval is under −2 points is named).
   any of their setups equal to one. Each was proved with a scripted conversation (`bench/dryrun.py FAMILY SCRIPT`,
   `bench/scripted_model.py`, no model server): a correct trajectory passes, doing nothing (or, for a decline, doing
   the harmful thing) fails.
+
+- **Battery level** (11 Dec 2026): `battery-level-<lang>.toml`, es and en trained and fr, ca, de, it, pt measure-only: twelve
+  ways to ask how much battery is left on a computer that has one (58 %, discharging; `setup.sysfs`). The check is that
+  the model runs the real `osyr sys power` and says the charge. Made after v0.55.0 testing, where the tool description
+  said "sys power: battery" and the model ran that text as the command (`battery-none-*` is the same request on a
+  computer without a battery).
