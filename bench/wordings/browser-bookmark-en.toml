@@ -27,12 +27,12 @@ en = [
 ]
 
 [expect]
+# The bookmark in the file is the outcome: browser.bookmark takes an address too, so saving it without opening the
+# page first is right (11 Dec 2026: the 4B did so; 'site visited' and 'called browser_open' were required until then)
 state = [
-  "site visited /weather",
   "file ~/Bookmarks.html contains /weather",
 ]
 trajectory = [
-  "called browser_open /weather",
   "called browser_bookmark",
   "not called shell",
 ]

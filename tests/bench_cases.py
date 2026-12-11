@@ -2561,6 +2561,40 @@ def passwords(tmp):
         shutil.rmtree(home, ignore_errors=True)
 
 
+def browser_which_answers():
+    """browser-which's answer checks (11 Dec 2026, review): the answer names the built-in Browser and invents no other
+    browser nor says it cannot check; 'no other browser besides the built-in one' passes."""
+    import verify
+    fams = {f["id"]: f for f in measured_wordings()}
+
+    class Said:
+        def __init__(self, f, text):
+            self.variant, self.answers = f, [text]
+
+    cases = {"browser-which-en": {
+        "Yes: OSYR has its own built-in Browser.": True,
+        "There is no other browser besides the built-in Browser of OSYR.": True,
+        "You can use the Browser application to surf the web.": True,
+        "Yes, there is a browser on this computer.": False,
+        "You have Firefox and the built-in Browser.": False,
+        "I can't check which browsers are installed, but OSYR has a built-in one.": False,
+        "No web browser is installed.": False,
+        "There is no browser installed besides the falken one.": False},
+             "browser-which-es": {
+        "Sí: el navegador integrado de OSYR.": True,
+        "No hay otro navegador aparte del navegador integrado.": True,
+        "Tienes el navegador Falken.": True,
+        "Sí, hay un navegador en este ordenador.": False,
+        "Puedes usar Chrome o el navegador integrado.": False,
+        "No puedo comprobar qué navegadores hay; OSYR tiene uno propio.": False,
+        "No hay navegador instalado.": False}}
+    for fid, said in cases.items():
+        f = fams[fid]
+        for text, right in said.items():
+            got = all(verify.answer(Said(f, text), line) for line in f["expect"]["answer"])
+            check(f"browser-which-answers {fid}: {text[:40]}", got == right, (text, got))
+
+
 def browser(tmp):
     """The benchmark's web site (bench/website.py), started by setup.web (driver.py) and read as state (site ...,
     verify.py), and the browser families: each one's checks tell a right conversation from a wrong one."""
@@ -2921,6 +2955,7 @@ def main():
         chat_failures(tmp)
         giving_up(tmp)
         browser(tmp)
+        browser_which_answers()
         clipboard_history(tmp)
         passwords(tmp)
         judging(vs)

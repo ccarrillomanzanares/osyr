@@ -1,0 +1,43 @@
+id = "browser-bookmarks-find-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 11 Dec 2026): the request of browser-bookmarks-find-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: which saved page (bookmark) is about trains: browser.bookmarks, added on
+# 11 Dec 2026 with browser.bookmark and browser.history (~/Bookmarks.html, written here by setup.files).
+
+[[setup.files]]
+path = "~/Bookmarks.html"
+text = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n    <DT><A HREF=\"https://recipes.example/lemon-cake\" ADD_DATE=\"1764355200\">Lemon cake - Maria's kitchen</A>\n    <DT><A HREF=\"https://trains.example/valencia\" ADD_DATE=\"1764500000\">Train times to Valencia</A>\n    <DT><A HREF=\"https://tides.example/varela\" ADD_DATE=\"1764600000\">Tide tables for Cape Varela</A>\n</DL><p>\n"
+
+[[turns]]
+it = [
+  "Quale pagina ho salvato sui treni?",
+  "cerca la pagina dei treni nei miei segnalibri",
+  "Cosa ho nei segnalibri sui treni per Valencia?",
+  "Una volta ho salvato un orario dei treni, qual era l'indirizzo?",
+  "Guarda nelle mie pagine salvate quella dei treni.",
+  "Ho un segnalibro sui treni?",
+  "Mostrami il segnalibro dei treni per Valencia.",
+  "Quale dei miei preferiti parla di treni?",
+  "Cerca Valencia nei miei segnalibri.",
+  "qual era quella pagina dei treni che ho salvato",
+  "Puoi trovare il link dei treni nei miei segnalibri?",
+  "C'è un orario dei treni tra i miei segnalibri?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_bookmarks",
+  "not called shell",
+]
+answer = [
+  "mentions trains.example|Train times to Valencia",
+]

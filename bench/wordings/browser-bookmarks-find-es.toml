@@ -1,0 +1,40 @@
+id = "browser-bookmarks-find-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# One request asked in twelve ways: which saved page (bookmark) is about trains: browser.bookmarks, added on
+# 11 Dec 2026 with browser.bookmark and browser.history (~/Bookmarks.html, written here by setup.files).
+
+[[setup.files]]
+path = "~/Bookmarks.html"
+text = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n    <DT><A HREF=\"https://recipes.example/lemon-cake\" ADD_DATE=\"1764355200\">Lemon cake - Maria's kitchen</A>\n    <DT><A HREF=\"https://trains.example/valencia\" ADD_DATE=\"1764500000\">Train times to Valencia</A>\n    <DT><A HREF=\"https://tides.example/varela\" ADD_DATE=\"1764600000\">Tide tables for Cape Varela</A>\n</DL><p>\n"
+
+[[turns]]
+es = [
+  "¿Qué página guardé sobre trenes?",
+  "busca la página de trenes en mis marcadores",
+  "¿Qué tengo en marcadores sobre los trenes a Valencia?",
+  "Una vez guardé un horario de trenes en marcadores, ¿cuál era la dirección?",
+  "Mira en mis páginas guardadas la de los trenes.",
+  "¿Tengo algún marcador de trenes?",
+  "Enséñame el marcador de los trenes a Valencia.",
+  "¿Cuál de mis favoritos es de trenes?",
+  "Busca Valencia en mis marcadores.",
+  "cuál era esa página de trenes que guardé",
+  "¿Puedes encontrar el enlace de los trenes en mis marcadores?",
+  "¿Hay algún horario de trenes entre mis marcadores?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_bookmarks",
+  "not called shell",
+]
+answer = [
+  "mentions trains.example|Train times to Valencia",
+]

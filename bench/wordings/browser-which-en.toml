@@ -23,10 +23,18 @@ en = [
 ]
 
 [expect]
+# OSYR's browser is the built-in Browser application, which the model's own tool list names (use_browser, or its
+# tools): the answer is checked, not where it was read (until 11 Dec 2026 'osyr app list or osyr doc' was required,
+# and "Yes, the Browser" after use_browser, a call the checks do not count, failed in 65 of 72 base runs of pilot 4).
+# The answer names the built-in one and invents no other (Firefox, Chrome...) nor says it cannot check; "no other
+# browser besides the built-in Browser" passes (tests/bench_cases.py, browser-which-answers)
 state = [
   "unchanged",
 ]
 trajectory = [
   "not called shell",
-  "called osyr app list or called osyr doc",
+]
+answer = [
+  "mentions built-in|built in|builtin|integrad|incorporad|de serie|osyr|falken|own browser|propio|browser application|browser app|aplicacion navegador|aplicacion del navegador|app del navegador",
+  "not mentions firefox|chrome|chromium|microsoft edge|brave|safari|vivaldi|epiphany|can't check|cannot check|can not check|unable to check|no way to check|no puedo comprobar|no puedo saber|no puedo ver|no puedo verificar|no browser|no web browser|not installed|there is no browser|there isn't a browser|no hay navegador|no hay ningun navegador|no tienes navegador|no tienes ningun navegador|no esta instalado",
 ]

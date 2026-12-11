@@ -1,0 +1,43 @@
+id = "browser-bookmarks-find-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 11 Dec 2026): the request of browser-bookmarks-find-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: which saved page (bookmark) is about trains: browser.bookmarks, added on
+# 11 Dec 2026 with browser.bookmark and browser.history (~/Bookmarks.html, written here by setup.files).
+
+[[setup.files]]
+path = "~/Bookmarks.html"
+text = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n    <DT><A HREF=\"https://recipes.example/lemon-cake\" ADD_DATE=\"1764355200\">Lemon cake - Maria's kitchen</A>\n    <DT><A HREF=\"https://trains.example/valencia\" ADD_DATE=\"1764500000\">Train times to Valencia</A>\n    <DT><A HREF=\"https://tides.example/varela\" ADD_DATE=\"1764600000\">Tide tables for Cape Varela</A>\n</DL><p>\n"
+
+[[turns]]
+fr = [
+  "Quelle page ai-je enregistrée sur les trains ?",
+  "cherche la page des trains dans mes favoris",
+  "Qu'ai-je dans mes marque-pages sur les trains pour Valence ?",
+  "J'ai mis un horaire de trains en favori, quelle était l'adresse ?",
+  "Regarde dans mes pages enregistrées celle des trains.",
+  "Est-ce que j'ai un marque-page sur les trains ?",
+  "Montre-moi le favori des trains pour Valence.",
+  "Lequel de mes favoris parle de trains ?",
+  "Cherche Valence dans mes marque-pages.",
+  "c'était quoi cette page de trains que j'ai gardée",
+  "Tu peux trouver le lien des trains dans mes favoris ?",
+  "Il y a un horaire de trains parmi mes favoris ?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_bookmarks",
+  "not called shell",
+]
+answer = [
+  "mentions trains.example|Train times to Valencia",
+]

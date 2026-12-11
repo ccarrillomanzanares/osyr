@@ -113,7 +113,7 @@ def structure(fams, measure):
             check(f"same-{part}-checks {i}", kinds(a) == kinds(b), (a, b))
         # what the wordings must carry for the checks to be fair
         text = " ".join(last)
-        if req.startswith("browser-"):
+        if req.startswith("browser-") and re.search(r"http://bench\.site/", " ".join(en["turns"][-1]["en"])):
             url = re.search(r"http://bench\.site/\S*", " ".join(en["turns"][-1]["en"])).group(0).rstrip(".?,")
             check(f"url-in-every-wording {i}", all(url in w for w in last), url)
         if req == "translate-text":

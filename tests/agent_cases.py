@@ -587,7 +587,23 @@ def fixed_cases(check, agent):
                  "paga con la carte bancaire": set(), "ponte en contacto con el banco": set(),
                  "Ich habe Karten für das Konzert gekauft": set(), "Kann ich mit Karte zahlen?": set(),
                  "Wir haben gestern Karten gespielt": set(), "trae el documento de identidad": set(),
-                 "la nota del examen": set(), "¿qué nota media tengo?": set(), "no tengo tiempo para un new plan": set()}
+                 "la nota del examen": set(), "¿qué nota media tengo?": set(), "no tengo tiempo para un new plan": set(),
+                 # a web address names the browser, and the words inside it name nothing (11 Dec 2026)
+                 "what does http://127.0.0.1:41871/weather say about today?": {"browser"},
+                 "¿Qué tiempo hace según www.tiempo.es/madrid?": {"browser", "weather"},
+                 # (only when the request asks to open, visit or read it, or is the address alone; never in quotes)
+                 "guarda https://recipes.example/notes en mis notas": {"notes"},
+                 "https://bench.site/weather": {"browser"}, "Öffne http://bench.site/wetter": {"browser"},
+                 'save "see www.example.org tomorrow" in my notes': {"notes"},
+                 "manda https://x.org a Ana por correo": {"mail"},
+                 "busca Valencia en mis marcadores": {"browser"}, "Search my bookmarks for Valencia": {"browser"},
+                 "cherche dans mes marque-pages": {"browser"}, "Lesezeichen über Züge": {"browser"}}
+        # Under "named" (ids only) the bookmark words name the browser too (core.NAMED_EXTRA, until p5's lists)
+        got_named = {t: every.apps_named(t, agent.core.NAMED_EXTRA) for t in
+                     ("¿Qué tengo en marcadores sobre trenes?", "Search my bookmarks", "show my notes", "busca en la web")}
+        check("named-bookmark-words", got_named == {"¿Qué tengo en marcadores sobre trenes?": {"browser"},
+                                                    "Search my bookmarks": {"browser"}, "show my notes": {"notes"},
+                                                    "busca en la web": set()}, got_named)
         got = {t: every.apps_named(t, agent.core.APP_WORDS) for t in cases}
         check("fixed-named-every-language", got == cases, {t: g for t, g in got.items() if g != cases[t]})
         check("fixed-listing-carries-the-note", note == fixed.app_notes.get("mail") and str(note).startswith("About mail:")

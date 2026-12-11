@@ -571,6 +571,15 @@ my mail"), type your password in the window, and tell the assistant when you are
 **Your profile.** One for all the tabs: cookies and what sites keep are in `~/.local/share/falken/browser`,
 hidden from the assistant's commands and from the box.
 
+**Bookmarks and history.** "save this page in my bookmarks", "which page did I save about trains?": bookmarks are
+in `~/Bookmarks.html`, the file Firefox and Chrome import and export; the assistant only adds a line to it (and
+"undo" takes that line out), so a file you brought from another browser keeps its folders. The pages the browser
+showed are kept in `~/.local/share/falken/browser/history.tsv` (the last 5,000), with their site and path only:
+never what you searched for, nor anything after a `?` in an address. The assistant asks you every time before it
+reads your history ("what was that recipe page I saw?"). In a terminal, `osyr browser history_clear` forgets it
+all and `osyr browser history_pause` stops keeping pages (`osyr browser history_pause --on=false` starts again);
+only you can run those two.
+
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
 `osyr browser tabs`.
 

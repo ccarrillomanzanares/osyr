@@ -372,6 +372,14 @@ def preview(app, words, env=None):
     return (body.get("data") if isinstance(body.get("data"), dict) else {}), None
 
 
+# Commands only the person runs, in a terminal: clearing or pausing the browsing history (11 Dec 2026), as the
+# clipboard history's
+PERSON_ONLY = {("browser", "history_clear"): "The user clears the browsing history themselves: osyr browser "
+                                             "history_clear in a terminal.",
+               ("browser", "history_pause"): "The user pauses the browsing history themselves: osyr browser "
+                                             "history_pause in a terminal."}
+
+
 def mail_account(manifest, as_json):
     """`osyr mail account`: the person sets up their mail account in a terminal, typing the password
     without echo (MAIL-PLAN 2). Never for a program: with --json, or with no terminal, it is refused
@@ -403,6 +411,9 @@ def run(app, words, as_json=False):
     cap, rest = (words[0], words[1:]) if words else ("help", [])
     if (app, cap) == ("mail", "account"):
         return mail_account(manifest, as_json)
+    if (app, cap) in PERSON_ONLY and (as_json or not (sys.stdin.isatty() and sys.stdout.isatty())):
+        # (the assistant's commands come with --json and no terminal: these are the person's alone)
+        return fail("USER_ONLY", PERSON_ONLY[(app, cap)])
     if cap in ("undo", "hide"):
         token = None
         for i, w in enumerate(rest):

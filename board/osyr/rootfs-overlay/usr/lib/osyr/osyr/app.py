@@ -245,12 +245,14 @@ def listing(args):
     apps = [{"id": a["id"], "name": a["name"], "where": a["where"], "running": bool(pids(a, procs))}
             for a in all_apps()]
     own = builtin()
-    return Result(data={"applications": apps, "built_in": own},
-                  text="\n".join([f"{a['name']} ({a['id']}){' — running' if a['running'] else ''}" for a in apps]
-                                  + [f"{a['name']} (built in, {a['where']}): {a['about']}" for a in own])
+    # (the built-in ones first: after a list of programs without a browser, the 4B answered "no browser is
+    # installed; the only one is the built-in Browser" in 6 of 36 pilot 4 runs of browser-which-es, 11 Dec 2026)
+    return Result(data={"built_in": own, "applications": apps},
+                  text="\n".join([f"{a['name']} (built in, {a['where']}): {a['about']}" for a in own]
+                                  + [f"{a['name']} ({a['id']}){' — running' if a['running'] else ''}" for a in apps])
                   or "No applications.",
                   hint="To open a program: osyr app run <id>. The built-in ones (Falken applications) are "
-                       "asked for in words, with their own tools; the browser is osyr browser. To install another "
+                       "asked for in words, with their own tools; the web browser is the built-in Browser (osyr browser). To install another "
                        "program: osyr box install <program>")
 
 

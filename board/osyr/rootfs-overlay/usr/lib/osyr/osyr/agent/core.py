@@ -400,7 +400,9 @@ def likely_app(question, skip):
 APP_WORDS_BY_APP = {
     "agenda": "agenda agendas calendar calendars calendario calendarios calendrier calendriers calendari calendaris "
               "kalender termin termine calendário calendários appointment appointments cita citas",
-    "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore web",
+    "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore web "
+               "bookmark bookmarks bookmarked marcador marcadores marcadors lesezeichen segnalibri "
+               "segnalibro|marque pages|marque page",
     "contacts": "contact contacts contacto contactos contacte contactes kontakt kontakte contatto contatti",
     "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
                 "flowchart flowcharts organigrama organigramme organigrammes logigramme logigrammes flussdiagramm "
@@ -486,6 +488,16 @@ def _app_words():
 
 
 APP_WORDS = _app_words()
+
+# Under "named" an application is named only by its id (and the id without its s), but the browser's bookmarks are
+# named in every language by words that mean nothing else (11 Dec 2026: "¿Qué tengo en marcadores?" never listed the
+# browser). When the strict per-language lists of p5 (APP_NAMED_BY_APP) come in, these words go in its "browser" entry
+# and this goes away.
+NAMED_EXTRA = _AppWords()
+NAMED_EXTRA["browser"] = {"browser", "browse"} | {w for w in APP_WORDS["browser"] if w not in ("web", "navegador",
+                                                                                                "navegadores", "navegadors",
+                                                                                                "navigateur", "navigateurs",
+                                                                                                "navigatore", "browsers")}
 
 
 def clip(text, limit):
@@ -2312,7 +2324,7 @@ class Agent:
         if apps.stubs and sess.tools and apps.form == "fixed":
             self.open_named(messages, sess)
         elif apps.stubs and sess.tools:
-            sess.open_apps |= apps.apps_named(messages[start].get("content"))
+            sess.open_apps |= apps.apps_named(messages[start].get("content"), NAMED_EXTRA)
             # (and those already used in this conversation: a resumed one too)
             sess.open_apps |= {apps.tools[c["function"]["name"]][0] for m in messages for c in m.get("tool_calls") or []
                                if isinstance(c, dict) and (c.get("function") or {}).get("name") in apps.tools
@@ -2505,7 +2517,7 @@ class Agent:
             used = {self.apps.tools[n][0] for n in calls if n in self.apps.tools}
             used |= {self.apps.stubs[n] for n in calls if n in self.apps.stubs}  # (opened by the model in this turn)
             used |= getattr(sess, "opened_now", set())  # (by a hint or by choose_app, before the model saw them)
-            for app in sorted(sess.open_apps - used - self.apps.apps_named(messages[start].get("content"))):
+            for app in sorted(sess.open_apps - used - self.apps.apps_named(messages[start].get("content"), NAMED_EXTRA)):
                 sess.open_apps.discard(app)
                 done.append("closed " + app)
                 if excess() <= 0:

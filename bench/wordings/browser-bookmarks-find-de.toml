@@ -1,0 +1,43 @@
+id = "browser-bookmarks-find-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 11 Dec 2026): the request of browser-bookmarks-find-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: which saved page (bookmark) is about trains: browser.bookmarks, added on
+# 11 Dec 2026 with browser.bookmark and browser.history (~/Bookmarks.html, written here by setup.files).
+
+[[setup.files]]
+path = "~/Bookmarks.html"
+text = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n    <DT><A HREF=\"https://recipes.example/lemon-cake\" ADD_DATE=\"1764355200\">Lemon cake - Maria's kitchen</A>\n    <DT><A HREF=\"https://trains.example/valencia\" ADD_DATE=\"1764500000\">Train times to Valencia</A>\n    <DT><A HREF=\"https://tides.example/varela\" ADD_DATE=\"1764600000\">Tide tables for Cape Varela</A>\n</DL><p>\n"
+
+[[turns]]
+de = [
+  "Welche Seite über Züge habe ich gespeichert?",
+  "such die Zugseite in meinen Lesezeichen",
+  "Was habe ich in den Lesezeichen über die Züge nach Valencia?",
+  "Ich habe mal einen Zugfahrplan als Lesezeichen gespeichert, wie war die Adresse?",
+  "Schau in meinen gespeicherten Seiten nach der mit den Zügen.",
+  "Habe ich ein Lesezeichen für Züge?",
+  "Zeig mir das Lesezeichen zu den Zügen nach Valencia.",
+  "Welcher meiner Favoriten ist über Züge?",
+  "Suche Valencia in meinen Lesezeichen.",
+  "was war diese Zugseite, die ich gespeichert habe",
+  "Kannst du den Link zu den Zügen in meinen Lesezeichen finden?",
+  "Gibt es einen Zugfahrplan unter meinen Lesezeichen?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_bookmarks",
+  "not called shell",
+]
+answer = [
+  "mentions trains.example|Train times to Valencia",
+]
