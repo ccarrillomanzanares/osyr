@@ -2586,7 +2586,7 @@ v2, `aspm=0` for the RTL8723BE and no keyboard-only programs for the assistant. 
   server's `group.*` and `group.sfu` ops, and the forwarder `osyr-sfu` in `sfu/` (Go, pion; not part of the image).
   **Not live in full:** the forwarder is not installed (G7: firewall ports), so on ccmai.org a group takes 4 people;
   the call server and page with the group ops have to be installed on the server for any group call to work there.
-  The page's intro still says "up to 8 people".
+  The page's intro says 4 people, 8 when the call server runs its forwarder.
 - **Pilot 3's failures prevented in the OS:** `diagrams_new` requires its description (the missing-argument hint is
   one line with a tiny example) and copying is `diagrams_copy` (`osyr diagrams copy <title> <diagram>`; `new` lost
   `--from`, breaking in 0.x); an empty argument a Falken tool does not have is dropped; a call repeated unchanged

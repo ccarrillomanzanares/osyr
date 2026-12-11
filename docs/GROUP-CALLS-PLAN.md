@@ -566,7 +566,8 @@ Traffic: an 8-member call is ~3.5 Mbit/s both ways, ~1.6 GB per hour.
 
 `osyr call group` makes groups of 8 when the call server says it has a forwarder (`make_group` asks for 8; the host
 lets in no more than 4 otherwise) and rings up to 7 (3 otherwise). The help says that ccmai.org takes 4 until the
-forwarder is installed; the page's intro (`g_intro` in `i18n.json`) still says "up to 8 people" in every language
+forwarder is installed; the page's intro (`g_intro` in `i18n.json`) says "up to 4 people (8 when the call server runs its forwarder)" in
+every language
 (G8's words; the bench families name no limit).
 
 **When the forwarder cannot be reached** (v0.55.0 as built): a call server without `--sfu-secret-file` answers
