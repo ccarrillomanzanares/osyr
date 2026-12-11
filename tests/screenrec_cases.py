@@ -238,6 +238,24 @@ def main():
     check("remux-fails-keeps-the-recording-and-no-piece", e["ok"] and e["data"]["path"].endswith(".mkv") and len(videos()) == 1
           and not videos()[0].startswith(".") and "converted" in (e["data"].get("note") or ""), (e, videos()))
 
+    # --- a call that shows video is not recorded (VIDEO-CALLS-PLAN 7.3) ---
+    reset()
+    cdir = os.path.join(RUN, "osyr", "call")
+    os.makedirs(cdir, mode=0o700, exist_ok=True)
+    st = os.path.join(cdir, "private.json")
+    with open(st, "w") as f:
+        json.dump({"pid": os.getpid(), "call": {"state": "active", "video": {"cam": False, "share": False, "peer_cam": True,
+                                                                             "peer_share": False, "tiles": 1}}}, f)
+    r = osyr("screen", "record", "start")
+    check("call-video-refused", not r["ok"] and r["code"] == "SCREEN_CALL_VIDEO" and not recorder_calls(), r)
+    with open(st, "w") as f:
+        json.dump({"pid": os.getpid(), "call": {"state": "active", "video": {"cam": False, "share": False, "peer_cam": False,
+                                                                             "peer_share": False, "tiles": 0}}}, f)
+    r = osyr("screen", "record", "start")
+    check("voice-only-call-records", r["ok"], r)
+    osyr("screen", "record", "stop")
+    os.unlink(st)
+
     # --- one at a time, the limit's range ---
     reset()
     a = osyr("screen", "record", "start")
@@ -380,8 +398,9 @@ def main():
     check("mic-never-always", all(key(c) == "" for c in (
         "screen record start --mic", "screen record start --sound --mic", "screen record start --mi", "screen record start --mic --max 5")),
           [key("screen record start --mic")])
-    check("no-mic-may-be-always", key("screen record start --sound") == "screen record start --sound"
-          and key("screen record start") == "screen record start")
+    # (11 Dec 2026: no "always" for any recording either: what is on the screen changes, e.g. a call's video)
+    check("no-recording-is-always", key("screen record start --sound") == "" and key("screen record start") == "",
+          [key("screen record start")])
     check("start-asks-stop-and-status-do-not", not ro("screen record start") and not ro("screen record start --mic")
           and ro("screen record stop") and ro("screen record status"))
     from osyr import cli

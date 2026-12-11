@@ -831,7 +831,7 @@ What the report sends and never sends about the Falken applications and the scre
   or typed `/report screen` (or `osyr-diag --shot-now`). Of the last 3 screenshots, only the ones the person picks
   by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the upload.
 
-**Screen recording** (8 Dec 2026, approved by the owner). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording with the microphone and never offers "always" for it. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
+**Screen recording** (8 Dec 2026, approved by the owner). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording and never offers "always" for one (with or without the microphone, since 11 Dec 2026: what is on the screen changes). No recording starts while a private call shows video or shares a screen (`SCREEN_CALL_VIDEO`), as for look and screenshots. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
 
 **Weather and Maps** (8 Dec 2026, not yet released) are the applications that send what the person says to public
 services, so what leaves is fixed: Weather sends Open-Meteo's geocoding the name of a place only when the person sets

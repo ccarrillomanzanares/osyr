@@ -1453,7 +1453,8 @@ words_of = rules.words_of
 # "always" to cover (another provider, another program installed, another version, another disk)
 NO_ALWAYS = (("files", "archive", "extract"), ("files", "archive", "create"), ("files", "index", "rebuild"),
              ("files", "index", "forget"), ("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
-             ("print",), ("backup", "forget"), ("backup", "restore"), ("passwords",))   # (printing spends paper and ink: each job is asked)
+             ("print",), ("backup", "forget"), ("backup", "restore"), ("passwords",),   # (printing spends paper and ink: each job is asked)
+             ("screen", "record"))   # (a recording of the screen: what is on it changes, e.g. a call's video; asked each time)
 # The vault's commands the assistant may run (docs/PASSWORDS-PLAN.md): list, generate (straight into the vault),
 # start a fill (the person confirms with a key in the vault's window), lock, status, and delete (asked). Every other
 # one (show, copy, add, import, export, unlock, change-master) shows, takes or moves a password: the person's own,
