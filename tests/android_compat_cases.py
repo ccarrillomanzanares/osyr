@@ -133,5 +133,25 @@ for f in files:
         found += scan_file(f)
 found += scan([os.path.join(LIB, p) for p in PACKAGES])
 check("shipped-code-android-safe", not found, "\n  " + "\n  ".join(found))
-print(f"android compat: {'all passed' if not FAILED else str(len(FAILED)) + ' failed'} ({len(EXAMPLES) + 2} checks)")
+# --- the phone's clock: no tzset, so the time the model reads comes from zoneinfo (11 Dec 2026: a phone in
+# Europe/Madrid told the model 21:04 at 23:04). The C library's zone is UTC here on purpose; the app's zone file wins.
+import subprocess  # noqa: E402
+
+zfile = os.path.join(tmp, "zone")
+with open(zfile, "w") as f:
+    f.write("Europe/Madrid\n")
+CLOCK = ("import time, sys\ndel time.tzset\nsys.path.insert(0, %r)\nfrom osyr.agent import core\n"
+         "import calendar, os\nprint(core.sent_stamp(calendar.timegm((2026, 12, 11, 22, 4, 0))))\n"
+         "print(core.sent_stamp(calendar.timegm((2026, 7, 1, 21, 4, 0))))\nprint(os.environ['TZ'])\n") % os.path.dirname(LIB)
+env = dict(os.environ, TZ="UTC", OSYR_TZ_FILE=zfile)
+out = subprocess.run([sys.executable, "-c", CLOCK], env=env, capture_output=True, text=True, timeout=60)
+want = ["[sent Fri 11 Dec 2026, 23:04 CET]", "[sent Wed 1 Jul 2026, 23:04 CEST]", "Europe/Madrid"]
+check("phone-clock-zoneinfo", out.stdout.split("\n")[:3] == want, f"{out.stdout!r} {out.stderr[-300:]!r}")
+env["OSYR_TZ_FILE"] = os.path.join(tmp, "none")
+env["TZ"] = "America/New_York"
+out = subprocess.run([sys.executable, "-c", CLOCK], env=env, capture_output=True, text=True, timeout=60)
+check("phone-clock-tz-env", out.stdout.split("\n")[:2] == ["[sent Fri 11 Dec 2026, 17:04 EST]", "[sent Wed 1 Jul 2026, 17:04 EDT]"],
+      f"{out.stdout!r} {out.stderr[-300:]!r}")
+
+print(f"android compat: {'all passed' if not FAILED else str(len(FAILED)) + ' failed'} ({len(EXAMPLES) + 4} checks)")
 sys.exit(1 if FAILED else 0)
