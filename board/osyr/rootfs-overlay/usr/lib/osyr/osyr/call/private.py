@@ -932,6 +932,8 @@ class Session:
             m.after_helper_started()
             raise
         m.after_helper_started()
+        # a viewer decodes only from a key frame: when it (re)starts or asks, the helper asks the other side (PLI)
+        m.ask_key = lambda track, h=h: h.send({"op": "keyframe", "track": track})
         self.peer.media = m
         return h
 

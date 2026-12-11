@@ -2,10 +2,11 @@
 """OSYR <-> OSYR video through the whole OSYR side (docs/VIDEO-CALLS-PLAN.md 8.2, 8.3): two private-call Sessions
 (osyr/call/private.py) with the REAL call server on a free local port, the REAL media helper (a host build:
 OSYR_RTC_BUILD, default build/host/rtc-build; scripts/call-rtc-hostbuild.sh) and stand-ins for the two video programs
-(tests/fake_call_capture.py, the gate and frame format of osyr-call-capture; tests/fake_call_view.py, which logs
-the pictures it gets). Checks: video is offered and agreed ("v":1 both ways); the camera turns on only through the
+(tests/fake_call_capture.py, the gate and frame format of osyr-call-capture; tests/fake_call_view.py, which takes
+the opened VP8 frames the helper passes on and, with a viewer build (scripts/call-view-hostbuild.sh, OSYR_VIEW_BUILD),
+decodes them with the REAL osyr-call-view --stats; without one it can only count them). Checks: video is offered and agreed ("v":1 both ways); the camera turns on only through the
 gate (a bar that does not answer: CAMERA_NO_INDICATOR, no capture started); the other side gets the sealed video
-state and the pictures, with the colour sent; a window share reaches the other side's viewer as track 2; turning
+state and the frames, the colour sent when a viewer build decodes them; a window share reaches the other side's viewer as track 2; turning
 off stops it; the server never sees the video state in the clear; at the end no capture or viewer is left.
 Kills only its own children. python3 tests/callvideo_e2e_cases.py   exit 0 = all passed (77 = no helper build)."""
 import base64
@@ -35,6 +36,9 @@ if not os.access(HELPER, os.X_OK):
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr.call import callcrypto as cc, media, private as pv  # noqa: E402
 from osyr import camera  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import view_tools as vt  # noqa: E402
+DECODE = vt.viewer_cmd() is not None
 
 FAILED, TOTAL = [], 0
 
@@ -113,7 +117,10 @@ def main():
     check("video agreed both ways (v:1)", sa.peer.video_ok and sb.peer.video_ok and sa.video_possible())
     pid = os.getpid()
     for name, ses in (("a", sa), ("b", sb)):     # (each side's window logs to its own file)
-        ses.peer.media.viewer_cmd = ["env", f"FAKE_VIEW_LOG={os.path.join(HOME, name + '-view.log')}", media.VIEWER]
+        ses.peer.media.viewer_cmd = ["env", f"FAKE_VIEW_LOG={os.path.join(HOME, name + '-view.log')}",
+                                     f"FAKE_VIEW_DECODE={int(DECODE)}", media.VIEWER]
+    if not DECODE:
+        print("(no viewer build: frames are counted, colours not checked; scripts/call-view-hostbuild.sh)")
 
     # the gate: a bar that does not answer, no camera
     BAR["answers"] = False
@@ -132,9 +139,14 @@ def main():
     check("b's window gets a's camera", wait(lambda: any(x["track"] == 1 and x["frames"] > 10 for x in lines(blog)), 20),
           lines(blog)[-1:])
     last = [x for x in lines(blog) if x["track"] == 1][-1:] or [{}]
-    yuv = last[0].get("yuv") or [0, 0, 0]
-    check("the colour that was sent (red)", abs(yuv[0] - 81) <= 12 and abs(yuv[1] - 90) <= 12 and abs(yuv[2] - 240) <= 12, last)
-    check("640x360", last[0].get("w") == 640 and last[0].get("h") == 360, last)
+    if DECODE:
+        yuv = last[0].get("yuv") or [0, 0, 0]
+        check("the colour that was sent (red), decoded by the real viewer",
+              abs(yuv[0] - 81) <= 12 and abs(yuv[1] - 90) <= 12 and abs(yuv[2] - 240) <= 12, last)
+        check("640x360", last[0].get("w") == 640 and last[0].get("h") == 360, last)
+        check("nothing dropped by the viewer", last[0].get("dropped") == 0, last)
+    else:
+        check("VP8 frames, the first a key frame", last[0].get("keys", 0) >= 1 and last[0].get("bytes", 0) > 0, last)
     check("b's state counts a tile", wait(lambda: sb.video["tiles"] >= 1, 5), sb.video)
 
     # b shares a window

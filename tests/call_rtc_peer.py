@@ -8,8 +8,9 @@ Prints one JSON line per event ({"ev": kind, "data": ...}) and hangs up after --
 (0: wait for the other side). --break-key corrupts the receiving key (the other side's frames do not open).
 --relay: TURN candidates only (the call server's turn.cred); --reconnect-s: the reconnect window (plan 5.8);
 --no-rejoin: an older side that cannot rejoin; --after-reconnect N: hang up N s after the path came back;
---video: offer video ("v":1; the helper's decoded pictures are read from --view-fd and reported as "view" events:
-{track, w, h, n, yuv}); --camera-test RRGGBB: once video is agreed and the guard is on, a test camera (test helper builds);
+--video: offer video ("v":1; the opened VP8 frames the helper writes to --view-fd are decoded by the real viewer's
+--stats mode when there is a viewer build (tests/view_tools.py, OSYR_VIEW_BUILD) and reported as "view" events
+{track, w, h, n, yuv, dropped}; without one they are only counted: {track, n, bytes}); --camera-test RRGGBB: once video is agreed and the guard is on, a test camera (test helper builds);
 --block-after N [--block-ms M] [--block-repeat K]: N s after the guard the helper drops its media for M ms (0: for good), as a broken
 path would (helper built with the tests only: the op does not exist in the image's).
 Used by tests/call_rtc_cases.py and tests/call_page/rtc.js."""
@@ -26,20 +27,29 @@ from osyr.call import rtc  # noqa: E402
 
 
 def view_loop(fd, report):
-    from osyr.call import media
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import view_tools as vt
     f = os.fdopen(fd, "rb", buffering=0)
-    n = {}
+    viewer = None
+    if vt.viewer_cmd():
+        viewer = vt.ViewStats(every=15)
+        viewer.on_line = lambda j: report({"track": j.get("track"), "w": j.get("w"), "h": j.get("h"),
+                                           "n": j.get("frames"), "yuv": j.get("yuv"), "dropped": j.get("dropped")})
+    n, size = {}, {}
     while True:
-        fr = media.read_frame(f, with_track=True)
+        fr = vt.read_record(f)
         if fr is None:
-            return
-        t, w, h, data = fr
+            break
+        t, data = fr
+        if viewer:
+            viewer.write(vt.record(t, data))
+            continue
         n[t] = n.get(t, 0) + 1
-        if n[t] % 15 == 1 and w and h:
-            ys, q = w * h, w * h // 4
-            mean = [sum(data[9:9 + ys:97]) / len(data[9:9 + ys:97]), sum(data[9 + ys:9 + ys + q:31]) / len(data[9 + ys:9 + ys + q:31]),
-                    sum(data[9 + ys + q::31]) / len(data[9 + ys + q::31])]
-            report({"track": t, "w": w, "h": h, "n": n[t], "yuv": [round(x) for x in mean]})
+        size[t] = size.get(t, 0) + len(data)
+        if n[t] % 15 == 1:
+            report({"track": t, "n": n[t], "bytes": size[t]})
+    if viewer:
+        viewer.close()
 
 
 def main():

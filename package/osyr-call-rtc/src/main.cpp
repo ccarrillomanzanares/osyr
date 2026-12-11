@@ -8,7 +8,9 @@
 // media keys, on its standard input.
 //
 // Group calls (several connections, sender keys, a mixer): groupcall.cpp, chosen by a first line {"op":"group"}.
-// 1:1 video (docs/VIDEO-CALLS-PLAN.md 5, 8.2): video.cpp (libvpx VP8), videocrypt.cpp (sealing), vp8rtp.cpp (RTP).
+// 1:1 video (docs/VIDEO-CALLS-PLAN.md 5, 8.2): video.cpp (libvpx VP8 encoder), videocrypt.cpp (sealing), vp8rtp.cpp
+// (RTP). This process holds the keys, so it never decodes the other side's video: it opens each frame and passes it,
+// still encoded, to --view-fd; osyr-call-view decodes it inside its own sandbox.
 //
 // Protocol: one JSON object per line. In (stdin):
 //   {"op":"keys","send":{"key":hex32,"salt":hex12},"recv":{...}}   first; nothing starts without it
@@ -36,6 +38,8 @@
 //                                resilient, key frame every 10 s and on PLI/FIR. Sent only after the guard and on a
 //                                track the other side receives; each frame sealed whole (videocrypt.hpp), then cut
 //                                into RFC 7741 packets.
+//   {"op":"keyframe","track":"camera"|"screen"}   asks the other side for a key frame of that track now (PLI):
+//                                OSYR's Python sends it when the viewer (re)starts, which can decode only from one.
 //   {"op":"stop"}                (end of input also stops)
 // Out (stdout):
 //   {"ev":"hello","version":".."}                {"ev":"signal","m":M}  (to seal and send to the other side)
@@ -44,9 +48,8 @@
 //   {"ev":"guard","ok":true}     the microphone is live: our frames are sealed and the other side's arrive
 //   {"ev":"video","track":"camera"|"screen","dir":"send"|"recv","on":bool}   send on: our first frame of the track
 //                                went out; off: turned off or failed. recv on: the first opened frame; off: none for 3 s
-//   {"ev":"video_error","track":..,"why":"source|encoder|decoder","detail":".."}   that track's video stops (decoder:
-//                                5 failures in a row, the track is not decoded again); the voice goes on. Also for a
-//                                video op in a call without video (why "source").
+//   {"ev":"video_error","track":..,"why":"source|encoder","detail":".."}   that track's sending stops; the voice goes
+//                                on. Also for a video op in a call without video (why "source").
 //   {"ev":"stats",...}           every second once connected (counts only; rtp_ext = packets that came with an RTP
 //                                header extension, ext_ids = the RFC 8285 ids seen in them: a test maps them to the
 //                                URIs of the SDP to check that no audio-level extension arrives, which would tell
@@ -54,12 +57,14 @@
 //                                With video: "video":{"camera":{..},"screen":{..}}, each with sent, keyframes,
 //                                sizes_min/sizes_max (sealed ciphertext: bucket + 16), ctr (next frame counter),
 //                                seal_fail, sending; rx_frames (reassembled), opened, dropped (incomplete, refused,
-//                                waiting for a key frame, decoder), decoded, rx_keyframes, rx_size, rx_packets,
-//                                incomplete, drops {bad,replay,old,nokey}, receiving; test builds add rx_yuv [Y,U,V],
-//                                the means of the last decoded picture.
-//   Command line --view-fd N: each decoded picture is written to fd N as u8 track (1 camera, 2 screen), u32le width,
-//                                u32le height, I420 bytes; non-blocking (a slow reader loses pictures, the network
-//                                never waits). Without it the helper decodes anyway (stats).
+//                                waiting for a key frame), rx_keyframes, key_asks (PLIs sent), rx_packets,
+//                                incomplete, drops {bad,replay,old,nokey}, receiving; with --view-fd also to_view
+//                                and view_lost (frames written to the viewer's fd, and lost to a slow reader).
+//   Command line --view-fd N: each opened frame, still encoded, is written to fd N as u8 track (1 camera, 2 screen),
+//                                u32le length (at most 4 MiB), the VP8 frame; length 0 = that track stopped (3 s
+//                                without a frame). It starts at a key frame; non-blocking (a slow reader loses frames
+//                                up to the next key frame, the network never waits). The helper never decodes video:
+//                                the viewer does (osyr-call-view, in its sandbox).
 //   {"ev":"error","why":"bad_input|no_keys|audio|ice_failed|no_frames|internal","detail":".."}
 //                                (ice_failed only without rejoin)
 //   {"ev":"ended","why":".."}    last line; the exit status is 0 for a normal stop, 1 after an error
@@ -70,6 +75,8 @@
 // that has not happened 3 s after "connected", the call stops with no_frames. Nothing ever leaves unsealed:
 // a frame that cannot be sealed is not sent; a frame that does not open is dropped (silence).
 // Logs: libdatachannel's to stderr at warning level or above (--verbose for debug); never keys.
+// Hardening at start (main): no_new_privs, no core dump (RLIMIT_CORE 0: a dump would hold the keys), at most
+// NOFILE_MAX descriptors and AS_MAX bytes of address space.
 
 #include "audio.hpp"
 #include "groupcall.hpp"
@@ -88,6 +95,8 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -112,6 +121,27 @@ static constexpr size_t MAX_LINE = 1u << 20;        // one stdin line
 static constexpr size_t MAX_SDP = 65536;            // a remote description
 static constexpr size_t MAX_PENDING_ICE = 64;       // candidates held until the remote description
 static constexpr size_t MAX_REMOTE_ICE = 256;       // remote candidates in all (more are ignored)
+static constexpr rlim_t NOFILE_MAX = 512;           // descriptors (sockets of the legs, pipes, pulse)
+static constexpr rlim_t AS_MAX = (rlim_t)8 << 30;   // address space: thread stacks and malloc arenas are reserved,
+                                                    // not used (a video call: VmPeak 1.7 GiB with 27 threads on 16
+                                                    // cores, 64 MB resident); a runaway is stopped
+
+// no_new_privs, no core dump (it would hold the keys), bounded descriptors and address space. Lowered only: a limit
+// already below ours stays.
+static void harden() {
+    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    struct rlimit z = {0, 0};
+    setrlimit(RLIMIT_CORE, &z);
+    auto lower = [](int what, rlim_t v) {
+        struct rlimit r;
+        if (getrlimit(what, &r) != 0) return;
+        if (r.rlim_max == RLIM_INFINITY || r.rlim_max > v) r.rlim_max = v;
+        if (r.rlim_cur == RLIM_INFINITY || r.rlim_cur > r.rlim_max) r.rlim_cur = r.rlim_max;
+        setrlimit(what, &r);
+    };
+    lower(RLIMIT_NOFILE, NOFILE_MAX);
+    lower(RLIMIT_AS, AS_MAX);
+}
 
 // (emit, unhex, now_ms: io.hpp)
 
@@ -617,9 +647,19 @@ struct Call {
             else if (op == "restart") restart(j);
 #ifdef OSYR_RTC_TEST_HOOKS
             else if (op == "test_block") block_until = now_ms() + j.value("ms", 1e12);   // every leg until then
+            else if (op == "test_garbage") {   // the next n frames of our track are random bytes (sealed as usual)
+                int t = j.value("track", "") == "screen" ? 2 : 1;
+                if (vsend[t]) vsend[t]->test_garbage(j.value("n", 10));
+            }
 #endif
             else if (op == "signal") on_signal(j.at("m"));
             else if (op == "video") on_video(j);
+            else if (op == "keyframe") {
+                std::string tn = j.value("track", "");
+                int t = tn == "camera" ? 1 : tn == "screen" ? 2 : 0;
+                if (!t) return error("bad_input", "keyframe track");
+                if (vrecv[t]) vrecv[t]->request_key();   // (a call without video: nothing to ask)
+            }
             else if (op == "mute") muted = j.value("on", true);
             else if (op == "stop") stop("stopped", exit_code);
             else error("bad_input", "op");
@@ -687,6 +727,7 @@ static void usage() {
 }
 
 int main(int argc, char **argv) {
+    harden();
     Call call;
     bool verbose = false;
 #ifdef OSYR_RTC_PULSE

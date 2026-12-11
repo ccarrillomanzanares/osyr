@@ -8,7 +8,8 @@ share are USER_ONLY with how the person does it, off and stop pass without a que
 the token of the person's yes and only when video is possible; OFF is free; status and the state file carry counts
 only (no title, no picture); the look/screenshot refusal while a call shows video (onscreen reason "video"); the shell
 guard refuses the call's media programs; the call window shows the notices and the c/s keys in 7 languages; traces
-carry codes only.
+carry codes only; media.py's view pipe passes the helper's VP8 records on whole, stops at bad framing, and asks for a
+key frame (once, rate-limited) when a viewer starts or says need_key.
 """
 import contextlib
 import io
@@ -153,7 +154,44 @@ def main():
     text = pc.render({"call": {"state": "active", "video": {"possible": False}}}, "en")
     check("window: no c/s keys when video is not possible", "c +" not in text)
 
-    # 6. traces: codes only
+    # 6. media.py: the helper's VP8 records to the viewer; key frames asked for when it starts and when it asks
+    from osyr.call import media
+    import struct
+    import time
+    got, script = os.path.join(HOME, "viewer.bin"), os.path.join(HOME, "viewer.py")
+    with open(script, "w") as f:
+        f.write("import sys, json\nout = open(sys.argv[1], 'ab', buffering=0)\n"
+                "for i in range(3):\n    print(json.dumps({'ev': 'need_key', 'track': 2}), flush=True)\n"
+                "print('not json', flush=True)\nprint(json.dumps({'ev': 'need_key', 'track': 7}), flush=True)\n"
+                "import os\nwhile True:\n    b = os.read(0, 4096)\n    if not b:\n        break\n    out.write(b)\n")
+    m = media.VideoMedia(viewer=[sys.executable, script, got])
+    asks = []
+    m.ask_key = asks.append
+    recs = [b"\x01" + struct.pack("<I", 4) + b"\x00abc", b"\x02" + struct.pack("<I", 3) + b"\x01xy",
+            b"\x02" + struct.pack("<I", 0)]
+    os.write(m.view_w, recs[0])
+    time.sleep(0.8)
+    os.write(m.view_w, recs[1] + recs[2])
+    time.sleep(0.5)
+    check("media: a new viewer gets a key frame asked for the track that is receiving", asks[:1] == ["camera"], asks)
+    check("media: the viewer's need_key asks once (rate-limited), bad lines ignored", asks.count("screen") == 1 and len(asks) == 2, asks)
+    os.write(m.view_w, b"\x03" + struct.pack("<I", 1) + b"z" + recs[0])
+    time.sleep(0.5)
+    check("media: bad framing (track 3) ends the view loop and closes the viewer", not m.viewer_open())
+    with open(got, "rb") as f:
+        data = f.read()
+    check("media: whole records passed on as written, the stop record too, nothing after bad framing",
+          data == b"".join(recs), data)
+    asks.clear()
+    m2 = media.VideoMedia(viewer=[sys.executable, script, got])
+    m2.ask_key = asks.append
+    os.write(m2.view_w, b"\x01" + struct.pack("<I", (4 << 20) + 1))
+    time.sleep(0.3)
+    check("media: a length above 4 MiB is bad framing (no viewer started)", m2.viewer is None and not asks, asks)
+    m.close()
+    m2.close()
+
+    # 7. traces: codes only
     log = os.path.join(HOME, ".local/state/osyr/tools.log")
     lines = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
     vid = [x for x in lines if x.get("tool") in ("call video", "call private")]

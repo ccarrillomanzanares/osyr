@@ -13,9 +13,11 @@ config BR2_PACKAGE_OSYR_CALL_RTC
 	  The media side of OSYR's private calls (docs/CALLS-PLAN.md
 	  4.3.1): WebRTC voice with libdatachannel, Opus, each frame
 	  sealed with AES-256-GCM (OpenSSL) as the call page does, and
-	  a playout buffer; 1:1 video with libvpx (VP8), each frame
-	  sealed the same way. Driven by osyr/call/rtc.py over JSON
-	  lines.
+	  a playout buffer; 1:1 video encoded with libvpx (VP8), each
+	  frame sealed the same way. The other side's video is only
+	  opened here and passed, still encoded, to osyr-call-view,
+	  which decodes it in its sandbox. Driven by osyr/call/rtc.py
+	  over JSON lines.
 	  Microphone and loudspeaker through PulseAudio's simple API
 	  (PipeWire's pipewire-pulse) when PulseAudio is selected.
 

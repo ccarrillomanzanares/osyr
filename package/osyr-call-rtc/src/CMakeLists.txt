@@ -1,6 +1,7 @@
 # osyr-call-rtc: the media helper of OSYR private calls (docs/CALLS-PLAN.md 4.3.1).
 # Needs libdatachannel (with media), OpenSSL 3, libopus, nlohmann/json and, for real devices, libpulse-simple
-# (PipeWire's pipewire-pulse on OSYR), and libvpx (VP8) for video. -DOSYR_RTC_TESTS=ON builds the unit tests (framecrypt-test,
+# (PipeWire's pipewire-pulse on OSYR), and libvpx (the VP8 encoder) for video: the other side's video is never
+# decoded here (osyr-call-view does it, sandboxed). -DOSYR_RTC_TESTS=ON builds the unit tests (framecrypt-test,
 # groupframe-test, playout-test, rtp-test, videocrypt-test, vp8-test).
 cmake_minimum_required(VERSION 3.16)
 project(osyr-call-rtc CXX)
@@ -13,7 +14,7 @@ endif()
 
 option(OSYR_RTC_PULSE "PulseAudio/PipeWire microphone and loudspeaker" ON)
 option(OSYR_RTC_TESTS "Build the unit tests" OFF)
-set(OSYR_RTC_VERSION "0.3.0" CACHE STRING "Version printed by --version")
+set(OSYR_RTC_VERSION "0.4.0" CACHE STRING "Version printed by --version")
 
 find_package(LibDataChannel REQUIRED)
 find_package(OpenSSL 3 REQUIRED)
@@ -42,6 +43,7 @@ install(TARGETS osyr-call-rtc RUNTIME DESTINATION bin)
 
 if(OSYR_RTC_TESTS)
   # test builds only (never the image's): {"op":"test_block"} drops this side's media as a broken path would (plan 5.8)
+  # and {"op":"test_garbage"} sends random bytes as video frames (tests/call_rtc_video_cases.py); never a decoder
   target_compile_definitions(osyr-call-rtc PRIVATE OSYR_RTC_TEST_HOOKS)
   add_executable(framecrypt-test tests/framecrypt_test.cpp)
   target_include_directories(framecrypt-test PRIVATE ${NLOHMANN_JSON_INCLUDE})

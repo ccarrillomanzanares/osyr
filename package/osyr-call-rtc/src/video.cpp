@@ -4,8 +4,6 @@
 
 #include <openssl/rand.h>
 #include <vpx/vp8cx.h>
-#include <vpx/vp8dx.h>
-#include <vpx/vpx_decoder.h>
 #include <vpx/vpx_encoder.h>
 
 #include <fcntl.h>
@@ -20,8 +18,6 @@ namespace osyr {
 
 static constexpr double RECV_OFF_MS = 3000;     // no opened frame for this long: the other side's track is off
 static constexpr double KEY_ASK_MS = 300;       // at most one key-frame request per track this often
-static constexpr size_t DECODE_QUEUE = 4;       // opened frames waiting for the decoder
-static constexpr int DECODE_FAILS = 5;          // in a row: video_error decoder, the track is given up
 static constexpr int CAM_W = 640, CAM_H = 360;
 
 const char *video_track_name(int t) { return t == VIDEO_CAMERA ? "camera" : "screen"; }
@@ -44,12 +40,37 @@ ViewOut::~ViewOut() {
     if (th_.joinable()) th_.join();
 }
 
-void ViewOut::put(int t, Image &&img) {
+bool ViewOut::put(int t, Bytes &&frame, bool key) {
+    if (t < 1 || t > 2 || frame.empty()) return false;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        if (need_key_[t] && !key) { lost[t]++; return false; }
+        if (q_[t].size() >= VIEW_QUEUE || bytes_[t] + frame.size() > VIEW_QUEUE_BYTES) {
+            // the reader is slow: this track starts again at a key frame (stop records stay: they are tiny)
+            std::deque<Bytes> keep;
+            for (auto &b : q_[t]) { if (b.empty()) keep.push_back(Bytes()); else lost[t]++; }
+            q_[t].swap(keep);
+            bytes_[t] = 0;
+            if (!key) { need_key_[t] = true; lost[t]++; return false; }
+        }
+        need_key_[t] = false;
+        bytes_[t] += frame.size();
+        q_[t].push_back(std::move(frame));
+    }
+    cv_.notify_all();
+    return true;
+}
+
+void ViewOut::stop(int t) {
     if (t < 1 || t > 2) return;
-    { std::lock_guard<std::mutex> l(m_);
-      if (full_[t]) lost++;
-      slot_[t] = std::move(img);
-      full_[t] = true; }
+    {
+        std::lock_guard<std::mutex> l(m_);
+        for (auto &b : q_[t]) if (!b.empty()) lost[t]++;
+        q_[t].clear();
+        bytes_[t] = 0;
+        q_[t].push_back(Bytes());
+        need_key_[t] = true;
+    }
     cv_.notify_all();
 }
 
@@ -57,36 +78,39 @@ void ViewOut::loop() {
     int next = 1;
     bool broken = false;
     while (true) {
-        Image img;
+        Bytes f;
         int t = 0;
         {
             std::unique_lock<std::mutex> l(m_);
-            cv_.wait(l, [&] { return stop_ || full_[1] || full_[2]; });
+            cv_.wait(l, [&] { return stop_ || !q_[1].empty() || !q_[2].empty(); });
             if (stop_) return;
-            t = full_[next] ? next : 3 - next;   // the tracks take turns
+            t = !q_[next].empty() ? next : 3 - next;   // the tracks take turns
             next = 3 - t;
-            img = std::move(slot_[t]);
-            full_[t] = false;
+            f = std::move(q_[t].front());
+            q_[t].pop_front();
+            bytes_[t] -= f.size();
         }
-        if (broken) { lost++; continue; }
-        Bytes out(9 + img.data.size());
-        out[0] = (uint8_t)t;
-        for (int i = 0; i < 4; i++) { out[1 + i] = (uint8_t)(img.w >> (8 * i)); out[5 + i] = (uint8_t)(img.h >> (8 * i)); }
-        std::memcpy(out.data() + 9, img.data.data(), img.data.size());
-        size_t o = 0;
-        // once a picture is begun it is written whole (the reader's framing); only this thread waits for the reader
-        while (o < out.size()) {
+        if (broken) { if (!f.empty()) lost[t]++; continue; }
+        uint8_t head[5] = {(uint8_t)t, (uint8_t)f.size(), (uint8_t)(f.size() >> 8), (uint8_t)(f.size() >> 16),
+                           (uint8_t)(f.size() >> 24)};
+        const uint8_t *parts[2] = {head, f.data()};
+        size_t lens[2] = {sizeof head, f.size()}, done = 0, total = sizeof head + f.size();
+        // once a record is begun it is written whole (the reader's framing); only this thread waits for the reader
+        while (done < total) {
             struct pollfd p = {fd_, POLLOUT, 0};
             int r = poll(&p, 1, 200);
             { std::lock_guard<std::mutex> l(m_); if (stop_) return; }
             if (r <= 0) continue;
             if (p.revents & (POLLERR | POLLHUP | POLLNVAL)) { broken = true; break; }
-            ssize_t w = ::write(fd_, out.data() + o, out.size() - o);
+            int i = done < lens[0] ? 0 : 1;
+            size_t off = i ? done - lens[0] : done;
+            ssize_t w = ::write(fd_, parts[i] + off, lens[i] - off);
             if (w < 0 && (errno == EAGAIN || errno == EINTR)) continue;
             if (w <= 0) { broken = true; break; }
-            o += (size_t)w;
+            done += (size_t)w;
         }
-        if (o == out.size()) written++; else lost++;
+        if (f.empty()) continue;
+        if (done == total) written[t]++; else lost[t]++;
     }
 }
 
@@ -362,6 +386,20 @@ void VideoSend::loop(std::unique_ptr<FrameSource> src) {
         }
         if (!enc.ready(in->w, in->h) && !enc.init(in->w, in->h, fps_, kbps_, t_ == VIDEO_SCREEN)) return fail("encoder");
         if (!enc.encode(*in, force_key_.exchange(false), frames)) return fail("encoder");
+#ifdef OSYR_RTC_TEST_HOOKS
+        if (garbage_ > 0 && !frames.empty()) {   // random bytes for a frame; a third claim a 16383x16383 key frame
+            garbage_--;
+            uint8_t r[2];
+            RAND_bytes(r, 2);
+            Bytes g(16 + (size_t)r[0] * 11);
+            RAND_bytes(g.data(), (int)g.size());
+            if (r[1] % 3 == 0) {
+                const uint8_t hdr[10] = {0x50, 0x42, 0x00, 0x9d, 0x01, 0x2a, 0xff, 0x3f, 0xff, 0x3f};
+                std::memcpy(g.data(), hdr, sizeof hdr);
+            }
+            frames.assign(1, {g, vp8_is_key(g.data(), g.size())});
+        }
+#endif
         for (auto &f : frames) {
             if (!sealer_->seal(f.first.data(), f.first.size(), sealed)) { seal_fail_++; continue; }   // never unsealed
             ctr_ = sealer_->counter();
@@ -391,15 +429,7 @@ json VideoSend::stats() const {
 // ---------- receiving ----------
 
 VideoRecv::VideoRecv(int t, VideoOpener *opener, std::mutex *open_m, ViewOut *view)
-    : t_(t), opener_(opener), open_m_(open_m), view_(view) {
-    th_ = std::thread(&VideoRecv::decode_loop, this);
-}
-
-VideoRecv::~VideoRecv() {
-    { std::lock_guard<std::mutex> l(m_); stop_ = true; }
-    cv_.notify_all();
-    if (th_.joinable()) th_.join();
-}
+    : t_(t), opener_(opener), open_m_(open_m), view_(view) {}
 
 void VideoRecv::set_track(std::shared_ptr<rtc::Track> tr, int pt) {
     std::lock_guard<std::mutex> l(m_);
@@ -409,19 +439,18 @@ void VideoRecv::set_track(std::shared_ptr<rtc::Track> tr, int pt) {
     need_key_ = true;
 }
 
-void VideoRecv::ask_key(double now) {
+void VideoRecv::ask_key(double now, bool now_anyway) {
     std::shared_ptr<rtc::Track> tr;
     {
         std::lock_guard<std::mutex> l(m_);
-        if (now - last_key_ask_ < KEY_ASK_MS) return;
+        if (!now_anyway && now - last_key_ask_ < KEY_ASK_MS) return;
         last_key_ask_ = now;
         tr = track_.lock();
     }
-    if (tr) try { tr->requestKeyframe(); } catch (const std::exception &) {}
+    if (tr) try { tr->requestKeyframe(); key_asks_++; } catch (const std::exception &) {}
 }
 
 void VideoRecv::on_rtp(const uint8_t *b, size_t n) {
-    if (dead_) return;
     double now = now_ms();
     std::vector<Bytes> done;
     bool loss;
@@ -432,6 +461,7 @@ void VideoRecv::on_rtp(const uint8_t *b, size_t n) {
         reasm_.push(r.seq, r.ts, (b[1] & 0x80) != 0, b + r.off, r.end - r.off, now, done);
         loss = reasm_.take_loss();
     }
+    if (loss) need_key_ = true;
     for (auto &sealed : done) {
         rx_frames_++;
         Bytes frame;
@@ -445,108 +475,20 @@ void VideoRecv::on_rtp(const uint8_t *b, size_t n) {
         opened_++;
         last_open_ = now;
         if (!on_.exchange(true)) emit({{"ev", "video"}, {"track", video_track_name(t_)}, {"dir", "recv"}, {"on", true}});
-        {
-            std::lock_guard<std::mutex> l(m_);
-            if (queue_.size() >= DECODE_QUEUE) {   // the decoder cannot keep up: start again at a key frame
-                dropped_ += queue_.size();
-                queue_.clear();
-                need_key_ = true;
-                loss = true;
-            }
-            queue_.push_back(std::move(frame));
-        }
-        cv_.notify_all();
+        // Only the key-frame bit is read here (RFC 6386 9.1): the frame itself is the viewer's to parse.
+        bool key = vp8_is_key(frame.data(), frame.size());
+        if (need_key_ && !key) { dropped_++; loss = true; continue; }   // after a loss: from the next key frame
+        if (key) { need_key_ = false; rx_keys_++; }
+        if (view_ && !view_->put(t_, std::move(frame), key)) loss = true;
     }
-    if (loss) { need_key_ = true; ask_key(now); }
+    if (loss) ask_key(now);
 }
 
 void VideoRecv::tick(double now) {
-    if (on_ && now - last_open_ > RECV_OFF_MS && on_.exchange(false))
+    if (on_ && now - last_open_ > RECV_OFF_MS && on_.exchange(false)) {
         emit({{"ev", "video"}, {"track", video_track_name(t_)}, {"dir", "recv"}, {"on", false}});
-}
-
-void VideoRecv::decode_loop() {
-    vpx_codec_ctx_t dec;
-    bool have = false;
-    int fails = 0;
-    auto init = [&]() {
-        if (have) vpx_codec_destroy(&dec);
-        vpx_codec_dec_cfg_t c = {1, 0, 0};
-        have = vpx_codec_dec_init(&dec, vpx_codec_vp8_dx(), &c, 0) == VPX_CODEC_OK;
-        return have;
-    };
-    while (true) {
-        Bytes f;
-        {
-            std::unique_lock<std::mutex> l(m_);
-            cv_.wait(l, [&] { return stop_ || !queue_.empty(); });
-            if (stop_) break;
-            f = std::move(queue_.front());
-            queue_.pop_front();
-        }
-        if (dead_) continue;
-        bool key = vp8_is_key(f.data(), f.size());
-        if (key) {   // the picture size, before libvpx sees it (RFC 6386 9.1): within the limits, or dropped
-            long w = f.size() >= 10 ? ((f[6] | f[7] << 8) & 0x3fff) : 0, h = f.size() >= 10 ? ((f[8] | f[9] << 8) & 0x3fff) : 0;
-            if (f.size() < 10 || f[3] != 0x9d || f[4] != 0x01 || f[5] != 0x2a || w < 1 || h < 1 ||
-                w > VIDEO_MAX_W || h > VIDEO_MAX_H || w * h > (long)VIDEO_MAX_W * VIDEO_MAX_H) {
-                dropped_++;
-                continue;
-            }
-        }
-        if (need_key_ && !key) { dropped_++; ask_key(now_ms()); continue; }
-        if (!have && !init()) { dropped_++; continue; }
-        if (vpx_codec_decode(&dec, f.data(), (unsigned)f.size(), nullptr, 0) != VPX_CODEC_OK) {
-            dropped_++;
-            need_key_ = true;
-            init();
-            ask_key(now_ms());
-            if (++fails >= DECODE_FAILS) {
-                dead_ = true;
-                emit({{"ev", "video_error"}, {"track", video_track_name(t_)}, {"why", "decoder"}});
-                if (on_.exchange(false)) emit({{"ev", "video"}, {"track", video_track_name(t_)}, {"dir", "recv"}, {"on", false}});
-            }
-            continue;
-        }
-        fails = 0;
-        if (key) { need_key_ = false; rx_keys_++; }
-        vpx_codec_iter_t it = nullptr;
-        vpx_image_t *img;
-        while ((img = vpx_codec_get_frame(&dec, &it))) {
-            if (img->fmt != VPX_IMG_FMT_I420 || img->d_w < 2 || img->d_h < 2 || img->d_w > (unsigned)VIDEO_MAX_W ||
-                img->d_h > (unsigned)VIDEO_MAX_H)
-                continue;
-            decoded_++;
-            int w = (int)img->d_w & ~1, h = (int)img->d_h & ~1;
-            rx_w_ = w;
-            rx_h_ = h;
-            bool test = false;
-#ifdef OSYR_RTC_TEST_HOOKS
-            test = true;
-#endif
-            if (!view_ && !test) continue;
-            Image out;
-            out.w = w;
-            out.h = h;
-            out.data.resize((size_t)w * h * 3 / 2);
-            uint8_t *d = out.data.data();
-            for (int p = 0; p < 3; p++) {
-                int pw = p ? w / 2 : w, ph = p ? h / 2 : h;
-                for (int y = 0; y < ph; y++, d += pw) std::memcpy(d, img->planes[p] + (size_t)y * img->stride[p], (size_t)pw);
-            }
-#ifdef OSYR_RTC_TEST_HOOKS
-            size_t ys = (size_t)w * h, cs = ys / 4;
-            uint64_t sum[3] = {0, 0, 0};
-            for (size_t i = 0; i < ys; i++) sum[0] += out.data[i];
-            for (size_t i = 0; i < cs; i++) { sum[1] += out.data[ys + i]; sum[2] += out.data[ys + cs + i]; }
-            yuv_[0] = (int)(sum[0] / ys);
-            yuv_[1] = (int)(sum[1] / cs);
-            yuv_[2] = (int)(sum[2] / cs);
-#endif
-            if (view_) view_->put(t_, std::move(out));
-        }
+        if (view_) view_->stop(t_);
     }
-    if (have) vpx_codec_destroy(&dec);
 }
 
 json VideoRecv::stats() const {
@@ -555,14 +497,11 @@ json VideoRecv::stats() const {
     VideoDrops d;
     { std::lock_guard<std::mutex> l(*open_m_); d = opener_->dropped[t_]; }
     json j = {{"rx_frames", (uint64_t)rx_frames_}, {"opened", (uint64_t)opened_},
-              {"dropped", (uint64_t)dropped_ + rs.incomplete}, {"decoded", (uint64_t)decoded_},
-              {"rx_keyframes", (uint64_t)rx_keys_}, {"rx_size", {(int)rx_w_, (int)rx_h_}},
-              {"rx_packets", rs.packets}, {"incomplete", rs.incomplete},
+              {"dropped", (uint64_t)dropped_ + rs.incomplete}, {"rx_keyframes", (uint64_t)rx_keys_},
+              {"key_asks", (uint64_t)key_asks_}, {"rx_packets", rs.packets}, {"incomplete", rs.incomplete},
               {"drops", {{"bad", d.bad}, {"replay", d.replay}, {"old", d.old}, {"nokey", d.nokey}}},
               {"receiving", (bool)on_}};
-#ifdef OSYR_RTC_TEST_HOOKS
-    j["rx_yuv"] = {(int)yuv_[0], (int)yuv_[1], (int)yuv_[2]};
-#endif
+    if (view_) { j["to_view"] = (uint64_t)view_->written[t_]; j["view_lost"] = (uint64_t)view_->lost[t_]; }
     return j;
 }
 

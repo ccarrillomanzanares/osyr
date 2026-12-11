@@ -1,12 +1,16 @@
 """The video pipes of a private call on the OSYR desktop (docs/VIDEO-CALLS-PLAN.md 8.2, 8.3).
 
     osyr-call-capture --camera /dev/videoN | --screen output|window:<id>   ->  frames  ->  osyr-call-rtc (fd:N)
-    osyr-call-rtc --view-fd N   ->  decoded pictures  ->  osyr-call-view (the call's video window)
+    osyr-call-rtc --view-fd N   ->  opened VP8 frames, still encoded  ->  osyr-call-view (decodes; the video window)
 
 This process sits between them and holds no picture longer than one frame: it only moves whole frames, so a capture
 that is stopped half way through a frame never leaves the helper's input out of step (the helper keeps its input
-open while a track is off and reads on from a frame boundary). Frames: u32le width, u32le height, I420
-(width*height*3/2); to the viewer the helper adds u8 track first. Sizes are checked (even, at most 1920x1080).
+open while a track is off and reads on from a frame boundary). Capture frames: u32le width, u32le height, I420
+(width*height*3/2); sizes are checked (even, at most 1920x1080). From the helper to the viewer: u8 track (1 camera,
+2 screen), u32le length (at most 4 MiB; 0 = the track stopped), the VP8 frame. The helper holds the call's keys, so
+it never decodes the other side's video: the viewer does, in its sandbox (VIDEO-CALLS-PLAN 8.2). A viewer decodes
+only from a key frame: when one (re)starts, and whenever it says {"ev":"need_key"}, ask_key(track) asks the helper
+to ask the other side for one (at most every KEY_ASK_S per track).
 
 The camera's gate (SECURITY.md 11b): osyr-call-capture --camera waits for "go <nonce>" on its stdin and opens
 nothing before; the nonce is given only once the bar has drawn "● CAM call" (camera.py, the same acknowledgement as a
@@ -19,10 +23,13 @@ import shutil
 import struct
 import subprocess
 import threading
+import time
 
 CAPTURE = "osyr-call-capture"
 VIEWER = "osyr-call-view"
 MAX_W, MAX_H = 1920, 1080
+MAX_VP8 = 4 << 20             # one VP8 frame to the viewer
+KEY_ASK_S = 0.5
 TRACKS = ("camera", "screen")
 CAMERA_DEVICE = None          # (tests; else the first /dev/videoN)
 
@@ -58,6 +65,21 @@ def read_frame(f, with_track=False):
     return t, w, h, head + body
 
 
+def read_vp8(f):
+    """One record from the helper's view fd: (track, header+frame bytes as written), or None at the end or on bad
+    framing (a bad track, a length above 4 MiB: the reader stops, a stream out of step is not guessed at)."""
+    head = _read_exact(f, 5)
+    if head is None:
+        return None
+    t, n = head[0], struct.unpack("<I", head[1:])[0]
+    if t not in (1, 2) or n > MAX_VP8:
+        return None
+    body = _read_exact(f, n) if n else b""
+    if body is None:
+        return None
+    return t, head + body
+
+
 class VideoMedia:
     """The pipes and the two kinds of child processes of one call. Kills only its own children."""
 
@@ -75,6 +97,9 @@ class VideoMedia:
         os.set_inheritable(self.view_w, True)
         self.procs = {}
         self.viewer = None
+        self.ask_key = lambda track: None                      # set by the session: {"op":"keyframe"} to the helper
+        self._receiving = set()                                 # tracks whose frames come (not stopped)
+        self._asked = {}
         self._lock = threading.Lock()
         self.closed = False
         threading.Thread(target=self._view_loop, daemon=True).start()
@@ -203,20 +228,50 @@ class VideoMedia:
     def _view_loop(self):
         f = os.fdopen(self.view_r, "rb", buffering=0)
         while True:
-            fr = read_frame(f, with_track=True)
+            fr = read_vp8(f)
             if fr is None:
                 break
-            t, w, h, data = fr
-            if t not in (1, 2):
-                break
-            v = self._viewer(want=bool(w and h))
+            t, data = fr
+            stopped = len(data) == 5
+            if stopped:
+                self._receiving.discard(t)
+            else:
+                self._receiving.add(t)
+            v = self._viewer(want=not stopped)
             if v is None:
                 continue
             try:
                 self._write_all(v.stdin.fileno(), data)
             except OSError:
-                self.viewer = None      # closed by the person: opened again with the next new picture of a track
+                self.viewer = None      # closed by the person: opened again with the next frame of a track
         self.close_viewer()
+
+    def _key(self, track):
+        """Asks for a key frame of track 1 or 2 (rate-limited: the viewer's own asks come from hostile input)."""
+        name = TRACKS[track - 1] if track in (1, 2) else None
+        if name is None:
+            return
+        now = time.monotonic()
+        if now - self._asked.get(track, -KEY_ASK_S) < KEY_ASK_S:
+            return
+        self._asked[track] = now
+        try:
+            self.ask_key(name)
+        except Exception:  # noqa: BLE001 — a helper that is gone: nothing to ask
+            pass
+
+    def _viewer_out(self, v):
+        """The viewer's stdout: {"ev":"need_key","track":N} lines (bounded; anything else ignored)."""
+        while True:
+            line = v.stdout.readline(256)
+            if not line:
+                return
+            try:
+                j = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(j, dict) and j.get("ev") == "need_key" and j.get("track") in (1, 2):
+                self._key(j["track"])
 
     def _viewer(self, want):
         v = self.viewer
@@ -227,9 +282,13 @@ class VideoMedia:
         try:
             cmd = list(self.viewer_cmd) if isinstance(self.viewer_cmd, (list, tuple)) else [self.viewer_cmd]
             self.viewer = subprocess.Popen(cmd + ["--title", self.title], stdin=subprocess.PIPE,
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True)
         except OSError:
             self.viewer = None
+            return None
+        threading.Thread(target=self._viewer_out, args=(self.viewer,), daemon=True).start()
+        for t in sorted(self._receiving):   # a new viewer decodes only from a key frame
+            self._key(t)
         return self.viewer
 
     def viewer_open(self):

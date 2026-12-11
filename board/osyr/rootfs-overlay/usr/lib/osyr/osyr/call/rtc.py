@@ -125,7 +125,11 @@ def clean_signal(msg):
 
 class RtcHelper:
     """osyr-call-rtc as a child process: JSON lines in and out (protocol at the top of its main.cpp).
-    Kills only its own child. stderr: a file object, a path (opened 0600, appended) or DEVNULL."""
+    Kills only its own child. stderr: a file object, a path (opened 0600, appended) or DEVNULL.
+    Hardening: only the descriptors in pass_fds are inherited (close_fds); the helper itself sets no_new_privs, no
+    core dump and bounded descriptors and address space as its first step, before the keys can reach it (they come on
+    its stdin, from give_keys). (No preexec_fn here: it is not safe in this threaded process.) It never decodes the
+    other side's video: with video, media.VideoMedia hands the opened frames to osyr-call-view, which does."""
 
     def __init__(self, argv=None, binary=HELPER, stderr=subprocess.DEVNULL, pass_fds=()):
         err, opened = stderr, False

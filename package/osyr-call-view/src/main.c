@@ -1,17 +1,29 @@
 /* osyr-call-view — the video window of OSYR's private calls (docs/VIDEO-CALLS-PLAN.md 8.2).
  *
- *   osyr-call-view --title "Call" [--layout side|big]      frames on stdin, from osyr-call-rtc
- *   osyr-call-view --selftest-sandbox                        installs the filter, tries the sockets
+ *   osyr-call-view --title "Call" [--layout side|big]      VP8 frames on stdin, from osyr-call-rtc
+ *   osyr-call-view --stats [N]                              no window: decodes stdin, one JSON line per track every N
+ *                                                           pictures (tests)
+ *   osyr-call-view --selftest-sandbox | --selftest-confine  installs the filter (and the rest), tries what it forbids
  *
- * Stdin, per frame: u8 track (1 camera, 2 screen), u32le width, u32le height, I420 (reader.h); 0 x 0 removes that
- * track's tile. A Wayland window (xdg-shell, app id osyr-call-video: never captured, and the assistant's look
- * refuses while it exists) with the camera tile and the screen tile side by side, or the screen big and the
- * camera small (--layout big; a click switches), scaled to the window and letterboxed, wl_shm ARGB8888.
+ * Stdin, per record: u8 track (1 camera, 2 screen), u32le length (at most 4 MiB), one opened VP8 frame, still
+ * encoded (reader.h); length 0 removes that track's tile. The key-holding helper never decodes the other side's
+ * video: this process does, with libvpx (VP8 only, one thread), and it is the one confined for it. A key frame's
+ * picture size is checked before libvpx sees it, and every decoded picture after (even, at most 1920x1080). A frame
+ * libvpx refuses, a corrupt or out-of-bounds picture: dropped, and that track waits for its next key frame (asked
+ * for with {"ev":"need_key","track":N} on stdout, at most once a second); garbage never ends the viewer. A framing
+ * violation does (a bad track, a length above 4 MiB, a short read at the end): exit 2.
  *
- * It holds no key, has no network (seccomp: socket() only for AF_UNIX, the Wayland socket; an empty network
- * namespace when allowed) and opens no camera. Input it does not like ends it: a bad track, a size above
- * 1920x1080, an odd size or a short read exit 2. It never waits for the compositor: when both buffers are busy
- * the frame is not drawn (the next one is). Exit 0 on stdin EOF or when the window is closed. */
+ * A Wayland window (xdg-shell, app id osyr-call-video: never captured, and the assistant's look refuses while it
+ * exists) with the camera tile and the screen tile side by side, or the screen big and the camera small (--layout
+ * big; a click switches), scaled to the window and letterboxed, wl_shm ARGB8888.
+ *
+ * Confinement (sandbox.c, confine.c), all before the first byte of stdin is read: no network (seccomp: socket() only
+ * for AF_UNIX, the Wayland socket; an empty network namespace when allowed), no_new_privs, no core dump, few
+ * descriptors, a bounded address space, no new process; then, once the Wayland socket is connected, a Landlock
+ * domain with no file system access at all (not $HOME, not /etc, not /dev). A kernel without Landlock: said on
+ * stderr ({"ev":"sandbox","landlock":0}) and it goes on under the rest. It holds no key and opens no camera. It
+ * never waits for the compositor: when both buffers are busy the picture is not drawn (the next one is). Exit 0 on
+ * stdin EOF or when the window is closed. */
 #include <errno.h>
 #include <linux/input-event-codes.h>
 #include <poll.h>
@@ -20,9 +32,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
+#include <vpx/vp8dx.h>
+#include <vpx/vpx_decoder.h>
 #include <wayland-client.h>
 
+#include "confine.h"
 #include "reader.h"
 #include "sandbox.h"
 #include "xdg-shell-client-protocol.h"
@@ -65,6 +81,156 @@ static void ev(const char *s)
 {
 	ssize_t w = write(2, s, strlen(s));
 	(void)w;
+}
+
+/* --- decoding --------------------------------------------------------------------------------------------------- */
+
+static struct dec {
+	vpx_codec_ctx_t c;
+	int have, need_key, asked;
+	unsigned in, decoded, dropped;
+	time_t asked_at;
+} D[3];
+static int stats_mode;
+
+static void dec_reset(struct dec *d)
+{
+	if (d->have)
+		vpx_codec_destroy(&d->c);
+	d->have = 0;
+	d->need_key = 1;
+}
+
+/* the track waits for a key frame: asks for one (through OSYR's Python, which asks the other side), at most once a
+ * second */
+static void want_key(int t)
+{
+	struct dec *d = &D[t];
+	d->need_key = 1;
+	time_t now = time(NULL);
+	if (stats_mode || (d->asked && now - d->asked_at < 1))
+		return;
+	d->asked = 1;
+	d->asked_at = now;
+	printf("{\"ev\":\"need_key\",\"track\":%d}\n", t);
+	fflush(stdout);
+}
+
+/* RFC 6386 9.1: a key frame's start code and picture size, before libvpx allocates anything for it */
+static int key_header_ok(const uint8_t *b, size_t n)
+{
+	if (n < 10 || b[3] != 0x9d || b[4] != 0x01 || b[5] != 0x2a)
+		return 0;
+	unsigned w = (b[6] | b[7] << 8) & 0x3fff, h = (b[8] | b[9] << 8) & 0x3fff;
+	return w >= 2 && h >= 2 && w <= VIEW_MAX_W && h <= VIEW_MAX_H;
+}
+
+/* One frame of track t; a picture that comes out goes to tile (I420, packed). 1 when there is a new picture. */
+static int decode(int t, const uint8_t *b, size_t n, struct tile *tile)
+{
+	struct dec *d = &D[t];
+	d->in++;
+	int key = n > 0 && !(b[0] & 1);
+	if (d->need_key && !key) {
+		d->dropped++;
+		want_key(t);
+		return 0;
+	}
+	if (key && !key_header_ok(b, n)) {
+		d->dropped++;
+		want_key(t);
+		return 0;
+	}
+	if (!d->have) {
+		vpx_codec_dec_cfg_t cfg = {.threads = 1, .w = 0, .h = 0};
+		if (vpx_codec_dec_init(&d->c, vpx_codec_vp8_dx(), &cfg, 0) != VPX_CODEC_OK) {
+			d->dropped++;
+			return 0;
+		}
+		d->have = 1;
+	}
+	if (vpx_codec_decode(&d->c, b, (unsigned)n, NULL, 0) != VPX_CODEC_OK) {
+		d->dropped++;
+		dec_reset(d);
+		want_key(t);
+		return 0;
+	}
+	int corrupt = 0;
+	if (vpx_codec_control(&d->c, VP8D_GET_FRAME_CORRUPTED, &corrupt) == VPX_CODEC_OK && corrupt) {
+		d->dropped++;
+		dec_reset(d);
+		want_key(t);
+		return 0;
+	}
+	if (key) {
+		d->need_key = 0;
+		d->asked = 0;
+	}
+	int got = 0;
+	vpx_codec_iter_t it = NULL;
+	vpx_image_t *img;
+	while ((img = vpx_codec_get_frame(&d->c, &it))) {
+		unsigned w = img->d_w, h = img->d_h;
+		if (img->fmt != VPX_IMG_FMT_I420 || w < 2 || h < 2 || (w & 1) || (h & 1) || w > VIEW_MAX_W ||
+		    h > VIEW_MAX_H) {
+			d->dropped++;
+			dec_reset(d);
+			want_key(t);
+			return 0;
+		}
+		uint8_t *o = tile->buf;
+		for (int p = 0; p < 3; p++) {
+			unsigned pw = p ? w / 2 : w, ph = p ? h / 2 : h;
+			for (unsigned y = 0; y < ph; y++, o += pw)
+				memcpy(o, img->planes[p] + (size_t)y * img->stride[p], pw);
+		}
+		tile->w = (int)w;
+		tile->h = (int)h;
+		tile->on = 1;
+		got = 1;
+	}
+	if (got)
+		d->decoded++;
+	return got;
+}
+
+/* --stats: the means of a tile's planes */
+static void print_stats(int t, const struct tile *tile, int end)
+{
+	double m[3] = {0, 0, 0};
+	if (tile->on) {
+		size_t ys = (size_t)tile->w * tile->h, cs = ys / 4;
+		const uint8_t *b = tile->buf;
+		uint64_t s[3] = {0, 0, 0};
+		for (size_t i = 0; i < ys; i++)
+			s[0] += b[i];
+		for (size_t i = 0; i < cs; i++) {
+			s[1] += b[ys + i];
+			s[2] += b[ys + cs + i];
+		}
+		m[0] = (double)s[0] / ys;
+		m[1] = (double)s[1] / cs;
+		m[2] = (double)s[2] / cs;
+	}
+	printf("{\"track\":%d,\"frames\":%u,\"w\":%d,\"h\":%d,\"yuv\":[%.0f,%.0f,%.0f],\"dropped\":%u,\"in\":%u%s}\n", t,
+	       D[t].decoded, tile->on ? tile->w : 0, tile->on ? tile->h : 0, m[0], m[1], m[2], D[t].dropped, D[t].in,
+	       end ? ",\"end\":true" : "");
+	fflush(stdout);
+}
+
+/* One record from the reader: decode it, or remove the tile (length 0). */
+static void take(int t, const uint8_t *b, size_t n)
+{
+	struct tile *tile = &V.tile[t];
+	if (!n) {
+		dec_reset(&D[t]);
+		D[t].asked = 0;
+		tile->on = 0;
+		V.dirty = 1;
+		return;
+	}
+	if (decode(t, b, n, tile))
+		V.dirty = 1;
 }
 
 /* --- drawing ---------------------------------------------------------------------------------------------------- */
@@ -285,19 +451,87 @@ static const struct wl_registry_listener reg_l = {.global = reg_global, .global_
 
 /* --- main ------------------------------------------------------------------------------------------------------- */
 
+/* Landlock (confine.c); without it in the kernel the viewer goes on under the rest, and says so. 0 = failed. */
+static int landlock_on(void)
+{
+	int ll = confine_landlock();
+	char line[64];
+	snprintf(line, sizeof line, "{\"ev\":\"sandbox\",\"landlock\":%d}\n", ll);
+	ev(line);
+	if (ll < 0) {
+		ev("{\"ev\":\"error\",\"why\":\"landlock\"}\n");
+		return 0;
+	}
+	return 1;
+}
+
+/* --stats: stdin decoded, no window; a line per track every `every` pictures, at a stop and at the end */
+static int stats_loop(struct reader *rd, uint8_t *chunk, unsigned every)
+{
+	if (!landlock_on())
+		return EXIT_SANDBOX;
+	int seen[3] = {0, 0, 0};
+	for (;;) {
+		ssize_t n = read(0, chunk, CHUNK);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			for (int t = 1; t <= 2; t++)
+				if (seen[t])
+					print_stats(t, &V.tile[t], 1);
+			if (reader_eof(rd) < 0) {
+				ev("{\"ev\":\"error\",\"why\":\"short read\"}\n");
+				return EXIT_INPUT;
+			}
+			return EXIT_OK;
+		}
+		size_t off = 0;
+		while (off < (size_t)n) {
+			size_t used;
+			int r = reader_feed(rd, chunk + off, (size_t)n - off, &used);
+			off += used;
+			if (r == READER_ERROR) {
+				fprintf(stderr, "{\"ev\":\"error\",\"why\":\"%s\"}\n", rd->error);
+				return EXIT_INPUT;
+			}
+			if (r != READER_FRAME)
+				continue;
+			int t = rd->track;
+			seen[t] = 1;
+			unsigned before = D[t].decoded;
+			take(t, rd->buf, rd->len);
+			if (!rd->len)
+				print_stats(t, &V.tile[t], 0);
+			else if (D[t].decoded != before && (D[t].decoded == 1 || D[t].decoded % every == 0))
+				print_stats(t, &V.tile[t], 0);
+		}
+	}
+}
+
 static int usage(void)
 {
-	fprintf(stderr, "usage: osyr-call-view --title TITLE [--layout side|big] | --selftest-sandbox\n");
+	fprintf(stderr, "usage: osyr-call-view --title TITLE [--layout side|big] | --stats [N] | --selftest-sandbox |"
+			" --selftest-confine\n");
 	return EXIT_USAGE;
 }
 
 int main(int argc, char **argv)
 {
 	const char *title = NULL;
+	unsigned every = 15;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--selftest-sandbox"))
 			return sandbox_selftest();
-		if (!strcmp(argv[i], "--title") && i + 1 < argc)
+		if (!strcmp(argv[i], "--selftest-confine"))
+			return confine_selftest();
+		if (!strcmp(argv[i], "--stats")) {
+			stats_mode = 1;
+			if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') {
+				every = (unsigned)atoi(argv[++i]);
+				if (every < 1 || every > 100000)
+					return usage();
+			}
+		} else if (!strcmp(argv[i], "--title") && i + 1 < argc)
 			title = argv[++i];
 		else if (!strcmp(argv[i], "--layout") && i + 1 < argc) {
 			const char *l = argv[++i];
@@ -308,9 +542,11 @@ int main(int argc, char **argv)
 		} else
 			return usage();
 	}
-	if (!title)
+	if (!title && !stats_mode)
 		return usage();
 	signal(SIGPIPE, SIG_IGN);
+	for (int t = 1; t <= 2; t++)
+		D[t].need_key = 1;
 
 	/* the sandbox before anything is read */
 	sandbox_netns();
@@ -318,14 +554,18 @@ int main(int argc, char **argv)
 		ev("{\"ev\":\"error\",\"why\":\"sandbox\"}\n");
 		return EXIT_SANDBOX;
 	}
+	confine_limits();
 
-	uint8_t *rbuf = malloc((size_t)VIEW_MAX_W * VIEW_MAX_H * 3 / 2), *chunk = malloc(CHUNK);
+	uint8_t *rbuf = malloc(VIEW_MAX_FRAME), *chunk = malloc(CHUNK);
 	for (int t = 1; t <= 2; t++)
 		V.tile[t].buf = malloc((size_t)VIEW_MAX_W * VIEW_MAX_H * 3 / 2);
 	if (!rbuf || !chunk || !V.tile[1].buf || !V.tile[2].buf)
 		return EXIT_WAYLAND;
 	struct reader rd;
 	reader_init(&rd, rbuf);
+
+	if (stats_mode)
+		return stats_loop(&rd, chunk, every);
 
 	V.d = wl_display_connect(NULL);
 	if (!V.d) {
@@ -346,6 +586,9 @@ int main(int argc, char **argv)
 	xdg_toplevel_set_app_id(V.top, "osyr-call-video");
 	xdg_toplevel_set_title(V.top, title);
 	wl_surface_commit(V.surf);
+	/* connected: from here on nothing more is opened by path */
+	if (!landlock_on())
+		return EXIT_SANDBOX;
 
 	int rc = EXIT_OK, stdin_open = 1, want_out = 0;
 	int fd = wl_display_get_fd(V.d);
@@ -396,15 +639,8 @@ int main(int argc, char **argv)
 					rc = EXIT_INPUT;
 					goto out;
 				}
-				if (r == READER_FRAME) {
-					struct tile *t = &V.tile[rd.track];
-					t->on = rd.w != 0;
-					t->w = (int)rd.w;
-					t->h = (int)rd.h;
-					if (t->on)
-						memcpy(t->buf, rd.buf, (size_t)rd.w * rd.h * 3 / 2);
-					V.dirty = 1;
-				}
+				if (r == READER_FRAME)
+					take(rd.track, rd.buf, rd.len);
 			}
 		}
 		if (draw() < 0) {

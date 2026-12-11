@@ -3,7 +3,7 @@
 //
 // What travels is a SEALED frame (videocrypt.hpp: synthetic prefix || header || ciphertext): the sender seals the
 // whole encoded frame first, then cuts the sealed bytes into packets; the receiver puts them back together and only
-// then opens the frame (only an opened, authenticated frame reaches the decoder). The synthetic prefix is the
+// then opens the frame (only an opened, authenticated frame goes on, to the viewer's decoder). The synthetic prefix is the
 // start of the first packet's payload, where a browser's depacketizer looks for the key-frame bit.
 //
 // Payload descriptor, always 4 bytes: X=1, N=0, S on the first packet of a frame, PID 0; I=1; a 15-bit PictureID

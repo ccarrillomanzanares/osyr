@@ -173,17 +173,14 @@ static void t_names(void)
 	      "other app ids");
 }
 
-static uint8_t *frame(uint8_t track, uint32_t w, uint32_t h, size_t *len, uint8_t fill)
+static uint8_t *frame(uint8_t track, uint32_t body, size_t *len, uint8_t fill)
 {
-	size_t body = (size_t)w * h * 3 / 2;
-	uint8_t *p = malloc(9 + body);
+	uint8_t *p = malloc(5 + body);
 	p[0] = track;
-	for (int i = 0; i < 4; i++) {
-		p[1 + i] = (uint8_t)(w >> (8 * i));
-		p[5 + i] = (uint8_t)(h >> (8 * i));
-	}
-	memset(p + 9, fill, body);
-	*len = 9 + body;
+	for (int i = 0; i < 4; i++)
+		p[1 + i] = (uint8_t)(body >> (8 * i));
+	memset(p + 5, fill, body);
+	*len = 5 + body;
 	return p;
 }
 
@@ -204,52 +201,55 @@ static int feed_all(struct reader *r, const uint8_t *d, size_t n, size_t step, i
 
 static void t_reader(void)
 {
-	uint8_t *buf = malloc((size_t)VIEW_MAX_W * VIEW_MAX_H * 3 / 2);
+	uint8_t *buf = malloc(VIEW_MAX_FRAME);
 	struct reader r;
-	size_t la, lb, lc;
-	uint8_t *a = frame(1, 640, 360, &la, 7), *b = frame(2, 1920, 1080, &lb, 9), *c = frame(1, 0, 0, &lc, 0);
-	size_t n = la + lb + lc;
+	size_t la, lb, lc, ld;
+	uint8_t *a = frame(1, 3000, &la, 7), *b = frame(2, VIEW_MAX_FRAME, &lb, 9), *c = frame(1, 0, &lc, 0),
+		*d = frame(2, 1, &ld, 5);
+	size_t n = la + lb + lc + ld;
 	uint8_t *all = malloc(n);
 	memcpy(all, a, la);
 	memcpy(all + la, b, lb);
-	memcpy(all + la + lb, c, lc);
-	size_t steps[] = {1, 7, 9, 4096, n};
+	memcpy(all + la + lb, d, ld);
+	memcpy(all + la + lb + ld, c, lc);
+	size_t steps[] = {1, 4, 5, 6, 4096, n};
 	for (size_t i = 0; i < sizeof steps / sizeof steps[0]; i++) {
 		int frames = 0;
 		reader_init(&r, buf);
 		int rc = feed_all(&r, all, n, steps[i], &frames);
-		CHECK(rc == 0 && frames == 3 && reader_eof(&r) == 0 && r.track == 1 && r.w == 0,
-		      "reader: three frames in chunks of %zu, ending on the stop of track 1", steps[i]);
+		CHECK(rc == 0 && frames == 4 && reader_eof(&r) == 0 && r.track == 1 && r.len == 0,
+		      "reader: four records (one of 4 MiB) in chunks of %zu, ending on the stop of track 1", steps[i]);
 	}
 	reader_init(&r, buf);
 	int frames = 0;
 	feed_all(&r, a, la - 1, 4096, &frames);
 	CHECK(frames == 0 && reader_eof(&r) == -1, "reader: a short frame is a short read at EOF");
 	reader_init(&r, buf);
-	feed_all(&r, a, 5, 4096, &frames);
+	feed_all(&r, a, 3, 4096, &frames);
 	CHECK(reader_eof(&r) == -1, "reader: a short header is a short read at EOF");
+	reader_init(&r, buf);
+	frames = 0;
+	feed_all(&r, a, la, 4096, &frames);
+	CHECK(frames == 1 && r.len == 3000 && r.buf[0] == 7 && r.buf[2999] == 7, "reader: the frame's bytes as sent");
 
-	struct { uint8_t t; uint32_t w, h; const char *why; } bad[] = {
-		{0, 640, 360, "track 0"}, {3, 640, 360, "track 3"}, {255, 2, 2, "track 255"},
-		{1, 1922, 1080, "width above 1920"}, {1, 1920, 1082, "height above 1080"},
-		{2, 0xffffffffu, 0xffffffffu, "huge"}, {1, 641, 360, "odd width"}, {1, 640, 361, "odd height"},
-		{1, 0, 360, "zero width only"}, {1, 640, 0, "zero height only"}, {1, 1, 1, "1x1"},
-		{1, 0x80000000u, 2, "width with the top bit"},
+	struct { uint8_t t; uint32_t len; const char *why; } bad[] = {
+		{0, 10, "track 0"}, {3, 10, "track 3"}, {255, 0, "track 255"}, {0, 0, "track 0, length 0"},
+		{1, VIEW_MAX_FRAME + 1, "4 MiB + 1"}, {2, 0xffffffffu, "length 2^32-1"}, {1, 0x80000000u, "the top bit"},
+		{2, 5u << 20, "5 MiB"}, {1, 0x00400001u, "just above 4 MiB"}, {128, 4, "track 128"},
+		{1, 0x01000000u, "16 MiB"}, {2, 0x7fffffffu, "2^31-1"},
 	};
 	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
-		uint8_t h[9] = {bad[i].t};
-		for (int k = 0; k < 4; k++) {
-			h[1 + k] = (uint8_t)(bad[i].w >> (8 * k));
-			h[5 + k] = (uint8_t)(bad[i].h >> (8 * k));
-		}
+		uint8_t h[5] = {bad[i].t};
+		for (int k = 0; k < 4; k++)
+			h[1 + k] = (uint8_t)(bad[i].len >> (8 * k));
 		reader_init(&r, buf);
 		size_t used;
-		int rc = reader_feed(&r, h, 9, &used);
+		int rc = reader_feed(&r, h, 5, &used);
 		CHECK(rc == READER_ERROR && r.error, "reader refuses %s (%s)", bad[i].why, r.error ? r.error : "-");
 		rc = reader_feed(&r, a, la, &used);
 		CHECK(rc == READER_ERROR && used == 0, "reader stays refused after an error (%s)", bad[i].why);
 	}
-	free(a); free(b); free(c); free(all); free(buf);
+	free(a); free(b); free(c); free(d); free(all); free(buf);
 }
 
 int main(void)

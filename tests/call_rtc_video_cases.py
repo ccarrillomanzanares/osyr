@@ -7,17 +7,22 @@
      extensions): with video, VP8 sendrecv and our own feedback only; WITHOUT video (today's behaviour), the video
      m-lines answered inactive, VP8 only, no extension, no SSRC of the offer echoed
   3. helper <-> helper, both with video (keys and signalling passed directly between the two, no call server):
-     A sends a red test camera, B a blue camera and a green screen; each side decodes the other's colours (BT.601),
-     frames opened, none dropped beyond a few at the start, sealed sizes on the buckets; the decoded pictures come
-     out of --view-fd whole; a camera turned off stops its frames and the other side says so
+     A sends a red test camera, B a blue camera and a green screen; the opened VP8 frames come out of --view-fd whole,
+     starting at a key frame, and the REAL viewer (osyr-call-view --stats, which decodes them in its sandbox: the
+     helper never does) shows each side the other's colours (BT.601) and sizes; frames opened, none dropped beyond a
+     few at the start, sealed sizes on the buckets; {"op":"keyframe"} makes the other side send a key frame; a camera
+     turned off stops its frames, the other side says so and its view gets a stop record; garbage VP8 inside validly
+     sealed frames (test_garbage) only passes through: the helper and the voice go on, the viewer drops it and
+     decodes again from the next key frame
   4. reconnect (test_block, as tests/call_reconnect_cases.py): video comes back on the new leg with a key frame, the
-     frame counters go on (no counter used twice: no replay, ctr only grows)
+     frame counters go on (no counter used twice: no replay, ctr only grows), the viewer's colours are right
   5. one side without video: voice only, works; the other's camera sends nothing
   6. sources: raw I420 frames from an inherited fd (yellow), and bad sources (unknown, a frame size not allowed)
      give video_error source while the voice goes on
 
 Helper from scripts/call-rtc-hostbuild.sh (a test build: OSYR_RTC_TEST_HOOKS gives test:RRGGBB, test_block and
-rx_yuv). Kills only its own children.
+test_garbage; OSYR_RTC_BUILD), viewer from scripts/call-view-hostbuild.sh (OSYR_VIEW_BUILD; tests/view_tools.py).
+Kills only its own children.
     python3 tests/call_rtc_video_cases.py        exit 0 = all passed
 """
 import json
@@ -34,6 +39,8 @@ BUILD = os.environ.get("OSYR_RTC_BUILD", os.path.join(ROOT, "build/host/rtc-buil
 HELPER = os.path.join(BUILD, "osyr-call-rtc")
 sys.path.insert(0, os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/lib/osyr"))
 from osyr.call import videocrypto as vc  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import view_tools as vt  # noqa: E402
 
 fails = 0
 
@@ -59,13 +66,57 @@ def near(got, rgb, tol=12):
 class Helper:
     """One osyr-call-rtc; its events collected with their time."""
 
-    def __init__(self, name, tmp, tone, extra=(), pass_fds=()):
+    def __init__(self, name, tmp, tone, extra=(), pass_fds=(), view=False):
         self.name = name
+        self.recs, self.stops, self.bad, self.first_key = {1: 0, 2: 0}, {1: 0, 2: 0}, [], {}
+        self.viewer = None
+        extra, pass_fds = list(extra), tuple(pass_fds)
+        if view:   # --view-fd: the records counted here, and decoded by the real viewer
+            vr, vw = os.pipe()
+            extra += ["--view-fd", str(vw)]
+            pass_fds += (vw,)
+            self.viewer = vt.ViewStats(every=5)
         self.p = subprocess.Popen([HELPER, "--audio", "file", "--tone", str(tone), "--out", os.path.join(tmp, name + ".s16")]
-                                  + list(extra), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  + extra, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   text=True, pass_fds=pass_fds)
+        if view:
+            os.close(vw)
+            threading.Thread(target=self._view, args=(vr,), daemon=True).start()
         self.ev, self.peer, self.lock = [], None, threading.Lock()
         threading.Thread(target=self._read, daemon=True).start()
+
+    def _view(self, fd):
+        with os.fdopen(fd, "rb", buffering=0) as f:
+            while True:
+                head = f.read(5)
+                if not head:
+                    break
+                if len(head) < 5:
+                    head += f.read(5 - len(head))
+                t, n = head[0], struct.unpack("<I", head[1:5])[0]
+                if t not in (1, 2) or n > vt.MAX_FRAME:
+                    self.bad.append((t, n))
+                    break
+                body = b""
+                while len(body) < n:
+                    c = f.read(n - len(body))
+                    if not c:
+                        break
+                    body += c
+                if len(body) < n:
+                    self.bad.append(("short", t, n))
+                    break
+                if n:
+                    self.first_key.setdefault(t, not body[0] & 1)
+                    self.recs[t] += 1
+                else:
+                    self.stops[t] += 1
+                self.viewer.write(head + body)
+        self.viewer.close()
+
+    def pic(self, track):
+        """The viewer's last line for a track: {track, frames (decoded), w, h, yuv, dropped, in}."""
+        return self.viewer.last(track) if self.viewer else {}
 
     def _read(self):
         for line in self.p.stdout:
@@ -119,10 +170,10 @@ def wait(cond, timeout):
     return False
 
 
-def pair(tmp, video_a=True, video_b=True, rejoin=False, extra_a=(), fds_a=()):
+def pair(tmp, video_a=True, video_b=True, rejoin=False, extra_a=(), fds_a=(), view=False):
     keys = [os.urandom(32).hex(), os.urandom(12).hex(), os.urandom(32).hex(), os.urandom(12).hex()]
-    A = Helper("a", tmp, 440, extra_a, fds_a)
-    B = Helper("b", tmp, 660)
+    A = Helper("a", tmp, 440, extra_a, fds_a, view=view)
+    B = Helper("b", tmp, 660, view=view)
     A.peer, B.peer = B, A
     A.send({"op": "keys", "send": {"key": keys[0], "salt": keys[1]}, "recv": {"key": keys[2], "salt": keys[3]}})
     B.send({"op": "keys", "send": {"key": keys[2], "salt": keys[3]}, "recv": {"key": keys[0], "salt": keys[1]}})
@@ -239,6 +290,9 @@ def main():
     if not os.path.exists(HELPER):
         print("no helper at", HELPER, "(run scripts/call-rtc-hostbuild.sh)")
         return 1
+    if vt.viewer_cmd() is None:
+        print("no viewer build at", vt.VIEW, "(run scripts/call-view-hostbuild.sh): it decodes the video here")
+        return 1
     print("1. unit tests")
     for exe, args in (("videocrypt-test", [os.path.join(ROOT, "tests/video_vectors.json")]), ("vp8-test", [])):
         r = subprocess.run([os.path.join(BUILD, exe)] + args, capture_output=True, text=True, timeout=300)
@@ -249,73 +303,84 @@ def main():
     RED, BLUE, GREEN, YELLOW = 0xff0000, 0x0000ff, 0x00ff00, 0xffff00
 
     print("3. helper <-> helper with video")
-    rfd, wfd = os.pipe()
-    frames, bad = {1: 0, 2: 0}, []
-
-    def view_reader():
-        with os.fdopen(rfd, "rb") as f:
-            while True:
-                h = f.read(9)
-                if len(h) < 9:
-                    return
-                t, w, hh = h[0], *struct.unpack("<II", h[1:])
-                if t not in (1, 2) or w > 1920 or hh > 1080:
-                    bad.append((t, w, hh))
-                    return
-                body = f.read(w * hh * 3 // 2)
-                if len(body) < w * hh * 3 // 2:
-                    return
-                frames[t] += 1
-                if (t, w, hh) not in ((1, 640, 360), (2, 1280, 720)):
-                    bad.append((t, w, hh))
-    threading.Thread(target=view_reader, daemon=True).start()
-    A, B = pair(tmp, extra_a=["--view-fd", str(wfd)], fds_a=(wfd,))
-    os.close(wfd)
+    A, B = pair(tmp, view=True)
     try:
         ok(wait(lambda: A.has(ev="guard") and B.has(ev="guard"), 30), "both guards passed")
         A.send({"op": "video", "track": "camera", "on": True, "source": "test:ff0000"})
         B.send({"op": "video", "track": "camera", "on": True, "source": "test:0000ff"})
         B.send({"op": "video", "track": "screen", "on": True, "source": "test:00ff00"})
+        st = dict(x.split(":", 1) for x in open(f"/proc/{A.p.pid}/status"))
+        lim = {x[:26].strip(): x[26:].split() for x in open(f"/proc/{A.p.pid}/limits").read().splitlines()[1:]}
+        ok(st["NoNewPrivs"].strip() == "1" and lim["Max core file size"][:2] == ["0", "0"]
+           and int(lim["Max open files"][1]) <= 512 and lim["Max address space"][1] != "unlimited",
+           f"the helper hardens itself: no_new_privs, no core, NOFILE {lim['Max open files'][1]}, AS {lim['Max address space'][1]}")
         ok(wait(lambda: A.has(ev="video", track="camera", dir="recv", on=True) and A.has(ev="video", track="screen", dir="recv", on=True)
                 and B.has(ev="video", track="camera", dir="recv", on=True), 15), "each side says the other's tracks are on")
         ok(A.has(ev="video", track="camera", dir="send", on=True) and B.has(ev="video", track="screen", dir="send", on=True),
            "and its own are sent")
         time.sleep(6)
         ac, as_, bc = A.video("camera"), A.video("screen"), B.video("camera")
-        print(f"  a camera rx {ac.get('rx_yuv')} (blue {[round(x) for x in yuv(BLUE)]}), a screen rx {as_.get('rx_yuv')} "
-              f"(green {[round(x) for x in yuv(GREEN)]}), b camera rx {bc.get('rx_yuv')} (red {[round(x) for x in yuv(RED)]})")
-        ok(near(ac.get("rx_yuv"), BLUE) and near(as_.get("rx_yuv"), GREEN) and near(bc.get("rx_yuv"), RED),
-           "each side decodes the other's colours")
+        pa1, pa2, pb1 = A.pic(1), A.pic(2), B.pic(1)
+        print(f"  a's viewer: camera {pa1}, screen {pa2}\n  b's viewer: camera {pb1}")
+        ok(near(pa1.get("yuv"), BLUE) and near(pa2.get("yuv"), GREEN) and near(pb1.get("yuv"), RED),
+           "each side's viewer decodes the other's colours")
+        ok((pa1.get("w"), pa1.get("h")) == (640, 360) and (pa2.get("w"), pa2.get("h")) == (1280, 720),
+           "picture sizes: camera 640x360, screen 1280x720")
+        ok(all(p.get("dropped") == 0 for p in (pa1, pa2, pb1)), "the viewers dropped nothing (the view starts at a key frame)")
         print(f"  a camera {ac}\n  a screen {as_}\n  b camera {bc}")
         bv = B.video("camera")
         ok(bc.get("opened", 0) >= 60 and ac.get("opened", 0) >= 60 and as_.get("opened", 0) >= 20,
            "frames opened: camera 15/s, screen 5/s")
         ok(all(x.get("dropped", 99) <= 3 for x in (ac, as_, bc)), "none dropped beyond a few at the start")
-        ok(ac.get("rx_size") == [640, 360] and as_.get("rx_size") == [1280, 720], "picture sizes: camera 640x360, screen 1280x720")
+        ok("decoded" not in ac and "rx_yuv" not in ac and "rx_size" not in ac, "the helper decodes nothing (no such stats)")
         ok(all(check_buckets(x) for x in (A.video("camera"), bv, B.video("screen"))),
            "every sealed size is a bucket + tag (sizes_min/max)")
         ok(bv.get("keyframes", 0) >= 1 and ac.get("rx_keyframes", 0) >= 1, "key frames sent and received")
-        ok(frames[1] >= 30 and frames[2] >= 10 and not bad, f"--view-fd: whole pictures of both tracks ({frames}, bad {bad})")
+        ok(A.recs[1] >= 30 and A.recs[2] >= 10 and not A.bad and A.first_key == {1: True, 2: True},
+           f"--view-fd: whole VP8 frames of both tracks, each track starting at a key frame ({A.recs}, bad {A.bad})")
+        ok(ac.get("to_view", 0) >= A.recs[1] - 20 and ac.get("view_lost") == 0, f"to_view and view_lost counted ({ac.get('to_view')}, {ac.get('view_lost')})")
         st = A.stats()
         ok(st.get("rtp_ext") == 0 and st.get("dropped") == 0 and st.get("opened", 0) > 200, "the voice goes on, no extension")
+        # {"op":"keyframe"}: b asks a for a key frame of its camera now
+        k0, q0 = A.video("camera").get("keyframes", 0), B.video("camera").get("key_asks", 0)
+        time.sleep(1.2)
+        B.send({"op": "keyframe", "track": "camera"})
+        ok(wait(lambda: A.video("camera").get("keyframes", 0) > k0 and B.video("camera").get("key_asks", 0) > q0, 5),
+           "keyframe op: b asks (PLI) and a sends a key frame at once")
+        # garbage VP8 inside validly sealed frames: passes through the helper, the viewer drops it
+        o0, d0, v0 = B.video("camera").get("opened", 0), B.pic(1).get("dropped", 0), B.stats().get("opened", 0)
+        A.send({"op": "test_garbage", "track": "camera", "n": 40})
+        time.sleep(4)
+        bvc = B.video("camera")
+        ok(B.p.poll() is None and bvc.get("opened", 0) >= o0 + 40 and (bvc.get("drops") or {}).get("bad") == 0,
+           f"40 garbage frames sealed by a: b opens them and goes on ({bvc.get('opened')} opened)")
+        sb = B.stats()
+        ok(sb.get("opened", 0) > v0 + 150 and sb.get("dropped") == 0, "b's voice goes on through it")
+        ok(B.viewer.p.poll() is None, "b's viewer does not stop on it")
+        B.send({"op": "keyframe", "track": "camera"})
+        f0 = B.pic(1).get("frames", 0)
+        ok(wait(lambda: B.pic(1).get("frames", 0) > f0 + 10 and near(B.pic(1).get("yuv"), RED), 8)
+           and B.pic(1).get("dropped", 0) > d0, f"it dropped the garbage, and after the next key frame decodes red again ({B.pic(1)})")
         n0 = B.video("camera").get("opened", 0)
         A.send({"op": "video", "track": "camera", "on": False})
         ok(wait(lambda: A.has(ev="video", track="camera", dir="send", on=False), 5), "a: camera send off")
         ok(wait(lambda: B.has(ev="video", track="camera", dir="recv", on=False), 6), "b says a's camera is off (3 s without frames)")
+        ok(wait(lambda: B.stops[1] >= 1, 2) and wait(lambda: B.pic(1).get("w") == 0, 2),
+           f"and its view gets a stop record: the tile goes ({B.stops}, {B.pic(1)})")
         n1 = B.video("camera").get("opened", 0)
         time.sleep(2)
         ok(B.video("camera").get("opened", 0) == n1 and n1 > n0, "no camera frame after off")
         A.send({"op": "video", "track": "camera", "on": True, "source": "test:ff0000"})
         ok(wait(lambda: B.count(ev="video", track="camera", dir="recv", on=True) == 2, 8), "on again: b sees it again")
-        ok(wait(lambda: near(B.video("camera").get("rx_yuv"), RED) and B.video("camera").get("opened", 0) > n1 + 15, 8),
-           "and decodes red again")
+        ok(wait(lambda: near(B.pic(1).get("yuv"), RED) and B.video("camera").get("opened", 0) > n1 + 15, 8),
+           "and its viewer decodes red again")
     finally:
         A.stop()
         B.stop()
     ok(A.ev[-1][1].get("ev") == "ended" and A.p.returncode == 0 and B.p.returncode == 0, "both end normally")
 
     print("4. reconnect")
-    A, B = pair(tmp, rejoin=True)
+    A, B = pair(tmp, rejoin=True, view=True)
     try:
         ok(wait(lambda: A.has(ev="guard") and B.has(ev="guard"), 30), "both guards passed")
         A.send({"op": "video", "track": "camera", "on": True, "source": "test:ff0000"})
@@ -339,7 +404,8 @@ def main():
            and aa.get("sent", 0) > before_a.get("sent", 0), "the frame counters went on (never restarted under the same key)")
         ok(all((x.get("drops") or {}).get(k, 1) == 0 for x in (aa, bb) for k in ("replay", "bad", "old")),
            "nothing refused as replayed or bad: no counter used twice")
-        ok(near(aa.get("rx_yuv"), BLUE) and near(bb.get("rx_yuv"), RED), "the colours are right after the reconnect")
+        ok(wait(lambda: near(A.pic(1).get("yuv"), BLUE) and near(B.pic(1).get("yuv"), RED), 5)
+           and A.pic(1).get("frames", 0) > 40, f"the viewers' colours are right after the reconnect ({A.pic(1)}, {B.pic(1)})")
         ok(A.stats().get("dropped") == 0 and A.stats().get("opened", 0) > 300, "the voice came back too")
     finally:
         A.stop()
@@ -366,7 +432,7 @@ def main():
 
     print("6. sources")
     src_r, src_w = os.pipe()
-    A, B = pair(tmp, fds_a=(src_r,))
+    A, B = pair(tmp, fds_a=(src_r,), view=True)
     os.close(src_r)
     stop = threading.Event()
 
@@ -383,8 +449,8 @@ def main():
         ok(wait(lambda: A.has(ev="guard") and B.has(ev="guard"), 30), "both guards passed")
         threading.Thread(target=writer, daemon=True).start()
         A.send({"op": "video", "track": "camera", "on": True, "source": f"fd:{src_r}"})
-        ok(wait(lambda: near(B.video("camera").get("rx_yuv"), YELLOW) and B.video("camera").get("opened", 0) > 20, 15),
-           f"raw I420 320x180 from an fd: b decodes yellow at 640x360 ({B.video('camera').get('rx_yuv')}, {B.video('camera').get('rx_size')})")
+        ok(wait(lambda: near(B.pic(1).get("yuv"), YELLOW) and B.pic(1).get("w") == 640 and B.video("camera").get("opened", 0) > 20, 15),
+           f"raw I420 320x180 from an fd: b's viewer decodes yellow at 640x360 ({B.pic(1)})")
         A.send({"op": "video", "track": "screen", "on": True, "source": "nothing:1"})
         A.send({"op": "video", "track": "screen", "on": True, "source": "fd:1"})
         ok(wait(lambda: A.count(ev="video_error", track="screen", why="source") >= 2, 5), "an unknown source and fd 1: video_error source")

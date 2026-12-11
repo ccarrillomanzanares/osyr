@@ -2,8 +2,8 @@
 (docs/VIDEO-CALLS-PLAN.md 8.2, 7.2), on this machine:
 
   1. units under -fsanitize=address,undefined (host gcc): YUYV, XRGB and YCbCr to I420, cropping, scaling, the
-     shrink factor, the test pattern, infrared and private names, the viewer's frame reader; a fuzz of that reader
-     (random, truncated, huge and odd headers, random chunking)
+     shrink factor, the test pattern, infrared and private names, the viewer's record reader; a fuzz of that reader
+     (random, truncated and huge headers, random chunking)
   2. the seccomp filters: --selftest-sandbox of both (socket(AF_INET/AF_INET6/AF_PACKET/AF_NETLINK) -> EACCES,
      AF_UNIX allowed, io_uring refused); the filter active in a running capture (/proc: Seccomp 2, NoNewPrivs 1);
      the same sandbox.c in both packages
@@ -15,8 +15,9 @@
      window and whole-screen capture not black and of the right colours (ext-image-copy-capture, and
      wlr-screencopy with --screencopy); a whole-screen share turns black while an osyr-secret window is mapped
      ({"ev":"private_window"} on and off); a window share of a private window is refused (exit 3), also when the
-     shared window turns private; the viewer draws both tiles (checked with grim), removes a stopped one, makes
-     whole-screen shares black (its app id is private), and exits 2 on bad input.
+     shared window turns private; the viewer decodes VP8 and draws both tiles (checked with grim; streams from the
+     host's ffmpeg), removes a stopped one, makes whole-screen shares black (its app id is private), runs under
+     Landlock, and exits 2 on bad framing. (Its decoding of hostile frames: tests/call_view_fuzz_cases.py.)
 
 Built by scripts/call-view-hostbuild.sh (cross, Buildroot's toolchain, read-only) into build/view; the binaries run
 through the target tree's own loader. Never opens a real camera. Kills only its own children.
@@ -32,6 +33,9 @@ import sys
 import tempfile
 import threading
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import view_tools as vt  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BR = os.environ.get("OSYR_BR_OUTPUT", os.path.expanduser("~/osyr/build/output"))
@@ -576,41 +580,51 @@ def _sway_body(env, cl):
     stop(red)
     time.sleep(0.3)
 
-    # the viewer: both tiles drawn, a stopped one removed, its own window private, bad input refused
+    # the viewer: VP8 decoded, both tiles drawn, a stopped one removed, its own window private, bad framing refused
     A, B = (0x33, 0x66, 0xcc), (0xee, 0x88, 0x22)
+    fa = vt.vp8_frames(0x3366cc, 640, 360, n=15, key_every=15)
+    fb = vt.vp8_frames(0xee8822, 1280, 720, n=5, fps=5, key_every=5)
+    if not fa or not fb:
+        ok(False, "ffmpeg with libvpx made the viewer's VP8 test streams")
+        return
     v = Proc([VIEW, "--title", "Test call"], env=env, frames=False)
-    fa, fb = i420_flat(640, 360, A), i420_flat(1280, 720, B)
-    for _ in range(3):
-        v.send(b"\x01" + struct.pack("<II", 640, 360) + fa)
-        v.send(b"\x02" + struct.pack("<II", 1280, 720) + fb)
-        time.sleep(0.2)
-    time.sleep(0.6)
+    for i in range(15):
+        v.send(vt.record(1, fa[i][1]))
+        if i < 5:
+            v.send(vt.record(2, fb[i][1]))
+        time.sleep(0.05)
+    time.sleep(0.8)
     st = proc_status(v.p.pid)
-    ok(v.p.poll() is None and st.get("Seccomp") == "2", "the viewer runs, under its filter")
+    ok(v.p.poll() is None and st.get("Seccomp") == "2" and st.get("NoNewPrivs") == "1",
+       "the viewer runs, under its filter")
+    sb = v.ev("sandbox")
+    ok(bool(sb) and sb[0].get("landlock", 0) >= 1, f"and under Landlock, once connected ({sb})")
     ppm = grim_ppm(env, os.path.join(TMP, "shot1.ppm"))
     if ppm is None:
         ok(False, "grim (the target's) took a picture of the screen")
     else:
-        na, nb = count_near(ppm, A), count_near(ppm, B)
-        ok(na > 1000 and nb > 1000, f"the viewer draws the camera tile and the screen tile ({na}, {nb} samples)")
+        na, nb = count_near(ppm, A, 20), count_near(ppm, B, 20)
+        ok(na > 1000 and nb > 1000, f"the viewer decodes and draws the camera tile and the screen tile ({na}, {nb} samples)")
     _, ws = list_windows(env)
     ok(not any(w.get("app_id") == "osyr-call-video" for w in ws), "the video window is never offered for sharing")
     p, rc = capture_for(env, "output", 1.0)
     ok(p.ev_time("private_window", on=True) and all(f[3][3] for f in p.frames if f[3]),
        "while the video window is open a whole-screen share is black (its app id is private)")
-    v.send(b"\x02" + struct.pack("<II", 0, 0))
+    v.send(vt.record(2, b""))
     time.sleep(0.6)
     ppm = grim_ppm(env, os.path.join(TMP, "shot2.ppm"))
     if ppm:
-        na, nb = count_near(ppm, A), count_near(ppm, B)
-        ok(na > 1000 and nb == 0, f"a 0x0 frame removes the screen tile ({na}, {nb})")
-    v.send(b"\x01" + struct.pack("<II", 1922, 360))
+        na, nb = count_near(ppm, A, 20), count_near(ppm, B, 20)
+        ok(na > 1000 and nb == 0, f"a stop record removes the screen tile ({na}, {nb})")
+    v.send(vt.record(1, os.urandom(3000)) + vt.record(1, b"\x50\x42\x00\x9d\x01\x2a\xff\x3f\xff\x3f" + bytes(100)))
+    time.sleep(0.5)
+    ok(v.p.poll() is None, "garbage frames are dropped, the window stays")
+    v.send(b"\x01" + struct.pack("<I", (4 << 20) + 1))
     rc = v.wait(3)
     v.finish()
-    ok(rc == 2, f"a frame wider than 1920: the viewer exits 2 ({rc})")
-    for label, data in (("a short frame", b"\x01" + struct.pack("<II", 640, 360) + fa[:1000]),
-                        ("an odd size", b"\x01" + struct.pack("<II", 641, 360)),
-                        ("track 3", b"\x03" + struct.pack("<II", 2, 2) + b"\0" * 6),
+    ok(rc == 2, f"a record longer than 4 MiB: the viewer exits 2 ({rc})")
+    for label, data in (("a short frame", vt.record(1, fa[0][1])[:-5]),
+                        ("track 3", vt.record(3, b"abc")),
                         ("a short header", b"\x01\x02")):
         v = Proc([VIEW, "--title", "Test call"], env=env, frames=False)
         time.sleep(0.3)
@@ -618,7 +632,7 @@ def _sway_body(env, cl):
         rc = v.finish(3)
         ok(rc == 2, f"{label}: exit 2 ({rc})")
     v = Proc([VIEW, "--title", "Test call"], env=env, frames=False)
-    v.send(b"\x01" + struct.pack("<II", 640, 360) + fa)
+    v.send(vt.record(1, fa[0][1]))
     rc = v.finish(3)
     ok(rc == 0, f"stdin closed after whole frames: exit 0 ({rc})")
 
