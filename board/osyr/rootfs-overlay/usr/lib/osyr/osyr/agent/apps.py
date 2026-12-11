@@ -13,7 +13,30 @@ import unicodedata
 from .. import appcall, falkencli
 
 # A web address as people write it: with its scheme, or starting with www. (bench.site, 127.0.0.1:8080/x too)
-WEB_ADDRESS = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"']+")
+WEB_ADDRESS = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"'\u201c\u201d\u00ab\u00bb]+")
+# Text in quotes is what the person wants written or kept ('save "see www.x.org" in my notes'), not read
+QUOTED = re.compile("\"[^\"]*\"|\u201c[^\u201d]*\u201d|\u00ab[^\u00bb]*\u00bb|(?<!\\w)'[^']*'(?!\\w)")
+# A request to open, visit, read or ask about a page, in the seven languages (accents taken away first)
+READ_PAGE = re.compile(
+    r"\b(?:open|go|visit|read|check|look|see|show|browse|load|what|whats|tell|summari[sz]e|"
+    r"abre|abrir|ve|ir|vete|visita|visitar|lee|leer|leeme|mira|mirar|revisa|comprueba|ensename|muestra|dime|que|"
+    r"cual|resume|resumeme|"
+    r"ouvre|ouvrir|va|aller|visite|lis|lire|regarde|montre|dis|quoi|qu|resume|"
+    r"obre|obrir|ves|vagi|llegeix|llegir|mira|mostra|digues|"
+    r"offne|offnen|geh|besuche|lies|lesen|schau|zeig|was|sag|"
+    r"apri|aprire|vai|visita|leggi|leggere|mostra|dimmi|cosa|che|"
+    r"abra|abrir|vai|visite|ler|olha|mostra|diz|diga)\b")
+
+
+def asks_for_page(text):
+    """Does the request ask to open, visit or read the web address in it (or is the address all it says)? An
+    address inside quotes, or one only handed to another application to keep, does not count."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", str(text).lower()) if unicodedata.category(c) != "Mn")
+    plain = QUOTED.sub(" ", plain)
+    if not WEB_ADDRESS.search(plain):
+        return False
+    rest = WEB_ADDRESS.sub(" ", plain)
+    return not re.search(r"\w", rest) or bool(READ_PAGE.search(rest))
 
 # Each capability is a tool of its own ('notes_show'): a small model chooses a tool by its name far
 # better than a command inside the long description of the osyr tool (measured with the 4B on
@@ -261,9 +284,9 @@ class Applications:
         a page to read, not Weather's (11 Dec 2026: the 4B, given Weather's tools for the address's path, called
         weather_now with the address as the place and never opened the page)."""
         found = set()
-        text, n = WEB_ADDRESS.subn(" ", str(text))
-        if n and "browser" in self.groups:
+        if "browser" in self.groups and asks_for_page(text):
             found.add("browser")
+        text = WEB_ADDRESS.sub(" ", str(text))
         text = "".join(c for c in unicodedata.normalize("NFD", str(text).lower()) if unicodedata.category(c) != "Mn")
         for trap in getattr(names, "traps", ()):
             text = trap.sub(" ", text)
