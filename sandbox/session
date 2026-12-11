@@ -121,6 +121,10 @@ python3 "$HERE/seccomp.py" > "$filter"
 exec 5<"$filter"
 rm -f "$filter"
 
+# WebKit puts its web process in a bubblewrap of its own, and --disable-userns forbids that here: the browser's
+# engine (cog) died at its first page in every benchmark run until 11 Dec 2026 ("readPIDFromPeer: Unexpected short
+# read"), so no browser family could pass. Inside the session WebKit's own wall is left out: this container (no
+# network, no new namespaces, the system-call filter) is the wall. On a real machine it stays on.
 set -- bwrap \
     --unshare-all --unshare-user --disable-userns --uid 1000 --gid 1000 --hostname osyr \
     --die-with-parent --clearenv --seccomp 5 \
@@ -156,6 +160,7 @@ set -- bwrap \
     ${CODE:+--ro-bind "$CODE/usr/share/osyr/changes.md" /usr/share/osyr/changes.md} \
     $( [ -n "$CODE" ] && [ -d "$CODE/usr/lib/falken" ] && printf '%s' "--ro-bind $CODE/usr/lib/falken /run/osyr/falken --setenv OSYR_FALKEN /run/osyr/falken" ) \
     --setenv FALKEN_VIEW_CMD "python3 -m falken.view {app} --headless" \
+    --setenv WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS 1 \
     $( [ -S "$DIR/model.sock" ] && printf '%s' "--bind $DIR/model.sock /run/osyr/model.sock" ) \
     $( [ -S "$DIR/llama.sock" ] && printf '%s' "--bind $DIR/llama.sock /run/osyr/llama.sock" ) \
     --args 6 \
