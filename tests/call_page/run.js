@@ -142,7 +142,8 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     const sealed = blobs.filter((b) => b[0] === 2);
     ok(hsMsgs.map((m) => m.t).sort().join() === 'commit,confirm,confirm,hello,reveal', 'in the clear only the handshake: ' + hsMsgs.map((m) => m.t).join(','));
     const capsClear = hsMsgs.filter((m) => 'caps' in m).map((m) => m.caps);
-    ok(capsClear.length === 2 && capsClear.every((c) => c === 'codec=opus'), 'capabilities in the clear name the codec only: ' + capsClear.join(' | '));
+    // (and whether the side can do video, since 11 Dec 2026: an older peer must get no video m-line; nothing else)
+    ok(capsClear.length === 2 && capsClear.every((c) => c === 'codec=opus' || c === 'codec=opus;video=vp8'), 'capabilities in the clear name the codec and video only: ' + capsClear.join(' | '));
     ok(mine.some((x) => x.req.op === 'room.create' && /^[0-9a-f]+\.[0-9a-f]{32}\.[0-9a-f]{32}$/.test(x.req.challenge || '')), 'proof of work answers a server challenge');
     ok(sealed.length >= 3 && blobs.length === hsMsgs.length + sealed.length, `${sealed.length} sealed signalling messages, nothing else`);
     // base64 fields of the handshake are left out: random text matched "sdp" now and then (a flaky check)

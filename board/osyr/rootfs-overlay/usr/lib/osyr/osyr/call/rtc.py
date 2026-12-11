@@ -62,6 +62,7 @@ from osyr.call import callcrypto as cc
 HELPER = "/usr/bin/osyr-call-rtc"
 ICE_DEFAULT = ["stun:stun.cloudflare.com:3478"]
 CAPS = "codec=opus"                 # the codec only: nothing in the clear tells OSYR from a browser
+CAPS_VIDEO = "codec=opus;video=vp8"  # (and video: the page says the same; a side without it gets no video m-line)
 TTL = 3600
 USER_AGENT = "osyr-call/1"          # Cloudflare refuses urllib's own (error 1010), as for osyr-sync
 GUARD_S = 5                         # Python's own check, after the helper's (3 s)
@@ -228,7 +229,8 @@ class Peer:
         self.no_turn = no_turn      # D10 relay-only is a later step; this switch is for tests and for settings
         self.link = cc.derive_link(secret)
         self.room = self.link["room"].hex()
-        self.hs = cc.Caller(secret, CAPS) if side == "a" else cc.Guest(secret, CAPS)
+        caps = CAPS_VIDEO if video else CAPS
+        self.hs = cc.Caller(secret, caps) if side == "a" else cc.Guest(secret, caps)
         self.cap, self.seq, self.after = cap, 0, 0
         self.made = cap is not None
         self.sealed_ready = False
@@ -475,6 +477,9 @@ class Peer:
 
     def _keyed(self):
         self.sealed_ready = True
+        theirs = self.hs.caps_b if self.side == "a" else self.hs.caps_a
+        if "video=vp8" not in str(theirs).split(";"):
+            self.want_video = False     # the other side cannot: a voice call exactly as before (no m-line, no v:1)
         self.on_event("code", list(self.hs.sas_indexes))
         if self.identity:
             ct, self._id_out = cc.xwing_encaps(self.identity["peer"], os.urandom(64))

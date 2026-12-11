@@ -253,6 +253,7 @@ async function onBlob(b) {
 
 async function onHandshakeDone() {
   sealedReady = true;
+  if (C.parseCaps(side === 'a' ? hs.capsB : hs.capsA).video !== 'vp8') vOk = false;   // the other side cannot: voice only
   codeVals = hs.sasIndexes;
   renderCode(); show('call'); $('view-code').hidden = false;
   callStatusKey = 'connecting'; renderStatus();
@@ -629,7 +630,9 @@ async function start() {
     vOk = V.capable();
     worker = new Worker('transform-worker.js', { type: 'module' });
     worker.onmessage = (e) => { if (e.data && e.data.op === 'stats') { wstats = e.data.stats; renderFrames(); checkGuard(); } };
-    const caps = C.encodeCaps({ codec: 'opus' });   // nothing in the clear about the browser or its API
+    // the codec, and whether this side can do video: a side that did not say so gets no video m-line at all (an older
+    // page, OSYR or app answers a voice call exactly as before). Nothing about the browser or its API.
+    const caps = C.encodeCaps(vOk ? { codec: 'opus', video: 'vp8' } : { codec: 'opus' });
     hs = side === 'a' ? await C.Caller.create(secret, caps) : await C.Guest.create(secret, caps);
     if (side === 'a') {
       const r = await api('room.create', Object.assign({ room: roomHex, join_hash: hex(link.joinHash), ttl: personal ? PERSONAL_TTL : TTL }, await pow(roomHex)));

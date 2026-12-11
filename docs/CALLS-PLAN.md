@@ -604,9 +604,11 @@ permanent case; the mesh through a coturn that restarts). Not tested yet: an OSY
 
 The full design is [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md); what it changes here:
 
-- The first sealed `sdp` of a side that can do video carries `"v":1`. Video goes only when both said it; otherwise the
-  call is the same voice call as before (an old page or an old OSYR answering a newer offer just leaves the video
-  m-lines unused).
+- A side that can do video says so in its handshake capabilities (`caps` "codec=opus;video=vp8", in `hello` and
+  `reveal`, so before the offer; the server sees that word and nothing more), and its first sealed `sdp` carries
+  `"v":1`. The offerer adds the video m-lines **only when the other side's caps said video**: an older page, OSYR or
+  app gets exactly the voice-only offer it knew (fix of 11 Dec 2026: the Android app's audio page took a video m-line
+  for a second voice channel and hung up; tests/call_page/compat.js checks old <-> new both ways).
 - The offerer adds two VP8 video transceivers (camera, screen) at the start, so turning a camera on is
   `replaceTrack` and never a new offer/answer; their header extensions are removed except transport-cc.
 - A new sealed signal `{"t":"video","cam":bool,"share":bool}` says what each side shows (for the notices).
@@ -728,7 +730,7 @@ now (`tests/call_server_cases.py`, `tests/callcrypto_cases.py` + `callcrypto_tes
    since 127; tested: a changed `callcrypto.js`, `sha2.js` or `call.js` stops the page), plus hashes for `i18n.json`
    and `call.css`; the CSP allows only that inline map by its SHA-256. Workers are not covered (section 2).
 9. **History leak** documented (section 2).
-10. **Capabilities in the clear** carry the codec only (`codec=opus`), not the transform API (which told the
+10. **Capabilities in the clear** carry the codec only (`codec=opus`; since 11 Dec 2026 also `video=vp8` from a side that can do video, 5.9, so that an older side never gets a video m-line), not the transform API (which told the
     browser family).
 
 ### 7.4 The desktop media helper `osyr-call-rtc` (10 Dec 2026, branch `calls-rtc`)
