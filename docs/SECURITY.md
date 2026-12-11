@@ -695,12 +695,15 @@ account. What protects what:
 - **The check code read aloud** on the person's own loudspeaker (OSYR's voice; `osyr call say-code off`). The emoji
   are no secret: a middle-man already sees both codes; what matters is that the two people compare them.
 - **Group calls** (GROUP-CALLS-PLAN.md, G5 on branch `g5`, up to 4): `osyr call group <contacts>` rings after one
-  question with every name (CONFIRM_REQUIRED); each ring carries a one-use ticket whose hash the host registered, and
-  the rung guest proves it inside its sealed pair before the host lets it in. The host's admit, deny, remove, lock and
-  unlock each take the person's yes (a token bound to the operation, the number and that call, or the person's key in
-  the call window). The assistant sees counts only: never the link, a ticket, the code, or the names people give
-  (their own words, shown in the window marked as such). `join` reads the link from the clipboard and refuses one
-  passed in the chat. Always through the relay (`TransportPolicy::Relay`, no STUN server asked); a removed or leaving
+  question with every name (CONFIRM_REQUIRED); each ring carries a one-use ticket: the server sees and checks only a
+  value derived from it, and the rung guest proves another derived value, whose hash only the host keeps, inside its
+  sealed pair before the host lets it in (the server cannot). A slot the server adds without the host's yes gets no
+  connection, no page messages handled and never counts as a member. The host's admit, deny, remove, lock and unlock
+  each take a fresh yes of the person (a token with a nonce, bound to the operation, the person and that call; the
+  question names the person in their own words and only the person sees it), or the person's key in the call window.
+  The assistant sees counts only: never the link, a ticket, the code, or the names people give. `join` asks its own
+  question (the link comes from the clipboard), refuses a link passed in the chat or a copy the assistant made (the
+  chat's clipboard tool marks its copies; the shell guard refuses `wl-copy`), and starts with the microphone off. Always through the relay (`TransportPolicy::Relay`, no STUN server asked); a removed or leaving
   member's key is never used again: nothing is sent until the new key, and 10 s without it ends the call.
 - **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
   pinned by hash in this repository and served with a strict content security policy, and the check code still

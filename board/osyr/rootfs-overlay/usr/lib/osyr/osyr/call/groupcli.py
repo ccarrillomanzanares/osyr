@@ -25,6 +25,7 @@ from ..result import Result, fail
 from . import contacts as ct
 from . import group as grp
 from . import groupcrypto as gc
+from . import grouppeer as gp
 from . import private as pv
 from . import privatecli as pc
 from . import store
@@ -175,8 +176,7 @@ def ring(args, words, lookup=None, server=None, start=None, window=None):
         except pv.ServerError:
             r = {}
         if r.get("r") == "ok":
-            import hashlib
-            tickets[hashlib.sha256(bytes.fromhex(t)).hexdigest()] = p["name"]
+            tickets[gp.ticket_hashes(t)[1]] = p["name"]     # (the end-to-end proof's hash: the host's alone)
             rung.append(p["name"])
         else:
             failed.append(p["name"])
@@ -233,7 +233,10 @@ def _paste():
     return p.stdout.decode(errors="replace") if p.returncode == 0 else ""
 
 
-def join(args, words, start=None, paste=None, window=None):
+def join(args, words, start=None, paste=None, window=None, agent_copied=None):
+    """Joins the group link the person copied. Its own question says the link comes from the clipboard (review G5.4);
+    a copy the assistant made (the chat's clipboard tool) is refused, so the assistant cannot steer the person into a
+    call; the call starts muted until the person unmutes in the call window."""
     b = _busy()
     if b:
         return b
@@ -243,20 +246,33 @@ def join(args, words, start=None, paste=None, window=None):
         return fail("CALL_GROUP_LINK_HERE", "Never pass the link: tell the user to copy the group link and ask again "
                     "(osyr call group join takes it from the clipboard).", text="Copy the group link, then join.")
     text = typed or (paste or _paste)()
+    if not typed:
+        from .. import clipboard
+        if (agent_copied or clipboard.copied_by_agent)(text):
+            _trace("join", "AGENT_COPY")
+            return fail("CALL_GROUP_LINK_FROM_ASSISTANT", "The clipboard holds a copy you made: only a link the user "
+                        "copied themselves can be joined. Tell the user to copy the link they were sent.",
+                        text="The clipboard holds the assistant's copy, not yours: copy the group link yourself.")
     try:
         s = gc.parse_group_link(text.strip().split()[0] if text.strip() else "")
     except ValueError:
         return fail("CALL_GROUP_NO_LINK", "Tell the user to copy the whole group call link (it has #g1.) and ask again.",
                     text="The clipboard has no group call link.")
+    q = grp.words("q_join")
+    tok = store.token("send", "group", "join:" + gc.group_link_string(s))
+    asked = _confirm(args, q, tok, {"via": "clipboard" if not typed else "typed"})
+    if asked:
+        return asked
     nh = _no_helper(start)
     if nh:
         return nh
     srv = pv.Server()
-    (start or grp.start_session)({"host": False, "secret": s, "name": grp.own_name(), "server": srv.url})
+    (start or grp.start_session)({"host": False, "secret": s, "name": grp.own_name(), "server": srv.url, "muted": True})
     _trace("start", "OK", "join")
     window()
-    return Result(True, "OK", {"state": "knocking"}, "Hang up: osyr call hangup",
-                  text="Knocking on the group call: the host lets you in. The group code appears in the call window.")
+    return Result(True, "OK", {"state": "knocking", "muted": True}, "Hang up: osyr call hangup",
+                  text="Knocking on the group call: the host lets you in. The microphone is off until you press m in "
+                       "the call window. The group code appears there.")
 
 
 HOST_TEXT = {"admit": "Let in.", "deny": "Refused.", "remove": "Removed from the call: they no longer hear it.",
@@ -268,6 +284,9 @@ HOST_FAIL = {"CALL_GROUP_NOT_HOST": "Only the host can do that.", "CALL_GROUP_NO
 
 
 def host_op(args, op, rest):
+    """The host's admit, deny, remove, lock and unlock. The question names the person (their own words, shown to the
+    person only: the chat asks it itself and never hands it to the assistant) and its token is bound to that person
+    (knock id or slot), to this call and to this one question (a fresh nonce: review G5.3 and G5.7)."""
     pid = _group_pid()
     if not pid:
         return fail("CALL_NO_CALL", None, text="There is no group call now.")
@@ -282,15 +301,35 @@ def host_op(args, op, rest):
     g = st.get("group") or {}
     if not g.get("i_host"):
         return fail("CALL_GROUP_NOT_HOST", "Only the host decides who comes in. Tell the user.", text=HOST_FAIL["CALL_GROUP_NOT_HOST"])
-    q = grp.words("q_" + op, n=n) if n != "" else grp.words("q_" + op)
-    tok = grp.op_token(op, n, pid)
-    asked = _confirm(args, q, tok, {"op": op, "n": n} if n != "" else {"op": op})
-    if asked:
-        return asked
-    res = pv.request(op, **({"n": n} if n != "" else {}), token=tok) or {"ok": False, "code": "CALL_NO_CALL"}
+    given = getattr(args, "confirm", None)
+    if op in ("admit", "deny"):
+        targets = [(k["knock"], grp.who_waits(k)) for k in g.get("lobby") or []]
+        key, missing = "knock", "CALL_GROUP_NOBODY_WAITING"
+    elif op == "remove":
+        # (numbered as in the call window, where you are a number too and cannot be removed)
+        targets = [(m["slot"], grp._who(m)) if not m.get("you") else (None, "") for m in g.get("members") or []]
+        key, missing = "slot", "CALL_GROUP_NO_SUCH_MEMBER"
+    else:
+        targets, key, missing = [("", "")], None, None
+    # the person's yes, given in the first round: whichever person it names, wherever they are in the list now
+    hit = next((a for a, _ in targets if a is not None and given and grp.token_ok(op, a, pid, given)), None) \
+        if given else None
+    tok = given if hit is not None else None
+    if tok is None:
+        idx = (n - 1) if n != "" else 0
+        if not 0 <= idx < len(targets) or targets[idx][0] is None:
+            return fail(missing, None, text=HOST_FAIL[missing])
+        hit, who = targets[idx]
+        tok = grp.op_token(op, hit, pid)
+        q = grp.words("q_" + op, who=who) if key else grp.words("q_" + op)
+        here = None if args.json else pc._ask_here(q)
+        if here is None:
+            return Result(False, "CONFIRM_REQUIRED", {"op": op, "n": n} if n != "" else {"op": op}, q, confirm=tok, text=q)
+        if not here:
+            return fail("USER_DECLINED", None, {"op": op}, text="Not done.")
+    res = pv.request(op, **({key: hit} if key else {}), token=tok) or {"ok": False, "code": "CALL_NO_CALL"}
     if not res.get("ok"):
         code = res.get("code") or "CALL_NO_CALL"
         return fail(code, None, res.get("data"), text=HOST_FAIL.get(code, "There is no group call now."))
     _trace(op, "OK")
     return Result(True, "OK", {"done": op}, text=HOST_TEXT[op])
-

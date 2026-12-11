@@ -694,13 +694,14 @@ the people in the call can open it. Some can be on OSYR, others in a browser (th
   call and shows its link only to you (terminal, a window with its QR code that screen pictures refuse, the
   clipboard). It works for several people until the call ends. Each one who opens it gives a name and waits; you
   decide.
-- **Joining a link someone sent you**: copy it, then ask "entra en la llamada de grupo" or run `osyr call group join`.
-  It reads the link from the clipboard, never from the chat.
+- **Joining a link someone sent you**: copy it yourself, then ask "entra en la llamada de grupo" or run
+  `osyr call group join`. It reads the link from the clipboard (never from the chat, and never a copy the assistant
+  made), asks you first, and you join with the microphone off: `m` + Enter in the call window to talk.
 - **You are the host when you started it**: you decide who comes in. The call window lists the people waiting, by
   number, with the name each one gave (their own words, not checked): `a` + Enter lets the first one in, `d` refuses
   them, `r 2` removes number 2 from the call, `l` locks the call (nobody else can knock) or unlocks it. You can also
   ask the assistant ("deja entrar a la persona que espera", `osyr call group admit`, `deny`, `remove 2`, `lock`,
-  `unlock`); it asks you first every time. The assistant never sees the names, the link or the code: only how many
+  `unlock`); it asks you first every time, naming the person (the assistant does not see that question). The assistant never sees the names, the link or the code: only how many
   are in the call and how many wait. If the call server ever adds someone you did not let in, they hear nothing and
   the window warns you.
 - **The group code**: when everyone holds the keys, every screen shows the same 4 pictures. One person reads them

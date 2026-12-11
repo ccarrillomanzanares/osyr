@@ -319,11 +319,17 @@ async function scenarioC(web, base) {
   const ticket = await H.wait('ticket', 10000);
   ok(/^[0-9a-f]{64}$/.test(ticket), 'the host registers a ticket (its hash only goes to the server)');
   const reg = web.log.api.find((x) => x.req && x.req.op === 'group.invite' && x.req.room === room);
-  ok(reg && reg.req.invite_hash === crypto.createHash('sha256').update(Buffer.from(ticket, 'hex')).digest('hex'), 'group.invite carries sha256(ticket), not the ticket');
+  // (review of G5) the ticket never leaves as itself: the server holds sha256 of HKDF(t, server label) and sees that
+  // value in the knock; the end-to-end proof is HKDF(t, e2e label), which the server never sees
+  const tSrv = hkdf(Buffer.from(ticket, 'hex'), 'osyr-group ticket server v1', 32);
+  const tE2e = hkdf(Buffer.from(ticket, 'hex'), 'osyr-group ticket e2e v1', 32);
+  ok(reg && reg.req.invite_hash === crypto.createHash('sha256').update(tSrv).digest('hex'), 'group.invite carries sha256 of the ticket\'s server value, not the ticket');
   const G = osyr(web, s, { tone: 800, name: 'Yorvel', ticket });
   await G.wait('joined', 30000);
   const kn = web.log.api.find((x) => x.req && x.req.op === 'group.knock' && x.req.room === room && x.req.ticket);
   ok(kn && kn.res.state === 'admitted', 'the rung OSYR knocks with its ticket and is admitted at once (no lobby)');
+  ok(kn && kn.req.ticket === tSrv.toString('hex') && kn.req.ticket !== ticket, 'the knock carries the server value, never the ticket');
+  ok(!JSON.stringify(web.log.api).includes(tE2e.toString('hex')) && !JSON.stringify(web.log.api).includes(ticket), 'the server never sees the ticket nor its end-to-end proof');
   ok(!H.ev.some((e) => e.ev === 'lobby' && e.data.length > 0), 'the host never saw it in the lobby');
   const [c] = await until(async () => { const a = H.last('code'), b = G.last('code'); return a && b && a.epoch === b.epoch && emoji(a.code) === emoji(b.code) && [emoji(a.code)]; }, 60000, 'code');
   ok(true, 'the same code on both OSYR (' + c + ')');

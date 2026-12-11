@@ -368,27 +368,36 @@ page with its own tone).
 ### 7.5 OSYR in a group call (G5, built)
 
 **Helper** (`osyr-call-rtc` 0.2.0, `src/groupcall.cpp`): a first line `{"op":"group","slot":S}` selects group mode.
-Ops: `sender_key {slot, epoch, key, salt}` (hex; this member's own key also arms the sealer), `hold` (stop sending until
-the next own key), `forget {slot}`, `peer {id, role, ice, relay}` (one PeerConnection per member, always
+Ops: `sender_key {slot, epoch, key, salt}` (hex; this member's own key also arms the sealer), `hold {above: E}` (stop
+sending until an own key of an epoch above E; a late own key of E or older is ignored), `stats` (one now), `forget {slot}`, `peer {id, role, ice, relay}` (one PeerConnection per member, always
 `TransportPolicy::Relay`), `signal`, `close {id}`, `mute`, `stop`. Events: `signal`, `state {id, s}`, `guard`,
 `stats` (every second: per connection sent / seen / opened / dropped / wrong-slot / RTP extensions seen / played),
 `error {why}`, `ended`. One Opus encoder (24 kbit/s CBR, FEC, no DTX); each 20 ms frame is padded to 64 and sealed once
-(`GroupSealer`, 80 bytes) and the same bytes go to every connection; a frame that would not fit is dropped and
+(`GroupSealer`, 80 bytes) and the same bytes go to every connection; the microphone stays silent until a frame
+from another member has OPENED (frames that only drop prove nothing); a frame that would not fit is dropped and
 counted. `GroupOpener` keyed by KID; a frame is played only if its KID's slot is the member of that connection. One
 playout buffer per connection, summed, soft knee (tanh) above 0.75. No audio-level `extmap` is offered or accepted.
 Per-connection guard: 8 s after a keyed connection with no frames both ways = `no_frames`.
 
 **Python** (`osyr/call/grouppeer.py`): `GroupPeer` speaks §7.4 byte for byte (knock blob, kinds 0x01/0x02/0x03,
 padding, `page.name/sdp/ice`), as host or guest, with the host-admitted-set rule, hold from a roster drop until the new
-key (10 s → `not_secure`) and the display code. One addition the page ignores: a rung guest sends the host
-`{"t":"page.ticket","k":ticket}` sealed in its pair; the host admits that slot if the hash is one it registered.
+key (10 s → `not_secure`) and the display code. Of a slot the host did not admit, only `page.ticket` is taken (the
+rest waits); no connection is opened to it and it is not a member. One addition the page ignores: a ring's ticket `t`
+never leaves as itself: the knock carries `HKDF(t, "osyr-group ticket server v1")` (the host registered its SHA-256
+with `group.invite`), and the rung guest sends the host `{"t":"page.ticket","k":HKDF(t, "osyr-group ticket e2e v1")}`
+sealed in its pair; the host, the only one holding that value's hash, admits the slot. The server, which saw the knock,
+cannot make the proof (review of G5).
 `osyr/call/group.py`: `GroupSession` (the detached process, state file with counts for the assistant and names only
 for the window, notices, the code spoken at each new epoch when say-code is on, traces `call group` with codes
 `GROUP_ENDED`, `REMOVED`, `NOT_SECURE`, `FULL`, `LOCKED`, `DENIED`, `NO_RELAY`, ...), the words in 7 languages, the
 window. `osyr/call/groupcli.py`: `osyr call group <contacts...> | link | join | admit [N] | deny [N] | remove N |
-lock | unlock | status | leave`. Host decisions take a token bound to the operation, the number and the call's
-process (CONFIRM_REQUIRED through the chat, or the person's key in the call window). The link goes to the person only
-(as `mylink`); `join` reads the clipboard and refuses a link passed in the chat. A ring blob for a group is
+lock | unlock | status | leave`. Each host decision takes a yes of its own: a token with a fresh nonce bound to the
+operation, the person (knock id or slot, never a position in a list that may move) and the call's process; the
+question names the person in their own words, shown to the person only (the chat asks it itself); the call window's
+keys make their own. The link goes to the person only (as `mylink`); `join` reads the clipboard and asks its own
+question saying so, refuses a link passed in the chat or a copy the assistant made (the chat's clipboard tool marks
+its copies, `osyr/clipboard.py`; the shell guard refuses `wl-copy`), and starts muted until the person unmutes in
+the window. A ring blob for a group is
 `{g: "g1.<s>", ticket, n, t, card}`; the listener notifies "Private group call from X (N invited)" and answering starts a
 guest `GroupSession` with the ticket. Up to 4 members (3 rung).
 

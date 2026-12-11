@@ -9,8 +9,10 @@
 //   {"op":"sender_key","slot":S,"epoch":E,"key":hex32,"salt":hex12}
 //                       S = this member: the key now sent with (one sealer, every connection); the previous epoch's
 //                       receive keys die KEEP_OLD_MS later, and a hold ends. Another S: that member's key of E.
-//   {"op":"hold"}       a member left or was removed: send NOTHING until this member's next sender_key (the old key
-//                       never seals again); frames dropped meanwhile are counted in "held"
+//   {"op":"hold","above":E}  a member left or was removed: send NOTHING until this member's own sender_key of an
+//                       epoch above E (a late own key of E or older, which still had the leaver, is ignored: the old
+//                       key never seals again); frames dropped meanwhile are counted in "held"
+//   {"op":"stats"}      a stats event now (tests)
 //   {"op":"forget","slot":S}                    a member left: its keys go at once
 //   {"op":"peer","id":P,"role":"offer"|"answer","ice":[..],"relay":true}   a connection to member P (P = its slot);
 //                       relay (the default) = iceTransportPolicy relay: only TURN candidates, nobody sees an address
@@ -27,7 +29,7 @@
 // or answered (no audio level in the clear). A frame is played only when it opens with the KID's key AND the KID
 // names the member of that connection (mesh); everything else is dropped (silence, never noise).
 // Guard (as the page's): the microphone's sound is replaced by silence until GUARD_SENT frames were sealed and one
-// arrived; a connection that has been up CONN_GUARD_MS since it connected (or since the send key changed) without
+// opened; a connection that has been up CONN_GUARD_MS since it connected (or since the send key changed) without
 // frames both ways stops the call with no_frames.
 #include "groupcall.hpp"
 
@@ -128,7 +130,13 @@ public:
         }
         if (!sealer_) return error("bad_input", "group first");
         if (op == "sender_key") sender_key(j);
-        else if (op == "hold") { std::lock_guard<std::mutex> l(crypt_m_); held_ = true; }
+        else if (op == "hold") {
+            uint32_t above = j.contains("above") ? id_of(j, "above") : 0;
+            if (above > 0xffff) return error("bad_input", "above");
+            std::lock_guard<std::mutex> l(crypt_m_);
+            held_ = true;
+            hold_above_ = std::max(hold_above_, above);
+        } else if (op == "stats") emit_stats();
         else if (op == "forget") {
             uint32_t s = id_of(j, "slot");
             if (s > 0xffff) return error("bad_input", "slot");
@@ -196,7 +204,9 @@ private:
         {
             std::lock_guard<std::mutex> l(crypt_m_);
             if (s == slot_) {
-                if (!(sealer_->has_key() && e <= sealer_->epoch())) {   // (never back to an older epoch)
+                if (held_ && e <= hold_above_) {
+                    // a key of an epoch that still had the leaver: never seals (review G5.5)
+                } else if (!(sealer_->has_key() && e <= sealer_->epoch())) {   // (never back to an older epoch)
                     sealer_->set_key(e, key, salt);
                     held_ = false;
                     active_since_ = now;
@@ -243,7 +253,8 @@ private:
     }
 
     void check_guard() {
-        if (!guard_ok_ && sent_ >= GUARD_SENT && opened_ + dropped_ >= 1 && !guard_ok_.exchange(true))
+        // one frame must OPEN (not only arrive): frames that all drop are no proof the voice is sealed end to end
+        if (!guard_ok_ && sent_ >= GUARD_SENT && opened_ >= 1 && !guard_ok_.exchange(true))
             emit({{"ev", "guard"}, {"ok", true}});
     }
 
@@ -507,9 +518,10 @@ private:
         GroupDrops d;
         json slots = json::object();
         uint32_t epoch = 0;
-        bool keyed = false;
+        bool keyed = false, holding = false;
         {
             std::lock_guard<std::mutex> l(crypt_m_);
+            holding = held_;
             d = opener_.dropped;
             for (auto &kv : slot_opened_) slots[std::to_string(kv.first)] = kv.second;
             if (sealer_ && sealer_->has_key()) { keyed = true; epoch = sealer_->epoch(); }
@@ -528,7 +540,7 @@ private:
         }
         emit({{"ev", "stats"}, {"sent", (uint64_t)sent_}, {"opened", (uint64_t)opened_}, {"dropped", (uint64_t)dropped_},
               {"drops", {{"bad", d.bad}, {"replay", d.replay}, {"old", d.old}, {"nokey", d.nokey}}},
-              {"oversize", (uint64_t)oversize_}, {"held", (uint64_t)held_n_}, {"seal_fail", (uint64_t)seal_fail_},
+              {"oversize", (uint64_t)oversize_}, {"held", (uint64_t)held_n_}, {"holding", holding}, {"seal_fail", (uint64_t)seal_fail_},
               {"sealed_body", {sent_ ? (uint64_t)body_min_ : 0, (uint64_t)body_max_}}, {"slots", slots},
               {"epoch", keyed ? json(epoch) : json(nullptr)}, {"conns", conns},
               {"playout", {{"played", tot.played}, {"fec", tot.fec}, {"plc", tot.plc}, {"late", tot.late}, {"underruns", tot.underruns}}},
@@ -546,6 +558,7 @@ private:
     std::unique_ptr<GroupSealer> sealer_;
     GroupOpener opener_;
     bool held_ = false;
+    uint32_t hold_above_ = 0;
     std::map<uint32_t, uint64_t> slot_opened_;
 
     std::mutex conns_m_;

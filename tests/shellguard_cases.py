@@ -246,6 +246,8 @@ CASES = [
     # the problem report is the user's to send (/report in the chat): minutes, and it asks questions
     ("wl-paste", B, "USE_OSYR_TOOL"),
     ("wl-paste -n -t text | wc -c", B, "USE_OSYR_TOOL"),
+    ("wl-copy 'https://call.ccmai.org/call/#g1.x'", B, "USE_OSYR_TOOL"),   # (only the clipboard tool copies: it marks them)
+    ("echo hi | wl-copy", B, "USE_OSYR_TOOL"),
     ("bash -c 'xclip -o -selection clipboard'", B, "USE_OSYR_TOOL"),
     ("grim -g '0,0 100x100' /tmp/s.png", B, "USE_OSYR_TOOL"),
     ("osyr-diag", B, "USER_ONLY"),
