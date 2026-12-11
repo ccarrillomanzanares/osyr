@@ -89,7 +89,8 @@ for group in pilot2_split.COVER:
 check("cover groups name real kinds", [k for g in pilot2_split.COVER for k in g if k not in split], [])
 check("diagrams are measured", any(v["split"] == "heldout" for k, v in split.items() if k.startswith("diagrams-")), True)
 check("news is measured", any(v["split"] == "heldout" for k, v in split.items() if k.startswith("news-")), True)
-kinds = pilot2_split.load_kinds()
+# (kinds added after the split was drawn are not in it: no pilot 4 data can come from them, and pilot 5's split places them)
+kinds = {k: v for k, v in pilot2_split.load_kinds().items() if k in split}
 check("leaks of split-pilot4", pilot2_split.leaks(kinds, {k: v["split"] for k, v in split.items()}), [])
 
 # --- the gate's stop signal ---

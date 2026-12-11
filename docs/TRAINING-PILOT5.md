@@ -83,4 +83,4 @@ es and en, and measure-only in fr, ca, de, it, pt (bench/wordings/README.md). An
 applications; the guard is pinned in `tests/agent_cases.py`.
 
 For the launch: `remote/pilot5.sh` (a copy of pilot 4's) passes `--pilot5` to `pilot2_data.py`; the new families of
-section 3 need a split that places them (pilot 4's does not know them).
+section 3 need a split that places them (pilot 4's does not know them; `browser-open-named` is a close wording of `browser-samesite` and `browser-read`, so the draw keeps them on one side).
