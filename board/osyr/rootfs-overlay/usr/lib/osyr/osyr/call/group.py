@@ -21,8 +21,9 @@ from . import private as pv
 from . import rtc
 from . import store
 
-MAX = gp.MAX
-RING_MAX = MAX - 1
+MAX = gp.MAX                 # without a forwarder (the mesh)
+SFU_MAX = gp.SFU_MAX         # when the call server has one (G6)
+RING_MAX = SFU_MAX - 1       # rung at once; make_group says how many this server's groups take
 
 WORDS = {
     "es": {"win_title": "Llamada de grupo privada", "n_wait": "Llamada de grupo: esperando a que entren",
@@ -278,17 +279,19 @@ def link_of(server_url, s, host=False):
 
 
 def make_group(server, ttl=None):
-    """A new group on the server, this computer its host (slot 0): {"s", "room", "cap", "link"}. Raises ServerError."""
+    """A new group on the server, this computer its host (slot 0): {"s", "room", "cap", "link", "max"}; max is SFU_MAX
+    when the server has a forwarder (it says so: "sfu"), else MAX (the host lets in no more). Raises ServerError."""
     s = os.urandom(32)
     d = gc.derive_group_link(s)
     room = d["room"].hex()
-    r = server.call("group.create", room=room, join_hash=d["join_hash"].hex(), max=MAX, topology="mesh",
+    r = server.call("group.create", room=room, join_hash=d["join_hash"].hex(), max=SFU_MAX, topology="mesh",
                     ttl=min(ttl or pv.settings()["ttl"], 3600), **pv.proof(server, room))
     if r.get("r") == "limit":
         raise pv.ServerError("limit")
     if r.get("r") != "ok" or not pv.HEX32.fullmatch(str(r.get("cap"))) or r.get("slot") != 0:
         raise pv.ServerError("bad")
-    return {"s": s, "room": room, "cap": r["cap"], "link": link_of(server.url, s)}
+    return {"s": s, "room": room, "cap": r["cap"], "link": link_of(server.url, s),
+            "max": SFU_MAX if r.get("sfu") is True else MAX}
 
 
 def invite(server, group):
@@ -312,7 +315,7 @@ class GroupSession:
     """One group call on this computer (host or guest); run() returns when it is over (.reason, a fixed word)."""
 
     def __init__(self, secret, host=False, cap=None, tickets=None, ticket=None, name="", server=None, helper=None,
-                 run=None, notice=None, speak=None, caller="", muted=False):
+                 run=None, notice=None, speak=None, caller="", muted=False, max_members=MAX):
         self.server = server or pv.Server()
         self.helper_cmd = helper
         self.run_dir = run or store.run_dir()
@@ -321,7 +324,7 @@ class GroupSession:
         self.host = host
         self.caller = caller
         self.peer = gp.GroupPeer(secret, self._api, self._start_helper, host=host, name=name, ticket=ticket,
-                                 cap=cap, tickets=tickets)   # (relay only: no STUN server learns the address)
+                                 cap=cap, tickets=tickets, max_members=max_members)   # (relay only: no STUN server learns the address)
         self.reason = None
         self.state = "calling"
         self.muted = bool(muted)       # (a join from a link starts muted: the person unmutes in the window)
@@ -496,7 +499,8 @@ def _main_session():
     secret = pv.cc.from_b64url(job["secret"], 32)
     sess = GroupSession(secret, host=bool(job.get("host")), cap=job.get("cap"), tickets=job.get("tickets") or None,
                         ticket=job.get("ticket"), name=job.get("name", ""), server=pv.Server(job.get("server")),
-                        helper=pv.helper_command(), muted=bool(job.get("muted")))
+                        helper=pv.helper_command(), muted=bool(job.get("muted")),
+                        max_members=SFU_MAX if job.get("max") == SFU_MAX else MAX)
     ctl = pv.Control(sess.handle)
     import signal
     signal.signal(signal.SIGTERM, lambda *_: sess.finish("ended"))

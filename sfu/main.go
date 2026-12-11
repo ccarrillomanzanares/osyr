@@ -9,9 +9,12 @@
 //
 //	{"op":"join","ticket":T,"sdp":OFFER} -> {"r":"ok","sdp":ANSWER} | {"r":"gone"} | 400 | 429 {"r":"limit"}
 //	{"op":"kick","ticket":K}             -> {"r":"ok"} | {"r":"gone"}
+//	{"op":"renew","tickets":[R...]}      -> {"r":"ok","n":renewed tickets}
 //
 // T is a short-lived join ticket the call server gives an admitted member (op group.sfu); K is a kick ticket the
-// call server sends when a member leaves or is removed, or the group ends (internal/ticket for the format). The
+// call server sends when a member leaves or is removed, or the group ends (internal/ticket for the format); a join
+// ticket joins once. R: the call server renews every present member's leg every two minutes; a leg not renewed for
+// --lease goes, so a kick lost while either server restarted cannot leave a removed member connected. The
 // offer: one sendonly audio m-line and 1..max-1 recvonly audio m-lines, nothing else; the answer carries every
 // candidate of the forwarder (no trickle). Apache passes /sfu/v1 of call.ccmai.org to this port; the media go to
 // the UDP port(s) below, directly from the members (the forwarder is on a public address, so no relay is needed,
@@ -31,7 +34,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	_ "net/http/pprof" // only served with --pprof (tests); the signalling server has its own handler
 	"os"
 	"os/signal"
 	"strconv"
@@ -51,10 +53,16 @@ type config struct {
 	secret                  []byte
 	maxGroups, maxMembers   int
 	maxPeers, maxPayload    int
+	minPayload              int
 	rateBytes, burstBytes   int
+	ratePkts, burstPkts     int
 	connectTimeout, maxLife time.Duration
+	gatherTimeout, lease    time.Duration
 	capture                 string
 }
+
+// startProfiler is set only in a build with the "pprof" tag (pprof.go): the default binary has no profiler at all.
+var startProfiler func(addr string)
 
 func main() {
 	var (
@@ -68,13 +76,19 @@ func main() {
 		maxGroups  = flag.Int("max-groups", 64, "groups at once")
 		maxMembers = flag.Int("max-members", 25, "members per group (the call server's --group-max must not be above it)")
 		maxPeers   = flag.Int("max-peers", 400, "connections at once, all groups")
-		maxPayload = flag.Int("max-payload", 256, "largest RTP payload forwarded (a sealed voice frame is 84-91 bytes)")
-		rateKbps   = flag.Int("rate-kbps", 96, "most a member may send, kbit/s of RTP (one voice stream is ~40)")
+		minPayload = flag.Int("min-payload", 84, "smallest RTP payload forwarded (a sealed voice frame is 84-91 bytes)")
+		maxPayload = flag.Int("max-payload", 91, "largest RTP payload forwarded")
+		rateKbps   = flag.Int("rate-kbps", 96, "most a member may send, kbit/s on the wire (one voice stream is ~60)")
+		ratePps    = flag.Int("rate-pps", 60, "most packets a member may send per second (voice is 50)")
+		lease      = flag.Duration("lease", 5*time.Minute, "a leg the call server has not renewed for this long goes (it renews every 2 min)")
 		lifeH      = flag.Float64("max-life-hours", 4, "a connection is closed after this (the longest call)")
 		statsEvery = flag.Duration("stats-every", 10*time.Minute, "how often counters go to the log")
 		capture    = flag.String("capture", "", "TESTS ONLY: write sizes and header flags of every packet received to this file")
-		profile    = flag.String("pprof", "", "TESTS ONLY: serve Go's profiler on this loopback address")
 	)
+	profile := new(string)
+	if startProfiler != nil {
+		flag.StringVar(profile, "pprof", "", "TESTS ONLY: serve Go's profiler on this loopback address")
+	}
 	flag.Parse()
 	log.SetFlags(0)
 	if *secretFile == "" {
@@ -95,9 +109,13 @@ func main() {
 	if *maxMembers < 2 || *maxMembers > 32 {
 		log.Fatal("--max-members must be 2..32")
 	}
+	if *minPayload < 1 || *minPayload > *maxPayload || *ratePps < 1 || *lease < 10*time.Second {
+		log.Fatal("--min-payload must be 1..--max-payload, --rate-pps at least 1, --lease at least 10s")
+	}
 	cfg := config{secret: secret, maxGroups: *maxGroups, maxMembers: *maxMembers, maxPeers: *maxPeers, maxPayload: *maxPayload,
-		rateBytes: *rateKbps * 1000 / 8, burstBytes: *rateKbps * 1000 / 8, connectTimeout: 30 * time.Second,
-		maxLife: time.Duration(*lifeH * float64(time.Hour)), capture: *capture}
+		minPayload: *minPayload, rateBytes: *rateKbps * 1000 / 8, burstBytes: *rateKbps * 1000 / 8,
+		ratePkts: *ratePps, burstPkts: *ratePps, connectTimeout: 30 * time.Second,
+		maxLife: time.Duration(*lifeH * float64(time.Hour)), gatherTimeout: 5 * time.Second, lease: *lease, capture: *capture}
 
 	apis, err := buildAPIs(*udpIP, lo, hi, *mux, *publicIP, *loopback)
 	if err != nil {
@@ -105,7 +123,10 @@ func main() {
 	}
 	s := newServer(cfg, apis)
 	if *profile != "" {
-		go func() { _ = http.ListenAndServe(*profile, http.DefaultServeMux) }()
+		if err := loopbackOnly(*profile); err != nil {
+			log.Fatal(err)
+		}
+		startProfiler(*profile)
 	}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
@@ -119,6 +140,12 @@ func main() {
 			s.purgeBans()
 			b, _ := json.Marshal(s.counts())
 			log.Printf("stats %s", b)
+		}
+	}()
+	go func() {
+		t := time.NewTicker(max(time.Second, *lease/10))
+		for range t.C {
+			s.expireLeases()
 		}
 	}()
 	go func() {
@@ -137,6 +164,15 @@ func main() {
 	if err := srv.Serve(ln); err != nil {
 		log.Fatal("signalling stopped")
 	}
+}
+
+// loopbackOnly: the profiler may listen on a loopback address only (127.0.0.0/8, ::1), never on a name or "any".
+func loopbackOnly(addr string) error {
+	h, _, err := net.SplitHostPort(addr)
+	if ip := net.ParseIP(h); err != nil || ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("--pprof must be a loopback address with a port, like 127.0.0.1:6060")
+	}
+	return nil
 }
 
 func portRange(s string) (int, int, error) {
@@ -184,7 +220,8 @@ func buildAPI(udpIP string, lo, hi int, mux bool, publicIP string, loopback bool
 	se.SetSRTPProtectionProfiles(dtls.SRTP_AEAD_AES_128_GCM, dtls.SRTP_AES128_CM_HMAC_SHA1_80)
 	se.SetLite(true) // the forwarder is on a public address: it only answers the members' checks
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
-	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
+	// IPv4 only for now: the provider's firewall rules for the media ports are IPv4 (plan 7.6; IPv6 can come later)
+	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	se.SetIncludeLoopbackCandidate(loopback)
 	se.SetICETimeouts(10*time.Second, 25*time.Second, 2*time.Second)
 	if publicIP != "" {
@@ -241,12 +278,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var d struct {
-		Op     string `json:"op"`
-		Ticket string `json:"ticket"`
-		SDP    string `json:"sdp"`
+		Op      string   `json:"op"`
+		Ticket  string   `json:"ticket"`
+		Tickets []string `json:"tickets"`
+		SDP     string   `json:"sdp"`
 	}
 	if json.Unmarshal(body, &d) != nil {
 		answer(400, map[string]string{"error": "a JSON object is required"})
+		return
+	}
+	if d.Op == "renew" {
+		n := 0
+		for _, x := range d.Tickets {
+			if t, err := ticket.Parse(s.cfg.secret, x, time.Now(), s.cfg.maxMembers); err == nil && t.Kind == ticket.Renew {
+				s.renew(t)
+				n++
+			}
+		}
+		answer(200, map[string]any{"r": "ok", "n": n})
 		return
 	}
 	t, err := ticket.Parse(s.cfg.secret, d.Ticket, time.Now(), s.cfg.maxMembers)

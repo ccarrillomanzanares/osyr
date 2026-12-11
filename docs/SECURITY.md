@@ -708,10 +708,13 @@ account. What protects what:
 - **Group-call forwarder** (GROUP-CALLS-PLAN.md 7.6, G6 on branch `g6`, NOT installed): above 4 members every
   member sends its sealed voice to `osyr-sfu` (Go, pion) and receives the others' from it. It never holds a key or
   opens a frame; it rebuilds every RTP header without extensions (no audio level), negotiates none, logs counters
-  only, keeps everything in RAM. Joins need a 60 s HMAC ticket the call server gives present members only; leaves,
-  removals and the end kick them out. It sees every member's address (as coturn does); members see only its address.
-  Limits per group, member (96 kbit/s), payload and in all; systemd unit with a dynamic account, no /home, binding
-  only its signalling port and UDP 49210-49260. An independent review comes before its ports are opened.
+  only, keeps everything in RAM. Joins need a 60 s HMAC ticket the call server gives present members only, used
+  once; leaves, removals and the end kick them out (retried), and a leg the call server stops renewing goes within 5
+  minutes. It sees every member's address (as coturn does); members see only its address. A leg's remote address
+  cannot change after its first 10 s (a replayed ICE check cannot aim the media elsewhere). Limits per group, member
+  (60 packets/s, 96 kbit/s with overhead, only sealed-frame sizes), joins per minute and in all; IPv4 only; systemd
+  unit with a dynamic account, no /home, binding only its signalling port and UDP 49210-49260, never sending to
+  private networks. Reviewed independently on 11 Dec 2026 (fixes in GROUP-CALLS-PLAN.md 7.6); not installed yet.
 - **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
   pinned by hash in this repository and served with a strict content security policy, and the check code still
   catches a middle-man while the page is honest. The link stays in the guest's browser history (single use and the

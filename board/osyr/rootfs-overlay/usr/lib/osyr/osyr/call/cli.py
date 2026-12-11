@@ -7,7 +7,7 @@
     osyr call private <contact> [--mail | --ring] | link [--ttl N] | card [save <name> <card>] | mylink [new|off|name <t>|hours HH-HH] | listen | window
     osyr call verify <contact> | unverify <contact> | say-code [on|off]     (verified contacts, the code read aloud)
     osyr call group <contacts...> | link | join | admit [N] | deny [N] | remove N | lock | unlock | status | leave
-        (private group calls, up to 4 people: groupcli.py, docs/GROUP-CALLS-PLAN.md)
+        (private group calls, up to 8 people through the forwarder: groupcli.py, docs/GROUP-CALLS-PLAN.md)
         (private calls, no phone number and no account: privatecli.py, docs/CALLS-PLAN.md)
 
 Who is asked (docs/SECURITY.md, "Calls"):

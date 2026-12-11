@@ -24,8 +24,13 @@ Environment=GOMAXPROCS=4
 CPUQuota=400%
 TasksMax=512
 LimitNOFILE=4096
-# Network: talks to anyone (members are on the Internet) but may BIND only its signalling port and its UDP range.
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# Network: talks to anyone on the Internet (the members) but may BIND only its signalling port and its UDP range.
+# No AF_UNIX (traced: never used; the log is the stdout systemd hands over). AF_NETLINK lists the interfaces; AF_INET6
+# only for Go's start-up probe (media are IPv4 only for now, plan 7.6).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
+# Never towards a private, link-local or unique-local network (a forged ICE check cannot aim it at the provider's
+# LAN either); loopback stays open for the signalling from Apache and the call server (review G6.7).
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
 SocketBindAllow=tcp:8096
 SocketBindAllow=udp:49210-49260
 SocketBindDeny=any

@@ -19,7 +19,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,6 +43,7 @@ type stats struct {
 	joins, refused, kicks, closed                   atomic.Int64
 	pktIn, bytesIn, pktOut, bytesOut                atomic.Int64
 	dropSize, dropRate, dropNoPos, dropWrite, extIn atomic.Int64
+	reused, joinRate, pairSwitch, leaseOut          atomic.Int64
 }
 
 type position struct {
@@ -62,9 +65,18 @@ type member struct {
 	assign    map[int]int // source slot -> index in pos (g.mu)
 	connected atomic.Bool
 	gone      atomic.Bool
-	// the sender's budget, touched only by its own read loop
-	tokens float64
-	last   time.Time
+	lease     atomic.Int64 // unix nanoseconds: the leg goes unless the call server renews it before (review G6.4)
+	// the timers of this leg (never connected, longest life), stopped by leave: no goroutine sleeps for hours
+	tmu     sync.Mutex
+	timers  []*time.Timer
+	stopped bool
+	// the remote address of the selected ICE pair, when the first was selected, changes since (ICE agent only)
+	firstAddr string
+	firstAt   time.Time
+	switches  int
+	// the sender's budgets, touched only by its own read loop: bytes (with each packet's overhead) and packets
+	tokens, pkts float64
+	last         time.Time
 }
 
 type group struct {
@@ -84,12 +96,15 @@ type Server struct {
 	groups map[string]*group
 	peers  int
 	banned map[string]time.Time // "group" or "group/slot" -> until (kicked slots, ended groups)
+	used   map[string]int64     // MAC of a join ticket already used -> its expiry (unix s): a ticket joins once
+	win    map[string]*window   // joins per slot ("group/slot") and per group ("group") in the current minute
 	st     stats
 	capt   chan []byte
 }
 
 func newServer(cfg config, apis []*webrtc.API) *Server {
-	s := &Server{cfg: cfg, apis: apis, groups: map[string]*group{}, banned: map[string]time.Time{}}
+	s := &Server{cfg: cfg, apis: apis, groups: map[string]*group{}, banned: map[string]time.Time{},
+		used: map[string]int64{}, win: map[string]*window{}}
 	if cfg.capture != "" {
 		s.capt = make(chan []byte, 4096)
 		go s.captureLoop(cfg.capture)
@@ -128,6 +143,9 @@ func (s *Server) join(t ticket.Ticket, offer string) (string, error) {
 	}
 	if sendM != 1 || recvM < 1 || recvM > t.Max-1 {
 		return "", errBad
+	}
+	if err := s.admit(t); err != nil { // after the offer's checks: a malformed offer does not burn the ticket
+		return "", err
 	}
 
 	s.mu.Lock()
@@ -199,16 +217,82 @@ func (s *Server) join(t ticket.Ticket, offer string) (string, error) {
 		return "", errGone
 	}
 
-	go func() { // a leg that never connects, or outlives the longest call, goes
-		time.Sleep(s.cfg.connectTimeout)
+	// a leg that never connects, or outlives the longest call, goes; timers, stopped by leave (review G6.2)
+	m.after(s.cfg.connectTimeout, func() {
 		if !m.connected.Load() {
 			s.leave(m)
-			return
 		}
-		time.Sleep(s.cfg.maxLife)
-		s.leave(m)
-	}()
+	})
+	m.after(s.cfg.maxLife, func() { s.leave(m) })
 	return answer, nil
+}
+
+// after runs f once d has passed, unless the leg has left by then.
+func (m *member) after(d time.Duration, f func()) {
+	m.tmu.Lock()
+	defer m.tmu.Unlock()
+	if !m.stopped {
+		m.timers = append(m.timers, time.AfterFunc(d, f))
+	}
+}
+
+func (m *member) stopTimers() {
+	m.tmu.Lock()
+	m.stopped = true
+	for _, t := range m.timers {
+		t.Stop()
+	}
+	m.timers = nil
+	m.tmu.Unlock()
+}
+
+type window struct {
+	start time.Time
+	n     int
+}
+
+// Joins per minute: a slot joins again after a network change or a page load, a few times at most; a group's
+// members all join at its start and when it moves to the forwarder (review G6.2).
+const (
+	joinsPerSlot   = 6
+	joinsPerMember = 4 // a group: this many per member of its max in a minute
+	maxUsed        = 200000
+)
+
+// admit: a join ticket is used once (remembered by its MAC until it expires: a copied ticket cannot join again),
+// and joins are counted per slot and per group in one-minute windows.
+func (s *Server) admit(t ticket.Ticket) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.used[t.MAC]; ok {
+		s.st.reused.Add(1)
+		return errGone
+	}
+	if len(s.used) >= maxUsed || len(s.win) >= maxUsed {
+		return errLimit
+	}
+	now := time.Now()
+	slotKey := fmt.Sprintf("%s/%d", t.Group, t.Slot)
+	for _, c := range []struct {
+		key string
+		max int
+	}{{slotKey, joinsPerSlot}, {t.Group, joinsPerMember * t.Max}} {
+		w := s.win[c.key]
+		if w != nil && now.Sub(w.start) < time.Minute && w.n >= c.max {
+			s.st.joinRate.Add(1)
+			return errLimit
+		}
+	}
+	for _, k := range []string{slotKey, t.Group} {
+		w := s.win[k]
+		if w == nil || now.Sub(w.start) >= time.Minute {
+			w = &window{start: now}
+			s.win[k] = w
+		}
+		w.n++
+	}
+	s.used[t.MAC] = t.Exp
+	return nil
 }
 
 func (s *Server) isBanned(t ticket.Ticket) bool {
@@ -249,8 +333,12 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 	if err != nil {
 		return nil, "", errLimit
 	}
-	m := &member{g: g, slot: slot, pc: pc, assign: map[int]int{}, tokens: float64(s.cfg.burstBytes), last: time.Now()}
-	fail := func(e error) (*member, string, error) { _ = pc.Close(); return nil, "", e }
+	m := &member{g: g, slot: slot, pc: pc, assign: map[int]int{}, tokens: float64(s.cfg.burstBytes),
+		pkts: float64(s.cfg.burstPkts), last: time.Now()}
+	m.lease.Store(time.Now().Add(s.cfg.lease).UnixNano())
+	// gone first: closing fires the state handler, whose leave must not count this leg out of s.peers again (the
+	// join that called us does that, review G6.6)
+	fail := func(e error) (*member, string, error) { m.gone.Store(true); _ = pc.Close(); return nil, "", e }
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
 		return fail(errBad)
 	}
@@ -273,6 +361,20 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 	if len(m.pos) == 0 {
 		return fail(errBad)
 	}
+	ans, err := pc.CreateAnswer(nil)
+	if err != nil {
+		return fail(errBad)
+	}
+	done := webrtc.GatheringCompletePromise(pc)
+	if err := pc.SetLocalDescription(ans); err != nil {
+		return fail(errBad)
+	}
+	select {
+	case <-done:
+	case <-time.After(s.cfg.gatherTimeout):
+		return fail(errLimit)
+	}
+	// the handlers last, when nothing above can fail any more (the member sends no check before it has the answer)
 	pc.OnTrack(func(tr *webrtc.TrackRemote, rc *webrtc.RTPReceiver) {
 		go drainReceiverRTCP(rc)
 		s.readLoop(m, tr)
@@ -285,21 +387,41 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 			s.leave(m)
 		}
 	})
-	ans, err := pc.CreateAnswer(nil)
-	if err != nil {
-		return fail(errBad)
-	}
-	done := webrtc.GatheringCompletePromise(pc)
-	if err := pc.SetLocalDescription(ans); err != nil {
-		return fail(errBad)
-	}
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		return fail(errLimit)
+	if snd := pc.GetSenders(); len(snd) > 0 && snd[0].Transport() != nil {
+		snd[0].Transport().ICETransport().OnSelectedCandidatePairChange(func(p *webrtc.ICECandidatePair) {
+			if p != nil && p.Remote != nil {
+				s.onPair(m, net.JoinHostPort(p.Remote.Address, strconv.Itoa(int(p.Remote.Port))))
+			}
+		})
 	}
 	return m, pc.LocalDescription().SDP, nil
 }
+
+// onPair: an ICE-lite agent switches to whatever pair a check with a valid MESSAGE-INTEGRITY nominates, and the
+// media follow it. Whoever saw one binding request could replay it later from (or spoof it as) another address and
+// turn the leg into a stream towards a third party. A browser settles its pair in the first moments (it checks from
+// each of its addresses and may nominate a better pair once that one answers: seen in the page tests), and a member
+// whose network changes joins again with a new ticket. So the pair may change only within pairSettle of the first
+// selection, at most pairSwitches times; any later change of the remote address closes the leg (review G6.1).
+func (s *Server) onPair(m *member, remote string) {
+	now := time.Now()
+	switch {
+	case m.firstAddr == "":
+		m.firstAddr, m.firstAt = remote, now
+	case remote == m.firstAddr:
+	case now.Sub(m.firstAt) < pairSettle && m.switches < pairSwitches:
+		m.firstAddr = remote
+		m.switches++
+	default:
+		s.st.pairSwitch.Add(1)
+		s.leave(m)
+	}
+}
+
+const (
+	pairSettle   = 10 * time.Second
+	pairSwitches = 4
+)
 
 func drainRTCP(snd *webrtc.RTPSender) {
 	b := make([]byte, 1500)
@@ -324,6 +446,7 @@ func (s *Server) leave(m *member) {
 	if m.gone.Swap(true) {
 		return
 	}
+	m.stopTimers()
 	g := m.g
 	g.mu.Lock()
 	if g.members[m.slot] == m {
@@ -394,6 +517,16 @@ func (s *Server) purgeBans() {
 			delete(s.banned, k)
 		}
 	}
+	for k, exp := range s.used {
+		if exp < now.Unix() {
+			delete(s.used, k)
+		}
+	}
+	for k, w := range s.win {
+		if now.Sub(w.start) >= time.Minute {
+			delete(s.win, k)
+		}
+	}
 	s.mu.Unlock()
 }
 
@@ -417,11 +550,11 @@ func (s *Server) readLoop(m *member, tr *webrtc.TrackRemote) {
 		if s.capt != nil {
 			s.capture(&pkt)
 		}
-		if len(pkt.Payload) == 0 || len(pkt.Payload) > s.cfg.maxPayload {
+		if !s.cfg.payloadOK(len(pkt.Payload)) {
 			s.st.dropSize.Add(1)
 			continue
 		}
-		if !m.spend(n, s.cfg.rateBytes, s.cfg.burstBytes) {
+		if !m.spend(n+packetOverhead, &s.cfg) {
 			s.st.dropRate.Add(1)
 			continue
 		}
@@ -447,19 +580,66 @@ func (s *Server) readLoop(m *member, tr *webrtc.TrackRemote) {
 	}
 }
 
-// spend: a token bucket in bytes per second (each sender's own budget; only its read loop touches it).
-func (m *member) spend(n, rate, burst int) bool {
+// payloadOK: only a sealed voice frame's size is forwarded (84-91 bytes as the members build them, plan 7.6).
+func (c *config) payloadOK(n int) bool { return n >= c.minPayload && n <= c.maxPayload }
+
+// packetOverhead: what one packet costs on the wire besides its RTP bytes (IPv4 20 + UDP 8 + SRTP tag 16), so
+// that many tiny packets cannot pass a byte budget made for voice (review G6.3).
+const packetOverhead = 44
+
+// spend: two token buckets, bytes and packets per second (each sender's own; only its read loop touches them).
+func (m *member) spend(n int, c *config) bool {
 	now := time.Now()
-	m.tokens += now.Sub(m.last).Seconds() * float64(rate)
+	dt := now.Sub(m.last).Seconds()
 	m.last = now
-	if m.tokens > float64(burst) {
-		m.tokens = float64(burst)
-	}
-	if m.tokens < float64(n) {
+	m.tokens = min(m.tokens+dt*float64(c.rateBytes), float64(c.burstBytes))
+	m.pkts = min(m.pkts+dt*float64(c.ratePkts), float64(c.burstPkts))
+	if m.tokens < float64(n) || m.pkts < 1 {
 		return false
 	}
 	m.tokens -= float64(n)
+	m.pkts--
 	return true
+}
+
+// renew: the call server's lease round (op renew): each ticket of kind r keeps that slot's leg for one more lease.
+func (s *Server) renew(t ticket.Ticket) {
+	s.mu.Lock()
+	g := s.groups[t.Group]
+	s.mu.Unlock()
+	if g == nil {
+		return
+	}
+	g.mu.RLock()
+	if m := g.members[t.Slot]; m != nil {
+		m.lease.Store(time.Now().Add(s.cfg.lease).UnixNano())
+	}
+	g.mu.RUnlock()
+}
+
+// expireLeases: a leg the call server stopped renewing goes (a kick lost while either server restarted, review G6.4).
+func (s *Server) expireLeases() {
+	now := time.Now().UnixNano()
+	s.mu.Lock()
+	gs := make([]*group, 0, len(s.groups))
+	for _, g := range s.groups {
+		gs = append(gs, g)
+	}
+	s.mu.Unlock()
+	var out []*member
+	for _, g := range gs {
+		g.mu.RLock()
+		for _, m := range g.members {
+			if m.lease.Load() < now {
+				out = append(out, m)
+			}
+		}
+		g.mu.RUnlock()
+	}
+	for _, m := range out {
+		s.st.leaseOut.Add(1)
+		s.leave(m)
+	}
 }
 
 // forward one packet on this position: a fresh header (no extension, CSRC or padding), the payload unchanged.
@@ -532,5 +712,6 @@ func (s *Server) counts() map[string]int64 {
 		"kicks": st.kicks.Load(), "closed": st.closed.Load(), "pkt_in": st.pktIn.Load(), "bytes_in": st.bytesIn.Load(),
 		"pkt_out": st.pktOut.Load(), "bytes_out": st.bytesOut.Load(), "drop_size": st.dropSize.Load(),
 		"drop_rate": st.dropRate.Load(), "drop_nopos": st.dropNoPos.Load(), "drop_write": st.dropWrite.Load(),
-		"ext_in": st.extIn.Load()}
+		"ext_in": st.extIn.Load(), "reused": st.reused.Load(), "join_rate": st.joinRate.Load(),
+		"pair_switch": st.pairSwitch.Load(), "lease_out": st.leaseOut.Load()}
 }

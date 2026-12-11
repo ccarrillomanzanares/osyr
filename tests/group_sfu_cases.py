@@ -50,10 +50,19 @@ def parse(t):
 
 class Kicks(http.server.BaseHTTPRequestHandler):
     got = []
+    fail = 0          # answer this many requests with 503 (a forwarder restarting)
+    renews = []
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
-        Kicks.got.append(json.loads(self.rfile.read(n)))
+        d = json.loads(self.rfile.read(n))
+        if Kicks.fail > 0:
+            Kicks.fail -= 1
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        (Kicks.renews if d.get("op") == "renew" else Kicks.got).append(d)
         b = b'{"r":"ok"}'
         self.send_response(200)
         self.send_header("Content-Length", str(len(b)))
@@ -140,6 +149,53 @@ def main():
     GS.hop(srv, "group.remove", room2, r2["cap"], slot=s3)
     time.sleep(0.5)
     check("a group that never used the forwarder sends it nothing", Kicks.got == [], Kicks.got)
+    # -- review G6.4: kicks tried again, a forgotten group ended, leases renewed ------------------------
+    Kicks.got.clear()
+    room4, join4, st, r4 = GS.new_group(srv, mx=8, topo="sfu")
+    s5, c5 = GS.admit_one(srv, room4, join4, r4["cap"])
+    s6, c6 = GS.admit_one(srv, room4, join4, r4["cap"])
+    post(srv, {"op": "group.sfu", "room": room4, "slot": s5, "cap": c5})
+    Kicks.fail = 3
+    GS.hop(srv, "group.remove", room4, r4["cap"], slot=s5)
+    got = wait_kicks(1, 10)
+    check("a kick the forwarder refused (restarting) is sent again until it gets through",
+          len(got) == 1 and parse(got[0]["ticket"])["slot"] == s5 and Kicks.fail == 0, (got, Kicks.fail))
+    with app0.lock:
+        app0._group_purge(C.clock() + 10 ** 7)         # its time ran out: forgotten without group.end
+    got = wait_kicks(2)
+    check("a group forgotten without an end is ended at the forwarder too",
+          len(got) == 2 and parse(got[1]["ticket"])["kind"] == "e" and parse(got[1]["ticket"])["group"] ==
+          hmac.new(SECRET, b"osyr-sfu group v1|" + room4.encode(), hashlib.sha256).hexdigest()[:32], got)
+    Kicks.got.clear()
+    appr, srvr = C.start(sfu_secret=SECRET, sfu_control=control, sfu_renew=0.3)
+    room5, join5, st, r5 = GS.new_group(srvr, mx=8, topo="sfu")
+    s7, c7 = GS.admit_one(srvr, room5, join5, r5["cap"])
+    s8, c8 = GS.admit_one(srvr, room5, join5, r5["cap"])
+    GS.new_group(srvr, mx=4)                           # never used the forwarder: never renewed
+    Kicks.renews.clear()
+    time.sleep(0.5)
+    check("no lease is renewed for a group that never used the forwarder", Kicks.renews == [], Kicks.renews)
+    post(srvr, {"op": "group.sfu", "room": room5, "slot": s7, "cap": c7})
+    Kicks.renews.clear()
+    t0 = time.time()
+    while not Kicks.renews and time.time() - t0 < 3:
+        time.sleep(0.05)
+    rn = [parse(x) for x in (Kicks.renews[0]["tickets"] if Kicks.renews else [])]
+    check("the present members' legs are renewed at the forwarder (kind r, one ticket per slot)",
+          sorted(x["slot"] for x in rn) == sorted([0, s7, s8]) and all(x["kind"] == "r" and x["mac_ok"] for x in rn), rn)
+    GS.hop(srvr, "group.remove", room5, r5["cap"], slot=s8)
+    Kicks.renews.clear()
+    t0 = time.time()
+    while not Kicks.renews and time.time() - t0 < 3:
+        time.sleep(0.05)
+    rn = [parse(x)["slot"] for x in (Kicks.renews[0]["tickets"] if Kicks.renews else [])]
+    check("a removed member is no longer renewed", sorted(rn) == [0, s7], rn)
+    GS.hop(srvr, "group.end", room5, r5["cap"])
+    time.sleep(0.2)
+    Kicks.renews.clear()
+    time.sleep(0.5)
+    check("an ended group is no longer renewed", all(x["tickets"] == [] for x in Kicks.renews), Kicks.renews)
+
     log = json.dumps(dict(app0.stats))
     check("the log has counters only", room not in log and "sfu_ticket" in log, log)
 
@@ -184,6 +240,8 @@ def main():
                       ask({"op": "kick", "ticket": app0.sfu_ticket(room3, s4, 8, "k")}) == (200, {"r": "ok"}))
                 check("real forwarder: a kicked slot cannot join again with its old ticket",
                       ask({"op": "join", "ticket": tk, "sdp": "v=0"}) == (200, {"r": "gone"}))
+                check("real forwarder: renew tickets are counted, others not",
+                      ask({"op": "renew", "tickets": [app0.sfu_ticket(room3, s4, 8, "r"), tk, "x"]}) == (200, {"r": "ok", "n": 1}))
                 st2, ans = ask({"op": "nope", "ticket": tk})
                 check("real forwarder: unknown op -> 400", st2 == 400, (st2, ans))
             finally:

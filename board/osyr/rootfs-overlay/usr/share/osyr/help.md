@@ -681,13 +681,14 @@ it (`--phone`).
   ccmai.org's own relay (TURN), which passes only the sealed voice: it never has the keys. The relay then sees both
   addresses instead of each side seeing the other's.
 
-### Private group calls (up to 4 people)
+### Private group calls (up to 8 people)
 
-The same protection as a private call, for up to 4 people at once: each voice is sealed on its own computer and only
+The same protection as a private call, for up to 8 people at once (4 if the call server has no forwarder; ccmai.org's
+has one): each voice is sealed on its own computer and only
 the people in the call can open it. Some can be on OSYR, others in a browser (the same page as the private call link).
 
 - **Ring contacts** ("llamada de grupo con Ana y Luis", "group call with Ann and Luke", or
-  `osyr call group Ana Luis`): rings up to 3 contacts whose OSYR call card you have saved. It asks you once, with all
+  `osyr call group Ana Luis`): rings up to 7 contacts whose OSYR call card you have saved. It asks you once, with all
   the names. Their OSYR shows "Private group call from <you> (N invited)"; when they answer they come straight in (the
   ring carries a one-use ticket, so they skip the waiting room).
 - **A group link** ("enlace para una llamada de grupo", "a group call link", or `osyr call group link`): starts a group
@@ -711,8 +712,10 @@ the people in the call can open it. Some can be on OSYR, others in a browser (th
 - `osyr call group` (or `osyr call status`) says how many are in the call; `osyr call group leave` or
   `osyr call hangup` leaves it (when the host leaves, the one who joined first after them becomes host).
   `osyr call mute` works as usual.
-- A group call always goes through ccmai.org's relay (TURN), so nobody's address reaches the others; the relay passes
-  only sealed voice. A fifth person is told the call is full.
+- A group call always goes through ccmai.org's servers, so nobody's address reaches the others: up to 4 people through
+  its relay (TURN); when a fifth comes in, everyone moves to its forwarder (one connection each, the same sealed voice;
+  it cannot open it, mixes nothing and never knows who is talking). A ninth person (a fifth if the call server has no
+  forwarder) is told the call is full.
 
 ## When the computer is slow, hot or noisy
 

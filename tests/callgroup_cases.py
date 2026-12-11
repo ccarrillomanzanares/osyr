@@ -180,7 +180,7 @@ def people(**cards):
 def command_cases(srv):
     mine = pv.card_load()
     text = pv.card_string(mine)
-    look = people(Ana=text, Luis=text, Marta="", Pere=text, Joan=text)
+    look = people(Ana=text, Luis=text, Marta="", Pere=text, Joan=text, Rosa=text, Jordi=text, Nuria=text, Pau=text)
     started, windows = [], []
     start = lambda job: started.append(job)     # noqa: E731
     win = lambda: windows.append(1)             # noqa: E731
@@ -205,8 +205,30 @@ def command_cases(srv):
           and all(x["ticket"] not in dump for x in rings if x), dump)
     rn = gcl.group_cmd(ns(["group", "Ana", "Marta"]), look, srv, start, window=win)
     check("ring-needs-cards", rn.code == "CALL_NO_ROUTE" and rn.data["no_card"] == ["Marta"], rn.code)
-    rt = gcl.group_cmd(ns(["group", "Ana", "Luis", "Pere", "Joan"]), look, srv, start, window=win)
-    check("ring-at-most-three", rt.code == "CALL_GROUP_TOO_MANY", rt.code)
+    check("ring-session-max-of-this-server", job.get("max") == 4, job.get("max"))   # (no forwarder here)
+    eight = ["group", "Ana", "Luis", "Pere", "Joan", "Rosa", "Jordi", "Nuria", "Pau"]
+    rt = gcl.group_cmd(ns(eight), look, srv, start, window=win)
+    check("ring-at-most-seven", rt.code == "CALL_GROUP_TOO_MANY" and rt.data.get("max") == 8 and not rt.confirm, rt.code)
+    n0 = len(started)
+    rq = gcl.group_cmd(ns(["group", "Ana", "Luis", "Pere", "Joan"]), look, srv, start, window=win)
+    rt = gcl.group_cmd(ns(["group", "Ana", "Luis", "Pere", "Joan"], confirm=rq.confirm), look, srv, start, window=win)
+    check("ring-four-without-forwarder", rq.code == "CONFIRM_REQUIRED" and rt.code == "CALL_GROUP_TOO_MANY"
+          and rt.data.get("max") == 4 and len(started) == n0, (rq.code, rt.code))
+
+    class Stub:            # a call server with a forwarder (G6) answers group.create with "sfu": true
+        url = srv.url
+
+        def __init__(self, sfu):
+            self.sfu, self.made = sfu, []
+
+        def call(self, op, **kw):
+            if op == "pow.challenge":
+                return {"r": "ok", "challenge": "c", "bits": 0}
+            self.made.append(kw.get("max"))
+            return {"r": "ok", "cap": "a" * 32, "slot": 0, **({"sfu": True} if self.sfu else {})}
+    st8, st4 = Stub(True), Stub(False)
+    check("group-of-8-with-forwarder", grp.make_group(st8)["max"] == 8 and grp.make_group(st4)["max"] == 4
+          and st8.made == [8] and st4.made == [8])
     ru = gcl.group_cmd(ns(["group", "Nadie"]), look, srv, start, window=win)
     check("ring-unknown", ru.code == "CALL_CONTACT_NOT_FOUND", ru.code)
     # link: shown to the person, never in the result

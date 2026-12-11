@@ -146,6 +146,7 @@ TURN_PER_SIDE = 4                  # credentials issued per side per room
 TURN_GRACE = 60                    # seconds a credential outlives its room
 SFU_TICKET_TTL = 60                # a forwarder join ticket (group.sfu) lives this long
 SFU_PER_SLOT = 16                  # forwarder tickets per member (a switch to the forwarder or a reconnection each)
+SFU_RENEW = 120                   # the lease round: present members renewed at the forwarder (its --lease is 300 s)
 TURN_MIN_SECRET = 32               # bytes
 TURN_URL_RE = re.compile(r"(turn|turns|stun):[A-Za-z0-9.\-\[\]:]{3,100}(\?transport=(udp|tcp))?")
 POW_PREFIX = b"osyr-call pow v1"
@@ -774,20 +775,24 @@ class SfuMixin:
     """Group calls through the forwarder (osyr-sfu, docs/GROUP-CALLS-PLAN.md 7.6, piece G6). Only with
     --sfu-secret-file. group.sfu gives a present member a join ticket for the forwarder (60 s, the forwarder checks
     it with the shared secret: sfu/internal/ticket for the format); a member who leaves or is removed, and a group
-    that ends, are kicked out of the forwarder too (a ticket of kind k/e POSTed to --sfu-control, in the background).
+    that ends or is forgotten, are kicked out of the forwarder too (a ticket of kind k/e POSTed to --sfu-control, in
+    the background, tried again until the ticket expires). Every SFU_RENEW seconds the present members of each group
+    that used the forwarder are renewed there (tickets of kind r); a leg not renewed for the forwarder's --lease goes,
+    so a kick lost while either server restarted cannot leave a removed member connected (review G6.4).
     The forwarder never learns the room id: its group id is an HMAC of it."""
 
-    def _sfu_init(self, secret, control):
+    def _sfu_init(self, secret, control, renew=SFU_RENEW):
         self.sfu_secret = secret if secret and len(secret) >= TURN_MIN_SECRET else None
         self.sfu_control = control if self.sfu_secret else None
-        self.sfu_jobs = collections.deque(maxlen=1000)
+        self.sfu_jobs = collections.deque(maxlen=1000)      # [ticket, expiry (wall), next try (monotonic), wait]
         self.sfu_wake = threading.Event()
+        self.sfu_renew = renew
         if self.sfu_control:
             threading.Thread(target=self._sfu_sender, daemon=True).start()
 
-    def sfu_ticket(self, room, slot, mx, kind):
+    def sfu_ticket(self, room, slot, mx, kind, exp=None):
         gid = hmac.new(self.sfu_secret, b"osyr-sfu group v1|" + room.encode(), hashlib.sha256).hexdigest()[:32]
-        body = "1.%s.%d.%d.%d.%s" % (gid, slot, mx, int(self.wall()) + SFU_TICKET_TTL, kind)
+        body = "1.%s.%d.%d.%d.%s" % (gid, slot, mx, exp or int(self.wall()) + SFU_TICKET_TTL, kind)
         return body + "." + hmac.new(self.sfu_secret, b"osyr-sfu ticket v1|" + body.encode(), hashlib.sha256).hexdigest()
 
     def _sfu_room(self, g):
@@ -798,23 +803,72 @@ class SfuMixin:
         if self.sfu_control and getattr(g, "sfu_used", False):
             room = self._sfu_room(g)
             if room is not None:
-                self.sfu_jobs.append(self.sfu_ticket(room, slot, g.max, kind))
-                self.sfu_wake.set()
+                self._sfu_queue(room, slot, g.max, kind)
+
+    def _sfu_queue(self, room, slot, mx, kind):
+        """Lock held."""
+        exp = int(self.wall()) + SFU_TICKET_TTL
+        self.sfu_jobs.append([self.sfu_ticket(room, slot, mx, kind, exp), exp, 0.0, 0.5])
+        self.sfu_wake.set()
+
+    def _group_purge(self, now):
+        gone = [(r, g) for r, g in self.groups.items() if getattr(g, "sfu_used", False) and g.ended_at is None]
+        super()._group_purge(now)
+        for room, g in gone:                   # forgotten without an end (its time ran out): everybody out
+            if self.groups.get(room) is not g and self.sfu_control:
+                self._sfu_queue(room, 0, g.max, "e")
+
+    def _sfu_post(self, body):
+        import urllib.request
+        req = urllib.request.Request(self.sfu_control, data=json.dumps(body).encode(),
+                                     headers={"content-type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.loads(r.read() or b"{}")
+
+    def _sfu_renew_tickets(self):
+        """Lock held: a renew ticket for every present member of every live group that used the forwarder."""
+        out = []
+        for room, g in self.groups.items():
+            if getattr(g, "sfu_used", False) and g.ended_at is None:
+                out += [self.sfu_ticket(room, s, g.max, "r") for s in g.members]
+        return out
 
     def _sfu_sender(self):
-        import urllib.request
+        """Kicks, each tried again (0.5 s, 1 s, 2 s ... at most 10 s apart) until its ticket expires; and the lease
+        round every sfu_renew seconds."""
+        next_renew = time.monotonic() + self.sfu_renew
         while True:
-            self.sfu_wake.wait()
+            now = time.monotonic()
+            due = min([j[2] for j in self.sfu_jobs] + [next_renew])
+            if due > now:
+                self.sfu_wake.wait(due - now)
             self.sfu_wake.clear()
-            while self.sfu_jobs:
-                t = self.sfu_jobs.popleft()
+            now = time.monotonic()
+            if now >= next_renew:
+                next_renew = now + self.sfu_renew
+                with self.lock:
+                    tickets = self._sfu_renew_tickets()
+                for i in range(0, len(tickets), 400):
+                    try:
+                        self._sfu_post({"op": "renew", "tickets": tickets[i:i + 400]})
+                        self.stats["sfu_renew"] += 1
+                    except Exception as e:       # kind only
+                        self.stats["sfu_renew_" + type(e).__name__] += 1
+            for _ in range(len(self.sfu_jobs)):
+                j = self.sfu_jobs.popleft()
+                if j[2] > time.monotonic():
+                    self.sfu_jobs.append(j)
+                    continue
                 try:
-                    req = urllib.request.Request(self.sfu_control, data=json.dumps({"op": "kick", "ticket": t}).encode(),
-                                                 headers={"content-type": "application/json"}, method="POST")
-                    urllib.request.urlopen(req, timeout=3).read()
+                    self._sfu_post({"op": "kick", "ticket": j[0]})
                     self.stats["sfu_kick"] += 1
                 except Exception as e:       # kind only
                     self.stats["sfu_kick_" + type(e).__name__] += 1
+                    if self.wall() + j[3] < j[1]:          # the forwarder may be restarting: again, until it expires
+                        j[2], j[3] = time.monotonic() + j[3], min(j[3] * 2, 10.0)
+                        self.sfu_jobs.append(j)
+                    else:
+                        self.stats["sfu_kick_lost"] += 1
 
     def _drop_member(self, g, s):
         super()._drop_member(g, s)
@@ -866,7 +920,7 @@ class App(SfuMixin, GroupMixin):
     """The state of one server: rooms, mailboxes, per-visitor counters. `clock` is injectable for tests."""
 
     def __init__(self, clock=time.monotonic, pow_bits=POW_BITS, max_ttl=MAX_TTL, wait_s=WAIT_S, group_max=GROUP_DEFAULT_MAX,
-                 turn_secret=None, turn_urls=(), wall=time.time, sfu_secret=None, sfu_control=None):
+                 turn_secret=None, turn_urls=(), wall=time.time, sfu_secret=None, sfu_control=None, sfu_renew=None):
         self.clock, self.pow_bits, self.max_ttl, self.wait_s = clock, pow_bits, max_ttl, wait_s
         self.wall = wall                        # unix time: coturn reads the expiry in the username as such
         self.turn_secret = turn_secret if turn_secret and len(turn_secret) >= TURN_MIN_SECRET else None
@@ -884,7 +938,7 @@ class App(SfuMixin, GroupMixin):
         self.pow_key = secrets.token_bytes(32)  # challenges die with the process
         self.stats = collections.Counter()      # counters for the log: kinds only, never ids
         self._group_init(group_max)
-        self._sfu_init(sfu_secret, sfu_control)
+        self._sfu_init(sfu_secret, sfu_control, sfu_renew or SFU_RENEW)
 
     # -- limits (call with the lock held) ----------------------------------------------------
     def limited(self, who, kind, lim, add=True):

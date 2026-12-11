@@ -427,23 +427,30 @@ extension, CSRC or padding** and copies the payload, the sealed frame, byte for 
 Opus only and **no header extension**, with an empty interceptor registry (pion otherwise adds transport-wide
 congestion control, which negotiates an extension, plus NACK, reports and stats): no extension can be negotiated,
 and none a sender adds is passed on. RAM only; the log has counters only (no group id, slot or address); pion's own
-log is off. ICE-lite on the public address (`--public-ip`), DTLS-SRTP per leg (AES-GCM preferred).
+log is off. ICE-lite on the public address (`--public-ip`), DTLS-SRTP per leg (AES-GCM preferred). **IPv4 only** for
+now (no UDP6 candidates): the provider's firewall rules for the media ports will be IPv4; IPv6 can be added later
+(one setting in `buildAPI` and the rules).
 
 **Signalling.** One URL, `POST /sfu/v1` (Apache passes `call.ccmai.org/sfu/` to `127.0.0.1:8096`; the page posts to
 `sfu/v1` relative to itself, so `connect-src 'self'` still holds): `{"op":"join","ticket":T,"sdp":OFFER}` ->
 `{"r":"ok","sdp":ANSWER}` (every candidate in it: no trickle; the member's candidates are not needed, ICE-lite learns
 them from the member's checks) | `gone` | 429 `limit` | 400. `{"op":"kick","ticket":K}` -> `ok`.
+`{"op":"renew","tickets":[R...]}` -> `{"r":"ok","n":N}` (the lease round, below).
 
 | ticket | format |
 |---|---|
 | join (call server, op `group.sfu`, to a present member of a group with 2+ members; 16 per slot; lives 60 s) | `1.<group 32 hex>.<slot>.<max>.<expiry unix s>.j.<mac 64 hex>` |
-| kick (call server -> forwarder, in the background, when a member leaves or is removed) / end (the group ended) | same with kind `k` / `e` |
+| kick (call server -> forwarder, in the background, when a member leaves or is removed; tried again until it expires) / end (the group ended or was forgotten) | same with kind `k` / `e` |
+| renew (call server -> forwarder every 2 min, one per present member of each group that used the forwarder) | same with kind `r` |
 | mac | `HMAC-SHA256(secret, "osyr-sfu ticket v1|" + everything before ".<mac>")`; the secret is shared like coturn's (`--sfu-secret-file` on both) |
 | group | `HMAC-SHA256(secret, "osyr-sfu group v1|" + room)[:16]`: the forwarder never learns the room id |
 
 The forwarder refuses a ticket that is changed, expired or longer-lived than 300 s, of another kind, with `max` above
 `--max-members`; a kicked slot (and an ended group) stays refused for 300 s, longer than any join ticket issued
-before the kick. `group.create` answers `"sfu": true|false`; the first ticket marks the group's topology `"sfu"`,
+before the kick. **A join ticket joins once**: the forwarder remembers its MAC until it expires (a copied ticket
+cannot open more legs), and counts joins per slot (6 a minute) and per group (4 x its max a minute). **Leases**: a
+leg the call server has not renewed for `--lease` (5 min; it renews every 2) is closed, so a kick lost while either
+server restarted cannot leave a removed member connected for longer than that. `group.create` answers `"sfu": true|false`; the first ticket marks the group's topology `"sfu"`,
 which `group.knock`/`group.wait` then tell newcomers.
 
 **When (page `group-sfu.js`, `GroupPeer`, the helper; one rule).** Mesh up to 4. A member moves to the forwarder
@@ -468,13 +475,29 @@ does) and coturn ports for nothing. Not covered yet: networks that block UDP out
 later fix is pion's ICE-TCP on one TCP port, or TURN-over-TCP in front of the forwarder for those only.
 
 **Limits** (flags): `--max-groups 64`, `--max-members 25` (the call server's `--group-max` must not exceed it),
-`--max-peers 400`, `--max-payload 256` bytes (a sealed voice frame is 84-91), `--rate-kbps 96` per member (token
-bucket; one voice stream is ~40 kbit/s of RTP), a connection that is not up in 30 s or lives past `--max-life-hours 4`
-is closed, offers of audio only with exactly one sendonly m-line and 1..max-1 recvonly ones. `--ports 49210-49260`
+`--max-peers 400`, only payloads of a sealed voice frame's size are forwarded (`--min-payload 84`, `--max-payload
+91`), per member `--rate-pps 60` packets/s (voice is 50) and `--rate-kbps 96` on the wire (token buckets; each
+packet also pays 44 bytes of IP, UDP and SRTP overhead, so floods of tiny packets cannot pass; one voice stream is ~60
+kbit/s that way), a connection that is not up in 30 s or lives past `--max-life-hours 4` is closed (timers stopped
+when the leg leaves: no goroutine sleeps per join), offers of audio only with exactly one sendonly m-line and 1..max-1 recvonly ones. `--ports 49210-49260`
 (distinct from coturn's 49160-49200): with `--mux` (default) every port is bound at start and connections are
 spread over them in turn; `--mux=false`: one port per connection from the range. One socket's send lock caps at
 about 40 000 packets/s out (measured: at 30 groups of 8 on one port half the packets were late or lost), so the
 pool matters.
+
+**Review fixes (11 Dec 2026, independent review of G6).** (1) ICE-lite follows whatever pair a check with a valid
+MESSAGE-INTEGRITY nominates, so a replayed or spoofed binding request could turn a leg into a stream towards a
+third party: the remote address may change only within 10 s of the first selection, at most 4 times (browsers
+settle on a better pair at the start: the page tests saw it on every leg), and any later change closes the leg
+(the member joins again with a fresh ticket). (2) single-use join tickets, join rates, timers instead of sleeping
+goroutines. (3) the packet budget and the size range above. (4) kicks retried until they expire, a group forgotten
+without an end is ended at the forwarder, leases. (6) a join that failed after its connection existed no longer
+counts the leg out twice (handlers registered last, and marked gone before the close). (7) the unit denies
+private, CGNAT, link-local and unique-local destinations (`IPAddressDeny`; loopback stays for the signalling) and has
+no `AF_UNIX` (traced: unused). (8) IPv4 only (above). (9) the profiler is only in a build with `-tags pprof` and
+listens on a loopback address only; the default binary has no `net/http/pprof`. `govulncheck`: the module's
+`golang.org/x/net`, `x/crypto` and `x/sys` were old (one reachable finding, GO-2026-5942 through the load tool's
+mDNS; 35 more in code not called); updated to x/net 0.65, x/crypto 0.61, x/sys 0.51: no vulnerabilities found.
 
 **Tests (G6).** `tests/call_page/group_sfu.js` (54 checks; the real page, call server, forwarder with `--capture`
 and a local coturn for the first 4): 4 pages in the mesh; the 5th join moves all to ONE connection to the forwarder
@@ -487,14 +510,19 @@ connection; the call server saw no SDP or name, the forwarder no room id or name
 OSYR with pages: a page host, 2 pages, an OSYR member in the mesh (3 helper connections), the 5th member moves it
 to the forwarder (connection 65536 only), a second OSYR joins straight onto it; both show the pages' code, hear
 every other tone in their loudspeaker (Goertzel) and every page hears both; no extension arrives at the helper and
-every frame it seals is 80 bytes. `tests/group_sfu_cases.py` (26 checks, with `SFU_BIN` the real forwarder too):
+every frame it seals is 80 bytes. `tests/group_sfu_cases.py` (33 checks, with `SFU_BIN` the real forwarder too):
 `group.sfu` (wait/none/gone/limit), the ticket vector, no room id in a ticket, kicks for removal, leave and end only
-for groups that used the forwarder, the topology flag, a changed or join ticket cannot kick, a kicked slot cannot
-rejoin. `go test ./...` in `sfu/` (ticket vector and refusals). G3's `group.js`, G5's `group_rtc.js`,
+for groups that used the forwarder, a kick refused by a restarting forwarder sent again, a forgotten group ended,
+lease rounds (present members only, none for ended groups or groups that never used it), the topology flag, a
+changed or join ticket cannot kick, a kicked slot cannot rejoin, renew tickets counted. `go test ./...` in `sfu/`:
+the ticket vector and refusals, a join ticket that joins once, join rates, no goroutine left after legs come and
+go, the packet budget and size range, the pair guard, the peer count after failed joins, leases, the profiler's
+loopback check (each checked to fail with its fix taken out). G3's `group.js`, G5's `group_rtc.js`,
 `callgroup_cases.py`, `call_rtc_cases.py`, `group_server_cases.py`, `call_server_cases.py`, `groupcrypto_cases.py`
 still pass (with g5's review fixes merged).
 
-**Load test (11 Dec 2026, this VPS, the load tool on the same machine).** `sfu-load --groups 30 --members 8
+**Load test (11 Dec 2026, this VPS, the load tool on the same machine; run again after the review fixes: every
+packet delivered, ~3.3 cores, 115 MB, no drop by size, rate or pair).** `sfu-load --groups 30 --members 8
 --seconds 60`: 240 connections up in 1.7 s; 11 200 packets/s in, 78 600 out; **every member got every other's
 packets, byte for byte** (lowest share of what a sender sent: 1.00; no extension arrived although the tool put one
 on every packet it sent in the short runs); forwarder **~4.2 cores** (420 % of one core, utime+stime from /proc),
@@ -525,8 +553,11 @@ Traffic: an 8-member call is ~3.5 Mbit/s both ways, ~1.6 GB per hour.
    review of `sfu/` (a new Internet-facing UDP service, risk list in section 10); the unit's `SocketBindAllow` and
    `DynamicUser` sandbox has not run under systemd yet (built and checked only with `systemd-analyze verify`).
 
-Not yet: UDP-blocked networks (above), IPv6 media (the sockets are IPv4), the words of `osyr call group` and the
-help still say "up to 4" (G8), `GroupPeer` re-joining the forwarder after a failed connection (the page retries 3
+`osyr call group` makes groups of 8 when the call server says it has a forwarder (`make_group` asks for 8; the host
+lets in no more than 4 otherwise) and rings up to 7; help, the page's intro and the chat's instructions say so (G8's
+words; the bench families name no limit).
+
+Not yet: UDP-blocked networks (above), IPv6 media (IPv4 only, above), `GroupPeer` re-joining the forwarder after a failed connection (the page retries 3
 times; OSYR ends the call with `network`).
 
 ## 8. Clients

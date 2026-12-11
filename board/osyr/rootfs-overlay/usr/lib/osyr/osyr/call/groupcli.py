@@ -1,6 +1,7 @@
-"""osyr call group: private group calls (docs/GROUP-CALLS-PLAN.md, piece G5; up to 4 people for now).
+"""osyr call group: private group calls (docs/GROUP-CALLS-PLAN.md, pieces G5-G6; up to 8 people through the
+forwarder, 4 when the call server has none).
 
-    osyr call group <contact> [<contact> ...]   ring up to 3 contacts' OSYR (their call cards): one question for the
+    osyr call group <contact> [<contact> ...]   ring up to 7 contacts' OSYR (their call cards): one question for the
                                                 whole list; each gets a ticket that lets them in without the lobby
     osyr call group link                        start a group call and show its link to the person only (terminal,
                                                 a QR window that screen pictures refuse, the clipboard)
@@ -127,6 +128,11 @@ def _names(words):
     return out
 
 
+def _too_many(n, mx):
+    return fail("CALL_GROUP_TOO_MANY", f"A group call here has at most {mx} people (you and {mx - 1} more). Ask the "
+                "user who to ring.", {"asked": n, "max": mx}, text=f"At most {mx - 1} people can be rung into this group call.")
+
+
 def ring(args, words, lookup=None, server=None, start=None, window=None):
     targets = _names(words)
     if not targets:
@@ -143,9 +149,7 @@ def ring(args, words, lookup=None, server=None, start=None, window=None):
         if all(ct.fold(p["name"]) != ct.fold(person["name"]) for p in people):
             people.append(person)
     if len(people) > grp.RING_MAX:
-        return fail("CALL_GROUP_TOO_MANY", f"A group call has at most {grp.MAX} people for now (you and "
-                    f"{grp.RING_MAX} more). Ask the user who to ring.", {"asked": len(people)},
-                    text=f"At most {grp.RING_MAX} people can be rung into a group call for now.")
+        return _too_many(len(people), grp.SFU_MAX)
     no_card = [p["name"] for p in people if not (p.get("card") and pv.parse_card(p["card"]))]
     if no_card:
         return fail("CALL_NO_ROUTE", "Only OSYR users whose call card is saved can be rung into a group call. Tell "
@@ -166,6 +170,9 @@ def ring(args, words, lookup=None, server=None, start=None, window=None):
         g = grp.make_group(srv)
     except pv.ServerError as e:
         return pc._server_failure(e, data)
+    if len(people) > g["max"] - 1:              # this call server has no forwarder: the mesh takes 4
+        grp.end_group(srv, g)
+        return _too_many(len(people), g["max"])
     mine = pv.card_load()
     tickets, rung, failed = {}, [], []
     for p, card in zip(people, cards):
@@ -186,7 +193,7 @@ def ring(args, words, lookup=None, server=None, start=None, window=None):
         return fail("CALL_RING_FAILED", "Tell the user no ring went out (their devices may be off); they can make a "
                     "group link instead: osyr call group link.", data, text="The rings did not go out.")
     (start or grp.start_session)({"host": True, "secret": g["s"], "cap": g["cap"], "tickets": tickets,
-                                  "name": grp.own_name(mine), "server": srv.url})
+                                  "name": grp.own_name(mine), "server": srv.url, "max": g["max"]})
     _trace("start", "OK", f"ring {len(rung)}")
     window()
     text = (f"Ringing {', '.join(rung)} into a private group call." +
@@ -215,12 +222,12 @@ def link(args, server=None, start=None, put=None, qr=None, window=None):
         return fail("CALL_NO_PLACE", "The link could not be shown (no terminal and no clipboard): nothing was made. "
                     "Tell the user to run osyr call group link in a terminal.", text="The link could not be shown or copied.")
     (start or grp.start_session)({"host": True, "secret": g["s"], "cap": g["cap"], "name": grp.own_name(),
-                                  "server": srv.url})
+                                  "server": srv.url, "max": g["max"]})
     _trace("start", "OK", "link")
     window()
     note = grp.words("link_in_clip") if "clipboard" in where else "The group link is above."
-    return Result(True, "OK", {"shown": where, "state": "waiting", "max": grp.MAX}, "Hang up: osyr call hangup",
-                  text=f"{note} Up to {grp.MAX} people. (The link is not shown to the assistant.)")
+    return Result(True, "OK", {"shown": where, "state": "waiting", "max": g["max"]}, "Hang up: osyr call hangup",
+                  text=f"{note} Up to {g['max']} people. (The link is not shown to the assistant.)")
 
 
 def _paste():
@@ -279,7 +286,7 @@ HOST_TEXT = {"admit": "Let in.", "deny": "Refused.", "remove": "Removed from the
              "lock": "Locked: nobody else can knock.", "unlock": "Unlocked: people with the link can knock again."}
 HOST_FAIL = {"CALL_GROUP_NOT_HOST": "Only the host can do that.", "CALL_GROUP_NOBODY_WAITING": "Nobody is waiting with that number.",
              "CALL_GROUP_NO_SUCH_MEMBER": "No member with that number (see the call window; you cannot remove yourself).",
-             "CALL_GROUP_FULL": f"The call is full ({grp.MAX} people).", "CALL_GROUP_REFUSED": "The call server did not accept it.",
+             "CALL_GROUP_FULL": "The call is full.", "CALL_GROUP_REFUSED": "The call server did not accept it.",
              "CALL_GROUP_NO_YES": "Not confirmed."}
 
 

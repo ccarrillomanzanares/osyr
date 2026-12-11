@@ -365,7 +365,7 @@ TOOLS = [
             "call verify <name>: during a private call, after both saw the same 4 emoji "
             "(asks the user) | call unverify <name> | call status: says if the call is verified | call answer|hangup|mute|"
             "hold|dtmf|history\n"
-            "- call group <name> <name>...: a private group call ringing up to 3 contacts' OSYR (asks) | call group link: "
+            "- call group <name> <name>...: a private group call ringing up to 7 contacts' OSYR (3 if the call server has no forwarder; asks) | call group link: "
             "a group call link shown to the user only (you never see it) | call group join: joins the group link the user "
             "copied (never pass a link) | call group admit [N]|deny [N]|remove N|lock|unlock: the host's choices (each asks "
             "the user; names are in the call window, not for you) | call group [status]|leave\n"

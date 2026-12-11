@@ -4,7 +4,8 @@
 //
 //	ticket = "1.<group 32 hex>.<slot>.<max>.<expiry unix s>.<kind>.<mac 64 hex>"
 //	mac    = HMAC-SHA256(secret, "osyr-sfu ticket v1|" + everything before ".<mac>")
-//	kind   = "j" (a member joins), "k" (kick that slot), "e" (the group ended: everybody out)
+//	kind   = "j" (a member joins), "k" (kick that slot), "e" (the group ended: everybody out),
+//	         "r" (renew that slot's lease: the call server still counts it as a member)
 //
 // The group id is HMAC-SHA256(secret, "osyr-sfu group v1|" + room)[:16] made by the call server: the forwarder
 // never learns the room id of the link.
@@ -26,9 +27,10 @@ const MaxTTL = 300
 
 // Kinds.
 const (
-	Join = 'j'
-	Kick = 'k'
-	End  = 'e'
+	Join  = 'j'
+	Kick  = 'k'
+	End   = 'e'
+	Renew = 'r'
 )
 
 // Ticket is a checked ticket.
@@ -38,6 +40,7 @@ type Ticket struct {
 	Max   int    // members of the group, 2..
 	Exp   int64  // unix seconds
 	Kind  byte
+	MAC   string // the ticket's MAC (hex): a join ticket is used once, remembered by it until Exp
 }
 
 // ErrBad is every refusal: the caller answers "gone" whatever the reason.
@@ -104,12 +107,12 @@ func Parse(secret []byte, s string, now time.Time, maxMembers int) (Ticket, erro
 	mx, ok2 := smallInt(p[3], int64(maxMembers))
 	exp, ok3 := smallInt(p[4], 1<<40)
 	k := p[5][0]
-	if !ok1 || !ok2 || !ok3 || mx < 2 || (k != Join && k != Kick && k != End) {
+	if !ok1 || !ok2 || !ok3 || mx < 2 || (k != Join && k != Kick && k != End && k != Renew) {
 		return t, ErrBad
 	}
 	n := now.Unix()
 	if exp < n || exp > n+MaxTTL {
 		return t, ErrBad
 	}
-	return Ticket{Group: p[1], Slot: int(slot), Max: int(mx), Exp: exp, Kind: k}, nil
+	return Ticket{Group: p[1], Slot: int(slot), Max: int(mx), Exp: exp, Kind: k, MAC: p[6]}, nil
 }
