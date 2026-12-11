@@ -1,7 +1,12 @@
 # Private group calls — plan (10 Dec 2026)
 
-Status: **G1 (group crypto) built** on branch `g1`, **G2 (server)** on `g2`, **G3 (page, mesh to 4)** on `g3`, **G5 (OSYR joins: helper v2, `GroupPeer`, `osyr call group`)** on `g5` (§7.5), **G6 (the forwarder `osyr-sfu`, 5-8
-members through it from page, helper and Python; not installed)** on `g6` (§7.6); the rest is plan. Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
+Status: **shipped in v0.55.0 (11 Dec 2026)**: G1 (group crypto), G2 (server), G3 (page, mesh to 4), G5 (OSYR joins:
+helper v2, `GroupPeer`, `osyr call group`, §7.5), G6 (the forwarder `osyr-sfu` and its mode in page, helper and
+Python, §7.6) and G8 (words, bench families). **G7 is not done: the forwarder is not installed on ccmai.org** (it
+needs ports opened in the provider's firewall), so the call server runs without `--sfu-secret-file`, answers
+`sfu: false`, and a group there takes 4 people: hosts cannot admit a fifth and `osyr call group` rings at most 3.
+The call server and page with the group ops must be installed on the server (section 7.6, "Install") before
+any group call works there. Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
 "in the same way" as the 1:1 private calls of `docs/CALLS-PLAN.md` (read it first: this plan only says what changes).
 Same promises: a link, no account, no phone number, post-quantum end-to-end encryption, a server that only introduces
 and forgets, a check code people compare by voice. Decisions for the owner are in section 11; until then the
@@ -560,8 +565,17 @@ Traffic: an 8-member call is ~3.5 Mbit/s both ways, ~1.6 GB per hour.
    `DynamicUser` sandbox has not run under systemd yet (built and checked only with `systemd-analyze verify`).
 
 `osyr call group` makes groups of 8 when the call server says it has a forwarder (`make_group` asks for 8; the host
-lets in no more than 4 otherwise) and rings up to 7; help, the page's intro and the chat's instructions say so (G8's
-words; the bench families name no limit).
+lets in no more than 4 otherwise) and rings up to 7 (3 otherwise). The help says that ccmai.org takes 4 until the
+forwarder is installed; the page's intro (`g_intro` in `i18n.json`) still says "up to 8 people" in every language
+(G8's words; the bench families name no limit).
+
+**When the forwarder cannot be reached** (v0.55.0 as built): a call server without `--sfu-secret-file` answers
+`group.sfu` with `none` and `group.create` with `sfu: false`, so nobody ever tries the forwarder: the fifth person
+waits in the lobby, the page's "let in" button is greyed and `osyr call group admit` answers `CALL_GROUP_FULL`. A
+call server WITH the secret whose forwarder does not answer (not running, port closed) is worse: when a fifth member
+comes in, every member moves to the forwarder, the join POST fails (at once) or the connection never comes up (the page reconnects up to 3 times, OSYR not at all) and
+the call ends for everyone with `network`. So step 5 (the secret for the call server) comes only after steps 4, 6
+and 7 and a join from outside works.
 
 Not yet: UDP-blocked networks (above), IPv6 media (IPv4 only, above), `GroupPeer` re-joining the forwarder after a failed connection (the page retries 3
 times; OSYR ends the call with `network`).

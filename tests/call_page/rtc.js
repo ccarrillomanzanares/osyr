@@ -125,8 +125,12 @@ async function scenario(browser, web, base, I18N, pageSide) {
   const blobs = mine.filter((x) => x.req.op === 'room.send').map((x) => Buffer.from(x.req.blob, 'base64'));
   const hsMsgs = blobs.filter((b) => b[0] === 1).map((b) => JSON.parse(b.subarray(1).toString()).t);
   ok(hsMsgs.sort().join() === 'commit,confirm,confirm,hello,reveal', 'in the clear only the handshake: ' + hsMsgs.join(','));
-  const plain = blobs.map((b) => b.toString('latin1')).join('\n');
-  ok(!/v=0|a=fingerprint|candidate|ice-ufrag|127\.0\.0\.1|sdp/i.test(plain), 'no SDP, fingerprint, candidate or address readable by the server');
+  // the handshake's base64 fields (keys, nonces, sealed boxes) are left out, and the markers are long and
+  // case-sensitive: random bytes matched /sdp/i now and then (a flaky check)
+  const noB64 = (k, v) => (typeof v === 'string' && /^[A-Za-z0-9_+/-]{16,}={0,2}$/.test(v) ? 0 : v);
+  const plain = blobs.filter((b) => b[0] !== 1).map((b) => b.toString('latin1')).join('\n')
+    + blobs.filter((b) => b[0] === 1).map((b) => JSON.stringify(JSON.parse(b.subarray(1).toString()), noB64)).join('\n');
+  ok(!/v=0\r\n|a=fingerprint|candidate:|ice-ufrag|127\.0\.0\.1|"sdp"|m=audio/.test(plain), 'no SDP, fingerprint, candidate or address readable by the server');
   ok(P.errs.length === 0, 'no page errors ' + (P.errs[0] || ''));
   await P.context().close();
 }

@@ -1,10 +1,14 @@
 # OSYR: what each version brought
 
 
-## v0.55.0 — unreleased
+## v0.55.0 — 2026-12-11
 ### changes
-- Private group calls, up to 8 people: `osyr call group` rings your contacts, or you share a link and let people in one by one (the host says yes or no, can remove someone or lock the call). Up to 4 people talk directly to each other; with 5 to 8 the audio goes through a small forwarder (`osyr-sfu`) that only passes sealed packets along and cannot hear anything. Everyone sees the same group check code. The call page in the browser handles group calls too.
+- Private group calls: `osyr call group` rings your contacts ("group call with Ann and Luke"), or `osyr call group link` makes a link you share and you let people in one by one (the host says yes or no, can remove someone or lock the call). Everyone sees the same group check code, each voice is sealed on its own computer with the same post-quantum protection as a private call, and the call always goes through ccmai.org's relay, so nobody's address reaches the others. People without OSYR join from the same browser page as a private call. Up to 4 people today: with 5 to 8 the voice has to go through a small forwarder (`osyr-sfu`, in this release's sources) that only passes sealed packets along and cannot hear anything, and ccmai.org does not run it yet. Until it does, a fifth person who opens the link waits and the host cannot let them in, and `osyr call group` rings at most 3 contacts.
 - Asked to run a script at set times, the assistant is pointed to `osyr schedule add` first. The plain cron form that adds one line to your table (`crontab -l | { cat; echo '...'; } | crontab -`) is now read for what it is, and asks one question that shows the line, instead of "cannot be analysed".
+- A new diagram always needs its description: the assistant's tool now requires it and when it is missing the answer is one short line with a tiny example for the kind asked, not the whole grammar. Copying a diagram from `Downloads` is its own command, `osyr diagrams copy` (the copy's title, then the diagram). Any application's tool now ignores an empty argument it does not have, instead of failing. A call repeated unchanged after a wrong call is told what was wrong with it.
+- Breaking (in 0.x): `osyr diagrams new` no longer takes `--from`; use `osyr diagrams copy`.
+- After a command that starts a service (`systemctl start`, `restart`, `service X start`), the assistant is told a moment later whether the service is really running and, if not, the last lines of its log, so it no longer says "it is running" when the program died at once.
+- Asking in other words (a paper, a newspaper, a site, an RSS address, a source, an alert) reaches the News application more often: its description names them, and after two applications find nothing the assistant is told which one the request most likely belongs to.
 - The update log line of a code update says `kind` (`code`) and how many files it touched; an image update's line (`files` or `image`, `copied`, `fetched`, `bytes`) is there since v0.53.0.
 ### fixes
 - Document search's embedding server no longer fails again and again when the assistant's model is using the whole processor: it waits up to 5 minutes for the model to load, says in the journal that it is still waiting, and retries after a pause.
