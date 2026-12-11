@@ -7,6 +7,9 @@ The screen may hold a password while:
 - a window of the vault (app id falken-passwords: its key prompt, `fill --window`) is open, or its prompt is up,
 - a window of another secret is open (app id osyr-secret: the personal call link and its QR code, `osyr call
   mylink`; whoever sees it can call the person),
+- a private or group call shows video or shares the screen (docs/VIDEO-CALLS-PLAN.md 7.3, decision V-D9: other
+  people's faces and what is shared are not the person's to send to a model): the call's state file says a camera
+  (own or another's) or a share is on, or the call's video window (app id osyr-call-video) is open,
 - the vault filled a password in this session (the list "filled", written before the page gets the password)
   and the browser has any tab running, whatever site it shows: a page can draw the password (a canvas, an image)
   and can move its tab to another site with it encoded. Until the browser closes, the person logs out, or
@@ -21,6 +24,7 @@ import subprocess
 
 APP_ID = "falken-passwords"
 SECRET_APP_ID = "osyr-secret"          # a window that shows another secret (the personal call link)
+CALL_VIDEO_APP_ID = "osyr-call-video"  # the video window of a private or group call
 
 
 def folder():
@@ -77,7 +81,7 @@ def vault_window():
         node = todo.pop()
         if not isinstance(node, dict):
             continue
-        if node.get("app_id") in (APP_ID, SECRET_APP_ID):
+        if node.get("app_id") in (APP_ID, SECRET_APP_ID, CALL_VIDEO_APP_ID):
             return node["app_id"]
         todo += (node.get("nodes") or []) + (node.get("floating_nodes") or [])
     return False
@@ -128,10 +132,22 @@ def fills_noted():
 
 def window_code():
     w = vault_window()
-    return None if not w else "window" if w == APP_ID else "secret"
+    return None if not w else "window" if w == APP_ID else "video" if w == CALL_VIDEO_APP_ID else "secret"
+
+
+def call_video(state=None):
+    """Whether a live call (private or group) shows or sends video now, from its state file: counts only."""
+    from ..call import store
+    s = store.read_private() if state is None else state
+    v = (s.get("call") or {}).get("video") or {}
+    if not v or (s.get("call") or {}).get("state") == "ended" or not isinstance(s.get("pid"), int) or not alive(s["pid"]):
+        return False
+    return bool(v.get("cam") or v.get("share") or v.get("peer_cam") or v.get("peer_share") or v.get("tiles"))
 
 
 def reason():
+    if call_video():
+        return "video"
     d = folder()
     if d is None:
         return window_code()
@@ -151,7 +167,8 @@ TEXT = {"prompt": "a window of the password vault is open",
         "show": "a password is shown in a terminal (osyr passwords show)",
         "window": "a window of the password vault is open",
         "secret": "a window showing a secret (the personal call link and its QR code) is open",
-        "browser": "the password vault filled a password in this session and the browser is open"}
+        "browser": "the password vault filled a password in this session and the browser is open",
+        "video": "a call shows video or shares a screen (other people's faces and what is shared are not sent to a model)"}
 
 
 def why(code):

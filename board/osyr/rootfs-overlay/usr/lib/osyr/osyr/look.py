@@ -53,7 +53,9 @@ def guard():
     from .passwords import onscreen
     code = onscreen.reason()
     if code:
-        raise PasswordOnScreen(onscreen.why(code))
+        e = PasswordOnScreen(onscreen.why(code))
+        e.code = code
+        raise e
 
 
 def capture(path=None):
@@ -249,6 +251,10 @@ def look(args):
     try:
         png = capture(args.file)
     except PasswordOnScreen as e:
+        if getattr(e, "code", None) == "video":     # (VIDEO-CALLS-PLAN 7.3: never other people's faces to a model)
+            return fail("LOOK_CALL_VIDEO", "The screen is not looked at while a call shows video or shares a screen. "
+                        "Tell the user; try again after the video or the share is off.", {"error": str(e)},
+                        text=f"Not looking at the screen: {e}.")
         return fail("LOOK_PASSWORD_ON_SCREEN", "The screen is not looked at while a password may be on it. Try again "
                     "once it is hidden.", {"error": str(e)}, text=f"Not looking at the screen: {e}.")
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:

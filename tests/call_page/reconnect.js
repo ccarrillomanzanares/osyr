@@ -9,6 +9,9 @@
 //    page hears it again, OSYR hangs up 5 s later and the page says so.
 // 3. page <-> page, the relay never comes back: after the window (45 s) both pages say the connection was lost
 //    (never "possible interference").
+// 1v. page <-> page with both cameras on (VIDEO-CALLS-PLAN 8.3): after the drop the video comes back on the new leg
+//    by itself (the same tracks on the new connection), video frames open again and none is dropped: the per-track
+//    counters went on under the same keys (a restarted counter would be dropped as a replay).
 // Usage: NODE_PATH=<dir with playwright> node reconnect.js   (python3, turnserver; helper from scripts/call-rtc-hostbuild.sh)
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { spawn } = require('child_process');
@@ -78,7 +81,7 @@ function peer(side, s, apiPort, out, extra) {
   return p;
 }
 async function mkpage(browser) {
-  const ctx = await browser.newContext({ locale: 'en-US', permissions: ['microphone'] });
+  const ctx = await browser.newContext({ locale: 'en-US', permissions: ['microphone', 'camera'] });
   const page = await ctx.newPage();
   page.errs = [];
   page.on('pageerror', (e) => page.errs.push(String(e)));
@@ -146,6 +149,36 @@ function serverSawNothing(web, room, label) {
     serverSawNothing(web, room, 'page <-> page');
     ok(A.errs.length === 0 && B.errs.length === 0, 'no page errors ' + (A.errs[0] || B.errs[0] || ''));
     await A.context().close(); await B.context().close();
+
+    // ---------- 1v ----------
+    console.log('1v. page <-> page with both cameras on: the relay stops and comes back');
+    {
+      const vnum = async (p, k) => { const m = new RegExp(k + ' (\\d+)').exec(await txt(p, '#vframes')); return m ? +m[1] : 0; };
+      s = crypto.randomBytes(32); room = roomOf(s);
+      A = await mkpage(browser); B = await mkpage(browser);
+      await A.goto(base + '#v1.' + b64u(s) + '.a'); await A.click('#btn-start');
+      await until(async () => web.log.api.find((x) => x.req && x.req.op === 'room.create' && x.req.room === room && x.res && x.res.r === 'ok'), 60000, 'room');
+      await B.goto(base + '#v1.' + b64u(s)); await B.click('#btn-start');
+      await until(async () => (await inCall(A)) && (await inCall(B)) && (await shown(A, '#video-controls')) && (await shown(B, '#video-controls')), 40000, 'both in call with video');
+      await A.click('#btn-cam'); await B.click('#btn-cam');
+      await until(async () => (await vnum(A, 'opened')) > 20 && (await vnum(B, 'opened')) > 20, 20000, 'video frames both ways');
+      const vb = [await vnum(A, 'opened'), await vnum(B, 'opened')];
+      let t1 = Date.now();
+      turnStop();
+      await until(async () => (await reconnecting(A)) && (await reconnecting(B)), 20000, 'both reconnecting');
+      await sleep(Math.max(0, 6000 - (Date.now() - t1)));
+      await turnStart(secret);
+      await until(async () => (await inCall(A)) && (await inCall(B)), 40000, 'both back in call');
+      await until(async () => (await vnum(A, 'opened')) > vb[0] + 20 && (await vnum(B, 'opened')) > vb[1] + 20, 20000, 'video again');
+      ok(true, `video frames open again both ways on the new leg (${await txt(A, '#vframes')} | ${await txt(B, '#vframes')})`);
+      ok((await vnum(A, 'dropped')) === 0 && (await vnum(B, 'dropped')) === 0, 'no video frame dropped: the per-track counters went on (no counter reused under a key)');
+      ok(/camera is on/.test(await txt(A, '#v-live')) && /camera is on/.test(await txt(B, '#v-peer')), 'the camera stays on as the person left it, and both screens still say so');
+      ok(!!(await B.$('[data-tile="peer-cam"]')) && !!(await A.$('[data-tile="peer-cam"]')), 'both tiles shown again');
+      serverSawNothing(web, room, 'page <-> page with video');
+      ok(A.errs.length === 0 && B.errs.length === 0, 'no page errors ' + (A.errs[0] || B.errs[0] || ''));
+      await A.click('#btn-hangup'); await sleep(500);
+      await A.context().close(); await B.context().close();
+    }
 
     // ---------- 2 ----------
     console.log('2. OSYR (caller) <-> page (guest): the relay stops and comes back');

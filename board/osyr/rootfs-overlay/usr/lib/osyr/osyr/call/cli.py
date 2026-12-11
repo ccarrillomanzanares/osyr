@@ -6,6 +6,7 @@
     osyr call answer | hangup | mute [on|off] | hold [on|off] | dtmf <digits> | status | history [n]
     osyr call private <contact> [--mail | --ring] | link [--ttl N] | card [save <name> <card>] | mylink [new|off|name <t>|hours HH-HH] | listen | window
     osyr call verify <contact> | unverify <contact> | say-code [on|off]     (verified contacts, the code read aloud)
+    osyr call camera on|off | share [window|screen] | share stop | video   (videocli.py: ON is the person's own act)
     osyr call group <contacts...> | link | join | admit [N] | deny [N] | remove N | lock | unlock | status | leave
         (private group calls, up to 8 people through the forwarder: groupcli.py, docs/GROUP-CALLS-PLAN.md)
         (private calls, no phone number and no account: privatecli.py, docs/CALLS-PLAN.md)
@@ -32,7 +33,7 @@ from . import contacts as ct
 from . import daemon, groupcli, private, privatecli, store
 
 ACTIONS = ("account", "answer", "hangup", "mute", "hold", "dtmf", "status", "history", "private", "link", "card", "mylink",
-           "listen", "window", "verify", "unverify", "say-code", "group")
+           "listen", "window", "verify", "unverify", "say-code", "group", "camera", "share", "video")
 SERVICE = "osyr-call.service"
 NO_SERVICE_HINT = ("The call service is not running. If there is an account (osyr call account list), "
                    "start it with: systemctl --user restart osyr-call")
@@ -392,12 +393,15 @@ def main(args):
         return privatecli.say_code_cmd(args)
     if first == "group":
         return groupcli.group_cmd(args)
+    if first in ("camera", "share", "video"):
+        from . import videocli
+        return {"camera": videocli.camera_cmd, "share": videocli.share_cmd, "video": videocli.video_cmd}[first](args)
     return dial(args)
 
 
 def register(sub):
     p = sub.add_parser("call", help="phone, SIP and private calls: osyr call <number|sip:address|contact>, private <contact>, "
-                       "link, card, mylink [new|off|name|hours], verify, unverify, say-code, group <contacts>|link|join|admit|remove|lock, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
+                       "link, card, mylink [new|off|name|hours], verify, unverify, say-code, group <contacts>|link|join|admit|remove|lock, camera on|off, share [stop], video, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
     _arguments(p)
     p.set_defaults(func=main)
 

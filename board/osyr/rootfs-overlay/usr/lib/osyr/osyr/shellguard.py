@@ -105,6 +105,9 @@ BOOT_PROGS = {"grub-install", "grub-mkconfig", "grub-editenv", "grub-reboot", "g
 CLIPBOARD_READERS = {"wl-paste", "xclip", "xsel", "cliphist"}
 CLIPBOARD_WRITERS = {"wl-copy"}
 SCREEN_CAPTURERS = {"grim", "osyr-screenshot", "wf-recorder", "slurp"}
+# The call's own media processes (VIDEO-CALLS-PLAN 7.3): a camera or a share starts only from the person's own press,
+# and no picture of a call ever reaches the assistant
+CALL_MEDIA = {"osyr-call-capture", "osyr-call-view", "osyr-call-rtc"}
 PRIV_PROGS = {"su", "visudo", "vipw", "vigr", "pkexec", "doas", "setcap", "newgrp", "sg"}
 # Programs that write the content of some argument to a destination argument
 WRITERS = {"cp", "mv", "install", "ln", "rsync", "scp", "tee", "touch", "mkdir", "truncate", "dd", "shred",
@@ -1933,6 +1936,9 @@ def classify_simple(c, cwd, home):
         # (x-kde-passwordManagerHint: osyr passwords copy, any password manager)
         return block("the clipboard is read with the clipboard tool, which never reads a copied password",
                      "USE_OSYR_TOOL", "Use the clipboard tool to read what is copied.")
+    if prog in CALL_MEDIA:
+        return block("the camera and the screen share of a call are turned on by the user only (the call window or "
+                     "the call page); the assistant may turn them off with osyr call camera off / share stop", "USER_ONLY")
     if prog in SCREEN_CAPTURERS:
         # The look tool does not look while a password may be on the screen (passwords/onscreen.py)
         return block("the screen is looked at with the look tool, which does not look while a password is on it",
