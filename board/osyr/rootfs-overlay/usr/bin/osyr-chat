@@ -368,7 +368,7 @@ TOOLS = [
             "call verify <name>: during a private call, after both saw the same 4 emoji "
             "(asks the user) | call unverify <name> | call status: says if the call is verified | call answer|hangup|mute|"
             "hold|dtmf|history | call camera off | call share stop | call video: what is on, in counts. Only the user "
-            "turns a camera on or starts a share (key c or s in the call window, or the buttons on the call page): "
+            "turns a camera on or starts a share (key c or w in the call window, or the buttons on the call page): "
             "explain how, you cannot; you never see the video, and the look tool refuses while a call shows video\n"
             "- call group <name> <name>...: a private group call ringing up to 7 contacts' OSYR (3 if the call server has no forwarder; asks) | call group link: "
             "a group call link shown to the user only (you never see it) | call group join: joins the group link the user "

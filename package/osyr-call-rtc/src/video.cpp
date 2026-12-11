@@ -489,7 +489,7 @@ void VideoRecv::decode_loop() {
         if (key) {   // the picture size, before libvpx sees it (RFC 6386 9.1): within the limits, or dropped
             long w = f.size() >= 10 ? ((f[6] | f[7] << 8) & 0x3fff) : 0, h = f.size() >= 10 ? ((f[8] | f[9] << 8) & 0x3fff) : 0;
             if (f.size() < 10 || f[3] != 0x9d || f[4] != 0x01 || f[5] != 0x2a || w < 1 || h < 1 ||
-                w > VIDEO_MAX_W || h > VIDEO_MAX_W || w * h > (long)VIDEO_MAX_W * VIDEO_MAX_H) {
+                w > VIDEO_MAX_W || h > VIDEO_MAX_H || w * h > (long)VIDEO_MAX_W * VIDEO_MAX_H) {
                 dropped_++;
                 continue;
             }
@@ -514,7 +514,7 @@ void VideoRecv::decode_loop() {
         vpx_image_t *img;
         while ((img = vpx_codec_get_frame(&dec, &it))) {
             if (img->fmt != VPX_IMG_FMT_I420 || img->d_w < 2 || img->d_h < 2 || img->d_w > (unsigned)VIDEO_MAX_W ||
-                img->d_h > (unsigned)VIDEO_MAX_W)
+                img->d_h > (unsigned)VIDEO_MAX_H)
                 continue;
             decoded_++;
             int w = (int)img->d_w & ~1, h = (int)img->d_h & ~1;

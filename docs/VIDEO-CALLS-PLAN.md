@@ -3,7 +3,7 @@
 Status: **built on branch `videocalls` (11 Dec 2026), not yet released or deployed; needs the laptop test.** What
 exists: the frame format (V1, JS/Python/C++ with shared vectors), the page 1:1 (V2/V3) and in groups on the forwarder
 (V6), the forwarder's video (V5), the helper's 1:1 video (V4), `osyr-call-capture` and `osyr-call-view` (V7), the
-OSYR Python side (V8/V9: `osyr call camera|share|video`, the call window's `c`/`s` keys, `media.py`, the bar's
+OSYR Python side (V8/V9: `osyr call camera|share|video`, the call window's `c`/`w` keys, `media.py`, the bar's
 `● CAM call` gate and `● SHARE`, look/screenshot refusal). V0's question is answered: Chromium accepts the synthetic
 VP8 prefix (the page tests pass colours both ways). Not built: OSYR group video in the helper (`sender_key` track keys,
 `subscribe`): an OSYR member of a group stays voice-only and sees no tiles. Each section below says "as built" where
@@ -222,7 +222,7 @@ forwarder, never forwarded: it rebuilds every header already) — decision V-D5.
   black frame** ("paused: private window"); a window share refuses those windows outright.
 - **The question** is OSYR's own window, answered only from a real keyboard (no auto-repeat, no virtual keyboard:
   CAMERA-PLAN 1 findings), with a pause before it accepts anything, on the overlay layer so no page or window
-  covers it. In the call window, keys `c` (camera) and `s` (share) raise the same question; the person's own key
+  covers it. In the call window, keys `c` (camera) and `w` (share a window; as built: not `s`, which is yes in Spanish and Portuguese) raise the same question; the person's own key
   in the call window counts as the yes, as for admit/remove (GROUP-CALLS-PLAN 7.5).
 - **Browser guests**: the browser's own permission prompt and indicator, plus the page's own badge; `getDisplayMedia`
   needs a click anyway. The page's Permissions-Policy (CALLS-PLAN 7.3 item 4) gets `camera=(self)

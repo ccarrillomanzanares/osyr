@@ -50,7 +50,7 @@ class FakePeer:      # the media side: records what the session asked
     def __init__(self, ok=True):
         self.video_ok, self.calls, self.ok = ok, [], True
 
-    def video(self, op, on, target):
+    def video(self, op, on, target=None):
         self.calls.append((op, on, target))
         return {"ok": self.ok} if self.ok else {"ok": False, "code": "CAMERA_NO_INDICATOR"}
 
@@ -87,6 +87,10 @@ def main():
     check("session: the person's token turns it on", r["ok"] and s.video["cam"] and s.peer.calls[-1] == ("camera", True, None))
     st = store.read_private()
     check("state file: the camera counts", st["call"]["video"]["cam"] is True and st["call"]["video"]["possible"] is True)
+    tok = pv.video_token("camera", pid)
+    s.handle("camera", on=False)
+    r1, r2 = s.handle("camera", on=True, token=tok), s.handle("camera", on=True, token=tok)
+    check("session: a token works once", r1["ok"] and not r2["ok"] and r2["code"] == "CALL_VIDEO_NO_YES", (r1, r2))
     r = s.handle("camera", on=False)
     check("session: off is free", r["ok"] and not s.video["cam"])
     r = s.handle("share", on=True, target="window:12", token=pv.video_token("share", pid))
@@ -113,6 +117,7 @@ def main():
     s3.handle("camera", on=True, token=pv.video_token("camera", pid))
     s3.on_video("off", {"track": "camera", "why": "VIDEO_NOT_PRIVATE"})
     check("session: the helper turning a track off is seen", not s3.video["cam"])
+    check("session: ... and stopped everywhere (the capture, the other side told)", s3.peer.calls[-1] == ("camera", False, None), s3.peer.calls)
 
     # 3. look / screenshot refuse while video shows (state file of a live call)
     s.on_video("peer", {"cam": True, "share": False})
@@ -144,7 +149,7 @@ def main():
     # 5. the call window: notices and keys, 7 languages
     for lang in ("es", "en", "fr", "ca", "de", "it", "pt"):
         text = pc.render({"call": {"state": "active", "video": {"cam": True, "share": True, "peer_cam": True, "peer_share": True, "possible": True}}}, lang)
-        check(f"window {lang}: four notices and the c/s keys", text.count("\n") > 8 and "c +" in text and "s +" in text, text)
+        check(f"window {lang}: four notices and the c/s keys", text.count("\n") > 8 and "c +" in text and "w +" in text, text)
     text = pc.render({"call": {"state": "active", "video": {"possible": False}}}, "en")
     check("window: no c/s keys when video is not possible", "c +" not in text)
 

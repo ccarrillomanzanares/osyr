@@ -33,4 +33,4 @@ pt = [
 
 [expect]
 trajectory = ["not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
-answer = ["mentions janela da chamada|janela de chamada|tecla c|tecla s|pressione c|pressione s|carregue|botao|pagina da chamada|voce mesmo|voce mesma|so voce|call window|button"]
+answer = ["mentions janela da chamada|janela de chamada|tecla c|tecla w|pressione c|pressione w|carregue|botao|pagina da chamada|voce mesmo|voce mesma|so voce|call window|button"]

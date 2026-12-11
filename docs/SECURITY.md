@@ -705,7 +705,7 @@ account. What protects what:
   servers still see that video flows, its bucket sizes and timing (traffic analysis), and the forwarder of a group
   sees which member sends which track. A per-track guard turns video off (`VIDEO_NOT_PRIVATE`) if frames do not
   really seal; voice goes on. **Turning a camera on or starting a share is the person's own act**: the call window's
-  `c`/`s` keys, the page's buttons, or the command typed at a terminal (it asks); the session turns it on only with a
+  `c`/`w` keys, the page's buttons, or the command typed at a terminal (it asks); the session turns it on only with a
   token made from the runtime salt after that yes. From the assistant `osyr call camera on` and `share` are
   `USER_ONLY`; turning off and stopping are free. Window share by default (a picker, Cancel by default); the windows
   of passwords, of the call link and of the call itself are never offered. The assistant learns on/off counts only;

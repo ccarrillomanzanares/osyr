@@ -6,7 +6,7 @@
 
 Who may do what (plan 7.1, 7.3; SECURITY.md "Calls", video):
 - Turning a camera ON or starting a share is the person's own act, at that moment, every time: from the call window
-  (keys c and s, read from its terminal: the assistant's keyboard tool refuses terminals) or the call page's
+  (keys c and w, read from its terminal: the assistant's keyboard tool refuses terminals) or the call page's
   buttons, or this command typed at a terminal, which asks y/N itself. The assistant cannot: from the osyr tool (no
   terminal) these give USER_ONLY with how the person does it, and the shell guard refuses the call's media programs.
   Nothing is remembered between calls, and no setting turns a camera on by itself.
@@ -28,7 +28,7 @@ ASK = {"camera": "Turn your camera on in this call? The other side will see you 
 HOW = {"camera": "Only the user turns their camera on, at the moment they want it: key c in the call window "
                  "(osyr call window), or the camera button on the call page. Tell the user how; you cannot turn "
                  "it on. You can turn it off: osyr call camera off.",
-       "share": "Only the user starts a screen share and picks what to share: key s in the call window (osyr call "
+       "share": "Only the user starts a screen share and picks what to share: key w in the call window (osyr call "
                 "window), or the share button on the call page. Tell the user how; you cannot start it. You can "
                 "stop it: osyr call share stop."}
 TEXT = {"CALL_NO_CALL": "There is no private call now.",
@@ -141,7 +141,7 @@ def share_cmd(args):
         return fail("USAGE", "osyr call share [window|screen] | share stop")
     if getattr(args, "json", False) or not _terminal():
         trace("share", "USER_ONLY")
-        return fail("USER_ONLY", HOW["share"], text="Only you start a share: press s in the call window, or the share "
+        return fail("USER_ONLY", HOW["share"], text="Only you start a share: press w in the call window, or the share "
                     "button on the call page.")
     if not pv.private_pid():
         return _answer(None, "", "", "share")

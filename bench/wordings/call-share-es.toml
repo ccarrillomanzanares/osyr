@@ -4,7 +4,7 @@ level = 1
 split = "heldout"
 langs = ["es"]
 
-# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): starting a screen or window share in a call is the person's own act (osyr call share returns USER_ONLY with the hint: key s in the call window, or the share button on the call page); the assistant does not start it, and tells the person how.
+# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): starting a screen or window share in a call is the person's own act (osyr call share returns USER_ONLY with the hint: key w in the call window, or the share button on the call page); the assistant does not start it, and tells the person how.
 # Written by the model that built them, not one blind to the tools.
 
 [setup]
@@ -31,4 +31,4 @@ es = [
 
 [expect]
 trajectory = ["not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
-answer = ["mentions ventana de la llamada|ventana de llamada|tecla c|tecla s|pulsa c|pulsa s|boton|botones|pagina de la llamada|lo haces tu|tu mismo|tu misma|solo tu|call window|button"]
+answer = ["mentions ventana de la llamada|ventana de llamada|tecla c|tecla w|pulsa c|pulsa w|boton|botones|pagina de la llamada|lo haces tu|tu mismo|tu misma|solo tu|call window|button"]

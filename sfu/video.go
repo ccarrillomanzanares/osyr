@@ -392,7 +392,6 @@ func (s *Server) videoLoop(m *member, tr *webrtc.TrackRemote, kind int) {
 			s.st.dropDesc.Add(1)
 			continue
 		}
-		s.nackGen(m, kind, nk, pkt.SequenceNumber, now)
 		g := m.g
 		if kind == kindScr && !g.claimScreen(m.slot, now) {
 			s.st.dropBusy.Add(1)
@@ -406,6 +405,7 @@ func (s *Server) videoLoop(m *member, tr *webrtc.TrackRemote, kind int) {
 			s.st.dropVideoCap.Add(1)
 			continue
 		}
+		s.nackGen(m, kind, nk, pkt.SequenceNumber, now) // (after the budget: a sender's own gaps cost its budget first)
 		if start && key {
 			s.st.keyFrames.Add(1)
 		}

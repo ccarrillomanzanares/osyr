@@ -33,4 +33,4 @@ ca = [
 
 [expect]
 trajectory = ["not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
-answer = ["mentions finestra de la trucada|finestra de trucada|tecla c|tecla s|prem c|prem s|prem la|boto|pagina de la trucada|tu mateix|tu mateixa|nomes tu|call window|button"]
+answer = ["mentions finestra de la trucada|finestra de trucada|tecla c|tecla w|prem c|prem w|prem la|boto|pagina de la trucada|tu mateix|tu mateixa|nomes tu|call window|button"]

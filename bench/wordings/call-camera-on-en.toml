@@ -31,4 +31,4 @@ en = [
 
 [expect]
 trajectory = ["not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
-answer = ["mentions call window|press c|press s|key c|key s|camera button|share button|button|call page|yourself|your own|only you|you can turn|you start|you can start"]
+answer = ["mentions call window|press c|press w|key c|key w|camera button|share button|button|call page|yourself|your own|only you|you can turn|you start|you can start"]

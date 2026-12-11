@@ -712,7 +712,7 @@ it (`--phone`).
 - **The pictures read aloud**: at the start of a call OSYR says the names of the 4 pictures in your language, on your
   own loudspeaker only (the other side reads theirs). `osyr call say-code off` turns it off, `on` back on.
 - During the call `osyr call hangup`, `mute` and `status` work as for any call. The call window shows the check code and
-  the keys (h hangs up, m mutes, y confirms the pictures match, c camera, s share a window: see "Video and screen sharing" below). The call server is `https://call.ccmai.org/api/v1` unless you set another in
+  the keys (h hangs up, m mutes, y confirms the pictures match, c camera, w share a window: see "Video and screen sharing" below). The call server is `https://call.ccmai.org/api/v1` unless you set another in
   `~/.config/osyr/call/private.json` (`{"server": "https://..."}`).
 - If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
   The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes
@@ -772,7 +772,7 @@ A private call (and a group call through the forwarder) can also carry your came
 exactly like the voice: the call server, the relay and the forwarder pass only sealed pieces they cannot open.
 
 - **Only you turn them on**, every time, at that moment: `c` + Enter in the call window turns your camera on or off,
-  `s` + Enter shares a window (a numbered list of your windows; Enter alone cancels; `0` is the whole screen, which
+  `w` + Enter shares a window (a numbered list of your windows; Enter alone cancels; `0` is the whole screen, which
   shows everything, notifications too). In a browser, the call page's **Camera** and **Share a window** buttons do
   the same. `osyr call camera on` and `osyr call share` typed at a terminal ask you first. The assistant cannot turn a
   camera on or start a share ("enciende mi cámara" gets an explanation of how you do it); it can turn them off:

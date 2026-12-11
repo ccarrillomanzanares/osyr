@@ -2663,7 +2663,7 @@ and a visible change).
 - **Capture and window** (V7): `osyr-call-capture` (V4L2 behind the bar's gate, sway screen/window capture, private
   windows black or refused) and `osyr-call-view` (app id `osyr-call-video`); seccomp, no network, no keys.
 - **OSYR** (V8/V9): `osyr call camera on|off`, `share [window|screen]|stop`, `video`; ON only by the person (window
-  keys `c`/`s`, a terminal yes; USER_ONLY from the assistant); `media.py` moves whole frames; `● CAM call` and `● SHARE`
+  keys `c`/`w`, a terminal yes; USER_ONLY from the assistant); `media.py` moves whole frames; `● CAM call` and `● SHARE`
   in the bar; look, `osyr ai look` and `osyr ui screenshot` refuse while a call shows video (`LOOK_CALL_VIDEO`,
   `UI_CALL_VIDEO`); the shell guard refuses the media programs.
 - **Bench**: call-camera-on, call-share (explain, never do), call-camera-off, call-share-stop; es+en,
