@@ -335,6 +335,9 @@ def native():
         report("notify-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/routine_cases.py"], capture_output=True, text=True)
         report("routine-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/brief_cases.py"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=600)
+        report("brief-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/schedule_cases.py"], capture_output=True, text=True)
         report("schedule-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/screenrec_cases.py"], capture_output=True, text=True)

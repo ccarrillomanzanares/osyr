@@ -63,6 +63,8 @@ RUN_LIMIT = int(os.environ.get("OSYR_ROUTINE_LIMIT", "900"))  # seconds one run 
 MIN_BATTERY = int(os.environ.get("OSYR_ROUTINE_MIN_BATTERY", "30"))  # on battery below this %, a run is skipped
 WAIT_BUSY = int(os.environ.get("OSYR_ROUTINE_WAIT", "600"))  # seconds a run waits for another to end, then skips
 MISSED_FOR = timedelta(hours=24)    # a time missed while the computer was off is still run if it was this recent
+BRIEF_LATE = timedelta(hours=3)     # a morning brief missed while off is caught up only this late, the same morning
+BRIEF_NOON = 12                     # and never from this hour on (a brief at 3 pm is not a morning brief)
 MISSED_DELAY = 180                  # seconds after login the missed run starts (the session settles first)
 QUEUED_FOR = timedelta(minutes=15)  # a missed run queued this recently is not queued again
 DRAFTS_KEPT = 30                    # drafts waiting for the person, all routines together
@@ -784,6 +786,8 @@ def public(r, lang_="en"):
     out = {"id": r["id"], "name": r["name"], "request": r["request"], "when": when_words(sched, "en"),
            "next": nxt.strftime("%Y-%m-%d %H:%M") if nxt else None, "spoken": r.get("speak", True),
            "once": bool(r.get("once"))}
+    if r.get("kind"):
+        out["kind"] = r["kind"]  # ("brief": the morning brief, osyr brief daily)
     if lang_ != "en":
         out["when_" + lang_] = when_words(sched, lang_)
     if r.get("last"):
@@ -1317,7 +1321,7 @@ def finish(r, got, missed, started, lg, title):
         body += "\n" + said("needs", lg, n=len(needs))
     if note:
         body += "\n" + said("saved", lg, title=note_title)
-    spoken = said("spoken", lg, name=r["name"]) + " " + why[:500]
+    spoken = said("spoken", lg, name=r["name"]) + " " + why[:1500 if r.get("kind") == "brief" else 500]
     tell(r, title, body, spoken, lg)
     status = "ok" if got.get("ok") else "skipped" if got.get("skipped") else "timeout" if code == "ROUTINE_TIMEOUT" \
         else "failed"
@@ -1582,6 +1586,16 @@ def run_headless(rid, missed=False, complete=None, provider=None, described=None
         "local" if p.get("local") else p.get("name"))
     base = {"model": model, "provider": p.get("name"), "local": bool(p.get("local"))}
     log("start", routine=rid, provider=p.get("name"), model=model, local=bool(p.get("local")), missed=missed)
+    if r.get("kind") == "brief":
+        # (the morning brief: gathered by code, phrased by the model with no tools; osyr/brief.py)
+        from . import brief
+        try:
+            out = brief.run_routine(r, missed, provider, complete, log)
+        except Exception as e:  # noqa: BLE001
+            log("crash", routine=rid, detail=trace.crash(e))
+            return {**base, "ok": False, "code": "ROUTINE_CRASHED", "error": trace.crash(e)}
+        log("end", routine=rid, code=out["code"], tools=out["tools"], needs=0, drafts=0, refused=0)
+        return out
     try:
         me = make_agent(p, described, r["request"])
         if complete is not None:
@@ -1628,6 +1642,11 @@ def restore(args):
             queued = r.get("queued") or {}
             waiting = queued.get("at", "") > seen and queued.get("at", "") > (now - QUEUED_FOR).strftime(FMT)
             due = due_times(sched, max(since, now - MISSED_FOR), now)
+            if r.get("kind") == "brief":
+                # (the morning brief: only the same morning, a few hours late at most, and never twice in a day)
+                ran = max(r.get("fired", ""), (r.get("last") or {}).get("at", ""))
+                due = [] if ran[:10] == now.strftime("%Y-%m-%d") or now.hour >= BRIEF_NOON else [
+                    t for t in due if t.date() == now.date() and now - t <= BRIEF_LATE]
             if r.get("once") and not due and not next_time(sched, now) and not waiting:
                 expired += 1  # (one time only, and its time went by long ago or it ran: nothing left to do)
                 trace.record("routine run", "skipped", "ROUTINE_EXPIRED", None, "once=1")

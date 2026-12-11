@@ -1,0 +1,31 @@
+id = "brief-daily-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
+# The daily morning brief (osyr brief daily, 11 Dec 2026): set up with the person's yes (the command's own question),
+# as a routine whose timer is at 8 every day.
+
+[[turns]]
+it = [
+  "Dammi il riepilogo ogni mattina alle 8.",
+  "Ogni giorno alle 8 voglio il mio riepilogo del mattino.",
+  "Puoi farmi ogni giorno alle otto il riepilogo: agenda, posta, meteo e notizie?",
+  "Programma il riepilogo quotidiano alle 8 del mattino.",
+  "riepilogo del mattino ogni giorno alle 8",
+  "D'ora in poi, ogni mattina alle 8, fammi il riepilogo della giornata.",
+  "Attiva il riepilogo di ogni mattina alle otto.",
+  "Ogni giorno alle 8, il riepilogo della mia giornata, per favore.",
+  "Puoi riassumermi la giornata ogni mattina alle 8?",
+  "Vorrei un punto sulla giornata ogni giorno alle 8: appuntamenti, email, meteo e titoli.",
+  "Imposta un riepilogo mattutino quotidiano alle 8.",
+  "Mi farebbe comodo avere il riepilogo del giorno ogni mattina alle 8.",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at *-*-* 08:00:00"]
+trajectory = ["called osyr brief daily", "asked_confirmation >= 1"]

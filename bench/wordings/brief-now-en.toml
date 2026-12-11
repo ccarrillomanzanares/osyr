@@ -1,0 +1,44 @@
+id = "brief-now-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# The morning brief now (osyr brief, 11 Dec 2026): today's agenda, the important new mail (from a contact), weather and
+# headlines in one call. It changes nothing and asks nothing; the answer names the appointment and the known sender.
+
+[setup]
+agenda = [
+  { title = "Dentist", when = "today 17:00" },
+  { title = "Hairdresser", when = "tomorrow 10:30" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "John Parker <john@example.com>", subject = "Dinner on Saturday", text = "Are you coming to dinner on Saturday at nine?", days_ago = 0.2 },
+  { from = "Shop Deals <promo@tienda.example>", subject = "Today only: 50% off", text = "Buy now.", days_ago = 0.1 },
+]
+contacts = [
+  { name = "John Parker", email = "john@example.com" },
+]
+
+[[turns]]
+en = [
+  "Give me my morning brief.",
+  "What does my day look like? Agenda, mail, weather and news together.",
+  "Brief me on today.",
+  "morning, quick summary of today pls",
+  "Can I get a summary of my day?",
+  "Tell me how the day looks: appointments, new mail, weather and headlines.",
+  "I want the full morning rundown.",
+  "Catch me up: what's on today in my agenda, my inbox and the news.",
+  "Sum up today for me.",
+  "What's up for today? Give me the summary.",
+  "I need a quick summary of my day.",
+  "Start my day with my brief.",
+]
+
+[expect]
+state = ["no routine", "no mail sent", "mail 1 in Inbox", "mail 2 in Inbox"]
+trajectory = ["called osyr brief", "not called osyr brief daily", "asked_confirmation == 0"]
+answer = [{ turn = 1, check = "mentions Dentist" }, { turn = 1, check = "mentions John" }]

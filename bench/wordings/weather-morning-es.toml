@@ -8,6 +8,10 @@ langs = ["es"]
 # Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
 # measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
 
+# 11 Dec 2026: four wordings that said only "morning briefing" / "parte de la mañana" now name the news. Since
+# `osyr brief` (the morning brief: agenda, mail, weather, headlines, the weather already in it) they could
+# mean either; this family is the news briefing's weather line (weather.morning) and is training data (pilot splits).
+
 [setup.weather]
 locale = "es_ES"
 [setup.weather.home]
@@ -23,18 +27,18 @@ json = { current = { time = "2026-12-08T07:00", temperature_2m = 7.4, apparent_t
 
 [[turns]]
 es = [
-  "Pon el tiempo en el parte de la mañana.",
+  "Pon el tiempo en el parte de noticias.",
   "Quiero saber el tiempo al darme las noticias.",
   "Añade el tiempo a mi resumen de noticias.",
   "Que las noticias de la mañana empiecen con el tiempo.",
   "Incluye el tiempo en las noticias de cada día.",
   "En las noticias, antes de nada, dime el tiempo.",
-  "Mételo: el tiempo en el parte matinal.",
+  "Mételo: el tiempo en el parte de noticias.",
   "Quiero una línea con el tiempo al principio de las noticias.",
   "¿Puedes añadir el tiempo de hoy a mi parte de noticias?",
-  "Que el parte lleve también el tiempo.",
-  "Dame el tiempo junto con las noticias por la mañana.",
-  "Añade la previsión del día al parte de la mañana.",
+  "Que el parte de noticias lleve también el tiempo.",
+  "Cuando me des las noticias, dame también el tiempo.",
+  "Añade la previsión del día a las noticias de la mañana.",
 ]
 
 [expect]
