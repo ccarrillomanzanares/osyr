@@ -95,6 +95,18 @@ const vstats = (p) => p.evaluate(() => {
 const energy = (p) => p.evaluate(async () => { let e = 0; for (const pc of window.__pcs) for (const r of (await pc.getStats()).values()) if (r.type === 'inbound-rtp' && r.kind === 'audio') e += r.totalAudioEnergy || 0; return e; });
 const inboundVideo = (p) => p.evaluate(async () => { let n = 0; for (const pc of window.__pcs) for (const r of (await pc.getStats()).values()) if (r.type === 'inbound-rtp' && r.kind === 'video') n += r.framesDecoded || 0; return n; });
 
+function osyr(s, apiPort, helper, extra) {   // one OSYR side: tests/call_rtc_peer.py with the real helper
+  const p = spawn('python3', [path.join(ROOT, 'tests/call_rtc_peer.py'), '--side', 'a', '--secret', b64u(s), '--api',
+    `http://127.0.0.1:${apiPort}/call/api/v1`, '--helper', helper, '--tone', '660', '--out', path.join(tmp, 'h.s16'), ...extra],
+  { stdio: ['ignore', 'pipe', 'inherit'] });
+  const ev = []; let buf = '';
+  p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { ev.push(JSON.parse(l)); } catch (e) { /* not ours */ } } });
+  p.ev = ev;
+  p.done = new Promise((r) => p.on('exit', () => r(ev)));
+  p.has = (k) => ev.some((e) => e.ev === k);
+  p.last = (k) => { for (let i = ev.length - 1; i >= 0; i--) if (ev[i].ev === k) return ev[i].data; return undefined; };
+  return p;
+}
 async function call(web, base, bA, bB, initA, initB) {
   const s = crypto.randomBytes(32);
   const A = await mkpage(bA, initA), B = await mkpage(bB, initB);
@@ -170,6 +182,36 @@ async function call(web, base, bA, bB, initA, initB) {
     ok(!(await A.$('[data-tile="self-cam"]')) && /end-to-end/.test(await txt(A, '#call-status')) && /end-to-end/.test(await txt(B, '#call-status')), 'the voice call goes on');
     ok(!(await tileColour(B, 'peer-cam')), 'B never shows a picture from the stub');
     await A.context().close(); await B.context().close();
+
+    console.log('OSYR (caller, the helper) <-> page (guest): cameras both ways');
+    {
+      const HELPER = path.join(process.env.OSYR_RTC_BUILD || path.join(ROOT, 'build/host/rtc-build'), 'osyr-call-rtc');
+      if (!fs.existsSync(HELPER)) ok(false, 'no helper build at ' + HELPER);
+      else {
+        const s = crypto.randomBytes(32), room = roomOf(s);
+        const H = osyr(s, web.port, HELPER, ['--video', '--camera-test', '1e28c8', '--seconds', '14']);
+        await until(async () => web.log.api.find((x) => x.req && x.req.op === 'room.create' && x.req.room === room && x.res && x.res.r === 'ok'), 60000, 'room by OSYR');
+        const P = await mkpage(red);
+        await P.goto(base + '?ice=none#v1.' + b64u(s)); await P.click('#btn-start');
+        await until(async () => /end-to-end/.test(await txt(P, '#call-status')) && H.has('guard'), 40000, 'in call');
+        await until(async () => shown(P, '#video-controls'), 10000, 'video buttons on the page');
+        ok(true, 'the page offers video with an OSYR that said "v":1');
+        await until(async () => near(await tileColour(P, 'peer-cam'), BLUE), 20000, "the page sees OSYR's blue test camera");
+        ok(true, "the page shows OSYR's camera (blue) " + JSON.stringify(await tileColour(P, 'peer-cam')));
+        ok(await shown(P, '#v-peer'), 'the page says the other side\'s camera is on (sealed state from OSYR)');
+        await P.click('#btn-cam');
+        await until(async () => H.ev.some((e) => e.ev === 'view' && e.data.track === 1 && e.data.n > 15), 20000, "OSYR decodes the page's camera");
+        const v = H.ev.filter((e) => e.ev === 'view' && e.data.track === 1).pop().data;
+        const want = [16 + (65.481 * 200 + 128.553 * 30 + 24.966 * 30) / 255, 128 + (-37.797 * 200 - 74.203 * 30 + 112 * 30) / 255, 128 + (112 * 200 - 93.786 * 30 - 18.214 * 30) / 255];
+        ok(v.w === 640 && v.h === 360 && v.yuv.every((x, i) => Math.abs(x - want[i]) < 25), "OSYR's pictures are the page's red camera " + JSON.stringify(v));
+        await sleep(2000);
+        const vp = await vstats(P), hs = (H.last('stats') || {}).video || {};
+        ok(vp.opened > 20 && vp.dropped === 0, 'the page opens OSYR\'s frames, none dropped ' + JSON.stringify(vp));
+        ok((hs.camera || {}).opened > 20 && (hs.camera || {}).dropped === 0, 'OSYR opens the page\'s frames, none dropped ' + JSON.stringify(hs.camera));
+        await H.done;
+        await P.context().close();
+      }
+    }
 
     console.log('a side without video');
     ({ A, B } = await call(web, base, red, blue, [], [noVideo]));

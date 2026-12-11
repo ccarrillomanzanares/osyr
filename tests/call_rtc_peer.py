@@ -8,6 +8,8 @@ Prints one JSON line per event ({"ev": kind, "data": ...}) and hangs up after --
 (0: wait for the other side). --break-key corrupts the receiving key (the other side's frames do not open).
 --relay: TURN candidates only (the call server's turn.cred); --reconnect-s: the reconnect window (plan 5.8);
 --no-rejoin: an older side that cannot rejoin; --after-reconnect N: hang up N s after the path came back;
+--video: offer video ("v":1; the helper's decoded pictures are read from --view-fd and reported as "view" events:
+{track, w, h, n, yuv}); --camera-test RRGGBB: once video is agreed and the guard is on, a test camera (test helper builds);
 --block-after N [--block-ms M] [--block-repeat K]: N s after the guard the helper drops its media for M ms (0: for good), as a broken
 path would (helper built with the tests only: the op does not exist in the image's).
 Used by tests/call_rtc_cases.py and tests/call_page/rtc.js."""
@@ -21,6 +23,23 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "board/osyr/rootfs-overlay/usr/lib/osyr"))
 from osyr.call import callcrypto as cc  # noqa: E402
 from osyr.call import rtc  # noqa: E402
+
+
+def view_loop(fd, report):
+    from osyr.call import media
+    f = os.fdopen(fd, "rb", buffering=0)
+    n = {}
+    while True:
+        fr = media.read_frame(f, with_track=True)
+        if fr is None:
+            return
+        t, w, h, data = fr
+        n[t] = n.get(t, 0) + 1
+        if n[t] % 15 == 1 and w and h:
+            ys, q = w * h, w * h // 4
+            mean = [sum(data[9:9 + ys:97]) / len(data[9:9 + ys:97]), sum(data[9 + ys:9 + ys + q:31]) / len(data[9 + ys:9 + ys + q:31]),
+                    sum(data[9 + ys + q::31]) / len(data[9 + ys + q::31])]
+            report({"track": t, "w": w, "h": h, "n": n[t], "yuv": [round(x) for x in mean]})
 
 
 def main():
@@ -41,13 +60,23 @@ def main():
     p.add_argument("--block-after", type=float, default=0, help="test helper builds: N s after the guard, drop media")
     p.add_argument("--block-ms", type=float, default=0, help="... for this long (0: for good)")
     p.add_argument("--block-repeat", type=int, default=0, help="... and again N more times, each N s after reconnecting")
+    p.add_argument("--video", action="store_true")
+    p.add_argument("--camera-test", default="")
     a = p.parse_args()
 
     argv = ["--audio", "file", "--tone", str(a.tone)] + (["--out", a.out] if a.out else [])
     err = open(a.helper_log, "wb") if a.helper_log else None
     if err:
         argv.append("--verbose")
-    helper = rtc.RtcHelper(argv, binary=a.helper, stderr=err or rtc.subprocess.DEVNULL)
+    fds = ()
+    if a.video:
+        vr, vw = os.pipe()
+        argv += ["--view-fd", str(vw)]
+        fds = (vw,)
+    helper = rtc.RtcHelper(argv, binary=a.helper, stderr=err or rtc.subprocess.DEVNULL, pass_fds=fds)
+    if a.video:
+        os.close(vw)
+        threading.Thread(target=view_loop, args=(vr, lambda d: say("view", d)), daemon=True).start()
     if a.break_key:
         real = helper.give_keys
 
@@ -56,7 +85,7 @@ def main():
             real(keys)
         helper.give_keys = broken
     peer = rtc.Peer(a.side, cc.from_b64url(a.secret, 32), a.api, helper, ice=[], relay=a.relay,
-                    reconnect_s=a.reconnect_s, rejoin=not a.no_rejoin)
+                    reconnect_s=a.reconnect_s, rejoin=not a.no_rejoin, video=a.video)
     out_lock = threading.Lock()
 
     def say(kind, data):
@@ -64,6 +93,17 @@ def main():
             print(json.dumps({"ev": kind, "data": data}), flush=True)
         if kind == "guard" and a.seconds:
             threading.Timer(a.seconds, peer.hangup).start()
+        if kind == "guard" and a.camera_test:
+            def cam():
+                for _ in range(100):
+                    if peer.video_ok:
+                        helper.send({"op": "video", "track": "camera", "on": True, "source": "test:" + a.camera_test})
+                        peer.send_signal({"t": "video", "cam": True, "share": False})
+                        say("camera", "on")
+                        return
+                    time.sleep(0.1)
+                say("camera", "no video")
+            threading.Thread(target=cam, daemon=True).start()
         if kind == "guard" and a.block_after:
             body = {"op": "test_block"}
             if a.block_ms:
