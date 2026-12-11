@@ -300,6 +300,53 @@ decode into `osyr-call-view` (the fd would then carry opened VP8 frames) is stil
 `osyr-call-capture` (V4L2 camera, sway screen capture), `osyr-call-view` (the window), group video (`sender_key`
 track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3), the page or the forwarder.
 
+#### As built: capture and view (11 Dec 2026, branch `videocalls-view`)
+
+`package/osyr-call-capture` and `package/osyr-call-view` (C, generic Buildroot packages, deps `wayland`,
+`wayland-protocols`, and `jpeg` when selected; not yet in the defconfig). Host build: `scripts/call-view-hostbuild.sh`
+(Buildroot's cross toolchain and sysroot, read-only, into `build/view/`); tests: `tests/call_capture_cases.py`.
+
+- **Formats** (what `osyr-call-rtc` reads and writes): capture → helper `u32le w, u32le h, I420`; helper → viewer
+  `u8 track (1 camera, 2 screen), u32le w, u32le h, I420`, `0 x 0` = that track stopped. Sizes even, at most
+  1920x1080. **Change from the rec. above**: the helper decodes the other side's VP8 and the viewer gets raw I420, so
+  libvpx's decoder (the hostile input) runs in `osyr-call-rtc`, which holds the keys; only frames that opened (a call
+  member's) reach it. Moving the decode into the viewer (which has nothing to steal) is still the better design.
+- **`osyr-call-capture`**: `--camera /dev/videoN` (V4L2 mmap, YUYV preferred, MJPEG through libjpeg-turbo when
+  built with it; 640x360 if offered, else the smallest size that covers it, cropped to 16:9 and scaled; paced to 15
+  fps). Never an infrared camera: a name with "IR"/"infrared" (sysfs, before opening; and the driver's card name)
+  or any grey format (GREY, Y10, Y16, Z16 ...) is refused. **The gate**: stdin gives a nonce line, then
+  `go <nonce>`; the device is opened only after it (`{"ev":"opening"}` then `{"ev":"opened",...}` on stderr); a
+  wrong, late (10 s, `--gate-timeout`) or missing go is exit 4 (`CAMERA_NO_INDICATOR` for the Python side). Stdin EOF
+  or SIGTERM close the device at once. `--screen output` (the first output) or `--screen window:<identifier>`:
+  ext-image-copy-capture-v1 with the output or foreign-toplevel source, wl_shm, cursors painted, the buffer never
+  rewritten so the compositor copies only what changed; whole screen falls back to wlr-screencopy-v1 (forced with
+  `--screencopy`). Shrunk by an integer factor to fit 1920x1080, a fixed 5 fps (the last frame again when nothing
+  changed). `--list-windows`: `{"id","title","app_id"}` per window, private ones left out. Private app ids
+  (`osyr-secret`, `falken-passwords`, `osyr-call-video`): `window:` refused (exit 3), also when the shared window
+  takes such an app id later (a black frame, then exit 3); `output` sends black frames and captures nothing while
+  one is mapped (`{"ev":"private_window","on":true|false}`), and after it closes stays black until a fresh capture.
+  No toplevel list = no screen share (it could not see private windows). `--test-pattern RRGGBB` for tests.
+  Exit codes: 0 stopped, 2 usage, 3 private window, 4 gate, 5 no usable source, 6 compositor, 7 sandbox.
+- **`osyr-call-view --title T [--layout side|big]`**: xdg-shell window, app id `osyr-call-video`, wl_shm ARGB8888,
+  two buffers; camera and screen side by side or the screen big with the camera small (a click switches), each
+  letterboxed. A frame arriving while both buffers are busy is not drawn (the next one is): it never waits for the
+  compositor. A bad track, a size above 1920x1080, an odd size or a short read: exit 2. Stdin EOF: exit 0.
+- **Sandbox, both**: `no_new_privs` and a seccomp filter (raw BPF, x86_64) before anything is read: `socket()` only
+  for `AF_UNIX`, every other family `EACCES`; `io_uring_setup` refused; x32 refused, 32-bit calls kill. An empty
+  network namespace too when the kernel allows it (usually not for an ordinary process: the filter is what holds).
+  No keys reach either.
+- **Tested** (`tests/call_capture_cases.py`, all passing on 11 Dec 2026): units and a fuzz of the viewer's reader under
+  ASan/UBSan (300 000 random streams); the filters by self-test and `/proc` (`Seccomp: 2`); the gate (the device path
+  not among the process's fds before go; wrong, late, missing go); 640x360 at 15 fps; and under a **headless sway
+  1.12 from the Buildroot target tree** (pixman renderer): window and whole-screen capture of coloured test windows
+  (both protocols), black frames exactly while an `osyr-secret` window is mapped, private windows refused, the
+  viewer's tiles checked with grim, its window making whole-screen shares black, bad input exit 2.
+- **Not tested here, for the laptop**: a real webcam (YUYV and MJPEG, the 15 fps pacing, the light and `● CAM call`
+  only after go; never without the owner's OK), an IR camera refused, a HiDPI or rotated output (the transform event
+  is ignored), several outputs (`output` takes the first), CPU at 1080p 5 fps, and the viewer under a
+  `wp_security_context_v1` (not applied in the image yet, so today it could still bind the capture globals).
+  The Python side (gate driver, picker, red band, mako do-not-disturb) and wiring the helper to these fds are V7-V9.
+
 ### 8.3 OSYR Python
 
 `osyr call camera on|off`, `osyr call share [stop]`, `osyr call video status` in `privatecli.py`/`groupcli.py` on

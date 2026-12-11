@@ -1,0 +1,17 @@
+config BR2_PACKAGE_OSYR_CALL_CAPTURE
+	bool "osyr-call-capture"
+	depends on BR2_PACKAGE_WAYLAND
+	depends on BR2_x86_64 # the seccomp filter is written for x86_64
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  The camera and the screen of OSYR's private calls
+	  (docs/VIDEO-CALLS-PLAN.md 8.2): V4L2 (YUYV, and MJPEG
+	  through libjpeg when jpeg is selected) at 640x360 15 fps,
+	  sway's ext-image-copy-capture (screen or one window) or
+	  wlr-screencopy at up to 1920x1080 5 fps, as raw I420 frames
+	  to osyr-call-rtc. No network (seccomp), no keys; the camera
+	  only after the bar's indicator gate. Private windows are
+	  never captured.
+
+comment "osyr-call-capture needs wayland"
+	depends on !BR2_PACKAGE_WAYLAND

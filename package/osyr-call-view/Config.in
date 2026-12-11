@@ -1,0 +1,14 @@
+config BR2_PACKAGE_OSYR_CALL_VIEW
+	bool "osyr-call-view"
+	depends on BR2_PACKAGE_WAYLAND
+	depends on BR2_x86_64 # the seccomp filter is written for x86_64
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  The video window of OSYR's private calls
+	  (docs/VIDEO-CALLS-PLAN.md 8.2): a Wayland window (app id
+	  osyr-call-video) showing the camera and screen tiles that
+	  osyr-call-rtc writes on its stdin as I420 frames. No
+	  network (seccomp), no keys, no camera; bad input ends it.
+
+comment "osyr-call-view needs wayland"
+	depends on !BR2_PACKAGE_WAYLAND
