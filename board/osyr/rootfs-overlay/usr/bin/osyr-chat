@@ -1852,14 +1852,16 @@ def _run_osyr_args(args, sess=None, text=None):
         if undoing and undoing.get("root") and not sudo_ready():
             return {"ok": False, "code": "SUDO_FAILED", "data": {},
                     "hint": "The user did not give the administrator password. Do not ask for it in the chat."}
-    # The morning brief reads the person's mail and agenda: a remote provider gets those parts only if the person lets
-    # it read those applications (the same question and "always" as for the applications' own tools, F.6); a part it
-    # may not read is left out (--skip), the rest still comes
+    # The morning brief reads four applications (agenda, mail, weather, news): a remote provider gets each part only if
+    # the person lets it read that application (the same question and "always" as for the applications' own tools,
+    # F.6); a part it may not read is left out (--skip), the rest still comes. The result is marked with the parts it
+    # carries (sess.from_parts), so that what is sent later in the conversation is checked part by part (kept_here)
     briefing = parsed is not None and parsed.space == "brief" and getattr(parsed, "action", None) is None
     if briefing and sess and not sess.provider["local"]:
-        withheld = [a for a in ("agenda", "mail") if not AGENT.application_allowed(a, sess)]
+        given = {x for x in re.split(r"[,\s]+", getattr(parsed, "skip", "") or "") if x}
+        withheld = [a for a in ("agenda", "mail", "weather", "news")
+                    if a not in given and not AGENT.application_allowed(a, sess)]
         if withheld:
-            given = {x for x in re.split(r"[,\s]+", getattr(parsed, "skip", "") or "") if x}
             args = ["brief", "--skip=" + ",".join(sorted(given | set(withheld)))] + (
                 ["--aloud"] if getattr(parsed, "aloud", False) else [])
     args = voice_args(args, sess)
@@ -1960,7 +1962,9 @@ def _run_osyr_args(args, sess=None, text=None):
         # The brief carries mail senders and subjects and news headlines: outside content, and the turn is tainted
         # (a later send, routine or memory in it follows the rules of F.5); "léemelo" reads the answer aloud
         if briefing and res.get("ok") and sess is not None:
-            sess.from_app = ("mail", "recent")
+            parts = [p for p in ("agenda", "mail", "weather", "news") if p in (res.get("data") or {})]
+            if parts:
+                sess.from_app, sess.from_parts = (parts[0], "brief"), parts
             if (res.get("data") or {}).get("read_aloud") is True:
                 sess.read_aloud = True
         # What a routine run wrote (its answer, the drafts it prepared) comes from its tools' news, mail and pages:

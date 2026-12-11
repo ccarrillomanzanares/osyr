@@ -982,6 +982,26 @@ class Agent:
         out = messages
         for i, m in enumerate(messages):
             app = m.get("falken") if m.get("role") == "tool" else None
+            parts = m.get("falken_parts") if app else None
+            if parts:
+                # (a result that carries several applications, data.<application> each: what the person did not let
+                # this provider read is taken out part by part; the rest goes)
+                withheld = [p for p in parts if not self.application_allowed(p, sess)]
+                if not withheld:
+                    continue
+                try:
+                    res = json.loads(m["content"])
+                    data = res.get("data") if isinstance(res, dict) else None
+                except (ValueError, TypeError):
+                    data = None
+                if isinstance(data, dict) and len(withheld) < len(parts):
+                    if out is messages:
+                        out = list(messages)
+                    data = {k: v for k, v in data.items() if k not in withheld}
+                    data["kept_here"] = withheld
+                    out[i] = dict(m, content=json.dumps(dict(res, data=data), ensure_ascii=False))
+                    continue
+                app = withheld[0]
             if app and not self.application_allowed(app, sess):
                 if out is messages:
                     out = list(messages)
@@ -1058,7 +1078,7 @@ class Agent:
         # What Claude answered through the Messages API is kept on its message (claude.py), and
         # who answered on every answer (memory.held_remote reads it in the saved conversation):
         # not for an OpenAI-compatible server, which may reject fields it does not know
-        own = ("anthropic_content", "provider", "falken", "sent", "ran", "listing")
+        own = ("anthropic_content", "provider", "falken", "falken_parts", "sent", "ran", "listing")
         messages = [{k: v for k, v in m.items() if k not in own} if any(k in m for k in own) else m
                     for m in messages]
         body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
@@ -1783,6 +1803,7 @@ class Agent:
         except ValueError:
             args = {}
         sess.from_app = None  # set when a Falken application answers this call (run_app)
+        sess.from_parts = None  # several applications in one result, by part (osyr brief): kept_here checks each
         refusal = None
         sess.ran, sess.listing = ..., False  # (app_call: the tool it ran; a listing of tools: kept whole)
         if call["name"] == APP_CALL and self.apps.form == "fixed":
@@ -2405,6 +2426,8 @@ class Agent:
                     came = getattr(sess, "from_app", None)
                     if came and falken_outside(*came):
                         m["falken"] = came[0]  # an application's data: for a remote provider only after a yes (F.6)
+                        if getattr(sess, "from_parts", None):
+                            m["falken_parts"] = list(sess.from_parts)  # (one per application: data.<part>)
                     messages.append(m)
                     pending.pop(0)
             except KeyboardInterrupt:

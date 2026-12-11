@@ -273,6 +273,43 @@ def daily_cases():
     R.save([])
 
 
+# --- Missed while off: only the same morning ---------------------------------------------------------------------------
+
+def catchup_cases():
+    real = R.datetime
+
+    def at(hh, mm, last=None, created_days=3):
+        today = datetime.now().replace(hour=hh, minute=mm, second=0, microsecond=0)
+
+        class Clock(real):
+            @classmethod
+            def now(cls, tz=None):
+                return today
+        r = {"id": os.urandom(3).hex(), "kind": "brief", "name": "Resumen de la mañana", "request": "(x)",
+             "days": list(range(7)), "time": "08:00", "calendar": "*-*-* 08:00:00", "lang": "es", "skip": [],
+             "created": (today - timedelta(days=created_days)).strftime(R.FMT)}
+        if last:
+            r["last"] = {"at": last.strftime(R.FMT), "status": "ok"}
+        R.save([r])
+        R.datetime = Clock
+        try:
+            res = R.restore(ns())
+        finally:
+            R.datetime = real
+        return res.data["missed"], today
+    n, _ = at(9, 30)
+    check("brief missed at 8, login at 9:30: caught up", n == 1, n)
+    n, _ = at(11, 30)
+    check("brief more than 3 hours late: not caught up", n == 0, n)
+    n, _ = at(12, 30)
+    check("brief after noon: not caught up", n == 0, n)
+    n, t = at(9, 0, last=datetime.now().replace(hour=8, minute=0))
+    check("brief already given this morning: not twice", n == 0, n)
+    n, _ = at(7, 0)
+    check("yesterday's brief is never caught up (login at 7, before today's time)", n == 0, n)
+    R.save([])
+
+
 # --- Its run -----------------------------------------------------------------------------------------------------------
 
 def run_cases(srv):
@@ -354,8 +391,9 @@ def chat_cases():
     try:
         s = types.SimpleNamespace(tainted=False, provider={"local": True, "name": "local"}, from_app=None)
         res = chat.run_osyr_args(["brief", "--aloud"], s)
-        check("chat: the brief is outside content (the turn is tainted)", res.get("ok")
-              and s.from_app == ("mail", "recent") and getattr(s, "read_aloud", False), (res, vars(s)))
+        check("chat: the brief is outside content, marked with the parts it carries", res.get("ok")
+              and s.from_app == ("mail", "brief") and s.from_parts == ["mail"] and getattr(s, "read_aloud", False),
+              (res, vars(s)))
         s = types.SimpleNamespace(tainted=False, provider={"local": True, "name": "local"}, from_app=None)
         chat.run_osyr_args(["brief", "status"], s)
         check("chat: brief status is not outside content", s.from_app is None, vars(s))
@@ -370,6 +408,26 @@ def chat_cases():
               and asked, (args, asked))
     finally:
         os.environ["PATH"] = saved
+    # What a remote provider is sent later: each part of the brief only if the person let it read that application
+    agent = chat.AGENT
+    content = json.dumps({"ok": True, "code": "OK", "data": {"today": "Friday", "agenda": {"events": [{"title": "Dentista"}]},
+                                                             "mail": {"important": [{"from": "Juan"}]}}})
+    msgs = [{"role": "user", "content": "resumen"},
+            {"role": "tool", "tool_call_id": "c1", "content": content, "falken": "agenda", "falken_parts": ["agenda", "mail"]}]
+    agent.ui.ask = lambda q, rule=None: ("no", "") if "mail" in q else ("yes", "")
+    s = types.SimpleNamespace(provider={"local": False, "name": "claude"})
+    out = json.loads(agent.kept_here(msgs, s)[1]["content"])
+    check("kept_here: a part not allowed is taken out, the rest goes", "agenda" in out["data"] and "mail" not in
+          out["data"] and out["data"]["kept_here"] == ["mail"] and "Juan" not in json.dumps(out), out)
+    agent.ui.ask = lambda q, rule=None: ("no", "")
+    s = types.SimpleNamespace(provider={"local": False, "name": "claude"})
+    out = json.loads(agent.kept_here(msgs, s)[1]["content"])
+    check("kept_here: nothing allowed, the whole result stays here", out.get("code") == "KEPT_HERE", out)
+    agent.ui.ask = lambda q, rule=None: ("yes", "")
+    s = types.SimpleNamespace(provider={"local": False, "name": "claude"})
+    check("kept_here: all allowed, sent as it is", agent.kept_here(msgs, s)[1]["content"] == content)
+    check("the parts mark is never sent", "falken_parts" in
+          open(os.path.join(OVERLAY, "lib", "osyr", "osyr", "agent", "core.py")).read().split('own = (', 1)[1][:120])
     from osyr import cli
     check("cli validates the brief's commands", cli.validate(["brief"]) is None
           and cli.validate(["brief", "daily", "daily 8:00"]) is None and cli.validate(["brief", "off"]) is None
@@ -380,7 +438,8 @@ def main():
     srv = sites = None
     try:
         srv, sites = world()
-        for part, arg in ((now_cases, srv), (daily_cases, None), (run_cases, srv), (chat_cases, None)):
+        for part, arg in ((now_cases, srv), (daily_cases, None), (catchup_cases, None), (run_cases, srv),
+                          (chat_cases, None)):
             try:
                 part(arg) if arg is not None else part()
             except Exception:  # noqa: BLE001 (a part that cannot run at all is one failure; the rest still run)

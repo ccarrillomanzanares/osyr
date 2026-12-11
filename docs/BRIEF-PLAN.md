@@ -16,8 +16,8 @@ JSON) and decides by code what is important; the model only tells it.
 - `osyr brief [--skip agenda,mail,weather,news] [--aloud]`: the brief now. Every part through its Falken application,
   as the chat runs them (the host, no window), each in a thread, `OSYR_BRIEF_LIMIT` (25 s) for all:
   - **agenda**: `agenda.list` today, at most 8, time and title (and place);
-  - **mail**: `mail.unread` (Falken 18cb747, not listed to the model): the unread mails of the Inbox of the last 3
-    days; **important** = flagged on the server, or from someone in the contacts or someone the person has written
+  - **mail**: `mail.unread` (Falken bbfbed1, not listed to the model): the unread mails of the Inbox that arrived in the
+    last 3 days (the server's arrival time, INTERNALDATE, not the sender's Date; a future Date counts as now); **important** = flagged on the server, or from someone in the contacts or someone the person has written
     to (Mail's own known-people rule, the one its sending uses). At most 5 named, flagged first (sender's name,
     subject, why, and its `n` for `mail.open`); the others only counted. Read and old mails are left out;
   - **weather**: `weather.forecast` today at the home place: sky, min, max, rain;
@@ -26,9 +26,10 @@ JSON) and decides by code what is important; the model only tells it.
   `TIMEOUT`), never invented. The terminal gets a plain text in the system's language (seven languages).
 - `osyr brief daily <when> [--skip ...] [--quiet]`: every morning. `<when>` is read by the routines' parser (seven
   languages; a one-off is refused, `BRIEF_ONCE`). It asks first (its own question in the person's language), then
-  is a **routine of kind `brief`** in `routines.json`: the same timer, login restore, missed runs, battery, one run at
+  is a **routine of kind `brief`** in `routines.json`: the same timer, login restore, battery, one run at
   a time, time limit, note in Notes and notice (spoken unless `--quiet`). One daily brief only: a new one replaces the
-  old (its timer stopped, the same note kept). It counts in the 10 routines. `osyr brief off` (asks), `osyr brief
+  old (its timer stopped, the same note kept). Missed while off: caught up only the same morning, at most 3 hours
+  late and before noon, and never if it already ran that day (routine restore). It counts in the 10 routines. `osyr brief off` (asks), `osyr brief
   status`; `routine list` shows it with `kind: brief`, `routine remove` works on it too.
 - **Its run** (`brief.run_routine`, from `routine.run_headless`): the parts gathered as above, then **one** request
   to the model with no tools (the local model on slot 1, thinking off, 500 tokens): the facts as JSON and a short
@@ -42,8 +43,10 @@ JSON) and decides by code what is important; the model only tells it.
   (`sess.from_app = mail recent`: marked, and the turn is tainted, so a later send, routine or memory in it follows
   F.5). `brief daily` and `brief off` are refused in a tainted turn (`ROUTINE_NOT_FROM_OUTSIDE`, as `routine add`),
   except in a heard turn, where their own question is the guard. The hint says not to act on any mail unasked.
-- **Remote providers** (F.6): in the chat, the brief asks the person to let the provider read their agenda and mail
-  (the same question and "always" as those applications' tools); a part not allowed is left out (`--skip`). In a
+- **Remote providers** (F.6): in the chat, the brief asks the person to let the provider read each of the four
+  applications (the same question and "always" as their own tools); a part not allowed is left out (`--skip`). The
+  result is marked with the parts it carries (`falken_parts`, never sent), and what is sent later in the conversation
+  (`kept_here`) takes out each part the provider may not read, keeping the rest. In a
   daily run, a remote provider phrases the brief only with the person's saved "always" for both; otherwise the
   plain text is used and nothing leaves the computer except what the parts themselves fetch.
 - The importance rule is code (contacts and Sent), so a mail cannot make itself important by what it says; a stranger

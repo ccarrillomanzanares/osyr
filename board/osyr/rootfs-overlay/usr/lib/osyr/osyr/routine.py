@@ -63,6 +63,8 @@ RUN_LIMIT = int(os.environ.get("OSYR_ROUTINE_LIMIT", "900"))  # seconds one run 
 MIN_BATTERY = int(os.environ.get("OSYR_ROUTINE_MIN_BATTERY", "30"))  # on battery below this %, a run is skipped
 WAIT_BUSY = int(os.environ.get("OSYR_ROUTINE_WAIT", "600"))  # seconds a run waits for another to end, then skips
 MISSED_FOR = timedelta(hours=24)    # a time missed while the computer was off is still run if it was this recent
+BRIEF_LATE = timedelta(hours=3)     # a morning brief missed while off is caught up only this late, the same morning
+BRIEF_NOON = 12                     # and never from this hour on (a brief at 3 pm is not a morning brief)
 MISSED_DELAY = 180                  # seconds after login the missed run starts (the session settles first)
 QUEUED_FOR = timedelta(minutes=15)  # a missed run queued this recently is not queued again
 DRAFTS_KEPT = 30                    # drafts waiting for the person, all routines together
@@ -1640,6 +1642,11 @@ def restore(args):
             queued = r.get("queued") or {}
             waiting = queued.get("at", "") > seen and queued.get("at", "") > (now - QUEUED_FOR).strftime(FMT)
             due = due_times(sched, max(since, now - MISSED_FOR), now)
+            if r.get("kind") == "brief":
+                # (the morning brief: only the same morning, a few hours late at most, and never twice in a day)
+                ran = max(r.get("fired", ""), (r.get("last") or {}).get("at", ""))
+                due = [] if ran[:10] == now.strftime("%Y-%m-%d") or now.hour >= BRIEF_NOON else [
+                    t for t in due if t.date() == now.date() and now - t <= BRIEF_LATE]
             if r.get("once") and not due and not next_time(sched, now) and not waiting:
                 expired += 1  # (one time only, and its time went by long ago or it ran: nothing left to do)
                 trace.record("routine run", "skipped", "ROUTINE_EXPIRED", None, "once=1")
