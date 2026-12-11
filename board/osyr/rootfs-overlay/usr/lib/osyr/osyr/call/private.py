@@ -30,6 +30,7 @@ import urllib.request
 
 from .. import notify, trace
 from . import callcrypto as cc
+from . import media
 from . import rtc
 from . import contacts as ct
 from . import store
@@ -865,7 +866,7 @@ class Session:
     run() returns when the call is over; the reason is in .reason (a fixed word, also the trace's code)."""
 
     def __init__(self, side, secret, cap=None, name="", server=None, helper=None, run=None, notice=None,
-                 start_time=None, stun=None, identity=None, speak=None):
+                 start_time=None, stun=None, identity=None, speak=None, video=None):
         self.side = side
         self.cap, self.name = cap, name
         self.server = server or Server()
@@ -874,7 +875,10 @@ class Session:
         self.notice = notice or (lambda title, body, tag: notify.send(title, body, "critical", 60000, replace=tag))
         self.stun = stun or settings()["stun"]
         self.identity = identity
-        self.peer = rtc.Peer(side, secret, self._api, self._start_helper, ice=self.stun, cap=cap, identity=identity)
+        # video only with a real helper and the two video programs installed (media.py); tests pass video=True
+        self.want_video = (helper is not None and media.available()) if video is None else bool(video)
+        self.peer = rtc.Peer(side, secret, self._api, self._start_helper, ice=self.stun, cap=cap, identity=identity,
+                             video=self.want_video)
         self.speak = speak if speak is not None else (say if settings()["say_code"] else (lambda *a: None))
         # None: no long-term keys (a link call); "pending": waiting for the other's proof; then "verified" (same key
         # as when the person confirmed the emoji), "changed" (another key: warn) or "new" (proven, not yet verified)
@@ -891,6 +895,7 @@ class Session:
         self.answered = False
         # video (VIDEO-CALLS-PLAN 7, 8.3): what is on, in counts only; never a picture or a window title here
         self.video = {"cam": False, "share": False, "peer_cam": False, "peer_share": False, "tiles": 0}
+        self.video_stats = {}
 
     @property
     def helper(self):
@@ -906,7 +911,38 @@ class Session:
         if self.helper_cmd is None:
             raise FileNotFoundError("no helper")
         store.private_dir(self.run_dir)
-        return rtc.RtcHelper.from_command(self.helper_cmd, stderr=os.path.join(self.run_dir, "rtc.err"))
+        if not self.want_video:
+            return rtc.RtcHelper.from_command(self.helper_cmd, stderr=os.path.join(self.run_dir, "rtc.err"))
+        m = media.VideoMedia(title=words("win_title"),
+                             on_off=self._source_ended, gate=self._gate)
+        try:
+            h = rtc.RtcHelper.from_command(list(self.helper_cmd) + m.helper_args(), stderr=os.path.join(self.run_dir, "rtc.err"),
+                                           pass_fds=m.pass_fds())
+        except OSError:
+            m.close()
+            m.after_helper_started()
+            raise
+        m.after_helper_started()
+        self.peer.media = m
+        return h
+
+    def _gate(self, track, nonce):
+        """The bar draws the mark first (SECURITY.md 11b): the camera waits for "● CAM call"; a share shows
+        "● SHARE" from the state file (written before the capture starts)."""
+        from .. import camera
+        if track != "camera":
+            self.video["share"] = True        # (shown at once; set back if the share does not start)
+            self.write_state()
+            camera.refresh_bar()
+            return True
+        return camera.call_gate(nonce)
+
+    def _source_ended(self, track, why):
+        self.on_video("off", {"track": track, "why": why})
+        try:
+            self.peer.video("camera" if track == "camera" else "share", False)
+        except Exception:  # noqa: BLE001 (the call goes on)
+            pass
 
     # state file (for the bar, Talk, osyr call status); never the link, the secret or an address
     def write_state(self):
@@ -954,6 +990,23 @@ class Session:
             self.trace("guard", "OK")
         elif kind == "stats" and isinstance(data, dict):
             self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped", "rtp_ext", "ext_ids")}
+            v = data.get("video")
+            if isinstance(v, dict):
+                self.video_stats = {t: {k: (v.get(t) or {}).get(k) for k in ("sent", "opened", "dropped", "keyframes")}
+                                    for t in ("camera", "screen")}
+        elif kind == "video_peer":
+            self.on_video("peer", data)
+        elif kind == "video" and isinstance(data, dict):
+            if data.get("dir") == "recv":
+                t = "peer_cam" if data["track"] == "camera" else "peer_share"
+                self.video[t] = bool(data.get("on")) or self.video[t]
+                self.video["tiles"] = sum(1 for k in ("peer_cam", "peer_share") if self.video[k])
+                self.write_state()
+            elif not data.get("on") and self.video["cam" if data["track"] == "camera" else "share"]:
+                self.on_video("off", {"track": data["track"], "why": "VIDEO_NOT_PRIVATE"})
+        elif kind == "video_error" and isinstance(data, dict):
+            if data.get("dir") != "recv" and data.get("why") in ("source", "encoder"):
+                self.on_video("off", {"track": data["track"], "why": "VIDEO_FAILED"})
 
     def tell_code(self):
         """The check code in a notice and aloud (this computer only): or, for a verified contact, just that."""
@@ -1011,9 +1064,16 @@ class Session:
             if op == "share" and kw.get("target") != "screen" and not str(kw.get("target") or "").startswith("window:"):
                 return {"ok": False, "code": "SHARE_CANCELLED"}
         r = self.peer.video(op, on, kw.get("target")) if hasattr(self.peer, "video") else {"ok": not on, "code": "VIDEO_UNAVAILABLE"}
-        if r.get("ok"):
+        if r.get("ok") or not on:
             self.video[what] = on
-            self.write_state()
+        else:
+            self.video[what] = False
+        self.write_state()
+        if op == "camera" or not on or not r.get("ok"):
+            from .. import camera
+            if op == "camera" and not (on and r.get("ok")):
+                camera.call_gate_end()
+            camera.refresh_bar()
         code = ("CAMERA_ON" if on else "CAMERA_OFF") if op == "camera" else \
             (("SHARE_SCREEN" if kw.get("target") == "screen" else "SHARE_WINDOW") if on else "SHARE_STOPPED")
         self.trace(op, code if r.get("ok") else r.get("code") or "VIDEO_FAILED")
@@ -1079,6 +1139,11 @@ class Session:
             why = "internal"
         self.reason = self._reason(why)
         self.state = "ended"
+        if self.peer.media is not None:
+            self.peer.media.close()
+            from .. import camera
+            camera.call_gate_end()
+        self.video.update(cam=False, share=False)
         self.write_state()
         if self.side == "b" and self.peer.cap is None:   # never got into the room (wrong or used link)
             self.trace("fail", self.reason.upper())

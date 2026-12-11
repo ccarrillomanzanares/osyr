@@ -140,11 +140,64 @@ def bar_text(opens):
     """The bar's camera part. opens: how many opens of a camera node are not yet closed (the kernel's count, or
     this user's processes holding one, whichever is larger). '● CAM photo' while `camera photo` has it (one open
     accounted for), and '● CAM' whenever more are open than that: whatever opened them, they are shown."""
-    accounted = 1 if photo_state() else 0
-    parts = ["● CAM photo"] if accounted else []
+    st = photo_state()
+    accounted = 1 if st else 0
+    parts = [f"● CAM {_what(st)}"] if accounted else []
     if opens > accounted:
         parts.append("● CAM")
+    if call_sharing():
+        parts.append("● SHARE")     # (a private call shares a window or the screen: VIDEO-CALLS-PLAN 7.2)
     return " ".join(parts)
+
+
+def _what(st):
+    return "call" if st and st.get("what") == "call" else "photo"
+
+
+def call_sharing():
+    """A live private call shares a window or the screen now (its state file)."""
+    try:
+        from .passwords import onscreen
+        from .call import store
+        s = store.read_private()
+        return bool(((s.get("call") or {}).get("video") or {}).get("share")) and onscreen.call_video(s)
+    except Exception:  # noqa: BLE001 (the bar never breaks on this)
+        return False
+
+
+def refresh_bar():
+    try:
+        voice.refresh_bar()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def call_gate(nonce, device=""):
+    """The camera of a private call (media.py): the same gate as a photo, '● CAM call' drawn and acknowledged
+    within SHOWN_WAIT, else False (CAMERA_NO_INDICATOR). The state stays while the call's process lives (the bar
+    then counts that open as the call's); call_gate_end() removes it."""
+    if not indicator_running():
+        return False
+    _private_dir(os.path.dirname(state_path()))
+    with open(state_path() + ".tmp", "w") as f:
+        json.dump({"pid": os.getpid(), "what": "call", "device": device, "nonce": nonce}, f)
+    os.replace(state_path() + ".tmp", state_path())
+    refresh_bar()
+    if wait_shown(nonce):
+        return True
+    call_gate_end()
+    return False
+
+
+def call_gate_end():
+    st = photo_state()
+    if st and st.get("what") == "call" and st.get("pid") == os.getpid():
+        for p in (state_path(), ack_path()):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+        refresh_bar()
 
 
 def ack_path():
@@ -156,7 +209,7 @@ def acknowledge(text):
     """Called by the bar after it has printed a line with this camera text (and put up its notice): it tells a
     waiting `camera photo` that the mark is on the screen, by writing back the nonce of its state."""
     st = photo_state()
-    if not st or "● CAM photo" not in text:
+    if not st or f"● CAM {_what(st)}" not in text:
         return
     try:
         _private_dir(os.path.dirname(ack_path()))
@@ -179,6 +232,7 @@ def notice(text):
     try:
         if text:
             done = notify.send("● Camera on", "Photo being taken." if "photo" in text else
+                               "Your camera is on in a call." if "CAM call" in text else
                                "A program has the camera open.", "normal", timeout_ms=0, replace="camera",
                                app="OSYR camera")
         else:

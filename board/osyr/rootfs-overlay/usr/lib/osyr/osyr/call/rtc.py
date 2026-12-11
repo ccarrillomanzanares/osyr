@@ -127,14 +127,14 @@ class RtcHelper:
     """osyr-call-rtc as a child process: JSON lines in and out (protocol at the top of its main.cpp).
     Kills only its own child. stderr: a file object, a path (opened 0600, appended) or DEVNULL."""
 
-    def __init__(self, argv=None, binary=HELPER, stderr=subprocess.DEVNULL):
+    def __init__(self, argv=None, binary=HELPER, stderr=subprocess.DEVNULL, pass_fds=()):
         err, opened = stderr, False
         if isinstance(stderr, str):
             err = os.fdopen(os.open(stderr, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
             opened = True
         try:
             self.proc = subprocess.Popen([binary] + list(argv or []), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=err, close_fds=True)
+                                         stderr=err, close_fds=True, pass_fds=tuple(pass_fds))
         finally:
             if opened:
                 err.close()
@@ -143,8 +143,8 @@ class RtcHelper:
         threading.Thread(target=self._read, daemon=True).start()
 
     @classmethod
-    def from_command(cls, command, stderr=subprocess.DEVNULL):
-        return cls(command[1:], binary=command[0], stderr=stderr)
+    def from_command(cls, command, stderr=subprocess.DEVNULL, pass_fds=()):
+        return cls(command[1:], binary=command[0], stderr=stderr, pass_fds=pass_fds)
 
     def _read(self):
         for line in self.proc.stdout:
@@ -209,7 +209,7 @@ class Peer:
     """One side of a private call through the call server (P2's API), media through RtcHelper."""
 
     def __init__(self, side, secret, api, helper, ice=None, ttl=TTL, timeout=30, cap=None, identity=None,
-                 no_turn=False, rejoin=True, relay=False, reconnect_s=RECONNECT_S):
+                 no_turn=False, rejoin=True, relay=False, reconnect_s=RECONNECT_S, video=False):
         assert side in ("a", "b")
         self.side, self.timeout = side, timeout
         if callable(api):
@@ -256,6 +256,41 @@ class Peer:
         self._ice_batch = None
         self._rj = threading.RLock()
         self._ticking = False
+        # video (VIDEO-CALLS-PLAN 5, 8.3): this side offers it ("v":1 in its first sdp); it goes when both did
+        self.want_video = bool(video)
+        self.peer_v = False
+        self._shows = {"camera": False, "screen": False}
+        self.media = None                   # media.VideoMedia of the session (sources and the video window)
+
+    @property
+    def video_ok(self):
+        return self.want_video and self.peer_v and self.helper is not None
+
+    def video(self, op, on, target=None):
+        """Turns our camera ("camera") or share ("share") on or off through the helper; the sealed {"t":"video"}
+        tells the other side what we show. -> {"ok"} or {"ok": False, "code"}."""
+        track = "camera" if op == "camera" else "screen"
+        if on:
+            if not self.video_ok or self.media is None:
+                return {"ok": False, "code": "VIDEO_UNAVAILABLE"}
+            err = self.media.start(track, target)
+            if err:
+                return {"ok": False, "code": err}
+            self.helper.send({"op": "video", "track": track, "on": True, "source": self.media.source(track)})
+        else:
+            if self.helper is not None:
+                self.helper.send({"op": "video", "track": track, "on": False})
+            if self.media is not None:
+                self.media.stop(track)
+        self._shows[track] = bool(on)
+        if self.video_ok:
+            try:
+                self.send_signal({"t": "video", "cam": self._shows["camera"], "share": self._shows["screen"]})
+            except (OSError, CallEnded):
+                pass
+        return {"ok": True}
+
+    _shows = None
 
     # --- server ---
     def _urllib_api(self, op, **body):
@@ -397,6 +432,12 @@ class Peer:
             if isinstance(msg, dict) and msg.get("t") == "rejoin":
                 self._on_rejoin(msg)
                 return
+            if isinstance(msg, dict) and msg.get("t") == "video":    # what the other side shows (counts only)
+                if not self.video_ok or set(msg) - {"t", "cam", "share", "leg"} or \
+                        not isinstance(msg.get("cam"), bool) or not isinstance(msg.get("share"), bool):
+                    raise cc.NotSecure("bad video message")
+                self.on_event("video_peer", {"cam": msg["cam"], "share": msg["share"]})
+                return
             leg = msg.get("leg", 0) if isinstance(msg, dict) else 0
             if type(leg) is not int or not 0 <= leg < 2 ** 31:
                 raise cc.NotSecure("bad leg")
@@ -416,6 +457,8 @@ class Peer:
             if clean is None:
                 raise cc.NotSecure("unknown signal")
             if clean["t"] == "sdp":
+                if leg == 0 and not self._sdp0:
+                    self.peer_v = msg.get("v") == 1
                 if not self._on_sdp_leg(leg, clean["d"]["type"], msg.get("r")):
                     return
             elif leg != self.leg:
@@ -479,8 +522,11 @@ class Peer:
         self.helper.give_keys(self.hs.media_keys())
         ice = list(self.ice) + self._turn_servers()
         self._ice_used = ice
-        self.helper.send({"op": "start", "role": "offer" if self.side == "a" else "answer", "ice": ice,
-                          "rejoin": bool(self.rejoin), "relay": bool(self.relay)})
+        start = {"op": "start", "role": "offer" if self.side == "a" else "answer", "ice": ice,
+                 "rejoin": bool(self.rejoin), "relay": bool(self.relay)}
+        if self.want_video:
+            start["video"] = True
+        self.helper.send(start)
         if self.rejoin and not self._ticking:
             self._ticking = True
             threading.Thread(target=self._ticker, daemon=True).start()
@@ -638,6 +684,8 @@ class Peer:
                             m["leg"] = self.leg
                         elif m.get("t") == "sdp" and self.rejoin:
                             m["r"] = REJOIN_V
+                        if not self.leg and m.get("t") == "sdp" and self.want_video:
+                            m["v"] = 1
                     self.send_signal(m)
                 elif kind == "state":
                     s = ev.get("s")
@@ -661,6 +709,11 @@ class Peer:
                     self.on_event("guard", True)
                 elif kind == "stats":
                     self.on_event("stats", ev)
+                elif kind in ("video", "video_error"):
+                    tr = ev.get("track")
+                    if tr in ("camera", "screen"):
+                        self.on_event(kind, {"track": tr, "dir": ev.get("dir"), "on": ev.get("on") is True,
+                                             "why": ev.get("why") if isinstance(ev.get("why"), str) and ev["why"].isidentifier() else None})
                 elif kind == "error":
                     why = ev.get("why")
                     self._end(why if isinstance(why, str) and why.isidentifier() and len(why) <= 24 else "helper")

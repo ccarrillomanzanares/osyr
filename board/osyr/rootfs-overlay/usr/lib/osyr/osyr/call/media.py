@@ -1,0 +1,253 @@
+"""The video pipes of a private call on the OSYR desktop (docs/VIDEO-CALLS-PLAN.md 8.2, 8.3).
+
+    osyr-call-capture --camera /dev/videoN | --screen output|window:<id>   ->  frames  ->  osyr-call-rtc (fd:N)
+    osyr-call-rtc --view-fd N   ->  decoded pictures  ->  osyr-call-view (the call's video window)
+
+This process sits between them and holds no picture longer than one frame: it only moves whole frames, so a capture
+that is stopped half way through a frame never leaves the helper's input out of step (the helper keeps its input
+open while a track is off and reads on from a frame boundary). Frames: u32le width, u32le height, I420
+(width*height*3/2); to the viewer the helper adds u8 track first. Sizes are checked (even, at most 1920x1080).
+
+The camera's gate (SECURITY.md 11b): osyr-call-capture --camera waits for "go <nonce>" on its stdin and opens
+nothing before; the nonce is given only once the bar has drawn "● CAM call" (camera.py, the same acknowledgement as a
+photo's), within 3 seconds, else CAMERA_NO_INDICATOR and nothing is opened.
+"""
+import json
+import os
+import secrets
+import shutil
+import struct
+import subprocess
+import threading
+
+CAPTURE = "osyr-call-capture"
+VIEWER = "osyr-call-view"
+MAX_W, MAX_H = 1920, 1080
+TRACKS = ("camera", "screen")
+CAMERA_DEVICE = None          # (tests; else the first /dev/videoN)
+
+
+def available():
+    """Video is offered only where both programs are installed (and the helper, which ships with them)."""
+    return bool(shutil.which(CAPTURE)) and bool(shutil.which(VIEWER))
+
+
+def _read_exact(f, n):
+    buf = bytearray()
+    while len(buf) < n:
+        b = f.read(n - len(buf))
+        if not b:
+            return None
+        buf += b
+    return bytes(buf)
+
+
+def read_frame(f, with_track=False):
+    """One frame from a pipe: (track or None, w, h, header+data bytes as written), or None at the end or on a bad
+    size (the reader stops: a stream that is out of step is not guessed at)."""
+    head = _read_exact(f, 9 if with_track else 8)
+    if head is None:
+        return None
+    t = head[0] if with_track else None
+    w, h = struct.unpack("<II", head[-8:])
+    if not (0 <= w <= MAX_W and 0 <= h <= MAX_H and w % 2 == 0 and h % 2 == 0):
+        return None
+    body = _read_exact(f, w * h * 3 // 2) if w and h else b""
+    if body is None:
+        return None
+    return t, w, h, head + body
+
+
+class VideoMedia:
+    """The pipes and the two kinds of child processes of one call. Kills only its own children."""
+
+    def __init__(self, title="Call", capture=None, viewer=None, camera_device=None, on_off=None, gate=None):
+        self.capture, self.viewer_cmd, self.title = capture or CAPTURE, viewer or VIEWER, title
+        self.camera_device = camera_device
+        self.on_off = on_off or (lambda track, why: None)      # a source ended by itself
+        self.gate = gate                                        # camera gate: callable(nonce) -> bool (bar drew it)
+        self.src = {}                                           # track -> (read fd for the helper, write fd here)
+        for t in TRACKS:
+            r, w = os.pipe()
+            os.set_inheritable(r, True)
+            self.src[t] = (r, w)
+        self.view_r, self.view_w = os.pipe()
+        os.set_inheritable(self.view_w, True)
+        self.procs = {}
+        self.viewer = None
+        self._lock = threading.Lock()
+        self.closed = False
+        threading.Thread(target=self._view_loop, daemon=True).start()
+
+    # --- for the helper's command line ---
+    def helper_args(self):
+        return ["--view-fd", str(self.view_w)]
+
+    def pass_fds(self):
+        return tuple(r for r, _ in self.src.values()) + (self.view_w,)
+
+    def source(self, track):
+        return f"fd:{self.src[track][0]}"
+
+    def after_helper_started(self):
+        """The helper holds its own copies now: ours of its ends are closed (so the viewer pipe ends with it)."""
+        for t in TRACKS:
+            r, w = self.src[t]
+            try:
+                os.close(r)
+            except OSError:
+                pass
+        try:
+            os.close(self.view_w)
+        except OSError:
+            pass
+
+    # --- sources ---
+    def camera_path(self):
+        if self.camera_device or CAMERA_DEVICE:
+            return self.camera_device or CAMERA_DEVICE
+        for n in range(10):
+            p = f"/dev/video{n}"
+            if os.path.exists(p):
+                return p
+        return None
+
+    def start(self, track, target=None):
+        """Starts the capture of a track. -> None when it runs, or an error code."""
+        if track == "camera":
+            dev = self.camera_path()
+            if not dev:
+                return "CALL_NO_CAMERA"
+            argv = [self.capture, "--camera", dev]
+        else:
+            if target == "screen":
+                argv = [self.capture, "--screen", "output"]
+            elif isinstance(target, str) and target.startswith("window:") and 7 < len(target) <= 80:
+                argv = [self.capture, "--screen", target]
+            else:
+                return "SHARE_CANCELLED"
+            argv.append("--gate")
+        self.stop(track)
+        try:
+            p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 close_fds=True)
+        except OSError:
+            return "CALL_NO_CAMERA" if track == "camera" else "SHARE_FAILED"
+        nonce = secrets.token_hex(8)
+        try:
+            p.stdin.write((nonce + "\n").encode())
+            p.stdin.flush()
+            ok = self.gate(track, nonce) if self.gate else True
+            if not ok:
+                self._kill(p)
+                return "CAMERA_NO_INDICATOR"
+            p.stdin.write(f"go {nonce}\n".encode())
+            p.stdin.flush()
+        except OSError:
+            self._kill(p)
+            return "CALL_NO_CAMERA" if track == "camera" else "SHARE_FAILED"
+        with self._lock:
+            self.procs[track] = p
+        threading.Thread(target=self._relay, args=(track, p), daemon=True).start()
+        return None
+
+    def _relay(self, track, p):
+        w = self.src[track][1]
+        why = "ended"
+        while True:
+            fr = read_frame(p.stdout)
+            if fr is None:
+                break
+            try:
+                self._write_all(w, fr[3])
+            except OSError:
+                why = "helper"
+                break
+        with self._lock:
+            mine = self.procs.get(track) is p
+            if mine:
+                del self.procs[track]
+        self._kill(p)
+        if mine and not self.closed:
+            self.on_off(track, "SOURCE_ENDED" if why == "ended" else "VIDEO_FAILED")
+
+    @staticmethod
+    def _write_all(fd, data):
+        view = memoryview(data)
+        while view:
+            n = os.write(fd, view)
+            view = view[n:]
+
+    def stop(self, track):
+        with self._lock:
+            p = self.procs.pop(track, None)
+        if p is not None:
+            self._kill(p)
+
+    @staticmethod
+    def _kill(p):
+        try:
+            p.stdin.close()
+        except OSError:
+            pass
+        try:
+            p.terminate()          # (our own child, by its handle)
+            p.wait(2)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+        except OSError:
+            pass
+
+    # --- the video window ---
+    def _view_loop(self):
+        f = os.fdopen(self.view_r, "rb", buffering=0)
+        while True:
+            fr = read_frame(f, with_track=True)
+            if fr is None:
+                break
+            t, w, h, data = fr
+            if t not in (1, 2):
+                break
+            v = self._viewer(want=bool(w and h))
+            if v is None:
+                continue
+            try:
+                self._write_all(v.stdin.fileno(), data)
+            except OSError:
+                self.viewer = None      # closed by the person: opened again with the next new picture of a track
+        self.close_viewer()
+
+    def _viewer(self, want):
+        v = self.viewer
+        if v is not None and v.poll() is None:
+            return v
+        if not want or self.closed:
+            return None
+        try:
+            cmd = list(self.viewer_cmd) if isinstance(self.viewer_cmd, (list, tuple)) else [self.viewer_cmd]
+            self.viewer = subprocess.Popen(cmd + ["--title", self.title], stdin=subprocess.PIPE,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+        except OSError:
+            self.viewer = None
+        return self.viewer
+
+    def viewer_open(self):
+        v = self.viewer
+        return v is not None and v.poll() is None
+
+    def close_viewer(self):
+        v, self.viewer = self.viewer, None
+        if v is not None:
+            self._kill(v)
+
+    def close(self):
+        self.closed = True
+        for t in TRACKS:
+            self.stop(t)
+            try:
+                os.close(self.src[t][1])
+            except OSError:
+                pass
+        self.close_viewer()
+
