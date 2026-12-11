@@ -24,9 +24,8 @@ import json
 import re
 import sys
 
-SELF_CAUSED = {"BAD_ARGS", "USAGE", "REPEATED", "USE_OSYR_TOOL", "NOT_FOUND", "UNKNOWN_COMMAND", "BAD_WHEN", "BAD_TIME",
-               "BAD_ADDRESS", "BOX_BAD_NAME", "A11Y_BAD_ZOOM", "UI_UNKNOWN_ACCENT", "NO_SUCH_STORY", "NO_SUCH_BOX",
-               "SHARE_NOT_FOUND"}
+SELF_CAUSED = {"BAD_ARGS", "USAGE", "REPEATED", "USE_OSYR_TOOL", "UNKNOWN_COMMAND", "BAD_WHEN", "BAD_TIME",
+               "BAD_ADDRESS", "BOX_BAD_NAME", "A11Y_BAD_ZOOM", "UI_UNKNOWN_ACCENT"}
 SHELL_TOOLS = {"shell", "run_shell", "sh"}
 
 START = re.compile(r"\bsystemctl\b((?:\s+-\S+)*)\s+(start|restart|reload|try-restart|reload-or-restart|enable)\b"
@@ -72,26 +71,42 @@ def result_code(m):
 
 
 def mask_turns(conv):
-    """Indices of the assistant messages that made a call whose result was a self-caused error."""
+    """Indices of the assistant messages whose calls ALL got a self-caused error. The trainer's unit is the whole
+    turn (every call of it is one target), so a turn that mixes a failed call with a good one stays in the loss."""
     msgs = conv.get("messages") or []
-    owner = {}   # tool_call_id -> the assistant message index
-    for i, cid, _, _ in calls_of(conv):
-        if cid:
-            owner[cid] = i
-    masked, last_assistant = set(), None
+    code, last = {}, None   # tool_call_id -> result code; and the latest assistant message for results without an id
+    pos = collections.defaultdict(list)   # assistant index -> the ids of its calls (None when a call has none)
     for i, m in enumerate(msgs):
         if m.get("role") == "assistant":
-            last_assistant = i
-        elif m.get("role") == "tool" and result_code(m) in SELF_CAUSED:
-            j = owner.get(m.get("tool_call_id"), last_assistant)
-            if j is not None:
-                masked.add(j)
-    return sorted(masked)
+            last = i
+            for n, c in enumerate(m.get("tool_calls") or []):
+                pos[i].append(c.get("id") or f"@{i}.{n}")
+        elif m.get("role") == "tool" and last is not None:
+            cid = m.get("tool_call_id")
+            if cid not in code and not any(cid in ids for ids in pos.values()):
+                # (a result with no known id answers the first call of the latest turn that has none answered)
+                cid = next((x for x in pos[last] if x.startswith("@") and x not in code), cid)
+            code[cid] = result_code(m)
+    return sorted(i for i, ids in pos.items() if ids and all(code.get(x) in SELF_CAUSED for x in ids))
+
+
+REDIRECT = re.compile(r"(?:\d*|&)>>?&?\s*[^\s;|&()]*|\d*<\s*[^\s;|&()]+")
+
+
+def strip_redirects(cmd):
+    """The command without 2>&1, 2>/dev/null, >FILE, &>FILE, <FILE: none of them is a unit name."""
+    return REDIRECT.sub(" ", cmd)
+
+
+def names_unit(text, unit):
+    """The unit as a word of the command (`status sshd` does not name ssh; `ssh.service` names ssh)."""
+    return re.search(r"(?<![\w@.-])" + re.escape(unit) + r"(?:\.service)?(?![\w@.-])", text) is not None
 
 
 def units_started(cmd):
     """The unit names a command starts (restarts, enables...), [] for none."""
     names = []
+    cmd = strip_redirects(cmd)
     for m in START.finditer(cmd):
         if m.group(2) == "enable" and "--now" not in (m.group(1) + m.group(3)):
             continue   # (enable alone starts nothing)
@@ -104,18 +119,19 @@ def unchecked_start(conv):
     """None, or a short reason: a service was started and nothing after the start looked at it."""
     cs = [c for c in calls_of(conv) if c[3] and (c[2] in SHELL_TOOLS or c[2] == "osyr")]
     for n, (_, _, _, cmd) in enumerate(cs):
+        cmd = strip_redirects(cmd)
         units = units_started(cmd) if re.search(r"\bsystemctl\b|\bservice\b", cmd) else []
         if not units:
             continue
         # what comes after the start: the rest of its own command, then the later calls
         starts = [m.end() for m in list(START.finditer(cmd)) + list(SERVICE_START.finditer(cmd))]
-        after = [cmd[max(starts):]] + [c[3] for c in cs[n + 1:]]
+        after = [cmd[max(starts):]] + [strip_redirects(c[3]) for c in cs[n + 1:]]
         bare = {u.split(".")[0] for u in units}
         unseen = []
         for u in sorted(bare):   # every unit started needs its own look
             ok = False
             for text in after:
-                if LOOK.search(text) and u in text:
+                if LOOK.search(text) and names_unit(text, u):
                     ok = True
                 elif NETWORK.search(text) and NETWORK_UNIT.search(u):
                     ok = True

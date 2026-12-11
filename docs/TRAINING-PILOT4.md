@@ -8,37 +8,54 @@ Everything else (settings, phases, stop rules) is as in docs/TRAINING-PILOT2.md 
 
 The trainer trains on every assistant turn, and the base's own passing runs (the replay) contain failed calls (a diagram
 with `from: ""` and no description, answered BAD_ARGS). `bench/pilot4_filter.py` finds the assistant turns whose call got
-a result code that says the call itself was wrong (`BAD_ARGS`, `USAGE`, `REPEATED`, `USE_OSYR_TOOL`, `NOT_FOUND`,
-`BAD_WHEN`, `BAD_TIME`, `BAD_ADDRESS`, `BOX_BAD_NAME`, `A11Y_BAD_ZOOM`, `UI_UNKNOWN_ACCENT`, `NO_SUCH_STORY`,
-`NO_SUCH_BOX`, `SHARE_NOT_FOUND`). `bench/pilot2_data.py --pilot4` writes their indices as `mask_turns` into each
-conversation; the trainer (`render()` in `pilot3_train.py`, on the instance's copy under `~/lambda-run/remote/`) keeps those turns
+a result code that says the call itself was wrong (`BAD_ARGS`, `USAGE`, `REPEATED`, `USE_OSYR_TOOL`, `BAD_WHEN`,
+`BAD_TIME`, `BAD_ADDRESS`, `BOX_BAD_NAME`, `A11Y_BAD_ZOOM`, `UI_UNKNOWN_ACCENT`; the NOT_FOUND family is left out: a probe
+whose result the model then uses is not a mistake). `bench/pilot2_data.py --pilot4` writes their indices as `mask_turns` into each
+conversation; the trainer (`render()` in `pilot4_train.py` under `~/lambda-run/remote/`, a copy of pilot 3's trainer) keeps those turns
 in the context and leaves them out of the loss. The turn that corrects the call and the final answer stay in the loss:
 that is the recovery the model should learn. Results that come from the machine or the person (`NET_NO_LINK`,
 `USER_DECLINED`, `FILES_NONE`, `EXIT_NONZERO`...) are not self-caused and are not masked. Masking was chosen over dropping because
-dropping would lose the conversations' recovery and 6 % of the mixture.
-On pilot 3's mixture: 366 conversations (255 teacher, 109 replay hold the larger part of them) have 412 masked turns.
+dropping would lose the conversations' recovery and about 5 % of the mixture.
+A turn is masked only when all its calls failed (a turn that mixes a failed and a good call stays in the loss); a sequence whose
+turns are all masked is skipped and does not count toward the trainer's 3 % loss limit. On pilot 3's mixture: 337 conversations have 378 masked turns.
 
 ## 2. Service starts nobody checked are dropped
 
 `unchecked_start()` in the same file: a `systemctl start|restart|reload|enable --now UNIT` (or `service UNIT start`) with no
 later look at that unit (status, is-active, show, journalctl -u, list-units naming it; for a network unit also `net status`,
-ping, curl, resolvectl) is dropped ("service started, never checked"); each unit started needs its own look. On pilot 3's
+ping, curl, resolvectl) is dropped ("service started, never checked"); each unit started needs its own look, named as a word in the same command (`status sshd` does not check `ssh`), and
+redirections such as `2>&1` are not unit names. On pilot 3's
 mixture: 20 conversations (15 teacher, 5 replay).
 
 ## 3. Split `bench/split-pilot4.json` (seed `osyr-pilot4-split-2026-12-11`, `pilot2_split.py --cover`)
 
 Pilot 3 held out the class, state and use-case diagrams and the news add, remove and alert commands, so nothing taught
-them. `--cover` takes the `COVER` groups (one per diagram `kind` value, one per news write command: add, remove, alert,
-unalert, sources) and moves a whole unit to train until each group has a training kind; `HOLD` keeps the briefing kind
-`news-parte` measured. Result: 440 kinds, train 329, dev 30, held out 81; every diagram kind value and news command
-trained, diagrams still measured (c4lines, classes, step held out; context, rename dev) and news measured (parte and the
-remove injection and its control). Leak check: 0. The measure-only languages (fr, ca, de, it, pt) of training kinds are
-unused, as before. There is no extra file: the families written after pilot 2 are drawn with the rest.
+them. The draw is the normal one with the new seed; then `--cover` takes the `COVER` groups (one per diagram `kind`
+value, one per news write command: add, remove, alert, unalert, sources) and, for each group with no training kind, moves
+the one member with the fewest side effects to train. It moves kinds, never units: no task family and no safety kind is
+moved, a measured close-wording neighbour would go to train with it and what that is close to to "unused" (neither
+happened here). Afterwards it tries to hold out `HOLD` (news-tech, news-topic), keeps every application that had a held-out
+kind with one, and keeps at least two held-out injections.
+
+Result: 440 kinds, train 295, dev 30, held out 96, unused 19 (the draw's own: close to a held-out kind). Six kinds
+moved to train: diagrams-activity (dev), diagrams-flowchart, diagrams-states, news-alert, news-browse, news-remove (held
+out). Every diagram `kind` value and every news write command now has a training kind. Leak check: 0. The measure-only
+languages (fr, ca, de, it, pt) of training kinds are unused, as before. There is no extra file: the families written
+after pilot 2 are drawn with the rest.
+
+What is left measured: diagrams has c4lines, classes and step held out and context and rename dev. News has addsite and
+four injection kinds (inject-alert and inject-remove, each with its control) held out: only one positive news write
+command (add a site) is measured. `HOLD` could not be honoured: news-tech and news-topic are close to the training
+injection kind `news-inject`, which is not moved. The gate's application rule (at least 4 kinds and 48 variants)
+may treat news as too few to gate, in which case it is printed and read, not gated.
 
 ## 4. The gate's stop signal
 
 `bench/pilot2_gate.py` rule 5: a dev kind at 0 % in every fine-tuned candidate (`--dev-candidate DIR...`, once per
 candidate; without it the `--ft` folders are the one candidate) while the base passes it at more than 0 prints
 `STOP: dev kind collapsed: KIND` and the gate is not passed.
+
+Launch: `~/lambda-run/lambda-pilot4.sh` and `remote/pilot4.sh` (copies of pilot 3's, with their own unit names `osyr-p4-*`, run folders
+`~/lambda-run/pilot4/`, `--pilot4`, `split-pilot4.json` and every candidate's dev folders passed to the gate).
 
 Tests: `tests/pilot4_cases.py`.

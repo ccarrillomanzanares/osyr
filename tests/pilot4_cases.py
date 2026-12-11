@@ -50,7 +50,11 @@ two = conv(("osyr", "a", OK), "x")   # two calls in one assistant turn, the seco
 two["messages"][2]["tool_calls"].append({"id": "c9", "type": "function", "function": {"name": "osyr",
                                          "arguments": json.dumps({"command": "b"})}})
 two["messages"].insert(4, {"role": "tool", "tool_call_id": "c9", "content": json.dumps(err("BAD_ARGS"))})
-check("mask: matched by call id", mask_turns(two), [2])
+check("mask: a turn with a failed and a good call stays", mask_turns(two), [])
+both = json.loads(json.dumps(two))
+both["messages"][3]["content"] = json.dumps(err("USAGE"))
+check("mask: a turn whose calls all failed is masked", mask_turns(both), [2])
+check("mask: NOT_FOUND is not masked", mask_turns(conv(("osyr", "files open x", err("NOT_FOUND")), "x")), [])
 check("mask: a result that is not JSON", mask_turns(conv(("osyr", "a", "plain text"), "x")), [])
 
 # --- service start without a check ---
@@ -69,6 +73,12 @@ check("network service, net status after", unchecked_start(conv(("shell", "sudo 
 check("not a network service, net status is no check", bool(unchecked_start(conv(("shell", "sudo systemctl restart nginx", OK),
                                                                                   ("osyr", "net status", OK), "ok"))), True)
 check("journalctl -u counts", unchecked_start(conv(("shell", "systemctl restart redis", OK), ("shell", "journalctl -u redis -n 5", OK), "ok")), None)
+check("redirects are no units", unchecked_start(conv(("shell", "systemctl restart nginx 2>&1", OK),
+                                                     ("shell", "systemctl is-active nginx", OK), "ok")), None)
+check("redirects, others", unchecked_start(conv(("shell", "sudo systemctl restart nginx >/dev/null 2>&1; sleep 1; systemctl is-active nginx", OK), "ok")), None)
+check("redirect only, no check", bool(unchecked_start(conv(("shell", "systemctl restart nginx 2>/dev/null &>/dev/null", OK), "ok"))), True)
+check("status sshd is not a check of ssh", bool(unchecked_start(conv(("shell", "systemctl restart ssh", OK), ("shell", "systemctl status sshd", OK), "ok"))), True)
+check("ssh.service is a check of ssh", unchecked_start(conv(("shell", "systemctl restart ssh", OK), ("shell", "systemctl status ssh.service", OK), "ok")), None)
 check("no start at all", unchecked_start(conv(("shell", "systemctl status sshd", OK), "ok")), None)
 check("two units, one unchecked", bool(unchecked_start(conv(("shell", "systemctl restart a b", OK), ("shell", "systemctl status a", OK), "ok"))), True)
 

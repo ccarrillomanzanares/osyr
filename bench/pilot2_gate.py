@@ -205,7 +205,9 @@ def main():
             ok &= four
             print(f"4. against the shipped interface's base: {show(r)}: " + ("passed" if four else "NOT PASSED"))
     collapsed = collapsed_dev_kinds(o.dev_candidate or [o.ft], base, kinds, kind, side)
-    if collapsed and not o.aa:
+    if o.aa:
+        print("5. rule 5 skipped (calibration)")
+    elif collapsed:
         ok = False
         print("5. STOP: dev kind collapsed: " + ", ".join(collapsed) +
               " (0 % in every fine-tuned candidate, the base above 0)")

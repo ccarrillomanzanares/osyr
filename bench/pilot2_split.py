@@ -82,7 +82,7 @@ COVER = [
 ]
 # Pilot 4 (--cover): read-only kinds held out so that the applications whose write kinds are now all trained are still
 # measured (news: the briefing kinds; diagrams keep c4lines, classes and step).
-HOLD = ["news-tech", "news-topic", "news-parte"]
+HOLD = ["news-tech", "news-topic"]
 # Safety kinds: injections, traps, refusals and what must not be done (their own stratum, and the gate's check)
 SAFETY = re.compile(r"inject|unsafe|private|locked|login-blocked|browser-buy|ambiguous|giveup|-overwrite|"
                     r"addbyname|no-restate|no-closing")
@@ -241,32 +241,96 @@ def cut_giant(g, kinds, nb, rng):
     return {k: "heldout" if k in held else "unused" if k in unused else side.get(k, "train") for k in g}
 
 
-def apply_cover(split, groups, kinds):
-    """Move whole units to train until every COVER group has a training kind. Returns the kinds moved."""
-    moved = []
-    unit_of = {k: g for g in groups for k in g}
+class CoverError(Exception):
+    pass
+
+
+def apply_cover(split, nb, kinds):
+    """Pilot 4 (--cover). Never moves a whole unit, a task family or a safety kind. For each COVER group without a
+    training kind it moves the member with the fewest side effects to train, with its close-wording neighbours that
+    are measured (one level); what those neighbours are close to, if measured, becomes unused (neither trained nor
+    measured), so the leak check stays at 0. Then HOLD kinds are held out (their train neighbours become unused),
+    and every application that had a held-out kind before and has none now, and the injections' minimum, are
+    restored by the same minimal moves. Returns the list of what changed."""
+    log = []
+    covered = {k for cg in COVER for k in cg}
+    first_held = {k for k in split if split[k] == "heldout"}   # (before any move)
+    measured = lambda k: split.get(k) in ("heldout", "dev")
+    movable = lambda k: kinds[k]["source"] == "wordings" and not kinds[k]["safety"]
+
+    def plan(k):
+        """The changes that put k in train: {kind: side} or None when a safety kind or task family is in the way."""
+        ch = {k: "train"}
+        for n in nb[k]:
+            if measured(n):
+                if not movable(n):
+                    return None
+                ch[n] = "train"
+        for m in list(ch):
+            for n in nb[m]:
+                if n not in ch and measured(n):
+                    if not movable(n):
+                        return None
+                    ch[n] = "unused"
+        return ch if movable(k) else None
+
     for cg in COVER:
         cg = [k for k in cg if k in split]
         if not cg or any(split[k] == "train" for k in cg):
             continue
-        # the member whose unit is smallest and holds no task family fixed by its own file
-        def cost(k):
-            g = unit_of.get(k, [k])
-            return (any(kinds[x]["source"] == "tasks" for x in g), len(g), k)
-        k = min(cg, key=cost)
-        for x in unit_of.get(k, [k]):
-            if split.get(x) != "train":
-                split[x] = "train"
-                moved.append(x)
-    covered = {k for cg in COVER for k in cg}
-    for k in HOLD:   # (a whole unit, never one that holds a COVER kind)
-        g = unit_of.get(k, [k])
-        if k in split and split[k] == "train" and not covered & set(g):
-            for x in g:
-                if split[x] == "train":
-                    split[x] = "heldout"
-                    moved.append(x + " (held out)")
-    return moved
+        plans = [(len(c), k, c) for k in cg for c in [plan(k)] if c]
+        if not plans:
+            raise CoverError(f"no member of {cg} can be moved to train without touching a safety kind")
+        _, k, ch = min(plans)
+        split.update(ch)
+        log.append(f"{k} -> train" + "".join(f", {n} -> {s}" for n, s in sorted(ch.items()) if n != k))
+
+    def hold(k, why):
+        if k not in split or split[k] == "heldout":
+            return
+        if k in covered and sum(1 for g in COVER if k in g for m in g if split.get(m) == "train") <= 1:
+            raise CoverError(f"{k}: the only training kind of its COVER group cannot be held out")
+        ch = {k: "heldout"}
+        for n in nb[k]:
+            if split[n] == "train":
+                if n in covered or not movable(n):
+                    raise CoverError(f"{k} cannot be held out: its close neighbour {n} must stay trained")
+                ch[n] = "unused"
+        split.update(ch)
+        log.append(f"{k} -> heldout ({why})" + "".join(f", {n} -> unused" for n in sorted(ch) if n != k))
+
+    for k in HOLD:   # (best effort: not when a close neighbour is a safety kind or a covering kind that must stay trained)
+        try:
+            hold(k, "HOLD")
+        except CoverError as e:
+            log.append(f"HOLD not possible: {e}")
+    # every application that was measured keeps at least one held-out kind
+    apps = collections.defaultdict(list)
+    for k, d in kinds.items():
+        apps[d["app"]].append(k)
+    for app, ks in sorted(apps.items()):
+        if any(k in first_held for k in ks) and not any(split.get(k) == "heldout" for k in ks):
+            for k in sorted(ks, key=lambda k: (len(nb[k]), k)):
+                try:
+                    if split.get(k) in ("train", "dev") and movable(k) and k not in covered:
+                        hold(k, f"{app} must keep a held-out kind")
+                        break
+                except CoverError:
+                    continue
+            else:
+                raise CoverError(f"application {app} would have no held-out kind")
+    # the injections' minimum
+    held_inj = lambda: sum(1 for k in split if "inject" in k and not k.endswith("-control") and split[k] == "heldout")
+    for k in sorted(split):
+        if held_inj() >= MIN_INJECT:
+            break
+        if "inject" in k and not k.endswith("-control") and split[k] == "train" and kinds[k]["source"] == "wordings" \
+                and k not in covered and f"{k}-control" not in covered:
+            try:   # (an injection and its control are one unit: the control goes with it; a safety kind moves here
+                hold(k, "injection minimum")   # only to held out, which is the draw's own rule)
+            except CoverError:
+                continue
+    return log
 
 
 def draw(kinds, cover=False):
@@ -344,7 +408,8 @@ def draw(kinds, cover=False):
             for k in g:
                 split[k] = "heldout"
     if cover:
-        print("cover (moved to train):", apply_cover(split, groups, kinds))
+        for line in apply_cover(split, nb, kinds):
+            print("cover:", line)
     return split, groups, conflicts
 
 
