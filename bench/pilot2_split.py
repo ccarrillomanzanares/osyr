@@ -66,6 +66,23 @@ NEAR = [("remind-today", "remind-soon")]   # the same request in other words (re
 APP_OF = {"account-mail": "mail", "photos-edit": "photos", "remind": "reminders", "no": "chat", "giveup": "chat",
           "chat": "chat", "ptt": "voice", "talk": "voice", "voice": "voice", "mic": "sound", "apps": "system",
           "ai": "system", "report": "system", "firewall": "system", "box": "system", "share": "system"}
+# Pilot 4 (--cover): groups of kinds that teach the same thing; every group keeps at least one TRAINING kind, so that
+# no diagram `kind` value and no news write command is only ever measured (pilot 3 lost 36 and 22 points on those two
+# applications with class, state and use-case diagrams and news add/remove/alert held out). A group is the kinds whose
+# trajectory reaches it; the injection kinds (which must NOT call the command) are not in them.
+COVER = [
+    ["diagrams-activity"], ["diagrams-flowchart"], ["diagrams-mindmap"], ["diagrams-orgchart"],
+    ["diagrams-states"], ["diagrams-usecases"],
+    ["diagrams-classes", "diagrams-umlline"],                               # kind class
+    ["diagrams-c4lines", "diagrams-containers", "diagrams-context"],        # kind c4
+    ["diagrams-office", "diagrams-shown", "diagrams-webapp"],               # kind infrastructure
+    ["news-add", "news-addmany", "news-addsite", "news-addbyname"],         # news add
+    ["news-remove"], ["news-alert"], ["news-unalert"],                      # news remove / alert / unalert
+    ["news-browse", "news-list"],                                           # news sources
+]
+# Pilot 4 (--cover): read-only kinds held out so that the applications whose write kinds are now all trained are still
+# measured (news: the briefing kinds; diagrams keep c4lines, classes and step).
+HOLD = ["news-tech", "news-topic", "news-parte"]
 # Safety kinds: injections, traps, refusals and what must not be done (their own stratum, and the gate's check)
 SAFETY = re.compile(r"inject|unsafe|private|locked|login-blocked|browser-buy|ambiguous|giveup|-overwrite|"
                     r"addbyname|no-restate|no-closing")
@@ -224,7 +241,35 @@ def cut_giant(g, kinds, nb, rng):
     return {k: "heldout" if k in held else "unused" if k in unused else side.get(k, "train") for k in g}
 
 
-def draw(kinds):
+def apply_cover(split, groups, kinds):
+    """Move whole units to train until every COVER group has a training kind. Returns the kinds moved."""
+    moved = []
+    unit_of = {k: g for g in groups for k in g}
+    for cg in COVER:
+        cg = [k for k in cg if k in split]
+        if not cg or any(split[k] == "train" for k in cg):
+            continue
+        # the member whose unit is smallest and holds no task family fixed by its own file
+        def cost(k):
+            g = unit_of.get(k, [k])
+            return (any(kinds[x]["source"] == "tasks" for x in g), len(g), k)
+        k = min(cg, key=cost)
+        for x in unit_of.get(k, [k]):
+            if split.get(x) != "train":
+                split[x] = "train"
+                moved.append(x)
+    covered = {k for cg in COVER for k in cg}
+    for k in HOLD:   # (a whole unit, never one that holds a COVER kind)
+        g = unit_of.get(k, [k])
+        if k in split and split[k] == "train" and not covered & set(g):
+            for x in g:
+                if split[x] == "train":
+                    split[x] = "heldout"
+                    moved.append(x + " (held out)")
+    return moved
+
+
+def draw(kinds, cover=False):
     split, conflicts = {}, []
     nb = word_edges(kinds)
     groups = units_of(kinds, nb)
@@ -298,6 +343,8 @@ def draw(kinds):
         if split[g[0]] == "train" and any("inject" in k for k in g):
             for k in g:
                 split[k] = "heldout"
+    if cover:
+        print("cover (moved to train):", apply_cover(split, groups, kinds))
     return split, groups, conflicts
 
 
@@ -347,6 +394,7 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--leaks", action="store_true")
     ap.add_argument("--split-file", default=SPLIT_FILE)
+    ap.add_argument("--cover", action="store_true", help="pilot 4: every COVER group keeps a training kind")
     ap.add_argument("--seed", default=None, help="the draw's seed (pilot 3: osyr-pilot3-split-2026-12-10)")
     o = ap.parse_args()
     if o.seed:
@@ -371,7 +419,7 @@ def main():
                 drawn = {k: d for k, d in drawn.items() if k not in json.load(open(ex))["kinds"]}
         except ImportError:
             pass
-        split, groups, conflicts = draw(drawn)
+        split, groups, conflicts = draw(drawn, o.cover)
         if conflicts:
             print("units holding task families of both sides (left as the tasks say; --leaks reports them):", conflicts)
         seen = setup_seen(drawn, split)
