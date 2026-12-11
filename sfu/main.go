@@ -20,7 +20,7 @@
 // the UDP port(s) below, directly from the members (the forwarder is on a public address, so no relay is needed,
 // and members see only its address, never each other's: G-D4).
 //
-// Usage: osyr-sfu --secret-file F [--listen 127.0.0.1:8096] [--udp-ip 0.0.0.0] [--ports 49210-49260] [--mux=true]
+// Usage: osyr-sfu --secret-file F [--listen 127.0.0.1:8096] [--udp-ip 0.0.0.0] [--ports 49210-49260]
 //
 //	[--public-ip IP] [--max-groups 64] [--max-members 25] [--max-peers 400] [--rate-kbps 96] ...
 package main
@@ -70,7 +70,6 @@ func main() {
 		listen     = flag.String("listen", "127.0.0.1:8096", "HTTP signalling address (behind Apache)")
 		udpIP      = flag.String("udp-ip", "0.0.0.0", "address the media UDP port(s) bind to")
 		ports      = flag.String("ports", "49210-49260", "UDP port range for media")
-		mux        = flag.Bool("mux", true, "every port of --ports is bound at start and carries many connections (spread in turn); off: each connection binds its own port from the range (at most one connection per port)")
 		publicIP   = flag.String("public-ip", "", "the address members reach (written in the answer's candidates); empty: the bound address")
 		loopback   = flag.Bool("loopback", false, "tests: offer loopback candidates")
 		maxGroups  = flag.Int("max-groups", 64, "groups at once")
@@ -117,11 +116,11 @@ func main() {
 		ratePkts: *ratePps, burstPkts: *ratePps, connectTimeout: 30 * time.Second,
 		maxLife: time.Duration(*lifeH * float64(time.Hour)), gatherTimeout: 5 * time.Second, lease: *lease, capture: *capture}
 
-	apis, err := buildAPIs(*udpIP, lo, hi, *mux, *publicIP, *loopback)
+	apis, conns, err := buildAPIs(*udpIP, lo, hi, *publicIP, *loopback)
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := newServer(cfg, apis)
+	s := newServer(cfg, apis, conns)
 	if *profile != "" {
 		if err := loopbackOnly(*profile); err != nil {
 			log.Fatal(err)
@@ -156,11 +155,7 @@ func main() {
 		log.Printf("stats %s", b)
 		os.Exit(0)
 	}()
-	mode := "one port per connection"
-	if *mux {
-		mode = fmt.Sprintf("%d muxed ports", len(apis))
-	}
-	log.Printf("osyr-sfu on %s, media UDP %d-%d (%s), RAM only", ln.Addr(), lo, hi, mode)
+	log.Printf("osyr-sfu on %s, media UDP %d-%d (%d muxed ports, consent checked), RAM only", ln.Addr(), lo, hi, len(apis))
 	if err := srv.Serve(ln); err != nil {
 		log.Fatal("signalling stopped")
 	}
@@ -185,33 +180,31 @@ func portRange(s string) (int, int, error) {
 	return lo, hi, nil
 }
 
-// buildAPIs: with mux, one API per port of the range, each with its own socket; else one API.
-func buildAPIs(udpIP string, lo, hi int, mux bool, publicIP string, loopback bool) ([]*webrtc.API, error) {
-	if !mux {
-		a, err := buildAPI(udpIP, lo, hi, false, publicIP, loopback)
-		return []*webrtc.API{a}, err
-	}
-	var out []*webrtc.API
+// buildAPIs: one API per port of the range, each with its own socket (wrapped for consent, consent.go). Every port is
+// bound at start and carries many connections, spread in turn.
+func buildAPIs(udpIP string, lo, hi int, publicIP string, loopback bool) ([]*webrtc.API, []*consentConn, error) {
+	var apis []*webrtc.API
+	var conns []*consentConn
 	for p := lo; p <= hi; p++ {
-		a, err := buildAPI(udpIP, p, p, true, publicIP, loopback)
+		a, c, err := buildAPI(udpIP, p, publicIP, loopback)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out = append(out, a)
+		apis, conns = append(apis, a), append(conns, c)
 	}
-	return out, nil
+	return apis, conns, nil
 }
 
 // buildAPI: Opus only, NO header extension registered (none can be negotiated: no audio level), no interceptors
 // (no NACK, no reports, no bandwidth estimation: nothing that reads the media), pion's own log off.
-func buildAPI(udpIP string, lo, hi int, mux bool, publicIP string, loopback bool) (*webrtc.API, error) {
+func buildAPI(udpIP string, port int, publicIP string, loopback bool) (*webrtc.API, *consentConn, error) {
 	me := &webrtc.MediaEngine{}
 	if err := me.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2,
 			SDPFmtpLine: "minptime=10;useinbandfec=1"},
 		PayloadType: 111,
 	}, webrtc.RTPCodecTypeAudio); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	se := webrtc.SettingEngine{}
 	se.LoggerFactory = &logging.DefaultLoggerFactory{Writer: io.Discard, DefaultLogLevel: logging.LogLevelDisabled,
@@ -226,31 +219,25 @@ func buildAPI(udpIP string, lo, hi int, mux bool, publicIP string, loopback bool
 	se.SetICETimeouts(10*time.Second, 25*time.Second, 2*time.Second)
 	if publicIP != "" {
 		if net.ParseIP(publicIP) == nil {
-			return nil, fmt.Errorf("--public-ip is not an address")
+			return nil, nil, fmt.Errorf("--public-ip is not an address")
 		}
 		se.SetNAT1To1IPs([]string{publicIP}, webrtc.ICECandidateTypeHost)
 	}
 	ip := net.ParseIP(udpIP)
 	if ip == nil {
-		return nil, fmt.Errorf("--udp-ip is not an address")
+		return nil, nil, fmt.Errorf("--udp-ip is not an address")
 	}
-	if mux {
-		conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: ip, Port: lo})
-		if err != nil {
-			return nil, fmt.Errorf("cannot bind UDP port %d", lo)
-		}
-		_ = conn.SetReadBuffer(4 << 20) // bursts of many members on one socket (the kernel caps it at rmem_max)
-		_ = conn.SetWriteBuffer(4 << 20)
-		se.SetICEUDPMux(webrtc.NewICEUDPMux(nil, conn))
-	} else {
-		if err := se.SetEphemeralUDPPortRange(uint16(lo), uint16(hi)); err != nil {
-			return nil, err
-		}
-		se.SetIPFilter(func(a net.IP) bool { return ip.IsUnspecified() || a.Equal(ip) })
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: port})
+	if err != nil {
+		return nil, nil, fmt.Errorf("cannot bind UDP port %d", port)
 	}
+	_ = conn.SetReadBuffer(4 << 20) // bursts of many members on one socket (the kernel caps it at rmem_max)
+	_ = conn.SetWriteBuffer(4 << 20)
+	cc := newConsentConn(conn)
+	se.SetICEUDPMux(webrtc.NewICEUDPMux(nil, cc))
 	// an EMPTY interceptor registry: pion otherwise adds its defaults (transport-wide congestion control, which
 	// negotiates a header extension, NACK, reports, stats)
-	return webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se), webrtc.WithInterceptorRegistry(&interceptor.Registry{})), nil
+	return webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se), webrtc.WithInterceptorRegistry(&interceptor.Registry{})), cc, nil
 }
 
 // ServeHTTP: one URL, POST, JSON; ids never in a URL; answers "gone" for every ticket problem.

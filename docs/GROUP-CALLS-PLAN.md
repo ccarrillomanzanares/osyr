@@ -480,8 +480,8 @@ later fix is pion's ICE-TCP on one TCP port, or TURN-over-TCP in front of the fo
 packet also pays 44 bytes of IP, UDP and SRTP overhead, so floods of tiny packets cannot pass; one voice stream is ~60
 kbit/s that way), a connection that is not up in 30 s or lives past `--max-life-hours 4` is closed (timers stopped
 when the leg leaves: no goroutine sleeps per join), offers of audio only with exactly one sendonly m-line and 1..max-1 recvonly ones. `--ports 49210-49260`
-(distinct from coturn's 49160-49200): with `--mux` (default) every port is bound at start and connections are
-spread over them in turn; `--mux=false`: one port per connection from the range. One socket's send lock caps at
+(distinct from coturn's 49160-49200): every port is bound at start and connections are spread over them in turn (the
+one-port-per-connection mode is gone: consent lives on these sockets). One socket's send lock caps at
 about 40 000 packets/s out (measured: at 30 groups of 8 on one port half the packets were late or lost), so the
 pool matters.
 
@@ -489,7 +489,13 @@ pool matters.
 MESSAGE-INTEGRITY nominates, so a replayed or spoofed binding request could turn a leg into a stream towards a
 third party: the remote address may change only within 10 s of the first selection, at most 4 times (browsers
 settle on a better pair at the start: the page tests saw it on every leg), and any later change closes the leg
-(the member joins again with a fresh ticket). (2) single-use join tickets, join rates, timers instead of sleeping
+(the member joins again with a fresh ticket). Inside that window a member could still forge its source as a third
+party, so the forwarder also checks **consent** (RFC 7675 style, `sfu/consent.go`, on the muxed sockets): it sends
+its own STUN binding request (the leg's ICE credentials, a fresh transaction id) to the selected address at once
+and every 5 s, and RTP/RTCP go to an address only while a valid answer from exactly that address came within 15 s
+(STUN and DTLS pass); a new address gets no media until it has answered once. A victim cannot answer (it does not
+hold the leg's password) and the member cannot answer for it (it never sees the transaction id); an address belongs
+to one live leg at a time. Load test with it: unchanged (every packet delivered, ~3.3 cores, no consent drop). (2) single-use join tickets, join rates, timers instead of sleeping
 goroutines. (3) the packet budget and the size range above. (4) kicks retried until they expire, a group forgotten
 without an end is ended at the forwarder, leases. (6) a join that failed after its connection existed no longer
 counts the leg out twice (handlers registered last, and marked gone before the close). (7) the unit denies

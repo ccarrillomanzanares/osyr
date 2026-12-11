@@ -711,7 +711,9 @@ account. What protects what:
   only, keeps everything in RAM. Joins need a 60 s HMAC ticket the call server gives present members only, used
   once; leaves, removals and the end kick them out (retried), and a leg the call server stops renewing goes within 5
   minutes. It sees every member's address (as coturn does); members see only its address. A leg's remote address
-  cannot change after its first 10 s (a replayed ICE check cannot aim the media elsewhere). Limits per group, member
+  cannot change after its first 10 s, and media go to an address only while it keeps answering the forwarder's own
+consent checks (every 5 s, stop after 15 s without an answer), so a forged ICE check cannot aim the media at a third
+party. Limits per group, member
   (60 packets/s, 96 kbit/s with overhead, only sealed-frame sizes), joins per minute and in all; IPv4 only; systemd
   unit with a dynamic account, no /home, binding only its signalling port and UDP 49210-49260, never sending to
   private networks. Reviewed independently on 11 Dec 2026 (fixes in GROUP-CALLS-PLAN.md 7.6); not installed yet.

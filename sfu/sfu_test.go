@@ -10,10 +10,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pion/rtp"
+	"github.com/pion/stun/v4"
 
 	"github.com/pion/webrtc/v4"
 	"osyr.org/sfu/internal/ticket"
@@ -25,14 +30,14 @@ const testGroup = "00112233445566778899aabbccddeeff"
 
 func testServer(t *testing.T) *Server {
 	t.Helper()
-	api, err := buildAPI("127.0.0.1", 0, 0, true, "", true)
+	api, cc, err := buildAPI("127.0.0.1", 0, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := config{secret: testSecret, maxGroups: 8, maxMembers: 8, maxPeers: 64, minPayload: 84, maxPayload: 91,
 		rateBytes: 12000, burstBytes: 12000, ratePkts: 60, burstPkts: 60, connectTimeout: 30 * time.Second,
 		maxLife: time.Hour, gatherTimeout: 5 * time.Second, lease: time.Minute}
-	return newServer(cfg, []*webrtc.API{api})
+	return newServer(cfg, []*webrtc.API{api}, []*consentConn{cc})
 }
 
 func tk(slot int, kind byte, n int) string {
@@ -202,19 +207,19 @@ func TestPairSwitchClosesLeg(t *testing.T) {
 		}
 	}
 	m, m2 := s.groups[testGroup].members[1], s.groups[testGroup].members[2]
-	s.onPair(m, "198.51.100.7:40000")
-	s.onPair(m, "198.51.100.7:40000") // the same pair again (a renomination): fine
-	s.onPair(m, "198.51.100.7:40002") // the browser settles on a better pair at the start: fine
+	s.onPair(m, netip.MustParseAddrPort("198.51.100.7:40000"))
+	s.onPair(m, netip.MustParseAddrPort("198.51.100.7:40000")) // the same pair again (a renomination): fine
+	s.onPair(m, netip.MustParseAddrPort("198.51.100.7:40002")) // the browser settles on a better pair at the start: fine
 	if m.gone.Load() {
 		t.Fatal("the leg went while its pair settled")
 	}
 	m.firstAt = time.Now().Add(-pairSettle) // later: a check from another address
-	s.onPair(m, "203.0.113.9:5000")
+	s.onPair(m, netip.MustParseAddrPort("203.0.113.9:5000"))
 	if !m.gone.Load() || peers(s) != 1 || s.st.pairSwitch.Load() != 1 {
 		t.Fatalf("a late pair switch kept the leg: gone %v peers %d", m.gone.Load(), peers(s))
 	}
 	for i := 0; i <= pairSwitches+1; i++ {
-		s.onPair(m2, fmt.Sprintf("192.0.2.%d:1", i))
+		s.onPair(m2, netip.MustParseAddrPort(fmt.Sprintf("192.0.2.%d:1", i)))
 	}
 	if !m2.gone.Load() || peers(s) != 0 {
 		t.Fatal("endless early switches kept the leg")
@@ -280,4 +285,222 @@ func TestProfilerLoopbackOnly(t *testing.T) {
 			t.Fatalf("%s: %v", a, !ok)
 		}
 	}
+}
+
+// ---- consent (consent.go) ------------------------------------------------------------------------------------
+
+type fakePeer struct {
+	conn    *net.UDPConn
+	pwd     string
+	answer  atomic.Bool
+	via     *net.UDPConn // if set, answers go out from this other socket (a forged source)
+	media   atomic.Int64
+	lastMed atomic.Int64 // unix nano
+}
+
+func newPeer(t *testing.T, pwd string, answer bool) *fakePeer {
+	t.Helper()
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &fakePeer{conn: c, pwd: pwd}
+	p.answer.Store(answer)
+	t.Cleanup(func() { _ = c.Close() })
+	go func() {
+		b := make([]byte, 1500)
+		for {
+			n, a, err := c.ReadFromUDPAddrPort(b)
+			if err != nil {
+				return
+			}
+			if b[0] >= 128 && b[0] <= 191 {
+				p.media.Add(1)
+				p.lastMed.Store(time.Now().UnixNano())
+				continue
+			}
+			m := &stun.Message{Raw: append([]byte(nil), b[:n]...)}
+			if !p.answer.Load() || m.Decode() != nil || m.Type != stun.BindingRequest {
+				continue
+			}
+			r, err := stun.Build(m, stun.BindingSuccess, &stun.XORMappedAddress{IP: a.Addr().AsSlice(), Port: int(a.Port())},
+				stun.NewShortTermIntegrity(p.pwd), stun.Fingerprint)
+			if err != nil {
+				continue
+			}
+			out := c
+			if p.via != nil {
+				out = p.via
+			}
+			_, _ = out.WriteToUDPAddrPort(r.Raw, a)
+		}
+	}()
+	return p
+}
+
+func (p *fakePeer) addr() netip.AddrPort { return canon(p.conn.LocalAddr().(*net.UDPAddr).AddrPort()) }
+
+// consentRig: a forwarder socket with its read loop, a leg on it and a sender of media to whatever address.
+func consentRig(t *testing.T) (*Server, *consentConn, *member) {
+	t.Helper()
+	oe, ot := consentEvery, consentTTL
+	consentEvery, consentTTL = 50*time.Millisecond, 300*time.Millisecond
+	t.Cleanup(func() { consentEvery, consentTTL = oe, ot })
+	u, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := newConsentConn(u)
+	go func() {
+		b := make([]byte, 1500)
+		for {
+			if _, _, err := cc.ReadFromAddrPort(b); err != nil {
+				return
+			}
+		}
+	}()
+	s := &Server{}
+	m := &member{cc: cc, user: "peer:fwd", pwd: "the-member-password-24ch", pairCh: make(chan netip.AddrPort, 1), done: make(chan struct{})}
+	go s.consentLoop(m)
+	t.Cleanup(func() { m.stop(); _ = u.Close() })
+	return s, cc, m
+}
+
+func sendMedia(cc *consentConn, to netip.AddrPort, d time.Duration) {
+	rtpPkt := append([]byte{0x80, 111}, make([]byte, 100)...)
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		_, _ = cc.WriteToAddrPort(rtpPkt, to)
+	}
+}
+
+// The selected address stops answering consent: media to it stop within consentTTL.
+func TestConsentStopsMedia(t *testing.T) {
+	_, cc, m := consentRig(t)
+	p := newPeer(t, m.pwd, true)
+	m.pairCh <- p.addr()
+	go sendMedia(cc, p.addr(), 2*time.Second)
+	time.Sleep(500 * time.Millisecond)
+	if p.media.Load() == 0 || cc.answers.Load() == 0 {
+		t.Fatalf("an answering address got no media (%d answers)", cc.answers.Load())
+	}
+	stopped := time.Now()
+	p.answer.Store(false)
+	time.Sleep(1200 * time.Millisecond)
+	last := time.Unix(0, p.lastMed.Load())
+	if last.Sub(stopped) > consentTTL+100*time.Millisecond {
+		t.Fatalf("media went on %v after the address stopped answering", last.Sub(stopped))
+	}
+}
+
+// A new address that never answers (or whose answer comes from elsewhere, or with the wrong password) never
+// receives media.
+func TestConsentNewAddressNeverAnswered(t *testing.T) {
+	_, cc, m := consentRig(t)
+	silent := newPeer(t, m.pwd, false)
+	wrongPwd := newPeer(t, "not-the-password-xxxxxxx", true)
+	member := newPeer(t, m.pwd, false) // the member itself: it would answer for the victim if it saw the check
+	forged := newPeer(t, m.pwd, true)  // the victim's checks reach the member (worst case) who answers from its own address
+	forged.via = member.conn
+	for _, p := range []*fakePeer{silent, wrongPwd, forged} {
+		m.pairCh <- p.addr()
+		sendMedia(cc, p.addr(), 400*time.Millisecond)
+		if n := p.media.Load(); n != 0 {
+			t.Fatalf("%d media packets reached an address without consent", n)
+		}
+	}
+	if cc.dropped.Load() == 0 {
+		t.Fatal("nothing counted as dropped")
+	}
+}
+
+// An address another live leg holds cannot be taken by a pair change.
+func TestConsentAddressHasOneLeg(t *testing.T) {
+	s := testServer(t)
+	for _, sl := range []int{1, 2} {
+		_, o := offer(t)
+		if _, r := post(t, s, map[string]string{"op": "join", "ticket": tk(sl, ticket.Join, sl), "sdp": o}); r["r"] != "ok" {
+			t.Fatal(r)
+		}
+	}
+	m1, m2 := s.groups[testGroup].members[1], s.groups[testGroup].members[2]
+	a := netip.MustParseAddrPort("127.0.0.1:9")
+	s.onPair(m1, a)
+	s.onPair(m2, a)
+	if m1.gone.Load() || !m2.gone.Load() {
+		t.Fatalf("two legs on one address: m1 gone %v, m2 gone %v", m1.gone.Load(), m2.gone.Load())
+	}
+}
+
+// End to end with real ICE agents: the members answer the forwarder's checks and voice flows.
+func TestConsentRealLegs(t *testing.T) {
+	s := testServer(t)
+	got := make(chan struct{}, 1000)
+	var tracks []*webrtc.TrackLocalStaticRTP
+	var pcs []*webrtc.PeerConnection
+	for _, sl := range []int{1, 2} {
+		pc, o, tr := offerTrack(t)
+		pc.OnTrack(func(r *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+			for {
+				if _, _, err := r.ReadRTP(); err != nil {
+					return
+				}
+				got <- struct{}{}
+			}
+		})
+		_, r := post(t, s, map[string]string{"op": "join", "ticket": tk(sl, ticket.Join, sl), "sdp": o})
+		if r["r"] != "ok" {
+			t.Fatal(r)
+		}
+		if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: r["sdp"].(string)}); err != nil {
+			t.Fatal(err)
+		}
+		tracks, pcs = append(tracks, tr), append(pcs, pc)
+	}
+	n := 0
+	for i, end := 0, time.Now().Add(15*time.Second); time.Now().Before(end) && n < 20; i++ {
+		_ = tracks[0].WriteRTP(&rtp.Packet{Header: rtp.Header{Version: 2, PayloadType: 111, SequenceNumber: uint16(i),
+			Timestamp: uint32(960 * i)}, Payload: make([]byte, 88)})
+		select {
+		case <-got:
+			n++
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if n < 20 || s.conns[0].answers.Load() == 0 {
+		t.Fatalf("got %d packets, %d consent answers, %d dropped, %v", n, s.conns[0].answers.Load(), s.conns[0].dropped.Load(), s.counts())
+	}
+	_ = pcs
+}
+
+func offerTrack(t *testing.T) (*webrtc.PeerConnection, string, *webrtc.TrackLocalStaticRTP) {
+	t.Helper()
+	se := webrtc.SettingEngine{}
+	se.SetIncludeLoopbackCandidate(true)
+	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	se.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
+	me := &webrtc.MediaEngine{}
+	if err := me.RegisterDefaultCodecs(); err != nil {
+		t.Fatal(err)
+	}
+	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se)).NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, _ := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "a", "s")
+	if _, err := pc.AddTransceiverFromTrack(tr, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendonly}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o, _ := pc.CreateOffer(nil)
+	done := webrtc.GatheringCompletePromise(pc)
+	if err := pc.SetLocalDescription(o); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	t.Cleanup(func() { _ = pc.Close() })
+	return pc, pc.LocalDescription().SDP, tr
 }

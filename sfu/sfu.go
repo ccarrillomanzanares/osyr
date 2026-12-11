@@ -19,9 +19,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
+	"net/netip"
 	"os"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,8 +69,15 @@ type member struct {
 	tmu     sync.Mutex
 	timers  []*time.Timer
 	stopped bool
+	// consent (consent.go): the leg's socket, its check credentials, the selected address, the end of the leg
+	cc       *consentConn
+	user     string // "<member's ufrag>:<forwarder's ufrag>"
+	pwd      string // the member's ICE password
+	pairCh   chan netip.AddrPort
+	done     chan struct{}
+	doneOnce sync.Once
 	// the remote address of the selected ICE pair, when the first was selected, changes since (ICE agent only)
-	firstAddr string
+	firstAddr netip.AddrPort
 	firstAt   time.Time
 	switches  int
 	// the sender's budgets, touched only by its own read loop: bytes (with each packet's overhead) and packets
@@ -90,7 +96,8 @@ type group struct {
 // Server is the whole forwarder state, RAM only.
 type Server struct {
 	cfg    config
-	apis   []*webrtc.API // one per muxed UDP port (or one with a port per connection)
+	apis   []*webrtc.API  // one per muxed UDP port
+	conns  []*consentConn // the socket of each (consent.go)
 	next   atomic.Uint64
 	mu     sync.Mutex
 	groups map[string]*group
@@ -102,8 +109,8 @@ type Server struct {
 	capt   chan []byte
 }
 
-func newServer(cfg config, apis []*webrtc.API) *Server {
-	s := &Server{cfg: cfg, apis: apis, groups: map[string]*group{}, banned: map[string]time.Time{},
+func newServer(cfg config, apis []*webrtc.API, conns []*consentConn) *Server {
+	s := &Server{cfg: cfg, apis: apis, conns: conns, groups: map[string]*group{}, banned: map[string]time.Time{},
 		used: map[string]int64{}, win: map[string]*window{}}
 	if cfg.capture != "" {
 		s.capt = make(chan []byte, 4096)
@@ -195,6 +202,7 @@ func (s *Server) join(t ticket.Ticket, offer string) (string, error) {
 	if len(g.members) >= g.max {
 		g.mu.Unlock()
 		m.gone.Store(true)
+		m.stop()
 		_ = m.pc.Close()
 		s.mu.Lock()
 		s.peers--
@@ -328,17 +336,26 @@ func (m *member) freePos() int {
 
 func (s *Server) newMember(g *group, slot int, offer string) (*member, string, error) {
 	// connections are spread over the muxed ports: one socket's send lock caps at ~40k packets/s (plan 7.6)
-	api := s.apis[int(s.next.Add(1)%uint64(len(s.apis)))]
+	idx := int(s.next.Add(1) % uint64(len(s.apis)))
+	api := s.apis[idx]
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return nil, "", errLimit
 	}
 	m := &member{g: g, slot: slot, pc: pc, assign: map[int]int{}, tokens: float64(s.cfg.burstBytes),
-		pkts: float64(s.cfg.burstPkts), last: time.Now()}
+		pkts: float64(s.cfg.burstPkts), last: time.Now(), pairCh: make(chan netip.AddrPort, 1), done: make(chan struct{})}
+	if idx < len(s.conns) {
+		m.cc = s.conns[idx]
+	}
 	m.lease.Store(time.Now().Add(s.cfg.lease).UnixNano())
 	// gone first: closing fires the state handler, whose leave must not count this leg out of s.peers again (the
 	// join that called us does that, review G6.6)
-	fail := func(e error) (*member, string, error) { m.gone.Store(true); _ = pc.Close(); return nil, "", e }
+	fail := func(e error) (*member, string, error) {
+		m.gone.Store(true)
+		m.stop()
+		_ = pc.Close()
+		return nil, "", e
+	}
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
 		return fail(errBad)
 	}
@@ -389,12 +406,53 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 	})
 	if snd := pc.GetSenders(); len(snd) > 0 && snd[0].Transport() != nil {
 		snd[0].Transport().ICETransport().OnSelectedCandidatePairChange(func(p *webrtc.ICECandidatePair) {
-			if p != nil && p.Remote != nil {
-				s.onPair(m, net.JoinHostPort(p.Remote.Address, strconv.Itoa(int(p.Remote.Port))))
+			if p == nil || p.Remote == nil {
+				return
+			}
+			if ip, err := netip.ParseAddr(p.Remote.Address); err == nil {
+				s.onPair(m, netip.AddrPortFrom(ip.Unmap(), p.Remote.Port))
 			}
 		})
 	}
+	ru, rp := iceCreds(offer)
+	lu, _ := iceCreds(pc.LocalDescription().SDP)
+	if ru == "" || rp == "" || lu == "" {
+		return fail(errBad)
+	}
+	m.user, m.pwd = ru+":"+lu, rp
+	if m.cc != nil {
+		go s.consentLoop(m)
+	}
 	return m, pc.LocalDescription().SDP, nil
+}
+
+// iceCreds: the ICE ufrag and password of an SDP (session level or the first media section that has them).
+func iceCreds(sdpText string) (string, string) {
+	var d sdp.SessionDescription
+	if d.UnmarshalString(sdpText) != nil {
+		return "", ""
+	}
+	u, _ := d.Attribute("ice-ufrag")
+	p, _ := d.Attribute("ice-pwd")
+	for _, md := range d.MediaDescriptions {
+		if u == "" {
+			u, _ = md.Attribute("ice-ufrag")
+		}
+		if p == "" {
+			p, _ = md.Attribute("ice-pwd")
+		}
+	}
+	return u, p
+}
+
+// stop ends the leg's timers and its consent loop (once).
+func (m *member) stop() {
+	m.stopTimers()
+	m.doneOnce.Do(func() {
+		if m.done != nil {
+			close(m.done)
+		}
+	})
 }
 
 // onPair: an ICE-lite agent switches to whatever pair a check with a valid MESSAGE-INTEGRITY nominates, and the
@@ -403,19 +461,38 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 // each of its addresses and may nominate a better pair once that one answers: seen in the page tests), and a member
 // whose network changes joins again with a new ticket. So the pair may change only within pairSettle of the first
 // selection, at most pairSwitches times; any later change of the remote address closes the leg (review G6.1).
-func (s *Server) onPair(m *member, remote string) {
+//
+// Within that window a member could still forge its source as a third party; consent (consent.go) covers it: no
+// media go to an address until it has answered the forwarder's own check, and they stop once it no longer does.
+// An address another live leg holds is refused (the consent gate is per address).
+func (s *Server) onPair(m *member, remote netip.AddrPort) {
 	now := time.Now()
 	switch {
-	case m.firstAddr == "":
+	case !m.firstAddr.IsValid():
 		m.firstAddr, m.firstAt = remote, now
 	case remote == m.firstAddr:
+		return
 	case now.Sub(m.firstAt) < pairSettle && m.switches < pairSwitches:
 		m.firstAddr = remote
 		m.switches++
 	default:
 		s.st.pairSwitch.Add(1)
 		s.leave(m)
+		return
 	}
+	if m.cc == nil {
+		return
+	}
+	if !m.cc.claim(remote, m) {
+		s.st.pairSwitch.Add(1)
+		s.leave(m)
+		return
+	}
+	select { // the newest address replaces one not yet taken by the loop
+	case <-m.pairCh:
+	default:
+	}
+	m.pairCh <- remote
 }
 
 const (
@@ -446,7 +523,7 @@ func (s *Server) leave(m *member) {
 	if m.gone.Swap(true) {
 		return
 	}
-	m.stopTimers()
+	m.stop()
 	g := m.g
 	g.mu.Lock()
 	if g.members[m.slot] == m {
@@ -708,10 +785,15 @@ func (s *Server) counts() map[string]int64 {
 	gs, ps := len(s.groups), s.peers
 	s.mu.Unlock()
 	st := &s.st
+	var cok, cdrop int64
+	for _, c := range s.conns {
+		cok += c.answers.Load()
+		cdrop += c.dropped.Load()
+	}
 	return map[string]int64{"groups": int64(gs), "peers": int64(ps), "joins": st.joins.Load(), "refused": st.refused.Load(),
 		"kicks": st.kicks.Load(), "closed": st.closed.Load(), "pkt_in": st.pktIn.Load(), "bytes_in": st.bytesIn.Load(),
 		"pkt_out": st.pktOut.Load(), "bytes_out": st.bytesOut.Load(), "drop_size": st.dropSize.Load(),
 		"drop_rate": st.dropRate.Load(), "drop_nopos": st.dropNoPos.Load(), "drop_write": st.dropWrite.Load(),
 		"ext_in": st.extIn.Load(), "reused": st.reused.Load(), "join_rate": st.joinRate.Load(),
-		"pair_switch": st.pairSwitch.Load(), "lease_out": st.leaseOut.Load()}
+		"pair_switch": st.pairSwitch.Load(), "lease_out": st.leaseOut.Load(), "consent_ok": cok, "consent_drop": cdrop}
 }
