@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 
+from .. import filekey
 from . import contacts as ct
 from . import store
 
@@ -27,9 +28,10 @@ def fingerprint(pk):
 
 def load():
     try:
-        with open(path()) as f:
-            d = json.load(f)
+        d = json.loads(store.read_secret(path()))
         return d if isinstance(d, dict) else {}
+    except filekey.Locked:
+        raise   # (there, but it does not open: never "no verified contacts", which the next mark would save)
     except (OSError, ValueError):
         return {}
 

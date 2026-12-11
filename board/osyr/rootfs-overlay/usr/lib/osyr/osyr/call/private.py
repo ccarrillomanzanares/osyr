@@ -28,7 +28,7 @@ import time
 import urllib.error
 import urllib.request
 
-from .. import notify, trace
+from .. import filekey, notify, trace
 from . import callcrypto as cc
 from . import rtc
 from . import contacts as ct
@@ -478,10 +478,11 @@ def make_room(server, ttl=None):
 
 def card_load():
     try:
-        with open(store.card_file()) as f:
-            d = json.load(f)
+        d = json.loads(store.read_secret(store.card_file()))
         if isinstance(d, dict) and HEX32.fullmatch(d.get("box", "")) and HEX64.fullmatch(d.get("key", "")) and d.get("seed"):
             return d
+    except filekey.Locked:
+        raise   # (there, but it does not open: never "no card", which would make a new identity)
     except (OSError, ValueError):
         pass
     return None
@@ -684,10 +685,11 @@ def mylink_load():
     """{"secret", "seed" (b64url), "lid", "name", "hours", and "prev" (the link before a rotation still in progress)}
     or None (no link, or turned off)."""
     try:
-        with open(mylink_file()) as f:
-            d = json.load(f)
+        d = json.loads(store.read_secret(mylink_file()))
         if isinstance(d, dict) and d.get("secret") and d.get("seed") and HEX32.fullmatch(str(d.get("lid", ""))):
             return d
+    except filekey.Locked:
+        raise   # (there, but it does not open: never "no link")
     except (OSError, ValueError):
         pass
     return None
@@ -896,7 +898,11 @@ class Session:
             if self.identity is None:      # (with card keys, what to say waits for the other side's proof)
                 self.tell_code()
         elif kind == "identity":
-            self.trust = trust.state(self.name, self.identity["peer"]) if self.name else "new"
+            try:
+                self.trust = trust.state(self.name, self.identity["peer"]) if self.name else "new"
+            except filekey.Locked:   # (the verified contacts do not open: shown as not verified, nothing saved)
+                self.trust = "new"
+                self.trace("identity", "CALL_KEYS_LOCKED")
             self.write_state()
             self.trace("identity", "OK", self.trust)
             self.tell_code()
@@ -948,7 +954,10 @@ class Session:
             return {"ok": False, "code": "CALL_VERIFY_NOT_YET"}
         if not self.name:
             return {"ok": False, "code": "CALL_VERIFY_UNKNOWN"}
-        trust.mark(self.name, self.identity["peer"])
+        try:
+            trust.mark(self.name, self.identity["peer"])
+        except filekey.Locked:
+            return {"ok": False, "code": "CALL_KEYS_LOCKED"}
         self.trust = "verified"
         self.write_state()
         self.trace("verify", "OK")

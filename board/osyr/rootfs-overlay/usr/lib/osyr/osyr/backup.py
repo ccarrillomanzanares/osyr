@@ -1177,6 +1177,8 @@ def schedule(args):
 
 def key(args):
     from . import yesno
+    if os.geteuid() == 0:
+        return fail("NOT_AS_ROOT", "Run osyr backup key without sudo: the backup's key belongs to your own user.")
     if args.json or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return fail("USER_ONLY", f"Only the user runs this, in a terminal (Super+Return): osyr backup key {args.what}. "
                                  "You never see the phrase.")

@@ -1769,10 +1769,13 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "Use 'osyr meeting start' (it asks the user first) or 'osyr meeting stop'."}
     if [a for a in args if not a.startswith("-")][:1] == ["sync"]:
         # Sync between the person's devices (who is in, the keys) is theirs alone, in a terminal
-        print(f"{DIM}[not run: osyr sync is the user's own command]{RESET}")
+        what = "osyr " + " ".join([a for a in args if not a.startswith("-")][:2])
+        print(f"{DIM}[not run, on purpose: sync shows keys and asks questions, so it runs only in a terminal. "
+              f"Open one with Super+Return and type: {what}]{RESET}")
         return {"ok": False, "code": "USER_ONLY", "data": {},
-                "hint": "Syncing devices is set up and run by the user in a terminal (osyr sync ...), never by "
-                        "the assistant. Tell the user the command if they ask; do not try another way."}
+                "hint": f"The chat refuses this on purpose (sync shows keys and asks the user questions). Tell the "
+                        f"user exactly: open a terminal with Super+Return and run {what} there. Do not try another "
+                        f"way."}
     words = [a for a in args if not a.startswith("-")]
     if words[:2] == ["backup", "key"]:
         # The recovery phrase opens every backup: shown and typed by the person alone, in a terminal

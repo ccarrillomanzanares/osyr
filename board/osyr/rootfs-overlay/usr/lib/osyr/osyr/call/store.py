@@ -22,6 +22,8 @@ import stat
 import time
 import urllib.parse
 
+from .. import filekey
+
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 HOST = re.compile(r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}))*")
 USER = re.compile(r"[A-Za-z0-9._+~!$&'*=-]{1,64}")
@@ -95,14 +97,31 @@ def private_dir(path):
     return path
 
 
+def sealed_here(path):
+    """True for the files a file key seals (osyr/filekey.py: the phone app): those in the secrets folder."""
+    return filekey.active() and os.path.dirname(os.path.abspath(path)) == os.path.abspath(secrets_dir())
+
+
+def read_secret(path):
+    """The text of a file of the secrets folder, plain or sealed (osyr/filekey.py). OSError when missing or locked."""
+    return filekey.read_text(path)
+
+
 def write_private(path, text):
-    """Writes a file only its owner can read, never through a link, replacing it whole."""
+    """Writes a file only its owner can read, never through a link, replacing it whole. A file of the secrets
+    folder is sealed when this process has a file key (osyr/filekey.py; the phone app), else written as it is."""
     private_dir(os.path.dirname(path))
+    data = text.encode("utf-8")
+    if sealed_here(path):
+        filekey.guard(path)   # (a sealed file that does not open is never replaced: Locked)
+        data = filekey.seal(data, path)
+    elif os.path.dirname(os.path.abspath(path)) == os.path.abspath(secrets_dir()):
+        filekey.guard(path)   # (no key: a sealed file there is the phone's, never replaced)
     tmp = f"{path}.{os.getpid()}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     try:
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
     except BaseException:
@@ -154,11 +173,14 @@ def read_password(name):
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except OSError:
         return None
-    with os.fdopen(fd) as f:
+    with os.fdopen(fd, "rb") as f:
         st = os.fstat(f.fileno())
         if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
             return None
-        return f.read()
+        try:
+            return filekey.open_bytes(f.read(), path).decode("utf-8")
+        except (filekey.Locked, UnicodeDecodeError):
+            return None
 
 
 def forget_password(name):

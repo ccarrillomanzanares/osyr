@@ -1906,7 +1906,8 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, "it runs a script")
     if SYNC_OWN.search(raw):
         # Who is in the person's sync, its keys and its timer are theirs alone (osyr sync, in a terminal)
-        return block("syncing devices is the user's own: they run osyr sync in a terminal", "USER_ONLY")
+        return block("syncing devices is the user's own and the chat refuses it on purpose: tell the user to open a "
+                     "terminal with Super+Return and run the osyr sync command there", "USER_ONLY")
     if prog == "osyr":
         if "update" in ops or "upgrade" in ops:
             # 10 Dec 2026, the owner's laptop: "update the system" became 'osyr box update' in the shell. The box's
