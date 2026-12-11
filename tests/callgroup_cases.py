@@ -35,7 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr.call import cli as ccli, contacts as ct, group as grp, groupcli as gcl, groupcrypto as gc  # noqa: E402
 from osyr.call import grouppeer as gp  # noqa: E402
-from osyr.call import private as pv, store  # noqa: E402
+from osyr.call import private as pv, rtc, store  # noqa: E402
 
 HELPER = os.path.join(ROOT, "build", "host", "rtc-build", "osyr-call-rtc")
 FAILED = []
@@ -224,11 +224,13 @@ def command_cases(srv):
         def call(self, op, **kw):
             if op == "pow.challenge":
                 return {"r": "ok", "challenge": "c", "bits": 0}
-            self.made.append(kw.get("max"))
+            if op == "group.sfu":        # (the question before making it: is there a forwarder?)
+                return {"r": "gone" if self.sfu else "none"}
+            self.made.append((kw.get("max"), kw.get("topology")))
             return {"r": "ok", "cap": "a" * 32, "slot": 0, **({"sfu": True} if self.sfu else {})}
     st8, st4 = Stub(True), Stub(False)
     check("group-of-8-with-forwarder", grp.make_group(st8)["max"] == 8 and grp.make_group(st4)["max"] == 4
-          and st8.made == [8] and st4.made == [8])
+          and st8.made == [(8, "sfu")] and st4.made == [(8, "mesh")], (st8.made, st4.made))
     ru = gcl.group_cmd(ns(["group", "Nadie"]), look, srv, start, window=win)
     check("ring-unknown", ru.code == "CALL_CONTACT_NOT_FOUND", ru.code)
     # link: shown to the person, never in the result
@@ -294,6 +296,117 @@ def bench_cases():
         check(f"bench-setup {fid}", r.code == "CONFIRM_REQUIRED" and r.data["to"] and len(r.data["to"]) == 2, (r.code, r.data))
     src = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/bin/osyr-chat")).read()
     check("chat-tool-describes-group", "call group <name> <name>" in src and "call group link" in src)
+
+
+# --- v0.55.0 test on a laptop (11 Dec 2026): the forwarder's URL, "no media" as a failure, groups on the forwarder from
+# the start (the default since 11 Dec 2026) -----------------------------------------------------------------------------------------
+class FakeHelper(rtc.RtcHelper):
+    def __init__(self):        # (no process: records what it is told)
+        import queue
+        self.sent, self.events = [], queue.Queue()
+
+    def send(self, m):
+        self.sent.append(m)
+
+    def stop(self, timeout=0):
+        self.events.put({"ev": "exit"})
+
+
+def peer_fix_cases():
+    from types import SimpleNamespace as NS
+    url = "https://call.example.org/api/v1"
+    check("sfu-url-of", gp.sfu_url_of(url) == "https://call.example.org/sfu/v1"
+          and gp.sfu_url_of(url + "/") == "https://call.example.org/sfu/v1" and gp.sfu_url_of("https://x/other") is None
+          and gp.sfu_url_of(None) is None)
+
+    class Srv:
+        def __init__(self, answers):
+            self.url, self.answers, self.ops = url, answers, []
+
+        def call(self, op, timeout=35, **kw):
+            self.ops.append((op, kw))
+            a = self.answers.get(op, {"r": "ok"})
+            return a(kw) if callable(a) else a
+    # B: a GroupSession's GroupPeer gets a callable api (the session's _api): it must still know the forwarder
+    srv = Srv({"group.sfu": {"r": "ok", "ticket": "t" * 40, "max": 8}})
+    sess = grp.GroupSession(os.urandom(32), host=True, cap="a" * 32, server=srv, run=RUN, notice=lambda *a: None,
+                            speak=lambda *a: None)
+    check("session-peer-knows-forwarder", sess.peer.sfu_url == "https://call.example.org/sfu/v1", sess.peer.sfu_url)
+    peer = sess.peer
+    peer.helper, peer.slot, peer.cap, peer.member = FakeHelper(), 0, "a" * 32, NS(roster=[0, 1, 2, 3, 4], host=0)
+    try:
+        peer._to_sfu()
+        went = peer.sfu_on and any(m.get("op") == "sfu" for m in peer.helper.sent)
+    except rtc.CallEnded as e:
+        went = e.why
+    check("session-goes-to-forwarder-not-no-relay", went is True, went)
+    bare = gp.GroupPeer(os.urandom(32), lambda op, **b: {"r": "ok"}, None)
+    check("callable-api-without-url-has-no-forwarder", bare.sfu_url is None)
+
+    # C1: a connection opened and none connected within MEDIA_S: the call ends "no_media", never "in the call"
+    def ticking(peer, advance, connect=False):
+        now = [1000.0]
+        peer.clock = lambda: now[0]
+        ended = []
+        peer.on_event = lambda kind, data: ended.append(data) if kind == "ended" else None
+        peer.helper, peer.slot, peer.cap = FakeHelper(), 0, None
+        peer.member = NS(roster=[0, 1], host=0)
+        peer._open_peer(1)
+        if connect:
+            peer.first_connected = now[0] + 1
+        th = threading.Thread(target=peer._ticker, daemon=True)
+        th.start()
+        now[0] += advance
+        peer.finished.wait(3)
+        if not peer.finished.is_set():
+            peer.hangup()
+        return peer._why
+    turn = {"r": "ok", "username": "1:x", "credential": "pw", "urls": ["turn:turn.example.org:3478?transport=udp"]}
+    api = lambda op, **b: turn if op == "turn.cred" else {"r": "ok"}   # noqa: E731
+    check("no-media-ends-the-call", ticking(gp.GroupPeer(os.urandom(32), api, None), gp.MEDIA_S + 1) == "no_media")
+    check("no-media-not-before-time", ticking(gp.GroupPeer(os.urandom(32), api, None), gp.MEDIA_S - 5) == "hangup")
+    check("connected-is-not-no-media", ticking(gp.GroupPeer(os.urandom(32), api, None), gp.MEDIA_S + 1, connect=True)
+          in ("hangup", "no_frames"))
+    pr = gp.GroupPeer(os.urandom(32), api, None)
+    pr.helper, pr.slot, pr.cap, pr.member = FakeHelper(), 0, None, NS(roster=[0, 1], host=0)
+    pr._open_peer(1)
+    t0 = pr.media_since
+    pr._close_peer(1)
+    check("alone-again-is-not-no-media", t0 and pr.media_since == 0)
+    check("no-media-has-a-code", grp.REASONS.get("no_media") == "NO_MEDIA")
+
+    # C3 (option, off by default): groups through the forwarder from the start
+    with_fwd = Srv({"group.sfu": {"r": "gone"}, "group.create": {"r": "ok", "cap": "b" * 32, "slot": 0, "sfu": True},
+                    "pow.challenge": {"r": "ok", "challenge": "c", "bits": 0}})
+    no_fwd = Srv({"group.sfu": {"r": "none"}, "group.create": {"r": "ok", "cap": "b" * 32, "slot": 0},
+                  "pow.challenge": {"r": "ok", "challenge": "c", "bits": 0}})
+    g1 = grp.make_group(with_fwd, sfu_first=True)
+    g2 = grp.make_group(no_fwd, sfu_first=True)
+    g0 = grp.make_group(with_fwd, sfu_first=False)
+    topo = lambda s: [kw.get("topology") for op, kw in s.ops if op == "group.create"]   # noqa: E731
+    check("sfu-first-with-forwarder", g1["topology"] == "sfu" and topo(with_fwd)[0] == "sfu", topo(with_fwd))
+    check("sfu-first-without-forwarder-is-mesh", g2["topology"] == "mesh" and topo(no_fwd) == ["mesh"])
+    check("sfu-first-can-be-turned-off", g0["topology"] == "mesh" and topo(with_fwd)[1] == "mesh"
+          and sum(1 for op, _ in with_fwd.ops if op == "group.sfu") == 1)
+    g3 = grp.make_group(with_fwd)
+    check("sfu-first-is-the-default", g3["topology"] == "sfu" and topo(with_fwd)[2] == "sfu")
+    hs = grp.GroupSession(os.urandom(32), host=True, cap="a" * 32, server=srv, run=RUN, notice=lambda *a: None,
+                          speak=lambda *a: None, topology="sfu")
+    hp = hs.peer
+    hp.slot, hp.member = 0, NS(roster=[], host=0)
+    check("sfu-first-host-alone-waits", hp.topology == "sfu" and not hp._want_sfu())
+    hp.member = NS(roster=[0, 1], host=0)
+    check("sfu-first-host-goes-with-two", hp._want_sfu())
+    gq = gp.GroupPeer(os.urandom(32), api, None, topology="sfu")
+    gq.slot, gq.member = 1, NS(roster=[], host=0)
+    check("sfu-first-guest-goes-at-once", gq._want_sfu())
+    mesh = gp.GroupPeer(os.urandom(32), api, None)
+    mesh.slot, mesh.member = 0, NS(roster=[0, 1, 2], host=0)
+    check("mesh-stays-mesh-up-to-four", not mesh._want_sfu())
+    mesh.member = NS(roster=[0, 1, 2, 3, 4], host=0)
+    check("mesh-goes-above-four", mesh._want_sfu())
+    src = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/groupcli.py")).read()
+    check("cli-passes-topology", src.count('"topology": g.get("topology", "mesh")') == 2)
 
 
 # --- the helper alone (review G5.5, G5.6) ------------------------------------------------------------------
@@ -546,6 +659,7 @@ def main():
         print("2. the command")
         command_cases(srv)
         bench_cases()
+        peer_fix_cases()
         helper_cases()
         print("3. three sessions with the media helper")
         live_cases()

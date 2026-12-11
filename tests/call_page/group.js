@@ -6,7 +6,8 @@
 // (FFT of each remote stream), the same group code on every screen at each step, a late joiner cannot open frames
 // sent before it joined, a removed page gets only frames it cannot open while the others still hear each other,
 // every sealed frame has one size, the server never sees SDP, names or keys, no audio-level header extension in any
-// SDP, iceTransportPolicy relay and only relay candidates, Opus 24 kbit/s CBR; without TURN the call refuses to start.
+// SDP, iceTransportPolicy relay and only relay candidates, Opus 24 kbit/s CBR; without TURN the call refuses to start;
+// with a relay that refuses relay-to-relay paths (its own address denied, as on ccmai.org) the call ends "no media".
 // Usage: NODE_PATH=<dir with playwright> node group.js      (python3 and turnserver on PATH; exit 0 = all passed)
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), net = require('net');
 const { spawn, spawnSync } = require('child_process');
@@ -55,12 +56,13 @@ function freeUdpPort() {  // a port free for UDP and TCP on loopback
     });
   });
 }
-async function coturn(secret) {
+async function coturn(secret, denyOwn) {   // denyOwn: like ccmai.org's coturn, its own address is a denied peer
   const port = await freeUdpPort(), lo = 40000 + Math.floor(Math.random() * 20000);
   const c = await child('turnserver', ['-n', '--listening-ip=127.0.0.1', '--relay-ip=127.0.0.1', `--listening-port=${port}`,
     `--min-port=${lo}`, `--max-port=${lo + 200}`, '--use-auth-secret', `--static-auth-secret=${secret}`, '--realm=osyr-test',
-    '--allow-loopback-peers', '--no-cli', '--no-tls', '--no-dtls', '--log-file=stdout', '--simple-log', '--no-tcp-relay',
-    `--pidfile=${path.join(tmp, 'turn.pid')}`], (o) => /Relay ports initialization done/.test(o));
+    ...(denyOwn ? ['--denied-peer-ip=127.0.0.0-127.255.255.255'] : ['--allow-loopback-peers']),
+    '--no-cli', '--no-tls', '--no-dtls', '--log-file=stdout', '--simple-log', '--no-tcp-relay',
+    `--pidfile=${path.join(tmp, denyOwn ? 'turn2.pid' : 'turn.pid')}`], (o) => /Relay ports initialization done/.test(o));
   await sleep(500);
   return { proc: c.proc, port };
 }
@@ -171,7 +173,7 @@ const admit = async (H) => { await H.click('#g-lobby li .g-admit'); };
 (async () => {
   console.log('static');
   const I = JSON.parse(fs.readFileSync(path.join(ROOT, 'board/osyr/rootfs-overlay/usr/share/osyr/call/i18n.json'), 'utf8'));
-  const gk = Object.keys(I.langs.en.s).filter((k) => /^g_|^no_relay$/.test(k));
+  const gk = Object.keys(I.langs.en.s).filter((k) => /^g_|^no_relay$|^no_media$/.test(k));
   ok(gk.length >= 30 && ['es', 'en', 'fr', 'ca', 'de', 'it', 'pt'].every((l) => gk.every((k) => (I.langs[l].s[k] || '').length > 0)), `group strings in 7 languages (${gk.length} keys)`);
   const pin = spawnSync('python3', ['-I', path.join(ROOT, 'scripts/call-page-pin.py'), '--check'], { encoding: 'utf8' });
   ok(pin.status === 0, 'import map (group.js, groupcrypto.js), i18n and CSP pinned');
@@ -386,6 +388,32 @@ const admit = async (H) => { await H.click('#g-lobby li .g-admit'); };
     ok(/cannot relay/.test(await txt(B2, '#error')), 'without TURN: "' + (await txt(B2, '#error')).slice(0, 60) + '…"');
     ok((await H2.evaluate(() => window.__pcs.length)) === 0 && (await B2.evaluate(() => window.__pcs.length)) === 0, 'and no connection was made (never a direct fallback)');
     web2.close();
+
+    // ---- a relay that refuses relay-to-relay paths (ccmai.org's coturn denies its own address, v0.55.0 test):
+    // no media can flow; the page must end the call with "no_media", never say "in group call" ----------------------
+    console.log('no media through the relay');
+    const turn4 = await coturn(secret, true);
+    const cs4 = await callServer(['--turn-secret-file', path.join(tmp, 'turn-secret'), '--turn-url', `turn:127.0.0.1:${turn4.port}?transport=udp`]);
+    const web4 = await start(cs4.port), base4 = `http://127.0.0.1:${web4.port}/call/`;
+    const s4 = crypto.randomBytes(32);
+    const H4 = await host(web4, base4, s4, 'A', [spy]);
+    const B4 = await join(H4, 1, base4, s4, 'B', [spy]);
+    await admit(H4);
+    const said = new Set();
+    const t0 = Date.now();
+    // (whichever page's timer fires first ends with "no media" and leaves; the other is then alone, waiting: no error)
+    while (Date.now() - t0 < 60000 && !((await shown(H4, '#error')) || (await shown(B4, '#error')))) {
+      for (const P of [H4, B4]) said.add(await P.evaluate(() => (document.getElementById('g-call-status') || {}).textContent || ''));
+      await sleep(1000);
+    }
+    const took = Math.round((Date.now() - t0) / 1000);
+    await sleep(3000);
+    for (const P of [H4, B4]) said.add(await P.evaluate(() => (document.getElementById('g-call-status') || {}).textContent || ''));
+    const ends = [await txt(H4, '#error'), await txt(B4, '#error')];
+    ok(ends.some((e) => /No sound reaches anyone/.test(e)), 'no path through the relay: the call ends with "no media" (' + ends.map((e) => e.slice(0, 40)).join(' | ') + ')');
+    ok(![...said].some((x) => /In group call/.test(x)), 'and no page ever said "in group call": ' + [...said].filter(Boolean).join(' / '));
+    ok(took < 50, `within ~30 s of the connections opening (${took} s)`);
+    web4.close();
   } finally {
     for (const b of browsers) await b.close().catch(() => {});
     web.close();

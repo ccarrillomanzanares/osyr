@@ -236,6 +236,7 @@ WORDS = {
 REASONS = {"hangup": "ended", "ended": "GROUP_ENDED", "removed": "REMOVED", "not_secure": "NOT_SECURE",
            "full": "FULL", "locked": "LOCKED", "denied": "DENIED", "gone": "GONE", "limit": "LIMIT",
            "network": "NO_NETWORK", "no_relay": "NO_RELAY", "no_frames": "NOT_PRIVATE", "no_helper": "NO_HELPER",
+           "no_media": "NO_MEDIA",
            "audio": "NO_AUDIO", "helper": "HELPER_ENDED", "ice_failed": "ICE_FAILED", "bad_input": "INTERNAL",
            "internal": "INTERNAL"}
 
@@ -278,20 +279,35 @@ def link_of(server_url, s, host=False):
     return pv.page_url(server_url) + "#" + gc.group_link_string(s) + (".h" if host else "")
 
 
-def make_group(server, ttl=None):
-    """A new group on the server, this computer its host (slot 0): {"s", "room", "cap", "link", "max"}; max is SFU_MAX
-    when the server has a forwarder (it says so: "sfu"), else MAX (the host lets in no more). Raises ServerError."""
+def has_forwarder(server, room):
+    """Does this call server have a forwarder? Asked before the group exists: group.sfu on the new room answers
+    "none" without one and "gone" with one (no group yet), and makes nothing."""
+    try:
+        r = server.call("group.sfu", timeout=10, room=room, slot=0, cap=os.urandom(16).hex())
+    except pv.ServerError:
+        return False
+    return r.get("r") == "gone"
+
+
+def make_group(server, ttl=None, sfu_first=True):
+    """A new group on the server, this computer its host (slot 0): {"s", "room", "cap", "link", "max", "topology"};
+    max is SFU_MAX when the server has a forwarder (it says so: "sfu"), else MAX (the host lets in no more).
+    Every group goes through the forwarder from the start when the server has one (decided 11 Dec 2026, any size):
+    it is made with topology "sfu", so no member-to-member relay path is ever needed (the relay refuses to connect
+    two of its own addresses). The mesh through the relay is only the fallback for a server without a forwarder.
+    (sfu_first=False: the mesh up to 4 even with a forwarder, for tests.) Raises ServerError."""
     s = os.urandom(32)
     d = gc.derive_group_link(s)
     room = d["room"].hex()
-    r = server.call("group.create", room=room, join_hash=d["join_hash"].hex(), max=SFU_MAX, topology="mesh",
+    topology = "sfu" if sfu_first and has_forwarder(server, room) else "mesh"
+    r = server.call("group.create", room=room, join_hash=d["join_hash"].hex(), max=SFU_MAX, topology=topology,
                     ttl=min(ttl or pv.settings()["ttl"], 3600), **pv.proof(server, room))
     if r.get("r") == "limit":
         raise pv.ServerError("limit")
     if r.get("r") != "ok" or not pv.HEX32.fullmatch(str(r.get("cap"))) or r.get("slot") != 0:
         raise pv.ServerError("bad")
     return {"s": s, "room": room, "cap": r["cap"], "link": link_of(server.url, s),
-            "max": SFU_MAX if r.get("sfu") is True else MAX}
+            "max": SFU_MAX if r.get("sfu") is True else MAX, "topology": topology}
 
 
 def invite(server, group):
@@ -315,7 +331,7 @@ class GroupSession:
     """One group call on this computer (host or guest); run() returns when it is over (.reason, a fixed word)."""
 
     def __init__(self, secret, host=False, cap=None, tickets=None, ticket=None, name="", server=None, helper=None,
-                 run=None, notice=None, speak=None, caller="", muted=False, max_members=MAX):
+                 run=None, notice=None, speak=None, caller="", muted=False, max_members=MAX, topology="mesh"):
         self.server = server or pv.Server()
         self.helper_cmd = helper
         self.run_dir = run or store.run_dir()
@@ -324,7 +340,8 @@ class GroupSession:
         self.host = host
         self.caller = caller
         self.peer = gp.GroupPeer(secret, self._api, self._start_helper, host=host, name=name, ticket=ticket,
-                                 cap=cap, tickets=tickets, max_members=max_members)   # (relay only: no STUN server learns the address)
+                                 cap=cap, tickets=tickets, max_members=max_members, topology=topology,
+                                 sfu_url=gp.sfu_url_of(self.server.url))   # (relay only: no STUN server learns the address)
         self.reason = None
         self.state = "calling"
         self.muted = bool(muted)       # (a join from a link starts muted: the person unmutes in the window)
@@ -500,7 +517,8 @@ def _main_session():
     sess = GroupSession(secret, host=bool(job.get("host")), cap=job.get("cap"), tickets=job.get("tickets") or None,
                         ticket=job.get("ticket"), name=job.get("name", ""), server=pv.Server(job.get("server")),
                         helper=pv.helper_command(), muted=bool(job.get("muted")),
-                        max_members=SFU_MAX if job.get("max") == SFU_MAX else MAX)
+                        max_members=SFU_MAX if job.get("max") == SFU_MAX else MAX,
+                        topology="sfu" if job.get("topology") == "sfu" else "mesh")
     ctl = pv.Control(sess.handle)
     import signal
     signal.signal(signal.SIGTERM, lambda *_: sess.finish("ended"))

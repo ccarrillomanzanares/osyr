@@ -91,7 +91,8 @@
     "ringing": "Sonando… (hasta 60 segundos)",
     "declined": "La persona no ha atendido la llamada.",
     "no_answer": "No ha contestado. Prueba más tarde.",
-    "mylink_gone": "Este enlace de llamada ya no funciona. Pide uno nuevo a esa persona."
+    "mylink_gone": "Este enlace de llamada ya no funciona. Pide uno nuevo a esa persona.",
+    "no_media": "No llega el sonido de nadie: la conexión de la llamada no se pudo hacer. La llamada en grupo ha terminado; prueba otra vez o desde otra red."
    }
   },
   "en": {
@@ -175,7 +176,8 @@
     "ringing": "Ringing… (up to 60 seconds)",
     "declined": "The person did not take the call.",
     "no_answer": "No answer. Try again later.",
-    "mylink_gone": "This call link no longer works. Ask the person for a new one."
+    "mylink_gone": "This call link no longer works. Ask the person for a new one.",
+    "no_media": "No sound reaches anyone: the call's connection could not be made. The group call has ended; try again, or from another network."
    }
   },
   "fr": {
@@ -259,7 +261,8 @@
     "ringing": "Ça sonne… (jusqu'à 60 secondes)",
     "declined": "La personne n'a pas pris l'appel.",
     "no_answer": "Pas de réponse. Réessaie plus tard.",
-    "mylink_gone": "Ce lien d'appel ne fonctionne plus. Demande-en un nouveau à cette personne."
+    "mylink_gone": "Ce lien d'appel ne fonctionne plus. Demande-en un nouveau à cette personne.",
+    "no_media": "Aucun son ne passe : la connexion de l'appel n'a pas pu être établie. L'appel de groupe est terminé ; réessayez, ou depuis un autre réseau."
    }
   },
   "ca": {
@@ -343,7 +346,8 @@
     "ringing": "Sonant… (fins a 60 segons)",
     "declined": "La persona no ha atès la trucada.",
     "no_answer": "No ha contestat. Torna-ho a provar més tard.",
-    "mylink_gone": "Aquest enllaç de trucada ja no funciona. Demana'n un de nou a aquesta persona."
+    "mylink_gone": "Aquest enllaç de trucada ja no funciona. Demana'n un de nou a aquesta persona.",
+    "no_media": "No arriba el so de ningú: la connexió de la trucada no s'ha pogut fer. La trucada en grup ha acabat; torna-ho a provar, o des d'una altra xarxa."
    }
   },
   "de": {
@@ -427,7 +431,8 @@
     "ringing": "Es klingelt… (bis zu 60 Sekunden)",
     "declined": "Die Person hat den Anruf nicht angenommen.",
     "no_answer": "Keine Antwort. Versuch es später noch einmal.",
-    "mylink_gone": "Dieser Anruf-Link funktioniert nicht mehr. Bitte die Person um einen neuen."
+    "mylink_gone": "Dieser Anruf-Link funktioniert nicht mehr. Bitte die Person um einen neuen.",
+    "no_media": "Es kommt kein Ton an: Die Verbindung des Anrufs kam nicht zustande. Der Gruppenanruf ist beendet; versuchen Sie es erneut oder aus einem anderen Netz."
    }
   },
   "it": {
@@ -511,7 +516,8 @@
     "ringing": "Squilla… (fino a 60 secondi)",
     "declined": "La persona non ha accettato la chiamata.",
     "no_answer": "Nessuna risposta. Riprova più tardi.",
-    "mylink_gone": "Questo link di chiamata non funziona più. Chiedine uno nuovo a questa persona."
+    "mylink_gone": "Questo link di chiamata non funziona più. Chiedine uno nuovo a questa persona.",
+    "no_media": "Non arriva l'audio di nessuno: la connessione della chiamata non è riuscita. La chiamata di gruppo è terminata; riprova, o da un'altra rete."
    }
   },
   "pt": {
@@ -595,7 +601,8 @@
     "ringing": "A tocar… (até 60 segundos)",
     "declined": "A pessoa não atendeu a chamada.",
     "no_answer": "Não atendeu. Tenta mais tarde.",
-    "mylink_gone": "Esta ligação de chamada já não funciona. Pede uma nova a essa pessoa."
+    "mylink_gone": "Esta ligação de chamada já não funciona. Pede uma nova a essa pessoa.",
+    "no_media": "Não chega o som de ninguém: a ligação da chamada não foi possível. A chamada de grupo terminou; tente de novo, ou a partir de outra rede."
    }
   }
  },

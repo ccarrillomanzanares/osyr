@@ -684,12 +684,12 @@ it (`--phone`).
 ### Private group calls (up to 8 people)
 
 The same protection as a private call, for several people at once: each voice is sealed on its own computer and only
-the people in the call can open it. Today a group call on ccmai.org takes up to 4 people; 5 to 8 need the call
-server's forwarder, which ccmai.org does not run yet (see the last point). Some can be on OSYR, others in a browser (the same page as the private call link).
+the people in the call can open it. A group call on ccmai.org takes up to 8 people, through its forwarder (running
+since 11 December 2026; see the last point). Some can be on OSYR, others in a browser (the same page as the private call link).
 
 - **Ring contacts** ("llamada de grupo con Ana y Luis", "group call with Ann and Luke", or
-  `osyr call group Ana Luis`): rings up to 3 contacts whose OSYR call card you have saved (7 once the call server
-  has its forwarder). It asks you once, with all
+  `osyr call group Ana Luis`): rings up to 7 contacts whose OSYR call card you have saved (3 on a call server
+  without a forwarder). It asks you once, with all
   the names. Their OSYR shows "Private group call from <you> (N invited)"; when they answer they come straight in (the
   ring carries a one-use ticket, so they skip the waiting room).
 - **A group link** ("enlace para una llamada de grupo", "a group call link", or `osyr call group link`): starts a group
@@ -713,12 +713,13 @@ server's forwarder, which ccmai.org does not run yet (see the last point). Some 
 - `osyr call group` (or `osyr call status`) says how many are in the call; `osyr call group leave` or
   `osyr call hangup` leaves it (when the host leaves, the one who joined first after them becomes host).
   `osyr call mute` works as usual.
-- A group call always goes through ccmai.org's servers, so nobody's address reaches the others: up to 4 people through
-  its relay (TURN); when a fifth comes in, everyone moves to its forwarder (one connection each, the same sealed voice;
-  it cannot open it, mixes nothing and never knows who is talking). A ninth person is told the call is full.
-  ccmai.org does not run the forwarder yet: until it does, a call takes 4 people, and a fifth who opens the link waits to be let in;
-  the host cannot let them in (`osyr call group admit` says the call is full), only refuse them
-  or let them in after someone leaves.
+- A group call always goes through ccmai.org's servers, so nobody's address reaches the others: from the first two
+  people, everyone talks through its forwarder (one connection each, the same sealed voice; it cannot open it, mixes
+  nothing and never knows who is talking). A ninth person is told the call is full. On a call server without a
+  forwarder, a call goes through its relay (TURN) and takes 4 people: a fifth waits and the host cannot let them in
+  (`osyr call group admit` says the call is full).
+- If no voice can get through within 30 seconds (a network that blocks it), the call ends and says so ("no sound
+  reaches anyone"; `NO_MEDIA` for the assistant) instead of looking connected.
 
 ## When the computer is slow, hot or noisy
 

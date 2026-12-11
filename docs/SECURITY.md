@@ -694,8 +694,9 @@ account. What protects what:
   with `https://call.ccmai.org/`.
 - **The check code read aloud** on the person's own loudspeaker (OSYR's voice; `osyr call say-code off`). The emoji
   are no secret: a middle-man already sees both codes; what matters is that the two people compare them.
-- **Group calls** (GROUP-CALLS-PLAN.md, v0.55.0; up to 4 people while the call server has no forwarder, as on
-  ccmai.org today): `osyr call group <contacts>` rings after one
+- **Group calls** (GROUP-CALLS-PLAN.md, v0.55.0; up to 8 people through the call server's forwarder, live on
+  ccmai.org since 11 Dec 2026, and every group goes through it from the start; 4 in a relayed mesh on a call server
+  without one): `osyr call group <contacts>` rings after one
   question with every name (CONFIRM_REQUIRED); each ring carries a one-use ticket: the server sees and checks only a
   value derived from it, and the rung guest proves another derived value, whose hash only the host keeps, inside its
   sealed pair before the host lets it in (the server cannot). A slot the server adds without the host's yes gets no
