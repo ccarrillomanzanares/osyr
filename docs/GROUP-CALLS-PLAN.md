@@ -551,6 +551,32 @@ and per leg (SRTP itself is cheap). The unit caps it at 4 cores (`GOMAXPROCS=4`,
 calls of 8 at once, far above what OSYR needs now; batching sends (`sendmmsg`) is the fix if it ever matters.
 Traffic: an 8-member call is ~3.5 Mbit/s both ways, ~1.6 GB per hour.
 
+**Video (V5, built on the branch `videocalls-sfu`, 11 Dec 2026; `docs/VIDEO-CALLS-PLAN.md` 8.4).** The same
+forwarder carries sealed video. A member's offer is audio only, exactly as above, or audio followed by video m-lines in
+a fixed order: one `sendonly` (its camera), one `sendonly` (its screen share), `max-1` `recvonly` camera positions and
+one `recvonly` screen position, VP8 only (groups of up to 8; any other layout is a 400). Every member's camera goes to
+the camera position each other member gave it; the screen packets of the **one** current sharer go to every other
+member's screen position (first come; another member's screen packets are dropped and counted `drop_busy` until the
+sharer has sent none for 3 s). The payload is copied byte for byte and the header rebuilt per leg with no extension
+(none is registered for video: **no transport-wide-cc, no REMB**). The only bytes read are the clear VP8 payload
+descriptor and, on a frame's first packet, bit 0 of the synthetic prefix (key frame or not): a position starts, and
+switches to another source, only at a key frame. RTCP on video legs is handled in the forwarder, not by pion
+interceptors (audio legs keep the empty registry): a receiver's NACK is answered from a 1 s buffer of what that leg
+sent, gaps in a sender's stream are NACKed to it, a receiver's PLI/FIR becomes one PLI to the source's sender (at most
+one per source stream per second), and each video sender gets a PLI when a member connects. Checks: payloads 1-1300
+bytes, a valid descriptor and prefix; per stream 600 kbit/s (camera) or 1.5 Mbit/s (screen) and 250 packets/s; and
+`--video-out-mbps` (200): above it new video packets are dropped (`drop_video_cap`), voice never. Counters (log only):
+`pkt_in_video`, `bytes_in_video`, `pkt_out_video`, `bytes_out_video`, `key_frames`, `pli`, `pli_in`, `nack`,
+`nack_out`, `resent`, `drop_busy`, `drop_video_cap`, `drop_desc`. `--capture` also records video payload heads (in and
+out). `sfu-load --video` adds a synthetic ~335 kbit/s camera per member. **Measured on this VPS** (load tool on the
+same machine, 4 groups of 8, 20 s, voice and cameras): every member got every other's camera packets, byte for byte
+(share 1.00, no extension, no changed payload); 1150 video packets/s in and 8060 out (voice 450 in, 3100 out);
+forwarder **~1.08 cores** (~0.27 of a core per 8-person call with all cameras and voice), 80 MB; on the wire ~10.6 Mbit/s
+in and ~74 Mbit/s out of video (18.5 per call of 8, as VIDEO-CALLS-PLAN 3.3 says). Tests: `go test ./...` in `sfu/`
+(`video_test.go`: offers and answer, bad layouts, camera routing and capture, one screen sharer and takeover, PLI on
+join and its rate limit, receiver PLI/FIR, waiting for a key frame, size/rate/descriptor drops, the cap never touches
+voice, NACK answered, audio-only unchanged).
+
 **Install (G7, owner's yes; done 11 Dec 2026 as below; `sfu-load` filters its own candidates to loopback, so a test from outside needs a copy without `SetIPFilter`).**
 1. Build: `cd sfu && CGO_ENABLED=0 go build -trimpath -o osyr-sfu .` (here or on another machine: one static binary;
    Go is not on the VPS and need not be). `go test ./...` first.
