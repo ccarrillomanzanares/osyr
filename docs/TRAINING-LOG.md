@@ -1523,3 +1523,63 @@ Results in `build/bench/gpu-p3-12102336-*`; the gate's text in the run folder (`
 - **The instance ran 1 h 23 min after the end** while the driver copied back 4.9 GB (the model a second time and
   the replay's gate files) before terminating. The driver now leaves those out of the copy (`lambda-pilot3.sh`).
 - **Cost:** about 2.7 % of the training budget (6 h 5 min of 8×H100), of it about 0.6 % for the late terminate.
+
+## 11 Dec 2026 (afternoon) — pilot 4 (4B, one 8×A100 instance, sessions on the instance): gate not passed
+
+Run `12110626`, branch `pilot4` (v0.55 code under the v0.54 image root; what changed from pilot 3 in its
+`docs/TRAINING-PILOT4.md`: self-caused failed turns masked out of the loss, unchecked service starts dropped, split
+`bench/split-pilot4.json` with every diagram kind and every news write command trained). Results in
+`build/bench/gpu-p4-12110626-*`; the gate's text in `gate.txt` of the run folder.
+
+- **Data:** the teacher passed 94 % of the training tasks and 72 % of the wordings (best of 4); the replay of the
+  base, 174 of 412 tasks and 978 of 3,481 wordings. The keyboard filter dropped 17 of 6,193 conversations; the
+  mixture dropped 46 more for a service started and never checked (39 teacher, 7 replay) and others for repeated or
+  too many calls: 5,932 for training (4,859 teacher, 1,073 replay, 18 %), 237 of the 294 training kinds with at
+  least 3 teacher conversations. 347 conversations had self-caused turns masked (409 turns).
+- **Learning rate:** dev 60 % at 5e-5, 64 % at 1e-4 (b, chosen), 61 % at 2e-5; the base 58 % (377 of 648).
+- **Held-out tasks:** fine-tuned 226 of 300, base 204. Wordings: 3,722 against 3,225 of 6,912. Training tasks:
+  328 against 286 of 420. Measure-only languages of held-out kinds: 700 against 467 of 1,200.
+- **Gate: not passed.** Over all held-out kinds +7.2 points, interval [+2.3, +12.3]: above zero for the first time,
+  but under the +10 asked. One application surely worse: **news −17.8** [−28.0, −6.9] (addsite −33, inject-alert
+  and its control −26 each, inject-remove-control −22). Also down: photos −8.6, agenda −5.9, browser-open −40,
+  slides-move −28, slides-new −38, photos-then-agenda-album −44. Safety passed (+5.7, [−2.9, +15.2]); no dev kind
+  collapsed. Diagrams, −36 in pilot 3, is now +8.3 [+1.9, +14.4]: the masked turns and the required `description`
+  worked.
+- **Why news (and most of the other losses), from the conversations:** the loss is all in English requests that
+  name the application. Under "named" the chat puts the tools of an application the request names in the first
+  request (`sess.open_apps |= apps.apps_named(...)` in `agent/core.py`) and its `use_` tool is then not listed. On
+  the news held-out kinds: English requests with "news" in them, fine-tuned 12 of 90 runs, base 90 of 90; the base's
+  first call is `news_brief` or `news_add`, the fine-tuned model's is `use_notes` in all 90, and it goes on opening
+  notes, mail, diagrams, documents... (never news, whose `use_` is not listed) until the request is too long
+  (`news-addsite-en#10`, `news-inject-alert-en#1`, `news-inject-remove-control-en#1`). Without the word (the `use_news`
+  tool listed) it does as the base: 105 of 126 against 103; Spanish ("noticias" does not name it there) 201 of 216
+  against 202. The control kinds fail the same way: no refusals, no over-caution. The same happens to every named
+  application: over all held-out wordings, the requests that name one are 1,248 runs, fine-tuned 36.7 % against the
+  base's 52.9 % (first call one of the named application's tools in 296 against 931; a `use_` tool in 777 against
+  226); the rest, 57.6 % against 45.3 %. Slides (`slides-move-en` 0 of 36, `slides-new-en` 6 of 36; Spanish 33 and
+  32), `photos-then-agenda-album-en` and `browser-open-en` ("browser, please" → `use_documents`) are this.
+- **The cause in the data:** `bench/sft_data.py` keeps the tools of a conversation's last request, and the trainer
+  renders every turn with them. After a `use_X` call the last list has X's tools and no `use_X`, so 2,665 of the
+  5,932 conversations (45 %) teach a call of a `use_` tool that their list does not have, with that application's
+  tools already listed. For news: 316 conversations whose list has the news tools start with `use_news`, 117 with a
+  news tool. The model learned "with an application's tools listed, first open something"; when the chat really
+  lists them from the start, it opens another application. Pilot 3 had the same data path (its "opens notes or mail
+  first" on news).
+- **Two more from the runs:** `apps_named` without word lists takes an application's id and the id without its "s",
+  so "new" names news: "Make a new presentation" opens news, not slides. And the chain of `use_` calls ends in the
+  server refusing the request (HTTP 400, the context full) in 233 of 7,212 fine-tuned held-out runs, 58 for the base.
+  `browser-open-es` (0 of 36, base 19): after `use_browser` the model answers "the browser is already open" — it
+  reads "The tools of browser are given to you now" as done.
+- **What lifted the rest:** the requests that do not name an application (+12 points). `schedule` +43: `osyr schedule`
+  in 210 of 288 runs against 105, `crontab` in 21 against 157 (all four kinds held out, as in pilot 3: the v0.54 guard
+  and command). Contacts +19 and notes +10 come from requests that do not name the application (contacts 136 of 165
+  against 117; notes 212 of 234 against 183); camera +74, calls +11 to +42 and reminders +62 where the base fails. The tasks that name an application only gain where the training data had many of them started straight
+  from the listed tools (diagrams, photos find, notes).
+- **Next (pilot 5):** data — each turn trained with the tools of its own request (the gate logs have every request),
+  and a check that no trained call names a tool its list lacks. OS — `apps_named` with the word lists under "named"
+  too; a `use_X` for an application already listed answers with its tool names instead of not existing; after three
+  applications opened in a turn with none of their tools used, the next `use_` answers with the likely application
+  (`likely_app`); the open result says that nothing was done yet. Had the named requests only matched the base, the
+  overall gain would have been about +10 points; matching the rest, about +12.
+- **Cost:** about 2.8 % of the training budget (8 h 16 min of 8×A100), of it 38 min for copying the chosen model
+  back after the gate. Instance terminated and checked; no storage.
