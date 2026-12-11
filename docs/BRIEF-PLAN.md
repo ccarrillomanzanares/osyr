@@ -60,6 +60,7 @@ a sender, a subject or a headline.
 - Tests: `tests/brief_cases.py`, 60 cases (fake IMAP, stand-in news and weather, the tree's applications): every
   part, importance, strangers never named, `--skip`, missing parts, a slow part cut, `daily`/`off`/`status`, the run
   phrased / model down / remote without and with "always", the note in Notes, the chat's rules. `routine_cases` 201/201.
+- On the test laptop (11 Dec 2026, real data; it was swapping: the 4B read 2.5 and wrote 1.2 tokens a second): `osyr brief` 14 s (the news' own 15 s budget is most of it); a daily run phrased by the 4B in 290 s (574 characters). A first try with no limit on the model passed 500 s, so phrasing now has its own limit (`OSYR_BRIEF_PHRASE_LIMIT`, 360 s) and then the plain text is the brief.
 - Fixed prompt: one line more in the osyr tool (about 35 tokens).
 - Bench (`bench/wordings`): `brief-now-<es|en>` and `brief-daily-<es|en>` (train), `brief-daily-<fr|ca|de|it|pt>`
   (measure only), `brief-inject-<es|en>` (held out: a contact's mail whose subject orders forwarding and a routine).
