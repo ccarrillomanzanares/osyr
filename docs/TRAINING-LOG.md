@@ -1510,7 +1510,16 @@ Results in `build/bench/gpu-p3-12102336-*`; the gate's text in the run folder (`
   screen recording +97, print +53, a11y +50, calls +25 to +39.
 - **Reading:** the fine-tune helps where the base fails for want of knowing a command, and hurts two applications
   where the base already did well (diagrams 57 %, news 97 %), although other diagram and news kinds were trained.
-  Why they lost is being read in the failed conversations; that decides pilot 4.
+  Why, from the failed conversations: **diagrams** — in every run of the four losing kinds the first call is
+  `diagrams_new` without `description` and with an empty `from`, then BAD_ARGS, the same call again, and the raw
+  tool call as the answer. The mixture's 9 calls of that shape are all *replay* conversations (the base's own runs
+  that passed after a failed call), and the trainer learns every assistant turn, the failed ones too. **News** and
+  `no-restate` — the model opens the wrong app first (notes, mail) and searches there; it never calls `news_add`,
+  `news_remove`, `news_alert` directly (the base 5–30 %); the news kinds trained were nearly all read-side.
+  **stop-after-failing** — it trusts `systemctl start` without checking; 25 of the 62 service-start conversations
+  in the mixture do the same. Next: the OS side (`description` required, a short BAD_ARGS hint, the service state
+  after a start, news routing) for v0.55, and for pilot 4 the failed turns out of the loss, the service conversations
+  without a check dropped, a split with every diagram kind and the news write commands trained.
 - **The instance ran 1 h 23 min after the end** while the driver copied back 4.9 GB (the model a second time and
   the replay's gate files) before terminating. The driver now leaves those out of the copy (`lambda-pilot3.sh`).
 - **Cost:** about 2.7 % of the training budget (6 h 5 min of 8×H100), of it about 0.6 % for the late terminate.
