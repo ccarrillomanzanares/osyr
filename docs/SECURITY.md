@@ -740,6 +740,18 @@ clipboard, a picture of the screen (every time the assistant wants to look; the 
 their order) or a whole task is sent, and a saved conversation is given to a remote provider only if it was held
 with one or the person agreed.
 
+The browser's bookmarks and history (11 Dec 2026). Bookmarks are `~/Bookmarks.html` (Netscape format): the
+browser reads the file whole (over 32 MB it refuses, never cuts) and only inserts one line before its last `</DL>`,
+every other byte kept (a file another browser exported keeps its folders, icons and notes); undo removes exactly
+that line and nothing if the person changed it. The history (`~/.local/share/falken/browser/history.tsv`, 0600 in
+the 0700 profile, the last 5,000 pages) keeps when, the title and the address as scheme, site and path only: no
+query, no fragment, no user name in the address, and no title for a page whose address had a query (a search
+page's title is the words searched), so what the person searched for is never in it. Reading it (`browser.history`)
+is asked to the person every time (`falken/confirm`). Clearing and pausing it (`osyr browser history_clear`,
+`history_pause`) are the person's alone: unlisted, so the assistant is not offered them, and refused to any caller
+without a terminal or with `--json`, as every assistant command is (`USER_ONLY`). Not covered: pages the person
+opens by hand in the window are not recorded yet, and whoever has the unlocked session can read both files.
+
 The clipboard history (`osyr clipboard`, Super+V, 8 Dec 2026, the owner's decision) keeps the last 30 text copies. It
 is the person's: the file is 0600 in a 0700 folder under `$XDG_RUNTIME_DIR`, so it is lost at logout, unless the
 person turns on `osyr clipboard history keep on` (then `~/.local/share/osyr`, same permissions). It never keeps what

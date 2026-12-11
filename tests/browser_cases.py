@@ -140,6 +140,10 @@ def commands():
           and started[0].get("cache") == os.path.join(HOME, ".local", "share", "falken", "browser", "cache")
           and f"--cookie-jar=sqlite:{os.path.join(HOME, '.local', 'share', 'falken', 'browser', 'cookies.sqlite')}"
           in args, args)
+    # Clearing and pausing the browsing history are the person's, in a terminal: never for a program (--json)
+    for cap in ("history_clear", "history_pause"):
+        r = osyr("browser", cap)
+        check(f"osyr browser {cap} is the user's own", r.get("code") == "USER_ONLY", r)
     r = osyr("browser", "find", "prices")
     check("osyr browser find", r.get("ok") and r["data"]["total"] == 1, r)
     r = osyr("browser", "open", "train times to Valencia")
