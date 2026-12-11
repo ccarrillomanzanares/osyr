@@ -32,13 +32,18 @@ Events for on_event(kind, data): ("joined", {"slot", "host"}), ("knocking", None
 (host), ("members", None) (roster, names or host changed: read .view()), ("code", {"code": 4 indexes, "epoch"}),
 ("state", {"id", "s"}), ("guard", True), ("stats", {...}), ("unadmitted", slot), ("ended", why) with why "hangup",
 "removed", "ended", "denied", "locked", "full", "gone", "limit", "network", "not_secure", "no_relay", "no_frames",
-"no_helper", "helper" or the helper's own word.
+"no_media", "no_helper", "helper" or the helper's own word. "no_media": a connection was opened (to a member or to
+the forwarder) and none reached "connected" within MEDIA_S (for example a relay that refuses relay-to-relay paths):
+a real failure, never shown as "in the call" (v0.55.0 test, 11 Dec 2026).
 
 The forwarder (G6, plan 4.3 and 7.6, the same rule as the page's group-sfu.js): once an epoch's roster has more than
 MAX members, or when group.wait says the group's topology is "sfu", the mesh connections close and the helper makes
 ONE connection to the forwarder (op "sfu", id SFU_ID): a group.sfu ticket, the helper's offer POSTed to the
 forwarder (sfu_url, by default the call server's URL with "api/v1" replaced by "sfu/v1"), its answer back to the
 helper. Never back to the mesh in that call. A host makes groups of up to SFU_MAX when the server has a forwarder.
+The forwarder from the start (option, off by default: osyr/call/group.py make_group with sfu_first): a group made
+with topology "sfu" (GroupPeer(topology="sfu")) never uses the mesh; the host goes to the forwarder as soon as its
+first epoch has another member, joiners straight away (group.wait says "sfu").
 """
 import base64
 import hashlib
@@ -61,6 +66,7 @@ TTL = 3600
 HOLD_S = 10
 PENDING_S = 5
 GUARD_S = 15                  # Python's own check after the helper's per-connection guard
+MEDIA_S = 30                  # a connection opened and none connected by then: "no_media"
 NAME_BYTES, KNOCK_PAD = 60, 160
 PAD_CLASSES = (160, 640, 2560, 5120)
 K_HS, K_CTL, K_PAGE = 1, 2, 3
@@ -72,6 +78,14 @@ _BAD_CHARS = re.compile("[\u0000-\u001f\u007f-\u009f​-‏ -‮⁦-⁩﻿]")
 
 
 # ---------- formats shared with group.js ----------
+
+def sfu_url_of(api_url):
+    """The forwarder's URL next to a call server's: .../api/v1 -> .../sfu/v1 (None when the URL is not like that)."""
+    if not isinstance(api_url, str):
+        return None
+    u = api_url.rstrip("/")
+    return u[:-len("api/v1")] + "sfu/v1" if u.endswith("/api/v1") else None
+
 
 def clean_name(n):
     """A member's own words for itself: control and direction characters out, at most NAME_BYTES UTF-8 bytes."""
@@ -219,7 +233,7 @@ class GroupPeer:
     deny / remove / lock, and the helper's connections."""
 
     def __init__(self, secret, api, helper, host=False, name="", ticket=None, ice=None, max_members=MAX, ttl=TTL,
-                 timeout=35, clock=time.monotonic, cap=None, tickets=None, sfu_url=None):
+                 timeout=35, clock=time.monotonic, cap=None, tickets=None, sfu_url=None, topology="mesh"):
         self.s = secret
         self.link = gc.derive_group_link(secret)
         self.room = self.link["room"].hex()
@@ -235,8 +249,10 @@ class GroupPeer:
         else:
             self.api_url = api
             self._api = self._urllib_api
-        self.sfu_url = sfu_url or (re.sub(r"api/v1$", "sfu/v1", api) if isinstance(api, str) else None)
-        self.topology, self.sfu_on, self.sfu_state = "mesh", False, None
+        # (review of v0.55.0: a callable api, as GroupSession's, must still find the forwarder: it passes sfu_url)
+        self.sfu_url = sfu_url or (sfu_url_of(api) if isinstance(api, str) else None)
+        self.topology, self.sfu_on, self.sfu_state = ("sfu" if topology == "sfu" else "mesh"), False, None
+        self.media_since = 0                # when the first connection of this call was opened (0: none open)
         self._helper_arg = helper
         self.helper = None
         self.slot = self.cap = self.member = None
@@ -560,7 +576,7 @@ class GroupPeer:
                 self.names[frm] = clean_name(msg["n"])
                 self.on_event("members", None)
         elif t == "page.sdp":
-            if not self.sfu_on:             # (G6: no mesh once on the forwarder)
+            if not self.sfu_on and self.topology != "sfu":     # (G6: no mesh once on the forwarder)
                 self._on_sdp(frm, msg.get("d"))
         elif t == "page.ice":
             c = clean_ice(msg.get("c"))
@@ -601,7 +617,7 @@ class GroupPeer:
         for p in m.roster:      # a newcomer pairs with everyone the first epoch names
             if p != self.slot and p not in m.pairs and p not in m.gone:
                 self._send_out(m.connect(p))
-        if not self.sfu_on and (self.topology == "sfu" or len(m.roster) > MAX):
+        if self._want_sfu():
             self._to_sfu()
         if m.host == self.slot:
             if not self.was_host:
@@ -616,6 +632,8 @@ class GroupPeer:
             want = sorted([self.slot] + ready)
             if len(want) >= 2 and any(p not in m.roster for p in want):
                 self._send_out(m.new_epoch(want))
+            if self._want_sfu():                # (a group made "sfu": its host goes once the first epoch has two)
+                self._to_sfu()
         for p in list(m.pairs):
             if p in m.gone or not m.ready_pair(p):
                 continue
@@ -627,9 +645,19 @@ class GroupPeer:
             if p not in self.name_sent:
                 self.name_sent.add(p)
                 self._seal_app(p, {"t": "page.name", "n": self.my_name})
-            if p not in self.peers and not self.sfu_on:
+            if p not in self.peers and not self.sfu_on and self.topology != "sfu":
                 self._open_peer(p)
         self._update_code()
+
+    def _want_sfu(self):
+        """Lock held. Go to the forwarder now? More than MAX in the epoch, or a group whose topology is "sfu" (a
+        joiner at once; its host once the epoch has someone else: alone, the server has no ticket for it)."""
+        m = self.member
+        if self.sfu_on:
+            return False
+        if len(m.roster) > MAX:
+            return True
+        return self.topology == "sfu" and (m.host != self.slot or len(m.roster) >= 2)
 
     # ---------- media ----------
     def _turn(self):
@@ -650,6 +678,7 @@ class GroupPeer:
     def _open_peer(self, p):
         ice = self._turn()
         self.peers[p] = {"sdp_done": False, "state": "new", "connected_at": 0}
+        self.media_since = self.media_since or self.clock()
         self.helper.send({"op": "peer", "id": p, "role": "offer" if self.slot > p else "answer",
                           "ice": ice + self.ice, "relay": True})
 
@@ -686,6 +715,7 @@ class GroupPeer:
         self.sfu_on, self.topology, self.sfu_ticket = True, "sfu", r["ticket"]
         mx = r["max"] if type(r.get("max")) is int and 2 <= r["max"] <= 32 else self.max
         self.peers.clear()
+        self.media_since = self.media_since or self.clock()
         self.helper.send({"op": "sfu", "positions": mx - 1, "ice": []})
 
     def _sfu_join(self, offer):
@@ -706,6 +736,8 @@ class GroupPeer:
     def _close_peer(self, p):
         if self.peers.pop(p, None) is not None and self.helper is not None:
             self.helper.send({"op": "close", "id": p})
+        if not self.peers and not self.sfu_on and not self.first_connected:
+            self.media_since = 0            # (the one being connected left: the host waits alone, not a failure)
 
     def _update_code(self):
         c, h = self.member.code, self.member.host
@@ -842,6 +874,8 @@ class GroupPeer:
                             self.on_event("unadmitted", p)
                     if self.first_connected and not self.guarded and now - self.first_connected > GUARD_S:
                         raise rtc.CallEnded("no_frames")
+                    if self.media_since and not self.first_connected and now - self.media_since > MEDIA_S:
+                        raise rtc.CallEnded("no_media")     # no path at all: never "in the call"
             except rtc.CallEnded as e:
                 self._end(e.why)
                 return

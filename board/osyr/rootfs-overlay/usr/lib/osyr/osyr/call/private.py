@@ -275,8 +275,11 @@ def words(key, **kw):
 
 def settings():
     """{"server", "ttl", "stun", "say_code"}: ~/.config/osyr/call/private.json, OSYR_CALL_SERVER over the server.
-    say_code (default on): the call window reads the 4 emoji aloud, on this computer only (osyr call say-code on|off)."""
-    cfg = {"server": DEFAULT_SERVER, "ttl": DEFAULT_TTL, "stun": list(DEFAULT_STUN), "say_code": True}
+    say_code (default on): the call window reads the 4 emoji aloud, on this computer only (osyr call say-code on|off).
+    group_sfu_first (default off, set by hand in private.json): group calls this computer makes go through the call
+    server's forwarder from the start, when it has one (osyr/call/group.py make_group)."""
+    cfg = {"server": DEFAULT_SERVER, "ttl": DEFAULT_TTL, "stun": list(DEFAULT_STUN), "say_code": True,
+           "group_sfu_first": False}
     try:
         with open(os.path.join(store.conf_dir(), "private.json")) as f:
             d = json.load(f)
@@ -289,6 +292,8 @@ def settings():
                 cfg["stun"] = d["stun"]
             if isinstance(d.get("say_code"), bool):
                 cfg["say_code"] = d["say_code"]
+            if isinstance(d.get("group_sfu_first"), bool):
+                cfg["group_sfu_first"] = d["group_sfu_first"]
     except (OSError, ValueError):
         pass
     env = os.environ.get("OSYR_CALL_SERVER")
