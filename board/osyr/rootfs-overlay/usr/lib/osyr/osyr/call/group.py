@@ -299,7 +299,8 @@ def make_group(server, ttl=None, sfu_first=True):
     s = os.urandom(32)
     d = gc.derive_group_link(s)
     room = d["room"].hex()
-    topology = "sfu" if sfu_first and has_forwarder(server, room) else "mesh"
+    # (review: only when this computer can find the forwarder, next to a call server URL ending in /api/v1)
+    topology = "sfu" if sfu_first and gp.sfu_url_of(server.url) and has_forwarder(server, room) else "mesh"
     r = server.call("group.create", room=room, join_hash=d["join_hash"].hex(), max=SFU_MAX, topology=topology,
                     ttl=min(ttl or pv.settings()["ttl"], 3600), **pv.proof(server, room))
     if r.get("r") == "limit":

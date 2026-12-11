@@ -390,6 +390,12 @@ def peer_fix_cases():
           and sum(1 for op, _ in with_fwd.ops if op == "group.sfu") == 1)
     g3 = grp.make_group(with_fwd)
     check("sfu-first-is-the-default", g3["topology"] == "sfu" and topo(with_fwd)[2] == "sfu")
+    odd = Srv({"group.sfu": {"r": "gone"}, "group.create": {"r": "ok", "cap": "b" * 32, "slot": 0, "sfu": True},
+               "pow.challenge": {"r": "ok", "challenge": "c", "bits": 0}})
+    odd.url = "https://call.example.org/elsewhere"     # (OSYR_CALL_SERVER or private.json: no forwarder URL from it)
+    g4 = grp.make_group(odd)
+    check("sfu-first-needs-a-forwarder-url", g4["topology"] == "mesh" and topo(odd) == ["mesh"]
+          and not any(op == "group.sfu" for op, _ in odd.ops))
     hs = grp.GroupSession(os.urandom(32), host=True, cap="a" * 32, server=srv, run=RUN, notice=lambda *a: None,
                           speak=lambda *a: None, topology="sfu")
     hp = hs.peer

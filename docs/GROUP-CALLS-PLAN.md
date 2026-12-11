@@ -575,13 +575,13 @@ lets in no more than 4 otherwise) and rings up to 7 (3 otherwise). The help says
 every language
 (G8's words; the bench families name no limit).
 
-**When the forwarder cannot be reached** (v0.55.0 as built): a call server without `--sfu-secret-file` answers
-`group.sfu` with `none` and `group.create` with `sfu: false`, so nobody ever tries the forwarder: the fifth person
-waits in the lobby, the page's "let in" button is greyed and `osyr call group admit` answers `CALL_GROUP_FULL`. A
-call server WITH the secret whose forwarder does not answer (not running, port closed) is worse: when a fifth member
-comes in, every member moves to the forwarder, the join POST fails (at once) or the connection never comes up (the page reconnects up to 3 times, OSYR not at all) and
-the call ends for everyone with `network`. So step 5 (the secret for the call server) comes only after steps 4, 6
-and 7 and a join from outside works.
+**When the forwarder cannot be reached**: a call server without `--sfu-secret-file` answers `group.sfu` with `none`
+and `group.create` with `sfu: false`, so nobody ever tries the forwarder: groups use the mesh, the fifth person
+waits in the lobby, the page's "let in" button is greyed and `osyr call group admit` answers `CALL_GROUP_FULL`. Since
+v0.56.0 a call server WITH the secret also checks that the forwarder answers on its control URL (an empty `renew`,
+the answer kept 5 s) before saying it has one, so while `osyr-sfu` is down new groups are made as mesh groups instead
+of failing. A group already on the forwarder when it goes down still ends with `network` (the page reconnects up to
+3 times, OSYR not at all).
 
 Not yet: UDP-blocked networks (above), IPv6 media (IPv4 only, above), `GroupPeer` re-joining the forwarder after a failed connection (the page retries 3
 times; OSYR ends the call with `network`).
