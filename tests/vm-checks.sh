@@ -539,7 +539,7 @@ wtype -M shift -m shift && pass dictate-wtype || fail dictate-wtype "virtual key
 # --- [a11y] Accessibility (osyr a11y, 8 Dec): foot hands its text on the reader's key, zoom, contrast ------------
 export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 # foot 1.26 takes the options osyr-term adds (otherwise osyr-term leaves them out)
-foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light -o "font=DejaVu Sans Mono:size=14" >/dev/null 2>&1 \
+foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light -o "font=JetBrains Mono:size=14,DejaVu Sans Mono:size=14" >/dev/null 2>&1 \
     && pass a11y-foot-options || fail a11y-foot-options "$(foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light 2>&1 | head -2)"
 foot -c /etc/xdg/foot/foot.ini --app-id osyr-a11y-test sh -c 'echo "a11y visible check 4521"; sleep 120' >/dev/null 2>&1 &
 sleep 4
@@ -577,9 +577,14 @@ pkill -f 'app-id osyr-a11y-test'; rm -f ~/.config/osyr/a11y.json; swaymsg worksp
 # --- [look] The look (osyr ui theme / accent, 10 Dec; docs/LOOK-PLAN.md): Inter, foot's options, the bar ------------
 export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 [ "$(fc-match Inter family)" = "Inter Variable" ] && pass look-inter-font || fail look-inter-font "$(fc-match Inter)"
+# The terminals' font (JetBrains Mono, package/jetbrains-mono-font), then DejaVu Sans Mono for what it lacks (☐ U+2610),
+# then the colour emoji
+fb=$(fc-match -s "JetBrains Mono" family | awk '!s[$0]++' | head -3 | tr '\n' '|')
+[ "$fb" = "JetBrains Mono|DejaVu Sans Mono|Noto Color Emoji|" ] && pass look-mono-font || fail look-mono-font "$fb"
+fc-list ':charset=2610' family | grep -q 'DejaVu Sans Mono' && pass look-mono-fallback-glyphs || fail look-mono-fallback-glyphs "$(fc-list ':charset=2610' family | head -3)"
 # foot takes every option of every look (osyr-term would leave them out, and the look with them)
 bad=""
-for t in light classic; do for a in blue orange; do
+for t in light classic dark; do for a in blue orange; do
     python3 -I -c "import subprocess, sys; sys.path.insert(0, '/usr/lib/osyr'); from osyr import theme
 sys.exit(subprocess.run(['foot', '-C', '-c', '/etc/xdg/foot/foot.ini', *theme.foot_overrides({'theme': '$t', 'accent': '$a'})],
 capture_output=True).returncode)" || bad="$bad $t/$a"

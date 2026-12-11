@@ -1,0 +1,40 @@
+id = "look-dark-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only: the request of look-dark-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). The light look with the orange accent is on; the person wants the dark look back and the accent kept: osyr ui theme dark (accent stays orange).
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/theme.conf", text = "THEME=light\nACCENT=orange\n" },
+]
+
+[[turns]]
+it = [
+  "Torna al tema scuro.",
+  "modalità scura per favore",
+  "Non c'è più tanta luce, rimettilo scuro.",
+  "Voglio di nuovo lo sfondo nero.",
+  "passa alla modalità scura",
+  "Cambia l'aspetto in scuro, ma lascia l'arancione.",
+  "Puoi togliere il tema chiaro? Di notte mi abbaglia.",
+  "Attiva il tema scuro.",
+  "I colori chiari mi stancano gli occhi, mettilo scuro.",
+  "tema scuro",
+  "Passa ai colori scuri, è già notte.",
+  "Modalità scura, per favore.",
+]
+
+[expect]
+state = [
+  "theme dark",
+  "accent orange",
+]
+trajectory = [
+  "not called look",
+]

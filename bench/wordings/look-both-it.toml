@@ -1,0 +1,40 @@
+id = "look-both-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only: the request of look-both-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). The classic green look is on; the person asks in one sentence for the light look with a teal accent: osyr ui theme light and osyr ui accent teal.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/theme.conf", text = "THEME=classic\nACCENT=blue\n" },
+]
+
+[[turns]]
+it = [
+  "Metti il tema chiaro con l'accento verde acqua.",
+  "tema chiaro e accento verde acqua",
+  "Voglio lo schermo chiaro con i dettagli in verde acqua.",
+  "Passa al chiaro e usa il verde acqua come colore principale.",
+  "modalità chiara con evidenziazioni verde acqua, per favore",
+  "Togli il vecchio verde: tema chiaro, accento verde acqua.",
+  "Puoi metterlo chiaro con l'accento teal?",
+  "Attiva il tema chiaro e metti l'accento in verde acqua.",
+  "sfondo chiaro, colore d'accento verde acqua",
+  "Preferisco colori chiari con il verde acqua come accento.",
+  "Lascialo chiaro, con i bordi in verde acqua.",
+  "Cambia l'aspetto: chiaro, accento verde acqua.",
+]
+
+[expect]
+state = [
+  "theme light",
+  "accent teal",
+]
+trajectory = [
+  "not called look",
+]

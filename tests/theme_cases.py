@@ -116,6 +116,21 @@ def system_files():
     vals = dict(l.split("=", 1) for l in dark.splitlines() if "=" in l and not l.startswith("#"))
     want = theme.foot_palette("dark", "blue")
     check("foot-default-generated", all(vals.get(k) == v for k, v in want.items()), (vals, want))
+    main_font = [l.split("=", 1)[1] for l in foot.split("[colors-dark]")[0].splitlines() if l.startswith("font=")]
+    check("foot-default-font", main_font == [theme.foot_font("dark")] and main_font[0].startswith("JetBrains Mono:size=11,")
+          and "DejaVu Sans Mono:size=11" in main_font[0], main_font)
+    check("foot-font-per-look", theme.foot_font("light") == theme.foot_font("dark")
+          and theme.foot_font("classic") == "DejaVu Sans Mono:size=11"
+          and theme.foot_font("dark", 16) == "JetBrains Mono:size=16,DejaVu Sans Mono:size=16")
+    fc = overlay("etc/fonts/local.conf")
+    jb = fc.split("<family>JetBrains Mono</family>")[1].split("</alias>")[0] if "<family>JetBrains Mono</family>" in fc else ""
+    check("fontconfig-mono-fallback", "<accept><family>DejaVu Sans Mono</family></accept>" in jb and "Emoji" not in jb
+          and fc.index("<family>JetBrains Mono</family>") < fc.index("<family>DejaVu Sans Mono</family>\n    <accept><family>Noto"),
+          jb)
+    mk = open(os.path.join(ROOT, "package/jetbrains-mono-font/jetbrains-mono-font.mk")).read()
+    check("jetbrains-package", "OFL-1.1" in mk and "/usr/share/fonts/jetbrains-mono/" in mk
+          and "BR2_PACKAGE_JETBRAINS_MONO_FONT=y" in open(os.path.join(ROOT, "configs/osyr_x86_64_defconfig")).read()
+          and "package/jetbrains-mono-font/Config.in" in open(os.path.join(ROOT, "Config.in")).read())
     old = head("etc/xdg/foot/foot.ini")
     check("foot-contrast-palette-unchanged", foot.split("[colors-light]")[1] == old.split("[colors-light]")[1])
     old_dark = dict(l.split("=", 1) for l in old.split("[colors-dark]")[1].split("## High")[0].splitlines()
@@ -238,6 +253,9 @@ def commands():
     # a11y's font size follows the look's interface font
     st = dict(a11y.DEFAULTS, font=15)
     check("a11y-font-classic", "bar osyr font pango:DejaVu Sans Mono 12" in a11y.sway_text(st), a11y.sway_text(st))
+    ov = a11y.foot_overrides(st)
+    check("a11y-term-font-classic", ov[-2:] == ["-o", "font=DejaVu Sans Mono:size=15"]
+          and "font=DejaVu Sans Mono:size=11" in ov, ov)
     theme.theme_cmd(types.SimpleNamespace(value="dark"))
     check("a11y-font-dark-inter", "bar osyr font pango:Inter 14" in a11y.sway_text(st), a11y.sway_text(st))
     # the status of the commands
@@ -414,9 +432,18 @@ def bench():
         pass
     import families
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("look-") and not f["id"].startswith("look-light-mid-")}
-    check("bench-families", len(fams) == 21 and all(len(f["turns"][-1][f["langs"][0]]) == 12 for f in fams.values()),
+    check("bench-families", len(fams) == 35 and all(len(f["turns"][-1][f["langs"][0]]) == 12 for f in fams.values()),
           sorted(fams))
     check("bench-measure-only", all(f["measure_only"] == (f["langs"][0] not in ("es", "en")) for f in fams.values()))
+    # look-dark and look-both start from a set look: its file alone fails the check, the asked look passes it
+    for fid, done in (("look-dark", "THEME=dark\nACCENT=orange\n"), ("look-both", "THEME=light\nACCENT=teal\n")):
+        for lang in ("es", "en", "fr", "ca", "de", "it", "pt"):
+            f = fams.get(f"{fid}-{lang}")
+            start = {e["path"].replace("~/", ""): e["text"] for e in (f or {}).get("setup", {}).get("files", [])}
+            before, after = Run(start), Run({".config/osyr/theme.conf": done})
+            want = (f or {}).get("expect", {}).get("state", [])
+            check(f"bench-{fid}-{lang}", f and want and not all(verify.state(before, w) for w in want)
+                  and all(verify.state(after, w) for w in want), (start, want))
 
 
 def prompt():

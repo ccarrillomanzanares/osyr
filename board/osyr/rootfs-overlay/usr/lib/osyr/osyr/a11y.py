@@ -31,7 +31,7 @@ ZOOM_MIN, ZOOM_MAX = 1.0, 3.0
 FONT_MIN, FONT_MAX, FONT_STEP = 8, 32, 2
 BAR_FONT = 9                    # the bar's and titles' size in the theme, for the default terminal font
 FOOT_INI = "/etc/xdg/foot/foot.ini"
-FOOT_FONT = "DejaVu Sans Mono"
+FOOT_FONT = "DejaVu Sans Mono"  # only if the look cannot be read (theme.foot_font gives the look's)
 KEY = "XF86Launch9"             # foot.ini: pipe-visible=[/usr/lib/osyr/osyr-a11y-take] XF86Launch9
 READ_MAX = 8000                 # characters said at most (about seven minutes)
 TAKE_MAX = 65536
@@ -291,7 +291,12 @@ def foot_overrides(st=None):
     if st["contrast"]:
         out += ["-o", "initial-color-theme=light"]
     if st["font"] != DEFAULTS["font"]:
-        out += ["-o", f"font={FOOT_FONT}:size={int(st['font'])}"]
+        try:
+            from . import theme
+            spec = theme.foot_font(theme.load()["theme"], int(st["font"]))
+        except Exception:  # noqa: BLE001
+            spec = f"{FOOT_FONT}:size={int(st['font'])}"
+        out += ["-o", f"font={spec}"]
     return out
 
 

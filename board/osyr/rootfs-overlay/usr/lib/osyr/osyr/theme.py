@@ -34,7 +34,9 @@ BASES = ("dark", "light", "classic")       # what theme.conf may hold; contrast 
 DEFAULT = {"theme": "dark", "accent": "blue"}
 
 UI_FONT = "Inter"                          # the package inter-font (package/inter-font)
-MONO_FONT = "DejaVu Sans Mono"             # already in the image (the terminals, and classic everywhere)
+MONO_FONT = "DejaVu Sans Mono"             # already in the image (classic everywhere; the terminals' fallback)
+TERM_FONT = "JetBrains Mono"               # the terminals in dark, light and high contrast (package/jetbrains-mono-font)
+TERM_SIZE = 11                             # foot.ini's size (osyr a11y font changes it)
 BAR_SIZE = {"dark": 10, "light": 10, "classic": 9}
 
 # The palettes of docs/LOOK-PLAN.md (the sketch approved on 10 Dec 2026). ground: behind the windows; bar: the bar
@@ -196,6 +198,14 @@ def bar_height(base, size):
 
 def ui_font(base):
     return MONO_FONT if base == "classic" else UI_FONT
+
+
+def foot_font(base, size=TERM_SIZE):
+    """foot's font= for a look: JetBrains Mono with DejaVu Sans Mono after it for what it lacks; classic DejaVu Sans
+    Mono alone, as in v0.51. foot.ini holds the dark look's."""
+    if base == "classic":
+        return f"{MONO_FONT}:size={size}"
+    return f"{TERM_FONT}:size={size},{MONO_FONT}:size={size}"
 
 
 # --- sway --------------------------------------------------------------------------------------------
@@ -367,6 +377,8 @@ def foot_overrides(st=None):
     base = foot_palette(DEFAULT["theme"], DEFAULT["accent"])
     want = foot_palette(st["theme"], st["accent"])
     out = []
+    if foot_font(st["theme"]) != foot_font(DEFAULT["theme"]):
+        out += ["-o", f"font={foot_font(st['theme'])}"]
     if FOOT_PAD[st["theme"]] != FOOT_PAD[DEFAULT["theme"]]:
         out += ["-o", f"pad={FOOT_PAD[st['theme']]}"]
     for k, v in want.items():

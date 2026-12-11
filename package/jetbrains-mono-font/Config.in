@@ -1,0 +1,11 @@
+config BR2_PACKAGE_JETBRAINS_MONO_FONT
+	bool "jetbrains-mono-font"
+	depends on BR2_PACKAGE_FONTCONFIG
+	help
+	  JetBrains Mono: a monospaced typeface for code and terminals
+	  (OFL), as one variable font (every weight, 300 KB). OSYR's
+	  terminals use it in the dark, light and high-contrast looks;
+	  the classic look keeps DejaVu Sans Mono, which also supplies
+	  the characters JetBrains Mono lacks.
+
+	  https://www.jetbrains.com/lp/mono/

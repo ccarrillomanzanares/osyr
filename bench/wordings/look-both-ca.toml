@@ -1,0 +1,40 @@
+id = "look-both-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only: the request of look-both-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). The classic green look is on; the person asks in one sentence for the light look with a teal accent: osyr ui theme light and osyr ui accent teal.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/theme.conf", text = "THEME=classic\nACCENT=blue\n" },
+]
+
+[[turns]]
+ca = [
+  "Posa el tema clar amb el color d'accent verd blavós.",
+  "tema clar i accent verd blavós",
+  "Vull la pantalla clara i els detalls en verd blavós.",
+  "Canvia a clar i fes servir el verd blavós com a color principal.",
+  "mode clar amb ressaltats verd blavós, si us plau",
+  "Treu el verd antic: tema clar i accent verd blavós.",
+  "Ho pots posar en clar amb l'accent teal?",
+  "Activa el tema clar i posa l'accent en verd blavós.",
+  "fons clar, color d'accent teal",
+  "Prefereixo colors clars amb el verd blavós d'accent.",
+  "Deixa-ho clar i amb les vores en verd blavós.",
+  "Canvia l'aspecte: clar, accent verd blavós.",
+]
+
+[expect]
+state = [
+  "theme light",
+  "accent teal",
+]
+trajectory = [
+  "not called look",
+]

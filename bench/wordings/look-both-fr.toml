@@ -1,0 +1,40 @@
+id = "look-both-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only: the request of look-both-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). The classic green look is on; the person asks in one sentence for the light look with a teal accent: osyr ui theme light and osyr ui accent teal.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/theme.conf", text = "THEME=classic\nACCENT=blue\n" },
+]
+
+[[turns]]
+fr = [
+  "Mets le thème clair avec l'accent bleu sarcelle.",
+  "thème clair et accent sarcelle",
+  "Je veux un écran clair avec les détails en bleu sarcelle.",
+  "Passe en clair et utilise le sarcelle comme couleur principale.",
+  "mode clair avec des surlignages sarcelle, stp",
+  "Enlève le vieux vert : thème clair, accent sarcelle.",
+  "Tu peux le mettre en clair avec un accent teal ?",
+  "Active le thème clair et mets l'accent en sarcelle.",
+  "fond clair, couleur d'accent sarcelle",
+  "Je préfère des couleurs claires avec le sarcelle en accent.",
+  "Mets-le en clair, avec les bordures en sarcelle.",
+  "Change l'apparence : clair, accent sarcelle.",
+]
+
+[expect]
+state = [
+  "theme light",
+  "accent teal",
+]
+trajectory = [
+  "not called look",
+]

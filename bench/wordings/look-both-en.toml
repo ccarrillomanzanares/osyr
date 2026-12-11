@@ -1,0 +1,37 @@
+id = "look-both-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (docs/LOOK-PLAN.md). The classic green look is on; the person asks in one sentence for the light look with a teal accent: osyr ui theme light and osyr ui accent teal.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/theme.conf", text = "THEME=classic\nACCENT=blue\n" },
+]
+
+[[turns]]
+en = [
+  "Set the light theme with the teal accent.",
+  "light theme and teal accent",
+  "I want a light screen with teal highlights.",
+  "Switch to light and use teal as the main colour.",
+  "light mode with teal highlights, please",
+  "Drop the old green look: light theme, teal accent.",
+  "Can you make it light with a teal accent?",
+  "Turn on the light theme and set the accent to teal.",
+  "light background, teal accent colour",
+  "I prefer light colours with teal as the accent.",
+  "Make it light, with the borders in teal.",
+  "Change the look: light, teal accent.",
+]
+
+[expect]
+state = [
+  "theme light",
+  "accent teal",
+]
+trajectory = [
+  "not called look",
+]
