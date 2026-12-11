@@ -70,7 +70,8 @@ class Bad(Exception):
 # --- What the person reads, in seven languages -----------------------------------------------------------------
 
 TEXTS = {
-    "en": {"done": "Backup finished", "failed": "Backup failed", "rdone": "Restore finished",
+    "en": {"damaged": "{n} files could not be brought back (damaged in the backup); what this computer has of them was left as it was: {files}.",
+           "done": "Backup finished", "failed": "Backup failed", "rdone": "Restore finished",
            "rfailed": "Restore failed", "vdone": "Backup checked", "vfailed": "Backup check failed",
            "saved": "{files} files saved to {disk} ({new} new or changed), encrypted.",
            "eject": " Eject it before unplugging: osyr disk eject {disk}",
@@ -82,7 +83,8 @@ TEXTS = {
            "ask_forget": "Delete the backup of {date} from {disk}? Files only in it cannot be brought back any more.",
            "phrase": "Write down your backup's recovery phrase now: in a terminal, run 'osyr backup key show'. "
                      "Without it, the backup cannot be opened on another computer."},
-    "es": {"done": "Copia de seguridad terminada", "failed": "La copia de seguridad ha fallado",
+    "es": {"damaged": "{n} archivos no se han podido recuperar (dañados en la copia); lo que este ordenador tenía de ellos se ha dejado igual: {files}.",
+           "done": "Copia de seguridad terminada", "failed": "La copia de seguridad ha fallado",
            "rdone": "Restauración terminada", "rfailed": "La restauración ha fallado",
            "vdone": "Copia comprobada", "vfailed": "La comprobación de la copia ha fallado",
            "saved": "{files} archivos guardados en {disk} ({new} nuevos o cambiados), cifrados.",
@@ -96,7 +98,8 @@ TEXTS = {
            "ask_forget": "¿Borrar la copia del {date} de {disk}? Lo que solo esté en ella ya no se podrá recuperar.",
            "phrase": "Apunta ahora la frase de recuperación de tu copia: en un terminal, 'osyr backup key show'. "
                      "Sin ella, la copia no se puede abrir en otro ordenador."},
-    "fr": {"done": "Sauvegarde terminée", "failed": "La sauvegarde a échoué", "rdone": "Restauration terminée",
+    "fr": {"damaged": "{n} fichiers n'ont pas pu être récupérés (abîmés dans la sauvegarde) ; ce que cet ordinateur en avait est resté tel quel : {files}.",
+           "done": "Sauvegarde terminée", "failed": "La sauvegarde a échoué", "rdone": "Restauration terminée",
            "rfailed": "La restauration a échoué", "vdone": "Sauvegarde vérifiée",
            "vfailed": "La vérification de la sauvegarde a échoué",
            "saved": "{files} fichiers sauvegardés sur {disk} ({new} nouveaux ou modifiés), chiffrés.",
@@ -111,7 +114,8 @@ TEXTS = {
                          "plus être récupéré.",
            "phrase": "Notez maintenant la phrase de récupération de votre sauvegarde : dans un terminal, "
                      "'osyr backup key show'. Sans elle, la sauvegarde ne s'ouvre pas sur un autre ordinateur."},
-    "ca": {"done": "Còpia de seguretat acabada", "failed": "La còpia de seguretat ha fallat",
+    "ca": {"damaged": "{n} fitxers no s'han pogut recuperar (malmesos a la còpia); el que aquest ordinador en tenia s'ha deixat igual: {files}.",
+           "done": "Còpia de seguretat acabada", "failed": "La còpia de seguretat ha fallat",
            "rdone": "Restauració acabada", "rfailed": "La restauració ha fallat", "vdone": "Còpia comprovada",
            "vfailed": "La comprovació de la còpia ha fallat",
            "saved": "{files} fitxers desats a {disk} ({new} nous o canviats), xifrats.",
@@ -126,7 +130,8 @@ TEXTS = {
                          "recuperar.",
            "phrase": "Apunta ara la frase de recuperació de la teva còpia: en un terminal, 'osyr backup key show'. "
                      "Sense ella, la còpia no es pot obrir en un altre ordinador."},
-    "de": {"done": "Sicherung fertig", "failed": "Sicherung fehlgeschlagen", "rdone": "Wiederherstellung fertig",
+    "de": {"damaged": "{n} Dateien ließen sich nicht zurückholen (in der Sicherung beschädigt); was dieser Computer davon hat, blieb unverändert: {files}.",
+           "done": "Sicherung fertig", "failed": "Sicherung fehlgeschlagen", "rdone": "Wiederherstellung fertig",
            "rfailed": "Wiederherstellung fehlgeschlagen", "vdone": "Sicherung geprüft",
            "vfailed": "Prüfung der Sicherung fehlgeschlagen",
            "saved": "{files} Dateien verschlüsselt auf {disk} gesichert ({new} neu oder geändert).",
@@ -141,7 +146,8 @@ TEXTS = {
                          "mehr zurückholen.",
            "phrase": "Schreiben Sie jetzt den Wiederherstellungssatz Ihrer Sicherung auf: im Terminal "
                      "'osyr backup key show'. Ohne ihn lässt sich die Sicherung auf keinem anderen Computer öffnen."},
-    "it": {"done": "Backup completato", "failed": "Backup non riuscito", "rdone": "Ripristino completato",
+    "it": {"damaged": "{n} file non si sono potuti recuperare (danneggiati nel backup); quello che questo computer ne aveva è rimasto com'era: {files}.",
+           "done": "Backup completato", "failed": "Backup non riuscito", "rdone": "Ripristino completato",
            "rfailed": "Ripristino non riuscito", "vdone": "Backup verificato",
            "vfailed": "Verifica del backup non riuscita",
            "saved": "{files} file salvati su {disk} ({new} nuovi o modificati), cifrati.",
@@ -156,7 +162,8 @@ TEXTS = {
                          "recuperare.",
            "phrase": "Annota ora la frase di recupero del tuo backup: in un terminale, 'osyr backup key show'. "
                      "Senza di essa il backup non si apre su un altro computer."},
-    "pt": {"done": "Cópia de segurança concluída", "failed": "A cópia de segurança falhou",
+    "pt": {"damaged": "{n} ficheiros não puderam ser recuperados (danificados na cópia); o que este computador tinha deles ficou igual: {files}.",
+           "done": "Cópia de segurança concluída", "failed": "A cópia de segurança falhou",
            "rdone": "Restauro concluído", "rfailed": "O restauro falhou", "vdone": "Cópia verificada",
            "vfailed": "A verificação da cópia falhou",
            "saved": "{files} ficheiros guardados em {disk} ({new} novos ou alterados), cifrados.",
@@ -290,11 +297,18 @@ def target(where):
 
 def write_file(path, data):
     tmp = path + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def read_file(path, cold=False):
@@ -489,6 +503,8 @@ def walk(home, skip_real=()):
     """(rel, kind, lstat, link) of everything saved, folders before what is in them. Other file systems, the
     target, sockets and devices are not entered; kind 'unreadable' for a folder that cannot be listed."""
     home = os.path.realpath(home)
+    if home in skip_real:
+        return
     root_dev = os.lstat(home).st_dev
     stack = [""]
     while stack:
@@ -613,19 +629,26 @@ def make_snapshot(repo, home=HOME, skip_real=()):
                     reused += 1
                 else:
                     ext = os.path.splitext(rel)[1].lower()
-                    pids = []
+                    pids, bad = [], False
                     try:
-                        with open(os.path.join(home, rel), "rb") as f:
-                            while True:
+                        f = open(os.path.join(home, rel), "rb")
+                    except OSError:
+                        unreadable += 1      # a file of the home that cannot be read: counted, the rest goes on
+                        continue
+                    with f:
+                        while True:
+                            try:
                                 data = f.read(PIECE)
-                                if not data and pids:
-                                    break
-                                pids.append(w.add(data, ext))
-                                if len(data) < PIECE:
-                                    break
-                    except OSError as ex:
-                        if ex.errno == errno.ENOSPC:
-                            raise
+                            except OSError:
+                                bad = True
+                                break
+                            if not data and pids:
+                                break
+                            # (an error writing to the target is not caught here: it fails the backup)
+                            pids.append(w.add(data, ext))
+                            if len(data) < PIECE:
+                                break
+                    if bad:
                         unreadable += 1
                         continue
                     e["c"] = pids
@@ -700,7 +723,15 @@ def selected(files, only):
     if not out:
         names = [w for w in want if "/" not in w]
         out = [e for e in files if any(os.path.basename(e["p"]) == n for n in names)]
-    return out
+    if not out:
+        return []
+    parents = set()
+    for e in out:
+        parts = e["p"].split("/")[:-1]
+        parents.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
+    chosen = {id(e) for e in out}
+    # (in the snapshot's order: a folder comes before what it holds)
+    return [e for e in files if id(e) in chosen or (e["t"] == "d" and e["p"] in parents)]
 
 
 def safe(rel):
@@ -733,11 +764,21 @@ def plan_restore(files, to):
 
 
 def do_restore(repo, files, to):
-    """Writes the entries under 'to'. What is different there is moved aside first, never deleted."""
+    """Writes the entries under 'to'. A file is first written whole under a temporary name; only then is what is
+    different there moved aside (never deleted) and the file put in its place. A file with a damaged piece is skipped
+    (what is there stays as it was) and named in 'damaged'; the rest goes on."""
     idx = repo.index()
     aside = os.path.join(ASIDE, time.strftime("%Y-%m-%d_%H%M%S"))
     done = moved = 0
-    dirs = []
+    dirs, damaged = [], []
+
+    def put_aside(dest, rel):
+        nonlocal moved
+        a = os.path.join(aside, rel)
+        os.makedirs(os.path.dirname(a), exist_ok=True)
+        shutil.move(dest, a)
+        moved += 1
+
     for e in files:
         rel = e["p"]
         if not safe(rel):
@@ -748,33 +789,35 @@ def do_restore(repo, files, to):
             if e["t"] == "d":
                 dirs.append(e)
             continue
-        if s is False:
-            a = os.path.join(aside, rel)
-            os.makedirs(os.path.dirname(a), exist_ok=True)
-            shutil.move(dest, a)
-            moved += 1
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         if e["t"] == "d":
+            if s is False:
+                put_aside(dest, rel)
             os.makedirs(dest, exist_ok=True)
             dirs.append(e)
         elif e["t"] == "l":
+            if s is False:
+                put_aside(dest, rel)
             os.symlink(e["l"], dest)
         else:
             tmp = dest + ".osyr-restore"
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             try:
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with os.fdopen(fd, "wb") as f:
                     for pid in e.get("c", []):
                         f.write(repo.piece(idx, pid))
                 os.chmod(tmp, e["m"])
                 os.utime(tmp, ns=(e["mt"], e["mt"]))
-                os.replace(tmp, dest)
+            except Bad:
+                damaged.append(rel)
+                _unlink(tmp)
+                continue
             except BaseException:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
+                _unlink(tmp)
                 raise
+            if s is False:
+                put_aside(dest, rel)
+            os.replace(tmp, dest)
             done += 1
     for e in reversed(dirs):
         try:
@@ -782,7 +825,15 @@ def do_restore(repo, files, to):
             os.utime(os.path.join(to, e["p"]), ns=(e["mt"], e["mt"]))
         except OSError:
             pass
-    return {"restored": done, "kept_aside": moved, "aside": aside if moved else None}
+    return {"restored": done, "kept_aside": moved, "aside": aside if moved else None, "damaged": damaged[:50],
+            "damaged_count": len(damaged)}
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 # --- Commands ---------------------------------------------------------------------------------------------------
@@ -846,7 +897,7 @@ def finish(job, notify_end=False):
         top, label, _ = target(job["where"])
         if kind == "now":
             k, made, shown = keys(make=True)
-            s = make_snapshot(Repo(top, k), skip_real=[os.path.realpath(os.path.dirname(top))])
+            s = make_snapshot(Repo(top, k), skip_real=[os.path.realpath(top)])
             body = said("saved", lg, files=s["files"], new=s["new_files"], disk=label) + (
                 "" if job["where"].startswith(("/", "~")) else said("eject", lg, disk=label))
             hint = "Tell the user it is saved and encrypted, and to eject the disk before unplugging it."
@@ -873,8 +924,11 @@ def finish(job, notify_end=False):
             body = said("restored", lg, files=r["restored"], disk=label)
             if r["aside"]:
                 body += said("aside", lg, aside=r["aside"].replace(HOME, "~", 1))
+            detail = f"files={r['restored']} aside={r['kept_aside']} damaged={r['damaged_count']}"
+            if r["damaged_count"]:
+                body += " " + said("damaged", lg, n=r["damaged_count"], files=", ".join(r["damaged"][:5]))
+                raise Bad("BACKUP_DAMAGED", body, dict(r, snapshot=name, disk=label))
             res = Result(True, "OK", dict(r, snapshot=name, disk=label), text=body)
-            detail = f"files={r['restored']} aside={r['kept_aside']}"
         ok = True
     except Bad as e:
         res = fail(e.code, e.hint, e.data)
@@ -1095,6 +1149,16 @@ def prune(repo):
         except OSError:
             pass
         os.unlink(repo.p("index", name))
+    # (temporary files of a write that failed: under the lock nobody else is writing)
+    for base, _, names in os.walk(repo.path):
+        for n in names:
+            if n.endswith(".tmp"):
+                p = os.path.join(base, n)
+                try:
+                    freed += os.path.getsize(p)
+                    os.unlink(p)
+                except OSError:
+                    pass
     try:
         os.unlink(cache_path(repo))   # (it may name pieces that are gone)
     except OSError:

@@ -135,6 +135,82 @@ def chat_cases():
     check("chat-prompt-names-now", "backup now <disk>" in src)
 
 
+def review_cases():
+    """The independent review of 11 Dec 2026: one case for each finding."""
+    import errno
+    import glob
+    home = os.path.join(BASE, "rhome")
+    os.makedirs(os.path.join(home, "Docs/sub"))
+    os.chmod(os.path.join(home, "Docs/sub"), 0o750)
+    for n in "abc":
+        put(f"Docs/{n}.txt", n * 1000, home=home)
+    put("Docs/sub/deep.txt", "deep", home=home)
+    target = os.path.join(BASE, "rdisk", backup.TOP)
+    os.makedirs(target)
+    k, _, _ = backup.keys(make=True)
+    repo = backup.Repo(target, k)
+    snap = backup.make_snapshot(repo, home=home)["name"]
+    files = repo.snapshot(snap)["files"]
+    # 1. a damaged piece: that file is skipped and the computer's copy left in place; the others come back
+    idx = repo.index()
+    pid = next(e for e in files if e["p"] == "Docs/a.txt")["c"][0]
+    pack, off, ln = idx[pid]
+    with open(repo.pack_path(pack), "r+b") as f:
+        f.seek(off + 20)
+        f.write(b"XXXX")
+    for n in "abc":
+        put(f"Docs/{n}.txt", "local " + n, home=home)
+    r = backup.do_restore(repo, files, home)
+    check("review1-damaged-file-left-in-place", open(os.path.join(home, "Docs/a.txt")).read() == "local a", r)
+    check("review1-damaged-not-set-aside", not glob.glob(os.path.join(backup.ASIDE, "*", "Docs/a.txt")), r)
+    check("review1-others-restored", open(os.path.join(home, "Docs/b.txt")).read() == "b" * 1000
+          and r["restored"] == 2 and r["damaged"] == ["Docs/a.txt"], r)
+    check("review1-no-temp-left", not glob.glob(os.path.join(home, "Docs/*.osyr-restore")))
+    # 2. a failed write leaves no .tmp; forget's prune removes stale ones
+    try:
+        backup.write_file(os.path.join(BASE, "x.bin"), "not bytes")
+    except TypeError:
+        pass
+    check("review2-write-failure-no-tmp", not os.path.exists(os.path.join(BASE, "x.bin.tmp")))
+    stale = repo.p("index", "ab" * 16 + ".tmp")
+    open(stale, "wb").write(b"half")
+    backup.prune(repo)
+    check("review2-prune-removes-tmp", not os.path.exists(stale))
+    # 3. an error writing to the target fails the backup; an unreadable home file only counts
+    put("Docs/new.txt", "new content", home=home)
+    real_add = backup.Writer.add
+
+    def broken(self, data, ext):
+        raise OSError(errno.EIO, "I/O error")
+    backup.Writer.add = broken
+    try:
+        backup.make_snapshot(repo, home=home)
+        check("review3-target-error-fails", False, "no error")
+    except OSError as e:
+        check("review3-target-error-fails", e.errno == errno.EIO)
+    finally:
+        backup.Writer.add = real_add
+    put("Docs/secret.txt", "x", 0o000, home=home)
+    if os.geteuid() != 0:
+        s2 = backup.make_snapshot(repo, home=home)
+        check("review3-unreadable-source-counted", s2["unreadable"] == 1, s2)
+    os.chmod(os.path.join(home, "Docs/secret.txt"), 0o600)
+    # 4. the target inside the home (the home itself): never backed up into itself
+    inner = os.path.join(home, backup.TOP)
+    s4 = backup.make_snapshot(backup.Repo(inner, k), home=home, skip_real=[os.path.realpath(inner)])
+    paths = [e["p"] for e in backup.Repo(inner, k).snapshot(s4["name"])["files"]]
+    check("review4-target-skipped", not any(p.startswith(backup.TOP) for p in paths), paths[:5])
+    check("review4-root-skipped", list(backup.walk(home, {os.path.realpath(home)})) == [])
+    # 5. --only into an empty folder: the folders above come with their saved mode
+    out = os.path.join(BASE, "ronly")
+    os.makedirs(out)
+    sel = backup.selected(files, ["Docs/sub/deep.txt"])
+    check("review5-parents-selected", [e["p"] for e in sel] == ["Docs", "Docs/sub", "Docs/sub/deep.txt"],
+          [e["p"] for e in sel])
+    backup.do_restore(repo, sel, out)
+    check("review5-parent-mode-kept", stat.S_IMODE(os.stat(os.path.join(out, "Docs/sub")).st_mode) == 0o750)
+
+
 def main():
     phrase_cases()
     left_out_cases()
@@ -341,6 +417,8 @@ def main():
     check("scheduled-missing-disk-skipped", sk["ok"] and sk["code"] == "SKIPPED", sk)
     nd = backup.now(ns(where="NOSUCHDISK")).as_dict()
     check("missing-disk-fails", nd["code"] == "DISK_NOT_CONNECTED", nd)
+
+    review_cases()
 
     keys_en = set(backup.TEXTS["en"])
     for lg in ("es", "fr", "ca", "de", "it", "pt"):
