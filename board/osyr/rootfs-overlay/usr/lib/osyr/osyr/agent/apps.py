@@ -12,6 +12,9 @@ import unicodedata
 
 from .. import appcall, falkencli
 
+# A web address as people write it: with its scheme, or starting with www. (bench.site, 127.0.0.1:8080/x too)
+WEB_ADDRESS = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"']+")
+
 # Each capability is a tool of its own ('notes_show'): a small model chooses a tool by its name far
 # better than a command inside the long description of the osyr tool (measured with the 4B on
 # 4 Dec 2026: asked to show a note, it read it out; asked for a fact kept in a note, it looked at
@@ -253,7 +256,14 @@ class Applications:
         without the s (so "news" is not named by "a new note"); a word with a space is a phrase, and the phrases
         in its 'traps' (compiled patterns) are taken out of the text first ("la carte bancaire"). Its 'parts'
         also name an application as the end of a longer word (German compounds: "Leuchtturmfoto"), but for the
-        words in its 'part_traps' ("Alufolie")."""
+        words in its 'part_traps' ("Alufolie").
+        A web address names the browser, and its own words name nothing: "what does http://site/weather say" is
+        a page to read, not Weather's (11 Dec 2026: the 4B, given Weather's tools for the address's path, called
+        weather_now with the address as the place and never opened the page)."""
+        found = set()
+        text, n = WEB_ADDRESS.subn(" ", str(text))
+        if n and "browser" in self.groups:
+            found.add("browser")
         text = "".join(c for c in unicodedata.normalize("NFD", str(text).lower()) if unicodedata.category(c) != "Mn")
         for trap in getattr(names, "traps", ()):
             text = trap.sub(" ", text)
@@ -268,7 +278,7 @@ class Applications:
             # (a German compound ends with the word: "Leuchtturmfoto"; at least three letters before it)
             return bool(words & given) or any(f" {w} " in spaced for w in given if " " in w) or any(
                 len(w) >= len(p) + 3 and w.endswith(p) for p in parts.get(app, ()) for w in long_words)
-        return {app for app in self.groups if named(app)}
+        return found | {app for app in self.groups if named(app)}
 
     def opened_by(self, hint):
         """Under "named" and "choose": the applications an answer's hint sends the model to ("look in the

@@ -587,7 +587,11 @@ def fixed_cases(check, agent):
                  "paga con la carte bancaire": set(), "ponte en contacto con el banco": set(),
                  "Ich habe Karten für das Konzert gekauft": set(), "Kann ich mit Karte zahlen?": set(),
                  "Wir haben gestern Karten gespielt": set(), "trae el documento de identidad": set(),
-                 "la nota del examen": set(), "¿qué nota media tengo?": set(), "no tengo tiempo para un new plan": set()}
+                 "la nota del examen": set(), "¿qué nota media tengo?": set(), "no tengo tiempo para un new plan": set(),
+                 # a web address names the browser, and the words inside it name nothing (11 Dec 2026)
+                 "what does http://127.0.0.1:41871/weather say about today?": {"browser"},
+                 "¿Qué tiempo hace según www.tiempo.es/madrid?": {"browser", "weather"},
+                 "guarda https://recipes.example/notes en mis notas": {"browser", "notes"}}
         got = {t: every.apps_named(t, agent.core.APP_WORDS) for t in cases}
         check("fixed-named-every-language", got == cases, {t: g for t, g in got.items() if g != cases[t]})
         check("fixed-listing-carries-the-note", note == fixed.app_notes.get("mail") and str(note).startswith("About mail:")
