@@ -3,6 +3,7 @@
 
 ## v0.55.0 — unreleased
 ### changes
+- Private group calls, up to 8 people: `osyr call group` rings your contacts, or you share a link and let people in one by one (the host says yes or no, can remove someone or lock the call). Up to 4 people talk directly to each other; with 5 to 8 the audio goes through a small forwarder (`osyr-sfu`) that only passes sealed packets along and cannot hear anything. Everyone sees the same group check code. The call page in the browser handles group calls too.
 - Asked to run a script at set times, the assistant is pointed to `osyr schedule add` first. The plain cron form that adds one line to your table (`crontab -l | { cat; echo '...'; } | crontab -`) is now read for what it is, and asks one question that shows the line, instead of "cannot be analysed".
 - The update log line of a code update says `kind` (`code`) and how many files it touched; an image update's line (`files` or `image`, `copied`, `fetched`, `bytes`) is there since v0.53.0.
 ### fixes
