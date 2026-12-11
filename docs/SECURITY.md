@@ -696,6 +696,23 @@ account. What protects what:
   comes from their own mail, what will happen, that nobody will ever ask for data, passwords or payments, how long
   the link is valid, and to ignore it if the call was not expected; the link stands alone on its line and starts
   with `https://call.ccmai.org/`.
+- **Video and screen sharing** (11 Dec 2026, [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)). Every video frame is sealed
+  like a voice frame (AES-256-GCM in the same inner layer, post-quantum keys), with its own key and counter per track
+  (camera, screen) derived from the call's keys, so a nonce never repeats between voice and video, between tracks or
+  across a reconnection; the frame is padded to a few fixed sizes (256 B to 4 MiB buckets) so its exact length does
+  not say what is on screen, and only a 10- or 3-byte synthetic VP8 prefix stays in the clear (needed by the browser:
+  it says key frame or not, nothing else; the opener checks it matches the sealed frame). Limits that remain: the
+  servers still see that video flows, its bucket sizes and timing (traffic analysis), and the forwarder of a group
+  sees which member sends which track. A per-track guard turns video off (`VIDEO_NOT_PRIVATE`) if frames do not
+  really seal; voice goes on. **Turning a camera on or starting a share is the person's own act**: the call window's
+  `c`/`s` keys, the page's buttons, or the command typed at a terminal (it asks); the session turns it on only with a
+  token made from the runtime salt after that yes. From the assistant `osyr call camera on` and `share` are
+  `USER_ONLY`; turning off and stopping are free. Window share by default (a picker, Cancel by default); the windows
+  of passwords, of the call link and of the call itself are never offered. The assistant learns on/off counts only;
+  while a call shows or sends video, `look`, `osyr ai look` and `osyr ui screenshot` refuse (`LOOK_CALL_VIDEO`,
+  `UI_CALL_VIDEO`), and the shell guard refuses the call's media programs (`osyr-call-capture`, `osyr-call-view`,
+  `osyr-call-rtc`). The call page asks the browser for the camera and display capture only on the person's click
+  (Permissions-Policy `camera=(self), display-capture=(self)` on call.ccmai.org).
 - **The check code read aloud** on the person's own loudspeaker (OSYR's voice; `osyr call say-code off`). The emoji
   are no secret: a middle-man already sees both codes; what matters is that the two people compare them.
 - **Group calls** (GROUP-CALLS-PLAN.md, v0.55.0; up to 8 people through the call server's forwarder, live on
@@ -896,6 +913,12 @@ ticket valid two minutes; "always" is never offered, as for typing into a progra
 `~/Pictures/Camera` and nowhere else; the trace keeps the result, the time and the picture's size, never the
 picture, its name or its folder. OSYR has no command that records video or sound from the camera, and nothing
 sends a photo by itself: sending one is a mail or a message the person asks for, asked like any other.
+
+**In a call** (11 Dec 2026, [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)): the camera of a private call is opened by
+`osyr-call-capture`, which takes the same bar gate as a photo (`● CAM call`, the nonce answer within 3 s, else
+`CAMERA_NO_INDICATOR`), only after the person's own key or click (10c), and hands frames to the call's media helper
+alone: no file is written and nothing is kept after the call. The bar shows `● SHARE` while a window or the screen is
+shared. The assistant never receives a frame; look and screenshots refuse while a call shows video.
 
 ### 11c. The index of the documents (10 Dec 2026, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md))
 

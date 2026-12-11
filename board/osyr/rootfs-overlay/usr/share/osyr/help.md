@@ -712,7 +712,7 @@ it (`--phone`).
 - **The pictures read aloud**: at the start of a call OSYR says the names of the 4 pictures in your language, on your
   own loudspeaker only (the other side reads theirs). `osyr call say-code off` turns it off, `on` back on.
 - During the call `osyr call hangup`, `mute` and `status` work as for any call. The call window shows the check code and
-  the keys (h hangs up, m mutes, y confirms the pictures match). The call server is `https://call.ccmai.org/api/v1` unless you set another in
+  the keys (h hangs up, m mutes, y confirms the pictures match, c camera, s share a window: see "Video and screen sharing" below). The call server is `https://call.ccmai.org/api/v1` unless you set another in
   `~/.config/osyr/call/private.json` (`{"server": "https://..."}`).
 - If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
   The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes
@@ -765,6 +765,30 @@ since 11 December 2026; see the last point). Some can be on OSYR, others in a br
   reaches anyone"; `NO_MEDIA` for the assistant) instead of looking connected.
 - If your network changes during a group call, it says "reconnecting" and you come back in by yourself (the same
   pictures, nobody has to let you in again); after 45 seconds without a way back it ends ("connection lost").
+
+### Video and screen sharing in private calls
+
+A private call (and a group call through the forwarder) can also carry your camera and one shared window, sealed
+exactly like the voice: the call server, the relay and the forwarder pass only sealed pieces they cannot open.
+
+- **Only you turn them on**, every time, at that moment: `c` + Enter in the call window turns your camera on or off,
+  `s` + Enter shares a window (a numbered list of your windows; Enter alone cancels; `0` is the whole screen, which
+  shows everything, notifications too). In a browser, the call page's **Camera** and **Share a window** buttons do
+  the same. `osyr call camera on` and `osyr call share` typed at a terminal ask you first. The assistant cannot turn a
+  camera on or start a share ("enciende mi cámara" gets an explanation of how you do it); it can turn them off:
+  `osyr call camera off`, `osyr call share stop` ("apaga la cámara", "deja de compartir").
+- **You always see what is on**: the call window says "Your camera is on: the other side sees you" or "You are
+  sharing" for as long as it lasts, the bar shows the camera and the sharing marks, and the page shows a red line.
+  It also says when the other side's camera or share is on.
+- 360p at 15 pictures a second for the camera, a few pictures a second for a share; voice comes first: if the
+  network is poor, the video gets worse and the voice does not.
+- **The assistant never sees the video.** It only knows what is on (`osyr call video`: your camera, your share,
+  theirs), never a picture or a window's name. While a call shows video or a share, the assistant's look tool and
+  screen pictures refuse ("not looking at the screen: a call shows video"), so other people's faces never reach a
+  model. Windows of passwords and of your call link are never offered for sharing.
+- If the video cannot be sealed (an old browser on the other side), the call stays a voice call; if sealing stops
+  during the call, the video turns off by itself ("video could not be sent privately") and the voice goes on.
+- In a group, one person shares at a time; if someone already shares, the Share button says so.
 
 ## When the computer is slow, hot or noisy
 

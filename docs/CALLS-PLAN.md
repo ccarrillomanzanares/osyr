@@ -600,6 +600,22 @@ restarted; the permanent case), `tests/call_page/group_reconnect.js` (two pages 
 `osyr-sfu` that is stopped and started again: fresh tickets, same code, everyone hears again, no frame dropped; the
 permanent case; the mesh through a coturn that restarts). Not tested yet: an OSYR member in a mesh pair that drops.
 
+### 5.9 Video and screen sharing (11 Dec 2026, branch `videocalls`)
+
+The full design is [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md); what it changes here:
+
+- The first sealed `sdp` of a side that can do video carries `"v":1`. Video goes only when both said it; otherwise the
+  call is the same voice call as before (an old page or an old OSYR answering a newer offer just leaves the video
+  m-lines unused).
+- The offerer adds two VP8 video transceivers (camera, screen) at the start, so turning a camera on is
+  `replaceTrack` and never a new offer/answer; their header extensions are removed except transport-cc.
+- A new sealed signal `{"t":"video","cam":bool,"share":bool}` says what each side shows (for the notices).
+- Video frames are sealed like voice frames (5.4) with keys derived from the same direction keys, one per track
+  (`"osyr-call track key v1"||t`, t=1 camera, t=2 screen) and their own counters, so no nonce repeats; a 10- or 3-byte
+  synthetic VP8 prefix stays clear; the sealed frame is padded to buckets. Counters live across reconnect legs (5.8).
+- Each track has its own guard: no sealed frames within 3 s turns that track off (`video_not_private`); the voice
+  goes on.
+
 ## 6. Components
 
 | Component | Where | What |
