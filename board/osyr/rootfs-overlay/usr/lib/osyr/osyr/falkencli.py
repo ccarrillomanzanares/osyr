@@ -315,6 +315,8 @@ def to_result(r, app, cap, as_json):
     out = Result(r.ok, r.code, data, hint, r.confirm, text)
     if r.say:
         out.say = r.say
+    if getattr(r, "unconfirmed", False):
+        out.unconfirmed = True  # (done, its check not completed: the hint says not to do it again)
     if not as_json and text is None:
         lines = [r.say] if r.say else []
         if data and (r.ok or not r.say):
