@@ -1,0 +1,61 @@
+# OSYR group-call forwarder (osyr-sfu) on the VPS: docs/GROUP-CALLS-PLAN.md 7.6 (built in G6; installing it is G7,
+# NOT done: the owner opens the UDP ports first). It forwards sealed voice frames only, holds no key, RAM only.
+# Signalling through Apache (call.ccmai.org /sfu/ -> 127.0.0.1:8096); media straight from the members to the UDP
+# ports 49210-49260 (distinct from coturn's 49160-49200). A dynamic account, no /home, no state directory, and it
+# may bind only its own ports.
+# Install / update (G7): see docs/GROUP-CALLS-PLAN.md 7.6.
+[Unit]
+Description=OSYR group-call forwarder (sealed frames only, RAM only, docs/GROUP-CALLS-PLAN.md)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+# the secret shared with the call server (the same file its --sfu-secret-file reads), handed over by systemd
+LoadCredential=sfu-secret:/etc/osyr-sfu/secret
+ExecStart=/opt/osyr-sfu/osyr-sfu --secret-file ${CREDENTIALS_DIRECTORY}/sfu-secret --listen 127.0.0.1:8096 \
+    --udp-ip 0.0.0.0 --ports 49210-49260 --public-ip 31.220.80.78 --max-groups 32 --max-members 25 --max-peers 300
+Restart=on-failure
+UMask=0077
+# measured in G6: ~225 MB at 240 connections (30 groups of 8); --max-peers 300 stays well under this
+MemoryMax=512M
+# at most 4 cores (the 35B model shares the machine): measured ~4.2 cores for 30 groups of 8 (plan 7.6)
+Environment=GOMAXPROCS=4
+CPUQuota=400%
+TasksMax=512
+LimitNOFILE=4096
+# Network: talks to anyone on the Internet (the members) but may BIND only its signalling port and its UDP range.
+# No AF_UNIX (traced: never used; the log is the stdout systemd hands over). AF_NETLINK lists the interfaces; AF_INET6
+# only for Go's start-up probe (media are IPv4 only for now, plan 7.6).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
+# Never towards a private, link-local or unique-local network (a forged ICE check cannot aim it at the provider's
+# LAN either); loopback stays open for the signalling from Apache and the call server (review G6.7).
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
+SocketBindAllow=tcp:8096
+SocketBindAllow=udp:49210-49260
+SocketBindDeny=any
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=true
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

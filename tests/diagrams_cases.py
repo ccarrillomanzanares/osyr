@@ -130,9 +130,66 @@ def tools():
               chat.apps_named("draw me a diagram of it"))
 
 
+def app_call(name, arguments):
+    """One tools/call to the application itself, over its stdio (what the chat's tool call becomes)."""
+    app = os.path.join(OVERLAY, "lib", "falken", "apps", "diagrams", "diagrams_app.py")
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+             "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": name, "arguments": arguments}}]
+    p = subprocess.run([sys.executable, "-B", app], input="\n".join(json.dumps(m) for m in msgs) + "\n",
+                       capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, PYTHONPATH=os.path.join(OVERLAY, "lib", "falken")))
+    out = {}
+    for line in p.stdout.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        out[m.get("id")] = m.get("result")
+    res = out.get(3) or {}
+    text = (res.get("structuredContent") or {}) if isinstance(res.get("structuredContent"), dict) else {}
+    if not text:
+        try:
+            text = json.loads(res["content"][0]["text"])
+        except (KeyError, IndexError, ValueError, TypeError):
+            text = {"raw": res}
+    return text, {t["name"]: t for t in (out.get(2) or {}).get("tools", [])}
+
+
+def missing_description():
+    """11 Dec 2026, pilot 3: diagrams_new sent without description (and with from empty) was told BAD_ARGS with
+    the whole grammar, and the model gave up. Now the schema requires it and the hint is one short example."""
+    r, listed = app_call("new", {"title": "Restaurant Booking System", "kind": "c4", "direction": "down", "from": ""})
+    hint = str(r.get("hint") or "")
+    check("diagrams new: description is required in the schema", "description" in
+          listed["new"]["inputSchema"]["required"] and "from" not in listed["new"]["inputSchema"]["properties"],
+          listed.get("new"))
+    check("diagrams new without description: BAD_ARGS, short hint with a c4 example, no grammar",
+          r.get("code") == "BAD_ARGS" and hint.startswith("Call diagrams_new again with description")
+          and "[person]" in hint and len(hint) < 300 and "Org chart or mind map" not in hint, r)
+    r, _ = app_call("new", {"title": "Team", "kind": "org chart"})
+    check("the hint's example follows the kind (org chart)", "CEO" in str(r.get("hint")), r)
+    r, _ = app_call("new", {"title": "Plain"})
+    check("no kind: a flow example", "(Start)" in str(r.get("hint")), r)
+    r, _ = app_call("new", {"title": "Empty one", "description": "  "})
+    check("an empty description is the same BAD_ARGS", r.get("code") == "BAD_ARGS"
+          and "Call diagrams_new again with description" in str(r.get("hint")), r)
+    r, _ = app_call("new", {"title": "Restaurant Booking", "kind": "c4", "from": "",
+                            "description": "Customer [person]: books\nBookings [system]: takes them\n"
+                                           "Customer -> Bookings: books"})
+    check("an empty from is not an error: the diagram is made", r.get("ok") is True and
+          os.path.exists(os.path.join(DOCS, "restaurant-booking.drawio")), r)
+    r, listed = app_call("copy", {"title": "A copy", "from": "nothing-there"})
+    check("diagrams copy exists (from has its own tool) and says where it fails",
+          "copy" in listed and r.get("ok") is False and r.get("code") != "BAD_ARGS", r)
+
+
 def main():
     commands()
     tools()
+    missing_description()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
 

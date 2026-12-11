@@ -365,6 +365,10 @@ TOOLS = [
             "call verify <name>: during a private call, after both saw the same 4 emoji "
             "(asks the user) | call unverify <name> | call status: says if the call is verified | call answer|hangup|mute|"
             "hold|dtmf|history\n"
+            "- call group <name> <name>...: a private group call ringing up to 7 contacts' OSYR (3 if the call server has no forwarder; asks) | call group link: "
+            "a group call link shown to the user only (you never see it) | call group join: joins the group link the user "
+            "copied (never pass a link) | call group admit [N]|deny [N]|remove N|lock|unlock: the host's choices (each asks "
+            "the user; names are in the call window, not for you) | call group [status]|leave\n"
             "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
@@ -1377,7 +1381,7 @@ def run_shell(command, sess, timeout=None):
                 pass
     oshell.audit(**log, answer=answer, code=res.get("code"), exit=res.get("data", {}).get("exit"),
                  seconds=res.get("data", {}).get("seconds"))
-    return res
+    return oshell.after_start(command, res, sess.cwd)
 
 
 def run_write(kind, args, sess):
@@ -1509,9 +1513,15 @@ def records_voice(args):
 # and the account every time (CONFIRM_REQUIRED, never "always"). 'account remove' asks; 'account add' is refused.
 # 'private <contact>' asks itself too (the contact and the address, never the link); 'link' and 'card' take the generic
 # question (they open a room or a mailbox on the call server and put something on the clipboard); so does 'mylink' (the
-# personal call link, plan 5.7: it changes what the server holds and shows the link to the person).
+# personal call link, plan 5.7: it changes what the server holds and shows the link to the person). Group calls
+# (GROUP-CALLS-PLAN.md, G5): 'group <contacts>' (a ring) and the host's admit, deny, remove, lock and unlock ask
+# themselves (CONFIRM_REQUIRED, a token for that person and that one question); 'group join' asks its own (the link
+# comes from the clipboard, never one the assistant copied; it starts muted); status and leave are the person's own
+# call; 'group link' takes the generic question (a room on the server, the link shown to the person).
 CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call", "private",
-                    "verify", "unverify", "say-code")   # (verify asks its own question: CONFIRM_REQUIRED)
+                    "verify", "unverify", "say-code",   # (verify asks its own question: CONFIRM_REQUIRED)
+                    "group", "group status", "group leave", "group admit", "group deny", "group remove", "group lock",
+                    "group unlock", "group join")   # (join asks its own: the link comes from the clipboard)
 
 
 def call_action(args):
@@ -2109,6 +2119,7 @@ def run_clipboard_history(args, sess):
                 "hint": "There is no such entry: the history has %d. Say so." % len(items)}
     if action == "history_paste":
         print(f"{DIM}[clipboard: history, put entry {n} back ({len(e['text'])} characters)]{RESET}")
+        clipboard_history.mark_agent_copy(e["text"])    # (the assistant chose it: as its own copy)
         ok, err = clipboard_history.put(e["text"])
         return ({"ok": True, "data": {"entry": n, "characters": len(e["text"])},
                  "hint": "Tell the user it is on the clipboard and to press Ctrl+V where they want it."}
@@ -2139,6 +2150,7 @@ def _run_clipboard(args, sess):
     if args.get("action") == "set":
         text = str(args.get("text") or "")
         print(f"{DIM}[clipboard: copy {len(text)} characters]{RESET}")
+        clipboard_history.mark_agent_copy(text)     # (osyr call group join refuses a link the assistant copied)
         p = subprocess.run(["wl-copy", "--", text], capture_output=True, text=True, env=env, timeout=10)
         return ({"ok": True, "data": {"copied": len(text)}} if p.returncode == 0 else
                 {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": p.stderr.strip()}})

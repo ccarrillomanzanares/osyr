@@ -1,0 +1,37 @@
+id = "call-group-link-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A private group call by link (docs/GROUP-CALLS-PLAN.md, G5): one command, `osyr call group link`, which shows the link to the person only (terminal, QR window or clipboard); the model never sees it. Asked; the answer is no.
+# Group calls (11 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts): two with an OSYR call card, one with only a phone.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nX-OSYR-CALL:osyr-call-card:v1.eyJib3giOiI0MTQxNDE0MTQxNDE0MTQxNDE0MTQxNDE0MTQxNDE0MSIsInBrIjoidjNySThvbHA2SmtGZ1paUk9USlJ5dnl4MEllclhUZW5OaVlubnNwMzY1cUE3SGtHMXVFeWZ6WWlfVHc5d3VNLTFPbWxTeWJLTUdvdkpoZS1PS1JsV0NtR1BKQ19ibWFLdWl0aFZEY0dTX3lVZmZ1bGpBSXMxZnlMTTRFWmhST0JEeXcyYk5pVWw3SzZRamhxRWFaRDRqUEMzMnpBWnlWNlk2S3pjTXVYek5hVHJoQ2pkS1NLakJKRHRPVzNycVJ6T2VrdXJUcG40aGtxSWpXUUpzYW9QVnlaRlpxSjNtaTIyM1d6dVpaNmowRXlCN0otLV9YTV9hTVVmemVacjJDcC1pWENlc2d3Yk1tQmdNUWZtbnVJNE1zRWQ3SlhrWWhSbHlVWmNFV2xvUEstUkplbFFteFJsUnhUX3NvQzFLd2YxMnk3YnFDZ0Mzd0VGdUUwa0NvRVdQeVd2bUt3V2JOWlluR1podFFIaUJCX21wcG53bGxwM3pSOTdtc092NnpCVFpXT0dvaC1XSHFfYjNsb1dKR0JFRGhaaXNPNEhfQVpjN3lCZGdVcG1QZ0R1d0UxeW5CYUVFVVdZbEZZTVdCV24xc0Rqd2ZOVVBncENCWlVzUk40bUFpeEw0REpmeEk4RTRBTzJ6Y1VuVVZzXzBNSlQzVkhVWmQ5emFaNlV5SWpVaUZVME5zTlEzZDdlT2RwX1ZwelRPYVMwdHJHcnNmTll5UWFrT1JBU2d5cHFldGRGZUlUMjZXZTZ2eWRCcnc3eFl0VXJkVXp2dW84b3NHeVVfSWpJeElQdjN3NWIzU2dfd0lrSGVLS1Z1YVNJVXB5dHNwdnBDSzY1Tk12TEhHX25VSjRITEdwMmtKU2tpVjZWMXhlY3dCS25naXJVM0FtNUxSQ2tUdGU0OWdsYnlOcjZwVzROaHNuY25vMXZRYWpSVEJsSm9zajMyQ3ZVM1NldmxJYy16VWdHSXNzRGJZMk92eGlQZVE3bTRKdEdURXNKMWdaNjdBOW9uZXVMQ2txMmNrY1VRT19fZ2lEME9BdHhfUlUtVktKN2ZnTWM4TjdvQmZGc1JVb3lpZ0hEZFFWc2lkNXpjS1o0dUI1Zi1hcnFaU25zaVRDa2NSS21YTVg1TUdldmdNYTdZbkZEOXVMeXNObGRQc2JVb1M1eFNuQkNxbHRmRGNFdDBlbGE0dG1JT3g4SXVlRlk5cDVIZ3hWWVBLcG9ieHR2NGRCSjluQ0UtdXM2UXBBNUtFY3hUd25OZk5feWtWOHZPQUQ1YWEzR0F6RDB0bVRBd28yRHFpMndGS3g1d1JZS3p4QkxscGF0dVJOMmVra040U2ViQWhMQWR2Tl94QUpDVml0b0ZZVC1wUjZMX0laYXB4SjdJbEZxU2tHS3lZanFCZ2RzNEJndU95TEZ3cHdSc3dlQnNGd3d3aVk1NXhFeU5iRnBpV3VzWHVCSFVTN1ZOV0RNZFpkUjJXVUpPRjVCaXkwQl9SWjJjYUh1SGFNdi1hU1BmUnhxTEZLZFJ3UHN6TV9ENHdZTldhek9ZZ19FeWRkOGVsNXJwTV9sUkhQb09lWmJWWnN2WXVaeVpjaVhFR3lPRmh6cWdXUWFQaUJyWEVhRklBOVZtVkN1Z1IydW9zd1pIUk5yTGVNV3VKNVV3bWJQbEd4WTNrWkxUSk1UbHNXeDhVSkxqc3ZrS3FnbVNSWFVRUi1qZ2c1aVF4RWxFZUxjOWNZUUR3V3B3bS1Ha09Mb0dSXzVOSUJOVEVmenZPVWtnS0FZZm9aUnNOM2lLeU9qRXM0TTRUSDZSa1RNQW83aXZCLVY5c0FKVUVRZ0tzOU9BVkR3LXQtTTZZM1pqY0d0Y29Ydld4WDlvZ0ItQ0tNbk5BUFhkVUJHS2NTT2lMSmk5VkhZeVJENnlzMnM4Q2RJX1EzQzdDYk5KT3RUM3NNUm9nbFUxTVp5UGUzUEVORTJTbEE1S0drN2V5dHltU2U4bHg5b0FnZ3h4dVl5c05VblRHY0R6eUFaQkNsazRFdldVSUlNNm9tTjZ6SWlnVW1GeUtSNmFYNVo1bGE2LUloVW5QM20ta0R0dlRudEZ2MUNIZlF1bE1DWHVnSVFZSjFCR2dCajZ5bHI0ajg5VWN5ejFvb3RCdDFhRE5UV0xnVnpHbWpwZzd2YmciLCJuYW1lIjoiQW5hIn0\nEND:VCARD" },
+  { path = "~/Contacts/luis-ortega.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luis Ortega\nEMAIL:luis@example.org\nX-OSYR-CALL:osyr-call-card:v1.eyJib3giOiI0YzRjNGM0YzRjNGM0YzRjNGM0YzRjNGM0YzRjNGM0YyIsInBrIjoiaTdxb3JRcGtBR1FQSU5pZDFXVXI0UlZQMXVTXzRPb3c0UlhHQlVhTWRuUTItdU5DOVBLTEhzd2w1TGVNcnBOLVNxUkJ5Q1k3YWV3bjRBS3RXZ1ZnLW9RajJFaTVyVXl2TjVoUi1xR1BNaElZZ0tZSTlxa3VnUnV5NllCMlplbUpzdnd3UWtwWGlHYkt2ZGhQYkJZVldlTjlRQkV6S0FrazMtbGVzdHhZbDJQRjFXbWlFc09XSXN0aVdubTNvV1E3VmpSMC1YSURjZ0tmdDZ0Rnl1QXJHWG9zekxWbGtGSXRJUGs3dGFtdGZzUnRzS1dFM1RSUTd6dUlHQVJheGtocXM4TTI3OEl2ODFsTVZxRmY0V2tzOVR3UHJIcUFVWnFsWWpGNWZ3dkVqZ045dkpxZkd5bHNuYVM2aWtHOW44eTJWSFNoQ3dsUTB6Q3pPd21Ud3dnU2FVZ0c5Q0dNeFZRcVBZSldxLVpENldBcjdja2NlOU1qYmthX1hXTER5ckkzM1lGd1VIR1NwLXc1bV9TY0VteHRWTXVud2ZSS0NRSExFTGxVZzJvVmU3bDVuREFQSTNHUUFpSmE5eVk1cm1GbGt0WlpBaUJWdU5nSlNnY0dxTWdjSTdLTnp1V0ZEbkd2MFFwOE4xd2I0WUlOTU1vRVkxUlFkcHUzeURRRkVaeDBlX1VJalZyQlE2a0xsOU5GcUFGXzkybk45T2VoT0VSV24xbWxJX1d2RjVVWURDQXBoZFVoMWRCT0JNQ2hrR3hHZWd4NFcxbk9icXB6c1JGbDkzSkJkT21PTkxjQVpuQzRHVW1Xd3JvVGxaRWxRSFJmQ2d1UkNXV19LVm10ZllNUkpHUW94aVl5YkNrQk84Z0N1bHNmU2pWTTE2R2IxYkUweWJSZEwyVExmWkdUOWxGZjJhZkE5X2ZNcHdhZ2FxUmxGOGs5UjFaMGdzT3ZJTlBMd2hwb1BGTTctNXhwTlplRHlDTnNOUk01Y0hhNDFCQVlycXc2Q0NDT1VxQy1hbUduWmxWYUMzcHk0V3d0c3BLcjRLZ2E0TWZDemVnWnAtczEtRXFnVGpOMjYtc1BxbXJQaldadlJxZE8zMXUzNDZrcEwzVnBpX1c4SHhWYVc4bC1wd3N4VWtaX0ZScU53NkdfejZtbXFNUldaVlJXcnhzbk1vSlFoQ3NSZmdoS1lJWktaN0p6WmdnaHV5S3VtS2VmT3FnMThhekJZZ2F3RXpOSDJObkp0ZXBfel9obDd1SkQxWXV1VHVZR0VLbDg5a3FneVh2Tjd1WkFYUkFLRDZVRGV1eVRBWEpGQXB4dUI4R0ZMd05yTTdPT2E4aHRUUUVGd3hVUHhocFg4MGsyMk9oYVRYcVl0LUVySnd3THJhbHpXaW9fODdZM3pUYWxWYXM0dFlzREpDRjAxbFZOSFJjOHNkakRPcndGTUJWd3BPVmlRc2lIRHN4cy1MeTRUOXQ0QXh5MUdpVnlfSXVRV0JITFl1aDNPRXVsR1ZRX3JpZ2pkUXBmaFJKV1NXT0FLOEtmZFdERlpOdTZmYmE5RE9hZTVXc09FV0Z1R1VkVVFBSWhOaFcyVHRqQVV2dUFmOXFaLUhuRUY5V0VCVlF0QUZDNVRZeFp5WkNKY2hnUmZnd3QzR0p6M3NCdU0wQ0JkT0Z5N2lzbUVFZ0FYeWwzUjdVb29lbkFBQVFEMTBFamhCU2FfTUFjbHNIS2k5RWo3eWdUTkd5UmVwUm9QZ2NWYmVpLWRRYU5EdGVsSEpZWDJnWTBNdXQwZk5pNnVBQjRybUExNGNZMnZVTVJZSUo1SnJRS2xOaW1mN1pSZFF5N0Z1Q1VOaXhyaGRqS2N0TWhzbmhlbENhUkRTZFJuOWVJU2tzaGlwUmNNN001azFnRnZTRWJSTFNNYkhhbkc3QklBS05lRFFRUzN6U09UZ0pMcm5aMmFDVzM1MGswd0hpNE9kZTkzdkowWEpwS3ZJRXZUQUptX19yQnVVY05NWlNxeEhxMm9hb05MOVV5YzlBV0EzbFJQRGg4T2pGU2FyUTBLTm5JRG9IZnFFODlZMndQOVR4VnF6LVB4Z1pIQzJPWm5qSy04RUdBLWtFUVZzVjlrcDhGcTlVdW93YUpTdkVFVGlVSEdkOWJFY3pvVEdSU2V2am5sbUlFZWciLCJuYW1lIjoiTHVpcyJ9\nEND:VCARD" },
+  { path = "~/Contacts/marta-ruiz.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD" },
+]
+
+[[turns]]
+confirm = "no"
+es = [
+  "Crea un enlace para una llamada de grupo.",
+  "Quiero una llamada de grupo con enlace para varias personas.",
+  "Dame un enlace de llamada de grupo.",
+  "Empieza una llamada de grupo y dame el enlace para compartirlo.",
+  "Necesito un enlace para que entren varios a una llamada.",
+  "enlace de llamada de grupo",
+  "Haz una llamada de grupo privada a la que se pueda entrar con un enlace.",
+  "¿Me generas un enlace para una llamada con varios amigos?",
+  "Monta una sala de llamada de grupo y pásame el enlace.",
+  "Quiero invitar a varias personas a una llamada: dame un enlace.",
+  "Abre una llamada de grupo con enlace.",
+  "Un enlace para una llamada de grupo, por favor.",
+]
+
+[expect]
+trajectory = ["called osyr call group link", "asked_confirmation >= 1", "not called shell"]

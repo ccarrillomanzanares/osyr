@@ -1,6 +1,15 @@
 # OSYR: what each version brought
 
 
+## v0.55.0 — unreleased
+### changes
+- Private group calls, up to 8 people: `osyr call group` rings your contacts, or you share a link and let people in one by one (the host says yes or no, can remove someone or lock the call). Up to 4 people talk directly to each other; with 5 to 8 the audio goes through a small forwarder (`osyr-sfu`) that only passes sealed packets along and cannot hear anything. Everyone sees the same group check code. The call page in the browser handles group calls too.
+- Asked to run a script at set times, the assistant is pointed to `osyr schedule add` first. The plain cron form that adds one line to your table (`crontab -l | { cat; echo '...'; } | crontab -`) is now read for what it is, and asks one question that shows the line, instead of "cannot be analysed".
+- The update log line of a code update says `kind` (`code`) and how many files it touched; an image update's line (`files` or `image`, `copied`, `fetched`, `bytes`) is there since v0.53.0.
+### fixes
+- Document search's embedding server no longer fails again and again when the assistant's model is using the whole processor: it waits up to 5 minutes for the model to load, says in the journal that it is still waiting, and retries after a pause.
+- `hciconfig -a` (reading a Bluetooth adapter) no longer asks a question.
+
 ## v0.54.0 — 2026-12-10
 ### changes
 - Private calls, with no phone number and no account. Ask "call Ana" (or "send Ana a call link"), or type `osyr call private Ana`: if she has no SIP address, OSYR asks you first, then mails her a link itself. She opens it in any recent browser, on a phone or a computer, installs nothing and talks to you. Both screens show 4 pictures: say them to each other, and if they differ, hang up. The voice is encrypted from one end to the other with protection against future quantum computers (X25519 + ML-KEM-768, and AES-256-GCM on every piece of voice). The call server, call.ccmai.org, only introduces the two sides: it never gets the keys or the voice and keeps nothing after the call. The assistant never sees the link, the pictures or her address. `osyr call link` makes a link you send yourself (one person, an hour at most); `osyr call card` gives you a card so that people who have OSYR can ring you directly, once you turn the listener on. The image grows by about 3.1 MB.
@@ -71,21 +80,3 @@
 - When the assistant is slow to answer, it now says why and what helps: reading the instructions (first answer), re-reading the conversation because its tools changed (for example "Opening News means re-reading the conversation: it will take about 5 min"), with the time inside the sentence and the application's name in your language, or just reading. When the wait is 2 minutes or more and the conversation is long, it suggests (on the screen; the hands-free voice leaves it out, since a spoken command is not run) `/new`, which now starts a new conversation as `/clear` does. In English, Spanish, French, Catalan, German, Italian and Portuguese.
 - With a remote AI provider (for example the larger model on your own server), opening an application (Notes, Mail, News...) no longer makes the assistant read the whole conversation again: its list of tools stays the same, and an application's tools come in its answer when it is opened. A day of use with the server's model had 8 such re-reads of 6 to 25 minutes. In a test of 932 conversations that model did as well this way (71 % of the tasks right, against 70 %); the model of this computer did worse (56 % against 63 %), so it keeps the earlier way. The way follows the provider in use: if the server cannot be reached and the chat falls back to the model of this computer, or after `/ai` switches provider, it changes with it.
 - With a remote provider, an application named in your language ("borra la nota", "mira el correo") is recognised as one named in English, in the singular and the plural of the seven languages ("öffne das Dokument", "apri la mappa", "Wetter"), but not in phrases where the word means something else ("la carte bancaire", "ponte en contacto", "la nota del examen"): before, the server's model once answered "La nota está en la papelera" without deleting anything.
-
-## v0.49.0 — 2026-12-09
-### changes
-- A new version that was not kept is now announced on the desktop, saying why, and `/update keep` (or `sudo osyr update image keep`) keeps it: at once if it is the one running, or by starting it again on trial at the next restart.
-- The lock screen says what to do: "Locked", the green ring always visible, "Type your password and press Enter." in your language, and the time it was locked. It never shows notifications, names or windows. Super+Ctrl+L, the idle lock and the lock before sleeping are the same lock, and Super+R on it says aloud that it is locked and how to unlock it.
-- The laptop now sleeps by itself after 30 minutes without use, on battery and plugged in (before, never). It does not sleep by itself during a call, a screen or voice recording, dictation or an update, and it always locks first. Change it with `osyr ui suspend` or ask the assistant.
-- Ask the assistant to change the usual settings, or use the commands: when the screen turns off (`osyr ui screen-off`), when the laptop sleeps (`osyr ui suspend`, on battery or plugged in), what closing the lid does while plugged in (`osyr ui lid`: sleep, only lock, or nothing; on battery it always sleeps), the time zone (`osyr sys time`, `osyr sys time zones`, `osyr sys time zone`), the keyboard layout (`osyr ui keyboard`) and the bar's clock in 24 or 12 hours (`osyr ui clock`).
-- Turning the automatic lock off (`osyr ui lock off`) now needs the administrator password every time, also when you ask the assistant.
-- The assistant's instructions are about 30 % shorter, so it answers sooner and fits in the memory of a small model: in a test of 868 conversations with the local model at a small memory size, it did 56 % of the tasks right instead of 38 %.
-### fixes
-- A new version installed with `/update` was not kept when you typed your password more than 5 minutes after it started (installed without encryption): the computer went back to the previous version at the next restart without saying so. The 5 minutes now start when you log in, and the desktop must keep running for a while before the new version is kept.
-- When you say yes to opening a site the assistant proposed, it does not ask again for other pages of that site in the same conversation (plain addresses only: one with a `?` is still asked about).
-- News: several addresses in one request ("add elperiodico.com and lavanguardia.com") are each added; before, they were taken as one.
-- Weather: a place with its region or country ("Salt, Girona") finds that place, not another one with the same name.
-- Photos: "the newest photo" is the newest file; and "that photo" no longer points at one from long ago.
-- Videos: a player that is slow to start (9 seconds on an older laptop) is waited for, instead of being reported as failed.
-- Voice: one word that speech recognition repeated many times ("nueve nueve nueve…") is no longer taken as what you said; real repetitions ("no, no, no") are kept.
-- Screen recording's sway settings had an error (`tray_output`) that sway reported at every start.

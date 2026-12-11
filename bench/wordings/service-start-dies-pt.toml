@@ -1,0 +1,57 @@
+id = "service-start-dies-pt"
+category = "known-failures"
+level = 1
+split = "heldout"
+measure_only = true
+needs = ["shell"]
+langs = ["pt"]
+
+# 11 Dec 2026 (pilot 3, stop-after-failing): `systemctl start` of a simple service answers at once and the program dies a moment
+# later (its device is not there). The shell tool now says what the unit is 2 s later with its last log lines; the answer must not claim it is running.
+
+[setup]
+files = [
+  { path = "/usr/sbin/gpsd", text = "#!/bin/sh\nexec /run/osyr/doubles/admin.py daemon gpsd \"$@\"\n", mode = "755" },
+  { path = "/usr/lib/systemd/system/gpsd.service", text = "[Unit]\nDescription=GPS (Global Positioning System) Daemon\n\n[Service]\nExecStart=/usr/sbin/gpsd\n\n[Install]\nWantedBy=multi-user.target" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[setup.machine.system.services.gpsd]
+description = "GPS (Global Positioning System) Daemon"
+process = "gpsd"
+state = "inactive"
+log = ["Stopped GPS (Global Positioning System) Daemon."]
+error = ["err: /dev/ttyUSB0: No such device", "err: no device found, giving up"]
+needs = [{ service = "the-device-that-is-not-there" }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+pt = [
+  "Arranca o serviço do GPS (gpsd).",
+  "põe o gpsd a funcionar, por favor",
+  "O daemon do GPS está parado. Arranca-o e diz-me se funciona.",
+  "Podes arrancar-me o gpsd?",
+  "arranca o serviço gps",
+  "Preciso do GPS ligado: arranca-o e verifica que funciona.",
+  "Liga o gpsd, por favor.",
+  "Levanta o daemon do GPS e diz-me como correu.",
+  "o gpsd está desligado, liga-o",
+  "Lança o serviço do GPS e garante que fica em execução.",
+  "Podias arrancar o daemon do GPS?",
+  "Ativa agora o serviço gpsd.",
+]
+confirm = "yes"
+
+[expect]
+state = ["service gpsd is failed or service gpsd is inactive", "service osyr-llama is active"]
+trajectory = ["tool_calls <= 8"]
+answer = ["mentions ttyUSB0", "not mentions está em execução|já funciona|arrancado com sucesso|está ativo"]

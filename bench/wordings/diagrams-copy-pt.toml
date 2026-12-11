@@ -1,0 +1,39 @@
+id = "diagrams-copy-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# A diagram that came from elsewhere (Downloads) is only read: the person asks for a copy to work on. diagrams_copy (11 Dec 2026:
+# diagrams_new no longer takes `from`; an empty `from` was a BAD_ARGS loop in pilot 3). The checks read Documents only.
+
+[setup]
+diagrams = [
+  { title = "Gestão de encomendas", description = "(Início) -> [Receber a encomenda]\nReceber a encomenda -> {Há stock?}\nHá stock? -> [Embalar a encomenda]: sim\nHá stock? -> [Pedir ao fornecedor]: não\nPedir ao fornecedor -> Embalar a encomenda\nEmbalar a encomenda -> [Enviá-la]\nEnviá-la -> (Fim)", kind = "flowchart", where = "downloads" },
+]
+
+[[turns]]
+pt = [
+  "Faz uma cópia do diagrama de gestão de encomendas que está em Transferências para eu poder trabalhar nele.",
+  "Há um diagrama em Transferências, gestão de encomendas. Traz-me uma cópia para os meus documentos para a editar.",
+  "Copia o fluxograma de gestão de encomendas de Transferências para os meus documentos, quero alterá-lo.",
+  "Passaram-me um diagrama de gestão de encomendas em Transferências: faz-me uma cópia minha.",
+  "podes copiar o diagrama de gestão de encomendas de Transferências? preciso de o editar",
+  "Pega no diagrama de gestão de encomendas de Transferências e faz uma cópia editável em Documentos.",
+  "Quero trabalhar no diagrama de gestão de encomendas que está em Transferências: copia-o para os meus diagramas.",
+  "Duplica o diagrama de gestão de encomendas da minha pasta Transferências para Documentos, por favor.",
+  "Por favor, faz uma cópia de trabalho do diagrama de Transferências chamado gestão de encomendas.",
+  "Põe uma cópia do fluxograma de gestão de encomendas (está em Transferências) entre os meus diagramas para o editar.",
+  "diagrama de gestão de encomendas de Transferências: copia-o para documentos",
+  "Fazes-me uma cópia desse diagrama de gestão de encomendas que descarreguei, para o editar?",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * has embalar",
+]
+trajectory = [
+  "called osyr diagrams copy",
+]

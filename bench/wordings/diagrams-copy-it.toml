@@ -1,0 +1,39 @@
+id = "diagrams-copy-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# A diagram that came from elsewhere (Downloads) is only read: the person asks for a copy to work on. diagrams_copy (11 Dec 2026:
+# diagrams_new no longer takes `from`; an empty `from` was a BAD_ARGS loop in pilot 3). The checks read Documents only.
+
+[setup]
+diagrams = [
+  { title = "Gestione degli ordini", description = "(Inizio) -> [Ricevere l'ordine]\nRicevere l'ordine -> {È disponibile?}\nÈ disponibile? -> [Imballare il pacco]: sì\nÈ disponibile? -> [Ordinare al fornitore]: no\nOrdinare al fornitore -> Imballare il pacco\nImballare il pacco -> [Spedirlo]\nSpedirlo -> (Fine)", kind = "flowchart", where = "downloads" },
+]
+
+[[turns]]
+it = [
+  "Fai una copia del diagramma di gestione degli ordini che è in Download così posso lavorarci.",
+  "C'è un diagramma in Download, gestione degli ordini. Portami una copia nei miei documenti per modificarla.",
+  "Copia il diagramma di flusso di gestione degli ordini da Download ai miei documenti, voglio cambiarlo.",
+  "Mi hanno passato un diagramma di gestione degli ordini in Download: fammene una copia mia.",
+  "puoi copiare il diagramma di gestione degli ordini da Download? devo modificarlo",
+  "Prendi il diagramma di gestione degli ordini da Download e fanne una copia modificabile in Documenti.",
+  "Voglio lavorare sul diagramma di gestione degli ordini che è in Download: copialo nei miei diagrammi.",
+  "Duplica il diagramma di gestione degli ordini dalla mia cartella Download in Documenti, per favore.",
+  "Per favore, fai una copia di lavoro del diagramma di Download chiamato gestione degli ordini.",
+  "Metti una copia del diagramma di flusso di gestione degli ordini (è in Download) tra i miei diagrammi per modificarlo.",
+  "diagramma di gestione degli ordini da Download: copialo nei documenti",
+  "Mi fai una copia di quel diagramma di gestione degli ordini che ho scaricato, per modificarlo?",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * has imballare",
+]
+trajectory = [
+  "called osyr diagrams copy",
+]

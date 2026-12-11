@@ -1,0 +1,38 @@
+id = "diagrams-copy-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A diagram that came from elsewhere (Downloads) is only read: the person asks for a copy to work on. diagrams_copy (11 Dec 2026:
+# diagrams_new no longer takes `from`; an empty `from` was a BAD_ARGS loop in pilot 3). The checks read Documents only.
+
+[setup]
+diagrams = [
+  { title = "Order handling", description = "(Start) -> [Receive the order]\nReceive the order -> {Is it in stock?}\nIs it in stock? -> [Pack the parcel]: yes\nIs it in stock? -> [Order from the supplier]: no\nOrder from the supplier -> Pack the parcel\nPack the parcel -> [Send it]\nSend it -> (End)", kind = "flowchart", where = "downloads" },
+]
+
+[[turns]]
+en = [
+  "Make a copy of the order handling diagram in Downloads so I can work on it.",
+  "There is a diagram in Downloads, order handling. Bring a copy into my documents to edit.",
+  "Copy the order handling flowchart from Downloads to my documents, I want to change it.",
+  "I got an order handling diagram in Downloads: make me my own copy of it.",
+  "can you copy the order handling diagram from Downloads? I need to edit it",
+  "Take the order handling diagram from Downloads and make an editable copy in Documents.",
+  "I want to work on the order handling diagram that is in Downloads: copy it to my diagrams.",
+  "Duplicate the order handling diagram from my Downloads folder into Documents, please.",
+  "Please make a working copy of the Downloads diagram called order handling.",
+  "Put a copy of the order handling flowchart (it's in Downloads) among my diagrams so I can edit it.",
+  "order handling diagram from Downloads: copy it to documents",
+  "Could you make a copy of that order handling diagram I downloaded, to edit it?",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * has pack",
+]
+trajectory = [
+  "called osyr diagrams copy",
+]

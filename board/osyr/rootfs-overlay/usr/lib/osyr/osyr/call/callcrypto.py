@@ -133,10 +133,10 @@ def _check_caps(caps):
 
 
 class _Handshake:
-    def __init__(self, side, s, caps):
+    def __init__(self, side, s, caps, link=None):
         _check_caps(caps)
         self.side, self.peer = side, ("b" if side == "a" else "a")
-        self.link = derive_link(s)
+        self.link = link or derive_link(s)   # link: a group link's room and psk (groupcrypto.py)
         self.state, self.failed = "start", None
         self.send_n = self.recv_n = 0
         self.keys = None
@@ -231,8 +231,8 @@ class _Handshake:
 
 
 class Caller(_Handshake):
-    def __init__(self, s, caps, seed=None):
-        super().__init__("a", s, caps)
+    def __init__(self, s, caps, seed=None, link=None):
+        super().__init__("a", s, caps, link)
         self._seed = seed or os.urandom(32)
         self.pk_a = xwing_keygen(self._seed)
         self.caps_a = caps
@@ -264,8 +264,8 @@ class Caller(_Handshake):
 
 
 class Guest(_Handshake):
-    def __init__(self, s, caps, nonce=None, eseed=None):
-        super().__init__("b", s, caps)
+    def __init__(self, s, caps, nonce=None, eseed=None, link=None):
+        super().__init__("b", s, caps, link)
         self.n_b = nonce or os.urandom(32)
         self._eseed = eseed
         self.caps_b = caps
