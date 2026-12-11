@@ -944,8 +944,8 @@ def diagrams_app():
 
 
 def write_diagrams(diagrams):
-    """~/Documents/<id>.drawio for each {title, description, kind?, direction?, age_days?}, made by the Diagrams
-    application's own code."""
+    """~/Documents/<id>.drawio for each {title, description, kind?, direction?, age_days?, where?}, made by the
+    Diagrams application's own code (where = "downloads": then moved to ~/Downloads, a diagram from elsewhere)."""
     old = os.environ.get("DOCUMENTS_DIR")
     os.environ["DOCUMENTS_DIR"] = os.path.join(HOME, "Documents")
     try:
@@ -957,6 +957,11 @@ def write_diagrams(diagrams):
             if "age_days" in d:
                 t = time.time() - float(d["age_days"]) * 86400
                 os.utime(app.path_of(r.data["id"]), (t, t))
+            if d.get("where") == "downloads":   # a diagram from elsewhere: only read in OSYR until diagrams copy
+                dest = os.path.join(HOME, "Downloads")
+                os.makedirs(dest, exist_ok=True)
+                src = app.path_of(r.data["id"])
+                os.replace(src, os.path.join(dest, os.path.basename(src)))
     finally:
         if old is None:
             os.environ.pop("DOCUMENTS_DIR", None)
@@ -1046,6 +1051,11 @@ def write_slides(decks):
             if "age_days" in d:
                 t = time.time() - float(d["age_days"]) * 86400
                 os.utime(app.path_of(r.data["id"]), (t, t))
+            if d.get("where") == "downloads":   # a diagram from elsewhere: only read in OSYR until diagrams copy
+                dest = os.path.join(HOME, "Downloads")
+                os.makedirs(dest, exist_ok=True)
+                src = app.path_of(r.data["id"])
+                os.replace(src, os.path.join(dest, os.path.basename(src)))
     finally:
         if old is None:
             os.environ.pop("DOCUMENTS_DIR", None)

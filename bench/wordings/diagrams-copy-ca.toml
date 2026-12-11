@@ -1,0 +1,39 @@
+id = "diagrams-copy-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# A diagram that came from elsewhere (Downloads) is only read: the person asks for a copy to work on. diagrams_copy (11 Dec 2026:
+# diagrams_new no longer takes `from`; an empty `from` was a BAD_ARGS loop in pilot 3). The checks read Documents only.
+
+[setup]
+diagrams = [
+  { title = "Gestió de comandes", description = "(Inici) -> [Rebre la comanda]\nRebre la comanda -> {Hi ha existències?}\nHi ha existències? -> [Empaquetar la comanda]: sí\nHi ha existències? -> [Demanar al proveïdor]: no\nDemanar al proveïdor -> Empaquetar la comanda\nEmpaquetar la comanda -> [Enviar-la]\nEnviar-la -> (Fi)", kind = "flowchart", where = "downloads" },
+]
+
+[[turns]]
+ca = [
+  "Fes una còpia del diagrama de gestió de comandes que hi ha a Baixades per poder-hi treballar.",
+  "Hi ha un diagrama a Baixades, gestió de comandes. Porta'm una còpia als meus documents per editar-la.",
+  "Copia el diagrama de flux de gestió de comandes de Baixades als meus documents, el vull canviar.",
+  "M'han passat un diagrama de gestió de comandes a Baixades: fes-me'n una còpia meva.",
+  "pots copiar el diagrama de gestió de comandes de Baixades? necessito editar-lo",
+  "Agafa el diagrama de gestió de comandes de Baixades i fes-ne una còpia editable a Documents.",
+  "Vull treballar amb el diagrama de gestió de comandes que és a Baixades: copia'l als meus diagrames.",
+  "Duplica el diagrama de gestió de comandes de la meva carpeta Baixades a Documents, si us plau.",
+  "Si us plau, fes una còpia de treball del diagrama de Baixades que es diu gestió de comandes.",
+  "Posa una còpia del diagrama de flux de gestió de comandes (és a Baixades) entre els meus diagrames per editar-lo.",
+  "diagrama de gestió de comandes de Baixades: copia'l a documents",
+  "Em fas una còpia d'aquest diagrama de gestió de comandes que m'he baixat, per editar-lo?",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * has empaquetar",
+]
+trajectory = [
+  "called osyr diagrams copy",
+]

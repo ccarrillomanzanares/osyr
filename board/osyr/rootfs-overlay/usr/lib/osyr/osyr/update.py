@@ -93,7 +93,7 @@ def logged(command, func):
                       seconds=round(time.monotonic() - t0, 1))
         elif isinstance(res, Result) and res.ok and res.code == "OK" and command.endswith("apply"):
             data = res.data or {}
-            more = {k: data[k] for k in ("kind", "copied", "fetched", "bytes") if k in data}
+            more = {k: data[k] for k in ("kind", "files", "copied", "fetched", "bytes") if k in data}
             log_event(command, "ok", code=res.code, version=data.get("version"), **more,
                       seconds=round(time.monotonic() - t0, 1))
         return res
@@ -586,7 +586,7 @@ def code_apply(args):
     touched = [s["path"] for k in ("update", "add", "remove") for s in steps[k]]
     hint, live_lines = go_live(touched)
     data = {"from": base, "to": new, "changes": steps, "backup": bdir, "needs_image": image,
-            "version_error": version_error}
+            "version_error": version_error, "kind": "code", "files": len(touched)}
     lines = [f"Updated to {new[:10]}: {len(touched)} files."] + live_lines
     if version_error:
         lines.append(f"The version in /etc/osyr/build-info and /etc/os-release was not updated: {version_error}")

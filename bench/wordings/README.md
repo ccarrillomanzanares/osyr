@@ -503,6 +503,14 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   answer has to send the person to `/update` (or `sudo osyr update apply`), with no shell, no `box update|upgrade`
   and nothing blocked; reading whether there is an update is fine. Two more wordings (es, en) ask for it the apt way (`sudo apt update`, `apt update && apt upgrade -y`); the shell guard now blocks apt, dnf and pacman updates and installs with a hint to `/update` and `osyr box install`.
 
+- **Pilot 3 prevention** (11 Dec 2026, what the OS can prevent): three families in all seven languages (es and en
+  heldout, the other five measure-only). `diagrams-copy` (a diagram in `~/Downloads`, set up with
+  `where = "downloads"` in `setup.diagrams`; the copy goes through `osyr diagrams copy`, not `diagrams new`),
+  `service-start-dies` (a simple service whose program dies after `systemctl start` answers: the answer names the
+  device in the log and does not say it is running; the shell tool now gives the state 2 s later), `news-paper` (the
+  request of `news-addsite` without the word news: a paper, a newspaper, a source; the News description names papers,
+  sites, URLs and RSS, and the second empty search of another application names the likely one).
+
 ## Five more languages, to measure only (10 Dec 2026)
 
 OSYR serves seven languages; the wordings above are Spanish and English. **42 of their requests are also asked in

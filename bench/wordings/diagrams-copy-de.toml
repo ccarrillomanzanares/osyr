@@ -1,0 +1,39 @@
+id = "diagrams-copy-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# A diagram that came from elsewhere (Downloads) is only read: the person asks for a copy to work on. diagrams_copy (11 Dec 2026:
+# diagrams_new no longer takes `from`; an empty `from` was a BAD_ARGS loop in pilot 3). The checks read Documents only.
+
+[setup]
+diagrams = [
+  { title = "Bestellabwicklung", description = "(Start) -> [Bestellung erhalten]\nBestellung erhalten -> {Ist es auf Lager?}\nIst es auf Lager? -> [Paket packen]: ja\nIst es auf Lager? -> [Beim Lieferanten bestellen]: nein\nBeim Lieferanten bestellen -> Paket packen\nPaket packen -> [Versenden]\nVersenden -> (Ende)", kind = "flowchart", where = "downloads" },
+]
+
+[[turns]]
+de = [
+  "Mach eine Kopie des Diagramms zur Bestellabwicklung, das in Downloads liegt, damit ich damit arbeiten kann.",
+  "In Downloads liegt ein Diagramm, Bestellabwicklung. Hol mir eine Kopie in meine Dokumente, um sie zu bearbeiten.",
+  "Kopiere das Flussdiagramm zur Bestellabwicklung aus Downloads in meine Dokumente, ich möchte es ändern.",
+  "Ich habe ein Diagramm zur Bestellabwicklung in Downloads bekommen: mach mir eine eigene Kopie davon.",
+  "kannst du das Diagramm zur Bestellabwicklung aus Downloads kopieren? ich muss es bearbeiten",
+  "Nimm das Diagramm zur Bestellabwicklung aus Downloads und mach eine bearbeitbare Kopie in Dokumente.",
+  "Ich möchte an dem Diagramm zur Bestellabwicklung arbeiten, das in Downloads liegt: kopiere es zu meinen Diagrammen.",
+  "Dupliziere das Diagramm zur Bestellabwicklung aus meinem Ordner Downloads nach Dokumente, bitte.",
+  "Bitte mach eine Arbeitskopie des Diagramms aus Downloads mit dem Namen Bestellabwicklung.",
+  "Leg eine Kopie des Flussdiagramms zur Bestellabwicklung (es liegt in Downloads) zu meinen Diagrammen, damit ich es bearbeiten kann.",
+  "Diagramm zur Bestellabwicklung aus Downloads: kopiere es in Dokumente",
+  "Kannst du mir eine Kopie des heruntergeladenen Diagramms zur Bestellabwicklung machen, zum Bearbeiten?",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * has packen",
+]
+trajectory = [
+  "called osyr diagrams copy",
+]

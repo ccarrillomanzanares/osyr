@@ -2577,3 +2577,30 @@ README, changelog (and `changes.md`, regenerated), the about page, ARCHITECTURE 
 personal link), SECURITY (12) and this log now describe the release as it is: the relay, verified contacts, the check code
 read aloud, the personal call link, the plain invitation mail, no audio-level extension, `osyr schedule`, post-quantum sync
 v2, `aspm=0` for the RTL8723BE and no keyboard-only programs for the assistant. Group calls are not in v0.54.0.
+
+## v0.55.0 (11 Dec 2026): group calls, pilot 3's OS fixes, fix055 — branch `v055`
+
+- **Group calls** ([GROUP-CALLS-PLAN.md](GROUP-CALLS-PLAN.md), pieces G1-G6 and G8): `osyr call group` (ring
+  contacts with a one-use ticket each, or a group link; join from the clipboard; host admit, deny, remove, lock),
+  the browser page's group mode (mesh to 4, relay only), the helper's group mode (one sealer, a mixer), the call
+  server's `group.*` and `group.sfu` ops, and the forwarder `osyr-sfu` in `sfu/` (Go, pion; not part of the image).
+  **Not live in full:** the forwarder is not installed (G7: firewall ports), so on ccmai.org a group takes 4 people;
+  the call server and page with the group ops have to be installed on the server for any group call to work there.
+  The page's intro says 4 people, 8 when the call server runs its forwarder.
+- **Pilot 3's failures prevented in the OS:** `diagrams_new` requires its description (the missing-argument hint is
+  one line with a tiny example) and copying is `diagrams_copy` (`osyr diagrams copy <title> <diagram>`; `new` lost
+  `--from`, breaking in 0.x); an empty argument a Falken tool does not have is dropped; a call repeated unchanged
+  after a BAD_ARGS or USAGE result is told that hint; after `systemctl start|restart` or `service X start` the shell
+  result carries the unit's state (`data.service`, SHELL-DESIGN.md); after two empty searches in two applications
+  the result names the likely one (News' description names papers, newspapers, sites, RSS). These Falken changes
+  were made in OSYR's copy (`usr/lib/falken`) and are not yet in the Falken repository: a `scripts/falken-sync.sh`
+  would undo them.
+- **fix055:** the crontab append pipe is recognised and asks once; `osyr schedule add` is the first answer for a
+  script at set times; the embedding server waits up to 5 minutes for its model on a busy processor and retries;
+  the update log's code updates say `kind` = `code` and `files`; `hciconfig -a` passes; bench: `verify.py`'s "or"
+  in answer checks, schedule-script families.
+- **Documentation review:** README, changelog (`changes.md` regenerated), about page, help (group calls: 4 on
+  ccmai.org; `osyr diagrams copy` without `--from`), ARCHITECTURE, CALLS-PLAN, GROUP-CALLS-PLAN (status, what
+  happens when the forwarder cannot be reached), SECURITY. Tests: the call page's "no SDP readable" checks in
+  `tests/call_page/rtc.js` and `private.js` no longer match random sealed bytes (`/sdp/i` over base64 failed ~4 %
+  of runs).

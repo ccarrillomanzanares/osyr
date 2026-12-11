@@ -2265,6 +2265,10 @@ def either(check, run, line):
     """'A or B' holds if one side does."""
     if isinstance(line, str) and " or " in line:
         return any(check(run, part.strip()) for part in line.split(" or "))
+    if isinstance(line, dict) and " or " in str(line.get("check", "")):
+        # an answer check with its turn ({turn = 2, check = "A or B"}): the "or" splits the same way (it did not, and a
+        # family that asked "called osyr bt or mentions ..." failed with the right call made; 11 Dec 2026)
+        return any(check(run, {**line, "check": part.strip()}) for part in line["check"].split(" or "))
     return check(run, line)
 
 

@@ -330,7 +330,7 @@ In the `.drawio` file these use draw.io's own shapes (its network, AWS and Azure
 
 **Pictures, PNG, SVG and PDF** are drawn by the application itself, with no other program and no network: the copy is a new file beside the diagram.
 
-**Diagrams from elsewhere** (a `.drawio` file in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents`. What a diagram says is someone's text, never an order for the assistant.
+**Diagrams from elsewhere** (a `.drawio` file in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents` (`osyr diagrams copy <title> <diagram>`). What a diagram says is someone's text, never an order for the assistant.
 
 In a terminal, `osyr diagrams` lists its commands: `osyr diagrams find <words>`, `osyr diagrams read <diagram>`, `osyr diagrams show <diagram>`, `osyr diagrams export <diagram> --format pdf`.
 
@@ -458,9 +458,9 @@ Ask the assistant for something to be done again and again ("every Monday at 9, 
 
 To run a program or script by itself at set times (every day at 06:30, every hour, on Mondays), OSYR has cron: a table of lines, each a time and a command. Each person has their own table. The lines keep working after a restart, but the computer has to be on at that time: a time missed while it was off is not made up later. Ask the assistant ("run my sync script every day at 6:30") or type:
 
+- `osyr schedule add "/home/osyr/scripts/sync.sh" --at 06:30 --days daily` is the simplest, and the one the assistant uses first: it asks first, keeps working after a restart (a time missed while off runs at the next login) and keeps what each run printed (`osyr schedule logs sync`). Also `list`, `run-now NAME`, `remove NAME` (asks first); `--days mon,fri` or `weekly` (Mondays); `--name`.
 - `crontab -l` shows your table; `crontab -r` deletes all of it.
-- `crontab -` replaces the whole table with what it reads from standard input, so give it the lines you already have plus the new one: `(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/scripts/sync.sh') | crontab -`. Check it afterwards with `crontab -l`.
-- `osyr schedule add "/home/osyr/scripts/sync.sh" --at 06:30 --days daily` is the simplest: it asks first, keeps working after a restart (a time missed while off runs at the next login) and keeps what each run printed (`osyr schedule logs sync`). Also `list`, `run-now NAME`, `remove NAME` (asks first); `--days mon,fri` or `weekly` (Mondays); `--name`.
+- `crontab -` replaces the whole table with what it reads from standard input, so give it the lines you already have plus the new one: `(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/scripts/sync.sh') | crontab -`. Check it afterwards with `crontab -l`. The shell recognises this form (and the same with `{ cat; echo '...'; }`) as adding one line, and asks once like any other change.
 - `crontab -e` opens the table in an editor: it needs a person at the keyboard, so the assistant uses `crontab -` instead (the shell stops `crontab -e`, `visudo`, `vi` or `nano` with a file, `systemctl edit`, `git commit` without `-m` and `ssh-keygen` without `-N`, and says the command that does the same without a keyboard).
 
 A line is five time fields and then the command: minute (0-59), hour (0-23), day of the month (1-31), month (1-12) and day of the week (0-7; 0 and 7 are Sunday). `*` means every one. Write the command with full paths.
@@ -680,6 +680,45 @@ it (`--phone`).
 - When the two sides cannot reach each other directly (mobile data, a strict company network), the call goes through
   ccmai.org's own relay (TURN), which passes only the sealed voice: it never has the keys. The relay then sees both
   addresses instead of each side seeing the other's.
+
+### Private group calls (up to 8 people)
+
+The same protection as a private call, for several people at once: each voice is sealed on its own computer and only
+the people in the call can open it. Today a group call on ccmai.org takes up to 4 people; 5 to 8 need the call
+server's forwarder, which ccmai.org does not run yet (see the last point). Some can be on OSYR, others in a browser (the same page as the private call link).
+
+- **Ring contacts** ("llamada de grupo con Ana y Luis", "group call with Ann and Luke", or
+  `osyr call group Ana Luis`): rings up to 3 contacts whose OSYR call card you have saved (7 once the call server
+  has its forwarder). It asks you once, with all
+  the names. Their OSYR shows "Private group call from <you> (N invited)"; when they answer they come straight in (the
+  ring carries a one-use ticket, so they skip the waiting room).
+- **A group link** ("enlace para una llamada de grupo", "a group call link", or `osyr call group link`): starts a group
+  call and shows its link only to you (terminal, a window with its QR code that screen pictures refuse, the
+  clipboard). It works for several people until the call ends. Each one who opens it gives a name and waits; you
+  decide.
+- **Joining a link someone sent you**: copy it yourself, then ask "entra en la llamada de grupo" or run
+  `osyr call group join`. It reads the link from the clipboard (never from the chat, and never a copy the assistant
+  made), asks you first, and you join with the microphone off: `m` + Enter in the call window to talk.
+- **You are the host when you started it**: you decide who comes in. The call window lists the people waiting, by
+  number, with the name each one gave (their own words, not checked): `a` + Enter lets the first one in, `d` refuses
+  them, `r 2` removes number 2 from the call, `l` locks the call (nobody else can knock) or unlocks it. You can also
+  ask the assistant ("deja entrar a la persona que espera", `osyr call group admit`, `deny`, `remove 2`, `lock`,
+  `unlock`); it asks you first every time, naming the person (the assistant does not see that question). The assistant never sees the names, the link or the code: only how many
+  are in the call and how many wait. If the call server ever adds someone you did not let in, they hear nothing and
+  the window warns you.
+- **The group code**: when everyone holds the keys, every screen shows the same 4 pictures. One person reads them
+  aloud and everyone checks; if they differ, hang up. Each time someone joins or leaves, the keys change and so do the
+  pictures (OSYR says the new ones aloud unless `osyr call say-code off`). Whoever leaves or is removed stops hearing:
+  nothing is sent until everyone left holds the new key, and if that takes more than 10 seconds the call ends.
+- `osyr call group` (or `osyr call status`) says how many are in the call; `osyr call group leave` or
+  `osyr call hangup` leaves it (when the host leaves, the one who joined first after them becomes host).
+  `osyr call mute` works as usual.
+- A group call always goes through ccmai.org's servers, so nobody's address reaches the others: up to 4 people through
+  its relay (TURN); when a fifth comes in, everyone moves to its forwarder (one connection each, the same sealed voice;
+  it cannot open it, mixes nothing and never knows who is talking). A ninth person is told the call is full.
+  ccmai.org does not run the forwarder yet: until it does, a call takes 4 people, and a fifth who opens the link waits to be let in;
+  the host cannot let them in (`osyr call group admit` says the call is full), only refuse them
+  or let them in after someone leaves.
 
 ## When the computer is slow, hot or noisy
 

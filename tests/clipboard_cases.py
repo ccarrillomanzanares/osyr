@@ -406,6 +406,9 @@ def chat_cases():
         check(f"chat-paste-{answer}", r["paste"]["ok"] and "text" not in r["paste"]["data"]
               and open(os.path.join(FAKE, "text")).read() == "the first thing copied", r["paste"])
         check(f"chat-no-entry-{answer}", r["none"]["code"] == "CLIPBOARD_NO_ENTRY", r["none"])
+        # the copy the assistant put back is marked as its own (osyr call group join refuses it); the person's are not
+        check(f"chat-paste-marked-{answer}", clipboard.copied_by_agent("the first thing copied")
+              and not clipboard.copied_by_agent("the dentist is on Tuesday"))
         check(f"chat-remote-asks-{answer}", r["asked"][0].startswith("Send that copy") and (r["remote"]["ok"] == (answer == "yes"))
               and (answer == "yes" or r["remote"]["code"] == "USER_DECLINED"), (r["asked"], r["remote"]))
         check(f"chat-contains-remote-asks-{answer}", len(r["asked"]) == 2 and (r["findremote"]["ok"] == (answer == "yes")), r["findremote"])

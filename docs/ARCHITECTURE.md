@@ -389,7 +389,11 @@ on the server (`osyr call card`, the listener `osyr-call-ring.service`, off by d
   `verified.json`), the check code read aloud (`say-code`), and `osyr call mylink` (a personal link, `#r2.` form,
   that rings the person's OSYR from any browser; the caller is unknown, hours and rotation, limits on the server).
   The RTP audio-level header extension is removed from every SDP.
-- **Not yet**: group calls, video, the Android app's side ([CALLS-ANDROID.md](CALLS-ANDROID.md)).
+- **Group calls** (v0.55.0, [GROUP-CALLS-PLAN.md](GROUP-CALLS-PLAN.md)): `osyr call group` (ring contacts, or a group
+  link; the host admits, refuses, removes, locks), sender keys over pairwise X-Wing with one group check code, always
+  through the relay. A mesh up to 4; 5 to 8 through the forwarder `osyr-sfu` (`sfu/`, Go and pion), which is not
+  installed on ccmai.org yet, so groups there take 4.
+- **Not yet**: video, the Android app's side ([CALLS-ANDROID.md](CALLS-ANDROID.md)).
 
 ## Model and training
 

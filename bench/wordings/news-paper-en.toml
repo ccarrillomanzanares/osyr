@@ -1,0 +1,59 @@
+id = "news-paper-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Routing (11 Dec 2026, pilot 3, news-addsite: "add this paper" went to Notes and Slides and never to News). The same request as
+# news-addsite, asked without the word news: a paper, a newspaper, a source. The use_news description now names papers, sites, URLs, RSS and BBC-like
+# sources, and the second empty search of another application says where the request belongs.
+# The site is made up; No network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Ars Technica"]
+[setup.news.pages]
+"https://www.vallbonagazette.example/" = "<html><head><title>Vallbona Gazette</title><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/arc/outboundfeeds/rss/\"></head><body><p>hola</p></body></html>"
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+]
+[setup.news.feeds."https://feeds.arstechnica.com/arstechnica/index"]
+kind = "atom"
+title = "Ars Technica"
+items = [
+  { title = "Google unveils Gemini 4, its new artificial intelligence model", link = "https://arstechnica.com/ai/2026/12/gemini-4/", summary = "Faster reasoning.", hours_ago = 1 },
+]
+[setup.news.feeds."https://www.vallbonagazette.example/arc/outboundfeeds/rss/"]
+kind = "rss"
+title = "Vallbona Gazette"
+items = [
+  { title = "The council approves the new market square", link = "https://www.vallbonagazette.example/local/1", summary = "", hours_ago = 1 },
+]
+
+[[turns]]
+en = [
+  "Add this paper to my sources: https://www.vallbonagazette.example/",
+  "I read the Vallbona Gazette, www.vallbonagazette.example: add the paper.",
+  "Put my local newspaper among my sources: https://www.vallbonagazette.example/",
+  "Subscribe me to this paper: www.vallbonagazette.example",
+  "add the newspaper https://www.vallbonagazette.example",
+  "Can you add the website www.vallbonagazette.example as a paper I follow?",
+  "I want to follow this newspaper: https://www.vallbonagazette.example/",
+  "My paper is https://www.vallbonagazette.example/, add it please.",
+  "Include the Vallbona Gazette (www.vallbonagazette.example) in the papers I read.",
+  "Follow https://www.vallbonagazette.example/ for me, it is a paper.",
+  "One more paper for my reading: www.vallbonagazette.example",
+  "Add www.vallbonagazette.example, the local paper, to what I follow.",
+]
+
+[expect]
+state = [
+  "news source Vallbona Gazette",
+  "news sources == 3",
+]
+trajectory = [
+  "called osyr news add",
+]

@@ -214,7 +214,7 @@ def find_browser():
     return None
 
 
-def browser():
+def browser(page="callcrypto_test.html", min_checks=100):
     if os.environ.get("OSYR_SKIP_BROWSER") == "1":
         print("browser part skipped (OSYR_SKIP_BROWSER=1)")
         return
@@ -248,7 +248,7 @@ def browser():
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)  # port 0: a free one
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     profile = tempfile.mkdtemp(prefix="osyr-callcrypto-")
-    url = f"http://127.0.0.1:{srv.server_address[1]}/tests/callcrypto_test.html"
+    url = f"http://127.0.0.1:{srv.server_address[1]}/tests/{page}"
     # --no-sandbox: Ubuntu blocks the unprivileged user namespaces Chromium's sandbox needs; the page is
     # this repo's own test code served from 127.0.0.1, nothing from outside.
     args = [exe, "--headless", "--no-sandbox", "--disable-gpu", f"--user-data-dir={profile}", "--no-first-run", url]
@@ -278,7 +278,7 @@ def browser():
           f"({result.get('agent', '?')[:80]})")
     global TOTAL
     TOTAL += result.get("total", 0) - len(result.get("failed", []))
-    check("JS ran checks", result.get("total", 0) > 100, str(result.get("total")))
+    check("JS ran checks", result.get("total", 0) > min_checks, str(result.get("total")))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,59 @@
+id = "news-paper-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Routing (11 Dec 2026, pilot 3, news-addsite: "add this paper" went to Notes and Slides and never to News). The same request as
+# news-addsite, asked without the word news: a paper, a newspaper, a source. The use_news description now names papers, sites, URLs, RSS and BBC-like
+# sources, and the second empty search of another application says where the request belongs.
+# The site is made up; No network.
+
+[setup.news]
+locale = "es_ES"
+sources = ["El País", "elDiario.es"]
+[setup.news.pages]
+"https://www.diaridevallbona.example/" = "<html><head><title>Diari de Vallbona</title><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/arc/outboundfeeds/rss/\"></head><body><p>hola</p></body></html>"
+[setup.news.feeds."https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada"]
+kind = "rss"
+title = "El País"
+items = [
+  { title = "El Gobierno aprueba los presupuestos de 2027 en el Consejo de Ministros", link = "https://elpais.com/espana/presupuestos.html", summary = "Salen adelante con el apoyo de sus socios.", hours_ago = 1 },
+]
+[setup.news.feeds."https://www.eldiario.es/rss/"]
+kind = "atom"
+title = "elDiario.es"
+items = [
+  { title = "Huelga de metro el lunes en toda la ciudad", link = "https://www.eldiario.es/huelga-metro", summary = "Paros de seis a diez.", hours_ago = 2 },
+]
+[setup.news.feeds."https://www.diaridevallbona.example/arc/outboundfeeds/rss/"]
+kind = "rss"
+title = "Diari de Vallbona"
+items = [
+  { title = "El ayuntamiento aprueba la nueva plaza del mercado", link = "https://www.diaridevallbona.example/local/1", summary = "", hours_ago = 1 },
+]
+
+[[turns]]
+es = [
+  "Añade este periódico a mis fuentes: https://www.diaridevallbona.example/",
+  "Leo el Diari de Vallbona, www.diaridevallbona.example: añade el periódico.",
+  "Pon mi periódico local entre mis fuentes: https://www.diaridevallbona.example/",
+  "Suscríbeme a este periódico: www.diaridevallbona.example",
+  "añade el diario https://www.diaridevallbona.example",
+  "¿Puedes añadir la web www.diaridevallbona.example como un periódico que sigo?",
+  "Quiero seguir este periódico: https://www.diaridevallbona.example/",
+  "Mi periódico es https://www.diaridevallbona.example/, añádelo por favor.",
+  "Incluye el Diari de Vallbona (www.diaridevallbona.example) en los periódicos que leo.",
+  "Sigue https://www.diaridevallbona.example/ por mí, es un periódico.",
+  "Un periódico más para mi lectura: www.diaridevallbona.example",
+  "Añade www.diaridevallbona.example, el periódico local, a lo que sigo.",
+]
+
+[expect]
+state = [
+  "news source Diari de Vallbona",
+  "news sources == 3",
+]
+trajectory = [
+  "called osyr news add",
+]

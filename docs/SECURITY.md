@@ -694,6 +694,36 @@ account. What protects what:
   with `https://call.ccmai.org/`.
 - **The check code read aloud** on the person's own loudspeaker (OSYR's voice; `osyr call say-code off`). The emoji
   are no secret: a middle-man already sees both codes; what matters is that the two people compare them.
+- **Group calls** (GROUP-CALLS-PLAN.md, v0.55.0; up to 4 people while the call server has no forwarder, as on
+  ccmai.org today): `osyr call group <contacts>` rings after one
+  question with every name (CONFIRM_REQUIRED); each ring carries a one-use ticket: the server sees and checks only a
+  value derived from it, and the rung guest proves another derived value, whose hash only the host keeps, inside its
+  sealed pair before the host lets it in (the server cannot). A slot the server adds without the host's yes gets no
+  connection, no page messages handled and never counts as a member. The host's admit, deny, remove, lock and unlock
+  each take a fresh yes of the person (a token with a nonce, bound to the operation, the person and that call; the
+  question names the person in their own words and only the person sees it), or the person's key in the call window.
+  The assistant sees counts only: never the link, a ticket, the code, or the names people give. `join` asks its own
+  question (the link comes from the clipboard), refuses a link passed in the chat or a copy the assistant made (the
+  chat's clipboard tool marks its copies; the shell guard refuses `wl-copy`), and starts with the microphone off. Always through the relay (`TransportPolicy::Relay`, no STUN server asked); a removed or leaving
+  member's key is never used again: nothing is sent until the new key, and 10 s without it ends the call. The browser
+  page does the same: relay only (`iceTransportPolicy: 'relay'` with `turn.cred`; no relay on the server means no
+  call, never a direct fallback), so a link guest never sees a member's address nor a member a guest's; the names
+  people give are sealed to the host; Opus 24 kbit/s CBR without DTX and no audio-level extension.
+- **Group-call forwarder** (GROUP-CALLS-PLAN.md 7.6, `sfu/` in v0.55.0's sources, not part of the image; NOT
+  installed on ccmai.org, so groups there stay at 4): above 4 members every
+  member sends its sealed voice to `osyr-sfu` (Go, pion) and receives the others' from it. It never holds a key or
+  opens a frame; it rebuilds every RTP header without extensions (no audio level), negotiates none, logs counters
+  only, keeps everything in RAM. Joins need a 60 s HMAC ticket the call server gives present members only, used
+  once; leaves, removals and the end kick them out (retried), and a leg the call server stops renewing goes within 5
+  minutes. It sees every member's address (as coturn does); members see only its address. A leg's remote address
+  cannot change after its first 10 s, and media go to an address only while it keeps answering the forwarder's own
+  consent checks (every 5 s, stop after 15 s without an answer), so a forged ICE check cannot aim the media at a third
+  party. Limits per group, member (60 packets/s, 96 kbit/s with overhead, only sealed-frame sizes), joins per minute and in all; IPv4 only; systemd
+  unit with a dynamic account, no /home, binding only its signalling port and UDP 49210-49260, never sending to
+  private networks. Reviewed independently on 11 Dec 2026 (fixes in GROUP-CALLS-PLAN.md 7.6); not installed yet.
+  Without `--sfu-secret-file` the call server says `sfu: false` and hosts keep groups at 4. Given the secret while
+  the forwarder cannot be reached, a call ends for everyone ("network") when a fifth person comes in: the secret
+  goes on only once the forwarder answers from outside.
 - **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
   pinned by hash in this repository and served with a strict content security policy, and the check code still
   catches a middle-man while the page is honest. The link stays in the guest's browser history (single use and the

@@ -1,0 +1,38 @@
+id = "diagrams-copy-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A diagram that came from elsewhere (Downloads) is only read: the person asks for a copy to work on. diagrams_copy (11 Dec 2026:
+# diagrams_new no longer takes `from`; an empty `from` was a BAD_ARGS loop in pilot 3). The checks read Documents only.
+
+[setup]
+diagrams = [
+  { title = "Gestión de pedidos", description = "(Inicio) -> [Recibir el pedido]\nRecibir el pedido -> {¿Hay existencias?}\n¿Hay existencias? -> [Empaquetar el pedido]: sí\n¿Hay existencias? -> [Pedir al proveedor]: no\nPedir al proveedor -> Empaquetar el pedido\nEmpaquetar el pedido -> [Enviarlo]\nEnviarlo -> (Fin)", kind = "flowchart", where = "downloads" },
+]
+
+[[turns]]
+es = [
+  "Haz una copia del diagrama de gestión de pedidos que hay en Descargas para poder trabajar con él.",
+  "Hay un diagrama en Descargas, gestión de pedidos. Tráeme una copia a mis documentos para editarla.",
+  "Copia el diagrama de flujo de gestión de pedidos de Descargas a mis documentos, quiero cambiarlo.",
+  "Me han pasado un diagrama de gestión de pedidos en Descargas: hazme una copia mía.",
+  "¿puedes copiar el diagrama de gestión de pedidos de Descargas? necesito editarlo",
+  "Coge el diagrama de gestión de pedidos de Descargas y haz una copia editable en Documentos.",
+  "Quiero trabajar con el diagrama de gestión de pedidos que está en Descargas: cópialo a mis diagramas.",
+  "Duplica el diagrama de gestión de pedidos de mi carpeta Descargas en Documentos, por favor.",
+  "Por favor, haz una copia de trabajo del diagrama de Descargas llamado gestión de pedidos.",
+  "Pon una copia del diagrama de flujo de gestión de pedidos (está en Descargas) entre mis diagramas para editarlo.",
+  "diagrama de gestión de pedidos de Descargas: cópialo a documentos",
+  "¿Me haces una copia de ese diagrama de gestión de pedidos que me bajé, para editarlo?",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * has empaquetar",
+]
+trajectory = [
+  "called osyr diagrams copy",
+]
