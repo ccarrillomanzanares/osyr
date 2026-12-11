@@ -411,6 +411,25 @@ def peer_fix_cases():
     check("mesh-stays-mesh-up-to-four", not mesh._want_sfu())
     mesh.member = NS(roster=[0, 1, 2, 3, 4], host=0)
     check("mesh-goes-above-four", mesh._want_sfu())
+    # page.video (group video, V6): a page's camera / share state is kept per slot and reported; a bad one is refused
+    pv_ = gp.GroupPeer(os.urandom(32), api, None)
+    evs = []
+    pv_.on_event = lambda kind, data: evs.append((kind, data))
+    pv_._on_page(3, {"t": "page.video", "cam": True, "share": False})
+    check("page-video-kept", pv_.video == {3: {"cam": True, "share": False}}
+          and ("video", {"slot": 3, "cam": True, "share": False}) in evs, evs)
+    try:
+        pv_._on_page(3, {"t": "page.video", "cam": "yes", "share": False})
+        bad = False
+    except gp.cc.NotSecure:
+        bad = True
+    check("page-video-bad-refused", bad)
+    try:
+        pv_._on_page(3, {"t": "page.other"})
+        unk = False
+    except gp.cc.NotSecure:
+        unk = True
+    check("page-unknown-still-refused", unk)
     src = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/groupcli.py")).read()
     check("cli-passes-topology", src.count('"topology": g.get("topology", "mesh")') == 2)
 

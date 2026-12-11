@@ -11,7 +11,9 @@ as group.js (plan 7.4):
   0x01 || UTF-8 JSON {"p":G,"m":{..}}   a pair-handshake message of GroupMember (commit, hello, reveal, confirm)
   0x02 || u32 G || u32 n || box         a GroupMember control message sealed on pair generation G
   0x03 || u32 G || u32 n || box         a page message sealed on the same pair chain: {"t":"page.sdp","d":{type,sdp}},
-                                        {"t":"page.ice","c":{..}}, {"t":"page.name","n":".."}, and from a rung OSYR
+                                        {"t":"page.ice","c":{..}}, {"t":"page.name","n":".."},
+                                        {"t":"page.video","cam":bool,"share":bool} (a page's camera and share
+                                        state: kept per slot in .video, event "video"), and from a rung OSYR
                                         guest to the host {"t":"page.ticket","k":hex} (the page ignores it)
   every sealed plaintext is JSON padded with spaces to 160, 640, 2560 or 5120 bytes
   knock blob: base64(iv 12 || AES-256-GCM(HKDF(s, "osyr-group knock v1", 32), iv, aad = room, {"n":name} padded to
@@ -30,7 +32,7 @@ direct path), Opus 24 kbit/s CBR, no audio-level header extension (stripped from
 
 Events for on_event(kind, data): ("joined", {"slot", "host"}), ("knocking", None), ("lobby", [{"knock", "name"}])
 (host), ("members", None) (roster, names or host changed: read .view()), ("code", {"code": 4 indexes, "epoch"}),
-("state", {"id", "s"}), ("guard", True), ("stats", {...}), ("unadmitted", slot), ("ended", why) with why "hangup",
+("state", {"id", "s"}), ("guard", True), ("video", {"slot", "cam", "share"}), ("stats", {...}), ("unadmitted", slot), ("ended", why) with why "hangup",
 "removed", "ended", "denied", "locked", "full", "gone", "limit", "network", "not_secure", "no_relay", "no_frames",
 "no_media", "no_helper", "helper" or the helper's own word. "no_media": a connection was opened (to a member or to
 the forwarder) and none reached "connected" within MEDIA_S (for example a relay that refuses relay-to-relay paths):
@@ -283,6 +285,7 @@ class GroupPeer:
         self.present, self.lobby, self.locked = [], [], False
         self.lobby_names = {}
         self.names = {}
+        self.video = {}                     # slot -> {"cam", "share"} as that member's page.video said
         self.name_sent, self.ticket_sent = set(), False
         self.admitted = set()
         self.pending = {}                   # host: slot -> {"since", "msgs"} from slots it did not admit (yet)
@@ -657,6 +660,12 @@ class GroupPeer:
                 self.helper.send({"op": "signal", "id": frm, "m": {"t": "ice", "c": c}})
         elif t == "page.rejoin":
             self._on_pair_rejoin(frm, msg.get("leg"))
+        elif t == "page.video":                                # a page's camera / share state (counts only)
+            cam, share = msg.get("cam"), msg.get("share")
+            if not isinstance(cam, bool) or not isinstance(share, bool):
+                raise cc.NotSecure("bad video state")
+            self.video[frm] = {"cam": cam, "share": share}
+            self.on_event("video", {"slot": frm, "cam": cam, "share": share})
         elif t == "page.ticket":
             k = msg.get("k")
             if self.member.host == self.slot and isinstance(k, str) and re.fullmatch(r"[0-9a-f]{64}", k):
@@ -675,6 +684,7 @@ class GroupPeer:
     def _peer_gone(self, p):
         self._close_peer(p)
         self.names.pop(p, None)
+        self.video.pop(p, None)
         self.name_sent.discard(p)
         self.present = [x for x in self.present if x != p]
         self.admitted.discard(p)
