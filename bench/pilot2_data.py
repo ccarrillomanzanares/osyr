@@ -18,7 +18,7 @@ that is not a training family stops everything. Then:
   for a family, then sampled.
 
 Two stop rules, both on the data (exit 3):
-- Carlos's condition: at least --min-kinds kinds of task with --fill or more TEACHER conversations (replay does not
+- the owner's condition: at least --min-kinds kinds of task with --fill or more TEACHER conversations (replay does not
   count: it teaches nothing the 4B does not already do);
 - what the student can learn: with --teacher-runs and --base-runs (the bench/run.py folders of P1), the conversations
   of the mixture whose variant the 4B failed in every sample are counted where both ran, and estimated per kind for
@@ -223,7 +223,7 @@ def main():
           f"gain {gain}; languages {manifest['by_lang']}; dropped {manifest['dropped']}")
     stop = []
     if len(with_data) < o.min_kinds:
-        stop.append(f"{len(with_data)} kinds with teacher data, under the {o.min_kinds} Carlos asked for")
+        stop.append(f"{len(with_data)} kinds with teacher data, under the {o.min_kinds} the owner asked for")
     if gain is not None and (gain["conversations"] < o.min_gain or gain["kinds"] < o.min_gain_kinds):
         stop.append(gain.get("unmeasured") or f"about {gain['conversations']} conversations the 4B fails, in "
                     f"{gain['kinds']} kinds (needed {o.min_gain} in {o.min_gain_kinds})")

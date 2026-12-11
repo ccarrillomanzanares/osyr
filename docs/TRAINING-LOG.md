@@ -1302,7 +1302,7 @@ camera access" in English (`camera-photo-garbled`). Not measured yet: the first 
 checks in mind (the language is checked by listing the denials in every language, not by a detector).
 ## 9 Dec 2026 — pilot 2, first start of P1 (run 12092005): ended before any data, a driver fault
 
-Plan: [TRAINING-PILOT2.md](TRAINING-PILOT2.md). Started with Carlos's OK at 20:05 on 2×A6000 (`osyr-p2-named-p1`).
+Plan: [TRAINING-PILOT2.md](TRAINING-PILOT2.md). Started with the owner's OK at 20:05 on 2×A6000 (`osyr-p2-named-p1`).
 The instance was active at 20:20, the setup ended at 20:28 and both teachers (Qwen4-35B, one per GPU, ports 9200
 and 9220) were up seconds later, 30 GB on each card. At 20:46 the driver ended the run with "the teacher did not
 come up", with no conversation made.
@@ -1318,7 +1318,7 @@ come up", with no conversation made.
 - The run's end mail was not sent (`mail.py`: the SMTP server closed the connection, a known fault of the mail
   account, not of the run); the mail's text is in the run folder.
 - **Cost:** about 0.02 % of the training budget (some 45 minutes of the instance, most of it booting and setup).
-- Nothing else changes: the second start waits for Carlos's OK.
+- Nothing else changes: the second start waits for the owner's OK.
 
 ## 10 Dec 2026 (late) — pilot 2's `crontab -e`: a correction, and pilot 3 prepared
 
