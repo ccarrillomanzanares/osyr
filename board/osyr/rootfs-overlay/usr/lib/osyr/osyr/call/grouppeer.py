@@ -18,8 +18,11 @@ as group.js (plan 7.4):
   160)), names cut to 60 UTF-8 bytes; only the host reads it.
 Rules kept as the page's (review G4): the host pairs with and puts in an epoch only slots it admitted itself (or
 inherited in the roster) -- messages from other slots wait, and after PENDING_S the event ("unadmitted", slot) says
-the server added someone the host did not let in; a ticket (plan 7.3) is proven end to end over the sealed pair
-(page.ticket) before the host admits that slot. From a leave or removal (or an epoch whose roster drops someone)
+the server added someone the host did not let in; of an unadmitted slot's page messages only page.ticket is taken
+(the rest waits), no connection is opened to it and it never counts as a member. A ring's ticket t (plan 7.3) never
+leaves as itself (ticket_keys): the knock carries HKDF(t, "osyr-group ticket server v1") (the server holds its hash),
+and the guest proves HKDF(t, "osyr-group ticket e2e v1"), whose hash only the host keeps, over the sealed pair
+(page.ticket) before the host admits that slot; whoever saw the knock cannot make the proof. From a leave or removal (or an epoch whose roster drops someone)
 until the next epoch's key is active the helper sends nothing (hold); not active within HOLD_S = "not_secure".
 The code shown is G1's code bound to the host's slot and name (display_code). Media: one connection per other
 member through the helper, the higher slot offers once, relay only with turn.cred (no TURN = "no_relay", never a
@@ -92,6 +95,21 @@ def open_name(s, room, blob):
         return clean_name(n) if isinstance(n, str) else ""
     except Exception:  # noqa: BLE001 (anything that does not open is "no name"; the host decides)
         return None
+
+
+def ticket_keys(ticket_hex):
+    """A ring's ticket t (32 bytes, hex) -> (server value, end-to-end proof), both hex (review G5.1). The server holds
+    sha256 of the first (group.invite) and sees the first in the knock; the host alone holds sha256 of the second,
+    which the rung guest sends sealed in its pair. Whoever saw the knock (the server) cannot make the proof."""
+    t = bytes.fromhex(ticket_hex)
+    return (gc._c.hkdf(t, b"osyr-group ticket server v1", 32).hex(),
+            gc._c.hkdf(t, b"osyr-group ticket e2e v1", 32).hex())
+
+
+def ticket_hashes(ticket_hex):
+    """(what group.invite registers, what the host keeps to check page.ticket)."""
+    srv, e2e = ticket_keys(ticket_hex)
+    return hashlib.sha256(bytes.fromhex(srv)).hexdigest(), hashlib.sha256(bytes.fromhex(e2e)).hexdigest()
 
 
 def display_code(code, host, host_name):
@@ -200,6 +218,8 @@ class GroupPeer:
         self.is_host_start = host
         self.my_name = clean_name(name)
         self.ticket = ticket                # hex: this guest was rung (plan 7.3)
+        # (what the knock carries, and the end-to-end proof for the host: never the ticket itself)
+        self.ticket_srv, self.ticket_e2e = ticket_keys(ticket) if ticket else (None, None)
         self.ice = list(ice or [])
         self.max, self.ttl, self.timeout, self.clock = max_members, ttl, timeout, clock
         if callable(api):
@@ -236,6 +256,7 @@ class GroupPeer:
         self.guarded = False
         self.first_connected = 0
         self.stats = {}
+        self.muted = False
 
     # ---------- server ----------
     def _urllib_api(self, op, **body):
@@ -291,9 +312,10 @@ class GroupPeer:
             self.helper.send({"op": "forget", "slot": slot})
 
     def _hold(self, expect_epoch):
-        if self.helper is not None:
-            self.helper.send({"op": "hold"})
         self.hold_epoch = max(self.member.active, self.member.epoch) if self.member else 0
+        if self.helper is not None:
+            # (review G5.5: a late own key of this epoch or older, which still had the leaver, must not end the hold)
+            self.helper.send({"op": "hold", "above": self.hold_epoch})
         if expect_epoch and not self.hold_since:
             self.hold_since = self.clock()
 
@@ -306,6 +328,8 @@ class GroupPeer:
                 raise rtc.CallEnded("no_helper")
         self.helper = h
         h.send({"op": "group", "slot": self.slot})
+        if self.muted:
+            h.send({"op": "mute", "on": True})
         threading.Thread(target=self._helper_loop, args=(h,), daemon=True).start()
 
     def _helper_loop(self, helper):
@@ -390,8 +414,8 @@ class GroupPeer:
         else:
             body = {"room": self.room, "join": self.link["join"].hex(),
                     "blob": seal_name(self.s, self.link["room"], self.my_name)}
-            if self.ticket:
-                body["ticket"] = self.ticket
+            if self.ticket_srv:
+                body["ticket"] = self.ticket_srv
             k = self.api("group.knock", **body, **self._pow())
             if k.get("r") != "ok":
                 raise rtc.CallEnded({"locked": "locked", "full": "full", "limit": "limit"}.get(k.get("r"), "gone"))
@@ -454,10 +478,9 @@ class GroupPeer:
         if self.member.host == self.slot and frm not in self.admitted and frm not in self.member.roster:
             # end to end admission (review G4.1): nothing from a slot this host did not let in, except the pair
             # handshake and the sealed ticket of a rung contact while a ticket is outstanding
+            # (review G5.2: of the page messages only page.ticket is taken now: _on_app queues the rest)
             if not (self.tickets and kind in (K_HS, K_PAGE)):
-                q = self.pending.setdefault(frm, {"since": self.clock(), "msgs": []})
-                if len(q["msgs"]) < 32:
-                    q["msgs"].append(m)
+                self._queue(frm, ("msg", m))
                 return
         if kind == K_PAGE:
             self._on_app(frm, b)
@@ -465,11 +488,22 @@ class GroupPeer:
             self._send_out(self.member.receive(frm, b if kind else {}))
         self._after_change()
 
+    def _queue(self, frm, item):
+        q = self.pending.setdefault(frm, {"since": self.clock(), "msgs": []})
+        if len(q["msgs"]) < 32:
+            q["msgs"].append(item)
+
+    def _unadmitted(self, frm):
+        return self.member.host == self.slot and frm not in self.admitted and frm not in self.member.roster
+
     def _admit_slot(self, sl):
         self.admitted.add(sl)
         q = self.pending.pop(sl, None)
-        for m in (q or {}).get("msgs", []):
-            self._on_msg(m)
+        for kind, item in (q or {}).get("msgs", []):
+            if kind == "msg":
+                self._on_msg(item)
+            else:
+                self._on_page(sl, item)
         self.on_event("members", None)
 
     def _on_app(self, frm, b):
@@ -488,6 +522,12 @@ class GroupPeer:
             return
         if not isinstance(msg, dict) or not isinstance(msg.get("t"), str) or not msg["t"].startswith("page."):
             raise cc.NotSecure("a control box moved")
+        if msg["t"] != "page.ticket" and self._unadmitted(frm):
+            self._queue(frm, ("page", msg))     # (opened once: kept opened, handled if the host lets it in)
+            return
+        self._on_page(frm, msg)
+
+    def _on_page(self, frm, msg):
         t = msg["t"]
         if t == "page.name":
             if isinstance(msg.get("n"), str):
@@ -552,12 +592,12 @@ class GroupPeer:
                 continue
             if m.host == self.slot and p not in self.admitted and p not in m.roster:
                 continue        # (a rung guest before its ticket is proven: no name, no media)
+            if self.ticket and not self.ticket_sent and p == m.host and m.host != self.slot:
+                self.ticket_sent = True     # (first: until the host checks it, the rest waits on its side)
+                self._seal_app(p, {"t": "page.ticket", "k": self.ticket_e2e})
             if p not in self.name_sent:
                 self.name_sent.add(p)
                 self._seal_app(p, {"t": "page.name", "n": self.my_name})
-            if self.ticket and not self.ticket_sent and p == m.host and m.host != self.slot:
-                self.ticket_sent = True
-                self._seal_app(p, {"t": "page.ticket", "k": self.ticket})
             if p not in self.peers:
                 self._open_peer(p)
         self._update_code()
@@ -657,7 +697,11 @@ class GroupPeer:
 
     def members_now(self):
         m = self.member
-        return sorted(set(m.roster if m and m.roster else [self.slot]) | set(self.peers)) if m else []
+        if not m:
+            return []
+        # (review G5.2: a host counts only slots it let in; a slot the server added is not a member)
+        extra = {p for p in self.peers if p in self.admitted} if m.host == self.slot else set(self.peers)
+        return sorted(set(m.roster if m.roster else [self.slot]) | extra)
 
     def admit(self, knock):
         """The host lets someone from the lobby in (the person's own yes: the window or the CLI's question)."""
@@ -695,13 +739,13 @@ class GroupPeer:
         with self.lock:
             if len(self.tickets) >= TICKETS_MAX:
                 return None
-            t = os.urandom(32)
-            h = hashlib.sha256(t).hexdigest()
-            r = self._host_op("group.invite", invite_hash=h)
+            t = os.urandom(32).hex()
+            srv_h, e2e_h = ticket_hashes(t)
+            r = self._host_op("group.invite", invite_hash=srv_h)
             if r.get("r") != "ok":
                 return None
-            self.tickets[h] = label
-            return t.hex()
+            self.tickets[e2e_h] = label
+            return t
 
     def view(self):
         """What the call window shows (names are the members' own words; never handed to the assistant)."""
@@ -739,8 +783,9 @@ class GroupPeer:
                 return
 
     def mute(self, on):
+        self.muted = bool(on)               # (kept: a helper started later starts muted too)
         if self.helper is not None:
-            self.helper.send({"op": "mute", "on": bool(on)})
+            self.helper.send({"op": "mute", "on": self.muted})
 
     def hangup(self):
         self._end("hangup")

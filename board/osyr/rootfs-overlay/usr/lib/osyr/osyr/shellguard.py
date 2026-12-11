@@ -103,6 +103,7 @@ DISK_PROGS = {"mke2fs", "mkswap", "wipefs", "fdisk", "sfdisk", "parted", "sgdisk
 BOOT_PROGS = {"grub-install", "grub-mkconfig", "grub-editenv", "grub-reboot", "grub-set-default", "bootctl",
               "mkinitcpio", "dracut", "kexec", "flashrom", "fwupdmgr", "depmod"}
 CLIPBOARD_READERS = {"wl-paste", "xclip", "xsel", "cliphist"}
+CLIPBOARD_WRITERS = {"wl-copy"}
 SCREEN_CAPTURERS = {"grim", "osyr-screenshot", "wf-recorder", "slurp"}
 PRIV_PROGS = {"su", "visudo", "vipw", "vigr", "pkexec", "doas", "setcap", "newgrp", "sg"}
 # Programs that write the content of some argument to a destination argument
@@ -1922,6 +1923,11 @@ def classify_simple(c, cwd, home):
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")
+    if prog in CLIPBOARD_WRITERS:
+        # Only the clipboard tool copies for the assistant: it marks its copies, so a command that reads a link from
+        # the clipboard for the person (osyr call group join) can refuse one the assistant put there
+        return block("the clipboard is set with the clipboard tool", "USE_OSYR_TOOL",
+                     "Use the clipboard tool to copy a text.")
     if prog in CLIPBOARD_READERS:
         # The clipboard tool reads it in one go with its state, and never a copy marked as a password
         # (x-kde-passwordManagerHint: osyr passwords copy, any password manager)

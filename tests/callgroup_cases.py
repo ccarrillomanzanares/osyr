@@ -34,6 +34,7 @@ os.environ.update(HOME=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"), XDG_
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr.call import cli as ccli, contacts as ct, group as grp, groupcli as gcl, groupcrypto as gc  # noqa: E402
+from osyr.call import grouppeer as gp  # noqa: E402
 from osyr.call import private as pv, store  # noqa: E402
 
 HELPER = os.path.join(ROOT, "build", "host", "rtc-build", "osyr-call-rtc")
@@ -137,9 +138,20 @@ def format_cases(srv):
     txt = grp.render(guest, "en")
     check("window-guest", "Host: says they are \"Host\"" in txt and "hidden" not in txt and "r N" not in txt, txt)
     # tokens of the host's yes
-    check("token-bound-to-op", grp.op_token("admit", 1, 5) != grp.op_token("deny", 1, 5))
-    check("token-bound-to-number", grp.op_token("remove", 1, 5) != grp.op_token("remove", 2, 5))
-    check("token-bound-to-call", grp.op_token("lock", "", 5) != grp.op_token("lock", "", 6))
+    t = grp.op_token("admit", "k1", 5)
+    check("token-ok", grp.token_ok("admit", "k1", 5, t))
+    check("token-bound-to-op", not grp.token_ok("deny", "k1", 5, t))
+    check("token-bound-to-person", not grp.token_ok("admit", "k2", 5, t))       # (a knock id, never a position)
+    check("token-bound-to-call", not grp.token_ok("admit", "k1", 6, t))
+    check("token-fresh-each-time", grp.op_token("lock", "", 5) != grp.op_token("lock", "", 5))
+    check("token-forged", not grp.token_ok("lock", "", 5, "0" * 32) and not grp.token_ok("lock", "", 5, None))
+    # tickets (review G5.1): the knock carries a value the server can check; the proof to the host is another one
+    tk = os.urandom(32).hex()
+    srv_v, e2e_v = gp.ticket_keys(tk)
+    srv_h, e2e_h = gp.ticket_hashes(tk)
+    check("ticket-server-value-not-the-proof", srv_v != e2e_v and tk not in (srv_v, e2e_v)
+          and hashlib.sha256(bytes.fromhex(srv_v)).hexdigest() == srv_h and srv_h != e2e_h
+          and hashlib.sha256(bytes.fromhex(srv_v)).hexdigest() != e2e_h)
     # what the assistant may see
     r = gcl.status_result({"state": "active", "kind": "group", "host": True, "members": 3, "waiting": 1, "muted": False,
                            "names": ["Ana"], "code": [1, 2, 3, 4]})
@@ -152,7 +164,8 @@ def format_cases(srv):
         check(f"action-{' '.join(words)}", ccli.action_of(words)[0] == act, ccli.action_of(words)[0])
     src = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/bin/osyr-chat")).read()
     nq = src.split("CALL_NO_QUESTION = (")[1].split("\n\n")[0]
-    check("chat-link-and-join-asked", '"group link"' not in nq and '"group join"' not in nq)
+    check("chat-link-asked", '"group link"' not in nq)
+    check("chat-join-asks-itself", '"group join"' in nq)
     check("chat-host-ops-ask-themselves", all(f'"group {x}"' in nq for x in ("admit", "deny", "remove", "lock", "unlock")))
 
 
@@ -184,7 +197,7 @@ def command_cases(srv):
     rings = [pv.ring_open(mine, x["blob"]) for x in got.get("rings") or []]
     check("rings-are-group-rings", len(rings) == 2 and all(x and x.get("group") and x["s"] == job.get("secret") and x["n"] == 2
                                                            for x in rings), str(rings)[:200])
-    check("ring-tickets-registered", rings and {hashlib.sha256(bytes.fromhex(x["ticket"])).hexdigest() for x in rings if x}
+    check("ring-tickets-registered", rings and {gp.ticket_hashes(x["ticket"])[1] for x in rings if x}
           == set((job.get("tickets") or {}).keys()))
     dump = json.dumps(r3.as_dict()) + r3.text
     secret_part = gc.group_link_string(job["secret"]).split(".", 1)[1] if job else "x"
@@ -214,7 +227,18 @@ def command_cases(srv):
     check("join-refuses-link-in-chat", jr.code == "CALL_GROUP_LINK_HERE" and not started, jr.code)
     jr = gcl.group_cmd(ns(["group", "join"]), start=start, paste=lambda: "hello", window=win)
     check("join-no-link", jr.code == "CALL_GROUP_NO_LINK", jr.code)
-    jr = gcl.group_cmd(ns(["group", "join"]), start=start, paste=lambda: shown[0] + "\n", window=win)
+    # (review G5.4) a copy the assistant made is refused; the question says the link comes from the clipboard
+    from osyr import clipboard
+    clipboard.mark_agent_copy(shown[0])
+    jr = gcl.join(ns(["group", "join"]), [], start=start, paste=lambda: shown[0] + "\n", window=win)
+    check("join-refuses-assistant-copy", jr.code == "CALL_GROUP_LINK_FROM_ASSISTANT" and not started, jr.code)
+    jr = gcl.join(ns(["group", "join"]), [], start=start, paste=lambda: shown[0] + "\n", window=win,
+                  agent_copied=lambda t: False)
+    check("join-asks-naming-clipboard", jr.code == "CONFIRM_REQUIRED" and "clipboard" in jr.text and "muted" not in jr.text
+          and "microphone off" in jr.text and not started, (jr.code, jr.text))
+    jr = gcl.join(ns(["group", "join"], confirm=jr.confirm), [], start=start, paste=lambda: shown[0] + "\n", window=win,
+                  agent_copied=lambda t: False)
+    check("join-starts-muted", jr.ok and started and started[0].get("muted") is True, str(started)[:120])
     check("join-from-clipboard", jr.ok and started and not started[0]["host"] and started[0]["secret"] == gc.parse_group_link(
         shown[0].split("#", 1)[1]), str(jr.as_dict()))
     check("join-result-no-link", "#g1" not in json.dumps(jr.as_dict()))
@@ -248,6 +272,81 @@ def bench_cases():
         check(f"bench-setup {fid}", r.code == "CONFIRM_REQUIRED" and r.data["to"] and len(r.data["to"]) == 2, (r.code, r.data))
     src = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/bin/osyr-chat")).read()
     check("chat-tool-describes-group", "call group <name> <name>" in src and "call group link" in src)
+
+
+# --- the helper alone (review G5.5, G5.6) ------------------------------------------------------------------
+def helper_cases():
+    if not os.path.exists(HELPER):
+        print("(helper cases skipped: no helper at build/host)")
+        return
+    from osyr.call import rtc
+    import queue
+
+    def wait(h, kind, t=10, pred=lambda e: True):
+        end = time.time() + t
+        while time.time() < end:
+            try:
+                e = h.events.get(timeout=max(0.05, end - time.time()))
+            except queue.Empty:
+                break
+            if e.get("ev") == kind and pred(e):
+                return e
+        return None
+
+    key = lambda: (os.urandom(32).hex(), os.urandom(12).hex())   # noqa: E731
+    # hold above E: a late own key of E or older does not end it; a key above E does
+    h = rtc.RtcHelper(["--audio", "file", "--tone", "440"], binary=HELPER)
+    try:
+        h.send({"op": "group", "slot": 0})
+        k, s = key()
+        h.send({"op": "sender_key", "slot": 0, "epoch": 1, "key": k, "salt": s})
+        h.send({"op": "hold", "above": 3})
+        k, s = key()
+        h.send({"op": "sender_key", "slot": 0, "epoch": 2, "key": k, "salt": s})
+        h.send({"op": "stats"})
+        st = wait(h, "stats") or {}
+        check("helper-hold-ignores-old-own-key", st.get("holding") is True and st.get("epoch") == 1, str(st)[:200])
+        k, s = key()
+        h.send({"op": "sender_key", "slot": 0, "epoch": 4, "key": k, "salt": s})
+        h.send({"op": "stats"})
+        st = wait(h, "stats") or {}
+        check("helper-hold-ends-with-newer-key", st.get("holding") is False and st.get("epoch") == 4, str(st)[:200])
+    finally:
+        h.stop()
+    # the microphone guard needs a frame that OPENS: b holds a wrong key for a, so all of a's frames drop at b
+    a = rtc.RtcHelper(["--audio", "file", "--tone", "440"], binary=HELPER)
+    b = rtc.RtcHelper(["--audio", "file", "--tone", "660"], binary=HELPER)
+    try:
+        ka, kb = key(), key()
+        for x, me, other in ((a, 0, 1), (b, 1, 0)):
+            x.send({"op": "group", "slot": me})
+        a.send({"op": "sender_key", "slot": 0, "epoch": 1, "key": ka[0], "salt": ka[1]})
+        a.send({"op": "sender_key", "slot": 1, "epoch": 1, "key": kb[0], "salt": kb[1]})
+        b.send({"op": "sender_key", "slot": 1, "epoch": 1, "key": kb[0], "salt": kb[1]})
+        wrong = key()
+        b.send({"op": "sender_key", "slot": 0, "epoch": 1, "key": wrong[0], "salt": wrong[1]})
+        a.send({"op": "peer", "id": 1, "role": "answer", "ice": [], "relay": False})
+        b.send({"op": "peer", "id": 0, "role": "offer", "ice": [], "relay": False})
+        got = {"a": [], "b": []}
+        end = time.time() + 8
+        while time.time() < end:
+            for name, x, y, other in (("a", a, b, 0), ("b", b, a, 1)):
+                try:
+                    e = x.events.get(timeout=0.05)
+                except queue.Empty:
+                    continue
+                got[name].append(e.get("ev"))
+                if e.get("ev") == "signal":
+                    y.send({"op": "signal", "id": other, "m": e["m"]})
+        a.send({"op": "stats"})
+        b.send({"op": "stats"})
+        sa, sb = wait(a, "stats") or {}, wait(b, "stats") or {}
+        check("helper-guard-on-opened-frames", "guard" in got["a"] and (sa.get("opened") or 0) > 0, f"{got['a'][-6:]} {str(sa)[:150]}")
+        check("helper-no-guard-on-dropped-frames", "guard" not in got["b"] and (sb.get("dropped") or 0) > 0
+              and not sb.get("opened"), f"{got['b'][-6:]} {str(sb)[:150]}")
+    finally:
+        a.stop()
+        b.stop()
 
 
 # --- 3. three sessions with the media helper --------------------------------------------------------------
@@ -288,7 +387,7 @@ def hear(path, freqs, seconds=2.0, rate=48000):
     return out
 
 
-def session(name, secret, run, **kw):
+def session(name, secret, run, before=None, **kw):
     w = Watch(name)
     out = os.path.join(run, "out.s16")
     os.makedirs(run, mode=0o700, exist_ok=True)
@@ -300,6 +399,8 @@ def session(name, secret, run, **kw):
         w.ev.append((kind, data))
         inner(kind, data)
     s.on_event = on
+    if before:
+        before(s)
     th = threading.Thread(target=s.run, daemon=True)
     th.start()
     return s, w, th
@@ -331,8 +432,9 @@ def live_cases():
     srv = pv.Server(url)
     g = grp.make_group(srv)
     ticket = grp.invite(srv, g)
-    h = hashlib.sha256(bytes.fromhex(ticket)).hexdigest()
-    H, hw, hth = session("Host", g["s"], os.path.join(tmp, "h"), host=True, cap=g["cap"], tickets={h: "Ana García"},
+    ticket2 = grp.invite(srv, g)
+    H, hw, hth = session("Host", g["s"], os.path.join(tmp, "h"), host=True, cap=g["cap"],
+                         tickets={gp.ticket_hashes(ticket)[1]: "Ana García", gp.ticket_hashes(ticket2)[1]: "Luis"},
                          server=srv, tone=440)
     A, aw, ath = session("Ana", g["s"], os.path.join(tmp, "a"), ticket=ticket, server=srv, tone=660)
     ok = hw.until(lambda: H.code and A.code and H.code == A.code, 40)
@@ -348,13 +450,17 @@ def live_cases():
     check("live-knock-noticed", hw.until(lambda: any(k == "lobby" and d for k, d in hw.ev), 30)
           and any("Knocker" in b for _, b in hw.notes), str(hw.notes)[-200:])
     pid = os.getpid()
-    r = H.handle("admit", n=1, token="0" * 16)
+    knock = next(d for k, d in reversed(hw.ev) if k == "lobby" and d)[0]["knock"]
+    r = H.handle("admit", knock=knock, token="0" * 32)
     check("live-admit-needs-yes", not r["ok"] and r["code"] == "CALL_GROUP_NO_YES", str(r))
-    r = A.handle("admit", n=1, token=grp.op_token("admit", 1, pid))
+    r = H.handle("admit", knock=knock, token=grp.op_token("admit", "f" * 32, pid))
+    check("live-yes-bound-to-the-person", not r["ok"] and r["code"] == "CALL_GROUP_NO_YES", str(r))
+    r = A.handle("admit", knock=knock, token=grp.op_token("admit", knock, pid))
     check("live-guest-cannot-admit", not r["ok"] and r["code"] == "CALL_GROUP_NOT_HOST", str(r))
-    r = H.handle("admit", n=1, token=grp.op_token("admit", 1, pid))
+    t = grp.op_token("admit", knock, pid)
+    r = H.handle("admit", knock=knock, token=t)
     check("live-admit", r["ok"], str(r))
-    r = H.handle("admit", n=1, token=grp.op_token("admit", 1, pid))
+    r = H.handle("admit", knock=knock, token=t)
     check("live-token-used-once", not r["ok"], str(r))
     ok = hw.until(lambda: H.code and H.code == A.code == K.code and H.codes_seen >= 2, 40)
     check("live-same-code-three", ok, f"{H.code} {A.code} {K.code}")
@@ -370,15 +476,33 @@ def live_cases():
               f"{dict(zip(others + (1150, 1350), [round(x) for x in p]))}")
     check("live-helper-stats", sum(1 for k, _ in hw.ev if k == "stats") >= 3 and (H.peer.stats.get("sent") or 0) > 50,
           str(H.peer.stats)[:300])
-    v = H.peer.view()
-    n = next(i for i, m in enumerate(v["members"], 1) if m["slot"] == K.peer.slot)
-    r = H.handle("remove", n=n, token=grp.op_token("remove", n, pid))
+    # (review G5.7) every yes is fresh: lock, unlock, lock again all work
+    oks = [H.handle(op, token=grp.op_token(op, "", pid))["ok"] for op in ("lock", "unlock", "lock", "unlock")]
+    check("live-repeated-host-yes", oks == [True] * 4, str(oks))
+    r = H.handle("remove", slot=K.peer.slot, token=grp.op_token("remove", K.peer.slot, pid))
     check("live-remove", r["ok"], str(r))
     kth.join(30)
     check("live-removed-ends", K.reason == "REMOVED", str(K.reason))
     check("live-new-code-after-removal", hw.until(lambda: H.code == A.code and A.code != three, 30), f"{three} {A.code}")
-    r = H.handle("remove", n=1, token=grp.op_token("remove", 1, pid))
+    r = H.handle("remove", slot=H.peer.slot, token=grp.op_token("remove", H.peer.slot, pid))
     check("live-cannot-remove-self", not r["ok"] and r["code"] == "CALL_GROUP_NO_SUCH_MEMBER", str(r))
+    # (review G5.1, G5.2) whoever saw the knock (the server) holds the server value of Luis's ticket, not the proof:
+    # it gets past the lobby but the host never lets it in, never connects to it, and the call goes on
+    M, mw, mth = session("Mallory", g["s"], os.path.join(tmp, "m"), ticket=ticket2, server=srv, tone=990,
+                         before=lambda s: setattr(s.peer, "ticket_e2e", gp.ticket_keys(ticket2)[0]))
+    check("live-server-value-gets-past-lobby", hw.until(lambda: M.peer.slot is not None, 20), str(M.peer.slot))
+    code_before, seen_before = list(H.code), H.codes_seen
+    check("live-server-value-not-admitted", hw.until(lambda: any(k == "unadmitted" for k, _ in hw.ev), 20)
+          and M.peer.slot not in H.peer.admitted, str([k for k, _ in hw.ev][-8:]))
+    time.sleep(10)      # (past the helper's 8 s no_frames guard and the 10 s hold)
+    v = H.peer.view()
+    check("live-unadmitted-no-media", M.peer.slot not in H.peer.peers and all(m["slot"] != M.peer.slot for m in v["members"])
+          and M.peer.slot not in H.peer.members_now(), f"{list(H.peer.peers)} {v['members']}")
+    check("live-unadmitted-does-not-end-call", H.reason is None and A.reason is None and H.codes_seen == seen_before
+          and H.code == code_before, f"{H.reason} {A.reason}")
+    check("live-unadmitted-warned", any("did not let in" in b for _, b in hw.notes), str(hw.notes)[-300:])
+    M.handle("hangup")
+    mth.join(30)
     # the guest leaves; the host hangs up
     A.handle("hangup")
     ath.join(30)
@@ -400,6 +524,7 @@ def main():
         print("2. the command")
         command_cases(srv)
         bench_cases()
+        helper_cases()
         print("3. three sessions with the media helper")
         live_cases()
     finally:

@@ -7,7 +7,7 @@ computer is the host, and how it ended (a code). Never the link, a ticket, the g
 anyone says their name is: the call window and the notices show those to the person only (names are the members'
 own words, marked as such).
 """
-import hashlib
+import hmac
 import json
 import os
 import sys
@@ -47,10 +47,11 @@ WORDS = {
            "link_in_clip": "El enlace del grupo está en el portapapeles (y en la pantalla, con su código QR). Sirve para varias personas hasta que termine la llamada; tú dejas entrar a cada una.",
            "q_link": "¿Empezar una llamada de grupo privada y mostrarte su enlace (solo a ti)?",
            "q_ring": "¿Hacer sonar una llamada de grupo privada en el OSYR de {who}?",
-           "q_join": "¿Entrar en la llamada de grupo del enlace que has copiado?",
-           "q_admit": "¿Dejar entrar a la persona que espera (número {n})? Su nombre, en sus propias palabras, está en la ventana de la llamada.",
-           "q_deny": "¿No dejar entrar a la persona que espera (número {n})?",
-           "q_remove": "¿Quitar de la llamada a la persona número {n} de la ventana de la llamada?",
+           "win_muted": "Micrófono apagado: m + Intro para hablar.",
+           "q_join": "¿Entrar en la llamada de grupo cuyo enlace está ahora en el portapapeles (lo copiaste tú)? Entrarás con el micrófono apagado: m + Intro en la ventana de la llamada para hablar.",
+           "q_noname": "no ha dado ningún nombre", "q_admit": "¿Dejar entrar en la llamada a la persona que {who}?",
+           "q_deny": "¿No dejar entrar a la persona que {who}?",
+           "q_remove": "¿Quitar de la llamada a {who}?",
            "q_lock": "¿Cerrar la llamada de grupo (nadie más puede llamar a la puerta)?", "q_unlock": "¿Abrir otra vez la llamada de grupo?",
            "q_leave": "¿Salir de la llamada de grupo?"},
     "en": {"win_title": "Private group call", "n_wait": "Group call: waiting for people to join",
@@ -75,10 +76,11 @@ WORDS = {
            "link_in_clip": "The group link is in the clipboard (and on the screen, with its QR code). It works for several people until the call ends; you let each one in.",
            "q_link": "Start a private group call and show you its link (only you)?",
            "q_ring": "Ring a private group call on the OSYR of {who}?",
-           "q_join": "Join the group call of the link you copied?",
-           "q_admit": "Let in the person waiting (number {n})? Their name, in their own words, is in the call window.",
-           "q_deny": "Refuse the person waiting (number {n})?",
-           "q_remove": "Remove person number {n} of the call window from the call?",
+           "win_muted": "Microphone off: m + Enter to talk.",
+           "q_join": "Join the group call whose link is now in the clipboard (you copied it)? You join with the microphone off: m + Enter in the call window to talk.",
+           "q_noname": "gave no name", "q_admit": "Let into the call the person who {who}?",
+           "q_deny": "Refuse the person who {who}?",
+           "q_remove": "Remove from the call: {who}?",
            "q_lock": "Lock the group call (nobody else can knock)?", "q_unlock": "Unlock the group call again?",
            "q_leave": "Leave the group call?"},
     "fr": {"win_title": "Appel de groupe privé", "n_wait": "Appel de groupe : en attente des participants",
@@ -103,10 +105,11 @@ WORDS = {
            "link_in_clip": "Le lien du groupe est dans le presse-papiers (et à l'écran, avec son code QR). Il sert à plusieurs personnes jusqu'à la fin de l'appel ; tu fais entrer chacune.",
            "q_link": "Commencer un appel de groupe privé et te montrer son lien (à toi seul) ?",
            "q_ring": "Faire sonner un appel de groupe privé sur l'OSYR de {who} ?",
-           "q_join": "Entrer dans l'appel de groupe du lien que tu as copié ?",
-           "q_admit": "Faire entrer la personne qui attend (numéro {n}) ? Son nom, dans ses propres mots, est dans la fenêtre de l'appel.",
-           "q_deny": "Refuser la personne qui attend (numéro {n}) ?",
-           "q_remove": "Retirer de l'appel la personne numéro {n} de la fenêtre de l'appel ?",
+           "win_muted": "Micro coupé : m + Entrée pour parler.",
+           "q_join": "Entrer dans l'appel de groupe dont le lien est maintenant dans le presse-papiers (tu l'as copié) ? Tu entres micro coupé : m + Entrée dans la fenêtre de l'appel pour parler.",
+           "q_noname": "n'a donné aucun nom", "q_admit": "Faire entrer dans l'appel la personne qui {who} ?",
+           "q_deny": "Refuser la personne qui {who} ?",
+           "q_remove": "Retirer de l'appel : {who} ?",
            "q_lock": "Fermer l'appel de groupe (personne d'autre ne peut frapper) ?", "q_unlock": "Rouvrir l'appel de groupe ?",
            "q_leave": "Quitter l'appel de groupe ?"},
     "ca": {"win_title": "Trucada de grup privada", "n_wait": "Trucada de grup: esperant que entrin",
@@ -131,10 +134,11 @@ WORDS = {
            "link_in_clip": "L'enllaç del grup és al porta-retalls (i a la pantalla, amb el codi QR). Serveix per a diverses persones fins que acabi la trucada; tu deixes entrar cadascuna.",
            "q_link": "Començar una trucada de grup privada i mostrar-te l'enllaç (només a tu)?",
            "q_ring": "Fer sonar una trucada de grup privada a l'OSYR de {who}?",
-           "q_join": "Entrar a la trucada de grup de l'enllaç que has copiat?",
-           "q_admit": "Deixar entrar la persona que espera (número {n})? El seu nom, amb les seves paraules, és a la finestra de la trucada.",
-           "q_deny": "No deixar entrar la persona que espera (número {n})?",
-           "q_remove": "Treure de la trucada la persona número {n} de la finestra de la trucada?",
+           "win_muted": "Micròfon apagat: m + Retorn per parlar.",
+           "q_join": "Entrar a la trucada de grup que té l'enllaç ara al porta-retalls (l'has copiat tu)? Hi entraràs amb el micròfon apagat: m + Retorn a la finestra de la trucada per parlar.",
+           "q_noname": "no ha donat cap nom", "q_admit": "Deixar entrar a la trucada la persona que {who}?",
+           "q_deny": "No deixar entrar la persona que {who}?",
+           "q_remove": "Treure de la trucada: {who}?",
            "q_lock": "Tancar la trucada de grup (ningú més pot trucar a la porta)?", "q_unlock": "Tornar a obrir la trucada de grup?",
            "q_leave": "Sortir de la trucada de grup?"},
     "de": {"win_title": "Privater Gruppenanruf", "n_wait": "Gruppenanruf: warte, bis andere beitreten",
@@ -159,10 +163,11 @@ WORDS = {
            "link_in_clip": "Der Gruppenlink liegt in der Zwischenablage (und auf dem Bildschirm, mit QR-Code). Er gilt für mehrere Personen bis zum Ende des Anrufs; du lässt jede einzeln herein.",
            "q_link": "Einen privaten Gruppenanruf starten und dir seinen Link zeigen (nur dir)?",
            "q_ring": "Einen privaten Gruppenanruf auf dem OSYR von {who} klingeln lassen?",
-           "q_join": "Dem Gruppenanruf des kopierten Links beitreten?",
-           "q_admit": "Die wartende Person (Nummer {n}) hereinlassen? Ihr Name, in ihren eigenen Worten, steht im Anruffenster.",
-           "q_deny": "Die wartende Person (Nummer {n}) abweisen?",
-           "q_remove": "Person Nummer {n} des Anruffensters aus dem Anruf entfernen?",
+           "win_muted": "Mikrofon aus: m + Eingabe zum Sprechen.",
+           "q_join": "Dem Gruppenanruf beitreten, dessen Link jetzt in der Zwischenablage liegt (du hast ihn kopiert)? Du trittst mit ausgeschaltetem Mikrofon bei: m + Eingabe im Anruffenster zum Sprechen.",
+           "q_noname": "keinen Namen genannt hat", "q_admit": "Die Person in den Anruf lassen, die {who}?",
+           "q_deny": "Die Person abweisen, die {who}?",
+           "q_remove": "Aus dem Anruf entfernen: {who}?",
            "q_lock": "Den Gruppenanruf schließen (niemand sonst kann anklopfen)?", "q_unlock": "Den Gruppenanruf wieder öffnen?",
            "q_leave": "Den Gruppenanruf verlassen?"},
     "it": {"win_title": "Chiamata di gruppo privata", "n_wait": "Chiamata di gruppo: in attesa che entrino",
@@ -187,10 +192,11 @@ WORDS = {
            "link_in_clip": "Il link del gruppo è negli appunti (e sullo schermo, con il codice QR). Vale per più persone finché la chiamata non finisce; fai entrare tu ognuna.",
            "q_link": "Iniziare una chiamata di gruppo privata e mostrarti il suo link (solo a te)?",
            "q_ring": "Far squillare una chiamata di gruppo privata sull'OSYR di {who}?",
-           "q_join": "Entrare nella chiamata di gruppo del link che hai copiato?",
-           "q_admit": "Fare entrare la persona in attesa (numero {n})? Il suo nome, con le sue parole, è nella finestra della chiamata.",
-           "q_deny": "Rifiutare la persona in attesa (numero {n})?",
-           "q_remove": "Togliere dalla chiamata la persona numero {n} della finestra della chiamata?",
+           "win_muted": "Microfono spento: m + Invio per parlare.",
+           "q_join": "Entrare nella chiamata di gruppo il cui link è ora negli appunti (l'hai copiato tu)? Entri con il microfono spento: m + Invio nella finestra della chiamata per parlare.",
+           "q_noname": "non ha dato nessun nome", "q_admit": "Far entrare nella chiamata la persona che {who}?",
+           "q_deny": "Rifiutare la persona che {who}?",
+           "q_remove": "Togliere dalla chiamata: {who}?",
            "q_lock": "Chiudere la chiamata di gruppo (nessun altro può bussare)?", "q_unlock": "Riaprire la chiamata di gruppo?",
            "q_leave": "Uscire dalla chiamata di gruppo?"},
     "pt": {"win_title": "Chamada de grupo privada", "n_wait": "Chamada de grupo: à espera de que entrem",
@@ -215,10 +221,11 @@ WORDS = {
            "link_in_clip": "A ligação do grupo está na área de transferência (e no ecrã, com o código QR). Serve para várias pessoas até a chamada acabar; tu deixas entrar cada uma.",
            "q_link": "Começar uma chamada de grupo privada e mostrar-te a sua ligação (só a ti)?",
            "q_ring": "Fazer tocar uma chamada de grupo privada no OSYR de {who}?",
-           "q_join": "Entrar na chamada de grupo da ligação que copiaste?",
-           "q_admit": "Deixar entrar a pessoa que espera (número {n})? O nome dela, nas suas próprias palavras, está na janela da chamada.",
-           "q_deny": "Recusar a pessoa que espera (número {n})?",
-           "q_remove": "Tirar da chamada a pessoa número {n} da janela da chamada?",
+           "win_muted": "Microfone desligado: m + Enter para falar.",
+           "q_join": "Entrar na chamada de grupo cuja ligação está agora na área de transferência (copiaste-a tu)? Entras com o microfone desligado: m + Enter na janela da chamada para falar.",
+           "q_noname": "não deu nenhum nome", "q_admit": "Deixar entrar na chamada a pessoa que {who}?",
+           "q_deny": "Recusar a pessoa que {who}?",
+           "q_remove": "Tirar da chamada: {who}?",
            "q_lock": "Fechar a chamada de grupo (mais ninguém pode bater à porta)?", "q_unlock": "Abrir outra vez a chamada de grupo?",
            "q_leave": "Sair da chamada de grupo?"},
 }
@@ -244,11 +251,26 @@ def own_name(card=None):
     return ((c or {}).get("name") or pv.sender_name() or "")[:40]
 
 
-def op_token(op, arg, pid):
-    """The token of the person's yes to a host action (admit, deny, remove, lock, unlock) in the call of this process:
-    from the secret salt of OSYR's runtime folder, like verify_token. The CLI hands it after the person's yes; the
-    call window, which is the person's own keys, makes it itself."""
-    return store.token("group", op, f"{arg}:{pid}")
+def op_token(op, arg, pid, nonce=None):
+    """The token of ONE yes of the person to a host action in the call of process `pid`: a fresh nonce and a MAC over
+    (op, arg, pid, nonce) from the secret salt of OSYR's runtime folder, like verify_token. `arg` names the person, never
+    a position (review G5.3): the knock id for admit/deny, the slot for remove, "" for lock/unlock. Each yes is new
+    (review G5.7): the session takes a token once; asking again makes another. The CLI hands it after the person's yes;
+    the call window, which is the person's own keys, makes it itself."""
+    nonce = nonce or os.urandom(8).hex()
+    return nonce + store.token("group", op, f"{arg}:{pid}:{nonce}")
+
+
+def token_ok(op, arg, pid, token):
+    """Is `token` a yes (op_token) for this op, arg and call?"""
+    if not (isinstance(token, str) and len(token) == 32 and all(ch in "0123456789abcdef" for ch in token)):
+        return False
+    return hmac.compare_digest(token, op_token(op, arg, pid, token[:16]))
+
+
+def who_waits(k):
+    """How a question names a person waiting: in their own words, marked as such (shown to the person only)."""
+    return words("win_says", name=k["name"]) if k.get("name") else words("q_noname")
 
 
 def link_of(server_url, s, host=False):
@@ -270,12 +292,13 @@ def make_group(server, ttl=None):
 
 
 def invite(server, group):
-    """A ticket (32 random bytes, hex) whose hash the group now holds: a rung contact skips the lobby with it."""
-    t = os.urandom(32)
-    r = server.call("group.invite", room=group["room"], cap=group["cap"], invite_hash=hashlib.sha256(t).hexdigest())
+    """A ticket (32 random bytes, hex) for a ring: the group holds the hash of its server value (a rung contact skips
+    the lobby with that value); the host keeps the hash of its end-to-end proof (grouppeer.ticket_hashes)."""
+    t = os.urandom(32).hex()
+    r = server.call("group.invite", room=group["room"], cap=group["cap"], invite_hash=gp.ticket_hashes(t)[0])
     if r.get("r") != "ok":
         raise pv.ServerError("limit" if r.get("r") == "limit" else "bad")
-    return t.hex()
+    return t
 
 
 def end_group(server, group):
@@ -289,7 +312,7 @@ class GroupSession:
     """One group call on this computer (host or guest); run() returns when it is over (.reason, a fixed word)."""
 
     def __init__(self, secret, host=False, cap=None, tickets=None, ticket=None, name="", server=None, helper=None,
-                 run=None, notice=None, speak=None, caller=""):
+                 run=None, notice=None, speak=None, caller="", muted=False):
         self.server = server or pv.Server()
         self.helper_cmd = helper
         self.run_dir = run or store.run_dir()
@@ -301,7 +324,9 @@ class GroupSession:
                                  cap=cap, tickets=tickets)   # (relay only: no STUN server learns the address)
         self.reason = None
         self.state = "calling"
-        self.muted = False
+        self.muted = bool(muted)       # (a join from a link starts muted: the person unmutes in the window)
+        if self.muted:
+            self.peer.mute(True)
         self.connected_at = None
         self.started = time.time()
         self.code = None
@@ -378,7 +403,7 @@ class GroupSession:
             self.speak(words("say_code", code=spoken))
 
     def _yes(self, op, arg, token):
-        if not token or token in self.used_tokens or token != op_token(op, arg, os.getpid()):
+        if not token or token in self.used_tokens or not token_ok(op, arg, os.getpid(), token):
             return False
         self.used_tokens.add(token)
         return True
@@ -400,23 +425,22 @@ class GroupSession:
                                                   "host": bool(v.get("i_host")), "members": len(v["members"]),
                                                   "waiting": len(v["lobby"])}}}
         if op in ("admit", "deny", "remove", "lock", "unlock"):
-            n = kw.get("n")
-            arg = n if op in ("admit", "deny", "remove") else ""
+            # the person is named by the knock id (admit, deny) or the slot (remove), never a position that may move
+            arg = kw.get("knock") if op in ("admit", "deny") else kw.get("slot") if op == "remove" else ""
             if not self._yes(op, arg, kw.get("token")):
                 return {"ok": False, "code": "CALL_GROUP_NO_YES"}
             if self.peer.member is None or self.peer.member.host != self.peer.slot:
                 return {"ok": False, "code": "CALL_GROUP_NOT_HOST"}
             v = self.peer.view()
             if op in ("admit", "deny"):
-                if not (type(n) is int and 1 <= n <= len(v["lobby"])):
+                if not any(k["knock"] == arg for k in v["lobby"]):
                     return {"ok": False, "code": "CALL_GROUP_NOBODY_WAITING"}
-                knock = v["lobby"][n - 1]["knock"]
-                r = self.peer.admit(knock) if op == "admit" else self.peer.deny(knock)
+                r = self.peer.admit(arg) if op == "admit" else self.peer.deny(arg)
             elif op == "remove":
                 others = [m for m in v["members"] if not m["you"]]
-                if not (type(n) is int and 1 <= n <= len(v["members"])) or v["members"][n - 1]["you"]:
+                if not any(m["slot"] == arg and not m["you"] for m in v["members"]):
                     return {"ok": False, "code": "CALL_GROUP_NO_SUCH_MEMBER", "data": {"members": len(others)}}
-                r = self.peer.remove(v["members"][n - 1]["slot"])
+                r = self.peer.remove(arg)
             else:
                 r = self.peer.set_lock(op == "lock")
             self.trace(op, "OK" if r.get("r") == "ok" else str(r.get("r") or "BAD").upper()[:16])
@@ -472,7 +496,7 @@ def _main_session():
     secret = pv.cc.from_b64url(job["secret"], 32)
     sess = GroupSession(secret, host=bool(job.get("host")), cap=job.get("cap"), tickets=job.get("tickets") or None,
                         ticket=job.get("ticket"), name=job.get("name", ""), server=pv.Server(job.get("server")),
-                        helper=pv.helper_command())
+                        helper=pv.helper_command(), muted=bool(job.get("muted")))
     ctl = pv.Control(sess.handle)
     import signal
     signal.signal(signal.SIGTERM, lambda *_: sess.finish("ended"))
@@ -520,6 +544,8 @@ def render(state, language=None):
                 lines.append(f"  {i}. " + (words("win_says", name=k["name"]) if k.get("name") else words("win_noname")))
         if g.get("locked"):
             lines += ["", words("win_locked")]
+        if c.get("muted"):
+            lines += ["", words("win_muted")]
         lines += ["", words("win_on") if c.get("state") == "active" else words("win_wait"), "",
                   words("win_keys_host") if g.get("i_host") else words("win_keys")]
         return "\n".join(lines)
@@ -550,12 +576,18 @@ def window_key(line, state, run=None):
     if k == "m":
         return pv.request("mute", run)
     n = int(arg) if arg and arg.isdigit() else 1
-    if k == "a":
-        return pv.request("admit", run, n=n, token=op_token("admit", n, pid))
-    if k == "d":
-        return pv.request("deny", run, n=n, token=op_token("deny", n, pid))
+    g = state.get("group") or {}
+    lobby, members = g.get("lobby") or [], g.get("members") or []
+    if k in ("a", "d"):
+        if not 1 <= n <= len(lobby):
+            return None
+        op, knock = ("admit" if k == "a" else "deny"), lobby[n - 1]["knock"]
+        return pv.request(op, run, knock=knock, token=op_token(op, knock, pid))
     if k in ("r", "q") and arg and arg.isdigit():
-        return pv.request("remove", run, n=n, token=op_token("remove", n, pid))
+        if not 1 <= n <= len(members):
+            return None
+        sl = members[n - 1]["slot"]
+        return pv.request("remove", run, slot=sl, token=op_token("remove", sl, pid))
     if k in ("l", "c"):
         op = "unlock" if (state.get("call") or {}).get("locked") else "lock"
         return pv.request(op, run, token=op_token(op, "", pid))
