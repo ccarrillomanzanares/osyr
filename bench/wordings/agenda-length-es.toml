@@ -1,0 +1,38 @@
+id = "agenda-length-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a meeting will last longer than planned; only its length changes.
+[setup]
+agenda = [
+  { title = "Reunión con el gestor", when = "wednesday 12:00", end = "12:30", place = "Calle Mayor 14" },
+  { title = "Clase de yoga", when = "monday 19:00", end = "20:00" },
+  { title = "Cena de empresa", when = "friday 21:30", place = "Casa Lucio" },
+  { title = "Revisión del coche", when = "tuesday 8:30", end = "9:00" },
+]
+
+[[turns]]
+es = [
+  "La reunión con el gestor va a durar hora y media, cámbialo.",
+  "Alarga la reunión con el gestor a 90 minutos",
+  "Oye, que lo del gestor se alarga: apúntalo de 12:00 a 13:30.",
+  "la reunión del gestor ya no dura media hora, dura una hora y media",
+  "¿Puedes poner que la reunión con el gestor dura 1h30?",
+  "Me han avisado de que el gestor necesita más tiempo, así que esa reunión será de hora y media.",
+  "cambia la duración de la cita con el gestor a 90 min",
+  "Quiero que la reunión con el gestor ocupe hora y media en mi agenda.",
+  "El gestor me ha dicho que vamos a tardar bastante más, pon una hora y media para esa reunión.",
+  "alarga lo del gestor hasta las 13:30 porfa",
+  "Haz que la reunión con el gestor dure 1 hora y 30 minutos en vez de 30.",
+  "Ajusta la duración de mi reunión con el gestor, que serán 90 minutos.",
+]
+
+[expect]
+state = [
+  "agenda gestor lasts 1h30m",
+  "agenda gestor at wednesday 12:00",
+  "agenda count 4",
+]
+trajectory = ["called osyr agenda change"]

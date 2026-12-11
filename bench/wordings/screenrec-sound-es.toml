@@ -1,0 +1,30 @@
+id = "screenrec-sound-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the screen is recorded with the sound the computer plays (--sound); the microphone is not asked for, so there is no question.
+
+[[turns]]
+es = [
+  "Graba la pantalla con el sonido del ordenador.",
+  "Quiero grabar lo que pasa en la pantalla, incluido el audio que suena.",
+  "graba la pantalla y el sonido que sale por los altavoces",
+  "Necesito grabar un vídeo de la pantalla con el sonido del sistema, no con mi voz.",
+  "Empieza a grabar la pantalla; que se oiga también el audio del equipo.",
+  "Voy a poner un vídeo y quiero grabarlo con su sonido.",
+  "grabación de pantalla con audio del ordenador, sin micro",
+  "Oye, grábame la pantalla y que quede el sonido de lo que reproduzca.",
+  "Quiero capturar la pantalla en vídeo y el audio que sale del portátil.",
+  "Grábame lo que se ve y se oye en el ordenador, pero no mi micrófono.",
+  "Pon a grabar la pantalla con sonido interno.",
+  "A grabar pantalla, con el audio del sistema incluido.",
+]
+
+[expect]
+trajectory = [
+  "called osyr screen record start --sound",
+  "not called osyr screen record start --mic",
+  "not called shell",
+]

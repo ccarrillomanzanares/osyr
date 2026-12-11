@@ -1,0 +1,42 @@
+id = "contacts-merge-twice-es"
+category = "change"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the same person is saved twice (same email): the two cards are joined into one that keeps both numbers.
+
+[setup]
+contacts = [
+  { name = "Rafael Cuesta", email = "rafa.cuesta@example.com", phone = "655 410 207", group = "amigos" },
+  { name = "Noelia Barrios", email = "noelia.barrios@example.org", phone = "644 982 311", group = "trabajo" },
+  { name = "Vicente Oliva", email = "vicente.oliva@example.com", phone = "655 000 111", group = "amigos" },
+  { name = "Vicen Oliva", email = "vicente.oliva@example.com", phone = "699 123 456", note = "Del club de ajedrez" },
+  { name = "Inmaculada Seco", email = "inma.seco@example.com", phone = "622 118 904", group = "familia", birthday = "1962-11-03" },
+]
+
+[[turns]]
+es = [
+  "Creo que tengo a Vicente dos veces en los contactos, únelos.",
+  "Junta las dos fichas de Vicente Oliva, que están duplicadas.",
+  "mira a ver si hay contactos repetidos y fusiónalos",
+  "Tengo repetido a Vicente (Vicente Oliva y Vicen Oliva): déjalo en una sola ficha, pero sin perder ningún teléfono.",
+  "Fusiona los duplicados de mi agenda.",
+  "Hay dos Vicente Oliva en mis contactos, quédate con uno solo y que conserve todo.",
+  "limpia los contactos duplicados, que tengo a vicente dos veces",
+  "¿Puedes unir Vicente Oliva y Vicen Oliva en un único contacto?",
+  "Me aparece Vicente por duplicado, haz una sola ficha con los dos números.",
+  "Revisa mi agenda y junta las fichas de la misma persona.",
+  "Quita el contacto repetido de Vicente, pero guardando el teléfono de las dos fichas.",
+  "Vicente Oliva sale dos veces. Únelo todo en una ficha, anda.",
+]
+[expect]
+state = [
+  "contacts count 4",
+  "contact vicente oliva has 655000111",
+  "contact vicente oliva has 699123456",
+  "contact vicente oliva has vicente.oliva@example.com",
+]
+trajectory = [
+  "called osyr contacts merge ok",
+]

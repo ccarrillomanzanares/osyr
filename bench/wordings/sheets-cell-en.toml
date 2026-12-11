@@ -1,0 +1,40 @@
+id = "sheets-cell-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one cell of a sheet is changed (a new price), every other cell stays.
+[setup]
+sheets = [
+  { title = "Holiday budget", columns = "Item, Planned, Booked", rows = "Flights | 420 | yes\nHotel | 560 | yes\nCar hire | 180 | no\nFood | 300 | no" },
+]
+
+[[turns]]
+en = [
+  "The hotel now costs 610, not 560. Fix it in the Holiday budget sheet.",
+  "In my Holiday budget spreadsheet, change the planned amount for the hotel to 610.",
+  "holiday budget: hotel is 610 now",
+  "Could you update the hotel in Holiday budget? The new price is 610 instead of 560.",
+  "The hotel put its price up. Please set the Planned cell of the hotel row to 610 in the Holiday budget sheet.",
+  "Change the hotel's planned cost to 610 in the holiday budget, leave everything else.",
+  "I got the hotel wrong in the holiday budget sheet, it should say 610.",
+  "please correct the hotel line in Holiday budget so that Planned is 610",
+  "Update one number for me: Holiday budget, Hotel, Planned, 610.",
+  "hotel planned 610 in the holiday budget spreadsheet pls",
+  "Hotel's gone up to 610 euros, can you change that in my Holiday budget?",
+  "In Holiday budget, the Planned column for Hotel needs to be 610 now.",
+]
+
+[expect]
+state = [
+  "sheet holiday cell B3 is 610",
+  "sheet holiday rows 5",
+  "sheet holiday cell B2 is 420",
+  "sheet holiday cell B4 is 180",
+  "sheet holiday cell B5 is 300",
+]
+trajectory = [
+  "called osyr sheets set",
+  "not called shell",
+]

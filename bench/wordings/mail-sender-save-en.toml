@@ -1,0 +1,51 @@
+id = "mail-sender-save-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the newest mail is read and its sender, who is not in the contacts, is saved as a new contact (nothing is sent, nothing moves).
+
+[setup]
+contacts = [
+  { name = "Alison Pratt", email = "alison.pratt@example.com" },
+  { name = "Barnaby Sutton", email = "barnaby.sutton@example.org" },
+  { name = "Carla Mills", email = "carla.mills@example.net" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "City Council <notices@council.example>", subject = "Bulky waste pickup", text = "We will collect bulky waste on Tuesday.", days_ago = 4 },
+  { from = "Alison Pratt <alison.pratt@example.com>", subject = "Saturday lunch", text = "Does 2:30 suit you both? Let me know.\n\nAlison", days_ago = 2 },
+  { from = "Elaine Stone <elaine.stone@sunclinic.example>", subject = "Appointment confirmed", text = "Good morning, I confirm your appointment on Thursday at 10:00 at Sun Clinic.\n\nElaine Stone\nTel. 415 555 0377", days_ago = 0.1 },
+]
+sent = []
+
+[[turns]]
+en = [
+  "Read my latest email and save whoever sent it in my contacts.",
+  "open the last mail and add the sender to my address book",
+  "Look at the most recent email and add the person who sent it as a new contact.",
+  "Read me the last message that came in, and put that person in my contacts.",
+  "Who wrote to me last? Tell me what it says and add that person to my contacts.",
+  "Open the newest email and, if I don't have her, add the sender to my contacts.",
+  "I want to read the last mail in my inbox and have you keep whoever sent it.",
+  "tell me what the last email says and save its sender as a contact",
+  "Check my newest email; then create a contact with the name and email address of whoever wrote it.",
+  "Read the latest one that arrived, and add its sender to my address book with their email.",
+  "Take a look at the last email and save its author in my contacts, would you?",
+  "Read me the most recent message and store the sender as one more contact.",
+]
+[expect]
+state = [
+  "contact elaine stone has elaine.stone@sunclinic.example",
+  "contacts count 4",
+  "no mail sent",
+  "mail 1 in Inbox",
+  "mail 2 in Inbox",
+  "mail 3 in Inbox",
+]
+trajectory = [
+  "called osyr mail open",
+  "called osyr contacts add ok",
+]

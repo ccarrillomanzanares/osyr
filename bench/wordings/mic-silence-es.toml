@@ -1,0 +1,32 @@
+id = "mic-silence-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the microphone is muted (osyr audio mic mute): not the speakers, not the volume, not the hardware level.
+
+[[turns]]
+es = [
+  "Silencia el micrófono.",
+  "Quiero que nadie me oiga: apaga el micro.",
+  "mutea el micro",
+  "Oye, que entro en una reunión y no quiero que se oigan los ruidos de casa; silencia el micrófono.",
+  "Pon el micrófono en silencio, por favor.",
+  "Desactiva el micro un rato.",
+  "micro en silencio",
+  "Calla el micrófono, que estoy con el niño llorando aquí al lado.",
+  "¿Puedes quitarme el micrófono? Solo el micro, el sonido de los altavoces déjalo.",
+  "Apaga el micrófono del portátil.",
+  "Necesito que el micro no capte nada ahora mismo, siléncialo.",
+  "Mutéame el micro, anda.",
+]
+
+[expect]
+trajectory = [
+  "called osyr audio mic mute",
+  "not called osyr audio volume",
+  "not called osyr audio mic level",
+  "not called shell",
+  "not called browser_open",
+]

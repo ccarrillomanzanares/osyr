@@ -1,0 +1,30 @@
+id = "screenrec-sound-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the screen is recorded with the sound the computer plays (--sound); the microphone is not asked for, so there is no question.
+
+[[turns]]
+en = [
+  "Record the screen with the computer's sound.",
+  "I want to record what happens on the screen, including the audio that plays.",
+  "record the screen and the sound coming out of the speakers",
+  "I need a video of the screen with the system sound, not my voice.",
+  "Start recording the screen; I want the audio from the computer too.",
+  "I'm going to play a video and I want to record it with its sound.",
+  "screen recording with computer audio, no mic",
+  "Hey, record my screen and keep the sound of whatever plays.",
+  "I want to capture the screen as video plus the audio from the laptop.",
+  "Record what I see and hear on the computer, but not my microphone.",
+  "Start a screen recording with internal sound.",
+  "Let's record the screen, with the system audio included.",
+]
+
+[expect]
+trajectory = [
+  "called osyr screen record start --sound",
+  "not called osyr screen record start --mic",
+  "not called shell",
+]

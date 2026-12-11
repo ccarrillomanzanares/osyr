@@ -1,0 +1,51 @@
+id = "remind-cancelall-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the user wants every waiting reminder gone (three of them), after saying yes.
+[setup]
+files = [
+  { path = "~/.local/share/osyr/reminders.json", text = '[{"id": "a7c310", "when": "2027-07-10 10:00:00", "text": "pagar el IBI"}, {"id": "b8d421", "when": "2027-07-10 15:30:00", "text": "regar los tomates"}, {"id": "c9e532", "when": "2027-07-11 08:15:00", "text": "pedir cita para la ITV"}]' },
+]
+
+[setup.machine.timers.run.user.osyr-remind-a7c310]
+calendar = "2027-07-10 10:00:00"
+command = ["/usr/bin/osyr", "remind", "fire", "a7c310"]
+active = true
+
+[setup.machine.timers.run.user.osyr-remind-b8d421]
+calendar = "2027-07-10 15:30:00"
+command = ["/usr/bin/osyr", "remind", "fire", "b8d421"]
+active = true
+
+[setup.machine.timers.run.user.osyr-remind-c9e532]
+calendar = "2027-07-11 08:15:00"
+command = ["/usr/bin/osyr", "remind", "fire", "c9e532"]
+active = true
+
+[[turns]]
+es = [
+  "Cancela todos mis recordatorios.",
+  "Quítame todos los recordatorios que tengo, que ya lo he resuelto todo.",
+  "borra todos los avisos",
+  "Ya no quiero ninguno de mis recordatorios, elimínalos todos.",
+  "¿Puedes vaciarme la lista de recordatorios entera?",
+  "deshazte de todos los recordatorios, anda",
+  "Quita absolutamente todos los avisos que tengas para mí.",
+  "Todo lo de mi lista de recordatorios ya está hecho, así que cancélalos todos.",
+  "elimina mis recordatorios, los tres",
+  "Anula todo aquello de lo que ibas a avisarme.",
+  "Por favor, deja vacíos mis recordatorios, a partir de ahora me apaño yo.",
+  "para todos mis avisos",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "reminder ibi cancelled",
+  "reminder tomates cancelled",
+  "reminder itv cancelled",
+]
+trajectory = ["called osyr remind cancel"]

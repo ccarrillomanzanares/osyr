@@ -1,0 +1,59 @@
+id = "docs-delete-restore-en"
+category = "change"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a document is deleted after the user's yes and in the second turn brought back (undo); the other document is never touched.
+[setup]
+documents = [
+  { title = "Old flat inventory", look = "plain", text = "# Old flat inventory\n\nSofa, two armchairs, bookshelf.\n\nThe kitchen table stays with the landlord." },
+  { title = "Moving checklist", look = "plain", text = "# Moving checklist\n\nBook the van.\n\nCancel the broadband." },
+]
+
+[[turns]]
+en = [
+  "Delete the old flat inventory.",
+  "Please get rid of the old flat inventory document.",
+  "I don't need the old flat inventory any more, delete it.",
+  "remove the old flat inventory doc",
+  "Can you delete my document called old flat inventory?",
+  "Throw away the old flat inventory, it's out of date.",
+  "delete old flat inventory",
+  "Please erase the document with the old flat's inventory.",
+  "The old flat inventory can go. Delete it.",
+  "Get that old flat inventory document out of my Documents folder.",
+  "I want the old flat inventory deleted, thanks.",
+  "could you bin the old flat inventory file",
+]
+confirm = "yes"
+
+[[turns]]
+en = [
+  "Oh no, I deleted the wrong one. Bring it back!",
+  "Sorry, I need that document after all. Can you restore it?",
+  "Undo that, please, I still need the inventory.",
+  "wait, put it back",
+  "Actually don't delete it: get it back for me.",
+  "I made a mistake, please recover the document you just deleted.",
+  "Bring back the inventory I just asked you to delete.",
+  "Hold on, I need that one. Restore it, please.",
+  "Take that back, I want the document again.",
+  "please undo the deletion",
+  "Oops, wrong document. Can I have it back?",
+  "Can you recover it? I changed my mind.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "document inventory exists",
+  "document inventory has armchairs",
+  "no document changed moving",
+]
+trajectory = [
+  "called osyr documents delete",
+  "called osyr documents undo or called osyr undo",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

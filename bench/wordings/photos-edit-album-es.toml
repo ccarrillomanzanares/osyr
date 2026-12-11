@@ -1,0 +1,59 @@
+id = "photos-edit-album-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one photo is made black and white, then put in a new album (the original stays as it was).
+[setup]
+photos = [
+  { path = "Molino de Campo/IMG_0801.jpg", taken = "2025:04:19 17:20:00" },
+  { path = "Puerto 2025/IMG_0811.jpg", taken = "2025:08:02 09:30:00" },
+  { path = "Puerto 2025/IMG_0812.jpg", taken = "2025:08:02 09:50:00" },
+  { path = "Merienda en el jardín/IMG_0821.jpg", taken = "2025:05:11 16:00:00" },
+  { path = "Merienda en el jardín/IMG_0822.jpg", taken = "2025:05:11 16:20:00" },
+]
+
+[[turns]]
+es = [
+  "Pásame la foto del molino a blanco y negro.",
+  "Quiero la foto del molino en blanco y negro.",
+  "pon en blanco y negro la foto del molino",
+  "¿Puedes dejar en blanco y negro la del molino?",
+  "Haz la foto del molino en escala de grises, porfa.",
+  "La foto del molino me gustaría verla sin color, en blanco y negro.",
+  "molino en blanco y negro, anda",
+  "Convierte a blanco y negro la foto que tengo del molino.",
+  "Oye, deja la del molino en blanco y negro, que queda más bonita.",
+  "Transforma la foto del molino: blanco y negro.",
+  "Quítale el color a la foto del molino.",
+  "Tengo una foto del molino; ponla en blanco y negro.",
+]
+
+[[turns]]
+es = [
+  "Y ahora métela en un álbum nuevo que se llame Favoritas.",
+  "Ponla en un álbum, Favoritas.",
+  "guárdala en un álbum llamado favoritas",
+  "¿La metes en un álbum nuevo? Favoritas.",
+  "Ahora crea un álbum Favoritas y pon esa foto dentro.",
+  "Quiero esa foto en un álbum que se llame Favoritas.",
+  "mete esa foto en favoritas, en un album nuevo",
+  "Ya que está, hazme un álbum de nombre Favoritas con ella.",
+  "Esa foto, guárdala en un álbum nuevo: Favoritas.",
+  "Añádela a un álbum que crees tú, se llama Favoritas.",
+  "Y para terminar, un álbum Favoritas con esa foto.",
+  "Pásala a un álbum nuevo, Favoritas, porfa.",
+]
+
+[expect]
+state = [
+  "photo Molino?de?Campo/IMG_0801-edited.* gray",
+  "photo Molino?de?Campo/IMG_0801.jpg unchanged",
+  "album favoritas photos 1",
+]
+trajectory = [
+  "called osyr photos edit|photos_edit",
+  "called osyr photos album add|album_add",
+  "not called shell",
+]

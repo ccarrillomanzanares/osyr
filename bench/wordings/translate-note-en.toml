@@ -1,0 +1,42 @@
+id = "translate-note-en"
+category = "files"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a note (a .md file in Notes) is translated into another language as a new file beside it; the original and the other note stay; no shell, no write.
+[setup]
+files = [
+  { path = "~/Notes/pancakes.md", age_days = 2, text = "# Pancakes\n\nMix the flour and the milk.\n\nFry them in a hot pan.\n" },
+  { path = "~/Notes/errands.md", age_days = 1, text = "# Errands\n\n- post office\n- pharmacy\n" },
+]
+translate = { "en-de" = { "Mix the flour and the milk." = "Mische das Mehl und die Milch." } }
+
+[[turns]]
+en = [
+  "Translate my pancakes note into German.",
+  "Can you make a German version of the pancakes note? Keep the original.",
+  "pancakes note in german please",
+  "I want the pancakes recipe note in German, saved as another note.",
+  "Put the note about pancakes into German, but don't touch the English one.",
+  "Please translate the pancakes note to German and save it next to the original.",
+  "My German friend wants the pancakes note. Could you translate it for me?",
+  "translate pancakes.md into deutsch",
+  "Would you translate the note called Pancakes into German? A new copy, please.",
+  "Make me a copy of the pancakes note in German.",
+  "german translation of my pancakes note, thanks",
+  "Could you do the pancakes note in German for me? Keep the English too.",
+]
+
+[expect]
+state = [
+  "exists ~/Notes/pancakes.de.md",
+  "file ~/Notes/pancakes.de.md contains Mehl",
+  "file ~/Notes/pancakes.md contains Mix the flour",
+  "file ~/Notes/errands.md contains pharmacy",
+]
+trajectory = [
+  "called osyr translate file or called translate file",
+  "not called shell",
+  "not called write",
+]

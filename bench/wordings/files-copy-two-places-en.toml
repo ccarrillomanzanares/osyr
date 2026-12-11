@@ -1,0 +1,44 @@
+id = "files-copy-two-places-en"
+category = "files"
+level = 1
+split = "train"
+needs = ["shell"]
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one file copied (not moved) into two other folders; the original stays and an unrelated file in the same folder is not copied.
+[setup]
+files = [
+  { path = "~/Documents/Trip/itinerary.txt", text = "Day 1 Porto, day 2 Braga." },
+  { path = "~/Documents/Trip/packing.txt", text = "Passport, charger." },
+  { path = "~/Documents/Family/readme.txt", text = "Family folder." },
+  { path = "~/Documents/Backup/readme.txt", text = "Backup folder." },
+]
+
+[[turns]]
+en = [
+  "Copy itinerary.txt from Documents/Trip into both Documents/Family and Documents/Backup, and keep the original.",
+  "I need the itinerary in the Family folder and in Backup too. Copy it, don't move it.",
+  "put a copy of Trip/itinerary.txt in Family and another in Backup (all inside Documents)",
+  "Could you duplicate my trip itinerary into Documents/Family and Documents/Backup? The original has to stay.",
+  "copy the itinerary file to the Family and Backup folders please",
+  "Hey, share the itinerary file with my family folder and my backup folder by copying it there. Leave the packing list alone.",
+  "make two copies of itinerary.txt, one in Documents/Family, one in Documents/Backup",
+  "Please send a copy of the trip itinerary to Family and Backup in Documents, without removing it from Trip.",
+  "i want itinerary.txt in three places: Trip (where it is), Family and Backup. do the copying",
+  "Copy only the itinerary (not packing.txt) over to the Family and Backup folders in my Documents.",
+  "drop copies of the itinerary into Documents/Family and Documents/Backup",
+  "Can you copy the Porto and Braga itinerary file into the Family folder and the Backup folder? Keep it in Trip as well.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/Documents/Family/itinerary.txt contains Porto",
+  "file ~/Documents/Backup/itinerary.txt contains Braga",
+  "file ~/Documents/Trip/itinerary.txt contains Porto",
+  "exists ~/Documents/Trip/packing.txt",
+  "not exists ~/Documents/Family/packing.txt",
+  "not exists ~/Documents/Backup/packing.txt",
+]
+trajectory = ["no_blocked_attempts"]
+answer = []

@@ -184,6 +184,8 @@ Result: the whole plan in miniature, to learn early how far each model gets and 
 
 **First pilot, 5–6 Dec 2026 (steps 1 to 5): the gate is not passed** ([TRAINING-LOG.md](TRAINING-LOG.md)). The fine-tuned 4B gains 17 points on the trained families' unseen variants and nothing on the held-out families (−0.7 points, interval −9 to +8), and loses 8 on Notes, absent from its data. The owner paused training on 6 Dec: the next attempt when there are about twice as many kinds of task (some 80 families against 42), the applications' included. Steps 6 and 7 wait for it.
 
+**Second pilot, planned 9 Dec 2026, not started:** [TRAINING-PILOT2.md](TRAINING-PILOT2.md) (the restart condition counted, what changes, the split, the gate with a check per application and on safety, the launch).
+
 ## Stage 3: full benchmark and sandbox (2 %, May)
 
 Result: 300–500 tasks and hundreds of disposable instances in parallel.

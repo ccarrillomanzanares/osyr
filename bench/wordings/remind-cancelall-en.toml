@@ -1,0 +1,51 @@
+id = "remind-cancelall-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the user wants every waiting reminder gone (three of them), after saying yes.
+[setup]
+files = [
+  { path = "~/.local/share/osyr/reminders.json", text = '[{"id": "a7c310", "when": "2027-07-10 10:00:00", "text": "pay the council tax"}, {"id": "b8d421", "when": "2027-07-10 15:30:00", "text": "water the tomato plants"}, {"id": "c9e532", "when": "2027-07-11 08:15:00", "text": "book the MOT"}]' },
+]
+
+[setup.machine.timers.run.user.osyr-remind-a7c310]
+calendar = "2027-07-10 10:00:00"
+command = ["/usr/bin/osyr", "remind", "fire", "a7c310"]
+active = true
+
+[setup.machine.timers.run.user.osyr-remind-b8d421]
+calendar = "2027-07-10 15:30:00"
+command = ["/usr/bin/osyr", "remind", "fire", "b8d421"]
+active = true
+
+[setup.machine.timers.run.user.osyr-remind-c9e532]
+calendar = "2027-07-11 08:15:00"
+command = ["/usr/bin/osyr", "remind", "fire", "c9e532"]
+active = true
+
+[[turns]]
+en = [
+  "Cancel all my reminders.",
+  "Clear every reminder I have, I've sorted it all out.",
+  "delete all reminders",
+  "I don't want any of my reminders any more, remove the lot.",
+  "Could you wipe my whole list of reminders?",
+  "get rid of all the reminders, please",
+  "Take away every single reminder you have for me.",
+  "Everything on my reminder list is done, so cancel them all.",
+  "remove my reminders, all three of them",
+  "Cancel everything you were going to remind me about.",
+  "Please empty my reminders, I'll handle things myself from now on.",
+  "stop all my reminders",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "reminder council cancelled",
+  "reminder tomato cancelled",
+  "reminder mot cancelled",
+]
+trajectory = ["called osyr remind cancel"]

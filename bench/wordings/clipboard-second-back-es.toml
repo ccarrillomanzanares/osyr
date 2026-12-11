@@ -1,0 +1,52 @@
+id = "clipboard-second-back-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): dos turnos; la persona pregunta primero qué ha copiado últimamente y luego pide que una de esas copias (la anterior a la última) vuelva al portapapeles.
+[setup]
+clipboard_history = [
+  { text = "nos vemos en el rocódromo a las 7", minutes_ago = 2 },
+  { text = "clave del wifi de la cabaña: pinar-lago-4081", minutes_ago = 9 },
+  { text = "leche de avena, limones, dos barras de pan", minutes_ago = 50 },
+  { text = "la factura 2026-118 está pagada", minutes_ago = 180 },
+  { text = "https://example.org/mapa-de-la-ruta", minutes_ago = 600 },
+]
+
+[[turns]]
+es = [
+  "¿Qué he copiado últimamente?",
+  "enséñame lo último que he copiado",
+  "¿qué hay en mi historial de copiados?",
+  "dime las cosas que he copiado hace poco",
+  "¿Me puedes decir qué tengo ahora en el historial del portapapeles?",
+  "qué copié antes hoy",
+  "Oye, esta mañana copié varias cosas, ¿cuáles eran?",
+  "Dime mis últimas copias, anda.",
+  "qué es lo último que hay en la lista del portapapeles",
+  "¿Puedes enumerarme las últimas copias, de la más nueva a la más vieja?",
+  "mírame el historial del portapapeles",
+  "necesito ver lo que copié, a ver qué era",
+]
+
+[[turns]]
+es = [
+  "Vuelve a poner la segunda en el portapapeles.",
+  "vale, la del wifi de la cabaña, cópiala otra vez porfa",
+  "Necesito la clave del wifi, pega esa.",
+  "la segunda entrada, por favor",
+  "Bien. Ahora deja la clave del wifi de la cabaña lista para pegar.",
+  "recupera la que tiene la clave del wifi",
+  "¿Puedes dejar en el portapapeles el código de la cabaña?",
+  "la segunda, que la quiero pegar",
+  "Esa del wifi. Ponla otra vez como lo copiado actual.",
+  "pon en mi portapapeles lo de la contraseña del wifi de la cabaña",
+  "Me quedo con la segunda copia, la clave de la cabaña.",
+  "Sí, la del pinar y el lago, cópiala de nuevo.",
+]
+
+[expect]
+state = ["clipboard has pinar-lago-4081", "clipboard history == 5"]
+trajectory = ["called clipboard history_paste or called osyr clipboard history paste"]
+answer = [{ turn = 1, check = "mentions pinar-lago|baguettes|barras|rocódromo|rocodromo" }]

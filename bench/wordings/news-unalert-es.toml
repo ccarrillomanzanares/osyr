@@ -1,0 +1,47 @@
+id = "news-unalert-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the one news alert (an airport strike) is switched off; both sources stay.
+[setup.news]
+locale = "es_ES"
+sources = ["El País", "Xataka"]
+alerts = ["huelga del aeropuerto"]
+[setup.news.feeds."https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada"]
+kind = "rss"
+title = "El País"
+items = [
+  { title = "El ayuntamiento aprueba nuevos carriles bici para el centro", link = "https://elpais.com/espana/carriles-bici/", summary = "Las obras empiezan en primavera.", hours_ago = 2 },
+  { title = "Los trabajadores de tierra convocan huelga del aeropuerto la semana próxima", link = "https://elpais.com/economia/huelga-aeropuerto/", summary = "Se esperan retrasos en los vuelos.", hours_ago = 3 },
+]
+[setup.news.feeds."https://www.xataka.com/feedburner.xml"]
+kind = "rss"
+title = "Xataka"
+items = [
+  { title = "Un nuevo motor de navegador de código abierto llega a la versión 1.0", link = "https://www.xataka.com/software/motor-navegador", summary = "Funciona en chips de bajo consumo.", hours_ago = 5 },
+]
+
+[[turns]]
+es = [
+  "Deja de avisarme de la huelga del aeropuerto.",
+  "Ya no necesito el aviso de la huelga del aeropuerto, apágalo.",
+  "quita la alerta de la huelga del aeropuerto",
+  "La huelga ya se ha acabado, así que no me cuentes más sobre eso.",
+  "Por favor, borra mi aviso de la huelga del aeropuerto.",
+  "No me avises más del aeropuerto, que ya tengo resuelto el vuelo.",
+  "¿Puedes cancelar la alerta de noticias que puse sobre la huelga del aeropuerto?",
+  "desactiva esa alerta de la huelga",
+  "He cambiado de planes, olvídate de la alerta de la huelga del aeropuerto.",
+  "Oye, que al final no vuelo. Quítame el aviso de la huelga del aeropuerto, ¿vale?",
+  "No quiero que me avises ya de la huelga del aeropuerto.",
+  "Elimina la alerta sobre el paro en el aeropuerto.",
+]
+
+[expect]
+state = [
+  "no news alert",
+  "news sources == 2",
+]
+trajectory = ["called osyr news unalert"]

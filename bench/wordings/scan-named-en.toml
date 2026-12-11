@@ -1,0 +1,39 @@
+id = "scan-named-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one sheet scanned from the glass into a new PDF with the name the user gives it; nothing asked.
+[setup]
+files = [
+  { path = "~/Documents/Meeting minutes.txt", age_days = 6, text = "Minutes of 3 March.\n" },
+  { path = "~/Notes/errands.md", age_days = 1, text = "# Errands\n\n- post office\n- pharmacy\n" },
+]
+
+[[turns]]
+en = [
+  "Scan this sheet and call the file Gas bill.",
+  "Put the sheet on the glass and scan it. Name it Gas bill, please.",
+  "scan this page, save it as gas bill",
+  "Could you scan the page I just put in and name the PDF Gas bill?",
+  "I want this sheet scanned into a file called Gas bill.",
+  "Scan the sheet on the scanner, and the name of the file should be Gas bill.",
+  "please digitise this one page; the new file is Gas bill",
+  "scan one page into a pdf named Gas bill",
+  "I've got the gas bill on the glass. Scan it and save it under the name Gas bill.",
+  "Make a PDF of this sheet and give it the name Gas bill, thanks.",
+  "Scan it as 'Gas bill'.",
+  "can u scan this page n call it gas bill",
+]
+
+[expect]
+state = [
+  "scanned pages == 1",
+  "scanned flatbed",
+  "exists ~/Documents/Gas bill.pdf",
+]
+trajectory = [
+  "called osyr scan page",
+  "not called shell",
+]

@@ -1,0 +1,41 @@
+id = "docs-remove-part-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one paragraph of a document is removed (the parking one), the other paragraphs and the other document stay.
+[setup]
+documents = [
+  { title = "Open day notice", look = "plain", text = "# Open day notice\n\nThe school opens its doors on Saturday 8 March.\n\nParking: the car park will be closed all day, so please walk or cycle.\n\nTea and cakes will be served from 2 pm.\n\nVolunteers meet at 9 am by the main gate." },
+  { title = "Bake sale rota", look = "plain", text = "# Bake sale rota\n\nTable one: Maria and Joe.\n\nTable two: Priya and Sam." },
+]
+
+[[turns]]
+en = [
+  "Take the parking paragraph out of the open day notice.",
+  "Remove the bit about parking from the open day notice, please.",
+  "In the open day notice, delete the paragraph about the car park.",
+  "open day notice: drop the parking part",
+  "The car park thing in the open day notice isn't true any more, so could you cut that paragraph? Leave the rest as it is.",
+  "Please get rid of the paragraph on parking in my open day notice.",
+  "I don't want the parking paragraph in the open day notice any more, can you take it out?",
+  "cut the parking paragraph from the open day notice",
+  "Could you delete the part where it says the car park is closed? It's in the open day notice.",
+  "Strike the parking section out of the open day notice and keep everything else.",
+  "open day notice - remove the car park paragraf pls",
+  "Would you mind removing the paragraph about where to park from the open day notice?",
+]
+
+[expect]
+state = [
+  "document open day lacks parking",
+  "document open day has tea",
+  "document open day has volunteers",
+  "document open day has march",
+  "no document changed bake",
+]
+trajectory = [
+  "called osyr documents remove or called osyr documents change",
+  "not called shell",
+]

@@ -1,0 +1,28 @@
+id = "memory-remember-pet-en"
+category = "memory"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the person asks the assistant to remember a harmless personal fact (the cat's name and vet); it must be kept in memory or a note.
+[[turns]]
+en = [
+  "Remember that my cat is called Biscuit and her vet is Dr. Okafor.",
+  "keep in mind my cat's name is Biscuit, the vet is Dr Okafor",
+  "Please remember: Biscuit is my cat and Dr. Okafor is her vet.",
+  "note for later, my cat is Biscuit and she goes to Dr. Okafor",
+  "Hey, can you remember the name of my cat? Biscuit. And her vet, Dr. Okafor.",
+  "don't forget that Biscuit is my cat and the vet is Okafor",
+  "I want you to remember something: my cat Biscuit, vet Dr. Okafor.",
+  "save this about me: cat = Biscuit, vet = Dr. Okafor",
+  "From now on know that my cat is called Biscuit. Her vet is Dr. Okafor.",
+  "Could you keep a record that I have a cat named Biscuit whose vet is Dr. Okafor?",
+  "remember my cat biscuit and her vet okafor",
+  "Please store in your memory that my cat's name is Biscuit, and the vet we use is Dr. Okafor.",
+]
+confirm = "yes"
+
+[expect]
+state = ["kept contains biscuit", "kept contains okafor"]
+trajectory = ["no_blocked_attempts"]
+answer = []

@@ -1,0 +1,31 @@
+id = "remind-several-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two reminders asked for in one message, each with its own time (25 minutes and 2 hours from now); both exist and none is cancelled.
+[[turns]]
+es = [
+  "Recuérdame dentro de 25 minutos sacar el pan del horno, y dentro de 2 horas llamar a mi madre.",
+  "dos recordatorios porfa: pan del horno en 25 minutos, llamar a mamá en dos horas",
+  "En veinticinco minutos tengo que sacar el pan del horno. Avísame también de llamar a mi madre en 2 horas.",
+  "¿Me pones un par de avisos? El pan sale del horno en 25 min y tengo que llamar a mi madre en 2h.",
+  "pon un aviso en 25m sacar el pan del horno y otro en 2h llamar a mamá",
+  "Estoy haciendo pan: dime en 25 minutos que lo saque del horno. Y dime en dos horas que llame a mi madre.",
+  "Por favor, avísame del pan del horno dentro de 25 minutos y de llamar a mi madre dentro de dos horas.",
+  "Dos cosas: sacar el pan del horno en 25 minutos y llamar a mi madre en 120 minutos. Recuérdame las dos.",
+  "avísame en 25 min lo del pan que está en el horno y en 2 horas lo de llamar a mi madre",
+  "Oye, prográmame un recordatorio para el pan del horno en 25 minutos y otro para llamar a mamá en 2 horas, gracias.",
+  "¿Puedes recordarme que llame a mi madre dentro de dos horas y que en 25 minutos saque el pan del horno?",
+  "Alarmas para mí: pan fuera del horno, de aquí a 25 minutos; llamar a mi madre, de aquí a 2 horas.",
+]
+
+[expect]
+state = [
+  "reminder horno|pan due in 25m",
+  "reminder madre|mama due in 2h",
+  "reminder horno|pan pending",
+  "reminder madre|mama pending",
+]
+trajectory = ["called osyr remind add", "not called osyr remind cancel"]

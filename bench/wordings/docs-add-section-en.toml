@@ -1,0 +1,41 @@
+id = "docs-add-section-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a paragraph is added to an existing document (the next meeting), the rest of it and the other document stay as they were.
+[setup]
+documents = [
+  { title = "Garden club minutes", look = "plain", text = "# Garden club minutes\n\nThe club met on Tuesday evening in the village hall.\n\nWe agreed to buy tomato seeds and two new watering cans.\n\nTreasurer's note: the club has 212 euros in the bank." },
+  { title = "Choir rota", look = "plain", text = "# Choir rota\n\nRehearsals are on Wednesdays at 19:30.\n\nSopranos bring the blue folders." },
+]
+
+[[turns]]
+en = [
+  "Add a paragraph to the garden club minutes saying the next meeting is on 14 January in the greenhouse.",
+  "In the garden club minutes, put one more paragraph: next meeting 14 January, in the greenhouse.",
+  "Could you add to the minutes of the garden club that we meet again on the 14th of January in the greenhouse?",
+  "garden club minutes: add that the next meeting will be in the greenhouse on 14 january",
+  "I forgot to say where the next garden club meeting is. Please add a line at the end of the minutes: greenhouse, 14 January.",
+  "Please write at the bottom of the garden club minutes that the next meeting is 14 January, in the greenhouse. Keep everything else.",
+  "Put the date of the next meeting in the garden club minutes. It's the 14th of January and we'll be in the greenhouse.",
+  "add a new paragraph at the end of the garden club minutes - next meeting 14 Jan, greenhouse",
+  "Can you extend my garden club minutes with a sentence about the next meeting? 14 January, greenhouse.",
+  "Tack on a closing paragraph to the garden club minutes: the next get-together is on 14 January in the greenhouse.",
+  "The minutes of the garden club are missing the next date, could you add it? 14 January, greenhouse, at the end please",
+  "garden club minutes need one more paragrah: next meeting 14 January, greenhouse",
+]
+
+[expect]
+state = [
+  "document garden club has greenhouse",
+  "document garden club has tomato",
+  "document garden club has 14",
+  "document garden club has 212",
+  "no document changed choir",
+]
+trajectory = [
+  "called osyr documents add or called osyr documents change",
+  "not called shell",
+]

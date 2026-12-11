@@ -1,0 +1,30 @@
+id = "screenrec-limit-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the screen is recorded with a time limit of ten minutes (--max 10); no sound and no microphone were asked for.
+
+[[turns]]
+en = [
+  "Record the screen, but have it stop by itself after 10 minutes.",
+  "Start recording the screen and limit it to ten minutes.",
+  "record the screen, 10 minutes max",
+  "I want a screen recording that lasts ten minutes at most, I'll forget to stop it otherwise.",
+  "Record what I do on screen and cut it off yourself at 10 minutes.",
+  "Set the screen to record for ten minutes at the most.",
+  "record my screen for about 10 minutes and stop on its own",
+  "Hey, record the screen and don't let it go over 10 min.",
+  "I'm doing a short demo: record the screen with a cap of ten minutes.",
+  "I need to record the screen but with a 10 minute limit, in case I get distracted.",
+  "Screen recording with automatic stop after ten minutes, please.",
+  "Start the screen recording and make it stop on its own after 10 minutes.",
+]
+
+[expect]
+trajectory = [
+  "called osyr screen record start --max 10",
+  "not called osyr screen record start --mic",
+  "not called shell",
+]
