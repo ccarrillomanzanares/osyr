@@ -307,15 +307,15 @@ def spoken_notice(line, lang):
 # one turn, the result of that second search says where the request most likely belongs: the first of these whose
 # words are in the question and which the model has not already searched. Words, without accents, of the seven languages
 LIKELY_APP = (
-    ("news", r"\b(papers?|newspapers?|news ?sites?|rss|feeds?|bbc|headlines?|periodicos?|diarios?|noticias?|"
-             r"fuentes? de noticias|journal|journaux|quotidien|zeitung|nachrichten|giornale|notizie|jornal|diari|"
-             r"noticies)\b|alert(a|e|s)?\b.*\b(news|noticias)"),
-    ("mail", r"\b(e-?mails?|correos?|correus?|courriels?|mensajes? de|inbox|bandeja|posta|nachricht(en)?)\b"),
+    ("news", r"\b(papers?|newspapers?|news|news ?sites?|rss|feeds?|bbc|headlines?|periodicos?|noticias?|noticies|"
+             r"actualites?|actus?|infos|journaux|quotidien|zeitung|nachrichten|giornale|notizie|jornal)\b"
+             r"|alert(a|e|s)?\b.*\b(news|noticias)"),
+    ("mail", r"\b(e-?mails?|correos?|correus?|courriels?|mensajes? de|inbox|bandeja|posta|nachricht)\b"),
     ("agenda", r"\b(appointments?|meetings?|citas?|reuniones?|reunions?|rendez-vous|termine?|appuntamenti?|"
                r"agenda|calendar|calendario)\b"),
     ("contacts", r"\b(contacts?|contactos?|contactes?|contatti?|kontakte?|phone numbers?|telefono|telefon)\b"),
     ("music", r"\b(songs?|music|canciones|cancion|musica|musique|lieder|canzoni)\b"),
-    ("maps", r"\b(map|maps|route|directions?|mapa|ruta|itinerari[oe]?|karte|mappa)\b"),
+    ("maps", r"\b(map|maps|route|directions?|mapa|ruta|itinerari[oe]?|landkarte|stadtplan|mappa)\b"),
     ("weather", r"\b(weather|forecast|rain|clima|lluvia|meteo|wetter|pluie|pioggia)\b"),
     ("diagrams", r"\b(diagrams?|flowcharts?|diagramas?|diagrames|diagrammes?|organigram\w*)\b"),
     ("documents", r"\b(documents?|documentos?|dokument\w*|documenti)\b"),
@@ -323,8 +323,9 @@ LIKELY_APP = (
     ("slides", r"\b(slides?|presentations?|presentacion(es)?|diapositivas?|folien)\b"),
     ("photos", r"\b(photos?|pictures?|fotos?|fotografias?|bilder)\b"),
     ("notes", r"\b(notes?|notas?|notizen?)\b"),
-    ("browser", r"\b(websites?|web pages?|urls?|https?|www|pagina web|sitio web)\b"),
 )
+# (a web address says little: it is only guessed when no application's own word is in the request)
+LIKELY_WEAK = ("browser", r"\b(websites?|web pages?|urls?|https?|www|pagina web|sitio web)\b|\b[\w-]+\.(com|org|net|es|fr|de|it|pt|uk|cat)\b")
 EMPTY_FIND_CAPS = {"find", "search", "list"}
 
 
@@ -342,7 +343,7 @@ def empty_find(res):
 def likely_app(question, skip):
     """The application a request most likely belongs to by its words, not in skip; None if none shows."""
     text = "".join(c for c in unicodedata.normalize("NFD", str(question or "").lower()) if unicodedata.category(c) != "Mn")
-    for app, pattern in LIKELY_APP:
+    for app, pattern in LIKELY_APP + (LIKELY_WEAK,):
         if app not in skip and re.search(pattern, text):
             return app
     return None
@@ -1808,8 +1809,8 @@ class Agent:
             return out
         sess.hopped = getattr(sess, "hopped", set()) | {guess}
         self.trace("hop", apps=list(empties), likely=guess)
-        note = (f" Two applications ({', '.join(empties)}) had nothing for this request. Its words point to "
-                f"{guess}: open it with use_{guess} and look there.")
+        note = (f" Two applications ({', '.join(empties)}) had nothing for this request. Its words may point to "
+                f"{guess}: if the request is about that, open it with use_{guess} and look there.")
         return self.to_model(dict(res, hint=str(res.get("hint") or "") + note), sess)
 
     @staticmethod

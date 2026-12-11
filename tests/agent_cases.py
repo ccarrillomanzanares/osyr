@@ -1014,6 +1014,19 @@ def cold_cases(check, agent):
     check("hop-likely-words", core.likely_app("Añade este periódico a mis noticias", set()) == "news"
           and core.likely_app("Zeitung hinzufügen", set()) == "news" and core.likely_app("alerta de noticias", {"news"}) is None
           and core.likely_app("hello", set()) is None, "")
+    check("hop-news-word-beats-address", core.likely_app("add https://elpais.com to my news", {"notes", "slides"}) == "news"
+          and core.likely_app("add elpais.com to my news", set()) == "news"
+          and core.likely_app("ajoute lemonde.fr à mes infos", set()) == "news"
+          and core.likely_app("añade elpais.com a mis noticias", set()) == "news"
+          and core.likely_app("afegeix elpais.com a les notícies", set()) == "news"
+          and core.likely_app("füge spiegel.de zu meinen Nachrichten hinzu", set()) == "news"
+          and core.likely_app("aggiungi repubblica.it alle mie notizie", set()) == "news"
+          and core.likely_app("adiciona publico.pt às minhas notícias", set()) == "news"
+          and core.likely_app("open https://example.org", set()) == "browser", "")
+    check("hop-ambiguous-words-guess-nothing", all(core.likely_app(t, set()) is None for t in (
+        "write in my journal", "escribe en mi diario", "escriu al meu diari", "kaufe eine Karte für das Konzert",
+        "mon journal intime")), "")
+    check("hop-map-words-still-work", core.likely_app("zeig mir die Landkarte von Wien", set()) == "maps", "")
 
 
 def fit_cases(check, agent):

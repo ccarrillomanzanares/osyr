@@ -164,7 +164,9 @@ def run(command, cwd, timeout=None, admin=False):
 # died at once ("no device found"). systemd answers a start before the program has had time to fail, so the answer
 # is checked 2 s later and the model is given the state and, when it is not active, the last log lines.
 
-SERVICE_WAIT = 2.0
+SERVICE_WAIT = 2.0   # before a second look at a unit that is not active yet
+SETTLE = 0.3         # before the first look: a program that cannot start dies in this time
+SERVICE_BUDGET = 10.0  # the whole check, whatever the number of units
 START_VERBS = {"start", "restart", "try-restart", "reload-or-restart", "condrestart"}
 JOURNAL_LINES = 5
 
@@ -198,6 +200,7 @@ def started_units(command):
     for u, extra in out:
         name = u[:-8] if u.endswith(".service") else u
         if re.fullmatch(r"[A-Za-z0-9@_.:-]{1,80}", name) and "." not in name.replace("@", "") \
+                and not name.endswith("@") \
                 and (name, tuple(extra)) not in seen:
             seen.add((name, tuple(extra)))
             units.append((name, extra))
@@ -213,38 +216,64 @@ def _ctl(argv, cwd):
     return (p.stdout or "").strip()
 
 
-def after_start(command, res, cwd=None, wait=None, ctl=None):
+def unit_state(ctl, unit, extra):
+    """(state, ok) of a unit from systemctl show: ok when it is active, or when it is a one-shot unit that ran and
+    succeeded (inactive afterwards, unless RemainAfterExit). 'activating' is never ok yet."""
+    props = {}
+    for line in ctl(["systemctl", *extra, "show", "-p", "Type,Result,ActiveState", unit]).splitlines():
+        k, _, v = line.partition("=")
+        props[k.strip()] = v.strip()
+    state = props.get("ActiveState") or "unknown"
+    if state == "active":
+        return state, True
+    if state == "inactive" and props.get("Type") == "oneshot" and props.get("Result") == "success":
+        return "finished", True
+    return state, False
+
+
+def after_start(command, res, cwd=None, wait=None, ctl=None, settle=None):
     """A shell result for a command that starts services: what each unit really is a moment later, in
     data['service'] ({unit: {'active': state, 'journal': [last lines]}}), and a hint that says so. Changes `res`
-    in place and returns it; any other command, or a timeout, is returned as it was."""
+    in place and returns it; any other command, or a timeout, is returned as it was. The first look comes after
+    SETTLE seconds and ends the matter for a unit that is active; the others get another look after `wait`
+    (SERVICE_WAIT), and the whole check never takes more than SERVICE_BUDGET seconds."""
     if res.get("code") not in ("OK", "EXIT_NONZERO") or not isinstance(res.get("data"), dict):
         return res
     units = started_units(command)
     if not units:
         return res
     ctl = ctl or (lambda argv: _ctl(argv, cwd))
-    time.sleep(SERVICE_WAIT if wait is None else wait)
+    pause = SERVICE_WAIT if wait is None else wait
+    t0 = time.monotonic()
+    time.sleep(SETTLE if settle is None else settle)
+    states = {u: unit_state(ctl, u, extra) for u, extra in units}
+    while any(not ok for _, ok in states.values()) and time.monotonic() - t0 + pause < SERVICE_BUDGET:
+        time.sleep(pause)
+        again = False
+        for u, extra in units:
+            if not states[u][1]:
+                states[u] = unit_state(ctl, u, extra)
+                again = again or states[u][0] == "activating"
+        if not again:
+            break
     report, bad = {}, []
     for unit, extra in units:
-        state = ctl(["systemctl", *extra, "is-active", unit]).splitlines()[:1]
-        state = state[0].strip() if state else "unknown"
-        if state == "activating":   # (still starting, or waiting to restart after a failure: one more look)
-            time.sleep(SERVICE_WAIT if wait is None else wait)
-            again = ctl(["systemctl", *extra, "is-active", unit]).splitlines()[:1]
-            state = again[0].strip() if again else state
+        state, ok = states[unit]
         entry = {"active": state}
-        if state != "active":
+        if not ok:
             lines = ctl(["journalctl", *extra, "-u", unit, "-n", str(JOURNAL_LINES), "--no-pager", "-o", "cat"])
             entry["journal"] = [ln[:200] for ln in lines.splitlines()[-JOURNAL_LINES:]]
             bad.append(unit)
         report[unit] = entry
     res["data"]["service"] = report
     if bad:
-        note = (f"Checked {SERVICE_WAIT:g} s later: " + ", ".join(f"{u} is {report[u]['active']}" for u in bad)
+        note = ("Checked a moment later: " + ", ".join(f"{u} is {report[u]['active']}" for u in bad)
                 + ", NOT running (its last log lines are in data.service). Do not tell the user it is running: "
                   "say what the log says is wrong, and ask before trying anything else.")
     else:
-        note = f"Checked {SERVICE_WAIT:g} s later: " + ", ".join(f"{u} is active" for u in report) + "."
+        note = "Checked a moment later: " + ", ".join(
+            f"{u} is {'active' if report[u]['active'] == 'active' else 'finished (it ran and ended well)'}"
+            for u in report) + "."
     res["hint"] = ((res["hint"] + " ") if res.get("hint") else "") + note
     return res
 
