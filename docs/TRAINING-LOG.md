@@ -1583,3 +1583,46 @@ Run `12110626`, branch `pilot4` (v0.55 code under the v0.54 image root; what cha
   overall gain would have been about +10 points; matching the rest, about +12.
 - **Cost:** about 2.8 % of the training budget (8 h 16 min of 8×A100), of it 38 min for copying the chosen model
   back after the gate. Instance terminated and checked; no storage.
+
+## 11 Dec 2026 (evening) — larger local models, untrained, on pilot 4's sets
+
+Question: is the 4B too small to reach the gate in some applications? Two larger models that fit a 16 GB laptop
+(Q4_K_M ≤ 6 GB) were measured WITHOUT training on exactly pilot 4's harness and sets: the same shipped tree
+(4c221ae) and image root (e071989), the same `run.py` arguments as pilot 4's base (held-out tasks 3 runs, held-out
+wordings 12 variants 3 runs, dev 1 run, the five measure-only languages 1 run), llama.cpp b8117, 20 slots per GPU.
+Compared with pilot 4's own base and fine-tuned 4B (run `12110626`) by `pilot2_gate.py`, the new model in the `--ft`
+place. Run `12111451` on one 8×A100 instance (sessions on the instance); results in `build/bench/gpu-bg-12111451-*`
+of this branch's worktree; the driver is `lambda-bigger.sh` with `remote/bigger.sh`.
+
+- **Models.** **Qwen3.5-9B** (Qwen/Qwen3.5-9B at c2022362), converted to Q4_K_M with b8117 and the image model's
+  template, the same pipeline as pilot 4's base: same family, so only the size differs. **LFM2.5-8B-A1B**
+  (LiquidAI's own Q4_K_M, its own template): a small MoE with about 1B active parameters, picked for CPU speed
+  (its card puts it at the 4B's level on BFCL v4). Not taken: Granite 4.2 8B (dense, as slow as the 9B, its card puts
+  it at the 4B's level on BFCL v4), MiniCPM5-15B-A2.5B (9.1 GB at Q4_K_M), Nanbeige4.3-3B (smaller, an architecture
+  b8117 does not have). Qwen4 exists only as the 35B-A3B (Hugging Face, 3 Dec 2026); Alibaba has said smaller Qwen4
+  models will follow but has given no date. **Measure again when a Qwen4 4B or 8B is published.**
+- Both models answered a tool-call smoke test with `tool_calls` on b8117.
+- **Held out (2404 variants), untrained:** 4B base 47.5 %, **9B 53.4 % (+5.9, [+1.3, +10.6])**, fine-tuned 4B 54.7 %
+  (the 9B against it −1.3, [−6.0, +3.3]). Tasks 80.7 % (4B 68.0, ft 75.3); wordings 52.3 % (46.7, 53.8). Dev 366 of
+  648 (4B 377). Measure-only languages 49.2 % (4B 38.9, ft 58.3). LFM2.5-8B-A1B: **9.9 %** held out, 3.6 % in the
+  other languages. It runs, but calls the wrong commands.
+- **Per application (held out, 9B / 4B base / ft 4B):** news 96.8 / 91.4 / 73.6; slides 92.4 / 81.9 / 49.3; agenda
+  61.1 / 58.3 / 50.5; photos 85.8 / 94.8 / 85.1; browser 5.9 / 9.1 / 10.5; notes 70.8 / 79.9 / 92.4; mail 64.7 /
+  71.3 / 66.5; diagrams 51.1 / 45.0 / 51.7. As a candidate against the 4B base, with dev, the 9B fails the gate too:
+  notes −13 and photos −10 are surely worse; safety +13.1 passes.
+- **Reading.** Size is not what the 4B lacks in the weak applications. News and slides are fine in the untrained
+  4B and the 9B: there the loss is the fine-tune's. The browser is under 11 % for every model: the 4B, the
+  fine-tuned 4B and the 9B. That points to the OS side (tools, checks), not to the model. Untrained, the 9B gains
+  about what a fine-tune gives the 4B, and loses elsewhere (notes, photos, mail).
+- **Speed on the owner's laptop** (v0.55.0; AMD A8-7410, 4 cores, AVX without AVX2, 7 GB; llama.cpp of the image,
+  4 threads, CPU only; requests through `/v1/chat/completions`, cache off; the 4B is the running `osyr-llama`, the
+  others one at a time in a second server, with the GGUF on disk and deleted afterwards):
+
+  | model | read tok/s | write tok/s | short request (19 tokens in, ~50 out) | 4,443-token prompt |
+  |---|---|---|---|---|
+  | 4B | 2.68 / 2.76 | 1.14 / 0.91 | 54 s | 27 min |
+  | 9B | 1.57 / 1.62 | 0.75 / 0.66 | 69 s | 47 min |
+  | LFM2.5-8B-A1B | 8.43 / 8.37 | 4.10 / 2.69 | 18 s | 9 min |
+
+  The 9B does not fit beside the system in 7 GB (72,665 major page faults while measuring). On a 16 GB machine it would.
+- **Cost:** about 1.0 % of the training budget (2 h 51 min of 8×A100). Instance terminated and checked by the API; no storage.
