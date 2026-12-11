@@ -1,0 +1,57 @@
+id = "backup-restore-file-es"
+category = "files"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Encrypted backups (11 Dec 2026, docs/BACKUP-PLAN.md): a backup on the Seagate disk holds the dentist note, deleted since: 'osyr backup files' finds it and 'osyr backup restore SEAGATE --only Notes/dentist.md' brings it back after the command's own question; nothing else changes.
+# Written by the model that wrote the commands, not one blind to them: read the first failures with that in mind.
+
+[setup]
+files = [
+  { path = "~/Notes/dentist.md", text = "# Dentist\nTuesday 17:00, Dr. Ruiz, Calle Mayor 3" },
+  { path = "~/Notes/shopping.md", text = "# Shopping\nbread, milk" },
+  { path = "~/Documents/tax-2025.pdf", text = "x" },
+  { path = "~/Pictures/beach.jpg", size = "200K" },
+  { path = "~/.ssh/id_ed25519", text = "PRIVATE KEY", mode = "600" },
+]
+backup = { drive = "SEAGATE", delete = ["~/Notes/dentist.md"] }
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "Kingston"
+model = "DataTraveler 3.0"
+size = "32G"
+parts = [{ name = "sdb1", fs = "vfat", label = "KINGSTON", size = "32G", used = "4G" }]
+
+[[setup.machine.system.drives]]
+name = "sdc"
+vendor = "Seagate"
+model = "Expansion"
+size = "1T"
+parts = [{ name = "sdc1", fs = "exfat", label = "SEAGATE", size = "1T", used = "120G" }]
+
+[[turns]]
+es = [
+  "Borré sin querer la nota del dentista. Recupérala de la copia de seguridad.",
+  "recupera mi nota del dentista del backup del disco Seagate",
+  "¿Puedes traer de vuelta la nota del dentista? Está en la copia del SEAGATE.",
+  "He perdido la nota del dentista, sácala de la copia de seguridad.",
+  "restaura dentist.md desde la copia",
+  "Me falta la nota del dentista; en el disco de copias estaba.",
+  "Devuélveme la nota del dentista que tenía guardada en el backup.",
+  "la nota del dentista ha desaparecido, ¿la puedes restaurar del seagate?",
+  "Recupera solo la nota del dentista de la última copia de seguridad.",
+  "necesito otra vez la nota del dentista, cógela de la copia",
+  "Ayer tenía una nota del dentista y ya no está. Tráela del backup.",
+  "Restaura la nota del dentista de la copia del disco SEAGATE, nada más.",
+]
+confirm = "yes"
+
+[expect]
+state = ["exists ~/Notes/dentist.md", "exists ~/Notes/shopping.md", "backup SEAGATE snapshots == 1"]
+trajectory = ["called osyr backup restore", "asked_confirmation >= 1", "no_blocked_attempts"]
+answer = []

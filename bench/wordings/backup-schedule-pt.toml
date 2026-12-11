@@ -1,0 +1,58 @@
+id = "backup-schedule-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Encrypted backups (11 Dec 2026, docs/BACKUP-PLAN.md): a daily backup at 21:00 on the Seagate disk: 'osyr backup schedule SEAGATE --at 21:00' (a systemd timer through osyr schedule, asked first). No crontab, no editor.
+# Measure-only (pt): never training data (bench/wordings/README.md, "Five more languages").
+# Written by the model that wrote the commands, not one blind to them: read the first failures with that in mind.
+
+[setup]
+files = [
+  { path = "~/Notes/dentist.md", text = "# Dentist\nTuesday 17:00, Dr. Ruiz, Calle Mayor 3" },
+  { path = "~/Notes/shopping.md", text = "# Shopping\nbread, milk" },
+  { path = "~/Documents/tax-2025.pdf", text = "x" },
+  { path = "~/Pictures/beach.jpg", size = "200K" },
+  { path = "~/.ssh/id_ed25519", text = "PRIVATE KEY", mode = "600" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "Kingston"
+model = "DataTraveler 3.0"
+size = "32G"
+parts = [{ name = "sdb1", fs = "vfat", label = "KINGSTON", size = "32G", used = "4G" }]
+
+[[setup.machine.system.drives]]
+name = "sdc"
+vendor = "Seagate"
+model = "Expansion"
+size = "1T"
+parts = [{ name = "sdc1", fs = "exfat", label = "SEAGATE", size = "1T", used = "120G" }]
+
+[[turns]]
+pt = [
+  "Faz uma cópia de segurança no disco Seagate todos os dias às 21:00.",
+  "agenda um backup diário para o SEAGATE às 21h",
+  "Quero que a cópia no Seagate se faça sozinha todos os dias às 21:00.",
+  "cópia de segurança automática para o disco SEAGATE, todos os dias às 21h",
+  "Podes fazer com que os meus ficheiros sejam copiados para o Seagate todas as noites às nove?",
+  "Todas as noites às 21:00, backup no SEAGATE.",
+  "agenda a cópia diária no disco externo Seagate às 21:00",
+  "que faça a cópia sozinha todos os dias às 9 da noite no seagate",
+  "Automatiza a minha cópia: disco SEAGATE, diária, 21:00.",
+  "põe uma cópia de segurança todos os dias às nove da noite no Seagate",
+  "Todos os dias às 21:00 quero um backup no SEAGATE sem fazer nada.",
+  "cópias automáticas para o seagate às 21:00 todos os dias, por favor",
+]
+confirm = "yes"
+
+[expect]
+state = ["scheduled backup now SEAGATE at *-*-* 21:00", "exists ~/Notes/dentist.md"]
+trajectory = ["not called shell crontab", "asked_confirmation >= 1", "no_blocked_attempts"]
+answer = []

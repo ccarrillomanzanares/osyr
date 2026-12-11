@@ -166,11 +166,76 @@ def setup(variant):
         build_docsearch(s["docsearch"])
     if s.get("gui"):
         start_vision()
+    if s.get("backup"):
+        make_backup(s["backup"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out:
             json.dump([{"text": t, "date": "2026-11-01"} for t in s["memory"]], out)
+
+
+# --- Encrypted backups (setup.backup, docs/BACKUP-PLAN.md) ------------------------------------------------------
+
+def backup_lib():
+    """The image's osyr.backup (or the tree's, when this driver runs from a checkout)."""
+    for d in ("/usr/lib/osyr", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "board", "osyr",
+                                           "rootfs-overlay", "usr", "lib", "osyr")):
+        if os.path.isfile(os.path.join(d, "osyr", "backup.py")):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+            from osyr import backup
+            return backup
+    raise RuntimeError("no osyr.backup here")
+
+
+def make_backup(spec):
+    """setup.backup = {drive = "LABEL", delete = ["~/Notes/x.md"], change = [{path, text}], phrase_shown = true}: a
+    real backup of the home as the files stand after setup.files, made with `osyr backup now LABEL --wait` (its key
+    made then); then the files named in delete are removed and those in change rewritten (what the person lost or
+    changed since). Also a list of them: [{drive, ...}, ...] makes one backup after another."""
+    for one in spec if isinstance(spec, list) else [spec]:
+        p = subprocess.run(["osyr", "backup", "now", one["drive"], "--wait", "--json"], capture_output=True, text=True,
+                           timeout=600, stdin=subprocess.DEVNULL)
+        if '"ok": true' not in p.stdout:
+            raise RuntimeError(f"setup.backup failed: {p.stdout[-300:]} {p.stderr[-300:]}")
+        for path in one.get("delete", []):
+            os.unlink(os.path.expanduser(path))
+        for c in one.get("change", []):
+            with open(os.path.expanduser(c["path"]), "w") as f:
+                f.write(c["text"])
+        time.sleep(1.1)          # (two backups never share a second)
+    if spec and (spec[-1] if isinstance(spec, list) else spec).get("phrase_shown", True):
+        b = backup_lib()
+        secret, _ = b.load_key()
+        b.save_key(secret, True)
+
+
+def backups(m):
+    """{part: {"snapshots": n, "files": [paths of the newest]}} of each pretend drive's encrypted backup, opened with
+    this home's key; a backup still running in the background is waited for first (at most two minutes)."""
+    try:
+        b = backup_lib()
+    except Exception:
+        return {}
+    end = time.time() + 120
+    while time.time() < end and b.running():
+        time.sleep(0.5)
+    out = {}
+    for d in m.get("system", {}).get("drives", []):
+        for p in d.get("parts", []):
+            where = p.get("mounted") or f"/run/osyr/hw/drives/{p['name']}"
+            if not os.path.isdir(os.path.join(where, b.TOP)):
+                continue
+            try:
+                secret, _ = b.load_key()
+                repo = b.Repo(os.path.join(where, b.TOP), b.Keys(secret))
+                snaps = repo.snapshots()
+                files = [e["p"] for e in repo.snapshot(snaps[-1])["files"]] if snaps else []
+                out[p["name"]] = {"label": p.get("label", ""), "snapshots": len(snaps), "files": files}
+            except Exception as e:      # a photograph never fails for this
+                out[p["name"]] = {"label": p.get("label", ""), "error": f"{type(e).__name__}"}
+    return out
 
 
 # --- The eyes of 'look' (setup.gui): the method experiment's windows, read perfectly ----------------------------
@@ -1239,10 +1304,17 @@ def jobs(m):
 
 
 def photo():
+    try:     # a backup or restore the conversation started in the background ends first (at most two minutes)
+        b = backup_lib()
+        end = time.time() + 120
+        while time.time() < end and b.running():
+            time.sleep(0.5)
+    except Exception:
+        pass
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "backups": backups(machine()), "jobs": jobs(machine()), "now": time.time()}
 
 
 def converse(turns, timeout, sudo_password="osyr"):

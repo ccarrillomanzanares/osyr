@@ -185,9 +185,13 @@ program box. The files that run at every login (shell start-up files and the lik
 always asks, says what kind of file it is, and is never covered by an "always". Saved conversations are private to
 the account.
 
-The copy to an external disk (`osyr backup`) keeps a list of its own: it leaves out the folders of keys and, from
-v0.37.0, the single files of passwords (`~/.netrc`, `~/.git-credentials`, `~/.aws/credentials`), and takes the
-conversations with it.
+Backups (`osyr backup`, from 11 Dec 2026, [BACKUP-PLAN.md](BACKUP-PLAN.md)) are encrypted (AES-256-GCM, symmetric
+only, under a 256-bit secret that is the person's recovery phrase), so they take everything in the home, keys and
+passwords included; they leave out model files, caches, the box, the sync's device identity and the backup key
+itself. The phrase is shown and typed only in a terminal (`osyr backup key show|enter`, refused in the chat and
+without a terminal); restoring and deleting an old backup always ask their own question, never "always"; a restore
+moves what differs aside instead of overwriting it. The disk sees only sizes and dates; it can delete or roll back
+whole snapshots, not read or change them (every piece and list is authenticated and bound to its name).
 
 **Archives** (`osyr files archive`, from 8 Dec 2026, `osyr/archive.py`, `tests/archive_cases.py`). An archive is a file
 from outside that tells the program where to write, so it never decides that:
@@ -620,7 +624,7 @@ apart, and the administrator password goes to `sudo`.
 - **The SIP password** is typed by the person at a terminal prompt (`osyr call account add`, which refuses to run
   without a terminal; the chat refuses to run it for the assistant). It is kept in
   `~/.config/osyr/call/secrets/<account>` (0600, its folder 0700), inside OSYR's own folder that the assistant's
-  tools never read, and also named in the list of secret places (`lib/zones.py`); backups leave it out. It reaches
+  tools never read, and also named in the list of secret places (`lib/zones.py`); only encrypted backups take it. It reaches
   baresip over its control socket, never in a file of baresip's, a command line or a log; baresip's own output is
   discarded because it can print addresses. The call service runs without core dumps.
 - **The microphone is only open during a call**: from dialling or answering until it ends, with the echo
