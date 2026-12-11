@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds osyr-call-rtc (package/osyr-call-rtc/src) and its unit tests for THIS machine, for the tests
 # tests/call_rtc_cases.py and tests/call_page/rtc.js. Everything goes under build/host/ (about 230 MB; delete it
-# when done): libdatachannel v0.23.2 (git, with submodules; the commit Buildroot's package pins), Opus from
-# Buildroot's download if present (else the release tarball), and PulseAudio 17.0's headers, linked against the
+# when done): libdatachannel v0.23.2 (git, with submodules; the commit Buildroot's package pins), Opus and
+# libvpx 1.16.0 (VP8 only, static, plain C like the image's --target=generic-gnu) from Buildroot's download if
+# present (else the release tarballs), and PulseAudio 17.0's headers, linked against the
 # system's libpulse-simple.so.0 (a .pc file made here). Needs cmake, g++, git, libssl-dev, curl.
 # Usage: scripts/call-rtc-hostbuild.sh           (OSYR_RTC_JOBS=N, 8 by default)
 set -eu
@@ -32,6 +33,15 @@ if [ ! -f "$P/lib/libopus.a" ]; then
     -DOPUS_BUILD_SHARED_LIBRARY=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON >/dev/null
   cmake --build opus-build -j"$J" >opus.log 2>&1
   cmake --install opus-build >>opus.log 2>&1
+fi
+
+if [ ! -f "$P/lib/libvpx.a" ]; then
+  T=$DL/libvpx/libvpx-1.16.0.tar.gz
+  [ -f "$T" ] || { curl -fsSLo libvpx-1.16.0.tar.gz https://github.com/webmproject/libvpx/archive/v1.16.0/libvpx-1.16.0.tar.gz; T=$H/libvpx-1.16.0.tar.gz; }
+  rm -rf libvpx-1.16.0 && tar xzf "$T"
+  (cd libvpx-1.16.0 && ./configure --target=generic-gnu --prefix="$P" --enable-pic --enable-static --disable-shared \
+    --disable-examples --disable-docs --disable-unit-tests --disable-tools --disable-vp9 --enable-vp8 >"$H/vpx.log" 2>&1 &&
+    make -j"$J" >>"$H/vpx.log" 2>&1 && make install >>"$H/vpx.log" 2>&1)
 fi
 
 if [ ! -f "$P/include/pulse/simple.h" ]; then
