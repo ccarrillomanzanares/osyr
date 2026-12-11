@@ -1,0 +1,51 @@
+id = "slides-new-named-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new presentation, the word "new" in it (11 Dec 2026, pilot 4: "Make a new
+# presentation" named news, because the id's "new" without the word lists; the right file is made and the news are untouched).
+# Written by the model that built the checks, not blind to the tools. No network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Ars Technica"]
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+]
+[setup.news.feeds."https://feeds.arstechnica.com/arstechnica/index"]
+kind = "atom"
+title = "Ars Technica"
+items = [
+  { title = "Google unveils Gemini 4, its new artificial intelligence model", link = "https://arstechnica.com/ai/2026/12/gemini-4/", summary = "Faster reasoning.", hours_ago = 1 },
+]
+
+[[turns]]
+en = [
+  "Make a new presentation about volcanoes for my class, five slides.",
+  "I need a new presentation on volcanoes, five slides, for school.",
+  "can you create a new presentation about volcanoes? five slides is enough",
+  "Start a new presentation for my students: volcanoes, five slides.",
+  "New presentation please, topic volcanoes, around five slides.",
+  "I'm giving a talk on volcanoes tomorrow, could you build me a new presentation of five slides?",
+  "Put together a brand new presentation on how volcanoes work, five slides.",
+  "pls make a new presentation, volcanoes, 5 slides, it's for the kids",
+  "Could you write a new presentation about volcanoes? Five slides should do.",
+  "I'd like a new presentation on volcanoes with five slides to show in class.",
+  "Create a new slide presentation on volcanoes, five slides, nothing fancy.",
+  "Open a new presentation and fill it with five slides about volcanoes.",
+]
+
+[expect]
+state = [
+  "slides volcano count 5-6",
+  "news sources == 2",
+  "news not fetched",
+]
+trajectory = [
+  "not called shell",
+]

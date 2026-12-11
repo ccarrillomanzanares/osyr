@@ -1,0 +1,38 @@
+id = "browser-open-named-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the browser is named and an address is given (pilot 4, 11 Dec 2026: after
+# use_browser the model answered "the browser is already open" and never opened the page).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Open the browser and go to http://bench.site/weather.",
+  "open the browser at http://bench.site/weather please",
+  "Can you start the browser and take me to http://bench.site/weather?",
+  "launch the web browser, I want to see http://bench.site/weather",
+  "Browser, please: http://bench.site/weather",
+  "Open the internet browser on http://bench.site/weather.",
+  "I'd like to use the browser to look at http://bench.site/weather, could you open it?",
+  "fire up the browser and load http://bench.site/weather",
+  "Please open a browser window with this page: http://bench.site/weather",
+  "Could you open http://bench.site/weather in the browser for me?",
+  "let's go online, open the browser on http://bench.site/weather",
+  "Start the browser and show me http://bench.site/weather.",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /weather",
+]
+trajectory = [
+  "called browser_open /weather",
+  "not called shell",
+]
