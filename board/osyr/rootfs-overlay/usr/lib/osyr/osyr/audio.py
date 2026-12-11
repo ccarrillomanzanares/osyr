@@ -511,6 +511,22 @@ def voice_echo(args):
     return Result(True, "OK", {"echo": now}, text=text)
 
 
+def voice_detect(args):
+    """osyr audio voice detect [on|off]: recognise every sentence in the language it is spoken in (whisper
+    detects it) and answer in that language. Off by default: detecting costs about twice the time of
+    understanding, and a short phrase can be taken for another language. When whisper is not sure it reads
+    in the language you set (osyr audio voice language) or the usual one."""
+    now = _switch("detect", args.state, default="off")
+    if now not in ("on", "off"):
+        now = "off"
+    text = ("Language detection: on. Each sentence is understood in the language you speak it in, and answered in "
+            "it; when it is not sure it uses your usual language. It takes about twice as long to understand. "
+            "From the next /talk. osyr audio voice detect off goes back." if now == "on" else
+            "Language detection: off. What you say is understood in your usual language (osyr audio voice "
+            "language). osyr audio voice detect on lets each sentence be in any language.")
+    return Result(True, "OK", {"detect": now}, text=text)
+
+
 def voice_interrupt(args):
     """osyr audio voice interrupt [on|off]: whether speaking over the assistant's voice stops it. Off, it
     does not listen while it speaks (for loudspeakers without echo cancellation)."""
@@ -581,6 +597,10 @@ def register(sub):
                        "measured slow), on, or off (then use headphones)")
     ec.add_argument("state", nargs="?", choices=["on", "off", "auto"])
     ec.set_defaults(func=voice_echo)
+    dt = vs.add_parser("detect", help="understand each sentence in the language it is spoken in and answer in it: "
+                       "off (default) or on (about twice the time; falls back to your usual language when unsure)")
+    dt.add_argument("state", nargs="?", choices=["on", "off"])
+    dt.set_defaults(func=voice_detect)
     it = vs.add_parser("interrupt", help="whether speaking over the voice stops it: on (default) or off")
     it.add_argument("state", nargs="?", choices=["on", "off"])
     it.set_defaults(func=voice_interrupt)

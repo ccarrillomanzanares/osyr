@@ -276,6 +276,24 @@ def set_language():
     return code if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code) else None
 
 
+LANGS = ("es", "en", "fr", "ca", "de", "it", "pt")   # the seven OSYR speaks
+DETECT_SURE = 0.8   # detect mode: a detected language is taken from this certainty up (else the usual one)
+
+
+def detect_on():
+    """Is detect mode on (osyr audio voice detect on)? Off unless the person asked: then each utterance is
+    recognised in the language whisper detects in it, and answered in that language."""
+    return prefs().get("detect") == "on"
+
+
+def detected(lang, sure, text_ok=True):
+    """The language to use for an utterance whisper detected as `lang` with certainty `sure`, or None when it
+    is not clear (a language OSYR does not know, unsure, nothing said): the caller falls back to the usual one."""
+    if text_ok and lang in LANGS and isinstance(sure, (int, float)) and sure >= DETECT_SURE:
+        return lang
+    return None
+
+
 def system_language():
     """The system's language (LC_ALL, LC_MESSAGES, LANG), or None on a "C" or "POSIX" system."""
     for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
@@ -305,6 +323,15 @@ def transcribe_(wav, language="auto"):
     and read again in the expected language when whisper is not sure of another one."""
     if language != "auto":
         return whisper(wav, language)[:2]
+    if detect_on():
+        fallback = set_language() or prefs().get("heard") or system_language() or usual_language()
+        text, lang, sure = whisper(wav, "auto")
+        use = detected(lang, sure, bool(text.strip()))
+        if use:
+            return text, use
+        if text.strip() and lang != fallback and not slow_here():
+            return whisper(wav, fallback)[0], fallback   # (unsure: read again in the usual language)
+        return text, fallback
     chosen = set_language()
     if chosen:
         return whisper(wav, chosen)[0], chosen

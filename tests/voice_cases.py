@@ -3262,6 +3262,75 @@ def noise_cases():
     return measured, speech_in, vad_dropped
 
 
+def detect_cases():
+    """Detect mode (osyr audio voice detect on): every utterance is detected and answered in its language."""
+    class Stt:
+        takes_budget = True
+
+        def __init__(self, answers):
+            self.answers, self.calls, self.last_sure = list(answers), [], None
+
+        def transcribe(self, pcm, language, budget=None):
+            self.calls.append(language)
+            text, lang, sure = self.answers.pop(0)
+            self.last_sure = sure if language == "auto" else None
+            return text, (lang if language == "auto" else language)
+
+        def stop(self):
+            pass
+    from osyr import audio
+    import argparse
+    data = pcm(speech(2.0))
+    saved_prefs = voice.prefs()
+    try:
+        voice.save_prefs({"language": "es", "detect": "on"})
+        t = fake_talk(None)
+        t.stt = Stt([("Open my notes and add buy bread", "en", 0.95)])
+        check("detect-follows-the-spoken-language", t.transcribe(data) == ("Open my notes and add buy bread", "en")
+              and t.stt.calls == ["auto"] and t.lang is None, (t.stt.calls, t.lang))
+        t.stt = Stt([("Abre mis notas y añade pan", "es", 0.99)])
+        check("detect-each-utterance-again", t.transcribe(data)[1] == "es" and t.stt.calls == ["auto"], t.stt.calls)
+        t.stt = Stt([("Ouvre mes notes", "fr", 0.5), ("Abre mis notas", "es", None)])
+        check("detect-unsure-reads-again-in-the-set-language",
+              t.transcribe(data) == ("Abre mis notas", "es") and t.stt.calls == ["auto", "es"], t.stt.calls)
+        t.stt = Stt([("hello there my friend", "ja", 0.99), ("hola amigo mío", "es", None)])
+        check("detect-unknown-language-falls-back", t.transcribe(data)[1] == "es" and t.stt.calls == ["auto", "es"],
+              t.stt.calls)
+        t.stt = Stt([("", "en", 0.2)])
+        check("detect-nothing-said-no-second-pass", t.transcribe(data) == ("", "es") and t.stt.calls == ["auto"],
+              t.stt.calls)
+        # off (the default): the language the person set is given to whisper, never detected over it
+        voice.save_prefs({"language": "es"})
+        t = fake_talk("es")
+        t.stt = Stt([("Abre mis notas", "es", None)])
+        check("detect-off-is-unchanged", t.transcribe(data)[1] == "es" and t.stt.calls == ["es"], t.stt.calls)
+        # push to talk / dictation
+        saved = voice.whisper
+        seen = []
+        outs = [("Bonjour, ouvre mes notes", "fr", 0.93)]
+        voice.whisper = lambda wav, lang: (seen.append(lang), outs.pop(0) if lang == "auto" else ("hola", lang, None))[1]
+        try:
+            voice.save_prefs({"language": "es", "detect": "on"})
+            check("detect-ptt-detected", voice.transcribe_("x.wav", "auto") == ("Bonjour, ouvre mes notes", "fr")
+                  and seen == ["auto"], seen)
+            seen.clear()
+            outs[:] = [("Bonjour", "fr", 0.4)]
+            check("detect-ptt-unsure-set-language", voice.transcribe_("x.wav", "auto") == ("hola", "es")
+                  and seen == ["auto", "es"], seen)
+        finally:
+            voice.whisper = saved
+        # the setting
+        voice.save_prefs({"language": "es"})
+        check("detect-default-off", audio.voice_detect(argparse.Namespace(state=None)).data["detect"] == "off")
+        r = audio.voice_detect(argparse.Namespace(state="on"))
+        check("detect-on-keeps-the-language", r.data["detect"] == "on" and voice.detect_on()
+              and voice.prefs().get("language") == "es", voice.prefs())
+        check("detect-off-again", audio.voice_detect(argparse.Namespace(state="off")).data["detect"] == "off"
+              and not voice.detect_on() and "detect" not in voice.prefs(), voice.prefs())
+    finally:
+        voice.save_prefs(saved_prefs)
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -3285,6 +3354,7 @@ def main():
     slow_cases()
     notice_advice_cases()
     noise_cases()
+    detect_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 
