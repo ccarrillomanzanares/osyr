@@ -705,6 +705,13 @@ account. What protects what:
   question (the link comes from the clipboard), refuses a link passed in the chat or a copy the assistant made (the
   chat's clipboard tool marks its copies; the shell guard refuses `wl-copy`), and starts with the microphone off. Always through the relay (`TransportPolicy::Relay`, no STUN server asked); a removed or leaving
   member's key is never used again: nothing is sent until the new key, and 10 s without it ends the call.
+- **Group-call forwarder** (GROUP-CALLS-PLAN.md 7.6, G6 on branch `g6`, NOT installed): above 4 members every
+  member sends its sealed voice to `osyr-sfu` (Go, pion) and receives the others' from it. It never holds a key or
+  opens a frame; it rebuilds every RTP header without extensions (no audio level), negotiates none, logs counters
+  only, keeps everything in RAM. Joins need a 60 s HMAC ticket the call server gives present members only; leaves,
+  removals and the end kick them out. It sees every member's address (as coturn does); members see only its address.
+  Limits per group, member (96 kbit/s), payload and in all; systemd unit with a dynamic account, no /home, binding
+  only its signalling port and UDP 49210-49260. An independent review comes before its ports are opened.
 - **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
   pinned by hash in this repository and served with a strict content security policy, and the check code still
   catches a middle-man while the page is honest. The link stays in the guest's browser history (single use and the

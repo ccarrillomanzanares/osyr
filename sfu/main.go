@@ -41,6 +41,7 @@ import (
 
 	"github.com/pion/dtls/v3"
 	"github.com/pion/ice/v4"
+	"github.com/pion/interceptor"
 	"github.com/pion/logging"
 	"github.com/pion/webrtc/v4"
 	"osyr.org/sfu/internal/ticket"
@@ -210,7 +211,9 @@ func buildAPI(udpIP string, lo, hi int, mux bool, publicIP string, loopback bool
 		}
 		se.SetIPFilter(func(a net.IP) bool { return ip.IsUnspecified() || a.Equal(ip) })
 	}
-	return webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se)), nil
+	// an EMPTY interceptor registry: pion otherwise adds its defaults (transport-wide congestion control, which
+	// negotiates a header extension, NACK, reports, stats)
+	return webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se), webrtc.WithInterceptorRegistry(&interceptor.Registry{})), nil
 }
 
 // ServeHTTP: one URL, POST, JSON; ids never in a URL; answers "gone" for every ticket problem.

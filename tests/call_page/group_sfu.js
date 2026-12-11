@@ -9,6 +9,10 @@
 // receives: every payload is an SFrame header + 80 sealed bytes, no RTP header extension, no padding, key ids of the
 // members' slots only; a removal kicks the removed page out of the forwarder (its connection ends) and the others go
 // on hearing each other; the server never sees SDP; the forwarder's log has no ids or addresses.
+// Then OSYR (tests/call_group_peer.py: GroupPeer + the osyr-call-rtc helper, scripts/call-rtc-hostbuild.sh) in a
+// group with pages: an OSYR member in the mesh moves to the forwarder with the others when the 5th joins (the
+// helper's "sfu" op), a second OSYR joins a group already on it; OSYR hears every page (Goertzel of its
+// loudspeaker file) and every page hears OSYR; the helper's forwarder connection sees no header extension.
 // Usage: NODE_PATH=<dir with playwright> node group_sfu.js   (python3, turnserver, and go or SFU_BIN; exit 0 = passed)
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), net = require('net');
 const { spawn, spawnSync } = require('child_process');
@@ -16,6 +20,7 @@ const { chromium } = require('playwright');
 const { start } = require('./page-server');
 
 const ROOT = path.resolve(__dirname, '../..');
+const HELPER = path.join(process.env.OSYR_RTC_BUILD || path.join(ROOT, 'build/host/rtc-build'), 'osyr-call-rtc');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'callsfu-'));
 const FREQ = [300, 400, 500, 600, 700, 800, 900, 1000, 1100];
 function tone(file, hz) {
@@ -119,10 +124,24 @@ async function hearsAll(pages, label) {  // pages: [[page, toneIndex]]
   ok(all, `${label}: every page hears every other page's own tone (FFT of each position)`);
 }
 async function sameCode(pages, label) {
-  await until(async () => {
-    const c = await Promise.all(pages.map(([P]) => codeOf(P))), e = await Promise.all(pages.map(([P]) => epochOf(P)));
-    return c.every((x) => [...x].length === 4 && x === c[0]) && e.every((x) => x === e[0]);
-  }, 90000, label + ': same code');
+  try {
+    await until(async () => {
+      const c = await Promise.all(pages.map(([P]) => codeOf(P))), e = await Promise.all(pages.map(([P]) => epochOf(P)));
+      return c.every((x) => [...x].length === 4 && x === c[0]) && e.every((x) => x === e[0]);
+    }, 90000, label + ': same code');
+  } catch (err) {   // what each screen shows, to find the cause
+    for (const [P, i] of pages) {
+      console.log('   ', i, await codeOf(P).catch(() => '?'), await epochOf(P).catch(() => '?'), JSON.stringify(await P.evaluate(() =>
+        [document.getElementById('g-call-status').textContent, document.getElementById('frames').textContent, document.getElementById('g-members').textContent])).slice(0, 300), P.errs.slice(0, 2));
+    }
+    if (dbgWeb) {
+      console.log('    sfu joins', JSON.stringify((dbgWeb.log.sfu || []).map((x) => [x.status, x.res.slice(0, 40)])));
+      const st = {}; for (const x of dbgWeb.log.api) { const k = (x.req && x.req.op) + ':' + x.status + ':' + (x.res && x.res.r); st[k] = (st[k] || 0) + 1; }
+      console.log('    api', JSON.stringify(st));
+      console.log('    group.sfu', JSON.stringify(dbgWeb.log.api.filter((x) => x.req && x.req.op === 'group.sfu').map((x) => [x.req.slot, x.res.r])));
+    }
+    throw err;
+  }
   const c = await codeOf(pages[0][0]), e = await epochOf(pages[0][0]);
   ok(true, `${label}: the same group code on all ${pages.length} screens (${c}, epoch ${e})`);
   return [c, e];
@@ -148,7 +167,45 @@ async function newPage(browser, init) {
   for (const sc of init || []) await page.addInitScript(sc);
   return page;
 }
+// ---- OSYR members (as in group_rtc.js) ----
+function osyr(api, s, opts) {
+  const out = path.join(tmp, `osyr-${opts.tone}.s16`);
+  const args = [path.join(ROOT, 'tests/call_group_peer.py'), '--secret', b64u(s), '--api', api, '--helper', HELPER,
+    '--tone', String(opts.tone), '--out', out, '--name', opts.name];
+  const p = spawn('python3', args, { stdio: ['pipe', 'pipe', 'inherit'] });
+  children.push(p);
+  const ev = []; let buf = '';
+  p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { ev.push(JSON.parse(l)); if (process.env.DBG) console.log('   [osyr ' + opts.tone + ']', l.slice(0, 200)); } catch (e) { /* not ours */ } } });
+  p.ev = ev; p.out = out; p.tone = opts.tone;
+  p.last = (k) => { for (let i = ev.length - 1; i >= 0; i--) if (ev[i].ev === k) return ev[i].data; return undefined; };
+  p.wait = (k, ms, pred) => until(async () => { for (let i = ev.length - 1; i >= 0; i--) if (ev[i].ev === k && (!pred || pred(ev[i].data))) return ev[i].data || true; return false; }, ms, 'osyr ' + opts.tone + ' ' + k);
+  return p;
+}
+function power(file, hz, from, to) {  // mean Goertzel power at hz over 20 ms blocks in [from, to) bytes
+  const b = fs.readFileSync(file), k = 2 * Math.cos(2 * Math.PI * hz / 48000);
+  const n0 = Math.floor((from || 0) / 2), n1 = Math.min(Math.floor((to || b.length) / 2), Math.floor(b.length / 2));
+  let tot = 0, blocks = 0;
+  for (let o = n0; o + 960 <= n1; o += 960) {
+    let s1 = 0, s2 = 0;
+    for (let i = 0; i < 960; i++) { const s0 = b.readInt16LE(2 * (o + i)) + k * s1 - s2; s2 = s1; s1 = s0; }
+    tot += (s1 * s1 + s2 * s2 - k * s1 * s2) / (960 * 960); blocks++;
+  }
+  return blocks ? tot / blocks : 0;
+}
+async function osyrHears(O, tones, label) {
+  let got = [], quiet = 1, good = false;
+  for (let i = 0; i < 4 && !good; i++) {
+    const a = fs.statSync(O.out).size; await sleep(3000); const b = fs.statSync(O.out).size;
+    quiet = power(O.out, 1150, a, b) + power(O.out, 1350, a, b) + power(O.out, 1450, a, b) + 1;
+    got = tones.map((hz) => [hz, power(O.out, hz, a, b)]);
+    good = got.every(([, p]) => p > 20 * quiet && p > 1e4);
+  }
+  if (!good) { const st = O.last('stats') || {}; console.log('    stats', JSON.stringify({ playout: st.playout, conns: st.conns, drops: st.drops })); }
+  ok(good, `${label}: OSYR (${O.tone} Hz) hears ${tones.join(', ')} Hz in its loudspeaker (${got.map(([h, p]) => h + ':' + (p / quiet).toFixed(0)).join(' ')} x the floor)`);
+}
+
 const browsers = [];
+let dbgWeb = null;
 async function browserFor(i) {
   const b = await chromium.launch({ args: ['--disable-gpu-compositing', '--disable-software-rasterizer', '--use-fake-device-for-media-stream',
     '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wavs[i]}`, '--autoplay-policy=no-user-gesture-required'] });
@@ -169,22 +226,28 @@ async function browserFor(i) {
   const cs = await child('python3', ['-I', path.join(ROOT, 'scripts/call-server.py'), 'serve', '--port', '0', '--pow-bits', '8',
     '--turn-secret-file', path.join(tmp, 'turn-secret'), '--turn-url', turnUrl,
     '--sfu-secret-file', path.join(tmp, 'sfu-secret'), '--sfu-control', `http://127.0.0.1:${sfuHttp}/v1`], (o) => /127\.0\.0\.1:(\d+)/.exec(o));
-  const web = await start(+cs.m[1], sfuHttp);
-  const base = `http://127.0.0.1:${web.port}/call/`;
+  // one page server per page, each a different visitor for the call server's per-visitor limits (8 people from
+  // 8 places, as in a real call); one log for all of them
+  const webs = [];
+  for (let i = 0; i < FREQ.length; i++) webs.push(await start(+cs.m[1], sfuHttp, `198.51.100.${i + 1}`));
+  const web = { log: { get api() { return [].concat(...webs.map((w) => w.log.api)); }, get sfu() { return [].concat(...webs.map((w) => w.log.sfu || [])); } },
+    close: () => webs.forEach((w) => w.close()) };
+  const baseOf = (i) => `http://127.0.0.1:${webs[i].port}/call/`;
+  dbgWeb = web;
   const s = crypto.randomBytes(32), room = hkdf(s, 'osyr-group room v1', 16).toString('hex');
   const names = ['Quorvantha', 'Belzinora', 'Tremulix', 'Oskaverd', 'Pelunadi', 'Vostrikel', 'Zumbaret', 'Ixolende', 'Galtherun'];
   const pages = [];
   try {
     console.log('host and three guests: the mesh');
     const H = await newPage(await browserFor(0), [spy]);
-    await H.goto(base + '#g1.' + b64u(s) + '.h');
+    await H.goto(baseOf(0) + '#g1.' + b64u(s) + '.h');
     await H.fill('#g-name', names[0]); await H.click('#g-start');
     const cr = await until(async () => web.log.api.find((x) => x.req && x.req.op === 'group.create' && x.req.room === room && x.res && x.res.r === 'ok'), 60000, 'created');
     ok(cr.res.sfu === true && cr.req.max === 8, 'the host makes a group of up to 8 (the server has a forwarder)');
     pages.push([H, 0]);
     const join = async (i) => {
       const P = await newPage(await browserFor(i), [spy]);
-      await P.goto(base + '#g1.' + b64u(s));
+      await P.goto(baseOf(i) + '#g1.' + b64u(s));
       await P.fill('#g-name', names[i]); await P.click('#g-start');
       await until(async () => (await H.$$('#g-lobby li .g-admit')).length > 0, 60000, 'knock ' + i);
       await H.click('#g-lobby li .g-admit');
@@ -212,7 +275,7 @@ async function browserFor(i) {
     ok(l8.every((x) => x[0].cands.length > 0 && x[0].cands.every((c) => c[2] === sfuUdp)), `every remote candidate is the forwarder's port ${sfuUdp} (no member sees another member's address)`);
     ok(l8.every((x) => x[0].tr.filter((d) => d === 'sendonly').length === 1 && x[0].tr.filter((d) => d === 'recvonly').length === 7),
       'one sendonly and 7 recvonly transceivers each (fixed positions, no renegotiation)');
-    ok(l8.every((x) => !/audio-level/.test(x[0].sdp + x[0].rsdp) && !/a=extmap/.test(x[0].rsdp)), 'no audio-level extension in any SDP; the forwarder\'s answer has no extension at all');
+    ok(l8.every((x) => !/audio-level/.test(x[0].sdp + x[0].rsdp) && !/a=extmap:/.test(x[0].rsdp)), 'no audio-level extension in any SDP; the forwarder\'s answer has no extension at all');
     ok(l8.every((x) => /maxaveragebitrate=24000/.test(x[0].sdp) && /cbr=1/.test(x[0].sdp)), 'Opus 24 kbit/s CBR asked on the forwarder connection');
     const sz = await Promise.all(pages.map(([P]) => frames(P)));
     ok(sz.every((x) => x.sizes === '80'), 'every sealed voice frame is 80 bytes: ' + sz.map((x) => x.sizes).join(' / '));
@@ -241,6 +304,7 @@ async function browserFor(i) {
     await sameCode(rest, 'after the removal');
     await until(async () => (await R.evaluate(() => window.__pcs.filter((p) => p.connectionState !== 'closed' && p.connectionState !== 'failed').length)) === 0, 30000, 'removed page off the forwarder');
     ok(true, 'the removed page\'s forwarder connection ended');
+    await sleep(2500);
     ok(/"kicks":[1-9]/.test(sfu.proc.out), 'the call server kicked the removed slot out of the forwarder');
     await hearsAll(rest, 'after the removal (7)');
 
@@ -262,6 +326,66 @@ async function browserFor(i) {
     for (const [P] of pages) ok(P.viol.length === 0 && P.errs.length === 0, 'no CSP violation or page error ' + (P.viol[0] || P.errs[0] || ''));
     const slog = sfu.proc.out.split('\n').slice(1).join('\n');
     ok(/stats/.test(slog) && !slog.includes('127.0.0.1') && !slog.includes(room) && !/[0-9a-f]{32}/.test(slog), 'the forwarder\'s log: counters only');
+    for (const [P] of pages) await P.context().close();
+
+    if (!fs.existsSync(HELPER)) { fails++; console.log('  FAIL no helper at ' + HELPER + ' (scripts/call-rtc-hostbuild.sh)'); } else {
+      console.log('OSYR with pages: a page hosts, OSYR in the mesh, then the forwarder');
+      const s2 = crypto.randomBytes(32);
+      const Q = await newPage(await browserFor(0), [spy]);
+      await Q.goto(baseOf(0) + '#g1.' + b64u(s2) + '.h');
+      await Q.fill('#g-name', 'Tamsk'); await Q.click('#g-start');
+      await until(() => shown(Q, '#view-gcall'), 30000, 'host screen');
+      const admitNext = async () => { await until(async () => (await Q.$$('#g-lobby li .g-admit')).length > 0, 60000, 'knock'); await Q.click('#g-lobby li .g-admit'); };
+      const pg = [[Q, 0]];
+      const pageJoin = async (i, name) => {
+        const P = await newPage(await browserFor(i), [spy]);
+        await P.goto(baseOf(i) + '#g1.' + b64u(s2)); await P.fill('#g-name', name); await P.click('#g-start');
+        await admitNext(); pg.push([P, i]); return P;
+      };
+      await pageJoin(1, 'Bexol'); await pageJoin(2, 'Corvane');
+      const O1 = osyr(`http://127.0.0.1:${webs[4].port}/call/api/v1`, s2, { tone: FREQ[4], name: 'Umbrel' });
+      await admitNext(); await O1.wait('joined', 30000);
+      await sameCode(pg, '3 pages + OSYR (mesh)');
+      await O1.wait('code', 60000);
+      await O1.wait('stats', 30000, (st) => st.conns && Object.keys(st.conns).length === 3);
+      ok(true, 'OSYR is in the mesh: 3 connections');
+      await pageJoin(3, 'Drevak');   // the 5th member
+      const [, eB] = await sameCode(pg, '4 pages + OSYR');
+      await O1.wait('stats', 60000, (st) => st.conns && Object.keys(st.conns).join() === '65536' && st.conns['65536'].s === 'connected' && st.conns['65536'].opened > 50);
+      ok(true, 'OSYR moved to ONE forwarder connection (the helper\'s "sfu" op), and opens frames on it');
+      const O2 = osyr(`http://127.0.0.1:${webs[5].port}/call/api/v1`, s2, { tone: FREQ[5], name: 'Vexmor' });
+      await admitNext(); await O2.wait('joined', 30000);
+      await until(async () => (await epochOf(Q)) > eB, 60000, 'the epoch with the second OSYR');
+      const [cB, eB2] = await sameCode(pg, '4 pages + 2 OSYR');
+      const c1 = await O2.wait('code', 60000, (d) => d.epoch === eB2);
+      const c0 = await O1.wait('code', 60000, (d) => d.epoch === eB2);
+      const EMO = JSON.parse(fs.readFileSync(path.join(ROOT, 'board/osyr/rootfs-overlay/usr/share/osyr/call/i18n.json'), 'utf8')).emoji;
+      ok([c0, c1].every((c) => c.code.map((i) => EMO[i].g).join('') === cB), `both OSYR members show the pages' code ${cB} (epoch ${eB2})`);
+      await O2.wait('stats', 60000, (st) => st.conns && Object.keys(st.conns).join() === '65536' && st.conns['65536'].opened > 50);
+      ok(true, 'the second OSYR, joining a group already on the forwarder, went straight to it');
+      const want = (me) => [0, 1, 2, 3, 4, 5].filter((k) => k !== me).map((k) => FREQ[k]);
+      await osyrHears(O1, want(4), '6 members');
+      await osyrHears(O2, want(5), '6 members');
+      const tonesOnly = pg.concat([[null, 4], [null, 5]]);
+      let all = true;
+      for (const [P, me] of pg) {
+        const w = tonesOnly.filter(([, k]) => k !== me).map(([, k]) => FREQ[k]);
+        let got = [];
+        const good = () => w.every((f) => got.some((g) => Math.abs(g - f) <= 20));
+        for (let i = 0; i < 8 && !good(); i++) { got = await peaks(P); if (!good()) await sleep(1000); }
+        if (!good()) console.log('    tone', FREQ[me], 'hears', JSON.stringify(got), 'wants', JSON.stringify(w));
+        all = all && good();
+      }
+      ok(all, '6 members: every page hears every page and both OSYR members (FFT)');
+      const st = O1.last('stats'), st2 = O2.last('stats');
+      ok([st, st2].every((x) => x.conns['65536'].rtp_ext === 0 && x.sealed_body[0] === 80 && x.sealed_body[1] === 80),
+        'OSYR\'s forwarder connection: no RTP header extension arrives, every frame it seals is 80 bytes');
+      ok(Object.keys(st.slots).length >= 5, 'OSYR opened frames from 5 other slots: ' + Object.keys(st.slots).join(','));
+      ok(c1 && c1.code && c1.code.length === 4, 'OSYR shows the group code too');
+      for (const [P] of pg) await P.context().close();
+      for (const O of [O1, O2]) O.stdin.write(JSON.stringify({ op: 'hangup' }) + '\n');
+      await sleep(1000);
+    }
   } catch (e) {
     fails++; console.log('ERROR', e);
   } finally {

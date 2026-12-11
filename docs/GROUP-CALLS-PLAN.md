@@ -1,6 +1,7 @@
 # Private group calls — plan (10 Dec 2026)
 
-Status: **G1 (group crypto) built** on branch `g1`, **G2 (server)** on `g2`, **G3 (page, mesh to 4)** on `g3`, **G5 (OSYR joins: helper v2, `GroupPeer`, `osyr call group`)** on `g5` (§7.5); the rest is plan. Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
+Status: **G1 (group crypto) built** on branch `g1`, **G2 (server)** on `g2`, **G3 (page, mesh to 4)** on `g3`, **G5 (OSYR joins: helper v2, `GroupPeer`, `osyr call group`)** on `g5` (§7.5), **G6 (the forwarder `osyr-sfu`, 5-8
+members through it from page, helper and Python; not installed)** on `g6` (§7.6); the rest is plan. Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
 "in the same way" as the 1:1 private calls of `docs/CALLS-PLAN.md` (read it first: this plan only says what changes).
 Same promises: a link, no account, no phone number, post-quantum end-to-end encryption, a server that only introduces
 and forgets, a check code people compare by voice. Decisions for the owner are in section 11; until then the
@@ -100,7 +101,8 @@ transcoding, no audio-level extension. ~600-900 lines.
 - The SFU is controlled by the call server over a local socket (create room, add member with its SDP, remove
   member), so there is still one public signalling API.
 
-Cost on our VPS (16 vCPU, shared with the 35B model on 4 threads): forwarding SRTP is AES-GCM/HMAC per packet with
+Cost on our VPS (estimate of 10 Dec; **measured in G6, §7.6: ~30x more CPU**, ~0.3-0.4 core per call of 8 and ~4.2
+cores for 30 calls of 8, mostly one `sendto` per packet and leg): forwarding SRTP is AES-GCM/HMAC per packet with
 AES-NI: well under 1 % of a core per 8-member call (8 × 50 pps in, 56 × 50 pps out). Bandwidth: an 8-member call is
 ~0.4 Mbit/s in and ~3 Mbit/s out; 20 such calls at once ~60 Mbit/s, ~1.4 GB per hour. Contabo's plan includes a
 monthly traffic allowance (check the exact figure in the panel); voice is small against it. Ports: like coturn, a
@@ -410,6 +412,123 @@ every screen and in OSYR's events, the removed member's connection closed and th
 `tests/group_vectors.json`. Bench families `call-group-*` and `call-group-link-*` (es, en; fr, ca, de, it, pt
 measure-only).
 
+### 7.6 The forwarder (G6, built; not installed)
+
+**What runs.** `sfu/` is a Go module (`osyr.org/sfu`, pion/webrtc v4.2.29, versions pinned in `go.mod`/`go.sum`, Go
+1.27): the binary `osyr-sfu`, `internal/ticket` (format below, with a test vector shared with Python) and
+`cmd/sfu-load` (the load tool). It forwards sealed frames and nothing else: it holds no key, opens no frame,
+decodes, mixes and records nothing, and picks no speaker. Each member has **one** PeerConnection to it: the
+member's offer has one `sendonly` audio m-line (its voice) and `max-1` `recvonly` ones (**positions**); the forwarder
+answers with one track per position and gives each other member of the group one position of this member, for the
+life of the connection, so a join or a leave never renegotiates. A position that changes source keeps its RTP
+sequence and timestamp running. The receiver opens every frame by its KID (slot, epoch) only. Per packet the
+forwarder rebuilds the RTP header for the leg (SSRC, payload type, sequence, timestamp) **without any header
+extension, CSRC or padding** and copies the payload, the sealed frame, byte for byte. Its media engine registers
+Opus only and **no header extension**, with an empty interceptor registry (pion otherwise adds transport-wide
+congestion control, which negotiates an extension, plus NACK, reports and stats): no extension can be negotiated,
+and none a sender adds is passed on. RAM only; the log has counters only (no group id, slot or address); pion's own
+log is off. ICE-lite on the public address (`--public-ip`), DTLS-SRTP per leg (AES-GCM preferred).
+
+**Signalling.** One URL, `POST /sfu/v1` (Apache passes `call.ccmai.org/sfu/` to `127.0.0.1:8096`; the page posts to
+`sfu/v1` relative to itself, so `connect-src 'self'` still holds): `{"op":"join","ticket":T,"sdp":OFFER}` ->
+`{"r":"ok","sdp":ANSWER}` (every candidate in it: no trickle; the member's candidates are not needed, ICE-lite learns
+them from the member's checks) | `gone` | 429 `limit` | 400. `{"op":"kick","ticket":K}` -> `ok`.
+
+| ticket | format |
+|---|---|
+| join (call server, op `group.sfu`, to a present member of a group with 2+ members; 16 per slot; lives 60 s) | `1.<group 32 hex>.<slot>.<max>.<expiry unix s>.j.<mac 64 hex>` |
+| kick (call server -> forwarder, in the background, when a member leaves or is removed) / end (the group ended) | same with kind `k` / `e` |
+| mac | `HMAC-SHA256(secret, "osyr-sfu ticket v1|" + everything before ".<mac>")`; the secret is shared like coturn's (`--sfu-secret-file` on both) |
+| group | `HMAC-SHA256(secret, "osyr-sfu group v1|" + room)[:16]`: the forwarder never learns the room id |
+
+The forwarder refuses a ticket that is changed, expired or longer-lived than 300 s, of another kind, with `max` above
+`--max-members`; a kicked slot (and an ended group) stays refused for 300 s, longer than any join ticket issued
+before the kick. `group.create` answers `"sfu": true|false`; the first ticket marks the group's topology `"sfu"`,
+which `group.knock`/`group.wait` then tell newcomers.
+
+**When (page `group-sfu.js`, `GroupPeer`, the helper; one rule).** Mesh up to 4. A member moves to the forwarder
+once an epoch's roster has more than 4 members, or at once when `group.wait` said the group is on it, and **never
+goes back to the mesh in that call**: every member sees the same rosters (they are bound in the group code), and the
+sticky flag on the server tells a late joiner of a group that shrank to 4 or fewer; a server that lies about it only
+breaks the call (the forwarder sees sealed frames, and mesh connections are relay-only). On the switch the mesh
+connections close and one forwarder connection opens (at most ~1-2 s without voice). A host makes groups of up to 8
+(`SFU_MAX`) when the server has a forwarder, else 4. Mesh offers that arrive after the switch are ignored. The page
+retries a failed forwarder connection with a fresh ticket 3 times; the per-connection frame guard (8 s) applies to it.
+**Helper** (`osyr-call-rtc`): op `{"op":"sfu","positions":N,"ice":[]}` closes the mesh connections and opens one
+connection, id 65536 (offer out and answer in as `signal` events/ops with that id); any frame on it that opens with a
+roster member's key, not its own, is played, one playout per sending slot, into the same mixer; `peer` is refused
+after it. **Python** (`GroupPeer`): `group.sfu`, then the helper's offer POSTed to `sfu_url` (default: the call
+server's URL with `api/v1` -> `sfu/v1`) and the answer handed back.
+
+**No TURN for the forwarder (decided in G6).** Members, link guests included, talk to the forwarder **directly**:
+it is on the VPS's public address, so every member sees only that address and never another member's (G-D4 holds
+without a relay), and it is ICE-lite, so one path per member to a public UDP port almost always works. A relay in
+front of it would add a hop, a second service seeing every address (the forwarder already sees them, as coturn
+does) and coturn ports for nothing. Not covered yet: networks that block UDP outright (some corporate Wi-Fi); a
+later fix is pion's ICE-TCP on one TCP port, or TURN-over-TCP in front of the forwarder for those only.
+
+**Limits** (flags): `--max-groups 64`, `--max-members 25` (the call server's `--group-max` must not exceed it),
+`--max-peers 400`, `--max-payload 256` bytes (a sealed voice frame is 84-91), `--rate-kbps 96` per member (token
+bucket; one voice stream is ~40 kbit/s of RTP), a connection that is not up in 30 s or lives past `--max-life-hours 4`
+is closed, offers of audio only with exactly one sendonly m-line and 1..max-1 recvonly ones. `--ports 49210-49260`
+(distinct from coturn's 49160-49200): with `--mux` (default) every port is bound at start and connections are
+spread over them in turn; `--mux=false`: one port per connection from the range. One socket's send lock caps at
+about 40 000 packets/s out (measured: at 30 groups of 8 on one port half the packets were late or lost), so the
+pool matters.
+
+**Tests (G6).** `tests/call_page/group_sfu.js` (54 checks; the real page, call server, forwarder with `--capture`
+and a local coturn for the first 4): 4 pages in the mesh; the 5th join moves all to ONE connection to the forwarder
+(no relay policy, no ICE server, every remote candidate the forwarder's port, 1 sendonly + 7 recvonly transceivers);
+8 pages, each a distinct tone, every page hears all 7 others (FFT of each position) with the same code at every step;
+the forwarder's own capture of what it received: 2000+ packets, every payload an SFrame header + **80** sealed
+bytes, **no header extension, no padding**, KIDs of the 8 slots only; a removal kicks the page out of the forwarder
+and the other 7 go on hearing each other; a late joiner of a group already on the forwarder never opens a mesh
+connection; the call server saw no SDP or name, the forwarder no room id or name, and logged counters only. Then
+OSYR with pages: a page host, 2 pages, an OSYR member in the mesh (3 helper connections), the 5th member moves it
+to the forwarder (connection 65536 only), a second OSYR joins straight onto it; both show the pages' code, hear
+every other tone in their loudspeaker (Goertzel) and every page hears both; no extension arrives at the helper and
+every frame it seals is 80 bytes. `tests/group_sfu_cases.py` (26 checks, with `SFU_BIN` the real forwarder too):
+`group.sfu` (wait/none/gone/limit), the ticket vector, no room id in a ticket, kicks for removal, leave and end only
+for groups that used the forwarder, the topology flag, a changed or join ticket cannot kick, a kicked slot cannot
+rejoin. `go test ./...` in `sfu/` (ticket vector and refusals). G3's `group.js`, G5's `group_rtc.js`,
+`callgroup_cases.py`, `call_rtc_cases.py`, `group_server_cases.py`, `call_server_cases.py`, `groupcrypto_cases.py`
+still pass (with g5's review fixes merged).
+
+**Load test (11 Dec 2026, this VPS, the load tool on the same machine).** `sfu-load --groups 30 --members 8
+--seconds 60`: 240 connections up in 1.7 s; 11 200 packets/s in, 78 600 out; **every member got every other's
+packets, byte for byte** (lowest share of what a sender sent: 1.00; no extension arrived although the tool put one
+on every packet it sent in the short runs); forwarder **~4.2 cores** (420 % of one core, utime+stime from /proc),
+125-225 MB resident; on the wire (IPv4, 91-byte payloads) ~12.7 Mbit/s in and ~88.6 Mbit/s out. One group of 8:
+0.26-0.43 of a core, ~3.1 Mbit/s out, ~0.4 in. So the estimate in 4.2 ("well under 1 % of a core per call") was
+wrong by 30x: on this VPS a forwarded packet costs ~50-80 µs of CPU, mostly the `sendto` system call per packet
+and per leg (SRTP itself is cheap). The unit caps it at 4 cores (`GOMAXPROCS=4`, `CPUQuota=400%`), enough for ~25
+calls of 8 at once, far above what OSYR needs now; batching sends (`sendmmsg`) is the fix if it ever matters.
+Traffic: an 8-member call is ~3.5 Mbit/s both ways, ~1.6 GB per hour.
+
+**Install (G7, owner's yes; nothing of this is done).**
+1. Build: `cd sfu && CGO_ENABLED=0 go build -trimpath -o osyr-sfu .` (here or on another machine: one static binary;
+   Go is not on the VPS and need not be). `go test ./...` first.
+2. `sudo install -d -m 755 /opt/osyr-sfu && sudo install -m 755 sfu/osyr-sfu /opt/osyr-sfu/`
+3. Secret: `sudo install -d -m 750 -o root -g osyr-call /etc/osyr-sfu && head -c 48 /dev/urandom | base64 | sudo tee
+   /etc/osyr-sfu/secret >/dev/null && sudo chmod 640 /etc/osyr-sfu/secret && sudo chgrp osyr-call /etc/osyr-sfu/secret`
+   (both units read it through `LoadCredential`).
+4. `sudo cp sfu/deploy/osyr-sfu.service /etc/systemd/system/` (check `--public-ip`), `sudo systemctl daemon-reload &&
+   sudo systemctl enable --now osyr-sfu`; `journalctl -u osyr-sfu` shows one start line and counters only.
+5. Call server: merge `sfu/deploy/osyr-call-sfu.conf` into the existing `osyr-call.service.d/turn.conf` (ONE
+   `ExecStart` with the TURN and the `--sfu-*` arguments, both `LoadCredential` lines), install the new
+   `call-server.py` and the page (`group.js`, `group-sfu.js`, pinned `call.html`, as in 7.4) as usual, restart.
+6. Apache: the `/sfu/` ProxyPass of `scripts/osyr-call-apache.conf` into `call.ccmai.org.conf` (backup first),
+   `configtest`, reload.
+7. Contabo firewall (the owner): UDP 49210-49260 inbound from anywhere.
+8. Test from a Docker container (counts as outside for `cloudflare-only.inc` checks) and a phone on mobile data:
+   5 people in one group; then `ss -uanp | grep 4921` and the counters. Before opening the ports: an independent
+   review of `sfu/` (a new Internet-facing UDP service, risk list in section 10); the unit's `SocketBindAllow` and
+   `DynamicUser` sandbox has not run under systemd yet (built and checked only with `systemd-analyze verify`).
+
+Not yet: UDP-blocked networks (above), IPv6 media (the sockets are IPv4), the words of `osyr call group` and the
+help still say "up to 4" (G8), `GroupPeer` re-joining the forwarder after a failed connection (the page retries 3
+times; OSYR ends the call with `network`).
+
 ## 8. Clients
 
 | Client | What changes |
@@ -429,7 +548,7 @@ measure-only).
 | G3 | Page, mesh ≤ 4 | 1-1.5 d | **headless Chromium with N pages** (2, 3, 4), each a distinct tone (300-600 Hz): every page hears every other (FFT), same code on all; late joiner cannot open frames captured before it joined; removed page gets only undecryptable frames (all dropped, silence) while the others still hear each other; every frame one size; server reads no SDP |
 | G4 | Independent Opus review + fixes | 0.5 d | the review's tests |
 | G5 | **Built 11 Dec 2026** (branch `g5`, §7.5): Helper v2 + `GroupPeer` + `osyr call group` + ringing several; the bench families and help of G8 for these commands too | 1-1.5 d | helper ↔ 3 pages and 2 helpers ↔ 2 pages through the real server; mixer hears all; ring with ticket admits without lobby |
-| G6 | SFU (Go/pion) + SFU mode in page and helper, 5-8 members | 1.5-2 d | 8 pages through a local SFU; the SFU's own capture shows only sealed frames and no extension; load test: 30 synthetic groups of 8, CPU and bandwidth measured |
+| G6 | **Built 11 Dec 2026** (branch `g6`, §7.6): SFU (Go/pion) + SFU mode in page and helper, 5-8 members | 1.5-2 d | 8 pages through a local SFU; the SFU's own capture shows only sealed frames and no extension; load test: 30 synthetic groups of 8, CPU and bandwidth measured |
 | G7 | Install SFU on the VPS (owner's yes), ports, unit like osyr-call | 0.25 d | from a Docker container and a phone on mobile data |
 | G8 | Words: help.md, Falken instructions, bench families es+en (`call-group`, `call-group-link`) and measure-only fr/ca/de/it/pt; Android hand-off note | 0.5 d | bench run |
 

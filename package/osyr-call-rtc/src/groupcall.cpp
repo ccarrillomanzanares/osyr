@@ -18,6 +18,11 @@
 //                       relay (the default) = iceTransportPolicy relay: only TURN candidates, nobody sees an address
 //   {"op":"signal","id":P,"m":M}                M = {"t":"sdp","d":{type,sdp}} or {"t":"ice","c":{candidate,sdpMid}}
 //   {"op":"close","id":P}                       that member left
+//   {"op":"sfu","positions":N,"ice":[..]}       G6 (plan 7.6): ONE connection to the forwarder, id SFU_ID (65536):
+//                       a sendonly track (this member's voice) and N recvonly tracks ("positions", N <= 31); its
+//                       offer comes out as a signal event with id 65536 and its answer goes in the same way. Any
+//                       frame on it that opens with a roster member's key (not this member's) is played, one
+//                       playout per sending slot. No relay policy: the forwarder's address is all it sees.
 //   {"op":"mute","on":bool}  {"op":"stop"}
 // Out (stdout): {"ev":"hello"}, {"ev":"signal","id":P,"m":M}, {"ev":"state","id":P,"s":".."}, {"ev":"guard","ok":true},
 //   {"ev":"stats",...} every second (sent = frames sealed once for all; per connection: frames sent, seen, opened,
@@ -62,6 +67,8 @@ constexpr size_t MAX_SDP = 65536;
 constexpr size_t MAX_PENDING_ICE = 64;
 constexpr size_t MAX_REMOTE_ICE = 256;
 constexpr int GROUP_BITRATE = 24000;
+constexpr uint32_t SFU_ID = 0x10000;     // the forwarder connection (never a slot: slots are 0..65535)
+constexpr size_t MAX_POSITIONS = 31;
 const char *FMTP = "minptime=10;useinbandfec=1;cbr=1;usedtx=0;maxaveragebitrate=24000";
 
 struct Conn {
@@ -82,6 +89,11 @@ struct Conn {
     std::atomic<uint64_t> ext_seen[4] = {{0}, {0}, {0}, {0}};
     std::string state = "new";
     std::mutex state_m;
+    // G6, the forwarder connection only: its recvonly tracks and one playout per sending slot
+    bool sfu = false;
+    std::vector<std::shared_ptr<rtc::Track>> positions;
+    std::mutex pm;
+    std::map<uint32_t, std::unique_ptr<Playout>> by_slot;
 
     json ext_ids() const {
         json v = json::array();
@@ -143,6 +155,7 @@ public:
             std::lock_guard<std::mutex> l(crypt_m_);
             opener_.forget(s);
         } else if (op == "peer") start_peer(j);
+        else if (op == "sfu") start_sfu(j);
         else if (op == "signal") on_signal(j);
         else if (op == "close") close_peer(id_of(j, "id"));
         else if (op == "mute") muted_ = j.value("on", true);
@@ -188,6 +201,7 @@ private:
     static uint32_t id_of(const json &j, const char *k) {
         if (!j.contains(k) || !j[k].is_number_unsigned()) return UINT32_MAX;
         uint64_t v = j[k].get<uint64_t>();
+        if (v == SFU_ID && std::string(k) == "id") return SFU_ID;   // the forwarder connection (G6)
         return v > 0xffff ? UINT32_MAX : (uint32_t)v;
     }
 
@@ -238,9 +252,17 @@ private:
         {
             std::lock_guard<std::mutex> l(crypt_m_);
             ok = opener_.open(b + r.off, r.end - r.off, now_ms(), frame, from);
-            if (ok && from == c->id) slot_opened_[from]++;
+            if (ok && c->sfu) ok = from != slot_;          // forwarder: any roster member but this one
+            if (ok && (from == c->id || c->sfu)) slot_opened_[from]++;
         }
-        if (ok && from == c->id) {
+        if (ok && c->sfu) {
+            opened_++;
+            c->opened++;
+            std::lock_guard<std::mutex> l(c->pm);
+            auto &pl = c->by_slot[from];
+            if (!pl) pl = std::make_unique<Playout>();
+            pl->push(r.seq, r.ts, std::move(frame), now_ms());
+        } else if (ok && from == c->id) {
             opened_++;
             c->opened++;
             c->playout.push(r.seq, r.ts, std::move(frame), now_ms());
@@ -328,6 +350,14 @@ private:
         while (running_) {
             std::fill(mix, mix + BLOCK, 0);
             for (auto &c : snapshot()) {
+                if (c->sfu) {   // G6: one playout per sending slot on the forwarder connection
+                    std::lock_guard<std::mutex> l(c->pm);
+                    for (auto &kv : c->by_slot) {
+                        kv.second->pull(one);
+                        for (int i = 0; i < BLOCK; i++) mix[i] += one[i];
+                    }
+                    continue;
+                }
                 c->playout.pull(one);
                 for (int i = 0; i < BLOCK; i++) mix[i] += one[i];
             }
@@ -377,6 +407,7 @@ private:
         uint32_t id = id_of(j, "id");
         std::string role = j.value("role", "");
         if (id > 0xffff || id == slot_) return error("bad_input", "peer id");
+        if (find(SFU_ID)) return error("bad_input", "peer after the forwarder");   // never back to the mesh
         if (role != "offer" && role != "answer") return error("bad_input", "role");
         if (find(id)) return error("bad_input", "peer twice");
         { std::lock_guard<std::mutex> l(conns_m_); if (conns_.size() >= MAX_CONNS) return error("bad_input", "too many peers"); }
@@ -436,6 +467,82 @@ private:
         }
     }
 
+    // G6: one connection to the forwarder (plan 7.6). Offerer: one sendonly + N recvonly audio m-lines, no extmap.
+    void start_sfu(const json &j) {
+        if (find(SFU_ID)) return error("bad_input", "forwarder twice");
+        uint32_t n = id_of(j, "positions");
+        if (n < 1 || n > MAX_POSITIONS) return error("bad_input", "positions");
+        rtc::Configuration cfg;
+        if (j.contains("ice")) {
+            if (!j["ice"].is_array() || j["ice"].size() > 8) return error("bad_input", "ice");
+            for (auto &u : j["ice"]) {
+                if (!u.is_string()) return error("bad_input", "ice");
+                try { cfg.iceServers.emplace_back(u.get<std::string>()); } catch (const std::exception &) { return error("bad_input", "ice server"); }
+            }
+        }
+        // the mesh connections go: from now on the forwarder carries every voice
+        std::map<uint32_t, std::shared_ptr<Conn>> old;
+        { std::lock_guard<std::mutex> l(conns_m_); old.swap(conns_); }
+        for (auto &kv : old) shut(kv.second);
+        auto c = std::make_shared<Conn>();
+        c->id = SFU_ID;
+        c->role = "offer";
+        c->sfu = true;
+        if (RAND_bytes(reinterpret_cast<unsigned char *>(&c->ssrc), sizeof c->ssrc) != 1) return error("internal", "random");
+        auto pc = std::make_shared<rtc::PeerConnection>(cfg);
+        std::weak_ptr<Conn> w = c;
+        uint32_t id = SFU_ID;
+        pc->onLocalDescription([id](rtc::Description d) {
+            emit({{"ev", "signal"}, {"id", id}, {"m", {{"t", "sdp"}, {"d", {{"type", d.typeString()}, {"sdp", std::string(d)}}}}}});
+        });
+        pc->onStateChange([w, id](rtc::PeerConnection::State s) {
+            const char *name = "connecting";
+            switch (s) {
+            case rtc::PeerConnection::State::New: name = "new"; break;
+            case rtc::PeerConnection::State::Connecting: name = "connecting"; break;
+            case rtc::PeerConnection::State::Connected: name = "connected"; break;
+            case rtc::PeerConnection::State::Disconnected: name = "disconnected"; break;
+            case rtc::PeerConnection::State::Failed: name = "failed"; break;
+            case rtc::PeerConnection::State::Closed: name = "closed"; break;
+            }
+            if (auto c2 = w.lock()) {
+                { std::lock_guard<std::mutex> l(c2->state_m); c2->state = name; }
+                if (s == rtc::PeerConnection::State::Connected && !c2->connected) {
+                    c2->connected_at = now_ms();
+                    c2->connected = true;
+                }
+            }
+            emit({{"ev", "state"}, {"id", id}, {"s", name}});
+        });
+        {
+            std::lock_guard<std::mutex> l(c->m);
+            c->pc = pc;
+            rtc::Description::Audio send("0", rtc::Description::Direction::SendOnly);
+            send.addOpusCodec(c->opus_pt, std::string(FMTP));
+            send.addSSRC(c->ssrc, std::string("osyr-call"), std::string("osyr"), std::string("osyr-voice"));
+            setup_track(c, pc->addTrack(send));
+            for (uint32_t i = 1; i <= n; i++) {
+                rtc::Description::Audio recv(std::to_string(i), rtc::Description::Direction::RecvOnly);
+                recv.addOpusCodec(c->opus_pt, std::string(FMTP));
+                auto t = pc->addTrack(recv);
+                t->setMediaHandler(std::make_shared<rtc::RtcpReceivingSession>());
+                t->onMessage([this, w](rtc::binary b) {
+                    auto c2 = w.lock();
+                    if (!running_ || !c2) return;
+                    try { on_rtp(c2, b); } catch (const std::exception &) { dropped_++; }
+                }, nullptr);
+                c->positions.push_back(t);
+            }
+            pc->setLocalDescription(rtc::Description::Type::Offer);
+        }
+        { std::lock_guard<std::mutex> l(conns_m_); conns_[SFU_ID] = c; }
+        if (!threads_) {
+            threads_ = true;
+            mic_ = std::thread(&GroupCall::mic_loop, this);
+            speaker_ = std::thread(&GroupCall::speaker_loop, this);
+        }
+    }
+
     void on_signal(const json &j) {
         auto c = find(id_of(j, "id"));
         if (!c) return;   // (that member left meanwhile)
@@ -467,6 +574,8 @@ private:
                 c->opus_pt = pt;
                 setup_track(c, c->pc->addTrack(audio_desc(c, mid)));
                 c->pc->setRemoteDescription(remote);
+            } else if (c->sfu && type == "answer") {
+                c->pc->setRemoteDescription(rtc::Description(sdp, type));   // (the forwarder's candidates are in it)
             } else if (c->role == "offer" && type == "answer") {
                 c->pc->setRemoteDescription(rtc::Description(sdp, type));
             } else return error("bad_input", "unexpected sdp");
@@ -496,6 +605,7 @@ private:
         {
             std::lock_guard<std::mutex> l(c->m);
             c->track.reset();
+            c->positions.clear();
             p = c->pc;
             c->pc.reset();
         }
@@ -532,6 +642,13 @@ private:
             std::string st;
             { std::lock_guard<std::mutex> l(c->state_m); st = c->state; }
             PlayoutStats p = c->playout.stats();
+            if (c->sfu) {   // G6: the forwarder's playouts, one per sending slot
+                std::lock_guard<std::mutex> l(c->pm);
+                for (auto &kv : c->by_slot) {
+                    PlayoutStats q = kv.second->stats();
+                    p.played += q.played; p.plc += q.plc; p.fec += q.fec; p.underruns += q.underruns; p.late += q.late;
+                }
+            }
             tot.played += p.played; tot.plc += p.plc; tot.fec += p.fec; tot.underruns += p.underruns; tot.late += p.late;
             conns[std::to_string(c->id)] = {{"s", st}, {"sent", (uint64_t)c->sent}, {"seen", (uint64_t)c->seen},
                                             {"opened", (uint64_t)c->opened}, {"dropped", (uint64_t)c->dropped},

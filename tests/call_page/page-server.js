@@ -11,7 +11,8 @@ const PAGE = path.resolve(__dirname, '../../board/osyr/rootfs-overlay/usr/share/
 const CSP = fs.readFileSync(path.join(PAGE, 'csp.txt'), 'utf8').trim();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css' };
 
-function start(upstreamPort, sfuPort) {   // sfuPort (G6): POST /call/sfu/v1 goes to a local osyr-sfu
+function start(upstreamPort, sfuPort, visitor) {   // G6: sfuPort: POST /call/sfu/v1 goes to a local osyr-sfu; visitor: an
+  // X-Forwarded-For address for the call server, so 8 pages are 8 visitors (each with its own per-visitor limits)
   const log = { urls: [], api: [] };   // api: {req: object, status, res: object}
   const hooks = { api: null, file: null };
   const read = (s) => new Promise((ok) => { const b = []; s.on('data', (d) => b.push(d)); s.on('end', () => ok(Buffer.concat(b))); });
@@ -32,7 +33,7 @@ function start(upstreamPort, sfuPort) {   // sfuPort (G6): POST /call/sfu/v1 goe
       let body = await read(req);
       if (hooks.api) { try { body = Buffer.from(JSON.stringify(hooks.api(JSON.parse(body)))); } catch (e) { /* not JSON */ } }
       const up = http.request({ host: '127.0.0.1', port: upstreamPort, path: '/call/api/v1', method: req.method,
-        headers: { 'content-type': 'application/json', 'content-length': body.length } }, async (ur) => {
+        headers: Object.assign({ 'content-type': 'application/json', 'content-length': body.length }, visitor ? { 'x-forwarded-for': visitor } : {}) }, async (ur) => {
         const out = await read(ur);
         let q = null, a = null; try { q = JSON.parse(body); } catch (e) { q = body.toString(); } try { a = JSON.parse(out); } catch (e) { a = out.toString(); }
         log.api.push({ req: q, raw: body.toString(), status: ur.statusCode, res: a });

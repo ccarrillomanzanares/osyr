@@ -33,6 +33,12 @@ Events for on_event(kind, data): ("joined", {"slot", "host"}), ("knocking", None
 ("state", {"id", "s"}), ("guard", True), ("stats", {...}), ("unadmitted", slot), ("ended", why) with why "hangup",
 "removed", "ended", "denied", "locked", "full", "gone", "limit", "network", "not_secure", "no_relay", "no_frames",
 "no_helper", "helper" or the helper's own word.
+
+The forwarder (G6, plan 4.3 and 7.6, the same rule as the page's group-sfu.js): once an epoch's roster has more than
+MAX members, or when group.wait says the group's topology is "sfu", the mesh connections close and the helper makes
+ONE connection to the forwarder (op "sfu", id SFU_ID): a group.sfu ticket, the helper's offer POSTed to the
+forwarder (sfu_url, by default the call server's URL with "api/v1" replaced by "sfu/v1"), its answer back to the
+helper. Never back to the mesh in that call. A host makes groups of up to SFU_MAX when the server has a forwarder.
 """
 import base64
 import hashlib
@@ -48,7 +54,9 @@ from . import groupcrypto as gc
 from . import rtc
 from ..sync import crypto as _c
 
-MAX = 4                       # mesh only until the forwarder (plan 4.3)
+MAX = 4                       # the mesh: up to 4 members (plan 4.3)
+SFU_MAX = 8                   # through the forwarder (G6), when the call server has one
+SFU_ID = 65536                # the helper's id of its forwarder connection
 TTL = 3600
 HOLD_S = 10
 PENDING_S = 5
@@ -211,7 +219,7 @@ class GroupPeer:
     deny / remove / lock, and the helper's connections."""
 
     def __init__(self, secret, api, helper, host=False, name="", ticket=None, ice=None, max_members=MAX, ttl=TTL,
-                 timeout=35, clock=time.monotonic, cap=None, tickets=None):
+                 timeout=35, clock=time.monotonic, cap=None, tickets=None, sfu_url=None):
         self.s = secret
         self.link = gc.derive_group_link(secret)
         self.room = self.link["room"].hex()
@@ -227,6 +235,8 @@ class GroupPeer:
         else:
             self.api_url = api
             self._api = self._urllib_api
+        self.sfu_url = sfu_url or (re.sub(r"api/v1$", "sfu/v1", api) if isinstance(api, str) else None)
+        self.topology, self.sfu_on, self.sfu_state = "mesh", False, None
         self._helper_arg = helper
         self.helper = None
         self.slot = self.cap = self.member = None
@@ -341,6 +351,12 @@ class GroupPeer:
                     with self.lock:
                         self._on_helper_signal(ev.get("id"), ev.get("m"))
                 elif kind == "state":
+                    if ev.get("id") == SFU_ID:
+                        self.sfu_state = ev.get("s")
+                        if self.sfu_state == "connected":
+                            self.first_connected = self.first_connected or self.clock()
+                        elif self.sfu_state == "failed" and not self.finished.is_set():
+                            self._end("network")
                     with self.lock:
                         P = self.peers.get(ev.get("id"))
                         if P is not None:
@@ -367,6 +383,11 @@ class GroupPeer:
                 self._end("not_secure")
 
     def _on_helper_signal(self, pid, m):
+        if pid == SFU_ID and isinstance(m, dict) and m.get("t") == "sdp" and self.sfu_on:
+            d = m.get("d") or {}
+            if d.get("type") == "offer" and isinstance(d.get("sdp"), str):
+                threading.Thread(target=self._sfu_join, args=(rtc.no_audio_level(d["sdp"]),), daemon=True).start()
+            return
         if not isinstance(m, dict) or pid not in self.peers:
             return
         if m.get("t") == "sdp":
@@ -405,10 +426,11 @@ class GroupPeer:
             self.cap, self.slot = self.made_cap, 0
             self.present = [0]
         elif self.is_host_start:
-            r = self.api("group.create", room=self.room, join_hash=self.link["join_hash"].hex(), max=self.max,
-                         topology="mesh", ttl=self.ttl, **self._pow())
+            r = self.api("group.create", room=self.room, join_hash=self.link["join_hash"].hex(),
+                         max=max(self.max, SFU_MAX), topology="mesh", ttl=self.ttl, **self._pow())
             if r.get("r") != "ok" or not isinstance(r.get("cap"), str) or r.get("slot") != 0:
                 raise rtc.CallEnded("limit" if r.get("r") == "limit" else "gone")
+            self.max = max(self.max, SFU_MAX) if r.get("sfu") is True else min(self.max, MAX)   # G6
             self.cap, self.slot = r["cap"], 0
             self.present = [0]
         else:
@@ -433,6 +455,10 @@ class GroupPeer:
             if not (isinstance(w.get("cap"), str) and type(w.get("slot")) is int and type(w.get("host")) is int):
                 raise rtc.CallEnded("gone")
             self.cap, self.slot, host = w["cap"], w["slot"], w["host"]
+            if w.get("topology") == "sfu":
+                self.topology = "sfu"           # G6: the group is already on the forwarder
+            if type(w.get("max")) is int and 2 <= w["max"] <= 32:
+                self.max = w["max"]
         self.member = _Member(self.s, self.slot, self, host)
 
     def _recv_loop(self):
@@ -534,7 +560,8 @@ class GroupPeer:
                 self.names[frm] = clean_name(msg["n"])
                 self.on_event("members", None)
         elif t == "page.sdp":
-            self._on_sdp(frm, msg.get("d"))
+            if not self.sfu_on:             # (G6: no mesh once on the forwarder)
+                self._on_sdp(frm, msg.get("d"))
         elif t == "page.ice":
             c = clean_ice(msg.get("c"))
             if c and frm in self.peers and self.helper is not None:
@@ -574,6 +601,8 @@ class GroupPeer:
         for p in m.roster:      # a newcomer pairs with everyone the first epoch names
             if p != self.slot and p not in m.pairs and p not in m.gone:
                 self._send_out(m.connect(p))
+        if not self.sfu_on and (self.topology == "sfu" or len(m.roster) > MAX):
+            self._to_sfu()
         if m.host == self.slot:
             if not self.was_host:
                 self.was_host = True
@@ -598,7 +627,7 @@ class GroupPeer:
             if p not in self.name_sent:
                 self.name_sent.add(p)
                 self._seal_app(p, {"t": "page.name", "n": self.my_name})
-            if p not in self.peers:
+            if p not in self.peers and not self.sfu_on:
                 self._open_peer(p)
         self._update_code()
 
@@ -638,6 +667,41 @@ class GroupPeer:
                                                                               "sdp": rtc.no_audio_level(d["sdp"])}}})
         else:
             raise cc.NotSecure("unexpected sdp")
+
+    # ---------- G6: the forwarder ----------
+    def _to_sfu(self):
+        """Lock held. The mesh connections close (the helper drops them itself) and one forwarder connection opens."""
+        if self.sfu_url is None:
+            raise rtc.CallEnded("no_relay")
+        r = None
+        for _ in range(10):
+            r = self.api("group.sfu", room=self.room, slot=self.slot, cap=self.cap)
+            if r.get("r") != "wait":
+                break
+            time.sleep(1)
+        if r.get("r") == "none":
+            raise rtc.CallEnded("no_relay")
+        if r.get("r") != "ok" or not isinstance(r.get("ticket"), str) or len(r["ticket"]) > 200:
+            raise rtc.CallEnded("limit" if r.get("r") == "limit" else "network")
+        self.sfu_on, self.topology, self.sfu_ticket = True, "sfu", r["ticket"]
+        mx = r["max"] if type(r.get("max")) is int and 2 <= r["max"] <= 32 else self.max
+        self.peers.clear()
+        self.helper.send({"op": "sfu", "positions": mx - 1, "ice": []})
+
+    def _sfu_join(self, offer):
+        import urllib.error
+        import urllib.request
+        try:
+            req = urllib.request.Request(self.sfu_url, data=json.dumps({"op": "join", "ticket": self.sfu_ticket, "sdp": offer}).encode(),
+                                         headers={"content-type": "application/json", "user-agent": rtc.USER_AGENT}, method="POST")
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                a = json.load(r)
+        except (urllib.error.URLError, OSError, ValueError):
+            return self._end("network")
+        if not isinstance(a, dict) or a.get("r") != "ok" or not isinstance(a.get("sdp"), str) or len(a["sdp"]) > 40000:
+            return self._end("limit" if isinstance(a, dict) and a.get("r") == "limit" else "network")
+        if self.helper is not None and not self.finished.is_set():
+            self.helper.send({"op": "signal", "id": SFU_ID, "m": {"t": "sdp", "d": {"type": "answer", "sdp": rtc.no_audio_level(a["sdp"])}}})
 
     def _close_peer(self, p):
         if self.peers.pop(p, None) is not None and self.helper is not None:
