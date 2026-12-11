@@ -696,6 +696,23 @@ account. What protects what:
   comes from their own mail, what will happen, that nobody will ever ask for data, passwords or payments, how long
   the link is valid, and to ignore it if the call was not expected; the link stands alone on its line and starts
   with `https://call.ccmai.org/`.
+- **Video and screen sharing** (11 Dec 2026, [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)). Every video frame is sealed
+  like a voice frame (AES-256-GCM in the same inner layer, post-quantum keys), with its own key and counter per track
+  (camera, screen) derived from the call's keys, so a nonce never repeats between voice and video, between tracks or
+  across a reconnection; the frame is padded to a few fixed sizes (256 B to 4 MiB buckets) so its exact length does
+  not say what is on screen, and only a 10- or 3-byte synthetic VP8 prefix stays in the clear (needed by the browser:
+  it says key frame or not, nothing else; the opener checks it matches the sealed frame). Limits that remain: the
+  servers still see that video flows, its bucket sizes and timing (traffic analysis), and the forwarder of a group
+  sees which member sends which track. A per-track guard turns video off (`VIDEO_NOT_PRIVATE`) if frames do not
+  really seal; voice goes on. **Turning a camera on or starting a share is the person's own act**: the call window's
+  `c`/`w` keys, the page's buttons, or the command typed at a terminal (it asks); the session turns it on only with a
+  token made from the runtime salt after that yes. From the assistant `osyr call camera on` and `share` are
+  `USER_ONLY`; turning off and stopping are free. Window share by default (a picker, Cancel by default); the windows
+  of passwords, of the call link and of the call itself are never offered. The assistant learns on/off counts only;
+  while a call shows or sends video, `look`, `osyr ai look` and `osyr ui screenshot` refuse (`LOOK_CALL_VIDEO`,
+  `UI_CALL_VIDEO`), and the shell guard refuses the call's media programs (`osyr-call-capture`, `osyr-call-view`,
+  `osyr-call-rtc`). The call page asks the browser for the camera and display capture only on the person's click
+  (Permissions-Policy `camera=(self), display-capture=(self)` on call.ccmai.org).
 - **The check code read aloud** on the person's own loudspeaker (OSYR's voice; `osyr call say-code off`). The emoji
   are no secret: a middle-man already sees both codes; what matters is that the two people compare them.
 - **Group calls** (GROUP-CALLS-PLAN.md, v0.55.0; up to 8 people through the call server's forwarder, live on
@@ -814,7 +831,7 @@ What the report sends and never sends about the Falken applications and the scre
   or typed `/report screen` (or `osyr-diag --shot-now`). Of the last 3 screenshots, only the ones the person picks
   by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the upload.
 
-**Screen recording** (8 Dec 2026, approved by the owner). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording with the microphone and never offers "always" for it. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
+**Screen recording** (8 Dec 2026, approved by the owner). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording and never offers "always" for one (with or without the microphone, since 11 Dec 2026: what is on the screen changes). No recording starts while a private call shows video or shares a screen (`SCREEN_CALL_VIDEO`), as for look and screenshots. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
 
 **Weather and Maps** (8 Dec 2026, not yet released) are the applications that send what the person says to public
 services, so what leaves is fixed: Weather sends Open-Meteo's geocoding the name of a place only when the person sets
@@ -896,6 +913,29 @@ ticket valid two minutes; "always" is never offered, as for typing into a progra
 `~/Pictures/Camera` and nowhere else; the trace keeps the result, the time and the picture's size, never the
 picture, its name or its folder. OSYR has no command that records video or sound from the camera, and nothing
 sends a photo by itself: sending one is a mail or a message the person asks for, asked like any other.
+
+**In a call** (11 Dec 2026, [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)): the camera of a private call is opened by
+`osyr-call-capture`, which takes the same bar gate as a photo (`● CAM call`, the nonce answer within 3 s, else
+`CAMERA_NO_INDICATOR`), only after the person's own key or click (10c), and hands frames to the call's media helper
+alone: no file is written and nothing is kept after the call. The bar shows `● SHARE` while a window or the screen is
+shared. The assistant never receives a frame; look and screenshots refuse while a call shows video.
+
+**Video calls (in the image from the release that ships them; [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md) 8.2).** The call's camera and
+screen are read by `osyr-call-capture`, its own process: it can open the camera only after the bar has shown
+`● CAM call` (the same nonce gate as a photo: no "go <nonce>" on its stdin, no open), never picks an infrared camera,
+and closes the device the moment the call process closes its stdin or stops it. It can capture the screen or one
+window through sway's own protocols (no portal, nothing in PipeWire), but never a window of the password vault,
+an `osyr-secret` window or the call's own video window: a share of one is refused, and a whole-screen share sends
+black while one is open. The other side's video is decoded and shown by `osyr-call-view`: the media helper that holds the call keys
+only opens (authenticates) each frame and passes it on still encoded, and links no video decoder, so libvpx's decoder,
+the code that parses hostile input, runs where there is nothing to steal, and only a call member's frames reach it.
+Neither program holds a key or can reach the network: both run under `no_new_privs` and a seccomp filter that
+refuses every socket but a Unix one (the Wayland socket), and io_uring. The viewer also cannot open any file once its
+Wayland socket is connected (Landlock, no rule at all: not the home folder, `/etc` or `/dev`), start a process, dump
+core, or grow past 512 MiB; a kernel without Landlock is logged and the rest still holds. A frame it cannot decode is
+dropped; bad framing ends it. The helper sets `no_new_privs`, no core dump and bounded descriptors and memory for
+itself before the keys reach it. Limit: until boxes and these helpers run under Wayland security contexts, any
+program of the person's can use the same capture protocols (as `grim` does).
 
 ### 11c. The index of the documents (10 Dec 2026, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md))
 

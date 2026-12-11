@@ -11,9 +11,15 @@
  * came on. Signalling: a 60 s ticket from the call server (group.sfu), then ONE POST of the offer to the forwarder
  * (same origin, SFU_API) which answers with its candidates; it is ICE-lite on a public address, so no TURN: members
  * see the forwarder's address only, never each other's (G-D4), and the forwarder sees only sealed frames.
- * No audio-level extension is offered (the same filters as the mesh) and the forwarder registers none. */
+ * No audio-level extension is offered (the same filters as the mesh) and the forwarder registers none.
+ * Video (docs/VIDEO-CALLS-PLAN.md 8.1 and 8.4; sfu/video.go): with o.video, after the audio m-lines and fixed for the
+ * call, the layout the forwarder wants: one sendonly camera, one sendonly screen (no track until the person turns one
+ * on: then a replaceTrack, never a renegotiation), max-1 recvonly camera positions and one recvonly screen position,
+ * VP8 only (video.js filters every video header extension out of both SDPs; the forwarder registers none). Video only
+ * in groups of up to VIDEO_MAX; a received video track goes to o.onVideo(receiver, track, kind, pos) (pos: 0..max-2
+ * camera positions, max-1 the screen position), never to an audio element. */
 
-export const MESH_MAX = 4;
+export const MESH_MAX = 4, VIDEO_MAX = 8;
 export const SFU_API = (typeof document !== 'undefined' && (document.querySelector('meta[name=osyr-sfu-api]') || {}).content) || 'sfu/v1';
 
 // Does this member use the forwarder now? sticky: once true, true for the rest of the call.
@@ -21,8 +27,9 @@ export function wantSfu(already, roster, topology) {
   return !!already || topology === 'sfu' || (Array.isArray(roster) && roster.length > MESH_MAX);
 }
 
-/* open(o) -> {pc, conn, close()}. o: {X, cfgExtra, stream, max, room, slot, cap, conn, attach(rtp, dir, conn),
- * localDesc, remoteDesc, noLevels, audioParent, onState(state)}. Throws X.Fail('no_relay') when the server has no
+/* open(o) -> {pc, conn, close(), video, vsend: {1: transceiver, 2: transceiver}}. o: {X, cfgExtra, stream, max, room,
+ * slot, cap, conn, attach(rtp, dir, conn, track, pos), localDesc, remoteDesc, noLevels, audioParent, onState(state),
+ * video: {vp8Only(tr), filterSdp(desc), onVideo(receiver, track, kind, pos)} or null}. Throws X.Fail('no_relay') when the server has no
  * forwarder, X.Fail('network') when it cannot be reached. */
 export async function open(o) {
   const X = o.X;
@@ -37,7 +44,7 @@ export async function open(o) {
   const max = Number.isInteger(r.max) && r.max >= 2 && r.max <= 32 ? r.max : o.max;
 
   const pc = new RTCPeerConnection(Object.assign({ iceServers: [], bundlePolicy: 'max-bundle' }, o.cfgExtra || {}));
-  const S = { pc, conn: o.conn, audios: [], state: 'new', connectedAt: 0, closed: false };
+  const S = { pc, conn: o.conn, audios: [], state: 'new', connectedAt: 0, closed: false, video: false, vsend: {}, max };
   S.close = () => {
     if (S.closed) return;
     S.closed = true;
@@ -52,6 +59,16 @@ export async function open(o) {
   };
   let pos = 0;
   pc.ontrack = (e) => {
+    if (e.track.kind === 'video') {      // a camera position or the screen position, by its m-line order
+      if (!S.video) return;
+      const vt = pc.getTransceivers().filter((x) => x.receiver && x.receiver.track && x.receiver.track.kind === 'video');
+      const p = vt.indexOf(e.transceiver) - 2;
+      if (p < 0 || p > max - 1) return;
+      const kind = p === max - 1 ? 2 : 1;
+      o.attach(e.receiver, 'recv', o.conn, kind, p);
+      o.video.onVideo(e.receiver, e.track, kind, p);
+      return;
+    }
     o.attach(e.receiver, 'recv', o.conn);
     const a = document.createElement('audio');
     a.autoplay = true; a.setAttribute('playsinline', ''); a.dataset.pos = String(pos++);
@@ -63,8 +80,19 @@ export async function open(o) {
   o.noLevels(tr);
   o.attach(tr.sender, 'send', o.conn);
   for (let i = 0; i < max - 1; i++) o.noLevels(pc.addTransceiver('audio', { direction: 'recvonly' }));
+  const vf = (d) => (S.video ? o.video.filterSdp(d) : d);
+  if (o.video && max <= VIDEO_MAX) {
+    S.video = true;
+    for (const k of [1, 2]) {           // the own camera, then the own screen: sendonly, no track yet
+      const tr = pc.addTransceiver('video', { direction: 'sendonly' });
+      o.video.vp8Only(tr);
+      o.attach(tr.sender, 'send', o.conn, k, -1);
+      S.vsend[k] = tr;
+    }
+    for (let i = 0; i < max; i++) o.video.vp8Only(pc.addTransceiver('video', { direction: 'recvonly' }));
+  }
   // no waiting for our candidates: the forwarder (ICE-lite) learns our address from our own checks
-  await pc.setLocalDescription(o.localDesc(await pc.createOffer()));
+  await pc.setLocalDescription(vf(o.localDesc(await pc.createOffer())));
   let ans;
   try {
     const res = await fetch(SFU_API, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -74,6 +102,6 @@ export async function open(o) {
     ans = await res.json();
   } catch (e) { S.close(); if (e instanceof X.Fail) throw e; throw new X.Fail('network'); }
   if (!ans || ans.r !== 'ok' || typeof ans.sdp !== 'string' || ans.sdp.length > 40000) { S.close(); throw new X.Fail('network'); }
-  await pc.setRemoteDescription(o.remoteDesc({ type: 'answer', sdp: ans.sdp }));
+  await pc.setRemoteDescription(vf(o.remoteDesc({ type: 'answer', sdp: ans.sdp })));
   return S;
 }

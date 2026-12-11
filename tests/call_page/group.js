@@ -201,6 +201,7 @@ const admit = async (H) => { await H.click('#g-lobby li .g-admit'); };
     const [c2] = await sameCode(pages, '2 members');
     await hearsAll(pages, '2 members');
     ok((await txt(H, '#g-members')).includes(names[1]) && (await txt(B, '#g-members')).includes(names[0]), 'each sees the other\'s name as their own words');
+    ok(!(await shown(H, '#g-video-controls')) && !(await shown(B, '#g-video-controls')), 'a mesh group (no forwarder) is voice-only: no camera or share button (V6)');
 
     console.log('three members');
     const Cp = await join(H, 2, base, s, names[2], [spy, keepOpen]);

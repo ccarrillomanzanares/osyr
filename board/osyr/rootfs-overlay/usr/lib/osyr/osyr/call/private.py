@@ -30,6 +30,7 @@ import urllib.request
 
 from .. import filekey, notify, trace
 from . import callcrypto as cc
+from . import media
 from . import rtc
 from . import contacts as ct
 from . import store
@@ -69,6 +70,7 @@ WORDS = {
            "unproven": '{who} (aún sin comprobar que es su clave)', "unknown": "alguien que no está en tus contactos", "n_fail": "La llamada privada no se pudo hacer",
            "n_end": "Llamada privada terminada", "ended": "Llamada privada terminada.",
            "win_title": "Llamada privada", "win_code": "Código de comprobación (decidlo en voz alta; si no coincide, cuelga)",
+           "win_video_keys": "c + Intro: cámara · w + Intro: compartir una ventana", "win_cam_on": "● Tu cámara está encendida: la otra parte te ve.", "win_share_on": "● Estás compartiendo: la otra parte lo ve.", "win_peer_cam": "La cámara de la otra persona está encendida.", "win_peer_share": "La otra persona está compartiendo su pantalla.",
            "win_keys": "h + Intro: colgar · m + Intro: silenciar", "win_wait": "Esperando…", "win_on": "En llamada",
            "n_reconnecting": "Llamada privada: se ha perdido la conexión, reconectando…", "n_reconnected": "Llamada privada: conexión recuperada",
            "win_reconnecting": "Conexión perdida: reconectando…", "lost": "La conexión se perdió y no se pudo recuperar.",
@@ -100,6 +102,7 @@ WORDS = {
            "unproven": '{who} (not yet proven to be their key)', "unknown": "someone who is not in your contacts", "n_fail": "The private call could not be made",
            "n_end": "Private call ended", "ended": "Private call ended.",
            "win_title": "Private call", "win_code": "Check code (say it out loud; if it differs, hang up)",
+           "win_video_keys": "c + Enter: camera · w + Enter: share a window", "win_cam_on": "● Your camera is on: the other side sees you.", "win_share_on": "● You are sharing: the other side sees it.", "win_peer_cam": "The other person's camera is on.", "win_peer_share": "The other person is sharing their screen.",
            "win_keys": "h + Enter: hang up · m + Enter: mute", "win_wait": "Waiting…", "win_on": "In a call",
            "n_reconnecting": "Private call: connection lost, reconnecting…", "n_reconnected": "Private call: connection restored",
            "win_reconnecting": "Connection lost: reconnecting…", "lost": "The connection was lost and could not be restored.",
@@ -131,6 +134,7 @@ WORDS = {
            "unproven": '{who} (clé pas encore prouvée)', "unknown": "quelqu'un qui n'est pas dans tes contacts", "n_fail": "L'appel privé n'a pas pu être passé",
            "n_end": "Appel privé terminé", "ended": "Appel privé terminé.",
            "win_title": "Appel privé", "win_code": "Code de vérification (dites-le à voix haute ; s'il diffère, raccrochez)",
+           "win_video_keys": "c + Entrée : caméra · w + Entrée : partager une fenêtre", "win_cam_on": "● Votre caméra est allumée : l’autre partie vous voit.", "win_share_on": "● Vous partagez : l’autre partie le voit.", "win_peer_cam": "La caméra de l’autre personne est allumée.", "win_peer_share": "L’autre personne partage son écran.",
            "win_keys": "h + Entrée : raccrocher · m + Entrée : couper le micro", "win_wait": "En attente…", "win_on": "En appel",
            "n_reconnecting": "Appel privé : connexion perdue, reconnexion…", "n_reconnected": "Appel privé : connexion rétablie",
            "win_reconnecting": "Connexion perdue : reconnexion…", "lost": "La connexion a été perdue et n'a pas pu être rétablie.",
@@ -162,6 +166,7 @@ WORDS = {
            "unproven": '{who} (encara sense comprovar que és la seva clau)', "unknown": "algú que no és als teus contactes", "n_fail": "La trucada privada no s'ha pogut fer",
            "n_end": "Trucada privada acabada", "ended": "Trucada privada acabada.",
            "win_title": "Trucada privada", "win_code": "Codi de comprovació (digueu-lo en veu alta; si no coincideix, penja)",
+           "win_video_keys": "c + Retorn: càmera · w + Retorn: compartir una finestra", "win_cam_on": "● La teva càmera està encesa: l’altra part et veu.", "win_share_on": "● Estàs compartint: l’altra part ho veu.", "win_peer_cam": "La càmera de l’altra persona està encesa.", "win_peer_share": "L’altra persona està compartint la pantalla.",
            "win_keys": "h + Retorn: penjar · m + Retorn: silenciar", "win_wait": "Esperant…", "win_on": "En trucada",
            "n_reconnecting": "Trucada privada: s'ha perdut la connexió, reconnectant…", "n_reconnected": "Trucada privada: connexió recuperada",
            "win_reconnecting": "Connexió perduda: reconnectant…", "lost": "S'ha perdut la connexió i no s'ha pogut recuperar.",
@@ -193,6 +198,7 @@ WORDS = {
            "unproven": '{who} (Schlüssel noch nicht bestätigt)', "unknown": "jemand, der nicht in deinen Kontakten ist", "n_fail": "Der private Anruf kam nicht zustande",
            "n_end": "Privater Anruf beendet", "ended": "Privater Anruf beendet.",
            "win_title": "Privater Anruf", "win_code": "Prüfcode (laut sagen; wenn er sich unterscheidet, auflegen)",
+           "win_video_keys": "c + Enter: Kamera · w + Enter: ein Fenster teilen", "win_cam_on": "● Ihre Kamera ist an: die andere Seite sieht Sie.", "win_share_on": "● Sie teilen: die andere Seite sieht es.", "win_peer_cam": "Die Kamera der anderen Person ist an.", "win_peer_share": "Die andere Person teilt ihren Bildschirm.",
            "win_keys": "h + Eingabe: auflegen · m + Eingabe: stumm", "win_wait": "Warte…", "win_on": "Im Gespräch",
            "n_reconnecting": "Privater Anruf: Verbindung verloren, verbinde neu…", "n_reconnected": "Privater Anruf: Verbindung wiederhergestellt",
            "win_reconnecting": "Verbindung verloren: verbinde neu…", "lost": "Die Verbindung ging verloren und konnte nicht wiederhergestellt werden.",
@@ -224,6 +230,7 @@ WORDS = {
            "unproven": '{who} (chiave non ancora verificata)', "unknown": "qualcuno che non è nei tuoi contatti", "n_fail": "La chiamata privata non è riuscita",
            "n_end": "Chiamata privata terminata", "ended": "Chiamata privata terminata.",
            "win_title": "Chiamata privata", "win_code": "Codice di verifica (ditelo ad alta voce; se è diverso, riaggancia)",
+           "win_video_keys": "c + Invio: fotocamera · w + Invio: condividi una finestra", "win_cam_on": "● La tua fotocamera è accesa: l’altra parte ti vede.", "win_share_on": "● Stai condividendo: l’altra parte lo vede.", "win_peer_cam": "La fotocamera dell’altra persona è accesa.", "win_peer_share": "L’altra persona sta condividendo lo schermo.",
            "win_keys": "h + Invio: riagganciare · m + Invio: silenzio", "win_wait": "In attesa…", "win_on": "In chiamata",
            "n_reconnecting": "Chiamata privata: connessione persa, riconnessione…", "n_reconnected": "Chiamata privata: connessione ripristinata",
            "win_reconnecting": "Connessione persa: riconnessione…", "lost": "La connessione si è persa e non è stato possibile ripristinarla.",
@@ -255,6 +262,7 @@ WORDS = {
            "unproven": '{who} (chave ainda não comprovada)', "unknown": "alguém que não está nos teus contactos", "n_fail": "A chamada privada não se pôde fazer",
            "n_end": "Chamada privada terminada", "ended": "Chamada privada terminada.",
            "win_title": "Chamada privada", "win_code": "Código de verificação (dizei-o em voz alta; se for diferente, desliga)",
+           "win_video_keys": "c + Enter: câmara · w + Enter: partilhar uma janela", "win_cam_on": "● A sua câmara está ligada: o outro lado vê-o.", "win_share_on": "● Está a partilhar: o outro lado vê.", "win_peer_cam": "A câmara da outra pessoa está ligada.", "win_peer_share": "A outra pessoa está a partilhar o ecrã.",
            "win_keys": "h + Enter: desligar · m + Enter: silenciar", "win_wait": "À espera…", "win_on": "Em chamada",
            "n_reconnecting": "Chamada privada: ligação perdida, a restabelecer…", "n_reconnected": "Chamada privada: ligação restabelecida",
            "win_reconnecting": "Ligação perdida: a restabelecer…", "lost": "A ligação perdeu-se e não foi possível restabelecê-la.",
@@ -339,6 +347,40 @@ def verify_token(name, pid):
     """The token of the person's yes to "same emoji?" for the call of this process: from the secret salt of OSYR's
     runtime folder (which the assistant's tools cannot read), the contact and the call's pid."""
     return store.token("verify", "private", f"{ct.fold(name or '')}:{pid}")
+
+
+def video_token(what, pid, nonce=None):
+    """The token of the person's own yes to a camera or a share for the call of this process (VIDEO-CALLS-PLAN 7.3):
+    made only by OSYR's processes from the runtime folder's secret salt, after the person's key or terminal yes. A
+    fresh nonce each time ("<nonce>.<mac>"): the session takes each one once."""
+    nonce = nonce or secrets.token_hex(8)
+    return nonce + "." + store.token("video", "private", f"{what}:{pid}:{nonce}")
+
+
+def video_token_ok(tok, what, pid):
+    if not isinstance(tok, str) or tok.count(".") != 1:
+        return False
+    nonce = tok.split(".")[0]
+    return bool(re.fullmatch(r"[0-9a-f]{16}", nonce)) and hmac.compare_digest(tok, video_token(what, pid, nonce))
+
+
+def list_windows():
+    """The windows a share may show, for the person's picker: [{"id", "title", "app_id"}] from osyr-call-capture
+    (never a window of a secret: it refuses those itself). Empty when it cannot tell."""
+    import subprocess
+    try:
+        out = subprocess.run(["osyr-call-capture", "--list-windows"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    res = []
+    for line in out.splitlines()[:64]:
+        try:
+            w = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(w, dict) and w.get("app_id") not in ("osyr-secret", "falken-passwords", "osyr-call-video", "osyr-call"):
+            res.append({"id": str(w.get("id", ""))[:64], "title": str(w.get("title") or "")[:80], "app_id": str(w.get("app_id") or "")[:40]})
+    return res
 
 
 def sender_name():
@@ -835,7 +877,7 @@ class Session:
     run() returns when the call is over; the reason is in .reason (a fixed word, also the trace's code)."""
 
     def __init__(self, side, secret, cap=None, name="", server=None, helper=None, run=None, notice=None,
-                 start_time=None, stun=None, identity=None, speak=None):
+                 start_time=None, stun=None, identity=None, speak=None, video=None):
         self.side = side
         self.cap, self.name = cap, name
         self.server = server or Server()
@@ -844,7 +886,10 @@ class Session:
         self.notice = notice or (lambda title, body, tag: notify.send(title, body, "critical", 60000, replace=tag))
         self.stun = stun or settings()["stun"]
         self.identity = identity
-        self.peer = rtc.Peer(side, secret, self._api, self._start_helper, ice=self.stun, cap=cap, identity=identity)
+        # video only with a real helper and the two video programs installed (media.py); tests pass video=True
+        self.want_video = (helper is not None and media.available()) if video is None else bool(video)
+        self.peer = rtc.Peer(side, secret, self._api, self._start_helper, ice=self.stun, cap=cap, identity=identity,
+                             video=self.want_video)
         self.speak = speak if speak is not None else (say if settings()["say_code"] else (lambda *a: None))
         # None: no long-term keys (a link call); "pending": waiting for the other's proof; then "verified" (same key
         # as when the person confirmed the emoji), "changed" (another key: warn) or "new" (proven, not yet verified)
@@ -859,6 +904,9 @@ class Session:
         self.started = time.time()
         self.code = None
         self.answered = False
+        # video (VIDEO-CALLS-PLAN 7, 8.3): what is on, in counts only; never a picture or a window title here
+        self.video = {"cam": False, "share": False, "peer_cam": False, "peer_share": False, "tiles": 0}
+        self.video_stats = {}
 
     @property
     def helper(self):
@@ -874,12 +922,42 @@ class Session:
         if self.helper_cmd is None:
             raise FileNotFoundError("no helper")
         store.private_dir(self.run_dir)
-        return rtc.RtcHelper.from_command(self.helper_cmd, stderr=os.path.join(self.run_dir, "rtc.err"))
+        if not self.want_video:
+            return rtc.RtcHelper.from_command(self.helper_cmd, stderr=os.path.join(self.run_dir, "rtc.err"))
+        m = media.VideoMedia(title=words("win_title"),
+                             on_off=self._source_ended, gate=self._gate)
+        try:
+            h = rtc.RtcHelper.from_command(list(self.helper_cmd) + m.helper_args(), stderr=os.path.join(self.run_dir, "rtc.err"),
+                                           pass_fds=m.pass_fds())
+        except OSError:
+            m.close()
+            m.after_helper_started()
+            raise
+        m.after_helper_started()
+        # a viewer decodes only from a key frame: when it (re)starts or asks, the helper asks the other side (PLI)
+        m.ask_key = lambda track, h=h: h.send({"op": "keyframe", "track": track})
+        self.peer.media = m
+        return h
+
+    def _gate(self, track, nonce):
+        """The bar draws the mark first (SECURITY.md 11b): the camera waits for "● CAM call"; a share shows
+        "● SHARE" from the state file (written before the capture starts)."""
+        from .. import camera
+        if track != "camera":
+            self.video["share"] = True        # (shown at once; set back if the share does not start)
+            self.write_state()
+            camera.refresh_bar()
+            return True
+        return camera.call_gate(nonce)
+
+    def _source_ended(self, track, why):
+        self.on_video("off", {"track": track, "why": why})
 
     # state file (for the bar, Talk, osyr call status); never the link, the secret or an address
     def write_state(self):
         c = {"state": self.state, "peer": self.name or "guest", "kind": "private", "muted": self.muted,
-             "seconds": int(time.time() - self.connected_at) if self.connected_at else 0, "trust": self.trust}
+             "seconds": int(time.time() - self.connected_at) if self.connected_at else 0, "trust": self.trust,
+             "video": dict(self.video, possible=self.video_possible())}
         try:
             store.private_dir(self.run_dir)
             store.write_private(store.private_state_file(self.run_dir),
@@ -925,6 +1003,23 @@ class Session:
             self.trace("guard", "OK")
         elif kind == "stats" and isinstance(data, dict):
             self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped", "rtp_ext", "ext_ids")}
+            v = data.get("video")
+            if isinstance(v, dict):
+                self.video_stats = {t: {k: (v.get(t) or {}).get(k) for k in ("sent", "opened", "dropped", "keyframes")}
+                                    for t in ("camera", "screen")}
+        elif kind == "video_peer":
+            self.on_video("peer", data)
+        elif kind == "video" and isinstance(data, dict):
+            if data.get("dir") == "recv":
+                t = "peer_cam" if data["track"] == "camera" else "peer_share"
+                self.video[t] = bool(data.get("on")) or self.video[t]
+                self.video["tiles"] = sum(1 for k in ("peer_cam", "peer_share") if self.video[k])
+                self.write_state()
+            elif not data.get("on") and self.video["cam" if data["track"] == "camera" else "share"]:
+                self.on_video("off", {"track": data["track"], "why": "VIDEO_NOT_PRIVATE"})
+        elif kind == "video_error" and isinstance(data, dict):
+            if data.get("dir") != "recv" and data.get("why") in ("source", "encoder"):
+                self.on_video("off", {"track": data["track"], "why": "VIDEO_FAILED"})
 
     def tell_code(self):
         """The check code in a notice and aloud (this computer only): or, for a verified contact, just that."""
@@ -963,8 +1058,71 @@ class Session:
         self.trace("verify", "OK")
         return {"ok": True, "data": {"verified": "verified", "name": self.name}}
 
-    # control (osyr call hangup / mute / status / verify)
+    def video_possible(self):
+        return bool(getattr(self.peer, "video_ok", False))
+
+    def video_op(self, op, kw):
+        """camera / share / video (videocli.py). ON needs the person's token, once; OFF is free."""
+        if op == "video":
+            return {"ok": True, "data": {"video": dict(self.video, possible=self.video_possible())}}
+        on = kw.get("on") is True
+        what = "cam" if op == "camera" else "share"
+        if on:
+            tok = kw.get("token")
+            # (the token says the person's own yes came through an OSYR process that can read the runtime salt:
+            # the call window's key, or the command typed at a terminal; the osyr tool refuses ON before making one)
+            if tok in self.used_tokens or not video_token_ok(tok, op, os.getpid()):
+                self.trace(op, "CALL_VIDEO_NO_YES")
+                return {"ok": False, "code": "CALL_VIDEO_NO_YES"}
+            self.used_tokens.add(tok)
+            if not self.video_possible():
+                self.trace(op, "VIDEO_UNAVAILABLE")
+                return {"ok": False, "code": "VIDEO_UNAVAILABLE", "data": {"video": dict(self.video, possible=False)}}
+            if op == "share" and kw.get("target") != "screen" and not str(kw.get("target") or "").startswith("window:"):
+                return {"ok": False, "code": "SHARE_CANCELLED"}
+        r = self.peer.video(op, on, kw.get("target")) if hasattr(self.peer, "video") else {"ok": not on, "code": "VIDEO_UNAVAILABLE"}
+        if r.get("ok") or not on:
+            self.video[what] = on
+        else:
+            self.video[what] = False
+        self.write_state()
+        if op == "camera" or not on or not r.get("ok"):
+            from .. import camera
+            if op == "camera" and not (on and r.get("ok")):
+                camera.call_gate_end()
+            camera.refresh_bar()
+        code = ("CAMERA_ON" if on else "CAMERA_OFF") if op == "camera" else \
+            (("SHARE_SCREEN" if kw.get("target") == "screen" else "SHARE_WINDOW") if on else "SHARE_STOPPED")
+        self.trace(op, code if r.get("ok") else r.get("code") or "VIDEO_FAILED")
+        out = {"ok": bool(r.get("ok")), "data": {"video": dict(self.video, possible=self.video_possible())}}
+        if not r.get("ok"):
+            out["code"] = r.get("code") or "VIDEO_FAILED"
+        return out
+
+    def on_video(self, kind, data):
+        """Events of the other side's video (the sealed {"t":"video"} message, tiles shown): counts only."""
+        if kind == "peer":
+            self.video["peer_cam"], self.video["peer_share"] = bool(data.get("cam")), bool(data.get("share"))
+        elif kind == "tiles":
+            self.video["tiles"] = int(data or 0)
+        elif kind == "off":           # a track stopped by itself (not private, the source or the encoder gone):
+            op = "camera" if data.get("track") == "camera" else "share"     # stopped everywhere, as a person's off
+            self.video["cam" if op == "camera" else "share"] = False
+            self.trace(op, str(data.get("why") or "VIDEO_FAILED"))
+            try:
+                if hasattr(self.peer, "video"):
+                    self.peer.video(op, False)
+            except Exception:  # noqa: BLE001 (the call goes on)
+                pass
+            if op == "camera":
+                from .. import camera
+                camera.call_gate_end()
+        self.write_state()
+
+    # control (osyr call hangup / mute / status / verify / camera / share / video)
     def handle(self, op, **kw):
+        if op in ("camera", "share", "video"):
+            return self.video_op(op, kw)
         if op == "hangup":
             self.finish("ended")
             return {"ok": True}
@@ -976,7 +1134,8 @@ class Session:
             return {"ok": True, "data": {"muted": self.muted}}
         if op == "status":
             return {"ok": True, "data": {"call": {"state": self.state, "peer": self.name or "guest", "kind": "private",
-                                                  "muted": self.muted, "trust": self.trust}}}
+                                                  "muted": self.muted, "trust": self.trust,
+                                                  "video": dict(self.video, possible=self.video_possible())}}}
         if op == "verify":
             return self.verify(kw.get("token"))
         if op == "unverify":
@@ -1006,6 +1165,11 @@ class Session:
             why = "internal"
         self.reason = self._reason(why)
         self.state = "ended"
+        if self.peer.media is not None:
+            self.peer.media.close()
+            from .. import camera
+            camera.call_gate_end()
+        self.video.update(cam=False, share=False)
         self.write_state()
         if self.side == "b" and self.peer.cap is None:   # never got into the room (wrong or used link)
             self.trace("fail", self.reason.upper())

@@ -52,7 +52,7 @@ function start(upstreamPort, sfuPort, visitor) {   // G6: sfuPort: POST /call/sf
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP,
       'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store',
       'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin',
-      'permissions-policy': 'microphone=(self), camera=(), geolocation=(), payment=(), usb=()' });
+      'permissions-policy': 'microphone=(self), camera=(self), display-capture=(self), geolocation=(), payment=(), usb=()' });
     let bytes = fs.readFileSync(file);
     if (hooks.file) bytes = hooks.file(path.relative(PAGE, file), bytes);
     res.end(bytes);

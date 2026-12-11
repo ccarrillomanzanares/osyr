@@ -154,7 +154,8 @@ const live = (P) => P.evaluate(async () => {
     const c = [];
     for (const x of (await pc.getStats()).values()) if (x.type === 'remote-candidate') c.push([x.candidateType, x.address || x.ip, x.port]);
     o.push({ cfg: window.__cfg[i], state: pc.connectionState, sdp: (pc.localDescription || {}).sdp || '', rsdp: (pc.remoteDescription || {}).sdp || '', cands: c,
-      tr: pc.getTransceivers().map((t) => t.currentDirection) });
+      tr: pc.getTransceivers().filter((t) => t.receiver.track.kind === 'audio').map((t) => t.currentDirection),
+      vtr: pc.getTransceivers().filter((t) => t.receiver.track.kind === 'video').map((t) => t.currentDirection) });
   }
   return o;
 });
@@ -280,7 +281,9 @@ async function browserFor(i) {
     ok(l8.every((x) => !x[0].cfg.iceTransportPolicy && x[0].cfg.iceServers.length === 0), 'the forwarder connection uses no relay (the forwarder is the only address a member sees)');
     ok(l8.every((x) => x[0].cands.length > 0 && x[0].cands.every((c) => c[2] === sfuUdp)), `every remote candidate is the forwarder's port ${sfuUdp} (no member sees another member's address)`);
     ok(l8.every((x) => x[0].tr.filter((d) => d === 'sendonly').length === 1 && x[0].tr.filter((d) => d === 'recvonly').length === 7),
-      'one sendonly and 7 recvonly transceivers each (fixed positions, no renegotiation)');
+      'one sendonly and 7 recvonly audio transceivers each (fixed positions, no renegotiation)');
+    ok(l8.every((x) => x[0].vtr.length === 10 && x[0].vtr.slice(0, 2).every((d) => d === 'sendonly') && x[0].vtr.slice(2).every((d) => d === 'recvonly')),
+      'video (V6), fixed for the call: a sendonly camera and screen, 7 camera positions and a screen position');
     ok(l8.every((x) => !/audio-level/.test(x[0].sdp + x[0].rsdp) && !/a=extmap:/.test(x[0].rsdp)), 'no audio-level extension in any SDP; the forwarder\'s answer has no extension at all');
     ok(l8.every((x) => /maxaveragebitrate=24000/.test(x[0].sdp) && /cbr=1/.test(x[0].sdp)), 'Opus 24 kbit/s CBR asked on the forwarder connection');
     const sz = await Promise.all(pages.map(([P]) => frames(P)));
@@ -289,7 +292,8 @@ async function browserFor(i) {
 
     // what the forwarder itself received
     await sleep(2500);
-    const cap = fs.readFileSync(capFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const cap = fs.readFileSync(capFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c.kind !== 'video');
+    ok(!fs.readFileSync(capFile, 'utf8').includes('"video"'), 'no video packet reached the forwarder (no camera was turned on)');
     const hdrLen = (h) => {   // RFC 9605 header length from its first bytes (callcrypto.parseFrameHeader)
       const b = Buffer.from(h, 'hex'); let o = 1; const f = b[0];
       const kid = (f & 0x80) ? (() => { const n = ((f >> 4) & 7) + 1; let v = 0; for (let i = 0; i < n; i++) v = v * 256 + b[o + i]; o += n; return v; })() : (f >> 4) & 7;

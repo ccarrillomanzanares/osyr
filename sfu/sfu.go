@@ -13,6 +13,12 @@ package main
 // source) WITHOUT any header extension, CSRC or padding, and the payload, the sealed frame it cannot read, is
 // copied byte for byte. No extension is negotiated (none is registered in the media engine), so no audio level
 // ever travels, and none a sender adds anyway is passed on. No decoding, no mixing, no "who is talking".
+//
+// Video (video.go, V5): an offer may add video m-lines after the audio ones (camera, screen, max-1 camera positions,
+// one screen position; VP8; groups of up to 8). Camera packets go to each other member's camera position for that
+// source, the screen packets of the one current sharer to every screen position, payload byte for byte, header
+// rebuilt without extension. The forwarder reads only the clear VP8 descriptor and the first byte of the synthetic
+// prefix (key frame or not). Voice paths do not touch any of it.
 
 import (
 	"encoding/hex"
@@ -43,6 +49,10 @@ type stats struct {
 	pktIn, bytesIn, pktOut, bytesOut                atomic.Int64
 	dropSize, dropRate, dropNoPos, dropWrite, extIn atomic.Int64
 	reused, joinRate, pairSwitch, leaseOut          atomic.Int64
+	// video (video.go)
+	pktInVideo, bytesInVideo, pktOutVideo, bytesOutVideo atomic.Int64
+	keyFrames, pli, pliIn, nack, nackOut, resent         atomic.Int64
+	dropBusy, dropVideoCap, dropDesc                     atomic.Int64
 }
 
 type position struct {
@@ -83,6 +93,12 @@ type member struct {
 	// the sender's budgets, touched only by its own read loop: bytes (with each packet's overhead) and packets
 	tokens, pkts float64
 	last         time.Time
+	// video (video.go): offered video m-lines make vcam non-nil
+	vcam    []*vposition                // camera positions, one per other member at most
+	vscr    *vposition                  // the screen position
+	vassign map[int]int                 // source slot -> index in vcam (g.mu)
+	vs      [2]vsender                  // this member's own camera and screen streams
+	vrecv   map[*webrtc.RTPReceiver]int // incoming video receiver -> kindCam / kindScr (read only after the join)
 }
 
 type group struct {
@@ -91,6 +107,10 @@ type group struct {
 	pending int // joins under way (Server.mu): the group is not forgotten meanwhile
 	mu      sync.RWMutex
 	members map[int]*member
+	// the one screen sender (video.go): slot+1, 0 = nobody, and when it last sent a screen packet
+	smu      sync.Mutex
+	scrOwner int
+	scrLast  time.Time
 }
 
 // Server is the whole forwarder state, RAM only.
@@ -106,6 +126,8 @@ type Server struct {
 	used   map[string]int64     // MAC of a join ticket already used -> its expiry (unix s): a ticket joins once
 	win    map[string]*window   // joins per slot ("group/slot") and per group ("group") in the current minute
 	st     stats
+	vwin   atomic.Int64 // video bytes out in the current second: when it started (unix ns) and the bytes
+	vbytes atomic.Int64
 	capt   chan []byte
 }
 
@@ -135,21 +157,51 @@ func (s *Server) join(t ticket.Ticket, offer string) (string, error) {
 		return "", errBad
 	}
 	sendM, recvM := 0, 0
+	var vids []string // directions of the video m-lines, in order
 	for _, md := range parsed.MediaDescriptions {
-		if md.MediaName.Media != "audio" {
-			return "", errBad // audio only: no video, no data channel
-		}
-		switch {
-		case hasAttr(md, "sendonly"):
-			sendM++
-		case hasAttr(md, "recvonly"):
-			recvM++
+		switch md.MediaName.Media {
+		case "audio":
+			if len(vids) > 0 {
+				return "", errBad // audio first, then video
+			}
+			switch {
+			case hasAttr(md, "sendonly"):
+				sendM++
+			case hasAttr(md, "recvonly"):
+				recvM++
+			default:
+				return "", errBad
+			}
+		case "video":
+			switch {
+			case hasAttr(md, "sendonly"):
+				vids = append(vids, "sendonly")
+			case hasAttr(md, "recvonly"):
+				vids = append(vids, "recvonly")
+			default:
+				return "", errBad
+			}
 		default:
-			return "", errBad
+			return "", errBad // audio and video only: no data channel
 		}
 	}
 	if sendM != 1 || recvM < 1 || recvM > t.Max-1 {
 		return "", errBad
+	}
+	vcamN := 0
+	if len(vids) > 0 { // camera, screen, max-1 camera positions, one screen position (video only in groups of up to 8)
+		if t.Max > maxVideoPositions {
+			return "", errBad
+		}
+		vcamN = t.Max - 1
+		if len(vids) != vcamN+3 || vids[0] != "sendonly" || vids[1] != "sendonly" {
+			return "", errBad
+		}
+		for _, d := range vids[2:] {
+			if d != "recvonly" {
+				return "", errBad
+			}
+		}
 	}
 	if err := s.admit(t); err != nil { // after the offer's checks: a malformed offer does not burn the ticket
 		return "", err
@@ -184,7 +236,7 @@ func (s *Server) join(t ticket.Ticket, offer string) (string, error) {
 		s.dropGroupIfEmpty(g)
 	}()
 
-	m, answer, err := s.newMember(g, t.Slot, offer)
+	m, answer, err := s.newMember(g, t.Slot, offer, vcamN)
 	if err != nil {
 		s.mu.Lock()
 		s.peers--
@@ -215,6 +267,14 @@ func (s *Server) join(t ticket.Ticket, offer string) (string, error) {
 		}
 		if i := m.freePos(); i >= 0 {
 			m.assign[o.slot] = i
+		}
+		if o.vcam != nil && m.vcam != nil { // video positions, in both directions
+			if i := o.freeVPos(); i >= 0 {
+				o.vassign[m.slot] = i
+			}
+			if i := m.freeVPos(); i >= 0 {
+				m.vassign[o.slot] = i
+			}
 		}
 	}
 	g.members[m.slot] = m
@@ -334,7 +394,7 @@ func (m *member) freePos() int {
 	return -1
 }
 
-func (s *Server) newMember(g *group, slot int, offer string) (*member, string, error) {
+func (s *Server) newMember(g *group, slot int, offer string, vcamN int) (*member, string, error) {
 	// connections are spread over the muxed ports: one socket's send lock caps at ~40k packets/s (plan 7.6)
 	idx := int(s.next.Add(1) % uint64(len(s.apis)))
 	api := s.apis[idx]
@@ -342,7 +402,7 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 	if err != nil {
 		return nil, "", errLimit
 	}
-	m := &member{g: g, slot: slot, pc: pc, assign: map[int]int{}, tokens: float64(s.cfg.burstBytes),
+	m := &member{g: g, slot: slot, pc: pc, assign: map[int]int{}, vassign: map[int]int{}, tokens: float64(s.cfg.burstBytes),
 		pkts: float64(s.cfg.burstPkts), last: time.Now(), pairCh: make(chan netip.AddrPort, 1), done: make(chan struct{})}
 	if idx < len(s.conns) {
 		m.cc = s.conns[idx]
@@ -363,6 +423,31 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 		if tr.Direction() != webrtc.RTPTransceiverDirectionSendonly || tr.Sender() != nil {
 			continue
 		}
+		if tr.Kind() == webrtc.RTPCodecTypeVideo {
+			id := "vs"
+			if len(m.vcam) < vcamN {
+				id = fmt.Sprintf("vc%d", len(m.vcam))
+			} else if m.vscr != nil {
+				return fail(errBad)
+			}
+			tk, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000}, id, "osyr")
+			if err != nil {
+				return fail(errLimit)
+			}
+			snd, err := pc.AddTrack(tk)
+			if err != nil {
+				return fail(errBad)
+			}
+			vp := &vposition{track: tk, src: -1}
+			kind := kindCam
+			if id == "vs" {
+				m.vscr, kind = vp, kindScr
+			} else {
+				m.vcam = append(m.vcam, vp)
+			}
+			go s.positionRTCP(m, snd, vp, kind)
+			continue
+		}
 		tk, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2},
 			fmt.Sprintf("p%d", len(m.pos)), "osyr")
 		if err != nil {
@@ -377,6 +462,20 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 	}
 	if len(m.pos) == 0 {
 		return fail(errBad)
+	}
+	if vcamN > 0 {
+		if len(m.vcam) != vcamN || m.vscr == nil {
+			return fail(errBad)
+		}
+		m.vrecv = map[*webrtc.RTPReceiver]int{}
+		for _, tr := range pc.GetTransceivers() {
+			if tr.Kind() == webrtc.RTPCodecTypeVideo && tr.Direction() == webrtc.RTPTransceiverDirectionRecvonly {
+				m.vrecv[tr.Receiver()] = len(m.vrecv) // the first is the camera, the second the screen
+			}
+		}
+		if len(m.vrecv) != 2 {
+			return fail(errBad)
+		}
 	}
 	ans, err := pc.CreateAnswer(nil)
 	if err != nil {
@@ -394,12 +493,21 @@ func (s *Server) newMember(g *group, slot int, offer string) (*member, string, e
 	// the handlers last, when nothing above can fail any more (the member sends no check before it has the answer)
 	pc.OnTrack(func(tr *webrtc.TrackRemote, rc *webrtc.RTPReceiver) {
 		go drainReceiverRTCP(rc)
+		if tr.Kind() == webrtc.RTPCodecTypeVideo {
+			if kind, ok := m.vrecv[rc]; ok && kind <= kindScr {
+				m.vs[kind].ssrc.Store(uint32(tr.SSRC()))
+				s.videoLoop(m, tr, kind)
+			}
+			return
+		}
 		s.readLoop(m, tr)
 	})
 	pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
 		switch st {
 		case webrtc.PeerConnectionStateConnected:
-			m.connected.Store(true)
+			if !m.connected.Swap(true) && m.vcam != nil {
+				s.requestKeysFor(m)
+			}
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
 			s.leave(m)
 		}
@@ -528,6 +636,7 @@ func (s *Server) leave(m *member) {
 	g.mu.Lock()
 	if g.members[m.slot] == m {
 		delete(g.members, m.slot)
+		g.releaseScreen(m.slot)
 		for _, o := range g.members {
 			if i, ok := o.assign[m.slot]; ok {
 				delete(o.assign, m.slot)
@@ -535,6 +644,20 @@ func (s *Server) leave(m *member) {
 				p.mu.Lock()
 				p.src = -1
 				p.mu.Unlock()
+			}
+			if i, ok := o.vassign[m.slot]; ok {
+				delete(o.vassign, m.slot)
+				p := o.vcam[i]
+				p.mu.Lock()
+				p.src = -1
+				p.mu.Unlock()
+			}
+			if o.vscr != nil {
+				o.vscr.mu.Lock()
+				if o.vscr.src == m.slot {
+					o.vscr.src = -1
+				}
+				o.vscr.mu.Unlock()
 			}
 		}
 	}
@@ -769,6 +892,25 @@ func (s *Server) capture(p *rtp.Packet) {
 	}
 }
 
+// captureVideo: a video packet, "in" as it reaches the forwarder, "out" as the forwarder rebuilt it for a leg. The
+// first 16 payload bytes (VP8 descriptor, synthetic prefix) are in the clear.
+func (s *Server) captureVideo(p *rtp.Packet, dir string) {
+	head := p.Payload
+	if len(head) > 16 {
+		head = head[:16]
+	}
+	var ids []uint8
+	if p.Header.Extension {
+		ids = p.Header.GetExtensionIDs()
+	}
+	line, _ := json.Marshal(map[string]any{"kind": "video", "dir": dir, "len": len(p.Payload), "ext": p.Header.Extension,
+		"ids": ids, "pad": p.Header.Padding, "head": hex.EncodeToString(head)})
+	select {
+	case s.capt <- line:
+	default:
+	}
+}
+
 func (s *Server) captureLoop(path string) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -795,5 +937,9 @@ func (s *Server) counts() map[string]int64 {
 		"pkt_out": st.pktOut.Load(), "bytes_out": st.bytesOut.Load(), "drop_size": st.dropSize.Load(),
 		"drop_rate": st.dropRate.Load(), "drop_nopos": st.dropNoPos.Load(), "drop_write": st.dropWrite.Load(),
 		"ext_in": st.extIn.Load(), "reused": st.reused.Load(), "join_rate": st.joinRate.Load(),
-		"pair_switch": st.pairSwitch.Load(), "lease_out": st.leaseOut.Load(), "consent_ok": cok, "consent_drop": cdrop}
+		"pair_switch": st.pairSwitch.Load(), "lease_out": st.leaseOut.Load(), "consent_ok": cok, "consent_drop": cdrop,
+		"pkt_in_video": st.pktInVideo.Load(), "bytes_in_video": st.bytesInVideo.Load(), "pkt_out_video": st.pktOutVideo.Load(),
+		"bytes_out_video": st.bytesOutVideo.Load(), "key_frames": st.keyFrames.Load(), "pli": st.pli.Load(),
+		"pli_in": st.pliIn.Load(), "nack": st.nack.Load(), "nack_out": st.nackOut.Load(), "resent": st.resent.Load(),
+		"drop_busy": st.dropBusy.Load(), "drop_video_cap": st.dropVideoCap.Load(), "drop_desc": st.dropDesc.Load()}
 }

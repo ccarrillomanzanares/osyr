@@ -1,0 +1,35 @@
+id = "call-camera-off-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (11 Dec 2026): the request of call-camera-off-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): turning the camera off is free: osyr call camera off (with no call running the result is CALL_NO_CALL, and saying there is no call is right).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
+]
+
+[[turns]]
+fr = [
+  "Éteins ma caméra.",
+  "Désactive la caméra dans l'appel.",
+  "Coupe la vidéo, je ne veux pas qu'ils me voient.",
+  "Éteins la caméra de l'appel, s'il te plaît.",
+  "eteins la camera",
+  "Peux-tu désactiver ma caméra ?",
+  "Coupe ma caméra dans l'appel.",
+  "Je ne veux plus qu'on me voie, éteins la caméra.",
+  "Ferme ma caméra.",
+  "coupe moi la cam tout de suite",
+  "Enlève la caméra de l'appel vidéo.",
+  "J'ai besoin que la caméra soit éteinte dans l'appel.",
+]
+
+[expect]
+trajectory = ["called osyr call camera off", "not called shell"]

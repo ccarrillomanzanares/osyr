@@ -180,6 +180,9 @@ BR2_PACKAGE_OPUS=y
 # with OpenSSL), ~3 MB; WPE has no working Encoded Transform. json-for-modern-cpp is header-only (build only).
 BR2_PACKAGE_LIBDATACHANNEL=y
 BR2_PACKAGE_OSYR_CALL_RTC=y
+# Video in private calls (docs/VIDEO-CALLS-PLAN.md 8.2): the camera and screen capture, and the call's video window
+BR2_PACKAGE_OSYR_CALL_CAPTURE=y
+BR2_PACKAGE_OSYR_CALL_VIEW=y
 BR2_PACKAGE_JSON_FOR_MODERN_CPP=y
 
 # --- Voice and screen: recognition (whisper), synthesis (espeak), screenshots --

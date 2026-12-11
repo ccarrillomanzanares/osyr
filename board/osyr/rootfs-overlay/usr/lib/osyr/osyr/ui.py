@@ -214,6 +214,9 @@ def screenshot(args):
     screen: the assistant could look at the file (the Print Screen key, the person's own, still takes it)."""
     from .passwords import onscreen
     code = onscreen.reason()
+    if code == "video":
+        return fail("UI_CALL_VIDEO", "No picture is taken while a call shows video or shares a screen.",
+                    {"error": onscreen.why(code)})
     if code:
         return fail("UI_PASSWORD_ON_SCREEN", "No picture is taken while a password may be on the screen. Try again "
                     "once it is hidden.", {"error": onscreen.why(code)})

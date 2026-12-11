@@ -370,6 +370,11 @@ def start(args):
         return fail("SCREEN_NO_RECORDER", "This computer cannot record the screen (wf-recorder is missing).")
     if not os.environ.get("WAYLAND_DISPLAY") and not os.path.exists(f"/run/user/{os.getuid()}/wayland-1"):
         return fail("SCREEN_NO_DESKTOP", "The desktop is not running: there is no screen to record.")
+    from .passwords import onscreen
+    if onscreen.reason() == "video":     # (VIDEO-CALLS-PLAN 7.3: other people's faces and what they share are not recorded)
+        return fail("SCREEN_CALL_VIDEO", "The screen is not recorded while a call shows video or shares a screen. "
+                    "Tell the user; record after the video or the share is off.",
+                    text="Not recording: a call shows video or shares a screen.")
     if active():
         return fail("SCREEN_ALREADY_RECORDING", "Stop it first: osyr screen record stop", {"path": pretty(read_state().get("final", ""))})
     minutes = args.max if args.max is not None else DEFAULT_MINUTES

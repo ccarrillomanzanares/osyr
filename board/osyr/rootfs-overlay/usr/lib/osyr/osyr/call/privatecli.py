@@ -542,7 +542,13 @@ def render(state, language=None):
             lines += [pv.words("win_ask"), ""]
         st = c.get("state")
         lines.append(pv.words("win_on") if st == "active" else pv.words("win_reconnecting") if st == "reconnecting" else pv.words("win_wait"))
+        v = c.get("video") or {}
+        for k, word in (("cam", "win_cam_on"), ("share", "win_share_on"), ("peer_cam", "win_peer_cam"), ("peer_share", "win_peer_share")):
+            if v.get(k):
+                lines.append(pv.words(word))     # (always visible while on: VIDEO-CALLS-PLAN 7.1 rule 4)
         lines += ["", pv.words("win_keys")]
+        if v.get("possible"):
+            lines.append(pv.words("win_video_keys"))
         return "\n".join(lines)
     finally:
         if save is None:
@@ -582,9 +588,28 @@ def window_main(run=None):
                 pv.request("verify", run, token=pv.verify_token(call.get("peer"), s.get("pid")))
             elif line == "m":
                 pv.request("mute", run)
+            elif line in ("c", "w") and not group:     # camera / share a window: the person's own key (VIDEO-CALLS-PLAN 7.2;
+                # not "s": that is yes in Spanish and Portuguese, the verify above)
+                video_key(line, call, s.get("pid"), run)
         elif not pv.private_pid(run):
             return Result(True, "OK", {})
         time.sleep(0.05)
+
+
+def video_key(key, call, pid, run=None):
+    """c turns the camera on or off, w starts a share (with the picker, Cancel by default) or stops it: the key press
+    in the call window is the person's yes (the assistant's keyboard tool never types into a terminal)."""
+    from . import videocli
+    v = call.get("video") or {}
+    if key == "c":
+        pv.request("camera", run, on=not v.get("cam"), token=pv.video_token("camera", pid))
+        return
+    if v.get("share"):
+        pv.request("share", run, on=False)
+        return
+    target = videocli.pick_window(pv.list_windows(), out=sys.stdout)
+    if target:
+        pv.request("share", run, on=True, target=target, token=pv.video_token("share", pid))
 
 
 def open_window(title=None):

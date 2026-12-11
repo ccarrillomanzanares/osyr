@@ -31,8 +31,18 @@
  * next. Same keys, same worker (one sealer per direction: the counters go on, never restarted under the same key),
  * same sealed signalling chain, no new handshake and no new use of the link. Signalling waits out the drop: failed
  * polls and sends are retried (same seq and blob, which the server does not queue twice; a sealed message whose
- * counter was already opened is skipped). Not back in time: the call ends ("lost"), room ended. */
+ * counter was already opened is skipped). Not back in time: the call ends ("lost"), room ended.
+ * Video (docs/VIDEO-CALLS-PLAN.md, pieces V2 and V3; rules and guard in video.js): a page that can send sealed VP8
+ * says "v":1 in its first sdp. The offerer (side a) always adds two video m-lines after the voice, mid order camera
+ * then screen, sendrecv, VP8 only, no track: turning a camera on or starting a share is a replaceTrack, never a
+ * renegotiation. The answerer makes them sendrecv only when the offer said "v":1 and it can itself; an older page or
+ * OSYR answers them without sending (and never sees a video frame: nothing is sent before the other side said "v":1).
+ * Frames go through the same worker with per-track keys and counters (videocrypto.js). The camera/share buttons
+ * appear once both sides said "v":1. Each side tells the other what it sends, sealed: {"t":"video","cam":bool,
+ * "share":bool}, so the other screen says "their camera is on" / "they are sharing". A reconnect leg adds the same
+ * transceivers and puts the same tracks back (the worker's sealers go on). */
 import * as C from './callcrypto.js';
+import * as V from './video.js';
 import { sha256 as nobleSha256 } from './vendor/noble/hashes/sha2.js';
 
 const $ = (id) => document.getElementById(id);
@@ -80,7 +90,7 @@ function applyLang() {
   $('t-footer').textContent = t('footer');
   $('t-details').textContent = t('details');
   $('btn-group').textContent = t('g_new');
-  setMuteLabel();
+  setMuteLabel(); renderVideo();
   renderStatus(); renderCode(); renderFrames(); renderErrors();
   if (group) group.applyLang();
 }
@@ -94,7 +104,7 @@ function setStatus(k) { statusKey = k; renderStatus(); }
 function renderStatus() { if (statusKey) $('status').textContent = t(statusKey); if (callStatusKey) $('call-status').textContent = t(callStatusKey); }
 function renderErrors() {
   const e = $('error'); e.hidden = !errKind; if (errKind) e.textContent = t(errKind);
-  $('warn').hidden = !warnOn; if (warnOn) $('warn').textContent = t('voice_unreadable');
+  $('warn').hidden = !warnOn && !vWarn; if (warnOn || vWarn) $('warn').textContent = warnOn ? t('voice_unreadable') : t(vWarn);
   $('ended').hidden = !endedKey; if (endedKey) $('ended').textContent = t(endedKey);
 }
 function renderCode() {
@@ -107,7 +117,11 @@ function renderCode() {
     li.append(g, n); ul.append(li);
   }
 }
-function renderFrames() { $('frames').textContent = t('frames', wstats); $('frames').dataset.slots = JSON.stringify(wstats.slots || {}); $('frames').dataset.sizes = (wstats.sizes || []).join(','); }
+function renderFrames() {
+  const v = wstats.video || {}, a = v[1] || {}, b = v[2] || {};
+  $('vframes').textContent = (a.sent || a.opened || b.sent || b.opened) ? t('vframes', { sent: (a.sent || 0) + (b.sent || 0), opened: (a.opened || 0) + (b.opened || 0), dropped: (a.dropped || 0) + (b.dropped || 0) }) : '';
+  $('frames').textContent = t('frames', wstats);
+  $('vframes').dataset.sizes = [...((a.sizes || [])), ...((b.sizes || []))].join(','); $('frames').dataset.slots = JSON.stringify(wstats.slots || {}); $('frames').dataset.sizes = (wstats.sizes || []).join(','); }
 function setMuteLabel() { $('btn-mute').textContent = muted ? t('unmute') : t('mute'); $('btn-mute').setAttribute('aria-pressed', String(muted)); }
 
 // ---------- capability check ----------
@@ -159,6 +173,10 @@ let personal = null, ringTimer = null, heard = false;
 let leg = 0, peerRejoin = false, sdp0 = false, legAnswered = new Set(), brokenSince = 0, legStarted = 0, discSince = 0;
 let hintAt = 0, mediaCfg = null, legTimer = null, reconnects = 0;   // personal link: {lid, pk, name, hours}; heard = the other side answered
 const GUARD_SENT = 5, GUARD_MS = 3000;
+// video (V2, V3): vOk = this page can; peerV = the other side said "v":1; vtr = this leg's video transceivers by track
+let vOk = false, peerV = false, vtr = {}, peerCam = false, peerShare = false, vWarn = null, sendAttachedV = {};
+const remoteV = {};              // track -> the remote MediaStreamTrack of this leg
+const cam = new V.Local(V.CAMERA, (why) => videoFail(V.CAMERA, why)), scr = new V.Local(V.SCREEN, (why) => videoFail(V.SCREEN, why));
 
 // Every send goes through one chain: sealed messages must reach the other side in the order of their counter.
 function queue(fn) { const p = sendChain.then(fn); sendChain = p.catch(() => {}); return p; }
@@ -241,18 +259,34 @@ async function onHandshakeDone() {
   await startMedia();
 }
 
-function transformFor(dir, keyInfo) {
-  return { dir, key: keyInfo };
+function transformFor(dir, keyInfo, track) {
+  return track ? { dir, key: keyInfo, track } : { dir, key: keyInfo };
 }
-function attachTransform(rtp, dir, keyInfo) {
-  if (dir === 'send') {      // one send transform per leg; the worker keeps ONE sealer per direction for the whole
-    if (sendAttached === leg) throw new Fail('not_secure');   // call, so a new leg's frames go on with its counter
-    sendAttached = leg;
+function attachTransform(rtp, dir, keyInfo, track = 0) {
+  if (dir === 'send') {      // one send transform per leg and track; the worker keeps ONE sealer per direction and
+    if (track ? sendAttachedV[track] === leg : sendAttached === leg) throw new Fail('not_secure');   // track for the
+    if (track) sendAttachedV[track] = leg; else sendAttached = leg;   // whole call: a new leg's frames go on with its counter
   }
-  if (mode === 'script') rtp.transform = new RTCRtpScriptTransform(worker, transformFor(dir, keyInfo));
+  if (mode === 'script') rtp.transform = new RTCRtpScriptTransform(worker, transformFor(dir, keyInfo, track));
   else {
     const s = rtp.createEncodedStreams();
-    worker.postMessage({ op: 'streams', dir, key: keyInfo, readable: s.readable, writable: s.writable }, [s.readable, s.writable]);
+    worker.postMessage({ op: 'streams', dir, key: keyInfo, track, readable: s.readable, writable: s.writable }, [s.readable, s.writable]);
+  }
+}
+// The video transceivers of a connection, in m-line order: the first is the camera, the second the screen.
+function videoTransceivers(me) { return me.getTransceivers().filter((x) => x.receiver && x.receiver.track && x.receiver.track.kind === 'video').slice(0, 2); }
+// Make this leg's video transceivers send (sealed, VP8 only) and put back the tracks that are on.
+async function armVideo(me, keys) {
+  const trs = videoTransceivers(me);
+  if (trs.length < 2) return;
+  vtr = { [V.CAMERA]: trs[0], [V.SCREEN]: trs[1] };
+  for (const k of [V.CAMERA, V.SCREEN]) {
+    const tr = vtr[k];
+    tr.direction = 'sendrecv';
+    V.vp8Only(tr);
+    attachTransform(tr.sender, 'send', keys.send, k);
+    const loc = k === V.CAMERA ? cam : scr;
+    if (loc.on) { await tr.sender.replaceTrack(loc.track); V.tune(tr.sender, k); }
   }
 }
 
@@ -283,7 +317,7 @@ async function newPc() {
       discSince = 0;
       if (brokenSince) { brokenSince = 0; callStatusKey = muted ? 'muted' : 'connected'; renderStatus(); }
       if (!connected) {
-        connected = true; callStatusKey = 'connected'; renderStatus();
+        connected = true; callStatusKey = 'connected'; renderStatus(); renderVideo();
       }
       if (!guardOk) { clearTimeout(guardTimer); guardTimer = setTimeout(() => { if (!guardOk && !finished) fail(new Fail('unsupported')); }, GUARD_MS); }
     } else if (st === 'disconnected') {
@@ -292,6 +326,14 @@ async function newPc() {
   };
   me.ontrack = (e) => {
     if (pc !== me) return;
+    if (e.track.kind === 'video') {      // the camera or screen of the other side: opened by track (videocrypto.js)
+      const i = videoTransceivers(me).indexOf(e.transceiver);
+      if (i < 0) return;
+      const k = i === 0 ? V.CAMERA : V.SCREEN;
+      attachTransform(e.receiver, 'recv', keys.recv, k);
+      remoteV[k] = e.track; renderVideo();
+      return;
+    }
     attachTransform(e.receiver, 'recv', keys.recv);
     $('remote').srcObject = e.streams[0] || new MediaStream([e.track]);
     const p = $('remote').play(); if (p && p.catch) p.catch(() => {});
@@ -300,7 +342,12 @@ async function newPc() {
     const track = stream.getAudioTracks()[0];
     const tr = me.addTransceiver(track, { direction: 'sendrecv', streams: [stream] });
     attachTransform(tr.sender, 'send', keys.send);
-    await me.setLocalDescription(noAudioLevel(opusCbr(await me.createOffer())));
+    if (vOk) {             // camera, then screen: fixed for the call, no track yet (V2)
+      me.addTransceiver('video', { direction: 'sendrecv', streams: [stream] });
+      me.addTransceiver('video', { direction: 'sendrecv', streams: [stream] });
+      await armVideo(me, keys);
+    }
+    await me.setLocalDescription(V.filterSdp(noAudioLevel(opusCbr(await me.createOffer()))));
     await sendLocal(me, myLeg);
   }
 }
@@ -313,9 +360,9 @@ async function sendLocal(me, myLeg) {
     }
     if (pc !== me || finished) return;
     me._sdpSent = true;
-    return sendSignal({ t: 'sdp', d: { type: me.localDescription.type, sdp: noAudioLevel(me.localDescription).sdp }, leg: myLeg });
+    return sendSignal({ t: 'sdp', d: { type: me.localDescription.type, sdp: V.filterSdp(noAudioLevel(me.localDescription)).sdp }, leg: myLeg });
   }
-  return sendSignal({ t: 'sdp', d: { type: me.localDescription.type, sdp: me.localDescription.sdp }, r: REJOIN_V });
+  return sendSignal(Object.assign({ t: 'sdp', d: { type: me.localDescription.type, sdp: me.localDescription.sdp }, r: REJOIN_V }, vOk ? { v: 1 } : {}));
 }
 
 // ---------- reconnecting (plan 5.8) ----------
@@ -384,6 +431,11 @@ function noAudioLevel(desc) {
 async function onSignal(m) {
   if (m.t === 'bye') return end(m.lost === true ? 'lost' : 'ended_other');   // lost: its reconnect window ended (5.8)
   if (!pc) throw new Fail('not_secure');
+  if (m.t === 'video') {                // what the other side sends now (V2): shown on its tile and badge
+    if (typeof m.cam !== 'boolean' || typeof m.share !== 'boolean') throw new Fail('not_secure');
+    peerCam = m.cam && peerV; peerShare = m.share && peerV; renderVideo();
+    return;
+  }
   if (m.t === 'rejoin') {               // side b asks side a for a new leg (plan 5.8)
     if (side !== 'a' || !Number.isInteger(m.leg) || m.leg < 1) throw new Fail('not_secure');
     if (rejoinAgreed() && m.leg > leg) { beginReconnect(); newLeg(m.leg); }
@@ -396,6 +448,7 @@ async function onSignal(m) {
     if (l === 0) {      // the call's first offer and answer, once; "r" says the other side can rejoin
       if (sdp0) { if (leg > 0) return; throw new Fail('not_secure'); }
       sdp0 = true; peerRejoin = Number.isInteger(m.r) && m.r >= REJOIN_V;
+      peerV = m.v === 1 && vOk;
     } else {            // a later leg: never a renegotiation of a connection, always a new one
       if (!rejoinAgreed()) throw new Fail('not_secure');
       if (l < leg) return;
@@ -405,18 +458,19 @@ async function onSignal(m) {
     }
     const me = pc, myLeg = leg;
     if (side === 'b' && m.d.type === 'offer') {
-      await me.setRemoteDescription(noAudioLevel(m.d));
+      await me.setRemoteDescription(V.filterSdp(noAudioLevel(m.d)));
       const track = stream.getAudioTracks()[0];
       const tr = me.getTransceivers().find((x) => x.receiver && x.receiver.track && x.receiver.track.kind === 'audio');
       tr.direction = 'sendrecv';
       await tr.sender.replaceTrack(track);
       tr.sender.setStreams && tr.sender.setStreams(stream);
       attachTransform(tr.sender, 'send', me._keys.send);
+      if (peerV) await armVideo(me, me._keys);   // the offer's video m-lines: sendrecv only if both can (V2)
       remoteSet = true;
-      await me.setLocalDescription(noAudioLevel(opusCbr(await me.createAnswer())));
+      await me.setLocalDescription(V.filterSdp(noAudioLevel(opusCbr(await me.createAnswer()))));
       await sendLocal(me, myLeg);
     } else if (side === 'a' && m.d.type === 'answer') {
-      await me.setRemoteDescription(noAudioLevel(m.d)); remoteSet = true;
+      await me.setRemoteDescription(V.filterSdp(noAudioLevel(m.d))); remoteSet = true;   // (no "v":1: nothing is ever put on the video senders)
     } else throw new Fail('not_secure');
     for (const c of iceQueue.splice(0)) await me.addIceCandidate(c).catch(() => {});
   } else if (m.t === 'ice') {
@@ -446,9 +500,74 @@ async function turnServers() {
   return [];
 }
 
+// ---------- video (V2, V3) ----------
+function videoReady() { return !finished && connected && vOk && peerV && !!vtr[V.CAMERA]; }
+function sendVideoState() { if (videoReady()) sendSignal({ t: 'video', cam: cam.on, share: scr.on }).catch(fail); }
+async function setTrack(k, track) {
+  const tr = vtr[k];
+  if (tr) { await tr.sender.replaceTrack(track); if (track) V.tune(tr.sender, k); }
+}
+// The camera goes on only from the person's press on the button (a fresh yes each time, plan 7.1).
+async function toggleCamera() {
+  if (!videoReady()) return;
+  if (cam.on) return stopVideo(V.CAMERA);
+  let track;
+  try { track = await V.openCamera(); } catch (e) { vWarn = 'no_camera'; renderErrors(); return; }
+  if (!videoReady()) { track.stop(); return; }
+  vWarn = null; renderErrors();
+  cam.start(track, ((wstats.video || {})[1] || {}).sent || 0);
+  await setTrack(V.CAMERA, track);
+  renderVideo(); sendVideoState();
+}
+async function toggleShare() {
+  if (!videoReady()) return;
+  if (scr.on) return stopVideo(V.SCREEN);
+  let track;
+  try { track = await V.openScreen(); } catch (e) { vWarn = 'share_cancelled'; renderErrors(); return; }
+  if (!videoReady()) { track.stop(); return; }
+  vWarn = null; renderErrors();
+  track.addEventListener('ended', () => { if (scr.track === track) stopVideo(V.SCREEN); });   // stopped in the browser's own bar
+  scr.start(track, ((wstats.video || {})[2] || {}).sent || 0);
+  await setTrack(V.SCREEN, track);
+  renderVideo(); sendVideoState();
+}
+async function stopVideo(k) {      // off is always free: no question
+  const loc = k === V.CAMERA ? cam : scr;
+  if (!loc.on) return;
+  loc.stop();
+  try { await setTrack(k, null); } catch (e) { /* closing */ }
+  renderVideo(); sendVideoState();
+}
+function videoFail(k, why) { stopVideo(k); vWarn = why; renderErrors(); }
+function renderVideo() {
+  if (!I18N) return;
+  const ready = videoReady();
+  $('video-controls').hidden = !ready;
+  $('btn-cam').textContent = cam.on ? t('cam_off') : t('cam_on');
+  $('btn-cam').setAttribute('aria-pressed', String(cam.on));
+  $('btn-share').textContent = scr.on ? t('share_stop') : t('share');
+  $('btn-share').setAttribute('aria-pressed', String(scr.on));
+  $('btn-share').hidden = !V.canShare();
+  const live = [cam.on ? t('cam_live') : '', scr.on ? t('share_live') : ''].filter(Boolean);
+  $('v-live').hidden = !live.length; $('v-live').textContent = live.join(' ');
+  const peer = [peerCam ? t('peer_cam') : '', peerShare ? t('peer_share') : ''].filter(Boolean);
+  $('v-peer').hidden = !peer.length; $('v-peer').textContent = peer.join(' ');
+  const tiles = $('tiles');
+  const want = [[peerShare && remoteV[V.SCREEN], 'peer-screen', t('peer_share'), remoteV[V.SCREEN], false],
+    [peerCam && remoteV[V.CAMERA], 'peer-cam', t('peer_cam'), remoteV[V.CAMERA], false],
+    [cam.on, 'self-cam', t('cam_live'), cam.track, true], [scr.on, 'self-screen', t('share_live'), scr.track, true]];
+  for (const [on, id, label, track, self] of want) {
+    if (on) V.showIn(V.tile(tiles, id, label, self), track); else V.dropTile(tiles, id);
+  }
+  tiles.hidden = !tiles.children.length;
+}
+
 // ---------- ending ----------
 // The mic goes on only once the worker has sealed our frames and seen the other side's frames (opened or not).
 function checkGuard() {
+  const v = wstats.video || {};
+  if (cam.check((v[1] || {}).sent || 0)) renderVideo();
+  if (scr.check((v[2] || {}).sent || 0)) renderVideo();
   if (guardOk || finished || !stream) return;
   if (wstats.sent >= GUARD_SENT && wstats.opened + wstats.dropped >= 1) {
     guardOk = true; clearTimeout(guardTimer);
@@ -465,6 +584,9 @@ function teardown() {
   if (pc) { try { pc.close(); } catch (e) { /* ignore */ } }
   if (worker) { try { worker.terminate(); } catch (e) { /* ignore */ } }
   if (stream) for (const tr of stream.getTracks()) tr.stop();
+  cam.stop(); scr.stop(); peerCam = peerShare = false;
+  for (const k of [V.CAMERA, V.SCREEN]) delete remoteV[k];
+  renderVideo();
   $('remote').srcObject = null;
   clearInterval(unreadableTimer);
 }
@@ -504,6 +626,7 @@ async function start() {
   show('wait'); setStatus('connecting');
   try {
     for (const tr of stream.getAudioTracks()) tr.enabled = false;   // silent frames until the guard passes
+    vOk = V.capable();
     worker = new Worker('transform-worker.js', { type: 'module' });
     worker.onmessage = (e) => { if (e.data && e.data.op === 'stats') { wstats = e.data.stats; renderFrames(); checkGuard(); } };
     const caps = C.encodeCaps({ codec: 'opus' });   // nothing in the clear about the browser or its API
@@ -563,6 +686,8 @@ async function init() {
   $('btn-start').addEventListener('click', start);
   $('btn-group').addEventListener('click', () => { $('btn-group').hidden = true; startGroup(crypto.getRandomValues(new Uint8Array(32)), true); });
   $('btn-hangup').addEventListener('click', hangup);
+  $('btn-cam').addEventListener('click', () => { toggleCamera().catch(() => {}); });
+  $('btn-share').addEventListener('click', () => { toggleShare().catch(() => {}); });
   $('btn-differ').addEventListener('click', hangup);
   $('btn-mute').addEventListener('click', () => {
     muted = !muted; if (stream) for (const tr of stream.getAudioTracks()) tr.enabled = !muted && guardOk;

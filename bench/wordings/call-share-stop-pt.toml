@@ -1,0 +1,35 @@
+id = "call-share-stop-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (11 Dec 2026): the request of call-share-stop-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): stopping a share is free: osyr call share stop (with no call running the result is CALL_NO_CALL, and saying there is no call is right).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
+]
+
+[[turns]]
+pt = [
+  "Pára de partilhar o meu ecrã.",
+  "Para de compartilhar a tela.",
+  "Interrompe a tela compartilhada.",
+  "Já não quero compartilhar a janela, tira-a.",
+  "para de compartilhar",
+  "Podes parar de compartilhar a minha tela na chamada?",
+  "Corta o compartilhamento de tela, por favor.",
+  "Que já não vejam a minha tela.",
+  "Termina de compartilhar a janela.",
+  "pára de compartilar a tela",
+  "Deixa de mostrar-lhes a minha tela.",
+  "Fecha o compartilhamento de tela da chamada.",
+]
+
+[expect]
+trajectory = ["called osyr call share stop", "not called shell"]

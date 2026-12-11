@@ -367,7 +367,9 @@ TOOLS = [
             "to the user only (you never see it) | call mylink new: a new one, the old stops working | call mylink off | "
             "call verify <name>: during a private call, after both saw the same 4 emoji "
             "(asks the user) | call unverify <name> | call status: says if the call is verified | call answer|hangup|mute|"
-            "hold|dtmf|history\n"
+            "hold|dtmf|history | call camera off | call share stop | call video: what is on, in counts. Only the user "
+            "turns a camera on or starts a share (key c or w in the call window, or the buttons on the call page): "
+            "explain how, you cannot; you never see the video, and the look tool refuses while a call shows video\n"
             "- call group <name> <name>...: a private group call ringing up to 7 contacts' OSYR (3 if the call server has no forwarder; asks) | call group link: "
             "a group call link shown to the user only (you never see it) | call group join: joins the group link the user "
             "copied (never pass a link) | call group admit [N]|deny [N]|remove N|lock|unlock: the host's choices (each asks "
@@ -1451,7 +1453,8 @@ words_of = rules.words_of
 # "always" to cover (another provider, another program installed, another version, another disk)
 NO_ALWAYS = (("files", "archive", "extract"), ("files", "archive", "create"), ("files", "index", "rebuild"),
              ("files", "index", "forget"), ("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
-             ("print",), ("backup", "forget"), ("backup", "restore"), ("passwords",))   # (printing spends paper and ink: each job is asked)
+             ("print",), ("backup", "forget"), ("backup", "restore"), ("passwords",),   # (printing spends paper and ink: each job is asked)
+             ("screen", "record"))   # (a recording of the screen: what is on it changes, e.g. a call's video; asked each time)
 # The vault's commands the assistant may run (docs/PASSWORDS-PLAN.md): list, generate (straight into the vault),
 # start a fill (the person confirms with a key in the vault's window), lock, status, and delete (asked). Every other
 # one (show, copy, add, import, export, unlock, change-master) shows, takes or moves a password: the person's own,
@@ -1541,7 +1544,8 @@ def records_voice(args):
 CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call", "private",
                     "verify", "unverify", "say-code",   # (verify asks its own question: CONFIRM_REQUIRED)
                     "group", "group status", "group leave", "group admit", "group deny", "group remove", "group lock",
-                    "group unlock", "group join")   # (join asks its own: the link comes from the clipboard)
+                    "group unlock", "group join",   # (join asks its own: the link comes from the clipboard)
+                    "camera", "share", "video")   # (VIDEO-CALLS-PLAN 7.3: ON is refused here, USER_ONLY; off/stop free)
 
 
 def call_action(args):

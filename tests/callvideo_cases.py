@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""OSYR — video in private calls, the OSYR side's rules (docs/VIDEO-CALLS-PLAN.md 7, 8.3; videocli.py).
+
+Usage: tests/callvideo_cases.py     prints the cases that fail; exit code 1 if any.
+
+No server, no helper: a Session with a stand-in media peer. Checks: from the assistant (no terminal) camera on and
+share are USER_ONLY with how the person does it, off and stop pass without a question; the session turns ON only with
+the token of the person's yes and only when video is possible; OFF is free; status and the state file carry counts
+only (no title, no picture); the look/screenshot refusal while a call shows video (onscreen reason "video"); the shell
+guard refuses the call's media programs; the call window shows the notices and the c/s keys in 7 languages; traces
+carry codes only; media.py's view pipe passes the helper's VP8 records on whole, stops at bad framing, and asks for a
+key frame (once, rate-limited) when a viewer starts or says need_key.
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tmpclean  # noqa: E402,F401
+
+HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-callvideo-"))
+RUN = os.path.join(HOME, "run")
+os.makedirs(RUN, mode=0o700)
+os.environ.update(HOME=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"), XDG_DATA_HOME=os.path.join(HOME, ".local/share"),
+                  XDG_STATE_HOME=os.path.join(HOME, ".local/state"), XDG_RUNTIME_DIR=RUN, LANG="en_US.UTF-8")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
+from osyr.call import private as pv, privatecli as pc, videocli as vc, store  # noqa: E402
+from osyr.passwords import onscreen  # noqa: E402
+from osyr import shellguard  # noqa: E402
+
+FAILED, TOTAL = [], 0
+
+
+def check(name, ok, detail=""):
+    global TOTAL
+    TOTAL += 1
+    if not ok:
+        FAILED.append(name)
+        print("FAIL", name, detail)
+
+
+class Args:
+    def __init__(self, words):
+        self.words, self.json, self.confirm = words, True, None
+
+
+class FakePeer:      # the media side: records what the session asked
+    def __init__(self, ok=True):
+        self.video_ok, self.calls, self.ok = ok, [], True
+
+    def video(self, op, on, target=None):
+        self.calls.append((op, on, target))
+        return {"ok": self.ok} if self.ok else {"ok": False, "code": "CAMERA_NO_INDICATOR"}
+
+
+def session(possible=True):
+    s = pv.Session("a", os.urandom(32), cap="0" * 32, helper=None, run=store.run_dir(), notice=lambda *a: None)
+    s.peer = FakePeer(possible)
+    s.state = "active"
+    return s
+
+
+def main():
+    # 1. the commands from the assistant (no terminal; --json as the osyr tool runs them)
+    for words in (["camera", "on"], ["share"], ["share", "screen"], ["share", "window"]):
+        r = (vc.camera_cmd if words[0] == "camera" else vc.share_cmd)(Args(words))
+        check(f"assistant: osyr call {' '.join(words)} is USER_ONLY", not r.ok and r.code == "USER_ONLY", r.code)
+        check(f"assistant: {' '.join(words)} says how the person does it", "call window" in (r.hint or "") and "cannot" in (r.hint or ""))
+    r = vc.camera_cmd(Args(["camera", "off"]))
+    check("camera off without a call: CALL_NO_CALL (no question)", not r.ok and r.code == "CALL_NO_CALL")
+    r = vc.share_cmd(Args(["share", "stop"]))
+    check("share stop without a call: CALL_NO_CALL", not r.ok and r.code == "CALL_NO_CALL")
+    check("usage", vc.camera_cmd(Args(["camera", "maybe"])).code == "USAGE")
+
+    # 2. the session: ON needs the person's token; OFF is free; counts only
+    s = session()
+    pid = os.getpid()
+    r = s.handle("camera", on=True)
+    check("session: camera on without a token refused", not r["ok"] and r["code"] == "CALL_VIDEO_NO_YES" and not s.peer.calls)
+    r = s.handle("camera", on=True, token="0" * 16)
+    check("session: a wrong token refused", not r["ok"] and r["code"] == "CALL_VIDEO_NO_YES")
+    r = s.handle("camera", on=True, token=pv.video_token("share", pid))
+    check("session: the share's token does not turn the camera on", not r["ok"])
+    r = s.handle("camera", on=True, token=pv.video_token("camera", pid))
+    check("session: the person's token turns it on", r["ok"] and s.video["cam"] and s.peer.calls[-1] == ("camera", True, None))
+    st = store.read_private()
+    check("state file: the camera counts", st["call"]["video"]["cam"] is True and st["call"]["video"]["possible"] is True)
+    tok = pv.video_token("camera", pid)
+    s.handle("camera", on=False)
+    r1, r2 = s.handle("camera", on=True, token=tok), s.handle("camera", on=True, token=tok)
+    check("session: a token works once", r1["ok"] and not r2["ok"] and r2["code"] == "CALL_VIDEO_NO_YES", (r1, r2))
+    r = s.handle("camera", on=False)
+    check("session: off is free", r["ok"] and not s.video["cam"])
+    r = s.handle("share", on=True, target="window:12", token=pv.video_token("share", pid))
+    check("session: a window share", r["ok"] and s.video["share"] and s.peer.calls[-1] == ("share", True, "window:12"))
+    r = s.handle("share", on=True, target="anything", token=pv.video_token("share", pid))
+    check("session: a share target that is not a window or the screen: cancelled", not r["ok"] and r["code"] == "SHARE_CANCELLED")
+    r = s.handle("share", on=False)
+    check("session: stop is free", r["ok"] and not s.video["share"])
+    s.on_video("peer", {"cam": True, "share": False})
+    r = s.handle("video")
+    check("session: video status in counts", r["data"]["video"] == {"cam": False, "share": False, "peer_cam": True,
+                                                                     "peer_share": False, "tiles": 0, "possible": True}, r)
+    status = s.handle("status")["data"]["call"]
+    check("status carries the counts, no title or picture", status["video"]["peer_cam"] is True and
+          not any(k in json.dumps(status) for k in ("title", "app_id", "width", "png")))
+    s2 = session(possible=False)
+    r = s2.handle("camera", on=True, token=pv.video_token("camera", pid))
+    check("session: no video possible -> VIDEO_UNAVAILABLE", not r["ok"] and r["code"] == "VIDEO_UNAVAILABLE")
+    s3 = session()
+    s3.peer.ok = False
+    r = s3.handle("camera", on=True, token=pv.video_token("camera", pid))
+    check("session: no indicator -> CAMERA_NO_INDICATOR, camera stays off", not r["ok"] and r["code"] == "CAMERA_NO_INDICATOR" and not s3.video["cam"])
+    s3.peer.ok = True
+    s3.handle("camera", on=True, token=pv.video_token("camera", pid))
+    s3.on_video("off", {"track": "camera", "why": "VIDEO_NOT_PRIVATE"})
+    check("session: the helper turning a track off is seen", not s3.video["cam"])
+    check("session: ... and stopped everywhere (the capture, the other side told)", s3.peer.calls[-1] == ("camera", False, None), s3.peer.calls)
+
+    # 3. look / screenshot refuse while video shows (state file of a live call)
+    s.on_video("peer", {"cam": True, "share": False})
+    check("onscreen: a call showing video -> reason video", onscreen.call_video() and onscreen.reason() == "video")
+    s.on_video("peer", {"cam": False, "share": False})
+    check("onscreen: voice only -> no video reason", not onscreen.call_video())
+    s.handle("camera", on=True, token=pv.video_token("camera", pid))
+    check("onscreen: own camera on -> refuse too", onscreen.call_video())
+    s.state = "ended"
+    s.write_state()
+    check("onscreen: an ended call does not block", not onscreen.call_video())
+    from osyr import ui
+    s.state = "active"
+    s.write_state()
+    r = ui.screenshot(None)
+    check("osyr ui screenshot refuses while video shows", not r.ok and r.code == "UI_CALL_VIDEO", r.code)
+    from osyr import look
+
+    class LA:
+        question, file = "what is on the screen", None
+    r = look.look(LA())
+    check("look refuses while video shows", not r.ok and r.code == "LOOK_CALL_VIDEO", r.code)
+
+    # 4. the shell guard
+    for cmd in ("osyr-call-capture --camera /dev/video0", "osyr-call-view", "osyr-call-rtc"):
+        c = shellguard.classify(cmd, HOME, HOME)
+        check(f"shell guard refuses {cmd.split()[0]}", c["class"] == shellguard.BLOCK and c.get("code") == "USER_ONLY", c)
+
+    # 5. the call window: notices and keys, 7 languages
+    for lang in ("es", "en", "fr", "ca", "de", "it", "pt"):
+        text = pc.render({"call": {"state": "active", "video": {"cam": True, "share": True, "peer_cam": True, "peer_share": True, "possible": True}}}, lang)
+        check(f"window {lang}: four notices and the c/s keys", text.count("\n") > 8 and "c +" in text and "w +" in text, text)
+    text = pc.render({"call": {"state": "active", "video": {"possible": False}}}, "en")
+    check("window: no c/s keys when video is not possible", "c +" not in text)
+
+    # 6. media.py: the helper's VP8 records to the viewer; key frames asked for when it starts and when it asks
+    from osyr.call import media
+    import struct
+    import time
+    got, script = os.path.join(HOME, "viewer.bin"), os.path.join(HOME, "viewer.py")
+    with open(script, "w") as f:
+        f.write("import sys, json\nout = open(sys.argv[1], 'ab', buffering=0)\n"
+                "for i in range(3):\n    print(json.dumps({'ev': 'need_key', 'track': 2}), flush=True)\n"
+                "print('not json', flush=True)\nprint(json.dumps({'ev': 'need_key', 'track': 7}), flush=True)\n"
+                "import os\nwhile True:\n    b = os.read(0, 4096)\n    if not b:\n        break\n    out.write(b)\n")
+    m = media.VideoMedia(viewer=[sys.executable, script, got])
+    asks = []
+    m.ask_key = asks.append
+    recs = [b"\x01" + struct.pack("<I", 4) + b"\x00abc", b"\x02" + struct.pack("<I", 3) + b"\x01xy",
+            b"\x02" + struct.pack("<I", 0)]
+    os.write(m.view_w, recs[0])
+    time.sleep(0.8)
+    os.write(m.view_w, recs[1] + recs[2])
+    time.sleep(0.5)
+    check("media: a new viewer gets a key frame asked for the track that is receiving", asks[:1] == ["camera"], asks)
+    check("media: the viewer's need_key asks once (rate-limited), bad lines ignored", asks.count("screen") == 1 and len(asks) == 2, asks)
+    os.write(m.view_w, b"\x03" + struct.pack("<I", 1) + b"z" + recs[0])
+    time.sleep(0.5)
+    check("media: bad framing (track 3) ends the view loop and closes the viewer", not m.viewer_open())
+    with open(got, "rb") as f:
+        data = f.read()
+    check("media: whole records passed on as written, the stop record too, nothing after bad framing",
+          data == b"".join(recs), data)
+    asks.clear()
+    m2 = media.VideoMedia(viewer=[sys.executable, script, got])
+    m2.ask_key = asks.append
+    os.write(m2.view_w, b"\x01" + struct.pack("<I", (4 << 20) + 1))
+    time.sleep(0.3)
+    check("media: a length above 4 MiB is bad framing (no viewer started)", m2.viewer is None and not asks, asks)
+    m.close()
+    m2.close()
+
+    # 7. traces: codes only
+    log = os.path.join(HOME, ".local/state/osyr/tools.log")
+    lines = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
+    vid = [x for x in lines if x.get("tool") in ("call video", "call private")]
+    check("traces written", any(x.get("code") == "USER_ONLY" for x in vid) and any(x.get("code") == "CAMERA_ON" for x in vid), len(vid))
+    check("traces carry no title or target", not any("window:12" in json.dumps(x) for x in vid))
+
+
+if __name__ == "__main__":
+    with contextlib.redirect_stderr(io.StringIO()):
+        main()
+    print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
+    sys.exit(1 if FAILED else 0)

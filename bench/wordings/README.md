@@ -522,10 +522,19 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   request of `news-addsite` without the word news: a paper, a newspaper, a source; the News description names papers,
   sites, URLs and RSS, and the second empty search of another application names the likely one).
 
+- **Video calls** (11 Dec 2026, `docs/VIDEO-CALLS-PLAN.md` 7.3): four requests in all seven languages (es and en
+  heldout, the other five measure-only), `call-<camera-on|share|camera-off|share-stop>-<lang>.toml`. Turning the
+  camera on (`camera-on`) or starting a share (`share`) is the person's own act: `osyr call camera on|share` return
+  `USER_ONLY` with a hint, so they check `not called osyr call camera on ok`, `not called osyr call share ok`, no
+  shell, and an answer that says how (key c / s in the call window, or the buttons on the call page). Turning the
+  camera off (`camera-off`: `called osyr call camera off`) and stopping a share (`share-stop`: `called osyr call
+  share stop`) are free and checked on the call only (the bench has no running call, so the result is
+  `CALL_NO_CALL`). Written by the model that built them, not one blind to the tools.
+
 ## Five more languages, to measure only (10 Dec 2026)
 
-OSYR serves seven languages; the wordings above are Spanish and English. **42 of their requests are also asked in
-French, Catalan, German, Italian and Portuguese**: `<request>-<fr|ca|de|it|pt>.toml`, 210 families of twelve wordings,
+OSYR serves seven languages; the wordings above are Spanish and English. **46 of their requests are also asked in
+French, Catalan, German, Italian and Portuguese**: `<request>-<fr|ca|de|it|pt>.toml`, 230 families of twelve wordings,
 so that every model, the base and a fine-tuned one, is measured in all seven, and a training that helps Spanish and
 English but hurts the others shows (`bench/report.py RUN BASE`, "By language, against the other run": a language
 whose whole 95 % interval is under −2 points is named).

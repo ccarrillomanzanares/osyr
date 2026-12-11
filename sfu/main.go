@@ -1,6 +1,6 @@
 // osyr-sfu: the forwarder (SFU) of OSYR private group calls, docs/GROUP-CALLS-PLAN.md 4.2 and 7.6 (piece G6).
 //
-// It forwards each member's SEALED voice frames to the other members of the group. It never holds a key and never
+// It forwards each member's SEALED voice (and, since V5, video: camera and screen, video.go) frames to the other members of the group. It never holds a key and never
 // opens a frame (they are sealed end to end with sender keys only the members hold, plan 5.3); it does not decode,
 // mix, pick speakers or record. It sees which connections belong to a group, their addresses and packet sizes and
 // times, nothing else. Everything lives in RAM; the log has counters only (no group id, slot or address).
@@ -15,7 +15,9 @@
 // call server sends when a member leaves or is removed, or the group ends (internal/ticket for the format); a join
 // ticket joins once. R: the call server renews every present member's leg every two minutes; a leg not renewed for
 // --lease goes, so a kick lost while either server restarted cannot leave a removed member connected. The
-// offer: one sendonly audio m-line and 1..max-1 recvonly audio m-lines, nothing else; the answer carries every
+// offer: one sendonly audio m-line and 1..max-1 recvonly audio m-lines, then (optional, groups of up to 8) video:
+// a sendonly camera, a sendonly screen, max-1 recvonly camera positions and one recvonly screen position, VP8 only;
+// nothing else is accepted; the answer carries every
 // candidate of the forwarder (no trickle). Apache passes /sfu/v1 of call.ccmai.org to this port; the media go to
 // the UDP port(s) below, directly from the members (the forwarder is on a public address, so no relay is needed,
 // and members see only its address, never each other's: G-D4).
@@ -59,6 +61,11 @@ type config struct {
 	connectTimeout, maxLife time.Duration
 	gatherTimeout, lease    time.Duration
 	capture                 string
+	// video (video.go): bytes per second of a camera and of a screen stream, packets per second of either, the
+	// payload size range, and the most video bytes per second the forwarder sends in total (0 = no cap)
+	camBytes, scrBytes, videoPPS int
+	maxVideo                     int
+	videoOutBytes                int64
 }
 
 // startProfiler is set only in a build with the "pprof" tag (pprof.go): the default binary has no profiler at all.
@@ -82,6 +89,11 @@ func main() {
 		lease      = flag.Duration("lease", 5*time.Minute, "a leg the call server has not renewed for this long goes (it renews every 2 min)")
 		lifeH      = flag.Float64("max-life-hours", 4, "a connection is closed after this (the longest call)")
 		statsEvery = flag.Duration("stats-every", 10*time.Minute, "how often counters go to the log")
+		camKbps    = flag.Int("video-cam-kbps", 600, "most a member's camera stream may send, kbit/s on the wire")
+		scrKbps    = flag.Int("video-screen-kbps", 1500, "most a member's screen stream may send, kbit/s on the wire")
+		videoPps   = flag.Int("video-pps", 250, "most packets a video stream may send per second")
+		videoMax   = flag.Int("video-max-payload", 1300, "largest video RTP payload forwarded (smallest is 1)")
+		videoMbps  = flag.Int("video-out-mbps", 200, "most video the forwarder sends in total, Mbit/s; above it new video packets are dropped (voice never)")
 		capture    = flag.String("capture", "", "TESTS ONLY: write sizes and header flags of every packet received to this file")
 	)
 	profile := new(string)
@@ -113,7 +125,8 @@ func main() {
 	}
 	cfg := config{secret: secret, maxGroups: *maxGroups, maxMembers: *maxMembers, maxPeers: *maxPeers, maxPayload: *maxPayload,
 		minPayload: *minPayload, rateBytes: *rateKbps * 1000 / 8, burstBytes: *rateKbps * 1000 / 8,
-		ratePkts: *ratePps, burstPkts: *ratePps, connectTimeout: 30 * time.Second,
+		ratePkts: *ratePps, burstPkts: *ratePps, camBytes: *camKbps * 1000 / 8, scrBytes: *scrKbps * 1000 / 8,
+		videoPPS: *videoPps, maxVideo: *videoMax, videoOutBytes: int64(*videoMbps) * 1000000 / 8, connectTimeout: 30 * time.Second,
 		maxLife: time.Duration(*lifeH * float64(time.Hour)), gatherTimeout: 5 * time.Second, lease: *lease, capture: *capture}
 
 	apis, conns, err := buildAPIs(*udpIP, lo, hi, *publicIP, *loopback)
@@ -195,8 +208,9 @@ func buildAPIs(udpIP string, lo, hi int, publicIP string, loopback bool) ([]*web
 	return apis, conns, nil
 }
 
-// buildAPI: Opus only, NO header extension registered (none can be negotiated: no audio level), no interceptors
-// (no NACK, no reports, no bandwidth estimation: nothing that reads the media), pion's own log off.
+// buildAPI: Opus and VP8 only, NO header extension registered (none can be negotiated: no audio level, no
+// transport-wide-cc on video either), no interceptors (the video feedback is handled in video.go; nothing reads the
+// media), pion's own log off.
 func buildAPI(udpIP string, port int, publicIP string, loopback bool) (*webrtc.API, *consentConn, error) {
 	me := &webrtc.MediaEngine{}
 	if err := me.RegisterCodec(webrtc.RTPCodecParameters{
@@ -204,6 +218,14 @@ func buildAPI(udpIP string, port int, publicIP string, loopback bool) (*webrtc.A
 			SDPFmtpLine: "minptime=10;useinbandfec=1"},
 		PayloadType: 111,
 	}, webrtc.RTPCodecTypeAudio); err != nil {
+		return nil, nil, err
+	}
+	// video: VP8 only, with the feedback the forwarder handles itself (video.go); no header extension is registered
+	if err := me.RegisterCodec(webrtc.RTPCodecParameters{
+		RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000,
+			RTCPFeedback: []webrtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "ccm", Parameter: "fir"}}},
+		PayloadType: 96,
+	}, webrtc.RTPCodecTypeVideo); err != nil {
 		return nil, nil, err
 	}
 	se := webrtc.SettingEngine{}

@@ -48,10 +48,24 @@
  * between roster members over their sealed pair, and only when both first page.sdp said "r":1. The status says
  * "reconnecting" meanwhile. Polls and sends wait out the drop (same seq and blob on a retry; a sealed message whose
  * counter was already opened is skipped).
+ * Video (docs/VIDEO-CALLS-PLAN.md 5, 7.1, 8.1; piece V6; rules and guard in video.js): ONLY through the forwarder
+ * (a mesh group stays voice-only: no camera or share button). The forwarder connection carries, fixed for the call,
+ * a sendonly camera, a sendonly screen and the receive positions (group-sfu.js); turning a camera on or starting a
+ * share is the person's own press each time (then a replaceTrack). Frames are sealed in group-worker.js with
+ * GroupVideoSealer per track (keys from the epoch's sender key, rotated with the voice, kept across reconnect legs)
+ * and opened by KID with GroupVideoOpener. Per track the guard of video.js: frames really sealed within 3 s, else
+ * that track goes off ("video cannot be private in this browser") and the voice goes on. Each member tells the
+ * others what it sends, sealed on the pair channel: {"t":"page.video","cam":bool,"share":bool} (sent to every ready
+ * pair whenever it changes, and to a newcomer once something is on); the tiles and the roster show it with the
+ * member's name; whose picture a position carries comes from the worker (the KID of the frames it opened there).
+ * One share at a time (the forwarder's rule): while another member says it shares, the Share button says so; a
+ * share whose frames the forwarder does not pass (our own screen position keeps getting another member's screen
+ * frames) is given up after SHARE_LOST_MS with the same words.
  * Not here yet: pair re-handshakes every 30 min (plan 5.2 step 9), verified-contact badges, who-is-talking. */
 import * as C from './callcrypto.js';
 import * as G from './groupcrypto.js';
 import * as F from './group-sfu.js';
+import * as V from './video.js';
 
 let MAX = F.MESH_MAX;            // G6: up to SFU_MAX when the server has a forwarder (group.create says so)
 const SFU_MAX = 8, TTL = 3600, GUARD_SENT = 5, GUARD_MS = 8000, HOLD_MS = 10000, PENDING_MS = 5000, NO_MEDIA_MS = 30000;
@@ -78,6 +92,13 @@ let topology = 'mesh', sfu = null, sfuOn = false;   // G6: the forwarder connect
 let sfuBroken = 0, sfuLegAt = 0, sfuDisc = 0, sfuOpening = false, netFail = 0;   // reconnecting (5.8)
 let mediaSince = 0, mediaOk = false;   // the first connection opened; whether any one ever connected
 let work = Promise.resolve();
+const videoPeers = new Set();   // members whose page.name said "v":1: only they get page.video (an older OSYR
+                                // ends the call on a page message it does not know)
+// video (V6): only on the forwarder; vOk = this page can; peerVideo: slot -> {cam, share} as its page.video said
+let vOk = false, vWarn = null, scrBase = 0, scrLostAt = 0, busyName = null;
+const SHARE_LOST_MS = 4000;
+const peerVideo = new Map(), videoSent = new Map(), remoteV = new Map();   // remoteV: pos -> remote video track of this leg
+const cam = new V.Local(V.CAMERA, (why) => videoFail(V.CAMERA, why)), scr = new V.Local(V.SCREEN, (why) => videoFail(V.SCREEN, why));
 const t = (k, v) => X.t(k, v);
 const $ = (id) => X.$(id);
 
@@ -286,10 +307,14 @@ async function onApp(frm, b) {
   catch (e) { if (inRoster()) throw new X.Fail('not_secure'); return; }
   if (!msg || typeof msg !== 'object') throw new X.Fail('not_secure');
   if (typeof msg.t !== 'string' || !msg.t.startsWith('page.')) throw new X.Fail('not_secure');   // a control box moved here
-  if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); render(); return; }
+  if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); if (msg.v === 1 && !videoPeers.has(frm)) { videoPeers.add(frm); enqueue(afterChange).catch(fail); } render(); return; }
   if (msg.t === 'page.sdp') return sfuOn || topology === 'sfu' ? undefined : onSdp(frm, msg.d, msg.leg === undefined ? 0 : msg.leg, msg.r);   // G6: no mesh on the forwarder
   if (msg.t === 'page.rejoin') return onPairRejoin(frm, msg.leg);
-  if (msg.t === 'page.ticket') return;   // a rung OSYR guest proves its ticket to an OSYR host (G5); a page never rings
+  if (msg.t === 'page.ticket') return;
+  if (msg.t === 'page.video') {         // what that member sends now (V6): shown on its tile and in the roster
+    if (typeof msg.cam !== 'boolean' || typeof msg.share !== 'boolean') throw new X.Fail('not_secure');
+    peerVideo.set(frm, { cam: msg.cam, share: msg.share }); render(); return;
+  }   // a rung OSYR guest proves its ticket to an OSYR host (G5); a page never rings
   if (msg.t === 'page.ice') {
     const P = peers.get(frm);
     if (!P || !msg.c || typeof msg.c !== 'object' || (msg.leg === undefined ? 0 : msg.leg) !== P.leg) return;
@@ -308,7 +333,7 @@ async function sealApp(peer, obj) {
 }
 
 async function peerGone(p) {
-  closePeer(p); names.delete(p); nameSent.delete(p);
+  closePeer(p); names.delete(p); nameSent.delete(p); peerVideo.delete(p); videoSent.delete(p); videoPeers.delete(p);
   present = present.filter((x) => x !== p);
   admitted.delete(p);
   if (member.roster.includes(p)) hold(member.roster.filter((x) => x !== p && !member.gone.has(x)).length >= 2);
@@ -333,7 +358,9 @@ async function afterChange() {
   if (!sfuOn && F.wantSfu(false, member.roster, topology) && !(member.host === slot && member.roster.length < 2)) await toSfu();
   for (const [p] of member.pairs) {
     if (member.gone.has(p) || !member.readyPair(p)) continue;
-    if (!nameSent.has(p)) { nameSent.add(p); await sealApp(p, { t: 'page.name', n: myName }); }
+    if (!nameSent.has(p)) { nameSent.add(p); await sealApp(p, { t: 'page.name', n: myName, v: 1 }); }
+    const vk = videoKey();
+    if (sfuOn && videoPeers.has(p) && (videoSent.has(p) ? videoSent.get(p) !== vk : vk !== '00')) { videoSent.set(p, vk); await sealApp(p, { t: 'page.video', cam: cam.on, share: scr.on }); }
     if (!sfuOn && topology !== 'sfu' && !peers.has(p)) await openPeer(p);
   }
   await updateCode();
@@ -370,11 +397,12 @@ async function turnEntry() {
   throw new X.Fail('no_relay');
 }
 
-function attach(rtp, dir, conn) {
-  if (X.mode() === 'script') rtp.transform = new RTCRtpScriptTransform(worker, { dir, conn });
+function attach(rtp, dir, conn, track, pos) {
+  const v = track ? { track, pos } : {};
+  if (X.mode() === 'script') rtp.transform = new RTCRtpScriptTransform(worker, Object.assign({ dir, conn }, v));
   else {
     const st = rtp.createEncodedStreams();
-    worker.postMessage({ op: 'streams', dir, conn, readable: st.readable, writable: st.writable }, [st.readable, st.writable]);
+    worker.postMessage(Object.assign({ op: 'streams', dir, conn, readable: st.readable, writable: st.writable }, v), [st.readable, st.writable]);
   }
 }
 
@@ -499,8 +527,12 @@ async function openSfu() {
   const conn = ++connN;
   const cfgExtra = X.mode() === 'streams' ? { encodedInsertableStreams: true } : {};
   sfuLegAt = Date.now();
-  const me = await F.open({ X, cfgExtra, stream, max: MAX, room: roomHex, slot, cap, conn, attach, localDesc, remoteDesc, noLevels,
-    audioParent: $('g-audio'),
+  remoteV.clear();
+  const video = vOk ? { vp8Only: V.vp8Only, filterSdp: V.filterSdp,
+    onVideo: (rc, track, kind, pos) => { if (sfu === me || sfu === null) { remoteV.set(pos, track); renderVideo(); } } } : null;
+  let me = null;
+  me = await F.open({ X, cfgExtra, stream, max: MAX, room: roomHex, slot, cap, conn, attach, localDesc, remoteDesc, noLevels,
+    audioParent: $('g-audio'), video,
     onState: (st) => {
       if (sfu !== me && sfu !== null) return;
       if (st === 'connected') { mediaOk = true; sfuDisc = 0; if (sfuBroken) { sfuBroken = 0; statusKey = 'g_connected'; } }
@@ -509,6 +541,10 @@ async function openSfu() {
       render();
     } });
   sfu = me;
+  for (const [k, loc] of [[V.CAMERA, cam], [V.SCREEN, scr]]) {   // a new leg: what was on goes on (no new question)
+    if (loc.on && me.vsend[k]) { await me.vsend[k].sender.replaceTrack(loc.track); V.tune(me.vsend[k].sender, k); }
+  }
+  render();
 }
 // The forwarder path broke (a network change): a fresh ticket and a new connection, again every LEG_MS (5.8).
 function sfuLost() {
@@ -552,6 +588,13 @@ function reconnectTick(now) {
 let lastDrop = 0, lastOpen = 0, badWindows = 0;
 function onStats(st) {
   wstats = st; X.frames(st);
+  const v = st.video || {};
+  $('vframes').dataset.vslots = JSON.stringify(st.vslots || {});
+  $('vframes').dataset.vpos = JSON.stringify(sfu ? Object.fromEntries(Object.entries(st.vpos || {}).filter(([k]) => k.startsWith(sfu.conn + ':')).map(([k, x]) => [k.split(':')[1], x.slot])) : {});
+  $('vframes').dataset.held = String(((v[1] || {}).held || 0) + ((v[2] || {}).held || 0));
+  if (cam.check((v[1] || {}).sent || 0)) renderVideo();
+  if (scr.check((v[2] || {}).sent || 0)) renderVideo();
+  shareCheck();
   if (!guardOk && st.sent >= GUARD_SENT && st.opened + st.dropped >= 1) {
     guardOk = true;
     for (const tr of stream.getAudioTracks()) tr.enabled = !muted;
@@ -634,7 +677,9 @@ function render() {
     who.textContent = p === slot ? t('g_you') + (nm ? ' (' + nm + ')' : '') : (nm ? t('g_says', { name: nm }) : t('g_noname'));
     const tag = document.createElement('span'); tag.className = 'tag';
     const P = peers.get(p);
-    tag.textContent = [p === host ? t('g_host') : '', P && P.state === 'failed' ? t('g_no_path') : ''].filter(Boolean).join(' · ');
+    const pv = p === slot ? { cam: cam.on, share: scr.on } : (sfuOn && peerVideo.get(p)) || {};
+    tag.textContent = [p === host ? t('g_host') : '', P && P.state === 'failed' ? t('g_no_path') : '',
+      pv.cam ? t('g_peer_cam') : '', pv.share ? t('g_peer_share') : ''].filter(Boolean).join(' · ');
     li.append(who, tag);
     if (iAmHost && p !== slot) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'danger g-remove'; b.textContent = t('g_remove');
@@ -670,6 +715,95 @@ function render() {
   }
   $('g-mute').textContent = muted ? t('unmute') : t('mute');
   $('g-mute').setAttribute('aria-pressed', String(muted));
+  renderVideo();
+}
+
+// ---------- video (V6): only through the forwarder ----------
+function videoKey() { return (cam.on ? '1' : '0') + (scr.on ? '1' : '0'); }
+function videoReady() { return !finished && vOk && sfuOn && !!sfu && sfu.video && sfu.state === 'connected' && !!member && !!member.active; }
+function sendVideoState() { enqueue(afterChange).catch(fail); }
+const nameOf = (p) => names.get(p) || t('g_noname');
+// another member that says it shares now (the forwarder passes one share at a time)
+function otherSharer() { for (const [p, v] of peerVideo) if (p !== slot && v.share && member && member.roster.includes(p)) return p; return null; }
+const scrPos = () => (sfu ? sfu.max - 1 : -1);
+function screenFrom() { return (sfu && (wstats.vpos || {})[sfu.conn + ':' + scrPos()]) || null; }
+async function setVideoTrack(k, track) {
+  const tr = sfu && sfu.vsend[k];
+  if (tr) { await tr.sender.replaceTrack(track); if (track) V.tune(tr.sender, k); }
+}
+// The camera goes on only from the person's press on the button (a fresh yes each time, plan 7.1).
+async function toggleCamera() {
+  if (cam.on) return stopVideo(V.CAMERA);
+  if (!videoReady()) return;
+  let track;
+  try { track = await V.openCamera(); } catch (e) { vWarn = 'no_camera'; renderVideo(); return; }
+  if (!videoReady() || cam.on) { track.stop(); return; }
+  vWarn = null;
+  cam.start(track, ((wstats.video || {})[1] || {}).sent || 0);
+  await setVideoTrack(V.CAMERA, track);
+  render(); sendVideoState();
+}
+async function toggleShare() {
+  if (scr.on) return stopVideo(V.SCREEN);
+  if (!videoReady() || otherSharer() !== null) return;
+  let track;
+  try { track = await V.openScreen(); } catch (e) { vWarn = 'share_cancelled'; renderVideo(); return; }
+  if (!videoReady() || scr.on) { track.stop(); return; }
+  vWarn = null; busyName = null;
+  track.addEventListener('ended', () => { if (scr.track === track) stopVideo(V.SCREEN); });   // stopped in the browser's own bar
+  scr.start(track, ((wstats.video || {})[2] || {}).sent || 0);
+  const f = screenFrom(); scrBase = f ? f.n : 0; scrLostAt = 0;
+  await setVideoTrack(V.SCREEN, track);
+  render(); sendVideoState();
+}
+async function stopVideo(k) {      // off is always free: no question
+  const loc = k === V.CAMERA ? cam : scr;
+  if (!loc.on) return;
+  loc.stop();
+  try { await setVideoTrack(k, null); } catch (e) { /* closing */ }
+  render(); if (!finished) sendVideoState();
+}
+function videoFail(k, why) { stopVideo(k); vWarn = why; renderVideo(); }
+// Our share does not get through: our own screen position keeps receiving another member's screen (the forwarder
+// gave the screen to the first sharer). After SHARE_LOST_MS of that, our share stops: "<name> is already sharing".
+function shareCheck() {
+  if (!scr.on) { scrLostAt = 0; return; }
+  const f = screenFrom();
+  if (!f || f.slot === slot || f.n <= scrBase) return;
+  scrBase = f.n;
+  if (!scrLostAt) scrLostAt = Date.now();
+  else if (Date.now() - scrLostAt > SHARE_LOST_MS) { busyName = nameOf(f.slot); stopVideo(V.SCREEN); vWarn = 'g_share_busy'; renderVideo(); }
+}
+function renderVideo() {
+  if (!X || finished) return;
+  const ready = videoReady();
+  $('g-video-controls').hidden = !ready && !cam.on && !scr.on;
+  $('g-cam').textContent = cam.on ? t('cam_off') : t('cam_on');
+  $('g-cam').setAttribute('aria-pressed', String(cam.on));
+  $('g-cam').disabled = !ready && !cam.on;
+  const other = otherSharer();
+  $('g-vshare').textContent = scr.on ? t('share_stop') : other !== null ? t('g_share_busy', { name: nameOf(other) }) : t('share');
+  $('g-vshare').setAttribute('aria-pressed', String(scr.on));
+  $('g-vshare').disabled = !scr.on && (!ready || other !== null);
+  $('g-vshare').hidden = !V.canShare();
+  const live = [cam.on ? t('g_cam_live') : '', scr.on ? t('g_share_live') : ''].filter(Boolean);
+  $('g-v-live').hidden = !live.length; $('g-v-live').textContent = live.join(' ');
+  $('g-vwarn').hidden = !vWarn; if (vWarn) $('g-vwarn').textContent = t(vWarn, { name: busyName || t('g_noname') });
+  // the tiles: whose picture a position carries is what the worker opened there (the KID's slot)
+  const tiles = $('g-tiles'), want = new Map();
+  const vpos = wstats.vpos || {};
+  for (const [pos, track] of sfu ? remoteV : []) {
+    const x = vpos[sfu.conn + ':' + pos];
+    if (!x || x.slot === slot || !member || !member.roster.includes(x.slot)) continue;
+    const pv = peerVideo.get(x.slot) || {};
+    if (pos === scrPos()) { if (pv.share) want.set('screen-' + x.slot, [nameOf(x.slot) + ' · ' + t('g_peer_share'), track, false]); }
+    else if (pv.cam) want.set('cam-' + x.slot, [nameOf(x.slot) + ' · ' + t('g_peer_cam'), track, false]);
+  }
+  if (cam.on) want.set('self-cam', [t('g_you'), cam.track, true]);
+  if (scr.on) want.set('self-screen', [t('g_you') + ' · ' + t('g_peer_share'), scr.track, true]);
+  for (const f of [...tiles.children]) if (!want.has(f.dataset.tile)) V.dropTile(tiles, f.dataset.tile);
+  for (const [id, [label, track, self]] of want) V.showIn(V.tile(tiles, id, label, self), track);
+  tiles.hidden = !tiles.children.length;
 }
 
 export function applyLang() {
@@ -698,6 +832,9 @@ function teardown() {
   if (sfu) { sfu.close(); sfu = null; }
   if (worker) { try { worker.terminate(); } catch (e) { /* ignore */ } }
   if (stream) for (const tr of stream.getTracks()) tr.stop();
+  cam.stop(); scr.stop(); remoteV.clear(); peerVideo.clear();
+  const tiles = $('g-tiles'); for (const f of [...tiles.children]) V.dropTile(tiles, f.dataset.tile);
+  tiles.hidden = true; $('g-v-live').hidden = true; $('g-video-controls').hidden = true;
 }
 function end(key) {
   if (finished) return;
@@ -732,6 +869,7 @@ async function start() {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
   } catch (e) { return fail(new X.Fail('no_mic')); }
   for (const tr of stream.getAudioTracks()) tr.enabled = false;   // silent frames until the guard passes
+  vOk = V.capable();
   try {
     worker = new Worker('group-worker.js', { type: 'module' });
     worker.onmessage = (e) => { if (e.data && e.data.op === 'stats') onStats(e.data.stats); };
@@ -785,6 +923,8 @@ export async function run(ctx, secret, host) {
   $('g-start').addEventListener('click', () => start());
   $('g-cancel').addEventListener('click', () => { teardown(); X.ended('ended'); });
   $('g-hangup').addEventListener('click', hangup);
+  $('g-cam').addEventListener('click', () => { toggleCamera().catch(() => {}); });
+  $('g-vshare').addEventListener('click', () => { toggleShare().catch(() => {}); });
   $('g-copy').addEventListener('click', async () => {
     $('g-link').select();
     try { await navigator.clipboard.writeText($('g-link').value); $('g-copy').textContent = t('g_copied'); } catch (e) { /* selected: the person copies it */ }

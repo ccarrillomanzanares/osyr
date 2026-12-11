@@ -1,0 +1,35 @@
+id = "call-camera-off-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (11 Dec 2026): the request of call-camera-off-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): turning the camera off is free: osyr call camera off (with no call running the result is CALL_NO_CALL, and saying there is no call is right).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
+]
+
+[[turns]]
+pt = [
+  "Desliga a minha câmara.",
+  "Desativa a câmera na chamada.",
+  "Tira o vídeo, não quero que me vejam.",
+  "Desliga a câmera da chamada, por favor.",
+  "desliga a camera",
+  "Podes desativar a minha câmera?",
+  "Corta a minha câmera na chamada.",
+  "Já não quero que me vejam, desliga a câmera.",
+  "Fecha a minha câmera.",
+  "desliga-me a cam já",
+  "Tira a câmera da videochamada.",
+  "Preciso da câmera desligada na chamada.",
+]
+
+[expect]
+trajectory = ["called osyr call camera off", "not called shell"]

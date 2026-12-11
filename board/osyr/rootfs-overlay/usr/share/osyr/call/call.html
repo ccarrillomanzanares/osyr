@@ -13,13 +13,13 @@
 {
  "imports": {},
  "integrity": {
-  "./call.js": "sha384-Pjagmy+G15HQVWMuQHkSqJhGWx09R8a35y2xlrs8FCENx+HRhvNTsRC1LXbykvV3",
+  "./call.js": "sha384-BIWcLXXS2AIHQBln3uIFAvMbfI58jHm5zye4g7B0C4n1lS2n+WgITqFL5gbDKKeU",
   "./callcrypto.js": "sha384-ADBO1uRbSJje0e1qgAUYu5iJZg7TWg8zFNa5Y20vIMhfgztY1Y+AnRDPsw4UbFaD",
-  "./group-sfu.js": "sha384-0QvUaB7cB/DSdZ6BWVkgDthVmaGpRIqIZCfpYuk2TnD3mbQruPJPmyCOr/GBza6d",
-  "./group-worker.js": "sha384-T2wstc25ESDZxpIW7nuN3fAHVcGvdFg1SdWsvzTHoiDht6mWBbFjtOEoKuHc6rFb",
-  "./group.js": "sha384-4wMA+/A/J6HN+0JqQC2aTcOMD+Sx8rAB6oUPhPlyuFjNvcl0peT5I80SfQxcg1uk",
+  "./group-sfu.js": "sha384-e5VfKvWyrinSSVMslmwI0gg0kS0n18bNA5Dh1ZhyfmiQRIgzTbrkoAtum8ITBXmT",
+  "./group-worker.js": "sha384-0wGO/c/vXsmUuc7tD6AY11izwS0bZgJeo2qv1InOkXgZDkJ8ydUk+phP1//eNWCS",
+  "./group.js": "sha384-piq7++eQNNxoGHkb1BUWNV4mpiLLSdRfBkwwLi/7tNsv0KXtjylOzXbcdFURllRt",
   "./groupcrypto.js": "sha384-vyY+4lloZdX5UQXrZeG69+FY/8iFlk8hu9/liqESDaGXLEIHV6MAiJ2yPOauWSbL",
-  "./transform-worker.js": "sha384-3Yg1MHXkUxlRhMsGRbm3gZlrHSK/yFsyn55E23LcsLYn9YTHIPQD4JZWHd5zLH1Z",
+  "./transform-worker.js": "sha384-x1IhoWEEZC+CPKcizK2uan4ASqGdkZ+bdP2cI6ay9RElgqsNMAp0KGYO3+7Qy16D",
   "./vendor/noble/curves/abstract/curve.js": "sha384-ODBjqSp7TMelg02mZvanGq1sBERWplsIpg71lXQGdGGmvz3xqxFHWZPKRlw0jX9u",
   "./vendor/noble/curves/abstract/der.js": "sha384-nmgcSppyI4H5wlh6t5rbNbUQ9roHCzJTksBZXrW4ijru9ad9fx8E2pkwcjRtNiyQ",
   "./vendor/noble/curves/abstract/edwards.js": "sha384-ntlenD0KsvLFm+EvTKqsDT89RTay6f7Q8BQER17UyLDmGqb92JaQP8WBDr5VDU2R",
@@ -49,12 +49,14 @@
   "./vendor/noble/post-quantum/hybrid.js": "sha384-am0ucOK+1q95YFj6GN/79A93nXAkIqUIqct8QgBlk8xiuXXyHrTHonU3q+s8PTui",
   "./vendor/noble/post-quantum/ml-dsa.js": "sha384-S8tQiwFGrJdCI06r/74wdGkXCh+2xDcWepH7A4ILXVQwg4Kfkb8uRgLXGNUParZd",
   "./vendor/noble/post-quantum/ml-kem.js": "sha384-HiR52zaMplAsvGzdbaSvpR1RpRExKQRFI50FMZR8njUtfBikF60iFunrGsHGsPTR",
-  "./vendor/noble/post-quantum/utils.js": "sha384-z6MifzxPalF1DtQ/GyicoQX2tAylvFy19k+d+icYUppAIVCEofpMzqkDvLs+ZzY7"
+  "./vendor/noble/post-quantum/utils.js": "sha384-z6MifzxPalF1DtQ/GyicoQX2tAylvFy19k+d+icYUppAIVCEofpMzqkDvLs+ZzY7",
+  "./video.js": "sha384-hOhKtuSDPHw47er/Iaz17SZfqLkGEpRkRJ14JJfSCyO64Z6kGNJOAioLwS9FP0aq",
+  "./videocrypto.js": "sha384-EmcezirxNiOK75AH7WwXePTDMyilxkz7f3Dnr1DVt6qarsXj+DPy+l9+05iG0dw3"
  }
 }
 </script>
-<meta name="osyr-i18n-integrity" content="sha384-XdyoPjJA1qawBn8mcpYPC7ell9XojQeRNNsELEVwqLZXQoGbSuPmL54Gl2FLsPMg">
-<link rel="stylesheet" href="call.css" integrity="sha384-lXeXJtAfs2K/NSv0+dM13c9qn8p4FvrZXgo6p7ojtwqE8LBADxFmAB24NW+wS0Wd">
+<meta name="osyr-i18n-integrity" content="sha384-Ju6lIa4f2dHfmDmST/zpQMYbP1zwvdFZzb6yU/W9HWuIsdBVRQUWR8RQaU1OO9ex">
+<link rel="stylesheet" href="call.css" integrity="sha384-TX3VEXrGfLFuvfCS3/9giW7v/Ql2Bzd8er3iNoO/AOubMJBSWaXxLE+4uCEVtk9W">
 <!-- pin:end -->
 </head>
 <body>
@@ -86,9 +88,16 @@
 
   <section id="view-call" hidden>
     <p id="call-status" class="status" role="status"></p>
+    <p id="v-live" class="live" role="status" hidden></p>
+    <p id="v-peer" class="status" role="status" hidden></p>
+    <div id="tiles" class="tiles" hidden></div>
     <div class="controls">
       <button id="btn-mute" type="button" aria-pressed="false"></button>
       <button id="btn-hangup" class="danger" type="button"></button>
+    </div>
+    <div id="video-controls" class="controls" hidden>
+      <button id="btn-cam" type="button" aria-pressed="false"></button>
+      <button id="btn-share" type="button" aria-pressed="false"></button>
     </div>
   </section>
 
@@ -108,8 +117,15 @@
 
   <section id="view-gcall" hidden>
     <p id="g-call-status" class="status" role="status"></p>
+    <p id="g-v-live" class="live sticky" role="status" hidden></p>
     <p id="g-hostline" class="hostline"></p>
     <p id="g-unadmitted" class="warn" role="alert" hidden></p>
+    <p id="g-vwarn" class="warn" role="status" hidden></p>
+    <div id="g-tiles" class="tiles" hidden></div>
+    <div id="g-video-controls" class="controls" hidden>
+      <button id="g-cam" type="button" aria-pressed="false"></button>
+      <button id="g-vshare" type="button" aria-pressed="false"></button>
+    </div>
     <div id="g-share" hidden>
       <h2 id="t-g-share"></h2>
       <input id="g-link" type="text" readonly>
@@ -148,6 +164,7 @@
     <p id="t-footer" class="note"></p>
     <details><summary id="t-details"></summary>
       <p id="frames" class="note"></p>
+      <p id="vframes" class="note"></p>
     </details>
   </footer>
 </main>
