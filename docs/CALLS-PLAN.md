@@ -790,15 +790,17 @@ now (`tests/call_server_cases.py`, `tests/callcrypto_cases.py` + `callcrypto_tes
   keys from the direction's voice key, one counter per track, u32 length + bucket padding, synthetic VP8 prefix),
   then cut into RFC 7741 packets of at most 1100 bytes (`src/vp8rtp.cpp`, written here: libdatachannel 0.23.2 has
   no VP8 packetizer). The receiver reassembles within bounds (4 MiB, 4096 packets, 16 frames pending, timeouts,
-  sequence wrap), opens, and only an opened frame reaches libvpx's decoder (its picture size checked first);
-  pictures go to `--view-fd N` (non-blocking: a slow reader loses pictures). NACKs are answered
+  sequence wrap) and opens; an opened frame goes, still encoded, to `--view-fd N` (`u8 track, u32le length, VP8
+  frame`; non-blocking: a slow reader loses frames up to the next key frame). The helper never decodes video (since
+  0.4.0, 11 Dec 2026): `osyr-call-view` does, in its sandbox (VIDEO-CALLS-PLAN 8.2); `{"op":"keyframe"}` asks the
+  other side for a key frame when the viewer (re)starts. NACKs are answered
   (`RtcpNackResponder`) and sent on a gap; a lost frame → PLI, delta frames dropped until a key frame. Video leaves
   only after the voice guard and only on a track the other side receives. Events `video {track, dir, on}`,
-  `video_error {track, why: source|encoder|decoder}` (the voice goes on); stats `video.camera|screen`. A `restart`
+  `video_error {track, why: source|encoder}` (the voice goes on); stats `video.camera|screen`. A `restart`
   keeps the video sealers and opener (counters go on); the new leg's tracks ask for a key frame. Tests:
   `videocrypt-test`, `vp8-test` (also run under ASan/UBSan), `tests/call_rtc_video_cases.py` (helper ↔ helper
-  colours, view fd, off, reconnect, one side without video, fd sources; also passed with the whole helper under
-  ASan/UBSan). Buildroot: `osyr-call-rtc` now depends on `libvpx` (already in the image for `wf-recorder`, built
+  colours through the real viewer's `--stats`, view fd, key-frame op, garbage VP8 from the other side, off,
+  reconnect, one side without video, fd sources). Buildroot: `osyr-call-rtc` now depends on `libvpx` (already in the image for `wf-recorder`, built
   there `--target=generic-gnu`, plain C: the laptop's encoding cost is still to measure, V0).
 
 ### 7.5 `osyr call private` (P5) as built, on the real helper (10 Dec 2026, branches `calls-cli` and `calls`)

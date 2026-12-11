@@ -298,12 +298,16 @@ in test builds, `test:RRGGBB`; libvpx VP8 encoding as above (camera 640x360 15 f
 checked against `tests/video_vectors.json`); our own RFC 7741 packetizer and bounded reassembler (`src/vp8rtp.cpp`,
 hostile-packet tests under ASan/UBSan); NACK both ways, PLI on loss; reconnect legs keep sealers and counters and
 start with a key frame. Events as built: `video {track, dir: send|recv, on}` (not `video_on`/`video_off`) and
-`video_error {track, why: source|encoder|decoder}`; stats `video.camera|screen` {sent, opened, dropped, keyframes,
-sizes_min, sizes_max (sealed ciphertext sizes: bucket + 16), rx_frames, ctr, decoded, rx_keyframes, rx_size,
-drops, ...}, `rx_yuv` in test builds. **Different from the three-process split above:** as asked for this piece,
-the helper itself decodes (only opened frames, picture size checked first) and writes the pictures to `--view-fd N`
-(`u8 track, u32le width, u32le height, I420`), so libvpx's decoder runs in the process that holds the keys; moving the
-decode into `osyr-call-view` (the fd would then carry opened VP8 frames) is still open. **Not built here:**
+`video_error {track, why: source|encoder}`; stats `video.camera|screen` {sent, opened, dropped, keyframes,
+sizes_min, sizes_max (sealed ciphertext sizes: bucket + 16), rx_frames, ctr, rx_keyframes, key_asks, to_view,
+view_lost, drops, ...}. **Decoding (since 11 Dec 2026, helper 0.4.0), as the split above says:** the helper never
+decodes the other side's video. It opens each frame (authenticated), reads only its key-frame bit, and writes it
+still encoded to `--view-fd N` as `u8 track, u32le length (at most 4 MiB), VP8 frame`, length 0 = that track stopped
+(3 s without a frame); each track starts at a key frame, and a slow reader loses frames up to the next one (a short
+queue per track; the network never waits). `{"op":"keyframe","track":..}` asks the other side for a key frame now
+(PLI): OSYR's Python sends it when the viewer (re)starts or asks. libvpx's decoder is not in the helper at all (only
+the encoder is linked). The helper hardens itself first thing: `no_new_privs`, no core dump, at most 512
+descriptors, a bounded address space. **Not built here:**
 `osyr-call-capture` (V4L2 camera, sway screen capture), `osyr-call-view` (the window), group video (`sender_key`
 track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3), the page or the forwarder.
 
@@ -313,11 +317,10 @@ track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3)
 `wayland-protocols`, and `jpeg` when selected; not yet in the defconfig). Host build: `scripts/call-view-hostbuild.sh`
 (Buildroot's cross toolchain and sysroot, read-only, into `build/view/`); tests: `tests/call_capture_cases.py`.
 
-- **Formats** (what `osyr-call-rtc` reads and writes): capture → helper `u32le w, u32le h, I420`; helper → viewer
-  `u8 track (1 camera, 2 screen), u32le w, u32le h, I420`, `0 x 0` = that track stopped. Sizes even, at most
-  1920x1080. **Change from the rec. above**: the helper decodes the other side's VP8 and the viewer gets raw I420, so
-  libvpx's decoder (the hostile input) runs in `osyr-call-rtc`, which holds the keys; only frames that opened (a call
-  member's) reach it. Moving the decode into the viewer (which has nothing to steal) is still the better design.
+- **Formats** (what `osyr-call-rtc` reads and writes): capture → helper `u32le w, u32le h, I420` (sizes even, at
+  most 1920x1080); helper → viewer `u8 track (1 camera, 2 screen), u32le length, an opened VP8 frame` (at most 4 MiB;
+  length 0 = that track stopped). As the rec. above: the viewer, which has nothing to steal, decodes the other
+  side's VP8; the key-holding helper never parses it (11 Dec 2026; before, the helper decoded and passed I420).
 - **`osyr-call-capture`**: `--camera /dev/videoN` (V4L2 mmap, YUYV preferred, MJPEG through libjpeg-turbo when
   built with it; 640x360 if offered, else the smallest size that covers it, cropped to 16:9 and scaled; paced to 15
   fps). Never an infrared camera: a name with "IR"/"infrared" (sysfs, before opening; and the driver's card name)
@@ -334,14 +337,24 @@ track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3)
   one is mapped (`{"ev":"private_window","on":true|false}`), and after it closes stays black until a fresh capture.
   No toplevel list = no screen share (it could not see private windows). `--test-pattern RRGGBB` for tests.
   Exit codes: 0 stopped, 2 usage, 3 private window, 4 gate, 5 no usable source, 6 compositor, 7 sandbox.
-- **`osyr-call-view --title T [--layout side|big]`**: xdg-shell window, app id `osyr-call-video`, wl_shm ARGB8888,
-  two buffers; camera and screen side by side or the screen big with the camera small (a click switches), each
-  letterboxed. A frame arriving while both buffers are busy is not drawn (the next one is): it never waits for the
-  compositor. A bad track, a size above 1920x1080, an odd size or a short read: exit 2. Stdin EOF: exit 0.
+- **`osyr-call-view --title T [--layout side|big]`**: decodes the VP8 frames with libvpx (the image's, VP8 only, one
+  thread, one decoder per track): a key frame's start code and picture size are checked before libvpx sees it, and
+  every decoded picture after (I420, even, width at most 1920 and height at most 1080, each against its own limit).
+  A frame libvpx refuses, a corrupt or out-of-bounds picture: dropped, that track waits for its next key frame and
+  says `{"ev":"need_key","track":N}` on stdout (at most once a second; `media.py` asks the helper, rate-limited);
+  garbage never ends it. A framing violation does: a bad track, a length above 4 MiB or a short read, exit 2. Stdin
+  EOF: exit 0. xdg-shell window, app id `osyr-call-video`, wl_shm ARGB8888, two buffers; camera and screen side by
+  side or the screen big with the camera small (a click switches), each letterboxed. A picture arriving while both
+  buffers are busy is not drawn (the next one is): it never waits for the compositor. `--stats [N]` (tests): no
+  window, a JSON line per track every N pictures `{track, frames, w, h, yuv, dropped, in}`.
 - **Sandbox, both**: `no_new_privs` and a seccomp filter (raw BPF, x86_64) before anything is read: `socket()` only
   for `AF_UNIX`, every other family `EACCES`; `io_uring_setup` refused; x32 refused, 32-bit calls kill. An empty
   network namespace too when the kernel allows it (usually not for an ordinary process: the filter is what holds).
-  No keys reach either.
+  No keys reach either. **The viewer, which parses hostile video, also** (`confine.c`): RLIMIT_CORE 0, at most 32
+  descriptors, 512 MiB of address space, RLIMIT_NPROC 0 (no new process or thread); and once its Wayland socket is
+  connected, a Landlock domain with no file system access at all (not `$HOME`, `/etc` or `/dev`; no TCP; no abstract
+  Unix socket or signal outside it). A kernel without Landlock: `{"ev":"sandbox","landlock":0}` on stderr and it goes
+  on under the rest (the image's kernel has it). `--selftest-confine` checks all of it.
 - **Tested** (`tests/call_capture_cases.py`, all passing on 11 Dec 2026): units and a fuzz of the viewer's reader under
   ASan/UBSan (300 000 random streams); the filters by self-test and `/proc` (`Seccomp: 2`); the gate (the device path
   not among the process's fds before go; wrong, late, missing go); 640x360 at 15 fps; and under a **headless sway
@@ -412,8 +425,10 @@ calendar days. Real waits: the owner's decisions, a phone and the test laptop.
 
 - **Traffic analysis** of video (section 2): narrowed, not removed. Stated plainly in the help.
 - **Hostile video decoders**: VP8/VP9 decoders have had serious bugs (libvpx CVE-2023-5217 was exploited in the
-  wild). Mitigation: the decode runs in `osyr-call-view` with nothing to steal, frames are opened (authenticated)
-  before decoding so only a call member can feed it, libvpx kept current, ASan/fuzz runs in V7.
+  wild). Mitigation: the decode runs in `osyr-call-view` with nothing to steal (as built since 11 Dec 2026: seccomp,
+  Landlock with no file access, no new process, bounded memory; the key-holding helper links no decoder), frames are
+  opened (authenticated) before decoding so only a call member can feed it, libvpx kept current, hostile-frame runs
+  in `tests/call_view_fuzz_cases.py`.
 - **Screen share leaks** (a notification, a password, another window): window share by default, do-not-disturb,
   black frames on secret windows, Cancel focused in the picker.
 - **A spoofed yes** (auto-repeat, virtual keyboard, a covering window): the question rules of 7.2, carried over from

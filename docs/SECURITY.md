@@ -926,12 +926,16 @@ screen are read by `osyr-call-capture`, its own process: it can open the camera 
 and closes the device the moment the call process closes its stdin or stops it. It can capture the screen or one
 window through sway's own protocols (no portal, nothing in PipeWire), but never a window of the password vault,
 an `osyr-secret` window or the call's own video window: a share of one is refused, and a whole-screen share sends
-black while one is open. The other side's video is shown by `osyr-call-view`, which only draws the frames it is
-given. Neither holds a key or can reach the network: both run under a seccomp filter that refuses every socket but
-a Unix one (the Wayland socket), and io_uring. Limits: until boxes and these helpers run under Wayland security
-contexts, any program of the person's can use the same capture protocols (as `grim` does), and the decoding of the
-other side's VP8 happens in the helper that holds the call keys (frames are authenticated first, so only a call
-member can feed it).
+black while one is open. The other side's video is decoded and shown by `osyr-call-view`: the media helper that holds the call keys
+only opens (authenticates) each frame and passes it on still encoded, and links no video decoder, so libvpx's decoder,
+the code that parses hostile input, runs where there is nothing to steal, and only a call member's frames reach it.
+Neither program holds a key or can reach the network: both run under `no_new_privs` and a seccomp filter that
+refuses every socket but a Unix one (the Wayland socket), and io_uring. The viewer also cannot open any file once its
+Wayland socket is connected (Landlock, no rule at all: not the home folder, `/etc` or `/dev`), start a process, dump
+core, or grow past 512 MiB; a kernel without Landlock is logged and the rest still holds. A frame it cannot decode is
+dropped; bad framing ends it. The helper sets `no_new_privs`, no core dump and bounded descriptors and memory for
+itself before the keys reach it. Limit: until boxes and these helpers run under Wayland security contexts, any
+program of the person's can use the same capture protocols (as `grim` does).
 
 ### 11c. The index of the documents (10 Dec 2026, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md))
 
