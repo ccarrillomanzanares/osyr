@@ -68,6 +68,7 @@ import struct
 from dataclasses import dataclass
 
 from . import crypto, xwing
+from .. import filekey
 from .crypto import BadData
 
 MAGIC = b"OSY1"
@@ -505,6 +506,7 @@ def save_state(keys, device, directory=None):
         d.update(keys.export())
     data = json.dumps(d, indent=1).encode()
     path = os.path.join(directory, KEYS_FILE)
+    data = filekey.seal(data, path)   # (sealed only with a file key: the phone app; osyr/filekey.py)
     tmp = os.path.join(directory, f".{KEYS_FILE}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
@@ -578,6 +580,7 @@ def _read_state(directory):
     finally:
         if fd is not None:
             os.close(fd)
+    raw = filekey.open_bytes(raw, path)   # (a sealed keys.json, phone app; plain on the laptop: as it is)
     try:
         d = json.loads(raw)
         device = Device(d["device"], bytes.fromhex(d["private"]), bytes.fromhex(d["public"]),

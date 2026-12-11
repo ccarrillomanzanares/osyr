@@ -27,8 +27,7 @@ def fingerprint(pk):
 
 def load():
     try:
-        with open(path()) as f:
-            d = json.load(f)
+        d = json.loads(store.read_secret(path()))
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}

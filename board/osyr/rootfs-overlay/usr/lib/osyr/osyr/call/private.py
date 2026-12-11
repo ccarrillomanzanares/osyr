@@ -464,8 +464,7 @@ def make_room(server, ttl=None):
 
 def card_load():
     try:
-        with open(store.card_file()) as f:
-            d = json.load(f)
+        d = json.loads(store.read_secret(store.card_file()))
         if isinstance(d, dict) and HEX32.fullmatch(d.get("box", "")) and HEX64.fullmatch(d.get("key", "")) and d.get("seed"):
             return d
     except (OSError, ValueError):
@@ -670,8 +669,7 @@ def mylink_load():
     """{"secret", "seed" (b64url), "lid", "name", "hours", and "prev" (the link before a rotation still in progress)}
     or None (no link, or turned off)."""
     try:
-        with open(mylink_file()) as f:
-            d = json.load(f)
+        d = json.loads(store.read_secret(mylink_file()))
         if isinstance(d, dict) and d.get("secret") and d.get("seed") and HEX32.fullmatch(str(d.get("lid", ""))):
             return d
     except (OSError, ValueError):
