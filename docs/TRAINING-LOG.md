@@ -1506,11 +1506,11 @@ Results in `build/bench/gpu-p3-12102336-*`; the gate's text in the run folder (`
 - **What the OS change did:** the three `schedule-*` kinds were held out, so the teacher's data had no
   `osyr schedule` conversation; even so the fine-tuned model gained on them (+18 to +58; 60 % against 25 %): the
   guard and the command help a model that never saw them in training. The `crontab -e` habit of pilot 2 did not
-  come back. Large gains on kinds never trained: screen recording +97, print +53, a11y +50, calls +25 to +39.
-- **Reading:** the fine-tune helps where the base fails for want of knowing a command, and hurts where the base
-  already did well with a long, exact output (diagrams, news feeds): the training mixture has no diagram or news
-  conversation close to the held-out ones. Next: add training kinds for diagrams and news (the families exist;
-  the split held them all out), then a pilot 4 with the same harness.
+  come back: 0 calls in the fine-tuned model's held-out runs, 5 in the base's. Large gains on kinds never trained:
+  screen recording +97, print +53, a11y +50, calls +25 to +39.
+- **Reading:** the fine-tune helps where the base fails for want of knowing a command, and hurts two applications
+  where the base already did well (diagrams 57 %, news 97 %), although other diagram and news kinds were trained.
+  Why they lost is being read in the failed conversations; that decides pilot 4.
 - **The instance ran 1 h 23 min after the end** while the driver copied back 4.9 GB (the model a second time and
   the replay's gate files) before terminating. The driver now leaves those out of the copy (`lambda-pilot3.sh`).
 - **Cost:** about 2.7 % of the training budget (6 h 5 min of 8×H100), of it about 0.6 % for the late terminate.
