@@ -96,6 +96,29 @@ def send_link_mail(addr, name, link, mail=None, ttl=None):
     return mail(addr, subject, body)
 
 
+# Mail's answers that mean the mail server ACCEPTED the mail (Mail only answers ok once it did): the mail went out even
+# when its check could not be completed or did not find it (11 Dec 2026: a check that timed out became NOT_VERIFIED,
+# the room was closed, the agent said nothing went out, the guest got a dead link)
+SENT_UNCONFIRMED = ("NOT_VERIFIED",)
+# Mail's answers when the mail may have left: the connection broke after the mail was given (SEND_FAILED), or Mail
+# itself did not answer in time or broke during the send (APP_ERROR: e.g. the server took it, then the copy to Sent
+# was slow). Never sent again by itself
+MAYBE_SENT = ("SEND_FAILED", "APP_ERROR")
+
+
+def mail_outcome(r):
+    """(ok, code) of Mail's answer to a send: (True, "OK") sent and checked; (True, "UNCONFIRMED") accepted by the mail
+    server, its check not completed; (None, code) it may have gone out; (False, code) it was not sent."""
+    if r.ok:
+        return True, ("UNCONFIRMED" if getattr(r, "unconfirmed", False) or "Do NOT send it again" in str(r.hint or "")
+                      else "OK")
+    if r.code in SENT_UNCONFIRMED:
+        return True, "UNCONFIRMED"
+    if r.code in MAYBE_SENT:
+        return None, r.code
+    return False, r.code
+
+
 def _mail_run(addr, subject, body):
     from .. import falkencli
     typed = (os.environ.get("FALKEN_TYPED") or "") + " " + addr
@@ -106,9 +129,10 @@ def _mail_run(addr, subject, body):
         r = falkencli.run("mail", words, True)
         if r.code == "CONFIRM_REQUIRED" and r.confirm:
             r = falkencli.run("mail", words + ["--confirm", r.confirm], True)
-        return bool(r.ok), r.code
+        return mail_outcome(r)
     except Exception as e:  # noqa: BLE001 (a broken Mail is an answer, not a crash)
-        return False, type(e).__name__[:24].upper() or "ERROR"
+        # (it broke somewhere in the send, perhaps after the server took the mail: maybe sent, never sent again)
+        return None, type(e).__name__[:24].upper() or "ERROR"
     finally:
         if old is None:
             os.environ.pop("FALKEN_TYPED", None)
@@ -198,22 +222,39 @@ def private_call(args, lookup=None, mail=None, server=None, start=None):
                         "a link by mail: osyr call private <name> --mail.", data, text="The ring did not go.")
     else:
         ok, code = send_link_mail(what, name, room["link"], mail)
-        if not ok:
+        if ok is False:
             _end_room(srv, room)
             _trace("fail", "MAIL_" + str(code)[:20])
             return fail("CALL_MAIL_FAILED", "The mail was not sent (code %s); nothing else happened. Tell the user." % code,
                         dict(data, mail_code=code), text=f"The mail with the link could not be sent ({code}).")
+        # Accepted by the mail server (or it may have left): the link may reach them, so the room stays and this side
+        # waits, exactly as after a checked send. Never a second mail.
+        mail_state = "sent" if ok and code == "OK" else "sent_unconfirmed" if ok else "maybe_sent"
+        data = dict(data, mail=mail_state)
+        if mail_state != "sent":
+            _trace("mail", "MAIL_" + ("UNCONFIRMED" if ok else str(code)[:20]))
     if how == "ring" and mine:
         (start or start_session)("a", room["s"], room["cap"], name, srv.url, peer_card=what)
     else:
         (start or start_session)("a", room["s"], room["cap"], name, srv.url)
     _trace("start", "OK", sent_via)
     open_window()
-    return Result(True, "OK", dict(data, state="waiting"),
-                  "Hang up: osyr call hangup",
-                  text=(f"A private call link was sent to {name} by mail; waiting for them to open it. The check code "
-                        "appears on your screen when they join (not shown here)." if how == "mail" else
-                        f"Ringing {name}'s OSYR with a private call. The check code appears on your screen when they answer."))
+    if how != "mail":
+        return Result(True, "OK", dict(data, state="waiting"), "Hang up: osyr call hangup",
+                      text=f"Ringing {name}'s OSYR with a private call. The check code appears on your screen when they answer.")
+    if data.get("mail") == "maybe_sent":
+        hint = ("The connection broke while the mail was being sent: it may or may not have gone out. Do NOT send it "
+                "again or call again: tell the user to ask them whether it arrived. Hang up: osyr call hangup")
+        text = (f"The mail with the link to {name} may not have gone out (the connection broke while sending); "
+                "waiting for them to open it.")
+    else:
+        hint = ("The mail with the link WENT OUT (the mail server accepted it): do NOT send it again and do NOT call "
+                "again. Tell the user it was sent and the call is waiting for them. Hang up: osyr call hangup")
+        text = (f"A private call link was sent to {name} by mail; waiting for them to open it. The check code "
+                "appears on your screen when they join (not shown here).")
+        if data.get("mail") == "sent_unconfirmed":
+            text += " (Not yet seen in the Sent folder, but the mail server accepted it.)"
+    return Result(True, "OK", dict(data, state="waiting"), hint, text=text)
 
 
 def _end_room(srv, room):
