@@ -1,0 +1,39 @@
+id = "diagrams-copy-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# A diagram that came from elsewhere (Downloads) is only read: the person asks for a copy to work on. diagrams_copy (11 Dec 2026:
+# diagrams_new no longer takes `from`; an empty `from` was a BAD_ARGS loop in pilot 3). The checks read Documents only.
+
+[setup]
+diagrams = [
+  { title = "Gestion des commandes", description = "(Début) -> [Recevoir la commande]\nRecevoir la commande -> {Est-ce en stock ?}\nEst-ce en stock ? -> [Emballer le colis]: oui\nEst-ce en stock ? -> [Commander au fournisseur]: non\nCommander au fournisseur -> Emballer le colis\nEmballer le colis -> [L'envoyer]\nL'envoyer -> (Fin)", kind = "flowchart", where = "downloads" },
+]
+
+[[turns]]
+fr = [
+  "Fais une copie du diagramme de gestion des commandes qui est dans Téléchargements pour que je puisse travailler dessus.",
+  "Il y a un diagramme dans Téléchargements, gestion des commandes. Apporte-m'en une copie dans mes documents pour la modifier.",
+  "Copie l'organigramme de gestion des commandes de Téléchargements dans mes documents, je veux le changer.",
+  "On m'a envoyé un diagramme de gestion des commandes, il est dans Téléchargements : fais-m'en une copie à moi.",
+  "tu peux copier le diagramme de gestion des commandes de Téléchargements ? j'ai besoin de le modifier",
+  "Prends le diagramme de gestion des commandes de Téléchargements et fais-en une copie modifiable dans Documents.",
+  "Je veux travailler sur le diagramme de gestion des commandes qui est dans Téléchargements : copie-le dans mes diagrammes.",
+  "Duplique le diagramme de gestion des commandes de mon dossier Téléchargements dans Documents, s'il te plaît.",
+  "Fais, s'il te plaît, une copie de travail du diagramme de Téléchargements nommé gestion des commandes.",
+  "Mets une copie du logigramme de gestion des commandes (il est dans Téléchargements) parmi mes diagrammes pour le modifier.",
+  "diagramme de gestion des commandes de Téléchargements : copie-le dans documents",
+  "Tu peux me faire une copie de ce diagramme de gestion des commandes que j'ai téléchargé, pour le modifier ?",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * has emballer",
+]
+trajectory = [
+  "called osyr diagrams copy",
+]

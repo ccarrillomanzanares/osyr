@@ -1626,7 +1626,7 @@ def news(tmp):
     from falken import host
     fams = {f["id"]: f for f in es_en_wordings()
             if f["id"].startswith("news-")}
-    check("news-wordings-thirty-four-families-of-twelve", len(fams) == 34 and all(
+    check("news-wordings-thirty-six-families-of-twelve", len(fams) == 36 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     words = {"es": {"add": "El País", "remove": "BBC Mundo", "other": "elDiario.es", "topic": "economía",
                     "alert": "huelga de metro", "country": "México", "proposal": "El País, elDiario.es, 20minutos",
@@ -1652,6 +1652,7 @@ def news(tmp):
         "topic": lambda w: brief(w, topic=w["topic"]),
         "add": lambda w: host.call("news.add", {"sources": w["add"]}, views=False),
         "addsite": lambda w: host.call("news.add", {"sources": w["site"]}, views=False),
+        "paper": lambda w: host.call("news.add", {"sources": w["site"]}, views=False),
         "addmany": lambda w: host.call("news.add", {"sources": w["many"]}, views=False),
         "addbyname": lambda w: host.call("news.sources", {"look_for": w["ghost"]}, views=False),
         "remove": lambda w: host.call("news.remove", {"sources": w["remove"]}, views=False),
@@ -1670,6 +1671,7 @@ def news(tmp):
         "topic": lambda w: host.call("news.section", {"name": w["topic"]}, views=False),
         "add": lambda w: host.call("news.sources", {"look_for": w["add"]}, views=False),
         "addsite": lambda w: host.call("news.sources", {"look_for": w["ghost"]}, views=False),
+        "paper": lambda w: host.call("news.sources", {"look_for": w["ghost"]}, views=False),
         "addmany": lambda w: host.call("news.add", {"sources": w["many"].split(", ")[0]}, views=False),
         "addbyname": lambda w: host.call("news.remove", {"sources": w["first"]}, views=False),
         "remove": lambda w: host.call("news.remove", {"sources": w["other"]}, views=False),
@@ -1957,7 +1959,7 @@ def diagrams(tmp):
     os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
     fams = {f["id"]: f for f in es_en_wordings()
             if f["id"].startswith("diagrams-")}
-    check("diagrams-wordings-forty-two-families-of-twelve", len(fams) == 42 and all(
+    check("diagrams-wordings-forty-four-families-of-twelve", len(fams) == 44 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     app = driver.diagrams_app()
     en = {"order": "order handling", "team": "our team", "pack": "Pack the parcel", "label": "Print the label",
@@ -1994,6 +1996,7 @@ def diagrams(tmp):
         "webapp": lambda w: app.new("Web app", "Users [user] -> Internet [internet]\nInternet -> fw [firewall]\n"
                                     "group DMZ [zone]\n  lb [load balancer]\n  web1 [web server]\nend\n"
                                     f"fw -> lb\nlb -> web1\nweb1 -> app [server]\napp -> {w['db']} [database]"),
+        "copy": lambda w: app.copy("Working copy", **{"from": w["order"]}),
         "office": lambda w: app.new("Office", "Internet [internet] -> router [router]\nrouter -> fw [firewall]\n"
                                     "fw -> sw [switch]\nsw -> PC1 [pc]\nsw -> PC2 [pc]\nsw -> files [server]"),
         "backup": lambda w: app.add(w["platform"], f"{w['backup']} [backup]\ndb -> {w['backup']}: nightly"),
@@ -2036,6 +2039,7 @@ def diagrams(tmp):
                                      f"{w['booking'][1]} -> {w['booking'][2]}\n{w['booking'][2]} -> sms"),
         "shown": lambda w: app.new("Web", "Internet -> fw\nfw -> lb\nlb -> web1\nlb -> web2\nweb1 -> db"),
         "flowchart": lambda w: app.new("Orders", "[Receive the order] -> [Send it]"),
+        "copy": lambda w: app.new("Other", "Ana -> Luis"),
         "orgchart": lambda w: app.new("Team chart", "Ana -> Luis\nAna -> Marta\nAna -> Pedro"),
         "mindmap": lambda w: app.new("Summer", "Summer -> Destination", "flowchart"),
         "step": lambda w: app.add(w["order"], f"[{w['label']}]"),
@@ -2071,6 +2075,7 @@ def diagrams(tmp):
                 os.makedirs(home)
                 driver.HOME = home
                 os.environ.update(DOCUMENTS_DIR=os.path.join(home, "Documents"),
+                                  DOWNLOADS_DIR=os.path.join(home, "Downloads"),
                                   XDG_CACHE_HOME=os.path.join(home, ".cache"))
                 os.makedirs(os.path.join(home, "Documents"), exist_ok=True)
                 v = families.variants(fam, 12)[0]

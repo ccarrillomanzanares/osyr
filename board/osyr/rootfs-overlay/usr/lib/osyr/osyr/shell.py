@@ -9,6 +9,8 @@ the model and saved whole to a file.
 """
 import json
 import os
+import re
+import shlex
 import signal
 import subprocess
 import time
@@ -155,6 +157,125 @@ def run(command, cwd, timeout=None, admin=False):
                 "hint": f"Stopped after {limit} s. If it really needs longer, call again with a larger "
                         f"timeout (up to {TIMEOUT_MAX}); programs that wait for the keyboard cannot run here."}, new_cwd
     return {"ok": rc == 0, "code": "OK" if rc == 0 else "EXIT_NONZERO", "data": data, "hint": hint}, new_cwd
+
+
+# --- Starting a service: is it really running? ------------------------------------------------------
+# Pilot 3 (11 Dec 2026): after 'systemctl start lircd' returned, the model said the service was running while it had
+# died at once ("no device found"). systemd answers a start before the program has had time to fail, so the answer
+# is checked 2 s later and the model is given the state and, when it is not active, the last log lines.
+
+SERVICE_WAIT = 2.0   # before a second look at a unit that is not active yet
+SETTLE = 0.3         # before the first look: a program that cannot start dies in this time
+SERVICE_BUDGET = 10.0  # the whole check, whatever the number of units
+START_VERBS = {"start", "restart", "try-restart", "reload-or-restart", "condrestart"}
+JOURNAL_LINES = 5
+
+
+def started_units(command):
+    """The units a command starts: [(unit, extra systemctl options)], from 'systemctl start a b', 'sudo systemctl
+    restart x.service', 'service x start', 'systemctl enable --now x', each part of 'a && b'. [] if it starts none
+    (other kinds of unit, patterns and a command that cannot be read are left alone)."""
+    out = []
+    for part in re.split(r"&&|\|\||;|\||\n", command or ""):
+        try:
+            words = shlex.split(part)
+        except ValueError:
+            continue
+        while words and (words[0] in ("sudo", "env", "doas", "nohup", "command") or words[0].startswith("-")
+                         or "=" in words[0].split("/")[0]):
+            words = words[1:]
+        if not words:
+            continue
+        prog, rest = os.path.basename(words[0]), words[1:]
+        if prog == "systemctl":
+            opts = [w for w in rest if w.startswith("-")]
+            plain = [w for w in rest if not w.startswith("-")]
+            verb = plain[0] if plain else ""
+            if verb in START_VERBS or (verb == "enable" and "--now" in opts):
+                extra = ["--user"] if "--user" in opts else []
+                out += [(u, extra) for u in plain[1:]]
+        elif prog == "service" and len(rest) == 2 and rest[1] in START_VERBS:
+            out.append((rest[0], []))
+    seen, units = set(), []
+    for u, extra in out:
+        name = u[:-8] if u.endswith(".service") else u
+        if re.fullmatch(r"[A-Za-z0-9@_.:-]{1,80}", name) and "." not in name.replace("@", "") \
+                and not name.endswith("@") \
+                and (name, tuple(extra)) not in seen:
+            seen.add((name, tuple(extra)))
+            units.append((name, extra))
+    return units[:4]
+
+
+def _ctl(argv, cwd):
+    try:
+        p = subprocess.run(argv, cwd=cwd if os.path.isdir(cwd or "") else None, capture_output=True, text=True,
+                           timeout=8, stdin=subprocess.DEVNULL, env={**os.environ, **ENV})
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (p.stdout or "").strip()
+
+
+def unit_state(ctl, unit, extra):
+    """(state, ok) of a unit from systemctl show: ok when it is active, or when it is a one-shot unit that ran and
+    succeeded (inactive afterwards, unless RemainAfterExit). 'activating' is never ok yet."""
+    props = {}
+    for line in ctl(["systemctl", *extra, "show", "-p", "Type,Result,ActiveState", unit]).splitlines():
+        k, _, v = line.partition("=")
+        props[k.strip()] = v.strip()
+    state = props.get("ActiveState") or "unknown"
+    if state == "active":
+        return state, True
+    if state == "inactive" and props.get("Type") == "oneshot" and props.get("Result") == "success":
+        return "finished", True
+    return state, False
+
+
+def after_start(command, res, cwd=None, wait=None, ctl=None, settle=None):
+    """A shell result for a command that starts services: what each unit really is a moment later, in
+    data['service'] ({unit: {'active': state, 'journal': [last lines]}}), and a hint that says so. Changes `res`
+    in place and returns it; any other command, or a timeout, is returned as it was. The first look comes after
+    SETTLE seconds and ends the matter for a unit that is active; the others get another look after `wait`
+    (SERVICE_WAIT), and the whole check never takes more than SERVICE_BUDGET seconds."""
+    if res.get("code") not in ("OK", "EXIT_NONZERO") or not isinstance(res.get("data"), dict):
+        return res
+    units = started_units(command)
+    if not units:
+        return res
+    ctl = ctl or (lambda argv: _ctl(argv, cwd))
+    pause = SERVICE_WAIT if wait is None else wait
+    t0 = time.monotonic()
+    time.sleep(SETTLE if settle is None else settle)
+    states = {u: unit_state(ctl, u, extra) for u, extra in units}
+    while any(not ok for _, ok in states.values()) and time.monotonic() - t0 + pause < SERVICE_BUDGET:
+        time.sleep(pause)
+        again = False
+        for u, extra in units:
+            if not states[u][1]:
+                states[u] = unit_state(ctl, u, extra)
+                again = again or states[u][0] == "activating"
+        if not again:
+            break
+    report, bad = {}, []
+    for unit, extra in units:
+        state, ok = states[unit]
+        entry = {"active": state}
+        if not ok:
+            lines = ctl(["journalctl", *extra, "-u", unit, "-n", str(JOURNAL_LINES), "--no-pager", "-o", "cat"])
+            entry["journal"] = [ln[:200] for ln in lines.splitlines()[-JOURNAL_LINES:]]
+            bad.append(unit)
+        report[unit] = entry
+    res["data"]["service"] = report
+    if bad:
+        note = ("Checked a moment later: " + ", ".join(f"{u} is {report[u]['active']}" for u in bad)
+                + ", NOT running (its last log lines are in data.service). Do not tell the user it is running: "
+                  "say what the log says is wrong, and ask before trying anything else.")
+    else:
+        note = "Checked a moment later: " + ", ".join(
+            f"{u} is {'active' if report[u]['active'] == 'active' else 'finished (it ran and ended well)'}"
+            for u in report) + "."
+    res["hint"] = ((res["hint"] + " ") if res.get("hint") else "") + note
+    return res
 
 
 def _prune():
