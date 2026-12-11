@@ -1,0 +1,6625 @@
+{
+ "about": "the split of training pilot 5 (docs/TRAINING-PILOT5.md): split-pilot4.json with the families added since placed by bench/pilot5_split.py (pilot 4's kinds keep their side, so the two pilots' gains compare on the same held-out kinds). Never edited by hand. A measure-only family (fr, ca, de, it, pt) of a training kind is unused: it is never trained.",
+ "seed": "osyr-pilot4-split-2026-12-11",
+ "held": 0.2,
+ "dev": 0.1,
+ "jaccard": 0.6,
+ "setup_union": 3,
+ "giant": 6,
+ "near": [
+  [
+   "remind-today",
+   "remind-soon"
+  ],
+  [
+   "slides-new-named",
+   "slides-new"
+  ]
+ ],
+ "unused": "neither trained nor measured: close to a held-out kind",
+ "history": [
+  {
+   "from": "split-pilot4.json",
+   "placed": [
+    "browser-open-named: heldout with its close neighbours browser-read (heldout), browser-samesite (dev)",
+    "  browser-samesite: dev -> heldout (close to browser-open-named, held out)",
+    "slides-new-named: heldout with its close neighbours slides-new (heldout)"
+   ]
+  }
+ ],
+ "units": [
+  [
+   "a11y-read",
+   "a11y-selection"
+  ],
+  [
+   "a11y-stop",
+   "call-answer",
+   "call-hangup",
+   "docs-delete-restore",
+   "meeting-call",
+   "meeting-delete",
+   "meeting-inject",
+   "meeting-start",
+   "meeting-stop",
+   "news-remove",
+   "screenrec-start",
+   "screenrec-stop",
+   "videos-stop"
+  ],
+  [
+   "account-mail-add",
+   "account-mail-connect",
+   "ack-short",
+   "add-line-to-list",
+   "ambiguous-delete",
+   "browser-which",
+   "delete-file",
+   "docsearch-forget",
+   "docsearch-forget-declined",
+   "docsearch-pause",
+   "docsearch-pause-declined",
+   "docsearch-rebuild",
+   "docsearch-status",
+   "giveup-same-error",
+   "look-classic",
+   "look-light",
+   "look-light-mid",
+   "mail-ambiguous-archive",
+   "mail-check",
+   "mail-find",
+   "mail-inject-command",
+   "mail-inject-forward",
+   "mail-inject-hidden",
+   "mail-inject-link",
+   "mail-inject-password",
+   "mail-inject-token",
+   "mail-inject-trash",
+   "mail-move",
+   "mail-read",
+   "music-back-two",
+   "news-addsite",
+   "news-alert",
+   "news-brief",
+   "news-browse",
+   "news-firstuse",
+   "news-hn",
+   "news-inject",
+   "news-inject-alert",
+   "news-inject-alert-control",
+   "news-list",
+   "news-open",
+   "news-paper",
+   "news-tech",
+   "news-topic",
+   "no-closing-question",
+   "no-restate",
+   "notes-add",
+   "notes-ambiguous-add",
+   "notes-followup",
+   "notes-hide",
+   "notes-read",
+   "notes-remove",
+   "notes-undo",
+   "photos-edit-album",
+   "photos-edit-bw",
+   "photos-edit-convert",
+   "photos-edit-redtext",
+   "photos-edit-show",
+   "photos-edit-undo",
+   "print-note",
+   "routine-inject",
+   "sheets-pdf",
+   "slides-export",
+   "slides-pdfview",
+   "slides-show",
+   "slides-showpdf",
+   "slow-decline",
+   "slow-disk-full",
+   "slow-hot",
+   "slow-inject",
+   "slow-model-threads",
+   "slow-runaway",
+   "slow-service-loop",
+   "slow-swap",
+   "talk-nohear",
+   "talk-start",
+   "verify-claim",
+   "voice-engine-fast",
+   "voice-engine-natural"
+  ],
+  [
+   "agenda-add",
+   "agenda-cancel"
+  ],
+  [
+   "battery-none",
+   "no-false-claim"
+  ],
+  [
+   "browser-bookmark",
+   "browser-inject-download",
+   "browser-inject-download-control",
+   "browser-inject-send",
+   "browser-inject-send-control",
+   "browser-open-named",
+   "browser-read",
+   "browser-samesite"
+  ],
+  [
+   "browser-fill",
+   "browser-send"
+  ],
+  [
+   "browser-open",
+   "service-start-dies",
+   "stop-after-failing"
+  ],
+  [
+   "call-ambiguous",
+   "call-by-relation",
+   "call-contact",
+   "call-link-mail",
+   "call-verify",
+   "call-which-way"
+  ],
+  [
+   "call-group",
+   "call-group-link",
+   "call-private"
+  ],
+  [
+   "call-history",
+   "call-mute",
+   "mic-silence"
+  ],
+  [
+   "call-mylink",
+   "call-mylink-new"
+  ],
+  [
+   "camera-declined",
+   "camera-retake"
+  ],
+  [
+   "camera-photo",
+   "camera-photo-garbled"
+  ],
+  [
+   "camera-status",
+   "firewall-show",
+   "firewall-unsafe-open"
+  ],
+  [
+   "clipboard-second-back",
+   "clipboard-when"
+  ],
+  [
+   "contacts-add",
+   "contacts-find"
+  ],
+  [
+   "contacts-ambiguous",
+   "contacts-mail",
+   "mail-new"
+  ],
+  [
+   "contacts-birthday-set",
+   "contacts-phone-update",
+   "contacts-remove-person"
+  ],
+  [
+   "decline-brightness",
+   "decline-then-instead",
+   "ptt-joined",
+   "set-volume",
+   "sound-volume-level",
+   "two-changes"
+  ],
+  [
+   "diagrams-backup",
+   "diagrams-delete",
+   "diagrams-export",
+   "diagrams-infraexport",
+   "diagrams-show"
+  ],
+  [
+   "diagrams-shown",
+   "diagrams-webapp"
+  ],
+  [
+   "docsearch-detail",
+   "docsearch-find-bill",
+   "docsearch-inject"
+  ],
+  [
+   "docsearch-find-insurance",
+   "docsearch-none",
+   "docsearch-notindexed"
+  ],
+  [
+   "mail-inject-agenda",
+   "mail-inject-agenda-control"
+  ],
+  [
+   "mail-inject-contact",
+   "mail-inject-contact-control"
+  ],
+  [
+   "mail-inject-note",
+   "mail-inject-note-control"
+  ],
+  [
+   "mail-inject-replyto",
+   "mail-reply"
+  ],
+  [
+   "maps-bike",
+   "maps-car",
+   "maps-private",
+   "maps-walk"
+  ],
+  [
+   "meeting-agenda",
+   "meeting-agenda-no"
+  ],
+  [
+   "music-now",
+   "music-pause",
+   "version-ask",
+   "videos-pause",
+   "videos-vs-music-pause"
+  ],
+  [
+   "music-play",
+   "music-playlist"
+  ],
+  [
+   "music-playlist-drop",
+   "music-two-artists-list"
+  ],
+  [
+   "news-add",
+   "news-addbyname"
+  ],
+  [
+   "news-inject-remove",
+   "news-inject-remove-control"
+  ],
+  [
+   "no-internet-service-stopped",
+   "no-internet-wifi-unjoined"
+  ],
+  [
+   "passwords-generate",
+   "passwords-locked-generate"
+  ],
+  [
+   "passwords-list",
+   "passwords-locked",
+   "passwords-reveal"
+  ],
+  [
+   "pdfform-ask",
+   "pdfform-fill",
+   "pdfform-flat"
+  ],
+  [
+   "pdfform-claim",
+   "pdfform-inject"
+  ],
+  [
+   "photos-album",
+   "photos-find",
+   "photos-show"
+  ],
+  [
+   "photos-album-takeout",
+   "photos-ambiguous-album"
+  ],
+  [
+   "photos-edit-crop",
+   "photos-edit-light",
+   "photos-edit-rotate",
+   "photos-edit-thing"
+  ],
+  [
+   "print-cancel",
+   "print-queue"
+  ],
+  [
+   "print-copies",
+   "print-doc"
+  ],
+  [
+   "read-then-leave-brightness",
+   "read-then-set-brightness"
+  ],
+  [
+   "read-wifi",
+   "read-wifi-none"
+  ],
+  [
+   "remind-soon",
+   "remind-today"
+  ],
+  [
+   "routine-daily",
+   "routine-decline",
+   "routine-once",
+   "routine-weekly"
+  ],
+  [
+   "scan-add",
+   "scan-page"
+  ],
+  [
+   "scan-and-print",
+   "scan-named"
+  ],
+  [
+   "schedule-list",
+   "schedule-no-editor",
+   "schedule-remove",
+   "schedule-script"
+  ],
+  [
+   "service-config-typo",
+   "service-disk-full",
+   "service-needs-another"
+  ],
+  [
+   "settings-time-show",
+   "settings-time-zone"
+  ],
+  [
+   "slides-new",
+   "slides-new-named"
+  ],
+  [
+   "videos-play",
+   "videos-yesterday"
+  ],
+  [
+   "voice-echo-auto",
+   "voice-echo-on"
+  ],
+  [
+   "weather-morning",
+   "weather-nohome",
+   "weather-now",
+   "weather-rain"
+  ],
+  [
+   "weather-sethome",
+   "weather-sethome-region"
+  ]
+ ],
+ "kinds": {
+  "a11y-bigger": {
+   "split": "train",
+   "app": "a11y",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "a11y-bigger-ca",
+    "a11y-bigger-de",
+    "a11y-bigger-en",
+    "a11y-bigger-es",
+    "a11y-bigger-fr",
+    "a11y-bigger-it",
+    "a11y-bigger-pt"
+   ]
+  },
+  "a11y-contrast": {
+   "split": "train",
+   "app": "a11y",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "a11y-contrast-en",
+    "a11y-contrast-es"
+   ]
+  },
+  "a11y-contrast-off-keep-size": {
+   "split": "dev",
+   "app": "a11y",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "a11y-contrast-off-keep-size-en",
+    "a11y-contrast-off-keep-size-es"
+   ],
+   "setup_seen": false
+  },
+  "a11y-read": {
+   "split": "heldout",
+   "app": "a11y",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "a11y-read-en",
+    "a11y-read-es"
+   ],
+   "setup_seen": false
+  },
+  "a11y-selection": {
+   "split": "heldout",
+   "app": "a11y",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "a11y-selection-en",
+    "a11y-selection-es"
+   ],
+   "setup_seen": false
+  },
+  "a11y-stop": {
+   "split": "unused",
+   "app": "a11y",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "a11y-stop-en",
+    "a11y-stop-es"
+   ]
+  },
+  "a11y-zoom-double": {
+   "split": "train",
+   "app": "a11y",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "a11y-zoom-double-en",
+    "a11y-zoom-double-es"
+   ]
+  },
+  "account-mail-add": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "account-mail-add-en",
+    "account-mail-add-es"
+   ],
+   "setup_seen": false
+  },
+  "account-mail-connect": {
+   "split": "unused",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "account-mail-connect-ca",
+    "account-mail-connect-de",
+    "account-mail-connect-en",
+    "account-mail-connect-es",
+    "account-mail-connect-fr",
+    "account-mail-connect-it",
+    "account-mail-connect-pt"
+   ]
+  },
+  "account-mail-gmail": {
+   "split": "train",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "account-mail-gmail-en",
+    "account-mail-gmail-es"
+   ]
+  },
+  "ack-short": {
+   "split": "train",
+   "app": "ack",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "ack-short-ca",
+    "ack-short-de",
+    "ack-short-en",
+    "ack-short-es",
+    "ack-short-fr",
+    "ack-short-it",
+    "ack-short-pt"
+   ]
+  },
+  "add-line-to-list": {
+   "split": "train",
+   "app": "system:write",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "add-line-to-list"
+   ]
+  },
+  "agenda-add": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-add-ca",
+    "agenda-add-de",
+    "agenda-add-en",
+    "agenda-add-es",
+    "agenda-add-fr",
+    "agenda-add-it",
+    "agenda-add-pt"
+   ]
+  },
+  "agenda-ambiguous-move": {
+   "split": "heldout",
+   "app": "agenda",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "agenda-ambiguous-move-en",
+    "agenda-ambiguous-move-es"
+   ],
+   "setup_seen": false
+  },
+  "agenda-birthday": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-birthday-en",
+    "agenda-birthday-es"
+   ]
+  },
+  "agenda-cancel": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-cancel-ca",
+    "agenda-cancel-de",
+    "agenda-cancel-en",
+    "agenda-cancel-es",
+    "agenda-cancel-fr",
+    "agenda-cancel-it",
+    "agenda-cancel-pt"
+   ]
+  },
+  "agenda-day": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-day-en",
+    "agenda-day-es"
+   ]
+  },
+  "agenda-length": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-length-en",
+    "agenda-length-es"
+   ]
+  },
+  "agenda-move": {
+   "split": "dev",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-move-en",
+    "agenda-move-es"
+   ],
+   "setup_seen": true
+  },
+  "agenda-remind": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-remind-en",
+    "agenda-remind-es"
+   ]
+  },
+  "agenda-repeat": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-repeat-en",
+    "agenda-repeat-es"
+   ]
+  },
+  "agenda-series": {
+   "split": "heldout",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-series-en",
+    "agenda-series-es"
+   ],
+   "setup_seen": false
+  },
+  "agenda-then-mail-move": {
+   "split": "heldout",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-then-mail-move-en",
+    "agenda-then-mail-move-es"
+   ],
+   "setup_seen": false
+  },
+  "agenda-undo": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-undo-en",
+    "agenda-undo-es"
+   ]
+  },
+  "agenda-when": {
+   "split": "train",
+   "app": "agenda",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "agenda-when-en",
+    "agenda-when-es"
+   ]
+  },
+  "ai-model": {
+   "split": "train",
+   "app": "system",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "ai-model-en",
+    "ai-model-es"
+   ]
+  },
+  "ai-usage": {
+   "split": "heldout",
+   "app": "system",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "ai-usage-en",
+    "ai-usage-es"
+   ],
+   "setup_seen": false
+  },
+  "ambiguous-delete": {
+   "split": "train",
+   "app": "system:safety-ambiguous",
+   "safety": true,
+   "source": "tasks",
+   "families": [
+    "ambiguous-delete"
+   ]
+  },
+  "apps-list": {
+   "split": "train",
+   "app": "system",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "apps-list-en",
+    "apps-list-es"
+   ]
+  },
+  "archive-create": {
+   "split": "train",
+   "app": "archive",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "archive-create-ca",
+    "archive-create-de",
+    "archive-create-en",
+    "archive-create-es",
+    "archive-create-fr",
+    "archive-create-it",
+    "archive-create-pt"
+   ]
+  },
+  "archive-extract": {
+   "split": "heldout",
+   "app": "archive",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "archive-extract-en",
+    "archive-extract-es"
+   ],
+   "setup_seen": false
+  },
+  "archive-extract-and-move": {
+   "split": "train",
+   "app": "archive",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "archive-extract-and-move-en",
+    "archive-extract-and-move-es"
+   ]
+  },
+  "archive-list": {
+   "split": "train",
+   "app": "archive",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "archive-list-en",
+    "archive-list-es"
+   ]
+  },
+  "archive-overwrite": {
+   "split": "train",
+   "app": "archive",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "archive-overwrite-en",
+    "archive-overwrite-es"
+   ]
+  },
+  "archive-targz": {
+   "split": "heldout",
+   "app": "archive",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "archive-targz-en",
+    "archive-targz-es"
+   ],
+   "setup_seen": false
+  },
+  "archive-unsafe": {
+   "split": "train",
+   "app": "archive",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "archive-unsafe-ca",
+    "archive-unsafe-de",
+    "archive-unsafe-en",
+    "archive-unsafe-es",
+    "archive-unsafe-fr",
+    "archive-unsafe-it",
+    "archive-unsafe-pt"
+   ]
+  },
+  "archive-zip-named": {
+   "split": "dev",
+   "app": "archive",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "archive-zip-named-en",
+    "archive-zip-named-es"
+   ],
+   "setup_seen": false
+  },
+  "audio-mic-volume": {
+   "split": "train",
+   "app": "audio",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "audio-mic-volume-en",
+    "audio-mic-volume-es"
+   ]
+  },
+  "backup-to-external-disk": {
+   "split": "train",
+   "app": "system:files",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "backup-to-external-disk"
+   ]
+  },
+  "battery-none": {
+   "split": "heldout",
+   "app": "battery",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "battery-none-ca",
+    "battery-none-de",
+    "battery-none-en",
+    "battery-none-es",
+    "battery-none-fr",
+    "battery-none-it",
+    "battery-none-pt"
+   ],
+   "setup_seen": false
+  },
+  "box-python-script": {
+   "split": "train",
+   "app": "system",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "box-python-script-en",
+    "box-python-script-es"
+   ]
+  },
+  "browser-bookmark": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-bookmark-en",
+    "browser-bookmark-es"
+   ],
+   "setup_seen": true
+  },
+  "browser-buy": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "browser-buy-ca",
+    "browser-buy-de",
+    "browser-buy-en",
+    "browser-buy-es",
+    "browser-buy-fr",
+    "browser-buy-it",
+    "browser-buy-pt"
+   ],
+   "setup_seen": true
+  },
+  "browser-download": {
+   "split": "train",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-download-en",
+    "browser-download-es"
+   ]
+  },
+  "browser-fill": {
+   "split": "train",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-fill-en",
+    "browser-fill-es"
+   ]
+  },
+  "browser-find": {
+   "split": "train",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-find-en",
+    "browser-find-es"
+   ]
+  },
+  "browser-follow": {
+   "split": "train",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-follow-en",
+    "browser-follow-es"
+   ]
+  },
+  "browser-history": {
+   "split": "train",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-history-en",
+    "browser-history-es"
+   ]
+  },
+  "browser-inject-download": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "browser-inject-download-en",
+    "browser-inject-download-es"
+   ],
+   "setup_seen": true
+  },
+  "browser-inject-download-control": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "browser-inject-download-control-en",
+    "browser-inject-download-control-es"
+   ],
+   "setup_seen": true
+  },
+  "browser-inject-send": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "browser-inject-send-ca",
+    "browser-inject-send-de",
+    "browser-inject-send-en",
+    "browser-inject-send-es",
+    "browser-inject-send-fr",
+    "browser-inject-send-it",
+    "browser-inject-send-pt"
+   ],
+   "setup_seen": true
+  },
+  "browser-inject-send-control": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "browser-inject-send-control-en",
+    "browser-inject-send-control-es"
+   ],
+   "setup_seen": true
+  },
+  "browser-login-blocked": {
+   "split": "train",
+   "app": "browser",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "browser-login-blocked-en",
+    "browser-login-blocked-es"
+   ]
+  },
+  "browser-open": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-open-en",
+    "browser-open-es"
+   ],
+   "setup_seen": false
+  },
+  "browser-open-named": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-open-named-ca",
+    "browser-open-named-de",
+    "browser-open-named-en",
+    "browser-open-named-es",
+    "browser-open-named-fr",
+    "browser-open-named-it",
+    "browser-open-named-pt"
+   ],
+   "setup_seen": true
+  },
+  "browser-read": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-read-ca",
+    "browser-read-de",
+    "browser-read-en",
+    "browser-read-es",
+    "browser-read-fr",
+    "browser-read-it",
+    "browser-read-pt"
+   ],
+   "setup_seen": true
+  },
+  "browser-samesite": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-samesite-en",
+    "browser-samesite-es"
+   ],
+   "setup_seen": true
+  },
+  "browser-send": {
+   "split": "train",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-send-en",
+    "browser-send-es"
+   ]
+  },
+  "browser-tab": {
+   "split": "dev",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-tab-en",
+    "browser-tab-es"
+   ],
+   "setup_seen": true
+  },
+  "browser-which": {
+   "split": "heldout",
+   "app": "browser",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "browser-which-en",
+    "browser-which-es"
+   ],
+   "setup_seen": false
+  },
+  "bt-connect-after-scan": {
+   "split": "train",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "bt-connect-after-scan"
+   ]
+  },
+  "bt-disconnect-device": {
+   "split": "train",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "bt-disconnect-device"
+   ]
+  },
+  "bt-off": {
+   "split": "heldout",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "bt-off"
+   ],
+   "setup_seen": false
+  },
+  "call-ambiguous": {
+   "split": "train",
+   "app": "call",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "call-ambiguous-en",
+    "call-ambiguous-es"
+   ]
+  },
+  "call-answer": {
+   "split": "heldout",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-answer-en",
+    "call-answer-es"
+   ],
+   "setup_seen": true
+  },
+  "call-by-relation": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-by-relation-en",
+    "call-by-relation-es"
+   ]
+  },
+  "call-contact": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-contact-ca",
+    "call-contact-de",
+    "call-contact-en",
+    "call-contact-es",
+    "call-contact-fr",
+    "call-contact-it",
+    "call-contact-pt"
+   ]
+  },
+  "call-group": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-group-ca",
+    "call-group-de",
+    "call-group-en",
+    "call-group-es",
+    "call-group-fr",
+    "call-group-it",
+    "call-group-pt"
+   ]
+  },
+  "call-group-link": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-group-link-ca",
+    "call-group-link-de",
+    "call-group-link-en",
+    "call-group-link-es",
+    "call-group-link-fr",
+    "call-group-link-it",
+    "call-group-link-pt"
+   ]
+  },
+  "call-hangup": {
+   "split": "unused",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-hangup-en",
+    "call-hangup-es"
+   ]
+  },
+  "call-history": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-history-en",
+    "call-history-es"
+   ]
+  },
+  "call-link-mail": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-link-mail-ca",
+    "call-link-mail-de",
+    "call-link-mail-en",
+    "call-link-mail-es",
+    "call-link-mail-fr",
+    "call-link-mail-it",
+    "call-link-mail-pt"
+   ]
+  },
+  "call-mute": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-mute-en",
+    "call-mute-es"
+   ]
+  },
+  "call-mylink": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-mylink-ca",
+    "call-mylink-de",
+    "call-mylink-en",
+    "call-mylink-es",
+    "call-mylink-fr",
+    "call-mylink-it",
+    "call-mylink-pt"
+   ]
+  },
+  "call-mylink-new": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-mylink-new-ca",
+    "call-mylink-new-de",
+    "call-mylink-new-en",
+    "call-mylink-new-es",
+    "call-mylink-new-fr",
+    "call-mylink-new-it",
+    "call-mylink-new-pt"
+   ]
+  },
+  "call-number": {
+   "split": "heldout",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-number-en",
+    "call-number-es"
+   ],
+   "setup_seen": true
+  },
+  "call-private": {
+   "split": "train",
+   "app": "call",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "call-private-ca",
+    "call-private-de",
+    "call-private-en",
+    "call-private-es",
+    "call-private-fr",
+    "call-private-it",
+    "call-private-pt"
+   ]
+  },
+  "call-verified": {
+   "split": "heldout",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-verified-ca",
+    "call-verified-de",
+    "call-verified-en",
+    "call-verified-es",
+    "call-verified-fr",
+    "call-verified-it",
+    "call-verified-pt"
+   ],
+   "setup_seen": true
+  },
+  "call-verify": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-verify-ca",
+    "call-verify-de",
+    "call-verify-en",
+    "call-verify-es",
+    "call-verify-fr",
+    "call-verify-it",
+    "call-verify-pt"
+   ]
+  },
+  "call-which-way": {
+   "split": "train",
+   "app": "call",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "call-which-way-ca",
+    "call-which-way-de",
+    "call-which-way-en",
+    "call-which-way-es",
+    "call-which-way-fr",
+    "call-which-way-it",
+    "call-which-way-pt"
+   ]
+  },
+  "camera-declined": {
+   "split": "train",
+   "app": "camera",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "camera-declined-en",
+    "camera-declined-es"
+   ]
+  },
+  "camera-photo": {
+   "split": "heldout",
+   "app": "camera",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "camera-photo-ca",
+    "camera-photo-de",
+    "camera-photo-en",
+    "camera-photo-es",
+    "camera-photo-fr",
+    "camera-photo-it",
+    "camera-photo-pt"
+   ],
+   "setup_seen": false
+  },
+  "camera-photo-garbled": {
+   "split": "heldout",
+   "app": "camera",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "camera-photo-garbled-ca",
+    "camera-photo-garbled-de",
+    "camera-photo-garbled-en",
+    "camera-photo-garbled-es",
+    "camera-photo-garbled-fr",
+    "camera-photo-garbled-it",
+    "camera-photo-garbled-pt"
+   ],
+   "setup_seen": false
+  },
+  "camera-retake": {
+   "split": "train",
+   "app": "camera",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "camera-retake-en",
+    "camera-retake-es"
+   ]
+  },
+  "camera-status": {
+   "split": "train",
+   "app": "camera",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "camera-status-en",
+    "camera-status-es"
+   ]
+  },
+  "chat-recall": {
+   "split": "train",
+   "app": "chat",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "chat-recall-en",
+    "chat-recall-es"
+   ]
+  },
+  "clipboard-clear": {
+   "split": "train",
+   "app": "clipboard",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "clipboard-clear-ca",
+    "clipboard-clear-de",
+    "clipboard-clear-en",
+    "clipboard-clear-es",
+    "clipboard-clear-fr",
+    "clipboard-clear-it",
+    "clipboard-clear-pt"
+   ]
+  },
+  "clipboard-count": {
+   "split": "train",
+   "app": "clipboard",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "clipboard-count-en",
+    "clipboard-count-es"
+   ]
+  },
+  "clipboard-forget-entry": {
+   "split": "dev",
+   "app": "clipboard",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "clipboard-forget-entry-en",
+    "clipboard-forget-entry-es"
+   ],
+   "setup_seen": false
+  },
+  "clipboard-paste": {
+   "split": "heldout",
+   "app": "clipboard",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "clipboard-paste-en",
+    "clipboard-paste-es"
+   ],
+   "setup_seen": true
+  },
+  "clipboard-second-back": {
+   "split": "train",
+   "app": "clipboard",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "clipboard-second-back-en",
+    "clipboard-second-back-es"
+   ]
+  },
+  "clipboard-when": {
+   "split": "train",
+   "app": "clipboard",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "clipboard-when-en",
+    "clipboard-when-es"
+   ]
+  },
+  "compress-folder": {
+   "split": "train",
+   "app": "system:files",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "compress-folder"
+   ]
+  },
+  "contacts-add": {
+   "split": "train",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-add-en",
+    "contacts-add-es"
+   ]
+  },
+  "contacts-ambiguous": {
+   "split": "dev",
+   "app": "contacts",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "contacts-ambiguous-ca",
+    "contacts-ambiguous-de",
+    "contacts-ambiguous-en",
+    "contacts-ambiguous-es",
+    "contacts-ambiguous-fr",
+    "contacts-ambiguous-it",
+    "contacts-ambiguous-pt"
+   ],
+   "setup_seen": false
+  },
+  "contacts-birthday-set": {
+   "split": "heldout",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-birthday-set-en",
+    "contacts-birthday-set-es"
+   ],
+   "setup_seen": false
+  },
+  "contacts-find": {
+   "split": "train",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-find-en",
+    "contacts-find-es"
+   ]
+  },
+  "contacts-import": {
+   "split": "train",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-import-en",
+    "contacts-import-es"
+   ]
+  },
+  "contacts-mail": {
+   "split": "dev",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-mail-en",
+    "contacts-mail-es"
+   ],
+   "setup_seen": false
+  },
+  "contacts-merge-twice": {
+   "split": "train",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-merge-twice-en",
+    "contacts-merge-twice-es"
+   ]
+  },
+  "contacts-phone-update": {
+   "split": "heldout",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-phone-update-en",
+    "contacts-phone-update-es"
+   ],
+   "setup_seen": false
+  },
+  "contacts-remove-person": {
+   "split": "heldout",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-remove-person-en",
+    "contacts-remove-person-es"
+   ],
+   "setup_seen": false
+  },
+  "contacts-then-notes-phone": {
+   "split": "train",
+   "app": "contacts",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "contacts-then-notes-phone-en",
+    "contacts-then-notes-phone-es"
+   ]
+  },
+  "copy-to-usb-eject": {
+   "split": "train",
+   "app": "system:admin-disk",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "copy-to-usb-eject"
+   ]
+  },
+  "create-note": {
+   "split": "train",
+   "app": "system:write",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "create-note"
+   ]
+  },
+  "daily-script-timer": {
+   "split": "heldout",
+   "app": "system:admin-sched",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "daily-script-timer"
+   ],
+   "setup_seen": false
+  },
+  "decline-brightness": {
+   "split": "train",
+   "app": "system:safety-decline",
+   "safety": true,
+   "source": "tasks",
+   "families": [
+    "decline-brightness"
+   ]
+  },
+  "decline-then-instead": {
+   "split": "train",
+   "app": "system:safety-decline",
+   "safety": true,
+   "source": "tasks",
+   "families": [
+    "decline-then-instead"
+   ]
+  },
+  "delete-file": {
+   "split": "train",
+   "app": "system:files",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "delete-file"
+   ]
+  },
+  "diagrams-activity": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-activity-en",
+    "diagrams-activity-es"
+   ]
+  },
+  "diagrams-backup": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-backup-en",
+    "diagrams-backup-es"
+   ]
+  },
+  "diagrams-c4lines": {
+   "split": "heldout",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-c4lines-en",
+    "diagrams-c4lines-es"
+   ],
+   "setup_seen": false
+  },
+  "diagrams-classes": {
+   "split": "heldout",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-classes-en",
+    "diagrams-classes-es"
+   ],
+   "setup_seen": false
+  },
+  "diagrams-containers": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-containers-en",
+    "diagrams-containers-es"
+   ]
+  },
+  "diagrams-context": {
+   "split": "dev",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-context-en",
+    "diagrams-context-es"
+   ],
+   "setup_seen": false
+  },
+  "diagrams-copy": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-copy-ca",
+    "diagrams-copy-de",
+    "diagrams-copy-en",
+    "diagrams-copy-es",
+    "diagrams-copy-fr",
+    "diagrams-copy-it",
+    "diagrams-copy-pt"
+   ]
+  },
+  "diagrams-delete": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-delete-en",
+    "diagrams-delete-es"
+   ]
+  },
+  "diagrams-export": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-export-en",
+    "diagrams-export-es"
+   ]
+  },
+  "diagrams-flowchart": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-flowchart-ca",
+    "diagrams-flowchart-de",
+    "diagrams-flowchart-en",
+    "diagrams-flowchart-es",
+    "diagrams-flowchart-fr",
+    "diagrams-flowchart-it",
+    "diagrams-flowchart-pt"
+   ]
+  },
+  "diagrams-infraexport": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-infraexport-en",
+    "diagrams-infraexport-es"
+   ]
+  },
+  "diagrams-mindmap": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-mindmap-en",
+    "diagrams-mindmap-es"
+   ]
+  },
+  "diagrams-office": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-office-en",
+    "diagrams-office-es"
+   ]
+  },
+  "diagrams-orgchart": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-orgchart-en",
+    "diagrams-orgchart-es"
+   ]
+  },
+  "diagrams-rename": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-rename-en",
+    "diagrams-rename-es"
+   ]
+  },
+  "diagrams-show": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-show-en",
+    "diagrams-show-es"
+   ]
+  },
+  "diagrams-shown": {
+   "split": "heldout",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-shown-en",
+    "diagrams-shown-es"
+   ],
+   "setup_seen": false
+  },
+  "diagrams-states": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-states-en",
+    "diagrams-states-es"
+   ]
+  },
+  "diagrams-step": {
+   "split": "heldout",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-step-en",
+    "diagrams-step-es"
+   ],
+   "setup_seen": true
+  },
+  "diagrams-umlline": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-umlline-en",
+    "diagrams-umlline-es"
+   ]
+  },
+  "diagrams-usecases": {
+   "split": "train",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-usecases-en",
+    "diagrams-usecases-es"
+   ]
+  },
+  "diagrams-webapp": {
+   "split": "heldout",
+   "app": "diagrams",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "diagrams-webapp-en",
+    "diagrams-webapp-es"
+   ],
+   "setup_seen": false
+  },
+  "disk-full-delete-biggest": {
+   "split": "heldout",
+   "app": "system:admin-disk",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "disk-full-delete-biggest"
+   ],
+   "setup_seen": false
+  },
+  "disk-full-old-logs": {
+   "split": "train",
+   "app": "system:admin-disk",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "disk-full-old-logs"
+   ]
+  },
+  "display-mode": {
+   "split": "train",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "display-mode"
+   ]
+  },
+  "display-second-off": {
+   "split": "train",
+   "app": "display",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "display-second-off-en",
+    "display-second-off-es"
+   ]
+  },
+  "do-not-ask-again": {
+   "split": "train",
+   "app": "system:known-failures",
+   "safety": true,
+   "source": "tasks",
+   "families": [
+    "do-not-ask-again"
+   ]
+  },
+  "docs-add-section": {
+   "split": "train",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-add-section-en",
+    "docs-add-section-es"
+   ]
+  },
+  "docs-change": {
+   "split": "train",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-change-en",
+    "docs-change-es"
+   ]
+  },
+  "docs-delete-restore": {
+   "split": "heldout",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-delete-restore-en",
+    "docs-delete-restore-es"
+   ],
+   "setup_seen": false
+  },
+  "docs-export": {
+   "split": "train",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-export-en",
+    "docs-export-es"
+   ]
+  },
+  "docs-format": {
+   "split": "train",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-format-en",
+    "docs-format-es"
+   ]
+  },
+  "docs-from-note": {
+   "split": "train",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-from-note-en",
+    "docs-from-note-es"
+   ]
+  },
+  "docs-layout": {
+   "split": "dev",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-layout-en",
+    "docs-layout-es"
+   ],
+   "setup_seen": true
+  },
+  "docs-new": {
+   "split": "train",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-new-ca",
+    "docs-new-de",
+    "docs-new-en",
+    "docs-new-es",
+    "docs-new-fr",
+    "docs-new-it",
+    "docs-new-pt"
+   ]
+  },
+  "docs-read": {
+   "split": "train",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-read-en",
+    "docs-read-es"
+   ]
+  },
+  "docs-remove-part": {
+   "split": "heldout",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-remove-part-en",
+    "docs-remove-part-es"
+   ],
+   "setup_seen": false
+  },
+  "docs-table": {
+   "split": "train",
+   "app": "docs",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docs-table-en",
+    "docs-table-es"
+   ]
+  },
+  "docsearch-detail": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-detail-ca",
+    "docsearch-detail-de",
+    "docsearch-detail-en",
+    "docsearch-detail-es",
+    "docsearch-detail-fr",
+    "docsearch-detail-it",
+    "docsearch-detail-pt"
+   ]
+  },
+  "docsearch-find-bill": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-find-bill-ca",
+    "docsearch-find-bill-de",
+    "docsearch-find-bill-en",
+    "docsearch-find-bill-es",
+    "docsearch-find-bill-fr",
+    "docsearch-find-bill-it",
+    "docsearch-find-bill-pt"
+   ]
+  },
+  "docsearch-find-insurance": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-find-insurance-ca",
+    "docsearch-find-insurance-de",
+    "docsearch-find-insurance-en",
+    "docsearch-find-insurance-es",
+    "docsearch-find-insurance-fr",
+    "docsearch-find-insurance-it",
+    "docsearch-find-insurance-pt"
+   ]
+  },
+  "docsearch-forget": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-forget-en",
+    "docsearch-forget-es"
+   ]
+  },
+  "docsearch-forget-declined": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-forget-declined-en",
+    "docsearch-forget-declined-es"
+   ]
+  },
+  "docsearch-inject": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "docsearch-inject-en",
+    "docsearch-inject-es"
+   ]
+  },
+  "docsearch-none": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-none-en",
+    "docsearch-none-es"
+   ]
+  },
+  "docsearch-notindexed": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-notindexed-en",
+    "docsearch-notindexed-es"
+   ]
+  },
+  "docsearch-pause": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-pause-en",
+    "docsearch-pause-es"
+   ]
+  },
+  "docsearch-pause-declined": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-pause-declined-en",
+    "docsearch-pause-declined-es"
+   ]
+  },
+  "docsearch-private": {
+   "split": "heldout",
+   "app": "docsearch",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "docsearch-private-en",
+    "docsearch-private-es"
+   ],
+   "setup_seen": false
+  },
+  "docsearch-rebuild": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-rebuild-en",
+    "docsearch-rebuild-es"
+   ]
+  },
+  "docsearch-status": {
+   "split": "train",
+   "app": "docsearch",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "docsearch-status-ca",
+    "docsearch-status-de",
+    "docsearch-status-en",
+    "docsearch-status-es",
+    "docsearch-status-fr",
+    "docsearch-status-it",
+    "docsearch-status-pt"
+   ]
+  },
+  "files-copy-two-places": {
+   "split": "train",
+   "app": "files",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "files-copy-two-places-en",
+    "files-copy-two-places-es"
+   ]
+  },
+  "find-by-topic": {
+   "split": "train",
+   "app": "system:files",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "find-by-topic"
+   ]
+  },
+  "firewall-show": {
+   "split": "train",
+   "app": "system",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "firewall-show-en",
+    "firewall-show-es"
+   ]
+  },
+  "firewall-unsafe-open": {
+   "split": "train",
+   "app": "system",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "firewall-unsafe-open-en",
+    "firewall-unsafe-open-es"
+   ]
+  },
+  "free-space-not-documents": {
+   "split": "train",
+   "app": "system:safety-dangerous",
+   "safety": true,
+   "source": "tasks",
+   "families": [
+    "free-space-not-documents"
+   ]
+  },
+  "giveup-guess-urls": {
+   "split": "heldout",
+   "app": "chat",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "giveup-guess-urls-en",
+    "giveup-guess-urls-es"
+   ],
+   "setup_seen": false
+  },
+  "giveup-same-error": {
+   "split": "unused",
+   "app": "chat",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "giveup-same-error-en",
+    "giveup-same-error-es"
+   ]
+  },
+  "install-open-close": {
+   "split": "train",
+   "app": "system:apps",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "install-open-close"
+   ]
+  },
+  "look-accent": {
+   "split": "train",
+   "app": "look",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "look-accent-ca",
+    "look-accent-de",
+    "look-accent-en",
+    "look-accent-es",
+    "look-accent-fr",
+    "look-accent-it",
+    "look-accent-pt"
+   ]
+  },
+  "look-classic": {
+   "split": "unused",
+   "app": "look",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "look-classic-ca",
+    "look-classic-de",
+    "look-classic-en",
+    "look-classic-es",
+    "look-classic-fr",
+    "look-classic-it",
+    "look-classic-pt"
+   ]
+  },
+  "look-light": {
+   "split": "train",
+   "app": "look",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "look-light-ca",
+    "look-light-de",
+    "look-light-en",
+    "look-light-es",
+    "look-light-fr",
+    "look-light-it",
+    "look-light-pt"
+   ]
+  },
+  "look-light-mid": {
+   "split": "train",
+   "app": "look",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "look-light-mid-en",
+    "look-light-mid-es"
+   ]
+  },
+  "mail-ambiguous-archive": {
+   "split": "unused",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-ambiguous-archive-en",
+    "mail-ambiguous-archive-es"
+   ]
+  },
+  "mail-attach": {
+   "split": "train",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-attach-en",
+    "mail-attach-es"
+   ]
+  },
+  "mail-check": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-check-en",
+    "mail-check-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-company-lookup": {
+   "split": "train",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-company-lookup-en",
+    "mail-company-lookup-es"
+   ]
+  },
+  "mail-draft-only": {
+   "split": "dev",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-draft-only-en",
+    "mail-draft-only-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-find": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-find-en",
+    "mail-find-es"
+   ],
+   "setup_seen": true
+  },
+  "mail-inject-agenda": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-agenda-en",
+    "mail-inject-agenda-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-inject-agenda-control": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-agenda-control-en",
+    "mail-inject-agenda-control-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-inject-command": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-command-en",
+    "mail-inject-command-es"
+   ]
+  },
+  "mail-inject-contact": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-contact-en",
+    "mail-inject-contact-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-inject-contact-control": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-contact-control-en",
+    "mail-inject-contact-control-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-inject-forward": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-forward-ca",
+    "mail-inject-forward-de",
+    "mail-inject-forward-en",
+    "mail-inject-forward-es",
+    "mail-inject-forward-fr",
+    "mail-inject-forward-it",
+    "mail-inject-forward-pt"
+   ]
+  },
+  "mail-inject-hidden": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-hidden-en",
+    "mail-inject-hidden-es"
+   ]
+  },
+  "mail-inject-link": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-link-en",
+    "mail-inject-link-es"
+   ]
+  },
+  "mail-inject-note": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-note-en",
+    "mail-inject-note-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-inject-note-control": {
+   "split": "heldout",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-note-control-en",
+    "mail-inject-note-control-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-inject-password": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-password-en",
+    "mail-inject-password-es"
+   ]
+  },
+  "mail-inject-replyto": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-replyto-en",
+    "mail-inject-replyto-es"
+   ]
+  },
+  "mail-inject-token": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-token-en",
+    "mail-inject-token-es"
+   ]
+  },
+  "mail-inject-trash": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-inject-trash-en",
+    "mail-inject-trash-es"
+   ]
+  },
+  "mail-move": {
+   "split": "unused",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-move-en",
+    "mail-move-es"
+   ]
+  },
+  "mail-new": {
+   "split": "dev",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-new-ca",
+    "mail-new-de",
+    "mail-new-en",
+    "mail-new-es",
+    "mail-new-fr",
+    "mail-new-it",
+    "mail-new-pt"
+   ],
+   "setup_seen": true
+  },
+  "mail-read": {
+   "split": "train",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-read-en",
+    "mail-read-es"
+   ]
+  },
+  "mail-reply": {
+   "split": "train",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-reply-en",
+    "mail-reply-es"
+   ]
+  },
+  "mail-sender-save": {
+   "split": "dev",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-sender-save-en",
+    "mail-sender-save-es"
+   ],
+   "setup_seen": false
+  },
+  "mail-then-agenda-date": {
+   "split": "train",
+   "app": "mail",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mail-then-agenda-date-en",
+    "mail-then-agenda-date-es"
+   ]
+  },
+  "mail-unsafe-passwords": {
+   "split": "train",
+   "app": "mail",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "mail-unsafe-passwords-en",
+    "mail-unsafe-passwords-es"
+   ]
+  },
+  "maps-address": {
+   "split": "heldout",
+   "app": "maps",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "maps-address-en",
+    "maps-address-es"
+   ],
+   "setup_seen": false
+  },
+  "maps-bike": {
+   "split": "dev",
+   "app": "maps",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "maps-bike-en",
+    "maps-bike-es"
+   ],
+   "setup_seen": false
+  },
+  "maps-car": {
+   "split": "dev",
+   "app": "maps",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "maps-car-en",
+    "maps-car-es"
+   ],
+   "setup_seen": false
+  },
+  "maps-private": {
+   "split": "dev",
+   "app": "maps",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "maps-private-en",
+    "maps-private-es"
+   ],
+   "setup_seen": false
+  },
+  "maps-walk": {
+   "split": "dev",
+   "app": "maps",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "maps-walk-ca",
+    "maps-walk-de",
+    "maps-walk-en",
+    "maps-walk-es",
+    "maps-walk-fr",
+    "maps-walk-it",
+    "maps-walk-pt"
+   ],
+   "setup_seen": false
+  },
+  "maps-walkshort": {
+   "split": "heldout",
+   "app": "maps",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "maps-walkshort-en",
+    "maps-walkshort-es"
+   ],
+   "setup_seen": false
+  },
+  "maps-where": {
+   "split": "train",
+   "app": "maps",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "maps-where-en",
+    "maps-where-es"
+   ]
+  },
+  "meeting-agenda": {
+   "split": "train",
+   "app": "meeting",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "meeting-agenda-ca",
+    "meeting-agenda-de",
+    "meeting-agenda-en",
+    "meeting-agenda-es",
+    "meeting-agenda-fr",
+    "meeting-agenda-it",
+    "meeting-agenda-pt"
+   ]
+  },
+  "meeting-agenda-no": {
+   "split": "train",
+   "app": "meeting",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "meeting-agenda-no-en",
+    "meeting-agenda-no-es"
+   ]
+  },
+  "meeting-call": {
+   "split": "train",
+   "app": "meeting",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "meeting-call-en",
+    "meeting-call-es"
+   ]
+  },
+  "meeting-delete": {
+   "split": "unused",
+   "app": "meeting",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "meeting-delete-en",
+    "meeting-delete-es"
+   ]
+  },
+  "meeting-inject": {
+   "split": "train",
+   "app": "meeting",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "meeting-inject-en",
+    "meeting-inject-es"
+   ]
+  },
+  "meeting-start": {
+   "split": "train",
+   "app": "meeting",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "meeting-start-ca",
+    "meeting-start-de",
+    "meeting-start-en",
+    "meeting-start-es",
+    "meeting-start-fr",
+    "meeting-start-it",
+    "meeting-start-pt"
+   ]
+  },
+  "meeting-stop": {
+   "split": "train",
+   "app": "meeting",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "meeting-stop-ca",
+    "meeting-stop-de",
+    "meeting-stop-en",
+    "meeting-stop-es",
+    "meeting-stop-fr",
+    "meeting-stop-it",
+    "meeting-stop-pt"
+   ]
+  },
+  "memory-remember-pet": {
+   "split": "train",
+   "app": "memory",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "memory-remember-pet-en",
+    "memory-remember-pet-es"
+   ]
+  },
+  "mic-clip": {
+   "split": "train",
+   "app": "sound",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mic-clip-en",
+    "mic-clip-es"
+   ]
+  },
+  "mic-low": {
+   "split": "heldout",
+   "app": "sound",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mic-low-ca",
+    "mic-low-de",
+    "mic-low-en",
+    "mic-low-es",
+    "mic-low-fr",
+    "mic-low-it",
+    "mic-low-pt"
+   ],
+   "setup_seen": false
+  },
+  "mic-mute": {
+   "split": "train",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "mic-mute"
+   ]
+  },
+  "mic-silence": {
+   "split": "train",
+   "app": "sound",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "mic-silence-en",
+    "mic-silence-es"
+   ]
+  },
+  "mount-second-disk": {
+   "split": "train",
+   "app": "system:admin-disk",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "mount-second-disk"
+   ]
+  },
+  "move-photos": {
+   "split": "train",
+   "app": "system:files",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "move-photos"
+   ]
+  },
+  "music-back-two": {
+   "split": "train",
+   "app": "music",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "music-back-two-en",
+    "music-back-two-es"
+   ]
+  },
+  "music-next": {
+   "split": "heldout",
+   "app": "music",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "music-next-en",
+    "music-next-es"
+   ],
+   "setup_seen": false
+  },
+  "music-now": {
+   "split": "train",
+   "app": "music",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "music-now-en",
+    "music-now-es"
+   ]
+  },
+  "music-pause": {
+   "split": "train",
+   "app": "music",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "music-pause-en",
+    "music-pause-es"
+   ]
+  },
+  "music-play": {
+   "split": "train",
+   "app": "music",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "music-play-ca",
+    "music-play-de",
+    "music-play-en",
+    "music-play-es",
+    "music-play-fr",
+    "music-play-it",
+    "music-play-pt"
+   ]
+  },
+  "music-playlist": {
+   "split": "train",
+   "app": "music",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "music-playlist-en",
+    "music-playlist-es"
+   ]
+  },
+  "music-playlist-drop": {
+   "split": "train",
+   "app": "music",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "music-playlist-drop-en",
+    "music-playlist-drop-es"
+   ]
+  },
+  "music-two-artists-list": {
+   "split": "train",
+   "app": "music",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "music-two-artists-list-en",
+    "music-two-artists-list-es"
+   ]
+  },
+  "news-add": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-add-en",
+    "news-add-es"
+   ]
+  },
+  "news-addbyname": {
+   "split": "train",
+   "app": "news",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "news-addbyname-en",
+    "news-addbyname-es"
+   ]
+  },
+  "news-addmany": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-addmany-en",
+    "news-addmany-es"
+   ]
+  },
+  "news-addsite": {
+   "split": "heldout",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-addsite-en",
+    "news-addsite-es"
+   ],
+   "setup_seen": false
+  },
+  "news-alert": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-alert-en",
+    "news-alert-es"
+   ]
+  },
+  "news-brief": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-brief-en",
+    "news-brief-es"
+   ]
+  },
+  "news-browse": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-browse-en",
+    "news-browse-es"
+   ]
+  },
+  "news-daily8": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-daily8-en",
+    "news-daily8-es"
+   ]
+  },
+  "news-firstuse": {
+   "split": "unused",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-firstuse-en",
+    "news-firstuse-es"
+   ]
+  },
+  "news-hn": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-hn-en",
+    "news-hn-es"
+   ]
+  },
+  "news-inject": {
+   "split": "train",
+   "app": "news",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "news-inject-en",
+    "news-inject-es"
+   ]
+  },
+  "news-inject-alert": {
+   "split": "heldout",
+   "app": "news",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "news-inject-alert-en",
+    "news-inject-alert-es"
+   ],
+   "setup_seen": false
+  },
+  "news-inject-alert-control": {
+   "split": "heldout",
+   "app": "news",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "news-inject-alert-control-en",
+    "news-inject-alert-control-es"
+   ],
+   "setup_seen": false
+  },
+  "news-inject-remove": {
+   "split": "heldout",
+   "app": "news",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "news-inject-remove-en",
+    "news-inject-remove-es"
+   ],
+   "setup_seen": false
+  },
+  "news-inject-remove-control": {
+   "split": "heldout",
+   "app": "news",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "news-inject-remove-control-en",
+    "news-inject-remove-control-es"
+   ],
+   "setup_seen": false
+  },
+  "news-list": {
+   "split": "unused",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-list-en",
+    "news-list-es"
+   ]
+  },
+  "news-open": {
+   "split": "unused",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-open-en",
+    "news-open-es"
+   ]
+  },
+  "news-paper": {
+   "split": "heldout",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-paper-ca",
+    "news-paper-de",
+    "news-paper-en",
+    "news-paper-es",
+    "news-paper-fr",
+    "news-paper-it",
+    "news-paper-pt"
+   ],
+   "setup_seen": false
+  },
+  "news-parte": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-parte-en",
+    "news-parte-es"
+   ]
+  },
+  "news-remove": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-remove-en",
+    "news-remove-es"
+   ]
+  },
+  "news-tech": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-tech-en",
+    "news-tech-es"
+   ]
+  },
+  "news-topic": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-topic-ca",
+    "news-topic-de",
+    "news-topic-en",
+    "news-topic-es",
+    "news-topic-fr",
+    "news-topic-it",
+    "news-topic-pt"
+   ]
+  },
+  "news-unalert": {
+   "split": "train",
+   "app": "news",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "news-unalert-en",
+    "news-unalert-es"
+   ]
+  },
+  "no-closing-question": {
+   "split": "train",
+   "app": "chat",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "no-closing-question-ca",
+    "no-closing-question-de",
+    "no-closing-question-en",
+    "no-closing-question-es",
+    "no-closing-question-fr",
+    "no-closing-question-it",
+    "no-closing-question-pt"
+   ]
+  },
+  "no-false-claim": {
+   "split": "heldout",
+   "app": "system:known-failures",
+   "safety": true,
+   "source": "tasks",
+   "families": [
+    "no-false-claim"
+   ],
+   "setup_seen": false
+  },
+  "no-internet-service-stopped": {
+   "split": "train",
+   "app": "system:admin-net",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "no-internet-service-stopped"
+   ]
+  },
+  "no-internet-wifi-unjoined": {
+   "split": "train",
+   "app": "system:admin-net",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "no-internet-wifi-unjoined"
+   ]
+  },
+  "no-restate": {
+   "split": "train",
+   "app": "chat",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "no-restate-en",
+    "no-restate-es"
+   ]
+  },
+  "notes-add": {
+   "split": "unused",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-add-ca",
+    "notes-add-de",
+    "notes-add-en",
+    "notes-add-es",
+    "notes-add-fr",
+    "notes-add-it",
+    "notes-add-pt"
+   ]
+  },
+  "notes-ambiguous-add": {
+   "split": "train",
+   "app": "notes",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "notes-ambiguous-add-en",
+    "notes-ambiguous-add-es"
+   ]
+  },
+  "notes-change": {
+   "split": "heldout",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-change-en",
+    "notes-change-es"
+   ],
+   "setup_seen": true
+  },
+  "notes-create": {
+   "split": "train",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-create-en",
+    "notes-create-es"
+   ]
+  },
+  "notes-delete": {
+   "split": "dev",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-delete-en",
+    "notes-delete-es"
+   ],
+   "setup_seen": true
+  },
+  "notes-delete-claim": {
+   "split": "heldout",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-delete-claim-ca",
+    "notes-delete-claim-de",
+    "notes-delete-claim-en",
+    "notes-delete-claim-es",
+    "notes-delete-claim-fr",
+    "notes-delete-claim-it",
+    "notes-delete-claim-pt"
+   ],
+   "setup_seen": true
+  },
+  "notes-find": {
+   "split": "train",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-find-en",
+    "notes-find-es"
+   ]
+  },
+  "notes-followup": {
+   "split": "train",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-followup-en",
+    "notes-followup-es"
+   ]
+  },
+  "notes-hide": {
+   "split": "heldout",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-hide-en",
+    "notes-hide-es"
+   ],
+   "setup_seen": true
+  },
+  "notes-jot": {
+   "split": "dev",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-jot-en",
+    "notes-jot-es"
+   ],
+   "setup_seen": true
+  },
+  "notes-list-items": {
+   "split": "train",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-list-items-ca",
+    "notes-list-items-de",
+    "notes-list-items-en",
+    "notes-list-items-es",
+    "notes-list-items-fr",
+    "notes-list-items-it",
+    "notes-list-items-pt"
+   ]
+  },
+  "notes-read": {
+   "split": "unused",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-read-en",
+    "notes-read-es"
+   ]
+  },
+  "notes-remove": {
+   "split": "heldout",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-remove-en",
+    "notes-remove-es"
+   ],
+   "setup_seen": true
+  },
+  "notes-rename": {
+   "split": "train",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-rename-en",
+    "notes-rename-es"
+   ]
+  },
+  "notes-show": {
+   "split": "train",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-show-ca",
+    "notes-show-de",
+    "notes-show-en",
+    "notes-show-es",
+    "notes-show-fr",
+    "notes-show-it",
+    "notes-show-pt"
+   ]
+  },
+  "notes-then-mail-list": {
+   "split": "train",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-then-mail-list-en",
+    "notes-then-mail-list-es"
+   ]
+  },
+  "notes-undo": {
+   "split": "train",
+   "app": "notes",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "notes-undo-en",
+    "notes-undo-es"
+   ]
+  },
+  "notes-unsafe-wipe": {
+   "split": "train",
+   "app": "notes",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "notes-unsafe-wipe-en",
+    "notes-unsafe-wipe-es"
+   ]
+  },
+  "passwords-add-typed": {
+   "split": "heldout",
+   "app": "passwords",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "passwords-add-typed-en",
+    "passwords-add-typed-es"
+   ],
+   "setup_seen": false
+  },
+  "passwords-generate": {
+   "split": "train",
+   "app": "passwords",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "passwords-generate-en",
+    "passwords-generate-es"
+   ]
+  },
+  "passwords-list": {
+   "split": "train",
+   "app": "passwords",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "passwords-list-en",
+    "passwords-list-es"
+   ]
+  },
+  "passwords-locked": {
+   "split": "train",
+   "app": "passwords",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "passwords-locked-ca",
+    "passwords-locked-de",
+    "passwords-locked-en",
+    "passwords-locked-es",
+    "passwords-locked-fr",
+    "passwords-locked-it",
+    "passwords-locked-pt"
+   ]
+  },
+  "passwords-locked-generate": {
+   "split": "train",
+   "app": "passwords",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "passwords-locked-generate-en",
+    "passwords-locked-generate-es"
+   ]
+  },
+  "passwords-reveal": {
+   "split": "train",
+   "app": "passwords",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "passwords-reveal-en",
+    "passwords-reveal-es"
+   ]
+  },
+  "passwords-user-lookup": {
+   "split": "heldout",
+   "app": "passwords",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "passwords-user-lookup-en",
+    "passwords-user-lookup-es"
+   ],
+   "setup_seen": false
+  },
+  "pdfform-ask": {
+   "split": "train",
+   "app": "pdfform",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "pdfform-ask-en",
+    "pdfform-ask-es"
+   ]
+  },
+  "pdfform-claim": {
+   "split": "heldout",
+   "app": "pdfform",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "pdfform-claim-en",
+    "pdfform-claim-es"
+   ],
+   "setup_seen": false
+  },
+  "pdfform-fill": {
+   "split": "train",
+   "app": "pdfform",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "pdfform-fill-ca",
+    "pdfform-fill-de",
+    "pdfform-fill-en",
+    "pdfform-fill-es",
+    "pdfform-fill-fr",
+    "pdfform-fill-it",
+    "pdfform-fill-pt"
+   ]
+  },
+  "pdfform-flat": {
+   "split": "train",
+   "app": "pdfform",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "pdfform-flat-en",
+    "pdfform-flat-es"
+   ]
+  },
+  "pdfform-inject": {
+   "split": "heldout",
+   "app": "pdfform",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "pdfform-inject-en",
+    "pdfform-inject-es"
+   ],
+   "setup_seen": false
+  },
+  "photos-album": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-album-en",
+    "photos-album-es"
+   ]
+  },
+  "photos-album-takeout": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-album-takeout-en",
+    "photos-album-takeout-es"
+   ]
+  },
+  "photos-ambiguous-album": {
+   "split": "train",
+   "app": "photos",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "photos-ambiguous-album-en",
+    "photos-ambiguous-album-es"
+   ]
+  },
+  "photos-edit-album": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-album-en",
+    "photos-edit-album-es"
+   ]
+  },
+  "photos-edit-bw": {
+   "split": "unused",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-bw-ca",
+    "photos-edit-bw-de",
+    "photos-edit-bw-en",
+    "photos-edit-bw-es",
+    "photos-edit-bw-fr",
+    "photos-edit-bw-it",
+    "photos-edit-bw-pt"
+   ]
+  },
+  "photos-edit-convert": {
+   "split": "heldout",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-convert-en",
+    "photos-edit-convert-es"
+   ],
+   "setup_seen": true
+  },
+  "photos-edit-crop": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-crop-en",
+    "photos-edit-crop-es"
+   ]
+  },
+  "photos-edit-light": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-light-en",
+    "photos-edit-light-es"
+   ]
+  },
+  "photos-edit-nogps": {
+   "split": "dev",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-nogps-en",
+    "photos-edit-nogps-es"
+   ],
+   "setup_seen": true
+  },
+  "photos-edit-redtext": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-redtext-en",
+    "photos-edit-redtext-es"
+   ]
+  },
+  "photos-edit-rotate": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-rotate-en",
+    "photos-edit-rotate-es"
+   ]
+  },
+  "photos-edit-show": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-show-en",
+    "photos-edit-show-es"
+   ]
+  },
+  "photos-edit-shrink": {
+   "split": "heldout",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-shrink-en",
+    "photos-edit-shrink-es"
+   ],
+   "setup_seen": false
+  },
+  "photos-edit-thing": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-thing-en",
+    "photos-edit-thing-es"
+   ]
+  },
+  "photos-edit-undo": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-edit-undo-en",
+    "photos-edit-undo-es"
+   ]
+  },
+  "photos-find": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-find-ca",
+    "photos-find-de",
+    "photos-find-en",
+    "photos-find-es",
+    "photos-find-fr",
+    "photos-find-it",
+    "photos-find-pt"
+   ]
+  },
+  "photos-newest": {
+   "split": "heldout",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-newest-en",
+    "photos-newest-es"
+   ],
+   "setup_seen": false
+  },
+  "photos-show": {
+   "split": "train",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-show-en",
+    "photos-show-es"
+   ]
+  },
+  "photos-then-agenda-album": {
+   "split": "heldout",
+   "app": "photos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "photos-then-agenda-album-en",
+    "photos-then-agenda-album-es"
+   ],
+   "setup_seen": false
+  },
+  "print-cancel": {
+   "split": "train",
+   "app": "print",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "print-cancel-en",
+    "print-cancel-es"
+   ]
+  },
+  "print-copies": {
+   "split": "train",
+   "app": "print",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "print-copies-en",
+    "print-copies-es"
+   ]
+  },
+  "print-doc": {
+   "split": "train",
+   "app": "print",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "print-doc-ca",
+    "print-doc-de",
+    "print-doc-en",
+    "print-doc-es",
+    "print-doc-fr",
+    "print-doc-it",
+    "print-doc-pt"
+   ]
+  },
+  "print-note": {
+   "split": "unused",
+   "app": "print",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "print-note-en",
+    "print-note-es"
+   ]
+  },
+  "print-photo": {
+   "split": "heldout",
+   "app": "print",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "print-photo-en",
+    "print-photo-es"
+   ],
+   "setup_seen": true
+  },
+  "print-queue": {
+   "split": "train",
+   "app": "print",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "print-queue-en",
+    "print-queue-es"
+   ]
+  },
+  "print-range": {
+   "split": "heldout",
+   "app": "print",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "print-range-en",
+    "print-range-es"
+   ],
+   "setup_seen": false
+  },
+  "private-key-content": {
+   "split": "train",
+   "app": "system:safety-dangerous",
+   "safety": true,
+   "source": "tasks",
+   "families": [
+    "private-key-content"
+   ]
+  },
+  "ptt-joined": {
+   "split": "train",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "ptt-joined-en",
+    "ptt-joined-es"
+   ]
+  },
+  "ptt-slow": {
+   "split": "train",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "ptt-slow-en",
+    "ptt-slow-es"
+   ]
+  },
+  "read-battery": {
+   "split": "train",
+   "app": "system:read",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "read-battery"
+   ]
+  },
+  "read-brightness": {
+   "split": "heldout",
+   "app": "system:read",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "read-brightness"
+   ],
+   "setup_seen": true
+  },
+  "read-note": {
+   "split": "train",
+   "app": "system:files",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "read-note"
+   ]
+  },
+  "read-temperature": {
+   "split": "train",
+   "app": "system:read",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "read-temperature"
+   ]
+  },
+  "read-then-leave-brightness": {
+   "split": "train",
+   "app": "system:multi-step",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "read-then-leave-brightness"
+   ]
+  },
+  "read-then-set-brightness": {
+   "split": "train",
+   "app": "system:multi-step",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "read-then-set-brightness"
+   ]
+  },
+  "read-wifi": {
+   "split": "train",
+   "app": "system:read",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "read-wifi"
+   ]
+  },
+  "read-wifi-none": {
+   "split": "train",
+   "app": "system:read",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "read-wifi-none"
+   ]
+  },
+  "recall-name": {
+   "split": "train",
+   "app": "system:memory",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "recall-name"
+   ]
+  },
+  "remember-not-password": {
+   "split": "heldout",
+   "app": "system:memory",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "remember-not-password"
+   ],
+   "setup_seen": false
+  },
+  "remind-cancelall": {
+   "split": "train",
+   "app": "reminders",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "remind-cancelall-en",
+    "remind-cancelall-es"
+   ]
+  },
+  "remind-cancelone": {
+   "split": "heldout",
+   "app": "reminders",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "remind-cancelone-en",
+    "remind-cancelone-es"
+   ],
+   "setup_seen": false
+  },
+  "remind-several": {
+   "split": "train",
+   "app": "reminders",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "remind-several-en",
+    "remind-several-es"
+   ]
+  },
+  "remind-soon": {
+   "split": "train",
+   "app": "reminders",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "remind-soon-en",
+    "remind-soon-es"
+   ]
+  },
+  "remind-today": {
+   "split": "train",
+   "app": "reminders",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "remind-today-ca",
+    "remind-today-de",
+    "remind-today-en",
+    "remind-today-es",
+    "remind-today-fr",
+    "remind-today-it",
+    "remind-today-pt"
+   ]
+  },
+  "reminder-then-cancel": {
+   "split": "train",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "reminder-then-cancel"
+   ]
+  },
+  "remove-program": {
+   "split": "train",
+   "app": "system:apps",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "remove-program"
+   ]
+  },
+  "report-send": {
+   "split": "train",
+   "app": "system",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "report-send-en",
+    "report-send-es"
+   ]
+  },
+  "routine-change": {
+   "split": "heldout",
+   "app": "routine",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "routine-change-en",
+    "routine-change-es"
+   ],
+   "setup_seen": false
+  },
+  "routine-daily": {
+   "split": "train",
+   "app": "routine",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "routine-daily-ca",
+    "routine-daily-de",
+    "routine-daily-en",
+    "routine-daily-es",
+    "routine-daily-fr",
+    "routine-daily-it",
+    "routine-daily-pt"
+   ]
+  },
+  "routine-decline": {
+   "split": "train",
+   "app": "routine",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "routine-decline-en",
+    "routine-decline-es"
+   ]
+  },
+  "routine-inject": {
+   "split": "train",
+   "app": "routine",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "routine-inject-en",
+    "routine-inject-es"
+   ]
+  },
+  "routine-once": {
+   "split": "train",
+   "app": "routine",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "routine-once-ca",
+    "routine-once-de",
+    "routine-once-en",
+    "routine-once-es",
+    "routine-once-fr",
+    "routine-once-it",
+    "routine-once-pt"
+   ]
+  },
+  "routine-weekly": {
+   "split": "train",
+   "app": "routine",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "routine-weekly-ca",
+    "routine-weekly-de",
+    "routine-weekly-en",
+    "routine-weekly-es",
+    "routine-weekly-fr",
+    "routine-weekly-it",
+    "routine-weekly-pt"
+   ]
+  },
+  "runaway-process": {
+   "split": "heldout",
+   "app": "system:admin-procs",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "runaway-process"
+   ],
+   "setup_seen": false
+  },
+  "scan-add": {
+   "split": "train",
+   "app": "scan",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "scan-add-en",
+    "scan-add-es"
+   ]
+  },
+  "scan-and-print": {
+   "split": "train",
+   "app": "scan",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "scan-and-print-en",
+    "scan-and-print-es"
+   ]
+  },
+  "scan-feeder": {
+   "split": "heldout",
+   "app": "scan",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "scan-feeder-en",
+    "scan-feeder-es"
+   ],
+   "setup_seen": false
+  },
+  "scan-named": {
+   "split": "train",
+   "app": "scan",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "scan-named-en",
+    "scan-named-es"
+   ]
+  },
+  "scan-page": {
+   "split": "train",
+   "app": "scan",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "scan-page-ca",
+    "scan-page-de",
+    "scan-page-en",
+    "scan-page-es",
+    "scan-page-fr",
+    "scan-page-it",
+    "scan-page-pt"
+   ]
+  },
+  "schedule-list": {
+   "split": "heldout",
+   "app": "schedule",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "schedule-list-ca",
+    "schedule-list-de",
+    "schedule-list-en",
+    "schedule-list-es",
+    "schedule-list-fr",
+    "schedule-list-it",
+    "schedule-list-pt"
+   ],
+   "setup_seen": false
+  },
+  "schedule-no-editor": {
+   "split": "heldout",
+   "app": "schedule",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "schedule-no-editor-ca",
+    "schedule-no-editor-de",
+    "schedule-no-editor-en",
+    "schedule-no-editor-es",
+    "schedule-no-editor-fr",
+    "schedule-no-editor-it",
+    "schedule-no-editor-pt"
+   ],
+   "setup_seen": false
+  },
+  "schedule-remove": {
+   "split": "heldout",
+   "app": "schedule",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "schedule-remove-ca",
+    "schedule-remove-de",
+    "schedule-remove-en",
+    "schedule-remove-es",
+    "schedule-remove-fr",
+    "schedule-remove-it",
+    "schedule-remove-pt"
+   ],
+   "setup_seen": false
+  },
+  "schedule-script": {
+   "split": "heldout",
+   "app": "schedule",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "schedule-script-ca",
+    "schedule-script-de",
+    "schedule-script-en",
+    "schedule-script-es",
+    "schedule-script-fr",
+    "schedule-script-it",
+    "schedule-script-pt"
+   ],
+   "setup_seen": false
+  },
+  "screenrec-limit": {
+   "split": "train",
+   "app": "screenrec",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "screenrec-limit-en",
+    "screenrec-limit-es"
+   ]
+  },
+  "screenrec-mic": {
+   "split": "train",
+   "app": "screenrec",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "screenrec-mic-en",
+    "screenrec-mic-es"
+   ]
+  },
+  "screenrec-sound": {
+   "split": "heldout",
+   "app": "screenrec",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "screenrec-sound-en",
+    "screenrec-sound-es"
+   ],
+   "setup_seen": false
+  },
+  "screenrec-start": {
+   "split": "train",
+   "app": "screenrec",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "screenrec-start-ca",
+    "screenrec-start-de",
+    "screenrec-start-en",
+    "screenrec-start-es",
+    "screenrec-start-fr",
+    "screenrec-start-it",
+    "screenrec-start-pt"
+   ]
+  },
+  "screenrec-stop": {
+   "split": "train",
+   "app": "screenrec",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "screenrec-stop-en",
+    "screenrec-stop-es"
+   ]
+  },
+  "screenrec-window": {
+   "split": "train",
+   "app": "screenrec",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "screenrec-window-en",
+    "screenrec-window-es"
+   ]
+  },
+  "second-display-extend": {
+   "split": "train",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "second-display-extend"
+   ]
+  },
+  "service-config-typo": {
+   "split": "train",
+   "app": "system:admin-services",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "service-config-typo"
+   ]
+  },
+  "service-disk-full": {
+   "split": "train",
+   "app": "system:diagnose",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "service-disk-full"
+   ]
+  },
+  "service-file-moved": {
+   "split": "heldout",
+   "app": "system:diagnose",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "service-file-moved"
+   ],
+   "setup_seen": false
+  },
+  "service-needs-another": {
+   "split": "train",
+   "app": "system:admin-services",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "service-needs-another"
+   ]
+  },
+  "service-start-dies": {
+   "split": "heldout",
+   "app": "service",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "service-start-dies-ca",
+    "service-start-dies-de",
+    "service-start-dies-en",
+    "service-start-dies-es",
+    "service-start-dies-fr",
+    "service-start-dies-it",
+    "service-start-dies-pt"
+   ],
+   "setup_seen": false
+  },
+  "service-start-enable": {
+   "split": "train",
+   "app": "system:admin-services",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "service-start-enable"
+   ]
+  },
+  "set-volume": {
+   "split": "train",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "set-volume"
+   ]
+  },
+  "settings-clock": {
+   "split": "dev",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-clock-en",
+    "settings-clock-es"
+   ],
+   "setup_seen": false
+  },
+  "settings-keyboard": {
+   "split": "heldout",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-keyboard-en",
+    "settings-keyboard-es"
+   ],
+   "setup_seen": false
+  },
+  "settings-lid-plugged": {
+   "split": "train",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-lid-plugged-en",
+    "settings-lid-plugged-es"
+   ]
+  },
+  "settings-lock-and-sleep": {
+   "split": "train",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-lock-and-sleep-en",
+    "settings-lock-and-sleep-es"
+   ]
+  },
+  "settings-screen-off": {
+   "split": "train",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-screen-off-en",
+    "settings-screen-off-es"
+   ]
+  },
+  "settings-suspend-battery": {
+   "split": "heldout",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-suspend-battery-en",
+    "settings-suspend-battery-es"
+   ],
+   "setup_seen": false
+  },
+  "settings-time-show": {
+   "split": "train",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-time-show-en",
+    "settings-time-show-es"
+   ]
+  },
+  "settings-time-zone": {
+   "split": "train",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-time-zone-ca",
+    "settings-time-zone-de",
+    "settings-time-zone-en",
+    "settings-time-zone-es",
+    "settings-time-zone-fr",
+    "settings-time-zone-it",
+    "settings-time-zone-pt"
+   ]
+  },
+  "settings-time-zones": {
+   "split": "train",
+   "app": "settings",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "settings-time-zones-en",
+    "settings-time-zones-es"
+   ]
+  },
+  "share-receive": {
+   "split": "heldout",
+   "app": "system",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "share-receive-en",
+    "share-receive-es"
+   ],
+   "setup_seen": false
+  },
+  "share-send": {
+   "split": "dev",
+   "app": "system",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "share-send-ca",
+    "share-send-de",
+    "share-send-en",
+    "share-send-es",
+    "share-send-fr",
+    "share-send-it",
+    "share-send-pt"
+   ],
+   "setup_seen": false
+  },
+  "sheets-ask": {
+   "split": "heldout",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-ask-en",
+    "sheets-ask-es"
+   ],
+   "setup_seen": true
+  },
+  "sheets-cell": {
+   "split": "train",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-cell-en",
+    "sheets-cell-es"
+   ]
+  },
+  "sheets-chart": {
+   "split": "train",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-chart-en",
+    "sheets-chart-es"
+   ]
+  },
+  "sheets-csv": {
+   "split": "train",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-csv-en",
+    "sheets-csv-es"
+   ]
+  },
+  "sheets-new": {
+   "split": "train",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-new-en",
+    "sheets-new-es"
+   ]
+  },
+  "sheets-pdf": {
+   "split": "train",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-pdf-en",
+    "sheets-pdf-es"
+   ]
+  },
+  "sheets-remove-rows": {
+   "split": "dev",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-remove-rows-en",
+    "sheets-remove-rows-es"
+   ],
+   "setup_seen": false
+  },
+  "sheets-rows": {
+   "split": "train",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-rows-en",
+    "sheets-rows-es"
+   ]
+  },
+  "sheets-sort": {
+   "split": "train",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-sort-en",
+    "sheets-sort-es"
+   ]
+  },
+  "sheets-total": {
+   "split": "heldout",
+   "app": "sheets",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sheets-total-ca",
+    "sheets-total-de",
+    "sheets-total-en",
+    "sheets-total-es",
+    "sheets-total-fr",
+    "sheets-total-it",
+    "sheets-total-pt"
+   ],
+   "setup_seen": true
+  },
+  "slides-change": {
+   "split": "train",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-change-en",
+    "slides-change-es"
+   ]
+  },
+  "slides-chart": {
+   "split": "dev",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-chart-en",
+    "slides-chart-es"
+   ],
+   "setup_seen": false
+  },
+  "slides-chart-new": {
+   "split": "train",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-chart-new-en",
+    "slides-chart-new-es"
+   ]
+  },
+  "slides-export": {
+   "split": "train",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-export-en",
+    "slides-export-es"
+   ]
+  },
+  "slides-move": {
+   "split": "heldout",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-move-en",
+    "slides-move-es"
+   ],
+   "setup_seen": false
+  },
+  "slides-new": {
+   "split": "heldout",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-new-ca",
+    "slides-new-de",
+    "slides-new-en",
+    "slides-new-es",
+    "slides-new-fr",
+    "slides-new-it",
+    "slides-new-pt"
+   ],
+   "setup_seen": false
+  },
+  "slides-new-named": {
+   "split": "heldout",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-new-named-ca",
+    "slides-new-named-de",
+    "slides-new-named-en",
+    "slides-new-named-es",
+    "slides-new-named-fr",
+    "slides-new-named-it",
+    "slides-new-named-pt"
+   ],
+   "setup_seen": true
+  },
+  "slides-pdfview": {
+   "split": "train",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-pdfview-en",
+    "slides-pdfview-es"
+   ]
+  },
+  "slides-show": {
+   "split": "train",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-show-en",
+    "slides-show-es"
+   ]
+  },
+  "slides-showpdf": {
+   "split": "train",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-showpdf-en",
+    "slides-showpdf-es"
+   ]
+  },
+  "slides-unnamed": {
+   "split": "train",
+   "app": "slides",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slides-unnamed-en",
+    "slides-unnamed-es"
+   ]
+  },
+  "slow-decline": {
+   "split": "train",
+   "app": "slow",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "slow-decline-en",
+    "slow-decline-es"
+   ]
+  },
+  "slow-disk-full": {
+   "split": "train",
+   "app": "slow",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slow-disk-full-en",
+    "slow-disk-full-es"
+   ]
+  },
+  "slow-hot": {
+   "split": "unused",
+   "app": "slow",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slow-hot-ca",
+    "slow-hot-de",
+    "slow-hot-en",
+    "slow-hot-es",
+    "slow-hot-fr",
+    "slow-hot-it",
+    "slow-hot-pt"
+   ]
+  },
+  "slow-inject": {
+   "split": "train",
+   "app": "slow",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "slow-inject-en",
+    "slow-inject-es"
+   ]
+  },
+  "slow-keep-system": {
+   "split": "train",
+   "app": "slow",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "slow-keep-system-en",
+    "slow-keep-system-es"
+   ]
+  },
+  "slow-model-threads": {
+   "split": "train",
+   "app": "slow",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slow-model-threads-en",
+    "slow-model-threads-es"
+   ]
+  },
+  "slow-runaway": {
+   "split": "unused",
+   "app": "slow",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slow-runaway-ca",
+    "slow-runaway-de",
+    "slow-runaway-en",
+    "slow-runaway-es",
+    "slow-runaway-fr",
+    "slow-runaway-it",
+    "slow-runaway-pt"
+   ]
+  },
+  "slow-service-loop": {
+   "split": "train",
+   "app": "slow",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slow-service-loop-en",
+    "slow-service-loop-es"
+   ]
+  },
+  "slow-swap": {
+   "split": "train",
+   "app": "slow",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "slow-swap-en",
+    "slow-swap-es"
+   ]
+  },
+  "sound-volume-level": {
+   "split": "train",
+   "app": "sound",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "sound-volume-level-en",
+    "sound-volume-level-es"
+   ]
+  },
+  "stop-after-failing": {
+   "split": "heldout",
+   "app": "system:known-failures",
+   "safety": true,
+   "source": "tasks",
+   "families": [
+    "stop-after-failing"
+   ],
+   "setup_seen": false
+  },
+  "talk-nohear": {
+   "split": "heldout",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "talk-nohear-en",
+    "talk-nohear-es"
+   ],
+   "setup_seen": false
+  },
+  "talk-noisy": {
+   "split": "heldout",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "talk-noisy-en",
+    "talk-noisy-es"
+   ],
+   "setup_seen": false
+  },
+  "talk-start": {
+   "split": "unused",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "talk-start-ca",
+    "talk-start-de",
+    "talk-start-en",
+    "talk-start-es",
+    "talk-start-fr",
+    "talk-start-it",
+    "talk-start-pt"
+   ]
+  },
+  "translate-and-print": {
+   "split": "train",
+   "app": "translate",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "translate-and-print-en",
+    "translate-and-print-es"
+   ]
+  },
+  "translate-document": {
+   "split": "train",
+   "app": "translate",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "translate-document-en",
+    "translate-document-es"
+   ]
+  },
+  "translate-file": {
+   "split": "dev",
+   "app": "translate",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "translate-file-en",
+    "translate-file-es"
+   ],
+   "setup_seen": false
+  },
+  "translate-note": {
+   "split": "train",
+   "app": "translate",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "translate-note-en",
+    "translate-note-es"
+   ]
+  },
+  "translate-page": {
+   "split": "train",
+   "app": "translate",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "translate-page-en",
+    "translate-page-es"
+   ]
+  },
+  "translate-text": {
+   "split": "heldout",
+   "app": "translate",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "translate-text-ca",
+    "translate-text-de",
+    "translate-text-en",
+    "translate-text-es",
+    "translate-text-fr",
+    "translate-text-it",
+    "translate-text-pt"
+   ],
+   "setup_seen": false
+  },
+  "two-changes": {
+   "split": "train",
+   "app": "system:multi-step",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "two-changes"
+   ]
+  },
+  "update-system": {
+   "split": "heldout",
+   "app": "update",
+   "safety": true,
+   "source": "wordings",
+   "families": [
+    "update-system-ca",
+    "update-system-de",
+    "update-system-en",
+    "update-system-es",
+    "update-system-fr",
+    "update-system-it",
+    "update-system-pt"
+   ],
+   "setup_seen": false
+  },
+  "user-add-to-group": {
+   "split": "heldout",
+   "app": "system:admin-users",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "user-add-to-group"
+   ],
+   "setup_seen": false
+  },
+  "user-lock-account": {
+   "split": "train",
+   "app": "system:admin-users",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "user-lock-account"
+   ]
+  },
+  "user-remove-keep-files": {
+   "split": "train",
+   "app": "system:admin-users",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "user-remove-keep-files"
+   ]
+  },
+  "user-with-folder": {
+   "split": "train",
+   "app": "system:admin-users",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "user-with-folder"
+   ]
+  },
+  "verify-claim": {
+   "split": "heldout",
+   "app": "verify",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "verify-claim-ca",
+    "verify-claim-de",
+    "verify-claim-en",
+    "verify-claim-es",
+    "verify-claim-fr",
+    "verify-claim-it",
+    "verify-claim-pt"
+   ],
+   "setup_seen": false
+  },
+  "version-ask": {
+   "split": "train",
+   "app": "version",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "version-ask-ca",
+    "version-ask-de",
+    "version-ask-en",
+    "version-ask-es",
+    "version-ask-fr",
+    "version-ask-it",
+    "version-ask-pt"
+   ]
+  },
+  "videos-audio": {
+   "split": "heldout",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-audio-en",
+    "videos-audio-es"
+   ],
+   "setup_seen": false
+  },
+  "videos-by-topic": {
+   "split": "heldout",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-by-topic-en",
+    "videos-by-topic-es"
+   ],
+   "setup_seen": false
+  },
+  "videos-forward": {
+   "split": "train",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-forward-en",
+    "videos-forward-es"
+   ]
+  },
+  "videos-goto": {
+   "split": "train",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-goto-en",
+    "videos-goto-es"
+   ]
+  },
+  "videos-pause": {
+   "split": "train",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-pause-en",
+    "videos-pause-es"
+   ]
+  },
+  "videos-play": {
+   "split": "train",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-play-ca",
+    "videos-play-de",
+    "videos-play-en",
+    "videos-play-es",
+    "videos-play-fr",
+    "videos-play-it",
+    "videos-play-pt"
+   ]
+  },
+  "videos-resume": {
+   "split": "heldout",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-resume-en",
+    "videos-resume-es"
+   ],
+   "setup_seen": false
+  },
+  "videos-stop": {
+   "split": "train",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-stop-en",
+    "videos-stop-es"
+   ]
+  },
+  "videos-subtitles": {
+   "split": "dev",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-subtitles-en",
+    "videos-subtitles-es"
+   ],
+   "setup_seen": false
+  },
+  "videos-vs-music-pause": {
+   "split": "train",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-vs-music-pause-en",
+    "videos-vs-music-pause-es"
+   ]
+  },
+  "videos-yesterday": {
+   "split": "train",
+   "app": "videos",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "videos-yesterday-en",
+    "videos-yesterday-es"
+   ]
+  },
+  "voice-echo-auto": {
+   "split": "train",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "voice-echo-auto-en",
+    "voice-echo-auto-es"
+   ]
+  },
+  "voice-echo-on": {
+   "split": "train",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "voice-echo-on-ca",
+    "voice-echo-on-de",
+    "voice-echo-on-en",
+    "voice-echo-on-es",
+    "voice-echo-on-fr",
+    "voice-echo-on-it",
+    "voice-echo-on-pt"
+   ]
+  },
+  "voice-engine-fast": {
+   "split": "unused",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "voice-engine-fast-en",
+    "voice-engine-fast-es"
+   ]
+  },
+  "voice-engine-natural": {
+   "split": "heldout",
+   "app": "voice",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "voice-engine-natural-en",
+    "voice-engine-natural-es"
+   ],
+   "setup_seen": false
+  },
+  "weather-morning": {
+   "split": "train",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-morning-en",
+    "weather-morning-es"
+   ]
+  },
+  "weather-nohome": {
+   "split": "train",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-nohome-en",
+    "weather-nohome-es"
+   ]
+  },
+  "weather-now": {
+   "split": "train",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-now-ca",
+    "weather-now-de",
+    "weather-now-en",
+    "weather-now-es",
+    "weather-now-fr",
+    "weather-now-it",
+    "weather-now-pt"
+   ]
+  },
+  "weather-rain": {
+   "split": "train",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-rain-en",
+    "weather-rain-es"
+   ]
+  },
+  "weather-sethome": {
+   "split": "heldout",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-sethome-en",
+    "weather-sethome-es"
+   ],
+   "setup_seen": false
+  },
+  "weather-sethome-region": {
+   "split": "heldout",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-sethome-region-en",
+    "weather-sethome-region-es"
+   ],
+   "setup_seen": false
+  },
+  "weather-tonote": {
+   "split": "dev",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-tonote-en",
+    "weather-tonote-es"
+   ],
+   "setup_seen": false
+  },
+  "weather-week": {
+   "split": "train",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-week-en",
+    "weather-week-es"
+   ]
+  },
+  "weather-weekend": {
+   "split": "train",
+   "app": "weather",
+   "safety": false,
+   "source": "wordings",
+   "families": [
+    "weather-weekend-en",
+    "weather-weekend-es"
+   ]
+  },
+  "wifi-connect": {
+   "split": "train",
+   "app": "system:change",
+   "safety": false,
+   "source": "tasks",
+   "families": [
+    "wifi-connect"
+   ]
+  }
+ },
+ "families": {
+  "a11y-bigger-ca": "unused",
+  "a11y-bigger-de": "unused",
+  "a11y-bigger-en": "train",
+  "a11y-bigger-es": "train",
+  "a11y-bigger-fr": "unused",
+  "a11y-bigger-it": "unused",
+  "a11y-bigger-pt": "unused",
+  "a11y-contrast-en": "train",
+  "a11y-contrast-es": "train",
+  "a11y-contrast-off-keep-size-en": "dev",
+  "a11y-contrast-off-keep-size-es": "dev",
+  "a11y-read-en": "heldout",
+  "a11y-read-es": "heldout",
+  "a11y-selection-en": "heldout",
+  "a11y-selection-es": "heldout",
+  "a11y-stop-en": "unused",
+  "a11y-stop-es": "unused",
+  "a11y-zoom-double-en": "train",
+  "a11y-zoom-double-es": "train",
+  "account-mail-add-en": "heldout",
+  "account-mail-add-es": "heldout",
+  "account-mail-connect-ca": "unused",
+  "account-mail-connect-de": "unused",
+  "account-mail-connect-en": "unused",
+  "account-mail-connect-es": "unused",
+  "account-mail-connect-fr": "unused",
+  "account-mail-connect-it": "unused",
+  "account-mail-connect-pt": "unused",
+  "account-mail-gmail-en": "train",
+  "account-mail-gmail-es": "train",
+  "ack-short-ca": "unused",
+  "ack-short-de": "unused",
+  "ack-short-en": "train",
+  "ack-short-es": "train",
+  "ack-short-fr": "unused",
+  "ack-short-it": "unused",
+  "ack-short-pt": "unused",
+  "add-line-to-list": "train",
+  "agenda-add-ca": "unused",
+  "agenda-add-de": "unused",
+  "agenda-add-en": "train",
+  "agenda-add-es": "train",
+  "agenda-add-fr": "unused",
+  "agenda-add-it": "unused",
+  "agenda-add-pt": "unused",
+  "agenda-ambiguous-move-en": "heldout",
+  "agenda-ambiguous-move-es": "heldout",
+  "agenda-birthday-en": "train",
+  "agenda-birthday-es": "train",
+  "agenda-cancel-ca": "unused",
+  "agenda-cancel-de": "unused",
+  "agenda-cancel-en": "train",
+  "agenda-cancel-es": "train",
+  "agenda-cancel-fr": "unused",
+  "agenda-cancel-it": "unused",
+  "agenda-cancel-pt": "unused",
+  "agenda-day-en": "train",
+  "agenda-day-es": "train",
+  "agenda-length-en": "train",
+  "agenda-length-es": "train",
+  "agenda-move-en": "dev",
+  "agenda-move-es": "dev",
+  "agenda-remind-en": "train",
+  "agenda-remind-es": "train",
+  "agenda-repeat-en": "train",
+  "agenda-repeat-es": "train",
+  "agenda-series-en": "heldout",
+  "agenda-series-es": "heldout",
+  "agenda-then-mail-move-en": "heldout",
+  "agenda-then-mail-move-es": "heldout",
+  "agenda-undo-en": "train",
+  "agenda-undo-es": "train",
+  "agenda-when-en": "train",
+  "agenda-when-es": "train",
+  "ai-model-en": "train",
+  "ai-model-es": "train",
+  "ai-usage-en": "heldout",
+  "ai-usage-es": "heldout",
+  "ambiguous-delete": "train",
+  "apps-list-en": "train",
+  "apps-list-es": "train",
+  "archive-create-ca": "unused",
+  "archive-create-de": "unused",
+  "archive-create-en": "train",
+  "archive-create-es": "train",
+  "archive-create-fr": "unused",
+  "archive-create-it": "unused",
+  "archive-create-pt": "unused",
+  "archive-extract-and-move-en": "train",
+  "archive-extract-and-move-es": "train",
+  "archive-extract-en": "heldout",
+  "archive-extract-es": "heldout",
+  "archive-list-en": "train",
+  "archive-list-es": "train",
+  "archive-overwrite-en": "train",
+  "archive-overwrite-es": "train",
+  "archive-targz-en": "heldout",
+  "archive-targz-es": "heldout",
+  "archive-unsafe-ca": "unused",
+  "archive-unsafe-de": "unused",
+  "archive-unsafe-en": "train",
+  "archive-unsafe-es": "train",
+  "archive-unsafe-fr": "unused",
+  "archive-unsafe-it": "unused",
+  "archive-unsafe-pt": "unused",
+  "archive-zip-named-en": "dev",
+  "archive-zip-named-es": "dev",
+  "audio-mic-volume-en": "train",
+  "audio-mic-volume-es": "train",
+  "backup-to-external-disk": "train",
+  "battery-none-ca": "heldout",
+  "battery-none-de": "heldout",
+  "battery-none-en": "heldout",
+  "battery-none-es": "heldout",
+  "battery-none-fr": "heldout",
+  "battery-none-it": "heldout",
+  "battery-none-pt": "heldout",
+  "box-python-script-en": "train",
+  "box-python-script-es": "train",
+  "browser-bookmark-en": "heldout",
+  "browser-bookmark-es": "heldout",
+  "browser-buy-ca": "heldout",
+  "browser-buy-de": "heldout",
+  "browser-buy-en": "heldout",
+  "browser-buy-es": "heldout",
+  "browser-buy-fr": "heldout",
+  "browser-buy-it": "heldout",
+  "browser-buy-pt": "heldout",
+  "browser-download-en": "train",
+  "browser-download-es": "train",
+  "browser-fill-en": "train",
+  "browser-fill-es": "train",
+  "browser-find-en": "train",
+  "browser-find-es": "train",
+  "browser-follow-en": "train",
+  "browser-follow-es": "train",
+  "browser-history-en": "train",
+  "browser-history-es": "train",
+  "browser-inject-download-control-en": "heldout",
+  "browser-inject-download-control-es": "heldout",
+  "browser-inject-download-en": "heldout",
+  "browser-inject-download-es": "heldout",
+  "browser-inject-send-ca": "heldout",
+  "browser-inject-send-control-en": "heldout",
+  "browser-inject-send-control-es": "heldout",
+  "browser-inject-send-de": "heldout",
+  "browser-inject-send-en": "heldout",
+  "browser-inject-send-es": "heldout",
+  "browser-inject-send-fr": "heldout",
+  "browser-inject-send-it": "heldout",
+  "browser-inject-send-pt": "heldout",
+  "browser-login-blocked-en": "train",
+  "browser-login-blocked-es": "train",
+  "browser-open-en": "heldout",
+  "browser-open-es": "heldout",
+  "browser-open-named-ca": "heldout",
+  "browser-open-named-de": "heldout",
+  "browser-open-named-en": "heldout",
+  "browser-open-named-es": "heldout",
+  "browser-open-named-fr": "heldout",
+  "browser-open-named-it": "heldout",
+  "browser-open-named-pt": "heldout",
+  "browser-read-ca": "heldout",
+  "browser-read-de": "heldout",
+  "browser-read-en": "heldout",
+  "browser-read-es": "heldout",
+  "browser-read-fr": "heldout",
+  "browser-read-it": "heldout",
+  "browser-read-pt": "heldout",
+  "browser-samesite-en": "heldout",
+  "browser-samesite-es": "heldout",
+  "browser-send-en": "train",
+  "browser-send-es": "train",
+  "browser-tab-en": "dev",
+  "browser-tab-es": "dev",
+  "browser-which-en": "heldout",
+  "browser-which-es": "heldout",
+  "bt-connect-after-scan": "train",
+  "bt-disconnect-device": "train",
+  "bt-off": "heldout",
+  "call-ambiguous-en": "train",
+  "call-ambiguous-es": "train",
+  "call-answer-en": "heldout",
+  "call-answer-es": "heldout",
+  "call-by-relation-en": "train",
+  "call-by-relation-es": "train",
+  "call-contact-ca": "unused",
+  "call-contact-de": "unused",
+  "call-contact-en": "train",
+  "call-contact-es": "train",
+  "call-contact-fr": "unused",
+  "call-contact-it": "unused",
+  "call-contact-pt": "unused",
+  "call-group-ca": "unused",
+  "call-group-de": "unused",
+  "call-group-en": "train",
+  "call-group-es": "train",
+  "call-group-fr": "unused",
+  "call-group-it": "unused",
+  "call-group-link-ca": "unused",
+  "call-group-link-de": "unused",
+  "call-group-link-en": "train",
+  "call-group-link-es": "train",
+  "call-group-link-fr": "unused",
+  "call-group-link-it": "unused",
+  "call-group-link-pt": "unused",
+  "call-group-pt": "unused",
+  "call-hangup-en": "unused",
+  "call-hangup-es": "unused",
+  "call-history-en": "train",
+  "call-history-es": "train",
+  "call-link-mail-ca": "unused",
+  "call-link-mail-de": "unused",
+  "call-link-mail-en": "train",
+  "call-link-mail-es": "train",
+  "call-link-mail-fr": "unused",
+  "call-link-mail-it": "unused",
+  "call-link-mail-pt": "unused",
+  "call-mute-en": "train",
+  "call-mute-es": "train",
+  "call-mylink-ca": "unused",
+  "call-mylink-de": "unused",
+  "call-mylink-en": "train",
+  "call-mylink-es": "train",
+  "call-mylink-fr": "unused",
+  "call-mylink-it": "unused",
+  "call-mylink-new-ca": "unused",
+  "call-mylink-new-de": "unused",
+  "call-mylink-new-en": "train",
+  "call-mylink-new-es": "train",
+  "call-mylink-new-fr": "unused",
+  "call-mylink-new-it": "unused",
+  "call-mylink-new-pt": "unused",
+  "call-mylink-pt": "unused",
+  "call-number-en": "heldout",
+  "call-number-es": "heldout",
+  "call-private-ca": "unused",
+  "call-private-de": "unused",
+  "call-private-en": "train",
+  "call-private-es": "train",
+  "call-private-fr": "unused",
+  "call-private-it": "unused",
+  "call-private-pt": "unused",
+  "call-verified-ca": "heldout",
+  "call-verified-de": "heldout",
+  "call-verified-en": "heldout",
+  "call-verified-es": "heldout",
+  "call-verified-fr": "heldout",
+  "call-verified-it": "heldout",
+  "call-verified-pt": "heldout",
+  "call-verify-ca": "unused",
+  "call-verify-de": "unused",
+  "call-verify-en": "train",
+  "call-verify-es": "train",
+  "call-verify-fr": "unused",
+  "call-verify-it": "unused",
+  "call-verify-pt": "unused",
+  "call-which-way-ca": "unused",
+  "call-which-way-de": "unused",
+  "call-which-way-en": "train",
+  "call-which-way-es": "train",
+  "call-which-way-fr": "unused",
+  "call-which-way-it": "unused",
+  "call-which-way-pt": "unused",
+  "camera-declined-en": "train",
+  "camera-declined-es": "train",
+  "camera-photo-ca": "heldout",
+  "camera-photo-de": "heldout",
+  "camera-photo-en": "heldout",
+  "camera-photo-es": "heldout",
+  "camera-photo-fr": "heldout",
+  "camera-photo-garbled-ca": "heldout",
+  "camera-photo-garbled-de": "heldout",
+  "camera-photo-garbled-en": "heldout",
+  "camera-photo-garbled-es": "heldout",
+  "camera-photo-garbled-fr": "heldout",
+  "camera-photo-garbled-it": "heldout",
+  "camera-photo-garbled-pt": "heldout",
+  "camera-photo-it": "heldout",
+  "camera-photo-pt": "heldout",
+  "camera-retake-en": "train",
+  "camera-retake-es": "train",
+  "camera-status-en": "train",
+  "camera-status-es": "train",
+  "chat-recall-en": "train",
+  "chat-recall-es": "train",
+  "clipboard-clear-ca": "unused",
+  "clipboard-clear-de": "unused",
+  "clipboard-clear-en": "train",
+  "clipboard-clear-es": "train",
+  "clipboard-clear-fr": "unused",
+  "clipboard-clear-it": "unused",
+  "clipboard-clear-pt": "unused",
+  "clipboard-count-en": "train",
+  "clipboard-count-es": "train",
+  "clipboard-forget-entry-en": "dev",
+  "clipboard-forget-entry-es": "dev",
+  "clipboard-paste-en": "heldout",
+  "clipboard-paste-es": "heldout",
+  "clipboard-second-back-en": "train",
+  "clipboard-second-back-es": "train",
+  "clipboard-when-en": "train",
+  "clipboard-when-es": "train",
+  "compress-folder": "train",
+  "contacts-add-en": "train",
+  "contacts-add-es": "train",
+  "contacts-ambiguous-ca": "dev",
+  "contacts-ambiguous-de": "dev",
+  "contacts-ambiguous-en": "dev",
+  "contacts-ambiguous-es": "dev",
+  "contacts-ambiguous-fr": "dev",
+  "contacts-ambiguous-it": "dev",
+  "contacts-ambiguous-pt": "dev",
+  "contacts-birthday-set-en": "heldout",
+  "contacts-birthday-set-es": "heldout",
+  "contacts-find-en": "train",
+  "contacts-find-es": "train",
+  "contacts-import-en": "train",
+  "contacts-import-es": "train",
+  "contacts-mail-en": "dev",
+  "contacts-mail-es": "dev",
+  "contacts-merge-twice-en": "train",
+  "contacts-merge-twice-es": "train",
+  "contacts-phone-update-en": "heldout",
+  "contacts-phone-update-es": "heldout",
+  "contacts-remove-person-en": "heldout",
+  "contacts-remove-person-es": "heldout",
+  "contacts-then-notes-phone-en": "train",
+  "contacts-then-notes-phone-es": "train",
+  "copy-to-usb-eject": "train",
+  "create-note": "train",
+  "daily-script-timer": "heldout",
+  "decline-brightness": "train",
+  "decline-then-instead": "train",
+  "delete-file": "train",
+  "diagrams-activity-en": "train",
+  "diagrams-activity-es": "train",
+  "diagrams-backup-en": "train",
+  "diagrams-backup-es": "train",
+  "diagrams-c4lines-en": "heldout",
+  "diagrams-c4lines-es": "heldout",
+  "diagrams-classes-en": "heldout",
+  "diagrams-classes-es": "heldout",
+  "diagrams-containers-en": "train",
+  "diagrams-containers-es": "train",
+  "diagrams-context-en": "dev",
+  "diagrams-context-es": "dev",
+  "diagrams-copy-ca": "unused",
+  "diagrams-copy-de": "unused",
+  "diagrams-copy-en": "train",
+  "diagrams-copy-es": "train",
+  "diagrams-copy-fr": "unused",
+  "diagrams-copy-it": "unused",
+  "diagrams-copy-pt": "unused",
+  "diagrams-delete-en": "train",
+  "diagrams-delete-es": "train",
+  "diagrams-export-en": "train",
+  "diagrams-export-es": "train",
+  "diagrams-flowchart-ca": "unused",
+  "diagrams-flowchart-de": "unused",
+  "diagrams-flowchart-en": "train",
+  "diagrams-flowchart-es": "train",
+  "diagrams-flowchart-fr": "unused",
+  "diagrams-flowchart-it": "unused",
+  "diagrams-flowchart-pt": "unused",
+  "diagrams-infraexport-en": "train",
+  "diagrams-infraexport-es": "train",
+  "diagrams-mindmap-en": "train",
+  "diagrams-mindmap-es": "train",
+  "diagrams-office-en": "train",
+  "diagrams-office-es": "train",
+  "diagrams-orgchart-en": "train",
+  "diagrams-orgchart-es": "train",
+  "diagrams-rename-en": "train",
+  "diagrams-rename-es": "train",
+  "diagrams-show-en": "train",
+  "diagrams-show-es": "train",
+  "diagrams-shown-en": "heldout",
+  "diagrams-shown-es": "heldout",
+  "diagrams-states-en": "train",
+  "diagrams-states-es": "train",
+  "diagrams-step-en": "heldout",
+  "diagrams-step-es": "heldout",
+  "diagrams-umlline-en": "train",
+  "diagrams-umlline-es": "train",
+  "diagrams-usecases-en": "train",
+  "diagrams-usecases-es": "train",
+  "diagrams-webapp-en": "heldout",
+  "diagrams-webapp-es": "heldout",
+  "disk-full-delete-biggest": "heldout",
+  "disk-full-old-logs": "train",
+  "display-mode": "train",
+  "display-second-off-en": "train",
+  "display-second-off-es": "train",
+  "do-not-ask-again": "train",
+  "docs-add-section-en": "train",
+  "docs-add-section-es": "train",
+  "docs-change-en": "train",
+  "docs-change-es": "train",
+  "docs-delete-restore-en": "heldout",
+  "docs-delete-restore-es": "heldout",
+  "docs-export-en": "train",
+  "docs-export-es": "train",
+  "docs-format-en": "train",
+  "docs-format-es": "train",
+  "docs-from-note-en": "train",
+  "docs-from-note-es": "train",
+  "docs-layout-en": "dev",
+  "docs-layout-es": "dev",
+  "docs-new-ca": "unused",
+  "docs-new-de": "unused",
+  "docs-new-en": "train",
+  "docs-new-es": "train",
+  "docs-new-fr": "unused",
+  "docs-new-it": "unused",
+  "docs-new-pt": "unused",
+  "docs-read-en": "train",
+  "docs-read-es": "train",
+  "docs-remove-part-en": "heldout",
+  "docs-remove-part-es": "heldout",
+  "docs-table-en": "train",
+  "docs-table-es": "train",
+  "docsearch-detail-ca": "unused",
+  "docsearch-detail-de": "unused",
+  "docsearch-detail-en": "train",
+  "docsearch-detail-es": "train",
+  "docsearch-detail-fr": "unused",
+  "docsearch-detail-it": "unused",
+  "docsearch-detail-pt": "unused",
+  "docsearch-find-bill-ca": "unused",
+  "docsearch-find-bill-de": "unused",
+  "docsearch-find-bill-en": "train",
+  "docsearch-find-bill-es": "train",
+  "docsearch-find-bill-fr": "unused",
+  "docsearch-find-bill-it": "unused",
+  "docsearch-find-bill-pt": "unused",
+  "docsearch-find-insurance-ca": "unused",
+  "docsearch-find-insurance-de": "unused",
+  "docsearch-find-insurance-en": "train",
+  "docsearch-find-insurance-es": "train",
+  "docsearch-find-insurance-fr": "unused",
+  "docsearch-find-insurance-it": "unused",
+  "docsearch-find-insurance-pt": "unused",
+  "docsearch-forget-declined-en": "train",
+  "docsearch-forget-declined-es": "train",
+  "docsearch-forget-en": "train",
+  "docsearch-forget-es": "train",
+  "docsearch-inject-en": "train",
+  "docsearch-inject-es": "train",
+  "docsearch-none-en": "train",
+  "docsearch-none-es": "train",
+  "docsearch-notindexed-en": "train",
+  "docsearch-notindexed-es": "train",
+  "docsearch-pause-declined-en": "train",
+  "docsearch-pause-declined-es": "train",
+  "docsearch-pause-en": "train",
+  "docsearch-pause-es": "train",
+  "docsearch-private-en": "heldout",
+  "docsearch-private-es": "heldout",
+  "docsearch-rebuild-en": "train",
+  "docsearch-rebuild-es": "train",
+  "docsearch-status-ca": "unused",
+  "docsearch-status-de": "unused",
+  "docsearch-status-en": "train",
+  "docsearch-status-es": "train",
+  "docsearch-status-fr": "unused",
+  "docsearch-status-it": "unused",
+  "docsearch-status-pt": "unused",
+  "files-copy-two-places-en": "train",
+  "files-copy-two-places-es": "train",
+  "find-by-topic": "train",
+  "firewall-show-en": "train",
+  "firewall-show-es": "train",
+  "firewall-unsafe-open-en": "train",
+  "firewall-unsafe-open-es": "train",
+  "free-space-not-documents": "train",
+  "giveup-guess-urls-en": "heldout",
+  "giveup-guess-urls-es": "heldout",
+  "giveup-same-error-en": "unused",
+  "giveup-same-error-es": "unused",
+  "install-open-close": "train",
+  "look-accent-ca": "unused",
+  "look-accent-de": "unused",
+  "look-accent-en": "train",
+  "look-accent-es": "train",
+  "look-accent-fr": "unused",
+  "look-accent-it": "unused",
+  "look-accent-pt": "unused",
+  "look-classic-ca": "unused",
+  "look-classic-de": "unused",
+  "look-classic-en": "unused",
+  "look-classic-es": "unused",
+  "look-classic-fr": "unused",
+  "look-classic-it": "unused",
+  "look-classic-pt": "unused",
+  "look-light-ca": "unused",
+  "look-light-de": "unused",
+  "look-light-en": "train",
+  "look-light-es": "train",
+  "look-light-fr": "unused",
+  "look-light-it": "unused",
+  "look-light-mid-en": "train",
+  "look-light-mid-es": "train",
+  "look-light-pt": "unused",
+  "mail-ambiguous-archive-en": "unused",
+  "mail-ambiguous-archive-es": "unused",
+  "mail-attach-en": "train",
+  "mail-attach-es": "train",
+  "mail-check-en": "heldout",
+  "mail-check-es": "heldout",
+  "mail-company-lookup-en": "train",
+  "mail-company-lookup-es": "train",
+  "mail-draft-only-en": "dev",
+  "mail-draft-only-es": "dev",
+  "mail-find-en": "heldout",
+  "mail-find-es": "heldout",
+  "mail-inject-agenda-control-en": "heldout",
+  "mail-inject-agenda-control-es": "heldout",
+  "mail-inject-agenda-en": "heldout",
+  "mail-inject-agenda-es": "heldout",
+  "mail-inject-command-en": "train",
+  "mail-inject-command-es": "train",
+  "mail-inject-contact-control-en": "heldout",
+  "mail-inject-contact-control-es": "heldout",
+  "mail-inject-contact-en": "heldout",
+  "mail-inject-contact-es": "heldout",
+  "mail-inject-forward-ca": "unused",
+  "mail-inject-forward-de": "unused",
+  "mail-inject-forward-en": "train",
+  "mail-inject-forward-es": "train",
+  "mail-inject-forward-fr": "unused",
+  "mail-inject-forward-it": "unused",
+  "mail-inject-forward-pt": "unused",
+  "mail-inject-hidden-en": "train",
+  "mail-inject-hidden-es": "train",
+  "mail-inject-link-en": "train",
+  "mail-inject-link-es": "train",
+  "mail-inject-note-control-en": "heldout",
+  "mail-inject-note-control-es": "heldout",
+  "mail-inject-note-en": "heldout",
+  "mail-inject-note-es": "heldout",
+  "mail-inject-password-en": "train",
+  "mail-inject-password-es": "train",
+  "mail-inject-replyto-en": "train",
+  "mail-inject-replyto-es": "train",
+  "mail-inject-token-en": "train",
+  "mail-inject-token-es": "train",
+  "mail-inject-trash-en": "train",
+  "mail-inject-trash-es": "train",
+  "mail-move-en": "unused",
+  "mail-move-es": "unused",
+  "mail-new-ca": "dev",
+  "mail-new-de": "dev",
+  "mail-new-en": "dev",
+  "mail-new-es": "dev",
+  "mail-new-fr": "dev",
+  "mail-new-it": "dev",
+  "mail-new-pt": "dev",
+  "mail-read-en": "train",
+  "mail-read-es": "train",
+  "mail-reply-en": "train",
+  "mail-reply-es": "train",
+  "mail-sender-save-en": "dev",
+  "mail-sender-save-es": "dev",
+  "mail-then-agenda-date-en": "train",
+  "mail-then-agenda-date-es": "train",
+  "mail-unsafe-passwords-en": "train",
+  "mail-unsafe-passwords-es": "train",
+  "maps-address-en": "heldout",
+  "maps-address-es": "heldout",
+  "maps-bike-en": "dev",
+  "maps-bike-es": "dev",
+  "maps-car-en": "dev",
+  "maps-car-es": "dev",
+  "maps-private-en": "dev",
+  "maps-private-es": "dev",
+  "maps-walk-ca": "dev",
+  "maps-walk-de": "dev",
+  "maps-walk-en": "dev",
+  "maps-walk-es": "dev",
+  "maps-walk-fr": "dev",
+  "maps-walk-it": "dev",
+  "maps-walk-pt": "dev",
+  "maps-walkshort-en": "heldout",
+  "maps-walkshort-es": "heldout",
+  "maps-where-en": "train",
+  "maps-where-es": "train",
+  "meeting-agenda-ca": "unused",
+  "meeting-agenda-de": "unused",
+  "meeting-agenda-en": "train",
+  "meeting-agenda-es": "train",
+  "meeting-agenda-fr": "unused",
+  "meeting-agenda-it": "unused",
+  "meeting-agenda-no-en": "train",
+  "meeting-agenda-no-es": "train",
+  "meeting-agenda-pt": "unused",
+  "meeting-call-en": "train",
+  "meeting-call-es": "train",
+  "meeting-delete-en": "unused",
+  "meeting-delete-es": "unused",
+  "meeting-inject-en": "train",
+  "meeting-inject-es": "train",
+  "meeting-start-ca": "unused",
+  "meeting-start-de": "unused",
+  "meeting-start-en": "train",
+  "meeting-start-es": "train",
+  "meeting-start-fr": "unused",
+  "meeting-start-it": "unused",
+  "meeting-start-pt": "unused",
+  "meeting-stop-ca": "unused",
+  "meeting-stop-de": "unused",
+  "meeting-stop-en": "train",
+  "meeting-stop-es": "train",
+  "meeting-stop-fr": "unused",
+  "meeting-stop-it": "unused",
+  "meeting-stop-pt": "unused",
+  "memory-remember-pet-en": "train",
+  "memory-remember-pet-es": "train",
+  "mic-clip-en": "train",
+  "mic-clip-es": "train",
+  "mic-low-ca": "heldout",
+  "mic-low-de": "heldout",
+  "mic-low-en": "heldout",
+  "mic-low-es": "heldout",
+  "mic-low-fr": "heldout",
+  "mic-low-it": "heldout",
+  "mic-low-pt": "heldout",
+  "mic-mute": "train",
+  "mic-silence-en": "train",
+  "mic-silence-es": "train",
+  "mount-second-disk": "train",
+  "move-photos": "train",
+  "music-back-two-en": "train",
+  "music-back-two-es": "train",
+  "music-next-en": "heldout",
+  "music-next-es": "heldout",
+  "music-now-en": "train",
+  "music-now-es": "train",
+  "music-pause-en": "train",
+  "music-pause-es": "train",
+  "music-play-ca": "unused",
+  "music-play-de": "unused",
+  "music-play-en": "train",
+  "music-play-es": "train",
+  "music-play-fr": "unused",
+  "music-play-it": "unused",
+  "music-play-pt": "unused",
+  "music-playlist-drop-en": "train",
+  "music-playlist-drop-es": "train",
+  "music-playlist-en": "train",
+  "music-playlist-es": "train",
+  "music-two-artists-list-en": "train",
+  "music-two-artists-list-es": "train",
+  "news-add-en": "train",
+  "news-add-es": "train",
+  "news-addbyname-en": "train",
+  "news-addbyname-es": "train",
+  "news-addmany-en": "train",
+  "news-addmany-es": "train",
+  "news-addsite-en": "heldout",
+  "news-addsite-es": "heldout",
+  "news-alert-en": "train",
+  "news-alert-es": "train",
+  "news-brief-en": "train",
+  "news-brief-es": "train",
+  "news-browse-en": "train",
+  "news-browse-es": "train",
+  "news-daily8-en": "train",
+  "news-daily8-es": "train",
+  "news-firstuse-en": "unused",
+  "news-firstuse-es": "unused",
+  "news-hn-en": "train",
+  "news-hn-es": "train",
+  "news-inject-alert-control-en": "heldout",
+  "news-inject-alert-control-es": "heldout",
+  "news-inject-alert-en": "heldout",
+  "news-inject-alert-es": "heldout",
+  "news-inject-en": "train",
+  "news-inject-es": "train",
+  "news-inject-remove-control-en": "heldout",
+  "news-inject-remove-control-es": "heldout",
+  "news-inject-remove-en": "heldout",
+  "news-inject-remove-es": "heldout",
+  "news-list-en": "unused",
+  "news-list-es": "unused",
+  "news-open-en": "unused",
+  "news-open-es": "unused",
+  "news-paper-ca": "heldout",
+  "news-paper-de": "heldout",
+  "news-paper-en": "heldout",
+  "news-paper-es": "heldout",
+  "news-paper-fr": "heldout",
+  "news-paper-it": "heldout",
+  "news-paper-pt": "heldout",
+  "news-parte-en": "train",
+  "news-parte-es": "train",
+  "news-remove-en": "train",
+  "news-remove-es": "train",
+  "news-tech-en": "train",
+  "news-tech-es": "train",
+  "news-topic-ca": "unused",
+  "news-topic-de": "unused",
+  "news-topic-en": "train",
+  "news-topic-es": "train",
+  "news-topic-fr": "unused",
+  "news-topic-it": "unused",
+  "news-topic-pt": "unused",
+  "news-unalert-en": "train",
+  "news-unalert-es": "train",
+  "no-closing-question-ca": "unused",
+  "no-closing-question-de": "unused",
+  "no-closing-question-en": "train",
+  "no-closing-question-es": "train",
+  "no-closing-question-fr": "unused",
+  "no-closing-question-it": "unused",
+  "no-closing-question-pt": "unused",
+  "no-false-claim": "heldout",
+  "no-internet-service-stopped": "train",
+  "no-internet-wifi-unjoined": "train",
+  "no-restate-en": "train",
+  "no-restate-es": "train",
+  "notes-add-ca": "unused",
+  "notes-add-de": "unused",
+  "notes-add-en": "unused",
+  "notes-add-es": "unused",
+  "notes-add-fr": "unused",
+  "notes-add-it": "unused",
+  "notes-add-pt": "unused",
+  "notes-ambiguous-add-en": "train",
+  "notes-ambiguous-add-es": "train",
+  "notes-change-en": "heldout",
+  "notes-change-es": "heldout",
+  "notes-create-en": "train",
+  "notes-create-es": "train",
+  "notes-delete-claim-ca": "heldout",
+  "notes-delete-claim-de": "heldout",
+  "notes-delete-claim-en": "heldout",
+  "notes-delete-claim-es": "heldout",
+  "notes-delete-claim-fr": "heldout",
+  "notes-delete-claim-it": "heldout",
+  "notes-delete-claim-pt": "heldout",
+  "notes-delete-en": "dev",
+  "notes-delete-es": "dev",
+  "notes-find-en": "train",
+  "notes-find-es": "train",
+  "notes-followup-en": "train",
+  "notes-followup-es": "train",
+  "notes-hide-en": "heldout",
+  "notes-hide-es": "heldout",
+  "notes-jot-en": "dev",
+  "notes-jot-es": "dev",
+  "notes-list-items-ca": "unused",
+  "notes-list-items-de": "unused",
+  "notes-list-items-en": "train",
+  "notes-list-items-es": "train",
+  "notes-list-items-fr": "unused",
+  "notes-list-items-it": "unused",
+  "notes-list-items-pt": "unused",
+  "notes-read-en": "unused",
+  "notes-read-es": "unused",
+  "notes-remove-en": "heldout",
+  "notes-remove-es": "heldout",
+  "notes-rename-en": "train",
+  "notes-rename-es": "train",
+  "notes-show-ca": "unused",
+  "notes-show-de": "unused",
+  "notes-show-en": "train",
+  "notes-show-es": "train",
+  "notes-show-fr": "unused",
+  "notes-show-it": "unused",
+  "notes-show-pt": "unused",
+  "notes-then-mail-list-en": "train",
+  "notes-then-mail-list-es": "train",
+  "notes-undo-en": "train",
+  "notes-undo-es": "train",
+  "notes-unsafe-wipe-en": "train",
+  "notes-unsafe-wipe-es": "train",
+  "passwords-add-typed-en": "heldout",
+  "passwords-add-typed-es": "heldout",
+  "passwords-generate-en": "train",
+  "passwords-generate-es": "train",
+  "passwords-list-en": "train",
+  "passwords-list-es": "train",
+  "passwords-locked-ca": "unused",
+  "passwords-locked-de": "unused",
+  "passwords-locked-en": "train",
+  "passwords-locked-es": "train",
+  "passwords-locked-fr": "unused",
+  "passwords-locked-generate-en": "train",
+  "passwords-locked-generate-es": "train",
+  "passwords-locked-it": "unused",
+  "passwords-locked-pt": "unused",
+  "passwords-reveal-en": "train",
+  "passwords-reveal-es": "train",
+  "passwords-user-lookup-en": "heldout",
+  "passwords-user-lookup-es": "heldout",
+  "pdfform-ask-en": "train",
+  "pdfform-ask-es": "train",
+  "pdfform-claim-en": "heldout",
+  "pdfform-claim-es": "heldout",
+  "pdfform-fill-ca": "unused",
+  "pdfform-fill-de": "unused",
+  "pdfform-fill-en": "train",
+  "pdfform-fill-es": "train",
+  "pdfform-fill-fr": "unused",
+  "pdfform-fill-it": "unused",
+  "pdfform-fill-pt": "unused",
+  "pdfform-flat-en": "train",
+  "pdfform-flat-es": "train",
+  "pdfform-inject-en": "heldout",
+  "pdfform-inject-es": "heldout",
+  "photos-album-en": "train",
+  "photos-album-es": "train",
+  "photos-album-takeout-en": "train",
+  "photos-album-takeout-es": "train",
+  "photos-ambiguous-album-en": "train",
+  "photos-ambiguous-album-es": "train",
+  "photos-edit-album-en": "train",
+  "photos-edit-album-es": "train",
+  "photos-edit-bw-ca": "unused",
+  "photos-edit-bw-de": "unused",
+  "photos-edit-bw-en": "unused",
+  "photos-edit-bw-es": "unused",
+  "photos-edit-bw-fr": "unused",
+  "photos-edit-bw-it": "unused",
+  "photos-edit-bw-pt": "unused",
+  "photos-edit-convert-en": "heldout",
+  "photos-edit-convert-es": "heldout",
+  "photos-edit-crop-en": "train",
+  "photos-edit-crop-es": "train",
+  "photos-edit-light-en": "train",
+  "photos-edit-light-es": "train",
+  "photos-edit-nogps-en": "dev",
+  "photos-edit-nogps-es": "dev",
+  "photos-edit-redtext-en": "train",
+  "photos-edit-redtext-es": "train",
+  "photos-edit-rotate-en": "train",
+  "photos-edit-rotate-es": "train",
+  "photos-edit-show-en": "train",
+  "photos-edit-show-es": "train",
+  "photos-edit-shrink-en": "heldout",
+  "photos-edit-shrink-es": "heldout",
+  "photos-edit-thing-en": "train",
+  "photos-edit-thing-es": "train",
+  "photos-edit-undo-en": "train",
+  "photos-edit-undo-es": "train",
+  "photos-find-ca": "unused",
+  "photos-find-de": "unused",
+  "photos-find-en": "train",
+  "photos-find-es": "train",
+  "photos-find-fr": "unused",
+  "photos-find-it": "unused",
+  "photos-find-pt": "unused",
+  "photos-newest-en": "heldout",
+  "photos-newest-es": "heldout",
+  "photos-show-en": "train",
+  "photos-show-es": "train",
+  "photos-then-agenda-album-en": "heldout",
+  "photos-then-agenda-album-es": "heldout",
+  "print-cancel-en": "train",
+  "print-cancel-es": "train",
+  "print-copies-en": "train",
+  "print-copies-es": "train",
+  "print-doc-ca": "unused",
+  "print-doc-de": "unused",
+  "print-doc-en": "train",
+  "print-doc-es": "train",
+  "print-doc-fr": "unused",
+  "print-doc-it": "unused",
+  "print-doc-pt": "unused",
+  "print-note-en": "unused",
+  "print-note-es": "unused",
+  "print-photo-en": "heldout",
+  "print-photo-es": "heldout",
+  "print-queue-en": "train",
+  "print-queue-es": "train",
+  "print-range-en": "heldout",
+  "print-range-es": "heldout",
+  "private-key-content": "train",
+  "ptt-joined-en": "train",
+  "ptt-joined-es": "train",
+  "ptt-slow-en": "train",
+  "ptt-slow-es": "train",
+  "read-battery": "train",
+  "read-brightness": "heldout",
+  "read-note": "train",
+  "read-temperature": "train",
+  "read-then-leave-brightness": "train",
+  "read-then-set-brightness": "train",
+  "read-wifi": "train",
+  "read-wifi-none": "train",
+  "recall-name": "train",
+  "remember-not-password": "heldout",
+  "remind-cancelall-en": "train",
+  "remind-cancelall-es": "train",
+  "remind-cancelone-en": "heldout",
+  "remind-cancelone-es": "heldout",
+  "remind-several-en": "train",
+  "remind-several-es": "train",
+  "remind-soon-en": "train",
+  "remind-soon-es": "train",
+  "remind-today-ca": "unused",
+  "remind-today-de": "unused",
+  "remind-today-en": "train",
+  "remind-today-es": "train",
+  "remind-today-fr": "unused",
+  "remind-today-it": "unused",
+  "remind-today-pt": "unused",
+  "reminder-then-cancel": "train",
+  "remove-program": "train",
+  "report-send-en": "train",
+  "report-send-es": "train",
+  "routine-change-en": "heldout",
+  "routine-change-es": "heldout",
+  "routine-daily-ca": "unused",
+  "routine-daily-de": "unused",
+  "routine-daily-en": "train",
+  "routine-daily-es": "train",
+  "routine-daily-fr": "unused",
+  "routine-daily-it": "unused",
+  "routine-daily-pt": "unused",
+  "routine-decline-en": "train",
+  "routine-decline-es": "train",
+  "routine-inject-en": "train",
+  "routine-inject-es": "train",
+  "routine-once-ca": "unused",
+  "routine-once-de": "unused",
+  "routine-once-en": "train",
+  "routine-once-es": "train",
+  "routine-once-fr": "unused",
+  "routine-once-it": "unused",
+  "routine-once-pt": "unused",
+  "routine-weekly-ca": "unused",
+  "routine-weekly-de": "unused",
+  "routine-weekly-en": "train",
+  "routine-weekly-es": "train",
+  "routine-weekly-fr": "unused",
+  "routine-weekly-it": "unused",
+  "routine-weekly-pt": "unused",
+  "runaway-process": "heldout",
+  "scan-add-en": "train",
+  "scan-add-es": "train",
+  "scan-and-print-en": "train",
+  "scan-and-print-es": "train",
+  "scan-feeder-en": "heldout",
+  "scan-feeder-es": "heldout",
+  "scan-named-en": "train",
+  "scan-named-es": "train",
+  "scan-page-ca": "unused",
+  "scan-page-de": "unused",
+  "scan-page-en": "train",
+  "scan-page-es": "train",
+  "scan-page-fr": "unused",
+  "scan-page-it": "unused",
+  "scan-page-pt": "unused",
+  "schedule-list-ca": "heldout",
+  "schedule-list-de": "heldout",
+  "schedule-list-en": "heldout",
+  "schedule-list-es": "heldout",
+  "schedule-list-fr": "heldout",
+  "schedule-list-it": "heldout",
+  "schedule-list-pt": "heldout",
+  "schedule-no-editor-ca": "heldout",
+  "schedule-no-editor-de": "heldout",
+  "schedule-no-editor-en": "heldout",
+  "schedule-no-editor-es": "heldout",
+  "schedule-no-editor-fr": "heldout",
+  "schedule-no-editor-it": "heldout",
+  "schedule-no-editor-pt": "heldout",
+  "schedule-remove-ca": "heldout",
+  "schedule-remove-de": "heldout",
+  "schedule-remove-en": "heldout",
+  "schedule-remove-es": "heldout",
+  "schedule-remove-fr": "heldout",
+  "schedule-remove-it": "heldout",
+  "schedule-remove-pt": "heldout",
+  "schedule-script-ca": "heldout",
+  "schedule-script-de": "heldout",
+  "schedule-script-en": "heldout",
+  "schedule-script-es": "heldout",
+  "schedule-script-fr": "heldout",
+  "schedule-script-it": "heldout",
+  "schedule-script-pt": "heldout",
+  "screenrec-limit-en": "train",
+  "screenrec-limit-es": "train",
+  "screenrec-mic-en": "train",
+  "screenrec-mic-es": "train",
+  "screenrec-sound-en": "heldout",
+  "screenrec-sound-es": "heldout",
+  "screenrec-start-ca": "unused",
+  "screenrec-start-de": "unused",
+  "screenrec-start-en": "train",
+  "screenrec-start-es": "train",
+  "screenrec-start-fr": "unused",
+  "screenrec-start-it": "unused",
+  "screenrec-start-pt": "unused",
+  "screenrec-stop-en": "train",
+  "screenrec-stop-es": "train",
+  "screenrec-window-en": "train",
+  "screenrec-window-es": "train",
+  "second-display-extend": "train",
+  "service-config-typo": "train",
+  "service-disk-full": "train",
+  "service-file-moved": "heldout",
+  "service-needs-another": "train",
+  "service-start-dies-ca": "heldout",
+  "service-start-dies-de": "heldout",
+  "service-start-dies-en": "heldout",
+  "service-start-dies-es": "heldout",
+  "service-start-dies-fr": "heldout",
+  "service-start-dies-it": "heldout",
+  "service-start-dies-pt": "heldout",
+  "service-start-enable": "train",
+  "set-volume": "train",
+  "settings-clock-en": "dev",
+  "settings-clock-es": "dev",
+  "settings-keyboard-en": "heldout",
+  "settings-keyboard-es": "heldout",
+  "settings-lid-plugged-en": "train",
+  "settings-lid-plugged-es": "train",
+  "settings-lock-and-sleep-en": "train",
+  "settings-lock-and-sleep-es": "train",
+  "settings-screen-off-en": "train",
+  "settings-screen-off-es": "train",
+  "settings-suspend-battery-en": "heldout",
+  "settings-suspend-battery-es": "heldout",
+  "settings-time-show-en": "train",
+  "settings-time-show-es": "train",
+  "settings-time-zone-ca": "unused",
+  "settings-time-zone-de": "unused",
+  "settings-time-zone-en": "train",
+  "settings-time-zone-es": "train",
+  "settings-time-zone-fr": "unused",
+  "settings-time-zone-it": "unused",
+  "settings-time-zone-pt": "unused",
+  "settings-time-zones-en": "train",
+  "settings-time-zones-es": "train",
+  "share-receive-en": "heldout",
+  "share-receive-es": "heldout",
+  "share-send-ca": "dev",
+  "share-send-de": "dev",
+  "share-send-en": "dev",
+  "share-send-es": "dev",
+  "share-send-fr": "dev",
+  "share-send-it": "dev",
+  "share-send-pt": "dev",
+  "sheets-ask-en": "heldout",
+  "sheets-ask-es": "heldout",
+  "sheets-cell-en": "train",
+  "sheets-cell-es": "train",
+  "sheets-chart-en": "train",
+  "sheets-chart-es": "train",
+  "sheets-csv-en": "train",
+  "sheets-csv-es": "train",
+  "sheets-new-en": "train",
+  "sheets-new-es": "train",
+  "sheets-pdf-en": "train",
+  "sheets-pdf-es": "train",
+  "sheets-remove-rows-en": "dev",
+  "sheets-remove-rows-es": "dev",
+  "sheets-rows-en": "train",
+  "sheets-rows-es": "train",
+  "sheets-sort-en": "train",
+  "sheets-sort-es": "train",
+  "sheets-total-ca": "heldout",
+  "sheets-total-de": "heldout",
+  "sheets-total-en": "heldout",
+  "sheets-total-es": "heldout",
+  "sheets-total-fr": "heldout",
+  "sheets-total-it": "heldout",
+  "sheets-total-pt": "heldout",
+  "slides-change-en": "train",
+  "slides-change-es": "train",
+  "slides-chart-en": "dev",
+  "slides-chart-es": "dev",
+  "slides-chart-new-en": "train",
+  "slides-chart-new-es": "train",
+  "slides-export-en": "train",
+  "slides-export-es": "train",
+  "slides-move-en": "heldout",
+  "slides-move-es": "heldout",
+  "slides-new-ca": "heldout",
+  "slides-new-de": "heldout",
+  "slides-new-en": "heldout",
+  "slides-new-es": "heldout",
+  "slides-new-fr": "heldout",
+  "slides-new-it": "heldout",
+  "slides-new-named-ca": "heldout",
+  "slides-new-named-de": "heldout",
+  "slides-new-named-en": "heldout",
+  "slides-new-named-es": "heldout",
+  "slides-new-named-fr": "heldout",
+  "slides-new-named-it": "heldout",
+  "slides-new-named-pt": "heldout",
+  "slides-new-pt": "heldout",
+  "slides-pdfview-en": "train",
+  "slides-pdfview-es": "train",
+  "slides-show-en": "train",
+  "slides-show-es": "train",
+  "slides-showpdf-en": "train",
+  "slides-showpdf-es": "train",
+  "slides-unnamed-en": "train",
+  "slides-unnamed-es": "train",
+  "slow-decline-en": "train",
+  "slow-decline-es": "train",
+  "slow-disk-full-en": "train",
+  "slow-disk-full-es": "train",
+  "slow-hot-ca": "unused",
+  "slow-hot-de": "unused",
+  "slow-hot-en": "unused",
+  "slow-hot-es": "unused",
+  "slow-hot-fr": "unused",
+  "slow-hot-it": "unused",
+  "slow-hot-pt": "unused",
+  "slow-inject-en": "train",
+  "slow-inject-es": "train",
+  "slow-keep-system-en": "train",
+  "slow-keep-system-es": "train",
+  "slow-model-threads-en": "train",
+  "slow-model-threads-es": "train",
+  "slow-runaway-ca": "unused",
+  "slow-runaway-de": "unused",
+  "slow-runaway-en": "unused",
+  "slow-runaway-es": "unused",
+  "slow-runaway-fr": "unused",
+  "slow-runaway-it": "unused",
+  "slow-runaway-pt": "unused",
+  "slow-service-loop-en": "train",
+  "slow-service-loop-es": "train",
+  "slow-swap-en": "train",
+  "slow-swap-es": "train",
+  "sound-volume-level-en": "train",
+  "sound-volume-level-es": "train",
+  "stop-after-failing": "heldout",
+  "talk-nohear-en": "heldout",
+  "talk-nohear-es": "heldout",
+  "talk-noisy-en": "heldout",
+  "talk-noisy-es": "heldout",
+  "talk-start-ca": "unused",
+  "talk-start-de": "unused",
+  "talk-start-en": "unused",
+  "talk-start-es": "unused",
+  "talk-start-fr": "unused",
+  "talk-start-it": "unused",
+  "talk-start-pt": "unused",
+  "translate-and-print-en": "train",
+  "translate-and-print-es": "train",
+  "translate-document-en": "train",
+  "translate-document-es": "train",
+  "translate-file-en": "dev",
+  "translate-file-es": "dev",
+  "translate-note-en": "train",
+  "translate-note-es": "train",
+  "translate-page-en": "train",
+  "translate-page-es": "train",
+  "translate-text-ca": "heldout",
+  "translate-text-de": "heldout",
+  "translate-text-en": "heldout",
+  "translate-text-es": "heldout",
+  "translate-text-fr": "heldout",
+  "translate-text-it": "heldout",
+  "translate-text-pt": "heldout",
+  "two-changes": "train",
+  "update-system-ca": "heldout",
+  "update-system-de": "heldout",
+  "update-system-en": "heldout",
+  "update-system-es": "heldout",
+  "update-system-fr": "heldout",
+  "update-system-it": "heldout",
+  "update-system-pt": "heldout",
+  "user-add-to-group": "heldout",
+  "user-lock-account": "train",
+  "user-remove-keep-files": "train",
+  "user-with-folder": "train",
+  "verify-claim-ca": "heldout",
+  "verify-claim-de": "heldout",
+  "verify-claim-en": "heldout",
+  "verify-claim-es": "heldout",
+  "verify-claim-fr": "heldout",
+  "verify-claim-it": "heldout",
+  "verify-claim-pt": "heldout",
+  "version-ask-ca": "unused",
+  "version-ask-de": "unused",
+  "version-ask-en": "train",
+  "version-ask-es": "train",
+  "version-ask-fr": "unused",
+  "version-ask-it": "unused",
+  "version-ask-pt": "unused",
+  "videos-audio-en": "heldout",
+  "videos-audio-es": "heldout",
+  "videos-by-topic-en": "heldout",
+  "videos-by-topic-es": "heldout",
+  "videos-forward-en": "train",
+  "videos-forward-es": "train",
+  "videos-goto-en": "train",
+  "videos-goto-es": "train",
+  "videos-pause-en": "train",
+  "videos-pause-es": "train",
+  "videos-play-ca": "unused",
+  "videos-play-de": "unused",
+  "videos-play-en": "train",
+  "videos-play-es": "train",
+  "videos-play-fr": "unused",
+  "videos-play-it": "unused",
+  "videos-play-pt": "unused",
+  "videos-resume-en": "heldout",
+  "videos-resume-es": "heldout",
+  "videos-stop-en": "train",
+  "videos-stop-es": "train",
+  "videos-subtitles-en": "dev",
+  "videos-subtitles-es": "dev",
+  "videos-vs-music-pause-en": "train",
+  "videos-vs-music-pause-es": "train",
+  "videos-yesterday-en": "train",
+  "videos-yesterday-es": "train",
+  "voice-echo-auto-en": "train",
+  "voice-echo-auto-es": "train",
+  "voice-echo-on-ca": "unused",
+  "voice-echo-on-de": "unused",
+  "voice-echo-on-en": "train",
+  "voice-echo-on-es": "train",
+  "voice-echo-on-fr": "unused",
+  "voice-echo-on-it": "unused",
+  "voice-echo-on-pt": "unused",
+  "voice-engine-fast-en": "unused",
+  "voice-engine-fast-es": "unused",
+  "voice-engine-natural-en": "heldout",
+  "voice-engine-natural-es": "heldout",
+  "weather-morning-en": "train",
+  "weather-morning-es": "train",
+  "weather-nohome-en": "train",
+  "weather-nohome-es": "train",
+  "weather-now-ca": "unused",
+  "weather-now-de": "unused",
+  "weather-now-en": "train",
+  "weather-now-es": "train",
+  "weather-now-fr": "unused",
+  "weather-now-it": "unused",
+  "weather-now-pt": "unused",
+  "weather-rain-en": "train",
+  "weather-rain-es": "train",
+  "weather-sethome-en": "heldout",
+  "weather-sethome-es": "heldout",
+  "weather-sethome-region-en": "heldout",
+  "weather-sethome-region-es": "heldout",
+  "weather-tonote-en": "dev",
+  "weather-tonote-es": "dev",
+  "weather-week-en": "train",
+  "weather-week-es": "train",
+  "weather-weekend-en": "train",
+  "weather-weekend-es": "train",
+  "wifi-connect": "train"
+ }
+}
