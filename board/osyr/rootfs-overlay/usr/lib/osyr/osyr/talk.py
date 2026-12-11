@@ -2284,7 +2284,8 @@ class Talk:
         self.on, self.last, self.stopped_why = True, self.clock(), None
         self.halting = "call" if call_soon else None
         self.reading_since, self.vad_in_speech, self.frames = None, False, 0
-        self.lang = self.lang or (voice.prefs().get("language") if isinstance(voice.prefs().get("language"), str) else None)
+        self.lang = self.lang or (None if voice.detect_on() else
+                                  voice.prefs().get("language") if isinstance(voice.prefs().get("language"), str) else None)
         self.paused.clear()
         self._mark(True)
         self.thread = threading.Thread(target=self._listen, daemon=True)
@@ -3060,6 +3061,8 @@ class Talk:
         on in English for a person speaking Spanish (diag report of 8 Dec 2026)."""
         seconds = len(pcm) / (2 * RATE)
         budget = self.budget_s(seconds)
+        if voice.detect_on():
+            return self.transcribe_detect(pcm, seconds)
         if self.lang:
             return self._stt(pcm, self.lang, budget)
         chosen = set_language()
@@ -3096,6 +3099,29 @@ class Talk:
         if not again:
             return text, hint
         return self._stt(pcm, hint, max(STT_MIN_S, budget - took))[0], hint
+
+    def transcribe_detect(self, pcm, seconds):
+        """(text, language) in detect mode (osyr audio voice detect on): every utterance is detected, none
+        pins the conversation's language, so each answer follows what was spoken. When whisper is not sure
+        (voice.DETECT_SURE), says nothing, or names a language OSYR does not have, the utterance is read again
+        in the language the person set (else the one expected) if there is time: detecting costs about twice."""
+        fallback = set_language() or hint_language()
+        budget = self.budget_s(seconds, detect=True)
+        t0 = time.monotonic()
+        text, lang = self._stt(pcm, "auto", budget)
+        took = time.monotonic() - t0
+        sure = getattr(self.stt, "last_sure", None)
+        sure = sure if isinstance(sure, (int, float)) and not isinstance(sure, bool) else None
+        ok = meaningful(text)
+        use = voice.detected(lang, sure, ok)
+        again = bool(ok and not use and lang != fallback and took < budget / 2)
+        self.trace(step="language", mode="detect", detected=lang, sure=None if sure is None else round(sure, 2),
+                   fallback=fallback, used=use or fallback, reread=again, ms=int(took * 1000))
+        if use:
+            return text, use
+        if not again:
+            return text, fallback
+        return self._stt(pcm, fallback, max(STT_MIN_S, budget - took))[0], fallback
 
     # speaking
     def speech_lang(self, lang=None):
