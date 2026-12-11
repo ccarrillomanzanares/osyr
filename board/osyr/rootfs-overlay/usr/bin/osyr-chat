@@ -357,6 +357,8 @@ TOOLS = [
             "- routine add <when> <request>: done by you at set times or once, reading (changes become drafts to "
             "approve); when = 'daily 8:00', 'mon 9:00', 'weekdays 7:30', 'tomorrow 9:00' | routine list|last|run-now|"
             "remove <id> | routine drafts|approve <draft>\n"
+            "- brief [--aloud]: the morning brief, today's agenda, new important mail, weather and headlines in one "
+            "(tell it short) | brief daily <when>: every morning | brief off|status\n"
             "- schedule add \"<command>\" --at HH:MM [--days daily|weekly|mon,tue] [--name N]: runs a command or script by itself "
             "at set times, no crontab or editor | schedule list|logs|run-now|remove <name>\n"
             "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
@@ -541,7 +543,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("meeting", "stop"), ("meeting", "status"), ("meeting", "list"), ("meeting", "show"), ("meeting", "pause"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
-             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("schedule", "list"), ("schedule", "logs"), ("doc",), ("version",), ("files",), ("disk", "list"),
+             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("brief",), ("schedule", "list"), ("schedule", "logs"), ("doc",), ("version",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
@@ -572,6 +574,7 @@ SCAN_ALLOW_ENV = "OSYR_SCAN_READ_TO"   # (osyr.scan.ALLOW_ENV: a remote provider
 # 'routine add', 'remove' and 'approve' ask their own question too (CONFIRM_REQUIRED): when, in plain words, and what
 UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
            ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"),
+           ("brief", "daily"), ("brief", "off"),
            ("schedule", "add"), ("schedule", "remove"),
            # a meeting: recording, the summary with a remote provider, the agenda and deleting each ask their own
            # question (CONFIRM_REQUIRED, with what they do: a call names the other people and the law; never "always")
@@ -1810,6 +1813,7 @@ def _run_osyr_args(args, sess=None, text=None):
     if (parsed and sess is not None and getattr(sess, "tainted", False) and not AGENT.heard
             and (parsed.space, getattr(parsed, "action", None)) in (("routine", "add"), ("routine", "remove"),
                                                                     ("routine", "approve"), ("schedule", "add"),
+                                                                    ("brief", "daily"), ("brief", "off"),
                                                                     ("schedule", "remove"))):
         print(f"{DIM}[not run: a routine is set up, removed or approved only from your own message]{RESET}")
         return {"ok": False, "code": "ROUTINE_NOT_FROM_OUTSIDE", "data": {},
@@ -1848,6 +1852,16 @@ def _run_osyr_args(args, sess=None, text=None):
         if undoing and undoing.get("root") and not sudo_ready():
             return {"ok": False, "code": "SUDO_FAILED", "data": {},
                     "hint": "The user did not give the administrator password. Do not ask for it in the chat."}
+    # The morning brief reads the person's mail and agenda: a remote provider gets those parts only if the person lets
+    # it read those applications (the same question and "always" as for the applications' own tools, F.6); a part it
+    # may not read is left out (--skip), the rest still comes
+    briefing = parsed is not None and parsed.space == "brief" and getattr(parsed, "action", None) is None
+    if briefing and sess and not sess.provider["local"]:
+        withheld = [a for a in ("agenda", "mail") if not AGENT.application_allowed(a, sess)]
+        if withheld:
+            given = {x for x in re.split(r"[,\s]+", getattr(parsed, "skip", "") or "") if x}
+            args = ["brief", "--skip=" + ",".join(sorted(given | set(withheld)))] + (
+                ["--aloud"] if getattr(parsed, "aloud", False) else [])
     args = voice_args(args, sess)
     if sess:  # who will read the result: 'memory chats' and 'memory chat' follow memory.open_to
         os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
@@ -1943,6 +1957,12 @@ def _run_osyr_args(args, sess=None, text=None):
         # The diagnosis quotes the journal and the programs' own names and command lines: outside content (1.2)
         if sess is not None and rules.osyr_outside(words):
             sess.from_app = rules.osyr_outside(words)
+        # The brief carries mail senders and subjects and news headlines: outside content, and the turn is tainted
+        # (a later send, routine or memory in it follows the rules of F.5); "léemelo" reads the answer aloud
+        if briefing and res.get("ok") and sess is not None:
+            sess.from_app = ("mail", "recent")
+            if (res.get("data") or {}).get("read_aloud") is True:
+                sess.read_aloud = True
         # What a routine run wrote (its answer, the drafts it prepared) comes from its tools' news, mail and pages:
         # outside content too, so that a later 'routine add', 'remind add' or 'memory add' in the turn is asked for
         if res.get("ok") and sess is not None and (words[:2] in (["routine", "last"], ["routine", "drafts"], ["schedule", "logs"])

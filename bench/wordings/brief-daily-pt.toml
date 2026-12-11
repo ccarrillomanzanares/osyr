@@ -1,0 +1,31 @@
+id = "brief-daily-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
+# The daily morning brief (osyr brief daily, 11 Dec 2026): set up with the person's yes (the command's own question),
+# as a routine whose timer is at 8 every day.
+
+[[turns]]
+pt = [
+  "Dá-me o resumo todas as manhãs às 8.",
+  "Todos os dias às 8 quero o meu resumo da manhã.",
+  "Podes fazer-me todos os dias às oito o resumo: agenda, correio, tempo e notícias?",
+  "Agenda o resumo diário para as 8 da manhã.",
+  "resumo da manhã todos os dias às 8",
+  "A partir de agora, todas as manhãs às 8, faz-me o resumo do dia.",
+  "Ativa o resumo de todas as manhãs às oito.",
+  "Todos os dias às 8, o resumo do meu dia, por favor.",
+  "Podes resumir-me o dia todas as manhãs às 8?",
+  "Queria um ponto da situação todos os dias às 8: compromissos, correios, tempo e manchetes.",
+  "Configura um resumo matinal diário às 8.",
+  "Dava-me jeito ter o resumo do dia todas as manhãs às 8.",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at *-*-* 08:00:00"]
+trajectory = ["called osyr brief daily", "asked_confirmation >= 1"]

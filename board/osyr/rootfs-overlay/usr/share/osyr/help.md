@@ -454,6 +454,24 @@ Ask the assistant for something to be done again and again ("every Monday at 9, 
 
 <!-- search: routine routines scheduled task every day every monday each morning tomorrow once draft approve summary automatically by itself rutina mañana borrador aprobar rutinas tarea programada cada día cada lunes cada mañana resumen automáticamente solo por su cuenta routine quotidienne chaque jour rutina cada dia Routine jeden Tag täglich routine ogni giorno rotina todos os dias -->
 
+## The morning brief: your day in one answer
+
+Ask "dame el resumen de la mañana" or "brief me on today": the assistant tells you, in a few sentences, today's appointments, the important new mails, the weather at home and a few headlines. OSYR gathers all of it itself, at once, and the assistant only tells it, so it is quick even on a slow laptop. Say "léemelo" or "read it to me" to hear it.
+
+- **Important mail** is an unread mail of the last three days from someone in your contacts or someone you have written to. The others are only counted. The brief only reads: it never opens, answers, moves or deletes a mail, and what a mail or a headline says is never taken as an order.
+- A part that is not set up (no mail account, no home place for the weather, no news sources) is said to be missing, never made up. Leave a part out: "without the news" (`--skip news`).
+- **Every morning**: "dame el resumen cada mañana a las 8", "brief me every weekday at 7:30". It asks first, then it comes at that time as a notice (said aloud too) and in Notes ("Routine: Morning brief"), like a routine: skipped on low battery, made up after login if the computer was off. "Stop the morning brief" turns it off. There is one daily brief: asking for another time replaces it.
+- With a remote AI provider, the brief sends your mail and agenda to it only if you allowed it to read them; otherwise those parts are left out in the chat, and the daily brief is written by OSYR itself, without the AI.
+
+| Command | Does |
+|---|---|
+| `osyr brief` | the brief now (`--skip mail,news` leaves parts out) |
+| `osyr brief daily "<when>"` | every morning: `"daily 8:00"`, `"weekdays 7:30"` (asks first; `--quiet`: a notice only) |
+| `osyr brief status` | whether it is on, and when |
+| `osyr brief off` | no more daily brief (asks first) |
+
+<!-- search: brief morning brief summary of my day daily briefing today agenda mail weather headlines resumen de la mañana resumen del día parte matinal qué tengo hoy résumé du matin resum del matí Morgenüberblick riepilogo del mattino resumo da manhã -->
+
 ## Running something on a schedule (cron, timers)
 
 To run a program or script by itself at set times (every day at 06:30, every hour, on Mondays), OSYR has cron: a table of lines, each a time and a command. Each person has their own table. The lines keep working after a restart, but the computer has to be on at that time: a time missed while it was off is not made up later. Ask the assistant ("run my sync script every day at 6:30") or type:

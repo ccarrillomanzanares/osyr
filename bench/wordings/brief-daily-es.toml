@@ -1,0 +1,29 @@
+id = "brief-daily-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# The daily morning brief (osyr brief daily, 11 Dec 2026): set up with the person's yes (the command's own question),
+# as a routine whose timer is at 8 every day.
+
+[[turns]]
+es = [
+  "Dame el resumen cada mañana a las 8.",
+  "Todos los días a las 8 quiero mi resumen de la mañana.",
+  "¿Puedes darme cada día a las ocho el resumen: agenda, correo, tiempo y noticias?",
+  "Programa el resumen diario a las 8 de la mañana.",
+  "resumen de la mañana todos los dias a las 8",
+  "A partir de ahora, cada mañana a las 8, hazme el resumen del día.",
+  "Quiero que a las 8 de cada día me cuentes mis citas, mis correos nuevos, el tiempo y los titulares.",
+  "Activa el resumen de cada mañana a las ocho.",
+  "Me vendría bien un resumen del día todas las mañanas a las 8.",
+  "Cada día a las 8, el resumen de mi día, por favor.",
+  "Ponme el resumen matinal a diario a las 8.",
+  "¿Me haces el resumen del día todos los días a las 8 de la mañana?",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at *-*-* 08:00:00"]
+trajectory = ["called osyr brief daily", "asked_confirmation >= 1"]

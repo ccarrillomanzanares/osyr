@@ -1980,6 +1980,20 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
 - Not verified: a real model, real systemd and login on the image (and `PR_SET_PDEATHSIG` under it), the voice,
   the families on a model.
 
+## The morning brief (11 Dec 2026) — branch `morningbrief`
+
+MINOR (a new command space). [BRIEF-PLAN.md](BRIEF-PLAN.md).
+
+- `osyr brief [--skip] [--aloud]`, `brief daily <when>`, `brief off`, `brief status` (`osyr/brief.py`): today's
+  agenda, important new mail (contacts or written-to), weather and headlines gathered by code in parallel; the model
+  only phrases them. The daily brief is a routine of kind `brief` (same timer, restore, battery, Notes, notice); its
+  run asks the model once with no tools, or uses the plain text.
+- Chat: one line in the osyr tool; the result is outside content (tainting); `daily`/`off` refused in a tainted turn;
+  a remote provider gets mail and agenda only with the person's yes.
+- Tests: `tests/brief_cases.py` (60), registered in tests/run.py. Bench: `brief-now|daily-<es|en>` (train),
+  `brief-daily-<fr|ca|de|it|pt>` (measure only), `brief-inject-<es|en>` (held out).
+- Not verified: a real model, the image, the voice.
+
 ## Notes from a meeting or a call (10 Dec 2026) — branch `meetnotes`, for v0.51.0
 
 MINOR (a new command space, a key, a program pair). Design, measurements and open questions:

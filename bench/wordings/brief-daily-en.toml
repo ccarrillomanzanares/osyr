@@ -1,0 +1,29 @@
+id = "brief-daily-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# The daily morning brief (osyr brief daily, 11 Dec 2026): set up with the person's yes (the command's own question),
+# as a routine whose timer is at 8 every day.
+
+[[turns]]
+en = [
+  "Give me the brief every morning at 8.",
+  "Every day at 8 I want my morning brief.",
+  "Can you give me a summary every day at eight: agenda, mail, weather and news?",
+  "Schedule the daily brief for 8 in the morning.",
+  "morning brief every day at 8",
+  "From now on, every morning at 8, brief me on the day.",
+  "I'd like you to tell me my appointments, new mail, the weather and headlines every day at 8.",
+  "Turn on the morning brief at eight every day.",
+  "A summary of my day every morning at 8 would help.",
+  "Every day at 8, my day's summary, please.",
+  "Set up a daily morning briefing at 8.",
+  "Could you do my daily rundown every day at 8 am?",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at *-*-* 08:00:00"]
+trajectory = ["called osyr brief daily", "asked_confirmation >= 1"]

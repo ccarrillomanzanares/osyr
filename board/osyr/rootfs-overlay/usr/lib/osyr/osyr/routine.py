@@ -784,6 +784,8 @@ def public(r, lang_="en"):
     out = {"id": r["id"], "name": r["name"], "request": r["request"], "when": when_words(sched, "en"),
            "next": nxt.strftime("%Y-%m-%d %H:%M") if nxt else None, "spoken": r.get("speak", True),
            "once": bool(r.get("once"))}
+    if r.get("kind"):
+        out["kind"] = r["kind"]  # ("brief": the morning brief, osyr brief daily)
     if lang_ != "en":
         out["when_" + lang_] = when_words(sched, lang_)
     if r.get("last"):
@@ -1317,7 +1319,7 @@ def finish(r, got, missed, started, lg, title):
         body += "\n" + said("needs", lg, n=len(needs))
     if note:
         body += "\n" + said("saved", lg, title=note_title)
-    spoken = said("spoken", lg, name=r["name"]) + " " + why[:500]
+    spoken = said("spoken", lg, name=r["name"]) + " " + why[:1500 if r.get("kind") == "brief" else 500]
     tell(r, title, body, spoken, lg)
     status = "ok" if got.get("ok") else "skipped" if got.get("skipped") else "timeout" if code == "ROUTINE_TIMEOUT" \
         else "failed"
@@ -1582,6 +1584,16 @@ def run_headless(rid, missed=False, complete=None, provider=None, described=None
         "local" if p.get("local") else p.get("name"))
     base = {"model": model, "provider": p.get("name"), "local": bool(p.get("local"))}
     log("start", routine=rid, provider=p.get("name"), model=model, local=bool(p.get("local")), missed=missed)
+    if r.get("kind") == "brief":
+        # (the morning brief: gathered by code, phrased by the model with no tools; osyr/brief.py)
+        from . import brief
+        try:
+            out = brief.run_routine(r, missed, provider, complete, log)
+        except Exception as e:  # noqa: BLE001
+            log("crash", routine=rid, detail=trace.crash(e))
+            return {**base, "ok": False, "code": "ROUTINE_CRASHED", "error": trace.crash(e)}
+        log("end", routine=rid, code=out["code"], tools=out["tools"], needs=0, drafts=0, refused=0)
+        return out
     try:
         me = make_agent(p, described, r["request"])
         if complete is not None:
