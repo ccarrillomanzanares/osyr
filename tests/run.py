@@ -347,6 +347,9 @@ def native():
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/callprivate_cases.py"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=300)
         report("callprivate-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/callgroup_cases.py"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=300)
+        report("callgroup-cases", p.returncode == 0, cases_detail(p))
         # (against a real baresip when OSYR_TEST_BARESIP names a build; skipped, and passing, without one)
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/call_baresip_real.py"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=120)

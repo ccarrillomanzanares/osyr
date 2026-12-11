@@ -365,6 +365,10 @@ TOOLS = [
             "call verify <name>: during a private call, after both saw the same 4 emoji "
             "(asks the user) | call unverify <name> | call status: says if the call is verified | call answer|hangup|mute|"
             "hold|dtmf|history\n"
+            "- call group <name> <name>...: a private group call ringing up to 3 contacts' OSYR (asks) | call group link: "
+            "a group call link shown to the user only (you never see it) | call group join: joins the group link the user "
+            "copied (never pass a link) | call group admit [N]|deny [N]|remove N|lock|unlock: the host's choices (each asks "
+            "the user; names are in the call window, not for you) | call group [status]|leave\n"
             "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
@@ -1509,9 +1513,14 @@ def records_voice(args):
 # and the account every time (CONFIRM_REQUIRED, never "always"). 'account remove' asks; 'account add' is refused.
 # 'private <contact>' asks itself too (the contact and the address, never the link); 'link' and 'card' take the generic
 # question (they open a room or a mailbox on the call server and put something on the clipboard); so does 'mylink' (the
-# personal call link, plan 5.7: it changes what the server holds and shows the link to the person).
+# personal call link, plan 5.7: it changes what the server holds and shows the link to the person). Group calls
+# (GROUP-CALLS-PLAN.md, G5): 'group <contacts>' (a ring) and the host's admit, deny, remove, lock and unlock ask
+# themselves (CONFIRM_REQUIRED, a token for that call only); status and leave are the person's own call; 'group link'
+# and 'group join' take the generic question (a room on the server, the link shown or read from the clipboard).
 CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call", "private",
-                    "verify", "unverify", "say-code")   # (verify asks its own question: CONFIRM_REQUIRED)
+                    "verify", "unverify", "say-code",   # (verify asks its own question: CONFIRM_REQUIRED)
+                    "group", "group status", "group leave", "group admit", "group deny", "group remove", "group lock",
+                    "group unlock")
 
 
 def call_action(args):

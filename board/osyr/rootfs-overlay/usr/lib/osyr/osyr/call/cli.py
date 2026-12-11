@@ -6,6 +6,8 @@
     osyr call answer | hangup | mute [on|off] | hold [on|off] | dtmf <digits> | status | history [n]
     osyr call private <contact> [--mail | --ring] | link [--ttl N] | card [save <name> <card>] | mylink [new|off|name <t>|hours HH-HH] | listen | window
     osyr call verify <contact> | unverify <contact> | say-code [on|off]     (verified contacts, the code read aloud)
+    osyr call group <contacts...> | link | join | admit [N] | deny [N] | remove N | lock | unlock | status | leave
+        (private group calls, up to 4 people: groupcli.py, docs/GROUP-CALLS-PLAN.md)
         (private calls, no phone number and no account: privatecli.py, docs/CALLS-PLAN.md)
 
 Who is asked (docs/SECURITY.md, "Calls"):
@@ -27,10 +29,10 @@ import time
 from .. import yesno
 from ..result import Result, fail
 from . import contacts as ct
-from . import daemon, private, privatecli, store
+from . import daemon, groupcli, private, privatecli, store
 
 ACTIONS = ("account", "answer", "hangup", "mute", "hold", "dtmf", "status", "history", "private", "link", "card", "mylink",
-           "listen", "window", "verify", "unverify", "say-code")
+           "listen", "window", "verify", "unverify", "say-code", "group")
 SERVICE = "osyr-call.service"
 NO_SERVICE_HINT = ("The call service is not running. If there is an account (osyr call account list), "
                    "start it with: systemctl --user restart osyr-call")
@@ -264,6 +266,8 @@ def status(args, send=None):
         res = private.request("status")
         if res and res.get("ok"):
             c = (res.get("data") or {}).get("call") or {}
+            if c.get("kind") == "group":
+                return groupcli.status_result(c)
             words = {"ringing": "Ringing (incoming, private)", "calling": "Private call, waiting for the other side",
                      "active": "In a private call"}
             who = f": {c['peer']}" if c.get("peer") and c["peer"] != "guest" else ""
@@ -386,12 +390,14 @@ def main(args):
         return privatecli.unverify_cmd(args)
     if first == "say-code":
         return privatecli.say_code_cmd(args)
+    if first == "group":
+        return groupcli.group_cmd(args)
     return dial(args)
 
 
 def register(sub):
     p = sub.add_parser("call", help="phone, SIP and private calls: osyr call <number|sip:address|contact>, private <contact>, "
-                       "link, card, mylink [new|off|name|hours], verify, unverify, say-code, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
+                       "link, card, mylink [new|off|name|hours], verify, unverify, say-code, group <contacts>|link|join|admit|remove|lock, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
     _arguments(p)
     p.set_defaults(func=main)
 
@@ -421,6 +427,9 @@ def action_of(argv):
     first = w[0].lower()
     if first == "account":
         return "account " + (w[1].lower() if len(w) > 1 else "list"), w
+    if first == "group":    # 'group link', 'group admit', ...; 'group' alone or with contacts: a ring (asks itself)
+        sub = w[1].lower() if len(w) > 1 and w[1].lower() in groupcli.SUBS else ""
+        return ("group " + sub).strip(), w
     if first in ACTIONS:
         return first, w
     return "call", w

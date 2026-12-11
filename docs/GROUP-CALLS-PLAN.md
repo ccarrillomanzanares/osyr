@@ -1,6 +1,6 @@
 # Private group calls — plan (10 Dec 2026)
 
-Status: **G1 (group crypto) built** on branch `g1`, **G2 (server)** on `g2`, **G3 (page, mesh to 4)** on `g3`; the rest is plan. Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
+Status: **G1 (group crypto) built** on branch `g1`, **G2 (server)** on `g2`, **G3 (page, mesh to 4)** on `g3`, **G5 (OSYR joins: helper v2, `GroupPeer`, `osyr call group`)** on `g5` (§7.5); the rest is plan. Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
 "in the same way" as the 1:1 private calls of `docs/CALLS-PLAN.md` (read it first: this plan only says what changes).
 Same promises: a link, no account, no phone number, post-quantum end-to-end encryption, a server that only introduces
 and forgets, a check code people compare by voice. Decisions for the owner are in section 11; until then the
@@ -365,6 +365,42 @@ Not yet in the page: pair re-handshakes every 30 min (5.2 step 9), verified-cont
 "admit everyone", a sound on a new code. Test: `tests/call_page/group.js` (local coturn on loopback, one browser per
 page with its own tone).
 
+### 7.5 OSYR in a group call (G5, built)
+
+**Helper** (`osyr-call-rtc` 0.2.0, `src/groupcall.cpp`): a first line `{"op":"group","slot":S}` selects group mode.
+Ops: `sender_key {slot, epoch, key, salt}` (hex; this member's own key also arms the sealer), `hold` (stop sending until
+the next own key), `forget {slot}`, `peer {id, role, ice, relay}` (one PeerConnection per member, always
+`TransportPolicy::Relay`), `signal`, `close {id}`, `mute`, `stop`. Events: `signal`, `state {id, s}`, `guard`,
+`stats` (every second: per connection sent / seen / opened / dropped / wrong-slot / RTP extensions seen / played),
+`error {why}`, `ended`. One Opus encoder (24 kbit/s CBR, FEC, no DTX); each 20 ms frame is padded to 64 and sealed once
+(`GroupSealer`, 80 bytes) and the same bytes go to every connection; a frame that would not fit is dropped and
+counted. `GroupOpener` keyed by KID; a frame is played only if its KID's slot is the member of that connection. One
+playout buffer per connection, summed, soft knee (tanh) above 0.75. No audio-level `extmap` is offered or accepted.
+Per-connection guard: 8 s after a keyed connection with no frames both ways = `no_frames`.
+
+**Python** (`osyr/call/grouppeer.py`): `GroupPeer` speaks §7.4 byte for byte (knock blob, kinds 0x01/0x02/0x03,
+padding, `page.name/sdp/ice`), as host or guest, with the host-admitted-set rule, hold from a roster drop until the new
+key (10 s → `not_secure`) and the display code. One addition the page ignores: a rung guest sends the host
+`{"t":"page.ticket","k":ticket}` sealed in its pair; the host admits that slot if the hash is one it registered.
+`osyr/call/group.py`: `GroupSession` (the detached process, state file with counts for the assistant and names only
+for the window, notices, the code spoken at each new epoch when say-code is on, traces `call group` with codes
+`GROUP_ENDED`, `REMOVED`, `NOT_SECURE`, `FULL`, `LOCKED`, `DENIED`, `NO_RELAY`, ...), the words in 7 languages, the
+window. `osyr/call/groupcli.py`: `osyr call group <contacts...> | link | join | admit [N] | deny [N] | remove N |
+lock | unlock | status | leave`. Host decisions take a token bound to the operation, the number and the call's
+process (CONFIRM_REQUIRED through the chat, or the person's key in the call window). The link goes to the person only
+(as `mylink`); `join` reads the clipboard and refuses a link passed in the chat. A ring blob for a group is
+`{g: "g1.<s>", ticket, n, t, card}`; the listener notifies "Private group call from X (N invited)" and answering starts a
+guest `GroupSession` with the ticket. Up to 4 members (3 rung).
+
+Tests: `tests/call_page/group_rtc.js` (OSYR host + 3 pages with a late join, a removal and the host leaving; a page host
++ 2 OSYR + 1 page, the page host removing an OSYR; an OSYR host ringing an OSYR guest with a ticket, and an unknown
+ticket that waits and is refused): every member hears every other (Goertzel/FFT of distinct tones), the same code on
+every screen and in OSYR's events, the removed member's connection closed and the new epoch only.
+`tests/callgroup_cases.py` (368 checks: rings, words, window, tokens, the command against the real server, three
+`GroupSession`s with the helper on a local coturn). `tests/call_rtc_cases.py` runs `groupframe-test` against
+`tests/group_vectors.json`. Bench families `call-group-*` and `call-group-link-*` (es, en; fr, ca, de, it, pt
+measure-only).
+
 ## 8. Clients
 
 | Client | What changes |
@@ -383,7 +419,7 @@ page with its own tone).
 | G2 | Server `group.*` ops and limits | 0.5 d | admit/deny/remove/lock caps, lobby limits, full, multi-use link dies at end, nothing on disk, no ids in log |
 | G3 | Page, mesh ≤ 4 | 1-1.5 d | **headless Chromium with N pages** (2, 3, 4), each a distinct tone (300-600 Hz): every page hears every other (FFT), same code on all; late joiner cannot open frames captured before it joined; removed page gets only undecryptable frames (all dropped, silence) while the others still hear each other; every frame one size; server reads no SDP |
 | G4 | Independent Opus review + fixes | 0.5 d | the review's tests |
-| G5 | Helper v2 + `GroupPeer` + `osyr call group` + ringing several | 1-1.5 d | helper ↔ 3 pages and 2 helpers ↔ 2 pages through the real server; mixer hears all; ring with ticket admits without lobby |
+| G5 | **Built 11 Dec 2026** (branch `g5`, §7.5): Helper v2 + `GroupPeer` + `osyr call group` + ringing several; the bench families and help of G8 for these commands too | 1-1.5 d | helper ↔ 3 pages and 2 helpers ↔ 2 pages through the real server; mixer hears all; ring with ticket admits without lobby |
 | G6 | SFU (Go/pion) + SFU mode in page and helper, 5-8 members | 1.5-2 d | 8 pages through a local SFU; the SFU's own capture shows only sealed frames and no extension; load test: 30 synthetic groups of 8, CPU and bandwidth measured |
 | G7 | Install SFU on the VPS (owner's yes), ports, unit like osyr-call | 0.25 d | from a Docker container and a phone on mobile data |
 | G8 | Words: help.md, Falken instructions, bench families es+en (`call-group`, `call-group-link`) and measure-only fr/ca/de/it/pt; Android hand-off note | 0.5 d | bench run |

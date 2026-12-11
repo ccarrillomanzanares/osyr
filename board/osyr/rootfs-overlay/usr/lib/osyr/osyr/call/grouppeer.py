@@ -193,7 +193,7 @@ class GroupPeer:
     deny / remove / lock, and the helper's connections."""
 
     def __init__(self, secret, api, helper, host=False, name="", ticket=None, ice=None, max_members=MAX, ttl=TTL,
-                 timeout=35, clock=time.monotonic):
+                 timeout=35, clock=time.monotonic, cap=None, tickets=None):
         self.s = secret
         self.link = gc.derive_group_link(secret)
         self.room = self.link["room"].hex()
@@ -224,8 +224,9 @@ class GroupPeer:
         self.admitted = set()
         self.pending = {}                   # host: slot -> {"since", "msgs"} from slots it did not admit (yet)
         self.unadmitted = set()
-        self.tickets = set()                # host: sha256 hex of tickets not used yet
-        self.ticketed = set()               # host: slots that proved a ticket
+        self.tickets = dict(tickets or {})  # host: sha256 hex of a ticket not used yet -> who was rung with it
+        self.ticketed = {}                  # host: slot that proved a ticket -> who was rung with it
+        self.made_cap = cap                 # host: the group was already made (the command did group.create)
         self.peers = {}                     # slot -> {"sdp_done", "state", "connected_at"}
         self.turn = None
         self.hold_since, self.hold_epoch = 0, 0
@@ -376,7 +377,10 @@ class GroupPeer:
 
     def _enter(self):
         host = 0
-        if self.is_host_start:
+        if self.is_host_start and self.made_cap:
+            self.cap, self.slot = self.made_cap, 0
+            self.present = [0]
+        elif self.is_host_start:
             r = self.api("group.create", room=self.room, join_hash=self.link["join_hash"].hex(), max=self.max,
                          topology="mesh", ttl=self.ttl, **self._pow())
             if r.get("r") != "ok" or not isinstance(r.get("cap"), str) or r.get("slot") != 0:
@@ -500,8 +504,7 @@ class GroupPeer:
             if self.member.host == self.slot and isinstance(k, str) and re.fullmatch(r"[0-9a-f]{64}", k):
                 h = hashlib.sha256(bytes.fromhex(k)).hexdigest()
                 if h in self.tickets and frm not in self.admitted:
-                    self.tickets.discard(h)
-                    self.ticketed.add(frm)
+                    self.ticketed[frm] = self.tickets.pop(h)
                     self._admit_slot(frm)
         else:
             raise cc.NotSecure("unknown page message")
@@ -686,8 +689,9 @@ class GroupPeer:
                 self.locked = bool(on)
             return r
 
-    def invite(self):
-        """A single-use ticket for a rung contact (plan 7.3): its hash is registered; the ticket goes in the ring."""
+    def invite(self, label=""):
+        """A single-use ticket for a rung contact (plan 7.3): its hash is registered; the ticket goes in the ring.
+        `label`: who it is for (the person's own contact name), shown when that member proves the ticket."""
         with self.lock:
             if len(self.tickets) >= TICKETS_MAX:
                 return None
@@ -696,7 +700,7 @@ class GroupPeer:
             r = self._host_op("group.invite", invite_hash=h)
             if r.get("r") != "ok":
                 return None
-            self.tickets.add(h)
+            self.tickets[h] = label
             return t.hex()
 
     def view(self):
@@ -708,7 +712,8 @@ class GroupPeer:
             for p in self.members_now():
                 mem.append({"slot": p, "you": p == self.slot, "host": p == host,
                             "name": self.my_name if p == self.slot else self.names.get(p, ""),
-                            "rung": p in self.ticketed, "path": (self.peers.get(p) or {}).get("state")})
+                            "rung": p in self.ticketed, "contact": self.ticketed.get(p) or "",
+                            "path": (self.peers.get(p) or {}).get("state")})
             return {"slot": self.slot, "host": host, "i_host": m is not None and host == self.slot,
                     "members": mem, "locked": self.locked, "unadmitted": sorted(self.unadmitted),
                     "lobby": [{"knock": k["knock"], "name": self.lobby_names.get(k["knock"])} for k in self.lobby]
