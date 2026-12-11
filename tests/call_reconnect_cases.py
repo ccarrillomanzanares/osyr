@@ -222,6 +222,20 @@ def main():
         B.finish(60)
         ok(not A.has("state", "reconnecting") and not B.has("state", "reconnecting"), "nobody tried to reconnect")
         ok(A.last("exit") == "hangup" and B.last("exit") == "other", f"the call goes on as before: a {A.last('exit')}, b {B.last('exit')}")
+        print("4. eight drops in one call (the signalling budget of a room must last; CALLS-PLAN 5.8)")
+        s = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+        blk = ["--block-after", "2", "--block-ms", "5000", "--block-repeat", "7"]
+        A = Side("a", s, port, 440, os.path.join(tmp, "a4.s16"), blk + ["--after-reconnect", "3"])
+        ok(A.wait(lambda: A.has("room"), 30), "caller's room made")
+        B = Side("b", s, port, 660, os.path.join(tmp, "b4.s16"), blk)
+        ok(A.wait(lambda: A.has("guard") and B.has("guard"), 40), "both guards passed")
+        A.finish(400)
+        B.finish(40)
+        na = sum(1 for _, e in A.ev if e["ev"] == "state" and e["data"] == "reconnected")
+        ok(na >= 8 and A.last("exit") == "hangup" and B.last("exit") == "other",
+           f"8 drops, 8 reconnects, then a normal hang-up, never LIMIT (a: {na}; exits {A.last('exit')} {B.last('exit')})")
+        sa = A.last("stats") or {}
+        ok(sa.get("dropped", 1) == 0, "no frame refused after 8 legs")
     finally:
         cs.terminate()
         cs.wait()

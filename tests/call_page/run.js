@@ -172,7 +172,7 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     await until(async () => (await codeOf(B)).length > 0, 30000, 'B in');
     await C3.goto(base + '?ice=none#v1.' + b64u(s2)); await C3.click('#btn-start');
     await until(async () => shown(C3, '#error'), 10000, 'gone');
-    ok(/already used|expired/.test(await txt(C3, '#error')), 'second guest told the link was used');
+    ok(/no longer works|already used|expire/.test(await txt(C3, '#error')), 'second guest told the link was used');
     ok((await codeOf(A)) === (await codeOf(B)), 'the call of the first two goes on');
     await A.context().close(); await B.context().close(); await C3.context().close();
 
@@ -183,7 +183,7 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     await A.goto(base + '?ice=none#v1.' + b64u(s3) + '.a'); await A.click('#btn-start'); await until(async () => created(web, roomOf(s3)), 60000, 'room');
     await B.goto(base + '?ice=none#v1.' + b64u(bad)); await B.click('#btn-start');
     await until(async () => shown(B, '#error'), 10000, 'refused');
-    ok(/already used|expired/.test(await txt(B, '#error')) && !(await codeOf(B)), 'guest with a wrong secret refused, no check code');
+    ok(/no longer works|already used|expire/.test(await txt(B, '#error')) && !(await codeOf(B)), 'guest with a wrong secret refused, no check code');
     ok(/Waiting/.test(await txt(A, '#status')), 'caller still waiting, nothing leaked to the wrong guest');
     await A.context().close(); await B.context().close();
 
@@ -282,7 +282,7 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
       const A2 = await mkpage(browser);
       await A2.goto(base + '?ice=none#v1.' + b64u(s6) + '.a'); await A2.click('#btn-start');
       await until(async () => shown(A2, '#error'), 60000, 'reuse refused');
-      ok(/already used|expired/.test(await txt(A2, '#error')), 'the same link cannot open a room again');
+      ok(/no longer works|already used|expire/.test(await txt(A2, '#error')), 'the same link cannot open a room again');
       await A2.context().close(); await B.context().close();
     }
 

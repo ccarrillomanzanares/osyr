@@ -328,7 +328,7 @@ function beginReconnect() {
 }
 function broken() {
   if (finished) return;
-  if (!rejoinAgreed()) return fail(new Fail('ice_failed'));    // an older other side: as before
+  if (!rejoinAgreed() || !connected) return fail(new Fail('ice_failed'));    // an older other side, or never a path: as before
   const fresh = !brokenSince;
   beginReconnect();
   if (side === 'a') { if (fresh || Date.now() - legStarted > 1000) newLeg(); }
@@ -420,8 +420,12 @@ async function onSignal(m) {
     } else throw new Fail('not_secure');
     for (const c of iceQueue.splice(0)) await me.addIceCandidate(c).catch(() => {});
   } else if (m.t === 'ice') {
+    // a later leg's candidates may come in one batch {cs: [..]} (OSYR, 5.8)
+    if (m.cs !== undefined && (!l || !Array.isArray(m.cs) || m.cs.length < 1 || m.cs.length > 16 || m.cs.some((c) => !c || typeof c !== 'object'))) throw new Fail('not_secure');
     if (l !== leg) return;              // a candidate of another leg
-    if (remoteSet) await pc.addIceCandidate(m.c).catch(() => {}); else if (iceQueue.length < 64) iceQueue.push(m.c);
+    for (const c of m.cs || [m.c]) {
+      if (remoteSet) await pc.addIceCandidate(c).catch(() => {}); else if (iceQueue.length < 64) iceQueue.push(c);
+    }
   }
 }
 

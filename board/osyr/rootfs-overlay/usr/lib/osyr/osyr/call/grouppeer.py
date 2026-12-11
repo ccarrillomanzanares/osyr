@@ -839,6 +839,10 @@ class GroupPeer:
     # ---------- G6: the forwarder ----------
     def _to_sfu(self):
         """Lock held. The mesh connections close (the helper drops them itself) and one forwarder connection opens."""
+        self._sfu_open(self._sfu_ticket())
+
+    def _sfu_ticket(self):
+        """A forwarder ticket from the call server (network only: no lock needed)."""
         if self.sfu_url is None:
             raise rtc.CallEnded("no_relay")
         r = None
@@ -851,6 +855,10 @@ class GroupPeer:
             raise rtc.CallEnded("no_relay")
         if r.get("r") != "ok" or not isinstance(r.get("ticket"), str) or len(r["ticket"]) > 200:
             raise rtc.CallEnded("limit" if r.get("r") == "limit" else "network")
+        return r
+
+    def _sfu_open(self, r):
+        """Lock held. Open the forwarder connection with the ticket in r."""
         self.sfu_on, self.topology, self.sfu_ticket = True, "sfu", r["ticket"]
         mx = r["max"] if type(r.get("max")) is int and 2 <= r["max"] <= 32 else self.max
         self.peers.clear()
@@ -882,8 +890,11 @@ class GroupPeer:
                 self.sfu_on = False
             while not self.finished.is_set():
                 try:
+                    r = self._sfu_ticket()          # (the lock is not held over the network: events keep flowing)
                     with self.lock:
-                        self._to_sfu()
+                        if self.finished.is_set():
+                            return
+                        self._sfu_open(r)
                     break
                 except rtc.CallEnded as e:
                     if e.why not in ("network", "no_relay"):     # (no_relay: the forwarder is down for now)

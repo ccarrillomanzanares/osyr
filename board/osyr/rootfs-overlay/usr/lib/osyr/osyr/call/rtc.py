@@ -71,7 +71,8 @@ ID_S = 15                           # the other side proves its card key within 
 RECONNECT_S = 45                    # plan 5.8: a broken path has this long to come back, or the call ends ("lost")
 DISC_S = 0.5                        # "disconnected" for this long counts as broken (the helper says it after 2.5 s without a packet)
 LEG_S = 12                          # a new leg not connected by then: the next one
-REJOIN_V = 1                        # the "r" of the first sdp: this side can rejoin
+REJOIN_V = 1
+ICE_BATCH, ICE_BATCH_S = 16, 0.4  # a later leg's candidates: up to 16 per message, sent 0.4 s after the first                        # the "r" of the first sdp: this side can rejoin
 
 
 class CallEnded(Exception):
@@ -252,6 +253,7 @@ class Peer:
         self._hint_at = 0
         self.reconnects = 0                 # how many times the path broke (and came back, or not)
         self._ice_used = None
+        self._ice_batch = None
         self._rj = threading.RLock()
         self._ticking = False
 
@@ -398,6 +400,18 @@ class Peer:
             leg = msg.get("leg", 0) if isinstance(msg, dict) else 0
             if type(leg) is not int or not 0 <= leg < 2 ** 31:
                 raise cc.NotSecure("bad leg")
+            if msg.get("t") == "ice" and "cs" in msg:     # a later leg's batch of candidates (5.8)
+                cs = msg["cs"]
+                if not leg or not isinstance(cs, list) or not 0 < len(cs) <= ICE_BATCH:
+                    raise cc.NotSecure("bad candidates")
+                clean = [clean_signal({"t": "ice", "c": c}) for c in cs]
+                if any(x is None for x in clean):
+                    raise cc.NotSecure("bad candidates")
+                if leg == self.leg:
+                    for x in clean:
+                        if x["c"]["candidate"]:
+                            self.helper.send({"op": "signal", "m": x})
+                return
             clean = clean_signal(msg)
             if clean is None:
                 raise cc.NotSecure("unknown signal")
@@ -527,11 +541,12 @@ class Peer:
             self.helper.send({"op": "restart", "ice": self._ice_used or []})
 
     def _broken(self):
-        """The path broke: reconnect if both sides can, else end as before (ice_failed)."""
+        """The path broke: reconnect if both sides can and the call was connected once, else end as before
+        (ice_failed: a call that never had a path is not a drop)."""
         if self.finished.is_set():
             return
         with self._rj:
-            if not (self.rejoin and self.peer_rejoin):
+            if not (self.rejoin and self.peer_rejoin and self.connected):
                 pass
             else:
                 fresh = not self.broken_since
@@ -543,6 +558,29 @@ class Peer:
                     self._hint()
                 return
         self._end("ice_failed")
+
+    def _batch_ice(self, c):
+        """A later leg's candidates go in batches of up to ICE_BATCH, ICE_BATCH_S after the first ({"t":"ice","cs":
+        [..],"leg":L}; only to a side that announced rejoin, which reads them): ~2 sends per leg instead of ~10."""
+        with self._rj:
+            if self._ice_batch is None or self._ice_batch[0] != self.leg:
+                self._ice_batch = (self.leg, [])
+                t = threading.Timer(ICE_BATCH_S, self._flush_ice)
+                t.daemon = True
+                t.start()
+            self._ice_batch[1].append(c)
+            full = len(self._ice_batch[1]) >= ICE_BATCH
+        if full:
+            self._flush_ice()
+
+    def _flush_ice(self):
+        with self._rj:
+            b, self._ice_batch = self._ice_batch, None
+        if b and b[1] and b[0] == self.leg and not self.finished.is_set():
+            try:
+                self.send_signal({"t": "ice", "cs": b[1], "leg": b[0]})
+            except CallEnded as e:
+                self._end(e.why)
 
     def _hint(self):
         """Side b: ask the offerer for a new leg (sealed; sent from its own thread: a send may wait out the drop)."""
@@ -593,6 +631,9 @@ class Peer:
                     m = ev.get("m")
                     if isinstance(m, dict):
                         m = dict(m)
+                        if self.leg and m.get("t") == "ice":
+                            self._batch_ice(m.get("c"))     # (one message per batch: the room's send budget lasts)
+                            continue
                         if self.leg:
                             m["leg"] = self.leg
                         elif m.get("t") == "sdp" and self.rejoin:

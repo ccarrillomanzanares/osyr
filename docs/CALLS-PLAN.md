@@ -562,18 +562,20 @@ counters; after it the call ends cleanly with "lost" (`CONNECTION_LOST` for the 
 the forwarder 3 times and OSYR ended the call.
 
 **1:1 (OSYR and browser, every pair).** Each side's first `sdp` carries `"r": 1`; rejoin is used only when both
-sides announced it (an older side ignores the field; Python's `clean_signal` rebuilds messages from known fields
+sides announced it and the call had connected once (a call that never had a path still ends at once with
+`ICE_FAILED`) (an older side ignores the field; Python's `clean_signal` rebuilds messages from known fields
 only). There is no ICE restart (libdatachannel cannot do it): each attempt is a new peer connection, a *leg*. Side a
 (the offerer) sends sealed `{"t":"sdp","d":offer,"leg":L}`; side b asks with sealed `{"t":"rejoin","leg":L}` and
 answers an offer of a higher leg with a new connection; ICE candidates carry `leg` and those of another leg are
-dropped. A leg not connected within 12 s (`LEG_S`) is followed by the next. Broken = the connection "failed", or
+dropped; a later leg's candidates go in batches (`{"t":"ice","cs":[..up to 16],"leg":L}`: OSYR sends them 0.4 s after
+the first, the page puts them in its sdp), so a leg costs a few sends and the room's budget lasts many drops. A leg not connected within 12 s (`LEG_S`) is followed by the next. Broken = the connection "failed", or
 "disconnected" for 0.5 s (OSYR) / 1.5 s (page); the helper reports "disconnected" itself when no packet arrived for
 2.5 s (voice is CBR, so silence means a broken path; libjuice alone would wait 30 s). A later leg counts as connected
 only once media arrive on it. When the window ends, the side that gives up sends sealed `{"t":"bye","lost":true}`, so
 the other ends with "lost" too. Keys: the page's worker keeps one sealer/opener per direction across legs and the
 helper keeps them across its `restart` op; no new handshake, no new use of the link. Signalling waits out the drop:
 failed polls and sends are retried within the window with the same `seq` and blob, which the server answers "ok"
-without queueing twice (its last send per side/member is kept for that); a sealed message whose counter was already
+without queueing twice (it keeps only a SHA-256 of each side's/member's last send for that, not the blob); a sealed message whose counter was already
 opened is skipped. `room.send` allows 192 sends per side and 192 KB per room (64 and 64 KB before).
 
 **Groups.** Through the forwarder: a connection that fails, or stays "disconnected" while someone else is in the
@@ -593,7 +595,7 @@ window says it.
 
 **Tests.** `tests/call_reconnect_cases.py` (helper↔helper with the test-only `test_block` op of a host build with
 `OSYR_RTC_TESTS`, never in the image: a 6 s drop comes back; a permanent one ends "lost" at ~45 s; without rejoin
-nobody tries), `tests/call_page/reconnect.js` (page↔page and OSYR↔page through a local coturn that is killed and
+nobody tries; eight drops in one call, then a normal hang-up), `tests/call_page/reconnect.js` (page↔page and OSYR↔page through a local coturn that is killed and
 restarted; the permanent case), `tests/call_page/group_reconnect.js` (two pages and an OSYR member through a real
 `osyr-sfu` that is stopped and started again: fresh tickets, same code, everyone hears again, no frame dropped; the
 permanent case; the mesh through a coturn that restarts). Not tested yet: an OSYR member in a mesh pair that drops.

@@ -211,6 +211,12 @@ def good_int(v, lo, hi):
     return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
 
 
+def send_key(to, seq, blob):
+    """What is kept of a member's last send to recognise a retry (CALLS-PLAN 5.8): 32 bytes, not the blob, so a
+    delivered message is not held outside MAX_BYTES."""
+    return hashlib.sha256(("%s|%s|" % (to, seq)).encode() + blob.encode()).digest()
+
+
 class Room:
     def __init__(self, join_hash, now, ttl, cond):
         self.join_hash, self.ttl, self.created = join_hash, ttl, now
@@ -220,7 +226,7 @@ class Room:
         self.cap = {"a": secrets.token_hex(16), "b": None}
         self.q = {"a": [], "b": []}        # messages SENT by that side
         self.n = {"a": 0, "b": 0}
-        self.last = {"a": None, "b": None}  # (seq, blob) of each side's last send: a retry is not queued twice
+        self.last = {"a": None, "b": None}  # send_key of each side's last send: a retry is not queued twice
         self.sent_bytes = 0                # blob characters ever sent into this room
         self.waiter = {"a": None, "b": None}   # the one long poll per side (a token)
         self.turn_n = {"a": 0, "b": 0}     # TURN credentials issued
@@ -263,7 +269,7 @@ class Group:
                                            # "from" left or was removed (an event in the same order as the messages)
         self.n = {}                        # slot -> messages ever queued for it
         self.sent = {}                     # slot -> deque of (time, blob characters) of its sends in GROUP_WINDOW
-        self.last = {}                     # slot -> (to, seq, blob) of its last send: a retry is not queued twice
+        self.last = {}                     # slot -> send_key of its last send: a retry is not queued twice
         self.waiters = {}
         self.turn_n = {}                   # slot -> TURN credentials issued
 
@@ -713,7 +719,7 @@ class GroupMixin:
             targets = [to] if to in g.members else []
             if not targets:
                 return 200, {"r": "absent"}
-            if g.last.get(s) == (to, d["seq"], d["blob"]):   # a retry of the last send (its answer lost, 5.8)
+            if g.last.get(s) == send_key(to, d["seq"], d["blob"]):   # a retry of the last send (its answer lost, 5.8)
                 return 200, {"r": "ok", "to": 1}
             now = self.clock()
             win = g.sent[s]
@@ -736,7 +742,7 @@ class GroupMixin:
                 return 429, {"r": "limit"}
             win.append((now, size))
             vb.append((now, size))
-            g.last[s] = (to, d["seq"], d["blob"])
+            g.last[s] = send_key(to, d["seq"], d["blob"])
             for t in targets:
                 g.n[t] += 1
                 self.bytes += size + MSG_COST
@@ -1269,7 +1275,7 @@ class App(SfuMixin, GroupMixin):
             if sr is None or sr[0].ended_at is not None:
                 return 200, {"r": "gone"}
             r, side = sr
-            if r.last[side] == (d["seq"], d["blob"]):     # a retry of the last send (its answer was lost)
+            if r.last[side] == send_key(None, d["seq"], d["blob"]):     # a retry of the last send (its answer was lost)
                 return 200, {"r": "ok", "n": r.n[side]}
             size = len(d["blob"])
             if r.n[side] >= SENDS_PER_SIDE or r.sent_bytes + size > ROOM_BYTES:
@@ -1279,7 +1285,7 @@ class App(SfuMixin, GroupMixin):
                 self.stats["limit_bytes"] += 1
                 return 429, {"r": "limit"}
             r.n[side] += 1
-            r.last[side] = (d["seq"], d["blob"])
+            r.last[side] = send_key(None, d["seq"], d["blob"])
             r.sent_bytes += size
             self.bytes += size + MSG_COST
             r.q[side].append((r.n[side], d["seq"], d["blob"]))
