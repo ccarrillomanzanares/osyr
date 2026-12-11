@@ -144,7 +144,20 @@ def main():
     room2, join2, _, r2 = new_room(srv)
     ca2 = r2["cap"]
     codes = [send("a", ca2, i, room_=room2)[0] for i in range(S.SENDS_PER_SIDE + 1)]
-    check("64 sends per side then 429", codes[:64] == [200] * 64 and codes[64] == 429, codes[-3:])
+    n_ = S.SENDS_PER_SIDE
+    check("%d sends per side then 429" % n_, codes[:n_] == [200] * n_ and codes[n_] == 429, codes[-3:])
+    # a retry (same seq and blob as the side's last send, its answer lost) is not queued twice (CALLS-PLAN 5.8)
+    room3, join3, _, r3 = new_room(srv)
+    ca3 = r3["cap"]
+    bx = blob()
+    st1, r1 = send("a", ca3, 1, bx, room_=room3)
+    st2, r2_ = send("a", ca3, 1, bx, room_=room3)
+    st3, r3_ = send("a", ca3, 2, bx, room_=room3)
+    check("a retry answers ok with the same n", (r1.get("n"), r2_.get("n"), r2_.get("r")) == (1, 1, "ok"), (r1, r2_))
+    check("a new seq with the same blob is a new message", r3_.get("n") == 2, r3_)
+    post(srv, {"op": "room.join", "room": room3, "join": join3})
+    st, rr3 = recv("b", app.rooms[room3].cap["b"], 0, room_=room3)
+    check("the retry was queued once", [m["n"] for m in rr3["msgs"]] == [1, 2], rr3)
     # -- end and forget --------------------------------------------------------------------------
     st, r = post(srv, {"op": "room.end", "room": room, "cap": "0" * 32})
     check("end with a wrong cap -> gone, room stays", r == {"r": "gone"} and room in app.rooms, r)
@@ -403,9 +416,10 @@ def main():
     rm, jn, _, rr = new_room(srv10)
     big = "A" * 8000
     codes = [post(srv10, {"op": "room.send", "room": rm, "side": "a", "cap": rr["cap"], "seq": i, "blob": big})[0]
-             for i in range(10)]
-    check("per-room byte budget (64 KB)", codes[:8] == [200] * 8 and codes[8:] == [429, 429], codes)
-    check("held bytes counted", app10.bytes == 8 * (8000 + S.MSG_COST), app10.bytes)
+             for i in range(S.ROOM_BYTES // 8000 + 2)]
+    nb = S.ROOM_BYTES // 8000
+    check("per-room byte budget (%d KB)" % (S.ROOM_BYTES // 1024), codes[:nb] == [200] * nb and codes[nb:] == [429, 429], codes)
+    check("held bytes counted", app10.bytes == nb * (8000 + S.MSG_COST), app10.bytes)
     st, r = post(srv10, {"op": "room.end", "room": rm, "cap": rr["cap"]})
     check("bytes released at the end", app10.bytes == 0, app10.bytes)
     rooms10 = [new_room(srv10, ip=f"192.0.2.{120 + i}") for i in range(2)]

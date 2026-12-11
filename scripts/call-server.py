@@ -17,7 +17,9 @@ gets, so the answer tells nobody which rooms exist.
   room.create {room, join_hash, ttl, challenge, pow} -> ok + cap (side a) | exists | limit.  ttl in seconds,
         60..MAX_TTL. join_hash = SHA-256 of the 32 join bytes. "exists" also for a link already used (see Lifetime).
   room.join   {room, join}                 -> ok + cap (side b) the first time only | gone (also: second guest)
-  room.send   {room, side, cap, seq, blob} -> ok + n | gone       (side "a" or "b"; 64 sends per side)
+  room.send   {room, side, cap, seq, blob} -> ok + n | gone       (side "a" or "b"; 192 sends per side). The same
+        seq and blob as that side's last send (a retry after a lost answer, CALLS-PLAN 5.8) answers ok with the
+        same n and is not queued again.
   room.recv   {room, side, cap, after}     -> ok + msgs [{n, seq, blob}] of the OTHER side with n > after
         (long poll, answers at 25 s with an empty list) + joined + ended | gone. Messages up to `after` are dropped.
         One wait per room and side: a new one answers the older one at once (empty list).
@@ -73,7 +75,8 @@ and never sees a name, key or SDP; link guests' IPs are never given to anyone, m
   group.admit / group.deny {room, cap (host), knock} -> ok (+ slot) | full | gone.  group.remove {room, cap, slot} -> ok
         (that member's cap dies at once).  group.lock / group.unlock {room, cap}: no more knocks (tickets too).
   group.invite {room, cap (host), invite_hash} -> ok | limit.  Hash of a single-use ticket.
-  group.send   {room, slot, cap, to (a slot), seq, blob} -> ok + to | absent | gone | limit. No broadcast. Budgets per
+  group.send   {room, slot, cap, to (a slot), seq, blob} -> ok + to | absent | gone | limit (the same to, seq and blob
+        as this member's last send is a retry: ok, not queued twice; CALLS-PLAN 5.8). No broadcast. Budgets per
         member and GROUP_WINDOW (sends and characters, scaled with max), per visitor (LIM_GROUP_VISITOR_BYTES).
   group.recv   {room, slot, cap, after}    -> ok + msgs [{n, from, seq, blob} | {n, from, gone: true}] + ended + host | gone
         (long poll). `from` is stamped from the sender's cap; per recipient the order is the order of arrival, and a
@@ -117,10 +120,11 @@ WAIT_S = 25                        # long poll (Cloudflare cuts at 100 s)
 MIN_TTL, MAX_TTL = 60, 3600            # D4a: an unanswered link lives 1 hour at most
 JOINED_MAX = 4 * 3600
 FORGET_AFTER_END = 10
-SENDS_PER_SIDE = 64
+SENDS_PER_SIDE = 192                # a call that reconnects (CALLS-PLAN 5.8) sends a new offer/answer each time
 MAX_ROOMS, MAX_BOXES = 10000, 10000
 MAX_WAITS, MAX_WAITS_PER_BUCKET = 3000, 8   # 8 x a few hundred attacking buckets stays far below 3000
-ROOM_BYTES = 64 * 1024             # blob characters sent into one room, both sides, over its whole life
+ROOM_BYTES = 192 * 1024            # blob characters sent into one room, both sides, over its whole life
+GROUP_BASE_BYTES = 64 * 1024       # a group member's base budget per GROUP_WINDOW (group_member_bytes)
 MAX_BYTES = 96 * 1024 * 1024       # bytes of messages held in RAM by the whole service (rooms + rings)
 MSG_COST = 256                     # what one held message costs beyond its blob (Python objects), counted too
 GROUP_DEFAULT_MAX, GROUP_HARD_MAX = 8, 25   # members per group: default and the most the server accepts
@@ -207,6 +211,12 @@ def good_int(v, lo, hi):
     return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
 
 
+def send_key(to, seq, blob):
+    """What is kept of a member's last send to recognise a retry (CALLS-PLAN 5.8): 32 bytes, not the blob, so a
+    delivered message is not held outside MAX_BYTES."""
+    return hashlib.sha256(("%s|%s|" % (to, seq)).encode() + blob.encode()).digest()
+
+
 class Room:
     def __init__(self, join_hash, now, ttl, cond):
         self.join_hash, self.ttl, self.created = join_hash, ttl, now
@@ -216,6 +226,7 @@ class Room:
         self.cap = {"a": secrets.token_hex(16), "b": None}
         self.q = {"a": [], "b": []}        # messages SENT by that side
         self.n = {"a": 0, "b": 0}
+        self.last = {"a": None, "b": None}  # send_key of each side's last send: a retry is not queued twice
         self.sent_bytes = 0                # blob characters ever sent into this room
         self.waiter = {"a": None, "b": None}   # the one long poll per side (a token)
         self.turn_n = {"a": 0, "b": 0}     # TURN credentials issued
@@ -258,6 +269,7 @@ class Group:
                                            # "from" left or was removed (an event in the same order as the messages)
         self.n = {}                        # slot -> messages ever queued for it
         self.sent = {}                     # slot -> deque of (time, blob characters) of its sends in GROUP_WINDOW
+        self.last = {}                     # slot -> send_key of its last send: a retry is not queued twice
         self.waiters = {}
         self.turn_n = {}                   # slot -> TURN credentials issued
 
@@ -707,6 +719,8 @@ class GroupMixin:
             targets = [to] if to in g.members else []
             if not targets:
                 return 200, {"r": "absent"}
+            if g.last.get(s) == send_key(to, d["seq"], d["blob"]):   # a retry of the last send (its answer lost, 5.8)
+                return 200, {"r": "ok", "to": 1}
             now = self.clock()
             win = g.sent[s]
             while win and win[0][0] <= now - GROUP_WINDOW:
@@ -728,6 +742,7 @@ class GroupMixin:
                 return 429, {"r": "limit"}
             win.append((now, size))
             vb.append((now, size))
+            g.last[s] = send_key(to, d["seq"], d["blob"])
             for t in targets:
                 g.n[t] += 1
                 self.bytes += size + MSG_COST
@@ -739,7 +754,7 @@ class GroupMixin:
     def group_member_bytes(g):
         """Blob characters one member may send per GROUP_WINDOW: its share of the group's handshake and signalling
         traffic, which grows with the members (a pair handshake ~3 KB, a sealed SDP ~2 KB)."""
-        return ROOM_BYTES + GROUP_PAIR_BYTES * g.max
+        return GROUP_BASE_BYTES + GROUP_PAIR_BYTES * g.max
 
     def group_recv(self, who, d):
         why = self._check_gshape(d)
@@ -1260,6 +1275,8 @@ class App(SfuMixin, GroupMixin):
             if sr is None or sr[0].ended_at is not None:
                 return 200, {"r": "gone"}
             r, side = sr
+            if r.last[side] == send_key(None, d["seq"], d["blob"]):     # a retry of the last send (its answer was lost)
+                return 200, {"r": "ok", "n": r.n[side]}
             size = len(d["blob"])
             if r.n[side] >= SENDS_PER_SIDE or r.sent_bytes + size > ROOM_BYTES:
                 self.stats["limit_messages"] += 1
@@ -1268,6 +1285,7 @@ class App(SfuMixin, GroupMixin):
                 self.stats["limit_bytes"] += 1
                 return 429, {"r": "limit"}
             r.n[side] += 1
+            r.last[side] = send_key(None, d["seq"], d["blob"])
             r.sent_bytes += size
             self.bytes += size + MSG_COST
             r.q[side].append((r.n[side], d["seq"], d["blob"]))

@@ -92,7 +92,10 @@
     "declined": "La persona no ha atendido la llamada.",
     "no_answer": "No ha contestado. Prueba más tarde.",
     "mylink_gone": "Este enlace de llamada ya no funciona. Pide uno nuevo a esa persona.",
-    "no_media": "No llega el sonido de nadie: la conexión de la llamada no se pudo hacer. La llamada en grupo ha terminado; prueba otra vez o desde otra red."
+    "no_media": "No llega el sonido de nadie: la conexión de la llamada no se pudo hacer. La llamada en grupo ha terminado; prueba otra vez o desde otra red.",
+    "reconnecting": "Se ha perdido la conexión: reconectando…",
+    "lost": "Se perdió la conexión y no se pudo recuperar. La llamada ha terminado.",
+    "g_reconnecting": "Se ha perdido la conexión: volviendo a la llamada en grupo…"
    }
   },
   "en": {
@@ -177,7 +180,10 @@
     "declined": "The person did not take the call.",
     "no_answer": "No answer. Try again later.",
     "mylink_gone": "This call link no longer works. Ask the person for a new one.",
-    "no_media": "No sound reaches anyone: the call's connection could not be made. The group call has ended; try again, or from another network."
+    "no_media": "No sound reaches anyone: the call's connection could not be made. The group call has ended; try again, or from another network.",
+    "reconnecting": "Connection lost: reconnecting…",
+    "lost": "The connection was lost and could not be restored. The call has ended.",
+    "g_reconnecting": "Connection lost: rejoining the group call…"
    }
   },
   "fr": {
@@ -262,7 +268,10 @@
     "declined": "La personne n'a pas pris l'appel.",
     "no_answer": "Pas de réponse. Réessaie plus tard.",
     "mylink_gone": "Ce lien d'appel ne fonctionne plus. Demande-en un nouveau à cette personne.",
-    "no_media": "Aucun son ne passe : la connexion de l'appel n'a pas pu être établie. L'appel de groupe est terminé ; réessayez, ou depuis un autre réseau."
+    "no_media": "Aucun son ne passe : la connexion de l'appel n'a pas pu être établie. L'appel de groupe est terminé ; réessayez, ou depuis un autre réseau.",
+    "reconnecting": "Connexion perdue : reconnexion…",
+    "lost": "La connexion a été perdue et n'a pas pu être rétablie. L'appel est terminé.",
+    "g_reconnecting": "Connexion perdue : retour dans l'appel de groupe…"
    }
   },
   "ca": {
@@ -347,7 +356,10 @@
     "declined": "La persona no ha atès la trucada.",
     "no_answer": "No ha contestat. Torna-ho a provar més tard.",
     "mylink_gone": "Aquest enllaç de trucada ja no funciona. Demana'n un de nou a aquesta persona.",
-    "no_media": "No arriba el so de ningú: la connexió de la trucada no s'ha pogut fer. La trucada en grup ha acabat; torna-ho a provar, o des d'una altra xarxa."
+    "no_media": "No arriba el so de ningú: la connexió de la trucada no s'ha pogut fer. La trucada en grup ha acabat; torna-ho a provar, o des d'una altra xarxa.",
+    "reconnecting": "S'ha perdut la connexió: reconnectant…",
+    "lost": "S'ha perdut la connexió i no s'ha pogut recuperar. La trucada s'ha acabat.",
+    "g_reconnecting": "S'ha perdut la connexió: tornant a la trucada de grup…"
    }
   },
   "de": {
@@ -432,7 +444,10 @@
     "declined": "Die Person hat den Anruf nicht angenommen.",
     "no_answer": "Keine Antwort. Versuch es später noch einmal.",
     "mylink_gone": "Dieser Anruf-Link funktioniert nicht mehr. Bitte die Person um einen neuen.",
-    "no_media": "Es kommt kein Ton an: Die Verbindung des Anrufs kam nicht zustande. Der Gruppenanruf ist beendet; versuchen Sie es erneut oder aus einem anderen Netz."
+    "no_media": "Es kommt kein Ton an: Die Verbindung des Anrufs kam nicht zustande. Der Gruppenanruf ist beendet; versuchen Sie es erneut oder aus einem anderen Netz.",
+    "reconnecting": "Verbindung verloren: verbinde neu…",
+    "lost": "Die Verbindung ging verloren und konnte nicht wiederhergestellt werden. Der Anruf ist beendet.",
+    "g_reconnecting": "Verbindung verloren: kehre in den Gruppenanruf zurück…"
    }
   },
   "it": {
@@ -517,7 +532,10 @@
     "declined": "La persona non ha accettato la chiamata.",
     "no_answer": "Nessuna risposta. Riprova più tardi.",
     "mylink_gone": "Questo link di chiamata non funziona più. Chiedine uno nuovo a questa persona.",
-    "no_media": "Non arriva l'audio di nessuno: la connessione della chiamata non è riuscita. La chiamata di gruppo è terminata; riprova, o da un'altra rete."
+    "no_media": "Non arriva l'audio di nessuno: la connessione della chiamata non è riuscita. La chiamata di gruppo è terminata; riprova, o da un'altra rete.",
+    "reconnecting": "Connessione persa: riconnessione…",
+    "lost": "La connessione si è persa e non è stato possibile ripristinarla. La chiamata è terminata.",
+    "g_reconnecting": "Connessione persa: rientro nella chiamata di gruppo…"
    }
   },
   "pt": {
@@ -602,7 +620,10 @@
     "declined": "A pessoa não atendeu a chamada.",
     "no_answer": "Não atendeu. Tenta mais tarde.",
     "mylink_gone": "Esta ligação de chamada já não funciona. Pede uma nova a essa pessoa.",
-    "no_media": "Não chega o som de ninguém: a ligação da chamada não foi possível. A chamada de grupo terminou; tente de novo, ou a partir de outra rede."
+    "no_media": "Não chega o som de ninguém: a ligação da chamada não foi possível. A chamada de grupo terminou; tente de novo, ou a partir de outra rede.",
+    "reconnecting": "Ligação perdida: a restabelecer…",
+    "lost": "A ligação perdeu-se e não foi possível restabelecê-la. A chamada terminou.",
+    "g_reconnecting": "Ligação perdida: a voltar à chamada de grupo…"
    }
   }
  },

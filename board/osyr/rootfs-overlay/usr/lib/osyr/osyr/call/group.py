@@ -233,7 +233,7 @@ WORDS = {
 # (the window's keys: a, d, r N, l, m, h in every language; the Spanish line names q N and c for remove and lock
 # (quitar, cerrar), so the window takes those too)
 
-REASONS = {"hangup": "ended", "ended": "GROUP_ENDED", "removed": "REMOVED", "not_secure": "NOT_SECURE",
+REASONS = {"lost": "CONNECTION_LOST", "hangup": "ended", "ended": "GROUP_ENDED", "removed": "REMOVED", "not_secure": "NOT_SECURE",
            "full": "FULL", "locked": "LOCKED", "denied": "DENIED", "gone": "GONE", "limit": "LIMIT",
            "network": "NO_NETWORK", "no_relay": "NO_RELAY", "no_frames": "NOT_PRIVATE", "no_helper": "NO_HELPER",
            "no_media": "NO_MEDIA",
@@ -407,6 +407,15 @@ class GroupSession:
             self.trace("connected", "OK")
         elif kind == "state" and data.get("s") == "failed":
             self.trace("path", "ICE_FAILED")
+        elif kind == "reconnecting":           # plan 5.8: a path broke (True), or every one is back (False)
+            if data and self.state != "reconnecting":
+                self.state = "reconnecting"
+                self.trace("reconnecting", "RECONNECTING")
+                self.notice(pv.words("n_reconnecting").replace(pv.words("win_title"), words("win_title")), "", "osyr-call-group-warn")
+            elif not data and self.state == "reconnecting":
+                self.state = "active"
+                self.trace("reconnected", "OK")
+                self.notice(pv.words("n_reconnected").replace(pv.words("win_title"), words("win_title")), "", "osyr-call-group-warn")
         elif kind == "guard":
             self.trace("guard", "OK")
         if kind != "stats":
@@ -492,7 +501,10 @@ class GroupSession:
         store.add_history({"t": store.now(), "dir": "out" if self.host else "in", "peer": "group",
                            "name": self.caller if not self.host else "", "answered": bool(self.connected_at),
                            "seconds": seconds, "kind": "group"})
-        self.notice(words("n_end") if ok else words("n_fail"), "" if ok else self.reason, "osyr-call-group")
+        if self.reason == "CONNECTION_LOST":    # (plan 5.8: the reconnect window ended)
+            self.notice(words("n_end"), pv.words("lost"), "osyr-call-group")
+        else:
+            self.notice(words("n_end") if ok else words("n_fail"), "" if ok else self.reason, "osyr-call-group")
         return self.reason
 
 
@@ -569,7 +581,8 @@ def render(state, language=None):
             lines += ["", words("win_locked")]
         if c.get("muted"):
             lines += ["", words("win_muted")]
-        lines += ["", words("win_on") if c.get("state") == "active" else words("win_wait"), "",
+        st = c.get("state")
+        lines += ["", words("win_on") if st == "active" else pv.words("win_reconnecting") if st == "reconnecting" else words("win_wait"), "",
                   words("win_keys_host") if g.get("i_host") else words("win_keys")]
         return "\n".join(lines)
     finally:

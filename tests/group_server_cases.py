@@ -206,6 +206,13 @@ def main():
     st, r = recv(srv, room, 3, cap3, after=d3[0]["n"])
     check("after drops what was read; the next is next", [(m["n"], m["from"]) for m in r["msgs"]]
           == [(d3[0]["n"] + 1, 1)], r)
+    # a retried send (CALLS-PLAN 5.8: its answer was lost in a network change): same seq and blob, queued once
+    n0 = len(data(recv(srv, room, 3, cap3, after=0)[1]))
+    bd = blob(11)
+    st1, r1 = send(srv, room, 1, cap1, 3, bd, seq=7)
+    st2, r2 = send(srv, room, 1, cap1, 3, bd, seq=7)
+    check("a retried send is ok and queued once", st1 == st2 == 200 and r1 == r2 == {"r": "ok", "to": 1}
+          and len(data(recv(srv, room, 3, cap3, after=0)[1])) == n0 + 1, (r1, r2))
     st, r = send(srv, room, 1, cap1, 1)
     check("send to self refused", st == 400, (st, r))
     st, r = send(srv, room, 1, cap1, 2)
@@ -389,7 +396,7 @@ def main():
     big = blob(5000)
     n = 0
     while True:
-        st, r = send(srv4, r4, 0, h4, 1, big)
+        st, r = send(srv4, r4, 0, h4, 1, big, seq=n)   # (a new seq each: the same seq and blob is a retry)
         if st != 200:
             break
         n += 1
@@ -406,8 +413,8 @@ def main():
     try:
         r4b, j4b, st, r = new_group(srv4, mx=2, ip="10.9.9.9")
         h4b, (s1b, c1b) = r["cap"], admit_one(srv4, r4b, j4b, r["cap"], ip="10.9.9.9")
-        sts = [post(srv4, {"op": "group.send", "room": r4b, "slot": 0, "cap": h4b, "to": 1, "seq": 0, "blob": big},
-                    "10.9.9.9")[0] for _ in range(6)]
+        sts = [post(srv4, {"op": "group.send", "room": r4b, "slot": 0, "cap": h4b, "to": 1, "seq": i, "blob": big},
+                    "10.9.9.9")[0] for i in range(6)]
         check("bytes per visitor into groups are capped", sts[0] == 200 and sts[-1] == 429, sts)
         st, r = post(srv4, {"op": "group.send", "room": r4b, "slot": 1, "cap": c1b, "to": 0, "seq": 0, "blob": big},
                      "10.9.9.10")

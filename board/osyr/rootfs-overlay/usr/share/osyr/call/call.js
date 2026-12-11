@@ -21,7 +21,17 @@
  * arrive; if that has not happened about 3 s after "connected", the call stops with "cannot make a private call".
  * Review fixes (plan 7.3): caps carry the codec only; one offer and one answer per call (the worker also keeps one
  * sealer per direction); Opus asked to be CBR without DTX (frames are padded anyway); any failure after the reveal
- * says "possible interference, do not retry this link"; the proof of work answers a server challenge. */
+ * says "possible interference, do not retry this link"; the proof of work answers a server challenge.
+ * Reconnecting (plan 5.8, owner's decision of 11 Dec 2026): each side's first sdp carries "r":1 (it can rejoin; older
+ * pages and OSYRs ignore the field). When both said so and the path breaks ("failed", or "disconnected" for DISC_MS),
+ * the call shows "reconnecting" for at most RECONNECT_MS: side a makes a new RTCPeerConnection (a "leg") and sends its
+ * offer sealed as {"t":"sdp","d":..,"leg":L}; side b asks for one with sealed {"t":"rejoin","leg":L} and answers an
+ * offer of a higher leg with a new connection. A leg's sdp waits for its candidates (one message, not one per
+ * candidate); candidates carry their leg, older legs' are dropped; a leg not connected in LEG_MS is followed by the
+ * next. Same keys, same worker (one sealer per direction: the counters go on, never restarted under the same key),
+ * same sealed signalling chain, no new handshake and no new use of the link. Signalling waits out the drop: failed
+ * polls and sends are retried (same seq and blob, which the server does not queue twice; a sealed message whose
+ * counter was already opened is skipped). Not back in time: the call ends ("lost"), room ended. */
 import * as C from './callcrypto.js';
 import { sha256 as nobleSha256 } from './vendor/noble/hashes/sha2.js';
 
@@ -29,6 +39,7 @@ const $ = (id) => document.getElementById(id);
 const ICE_DEFAULT = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const TTL = 3600;
 const RING_MS = 60000, PERSONAL_TTL = 120;     // a personal-link ring lives 60 s (plan 5.7)
+const RECONNECT_MS = 45000, DISC_MS = 1500, LEG_MS = 12000, GATHER_MS = 2500, REJOIN_V = 1;   // plan 5.8
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 // ---------- small helpers ----------
@@ -142,14 +153,27 @@ async function pow(room) {
 let side, other, roomHex, cap, sendSeq = 0, after = 0, hs = null, secret = null, link = null, pc = null, worker = null, stream = null;
 let mode = null, muted = false, finished = false, connected = false, iceQueue = [], remoteSet = false, started = false;
 let sealedReady = false, unreadableTimer = null, guardOk = false, guardTimer = null, sendChain = Promise.resolve();
-let revealed = false, sdpDone = false, sendAttached = false;
-let personal = null, ringTimer = null, heard = false;   // personal link: {lid, pk, name, hours}; heard = the other side answered
+let revealed = false, sendAttached = -1;
+let personal = null, ringTimer = null, heard = false;
+// reconnecting (plan 5.8): leg = the connection's number in this call (0 = the first)
+let leg = 0, peerRejoin = false, sdp0 = false, legAnswered = new Set(), brokenSince = 0, legStarted = 0, discSince = 0;
+let hintAt = 0, mediaCfg = null, legTimer = null, reconnects = 0;   // personal link: {lid, pk, name, hours}; heard = the other side answered
 const GUARD_SENT = 5, GUARD_MS = 3000;
 
 // Every send goes through one chain: sealed messages must reach the other side in the order of their counter.
 function queue(fn) { const p = sendChain.then(fn); sendChain = p.catch(() => {}); return p; }
 async function post(b) {
-  const r = await api('room.send', { room: roomHex, side, cap, seq: ++sendSeq, blob: b64.enc(b) });
+  const body = { room: roomHex, side, cap, seq: ++sendSeq, blob: b64.enc(b) };
+  let r, first = 0;
+  for (;;) {
+    try { r = await api('room.send', body); break; } catch (e) {
+      // plan 5.8: once keyed, a send that did not reach the server is tried again (same seq and blob) in the window
+      if (e.kind !== 'network' || !sealedReady || finished) throw e;
+      first = first || Date.now();
+      if (Date.now() - (brokenSince || first) > RECONNECT_MS) throw new Fail('lost');
+      await sleep(1000);
+    }
+  }
   if (r.r !== 'ok') throw new Fail('gone');
 }
 function frameHandshake(msg) { const j = enc.encode(JSON.stringify(msg)); const b = new Uint8Array(j.length + 1); b[0] = 1; b.set(j, 1); return b; }
@@ -161,11 +185,18 @@ const sendHandshake = (msg) => queue(() => post(frameHandshake(msg)));
 const sendSignal = (obj) => queue(async () => post(frameSealed(await hs.sealSignal(obj))));
 
 async function recvLoop() {
-  let fails = 0;
+  let fails = 0, first = 0;
   while (!finished) {
     let r;
-    try { r = await api('room.recv', { room: roomHex, side, cap, after }); fails = 0; }
-    catch (e) { if (e.kind === 'aborted' || finished) return; if (++fails > 4) throw e; await sleep(1000 * fails); continue; }
+    try { r = await api('room.recv', { room: roomHex, side, cap, after }); fails = 0; first = 0; }
+    catch (e) {
+      if (e.kind === 'aborted' || finished) return;
+      fails++; first = first || Date.now();
+      if (sealedReady && e.kind === 'network') {      // plan 5.8: the signalling waits out a network change
+        if (Date.now() - (brokenSince || first) > RECONNECT_MS) return lostEnd();
+      } else if (fails > 4) throw e;
+      await sleep(1000 * Math.min(fails, 3)); continue;
+    }
     if (r.r !== 'ok') { if (connected) { return end('ended_other'); } throw new Fail(personal && !heard ? 'no_answer' : 'gone'); }
     for (const m of r.msgs || []) {
       after = Math.max(after, m.n);
@@ -193,8 +224,9 @@ async function onBlob(b) {
   } else if (kind === 2 && b.length > 5) {
     if (!sealedReady) throw new Fail('not_secure');
     let msg;
+    const n = new DataView(b.buffer, b.byteOffset).getUint32(1);
+    if (n < hs.recvN) return;      // a retried send that was already opened (plan 5.8): nothing new
     try {
-      const n = new DataView(b.buffer, b.byteOffset).getUint32(1);
       msg = await hs.openSignalJSON({ t: 'sealed', n, box: C.b64url(b.subarray(5)) });
     } catch (e) { throw new Fail('not_secure'); }
     await onSignal(msg);
@@ -213,9 +245,9 @@ function transformFor(dir, keyInfo) {
   return { dir, key: keyInfo };
 }
 function attachTransform(rtp, dir, keyInfo) {
-  if (dir === 'send') {      // one sealer per direction per call: a second one would restart the counter
-    if (sendAttached) throw new Fail('not_secure');
-    sendAttached = true;
+  if (dir === 'send') {      // one send transform per leg; the worker keeps ONE sealer per direction for the whole
+    if (sendAttached === leg) throw new Fail('not_secure');   // call, so a new leg's frames go on with its counter
+    sendAttached = leg;
   }
   if (mode === 'script') rtp.transform = new RTCRtpScriptTransform(worker, transformFor(dir, keyInfo));
   else {
@@ -226,30 +258,106 @@ function attachTransform(rtp, dir, keyInfo) {
 
 async function startMedia() {
   const keys = hs.mediaKeys();
-  const cfg = { iceServers: iceServers().concat(await turnServers()), bundlePolicy: 'max-bundle' };
-  if (mode === 'streams') cfg.encodedInsertableStreams = true;
-  pc = new RTCPeerConnection(cfg);
-  pc.onicecandidate = (e) => { if (e.candidate) sendSignal({ t: 'ice', c: e.candidate.toJSON() }).catch(fail); };
-  pc.onconnectionstatechange = () => {
-    const s = pc.connectionState;
-    if (s === 'connected' && !connected) {
-      connected = true; callStatusKey = 'connected'; renderStatus();
-      guardTimer = setTimeout(() => { if (!guardOk && !finished) fail(new Fail('unsupported')); }, GUARD_MS);
-    } else if (s === 'failed' && !finished) fail(new Fail('ice_failed'));
+  mediaCfg = { iceServers: iceServers().concat(await turnServers()), bundlePolicy: 'max-bundle' };
+  if (mode === 'streams') mediaCfg.encodedInsertableStreams = true;
+  mediaCfg._keys = keys;
+  await newPc();
+  legTimer = setInterval(legTick, 500);
+}
+
+// One RTCPeerConnection per leg (plan 5.8); its events count only while it is the current one.
+async function newPc() {
+  const keys = mediaCfg._keys, cfg = Object.assign({}, mediaCfg); delete cfg._keys;
+  if (pc) { const old = pc; pc = null; try { old.close(); } catch (e) { /* ignore */ } }
+  const me = new RTCPeerConnection(cfg), myLeg = leg;
+  pc = me; remoteSet = false; iceQueue = []; me._keys = keys; me._sdpSent = myLeg === 0;
+  legStarted = Date.now(); discSince = 0;
+  me.onicecandidate = (e) => {
+    if (pc !== me || !e.candidate || !me._sdpSent) return;   // (a later leg's sdp carries the candidates gathered so far)
+    sendSignal(myLeg ? { t: 'ice', c: e.candidate.toJSON(), leg: myLeg } : { t: 'ice', c: e.candidate.toJSON() }).catch(fail);
   };
-  pc.ontrack = (e) => {
+  me.onconnectionstatechange = () => {
+    if (pc !== me || finished) return;
+    const st = me.connectionState;
+    if (st === 'connected') {
+      discSince = 0;
+      if (brokenSince) { brokenSince = 0; callStatusKey = muted ? 'muted' : 'connected'; renderStatus(); }
+      if (!connected) {
+        connected = true; callStatusKey = 'connected'; renderStatus();
+      }
+      if (!guardOk) { clearTimeout(guardTimer); guardTimer = setTimeout(() => { if (!guardOk && !finished) fail(new Fail('unsupported')); }, GUARD_MS); }
+    } else if (st === 'disconnected') {
+      discSince = discSince || Date.now();
+    } else if (st === 'failed') broken();
+  };
+  me.ontrack = (e) => {
+    if (pc !== me) return;
     attachTransform(e.receiver, 'recv', keys.recv);
     $('remote').srcObject = e.streams[0] || new MediaStream([e.track]);
     const p = $('remote').play(); if (p && p.catch) p.catch(() => {});
   };
-  const track = stream.getAudioTracks()[0];
   if (side === 'a') {
-    const tr = pc.addTransceiver(track, { direction: 'sendrecv', streams: [stream] });
+    const track = stream.getAudioTracks()[0];
+    const tr = me.addTransceiver(track, { direction: 'sendrecv', streams: [stream] });
     attachTransform(tr.sender, 'send', keys.send);
-    await pc.setLocalDescription(noAudioLevel(opusCbr(await pc.createOffer())));
-    await sendSignal({ t: 'sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } });
+    await me.setLocalDescription(noAudioLevel(opusCbr(await me.createOffer())));
+    await sendLocal(me, myLeg);
   }
-  pc._keys = keys;
+}
+// The local sdp to the other side: the first one at once (candidates follow one by one, as before), a later leg's
+// once its candidates are gathered (or GATHER_MS): one message instead of one per candidate.
+async function sendLocal(me, myLeg) {
+  if (myLeg) {
+    if (me.iceGatheringState !== 'complete') {
+      await new Promise((res) => { const t = setTimeout(res, GATHER_MS); me.addEventListener('icegatheringstatechange', () => { if (me.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
+    }
+    if (pc !== me || finished) return;
+    me._sdpSent = true;
+    return sendSignal({ t: 'sdp', d: { type: me.localDescription.type, sdp: noAudioLevel(me.localDescription).sdp }, leg: myLeg });
+  }
+  return sendSignal({ t: 'sdp', d: { type: me.localDescription.type, sdp: me.localDescription.sdp }, r: REJOIN_V });
+}
+
+// ---------- reconnecting (plan 5.8) ----------
+function rejoinAgreed() { return peerRejoin && sdp0; }
+function beginReconnect() {
+  if (brokenSince || finished) return;
+  brokenSince = Date.now(); reconnects++;
+  callStatusKey = 'reconnecting'; renderStatus();
+  if (!guardOk) clearTimeout(guardTimer);      // (re-armed when a leg connects)
+}
+function broken() {
+  if (finished) return;
+  if (!rejoinAgreed() || !connected) return fail(new Fail('ice_failed'));    // an older other side, or never a path: as before
+  const fresh = !brokenSince;
+  beginReconnect();
+  if (side === 'a') { if (fresh || Date.now() - legStarted > 1000) newLeg(); }
+  else hint();
+}
+// The window is over: tell the other side if it can still be reached (bye with "lost"), then end.
+let losing = false;
+async function lostEnd() {
+  if (finished || losing) return;
+  losing = true;
+  try { await Promise.race([sendSignal({ t: 'bye', lost: true }), sleep(800)]); } catch (e) { /* unreachable */ }
+  end('lost');
+}
+function newLeg(l) {
+  leg = l || leg + 1;
+  newPc().catch(fail);
+}
+function hint() {
+  hintAt = Date.now();
+  sendSignal({ t: 'rejoin', leg: leg + 1 }).catch(fail);
+}
+function legTick() {
+  if (finished || !pc) return;
+  const now = Date.now();
+  if (discSince && !brokenSince && rejoinAgreed() && now - discSince > DISC_MS) { discSince = 0; broken(); }
+  if (!brokenSince) return;
+  if (now - brokenSince > RECONNECT_MS) return lostEnd();
+  if (side === 'a' && now - legStarted > LEG_MS) newLeg();
+  else if (side === 'b' && now - Math.max(hintAt, legStarted) > LEG_MS) hint();
 }
 
 // Ask the other side's Opus encoder for constant bitrate and no DTX (silence then looks like speech on the wire;
@@ -274,28 +382,50 @@ function noAudioLevel(desc) {
 }
 
 async function onSignal(m) {
-  if (m.t === 'bye') return end('ended_other');
+  if (m.t === 'bye') return end(m.lost === true ? 'lost' : 'ended_other');   // lost: its reconnect window ended (5.8)
   if (!pc) throw new Fail('not_secure');
+  if (m.t === 'rejoin') {               // side b asks side a for a new leg (plan 5.8)
+    if (side !== 'a' || !Number.isInteger(m.leg) || m.leg < 1) throw new Fail('not_secure');
+    if (rejoinAgreed() && m.leg > leg) { beginReconnect(); newLeg(m.leg); }
+    return;
+  }
+  const l = m.leg === undefined ? 0 : m.leg;
+  if (!Number.isInteger(l) || l < 0 || l > 2 ** 31) throw new Fail('not_secure');
   if (m.t === 'sdp') {
-    if (sdpDone) throw new Fail('not_secure');   // one offer and one answer per call, never a renegotiation
-    sdpDone = true;
+    if (!m.d || (m.d.type !== 'offer' && m.d.type !== 'answer') || typeof m.d.sdp !== 'string') throw new Fail('not_secure');
+    if (l === 0) {      // the call's first offer and answer, once; "r" says the other side can rejoin
+      if (sdp0) { if (leg > 0) return; throw new Fail('not_secure'); }
+      sdp0 = true; peerRejoin = Number.isInteger(m.r) && m.r >= REJOIN_V;
+    } else {            // a later leg: never a renegotiation of a connection, always a new one
+      if (!rejoinAgreed()) throw new Fail('not_secure');
+      if (l < leg) return;
+      if (side === 'b' && m.d.type === 'offer' && l > leg) { beginReconnect(); leg = l; await newPc(); }
+      else if (!(side === 'a' && m.d.type === 'answer' && l === leg && !legAnswered.has(l))) throw new Fail('not_secure');
+      if (side === 'a') legAnswered.add(l);
+    }
+    const me = pc, myLeg = leg;
     if (side === 'b' && m.d.type === 'offer') {
-      await pc.setRemoteDescription(noAudioLevel(m.d));
+      await me.setRemoteDescription(noAudioLevel(m.d));
       const track = stream.getAudioTracks()[0];
-      const tr = pc.getTransceivers().find((x) => x.receiver && x.receiver.track && x.receiver.track.kind === 'audio');
+      const tr = me.getTransceivers().find((x) => x.receiver && x.receiver.track && x.receiver.track.kind === 'audio');
       tr.direction = 'sendrecv';
       await tr.sender.replaceTrack(track);
       tr.sender.setStreams && tr.sender.setStreams(stream);
-      attachTransform(tr.sender, 'send', pc._keys.send);
+      attachTransform(tr.sender, 'send', me._keys.send);
       remoteSet = true;
-      await pc.setLocalDescription(noAudioLevel(opusCbr(await pc.createAnswer())));
-      await sendSignal({ t: 'sdp', d: { type: 'answer', sdp: pc.localDescription.sdp } });
+      await me.setLocalDescription(noAudioLevel(opusCbr(await me.createAnswer())));
+      await sendLocal(me, myLeg);
     } else if (side === 'a' && m.d.type === 'answer') {
-      await pc.setRemoteDescription(noAudioLevel(m.d)); remoteSet = true;
+      await me.setRemoteDescription(noAudioLevel(m.d)); remoteSet = true;
     } else throw new Fail('not_secure');
-    for (const c of iceQueue.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+    for (const c of iceQueue.splice(0)) await me.addIceCandidate(c).catch(() => {});
   } else if (m.t === 'ice') {
-    if (remoteSet) await pc.addIceCandidate(m.c).catch(() => {}); else iceQueue.push(m.c);
+    // a later leg's candidates may come in one batch {cs: [..]} (OSYR, 5.8)
+    if (m.cs !== undefined && (!l || !Array.isArray(m.cs) || m.cs.length < 1 || m.cs.length > 16 || m.cs.some((c) => !c || typeof c !== 'object'))) throw new Fail('not_secure');
+    if (l !== leg) return;              // a candidate of another leg
+    for (const c of m.cs || [m.c]) {
+      if (remoteSet) await pc.addIceCandidate(c).catch(() => {}); else if (iceQueue.length < 64) iceQueue.push(c);
+    }
   }
 }
 
@@ -330,6 +460,7 @@ function teardown() {
   finished = true;
   clearTimeout(guardTimer);
   clearTimeout(ringTimer);
+  clearInterval(legTimer);
   try { ctl.abort(); } catch (e) { /* ignore */ }
   if (pc) { try { pc.close(); } catch (e) { /* ignore */ } }
   if (worker) { try { worker.terminate(); } catch (e) { /* ignore */ } }
@@ -348,6 +479,7 @@ function end(key) {
 function fail(e) {
   if (finished) return;
   const kind = (e && e.kind && e.kind !== 'aborted') ? e.kind : 'network';
+  if (kind === 'lost') return end('lost');     // the window is over (plan 5.8): no "interference"
   teardown();
   errKind = kind === 'not_secure' ? 'not_secure' : kind;
   // After the reveal the link has done its work: a failure now may be someone in the middle. Never retry it.
@@ -434,7 +566,7 @@ async function init() {
   $('btn-differ').addEventListener('click', hangup);
   $('btn-mute').addEventListener('click', () => {
     muted = !muted; if (stream) for (const tr of stream.getAudioTracks()) tr.enabled = !muted && guardOk;
-    setMuteLabel(); callStatusKey = muted ? 'muted' : (connected ? 'connected' : 'connecting'); renderStatus();
+    setMuteLabel(); callStatusKey = brokenSince ? 'reconnecting' : muted ? 'muted' : (connected ? 'connected' : 'connecting'); renderStatus();
   });
   applyLang();
 

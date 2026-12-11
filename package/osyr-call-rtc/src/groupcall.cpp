@@ -17,13 +17,18 @@
 //   {"op":"peer","id":P,"role":"offer"|"answer","ice":[..],"relay":true}   a connection to member P (P = its slot);
 //                       relay (the default) = iceTransportPolicy relay: only TURN candidates, nobody sees an address
 //   {"op":"signal","id":P,"m":M}                M = {"t":"sdp","d":{type,sdp}} or {"t":"ice","c":{candidate,sdpMid}}
-//   {"op":"close","id":P}                       that member left
+//   {"op":"close","id":P}                       that member left, or (plan 5.8) its path broke and a new
+//                       connection with the same id follows ("peer" again); close 65536 then "sfu" again = a new
+//                       forwarder connection after a network change (never a mesh "peer" after the forwarder)
 //   {"op":"sfu","positions":N,"ice":[..]}       G6 (plan 7.6): ONE connection to the forwarder, id SFU_ID (65536):
 //                       a sendonly track (this member's voice) and N recvonly tracks ("positions", N <= 31); its
 //                       offer comes out as a signal event with id 65536 and its answer goes in the same way. Any
 //                       frame on it that opens with a roster member's key (not this member's) is played, one
 //                       playout per sending slot. No relay policy: the forwarder's address is all it sees.
 //   {"op":"mute","on":bool}  {"op":"stop"}
+#ifdef OSYR_RTC_TEST_HOOKS
+//   {"op":"test_block","ms":M}  test builds only: drop this member's media in and out for M ms (a broken path)
+#endif
 // Out (stdout): {"ev":"hello"}, {"ev":"signal","id":P,"m":M}, {"ev":"state","id":P,"s":".."}, {"ev":"guard","ok":true},
 //   {"ev":"stats",...} every second (sent = frames sealed once for all; per connection: frames sent, seen, opened,
 //   dropped, "wrong" = frames on P's connection that opened as another member's, rtp_ext and ext_ids as in 1:1;
@@ -61,6 +66,7 @@ namespace {
 constexpr int GUARD_SENT = 5;
 constexpr double CONN_GUARD_MS = 8000;
 constexpr double KEEP_OLD_MS = 2000;
+constexpr double QUIET_MS = 2500;
 constexpr int BLOCK = Playout::BLOCK;
 constexpr size_t MAX_CONNS = 31;
 constexpr size_t MAX_SDP = 65536;
@@ -85,6 +91,8 @@ struct Conn {
     Playout playout;
     std::atomic<bool> connected{false};
     std::atomic<double> connected_at{0};
+    std::atomic<double> last_rx{0};          // the last packet on this connection (plan 5.8)
+    std::atomic<bool> quiet{false};
     std::atomic<uint64_t> sent{0}, seen{0}, opened{0}, dropped{0}, wrong{0}, rtp_ext{0};
     std::atomic<uint64_t> ext_seen[4] = {{0}, {0}, {0}, {0}};
     std::string state = "new";
@@ -159,6 +167,9 @@ public:
         else if (op == "signal") on_signal(j);
         else if (op == "close") close_peer(id_of(j, "id"));
         else if (op == "mute") muted_ = j.value("on", true);
+#ifdef OSYR_RTC_TEST_HOOKS
+        else if (op == "test_block") block_until_ = now_ms() + j.value("ms", 1e12);
+#endif
         else if (op == "stop") stop("stopped", exit_code_);
         else error("bad_input", "op");
     }
@@ -168,6 +179,11 @@ public:
         bool keyed;
         { std::lock_guard<std::mutex> l(crypt_m_); keyed = sealer_ && sealer_->has_key(); }
         for (auto &c : snapshot()) {
+            // plan 5.8: voice is CBR both ways, so a connection that carried packets and then none for QUIET_MS
+            // says "disconnected" (libjuice says "failed" only after 30 s); "connected" again when they come back.
+            // OSYR's Python decides (on the forwarder, alone in the group, silence is normal).
+            if (c->connected && c->last_rx > 0 && now - c->last_rx > QUIET_MS && !c->quiet.exchange(true))
+                emit({{"ev", "state"}, {"id", c->id}, {"s", "disconnected"}});
             if (keyed && c->connected) {
                 double since = std::max(c->connected_at.load(), active_since_.load());
                 if (now - since > CONN_GUARD_MS && !(c->sent > 0 && c->seen > 0)) {
@@ -240,8 +256,11 @@ private:
     void on_rtp(const std::shared_ptr<Conn> &c, const rtc::binary &pkt) {
         auto *b = reinterpret_cast<const uint8_t *>(pkt.data());
         RtpInfo r;
+        if (now_ms() < block_until_) return;   // (test builds: a broken path)
         if (!rtp_payload(b, pkt.size(), c->opus_pt, r)) return;
         c->seen++;
+        c->last_rx = now_ms();
+        if (c->quiet.exchange(false)) emit({{"ev", "state"}, {"id", c->id}, {"s", "connected"}});
         if (b[0] & 0x10) {
             c->rtp_ext++;
             rtp_ext_ids(b, pkt.size(), [&c](unsigned id) { if (id < 256) c->ext_seen[id / 64] |= (uint64_t)1 << (id % 64); });
@@ -324,6 +343,7 @@ private:
                 if (body < body_min_) body_min_ = body;
                 if (body > body_max_) body_max_ = body;
             }
+            if (now_ms() < block_until_) continue;   // (test builds: a broken path)
             for (auto &ct : out) {
                 try {
                     ct.second->sendFrame(reinterpret_cast<const rtc::byte *>(sealed.data()), sealed.size(), rtc::FrameInfo(ts));
@@ -407,7 +427,7 @@ private:
         uint32_t id = id_of(j, "id");
         std::string role = j.value("role", "");
         if (id > 0xffff || id == slot_) return error("bad_input", "peer id");
-        if (find(SFU_ID)) return error("bad_input", "peer after the forwarder");   // never back to the mesh
+        if (sfu_used_ || find(SFU_ID)) return error("bad_input", "peer after the forwarder");   // never back to the mesh
         if (role != "offer" && role != "answer") return error("bad_input", "role");
         if (find(id)) return error("bad_input", "peer twice");
         { std::lock_guard<std::mutex> l(conns_m_); if (conns_.size() >= MAX_CONNS) return error("bad_input", "too many peers"); }
@@ -469,7 +489,7 @@ private:
 
     // G6: one connection to the forwarder (plan 7.6). Offerer: one sendonly + N recvonly audio m-lines, no extmap.
     void start_sfu(const json &j) {
-        if (find(SFU_ID)) return error("bad_input", "forwarder twice");
+        if (find(SFU_ID)) return error("bad_input", "forwarder twice");   // (a rejoin closes the old one first)
         uint32_t n = id_of(j, "positions");
         if (n < 1 || n > MAX_POSITIONS) return error("bad_input", "positions");
         rtc::Configuration cfg;
@@ -480,6 +500,7 @@ private:
                 try { cfg.iceServers.emplace_back(u.get<std::string>()); } catch (const std::exception &) { return error("bad_input", "ice server"); }
             }
         }
+        sfu_used_ = true;
         // the mesh connections go: from now on the forwarder carries every voice
         std::map<uint32_t, std::shared_ptr<Conn>> old;
         { std::lock_guard<std::mutex> l(conns_m_); old.swap(conns_); }
@@ -681,10 +702,12 @@ private:
     std::mutex conns_m_;
     std::map<uint32_t, std::shared_ptr<Conn>> conns_;
     bool threads_ = false;
+    bool sfu_used_ = false;              // once on the forwarder, never a mesh connection again (also after a rejoin)
     std::thread mic_, speaker_;
 
     std::atomic<bool> guard_ok_{false}, muted_{false};
     std::atomic<double> active_since_{0};
+    std::atomic<double> block_until_{0};     // test builds only (test_block)
     double last_stats_ = 0;
     std::atomic<uint64_t> sent_{0}, opened_{0}, dropped_{0}, oversize_{0}, held_n_{0}, seal_fail_{0};
     std::atomic<uint64_t> body_min_{UINT64_MAX}, body_max_{0};

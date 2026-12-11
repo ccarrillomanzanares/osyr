@@ -45,6 +45,19 @@ The forwarder from the start (decided 11 Dec 2026, the default): when the server
 with topology "sfu" (osyr/call/group.py make_group, GroupPeer(topology="sfu"), the page's group.js likewise) and never
 uses the mesh; the host goes to the forwarder as soon as its first epoch has another member, joiners straight away
 (group.wait says "sfu"). The mesh through TURN is only the fallback for a call server without a forwarder.
+
+Reconnecting (plan 5.8 of CALLS-PLAN, owner's decision of 11 Dec 2026: a call survives a network change). The
+forwarder connection that fails, or carries no packet for 2.5 s while someone else is in the epoch (the helper's
+"disconnected"; voice is CBR, so silence means a broken path), is made again: a FRESH ticket from the call server
+(group.sfu: only a present member gets one, so a removed member can never come back this way; the forwarder replaces
+the slot's old leg and refuses a kicked slot), a new helper connection, the same sender keys and counters (one
+sealer for the whole call). A new attempt every LEG_S, for at most RECONNECT_S, then the call ends with "lost". In the
+mesh (fallback) a pair whose connection breaks is made again the same way: the higher slot opens a new connection and
+sends {"t":"page.sdp","d":..,"leg":L}, the lower slot answers an offer of a higher leg with a new connection, the
+lower slot asks with {"t":"page.rejoin","leg":L}; only between members of the current roster, over their sealed pair,
+and only when both sides' first page.sdp said "r": 1. Event ("reconnecting", True/False). Signalling waits out the
+drop (failed polls and sends retried with the same seq and blob, which the server does not queue twice; a sealed
+message whose counter was already opened is skipped).
 """
 import base64
 import hashlib
@@ -74,6 +87,9 @@ K_HS, K_CTL, K_PAGE = 1, 2, 3
 CAPS = "codec=opus"
 MAX_SDP = 20000               # (the page refuses more)
 TICKETS_MAX = 16
+RECONNECT_S = rtc.RECONNECT_S  # plan 5.8: a broken path has this long to come back
+LEG_S = rtc.LEG_S             # a new connection not connected by then: the next one
+REJOIN_V = rtc.REJOIN_V
 
 _BAD_CHARS = re.compile("[\u0000-\u001f\u007f-\u009f​-‏ -‮⁦-⁩﻿]")
 
@@ -284,6 +300,13 @@ class GroupPeer:
         self.first_connected = 0
         self.stats = {}
         self.muted = False
+        # reconnecting (plan 5.8)
+        self.reconnect_s = RECONNECT_S
+        self.sfu_broken = 0                 # monotonic time the forwarder path broke (0: fine)
+        self.sfu_leg_at = 0
+        self.sfu_joining = False
+        self.reconnects = 0
+        self._net_fail = 0                  # first failed request of a run of them (0: none)
 
     # ---------- server ----------
     def _urllib_api(self, op, **body):
@@ -317,8 +340,18 @@ class GroupPeer:
 
     def _post(self, to, obj):
         self.seq += 1
-        r = self.api("group.send", room=self.room, slot=self.slot, cap=self.cap, to=to, seq=self.seq,
-                     blob=base64.b64encode(encode_blob(obj)).decode())
+        body = dict(room=self.room, slot=self.slot, cap=self.cap, to=to, seq=self.seq,
+                    blob=base64.b64encode(encode_blob(obj)).decode())
+        while True:
+            try:
+                r = self.api("group.send", **body)
+                self._net_fail = 0
+                break
+            except rtc.CallEnded as e:
+                # plan 5.8: in the call, a send that did not reach the server is tried again (same seq and blob)
+                if e.why != "network" or self.member is None or self.finished.is_set():
+                    raise
+                self._net_wait()
         if r.get("r") == "limit":
             raise rtc.CallEnded("limit")
         return r.get("r")        # ok | absent (the peer left meanwhile) | gone (we were removed: recv says so)
@@ -326,6 +359,14 @@ class GroupPeer:
     def _send_out(self, out):
         for to, b in out or []:
             self._post(to, b)
+
+    def _net_wait(self):
+        """A request failed while in the call: wait a little, or end with "lost" when the window is over."""
+        now = self.clock()
+        self._net_fail = self._net_fail or now
+        if now - min(self._net_fail, self.sfu_broken or now) > self.reconnect_s:
+            raise rtc.CallEnded("lost")
+        time.sleep(1)
 
     # ---------- helper ----------
     def _helper_key(self, slot, epoch, K):
@@ -372,8 +413,16 @@ class GroupPeer:
                         self.sfu_state = ev.get("s")
                         if self.sfu_state == "connected":
                             self.first_connected = self.first_connected or self.clock()
+                            if self.sfu_broken:
+                                self.sfu_broken = 0
+                                self.on_event("reconnecting", False)
                         elif self.sfu_state == "failed" and not self.finished.is_set():
-                            self._end("network")
+                            self._sfu_broken()
+                        elif self.sfu_state == "disconnected" and not self.finished.is_set():
+                            with self.lock:
+                                others = self.member is not None and len(self.member.roster) >= 2
+                            if others:          # (alone on the forwarder, silence is normal)
+                                self._sfu_broken()
                     with self.lock:
                         P = self.peers.get(ev.get("id"))
                         if P is not None:
@@ -381,6 +430,11 @@ class GroupPeer:
                             if P["state"] == "connected" and not P.get("connected_at"):
                                 P["connected_at"] = self.clock()
                                 self.first_connected = self.first_connected or self.clock()
+                            if P["state"] == "connected" and P.get("broken"):
+                                P["broken"] = 0
+                                self._mesh_reconnect_event()
+                            elif P["state"] in ("failed", "disconnected") and not self.finished.is_set():
+                                self._pair_broken(ev.get("id"))
                     self.on_event("state", {"id": ev.get("id"), "s": ev.get("s")})
                 elif kind == "guard":
                     self.guarded = True
@@ -407,13 +461,16 @@ class GroupPeer:
             return
         if not isinstance(m, dict) or pid not in self.peers:
             return
+        leg = self.peers[pid].get("leg", 0)
         if m.get("t") == "sdp":
             d = m.get("d") or {}
-            self._seal_app(pid, {"t": "page.sdp", "d": {"type": d.get("type"), "sdp": rtc.no_audio_level(d.get("sdp") or "")}})
+            out = {"t": "page.sdp", "d": {"type": d.get("type"), "sdp": rtc.no_audio_level(d.get("sdp") or "")}}
+            out.update({"leg": leg} if leg else {"r": REJOIN_V})
+            self._seal_app(pid, out)
         elif m.get("t") == "ice":
             c = clean_ice(m.get("c"))
             if c and " typ relay" in c["candidate"]:     # (relay only: never an address of this machine)
-                self._seal_app(pid, {"t": "page.ice", "c": c})
+                self._seal_app(pid, dict({"t": "page.ice", "c": c}, **({"leg": leg} if leg else {})))
 
     # ---------- flow ----------
     def run(self, on_event=lambda kind, data: None):
@@ -479,16 +536,20 @@ class GroupPeer:
         self.member = _Member(self.s, self.slot, self, host)
 
     def _recv_loop(self):
-        fails = 0
+        fails, first = 0, 0
         while not self.finished.is_set():
             try:
                 r = self.api("group.recv", room=self.room, slot=self.slot, cap=self.cap, after=self.after)
-                fails = 0
-            except rtc.CallEnded:
+                fails, first = 0, 0
+            except rtc.CallEnded as e:
                 if self.finished.is_set():
                     return
                 fails += 1
-                if fails > 4:
+                first = first or self.clock()
+                if e.why == "network":      # plan 5.8: the signalling waits out a network change
+                    if self.clock() - min(first, self.sfu_broken or first) > self.reconnect_s:
+                        raise rtc.CallEnded("lost")
+                elif fails > 4:
                     raise
                 time.sleep(min(fails, 3))
                 continue
@@ -518,6 +579,8 @@ class GroupPeer:
             kind, b = decode_blob(base64.b64decode(m.get("blob") or "", validate=True))
         except ValueError:
             kind, b = 0, None
+        if kind in (K_CTL, K_PAGE) and self._seen_before(frm, b):
+            return      # a retried send that was already opened (plan 5.8)
         if self.member.host == self.slot and frm not in self.admitted and frm not in self.member.roster:
             # end to end admission (review G4.1): nothing from a slot this host did not let in, except the pair
             # handshake and the sealed ticket of a rung contact while a ticket is outstanding
@@ -530,6 +593,14 @@ class GroupPeer:
         else:
             self._send_out(self.member.receive(frm, b if kind else {}))
         self._after_change()
+
+    def _seen_before(self, frm, b):
+        try:
+            hs = self.member.pairs.get(frm, {}).get(b["p"])
+            box = b.get("m") or b.get("a")
+            return hs is not None and hs.ready and box["n"] < hs.recv_n
+        except (AttributeError, KeyError, TypeError):
+            return False
 
     def _queue(self, frm, item):
         q = self.pending.setdefault(frm, {"since": self.clock(), "msgs": []})
@@ -578,11 +649,14 @@ class GroupPeer:
                 self.on_event("members", None)
         elif t == "page.sdp":
             if not self.sfu_on and self.topology != "sfu":     # (G6: no mesh once on the forwarder)
-                self._on_sdp(frm, msg.get("d"))
+                self._on_sdp(frm, msg.get("d"), msg.get("leg", 0), msg.get("r"))
         elif t == "page.ice":
             c = clean_ice(msg.get("c"))
-            if c and frm in self.peers and self.helper is not None:
+            P = self.peers.get(frm)
+            if c and P is not None and self.helper is not None and msg.get("leg", 0) == P.get("leg", 0):
                 self.helper.send({"op": "signal", "id": frm, "m": {"t": "ice", "c": c}})
+        elif t == "page.rejoin":
+            self._on_pair_rejoin(frm, msg.get("leg"))
         elif t == "page.ticket":
             k = msg.get("k")
             if self.member.host == self.slot and isinstance(k, str) and re.fullmatch(r"[0-9a-f]{64}", k):
@@ -676,22 +750,86 @@ class GroupPeer:
         self.turn = ice
         return ice
 
-    def _open_peer(self, p):
+    def _open_peer(self, p, keep=None):
         ice = self._turn()
-        self.peers[p] = {"sdp_done": False, "state": "new", "connected_at": 0}
+        self.peers[p] = dict({"sdp_done": False, "state": "new", "connected_at": 0, "leg": 0, "peer_r": False,
+                              "broken": 0, "leg_at": self.clock(), "hint_at": 0, "answered": set()}, **(keep or {}))
         self.media_since = self.media_since or self.clock()
         self.helper.send({"op": "peer", "id": p, "role": "offer" if self.slot > p else "answer",
                           "ice": ice + self.ice, "relay": True})
 
-    def _on_sdp(self, p, d):
+    # ---------- reconnecting in the mesh (plan 5.8): a new connection for a broken pair ----------
+    def _new_pair_leg(self, p, leg):
+        """Lock held. Close the pair's connection and open the next one (the higher slot offers at once)."""
+        P = self.peers[p]
+        keep = {"leg": leg, "peer_r": P["peer_r"], "broken": P["broken"] or self.clock(), "sdp_done": True,
+                "connected_at": P["connected_at"], "answered": P["answered"]}
+        self.helper.send({"op": "close", "id": p})
+        self._open_peer(p, keep)
+
+    def _pair_broken(self, p):
+        """Lock held. A mesh connection failed or went quiet: make it again if both sides can (else as before)."""
+        P = self.peers.get(p)
+        if P is None or not P.get("peer_r") or not P.get("connected_at") or p not in self.member.roster or self.sfu_on:
+            return      # (never connected: no path at all, not a drop; MEDIA_S handles it)
+        if not P["broken"]:
+            P["broken"] = self.clock()
+            self._mesh_reconnect_event()
+            if self.slot > p:
+                self._new_pair_leg(p, P["leg"] + 1)
+            else:
+                self._pair_hint(p)
+
+    def _pair_hint(self, p):
+        P = self.peers[p]
+        P["hint_at"] = self.clock()
+        self._seal_app(p, {"t": "page.rejoin", "leg": P["leg"] + 1})
+
+    def _on_pair_rejoin(self, p, leg):
+        P = self.peers.get(p)
+        if type(leg) is not int or not 0 < leg < 2 ** 31 or self.slot < p:
+            raise cc.NotSecure("bad rejoin")
+        if P is None or not P.get("peer_r") or p not in self.member.roster or leg <= P["leg"]:
+            return
+        if not P["broken"]:
+            P["broken"] = self.clock()
+            self._mesh_reconnect_event()
+        self._new_pair_leg(p, leg)
+
+    def _mesh_reconnect_event(self):
+        self.on_event("reconnecting", any(P.get("broken") for P in self.peers.values()))
+
+    def _on_sdp(self, p, d, leg=0, r=None):
         if not isinstance(d, dict) or not isinstance(d.get("sdp"), str) or len(d["sdp"]) > MAX_SDP:
             raise cc.NotSecure("bad sdp")
+        if type(leg) is not int or not 0 <= leg < 2 ** 31:
+            raise cc.NotSecure("bad leg")
+        if leg:                 # a later connection of this pair (plan 5.8): never a renegotiation of one
+            P = self.peers.get(p)
+            if P is None or not P.get("peer_r") or p not in self.member.roster:
+                raise cc.NotSecure("a rejoin nobody agreed to")
+            if leg < P["leg"]:
+                return
+            if self.slot < p and d.get("type") == "offer" and leg > P["leg"]:
+                if not P["broken"]:
+                    P["broken"] = self.clock()
+                    self._mesh_reconnect_event()
+                self._new_pair_leg(p, leg)
+            elif not (self.slot > p and d.get("type") == "answer" and leg == P["leg"] and leg not in P["answered"]):
+                raise cc.NotSecure("unexpected sdp")
+            self.peers[p]["answered"].add(leg)
+            self.helper.send({"op": "signal", "id": p, "m": {"t": "sdp", "d": {"type": d["type"],
+                                                                              "sdp": rtc.no_audio_level(d["sdp"])}}})
+            return
         if p not in self.peers:
             self._open_peer(p)
         P = self.peers[p]
         if P["sdp_done"]:
+            if P["leg"]:
+                return          # (a stale first sdp after a rejoin)
             raise cc.NotSecure("a second sdp")   # one offer and one answer, never a renegotiation
         P["sdp_done"] = True
+        P["peer_r"] = type(r) is int and r >= REJOIN_V
         if (self.slot < p and d.get("type") == "offer") or (self.slot > p and d.get("type") == "answer"):
             self.helper.send({"op": "signal", "id": p, "m": {"t": "sdp", "d": {"type": d["type"],
                                                                               "sdp": rtc.no_audio_level(d["sdp"])}}})
@@ -701,6 +839,10 @@ class GroupPeer:
     # ---------- G6: the forwarder ----------
     def _to_sfu(self):
         """Lock held. The mesh connections close (the helper drops them itself) and one forwarder connection opens."""
+        self._sfu_open(self._sfu_ticket())
+
+    def _sfu_ticket(self):
+        """A forwarder ticket from the call server (network only: no lock needed)."""
         if self.sfu_url is None:
             raise rtc.CallEnded("no_relay")
         r = None
@@ -713,11 +855,55 @@ class GroupPeer:
             raise rtc.CallEnded("no_relay")
         if r.get("r") != "ok" or not isinstance(r.get("ticket"), str) or len(r["ticket"]) > 200:
             raise rtc.CallEnded("limit" if r.get("r") == "limit" else "network")
+        return r
+
+    def _sfu_open(self, r):
+        """Lock held. Open the forwarder connection with the ticket in r."""
         self.sfu_on, self.topology, self.sfu_ticket = True, "sfu", r["ticket"]
         mx = r["max"] if type(r.get("max")) is int and 2 <= r["max"] <= 32 else self.max
         self.peers.clear()
         self.media_since = self.media_since or self.clock()
         self.helper.send({"op": "sfu", "positions": mx - 1, "ice": []})
+
+    # ---------- reconnecting through the forwarder (plan 5.8) ----------
+    def _sfu_broken(self):
+        if self.finished.is_set():
+            return
+        with self.lock:
+            if self.sfu_broken:
+                return
+            self.sfu_broken = self.clock()
+            self.reconnects += 1
+        self.on_event("reconnecting", True)
+        threading.Thread(target=self._sfu_rejoin, daemon=True).start()
+
+    def _sfu_rejoin(self):
+        """A new forwarder connection with a fresh ticket (only a present member gets one); same keys."""
+        try:
+            with self.lock:
+                if self.finished.is_set() or not self.sfu_broken or self.sfu_joining:
+                    return
+                self.sfu_joining = True
+                self.sfu_leg_at = self.clock()
+                if self.helper is not None:
+                    self.helper.send({"op": "close", "id": SFU_ID})
+                self.sfu_on = False
+            while not self.finished.is_set():
+                try:
+                    r = self._sfu_ticket()          # (the lock is not held over the network: events keep flowing)
+                    with self.lock:
+                        if self.finished.is_set():
+                            return
+                        self._sfu_open(r)
+                    break
+                except rtc.CallEnded as e:
+                    if e.why not in ("network", "no_relay"):     # (no_relay: the forwarder is down for now)
+                        raise
+                    self._net_wait()
+        except rtc.CallEnded as e:
+            self._end(e.why)
+        finally:
+            self.sfu_joining = False
 
     def _sfu_join(self, offer):
         import urllib.error
@@ -728,8 +914,12 @@ class GroupPeer:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 a = json.load(r)
         except (urllib.error.URLError, OSError, ValueError):
+            if self.sfu_broken:
+                return          # (reconnecting: the ticker tries a new connection after LEG_S)
             return self._end("network")
         if not isinstance(a, dict) or a.get("r") != "ok" or not isinstance(a.get("sdp"), str) or len(a["sdp"]) > 40000:
+            if self.sfu_broken and not (isinstance(a, dict) and a.get("r") == "gone"):
+                return
             return self._end("limit" if isinstance(a, dict) and a.get("r") == "limit" else "network")
         if self.helper is not None and not self.finished.is_set():
             self.helper.send({"op": "signal", "id": SFU_ID, "m": {"t": "sdp", "d": {"type": "answer", "sdp": rtc.no_audio_level(a["sdp"])}}})
@@ -758,11 +948,11 @@ class GroupPeer:
             try:
                 r = self.api("group.members", room=self.room, cap=self.cap, after=v)
                 fails = 0
-            except rtc.CallEnded:
+            except rtc.CallEnded as e:
                 fails += 1
-                if fails > 4 or self.finished.is_set():
+                if self.finished.is_set() or (fails > 4 and e.why != "network"):
                     break
-                time.sleep(fails)
+                time.sleep(min(fails, 3))       # (plan 5.8: a network change is waited out, as the recv loop does)
                 continue
             if r.get("r") != "ok":
                 break
@@ -877,9 +1067,34 @@ class GroupPeer:
                         raise rtc.CallEnded("no_frames")
                     if self.media_since and not self.first_connected and now - self.media_since > MEDIA_S:
                         raise rtc.CallEnded("no_media")     # no path at all: never "in the call"
+                    self._reconnect_tick(now)
             except rtc.CallEnded as e:
                 self._end(e.why)
                 return
+
+    def _reconnect_tick(self, now):
+        """Lock held, every second (plan 5.8): new attempts every LEG_S; the end when the window is over."""
+        if self.sfu_broken:
+            if now - self.sfu_broken > self.reconnect_s:
+                raise rtc.CallEnded("lost")
+            if now - self.sfu_leg_at > LEG_S and not self.sfu_joining:
+                threading.Thread(target=self._sfu_rejoin, daemon=True).start()
+        changed = False
+        for p, P in list(self.peers.items()):
+            if not P.get("broken"):
+                continue
+            if now - P["broken"] > self.reconnect_s:      # this pair is gone for good: as before, "no path"
+                P["broken"], changed = 0, True
+                P["state"] = "failed"
+                self.helper.send({"op": "close", "id": p})
+                if not any(Q.get("state") == "connected" for Q in self.peers.values()):
+                    raise rtc.CallEnded("lost")
+            elif self.slot > p and now - P["leg_at"] > LEG_S:
+                self._new_pair_leg(p, P["leg"] + 1)
+            elif self.slot < p and now - max(P["hint_at"], P["leg_at"]) > LEG_S:
+                self._pair_hint(p)
+        if changed:
+            self._mesh_reconnect_event()
 
     def mute(self, on):
         self.muted = bool(on)               # (kept: a helper started later starts muted too)

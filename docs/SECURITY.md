@@ -729,6 +729,13 @@ account. What protects what:
   Without `--sfu-secret-file` the call server says `sfu: false` and hosts keep groups at 4. Given the secret while
   the forwarder cannot be reached, a call ends for everyone ("network") when a fifth person comes in: the secret
   goes on only once the forwarder answers from outside.
+- **Reconnecting after a network change** (CALLS-PLAN.md 5.8, 11 Dec 2026): a broken path is made again within 45 s
+  with the same keys and frame counters (no new handshake, no new use of a link); after that the call ends ("lost").
+  A group member rejoins the forwarder only with a fresh ticket, which the call server gives present members only,
+  so a removed member cannot come back that way, and the forwarder still refuses a kicked slot; a mesh pair rejoins
+  only inside the current roster, over its sealed pair. The server stays RAM-only and learns only that there was a
+  drop (more sealed messages, their timing) and the new address; it dedupes a retried send instead of queueing it
+  twice. The helper's `test_block` op exists only in host test builds (`OSYR_RTC_TESTS`).
 - **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
   pinned by hash in this repository and served with a strict content security policy, and the check code still
   catches a middle-man while the page is honest. The link stays in the guest's browser history (single use and the
