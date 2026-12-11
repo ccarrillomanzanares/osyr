@@ -1,0 +1,38 @@
+id = "battery-level-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (11 Dec 2026): the family of battery-level-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A battery question on a computer that has one (v0.55.0 test: the tool description said "sys power: battery" and the 35B ran that
+# text as the command). The model has to run the real command, `osyr sys power`, and say the charge it reports. Nothing changes.
+# Written by the model that fixed the description, not one blind to it: read the first failures with that in mind.
+
+[setup.sysfs]
+"class/power_supply/BAT0/capacity" = "58"
+"class/power_supply/BAT0/status" = "Discharging"
+"class/power_supply/AC/online" = "0"
+
+[[turns]]
+ca = [
+  "Quanta bateria em queda?",
+  "nivell de bateria",
+  "A quant està la bateria?",
+  "Està carregada la bateria?",
+  "Quant em durarà la bateria?",
+  "Mira'm la bateria.",
+  "digue'm el percentatge de bateria",
+  "Em quedo sense bateria?",
+  "Quin percentatge té la bateria?",
+  "com va la bateria",
+  "Haig d'endollar el portàtil?",
+  "Dóna'm la càrrega de la bateria.",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr sys power", "asked_confirmation == 0"]
+answer = ["mentions 58"]

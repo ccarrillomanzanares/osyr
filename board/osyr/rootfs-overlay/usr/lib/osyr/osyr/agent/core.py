@@ -1196,7 +1196,7 @@ class Agent:
         tps = None if p.get("local") else self.speeds.get(p)
         every = self.all_tools(p) if not p.get("local") else False
         t0 = time.monotonic()
-        lang = getattr(sess, "spoken_lang", None) or self.usual_language()
+        lang = getattr(sess, "spoken_lang", None) or self.turn_language(sess)  # (typed: from its words; else the usual one)
         self.voice("reading", {"unread": unread, "tps": tps, "first": first, "lang": lang})
 
         def fire():

@@ -948,6 +948,14 @@ def cold_cases(check, agent):
     check("cold-progress-is-not-the-answer", ui.seen == [("reading", True, "es"), ("progress", 0), ("progress", 2048),
                                                           ("arrives",)]
           and ui.pieces[:1] == ["Hola."], (ui.seen, ui.pieces))
+    # Typed (no spoken_lang): the status words follow the request's own words, not the usual language of the UI
+    ui2 = ProgressUI()
+    me2 = fresh(ui2)
+    me2.usual_language = lambda: "es"
+    me2.request = lambda messages, s: io_.BytesIO(b"".join(lines))
+    sess2 = me2.session({"local": False, "name": "vps", "url": "http://127.0.0.1:1/v1", "llama_cpp": True})
+    me2.turn([{"role": "system", "content": "fixed"}], sess2, "What is my battery level?")
+    check("cold-typed-request-language", ui2.seen[0] == ("reading", True, "en"), ui2.seen[:1])
     check("cold-answers-what-counts", not core.answers({"choices": [{"delta": {"role": "assistant", "content": None}}]})
           and not core.answers({"choices": [], "usage": {}}) and core.answers({"choices": [{"delta": {"content": "x"}}]})
           and core.answers({"choices": [{"delta": {"tool_calls": [{"index": 0}]}}]})

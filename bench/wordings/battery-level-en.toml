@@ -1,0 +1,35 @@
+id = "battery-level-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A battery question on a computer that has one (v0.55.0 test: the tool description said "sys power: battery" and the 35B ran that
+# text as the command). The model has to run the real command, `osyr sys power`, and say the charge it reports. Nothing changes.
+# Written by the model that fixed the description, not one blind to it: read the first failures with that in mind.
+
+[setup.sysfs]
+"class/power_supply/BAT0/capacity" = "58"
+"class/power_supply/BAT0/status" = "Discharging"
+"class/power_supply/AC/online" = "0"
+
+[[turns]]
+en = [
+  "How much battery do I have left?",
+  "battery level?",
+  "What's my battery at?",
+  "Is the battery charged?",
+  "How long will the battery last?",
+  "Check the battery for me.",
+  "tell me the battery percentage",
+  "Am I running low on battery?",
+  "What percentage is the battery?",
+  "how's the battery doing",
+  "Do I need to plug the laptop in?",
+  "Give me the battery charge.",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr sys power", "asked_confirmation == 0"]
+answer = ["mentions 58"]
