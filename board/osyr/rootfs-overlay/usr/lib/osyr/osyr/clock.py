@@ -73,7 +73,8 @@ def zone_now():
 
 
 def show(args):
-    time.tzset()
+    if hasattr(time, "tzset"):   # (not on Android: python.org's build has none)
+        time.tzset()
     zone, auto, synced = zone_now()
     lt = time.localtime()
     offset = time.strftime("%z", lt)
@@ -140,7 +141,8 @@ def set_zone(args):
     if not res.get("ok"):
         return fail(res.get("code") or "ADMIN_FAILED", "The time zone could not be changed.",
                     {"error": str(res.get("error") or "")[:200]}, text="Nothing was changed.")
-    time.tzset()
+    if hasattr(time, "tzset"):   # (not on Android: python.org's build has none)
+        time.tzset()
     from . import voice
     voice.refresh_bar()
     now = time.strftime("%H:%M")

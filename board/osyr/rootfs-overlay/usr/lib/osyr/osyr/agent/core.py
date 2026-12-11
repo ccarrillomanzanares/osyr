@@ -507,7 +507,8 @@ def sent_stamp(t=None):
     asked at 08:51 for a reminder at 08:53, the 35B said "tomorrow at 08:53", then that 08:53 had
     passed). Each message keeps its own, written once when it is asked: the system prompt and every
     earlier message stay the same from request to request, so a server's saved prefix still holds."""
-    time.tzset()   # (the time zone may have changed since the chat started: osyr sys time zone)
+    if hasattr(time, "tzset"):   # (not on Android: python.org's build has none)
+        time.tzset()   # (the time zone may have changed since the chat started: osyr sys time zone)
     lt = time.localtime(t)
     zone = time.strftime("%Z", lt)
     return f"[sent {time.strftime('%a', lt)} {lt.tm_mday} {time.strftime('%b %Y, %H:%M', lt)}{' ' + zone if zone else ''}]"
