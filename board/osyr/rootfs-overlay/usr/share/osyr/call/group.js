@@ -33,13 +33,19 @@
  * Frames: group-worker.js, ONE GroupSealer for every connection; keys mirrored from GroupMember as it makes them.
  * Guard (plan 4.3.1, per connection): the mic stays off until the worker sealed frames and saw frames arrive; a
  * connection whose transforms never see frames ~8 s after it connected with keys stops the call ("unsupported").
+ * The forwarder from the start (decided 11 Dec 2026): when the call server has a forwarder (group.sfu on the new room
+ * answers "gone", not "none"), the host makes the group with topology "sfu": every member goes through the forwarder,
+ * whatever the size, and no member-to-member relay path is needed (the relay refuses to join two of its own
+ * addresses). The mesh through TURN is only the fallback for a server without a forwarder.
+ * No media (v0.55.0 test): a connection opened and none connected within NO_MEDIA_MS ends the call ("no_media");
+ * the status says "in group call" only once a connection carries the call, never on the code alone.
  * Not here yet: pair re-handshakes every 30 min (plan 5.2 step 9), verified-contact badges, who-is-talking. */
 import * as C from './callcrypto.js';
 import * as G from './groupcrypto.js';
 import * as F from './group-sfu.js';
 
 let MAX = F.MESH_MAX;            // G6: up to SFU_MAX when the server has a forwarder (group.create says so)
-const SFU_MAX = 8, TTL = 3600, GUARD_SENT = 5, GUARD_MS = 8000, HOLD_MS = 10000, PENDING_MS = 5000;
+const SFU_MAX = 8, TTL = 3600, GUARD_SENT = 5, GUARD_MS = 8000, HOLD_MS = 10000, PENDING_MS = 5000, NO_MEDIA_MS = 30000;
 const NAME_BYTES = 60, KNOCK_PAD = 160;
 export const PAD_CLASSES = [160, 640, 2560, 5120];
 const K_HS = 1, K_CTL = 2, K_PAGE = 3;
@@ -59,6 +65,7 @@ const pending = new Map();       // host: slot -> {since, msgs} from slots not (
 const unadmitted = new Set();    // host: slots the server added without this host's admit
 let holdSince = 0, holdEpoch = 0, wasHost = false;
 let topology = 'mesh', sfu = null, sfuOn = false, sfuTries = 0;   // G6: the forwarder connection (group-sfu.js)
+let mediaSince = 0, mediaOk = false;   // the first connection opened; whether any one ever connected
 let work = Promise.resolve();
 const t = (k, v) => X.t(k, v);
 const $ = (id) => X.$(id);
@@ -248,7 +255,7 @@ async function onApp(frm, b) {
   if (!msg || typeof msg !== 'object') throw new X.Fail('not_secure');
   if (typeof msg.t !== 'string' || !msg.t.startsWith('page.')) throw new X.Fail('not_secure');   // a control box moved here
   if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); render(); return; }
-  if (msg.t === 'page.sdp') return sfuOn ? undefined : onSdp(frm, msg.d);   // G6: no mesh once on the forwarder
+  if (msg.t === 'page.sdp') return sfuOn || topology === 'sfu' ? undefined : onSdp(frm, msg.d);   // G6: no mesh on the forwarder
   if (msg.t === 'page.ticket') return;   // a rung OSYR guest proves its ticket to an OSYR host (G5); a page never rings
   if (msg.t === 'page.ice') {
     const P = peers.get(frm);
@@ -289,11 +296,12 @@ async function afterChange() {
     const want = [slot, ...ready].sort((a, b) => a - b);
     if (want.length >= 2 && want.some((p) => !member.roster.includes(p))) await sendOut(await member.newEpoch(want));
   }
-  if (!sfuOn && F.wantSfu(false, member.roster, topology)) await toSfu();
+  // (a group made "sfu": its host goes once its epoch has someone else; alone, the server has no ticket for it)
+  if (!sfuOn && F.wantSfu(false, member.roster, topology) && !(member.host === slot && member.roster.length < 2)) await toSfu();
   for (const [p] of member.pairs) {
     if (member.gone.has(p) || !member.readyPair(p)) continue;
     if (!nameSent.has(p)) { nameSent.add(p); await sealApp(p, { t: 'page.name', n: myName }); }
-    if (!sfuOn && !peers.has(p)) await openPeer(p);
+    if (!sfuOn && topology !== 'sfu' && !peers.has(p)) await openPeer(p);
   }
   await updateCode();
   if (member.epoch && shown.code && member.epoch !== lastCodeEpoch) {
@@ -343,13 +351,14 @@ async function openPeer(p) {
   const pc = new RTCPeerConnection(cfg);
   const P = { pc, conn: ++connN, remoteSet: false, iceQ: [], sdpDone: false, state: 'new', connectedAt: 0 };
   peers.set(p, P);
+  if (!mediaSince) mediaSince = Date.now();
   pc.onicecandidate = (e) => {
     if (e.candidate && e.candidate.candidate && / typ relay/.test(e.candidate.candidate)) enqueue(() => sealApp(p, { t: 'page.ice', c: e.candidate.toJSON() })).catch(fail);
   };
   pc.onconnectionstatechange = () => {
     if (peers.get(p) !== P) return;
     P.state = pc.connectionState;
-    if (P.state === 'connected' && !P.connectedAt) P.connectedAt = Date.now();
+    if (P.state === 'connected' && !P.connectedAt) { P.connectedAt = Date.now(); mediaOk = true; }
     render();
   };
   pc.ontrack = (e) => {
@@ -396,6 +405,7 @@ function closePeer(p) {
   const P = peers.get(p);
   if (!P) return;
   peers.delete(p);
+  if (!peers.size && !sfuOn && !mediaOk) mediaSince = 0;   // the one being connected left: waiting alone is no failure
   try { P.pc.close(); } catch (e) { /* ignore */ }
   if (P.audio) { P.audio.srcObject = null; P.audio.remove(); }
 }
@@ -410,11 +420,13 @@ async function toSfu() {
 }
 async function openSfu() {
   if (finished) return;
+  if (!mediaSince) mediaSince = Date.now();
   const conn = ++connN;
   const cfgExtra = X.mode() === 'streams' ? { encodedInsertableStreams: true } : {};
   sfu = await F.open({ X, cfgExtra, stream, max: MAX, room: roomHex, slot, cap, conn, attach, localDesc, remoteDesc, noLevels,
     audioParent: $('g-audio'),
     onState: (st) => {
+      if (st === 'connected') mediaOk = true;
       render();
       if (st === 'failed' && !finished) {   // a new path (network change): a fresh ticket, at most 3 times
         const old = sfu; sfu = null; if (old) old.close();
@@ -437,6 +449,7 @@ function guardTick() {
   if (finished) return;
   const now = Date.now();
   if (holdSince && now - holdSince > HOLD_MS) return fail(new X.Fail('not_secure'));   // the leaver must not hear on
+  if (mediaSince && !mediaOk && now - mediaSince > NO_MEDIA_MS) return fail(new X.Fail('no_media'));   // no path at all
   for (const [p, q] of pending) if (now - q.since > PENDING_MS && !unadmitted.has(p)) { unadmitted.add(p); render(); }
   for (const [, P] of peers) {
     const c = wstats.conns && wstats.conns[P.conn];
@@ -612,7 +625,10 @@ async function start() {
     let host = 0;
     if (isHost) {
       X.show('globby'); statusKey = 'connecting'; $('g-status').textContent = t('connecting'); $('g-cancel').hidden = true;
-      const r = await X.api('group.create', Object.assign({ room: roomHex, join_hash: X.hex(link.joinHash), max: SFU_MAX, topology: 'mesh', ttl: TTL }, await X.pow(roomHex)));
+      // the forwarder from the start when the server has one ("gone": no such group yet, but a forwarder; "none": none)
+      const probe = await X.api('group.sfu', { room: roomHex, slot: 0, cap: X.hex(crypto.getRandomValues(new Uint8Array(16))) }).catch(() => null);
+      if (probe && probe.r === 'gone') topology = 'sfu';
+      const r = await X.api('group.create', Object.assign({ room: roomHex, join_hash: X.hex(link.joinHash), max: SFU_MAX, topology, ttl: TTL }, await X.pow(roomHex)));
       if (r.r !== 'ok') throw new X.Fail(r.r === 'limit' ? 'limit' : 'gone');
       if (r.sfu === true) MAX = SFU_MAX;   // G6: more than 4 only with a forwarder
       cap = r.cap; slot = r.slot; present = [slot];
@@ -638,7 +654,7 @@ async function start() {
     X.show('gcall'); render();
     guardTimer = setInterval(() => {
       if (member && member.active !== lastActive) { lastActive = member.active; activeSince = Date.now(); }
-      if (shown.code) statusKey = 'g_connected';
+      statusKey = shown.code && mediaOk ? 'g_connected' : 'g_connecting';   // never "in call" without a path
       guardTick(); updateCode().then(render).catch(() => {});
     }, 1000);
     if (!isHost) await enqueue(async () => { await sendOut(await member.connect(host)); });

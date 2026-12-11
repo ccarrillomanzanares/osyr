@@ -462,7 +462,21 @@ retries a failed forwarder connection with a fresh ticket 3 times; the per-conne
 connection, id 65536 (offer out and answer in as `signal` events/ops with that id); any frame on it that opens with a
 roster member's key, not its own, is played, one playout per sending slot, into the same mixer; `peer` is refused
 after it. **Python** (`GroupPeer`): `group.sfu`, then the helper's offer POSTed to `sfu_url` (default: the call
-server's URL with `api/v1` -> `sfu/v1`) and the answer handed back.
+server's URL with `api/v1` -> `sfu/v1`, also when the api is the session's own function: v0.55.0's `GroupSession`
+left it empty and a fifth member ended with `no_relay`) and the answer handed back.
+
+**Decision of 11 Dec 2026: the forwarder from the start, any size.** Testing v0.55.0 on ccmai.org showed that groups
+of 2-4 never connected: in the mesh every member is relay-only, so both ends of each connection are addresses of
+the TURN server, and coturn refuses a relay-to-relay path because the server's own IP is a `denied-peer-ip` (403);
+the page still said "In group call, end-to-end encrypted" with 0 packets. Of the two fixes (allow the own IP in
+coturn, or skip the mesh) the owner chose not to touch coturn: **when the call server has a forwarder, every group is
+made with topology `"sfu"`** (the host asks `group.sfu` on the new room first: `gone` = there is a forwarder, `none`
+= there is not, nothing is made), so every member goes to the forwarder at once (the host once its first epoch has
+someone else) and no member-to-member relay path is ever needed. The mesh through TURN stays only as the fallback for
+a call server without a forwarder (`make_group(sfu_first=False)` keeps it for tests). Page (`group.js`), `GroupPeer`
+(`topology="sfu"`) and `osyr call group` (`make_group`, the job's `topology`) follow this rule. Also since then: a
+connection opened and none connected within 30 s ends the call with `no_media` (the page's new error text, OSYR's
+`NO_MEDIA`), and the page says "in group call" only once a connection carries it.
 
 **No TURN for the forwarder (decided in G6).** Members, link guests included, talk to the forwarder **directly**:
 it is on the VPS's public address, so every member sees only that address and never another member's (G-D4 holds
@@ -557,8 +571,7 @@ Traffic: an 8-member call is ~3.5 Mbit/s both ways, ~1.6 GB per hour.
    `DynamicUser` sandbox has not run under systemd yet (built and checked only with `systemd-analyze verify`).
 
 `osyr call group` makes groups of 8 when the call server says it has a forwarder (`make_group` asks for 8; the host
-lets in no more than 4 otherwise) and rings up to 7 (3 otherwise). The help says that ccmai.org takes 4 until the
-forwarder is installed; the page's intro (`g_intro` in `i18n.json`) says "up to 4 people (8 when the call server runs its forwarder)" in
+lets in no more than 4 otherwise) and rings up to 7 (3 otherwise). The help says ccmai.org runs the forwarder (since 11 Dec 2026) and takes 8; the page's intro (`g_intro` in `i18n.json`) says "up to 4 people (8 when the call server runs its forwarder)" in
 every language
 (G8's words; the bench families name no limit).
 

@@ -41,9 +41,10 @@ MAX members, or when group.wait says the group's topology is "sfu", the mesh con
 ONE connection to the forwarder (op "sfu", id SFU_ID): a group.sfu ticket, the helper's offer POSTed to the
 forwarder (sfu_url, by default the call server's URL with "api/v1" replaced by "sfu/v1"), its answer back to the
 helper. Never back to the mesh in that call. A host makes groups of up to SFU_MAX when the server has a forwarder.
-The forwarder from the start (option, off by default: osyr/call/group.py make_group with sfu_first): a group made
-with topology "sfu" (GroupPeer(topology="sfu")) never uses the mesh; the host goes to the forwarder as soon as its
-first epoch has another member, joiners straight away (group.wait says "sfu").
+The forwarder from the start (decided 11 Dec 2026, the default): when the server has a forwarder, every group is made
+with topology "sfu" (osyr/call/group.py make_group, GroupPeer(topology="sfu"), the page's group.js likewise) and never
+uses the mesh; the host goes to the forwarder as soon as its first epoch has another member, joiners straight away
+(group.wait says "sfu"). The mesh through TURN is only the fallback for a call server without a forwarder.
 """
 import base64
 import hashlib

@@ -2,16 +2,17 @@
 // Group calls through the forwarder (docs/GROUP-CALLS-PLAN.md 4.3 and 7.6, piece G6) in headless Chromium: the REAL
 // page (group.js + group-sfu.js), the REAL call server (scripts/call-server.py with TURN and a forwarder secret), the
 // REAL forwarder (sfu/, osyr-sfu built here with Go or given as SFU_BIN) with its test capture on, and a local
-// coturn (the first 4 members talk in a mesh through it, as in G3). 8 pages, one browser each with its own tone.
-// Checks: up to 4 the mesh; the 5th join moves every page to ONE connection to the forwarder (no relay, no other
-// connection left open); all 8 hear all 7 others (FFT of every position), the same group code on every screen; a
+// coturn (for TURN credentials; unused here). 8 pages, one browser each with its own tone.
+// Checks (decision of 11 Dec 2026: with a forwarder, every group uses it from the start): the host asks group.sfu
+// before making the group and makes it "sfu"; from 2 members every page has ONE connection, to the forwarder (no
+// relay, never a mesh connection); all 8 hear all 7 others (FFT of every position), the same group code on every screen; a
 // late joiner of a group already on the forwarder goes straight to it; the forwarder's own capture of what it
 // receives: every payload is an SFrame header + 80 sealed bytes, no RTP header extension, no padding, key ids of the
 // members' slots only; a removal kicks the removed page out of the forwarder (its connection ends) and the others go
 // on hearing each other; the server never sees SDP; the forwarder's log has no ids or addresses.
 // Then OSYR (tests/call_group_peer.py: GroupPeer + the osyr-call-rtc helper, scripts/call-rtc-hostbuild.sh) in a
-// group with pages: an OSYR member in the mesh moves to the forwarder with the others when the 5th joins (the
-// helper's "sfu" op), a second OSYR joins a group already on it; OSYR hears every page (Goertzel of its
+// group with pages: an OSYR member goes straight to the forwarder (the helper's "sfu" op, never a mesh connection),
+// a second OSYR joins it later; OSYR hears every page (Goertzel of its
 // loudspeaker file) and every page hears OSYR; the helper's forwarder connection sees no header extension.
 // Usage: NODE_PATH=<dir with playwright> node group_sfu.js   (python3, turnserver, and go or SFU_BIN; exit 0 = passed)
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), net = require('net');
@@ -238,12 +239,15 @@ async function browserFor(i) {
   const names = ['Quorvantha', 'Belzinora', 'Tremulix', 'Oskaverd', 'Pelunadi', 'Vostrikel', 'Zumbaret', 'Ixolende', 'Galtherun'];
   const pages = [];
   try {
-    console.log('host and three guests: the mesh');
+    console.log('host and three guests: the forwarder from the start');
     const H = await newPage(await browserFor(0), [spy]);
     await H.goto(baseOf(0) + '#g1.' + b64u(s) + '.h');
     await H.fill('#g-name', names[0]); await H.click('#g-start');
     const cr = await until(async () => web.log.api.find((x) => x.req && x.req.op === 'group.create' && x.req.room === room && x.res && x.res.r === 'ok'), 60000, 'created');
     ok(cr.res.sfu === true && cr.req.max === 8, 'the host makes a group of up to 8 (the server has a forwarder)');
+    const probe = web.log.api.find((x) => x.req && x.req.op === 'group.sfu' && x.req.room === room);
+    ok(probe && probe.res && probe.res.r === 'gone' && web.log.api.indexOf(probe) < web.log.api.indexOf(cr) && cr.req.topology === 'sfu',
+      'the host asked whether there is a forwarder ("gone": yes) and made the group "sfu" (decision of 11 Dec 2026)');
     pages.push([H, 0]);
     const join = async (i) => {
       const P = await newPage(await browserFor(i), [spy]);
@@ -256,12 +260,14 @@ async function browserFor(i) {
     };
     for (let i = 1; i <= 3; i++) await join(i);
     await sameCode(pages, '4 members');
-    await hearsAll(pages, '4 members, mesh');
+    await until(async () => (await Promise.all(pages.map(([P]) => live(P)))).every((x) => x.length === 1 && x[0].state === 'connected'), 30000, 'all on the forwarder');
+    await hearsAll(pages, '4 members, forwarder');
     const l4 = await Promise.all(pages.map(([P]) => live(P)));
-    ok(l4.every((x) => x.length === 3 && x.every((c) => c.cfg.iceTransportPolicy === 'relay')), 'up to 4: the G3 mesh (3 relayed connections each)');
-    ok(!web.log.api.some((x) => x.req && x.req.op === 'group.sfu'), 'nobody asked for the forwarder yet');
+    ok(l4.every((x) => x.length === 1 && !x[0].cfg.iceTransportPolicy), 'with 4: ONE forwarder connection each (no relay)');
+    const cfgs = await Promise.all(pages.map(([P]) => P.evaluate(() => window.__cfg)));
+    ok(cfgs.every((c) => c.length === 1 && !c[0].iceTransportPolicy), 'no page ever opened a mesh (relayed) connection');
 
-    console.log('the fifth join: everyone moves to the forwarder');
+    console.log('the fifth join: still the forwarder');
     await join(4);
     await sameCode(pages, '5 members');
     await until(async () => (await Promise.all(pages.map(([P]) => live(P)))).every((x) => x.length === 1 && x[0].state === 'connected'), 30000, 'all on the forwarder');
@@ -329,7 +335,7 @@ async function browserFor(i) {
     for (const [P] of pages) await P.context().close();
 
     if (!fs.existsSync(HELPER)) { fails++; console.log('  FAIL no helper at ' + HELPER + ' (scripts/call-rtc-hostbuild.sh)'); } else {
-      console.log('OSYR with pages: a page hosts, OSYR in the mesh, then the forwarder');
+      console.log('OSYR with pages: a page hosts, OSYR goes straight to the forwarder');
       const s2 = crypto.randomBytes(32);
       const Q = await newPage(await browserFor(0), [spy]);
       await Q.goto(baseOf(0) + '#g1.' + b64u(s2) + '.h');
@@ -345,14 +351,12 @@ async function browserFor(i) {
       await pageJoin(1, 'Bexol'); await pageJoin(2, 'Corvane');
       const O1 = osyr(`http://127.0.0.1:${webs[4].port}/call/api/v1`, s2, { tone: FREQ[4], name: 'Umbrel' });
       await admitNext(); await O1.wait('joined', 30000);
-      await sameCode(pg, '3 pages + OSYR (mesh)');
+      await sameCode(pg, '3 pages + OSYR');
       await O1.wait('code', 60000);
-      await O1.wait('stats', 30000, (st) => st.conns && Object.keys(st.conns).length === 3);
-      ok(true, 'OSYR is in the mesh: 3 connections');
+      await O1.wait('stats', 60000, (st) => st.conns && Object.keys(st.conns).join() === '65536' && st.conns['65536'].s === 'connected' && st.conns['65536'].opened > 50);
+      ok(true, 'OSYR joined ONE forwarder connection (the helper\'s "sfu" op, never a mesh one), and opens frames on it');
       await pageJoin(3, 'Drevak');   // the 5th member
       const [, eB] = await sameCode(pg, '4 pages + OSYR');
-      await O1.wait('stats', 60000, (st) => st.conns && Object.keys(st.conns).join() === '65536' && st.conns['65536'].s === 'connected' && st.conns['65536'].opened > 50);
-      ok(true, 'OSYR moved to ONE forwarder connection (the helper\'s "sfu" op), and opens frames on it');
       const O2 = osyr(`http://127.0.0.1:${webs[5].port}/call/api/v1`, s2, { tone: FREQ[5], name: 'Vexmor' });
       await admitNext(); await O2.wait('joined', 30000);
       await until(async () => (await epochOf(Q)) > eB, 60000, 'the epoch with the second OSYR');

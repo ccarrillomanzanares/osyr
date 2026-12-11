@@ -224,11 +224,13 @@ def command_cases(srv):
         def call(self, op, **kw):
             if op == "pow.challenge":
                 return {"r": "ok", "challenge": "c", "bits": 0}
-            self.made.append(kw.get("max"))
+            if op == "group.sfu":        # (the question before making it: is there a forwarder?)
+                return {"r": "gone" if self.sfu else "none"}
+            self.made.append((kw.get("max"), kw.get("topology")))
             return {"r": "ok", "cap": "a" * 32, "slot": 0, **({"sfu": True} if self.sfu else {})}
     st8, st4 = Stub(True), Stub(False)
     check("group-of-8-with-forwarder", grp.make_group(st8)["max"] == 8 and grp.make_group(st4)["max"] == 4
-          and st8.made == [8] and st4.made == [8])
+          and st8.made == [(8, "sfu")] and st4.made == [(8, "mesh")], (st8.made, st4.made))
     ru = gcl.group_cmd(ns(["group", "Nadie"]), look, srv, start, window=win)
     check("ring-unknown", ru.code == "CALL_CONTACT_NOT_FOUND", ru.code)
     # link: shown to the person, never in the result
@@ -297,7 +299,7 @@ def bench_cases():
 
 
 # --- v0.55.0 test on a laptop (11 Dec 2026): the forwarder's URL, "no media" as a failure, groups on the forwarder from
-# the start (an option) -----------------------------------------------------------------------------------------
+# the start (the default since 11 Dec 2026) -----------------------------------------------------------------------------------------
 class FakeHelper(rtc.RtcHelper):
     def __init__(self):        # (no process: records what it is told)
         import queue
@@ -380,13 +382,14 @@ def peer_fix_cases():
                   "pow.challenge": {"r": "ok", "challenge": "c", "bits": 0}})
     g1 = grp.make_group(with_fwd, sfu_first=True)
     g2 = grp.make_group(no_fwd, sfu_first=True)
-    g0 = grp.make_group(with_fwd)
+    g0 = grp.make_group(with_fwd, sfu_first=False)
     topo = lambda s: [kw.get("topology") for op, kw in s.ops if op == "group.create"]   # noqa: E731
     check("sfu-first-with-forwarder", g1["topology"] == "sfu" and topo(with_fwd)[0] == "sfu", topo(with_fwd))
     check("sfu-first-without-forwarder-is-mesh", g2["topology"] == "mesh" and topo(no_fwd) == ["mesh"])
-    check("sfu-first-off-by-default", g0["topology"] == "mesh" and topo(with_fwd)[1] == "mesh"
-          and pv.settings()["group_sfu_first"] is False
+    check("sfu-first-can-be-turned-off", g0["topology"] == "mesh" and topo(with_fwd)[1] == "mesh"
           and sum(1 for op, _ in with_fwd.ops if op == "group.sfu") == 1)
+    g3 = grp.make_group(with_fwd)
+    check("sfu-first-is-the-default", g3["topology"] == "sfu" and topo(with_fwd)[2] == "sfu")
     hs = grp.GroupSession(os.urandom(32), host=True, cap="a" * 32, server=srv, run=RUN, notice=lambda *a: None,
                           speak=lambda *a: None, topology="sfu")
     hp = hs.peer

@@ -289,17 +289,16 @@ def has_forwarder(server, room):
     return r.get("r") == "gone"
 
 
-def make_group(server, ttl=None, sfu_first=None):
+def make_group(server, ttl=None, sfu_first=True):
     """A new group on the server, this computer its host (slot 0): {"s", "room", "cap", "link", "max", "topology"};
     max is SFU_MAX when the server has a forwarder (it says so: "sfu"), else MAX (the host lets in no more).
-    sfu_first (default: the setting group_sfu_first, off): when the server has a forwarder the group is made with
-    topology "sfu", so every member goes through the forwarder from the start and no member-to-member relay path is
-    ever needed (the alternative to letting the relay connect two of its own addresses). Raises ServerError."""
+    Every group goes through the forwarder from the start when the server has one (decided 11 Dec 2026, any size):
+    it is made with topology "sfu", so no member-to-member relay path is ever needed (the relay refuses to connect
+    two of its own addresses). The mesh through the relay is only the fallback for a server without a forwarder.
+    (sfu_first=False: the mesh up to 4 even with a forwarder, for tests.) Raises ServerError."""
     s = os.urandom(32)
     d = gc.derive_group_link(s)
     room = d["room"].hex()
-    if sfu_first is None:
-        sfu_first = pv.settings().get("group_sfu_first") is True
     topology = "sfu" if sfu_first and has_forwarder(server, room) else "mesh"
     r = server.call("group.create", room=room, join_hash=d["join_hash"].hex(), max=SFU_MAX, topology=topology,
                     ttl=min(ttl or pv.settings()["ttl"], 3600), **pv.proof(server, room))
