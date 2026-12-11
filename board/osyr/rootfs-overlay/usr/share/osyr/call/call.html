@@ -13,8 +13,12 @@
 {
  "imports": {},
  "integrity": {
-  "./call.js": "sha384-kpUZDJoqhmri0V2iGx+7VI1fL4BZX6bbUcVinyOKj2bf8KKe7M+Uj9bQlCpSmZ74",
-  "./callcrypto.js": "sha384-5/K9seS25/ps47vCE5Ue9L7mFS9W/l6llO+hxybcb9NAd0ckn4c9H1Eyvw3dm5Fk",
+  "./call.js": "sha384-q78ipaNXXdzkOxqdBgqyKnW9bgtDT2981Mzjmq2OxwRMhhY3wd91nOSIZYsPE0fS",
+  "./callcrypto.js": "sha384-ADBO1uRbSJje0e1qgAUYu5iJZg7TWg8zFNa5Y20vIMhfgztY1Y+AnRDPsw4UbFaD",
+  "./group-sfu.js": "sha384-0QvUaB7cB/DSdZ6BWVkgDthVmaGpRIqIZCfpYuk2TnD3mbQruPJPmyCOr/GBza6d",
+  "./group-worker.js": "sha384-T2wstc25ESDZxpIW7nuN3fAHVcGvdFg1SdWsvzTHoiDht6mWBbFjtOEoKuHc6rFb",
+  "./group.js": "sha384-92PkX2kcN9kLnO86IUswZYCSKiJR1s774SzpJggMJVy04VK/GlV2NQI/QVNnME3s",
+  "./groupcrypto.js": "sha384-vyY+4lloZdX5UQXrZeG69+FY/8iFlk8hu9/liqESDaGXLEIHV6MAiJ2yPOauWSbL",
   "./transform-worker.js": "sha384-3Yg1MHXkUxlRhMsGRbm3gZlrHSK/yFsyn55E23LcsLYn9YTHIPQD4JZWHd5zLH1Z",
   "./vendor/noble/curves/abstract/curve.js": "sha384-ODBjqSp7TMelg02mZvanGq1sBERWplsIpg71lXQGdGGmvz3xqxFHWZPKRlw0jX9u",
   "./vendor/noble/curves/abstract/der.js": "sha384-nmgcSppyI4H5wlh6t5rbNbUQ9roHCzJTksBZXrW4ijru9ad9fx8E2pkwcjRtNiyQ",
@@ -49,8 +53,8 @@
  }
 }
 </script>
-<meta name="osyr-i18n-integrity" content="sha384-FD5nlqzYpFW1HldXnDTn4eDiB6kDOSzz22XvQl/zIjUNRUtBiXGytEOyRi60dOrf">
-<link rel="stylesheet" href="call.css" integrity="sha384-ybsoUWl8d8F/g2A2iA1vp9d27NpGY9tx4pw3PXnsPBJUwgLion6SgRhEXbvDa2ek">
+<meta name="osyr-i18n-integrity" content="sha384-yb3EDFlOmrvvODOSl0zObdw0ldpSOYDTiyFSi4NTgn1xZD16ADgU2Ui8IwQyCFju">
+<link rel="stylesheet" href="call.css" integrity="sha384-lXeXJtAfs2K/NSv0+dM13c9qn8p4FvrZXgo6p7ojtwqE8LBADxFmAB24NW+wS0Wd">
 <!-- pin:end -->
 </head>
 <body>
@@ -88,11 +92,57 @@
     </div>
   </section>
 
+  <section id="view-group" hidden>
+    <p id="g-intro"></p>
+    <label class="field"><span id="t-g-name"></span>
+      <input id="g-name" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+    </label>
+    <button id="g-start" class="primary" type="button"></button>
+    <p id="g-mic" class="note"></p>
+  </section>
+
+  <section id="view-globby" hidden>
+    <p id="g-status" class="status" role="status"></p>
+    <button id="g-cancel" class="danger" type="button"></button>
+  </section>
+
+  <section id="view-gcall" hidden>
+    <p id="g-call-status" class="status" role="status"></p>
+    <p id="g-hostline" class="hostline"></p>
+    <p id="g-unadmitted" class="warn" role="alert" hidden></p>
+    <div id="g-share" hidden>
+      <h2 id="t-g-share"></h2>
+      <input id="g-link" type="text" readonly>
+      <button id="g-copy" type="button"></button>
+      <p id="t-g-share-help" class="note"></p>
+    </div>
+    <h2 id="t-g-code-title"></h2>
+    <ul id="g-code" class="code" aria-labelledby="t-g-code-title"></ul>
+    <p id="g-code-wait" class="note"></p>
+    <p id="g-code-help"></p>
+    <p id="g-code-new" class="warn" role="alert" hidden></p>
+    <h2 id="t-g-members"></h2>
+    <ul id="g-members" class="roster"></ul>
+    <div id="g-host" hidden>
+      <h2 id="t-g-lobby"></h2>
+      <ul id="g-lobby" class="roster"></ul>
+      <p id="g-lobby-empty" class="note"></p>
+      <button id="g-lock" type="button" aria-pressed="false"></button>
+    </div>
+    <div class="controls">
+      <button id="g-mute" type="button" aria-pressed="false"></button>
+      <button id="g-hangup" class="danger" type="button"></button>
+    </div>
+  </section>
+
+  <button id="btn-group" type="button" hidden></button>
+
   <p id="error" class="error" role="alert" hidden></p>
   <p id="warn" class="warn" role="status" hidden></p>
   <p id="ended" class="status" role="status" hidden></p>
 
   <audio id="remote" autoplay playsinline></audio>
+  <div id="g-audio" hidden></div>
 
   <footer>
     <p id="t-footer" class="note"></p>

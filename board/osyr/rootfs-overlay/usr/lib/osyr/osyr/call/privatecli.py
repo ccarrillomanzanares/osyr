@@ -517,14 +517,21 @@ def window_main(run=None):
         call = s.get("call") or {}
         if not call:
             return Result(True, "OK", {})
-        text = render(s)
+        group = call.get("kind") == "group"
+        if group:
+            from . import group as grp
+            text = grp.render(s)
+        else:
+            text = render(s)
         if text != last:
             print("\033[2J\033[H" + text, flush=True)
             last = text
         r, _, _ = select.select([sys.stdin], [], [], 1.0)
         if r:
             line = sys.stdin.readline().strip().lower()
-            if line in ("h", "n"):
+            if group:
+                grp.window_key(line, s, run)     # (the person's own keys: a, d, r N, l, m, h)
+            elif line in ("h", "n"):
                 pv.request("hangup", run)
             elif line in ("y", "s", "o", "j"):   # (yes in the 7 languages: y, sí/sim/sì, oui, ja)
                 # (the person's own key press in the call window: its token, which only OSYR's processes can make)
@@ -536,14 +543,14 @@ def window_main(run=None):
         time.sleep(0.05)
 
 
-def open_window():
+def open_window(title=None):
     """Best effort: a terminal window with the state; the notices work without it. -> True when started."""
     if not os.environ.get("WAYLAND_DISPLAY") or not os.path.exists("/usr/bin/foot"):
         return False
     code = ("import sys; sys.path.insert(0, %r); from osyr.call import privatecli; privatecli.window_main()"
             % os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     try:
-        subprocess.Popen(["/usr/bin/foot", "--app-id=osyr-call", "--title", pv.words("win_title"),
+        subprocess.Popen(["/usr/bin/foot", "--app-id=osyr-call", "--title", title or pv.words("win_title"),
                           sys.executable, "-I", "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:

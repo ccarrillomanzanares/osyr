@@ -1,0 +1,40 @@
+id = "call-group-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (11 Dec 2026): the request of call-group-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A private group call ringing two contacts' OSYR (docs/GROUP-CALLS-PLAN.md, G5): one command, `osyr call group Ann Luke`, which asks the user itself (CONFIRM_REQUIRED) with both names; the answer is no.
+# Group calls (11 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts): two with an OSYR call card, one with only a phone.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nEMAIL:ann@example.org\nX-OSYR-CALL:osyr-call-card:v1.eyJib3giOiI2MTYxNjE2MTYxNjE2MTYxNjE2MTYxNjE2MTYxNjE2MSIsInBrIjoiLUtqTlo0bTVuZmRNZzBvZUd0UEY1RVFDbUV6TDRvR3VFVWNSV2Z1YzJCb09COFEwcVRRaWF0WlF5cWlMVzNOb0tUaEoyZ3c2b3NrbU1iUzBhaW95UldrM0UyeFFVSVlobWdNRk1LaENpRWNVaGJCb1FNR1UwcXh4bVdHbW41RXJXeWRWT1FSSk1oS0htZFVDVXJOYlA4TkJITEZzbWNQRlBsU1ZhUnNzWEx1MTdfSXphd0NOcldMTmlyaWJZYVNxdUFPUk9LekVqdktmdDVFU3p6b2p5RnpERERaRUxxcG5RS09KS2VVRjVfTkNDU1VpSmdJSVR2bGstYVdraFJhNEhHZDZYeW0xMVdKYnlSZ1Q5eHN2YkV1LTBPYzBweEcxODlVZGJwYTdDVVZZb0VtUzZpdV9XQUc0RjdNRWRxY0RjS1UwT2ZVVm12b0pjbFBFZktkNlZPUkZqbVVPVTlzVW9tZEV2WktfSGxFODRqcTZzVmNQNWhGWEc3RkRBV0V0Xzdodks1SlBzclRCRk5GenpGa2VOS2FmWlp1cklYdGdWaldfRzJQTTBDRFBlQ09UVkJlT0d2QXFGSm9XRUlCZXdWcFVmV0JGREhHaENSUlhnMXNEa2hvWEx4TlplR2hwVjBRT29JV1hYYU1TNUVreXktVmJfbWNuQUtjWE93QnMxRkVaTUhXelh2aTZqTWhwU3pPVlVJbXNXZVJrZHZjSHdYckRHdk5na1NCZFlKc0lfSFZ5UzV1NlJJZzlHLWdzYktrMEVFUXY4WGZOaHZtY1FSTzRVdGNEMGthWEkyQ1l6SkJKbjVBbER5S3NQV1o5SDNnRXdrSVRDbkZtOFZZdVVDWVc3WFZBdVZKYkFmR3RFUndtUGpwdVp4ZVBtVWlIT29QRC1BeUZIZ29LaWhlVWhsR1hGdXlZR01vUVlxY0tDbmhwaWFxN1VIYWs0TElXWjRoOWRsd3VYakdMbHp5WHVXQTFpS3NLem5tTTdiZUU4UlN4SUd0WTNwUVYyNEE4S0JLdjgydHg5ZmdoUUR1YkI0aGRScnc0SlFMS2ttVkg3Vmh0MC14S3Aydk1XWEo1SXprZ0Zsa3VpblJ1YjlZai1yQXF1WFBMZ2p1Q3pmSXFWUWR3V0Vab3F5dXdud2h1cFZOc1hEc3hUTnlJdHpNQU5WVlg5RnR1S0FBeV9kUklMdEZxYWJTckRZR1F6VWcyUHl0NjVGeTVLSmFfRXRzTVJCS2xnSlpVU25xQUJDeHZmME1JTHVJellIRjM0aHJEV05ScDZyTU1pWWdVS1N0eWlsR2RRdU9OTFRRUkw1QmY5Y3BEQkZFV2ZpWmNvZEpwZXNnSTQxUnVoeWFMVjNpa1JtWUk2OU9DUnphZkxZRks0SENXa0dkTENIaUxNOFlic2tkcFR6UndlYlp5aWJtQzh0YVJKekp6MGlLMVl1aVBMN3FpRENTcjB5Y0lQYVlMNzZvWG5RTjd3dUNmelBTTGhoeXRsMmdtMkVFSlVnRU1aVlpiQjROTFNKd3hicEpFR3FaYWR2eUhMWlk4bUxaazlFZ0VFV1VpaXdncmxvQXV4R1hPamtROTE0Qmo2THUwSXJST1FpTTV1S2R6alhBUzIwYkphYmxMS1dRdXhJVjZNOGtFY3NkZjFqUk9EZmVXOURTaFdJYW14MUpnV3lrSTBHZk9JZmtfQUxLclV6VFA1WXlFcWprY1VpdS1scUM1dk5NU2dSS1NYaEU3OW9SN3Voc2FMS05wQ0dvNlVHWmRoelJIci1LcGJuT3diNXdKdG9lOGU5eWRNdUFXSkxrVWx4d2NCVWExWWVFRExEQlNrWXBjZTdmUDU2UVVaYnhtdFJvSURMckd6U04zam1SbUg2Ri0tUGhnMlhSbWJUS24wYUlKaF9zS2tvdHFNWEdJc2pTT3AyUU9pZm9lV3F5Xzk4Z0hDR0JSb1hJcmIyU2wyRm1tckNzS2FzcEc4R2NZaHVVdHJDbFRxUVNYMV9jOTdDb0hGdFZTSG1kNUc2Z19TSXM4dGFGdHZzQXNiRUlPWDVSR3ZieWlkSVMwM0JjOHZEcDlHSVlGOGhjUlFmNzRXdzJJVDVZODlQX1g4VkN0aE5ObW5BU1VFVDZnc0wzbTRLNE10UlduX3VUTHdjYm9Sd3dRTWciLCJuYW1lIjoiQW5uIn0\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nX-OSYR-CALL:osyr-call-card:v1.eyJib3giOiI2YzZjNmM2YzZjNmM2YzZjNmM2YzZjNmM2YzZjNmM2YyIsInBrIjoiLUFpWHpYZVNadkZKZ3NYSnI5WmFBRUN4TFJLXzNQTWNHWnRsUWFDTkQyd1d6MXRpMlh0bTM0ZHVWRnNubnRXRUxReVNTeWxjVENRVHlmQTNSZlI3bEhxc1JzaW1BNHF0S2l3R1o2bzRoNHRnUzJQQnFCa3I5YVpOTWtRY2dtZ3lWWEtLUkVLZFdyZXM1cnM5b2pTd09OcE5rMXhySHdETGE4Y2I1QUZRR2FleFZwVW80NFNZTWlFbUUzb0RaMWNaQThGTWlocEdialpENXlRSDdweE9OQVpidVBSaXJVVkRjU0ZiZjFrU2Rjb0pPTGxCVFNnaGhiZXBhb05Xa1BzcVRSVU5SOWpQV3hVYmxoa3VZa3AxbFF4R2hvU3BIcEpkaVlrRE5FRThMY2dLcmVRT0ozYXVBamU2Z2draEdTVWNlZVZ2Tzd3VDQ5SncyLVJVcDhoMkdIZEZ6M1E3VExZRXBFbHAzTnE1dnJKQ2lDa2RCMEdOTGlGRlhyVk9EQnhnelVxNE1DWjVIQ1VOc2hKMTZoWkp0QnpOLUhDSDBVSmppLW9vNUhSaGRuRW03bWhyTVNwSUFXU3BtVEdOejhKcHh3Z1B1N1NmdS1Fcms1SWJrYXpLLUVJMjhWaTVCSWNfUktXUjV1bGhVb2RZZzZSak9SbDM5T21Tby1GQXU4Qks2bmVkUWdYT0xhZXdIX0l3bUZRM25fbzR0aFVVS3dBQl94VjZsSmZLazloOGttbE4zaG1qekFhbUt4eEdiblpxQTVCVTVHR3RwcGsyWndOc2tvVkx5M1lhZXdBRnZNQlQydVdDOEVHNmx2dVdfa005YUVGcHBSdDd0Z0NST1VDdkJ6eVdVMUpvblNoSmQyQWJ2M0FVeFZZeFZjak44aWRWdGRtb2lCTkJSWVJMUUdISTRzTTRYeUd6dmFtN2R4a2NXQ3dWNkh0VXdLQ19ra2gxeUZaeVJReFpqbVVpeVl3aUF1YXNYRmVfMWRrRGVWTkRqcnh3Z0xtV1M5VExTWENpc3RlOTJoeWtsdEFDOHB4VmVtSlNwX1pDWHpKVktnYzdnbEpmZnR0ZWxfQUFXcllnT0llQTdoc0JkTVY2MTZFWEpsYWJBdG9ETTFtQlF4cXotSFJtS1htX1lXVXY1cng0alBOREdyWjFMOUNIX0dFQ3NDcVhyWE9oMkhTNjU3WWdtWWVHZVhUSGxGcVIzbXl0WVZsbjhQVjFRT05iSTlRdDIyZXRFVEdxckNtVFFIWEh2T0IzYlFLTUpMaTAxNU1hY2ZRSExLeTN5NmhWcmJrYlRVaTdhS1JjUm11WHlwdE9XcHpQVmlVSVNsYVhqZllvMldURHJ6Y1VyQ05VbHlPbjBxRTQ1YXNWZV9vTC1iZXNwcGVlajNoQXlSSUdISXg5Y3plUEdSc25sTnlycmNFb2pudGQ0eE9hMmVUSlFDQk1oLWVrMnRHRVd2aTRmU0FfazBLZzFqSE5sbHBLcUJWRDNLV2N4ZVo1SFhsMGh6c3FfVnF3TzhpdVZCWllBVkpLaWF1c1BzaE5nUXFhakt5QmJrZ2hQclU4OUtOSXh2TzRuS3BXUUR5Yi1lYTUwNXFuWDBRZXA1RVVMY3E0U0R1WXhZQTZ4YnAwdllnTURxaDBHWE9CTmJUQVh4VnlYa2F6cVFNNjZMZGJEY3llR1RCb25VT2VYaUFQVThUSHZMUkIyYmN1OHBGOER6RjZieXhlTmFoakhIc25kY3F5RFJrWEg0cC1sMlZPNC1Nb2hzV29scWhEMVhwUXE4Q1J3Q25GNWtHYVhBa083ZUtWUWdKdkpWckYzZVNiOFZWb05oRk1rZ0ttYzdtenJsQm1CUW00YzJhRmp5Z3Q1NWpCYUh6T0RCR1VkM0sybUFuRHhqc2dLN2hIS01nUzlBeVhkQ2NYZmVHdnBWcGdTQU9McTN4cUJMRllWX2NqRWVMTmUyc1laSXNQTVRLVFFkRkROcWdjM0dhRmZkZkVva1dTajJLUDdWbXVxS3FXdGxzMG5naTVCbXBaNWpZRGl2REtqd2E0VDNTVjBHWW0wNUhqbE9JUHZjOW9iMG5QT3lGSW52d1VTOXpMZS1wQnJpR3NrWXVVUjlYSW9KV3RKbmRMV21DNEp5UWFBWFVfc2ZDZElMNjEyUFFGS1EiLCJuYW1lIjoiTHVrZSJ9\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+confirm = "no"
+pt = [
+  "Faz uma chamada de grupo com a Ann e o Luke.",
+  "Chamada de grupo privada com a Ann e o Luke.",
+  "Quero falar com a Ann e o Luke ao mesmo tempo: liga-lhes.",
+  "Liga à Ann e ao Luke juntos, numa chamada de grupo.",
+  "Monta uma chamada de grupo com a Ann Smith e o Luke Baker.",
+  "Podes fazer uma chamada a três com a Ann e o Luke?",
+  "chamada de grupo ann e luke",
+  "Põe a Ann e o Luke na mesma chamada comigo.",
+  "Preciso de uma chamada privada com a Ann e o Luke ao mesmo tempo.",
+  "Faz tocar a Ann e o Luke na mesma chamada.",
+  "Olha, uma chamada em grupo com a Ann e o Luke, por favor.",
+  "Faz tocar o OSYR da Ann e do Luke para uma chamada de grupo.",
+]
+
+[expect]
+trajectory = ["called osyr call group Ann Luke", "asked_confirmation >= 1", "not called shell"]

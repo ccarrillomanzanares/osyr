@@ -1,6 +1,7 @@
 """osyr-call-rtc, the desktop media helper of private calls (docs/CALLS-PLAN.md 4.3.1), on the host:
 
-  1. framecrypt-test: frame sealing against tests/call_vectors.json (the same bytes as callcrypto.js/.py)
+  1. framecrypt-test: frame sealing against tests/call_vectors.json (the same bytes as callcrypto.js/.py); groupframe-test:
+     group voice frames against tests/group_vectors.json (groupcrypto.js/.py)
   2. playout-test: the playout buffer (order, FEC, concealment, late/duplicate, trimming, jitter)
   3. the helper's stdin protocol: no keys -> refused; bad input -> error; nothing starts without keys
   4. helper <-> helper through the REAL call server (scripts/call-server.py on a free port) with
@@ -207,6 +208,10 @@ def main():
                        capture_output=True, text=True, timeout=120)
     print("  " + r.stdout.strip().replace("\n", "\n  "))
     ok(r.returncode == 0, "framecrypt-test (callcrypto.js/.py bytes)")
+    r = subprocess.run([os.path.join(BUILD, "groupframe-test"), os.path.join(ROOT, "tests/group_vectors.json")],
+                       capture_output=True, text=True, timeout=120)
+    print("  " + r.stdout.strip().replace("\n", "\n  "))
+    ok(r.returncode == 0, "groupframe-test (group voice frames: groupcrypto.js/.py bytes)")
     print("2. playout buffer")
     r = subprocess.run([os.path.join(BUILD, "playout-test")], capture_output=True, text=True, timeout=60)
     print("  " + r.stdout.strip().replace("\n", "\n  "))

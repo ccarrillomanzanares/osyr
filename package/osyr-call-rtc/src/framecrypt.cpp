@@ -105,8 +105,7 @@ bool parse_frame_header(const uint8_t *buf, size_t n, uint64_t &kid, uint64_t &c
     return true;
 }
 
-Bytes ratchet_key(const Bytes &key) {
-    static const char info[] = "osyr-call ratchet v1";
+Bytes hkdf32(const Bytes &key, const char *info) {
     uint8_t salt[32] = {0};
     Bytes out(32);
     EVP_KDF *kdf = EVP_KDF_fetch(nullptr, "HKDF", nullptr);
@@ -118,7 +117,7 @@ Bytes ratchet_key(const Bytes &key) {
         OSSL_PARAM_construct_utf8_string(OSSL_KDF_PARAM_DIGEST, digest, 0),
         OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_KEY, (void *)key.data(), key.size()),
         OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_SALT, salt, sizeof salt),
-        OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_INFO, (void *)info, sizeof info - 1),
+        OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_INFO, (void *)info, std::strlen(info)),
         OSSL_PARAM_construct_end(),
     };
     int ok = EVP_KDF_derive(ctx, out.data(), out.size(), p);
@@ -127,9 +126,14 @@ Bytes ratchet_key(const Bytes &key) {
     return out;
 }
 
-bool pad_frame(const uint8_t *frame, size_t n, Bytes &out) {
+Bytes ratchet_key(const Bytes &key) { return hkdf32(key, "osyr-call ratchet v1"); }
+
+bool pad_frame(const uint8_t *frame, size_t n, Bytes &out) { return pad_unit(frame, n, FRAME_PAD, out); }
+bool unpad_frame(const Bytes &p, Bytes &out) { return unpad_unit(p, FRAME_PAD, out); }
+
+bool pad_unit(const uint8_t *frame, size_t n, size_t unit, Bytes &out) {
     if (n > 65535) return false;
-    size_t size = (n + 2 + FRAME_PAD - 1) / FRAME_PAD * FRAME_PAD;
+    size_t size = (n + 2 + unit - 1) / unit * unit;
     out.assign(size, 0);
     out[0] = (uint8_t)(n >> 8);
     out[1] = (uint8_t)n;
@@ -137,11 +141,11 @@ bool pad_frame(const uint8_t *frame, size_t n, Bytes &out) {
     return true;
 }
 
-bool unpad_frame(const Bytes &p, Bytes &out) {
+bool unpad_unit(const Bytes &p, size_t unit, Bytes &out) {
     out.clear();
-    if (p.size() < FRAME_PAD || p.size() % FRAME_PAD) return false;
+    if (p.size() < unit || p.size() % unit) return false;
     size_t n = (size_t)p[0] << 8 | p[1];
-    if (n + 2 > p.size() || (n + 2 + FRAME_PAD - 1) / FRAME_PAD * FRAME_PAD != p.size()) return false;
+    if (n + 2 > p.size() || (n + 2 + unit - 1) / unit * unit != p.size()) return false;
     uint8_t z = 0;
     for (size_t i = n + 2; i < p.size(); i++) z |= p[i];
     if (z) return false;
@@ -244,6 +248,155 @@ bool FrameOpener::open(const uint8_t *buf, size_t n, Bytes &out) {
         highest_ = (int64_t)ctr;
         if (ctr >= REPLAY_WINDOW) seen_.erase(seen_.begin(), seen_.upper_bound(ctr - REPLAY_WINDOW));
     }
+    return true;
+}
+
+// ---------- group calls ----------
+
+static const char *GROUP_RATCHET = "osyr-group ratchet v1";
+
+uint64_t group_kid(uint32_t slot, uint32_t epoch, uint32_t step) {
+    return (uint64_t)(slot & 0xffff) << 32 | (uint64_t)(epoch & 0xffff) << 16 | (step & 0xffff);
+}
+
+GroupSealer::~GroupSealer() { delete gcm_; wipe(raw_); wipe(salt_); }
+
+bool GroupSealer::set_key(uint32_t epoch, const Bytes &base, const Bytes &salt, uint64_t start_counter) {
+    if (base.size() != 32 || salt.size() != 12 || epoch > 0xffff || start_counter >= GROUP_CTR_MAX) return false;
+    Bytes raw = base;
+    uint64_t step = start_counter / GROUP_STEP;
+    for (uint64_t s = 0; s < step; s++) { Bytes nk = hkdf32(raw, GROUP_RATCHET); wipe(raw); raw = nk; }
+    Gcm *g = new Gcm(raw);
+    delete gcm_;
+    gcm_ = g;
+    wipe(raw_);
+    raw_ = raw;
+    wipe(salt_);
+    salt_ = salt;
+    epoch_ = epoch;
+    ctr_ = start_counter;
+    step_ = step;
+    return true;
+}
+
+bool GroupSealer::seal(const uint8_t *frame, size_t n, Bytes &out) {
+    out.clear();
+    if (!gcm_) return false;
+    uint64_t ctr = ctr_;
+    if (ctr >= GROUP_CTR_MAX) return false;
+    ctr_ = ctr + 1;  // taken first: a counter is never used twice
+    uint64_t step = ctr / GROUP_STEP;
+    if (step != step_) {
+        while (step_ < step) { Bytes nk = hkdf32(raw_, GROUP_RATCHET); wipe(raw_); raw_ = nk; step_++; }
+        delete gcm_;
+        gcm_ = nullptr;
+        gcm_ = new Gcm(raw_);
+    }
+    Bytes header = frame_header(group_kid(slot_, epoch_, (uint32_t)step), ctr);
+    uint8_t iv[12];
+    frame_nonce(salt_, ctr, iv);
+    Bytes padded;
+    if (!pad_unit(frame, n, GROUP_PAD, padded)) return false;
+    out = header;
+    bool ok = gcm_->seal(iv, header, padded.data(), padded.size(), out);
+    wipe(padded);
+    if (!ok) { out.clear(); return false; }
+    return true;
+}
+
+GroupOpener::~GroupOpener() {
+    while (!streams_.empty()) drop_stream(streams_.begin());
+}
+
+void GroupOpener::drop_stream(std::map<uint64_t, Stream>::iterator it) {
+    for (auto &kv : it->second.keys) { delete kv.second.gcm; wipe(kv.second.raw); }
+    wipe(it->second.salt);
+    streams_.erase(it);
+}
+
+bool GroupOpener::add_key(uint32_t slot, uint32_t epoch, const Bytes &base, const Bytes &salt) {
+    if (base.size() != 32 || salt.size() != 12 || slot > 0xffff || epoch > 0xffff) return false;
+    uint64_t id = (uint64_t)slot << 16 | epoch;
+    if (streams_.count(id)) return true;  // (the first key of a slot and epoch stays)
+    if (streams_.size() >= GROUP_MAX_STREAMS) return false;
+    Stream st;
+    st.salt = salt;
+    st.keys[0] = Step{base, new Gcm(base)};
+    streams_.emplace(id, std::move(st));
+    return true;
+}
+
+void GroupOpener::retire(uint32_t below_epoch, double at_ms) {
+    for (auto &kv : streams_) {
+        uint32_t e = (uint32_t)(kv.first & 0xffff);
+        if (e < below_epoch && (kv.second.expires < 0 || kv.second.expires > at_ms)) kv.second.expires = at_ms;
+    }
+}
+
+void GroupOpener::forget(uint32_t slot) {
+    for (auto it = streams_.begin(); it != streams_.end();) {
+        auto next = std::next(it);
+        if ((it->first >> 16) == slot) drop_stream(it);
+        it = next;
+    }
+}
+
+void GroupOpener::forget_all() {
+    while (!streams_.empty()) drop_stream(streams_.begin());
+}
+
+bool GroupOpener::open(const uint8_t *buf, size_t n, double now_ms, Bytes &out, uint32_t &slot) {
+    out.clear();
+    for (auto it = streams_.begin(); it != streams_.end();) {  // expired keys are wiped first
+        auto next = std::next(it);
+        if (it->second.expires >= 0 && it->second.expires <= now_ms) drop_stream(it);
+        it = next;
+    }
+    uint64_t kid, ctr;
+    size_t hl;
+    if (!parse_frame_header(buf, n, kid, ctr, hl) || n < hl + 16) { dropped.bad++; return false; }
+    uint64_t step = kid & 0xffff;
+    if (kid >= (1ULL << 48) || ctr >= GROUP_CTR_MAX || step != ctr / GROUP_STEP) { dropped.bad++; return false; }
+    uint32_t s = (uint32_t)(kid >> 32), e = (uint32_t)((kid >> 16) & 0xffff);
+    auto it = streams_.find((uint64_t)s << 16 | e);
+    if (it == streams_.end()) { dropped.nokey++; return false; }
+    Stream &st = it->second;
+    if (st.highest >= (int64_t)REPLAY_WINDOW && ctr <= (uint64_t)st.highest - REPLAY_WINDOW) { dropped.old++; return false; }
+    if (st.seen.count(ctr)) { dropped.replay++; return false; }
+    Gcm *gcm = nullptr;
+    Step pending{{}, nullptr};
+    auto k = st.keys.find(step);
+    if (k != st.keys.end()) gcm = k->second.gcm;
+    else if (step == st.top + 1) {
+        pending.raw = hkdf32(st.keys[st.top].raw, GROUP_RATCHET);
+        pending.gcm = new Gcm(pending.raw);
+        gcm = pending.gcm;
+    } else { dropped.nokey++; return false; }
+    uint8_t iv[12];
+    frame_nonce(st.salt, ctr, iv);
+    Bytes padded;
+    bool ok = gcm->open(iv, buf, hl, buf + hl, n - hl, padded) && unpad_unit(padded, GROUP_PAD, out);
+    wipe(padded);
+    if (!ok) {
+        out.clear();
+        if (pending.gcm) { delete pending.gcm; wipe(pending.raw); }
+        dropped.bad++;
+        return false;
+    }
+    if (pending.gcm) {  // only an authentic frame moves the ratchet; keep the step before it
+        st.keys[step] = std::move(pending);
+        st.top = step;
+        for (auto x = st.keys.begin(); x != st.keys.end();) {
+            if (x->first + 1 < step) { delete x->second.gcm; wipe(x->second.raw); x = st.keys.erase(x); }
+            else ++x;
+        }
+    }
+    st.seen.insert(ctr);
+    if ((int64_t)ctr > st.highest) {
+        st.highest = (int64_t)ctr;
+        if (ctr >= REPLAY_WINDOW) st.seen.erase(st.seen.begin(), st.seen.upper_bound(ctr - REPLAY_WINDOW));
+    }
+    slot = s;
     return true;
 }
 

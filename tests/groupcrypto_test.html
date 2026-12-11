@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>groupcrypto tests</title></head>
+<body><pre id="out">running</pre>
+<script type="module">
+// Loaded by tests/groupcrypto_cases.py from a 127.0.0.1 server; posts the result to /result.
+import { run } from './groupcrypto_test.mjs';
+const post = (r) => fetch('/result', { method: 'POST', body: JSON.stringify(r) });
+try {
+  const vectors = await (await fetch('./group_vectors.json')).json();
+  const t0 = performance.now();
+  const r = await run(vectors);
+  r.ms = Math.round(performance.now() - t0);
+  r.agent = navigator.userAgent;
+  document.getElementById('out').textContent = JSON.stringify(r, null, 1);
+  await post(r);
+} catch (e) {
+  await post({ total: 1, failed: ['crashed: ' + (e && e.stack || e)] });
+}
+</script></body></html>

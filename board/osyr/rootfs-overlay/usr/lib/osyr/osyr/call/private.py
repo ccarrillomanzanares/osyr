@@ -525,13 +525,19 @@ def identity_for(peer_card_text, mine=None):
     return {"seed": seed, "pk": cc.xwing_keygen(seed), "peer": peer["pk"]}
 
 
-def ring_seal(card, secret, my_card_string="", now=None, link=False):
+def ring_seal(card, secret, my_card_string="", now=None, link=False, group=None):
     """The blob that rings the owner of `card` (parse_card; for a personal link, {"pk": the link's own key}): the link
-    secret, sealed to that key. `link` makes it a link ring, as the page's: {s, t} and no card."""
+    secret, sealed to that key. `link` makes it a link ring, as the page's: {s, t} and no card. `group` ({"ticket": hex,
+    "n": members besides the host}) makes it a group ring (GROUP-CALLS-PLAN 7.3): {g: the group link, ticket, n, t, card}."""
     ct, ss = cc.xwing_encaps(card["pk"], os.urandom(64))
     key = cc._c.hkdf(ss, b"osyr-call ring v1" + ct, 32)
     nonce = os.urandom(12)
-    body = {"s": cc.link_string(secret), "t": int(now or time.time())}
+    if group:
+        from . import groupcrypto
+        body = {"g": groupcrypto.group_link_string(secret), "ticket": group["ticket"], "n": int(group["n"]),
+                "t": int(now or time.time())}
+    else:
+        body = {"s": cc.link_string(secret), "t": int(now or time.time())}
     if not link:
         body["card"] = my_card_string
     pt = json.dumps(body, separators=(",", ":")).encode()
@@ -554,6 +560,14 @@ def ring_open(c, blob, now=None, link=False):
         age = (now or time.time()) - int(pt["t"])
         if not -RING_SKEW <= age <= (LINK_RING_MAX_AGE if link else RING_MAX_AGE):   # (too old, or from the future beyond a clock's drift)
             return None
+        if "g" in pt and not link:      # a group call (GROUP-CALLS-PLAN 7.3): its link, a ticket that skips the lobby
+            from . import groupcrypto
+            if not (isinstance(pt.get("ticket"), str) and HEX64.fullmatch(pt["ticket"]) and type(pt.get("n")) is int
+                    and 1 <= pt["n"] <= 24):
+                return None
+            return {"s": groupcrypto.parse_group_link(pt["g"]), "t": int(pt["t"]), "card": str(pt.get("card") or ""),
+                    "mark": hashlib.sha256(ct).hexdigest(), "link": False, "group": True, "ticket": pt["ticket"],
+                    "n": pt["n"]}
         return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": "" if link else str(pt.get("card") or ""),
                 "mark": hashlib.sha256(ct).hexdigest(), "link": bool(link)}
     except Exception:  # noqa: BLE001 (a ring that does not open is somebody else's or forged: ignored)
@@ -1164,7 +1178,9 @@ class Listener:
         # ring's name is only claimed until the call proves the card key: the notice says so
         name = name_of_card(info["card"]) if info["card"] and not via_link else ""
         shown = words("unproven", who=name) if name else words("unknown")
-        self.pending = {"s": info["s"], "name": name, "card": "" if via_link else info["card"]}
+        group = bool(info.get("group"))
+        self.pending = {"s": info["s"], "name": name, "card": "" if via_link else info["card"], "group": group,
+                        "ticket": info.get("ticket")}
         self.answer.clear()
         self.refuse.clear()
         self.write_idle()
@@ -1172,9 +1188,12 @@ class Listener:
             self.notice(words("n_in_link"), words("via_link") + " · " + words("n_in_keys"), "osyr-call-private")
             if self.speak:
                 self.speak(words("n_in_link"))
+        elif group:
+            from . import group as grp
+            self.notice(grp.words("n_in_group", who=shown, n=info["n"]), words("n_in_keys"), "osyr-call-private")
         else:
             self.notice(words("n_in", who=shown), words("n_in_keys"), "osyr-call-private")
-        trace.record("call private", "ring", "OK", None, "link" if via_link else "known" if name else "unknown")
+        trace.record("call private", "ring", "OK", None, ("group " if group else "") + ("link" if via_link else "known" if name else "unknown"))
         end = time.time() + self.answer_s
         while time.time() < end and not (self.answer.is_set() or self.refuse.is_set() or self.stop.is_set()):
             time.sleep(0.05)
@@ -1187,8 +1206,14 @@ class Listener:
                 decline_room(self.server, pending["s"])
             self.write_idle()
             return
-        self.session = Session("b", pending["s"], name=name, server=self.server, helper=self.helper, run=self.run_dir,
-                               notice=self.notice, identity=identity_for(pending["card"], self.card), speak=self.speak)
+        if pending.get("group"):
+            from . import group as grp
+            self.session = grp.GroupSession(pending["s"], host=False, ticket=pending["ticket"], name=grp.own_name(self.card),
+                                            server=self.server, helper=self.helper, run=self.run_dir, notice=self.notice,
+                                            speak=self.speak, caller=name)
+        else:
+            self.session = Session("b", pending["s"], name=name, server=self.server, helper=self.helper, run=self.run_dir,
+                                   notice=self.notice, identity=identity_for(pending["card"], self.card), speak=self.speak)
         try:
             self.session.run()
         finally:

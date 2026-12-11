@@ -1,6 +1,6 @@
 # osyr-call-rtc: the media helper of OSYR private calls (docs/CALLS-PLAN.md 4.3.1).
 # Needs libdatachannel (with media), OpenSSL 3, libopus, nlohmann/json and, for real devices, libpulse-simple
-# (PipeWire's pipewire-pulse on OSYR). -DOSYR_RTC_TESTS=ON builds the unit tests (framecrypt-test, playout-test, rtp-test).
+# (PipeWire's pipewire-pulse on OSYR). -DOSYR_RTC_TESTS=ON builds the unit tests (framecrypt-test, groupframe-test, playout-test, rtp-test).
 cmake_minimum_required(VERSION 3.16)
 project(osyr-call-rtc CXX)
 
@@ -12,7 +12,7 @@ endif()
 
 option(OSYR_RTC_PULSE "PulseAudio/PipeWire microphone and loudspeaker" ON)
 option(OSYR_RTC_TESTS "Build the unit tests" OFF)
-set(OSYR_RTC_VERSION "0.1.0" CACHE STRING "Version printed by --version")
+set(OSYR_RTC_VERSION "0.2.0" CACHE STRING "Version printed by --version")
 
 find_package(LibDataChannel REQUIRED)
 find_package(OpenSSL 3 REQUIRED)
@@ -26,7 +26,7 @@ target_include_directories(osyrframe PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(osyrframe PUBLIC OpenSSL::Crypto PkgConfig::OPUS Threads::Threads)
 target_compile_options(osyrframe PRIVATE -Wall -Wextra)
 
-add_executable(osyr-call-rtc main.cpp audio.cpp wipeheap.cpp)
+add_executable(osyr-call-rtc main.cpp groupcall.cpp audio.cpp wipeheap.cpp)
 target_include_directories(osyr-call-rtc PRIVATE ${NLOHMANN_JSON_INCLUDE})
 target_compile_definitions(osyr-call-rtc PRIVATE OSYR_RTC_VERSION="${OSYR_RTC_VERSION}")
 target_compile_options(osyr-call-rtc PRIVATE -Wall -Wextra)
@@ -42,6 +42,9 @@ if(OSYR_RTC_TESTS)
   add_executable(framecrypt-test tests/framecrypt_test.cpp)
   target_include_directories(framecrypt-test PRIVATE ${NLOHMANN_JSON_INCLUDE})
   target_link_libraries(framecrypt-test PRIVATE osyrframe)
+  add_executable(groupframe-test tests/groupframe_test.cpp)
+  target_include_directories(groupframe-test PRIVATE ${NLOHMANN_JSON_INCLUDE})
+  target_link_libraries(groupframe-test PRIVATE osyrframe)
   add_executable(rtp-test tests/rtp_test.cpp)
   target_include_directories(rtp-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   add_executable(playout-test tests/playout_test.cpp)

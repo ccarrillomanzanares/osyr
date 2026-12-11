@@ -54,6 +54,44 @@ def run_dir():
     return os.path.join(base, "osyr")
 
 
+def agent_copies_path():
+    return os.path.join(run_dir(), "agent-copies")
+
+
+AGENT_COPIES_MAX = 16
+
+
+def _copy_hash(text):
+    return hashlib.sha256(text.strip().encode(errors="replace")).hexdigest()
+
+
+def mark_agent_copy(text):
+    """The assistant put this text on the clipboard (the chat's clipboard tool: set, history_paste). What reads a
+    secret from the clipboard on the person's behalf (osyr call group join) refuses such a copy: the assistant must
+    not be able to steer it (review G5.4). Only hashes are kept, the last AGENT_COPIES_MAX, 0600."""
+    try:
+        private_dir(run_dir())
+        try:
+            with open(agent_copies_path()) as f:
+                old = [x for x in f.read().split() if len(x) == 64][-(AGENT_COPIES_MAX - 1):]
+        except OSError:
+            old = []
+        fd = os.open(agent_copies_path(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write("\n".join(old + [_copy_hash(text)]) + "\n")
+    except OSError:
+        pass
+
+
+def copied_by_agent(text):
+    """Did the assistant put this very text on the clipboard lately (mark_agent_copy)?"""
+    try:
+        with open(agent_copies_path()) as f:
+            return _copy_hash(text) in f.read().split()
+    except OSError:
+        return False
+
+
 def data_dir():
     return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "osyr")
 

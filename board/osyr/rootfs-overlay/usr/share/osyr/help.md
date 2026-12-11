@@ -681,6 +681,42 @@ it (`--phone`).
   ccmai.org's own relay (TURN), which passes only the sealed voice: it never has the keys. The relay then sees both
   addresses instead of each side seeing the other's.
 
+### Private group calls (up to 8 people)
+
+The same protection as a private call, for up to 8 people at once (4 if the call server has no forwarder; ccmai.org's
+has one): each voice is sealed on its own computer and only
+the people in the call can open it. Some can be on OSYR, others in a browser (the same page as the private call link).
+
+- **Ring contacts** ("llamada de grupo con Ana y Luis", "group call with Ann and Luke", or
+  `osyr call group Ana Luis`): rings up to 7 contacts whose OSYR call card you have saved. It asks you once, with all
+  the names. Their OSYR shows "Private group call from <you> (N invited)"; when they answer they come straight in (the
+  ring carries a one-use ticket, so they skip the waiting room).
+- **A group link** ("enlace para una llamada de grupo", "a group call link", or `osyr call group link`): starts a group
+  call and shows its link only to you (terminal, a window with its QR code that screen pictures refuse, the
+  clipboard). It works for several people until the call ends. Each one who opens it gives a name and waits; you
+  decide.
+- **Joining a link someone sent you**: copy it yourself, then ask "entra en la llamada de grupo" or run
+  `osyr call group join`. It reads the link from the clipboard (never from the chat, and never a copy the assistant
+  made), asks you first, and you join with the microphone off: `m` + Enter in the call window to talk.
+- **You are the host when you started it**: you decide who comes in. The call window lists the people waiting, by
+  number, with the name each one gave (their own words, not checked): `a` + Enter lets the first one in, `d` refuses
+  them, `r 2` removes number 2 from the call, `l` locks the call (nobody else can knock) or unlocks it. You can also
+  ask the assistant ("deja entrar a la persona que espera", `osyr call group admit`, `deny`, `remove 2`, `lock`,
+  `unlock`); it asks you first every time, naming the person (the assistant does not see that question). The assistant never sees the names, the link or the code: only how many
+  are in the call and how many wait. If the call server ever adds someone you did not let in, they hear nothing and
+  the window warns you.
+- **The group code**: when everyone holds the keys, every screen shows the same 4 pictures. One person reads them
+  aloud and everyone checks; if they differ, hang up. Each time someone joins or leaves, the keys change and so do the
+  pictures (OSYR says the new ones aloud unless `osyr call say-code off`). Whoever leaves or is removed stops hearing:
+  nothing is sent until everyone left holds the new key, and if that takes more than 10 seconds the call ends.
+- `osyr call group` (or `osyr call status`) says how many are in the call; `osyr call group leave` or
+  `osyr call hangup` leaves it (when the host leaves, the one who joined first after them becomes host).
+  `osyr call mute` works as usual.
+- A group call always goes through ccmai.org's servers, so nobody's address reaches the others: up to 4 people through
+  its relay (TURN); when a fifth comes in, everyone moves to its forwarder (one connection each, the same sealed voice;
+  it cannot open it, mixes nothing and never knows who is talking). A ninth person (a fifth if the call server has no
+  forwarder) is told the call is full.
+
 ## When the computer is slow, hot or noisy
 
 Tell the assistant in your own words ("it's very slow", "va lento", "se calienta", "the fan never stops", "tarda mucho en abrir..."), or run `osyr sys diagnose`. In a few seconds, and without changing anything, it looks at what usually makes a laptop slow: the programs that use the processor or the memory (with their names in plain words), memory and swap, free disk space and disk waits, the temperature, throttling and the fan, the power profile and the battery, services that failed or keep restarting, the AI model's own threads and memory (often the cause on these laptops), browser tabs, the errors of the last hour in the system log, and jobs in the background (the update check, syncing, a copy). It lists the likely causes, the most likely first, with what it saw, and proposes fixes. Each fix asks you first, in your language, and the ones that can be taken back are undone with `osyr sys fix undo`:
