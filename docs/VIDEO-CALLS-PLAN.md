@@ -282,6 +282,24 @@ WPE has no WebRTC (CALLS-PLAN 4.3.1), so video, like voice, goes through the hel
   derives track keys itself (no new key op), `subscribe {slots}` (group), stats per track (sent, opened, dropped,
   bucket histogram, key frames), events `video_on`/`video_off`, `video_error {why}`.
 
+**Built so far (11 Dec 2026, branch `videocalls-rtc`, helper 0.3.0; details in CALLS-PLAN 7.4 "Video"):** the 1:1
+part of `osyr-call-rtc` only. `start {"video": true}` (camera mid 1, screen mid 2, VP8 only, no header extension;
+without it the helper is the voice-only one and answers a browser's video m-lines inactive); `video {track, on,
+source}` with sources `fd:N` (raw I420 frames, `u32le width, u32le height, I420`, even sizes up to 1920x1080) and,
+in test builds, `test:RRGGBB`; libvpx VP8 encoding as above (camera 640x360 15 fps 300 kbit/s, screen its own size
+5 fps 800 kbit/s, CBR, fixed rate, key frame every 10 s and on PLI/FIR); sealing in `src/videocrypt.cpp` (bytes
+checked against `tests/video_vectors.json`); our own RFC 7741 packetizer and bounded reassembler (`src/vp8rtp.cpp`,
+hostile-packet tests under ASan/UBSan); NACK both ways, PLI on loss; reconnect legs keep sealers and counters and
+start with a key frame. Events as built: `video {track, dir: send|recv, on}` (not `video_on`/`video_off`) and
+`video_error {track, why: source|encoder|decoder}`; stats `video.camera|screen` {sent, opened, dropped, keyframes,
+sizes_min, sizes_max (sealed ciphertext sizes: bucket + 16), rx_frames, ctr, decoded, rx_keyframes, rx_size,
+drops, ...}, `rx_yuv` in test builds. **Different from the three-process split above:** as asked for this piece,
+the helper itself decodes (only opened frames, picture size checked first) and writes the pictures to `--view-fd N`
+(`u8 track, u32le width, u32le height, I420`), so libvpx's decoder runs in the process that holds the keys; moving the
+decode into `osyr-call-view` (the fd would then carry opened VP8 frames) is still open. **Not built here:**
+`osyr-call-capture` (V4L2 camera, sway screen capture), `osyr-call-view` (the window), group video (`sender_key`
+track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3), the page or the forwarder.
+
 ### 8.3 OSYR Python
 
 `osyr call camera on|off`, `osyr call share [stop]`, `osyr call video status` in `privatecli.py`/`groupcli.py` on

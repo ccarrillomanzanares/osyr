@@ -775,6 +775,31 @@ now (`tests/call_server_cases.py`, `tests/callcrypto_cases.py` + `callcrypto_tes
   (`_SUPPORTS_IN_SOURCE_BUILD = NO`).
 - **Not yet**: a laptop with a real microphone and the echo canceller; an image with it. (P5 is on top: 7.5.) ICE candidates: the helper gathers host (and STUN, when given) candidates; it skips
   mDNS (`.local`) candidates, which Chrome sends only when the page has no microphone permission.
+- **Video** (11 Dec 2026, branch `videocalls-rtc`, helper 0.3.0; [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md) 5 and
+  8.2): `start` takes `"video": true` (default false: exactly the voice-only helper above). The offerer then adds mid
+  `1` (camera) and mid `2` (screen), sendrecv, VP8 only, feedback `nack`, `nack pli`, `ccm fir`, no header extension;
+  the answerer takes the offer's 1st and 2nd video m-lines as camera and screen. Every m-line of an offer gets a track
+  of the helper's own before the answer is made: without video (or past the 2nd, or without VP8) a video m-line is
+  answered `inactive` with VP8 only (rejected if the offer has no VP8). Before this, libdatachannel answered a
+  browser's video m-lines by itself, echoing every codec, extension and SSRC group of the offer (seen with a
+  Chrome-like offer, now a check in `tests/call_rtc_video_cases.py`). `{"op":"video","track":"camera"|"screen",
+  "on":..,"source":"fd:N"}` turns a track on or off without renegotiating; frames (raw I420 from an inherited fd;
+  `test:RRGGBB` in test builds) are encoded with libvpx (VP8 realtime, CBR, error resilient, no frame dropping; key
+  frame every 10 s and on PLI/FIR; camera 640x360 at 15 fps 300 kbit/s, screen at its own size up to 1920x1080 at
+  5 fps 800 kbit/s; a fixed frame rate), sealed whole (`src/videocrypt.cpp`, the bytes of `videocrypto.js`: track
+  keys from the direction's voice key, one counter per track, u32 length + bucket padding, synthetic VP8 prefix),
+  then cut into RFC 7741 packets of at most 1100 bytes (`src/vp8rtp.cpp`, written here: libdatachannel 0.23.2 has
+  no VP8 packetizer). The receiver reassembles within bounds (4 MiB, 4096 packets, 16 frames pending, timeouts,
+  sequence wrap), opens, and only an opened frame reaches libvpx's decoder (its picture size checked first);
+  pictures go to `--view-fd N` (non-blocking: a slow reader loses pictures). NACKs are answered
+  (`RtcpNackResponder`) and sent on a gap; a lost frame → PLI, delta frames dropped until a key frame. Video leaves
+  only after the voice guard and only on a track the other side receives. Events `video {track, dir, on}`,
+  `video_error {track, why: source|encoder|decoder}` (the voice goes on); stats `video.camera|screen`. A `restart`
+  keeps the video sealers and opener (counters go on); the new leg's tracks ask for a key frame. Tests:
+  `videocrypt-test`, `vp8-test` (also run under ASan/UBSan), `tests/call_rtc_video_cases.py` (helper ↔ helper
+  colours, view fd, off, reconnect, one side without video, fd sources; also passed with the whole helper under
+  ASan/UBSan). Buildroot: `osyr-call-rtc` now depends on `libvpx` (already in the image for `wf-recorder`, built
+  there `--target=generic-gnu`, plain C: the laptop's encoding cost is still to measure, V0).
 
 ### 7.5 `osyr call private` (P5) as built, on the real helper (10 Dec 2026, branches `calls-cli` and `calls`)
 
