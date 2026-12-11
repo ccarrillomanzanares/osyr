@@ -709,6 +709,13 @@ def unit_cases():
     check("proxy-to-socket", "systemd-socket-proxyd --exit-idle-time=5min /run/osyr-embed/embed.sock" in unit)
     srv = open(os.path.join(OVERLAY, "etc", "systemd", "system", "osyr-embed.service")).read()
     check("server-runtime-dir", "RuntimeDirectory=osyr-embed" in srv and "--unix-socket /run/osyr-embed/embed.sock" in srv)
+    # a busy processor must not make it fail (11 Dec 2026): a start timeout longer than the readiness wait, the wait says
+    # in the journal that it is still going, and a failure retries after a pause
+    t = re.search(r"TimeoutStartSec=(\d+)", srv)
+    w = re.search(r"-lt (\d+)", srv)
+    check("server-start-tolerates-busy-cpu", bool(t and w) and int(t.group(1)) >= 300 and int(t.group(1)) > int(w.group(1))
+          and "still loading its model" in srv and "Restart=on-failure" in srv and "RestartSec=" in srv, (t, w))
+    check("server-start-limit-set", "StartLimitBurst=" in srv and "StartLimitIntervalSec=" in srv)
     launcher = open(os.path.join(OVERLAY, "usr", "bin", "osyr-llama")).read()
     check("server-on-socket", '--host "${EMBED_SOCKET:-/run/osyr-embed/embed.sock}"' in launcher and "8087" not in launcher)
 

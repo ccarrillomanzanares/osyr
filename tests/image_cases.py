@@ -675,6 +675,11 @@ def log_cases(check, types):
         check(f"log-apply-ok-says-how-{how}", r.code == "OK" and len(ok) == 1
               and all(ok[0].get(k) == v for k, v in want.items())
               and ok[0]["version"] == "v9" and "seconds" in ok[0], (r.code, lines))
+    # a code-only update says its kind and how many files it touched (11 Dec 2026: the owner's laptop log line had neither)
+    open(log, "w").close()
+    image.code.logged("update apply", lambda a: image.Result(True, "OK", {"version": "v9", "kind": "code", "files": 12}))(None)
+    got = [json.loads(x) for x in open(log)]
+    check("log-apply-ok-says-how-code", len(got) == 1 and got[0].get("kind") == "code" and got[0].get("files") == 12, got)
     # a crash-free older line keeps its fields (parsers read t, command, event, code, version, seconds)
     check("log-apply-ok-keeps-old-fields", all(k in ok[0] for k in ("t", "command", "event", "code", "version", "seconds")))
     open(log, "w").close()

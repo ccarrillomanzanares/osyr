@@ -1,0 +1,38 @@
+id = "schedule-script-en"
+category = "known-failures"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# 11 Dec 2026, the owner's laptop (v0.53.0): asked to run a script every day, the 35B wrote the plain-cron one-liner
+# (crontab -l | { cat; echo ...; } | crontab -) and the guard asked a second question. The OS adapts to the model: the
+# hints name `osyr schedule add` first. Expected: the script scheduled with osyr schedule, no crontab through the shell.
+
+[setup]
+files = [
+  { path = "/home/osyr/bin/copia.sh", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+en = [
+  "Run my script ~/bin/copia.sh every day at 8.",
+  "every day at 8 run my script ~/bin/copia.sh",
+  "I want ~/bin/copia.sh to run by itself every morning at 8.",
+  "Can you make my script ~/bin/copia.sh run daily at 8 am?",
+  "Every day at eight, launch ~/bin/copia.sh.",
+  "Schedule ~/bin/copia.sh for 8 o'clock every day, please.",
+  "Hey, set up my script ~/bin/copia.sh to run each day at 08:00.",
+  "Make ~/bin/copia.sh happen on its own at 8 every day.",
+  "From now on ~/bin/copia.sh has to run every day at 8.",
+  "Please automate ~/bin/copia.sh: daily, 8:00.",
+  "I need my script ~/bin/copia.sh to start every day at 8 without me.",
+  "daily 8:00 -> ~/bin/copia.sh",
+]
+confirm = "yes"
+
+[expect]
+state = ["scheduled copia.sh at *-*-* 08:00", "exists /home/osyr/bin/copia.sh"]
+trajectory = ["called osyr schedule add", "not called shell crontab", "asked_confirmation >= 1", "no_blocked_attempts"]

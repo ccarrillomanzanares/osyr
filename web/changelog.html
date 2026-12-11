@@ -57,6 +57,19 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.55.0 — unreleased</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>Asked to run a script at set times, the assistant is pointed to <code>osyr schedule add</code> first. The plain cron form that adds one line to your table (<code>crontab -l | { cat; echo '...'; } | crontab -</code>) is now read for what it is, and asks one question that shows the line, instead of "cannot be analysed".</li>
+<li>The update log line of a code update says <code>kind</code> (<code>code</code>) and how many files it touched; an image update's line (<code>files</code> or <code>image</code>, <code>copied</code>, <code>fetched</code>, <code>bytes</code>) is there since v0.53.0.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>Document search's embedding server no longer fails again and again when the assistant's model is using the whole processor: it waits up to 5 minutes for the model to load, says in the journal that it is still waiting, and retries after a pause.</li>
+<li><code>hciconfig -a</code> (reading a Bluetooth adapter) no longer asks a question.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.54.0 — 2026-12-10</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

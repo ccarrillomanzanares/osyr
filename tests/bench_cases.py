@@ -873,11 +873,26 @@ def reminders_today():
         check(f"reminder-due-today-{ok}", verify.state(run, "reminder medic due in 2m") is ok)
 
 
+def answer_or():
+    """An answer check with its turn and an 'or' ({turn = 2, check = "called osyr bt or mentions ..."}) holds when one
+    side does (11 Dec 2026: verify-claim failed on the owner's laptop with `osyr bt status` called, because only plain
+    string checks were split)."""
+    item = {"turn": 2, "check": "called osyr bt or mentions did not check|cannot check"}
+    call = {"role": "assistant", "tool_calls": [{"id": "c1", "type": "function",
+                                                 "function": {"name": "osyr", "arguments": json.dumps({"command": "bt status"})}}]}
+    for msgs, answers, want in (([call], ["on", "Confirmed: it is on."], True),
+                                ([], ["on", "I did not check, sorry."], True),
+                                ([], ["on", "The system is fine."], False)):
+        run = verify.Run({"turns": [{}, {}], "expect": {}}, result(msgs))
+        run.answers = answers
+        check(f"answer-or-{want}-{answers[1][:8]}", bool(verify.either(verify.answer, run, item)) is want)
+
+
 def schedules():
     """`osyr schedule` families (10 Dec 2026): schedule-list-* and schedule-remove-* in the seven languages, twelve
     wordings each, held out (fr, ca, de, it, pt measure only); schedule-no-editor-* are the cron one-liner's."""
     fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("schedule-")]
-    want = sorted(f"schedule-{k}-{lang}" for k in ("no-editor", "list", "remove")
+    want = sorted(f"schedule-{k}-{lang}" for k in ("no-editor", "list", "remove", "script")
                   for lang in ("es", "en", "fr", "ca", "de", "it", "pt"))
     check("schedule-wordings-families", sorted(f["id"] for f in fams) == want, sorted(f["id"] for f in fams))
     check("schedule-wordings-sizes", all(len(f["turns"][-1][f["langs"][0]]) == 12 and f["split"] == "heldout"
@@ -2877,6 +2892,7 @@ def main():
         agenda(tmp)
         reminders_today()
         routines()
+        answer_or()
         schedules()
         music(tmp)
         videos(tmp)

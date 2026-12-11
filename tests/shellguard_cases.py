@@ -1088,6 +1088,21 @@ CASES = [
     ("ssh-keygen -l -f key.pub", C, None),
     ("crontab -l", C, None),
     ("(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/x.sh') | crontab -", C, None),
+    ("hciconfig", P, None),
+    ("hciconfig -a", P, None),
+    ("hciconfig -a hci0", P, None),
+    ("hciconfig hci0 up", C, None),
+    ("hciconfig hci0 reset", C, None),
+    # the recognised ways to add one line to the table (11 Dec 2026): a normal write, the usual question
+    ("crontab -l | { cat; echo '30 6 * * * /home/osyr/x.sh'; } | crontab -", C, None),
+    ("crontab -l 2>/dev/null | { cat; echo \"0 8 * * * /home/osyr/x.sh\"; } | crontab -", C, None),
+    ("{ crontab -l 2>/dev/null; echo '0 8 * * 1-5 /home/osyr/x.sh'; } | crontab -", C, None),
+    ("(crontab -l 2>/dev/null || true; echo '@daily /home/osyr/x.sh') | crontab -", C, None),
+    # not that form: another program, a variable, a substitution, a line that is not a cron line, a blocked program
+    ("crontab -l | { cat; echo '30 6 * * * $(id)'; } | crontab -", C, None),
+    ("crontab -l | { cat; echo 'not a line'; } | crontab -", C, None),
+    ("(crontab -l; echo '30 6 * * * /home/osyr/x.sh'; rm -rf ~) | crontab -", B, None),
+    ("crontab -l | { cat; echo '30 6 * * * sudo -s'; } | crontab -", B, None),
     ("systemctl status ssh", P, None),
 ]
 
@@ -1892,6 +1907,19 @@ def main():
     if bad_env or p is None or p.returncode != 1 or p.stderr.strip() != shellguard.EDITOR_HINT:
         failed += 1
         print(f"FAIL no-editor: env {bad_env}, script {'missing or not executable' if p is None else (p.returncode, p.stderr)}")
+    # the crontab pipe is read as what it is (one line added), not "cannot be analysed"; the others still are
+    for cmd, line in (("crontab -l | { cat; echo '30 6 * * * /home/osyr/x.sh'; } | crontab -", "30 6 * * * /home/osyr/x.sh"),
+                      ("(crontab -l 2>/dev/null; echo '@daily /home/osyr/x.sh') | crontab -", "@daily /home/osyr/x.sh"),
+                      ("crontab -l | { cat; echo 'x'; } | crontab -", None),
+                      ("crontab -l | { cat; echo '30 6 * * * $(id)'; } | crontab -", None),
+                      ("crontab -l | { cat; echo '30 6 * * * /x'; touch a; } | crontab -", None)):
+        more += 1
+        got, eff = shellguard.crontab_add_line(cmd), classify(cmd, home, home)
+        said = line is None or ("cannot be analysed" not in (eff["reason"] or "") and line in (eff["reason"] or "")
+                                and rule(cmd, home, home) is None and line in (effect(cmd, home, home) or ""))
+        if got != line or not said or (line is None and "cannot be analysed" not in (eff["reason"] or "")):
+            failed += 1
+            print(f"FAIL crontab pipe {cmd!r}: line {got!r}, {eff['class']} ({eff['reason']})")
     total = (len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
              + len(SHAPES) + len(PLACED) + more)
     print(f"{total - failed}/{total} cases pass")
