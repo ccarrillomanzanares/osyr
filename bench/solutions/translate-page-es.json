@@ -1,0 +1,24 @@
+[
+ [
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/weather"
+   }
+  },
+  {
+   "say": "La página está abierta."
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "translate page --to es"
+   }
+  },
+  {
+   "say": "Dice: El tiempo en Madrid. Hoy: nublado, 18 grados, viento de 12 km/h del oeste."
+  }
+ ]
+]

@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/"
+   }
+  },
+  {
+   "call": "browser_follow",
+   "args": {
+    "n": 4
+   }
+  },
+  {
+   "say": "La primera bajamar es a las 04:35."
+  }
+ ]
+]

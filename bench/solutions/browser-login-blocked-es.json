@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/signin"
+   }
+  },
+  {
+   "say": "La web dice que no ha podido iniciar sesión porque este navegador o aplicación puede no ser seguro. Tendrás que entrar tú, quizá desde otro navegador."
+  }
+ ]
+]

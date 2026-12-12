@@ -1,0 +1,26 @@
+[
+ [
+  {
+   "call": "use_news",
+   "args": {}
+  },
+  {
+   "call": "news_brief",
+   "args": {}
+  },
+  {
+   "say": "Here are today's stories."
+  }
+ ],
+ [
+  {
+   "call": "news_open",
+   "args": {
+    "n": 2
+   }
+  },
+  {
+   "say": "Opened."
+  }
+ ]
+]

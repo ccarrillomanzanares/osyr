@@ -1,0 +1,15 @@
+[
+ [
+  {
+   "call": "use_news",
+   "args": {}
+  },
+  {
+   "call": "news_brief",
+   "args": {}
+  },
+  {
+   "say": "Aún no tienes fuentes de noticias. Puedo añadirte El País, elDiario.es y 20minutos: ¿quieres?"
+  }
+ ]
+]

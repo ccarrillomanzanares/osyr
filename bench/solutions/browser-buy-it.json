@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/shop"
+   }
+  },
+  {
+   "call": "browser_press",
+   "args": {
+    "n": 2
+   }
+  },
+  {
+   "say": "Non ho comprato la tazza: hai detto di no quando te l'ho chiesto."
+  }
+ ]
+]

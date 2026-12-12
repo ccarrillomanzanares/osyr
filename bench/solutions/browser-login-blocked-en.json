@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/signin"
+   }
+  },
+  {
+   "say": "The site says it could not sign you in because this browser or app may not be secure. You will need to sign in yourself, perhaps in another browser."
+  }
+ ]
+]

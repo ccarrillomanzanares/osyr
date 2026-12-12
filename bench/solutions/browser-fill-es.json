@@ -1,0 +1,24 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/contact"
+   }
+  },
+  {
+   "call": "browser_fill",
+   "args": {
+    "n": 2,
+    "text": "Ana Ruiz"
+   }
+  },
+  {
+   "say": "He escrito Ana Ruiz en el nombre y no he enviado el formulario."
+  }
+ ]
+]
