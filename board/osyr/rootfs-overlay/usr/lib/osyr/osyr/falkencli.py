@@ -161,13 +161,16 @@ def listed_value(name, spec, value):
     application answered BAD_ARGS "argument files must be array", so no mail ever went with a file."""
     text = str(value).strip()
     if text.startswith("["):
+        # (a value nested thousands deep, or too big to read, is refused like any other bad list: RecursionError and
+        # MemoryError are not ValueErrors, and they went up through the command line as a crash)
         try:
             items = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError, MemoryError):
             try:
                 items = ast.literal_eval(text)   # (a list written as Python writes it: ['a.pdf'])
-            except (ValueError, SyntaxError):
-                raise Usage(f"--{name.replace('_', '-')} must be a JSON list like [\"a\", \"b\"], not '{value}'")
+            except (ValueError, SyntaxError, RecursionError, MemoryError):
+                raise Usage(f"--{name.replace('_', '-')} must be a JSON list like [\"a\", \"b\"], "
+                            f"not '{text[:80]}{'...' if len(text) > 80 else ''}'")
         if not isinstance(items, list):
             raise Usage(f"--{name.replace('_', '-')} must be a list, not '{value}'")
     else:

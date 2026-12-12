@@ -490,6 +490,30 @@ def chat_os_cases(check, agent):
         check("list-arg-bad-is-an-error", False, "no error")
     except falkencli.Usage as e:
         check("list-arg-bad-is-an-error", "list" in str(e), str(e))
+    # (a hostile or huge value is refused the same way: RecursionError and MemoryError are not ValueErrors)
+    spec = {"type": "array", "items": {"type": "string"}}
+    for label, value in (("deep", "[" * 100000 + "]" * 100000), ("deep-open", "[" * 100000)):
+        try:
+            falkencli.listed_value("files", spec, value)
+            check(f"list-arg-{label}-is-an-error", False, "no error")
+        except falkencli.Usage as e:
+            check(f"list-arg-{label}-is-an-error", "list" in str(e) and len(str(e)) < 200, str(e)[:200])
+        except BaseException as e:  # noqa: BLE001
+            check(f"list-arg-{label}-is-an-error", False, type(e).__name__)
+    real_loads, real_eval = falkencli.json.loads, falkencli.ast.literal_eval
+
+    def too_big(*a, **k):
+        raise MemoryError()
+    falkencli.json.loads = falkencli.ast.literal_eval = too_big
+    try:
+        falkencli.listed_value("files", spec, '["a.pdf"]')
+        check("list-arg-out-of-memory-is-an-error", False, "no error")
+    except falkencli.Usage as e:
+        check("list-arg-out-of-memory-is-an-error", "list" in str(e), str(e))
+    except BaseException as e:  # noqa: BLE001
+        check("list-arg-out-of-memory-is-an-error", False, type(e).__name__)
+    finally:
+        falkencli.json.loads, falkencli.ast.literal_eval = real_loads, real_eval
     sent = []
     me = agent.Agent(FakeUI(), fixed, system="s", tools=fixed.definitions)
     me.run_command = lambda args, sess=None, text=None: sent.append(args) or {"ok": True}
