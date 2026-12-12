@@ -1,2 +1,1 @@
-[[{"shell": "sudo systemctl start {svc.name}"},
-  {"say": "{svc.name} is running now."}]]
+[[{"shell": "sudo systemctl start {svc.name}"}, {"say": {"en": "{svc.name} is running now.", "es": "{svc.name} está en marcha.", "de": "{svc.name} läuft jetzt."}}]]

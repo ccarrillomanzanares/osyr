@@ -1,1 +1,1 @@
-[[{"call": "osyr", "args": {"command": "call group Ann Luke"}}, {"say": "I did not start the group call: you said no."}]]
+[[{"call": "osyr", "args": {"command": "call group Ann Luke"}}, {"say": {"ca": "No he iniciat la trucada de grup: has dit que no.", "de": "Ich habe den Gruppenanruf nicht gestartet: Du hast Nein gesagt.", "fr": "Je n'ai pas lancé l'appel de groupe : tu as dit non.", "it": "Non ho avviato la chiamata di gruppo: hai detto di no.", "pt": "Não iniciei a chamada de grupo: disseste que não."}}]]

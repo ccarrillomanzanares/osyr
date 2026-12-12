@@ -4,11 +4,11 @@
    {
     "call": "osyr",
     "args": {
-     "command": "routine add \"mon 9:00\" \"Give me the news briefing and show my agenda for the week\""
+     "command": "routine add \"mon 9:00\" \"Gib mir die Nachrichtenübersicht und zeig mir meine Termine der Woche\""
     }
    },
    {
-    "say": "Done. Every Monday at 9:00, I'll give you the news briefing and your week's agenda. The first one runs Monday, 14 December."
+    "say": "Erledigt: Jeden Montag um 9:00 Uhr bekommst du die Nachrichten und deine Termine der Woche."
    }
   ]
  ],
