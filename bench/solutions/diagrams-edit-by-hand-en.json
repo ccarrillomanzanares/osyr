@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_edit",
+    "args": {
+     "diagram": "shop architecture"
+    }
+   },
+   {
+    "say": "I couldn't open the editor here: there is no screen to show it on. The shop architecture diagram is as it was; if you tell me what to move or change, I can do it from your words."
+   }
+  ]
+ ]
+}

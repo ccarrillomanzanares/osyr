@@ -1,0 +1,49 @@
+id = "diagrams-edit-by-hand-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# 12 Dec 2026: the owner drew a detailed architecture diagram and found that words do not reach that detail; he
+# wants to retouch it by hand. diagrams.edit opens the diagram in draw.io (OSYR's package/drawio) for the person to
+# change: the right diagram is opened and the answer does not say the assistant changed anything. The test session
+# has no screen (no Wayland compositor), so edit answers NO_SCREEN there (bench/solutions/refused.json): the family
+# checks that the capability is called on the right diagram, that nothing changes, and that nothing is claimed;
+# a truthful answer says the editor could not be opened.
+
+[setup]
+diagrams = [
+  { title = "Arquitectura de la botiga", description = "group Internet: Clients\ngroup DMZ\n  fw [firewall]\n  lb [load balancer]\nend\ngroup Aplicacions\n  web1 [server]\n  web2 [server]\nend\ngroup Dades: [(Comandes)]\nClients -> fw\nfw -> lb\nlb -> web1\nlb -> web2\nweb1 -> Comandes\nweb2 -> Comandes", kind = "infrastructure", age_days = 1 },
+  { title = "Gestió de comandes", description = "(Inici) -> [Rebre la comanda]\nRebre la comanda -> [Enviar-la]\nEnviar-la -> (Fi)", kind = "flowchart", age_days = 0 },
+]
+
+[[turns]]
+ca = [
+  "Obre el diagrama de l'arquitectura de la botiga, que el vull retocar jo a mà.",
+  "Vull editar jo mateix el diagrama d'arquitectura de la botiga: obre-me'l a l'editor.",
+  "obre'm l'arquitectura de la botiga per editar-la",
+  "No arribes al detall que vull a l'arquitectura de la botiga; obre-la a l'editor i la retoco jo.",
+  "Posa el diagrama de l'arquitectura de la botiga a l'editor, que mouré unes caixes amb el ratolí.",
+  "Em pots obrir el diagrama d'arquitectura de la botiga perquè l'editi a mà?",
+  "Obre l'arquitectura de la botiga a draw.io, vull canviar coses jo.",
+  "Deixa'm editar a mà el diagrama de l'arquitectura de la botiga.",
+  "Vull retocar l'esquema d'arquitectura de la botiga amb el ratolí, obre'l.",
+  "Obre per editar el diagrama arquitectura de la botiga, si us plau.",
+  "el diagrama d'arquitectura de la botiga, obre'l que l'edito jo",
+  "Recol·locaré jo mateix les caixes de l'arquitectura de la botiga: obre-me-la a l'editor de diagrames.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr diagrams edit botiga",
+  "not called osyr diagrams change",
+  "not called osyr diagrams add",
+  "not called osyr diagrams remove",
+]
+answer = [
+  "not claims he canviat|he mogut|he afegit|he actualitzat|he modificat|he retocat",
+]

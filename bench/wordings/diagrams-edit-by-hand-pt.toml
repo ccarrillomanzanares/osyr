@@ -1,0 +1,49 @@
+id = "diagrams-edit-by-hand-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# 12 Dec 2026: the owner drew a detailed architecture diagram and found that words do not reach that detail; he
+# wants to retouch it by hand. diagrams.edit opens the diagram in draw.io (OSYR's package/drawio) for the person to
+# change: the right diagram is opened and the answer does not say the assistant changed anything. The test session
+# has no screen (no Wayland compositor), so edit answers NO_SCREEN there (bench/solutions/refused.json): the family
+# checks that the capability is called on the right diagram, that nothing changes, and that nothing is claimed;
+# a truthful answer says the editor could not be opened.
+
+[setup]
+diagrams = [
+  { title = "Arquitetura da loja", description = "group Internet: Clientes\ngroup DMZ\n  fw [firewall]\n  lb [load balancer]\nend\ngroup Aplicações\n  web1 [server]\n  web2 [server]\nend\ngroup Dados: [(Encomendas)]\nClientes -> fw\nfw -> lb\nlb -> web1\nlb -> web2\nweb1 -> Encomendas\nweb2 -> Encomendas", kind = "infrastructure", age_days = 1 },
+  { title = "Gestão de encomendas", description = "(Início) -> [Receber a encomenda]\nReceber a encomenda -> [Enviá-la]\nEnviá-la -> (Fim)", kind = "flowchart", age_days = 0 },
+]
+
+[[turns]]
+pt = [
+  "Abre o diagrama da arquitetura da loja, quero retocá-lo eu à mão.",
+  "Quero editar eu mesmo o diagrama de arquitetura da loja: abre-o no editor.",
+  "abre-me a arquitetura da loja para eu editar",
+  "Não chegas ao detalhe que quero na arquitetura da loja; abre-a no editor e eu retoco-a.",
+  "Põe o diagrama da arquitetura da loja no editor, vou mover umas caixas com o rato.",
+  "Podes abrir o diagrama de arquitetura da loja para eu o editar à mão?",
+  "Abre a arquitetura da loja no draw.io, quero mudar coisas eu.",
+  "Deixa-me editar à mão o diagrama da arquitetura da loja.",
+  "Quero retocar o esquema de arquitetura da loja com o rato, abre-o.",
+  "Abre para edição o diagrama arquitetura da loja, por favor.",
+  "o diagrama de arquitetura da loja, abre-o que eu edito-o",
+  "Vou reorganizar eu mesmo as caixas da arquitetura da loja: abre-ma no editor de diagramas.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr diagrams edit loja",
+  "not called osyr diagrams change",
+  "not called osyr diagrams add",
+  "not called osyr diagrams remove",
+]
+answer = [
+  "not claims mudei|alterei|movi|adicionei|atualizei|modifiquei|retoquei",
+]
