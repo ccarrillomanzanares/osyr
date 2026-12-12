@@ -416,6 +416,33 @@ def contacts_cases():
     check("sip-asks-without-cost", res.code == "CONFIRM_REQUIRED" and res.data["risk"] == "send"
           and "Juan Pérez" in res.hint and "cost" not in res.hint, res.hint)
 
+    # With the Contacts application installed (12 Dec 2026, pilot 5): its answer carries the SIP addresses and says
+    # `osyr_call: true` without the card, which is read from the vCard file; a person only in a per-person .vcf is
+    # still found when the application knows nobody by those words.
+    app_folder = os.path.join(HOME, "app-contacts")
+    os.makedirs(app_folder, exist_ok=True)
+    card = "osyr-call-card:v1." + "B" * 40
+    with open(os.path.join(app_folder, "contacts.vcf"), "w") as f:
+        f.write("BEGIN:VCARD\nVERSION:4.0\nFN:Luke Hart\nTEL:+34 600 999 000\nX-OSYR-CALL:" + card + "\nEND:VCARD\n")
+    real_app, old_env = ct._people_from_app, os.environ.get("CONTACTS_DIR")
+    os.environ["CONTACTS_DIR"] = app_folder
+    try:
+        ct._people_from_app = lambda words: [{"name": "Luke Hart", "sip": ["sip:luke@sip.example.org"], "phones": [],
+                                              "emails": [], "card": ""}] if "luke" in words else []
+        got = ct.lookup("Luke")
+        check("app-sip-kept-card-from-file", len(got) == 1 and got[0]["sip"] == ["sip:luke@sip.example.org"]
+              and got[0]["card"] == card and [p["number"] for p in got[0]["phones"]] == ["+34600999000"], got)
+        with open(os.path.join(app_folder, "john-baker.vcf"), "w") as f:
+            f.write("BEGIN:VCARD\nVERSION:3.0\nFN:John Baker\nIMPP:sip:john@sip.example.org\nEND:VCARD\n")
+        got = ct.lookup("John")
+        check("app-knows-nobody-vcards-answer", [p["sip"] for p in got] == [["sip:john@sip.example.org"]], got)
+    finally:
+        ct._people_from_app = real_app
+        if old_env is None:
+            os.environ.pop("CONTACTS_DIR", None)
+        else:
+            os.environ["CONTACTS_DIR"] = old_env
+
 
 def cli_cases():
     args = types.SimpleNamespace(name="work", server="sip.example.com", user="marcos", port=None, plain=False,
@@ -430,7 +457,13 @@ def cli_cases():
     res = ccli.status(types.SimpleNamespace(), send=lambda r: None)
     check("status-without-service", res.ok and res.data["service"] == "off")
     res = ccli._simple("hangup", send=lambda r: None)
-    check("hangup-without-service", res.code == "CALL_NO_SERVICE")
+    check("hangup-without-service", res.code == "CALL_NO_CALL" and "no call to end" in res.text
+          and "systemctl" not in (res.hint or "") and res.data == {"service": "off"}, (res.code, res.text, res.hint))
+    res = ccli._simple("answer", send=lambda r: None)
+    check("answer-without-service", res.code == "CALL_NOTHING_RINGING" and "No call is ringing" in res.text
+          and "systemctl" not in (res.hint or ""), (res.code, res.text, res.hint))
+    check("dial-without-service-tells-the-person", "Tell the user" in ccli.NO_SERVICE_HINT
+          and "do not run" in ccli.NO_SERVICE_HINT)
     for stun, ok in (("stun.example.com", True), ("stun.example.com:3478", True), ("stun.example.com:34x8", False),
                      ("stun.example.com;transport=udp", False), ("stun.example.com:3478;x", False),
                      ("a=b.example.com", False), ("stun.example.com:", False), ("stun .example.com", False)):

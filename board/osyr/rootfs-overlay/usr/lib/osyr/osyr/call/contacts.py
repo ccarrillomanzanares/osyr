@@ -75,6 +75,7 @@ def _emails(item):
 
 
 def _card_of(item):
+    # (the Contacts application only says `osyr_call: true`; the card itself is read from the vCard file)
     for key in ("osyr_call", "x-osyr-call", "call_card"):
         v = str(item.get(key) or "").strip()
         if CARD.fullmatch(v):
@@ -120,7 +121,7 @@ def _unfold_vcard(text):
 
 
 def _people_from_vcards(folder=None):
-    folder = folder or os.path.join(os.path.expanduser("~"), "Contacts")
+    folder = folder or os.environ.get("CONTACTS_DIR") or os.path.join(os.path.expanduser("~"), "Contacts")
     out = []
     for path in sorted(glob.glob(os.path.join(folder, "*.vcf"))):
         try:
@@ -159,6 +160,21 @@ def lookup(words, folder=None):
     people = _people_from_app(" ".join(want)) if folder is None else None
     if people is None:
         people = _people_from_vcards(folder)
+    elif folder is None:
+        # 12 Dec 2026: the application passes on SIP addresses but keeps the call card out of its answers (a card
+        # must not travel in a chat result or a log), and a person who is only in a per-person .vcf of ~/Contacts
+        # is not in the application at all. The vCards fill what the application's answer lacks: same name,
+        # missing fields; and when the application knows nobody by these words, the vCards are the answer.
+        cards = {fold(c["name"]): c for c in _people_from_vcards()}
+        for p in people:
+            c = cards.get(fold(p["name"]))
+            if c:
+                have = [x["number"] if isinstance(x, dict) else x for k in ("sip", "phones", "emails") for x in p[k]]
+                for k in ("sip", "phones", "emails"):
+                    p[k] = p[k] + [x for x in c[k] if (x["number"] if isinstance(x, dict) else x) not in have]
+                p["card"] = p["card"] or c["card"]
+        if not people:
+            people = list(cards.values())
     saved = saved_cards()
     for p in people:
         p.setdefault("emails", [])

@@ -1,0 +1,1 @@
+[[{"call": "mail_find", "args": {"words": "banco"}}, {"say": "Sí: el Banco te escribió 'Su extracto mensual' hace tres días."}]]

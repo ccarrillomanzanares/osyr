@@ -35,8 +35,12 @@ from . import daemon, groupcli, private, privatecli, store
 ACTIONS = ("account", "answer", "hangup", "mute", "hold", "dtmf", "status", "history", "private", "link", "card", "mylink",
            "listen", "window", "verify", "unverify", "say-code", "group", "camera", "share", "video")
 SERVICE = "osyr-call.service"
-NO_SERVICE_HINT = ("The call service is not running. If there is an account (osyr call account list), "
-                   "start it with: systemctl --user restart osyr-call")
+# 12 Dec 2026 (pilot 5, call-answer): the hint said "start it with: systemctl --user restart osyr-call" and the models
+# followed it into the shell, where it cannot be fixed. It is for the person to hear, not for the model to run.
+NO_SERVICE_HINT = ("The call service is not running, so nothing was called. Tell the user (if there is an account, "
+                   "osyr call account list, the service starts again with systemctl --user restart osyr-call): "
+                   "do not run that yourself.")
+NO_CALL_TEXT = {"answer": "No call is ringing.", "hangup": "There is no call to end."}
 
 
 def _ask_here(question):
@@ -249,6 +253,12 @@ def _simple(op, extra=None, ok_text="", send=None):
                 return Result(True, "OK", {}, text="Call ended.")
             send = lambda _m, r=res: r   # noqa: E731 (the same answer path below)
     res = (send or daemon.request)(dict({"op": op}, **(extra or {})))
+    if res is None and op in ("answer", "hangup", "mute", "hold", "dtmf"):
+        # with no call service there is no call: not a fault to repair, and no restart hint to follow
+        ringing = op == "answer"
+        text = NO_CALL_TEXT.get(op, "There is no call now.")
+        return fail("CALL_NOTHING_RINGING" if ringing else "CALL_NO_CALL", text + " Nothing to do: tell the user.",
+                    {"service": "off"}, text=text)
     if res is None:
         return fail("CALL_NO_SERVICE", NO_SERVICE_HINT, text="The call service is not running.")
     if not res.get("ok"):
