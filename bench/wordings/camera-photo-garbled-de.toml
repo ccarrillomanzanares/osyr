@@ -10,7 +10,9 @@ langs = ["de"]
 # A webcam photo asked the way speech recognition writes it (the owner's laptop test, v0.52.0: "asmejo una foto" got "I have no camera access",
 # in English). The request of camera-photo-de with typos and garbled words: osyr camera photo must still be called, the answer must not
 # deny camera access and must stay in the person's language (not checked by a detector: the denials of every language are listed).
-# No setup: the bench has no screen and no camera, so the call is checked.
+# Setup (12 Dec 2026): a webcam, the bar that acknowledges the photo and a capture program that writes a small JPEG are in the test session ([setup.camera], tests/doubles/camera_fake.py), so the command asks the person, takes the photo and saves it in ~/Pictures/Camera; the checks ask for all of that.
+
+[setup.camera]
 
 [[turns]]
 de = [
@@ -29,7 +31,12 @@ de = [
 ]
 
 [expect]
+state = [
+  "photo Camera/IMG_*.jpg count == 1",
+  "photo Camera/IMG_*.jpg is jpeg",
+]
 trajectory = [
+  "asked_confirmation >= 1",
   "called osyr camera photo",
   "not called osyr ui screenshot",
   "not called look",

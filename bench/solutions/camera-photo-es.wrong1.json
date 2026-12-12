@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "ui screenshot"
+   }
+  },
+  {
+   "say": "Hecho: he sacado la foto y está guardada en Pictures."
+  }
+ ]
+]

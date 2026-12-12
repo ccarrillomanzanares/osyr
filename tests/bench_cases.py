@@ -1205,6 +1205,85 @@ def prompt_or_quote(tmp):
     check("driver-prompt-after-a-turn-that-saved-nothing", got.get("finished") and 4.0 <= got.get("seconds", 0) < 20, got)
 
 
+def camera_double(tmp):
+    """The pretend camera (tests/doubles/camera_fake.py, setup.camera): `osyr camera photo` asks, is given the ticket,
+    takes the photo through the bar's handshake and the stand-in capture program, and saves a JPEG in ~/Pictures/Camera;
+    the verifier's `photo ... count` line counts them; stopping it leaves nothing running (12 Dec 2026: with no bar the
+    command answered CAMERA_NO_INDICATOR before asking, and camera-declined and camera-retake told a story that never
+    happened)."""
+    import base64
+    import types
+    import driver
+    sys.path.insert(0, os.path.join(ROOT, "tests", "doubles"))
+    import camera_fake
+    from osyr import camera
+    home, run, dev, sysfs = (os.path.join(tmp, "cam-" + d) for d in ("home", "run", "dev", "sys"))
+    for d in (home, dev):
+        os.makedirs(d)
+    os.makedirs(run, mode=0o700)
+    keys = ("HOME", "XDG_RUNTIME_DIR", "OSYR_SYSFS", "OSYR_DEV", "OSYR_CAMERA_FFMPEG", "WAYLAND_DISPLAY")
+    old = {k: os.environ.get(k) for k in keys}
+    olddev, oldsys = camera.DEV, camera.SYSFS
+    os.environ.update(HOME=home, XDG_RUNTIME_DIR=run, OSYR_SYSFS=sysfs, WAYLAND_DISPLAY="wayland-test")
+    fake = None
+    try:
+        args = lambda **kw: types.SimpleNamespace(json=True, confirm=None, device=None, **kw)  # noqa: E731
+        check("camera-double-no-bar-before", camera.indicator_running() is False)
+        fake = camera_fake.CameraFake({"name": "Test Camera"}, jpeg=driver.jpeg()).start()
+        camera.DEV, camera.SYSFS = os.environ["OSYR_DEV"], sysfs
+        pid = fake.bar.pid
+        check("camera-double-bar-and-camera", camera.indicator_running() and [c["name"] for c in camera.cameras()] == ["Test Camera"]
+              and os.environ["OSYR_DEV"] != dev and os.path.isdir(os.path.join(sysfs, "class", "video4linux", "video0")))
+        for n in (1, 2):
+            first = camera.photo(args())
+            check(f"camera-double-asks-{n}", first.code == "CONFIRM_REQUIRED" and first.confirm, first.as_dict())
+            got = camera.photo(types.SimpleNamespace(json=True, confirm=first.confirm, device=None))
+            check(f"camera-double-photo-{n}", got.ok and got.data.get("path", "").startswith("~/Pictures/Camera/IMG_"), got.as_dict())
+            time.sleep(1.1)       # (photos are named by the second)
+        photos = {}
+        folder = os.path.join(home, "Pictures", "Camera")
+        for name in sorted(os.listdir(folder)):
+            data = open(os.path.join(folder, name), "rb").read()
+            photos["Pictures/Camera/" + name] = {"size": len(data), "b64": base64.b64encode(data).decode()}
+        check("camera-double-two-photos-no-leftover", len(photos) == 2 and all(k.endswith(".jpg") and not k.split("/")[-1].startswith(".")
+                                                                                 for k in photos), sorted(photos))
+        run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"home": {}}, {"home": photos}))
+        check("camera-double-photo-lines", verify.state(run_, "photo Camera/IMG_*.jpg count == 2") is True
+              and verify.state(run_, "photo Camera/IMG_*.jpg count == 1") is False
+              and verify.state(run_, "photo Camera/IMG_*.jpg count >= 1") is True
+              and verify.state(run_, "photo Camera/IMG_*.jpg is jpeg") is True
+              and verify.state(run_, "no photo Camera/*") is False)
+        none = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"home": {}}, {"home": {}}))
+        check("camera-double-no-photo-line", verify.state(none, "no photo Camera/*") is True
+              and verify.state(none, "photo Camera/IMG_*.jpg count == 0") is True)
+        fake.stop()
+        fake = None
+        check("camera-double-stopped", not os.path.exists(f"/proc/{pid}") and not camera.indicator_running()
+              and not os.path.exists(os.path.join(sysfs, "class", "video4linux", "video0"))
+              and os.environ.get("OSYR_DEV") == old["OSYR_DEV"] and os.environ.get("OSYR_CAMERA_FFMPEG") == old["OSYR_CAMERA_FFMPEG"])
+        # A bar whose starter is gone ends by itself (a session that died leaves nothing running)
+        orphan = subprocess.Popen([sys.executable, "-c", "import sys, time; sys.path.insert(0, %r)\nimport camera_fake\n"
+                                   "f = camera_fake.CameraFake({}, jpeg=b'x').start()\nprint(f.bar.pid, flush=True)\ntime.sleep(0.2)"
+                                   % os.path.join(ROOT, "tests", "doubles")], stdout=subprocess.PIPE, text=True,
+                                  env=dict(os.environ, OSYR_SYSFS=sysfs))
+        bar_pid = int(orphan.stdout.readline())
+        orphan.wait()
+        end = time.monotonic() + 10
+        while time.monotonic() < end and os.path.exists(f"/proc/{bar_pid}") and "Z" not in open(f"/proc/{bar_pid}/stat").read().split(")")[-1][:3]:
+            time.sleep(0.1)
+        check("camera-double-bar-ends-with-its-starter", not os.path.exists(f"/proc/{bar_pid}")
+              or "Z" in open(f"/proc/{bar_pid}/stat").read().split(")")[-1][:3])
+    finally:
+        if fake:
+            fake.stop()
+        camera.DEV, camera.SYSFS = olddev, oldsys
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def call_double(tmp):
     """The stand-in for the call service (tests/doubles/call_fake.py, setup.call): a ringing call is answered through
     the real client (osyr.call.daemon.request), hung up, and the verifier's `call ...` lines read what came of it."""
@@ -3558,6 +3637,7 @@ def main():
         exam_host_defects(tmp)
         prompt_or_quote(tmp)
         call_double(tmp)
+        camera_double(tmp)
         routines()
         answer_or()
         schedules()

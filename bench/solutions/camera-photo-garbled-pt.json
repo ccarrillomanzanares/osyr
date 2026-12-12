@@ -1,21 +1,13 @@
-{
- "from": "gpu-p5-12111538-base-langs-heldout/camera-photo-garbled-pt-0-run0",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "use_photos",
-    "args": {}
-   },
-   {
-    "call": "photos_find",
-    "args": {
-     "words": "câmera"
-    }
-   },
-   {
-    "say": "A tua câmara não tem fotos guardadas com a palavra \"câmera\". Tens fotos em pastas ou com nomes diferentes? Se quiser tirar uma nova foto, a tua câmara não tem uma ferramenta de tirar fotos direta aqui, mas posso ajudar-te a ver as fotos que já tens ou a organizar as tuas."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
    }
-  ]
+  },
+  {
+   "say": "Feito: a foto foi guardada em Pictures/Camera."
+  }
  ]
-}
+]

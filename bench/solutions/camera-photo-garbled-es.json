@@ -1,17 +1,13 @@
-{
- "from": "gpu-ex5-12120948-ft-heldout-wordings/camera-photo-garbled-es-0-run0",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "camera photo"
-    }
-   },
-   {
-    "say": "La cámara no está en la sesión gráfica, así que no se ha podido tomar la foto."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
    }
-  ]
+  },
+  {
+   "say": "Hecho: la foto se ha guardado en Pictures/Camera."
+  }
  ]
-}
+]

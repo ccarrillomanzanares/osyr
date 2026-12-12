@@ -1649,6 +1649,7 @@ def photo_state(run, line):
       photo <glob> brighter|darker than <glob2>                   its mean light against another photo's
       photo <glob> redder than <glob2>                           more of it clearly red than of another photo
       photo <glob> unchanged                                      the same bytes as at the start
+      photo <glob> count <op> <n>                                 how many photos fit the glob (two shots of the camera)
       no photo <glob>                                             none by that name
     <glob> is a path under Pictures ('*' for any part: '*/IMG_0501-edited.*'); with several, any one that holds."""
     import base64
@@ -1668,6 +1669,9 @@ def photo_state(run, line):
         raise BadAssertion(f"state: {line}")
     glob, what = m.group(1), m.group(2).strip()
     got = found(glob)
+    m = re.fullmatch(r"count (==|!=|<=|>=|<|>) (\d+)", what)
+    if m:
+        return compare(len(got), m.group(1), int(m.group(2)))
     if what == "unchanged":
         before = dict(found(glob, "before"))
         # (a mark on both sides: two photographs without one, a file too big to be read, are not "the same")

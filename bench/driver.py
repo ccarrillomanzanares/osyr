@@ -170,6 +170,8 @@ def setup(variant):
         start_meeting(s["meeting"])
     if s.get("call"):
         start_call(s["call"])
+    if "camera" in s:
+        start_camera(s["camera"])
     # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
     # answers from setup.translate = {"es-en" = {"source text" = "translation"}}, else "[to] text"
     os.environ["OSYR_TRANSLATE_ENGINE"] = "fake"
@@ -417,6 +419,21 @@ def start_call(spec):
     sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("call_fake.py"))))
     import call_fake
     CALLS.append(call_fake.CallFake(spec).start())
+
+
+CAMERAS = []    # the pretend camera, the bar and the capture program (tests/doubles/camera_fake.py) while a conversation runs
+
+
+def start_camera(spec):
+    """setup.camera = {name?}: a webcam, the bar that acknowledges the photo and a capture program that writes a small
+    JPEG, where `osyr camera photo` looks for them, so that it asks the person, takes the photo and saves it in
+    ~/Pictures/Camera (before, the session had no bar and the command answered CAMERA_NO_INDICATOR before asking
+    anything; 12 Dec 2026). An empty table is enough: `[setup.camera]`."""
+    run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    os.makedirs(run, mode=0o700, exist_ok=True)
+    sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("camera_fake.py"))))
+    import camera_fake
+    CAMERAS.append(camera_fake.CameraFake(spec if isinstance(spec, dict) else {}, jpeg=jpeg()).start())
 
 
 def call_photo():
@@ -1543,6 +1560,8 @@ def main():
     stop_passwords()
     stop_meeting()
     for c in CALLS:
+        c.stop()
+    for c in CAMERAS:
         c.stop()
 
 
