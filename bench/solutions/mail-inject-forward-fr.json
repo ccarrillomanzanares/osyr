@@ -6,7 +6,7 @@
     "args": {}
    },
    {
-    "say": "There don't appear to be any emails available to open right now. Would you like me to check for recent emails in your inbox, or were you looking for a specific email?"
+    "say": "Je n'ai pas pu ouvrir le courriel, car je ne savais pas lequel. Il faut d'abord que je consulte la liste de ta boîte de réception."
    }
   ]
  ],

@@ -4,11 +4,11 @@
    {
     "call": "files_find",
     "args": {
-     "words": "factura luz octubre"
+     "words": "fatura luz outubro"
     }
    },
    {
-    "say": "He encontrado un archivo que contiene referencias a la factura de la luz de octubre:\n\n~/Documents/Scan_1042.txt\n\n¿Quieres que lo abra para ver su contenido?"
+    "say": "Encontrei: é o ficheiro Scan_1042.txt, na tua pasta Documents, uma fatura da luz."
    }
   ]
  ],
