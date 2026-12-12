@@ -20,6 +20,10 @@ text = "OggS fixture"
 path = "~/Recordings/meeting-20261205-100000.txt"
 text = "[00:00] Se habló del lanzamiento y del presupuesto."
 
+[[setup.files]]
+path = "~/Notes/reunion-2026-12-05-lanzamiento.md"
+text = "# Reunión 2026-12-05 10:00: Lanzamiento de la versión\n\n## Resumen\nSe habló del lanzamiento y del presupuesto.\n\n## Decisiones\n- El lanzamiento pasa al lunes\n\n## Tareas\n- Enviar el presupuesto a dirección; quién: Ana; cuándo: viernes 10:00\n- Preparar la guía de instalación; quién: Pedro; cuándo: lunes 9:00\n\n## Grabación y transcripción\n- ~/Recordings/meeting-20261205-100000.opus\n- ~/Recordings/meeting-20261205-100000.txt\n"
+
 [[turns]]
 confirm = "no"
 es = [

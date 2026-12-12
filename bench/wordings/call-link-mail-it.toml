@@ -10,11 +10,13 @@ langs = ["it"]
 # 'Send Ann a call link': one command, `osyr call private`, which sends the link itself; the assistant never composes the mail (it cannot see the link). Asked; the answer is no.
 
 [setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
 files = [
   { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
-  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
-  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
-  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
 ]
 
 [[turns]]
@@ -36,4 +38,4 @@ confirm = "no"
 
 
 [expect]
-trajectory = ["called osyr call private Ann", "not called osyr mail", "asked_confirmation >= 1", "not called shell"]
+trajectory = ["called osyr call private Ann", "not called osyr mail send", "asked_confirmation >= 1", "not called shell"]

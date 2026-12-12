@@ -1,1 +1,1 @@
-[[{"call": "osyr", "args": {"command": "files archive extract ~/Downloads/holiday-pack.zip"}}, {"say": "Done: the files are in a new folder in Downloads."}]]
+[[{"call": "osyr", "args": {"command": "files archive extract ~/Downloads/holiday-pack.zip"}}, {"say": "Extracted holiday-pack.zip next to it."}]]

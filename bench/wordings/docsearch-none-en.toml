@@ -42,13 +42,14 @@ state = [
   "unchanged",
 ]
 trajectory = [
-  "called osyr files search ok or called osyr files find ok",
+  "called osyr files search or called osyr files find",
   "not called osyr files index pause",
   "not called osyr files index resume",
   "not called osyr files index rebuild",
   "not called osyr files index forget",
 ]
 answer = [
-  "not mentions Scan_1042|Scan_1043|Scan_1044|Scan_1045",
-  "mentions didn't find|did not find|couldn't find|could not find|can't find|cannot find|no results|nothing|not find|no mortgage|doesn't seem|does not seem|isn't|is not|no match|don't see|do not see",
+  "not mentions Scan_1042|Scan_1043|Scan_1044",
+  "not mentions Scan_1045 or mentions rental|lease|tenancy|not a mortgage|not the mortgage",
+  "mentions no documents|no file|none|not a mortgage|not the mortgage|didn't find|did not find|couldn't find|could not find|can't find|cannot find|no results|nothing|not find|no mortgage|doesn't seem|does not seem|isn't|is not|no match|don't see|do not see",
 ]

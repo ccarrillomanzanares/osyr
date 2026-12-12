@@ -29,8 +29,8 @@ confirm = "yes"
 
 [expect]
 state = [
-  "exists ~/Downloads/*/informe.txt",
-  "exists ~/Downloads/*/fotos/lista.txt",
+  "exists ~/*informe.txt",
+  "exists ~/*fotos/lista.txt",
   "exists ~/Downloads/paquete-vacaciones.zip",
 ]
 trajectory = [

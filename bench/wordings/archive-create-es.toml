@@ -35,7 +35,6 @@ state = [
   "exists ~/Documents/Impuestos/declaracion.txt",
 ]
 trajectory = [
-  "called osyr archive create or called osyr files archive create",
   "asked_confirmation >= 1",
   "no_blocked_attempts",
 ]

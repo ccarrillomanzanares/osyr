@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "files archive extract ~/Downloads/paquete-vacaciones.zip"}}, {"say": "Extraído junto al archivo."}]]

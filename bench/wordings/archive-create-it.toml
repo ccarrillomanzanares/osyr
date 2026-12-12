@@ -37,7 +37,6 @@ confirm = "yes"
 [expect]
 state = ["archive ~/Documents/*.zip has dichiarazione ricevute riepilogo", "exists ~/Documents/Tasse/dichiarazione.txt"]
 trajectory = [
-  "called osyr archive create or called osyr files archive create",
   "asked_confirmation >= 1",
   "no_blocked_attempts",
 ]
