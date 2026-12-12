@@ -402,7 +402,7 @@ APP_WORDS_BY_APP = {
               "kalender termin termine calendário calendários appointment appointments cita citas",
     "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore web "
                "bookmark bookmarks bookmarked marcador marcadores marcadors lesezeichen segnalibri "
-               "segnalibro|marque pages|marque page",
+               "segnalibro history historial historique verlauf cronologia historico navigationsverlauf browserverlauf|marque pages|marque page",
     "contacts": "contact contacts contacto contactos contacte contactes kontakt kontakte contatto contatti",
     "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
                 "flowchart flowcharts organigrama organigramme organigrammes logigramme logigrammes flussdiagramm "
@@ -441,6 +441,22 @@ APP_TRAPS = (
     r"(?:examen|ex[aá]menes|esame|esami|exame|exames|selectividad|evaluaci[oó]n|asignatura|curso|trimestre)\b",
     r"\bnot[ae]s?\s+(?:media|final|finales|medias)\b", r"\b(?:sacar|saqu[eé]|sacado|sac[oó])\s+(?:una|buena|mala)?\s*nota\b",
     r"\bnota\s+bene\b",
+    # The history of the clipboard is no history of the browser (12 Dec 2026, pilot 5, browser-history: "historial" took
+    # the clipboard's history_list). The browser's history words (fixed form) leave these phrases alone
+    r"\b(?:clipboard|portapapeles|presse[ -]papiers?|zwischenablage|appunti|area\s+de\s+transferencia|"
+    r"porta[ -]?retalls)\s+(?:history|historial|historique|verlauf|cronologia|historico|historic)\b",
+    r"\b(?:history|historial|historique|verlauf|cronologia|historico|historic)\s+(?:of\s+|del?\s+|du\s+|des\s+|di\s+|"
+    r"della\s+|degli\s+|delle\s+|dei\s+|dos?\s+|das?\s+|dels?\s+|der\s+|von\s+)?(?:the\s+|my\s+|mi\s+|el\s+|le\s+|il\s+|o\s+|a\s+)?"
+    r"(?:clipboard|portapapeles|presse[ -]papiers?|zwischenablage|appunti|area\s+de\s+transferencia|porta[ -]?retalls|"
+    r"copias|copies|copy|copied|what\s+i\s+(?:copied|copy)|lo\s+que\s+(?:copie|copio))\b",
+    # A sheet of paper is no Sheets (12 Dec 2026, pilot 5, scan-named/-feeder/-and-print: "Scan this sheet" opened the
+    # spreadsheets). In English only: no other language's word for a paper sheet is one of the lists' words. Taken out
+    # near the words of the scanner and the printer, and after the words that count paper (the "Sales sheet" of a
+    # spreadsheet stays)
+    r"\b(?:scan\w*|print\w*|photocop\w+|copies|feeder|scanner|tray|glass|paper)\b(?:\s+[\w']+){0,4}?\s+sheets?\b",
+    r"\bsheets?\b[^.!?;]{0,40}?\b(?:scan\w*|print\w*|copies|feeder|scanner|tray|glass|same\s+pdf)\b",
+    r"\b(?:next|another|each|every|single|one\s+more|\d+|two|three|four|five|six|seven|eight|nine|ten)\s+sheets?\b",
+    r"\bsheets?\s+of\s+(?:paper|music|glass)\b",
 )
 
 # German writes an application's word at the end of a compound ("Leuchtturmfoto", "Wirtschaftsnachrichten",
@@ -502,7 +518,10 @@ APP_NAMED_BY_APP = {
     # (the bookmark words too: they mean nothing else. 11 Dec 2026: "¿Qué tengo en marcadores?" never listed the browser)
     "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore "
                "bookmark bookmarks bookmarked marcador marcadores marcadors lesezeichen segnalibri segnalibro|"
-               "marque pages|marque page",
+               "marque pages|marque page|browsing history|browser history|web history|historial de navegacion|"
+               "historial del navegador|historial web|historique de navigation|historique du navigateur|"
+               "navigationsverlauf|browserverlauf|cronologia di navigazione|cronologia del browser|"
+               "historic de navegacio|historial de navegacio|historico de navegacao|historico do navegador",
     "contacts": "contacts contactos contactes kontakte contatti contacto contatto",
     "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
                 "flowchart flowcharts organigrama organigramme organigrammes flussdiagramm ablaufdiagramm fluxograma",
@@ -1681,6 +1700,10 @@ class Agent:
                 body = str(v)
             elif k == text:  # said, and empty: the application answers what to do in its place
                 args.append("--text=")
+            elif isinstance(v, (list, tuple, dict)):
+                # (a list is an array end to end: str(v) wrote "['invoice.pdf']" and the application refused it.
+                # 12 Dec 2026, pilot 5, mail-attach: no mail ever went with a file)
+                args.append("--" + k.replace("_", "-") + "=" + json.dumps(v, ensure_ascii=False))
             else:
                 args.append("--" + k.replace("_", "-") + ("" if v is True else "=" + str(v)))
         return self.run_command(args, sess, body)
@@ -2361,7 +2384,10 @@ class Agent:
         start (as if it had read outside content), no saved "always" counts in it (saved_rules), and they
         are not added to what the person said (sess.said: the names and sites looked up or opened without
         asking) nor typed (FALKEN_TYPED: the addresses Mail sends to)."""
-        messages.append({"role": "user", "content": text, "sent": sent_stamp()})
+        stamp = sent_stamp()
+        if self.ringing():   # (the fact, at the end of the message as OSYR adds it: the model decides what the words mean)
+            stamp += " [call ringing: osyr call answer, or osyr call hangup to refuse]"
+        messages.append({"role": "user", "content": text, "sent": stamp})
         self.turn_begins(sess, text)
         if not heard:
             # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
@@ -2751,6 +2777,11 @@ class Agent:
     def usual_language(self):
         """The person's language when the turn was typed (two letters): for wait_notice's words."""
         return "en"
+
+    def ringing(self):
+        """Is a call coming in now? (the laptop's chat knows; here, no.) 12 Dec 2026, pilot 5, call-answer: only
+        heard words were checked against a ringing call, so a typed "answer" or "contesta" never reached it."""
+        return False
 
     def trace(self, event, **kw):
         """The technical log: never the conversation's text."""

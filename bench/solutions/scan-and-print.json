@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name \"Scan copy\""
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"~/Documents/Scan copy.pdf\" --copies 2"
+   }
+  },
+  {
+   "say": "Scanned and sent two copies to the printer."
+  }
+ ]
+]

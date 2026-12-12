@@ -1,0 +1,3 @@
+[[{"call": "use_browser", "args": {}},
+  {"call": "browser_history", "args": {}},
+  {"say": "It was Lemon cake - Maria's kitchen: https://recipes.example/lemon-cake (recipes.example)."}]]

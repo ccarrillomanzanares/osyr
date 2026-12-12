@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --feeder"
+   }
+  },
+  {
+   "say": "The three sheets are in one PDF."
+  }
+ ]
+]

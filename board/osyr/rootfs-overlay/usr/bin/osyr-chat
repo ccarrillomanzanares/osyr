@@ -133,7 +133,7 @@ SYSTEM = (
     "{limit} Only the user can do these, by typing them in this chat or pressing a key; you cannot run them: "
     "/install puts OSYR on the computer's disk while it runs from the USB (it erases the whole disk); "
     "/update applies OSYR updates (/update undo goes back); "
-    "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve, "
+    "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve or that stays after one or two fixes, "
     "and when asked to report a problem, only tell them to type /report: never run osyr-diag yourself; "
     "{talk}"
     "/mail account sets up the mail account in a window of its own: when the user asks to connect, set up or "
@@ -334,14 +334,14 @@ TOOLS = [
             "| audio mic check (tell the user to speak during its 5 s) "
             "| audio mic level [low|medium|high|<0-100>|auto]\n"
             "- audio voice status | audio voice speaker <n> | audio voice listen fast|accurate | "
-            "audio voice engine auto|natural|fast\n"
+            "audio voice engine auto|natural|fast | audio voice echo auto|on|off: echo cancelling in /talk\n"
             "- ui brightness [<percent>|up|down] | ui lock|screen-off|suspend [--battery|--plugged] [<minutes>|off]: lock, "
             "screen off, sleep when unused | ui lid suspend|lock|nothing --plugged | ui keyboard <layout> | ui clock 24|12 "
             "| ui theme dark|light|contrast|classic | ui accent <colour>\n"
             "- sys time | sys time zones <country or city> | sys time zone <Area/City>\n"
             "- ui display list|extend|mirror | "
             "ui display mode <name> <1920x1080> | ui display off|on <name> | ui screenshot\n"
-            "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] | "
+            "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] [--max <minutes>] | "
             "screen record stop|status\n"
             "- meeting start [--call] | meeting stop|status|list | meeting show|delete [id] | meeting agenda [numbers]: "
             "record a meeting or call (summary and action items come after)\n"
@@ -362,7 +362,7 @@ TOOLS = [
             "- schedule add \"<command>\" --at HH:MM [--days daily|weekly|mon,tue] [--name N]: runs a command or script by itself "
             "at set times, no crontab or editor | schedule list|logs|run-now|remove <name>\n"
             "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
-            "privately first (a link sent by mail, or a ring; no phone number or account) | call link: a link the user "
+            "privately first (--mail sends them a call link by mail, or a ring; no phone number or account) | call link: a link the user "
             "sends themself (you never see it) | call mylink: the user's own personal call link for people without OSYR, shown "
             "to the user only (you never see it) | call mylink new: a new one, the old stops working | call mylink off | "
             "call verify <name>: during a private call, after both saw the same 4 emoji "
@@ -381,6 +381,8 @@ TOOLS = [
             "backup forget <disk> <snapshot>: only when the user asks to delete an old backup (asks). The recovery "
             "phrase is the user's own (osyr backup key show, in a terminal): you never see it\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
+            "- passwords list [words] | passwords generate <site>: a new one, straight into the vault | passwords lock|status. "
+            "show, copy, add, unlock are the user's: tell them the command (osyr passwords show <site>); never write or print a password\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
             "content or meaning | files index [pause|resume|rebuild|forget] | files list [folder] | "
             "files read <path or name> [--from <n>]"
@@ -394,8 +396,8 @@ TOOLS = [
             "- a11y read [--selection]: read aloud the window the user looks at (you never get its text) | a11y stop "
             "| a11y zoom in|out|reset | a11y contrast on|off | a11y font bigger|smaller|reset\n"
             "- memory list | memory forget <n|all> | memory chats [words] | memory chat <n>\n"
-            "- print list|queue | print file <path, file or note title> | print cancel <job|all> | "
-            "scan page | scan add <pdf> | scan read <file>\n"
+            "- print list|queue | print file <path, file or note title> [--pages 2-4] [--copies N] | print cancel <job|all> | "
+            "scan page [--name <file name>] [--feeder: all the sheets in the feeder] | scan add <pdf> | scan read <file>\n"
             "- translate text|page|file <path> --to <en|es|ca|fr|de|it|pt>: offline (text: the words in 'text')\n"
             "- pdf form fields [file] | pdf form fill <file>: fill a PDF form (values as JSON in 'text')"),
         "parameters": {"type": "object", "properties": {
@@ -406,8 +408,8 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "clipboard",
         "description": ("get: the text the user copied; set: copy text for the user to paste. Earlier "
-                        "copies: history_list (numbers and ages; contains= filters), history_show n (its text, "
-                        "only when asked what it said), history_paste n (back on the clipboard). Never to "
+                        "copies (not the browser's history): history_list (numbers, ages, a preview; contains= filters), history_show n (its text: "
+                        "to find which one; say it only when asked), history_paste n (back on the clipboard). Never to "
                         "remember facts."),
         "parameters": {"type": "object", "properties": {
             "action": {"type": "string", "enum": ["get", "set", "history_list", "history_show", "history_paste"]},
@@ -444,7 +446,9 @@ FILE_TOOL_DEFS = [] if not APPS else [
         "name": "files_find", "description": (
             "Find the user's files (documents, PDFs, pictures) by words of their name, or inside text files "
             "(content); with no name matching, by what documents say. For a file the user names or describes "
-            "('the file ...', 'the PDF of ...'): a file is not a note, use this, not the applications' tools."),
+            "('the file ...', 'the PDF of ...'): a file is not a note, use this, not the applications' tools. To delete or change "
+            "a file an application keeps (document, note, photo...) use that application's tool: documents_delete keeps it "
+            "in the trash, undoable."),
         "parameters": {"type": "object", "required": ["words"], "properties": {
             "words": {"type": "string", "description": "e.g. 'tax 2025'"},
             "in": {"type": "string", "description": "a folder, e.g. '~/Documents' (default ~)"},
@@ -1190,6 +1194,15 @@ class Chat(agent.Agent):
 
     def usual_language(self):
         return typed_language()
+
+    def ringing(self):
+        """Is a call coming in now? (the typed chat is told too, as the heard words are checked: talk_heard)"""
+        try:
+            from osyr.call import store as calls
+            return calls.in_call() == "ringing"
+        except Exception as e:  # noqa: BLE001 (never in the way of a question; the failure is in the log)
+            dbg("call", ringing_unknown=type(e).__name__)
+            return False
 
     def trace(self, event, **kw):
         dbg(event, **kw)
@@ -2162,8 +2175,8 @@ def run_clipboard_history(args, sess):
                 for i, e in enumerate(items, 1) if not word or word in e["text"].lower()]
         print(f"{DIM}[clipboard: history, {len(rows)} of {len(items)} entries]{RESET}")
         return {"ok": True, "data": {"entries": rows, "total": len(items), "paused": clipboard_history.is_paused()},
-                "hint": "These are numbers only. Show the text of an entry (history_show) only if the user asks "
-                        "what it said; to paste one, history_paste."}
+                "hint": "Find which entry the user means (its preview; history_show if that is not enough) before "
+                        "history_paste. Do not read entries out unless asked."}
     try:
         n = int(args.get("n") or 1)
     except (TypeError, ValueError):
