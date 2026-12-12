@@ -300,6 +300,25 @@ def preview_of(text, n=PREVIEW_SHORT):
     return one_line(text, n)
 
 
+# For the chat's clipboard tool (osyr-chat, run_clipboard_history; 12 Dec 2026, pilot 5, clipboard-paste): a `get` on
+# an empty live clipboard said nothing, so the small models told the person the clipboard was empty; and a
+# `contains` with a word that is not in the text ("direccion" for "Piso 4B, calle Mayor 12") matched nothing, which
+# was taken for "nothing was copied".
+EMPTY_GET_HINT = "The clipboard is empty now, but earlier copies may be there: clipboard history_list."
+CONTAINS_NOTE = ("contains matches the words inside the copied text, not what kind of text it is (an address, a "
+                 "phone): to find which one, read the previews, or history_show an entry.")
+
+
+def fold(text):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+
+
+def matches(text, word):
+    """Does the entry's text have this word (case and accents do not matter)? No word: every entry."""
+    return not word or fold(word.strip()) in fold(text)
+
+
 def entry_of(n, items):
     if not isinstance(n, int) or not 1 <= n <= len(items):
         return None
@@ -309,13 +328,17 @@ def entry_of(n, items):
 def list_cmd(args=None):
     items = entries()
     now = time.time()
+    word = getattr(args, "contains", None) or ""
     rows = [{"n": i, "ago": ago(now - e["t"]), "characters": len(e["text"]), "preview": one_line(e["text"])}
-            for i, e in enumerate(items, 1)]
+            for i, e in enumerate(items, 1) if matches(e["text"], word)]
     text = "\n".join(f"{r['n']:>2}  {r['ago']:>6}  {r['characters']:>6} chars  {r['preview']}" for r in rows)
     state = "paused" if is_paused() else "on"
+    hint = None
     if not rows:
-        text = "The clipboard history is empty." + (" (paused)" if is_paused() else "")
-    return Result(data={"entries": rows, "state": state, "kept_on_disk": keep_on_disk()}, text=text)
+        text = ("No copy has the word \"%s\"." % word[:40] if word and items else
+                "The clipboard history is empty.") + (" (paused)" if is_paused() else "")
+        hint = CONTAINS_NOTE if word and items else None
+    return Result(data={"entries": rows, "state": state, "kept_on_disk": keep_on_disk()}, hint=hint, text=text)
 
 
 def menu_cmd(args=None):
@@ -471,7 +494,9 @@ def register(sub):
     s.add_parser("watch", help=argparse.SUPPRESS).set_defaults(func=watch_cmd)
     h = s.add_parser("history", help="list, paste, delete, clear or pause the history")
     a = h.add_subparsers(dest="what", required=True)
-    a.add_parser("list", help="the entries, newest first (1 is the last copy)").set_defaults(func=list_cmd)
+    x = a.add_parser("list", help="the entries, newest first (1 is the last copy)")
+    x.add_argument("--contains", help="only copies whose text has this word (the words in the text, not its kind)")
+    x.set_defaults(func=list_cmd)
     a.add_parser("menu", help=argparse.SUPPRESS).set_defaults(func=menu_cmd)
     x = a.add_parser("paste", help="put entry N back on the clipboard")
     x.add_argument("n", nargs="?")

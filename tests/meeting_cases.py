@@ -383,6 +383,17 @@ def main():
     check("agenda-day-given", ag2.get("code") == "CONFIRM_REQUIRED" and "viernes" in ag2.get("hint", ""), ag2)
     out = osyr("meeting", "agenda", "7")
     check("agenda-bad-number", out.get("code") == "USAGE", out)
+    # the models give the meeting's id where the numbers go (12 Dec 2026, pilot 5: meeting-agenda-no)
+    mid = sh["data"]["id"]
+    byid = osyr("meeting", "agenda", mid, "2", "--day", "viernes")
+    check("agenda-takes-the-id", byid.get("code") == "CONFIRM_REQUIRED" and "viernes" in byid.get("hint", ""), byid)
+    byid = osyr("meeting", "agenda", "last", "2", "--day", "viernes")
+    check("agenda-takes-last", byid.get("code") == "CONFIRM_REQUIRED", byid)
+    check("agenda-id-alone-no-usage", osyr("meeting", "agenda", mid).get("code") != "USAGE")
+    out = osyr("meeting", "agenda", "zzz")
+    check("agenda-unknown-word-leads-to-show", out.get("code") == "USAGE" and "osyr meeting show" in out.get("hint", ""), out)
+    out = osyr("meeting", "agenda", "7")
+    check("agenda-bad-number-leads-to-show", "osyr meeting show" in out.get("hint", "") and "1 to 2" in out.get("hint", ""), out)
 
     # --- deleting the note offers to delete the audio; deleting the meeting asks ------------------------------
     title = m["note"]["title"]

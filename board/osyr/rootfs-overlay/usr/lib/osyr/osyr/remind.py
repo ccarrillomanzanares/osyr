@@ -164,16 +164,27 @@ def until(when, now=None):
 def list_reminders(args):
     items = sorted(pending(load()), key=lambda r: r["when"])
     if not items:
-        return Result(True, "OK", {"reminders": []}, text="No reminders.")
-    return Result(True, "OK", {"reminders": items},
+        # (12 Dec 2026, pilot 5, remind-cancelone: the models looked for a reminder in the agenda and the notes)
+        return Result(True, "OK", {"reminders": []}, "Only reminders set with osyr remind add are here; "
+                      "appointments are in the agenda (agenda_find).", text="No reminders.")
+    return Result(True, "OK", {"reminders": items}, "To cancel one: osyr remind cancel <id or some of its words>",
                   text="\n".join(f'{r["id"]}  {r["when"][:16]}  {r["text"]}' for r in items))
 
 
 def cancel(args):
     items = load()
-    r = next((r for r in pending(items) if r["id"] == args.id), None)
+    said = " ".join(args.id) if isinstance(args.id, list) else str(args.id)
+    live = pending(items)
+    r = next((r for r in live if r["id"] == said), None)
+    if r is None:   # its words, when they name one reminder only
+        hits = [x for x in live if said.strip() and said.strip().lower() in x["text"].lower()]
+        if len(hits) == 1:
+            r = hits[0]
+        elif hits:
+            return fail("REMIND_SEVERAL", "Several reminders have those words: ask the user which one, then give its id.",
+                        {"reminders": hits})
     if r is None:
-        return fail("REMIND_UNKNOWN", "Run: osyr remind list", {"id": args.id})
+        return fail("REMIND_UNKNOWN", "Run: osyr remind list", {"id": said})
     subprocess.run(["systemctl", "--user", "stop", unit(r["id"]) + ".timer"], capture_output=True)
     r["done"] = "cancelled"
     save(items)
@@ -386,8 +397,8 @@ def register(sub):
     a.add_argument("text", nargs="+")
     a.set_defaults(func=add)
     s.add_parser("list", help="pending reminders").set_defaults(func=list_reminders)
-    c = s.add_parser("cancel", help="cancel a reminder by its id")
-    c.add_argument("id")
+    c = s.add_parser("cancel", help="cancel a reminder by its id (osyr remind list) or some of its words")
+    c.add_argument("id", nargs="+")
     c.set_defaults(func=cancel)
     f = s.add_parser("fire", help=argparse.SUPPRESS)
     f.add_argument("id")

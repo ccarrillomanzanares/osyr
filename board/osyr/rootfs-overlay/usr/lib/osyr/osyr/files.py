@@ -109,6 +109,23 @@ NONE_HINT = ("No file has these words, in its name or inside. The files may be w
              "osyr files list <folder>.")
 
 
+DOC_OWNER_HINT = ("{name} is a document: to delete it use documents_delete (it goes to the trash, documents_undo "
+                  "brings it back), never shell rm (permanent).")
+
+
+def owner_hint(paths):
+    """The hint for files the Documents application owns (an .odt it wrote, in ~/Documents): the files tools have
+    no delete, and a model that wants one runs `shell rm`, which cannot be undone (12 Dec 2026, pilot 5,
+    docs-delete-restore). Only the mapping that is certain: an .odt under ~/Documents, not in its trash."""
+    docs = os.path.join(HOME, "Documents")
+    for p in paths:
+        p = os.path.realpath(os.path.expanduser(p))
+        rel = os.path.relpath(p, docs)
+        if p.lower().endswith(".odt") and not rel.startswith("..") and ".trash" not in rel.split(os.sep):
+            return DOC_OWNER_HINT.format(name=os.path.basename(p))
+    return None
+
+
 def find(args):
     root = resolve(args.inside)
     err = check(root)
@@ -193,6 +210,9 @@ def find(args):
     if forms:     # (12 Dec 2026: nothing in a find said a PDF was a form to fill in)
         data["forms"] = forms
         hint = ((hint + " ") if hint else "") + f"{forms[0]} is a form with boxes: osyr pdf form fields {forms[0]}"
+    own = owner_hint(h["path"] for h in found)
+    if own:
+        hint = ((hint + " ") if hint else "") + own
     return Result(True, "OK", data, hint,
                   text="\n".join([f'{h["modified"]}  {h["size"]:>7}  {h["path"]}' for h in found] + dirs))
 
@@ -247,7 +267,8 @@ def list_(args):
         full = os.path.join(p, n)
         entries.append(n + "/" if os.path.isdir(full) else f"{n} ({human(os.path.getsize(full))})")
     more = len(entries) > LIST_MAX
-    return Result(True, "OK", {"path": short(p), "entries": entries[:LIST_MAX], "more": more},
+    own = owner_hint(os.path.join(p, n) for n in os.listdir(p) if not n.startswith("."))
+    return Result(True, "OK", {"path": short(p), "entries": entries[:LIST_MAX], "more": more}, own,
                   text=f"{short(p)}:\n" + "\n".join("  " + e for e in entries[:LIST_MAX])
                   + ("\n  ..." if more else ""))
 

@@ -429,7 +429,20 @@ def preview_cases():
         check("preview-secret-hidden", shown == "(hidden)" and secret[:6] not in shown, shown)
 
 
-for case in (preview_cases, keeping_cases, never_cases, closed_cases, id_cases, command_cases, disk_cases, watch_cases,
+def contains_cases():
+    reset()
+    for x in ("Piso 4B, calle Mayor 12", "the dentist is on Tuesday"):
+        copy(x)
+    check("matches-no-accent", clipboard.matches("Piso 4B, Calle Mayor 12", "CALLE") and clipboard.matches("Dirección x", "direccion"))
+    check("matches-kind-is-not-text", not clipboard.matches("Piso 4B, calle Mayor 12", "direccion"))
+    _, r = run("clipboard", "history", "list", "--contains", "direccion")
+    check("contains-empty-says-what-it-matches", r.get("ok") and not r["data"]["entries"] and "words inside the copied text" in (r.get("hint") or ""), r)
+    _, r = run("clipboard", "history", "list", "--contains", "calle")
+    check("contains-finds", len(r["data"]["entries"]) == 1 and r["data"]["entries"][0]["n"] == 2, r)
+    check("empty-get-hint-names-history-list", "history_list" in clipboard.EMPTY_GET_HINT)
+
+
+for case in (contains_cases, preview_cases, keeping_cases, never_cases, closed_cases, id_cases, command_cases, disk_cases, watch_cases,
              watch_script_cases, trace_cases, chat_cases):
     try:
         case()

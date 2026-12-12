@@ -268,6 +268,22 @@ def main():
     r, s, e = start_stop("--max", "5")
     check("max-in-the-state", r["ok"] and s["data"]["max_minutes"] == 5, (r, s))
 
+    # --- a nearly full disk: how much is missing, not "2.00 GB free, 2 GB needed" (12 Dec 2026) ---
+    reset()
+    code = ("import sys, shutil, collections; sys.path.insert(0, %r); from osyr.cli import main; "
+            "U = collections.namedtuple('U', 'total used free'); "
+            "shutil.disk_usage = lambda p: U(10 << 30, 8 << 30, (2 << 30) - (3 << 20) - 1); "
+            "sys.exit(main())" % LIB)
+    p = subprocess.run([sys.executable, "-I", "-c", code, "screen", "record", "start", "--max", "10", "--json"],
+                       capture_output=True, text=True, env=ENV, timeout=90)
+    r = json.loads(p.stdout.strip().splitlines()[-1])
+    check("disk-low-says-how-much-is-missing", not r["ok"] and r["code"] == "SCREEN_DISK_LOW"
+          and r["data"]["missing_mb"] == 4 and r["data"]["needed_mb"] == 2048 and r["data"]["free_mb"] == 2044
+          and "2044 MB free, 2048 MB needed: 4 MB more must be freed" in r["hint"] and not recorder_calls(), r)
+    h = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, %r); from osyr.cli import main; sys.exit(main())" % LIB,
+                        "screen", "record", "start", "--help"], capture_output=True, text=True, env=ENV, timeout=60)
+    check("usage-shows-max", "--max MINUTES" in h.stdout and "e.g. --max 10" in " ".join(h.stdout.split()), h.stdout[-300:])
+
     # --- no red band, no recording ---
     reset()
     r = osyr("screen", "record", "start", env={"FAKE_BAR_FAILS": "1"})
