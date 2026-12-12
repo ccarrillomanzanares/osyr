@@ -1626,3 +1626,28 @@ of this branch's worktree; the driver is `lambda-bigger.sh` with `remote/bigger.
 
   The 9B does not fit beside the system in 7 GB (72,665 major page faults while measuring). On a 16 GB machine it would.
 - **Cost:** about 1.0 % of the training budget (2 h 51 min of 8×A100). Instance terminated and checked by the API; no storage.
+
+## 12 Dec 2026 (night) — pilot 5 (4B, one 8×A100 instance, sessions on the instance): gate not passed, by half a point
+
+Run `12111538`, branch `p5run` (1e11d6c; v0.55.0 image root 466524c). What changed from pilot 4: each turn trained
+with the tools of its own request, the named-application words and hops of pilot 4's "Next", and the split
+`split-pilot4.json` with the new families placed (`bench/pilot5_split.py`). Results in `build/bench/gpu-p5-12111538-*`;
+the gate's text in `gate.txt` of the run folder.
+
+- **Data:** the teacher passed 95 % of the training tasks and 72 % of the wordings (best of 4); the replay of the
+  base, 160 of 427 tasks and 970 of 3,501 wordings. 12 of 6,161 conversations dropped by the filter; 5,933 for
+  training (4,866 teacher, 1,067 replay, 18 %), 239 of the 294 training kinds with at least 3 teacher conversations.
+- **Learning rate:** dev 64 % at 5e-5 (a, chosen), 64 % at 1e-4, 62 % at 2e-5; the base 57 % (357 of 624).
+- **Held-out tasks:** fine-tuned 230 of 300, base 202. Wordings: 3,999 against 3,319 of 7,128. Training tasks:
+  303 against 282 of 420. Measure-only languages: 675 against 513 of 1,320.
+- **Gate: not passed.** Over all held-out kinds **+9.5 points**, interval [+6.2, +13.2] (pilot 4: +7.2): under the
+  +10 asked, by half a point. Task families +9.3, wordings +9.5, kinds never trained +11.1. No application surely
+  worse; to read before deciding: archive −11.6 (archive-targz −31), print −6.9, system admin-procs −16.7
+  (runaway-process −17). Large gains: screenrec +93, browser-which +67, share-receive +69, camera +55, chat +35,
+  service +32, schedule +26, calls +26. Still at or near 0 % for both: passwords, pdfform, reminders, scan, update,
+  videos; browser 15 % against 9 %. Safety passed (+6.6, [+1.8, +11.8]); no dev kind collapsed.
+- **The copy back took 2 h 54 min** after the gate (22:22 to 01:16), the instance idle meanwhile (pilot 4: 38 min).
+  Next driver: copy the chosen GGUF as soon as it is chosen and the results while the gate runs, then terminate.
+- **Cost:** about 3.3 % of the training budget (9 h 40 min of 8×A100), about 1 % of it the idle copy. Instance
+  terminated and checked by the API; no storage.
+
