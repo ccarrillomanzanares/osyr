@@ -2590,7 +2590,7 @@ def diagrams(tmp):
     os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
     fams = {f["id"]: f for f in measured_wordings()
             if f["id"].startswith("diagrams-")}
-    check("diagrams-wordings-forty-six-families-of-twelve", len(fams) == 46 and all(
+    check("diagrams-wordings-forty-eight-families-of-twelve", len(fams) == 48 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     app = driver.diagrams_app()
     en = {"order": "order handling", "team": "our team", "pack": "Pack the parcel", "label": "Print the label",
@@ -2704,6 +2704,8 @@ def diagrams(tmp):
     }
     try:
         for fid, fam in sorted(fams.items()):
+            if fid.startswith("diagrams-edit-"):
+                continue  # (opens the editor window: no screen here, NO_SCREEN; bench/solvable.py proves it)
             request, lang = fid.split("-")[1], fid.split("-")[2]
             words = en if lang == "en" else es
             for good, how in ((True, right), (False, wrong)):
