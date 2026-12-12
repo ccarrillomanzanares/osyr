@@ -489,6 +489,46 @@ def claude_cases():
     shutil.rmtree(tmp)
 
 
+def rename_cases():
+    """osyr ai rename and the names pairing proposes: key and roles kept, bad names refused."""
+    from types import SimpleNamespace as NS
+    old_cfg = ai.CONFIG
+    tmp = tempfile.mkdtemp(prefix="osyr-ai-rename-")
+    ai.CONFIG = os.path.join(tmp, "ai.json")
+    try:
+        ai.save({"active": "custom", "second": "custom", "providers": {
+            "custom": {"url": "https://webuillama.ccmai.org/v1", "api_key": "sk-secret", "model": "m"},
+            "claude": {"url": "https://api.anthropic.com/v1", "api_key": "sk-ant", "model": "c"}}})
+        r = ai.rename(NS(old="custom", new="vps"))
+        cfg = ai.load()
+        check("rename-ok", r.ok and "vps" in cfg["providers"] and "custom" not in cfg["providers"], r.code)
+        check("rename-key-kept", cfg["providers"]["vps"].get("api_key") == "sk-secret")
+        check("rename-roles", cfg["active"] == "vps" and cfg["second"] == "vps", cfg)
+        check("rename-no-key-shown", "sk-secret" not in json.dumps(r.data) + (r.text or ""))
+        check("rename-file-mode", oct(os.stat(ai.CONFIG).st_mode & 0o777) == "0o600")
+        for old, new, code in (("vps", "claude", "AI_NAME_TAKEN"), ("vps", "local", "AI_RESERVED_NAME"),
+                               ("local", "x", "AI_RESERVED_NAME"), ("nope", "x", "AI_UNKNOWN_PROVIDER"),
+                               ("vps", "bad name", "AI_BAD_NAME"), ("vps", "a/b", "AI_BAD_NAME"),
+                               ("vps", "", "AI_BAD_NAME"), ("vps", "x" * 25, "AI_BAD_NAME"),
+                               ("vps", "ñu", "AI_BAD_NAME")):
+            r = ai.rename(NS(old=old, new=new))
+            check(f"rename-refuse-{new[:6]!r}", not r.ok and r.code == code, (r.ok, r.code))
+        check("rename-refused-changes-nothing", set(ai.load()["providers"]) == {"vps", "claude"})
+    finally:
+        ai.CONFIG = old_cfg
+        shutil.rmtree(tmp, ignore_errors=True)
+    s = ai.suggest_name
+    check("name-host", s("https://webuillama.ccmai.org/v1") == "webuillama", s("https://webuillama.ccmai.org/v1"))
+    check("name-api", s("https://api.example.com/v1") == "example", s("https://api.example.com/v1"))
+    check("name-www", s("https://www.foo.org/v1") == "foo")
+    check("name-ip", s("http://192.168.1.5:8080/v1") == "server" and s("http://[::1]:8080/v1") == "server")
+    check("name-localhost", s("http://localhost:8080/v1") == "localhost")
+    check("name-unique", s("https://a.example.com/v1", {"a"}) == "a-2" and s("https://a.example.com", {"a", "a-2"}) == "a-3")
+    check("name-local-never", s("https://local.example.com") == "local-2")
+    check("name-empty", s("") == "server" and s("nonsense") == "server")
+    check("name-simple", ai.simple_name("my-vps_2") and not ai.simple_name("a b") and not ai.simple_name("x" * 25))
+
+
 def main():
     claude ={"url": "https://api.anthropic.com/v1", "api_key": "sk-ant-test", "key_header": "Authorization"}
     h = ai.headers(claude)
@@ -515,6 +555,7 @@ def main():
 
     usage_cases()
     claude_cases()
+    rename_cases()
 
     for b in bad:
         print("FAIL", b)

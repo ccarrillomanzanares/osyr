@@ -1828,6 +1828,24 @@ def clipboard_state(run, line):
         return compare(len(held), w[2], int(w[3]))
 
 
+def ai_state(run, line):
+    """The AI providers (~/.config/osyr/ai.json, photographed by bench/driver.py ai_photo): 'ai has NAME', 'ai lacks NAME',
+    'ai has NAME key' (it still has an API key), 'ai has NAME key VALUE' (its key is still the one setup.ai gave:
+    test keys only), 'ai active NAME', 'ai second NAME'."""
+    ai = run.after.get("ai") or {}
+    prov = ai.get("providers") or {}
+    w = line.split()
+    if len(w) == 3 and w[1] in ("has", "lacks"):
+        return (w[2] in prov) == (w[1] == "has")
+    if len(w) == 4 and w[1] == "has" and w[3] == "key":
+        return bool((prov.get(w[2]) or {}).get("key"))
+    if len(w) == 5 and w[1] == "has" and w[3] == "key":
+        return (prov.get(w[2]) or {}).get("key") == w[4]
+    if len(w) == 3 and w[1] in ("active", "second"):
+        return ai.get(w[1]) == w[2]
+    raise BadAssertion(f"state: {line}")
+
+
 def a11y_state(run, line):
     """The accessibility settings (~/.config/osyr/a11y.json, as osyr a11y writes them): 'a11y zoom <op> <n>',
     'a11y font <op> <n>', 'a11y contrast on|off', 'a11y bigger' (zoom over 1 or a font over 11: "make it
@@ -2171,6 +2189,8 @@ def state(run, line):
         return any(state(run, part.strip()) for part in line[len("either"):].split("|") if part.strip())
     if w[0] == "a11y":
         return a11y_state(run, line)
+    if w[0] == "ai":
+        return ai_state(run, line)
     if w[0] in ("theme", "accent"):
         return look_state(run, line)
     if w[0] in ("idle", "keyboard", "clock") or (w[0] == "lid" and len(w) == 3):

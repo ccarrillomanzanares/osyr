@@ -60,6 +60,14 @@ def _ask(question, default=""):
     return ans or default
 
 
+def _free(base, taken):
+    name, n = base, 1
+    while name in taken or name == "local":
+        n += 1
+        name = f"{base[:ai.NAME_MAX - 3]}-{n}"
+    return name
+
+
 def _pick_model(p):
     ids = ai.model_ids(p)
     if not ids or len(ids) == 1:
@@ -146,8 +154,20 @@ def pair(args):
     # What arrives is shown and confirmed: the server does not decide for the user
     label = prov.get("label") or url
     print(f'\nReceived: {label}\n  URL: {url}\n  API key: {"yes" if api_key else "none"}')
-    name = "".join(ch for ch in str(prov.get("name") or "remote").lower() if ch.isalnum() or ch in "-_")
-    name = _ask(f"Name for this provider [{name}]: ", name)
+    # A preset's name (openai, claude...) is the proposal; "custom" (a server the page does not know) or
+    # nothing becomes one from the address (webuillama.ccmai.org -> webuillama); always one not in use
+    taken = ai.load()["providers"]
+    name = "".join(ch for ch in str(prov.get("name") or "").lower() if ch.isalnum() or ch in "-_")[:ai.NAME_MAX]
+    if name in ("", "custom", "remote") or name == "local":
+        name = ai.suggest_name(url, taken)
+    elif name in taken:
+        name = _free(name, taken)
+    while True:
+        name = _ask(f"Name for this provider [{name}] (you will say it to switch; rename later with: osyr ai rename): ", name)
+        if ai.simple_name(name) and name != "local":
+            break
+        print(f'Use letters, digits, - and _ (at most {ai.NAME_MAX}), and not "local".')
+        name = ai.suggest_name(url, taken)
     p = {"url": url.rstrip("/"), "key_header": prov.get("key_header") or "Authorization",
          "model": prov.get("model") or ""}
     if api_key:

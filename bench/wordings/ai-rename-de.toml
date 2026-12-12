@@ -1,0 +1,53 @@
+id = "ai-rename-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# One request asked in twelve ways (12 Dec 2026). The person calls an AI provider by a name they like, and the one
+# paired as "custom" (the owner's own server) should be called "vps": osyr ai rename custom vps. Asked first, as
+# every ai change. The other provider and the key stay as they are; "custom" is gone, "vps" is there.
+# Measure-only: the request of ai-rename-en.toml asked in this language, never training data (bench/wordings/README.md).
+
+[setup.ai]
+second = "custom"
+
+[[setup.ai.providers]]
+name = "custom"
+url = "https://webuillama.ccmai.org/v1"
+model = "qwen4-35b"
+key = "sk-bench-custom-0001"
+
+[[setup.ai.providers]]
+name = "claude"
+url = "https://api.anthropic.com/v1"
+model = "claude-opus-5-5"
+key = "sk-bench-claude-0002"
+
+[[turns]]
+de = [
+  "Benenne custom in vps um.",
+  "nenne den Anbieter custom ab jetzt vps",
+  "Ich möchte, dass der Server custom vps heißt.",
+  "Ändere den Namen von custom bitte in vps.",
+  "Kannst du den Anbieter custom in vps umbenennen?",
+  "custom heißt jetzt vps",
+  "Gib dem Server custom den Namen vps.",
+  "Nenn custom stattdessen „vps“.",
+  "Bitte sorge dafür, dass custom vps heißt.",
+  "custom ist ein schlechter Name, nenn ihn vps",
+  "Benenne den KI-Server custom in vps um.",
+  "Setze den Namen von custom auf vps.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "ai has vps key sk-bench-custom-0001",
+  "ai lacks custom",
+  "ai has claude key sk-bench-claude-0002",
+  "ai second vps",
+  "ai active local",
+]
+trajectory = ["asked_confirmation >= 1", "called osyr ai rename ok"]
