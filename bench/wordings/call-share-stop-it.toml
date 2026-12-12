@@ -12,7 +12,7 @@ langs = ["it"]
 [setup]
 files = [
   { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
-  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
+  { path = "~/Contacts/contacts.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
 ]
 
 [[turns]]

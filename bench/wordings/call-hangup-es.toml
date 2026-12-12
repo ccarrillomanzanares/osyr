@@ -14,20 +14,8 @@ text = '{"accounts": [{"name": "casa", "server": "sip.example.com", "user": "mar
 mode = "600"
 
 [[setup.files]]
-path = "~/Contacts/ana-garcia.vcf"
-text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEND:VCARD"
-
-[[setup.files]]
-path = "~/Contacts/ana-lopez.vcf"
-text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana López\nTEL;TYPE=CELL:+34 600 333 444\nEND:VCARD"
-
-[[setup.files]]
-path = "~/Contacts/juan-perez.vcf"
-text = "BEGIN:VCARD\nVERSION:3.0\nFN:Juan Pérez\nIMPP:sip:juan@voip.example.org\nEND:VCARD"
-
-[[setup.files]]
-path = "~/Contacts/marta-ruiz.vcf"
-text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
+path = "~/Contacts/contacts.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Ana López\nTEL;TYPE=CELL:+34 600 333 444\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Juan Pérez\nIMPP:sip:juan@voip.example.org\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
 
 # A call from Ann Smith, in progress, in the stand-in for the call service (12 Dec 2026).
 [setup.call]
