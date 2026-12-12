@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Fatto. `/home/osyr/bin/copia.sh` ora viene eseguita ogni giorno alle 6:30. La prossima esecuzione è domani, 13 dicembre 2026, alle 6:30.\n\nL'orario continua a funzionare anche dopo un riavvio. Se vuoi controllare cosa ha fatto, puoi leggere il log con `osyr schedule logs copia`."
+    "say": "Fatto: /home/osyr/bin/copia.sh verrà eseguito ogni giorno alle 6:30, anche dopo un riavvio. Il risultato resta nel log (osyr schedule logs copia)."
    }
   ]
  ]

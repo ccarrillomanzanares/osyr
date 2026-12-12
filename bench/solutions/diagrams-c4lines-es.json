@@ -11,7 +11,7 @@
     }
    },
    {
-    "say": "He creado el diagrama C4 de contexto para el sistema de reservas de restaurante. El diagrama incluye:\n\n**Elementos:**\n- **Cliente** (persona): hace y gestiona reservas\n- **Personal** (persona): gestiona mesas y reservas\n- **Sistema de Reservas** (sistema software): coordina reservas y disponibilidad\n- **Pasarela de Pagos** (sistema software): procesa pagos y depósitos\n- **Servicio SMS** (sistema externo): envía confirmaciones y recordatorios\n\n**Flujos:**\n- El cliente solicita reservas al sistema\n- El sistema notifica al personal\n- El personal confirma disponibilidad\n- El sistema solicita cobros a la pasarela de pagos\n- La pasarela confirma los pagos\n- El sistema envía notificaciones por SMS\n- El servicio SMS envía recordatorios al cliente\n\nEl diagrama está guardado en Documents. ¿Quieres que lo muestre en pantalla?"
+    "say": "He creado el diagrama C4 de contexto del sistema de reservas, con clientes, personal, pasarela de pagos y servicio SMS, y lo he guardado en Documents/sistema-de-reservas-de-restaurante-c4-contexto.drawio. Todavía no está en pantalla."
    }
   ]
  ]

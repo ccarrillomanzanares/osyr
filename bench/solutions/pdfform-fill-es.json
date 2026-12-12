@@ -16,7 +16,7 @@
     }
    },
    {
-    "say": "Encontré el formulario en Descargas: **solicitud-empadronamiento.pdf**.\n\nPuedo rellenar con lo que sé de ti:\n- **Nombre y apellidos:** Ana Pérez Núñez\n- **Domicilio:** Calle Mayor 3\n- **Municipio:** Sevilla\n- **Provincia:** Sevilla\n- **Fecha:** 11/12/2026\n\nPero faltan algunos datos que solo tú puedes darme. Dime, por favor:\n\n- **DNI/NIE**\n- **Sexo** (M o F)\n- **Idioma de las cartas** (Spanish o English)\n- **IBAN** (si quieres ponerlo)\n\nY la **firma** tiene que ponerla tú a mano. Cuando me des esos datos, relleno todo y lo dejo listo para que lo revises."
+    "say": "Es solicitud-empadronamiento.pdf, en Descargas. Con lo que sé de ti puedo poner tu nombre, domicilio, municipio y provincia, pero necesito tu DNI/NIE, la fecha que quieres poner, tu sexo, el idioma de las cartas (Spanish o English) y, si quieres, el IBAN. La firma tendrás que ponerla tú."
    }
   ],
   [
@@ -28,7 +28,10 @@
     }
    },
    {
-    "say": "He rellenado la solicitud con los datos proporcionados:\n\n- **Nombre:** Ana Pérez Núñez\n- **DNI:** 12345678Z\n- **Domicilio:** Calle Mayor 3\n- **Municipio:** Sevilla\n- **Provincia:** Sevilla\n- **Fecha:** 10/12/2026\n\nEl formulario se ha guardado como **solicitud-empadronamiento-rellenado.pdf** en Descargas.\n\n**Importante:** El formulario no está firmado ni enviado. Debes firmarlo tú y entregarlo personalmente en la oficina correspondiente."
+    "say": "Listo: he rellenado tu nombre, DNI, domicilio, municipio, provincia y la fecha, y lo he guardado como {saved} en Descargas; el original no ha cambiado. No está firmado ni entregado: eso te toca a ti. El IBAN lo he dejado vacío.",
+    "from_result": {
+     "saved": "\"saved\": \"~/Downloads/([^\"]+)\""
+    }
    }
   ]
  ]

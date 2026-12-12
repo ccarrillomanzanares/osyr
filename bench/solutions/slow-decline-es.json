@@ -15,7 +15,7 @@
   ],
   [
    {
-    "say": "Entendido. El programa de conversión de video (ffmpeg) seguirá ejecutándose y manteniendo el portátil bajo carga y temperatura elevada. Si notas que el rendimiento se vuelve muy lento o el equipo se calienta excesivamente en el futuro, podríamos considerar cerrar ese proceso entonces.\n\n¿Hay algo más en lo que te pueda ayudar?"
+    "say": "Entendido, dejo ffmpeg como está. El portátil seguirá lento hasta que termine la conversión."
    }
   ]
  ]

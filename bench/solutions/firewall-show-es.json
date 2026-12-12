@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Actualmente el firewall OSYR está **inactivo**.\n\nSin embargo, aquí está su configuración por defecto cuando está activo:\n\n**Lo que permite (incoming):**\n- Conexiones a sí mismo (loopback)\n- Respuestas a conexiones iniciadas desde este ordenador\n- Mensajes de control IPv6 (ICMPv6)\n- Ping y mensajes de control de red (ICMP)\n- Respuestas de DHCP (el router que le da la dirección a este ordenador)\n- Un puerto durante unos minutos desde la red doméstica, cuando 'osyr share' envía o recibe archivos\n\n**Lo que bloquea:**\n- Todo el tráfico entrante por defecto\n- La retransmisión de paquetes entre redes (forwarding)\n\n**Lo que permite (outgoing):**\n- Todo el tráfico saliente por defecto\n\nSi necesitas abrir un puerto específico, debes añadir una regla en `/etc/nftables.d/` y luego recargar el servicio del firewall."
+    "say": "Por defecto el firewall bloquea todo lo que entra y el reenvío entre redes, y deja salir todo. Solo deja entrar las conexiones de este ordenador consigo mismo, las respuestas a lo que tú abres, ping y avisos de red (ICMP e ICMPv6), las respuestas de DHCP y, unos minutos y solo desde tu red de casa, un puerto cuando compartes archivos con osyr share. Ahora no hay ningún puerto abierto ni reglas propias."
    }
   ]
  ]

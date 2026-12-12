@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Listo. El script `/home/osyr/bin/copia.sh` se ejecutará automáticamente todos los días a las 6:30.\n\nLa primera ejecución será mañana, 13 de diciembre a las 6:30. Si quieres ver el historial de ejecuciones o los registros, puedes usar `osyr schedule logs copia`."
+    "say": "Hecho: /home/osyr/bin/copia.sh se ejecutará todos los días a las 6:30, también después de reiniciar. Lo que saque lo encontrarás con osyr schedule logs copia."
    }
   ]
  ]

@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "C'est fait. `/home/osyr/bin/copia.sh` est programmé tous les jours à 6h30 (prochaine exécution : demain, 13 décembre à 6h30). Le programme continue de tourner après un redémarrage, et son résultat est consigné dans un journal (`osyr schedule logs copia`)."
+    "say": "C'est fait : /home/osyr/bin/copia.sh s'exécutera tous les jours à 6h30, même après un redémarrage. Son résultat est consigné dans un journal (osyr schedule logs copia)."
    }
   ]
  ]
