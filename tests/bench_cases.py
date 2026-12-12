@@ -352,6 +352,15 @@ def scoring():
     text = report.report(better, rows)
     check("report-text", "| heldout |" in text and "Difference: +37.5 points" in text and "| d | 9/10 |" in text, text)
     check("report-zero-in", "includes zero" in report.report(rows, rows))
+    # A row with "error" (the session or the checker failed) measured nothing: counted apart, out of every score
+    broke = [dict(r, **{"pass": False, "failed": ["error: session: boom"], "error": "session: boom"}, run=1)
+             for r in rows if r["family"] == "a"] + [dict(rows[0], family="e", error="verifier: no Pillow",
+                                                          **{"pass": False})]
+    text = report.report(rows + broke)
+    check("report-errors-apart", "Errors: 11 (" in text and "| a |" not in text.split("### Families that")[-1]
+          and report.report(rows) == text.split("\n", 2)[2]
+          and "families: 4" in text, text)
+    check("report-errors-not-in-gate", report.languages_worse(rows + broke, rows) == [])
 
 
 REAL_PASSWD = """root:x:0:0:root:/root:/bin/bash

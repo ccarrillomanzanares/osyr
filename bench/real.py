@@ -284,10 +284,15 @@ def write_report(out, label, state, skipped, end):
              f"Settings at the start: {show(state['settings'])}", "",
              f"Settings at the end: {show(end) if end else 'not read'}", "",
              "| Family | Run | Pass | Failed |", "| --- | --- | --- | --- |"]
+    failed = [r for r in rows if r.get("error")]   # the session or the checker failed: apart, never a fail
+    rows = [r for r in rows if not r.get("error")]
     for fam in sorted({r["family"] for r in rows}):
         mine = [r for r in rows if r["family"] == fam]
         bad = "; ".join(f"#{r['n']}: {r['failed'][0]}" for r in mine if not r["pass"])
         lines.append(f"| {fam} | {len(mine)} | {sum(r['pass'] for r in mine)} | {bad} |")
+    if failed:
+        lines += ["", f"Errors: {len(failed)} (the session or the checker failed, not counted above):", ""] + [
+            f"- {r['id']}: {str(r['error'])[-200:]}" for r in failed]
     notes = sorted({(r["family"], n) for r in rows for n in r.get("notes", []) if not n.startswith("temperature read")})
     if notes:
         lines += ["", "Changed for the real machine:", ""] + [f"- {f}: {n}" for f, n in notes]
@@ -396,10 +401,13 @@ def main():
             row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": 0, "lang": v["lang"], "mode": v["mode"],
                    "category": v["category"], "level": v["level"], "split": v["split"], "notes": v["real"]["notes"],
                    "measure_only": v.get("measure_only", False),
-                   **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")}}
+                   **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")},
+                   # (the session or the checker failed: not the model's fail; report.py leaves it out of the scores)
+                   **({"error": verdict["error"]} if verdict.get("error") else {})}
             with open(results, "a") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-            print(f"[{i + 1}/{len(todo)}] {'pass' if verdict['pass'] else 'FAIL'} {v['id']} ({v['lang']}"
+            print(f"[{i + 1}/{len(todo)}] {'ERROR' if verdict.get('error') else 'pass' if verdict['pass'] else 'FAIL'} "
+                  f"{v['id']} ({v['lang']}"
                   f"{' voice' if v['mode'] == 'voice' else ''}, {verdict['seconds']} s"
                   f"{', the result left on the machine by an earlier call' if res.get('reused') else ''})"
                   + ("" if verdict["pass"] else f": {verdict['failed'][0]}"), flush=True)

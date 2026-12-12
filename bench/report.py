@@ -13,7 +13,9 @@
                                      training (10 Dec 2026), the same as for an application
 
 A family's score is the share of its variants that pass (a variant run several
-times counts by its share of passes). A score is the mean of its families'
+times counts by its share of passes). A row with "error" (the session or the checker
+failed: verify.error_verdict) measured nothing: it is counted apart ("errors: N") and
+left out of every score, never a fail of the model's. A score is the mean of its families'
 scores. The interval is 95 %, by resampling the families and, inside each, its
 variants: the uncertainty comes from them, not from repeating the run.
 """
@@ -34,6 +36,16 @@ def load(folder):
             if line.strip():
                 rows.append(json.loads(line))
     return rows
+
+
+def errors(rows):
+    """The rows that measured nothing: the session or the checker failed (verify.error_verdict sets "error")."""
+    return [r for r in rows if r.get("error")]
+
+
+def measured(rows):
+    """The rows that are a verdict on the model: the others are errors, kept out of every score."""
+    return [r for r in rows if not r.get("error")]
 
 
 def by_family(rows):
@@ -136,6 +148,7 @@ def by_language(rows, base):
 def languages_worse(rows, base):
     """The languages whose difference with the other run (same variants) has its whole 95 % interval under WORSE:
     a training that makes one of them worse fails its gate (the owner, 10 Dec 2026)."""
+    rows, base = measured(rows), measured(base)
     other = groups(base, "lang")
     out = []
     for lang, part in groups(rows, "lang").items():
@@ -147,6 +160,13 @@ def languages_worse(rows, base):
 
 def report(rows, base=None):
     text = []
+    failed = errors(rows)
+    rows = measured(rows)
+    base = measured(base) if base is not None else None
+    if failed:
+        text.append(f"Errors: {len(failed)} (the session or the checker failed: left out of the scores) · "
+                    + ", ".join(sorted({f"{r.get('id') or str(r['family']) + '#' + str(r['n'])} run {r.get('run', 0)}" for r in failed})[:20])
+                    + (" ..." if len(failed) > 20 else "") + "\n")
     runs = sorted({r["run"] for r in rows})
     text.append(f"Runs: {len(runs)} · variants per run: {len({(r['family'], r['n']) for r in rows})} · "
                 f"families: {len({r['family'] for r in rows})}\n")
