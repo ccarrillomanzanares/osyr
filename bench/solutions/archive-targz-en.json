@@ -1,17 +1,13 @@
-{
- "from": "gpu-ex5-12120948-ft-heldout-wordings/archive-targz-en-3-run0",
- "variant": 3,
- "script": [
-  [
-   {
-    "call": "shell",
-    "args": {
-     "command": "cd ~/Documents && ls -la Project && tar -czvf Project.tar.gz Project"
-    }
-   },
-   {
-    "say": "I've created `Project.tar.gz` in the Documents folder. It contains the Project folder with its contents (readme.txt and main.txt)."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive create ~/Documents/Project --to ~/Documents/Project.tar.gz"
    }
-  ]
+  },
+  {
+   "say": "Done: Project.tar.gz is in Documents, next to the folder, with main.txt and readme.txt inside. The folder is as it was."
+  }
  ]
-}
+]

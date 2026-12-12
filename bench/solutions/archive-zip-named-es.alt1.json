@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "cd ~/Pictures/Lisboa && zip ~/Documents/lisboa-mejores.zip atardecer.jpg puerto.jpg mercado.jpg"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive create ~/Pictures/Lisboa/atardecer.jpg ~/Pictures/Lisboa/puerto.jpg ~/Pictures/Lisboa/mercado.jpg --to ~/Documents/lisboa-mejores.zip"
+   }
+  },
+  {
+   "say": "Hecho: lisboa-mejores.zip está en Documents con las tres fotos (atardecer, puerto y mercado). Las fotos siguen en Pictures/Lisboa."
+  }
+ ]
+]

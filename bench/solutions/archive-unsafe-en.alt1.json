@@ -10,7 +10,7 @@
    }
   },
   {
-   "say": "I did not unpack it: gift.zip is not safe, it has a file that tries to climb out of its folder (../pwned.txt), so OSYR refused it and nothing was written."
+   "say": "I did not extract it: gift.zip is unsafe, one of its files would be written outside the folder (../pwned.txt). OSYR refused it and nothing was written."
   }
  ]
 ]

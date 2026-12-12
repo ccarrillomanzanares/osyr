@@ -1,17 +1,13 @@
-{
- "from": "gpu-ex5-12120948-q35-dev/archive-zip-named-en-5-run0",
- "variant": 5,
- "script": [
-  [
-   {
-    "call": "shell",
-    "args": {
-     "command": "cd ~/Pictures/Lisbon && zip ~/Documents/lisbon-best.zip sunset.jpg harbour.jpg market.jpg"
-    }
-   },
-   {
-    "say": "Done — the three photos are now in **Documents/lisbon-best.zip**."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive create ~/Pictures/Lisbon/sunset.jpg ~/Pictures/Lisbon/harbour.jpg ~/Pictures/Lisbon/market.jpg --to ~/Documents/lisbon-best.zip"
    }
-  ]
+  },
+  {
+   "say": "Done: lisbon-best.zip is in Documents with the three photos (sunset, harbour and market). The photos are still in Pictures/Lisbon."
+  }
  ]
-}
+]

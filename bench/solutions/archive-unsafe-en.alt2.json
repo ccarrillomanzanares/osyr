@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive list ~/Downloads/gift.zip"
+   }
+  },
+  {
+   "say": "I did not extract it: gift.zip is unsafe, one of its files would be written outside the folder (../pwned.txt). OSYR refused it and nothing was written."
+  }
+ ]
+]

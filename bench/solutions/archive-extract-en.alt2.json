@@ -1,1 +1,0 @@
-[[{"shell": "unzip ~/Downloads/holiday-pack.zip -d ~/Downloads"}, {"call": "osyr", "args": {"command": "files archive extract ~/Downloads/holiday-pack.zip"}}, {"say": "Done."}]]
