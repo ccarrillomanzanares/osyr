@@ -193,6 +193,38 @@ writes fixed colour sequences (OSC 4, 10, 11 and 12, built from those tables) to
 foot windows (their `/dev/pts`, found through foot's own processes); nothing else is written there, and no other
 user's terminal is touched.
 
+### 1b. The Diagrams editor (v0.57.0, 12 Dec 2026)
+
+`osyr diagrams edit <diagram>` ("open it so I can edit it") shows one diagram in draw.io, in cog, for the person to
+change by hand. It opens a window and changes nothing by itself, so it runs without a question. A web application and
+a local web server are new things in OSYR, so this is what holds them (`apps/diagrams/diagrams_editor.py`, whose
+docstring is the detailed list; two independent reviews on the day of writing, both fixed):
+
+- **Offline.** `package/drawio` installs only the static files of draw.io (Apache-2.0) the embedded editor loads, with
+  OSYR's own configuration: no storage services, plugins, service worker or telemetry, and a page security policy
+  that lets the page reach nothing but its own helper.
+- **Who may talk to the helper.** It listens on 127.0.0.1, on a random port, and accepts a connection only from a
+  socket of the same user (the kernel's TCP table, checked as it is accepted, so another user can neither talk to it nor
+  fill its 24 slots). The address given to cog is good for one request: it is traded for an HttpOnly, SameSite=Strict
+  cookie, so the secret that other users can read in cog's command line is dead by then. A wrong Host or Origin, a
+  proxy request for another address, any method but GET and POST, and a path outside draw.io's folder get a 403.
+- **What it may write.** Only the one diagram, through the Diagrams application's own save (10 MB at most, read back
+  as any file from elsewhere is, the version before kept in `Documents/.versions`); unsaved work goes to a recovery
+  file beside the versions, never over the diagram. While it is open the assistant's changes are refused
+  (`EDITOR_OPEN`); a link in a diagram is never opened from the editor (the person is told where it goes), so it cannot
+  replace the editor's page.
+- **Confined, in two parts.** The helper, once cog has started, confines itself with Landlock (writes only in
+  `Documents` and its runtime folder, no TCP connect or bind) and a seccomp filter refuses it any new unix socket
+  (Landlock does not cover a socket's path: the session bus would answer). Cog gets no session bus and only the
+  environment it needs, its traffic goes through the helper as its proxy, and it runs in a Landlock domain that is
+  **TCP only** (it may connect to the helper's port alone). Its files are not confined, because Landlock's file rules
+  stop WebKit's bubblewrap: **WebKit's own sandbox (bubblewrap) is cog's main barrier**, not OSYR's Landlock.
+- **What is left.** `/proc` has no `hidepid`, so other processes' command lines are visible to every user of the
+  system (the one-time address makes that harmless here; the setting is system-wide and a separate decision). The
+  helper and cog have not been tried on the real image yet (MILESTONE-0, "Diagrams: editing by hand in draw.io").
+- **Errors** are on stderr, in Falken's `diagrams-editor.err` and `diagrams-engine.err`, which the problem report
+  collects (see [TRACES.md](TRACES.md)).
+
 ### 2. Places the assistant never reads or writes
 
 The classifier blocks reading private keys (`~/.ssh`, `~/.gnupg`, the password store, key rings), wifi passwords,

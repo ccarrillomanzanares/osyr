@@ -2696,7 +2696,9 @@ A MINOR release, not yet released; the draft changelog entry is in `web/changelo
   certainty up). Talk: a phrase whisper repeats over and over is dropped as noise `loop`; a sentence cut on a dangling
   word waits 2.5 s for its rest (`hold`, `join`).
 - **The chat ends a wait for a reply that stopped arriving** (`ServerSilent` in `agent/core.py`: 2.5 times the
-  estimated read time plus 90 s, at least 150 s, 600 s with no estimate; 120 s once the answer flows); told in 7
+  estimated read time plus 90 s, at least `SILENT_FLOOR_S` = 300 s (it was 150 s: a request queued behind another client
+  on the shared server gets no data until that one is done), `SILENT_UNKNOWN_S` = 600 s with no estimate, as with a
+  local server; `SILENT_ANSWER_S` = 120 s once the answer flows); told in 7
   languages, chat.log `silent`.
 - **Shell guard redirects** to the osyr tool (`USE_OSYR_TOOL`) for archives, printing, scanning, PDF forms, `xdg-open`
   and `rm` of an application's own file.
@@ -2706,7 +2708,13 @@ A MINOR release, not yet released; the draft changelog entry is in `web/changelo
 - **JetBrains Mono** in the terminals (dark, light, high contrast; `package/jetbrains-mono-font`).
 - **Bench**: every family proven passable without a model (`bench/solvable.py`, solutions in `bench/solutions/` with
   `.altN` and `.wrongN`, `refused.json`; [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)); an answer in another language
-  than the person's fails; `tests/cases.py` runs every `tests/*_cases.py` at once.
+  than the person's fails; `tests/cases.py` runs every `tests/*_cases.py` at once. The failure-fix work (branch
+  `fx-all`): call families that run against a simulated call (`setup.call`, a private call with camera, share and
+  verification; `setup.call_server`, a stand-in for the private-call server, `tests/doubles/call_server_fake.py`),
+  kinds that the system rightly refuses named in `refused.json` (with `missing` where the stand-in does not exist yet),
+  and stand-ins for the AI providers (`setup.ai`) and for a mail whose record cannot be written
+  (`[setup.mail] check_incomplete`). The proof today: 1,410 families, 1,408 proven without a model, 2 waiting
+  (`browser-download`: there is no download tool yet; `bench/solutions/left-out.json`).
 - **Not tested on a laptop yet**: video with a real webcam, a reconnect on a real network change, a backup on a real
   USB disk.
 

@@ -171,7 +171,7 @@ does not have. Image: greetd 1.2 MB, cage 86 KB (about 1.35 MB with the code and
 | `osyr svc` | `list`, `start`, `stop`, `enable` | systemd services |
 | `osyr box` | `install`, `remove`, `search`, `list`, `run`, `update`, `reset`, `status` | Programs in the user's Debian container (the "package manager") |
 | `osyr update` | `code check/apply/rollback`, `image check/apply/rollback` | Signed code from git; new system in the other A/B slot (GRUB), file by file or the whole image |
-| `osyr ai` | `status`, `model`, `server` | Local model, remote server, voice |
+| `osyr ai` | `status`, `list`, `add`, `use`, `rename <old> <new>`, `models`, `model`, `server` | Local model, remote providers (a name is letters, digits, `-` and `_`, at most 24; renaming keeps the key and the active and second roles; `/pair` names a server it does not know from its address), voice |
 | `osyr ui` | `brightness`, `lock`, `screen-off`, `suspend`, `lid`, `keyboard`, `clock`, `display`, `screenshot`, `theme`, `accent` | Brightness, when the screen locks, turns off and the laptop sleeps, the lid, the desktop's keyboard layout, the bar's clock, displays, screenshot, the look and its accent colour |
 | `osyr a11y` | `read [--selection]`, `stop`, `zoom`, `contrast`, `font` | Accessibility: the screen read aloud (its text never reaches the model), zoom, high contrast, font size ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)) |
 | `osyr doc` | `osyr doc wifi` | OSYR documentation as short text, the RAG source |
@@ -258,6 +258,13 @@ the way for everything else. For every Falken application:
   manifesto's "confirm, choose or adjust" and removes the editing layer from every application.
 - **The way out when the agent cannot do it is the box:** the data are open files, so the user opens them with an
   ordinary program installed there (`osyr box`). A Falken application carries no manual mode.
+- **One exception, Diagrams (12 Dec 2026, v0.57.0).** A detailed architecture diagram is not reached by words, so
+  "open it so I can edit it" (`osyr diagrams edit <diagram>`, capability `diagrams.edit`) opens the diagram in draw.io
+  for the person to change with the mouse. It is offline (`package/drawio`: the editor's static files, no remote
+  service) and runs in cog through a helper (`apps/diagrams/diagrams_editor.py`) that listens on 127.0.0.1 only and
+  writes only the one file, through the application's own save (the version before is kept; unsaved work is kept apart
+  as a recovery copy). While it is open the assistant's changes answer `EDITOR_OPEN`; afterwards `diagrams.read` says
+  whether the person saved. What protects it: [SECURITY.md](SECURITY.md) layer 1b.
 - **Standard formats, so that way out exists:** each application keeps its work in a standard format that ordinary
   programs already open (text or Markdown for notes, OpenDocument for documents and spreadsheets, PNG/JPEG, iCalendar,
   vCard), not one of our own. When an application is designed, the first question is which format the box can open;
