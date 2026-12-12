@@ -7,10 +7,11 @@ No model server is started (the owner needs the VPS's CPU).
 
 SCRIPT is what bench/scripted_model.py reads: one list of steps per user turn, a step being
 {"call": NAME, "args": {...}}, {"shell": "command"} or {"say": "text"}. The image root is
-$OSYR_SANDBOX_ROOT, or ~/osyr/build/output/target when that is not set. Prints the verdict; --show also prints the
-conversation (calls and their results, shortened). Exit 0 when the variant passes and the script used nothing
-the model could not see (a tool that is not offered, an osyr command or option that is in no text the model got:
-scripted_model.unseen); those are printed as UNSEEN. bench/solvable.py does this for every family.
+$OSYR_SANDBOX_ROOT, or ~/osyr/build/output/target when that is not set. Prints the verdict (PASS, FAIL, or UNSEEN
+when the variant passes but the script used something the model could not see: a tool that is not offered, an osyr
+command or option that is in no text the model got, scripted_model.unseen; each such thing on its own UNSEEN
+line); --show also prints the conversation (calls and their results, shortened). Exit 0 only for PASS.
+bench/solvable.py does this for every family.
 """
 import argparse
 import glob
@@ -60,14 +61,17 @@ def main():
         return 2
     d = json.load(open(runs[0]))
     v, r = d["verdict"], d["result"]
-    print(f"{'PASS' if v['pass'] else 'FAIL'} {d['variant']['id']}: failed {v['failed']} unchecked {v.get('unchecked')}"
-          + (f" error {r['error'][:500]}" if r.get("error") else ""))
     unseen = []
     try:
         with open(os.path.join(out, label + ".model.jsonl")) as f:
             unseen = [u for line in f if line.strip() for u in json.loads(line).get("unseen", [])]
     except OSError:
         pass
+    # (the first word is the whole verdict, as bench/solvable.py gives it: a conversation that passes with a step
+    #  the model could not have known is UNSEEN, not PASS. 12 Dec 2026: "PASS" above an UNSEEN line was read as proven)
+    state = "FAIL" if not v["pass"] else "UNSEEN" if unseen else "PASS"
+    print(f"{state} {d['variant']['id']}: failed {v['failed']} unchecked {v.get('unchecked')}"
+          + (f" error {r['error'][:500]}" if r.get("error") else ""))
     for u in dict.fromkeys(unseen):
         print(f"UNSEEN {u}")
     if o.show or not v["pass"]:

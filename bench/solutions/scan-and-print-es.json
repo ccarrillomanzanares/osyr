@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name \"Copia escaneada\""
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"~/Documents/Copia escaneada.pdf\" --copies 3"
+   }
+  },
+  {
+   "say": "Hecho: la hoja está escaneada (Copia escaneada.pdf en Documentos) y he mandado tres copias a la impresora."
+  }
+ ]
+]

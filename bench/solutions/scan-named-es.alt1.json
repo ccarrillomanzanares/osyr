@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "scanimage --format=png > ~/Documents/Factura\\ del\\ agua.png"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name 'Factura del agua'"
+   }
+  },
+  {
+   "say": "Hecho: he escaneado la hoja y está guardada como Factura del agua.pdf en tu carpeta Documentos."
+  }
+ ]
+]

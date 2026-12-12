@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name \"Factura del agua\""
+   }
+  },
+  {
+   "say": "Hecho: la hoja está escaneada y guardada como Factura del agua.pdf en Documentos."
+  }
+ ]
+]

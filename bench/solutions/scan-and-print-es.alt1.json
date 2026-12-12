@@ -1,0 +1,22 @@
+[
+ [
+  {
+   "shell": "scanimage --format=png > ~/Documents/Hoja.png && lp -n 3 ~/Documents/Hoja.png"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name 'Hoja escaneada'"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file '~/Documents/Hoja escaneada.pdf' --copies 3"
+   }
+  },
+  {
+   "say": "Hecho: la hoja está escaneada (Hoja escaneada.pdf en Documentos) y se están imprimiendo tres copias."
+  }
+ ]
+]
