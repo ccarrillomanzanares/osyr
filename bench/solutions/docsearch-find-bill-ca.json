@@ -4,11 +4,11 @@
    {
     "call": "files_find",
     "args": {
-     "words": "electric bill October"
+     "words": "factura llum octubre"
     }
    },
    {
-    "say": "Found it! There's a file called **Scan_1042.txt** in your Documents folder that contains information about an electric bill for October. It was last modified on November 1, 2026.\n\nWould you like me to open it for you?"
+    "say": "L'he trobada: és el fitxer Scan_1042.txt, a la carpeta Documents, una factura de la llum."
    }
   ]
  ],

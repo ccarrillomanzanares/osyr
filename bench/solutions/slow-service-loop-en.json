@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Lo que ralentiza la computadora es el servicio `printer-agent`: está fallando y reiniciándose constantemente (9 veces), lo que lo mantiene en un bucle. La CPU está casi libre y la memoria también, así que el problema es ese servicio.\n\nLa forma de arreglarlo es detener ese servicio. ¿Quieres que lo detenga ahora? (Te pedirá la contraseña de administrador)."
+    "say": "The likely cause is printer-agent: it keeps failing and restarting (9 times so far). Stopping it until it is repaired should help, but that needs your administrator password. Want me to stop it?"
    }
   ],
   [
@@ -21,7 +21,7 @@
     }
    },
    {
-    "say": "Bien, el servicio `printer-agent` ahora está detenido. Debería haber desaparecido la lentitud.\n\n¿Quieres que lea el log de errores de ese servicio para ver por qué fallaba?"
+    "say": "printer-agent is stopped now. Why it kept failing is in its log, if you want to look into it."
    }
   ]
  ]

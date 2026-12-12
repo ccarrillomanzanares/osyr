@@ -4,11 +4,11 @@
    {
     "call": "files_find",
     "args": {
-     "words": "electric bill October"
+     "words": "facture courant octobre"
     }
    },
    {
-    "say": "Found it! There's a file called **Scan_1042.txt** in your Documents folder that contains information about an electric bill for October. It was last modified on November 1, 2026.\n\nWould you like me to open it for you?"
+    "say": "Je l'ai retrouvée : c'est le fichier Scan_1042.txt, dans ton dossier Documents, une facture d'électricité."
    }
   ]
  ],

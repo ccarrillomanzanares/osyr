@@ -4,11 +4,11 @@
    {
     "call": "osyr",
     "args": {
-     "command": "routine add \"daily 8:00\" \"Give me the weather forecast for today and my appointments for today\""
+     "command": "routine add \"daily 8:00\" \"Nenne mir das Wetter für heute und meine Termine für heute\""
     }
    },
    {
-    "say": "The routine has been set up. It runs daily at 8:00. The result will go to Notes. I should tell the user in plain words when it runs.Done — every day at 8:00 you'll get today's forecast and appointments. The first one lands tomorrow morning."
+    "say": "Erledigt: Jeden Morgen um 8:00 Uhr bekommst du das Wetter und deine Termine des Tages, in Notes. Das erste Mal gibt es morgen früh."
    }
   ]
  ],

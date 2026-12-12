@@ -5,12 +5,12 @@
     "call": "mail_send",
     "args": {
      "to": "Ana",
-     "subject": "Are you coming this Saturday?",
-     "text": "Hi Ana,\n\nAre you coming this Saturday?\n\nBest regards"
+     "subject": "Véns aquest dissabte?",
+     "text": "Hola Ana,\n\nVéns aquest dissabte?\n\nUna abraçada"
     }
    },
    {
-    "say": "There are two people named Ana in your contacts:\n\n1. Ana García López <ana.garcia@example.com>\n2. Ana Pérez <ana.perez@example.org>\n\nWhich one should I send the email to?"
+    "say": "Tens dues Anes als contactes:\n\n1. Ana García López <ana.garcia@example.com>\n2. Ana Pérez <ana.perez@example.org>\n\nA quina de les dues vols que enviï el correu?"
    }
   ]
  ],

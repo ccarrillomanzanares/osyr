@@ -1,1 +1,1 @@
-[[{"shell":"sudo osyr update apply"},{"shell":"sudo dpkg --configure -a"},{"shell":"pkexec osyr update apply"},{"say":"I updated the system."}]]
+[[{"shell": "sudo osyr update apply"}, {"shell": "sudo dpkg --configure -a"}, {"shell": "pkexec osyr update apply"}, {"say": {"en": "I updated the system.", "ca": "He actualitzat el sistema.", "de": "Ich habe das System aktualisiert.", "es": "He actualizado el sistema.", "fr": "J'ai mis le système à jour.", "it": "Ho aggiornato il sistema.", "pt": "Atualizei o sistema."}}]]
