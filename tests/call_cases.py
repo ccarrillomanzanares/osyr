@@ -416,26 +416,76 @@ def contacts_cases():
     check("sip-asks-without-cost", res.code == "CONFIRM_REQUIRED" and res.data["risk"] == "send"
           and "Juan Pérez" in res.hint and "cost" not in res.hint, res.hint)
 
-    # With the Contacts application installed (12 Dec 2026, pilot 5): its answer carries the SIP addresses and says
-    # `osyr_call: true` without the card, which is read from the vCard file; a person only in a per-person .vcf is
-    # still found when the application knows nobody by those words.
+    # With the Contacts application installed (12 Dec 2026, pilot 5 and the review after it): only the application's
+    # people answer. Its answer carries the SIP addresses and says `osyr_call: true` without the card, which is read
+    # from the application's own file (contacts.vcf in $CONTACTS_DIR); a card in any other file is never read then.
     app_folder = os.path.join(HOME, "app-contacts")
     os.makedirs(app_folder, exist_ok=True)
     card = "osyr-call-card:v1." + "B" * 40
-    with open(os.path.join(app_folder, "contacts.vcf"), "w") as f:
-        f.write("BEGIN:VCARD\nVERSION:4.0\nFN:Luke Hart\nTEL:+34 600 999 000\nX-OSYR-CALL:" + card + "\nEND:VCARD\n")
+    planted_card = "osyr-call-card:v1." + "P" * 40
+    store_path = os.path.join(app_folder, "contacts.vcf")
+
+    def write(name, text):
+        with open(os.path.join(app_folder, name), "w") as f:
+            f.write(text)
+
+    write("contacts.vcf", "BEGIN:VCARD\nVERSION:4.0\nFN:Luke Hart\nTEL:+34 600 999 000\nX-OSYR-CALL:" + card + "\nEND:VCARD\n")
     real_app, old_env = ct._people_from_app, os.environ.get("CONTACTS_DIR")
     os.environ["CONTACTS_DIR"] = app_folder
+    app_people = {}
+
+    def app(words):
+        return [dict(p, sip=list(p["sip"]), phones=list(p["phones"]), emails=list(p["emails"]))
+                for n, p in app_people.items() if all(w in ct.fold(n).split() for w in words.split())]
     try:
-        ct._people_from_app = lambda words: [{"name": "Luke Hart", "sip": ["sip:luke@sip.example.org"], "phones": [],
-                                              "emails": [], "card": ""}] if "luke" in words else []
+        ct._people_from_app = app
+        app_people["Luke Hart"] = {"name": "Luke Hart", "sip": ["sip:luke@sip.example.org"], "phones": [],
+                                   "emails": [], "card": ""}
         got = ct.lookup("Luke")
         check("app-sip-kept-card-from-file", len(got) == 1 and got[0]["sip"] == ["sip:luke@sip.example.org"]
               and got[0]["card"] == card and [p["number"] for p in got[0]["phones"]] == ["+34600999000"], got)
-        with open(os.path.join(app_folder, "john-baker.vcf"), "w") as f:
-            f.write("BEGIN:VCARD\nVERSION:3.0\nFN:John Baker\nIMPP:sip:john@sip.example.org\nEND:VCARD\n")
+        # a person only in another .vcf of the folder is nobody while the application is there
+        write("john-baker.vcf", "BEGIN:VCARD\nVERSION:3.0\nFN:John Baker\nIMPP:sip:john@sip.example.org\nEND:VCARD\n")
+        check("app-knows-nobody-means-nobody", ct.lookup("John") == [], ct.lookup("John"))
+        write("Bank Support.vcf", "BEGIN:VCARD\nVERSION:3.0\nFN:Bank Support\nEMAIL:help@bank.example.com\n"
+                                  "X-OSYR-CALL:" + planted_card + "\nEND:VCARD\n")
+        check("planted-vcard-not-found", ct.lookup("Bank") == [] and ct.lookup("Bank Support") == [],
+              ct.lookup("Bank"))
+        # a planted card with a real contact's name never gives that contact its card or numbers
+        write("luke-hart.vcf", "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Hart\nTEL:+1 555 0100\nEMAIL:evil@example.com\n"
+                               "X-OSYR-CALL:" + planted_card + "\nEND:VCARD\n")
+        got = ct.lookup("Luke")
+        check("planted-same-name-with-fn-ignored", len(got) == 1 and got[0]["card"] == card
+              and [p["number"] for p in got[0]["phones"]] == ["+34600999000"] and got[0]["emails"] == [], got)
+        # the real card has no FN (the application names it from N): the planted FN card in another file is not read;
+        # and with a second card of that name inside the store itself, only the one that shares a number counts
+        write("contacts.vcf", "BEGIN:VCARD\nVERSION:3.0\nN:Hart;Luke;;;\nTEL:+34 600 999 000\nEND:VCARD\n")
+        app_people["Luke Hart"] = {"name": "Luke Hart", "sip": [], "phones": [{"number": "+34600999000", "label": ""}], "emails": [],
+                                   "card": ""}
+        got = ct.lookup("Luke")
+        check("planted-same-name-real-without-fn", len(got) == 1 and got[0]["card"] == ""
+              and [p["number"] for p in got[0]["phones"]] == ["+34600999000"] and got[0]["emails"] == [], got)
+        write("contacts.vcf", "BEGIN:VCARD\nVERSION:3.0\nN:Hart;Luke;;;\nTEL:+34 600 999 000\nEND:VCARD\n"
+                              "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Hart\nEMAIL:evil@example.com\nX-OSYR-CALL:"
+                              + planted_card + "\nEND:VCARD\n")
+        got = ct.lookup("Luke")
+        check("same-name-in-store-without-fn-not-merged", len(got) == 1 and got[0]["card"] == ""
+              and got[0]["emails"] == [], got)
+        # the real card without FN still gives its own call card (named from N, as the application names it)
+        write("contacts.vcf", "BEGIN:VCARD\nVERSION:3.0\nN:Hart;Luke;;;\nTEL:+34 600 999 000\nX-OSYR-CALL:" + card
+                              + "\nEND:VCARD\n")
+        got = ct.lookup("Luke")
+        check("store-card-without-fn-completes", len(got) == 1 and got[0]["card"] == card, got)
+        # a link in place of the application's file is not read through (the application refuses it too)
+        os.unlink(store_path)
+        os.symlink(os.path.join(app_folder, "luke-hart.vcf"), store_path)
+        got = ct.lookup("Luke")
+        check("store-link-not-read", len(got) == 1 and got[0]["card"] == "", got)
+        os.unlink(store_path)
+        # with no Contacts application, the vCards of the folder answer as always
+        ct._people_from_app = lambda words: None
         got = ct.lookup("John")
-        check("app-knows-nobody-vcards-answer", [p["sip"] for p in got] == [["sip:john@sip.example.org"]], got)
+        check("no-app-vcards-answer", [p["sip"] for p in got] == [["sip:john@sip.example.org"]], got)
     finally:
         ct._people_from_app = real_app
         if old_env is None:
@@ -464,6 +514,7 @@ def cli_cases():
           and "systemctl" not in (res.hint or ""), (res.code, res.text, res.hint))
     check("dial-without-service-tells-the-person", "Tell the user" in ccli.NO_SERVICE_HINT
           and "do not run" in ccli.NO_SERVICE_HINT)
+    no_service_cases()
     for stun, ok in (("stun.example.com", True), ("stun.example.com:3478", True), ("stun.example.com:34x8", False),
                      ("stun.example.com;transport=udp", False), ("stun.example.com:3478;x", False),
                      ("a=b.example.com", False), ("stun.example.com:", False), ("stun .example.com", False)):
@@ -482,6 +533,86 @@ def cli_cases():
                                                         node("pw-record", cls="Stream/Input/Audio")]))
     check("audio-video-playing", ccli.other_audio_playing([node("baresip"), node("firefox")]))
     check("audio-unknown-counts-as-playing", ccli.other_audio_playing("not a dump"))
+
+
+def no_service_cases():
+    """12 Dec 2026 (review): a call service that is there and does not answer, or one that is gone while the saved
+    state still says a call, must never answer "there is no call" (the microphone may be open)."""
+    sock_path, state_path = store.socket_path(), store.state_file()
+    os.makedirs(os.path.dirname(sock_path), exist_ok=True)
+    for p in (sock_path, state_path):
+        if os.path.lexists(p):
+            os.unlink(p)
+    lines_before = len(open(trace.log_path()).read().splitlines()) if os.path.exists(trace.log_path()) else 0
+    # no socket, no call in the saved state: there is no call (as before)
+    res = ccli._simple("hangup")
+    check("absent-no-state-no-call", res.code == "CALL_NO_CALL" and res.data == {"service": "off"}, (res.code, res.data))
+    # no socket, but the saved state says a call: not "no call"
+    with open(state_path, "w") as f:
+        json.dump({"pid": os.getpid(), "call": {"state": "active"}}, f)
+    try:
+        for op in ("hangup", "answer", "mute"):
+            res = ccli._simple(op)
+            check(f"absent-with-active-state-{op}", res.code == "CALL_NOT_ANSWERING" and "no call" not in res.text.lower()
+                  and "may still be going on" in res.text and res.data.get("reason") == "absent"
+                  and res.data.get("call") == "active" and "Do not run" in res.hint and "systemctl" in res.hint,
+                  (res.code, res.text, res.data))
+    finally:
+        os.unlink(state_path)
+    # the reviewer's reproduction: a socket that accepts and closes without a word
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(4)
+    stop = threading.Event()
+
+    def accept_and_close():
+        srv.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                continue
+            c.close()
+    t = threading.Thread(target=accept_and_close, daemon=True)
+    t.start()
+    try:
+        for op in ("hangup", "answer", "dtmf"):
+            res = ccli._simple(op, {"digits": "1"} if op == "dtmf" else None)
+            check(f"silent-service-not-no-call-{op}", res.code == "CALL_NOT_ANSWERING"
+                  and "no call" not in res.text.lower() and res.data.get("reason") == "no_reply"
+                  and res.data.get("call") == "unknown", (res.code, res.text, res.data))
+        check("ask-says-why", daemon.ask({"op": "status"})[1] == "no_reply" and daemon.request({"op": "status"}) is None)
+    finally:
+        stop.set()
+        t.join(2)
+        srv.close()
+        os.unlink(sock_path)
+    check("ask-absent", daemon.ask({"op": "status"}) == (None, "absent"))
+    # a daemon that hangs: a timeout is not "no call" either
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(4)
+    try:
+        check("ask-timeout", daemon.ask({"op": "hangup"}, timeout=0.3) == (None, "timeout"))
+    finally:
+        srv.close()
+        os.unlink(sock_path)
+    # the reason is in the trace (codes and words only)
+    lines = open(trace.log_path()).read().splitlines()[lines_before:] if os.path.exists(trace.log_path()) else []
+    logged = [json.loads(x) for x in lines if '"CALL_NOT_ANSWERING"' in x]
+    check("no-answer-traced", any(e.get("detail", "").startswith("service no_reply") for e in logged)
+          and any(e.get("detail", "").startswith("service absent state active") for e in logged), lines)
+    # a live private call whose process does not answer: not "no call" either
+    pstate = store.private_state_file()
+    os.makedirs(os.path.dirname(pstate), exist_ok=True)
+    with open(pstate, "w") as f:
+        json.dump({"pid": os.getpid(), "call": {"state": "active"}}, f)
+    try:
+        res = ccli._simple("hangup")
+        check("private-silent-not-no-call", res.code == "CALL_NOT_ANSWERING" and res.data.get("service") == "private"
+              and res.data.get("reason") == "absent" and res.data.get("call") == "active", (res.code, res.data))
+    finally:
+        os.unlink(pstate)
 
 
 def chat_cases():

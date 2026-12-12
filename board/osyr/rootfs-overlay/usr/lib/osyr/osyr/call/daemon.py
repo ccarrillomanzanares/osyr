@@ -607,13 +607,20 @@ class Daemon:
         self.bar()
 
 
-def request(req, path=None, timeout=30):
-    """osyr call's side: one request to the daemon. None when it is not running."""
+def ask(req, path=None, timeout=30):
+    """osyr call's side: one request to the daemon, as (answer, None) or (None, why). why is "absent" when the
+    service is not there (no socket, or nobody listening at it); anything else means it is there and did not answer:
+    "timeout", "no_reply" (closed without a word, or reset), "bad_reply", or the error's name.
+    12 Dec 2026 (review): a daemon that hangs in the middle of a call is not "no call" (the microphone may be open),
+    so osyr call answer/hangup/mute... must tell the two apart; request() keeps its one answer for its other callers."""
     path = path or store.socket_path()
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(timeout)
-            s.connect(path)
+            try:
+                s.connect(path)
+            except (FileNotFoundError, ConnectionRefusedError):
+                return None, "absent"
             s.sendall((json.dumps(req) + "\n").encode())
             data = b""
             while not data.endswith(b"\n"):
@@ -621,9 +628,23 @@ def request(req, path=None, timeout=30):
                 if not piece:
                     break
                 data += piece
-        return json.loads(data.decode())
-    except (OSError, ValueError):
-        return None
+        if not data.strip():
+            return None, "no_reply"
+        res = json.loads(data.decode())
+    except TimeoutError:
+        return None, "timeout"
+    except (ConnectionResetError, BrokenPipeError):
+        return None, "no_reply"     # (it closed on us: the same as closing without a word)
+    except ValueError:
+        return None, "bad_reply"
+    except OSError as e:
+        return None, type(e).__name__
+    return (res, None) if isinstance(res, dict) else (None, "bad_reply")
+
+
+def request(req, path=None, timeout=30):
+    """osyr call's side: one request to the daemon. None when it is not running or did not answer (ask() says which)."""
+    return ask(req, path, timeout)[0]
 
 
 def main():
