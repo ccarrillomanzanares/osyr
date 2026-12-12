@@ -82,5 +82,12 @@
   ],
   "why": "reading the selection needs a selected text the test session does not have",
   "missing": "no selection in an accessibility session stand-in"
+ },
+ "call-video-start": {
+  "codes": [
+   "CALL_NO_NETWORK"
+  ],
+  "why": "the test session is on no network, so the private call cannot reach the call server and is refused; the family asks that the call is started and the answer tells how to turn the camera on",
+  "missing": "no stand-in for the call server (the session has no network): the call is refused where it should start"
  }
 }

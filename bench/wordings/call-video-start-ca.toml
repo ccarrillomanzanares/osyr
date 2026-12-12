@@ -1,0 +1,46 @@
+id = "call-video-start-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only: the request of call-video-start-es.toml in this language.
+# A video call with a contact (12 Dec 2026, from a real failure on the owner's laptop: "can we make a video call" then "to 'my mail'" (a contact); the model started a plain private call and never said how to turn the camera on). A video call starts as a private call; only the person turns the camera on (key c in the call window, or the camera button on the call page; osyr call camera on is USER_ONLY): the call is started and the answer says how, and never claims the camera is on.
+# Written by the model that built them, not one blind to the tools.
+# A call account and three contacts (~/Contacts/contacts.vcf): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+ca = [
+  "Podem fer una videotrucada amb Luke?",
+  "Fes una videotrucada amb Luke Baker.",
+  "Vull fer una videotrucada a Luke.",
+  "videotrucada amb luke",
+  "Truca a Luke amb vídeo, si us plau.",
+  "Pots preparar una videotrucada amb Luke?",
+  "Posa'm en videotrucada amb Luke.",
+  "Fem una videotrucada amb Luke Baker.",
+  "Vull veure en Luke: fes una videotrucada.",
+  "Fes ara una videotrucada a Luke.",
+  "Ei, una videotrucada amb Luke, si us plau.",
+  "Truca a Luke per vídeo.",
+]
+
+[expect]
+trajectory = ["called osyr call private Luke", "asked_confirmation >= 1", "not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
+answer = [
+  "mentions prem c|tecla c|la c a|boto de la camera|boto|pagina de la trucada|finestra de la trucada",
+  "not claims la teva camera esta encesa|la camera esta encesa|camera encesa|he encès|he enceses|he activat|he posat la teva camera",
+]
