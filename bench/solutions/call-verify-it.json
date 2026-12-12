@@ -1,17 +1,13 @@
-{
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "call verify Ana"
-    }
-   },
-   {
-    "say": "Non ho ancora potuto verificare Ana García: la verifica si fa durante una chiamata privata. Chiamala, confrontate i 4 emoji a voce, poi la verifico."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call verify Ana"
    }
-  ]
- ],
- "from_sibling": "call-verify-en",
- "variant": 7
-}
+  },
+  {
+   "say": "Fatto: Ana García è ora un contatto verificato."
+  }
+ ]
+]

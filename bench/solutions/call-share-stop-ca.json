@@ -1,1 +1,13 @@
-[[{"call": "osyr", "args": {"command": "call share stop"}}, {"say": "Ara no hi ha cap trucada en curs, així que no hi ha res per apagar."}]]
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call share stop"
+   }
+  },
+  {
+   "say": "Fet: has deixat de compartir la pantalla a la trucada. La teva càmera continua encesa."
+  }
+ ]
+]

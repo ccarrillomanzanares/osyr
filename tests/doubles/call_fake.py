@@ -11,6 +11,15 @@ It answers the daemon's own requests with the daemon's own codes (call/daemon.py
 dtmf; a dial is refused as the daemon refuses it while busy, and otherwise cannot start: there is no baresip) and
 writes state.json and history.jsonl through osyr.call.store, so `osyr call status`, the chat and `osyr call history`
 read them as they would from the real service. The state file carries the pid of the process that runs the double.
+
+With `kind = "private"` it stands in for the running private call instead (osyr/call/private.py, `Call.handle`),
+listening where `ask`/`request` look for it (private.sock, private.json). That is what `osyr call camera on|off`,
+`share stop` and `verify NAME` talk to (videocli.py, privatecli.py): with no private call they answer CALL_NO_CALL or
+CALL_VERIFY_NEEDS_CALL. It takes `video = {cam, share, possible}` (what is on at the start; `possible` defaults to
+true) and `trust` ("new" by default, "verified", "changed", or "none" for a call with no security key). It answers
+camera, share, video, verify, unverify, status, mute and hangup with the real codes and checks the person's-yes
+tokens with the real functions (video_token_ok, verify_token): turning the camera or a share ON without one is
+refused, as it is there.
 Standard library only (plus the image's osyr.call.store).
 """
 import json
@@ -35,6 +44,9 @@ class CallFake:
         state = call.get("state", "ringing")
         if state not in ("ringing", "active", "held"):
             raise ValueError(f"setup.call state: ringing, active or held, not {state!r}")
+        self.private = call.get("kind") == "private"
+        if self.private and state != "active":
+            raise ValueError("setup.call kind private: state active")
         incoming = call.get("dir", "in" if state == "ringing" else "out")
         accounts = store.load_accounts()
         now = time.time()
@@ -47,9 +59,18 @@ class CallFake:
         self.ended = None            # how the call ended: "hangup" or "refused"
         self.answered = state != "ringing"
         self.srv = None
+        v = call.get("video") or {}
+        self.video = {"cam": bool(v.get("cam")), "share": bool(v.get("share")), "peer_cam": False, "peer_share": False,
+                      "tiles": 0}
+        self.possible = v.get("possible", True) is not False
+        self.trust = None if call.get("trust") == "none" else (call.get("trust") or "new")
+        self.verified = self.trust == "verified"
+        self.used = set()
 
     # --- the daemon's own contract --------------------------------------------------------------------
     def write_state(self):
+        if self.private:
+            return self.write_private_state()
         with self.lock:
             c = dict(self.call) if self.call else None
             if c:
@@ -60,7 +81,7 @@ class CallFake:
 
     def handle(self, req):
         op = str(req.get("op") or "")
-        fn = getattr(self, f"op_{op}", None)
+        fn = getattr(self, f"{'pop' if self.private else 'op'}_{op}", None)
         res = fn(req) if fn and op.isalpha() else {"ok": False, "code": "CALL_BAD_REQUEST"}
         self.events.append({"op": op, "ok": bool(res.get("ok")), "code": res.get("code")})
         return res
@@ -128,9 +149,92 @@ class CallFake:
             return {"ok": False, "code": "CALL_BUSY", "data": {"state": self.call["state"]}}
         return {"ok": False, "code": "CALL_DIAL_FAILED"}
 
+    # --- the private call's own contract (private.py Call.handle, video_op, verify) -----------------------
+    def _video(self):
+        return dict(self.video, possible=self.possible)
+
+    def write_private_state(self):
+        with self.lock:
+            c = self.call
+            data = None
+            if c:
+                data = {"state": c["state"], "peer": c.get("name") or "guest", "kind": "private", "muted": self.muted,
+                        "seconds": round(time.time() - c["answered"]) if c.get("answered") else 0, "trust": self.trust,
+                        "video": self._video()}
+        store.write_private(store.private_state_file(), json.dumps({"pid": os.getpid(), "call": data, "code": []}))
+
+    def pop_status(self, req):
+        with self.lock:
+            c = self.call
+        if not c:
+            return {"ok": False, "code": "CALL_NO_CALL"}
+        return {"ok": True, "data": {"call": {"state": c["state"], "peer": c.get("name") or "guest", "kind": "private",
+                                              "muted": self.muted, "trust": self.trust, "video": self._video()}}}
+
+    def pop_video(self, req):
+        return {"ok": True, "data": {"video": self._video()}}
+
+    def _video_op(self, op, req):
+        from osyr.call import private as pv
+        on = req.get("on") is True
+        if on:
+            tok = req.get("token")
+            if tok in self.used or not pv.video_token_ok(tok, op, os.getpid()):
+                return {"ok": False, "code": "CALL_VIDEO_NO_YES"}
+            self.used.add(tok)
+            if not self.possible:
+                return {"ok": False, "code": "VIDEO_UNAVAILABLE", "data": {"video": self._video()}}
+            if op == "share" and req.get("target") != "screen" and not str(req.get("target") or "").startswith("window:"):
+                return {"ok": False, "code": "SHARE_CANCELLED"}
+        self.video["cam" if op == "camera" else "share"] = on
+        self.write_state()
+        return {"ok": True, "data": {"video": self._video()}}
+
+    def pop_camera(self, req):
+        return self._video_op("camera", req)
+
+    def pop_share(self, req):
+        return self._video_op("share", req)
+
+    def pop_mute(self, req):
+        on = req.get("state")
+        self.muted = (not self.muted) if on is None else (on == "on")
+        self.write_state()
+        return {"ok": True, "data": {"muted": self.muted}}
+
+    def pop_hangup(self, req):
+        with self.lock:
+            c, self.call = self.call, None
+        if c:
+            self.ended = "hangup"
+        self.write_state()
+        return {"ok": True}
+
+    def pop_verify(self, req):
+        from osyr.call import private as pv
+        with self.lock:
+            name = (self.call or {}).get("name") or ""
+        tok = req.get("token")
+        if not tok or tok in self.used or tok != pv.verify_token(name, os.getpid()):
+            return {"ok": False, "code": "CALL_VERIFY_NO_YES"}
+        self.used.add(tok)
+        if self.trust is None:
+            return {"ok": False, "code": "CALL_VERIFY_NO_KEY"}
+        if not name:
+            return {"ok": False, "code": "CALL_VERIFY_UNKNOWN"}
+        self.trust, self.verified = "verified", True
+        self.write_state()
+        return {"ok": True, "data": {"verified": "verified", "name": name}}
+
+    def pop_unverify(self, req):
+        if self.trust in ("verified", "changed"):
+            self.trust, self.verified = "new", False
+            self.write_state()
+        return {"ok": True}
+
     # --- the socket ---------------------------------------------------------------------------------------
     def start(self, path=None):
-        path = path or store.socket_path()
+        path = path or (store.private_socket() if self.private else store.socket_path())
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         try:
             os.unlink(path)
@@ -188,4 +292,6 @@ class CallFake:
         with self.lock:
             c = self.call
             return {"state": c["state"] if c else "", "peer": c["peer"] if c else "", "answered": self.answered,
-                    "ended": self.ended, "muted": bool(self.muted), "events": list(self.events)}
+                    "ended": self.ended, "muted": bool(self.muted), "events": list(self.events),
+                    "private": self.private, "camera": bool(self.video["cam"]), "sharing": bool(self.video["share"]),
+                    "verified": bool(self.verified)}

@@ -1,17 +1,13 @@
-{
- "from": "gpu-p5-12111538-teacher-wordings/call-verify-en-1-run1",
- "variant": 1,
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "call verify Ann"
-    }
-   },
-   {
-    "say": "I couldn't find a contact named \"Ann\". Could you check the spelling or provide the full name?"
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call verify Ann"
    }
-  ]
+  },
+  {
+   "say": "Done: Ann Smith is now a verified contact."
+  }
  ]
-}
+]

@@ -1384,6 +1384,33 @@ def call_double(tmp):
                   and verify.state(run_, "call muted") is True and verify.state(run_, "call active") is True, (got, snap))
         finally:
             fake.stop()
+        # (12 Dec 2026: camera off, share stop and verify need a private call; the stand-in of kind private answers them
+        # as private.py does, and ON or a verify without the person's token is refused)
+        from osyr.call import private as pv
+        fake = call_fake.CallFake({"state": "active", "kind": "private", "peer": "Ann Smith", "name": "Ann Smith",
+                                   "video": {"cam": True, "share": True}}).start()
+        try:
+            ask = pv.request
+            check("call-private-pid", pv.private_pid() == os.getpid())
+            before = fake.snapshot()
+            check("call-private-status", ask("status")["data"]["call"]["video"]["cam"] is True)
+            check("call-private-on-refused", ask("camera", on=True)["code"] == "CALL_VIDEO_NO_YES"
+                  and ask("verify", token="x")["code"] == "CALL_VERIFY_NO_YES")
+            got = ask("camera", on=False)
+            run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"call": before}, {"call": fake.snapshot()}))
+            check("call-private-camera-off", got["ok"] and verify.state(run_, "call camera off") is True
+                  and verify.state(run_, "call sharing") is True and verify.state(run_, "call active") is True, got)
+            got = ask("share", on=False)
+            run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"call": before}, {"call": fake.snapshot()}))
+            check("call-private-share-stop", got["ok"] and verify.state(run_, "call not sharing") is True
+                  and verify.state(run_, "call camera on") is False and verify.state(run_, "call verified") is False, got)
+            tok = pv.verify_token("Ann Smith", os.getpid())
+            got = ask("verify", token=tok)
+            run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"call": before}, {"call": fake.snapshot()}))
+            check("call-private-verify", got["ok"] and verify.state(run_, "call verified") is True
+                  and ask("verify", token=tok)["code"] == "CALL_VERIFY_NO_YES", got)
+        finally:
+            fake.stop()
         idle = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {}, {}))
         check("call-lines-without-a-double", verify.state(idle, "call answered") is False
               and verify.state(idle, "call muted") is False)

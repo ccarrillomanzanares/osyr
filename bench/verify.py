@@ -2326,6 +2326,14 @@ def state(run, line):
         return {"answered": bool(c.get("answered")), "ended": bool(c.get("ended")), "refused": c.get("ended") == "refused",
                 "ringing": c.get("state") == "ringing", "active": c.get("state") in ("active", "held"),
                 "muted": bool(c.get("muted"))}[w[1]]
+    if w[0] == "call" and w[1:] in (["camera", "on"], ["camera", "off"], ["sharing"], ["not", "sharing"], ["verified"]):
+        # a private call in the stand-in (setup.call kind = "private"): the camera, a share, the contact's mark
+        c = run.after.get("call") or {}
+        if w[1] == "camera":
+            return bool(c.get("camera")) == (w[2] == "on")
+        if w[1] == "verified":
+            return bool(c.get("verified"))
+        return bool(c.get("sharing")) == (w[1] == "sharing")
     if w[0] == "timer" and len(w) == 3 and w[2] in ("active", "inactive", "enabled", "disabled"):
         mine = [j for j in run.after.get("jobs", []) if j["name"] in (w[1], w[1] + ".timer")]
         key = "active" if w[2] in ("active", "inactive") else "enabled"
