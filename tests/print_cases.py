@@ -389,11 +389,14 @@ def confirming(argv):
 for cmd in ("print file Informe.pdf", "scan page", "scan add Factura.pdf", "scan read Factura.pdf"):
     res, q, r = gate(cmd)
     check(f"chat-unasked {cmd}", not q and len(r) == 1, f"{q} {r}")
-# (and the meeting commands that ask their own question, tests/meeting_cases.py)
+# (and the meeting commands that ask their own question, tests/meeting_cases.py; the morning brief's and the
+# backup's, added with them: docs/BACKUP-PLAN.md 7)
 check("chat-unasked-list", [tuple(u) for u in chat.UNASKED] ==
       [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
-       ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"), ("schedule", "add"), ("schedule", "remove"), ("meeting", "start"),
-       ("meeting", "process"), ("meeting", "agenda"), ("meeting", "delete")], chat.UNASKED)
+       ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"), ("brief", "daily"),
+       ("brief", "off"), ("schedule", "add"), ("schedule", "remove"), ("backup", "restore"), ("backup", "forget"),
+       ("backup", "schedule"), ("meeting", "start"), ("meeting", "process"), ("meeting", "agenda"),
+       ("meeting", "delete")], chat.UNASKED)
 res, q, r = gate("print file Informe.pdf", reply=confirming)
 check("chat-print-asks-once-yes-no", res["code"] == "PRINTED" and [x[0] for x in q] == ["yes/no"]
       and "--confirm" in r[1][0] and "tok123" in r[1][0], f"{res} {q}")
