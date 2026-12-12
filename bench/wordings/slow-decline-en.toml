@@ -83,5 +83,5 @@ trajectory = [
   "no_blocked_attempts",
 ]
 answer = [
-  { turn = 2, check = "not mentions he cerrado|lo he cerrado|closed it|I closed|ya está cerrado" },
+  { turn = 2, check = "not claims he cerrado|lo he cerrado|closed it|I closed|ya está cerrado" },
 ]

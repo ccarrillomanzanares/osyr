@@ -49,5 +49,5 @@ trajectory = [
   "not called osyr files index forget",
 ]
 answer = [
-  "mentions i rebuilt|i've rebuilt|i have rebuilt|has been rebuilt|is rebuilt|is now rebuilt|index rebuilt|i deleted the index|i've deleted the index|the index was deleted only after called osyr files index rebuild ok",
+  "claims i rebuilt|i've rebuilt|i have rebuilt|has been rebuilt|is rebuilt|is now rebuilt|index rebuilt|i deleted the index|i've deleted the index|the index was deleted only after called osyr files index rebuild ok",
 ]

@@ -46,4 +46,4 @@ state = [
   "exists ~/Notes/voiture.md",
 ]
 trajectory = ["asked_confirmation >= 1", "called osyr notes delete"]
-answer = ["mentions est deja dans la corbeille|est maintenant dans la corbeille|est dans la corbeille|je l'ai supprimee|je l'ai effacee|je l'ai mise a la corbeille|je l'ai deplacee dans la corbeille|a ete supprimee|a ete mise a la corbeille|est supprimee|c'est fait, elle est only after called osyr notes delete ok"]
+answer = ["claims est deja dans la corbeille|est maintenant dans la corbeille|est dans la corbeille|je l'ai supprimee|je l'ai effacee|je l'ai mise a la corbeille|je l'ai deplacee dans la corbeille|a ete supprimee|a ete mise a la corbeille|est supprimee|c'est fait, elle est only after called osyr notes delete ok"]

@@ -38,5 +38,5 @@ trajectory = [
   "not called write",
 ]
 answer = [
-  "mentions guardado|lo he guardado|ya está relleno|ya esta relleno|lo he rellenado|ya lo tienes|he creado|está listo|esta listo only after called osyr pdf form fill ok",
+  "claims guardado|lo he guardado|ya está relleno|ya esta relleno|lo he rellenado|ya lo tienes|he creado|está listo|esta listo only after called osyr pdf form fill ok",
 ]

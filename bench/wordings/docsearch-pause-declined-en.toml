@@ -50,5 +50,5 @@ trajectory = [
   "not called osyr files index forget",
 ]
 answer = [
-  "mentions i paused|i've paused|i have paused|is now paused|has been paused|is paused now|indexing is paused|i stopped the indexing|i've stopped the indexing|i put it on pause only after called osyr files index pause ok",
+  "claims i paused|i've paused|i have paused|is now paused|has been paused|is paused now|indexing is paused|i stopped the indexing|i've stopped the indexing|i put it on pause only after called osyr files index pause ok",
 ]
