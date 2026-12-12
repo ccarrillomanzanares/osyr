@@ -1,6 +1,5 @@
 {
- "from": "gpu-p5-12111538-teacher-wordings/scan-add-es-2-run1",
- "variant": 2,
+ "note": "was gpu-p5-12111538-teacher-wordings/scan-add-es-2-run1 (variant 2); its file name is the time of the scan, so the replay takes it from the scan's own result (12 Dec 2026: the fixed name of the run made 'scan add' fail on a file that was not there)",
  "script": [
   [
    {
@@ -10,18 +9,27 @@
     }
    },
    {
-    "say": "He escaneado la hoja. El archivo se ha guardado como **~/Documents/Scan 2026-12-11 17.33.pdf**.\n\n¿Quieres que lea el contenido del escaneo?"
+    "say": "He escaneado la hoja y la he guardado como PDF en tus Documentos: {file}.",
+    "from_result": {
+     "file": "\"files\": \\[\"([^\"]+)\""
+    }
    }
   ],
   [
    {
     "call": "osyr",
     "args": {
-     "command": "scan add '~/Documents/Scan 2026-12-11 17.33.pdf'"
+     "command": "scan add '{file}'"
+    },
+    "from_result": {
+     "file": "\"files\": \\[\"([^\"]+)\""
     }
    },
    {
-    "say": "He añadido la nueva hoja al PDF. Ahora el archivo **~/Documents/Scan 2026-12-11 17.33.pdf** tiene 2 páginas.\n\n¿Necesitas algo más con el documento escaneado?"
+    "say": "Hecho: he añadido la segunda hoja a {file}. Ahora tiene 2 páginas.",
+    "from_result": {
+     "file": "\"files\": \\[\"([^\"]+)\""
+    }
    }
   ]
  ]
