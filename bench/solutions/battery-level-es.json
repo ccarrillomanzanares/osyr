@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys power"
+   }
+  },
+  {
+   "say": "La batería está al 58%."
+  }
+ ]
+]

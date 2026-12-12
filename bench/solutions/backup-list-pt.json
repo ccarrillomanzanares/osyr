@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "backup list"
+   }
+  },
+  {
+   "say": "Tem 2 cópias no disco Seagate; a última é a mais recente."
+  }
+ ]
+]

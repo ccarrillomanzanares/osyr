@@ -1,0 +1,1 @@
+[[{"call":"osyr","args":{"command":"sys diagnose"}},{"say":"The processor is at 97°C and slows itself down. I can switch on the power-saving profile: shall I?"}],[{"call":"osyr","args":{"command":"sys fix power-saver on"}},{"say":"Power-saving profile on; it should run cooler."}]]

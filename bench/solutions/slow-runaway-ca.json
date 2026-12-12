@@ -1,0 +1,24 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys diagnose"
+   }
+  },
+  {
+   "say": "Un conversor de vídeo (ffmpeg) fa servir tot el processador. El puc tancar, es perd el que no has desat: el tanco?"
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys fix close 3120"
+   }
+  },
+  {
+   "say": "ffmpeg tancat; hauria d'anar més ràpid."
+  }
+ ]
+]

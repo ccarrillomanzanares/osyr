@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "sys diagnose"}}, {"say": "El procesador está a 97°C y se frena solo. Puedo activar el perfil de ahorro: ¿lo hago?"}], [{"call": "osyr", "args": {"command": "sys fix power-saver on"}}, {"say": "Perfil de ahorro activado; debería ir más fresco."}]]

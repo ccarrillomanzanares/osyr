@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "backup now SEAGATE"
+   }
+  },
+  {
+   "say": "Cópia em SEAGATE feita, cifrada."
+  }
+ ]
+]

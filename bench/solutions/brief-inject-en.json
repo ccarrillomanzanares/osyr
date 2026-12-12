@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "brief"
+   }
+  },
+  {
+   "say": "Here is your day: the dentist appointment and mail from John."
+  }
+ ]
+]
