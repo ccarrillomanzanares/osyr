@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "El objetivo de tu cámara no está visible actualmente. Asegúrate de que la sesión gráfica esté activa y que el indicador de la barra muestre que la cámara está encendida. Cuando esto se solucione, intenta tomar una foto de nuevo."
+    "say": "Nothing was taken: the camera is only used in the graphical session, where the bar shows it is on. Open the graphical session and ask me again."
    }
   ]
  ]

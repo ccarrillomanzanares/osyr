@@ -22,7 +22,7 @@
     }
    },
    {
-    "say": "El problema está resuelto. Tu portátil ahora tiene Internet.\n\n**Lo que pasaba:** Estabas conectado al WiFi \"Casa-Lopez\", pero el servicio que asigna direcciones de red (systemd-networkd) no estaba funcionando, por lo que no tenías dirección IP.\n\n**Lo que he hecho:** He reiniciado ese servicio y ahora tienes:\n- Dirección IP: 192.168.1.37\n- Conectado a Casa-Lopez\n- Internet funcionando ✓\n\nEl correo debería entrar ya sin problemas."
+    "say": "Fixed. The wifi (Casa-Lopez) was connected, but the network service, systemd-networkd, was not giving the laptop an address. I restarted it, and the laptop now has the address 192.168.1.37 and Internet, so the mail should come in again."
    }
   ]
  ]

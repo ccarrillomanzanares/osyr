@@ -8,13 +8,13 @@
    {
     "call": "documents_new",
     "args": {
-     "title": "Solicitud de reducción de ruido",
-     "text": "# Carta de Solicitud de Reducción de Ruido\n\n**Fecha:** [Insertar fecha actual]\n\n**Para:** [Nombre del vecino]\n\n**De:** [Tu nombre]\n\nEstimado/a [Nombre del vecino]:\n\nEspero que esta carta le encuentre bien.\n\nLe escribo para pedirle amablemente que reduzca el nivel de ruido en su hogar, especialmente durante las horas nocturnas. He notado que el ruido, especialmente en las semanas recientes, está afectando mi descanso y mi tranquilidad.\n\nEstoy muy comprometido con la convivencia armoniosa en nuestro edificio y valoro mucho su buena voluntad para mantener un ambiente tranquilo para todos. Por favor, le suplico que tome en cuenta esta solicitud y trate de reducir el volumen de la música, las conversaciones o cualquier otra actividad que genere ruido después de las [insertar hora, ej: 22:00 horas].\n\nAgradezco de antemano su comprensión y su cooperación en este asunto. Quedo a su disposición para cualquier conversación que considere necesaria.\n\nAtentamente,\n\n[Tu nombre]\n\n**Contacto:** [Tu teléfono o correo electrónico]",
+     "title": "Pedido de menos barulho depois das dez",
+     "text": "Assunto: pedido de menos barulho depois das 22h\n\nCaro/a [nome do vizinho],\n\nEspero que esteja bem. Escrevo-lhe porque, nos últimos tempos, o barulho que vem da sua casa tem-me perturbado à noite.\n\nPedia-lhe, com toda a simpatia, que fizesse menos barulho depois das 22h, baixando a música, a televisão e as conversas. Tenho a certeza de que conseguimos resolver isto de forma que seja boa para os dois. Se quiser conversar, toque à minha porta.\n\nAgradeço desde já a sua compreensão.\n\nCom os melhores cumprimentos,\n[o seu nome]",
      "look": "letter"
     }
    },
    {
-    "say": "¿Te gustaría que le muestre la carta o que la cambie por algo más?"
+    "say": "Escrevi a carta para o vizinho. Ainda não está no ecrã: posso mostrar-ta ou alterá-la."
    }
   ]
  ],

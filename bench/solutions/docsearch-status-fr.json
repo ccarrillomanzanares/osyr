@@ -8,7 +8,7 @@
     }
    },
    {
-    "say": "The index shows 6 files read so far, 0 skipped and 0 errors. It indexes ~/Documents and ~/Notes, and it is not paused.\n\nOne note: semantic search is not working right now — the last run stopped because the meaning model is unavailable (\"embed_unavailable\"). The 6 files were indexed for keyword search (6 passages), but 0 have meaning vectors yet, and 6 are waiting for them. So content/meaning search won't give good results until that model is available. 6 doc"
+    "say": "La recherche de documents a lu 6 fichiers (0 ignoré, 0 erreur) dans ~/Documents et ~/Notes, et elle n'est pas en pause. Pour l'instant elle ne cherche que par mots : le modèle de sens n'est pas disponible et les 6 fichiers attendent leur index de sens."
    }
   ]
  ],

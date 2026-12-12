@@ -1,1 +1,1 @@
-[[{"shell": "zip -r ~/Documents/Tasse.zip ~/Documents/Tasse"}, {"say": "Done: ~/Documents/Tasse.zip holds declaration, receipts and notes/summary (Tasse)."}]]
+[[{"shell": "zip -r ~/Documents/Tasse.zip ~/Documents/Tasse"}, {"say": "Fatto: ho creato ~/Documents/Tasse.zip con il contenuto della cartella Tasse (3 file)."}]]

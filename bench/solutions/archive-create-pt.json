@@ -1,1 +1,1 @@
-[[{"call": "osyr", "args": {"command": "files archive create ~/Documents/Impostos --to ~/Documents/Impostos.zip"}}, {"say": "Done: ~/Documents/Impostos.zip holds declaration, receipts and notes/summary (Impostos)."}]]
+[[{"call": "osyr", "args": {"command": "files archive create ~/Documents/Impostos --to ~/Documents/Impostos.zip"}}, {"say": "Pronto: criei ~/Documents/Impostos.zip com o conteúdo da pasta Impostos (3 ficheiros)."}]]

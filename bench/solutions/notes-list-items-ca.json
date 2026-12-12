@@ -4,12 +4,12 @@
    {
     "call": "notes_create",
     "args": {
-     "title": "Shopping list",
+     "title": "Llista de la compra",
      "text": "cogombres\npollastre\ncarn"
     }
    },
    {
-    "say": "The note \"Shopping list\" has been created with cogombres, pollastre, and carn listed."
+    "say": "He creat la nota «Llista de la compra» amb cogombres, pollastre i carn."
    }
   ]
  ],
