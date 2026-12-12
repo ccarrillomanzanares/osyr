@@ -1,0 +1,26 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "shopping list"
+    }
+   },
+   {
+    "say": "I found a note called \"Shopping list\". Let me tell you what it says, slowly:\n\nThe shopping list contains:\n- Milk\n- Bread\n- Eggs\n- Cheese\n- Apples\n- Coffee beans\n- Yogurt\n\nIs there anything else you'd like to know about this list?"
+   }
+  ],
+  [
+   {
+    "say": "If you have any questions about the shopping list or need any changes made to it, feel free to let me know!"
+   }
+  ]
+ ],
+ "from_sibling": "ack-short-en",
+ "variant": 3
+}

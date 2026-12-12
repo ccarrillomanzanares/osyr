@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Letter to Neighbour About Bruit",
+     "text": "Dear Neighbour,\n\nI hope this message finds you well. I am writing to you because I have been experiencing difficulty with bruit coming from your apartment during the night hours.\n\nThe bruit has been particularly disruptive, making it challenging to sleep and rest during evening and nighttime hours. As we both need to get adequate rest for the following day, I wanted to bring this to your attention in a friendly manner.\n\nI would greatly appreciate it if we could work together to find a solution that respects both our comfort and quiet enjoyment of our homes. Perhaps we could discuss this briefly to understand each other's schedules and find common ground.\n\nThank you for taking the time to read this letter. I look forward to your understanding and cooperation on this matter.\n\nBest regards,\n\n[Your name]",
+     "look": "letter"
+    }
+   },
+   {
+    "say": "The letter has been created. It's a polite, diplomatic letter that addresses the bruit issue while maintaining good relations with your neighbour. The letter:\n\n- Opens with a friendly greeting\n- Clearly states the problem (nighttime bruit)\n- Explains the impact (difficulty sleeping)\n- Proposes working together on a solution\n- Closes respectfully\n\nWould you like me to show you the letter on screen, or would you like to make any changes to it?"
+   }
+  ]
+ ],
+ "from_sibling": "docs-new-en",
+ "variant": 8
+}

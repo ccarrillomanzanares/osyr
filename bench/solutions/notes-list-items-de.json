@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Shopping list",
+     "text": "gurkes\nhähnchen|huhn|hühnchen\nfleisch"
+    }
+   },
+   {
+    "say": "The note \"Shopping list\" has been created with gurke hähnchen and fleisch listed."
+   }
+  ]
+ ],
+ "from_sibling": "notes-list-items-en",
+ "variant": 8
+}
