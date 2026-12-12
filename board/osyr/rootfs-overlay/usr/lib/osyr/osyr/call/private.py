@@ -1252,13 +1252,18 @@ class Control:
             pass
 
 
-def request(op, run=None, **kw):
-    """Asks the running private call (or listener) to do something; None when there is none."""
+def ask(op, run=None, **kw):
+    """Asks the running private call (or listener) to do something: (answer, None), or (None, why) with why "absent"
+    (no socket, nobody listening) or what went wrong with one that is there ("timeout", "no_reply", "bad_reply", the
+    error's name). 12 Dec 2026 (review): as daemon.ask, so that a call that hangs is never taken for no call."""
     path = store.private_socket(run)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         s.settimeout(8)
-        s.connect(path)
+        try:
+            s.connect(path)
+        except (FileNotFoundError, ConnectionRefusedError):
+            return None, "absent"
         s.sendall((json.dumps(dict(op=op, **kw)) + "\n").encode())
         data = b""
         while not data.endswith(b"\n"):
@@ -1266,11 +1271,25 @@ def request(op, run=None, **kw):
             if not chunk:
                 break
             data += chunk
-        return json.loads(data)
-    except (OSError, ValueError):
-        return None
+        if not data.strip():
+            return None, "no_reply"
+        res = json.loads(data)
+    except TimeoutError:
+        return None, "timeout"
+    except (ConnectionResetError, BrokenPipeError):
+        return None, "no_reply"     # (it closed on us: the same as closing without a word)
+    except ValueError:
+        return None, "bad_reply"
+    except OSError as e:
+        return None, type(e).__name__
     finally:
         s.close()
+    return (res, None) if isinstance(res, dict) else (None, "bad_reply")
+
+
+def request(op, run=None, **kw):
+    """Asks the running private call (or listener) to do something; None when there is none or it did not answer."""
+    return ask(op, run, **kw)[0]
 
 
 def private_pid(run=None):

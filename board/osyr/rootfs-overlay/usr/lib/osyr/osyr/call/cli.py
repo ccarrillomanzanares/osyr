@@ -27,7 +27,7 @@ import subprocess
 import sys
 import time
 
-from .. import yesno
+from .. import trace, yesno
 from ..result import Result, fail
 from . import contacts as ct
 from . import daemon, groupcli, private, privatecli, store
@@ -41,6 +41,14 @@ NO_SERVICE_HINT = ("The call service is not running, so nothing was called. Tell
                    "osyr call account list, the service starts again with systemctl --user restart osyr-call): "
                    "do not run that yourself.")
 NO_CALL_TEXT = {"answer": "No call is ringing.", "hangup": "There is no call to end."}
+IN_CALL_OPS = ("answer", "hangup", "mute", "hold", "dtmf")
+# 12 Dec 2026 (review): a call service that is there and does not answer (it hangs, it closes without a word), or one
+# that is gone while the saved state still says a call, is not "no call": the microphone may still be open. The person
+# can end it for sure; the model must not try (the same reason as NO_SERVICE_HINT).
+NO_ANSWER_TEXT = "The call service did not answer: a call may still be going on."
+NO_ANSWER_HINT = ("The call service did not answer, so a call may still be going on (the microphone may be open). "
+                  "Tell the user exactly that: they can end it for sure with systemctl --user restart osyr-call in a "
+                  "terminal. Do not run that yourself.")
 
 
 def _ask_here(question):
@@ -245,16 +253,39 @@ def dial(args, lookup=None, send=None):
                   text=f"Calling {who}... (EN LLAMADA in the bar; osyr call hangup to end it)")
 
 
+def _no_answer(op, side, why, state):
+    """The call service (side: "service", the SIP one; "private", a private call) did not answer: logged and said."""
+    trace.record("call", op, "CALL_NOT_ANSWERING", None, f"{side} {why} state {state or 'none'}")
+    return fail("CALL_NOT_ANSWERING", NO_ANSWER_HINT, {"service": side, "reason": why, "call": state or "unknown"},
+                text=NO_ANSWER_TEXT)
+
+
 def _simple(op, extra=None, ok_text="", send=None):
     if send is None and op in ("answer", "hangup", "mute") and private.private_pid():
-        res = private.request(op, **(extra or {}))
-        if res is not None:
+        res, why = private.ask(op, **(extra or {}))
+        if res is None:
+            # 12 Dec 2026 (review): a live private call that does not answer is not "no call" (the SIP service below
+            # knows nothing of it); a listener with no call goes on to the SIP service as before
+            live = store.in_call(store.read_private())
+            if live:
+                return _no_answer(op, "private", why, live)
+        else:
             if op == "hangup" and res.get("ok"):
                 return Result(True, "OK", {}, text="Call ended.")
             send = lambda _m, r=res: r   # noqa: E731 (the same answer path below)
-    res = (send or daemon.request)(dict({"op": op}, **(extra or {})))
-    if res is None and op in ("answer", "hangup", "mute", "hold", "dtmf"):
-        # with no call service there is no call: not a fault to repair, and no restart hint to follow
+    msg = dict({"op": op}, **(extra or {}))
+    if send is not None:
+        res = send(msg)
+        why = "absent" if res is None else None   # (the tests' hook: None means no service)
+    else:
+        res, why = daemon.ask(msg)
+    if res is None and op in IN_CALL_OPS:
+        live = store.in_call(store.read_state())   # (the SIP call's state: a private one was asked above)
+        if why != "absent" or live:
+            # there and silent, or gone while the saved state still says a call: never "there is no call"
+            return _no_answer(op, "service", why, live)
+        # with no call service and no call in the saved state there is no call: not a fault to repair, and no
+        # restart hint to follow
         ringing = op == "answer"
         text = NO_CALL_TEXT.get(op, "There is no call now.")
         return fail("CALL_NOTHING_RINGING" if ringing else "CALL_NO_CALL", text + " Nothing to do: tell the user.",
