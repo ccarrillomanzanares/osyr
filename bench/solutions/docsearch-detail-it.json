@@ -1,0 +1,1 @@
+{"script": [[{"call": "files_find", "args": {"words": "bolletta luce ottobre", "in": "~/Documents", "content": true}}, {"call": "files_read", "args": {"path": "~/Documents/Scan_1042.txt"}}, {"say": "La bolletta della luce di ottobre 2026 è di 92,40 € in totale."}]]}

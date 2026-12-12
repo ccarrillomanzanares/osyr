@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "quarterly report"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Documents/Relatório trimestral.pdf"
+    }
+   },
+   {
+    "say": "Your quarterly report is printing on the HP LaserJet M110w — 2 pages, 1 copy. It should come out shortly."
+   }
+  ]
+ ],
+ "from_sibling": "print-doc-en",
+ "variant": 4
+}

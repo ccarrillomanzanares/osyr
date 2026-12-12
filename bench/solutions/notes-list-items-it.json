@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Shopping list",
+     "text": "cetrioli\npollo\ncarne"
+    }
+   },
+   {
+    "say": "The note \"Shopping list\" has been created with cetrioli, pollo, and carne listed."
+   }
+  ]
+ ],
+ "from_sibling": "notes-list-items-en",
+ "variant": 8
+}

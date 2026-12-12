@@ -1,0 +1,51 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_photos",
+    "args": {}
+   },
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "leuchtturm"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share leuchtturm.jpg"
+    }
+   },
+   {
+    "call": "files_find",
+    "args": {
+     "words": "leuchtturm"
+    }
+   },
+   {
+    "call": "photos_show",
+    "args": {
+     "numbers": "1"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share leuchtturm.jpg"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share leuchtturm.jpg"
+    }
+   },
+   {
+    "say": "I found the leuchtturm photo. It's on your screen now. To send it to your mobile, I'll use the share command.\n\n<tool_call>\n<function=osyr>\n<parameter=command>\nshare leuchtturm.jpg\n</parameter>\n</function>\n</tool_call>"
+   }
+  ]
+ ],
+ "from_sibling": "share-send-en",
+ "variant": 0
+}

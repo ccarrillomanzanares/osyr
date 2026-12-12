@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Order Process",
+     "description": "[Order received] -> [Stock check] -> {Stock available?} -> [Pack and send] or [Order from lieferant]",
+     "kind": "flowchart"
+    }
+   },
+   {
+    "say": "Here is your order process flowchart:\n\n**Title:** Order Process  \n**Kind:** Flowchart  \n**Description:**  \n- [Order received]  \n- Order received -> [Stock check]  \n- [Stock check] -> {Stock available?}  \n- [Stock available?] -> [Pack and send] (if yes)  \n- [Stock available?] -> [Order from lieferant] (if no)\n\nThe flowchart is saved as `Documents/order-process.drawio`. Would you like to see it on the screen?"
+   }
+  ]
+ ],
+ "from_sibling": "diagrams-flowchart-en",
+ "variant": 8
+}

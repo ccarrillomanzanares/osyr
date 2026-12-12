@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "agenda_delete",
+    "args": {
+     "event": "dinner with Ana"
+    }
+   },
+   {
+    "say": "Deleted \"Dinner with Ana\" from your agenda."
+   }
+  ]
+ ],
+ "from_sibling": "agenda-cancel-en",
+ "variant": 0
+}

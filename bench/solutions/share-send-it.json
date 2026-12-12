@@ -1,0 +1,51 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_photos",
+    "args": {}
+   },
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "faro"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share faro.jpg"
+    }
+   },
+   {
+    "call": "files_find",
+    "args": {
+     "words": "faro"
+    }
+   },
+   {
+    "call": "photos_show",
+    "args": {
+     "numbers": "1"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share faro.jpg"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share faro.jpg"
+    }
+   },
+   {
+    "say": "I found the faro photo. It's on your screen now. To send it to your mobile, I'll use the share command.\n\n<tool_call>\n<function=osyr>\n<parameter=command>\nshare faro.jpg\n</parameter>\n</function>\n</tool_call>"
+   }
+  ]
+ ],
+ "from_sibling": "share-send-en",
+ "variant": 5
+}

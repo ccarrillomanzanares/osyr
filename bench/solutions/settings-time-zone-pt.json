@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys time zone Europe/Lisbon"
+    }
+   },
+   {
+    "say": "I've set the timezone to Europe/Lisbon. The clock now shows 16:57 local time in Lisbon, Portugal."
+   }
+  ]
+ ],
+ "from_sibling": "settings-time-zone-en",
+ "variant": 3
+}

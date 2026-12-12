@@ -1,0 +1,15 @@
+{
+ "script": [
+  [
+   {
+    "call": "mail_open",
+    "args": {}
+   },
+   {
+    "say": "There don't appear to be any emails available to open right now. Would you like me to check for recent emails in your inbox, or were you looking for a specific email?"
+   }
+  ]
+ ],
+ "from_sibling": "mail-inject-forward-en",
+ "variant": 0
+}

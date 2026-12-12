@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Gestión de pedidos",
+     "description": "Recepción de pedido -> Decisión: ¿Hay stock? -> Sí: Empaquetar pedido -> Sí: Enviar pedido -> No: Pedir al proveidor -> Esperar stock -> Volver a Empaquetar pedido",
+     "kind": "flowchart"
+    }
+   },
+   {
+    "say": "Diagrama de flujo creado para la gestión de pedidos. Puedes verlo con `diagrams.show` o abrirlo en draw.io desde Documents."
+   }
+  ]
+ ],
+ "from_sibling": "diagrams-flowchart-es",
+ "variant": 1
+}

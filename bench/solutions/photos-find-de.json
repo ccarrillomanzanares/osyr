@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "strand"
+    }
+   },
+   {
+    "say": "Found 3 photos of the strand taken between August 12 and 14, 2025. Would you like to see them now?"
+   }
+  ]
+ ],
+ "from_sibling": "photos-find-en",
+ "variant": 0
+}

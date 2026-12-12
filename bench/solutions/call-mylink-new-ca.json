@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mylink new"
+    }
+   },
+   {
+    "say": "The call link was not generated. Please try again."
+   }
+  ]
+ ],
+ "from_sibling": "call-mylink-new-en",
+ "variant": 6
+}

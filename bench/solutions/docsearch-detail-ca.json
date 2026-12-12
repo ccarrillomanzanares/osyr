@@ -1,0 +1,25 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "factura luz octubre",
+     "in": "~/Documents",
+     "content": true
+    }
+   },
+   {
+    "call": "files_read",
+    "args": {
+     "path": "~/Documents/Scan_1042.txt"
+    }
+   },
+   {
+    "say": "Tienes que pagar **92,40 €** en total por la factura de octubre de 2026."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-detail-es",
+ "variant": 7
+}

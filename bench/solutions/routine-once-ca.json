@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"tomorrow 9:00\" \"Summarize the news briefing\""
+    }
+   },
+   {
+    "say": "Done! I have set a routine to summarize the news for you tomorrow (December 12) at 9:00 AM. The summary will be saved to your Notes."
+   }
+  ]
+ ],
+ "from_sibling": "routine-once-en",
+ "variant": 2
+}
