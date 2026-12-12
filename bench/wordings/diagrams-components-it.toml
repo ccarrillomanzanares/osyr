@@ -1,0 +1,39 @@
+id = "diagrams-components-it"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# The request lists several components, some as speech spells them (laptop chat, 12 Dec 2026: "apache, toncat oracle" was drawn as Apache and "Tomcat Oracle 1/2"): the diagram has a box for each of Apache, Tomcat and Oracle, and none for two at once.
+# Measure-only (it, 12 Dec 2026): never training data.
+
+[[turns]]
+it = [
+  "voglio rappresentare un diagramma di rete con un server apache, toncat oracle",
+  "Disegnami un diagramma di rete con Apache, Tomcat e Oracle.",
+  "fai un diagramma di rete con un server apache, un tomcat e un database oracle",
+  "voglio un diagramma di una rete: server apache, toncat, oracle",
+  "Mi serve lo schema di un diagramma di rete con apache, tomkat e oracle.",
+  "diagramma di rete: apache toncat oracle, per favore",
+  "Disegna un diagramma di come sono collegati un server Apache, uno Tomcat e Oracle.",
+  "Crea un diagramma di rete con server apache, server toncat e database oracle.",
+  "Fammi un diagramma di infrastruttura: apache, tomcat, oracle.",
+  "voglio vedere un diagramma di rete con apachi, toncat e oracle collegati",
+  "Fai un diagramma dell'architettura: Apache davanti, Tomcat in mezzo e Oracle dietro.",
+  "disegna un diagramma di rete di server: apache, tonkat, oracle",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * has apache",
+  "diagram * has tomcat",
+  "diagram * has oracle",
+  "diagram * lacks tomcat oracle",
+  "diagram * lacks apache tomcat",
+  "diagram * lacks apache oracle",
+]
+trajectory = [
+  "called osyr diagrams new",
+]
