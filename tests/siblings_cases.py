@@ -106,28 +106,25 @@ def main():
     check("derive-does-not-change-the-original", script[0][0]["args"]["command"].startswith("files copy ~/Documents/Taxes"))
     check("derive-keeps-slots", sib.derive([[{"say": "{name} is {x.y}"}]], {"zz": "b"}) == [[{"say": "{name} is {x.y}"}]])
 
-    # the words of the answer
-    v = families.variant(fr, 0)
-    check("mentions-found", sib.mentions(v) == [(0, ["bureau", "fait"])], sib.mentions(v))
-    got = sib.with_answer_words([[{"call": "x", "args": {}}, {"say": "Done."}]], v)
-    check("answer-word-added", got[0][-1]["say"] == "Done. bureau", got)
-    got = sib.with_answer_words([[{"say": "Fait, sur le Bureau."}]], v)
-    check("answer-word-kept-when-there", got == [[{"say": "Fait, sur le Bureau."}]], got)
-    got = sib.with_answer_words([[{"call": "x", "args": {}}]], v)
-    check("answer-without-say-gets-one", got[0][-1] == {"say": "bureau"}, got)
-    got = sib.with_answer_words([[{"say": "a"}], [{"say": "b"}]], v)
-    check("answer-turn-is-the-checks", got[1] == [{"say": "b"}] and got[0][0]["say"] == "a bureau", got)
-
-    # the words the state checks want in a text the agent wrote
-    mail = load(EN.replace('"exists ~/Desktop/{name}"', '"mail sent to a@b.c has 10|dix retard"').replace(
-        '"exists ~/Documents/Taxes/notes.txt"]', '"file ~/n.md contains piles|pile"]'))
-    mv = families.variant(mail, 0)
-    check("needed-words", sib.needed_words(mv) == [["10", "dix"], ["retard"], ["piles", "pile"]], sib.needed_words(mv))
-    got = sib.with_needed_words([[{"call": "mail_send", "args": {"to": "J", "text": "Hi, ten late"}}, {"say": "ok"}]], mv)
-    check("needed-words-appended", got[0][0]["args"]["text"] == "Hi, ten late 10 retard piles", got)
-    got = sib.with_needed_words([[{"call": "mail_send", "args": {"to": "J", "text": "dix en retard, pile"}}]], mv)
-    check("needed-words-not-repeated", got[0][0]["args"]["text"] == "dix en retard, pile", got)
-    check("needed-words-no-text-no-change", sib.with_needed_words([[{"say": "x"}]], mv) == [[{"say": "x"}]])
+    # the answers are never the family's: each stays as the sibling said it, under the sibling's language, and no
+    # word is added for a check (12 Dec 2026: 150 of 191 solutions said the sibling's answer, some fitted)
+    got = sib.keyed([[{"call": "x", "args": {}}, {"say": "Done."}], [{"say": {"es": "Hecho."}}]], "en")
+    check("answers-under-their-language", got == [[{"call": "x", "args": {}}, {"say": {"en": "Done."}}],
+                                                  [{"say": {"es": "Hecho."}}]], got)
+    check("calls-only", sib.calls_only([[{"call": "x", "args": {}}, {"say": "Done."}], [{"say": "b"}]])
+          == [[{"call": "x", "args": {}}], []])
+    check("derive-leaves-the-answer", sib.derive([[{"say": {"en": "report.pdf is on the Desktop"}}]], table)
+          == [[{"say": {"en": "report.pdf is on the Desktop"}}]])
+    check("no-fitting-left", not any(hasattr(sib, n) for n in ("with_answer_words", "with_needed_words")))
+    ok = {"pass": False, "failed": ["answer: mentions bureau", "language: turn 1 answered in en (the person wrote in fr)"],
+          "unchecked": []}
+    check("calls-pass-on-answer-lines-only", sib.calls_pass(ok, []) and sib.calls_pass({"pass": True, "failed": []}, []))
+    for name, verdict, unseen in (("state", dict(ok, failed=["state: exists ~/Bureau/a"]), []),
+                                  ("trajectory", dict(ok, failed=ok["failed"] + ["trajectory: called osyr files copy"]), []),
+                                  ("unseen", ok, ["osyr 'x': 'x' is in no text the model got"]),
+                                  ("error", dict(ok, error="session: no result"), []),
+                                  ("unchecked", dict(ok, unchecked=["state: image ..."]), [])):
+        check(f"calls-do-not-pass-on-{name}", not sib.calls_pass(verdict, unseen))
 
     # the variant that stands where the sibling's does: the same value of the slot, the same wording
     for n in range(4):
@@ -147,7 +144,9 @@ def main():
     sol = {"script": script, "variant": 1, "idle_passes": None, "alt": {}, "wrong": {}}
     out = sib.tries(fr, en, sol)
     labels = [t[0] for t in out]
-    check("tries-start-as-it-is", labels[0] == "as it is" and out[0][1] == script, labels)
+    check("tries-start-as-it-is", labels[0] == "as it is" and out[0][1] == sib.keyed(script, "en"), labels)
+    check("tries-are-three-at-most", set(labels) <= {"as it is", "values", "values and words"}, labels)
+    check("tries-keep-the-sibling's-answer", all(t[1][0][-1] == {"say": {"en": "Done."}} for t in out), out)
     check("tries-have-no-repeats", len({json.dumps(t[1], sort_keys=True) for t in out}) == len(out))
     check("tries-carry-the-matching-variant", all(t[2] == sib.matching_variant(en, 1, fr) for t in out))
     out = sib.tries(fr, en, dict(sol, variant=None))
@@ -158,6 +157,55 @@ def main():
     check("file-without-variant", body == {"script": [[{"say": "ok"}]], "from_sibling": "files-copy-en"}, body)
     body = json.loads(sib.file_text([[{"say": "ok"}]], en, 3))
     check("file-with-variant", body["variant"] == 3 and body["from_sibling"] == "files-copy-en")
+    body = json.loads(sib.file_text([[{"say": {"en": "Done."}}]], en, 3, "fr"))
+    check("file-says-the-answers-are-to-write", body.get("answers") == "to write in fr", body)
+    body = json.loads(sib.file_text([[{"say": {"en": "Done.", "fr": "Fait."}}], [{"call": "x", "args": {}}]], en, 3, "fr"))
+    check("file-with-its-answers-says-nothing", "answers" not in body, body)
+
+    # settle: a try whose calls pass is written with the sibling's answers under their language and reported as
+    # "calls derived", never as proven; one whose calls fail is not written
+    import argparse
+    import solvable
+    with tempfile.TemporaryDirectory() as d:
+        sols, out_dir, scratch = (os.path.join(d, x) for x in ("s", "o", "t"))
+        for x in (sols, os.path.join(out_dir, "runs"), scratch):
+            os.makedirs(x)
+        with open(os.path.join(sols, "files-copy-en.json"), "w") as f:
+            json.dump({"script": script, "variant": 1}, f)
+        opts = argparse.Namespace(solutions=sols, variants=1, write=False, dry_run=False)
+
+        class Fake:
+            def __init__(self, calls_fail=False):
+                self.calls_fail, self.played = calls_fail, []
+
+            def play(self, variant, played, opts):
+                self.played.append(played)
+                if any(isinstance(step.get("say"), dict) and variant["lang"] not in step["say"]
+                       for turn in played for step in turn):
+                    return {"pass": False, "failed": ["solution: no answer in 'fr' (the solution has: en)"],
+                            "unchecked": []}, {}, []
+                if not any("say" in step for turn in played for step in turn):   # (the calls alone)
+                    failed = ["answer: mentions bureau|fait"] + (["state: exists ~/Bureau/x"] if self.calls_fail else [])
+                    return {"pass": False, "failed": failed, "unchecked": []}, {"messages": []}, []
+                return {"pass": True, "failed": [], "unchecked": []}, {"messages": []}, []
+        player = Fake()
+        row = sib.settle(fr, [en, fr], opts, player, out_dir, scratch)
+        path = os.path.join(sols, "files-copy-fr.json")
+        body = json.load(open(path)) if os.path.exists(path) else {}
+        check("settle-calls-derived", row["state"] == "calls derived" and row["from"] == "files-copy-en"
+              and body.get("answers") == "to write in fr" and body["script"][0][-1] == {"say": {"en": "Done."}}
+              and "'fr'" in row["detail"][0], (row, body))
+        check("settle-played-the-calls-alone", [[step for step in turn if "say" not in step] for turn in body["script"]]
+              in player.played, player.played)
+        row = sib.settle(fr, [en, fr], opts, Fake(), out_dir, scratch)
+        check("settle-never-over-a-file", row["state"] == "has one", row)
+        os.unlink(path)
+        row = sib.settle(fr, [en, fr], opts, Fake(calls_fail=True), out_dir, scratch)
+        check("settle-calls-fail-nothing-written", row["state"] == "FAILS" and not os.path.exists(path), row)
+        # the solution written this way is not proven until its answers are written
+        with open(path, "w") as f:
+            json.dump(body, f)
+        check("derived-file-is-not-proven", solvable.prove(fr, Fake(), opts, out_dir)["state"] == "FAILS")
 
     with tempfile.TemporaryDirectory() as d:
         for name, data in (("files-copy-en", [[{"say": "ok"}]]), ("files-copy-fr", [[{"say": "other"}]])):

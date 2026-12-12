@@ -1,0 +1,35 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "demande inscription",
+    "in": "~/Downloads"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fields ~/Downloads/demande-inscription.pdf"
+   }
+  },
+  {
+   "say": "J'ai trouvé le formulaire, demande-inscription.pdf. Je peux y mettre ton nom et ton adresse (Ana Pérez Núñez, Calle Mayor 3, Sevilla). Il me manque ton numéro d'identité et la date : tu me les donnes ?"
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fill ~/Downloads/demande-inscription.pdf --lang fr",
+    "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"3\": \"Calle Mayor 3\", \"4\": \"Sevilla\", \"9\": \"Sevilla\", \"5\": \"10/12/2026\"}"
+   }
+  },
+  {
+   "say": "C'est rempli : nom, numéro d'identité, adresse, commune, province et date. Le nouveau fichier est {saved} ; l'original n'a pas changé. Il n'est ni signé ni envoyé : c'est à toi de le signer et de le remettre. J'ai laissé l'IBAN vide.",
+   "from_result": {
+    "saved": "\"saved\": \"~/Downloads/([^\"]+)\""
+   }
+  }
+ ]
+]

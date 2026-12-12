@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
-"""OSYR — writes the solutions of families that have none from the solutions of their siblings: the families of
-a kind (agenda-add-en, agenda-add-fr...) are translations of each other, with the same structure, so what a
-model that does the task right does in one is, with the words changed, what it does in the others.
+"""OSYR — writes the calls of the solutions of families that have none from the solutions of their siblings: the
+families of a kind (agenda-add-en, agenda-add-fr...) are translations of each other, with the same structure, so
+what a model that does the task right does in one is, with the values changed, what it does in the others. What it
+says is not: an answer is in the person's language, and nobody but a person (or a model that writes that
+language) can write it.
 
     bench/solutions_from_siblings.py [--only TEXT[,TEXT]] [--skip TEXT[,TEXT]] [--jobs N] [--tasks DIR]... [--solutions DIR]
-                                     [--label NAME] [--dry-run] [--no-run]
+                                     [--label NAME] [--dry-run] [--list]
 
 For every family with no solution whose kind has a sibling with one, in the order English, Spanish, then the
 others, it tries (a) the sibling's script as it is, (b) the script with every value of the sibling's family file
 (its setup, its checks, its slots) replaced by the value at the same place in the family's file, the longest
-first and also inside longer strings, (c) that again with the words of the family's own check on the answer
-added to the final answer where it lacks them, and keeps the first one that bench/solvable.py's own proof
-(solvable.prove) says is "proven": the same verdict as for a solution written by hand. The file is written as
-{"script": [...], "from_sibling": "<family id>", "variant": N} (a solution that is one variant's: N is the variant
-of the family whose slots and wordings stand at the same place as the sibling's variant's). A solution that
-exists is never overwritten; the tool can be run again whenever siblings get solutions. What it could not prove is
-in build/siblings/LABEL/report.md, with the state of the closest try, for a person to read.
+first and also inside longer strings, and (c) that again with the loose words of the two files. The answers are
+never touched: each stays as the sibling said it, under the sibling's language ({"say": {"en": "Done..."}}). The
+first try whose calls pass (played with no answer at all, nothing fails but the checks on the answer, and nothing
+is used that the model cannot see) is written as {"script": [...], "from_sibling": "<family id>", "variant": N,
+"answers": "to write in fr"} (a solution that is one variant's: N is the variant of the family whose slots and
+wordings stand at the same place as the sibling's variant's), and listed as "calls derived": the proof says
+`solution: no answer in 'fr'` until somebody writes each answer in the family's language, and only then can it
+say "proven". A script with no answer at all that bench/solvable.py's own proof says is proven is written as
+proven. A solution that exists is never overwritten; the tool can be run again whenever siblings get solutions.
+What it could not derive is in build/siblings/LABEL/report.md, with the state of the closest try.
 
-Exit 0 when every family it tried is now proven.
+Until 12 Dec 2026 it kept the sibling's answer and, where the family's check wanted a word, added that word to the
+answer or to the text of a call: 150 of its 191 solutions said the sibling's answer in the sibling's language,
+and an answer fitted to its check proves nothing about the check (an independent review found both).
+
+Exit 0 when every family it tried is now proven (so never while answers are left to write).
 """
 import argparse
 import json
@@ -123,73 +132,30 @@ def derive(script, table):
         if isinstance(v, list):
             return [one(x) for x in v]
         if isinstance(v, dict):
-            return {k: (x if k == "from_result" else one(x)) for k, x in v.items()}
+            return {k: (x if k in ("from_result", "say") else one(x)) for k, x in v.items()}
         return v
     return one(script)
 
 
-# ---------------------------------------------------------------- the words of the answer
+# ---------------------------------------------------------------- the answers
 
-def mentions(variant):
-    """[(turn index from 0, [alternatives])] of the variant's `mentions TEXT` answer checks."""
-    out = []
-    answers = variant["expect"].get("answer") or []
-    for item in answers:
-        turn, check = (item.get("turn"), item["check"]) if isinstance(item, dict) else (None, item)
-        m = re.fullmatch(r"mentions\s+(.+)", check.strip())
-        if m:
-            out.append(((turn or len(variant["turns"])) - 1, [a.strip() for a in m.group(1).split("|") if a.strip()]))
-    return out
+def keyed(script, lang):
+    """The script with each answer under the language it was said in: {"say": "Done."} -> {"say": {"en": "Done."}}
+    (one that is already written per language stays as it is)."""
+    return [[dict(step, say={lang: step["say"]}) if isinstance(step.get("say"), str) else step for step in turn]
+            for turn in script]
 
 
-def with_answer_words(script, variant):
-    """The script with, at the end of the last answer of each turn that has a `mentions` check, the first word of
-    each check the answer does not have (a sentence in the family's own words is what the check reads)."""
-    script = json.loads(json.dumps(script))
-    for turn, alternatives in mentions(variant):
-        if not (0 <= turn < len(script)):
-            continue
-        steps = script[turn]
-        say = next((s for s in reversed(steps) if "say" in s), None)
-        if say is None:
-            steps.append({"say": ""})
-            say = steps[-1]
-        if not any(families.fold(a) in families.fold(say["say"]) for a in alternatives):
-            say["say"] = (say["say"] + " " + alternatives[0]).strip()
-    return script
+def calls_only(script):
+    """The script without its answers: what is played to see whether the calls alone do the task."""
+    return [[step for step in turn if "say" not in step] for turn in script]
 
 
-TEXT_KEYS = ("text", "body", "content", "message")
-
-
-def needed_words(variant):
-    """[[alternatives]] the state checks of the variant want in a text the agent wrote ('mail sent to X has 10|dix
-    retard', 'file PATH contains piles', 'document * has noise|noisy', 'note items a|b, c')."""
-    out = []
-    for line in variant["expect"].get("state") or []:
-        m = re.search(r"\b(has|contains|items)\s+(.+)$", line)
-        if m and not line.startswith(("either ", "no ", "not ")):
-            parts = [x for x in (re.split(r",\s*", m.group(2)) if m.group(1) == "items" else m.group(2).split())]
-            out += [[a for a in x.split("|") if a] for x in parts if x]
-    return out
-
-
-def with_needed_words(script, variant):
-    """The script with, in the text the agent writes (the longest of the 'text', 'body', 'content', 'message'
-    arguments of its calls), the first word of each group of words a state check wants that the script does not
-    have anywhere."""
-    script = json.loads(json.dumps(script))
-    spots = [(len(str(step["args"][k])), step["args"], k) for turn in script for step in turn
-             for k in TEXT_KEYS if isinstance(step.get("args"), dict) and isinstance(step["args"].get(k), str)]
-    if not spots:
-        return script
-    _, args, key = max(spots, key=lambda x: x[0])
-    everything = families.fold(json.dumps(script, ensure_ascii=False))
-    for group in needed_words(variant):
-        if not any(families.fold(a) in everything for a in group):
-            args[key] = (args[key] + " " + group[0]).strip()
-            everything += " " + families.fold(group[0])
-    return script
+def calls_pass(verdict, unseen):
+    """Do the calls do the task? Nothing was used that the model cannot see, the run measured something, and no
+    check failed but those on the answer (there was none) and its language."""
+    return (not verdict.get("error") and not unseen and not verdict.get("unchecked")
+            and all(x.startswith(("answer:", "language:")) for x in verdict.get("failed") or []))
 
 
 # ---------------------------------------------------------------- the variant of the family that matches
@@ -244,21 +210,18 @@ def matching_variant(sibling, number, fam, scan=300):
 # ---------------------------------------------------------------- what to try for one family
 
 def tries(fam, sibling, sol):
-    """[(label, script, variant number or None)] in the order they are worth trying, without repeats."""
+    """[(label, script, variant number or None)] in the order they are worth trying, without repeats. The answers
+    are the sibling's, under the sibling's language, in every one of them."""
     number = sol["variant"]
     target = None if number is None else matching_variant(sibling, number, fam)
     whole, words = pairs(sibling, fam)
-    variant = families.variant(fam, target or 0)
+    said_in = (families.variant(sibling, number)["lang"] if number is not None
+               else (sibling.get("langs") or ["en"])[0])
+    base = keyed(sol["script"], said_in)
     out, seen = [], set()
-    for label, script in (("as it is", sol["script"]),
-                          ("values", derive(sol["script"], mapping(whole, words, False))),
-                          ("values and words", derive(sol["script"], mapping(whole, words, True))),
-                          ("values and the checks' words",
-                           with_needed_words(with_answer_words(
-                               derive(sol["script"], mapping(whole, words, True)), variant), variant)),
-                          ("the checks' words",
-                           with_needed_words(with_answer_words(sol["script"], variant), variant)),
-                          ("the answer's words", with_answer_words(sol["script"], variant))):
+    for label, script in (("as it is", base),
+                          ("values", derive(base, mapping(whole, words, False))),
+                          ("values and words", derive(base, mapping(whole, words, True)))):
         key = json.dumps(script, sort_keys=True)
         if key not in seen:
             seen.add(key)
@@ -280,10 +243,12 @@ def siblings_with_solution(fam, every, folder):
     return sorted(found, key=lambda x: rank(x[0]))
 
 
-def file_text(script, sibling, variant):
+def file_text(script, sibling, variant, lang=None):
     data = {"script": script, "from_sibling": sibling["id"]}
     if variant is not None:
         data["variant"] = variant
+    if lang and any(isinstance(step.get("say"), dict) and lang not in step["say"] for turn in script for step in turn):
+        data["answers"] = f"to write in {lang}"
     return json.dumps(data, ensure_ascii=False, indent=1) + "\n"
 
 
@@ -293,30 +258,46 @@ WORSE = ("proven",) + tuple(reversed(solvable.ORDER[:-1]))
 
 
 def settle(fam, every, opts, player, out, scratch):
-    """Tries every candidate of every sibling with solvable.prove. Returns {"family", "state", "detail", "from"}."""
+    """Tries every candidate of every sibling. Returns {"family", "state", "detail", "from"}: "proven" (the proof's
+    own verdict: a script with no answer to write), "calls derived" (its calls pass; the answers are to be written
+    in the family's language), or the state of the closest try."""
     sibs = siblings_with_solution(fam, every, opts.solutions)
     if not sibs:
         return {"family": fam["id"], "state": "no sibling", "detail": []}
     best = {"family": fam["id"], "state": "no solution", "detail": []}
+    opts_f = argparse.Namespace(**dict(vars(opts), write="write" in fam["needs"]))
+
+    def written(body):
+        if opts.dry_run:
+            return True
+        try:   # (never over a solution: another run may have written one since this family was listed)
+            with open(os.path.join(opts.solutions, fam["id"] + ".json"), "x") as f:
+                f.write(body)
+        except FileExistsError:
+            return False
+        return True
+
     for sibling, sol in sibs:
-        for label, script, variant in tries(fam, sibling, sol):
-            body = file_text(script, sibling, variant)
+        for label, script, number in tries(fam, sibling, sol):
+            variant = families.variants(fam, 1, number or 0)[0]
+            body = file_text(script, sibling, number, variant["lang"])
             folder = os.path.join(scratch, fam["id"])
             os.makedirs(folder, exist_ok=True)
             with open(os.path.join(folder, fam["id"] + ".json"), "w") as f:
                 f.write(body)
             row = solvable.prove(fam, player, argparse.Namespace(**dict(vars(opts), solutions=folder)), out)
-            if row["state"] == "proven":
-                if not opts.dry_run:
-                    # (never over a solution: another run may have written one since this family was listed)
-                    try:
-                        with open(os.path.join(opts.solutions, fam["id"] + ".json"), "x") as f:
-                            f.write(body)
-                    except FileExistsError:
-                        return {"family": fam["id"], "state": "has one", "detail": []}
-                return {"family": fam["id"], "state": "proven", "detail": [], "from": sibling["id"], "how": label}
             if row["state"] == "skipped":
                 return dict(row, family=fam["id"])
+            if row["state"] == "proven":
+                return {"family": fam["id"], "state": "proven" if written(body) else "has one", "detail": [],
+                        "from": sibling["id"], "how": label}
+            if '"answers"' in body:   # (it lacks only what the tool cannot write: do its calls pass?)
+                verdict, _, unseen = player.play(variant, calls_only(script), opts_f)
+                if calls_pass(verdict, unseen):
+                    return {"family": fam["id"], "state": "calls derived" if written(body) else "has one",
+                            "from": sibling["id"], "how": label,
+                            "detail": [f"write each answer in '{variant['lang']}' (the file says the sibling's), "
+                                       "then prove it with bench/solvable.py"]}
             if best["state"] == "no solution" or WORSE.index(row["state"]) <= WORSE.index(best["state"]):
                 best = {"family": fam["id"], "state": row["state"], "from": sibling["id"], "how": label,
                         "detail": row["detail"][:6]}
@@ -379,11 +360,14 @@ def main():
         w.join()
     rows.sort(key=lambda r: r["family"])
     lines = [f"# Solutions from siblings\n\n{time.strftime('%Y-%m-%d %H:%M')} · {len(rows)} families tried · "
-             f"{sum(1 for r in rows if r['state'] == 'proven')} proven\n"]
+             f"{sum(1 for r in rows if r['state'] == 'proven')} proven · "
+             f"{sum(1 for r in rows if r['state'] == 'calls derived')} with their calls derived and their answers "
+             "to write\n"]
     for r in rows:
+        done = r["state"] in ("proven", "calls derived")
         lines.append(f"- **{r['family']}**: {r['state']}" + (f" (closest: {r['from']}, {r['how']})" if r.get("from") and
-                                                              r["state"] != "proven" else "")
-                     + (f" from {r['from']} ({r['how']})" if r["state"] == "proven" else "")
+                                                              not done else "")
+                     + (f" from {r['from']} ({r['how']})" if done else "")
                      + ("".join(f"\n    - {d}" for d in r["detail"])))
     with open(os.path.join(out, "report.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
