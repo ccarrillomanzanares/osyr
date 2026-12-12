@@ -53,13 +53,21 @@ def unseen(step, req):
     Of an osyr command, the first two plain words ('files archive', 'passwords list') and every --option
     must be in a text of ours: the person saying "my passwords" does not tell the model that a command of
     that name exists. The next two plain words ('create', or a name the person gave) may come from the
-    person too; what comes after is data. Shell commands are not looked at: they are general knowledge."""
+    person too; what comes after is data. The second word may come from the person as well when our texts
+    show a value in that place ('call <name|number>': "call John"), and the words of `doc` are the model's
+    own search words. A value the person said in another language ("verde" for `ui accent green`) is not
+    seen: our texts must list such values. Shell commands are not looked at: they are general knowledge.
+    use_<application> is fine when that application's own tools are already in the request (the person
+    named it, or it is open): the chat answers such a call, and in another wording of the same task the
+    use_ tool is the one offered."""
     if "say" in step:
         return []
     name = "shell" if "shell" in step else step["call"]
     args = {"command": step["shell"]} if "shell" in step else step.get("args") or {}
     tools = {t.get("function", {}).get("name"): t.get("function", {}) for t in req.get("tools") or []}
     if name not in tools:
+        if name.startswith("use_") and any(str(t).startswith(name[4:] + "_") for t in tools):
+            return []
         return [f"the tool {name} is not offered"]
     out = []
     known = (tools[name].get("parameters") or {}).get("properties")
@@ -80,8 +88,14 @@ def unseen(step, req):
         def within(word, text):
             return re.search(r"(?<![\w-])" + re.escape(word) + r"(?![\w])", text) is not None
         options = sorted({w.split("=")[0] for w in words if w.startswith("--") and len(w) > 2})
+        if lead[:1] == ["doc"]:
+            lead = lead[:1]   # (osyr doc <words>: what to look up is the model's to word)
+        # (a value goes after the first word: 'call <name|number|sip:addr>', 'remember <text>')
+        value_second = len(lead) > 1 and re.search(
+            r"(?<![\w-])" + re.escape(lead[0].lower()) + r" <", ours) is not None
         for i, w in enumerate(lead + options):
-            if not (within(w, ours) or (2 <= i < len(lead) and within(w, person))):
+            from_person = i < len(lead) and (i >= 2 or (i == 1 and value_second)) and within(w, person)
+            if not (within(w, ours) or from_person):
                 out.append(f"osyr '{' '.join(lead) or ' '.join(words[:1])}': '{w}' is in no text the model got")
     return out
 

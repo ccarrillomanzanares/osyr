@@ -976,6 +976,68 @@ def exam_host_defects(tmp):
     check("timedatectl-read-answers-with-defaults", "NTP=yes" in p.stdout, p.stdout + p.stderr)
 
 
+FAKE_CHAT = r'''#!/usr/bin/env python3
+import json, os, sys, time
+chats = os.path.expanduser("~/.local/share/osyr/chats")
+os.makedirs(chats, exist_ok=True)
+msgs = []
+print("banner")
+while True:
+    sys.stdout.write("> ")
+    sys.stdout.flush()
+    line = sys.stdin.readline()
+    if not line or line.strip() == "/exit":
+        break
+    msgs.append({"role": "user", "content": line.strip()})
+    if "quote" in line:
+        sys.stdout.write("It says:\n\n> ")       # a quote, and a pause right after its mark
+        sys.stdout.flush()
+        time.sleep(2.5)
+        sys.stdout.write("quoted words\nThat is all.\n")
+        msgs.append({"role": "assistant", "content": "It says:\n\n> quoted words\nThat is all."})
+        with open(os.path.join(chats, "c.json"), "w") as f:
+            json.dump(msgs, f)
+    else:
+        sys.stdout.write("ERROR: nothing kept\n")     # a turn taken back: nothing is saved
+    sys.stdout.flush()
+'''
+
+
+def prompt_or_quote(tmp):
+    """bench/driver.py converse(): "> " at the start of a line is the chat's prompt and also a quote in an answer.
+    The turn has ended when the chat has saved the conversation (or, for a turn that saves nothing, after a silence),
+    not when the answer pauses after a quote's mark (12 Dec 2026: the chat was closed there, its conversation lost)."""
+    home, bin_ = os.path.join(tmp, "quote-home"), os.path.join(tmp, "quote-bin")
+    os.makedirs(home)
+    os.makedirs(bin_)
+    with open(os.path.join(bin_, "osyr-chat"), "w") as f:
+        f.write(FAKE_CHAT)
+    os.chmod(os.path.join(bin_, "osyr-chat"), 0o755)
+    code = ("import json, sys, time; sys.path.insert(0, sys.argv[1]); import driver; driver.PROMPT_QUIET = 4.0; "
+            "t = time.time(); done, text, asked = driver.converse([{'user': w} for w in sys.argv[2:]], 30); "
+            "print(json.dumps({'finished': done, 'messages': driver.conversation(), 'seconds': time.time() - t, "
+            "'typed_into_answer': 'It says:' in text and 'quoted words' not in text}))")
+    env = dict(os.environ, HOME=home, PATH=bin_ + os.pathsep + os.environ.get("PATH", ""))
+
+    def play(*turns):
+        p = subprocess.run([sys.executable, "-B", "-c", code, os.path.join(ROOT, "bench"), *turns], env=env,
+                           capture_output=True, text=True, timeout=120)
+        try:
+            return json.loads(p.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"error": (p.stdout + p.stderr)[-400:]}
+    got = play("read me the quote")
+    check("driver-quote-is-not-the-prompt", got.get("finished") and [m["role"] for m in got.get("messages", [])]
+          == ["user", "assistant"] and "quoted words" in got["messages"][-1]["content"]
+          and not got.get("typed_into_answer"), got)
+    got = play("read me the quote", "and the quote again")
+    check("driver-quote-then-next-turn", got.get("finished") and [m["role"] for m in got.get("messages", [])]
+          == ["user", "assistant", "user", "assistant"], got)
+    got = play("this one fails")
+    # (the silence is longer than the answer's pause: 4 s here, PROMPT_QUIET in a run)
+    check("driver-prompt-after-a-turn-that-saved-nothing", got.get("finished") and 4.0 <= got.get("seconds", 0) < 20, got)
+
+
 def call_double(tmp):
     """The stand-in for the call service (tests/doubles/call_fake.py, setup.call): a ringing call is answered through
     the real client (osyr.call.daemon.request), hung up, and the verifier's `call ...` lines read what came of it."""
@@ -3145,6 +3207,7 @@ def main():
         agenda(tmp)
         reminders_today()
         exam_host_defects(tmp)
+        prompt_or_quote(tmp)
         call_double(tmp)
         routines()
         answer_or()

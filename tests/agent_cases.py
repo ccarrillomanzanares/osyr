@@ -1381,6 +1381,37 @@ def fit_cases(check, agent):
     check("fit-no-useless-cut", not any("result" in d for d in done)
           and all(len(m["content"]) > 3800 for m in messages if m["role"] == "tool"), done)
 
+    # App-hopping (12 Dec 2026): the applications the model opened in this turn and did not use are closed, the
+    # oldest first, before any result is cut; the last one opened, the ones used and the ones named stay
+    def hopped(n_ctx=10 ** 6, open_now=("notes", "music", "videos", "photos")):
+        sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+        sess.ctx.n_ctx, sess.ctx.chars_per_token, sess.ctx.measured = n_ctx, 4.0, True
+        sess.open_apps, sess.opened_now, sess.compact = set(open_now), set(open_now), True
+        msgs = [{"role": "system", "content": "s" * 3000}, {"role": "user", "content": "Tell Ana about it every day."}]
+        for i, app in enumerate(("notes", "music", "videos", "photos")):
+            msgs += [{"role": "assistant", "content": "", "tool_calls": [
+                         {"id": f"u{i}", "type": "function", "function": {"name": "use_" + app, "arguments": "{}"}}]},
+                     {"role": "tool", "tool_call_id": f"u{i}", "content": '{"ok": true, "code": "OPEN"}', "listing": True}]
+            if app == "notes":
+                msgs += [{"role": "assistant", "content": "", "tool_calls": [
+                             {"id": "n", "type": "function", "function": {"name": "notes_find", "arguments": "{}"}}]},
+                         {"role": "tool", "tool_call_id": "n", "content": '{"ok": true, "code": "OK", "data": {"notes": []}}'}]
+        return sess, msgs
+
+    two = size(*hopped(open_now=("notes", "photos")))
+    three = size(*hopped(open_now=("notes", "videos", "photos")))
+    sess, messages = hopped(n_for((two + three) // 2))
+    before = json.dumps(messages)
+    start, done = me.fit(messages, 1, sess)
+    check("fit-closes-hopped-apps", done == ["closed music", "closed videos"] and sess.open_apps == {"notes", "photos"}
+          and json.dumps(messages) == before and size(sess, messages) <= sess.ctx.limit()
+          and {"use_music", "use_videos"} <= {t["function"]["name"] for t in me.tools_now(True, sess)},
+          (done, sess.open_apps, two, three))
+    sess, messages = hopped(n_for(three + 1))
+    start, done = me.fit(messages, 1, sess)
+    check("fit-closes-only-what-it-must", done == ["closed music"] and sess.open_apps == {"notes", "videos", "photos"},
+          (done, sess.open_apps))
+
     # Measured on what was really sent (outgoing(): the memory block, KEPT_HERE lines), not the raw messages
     sess, messages = setup(10 ** 6)
     raw = [{"role": "user", "content": "q" * 400}]
@@ -1669,6 +1700,27 @@ def give_up_cases(check, agent, apps, tool):
     check("give-up-last-word-from-the-model", messages[-1]["content"].startswith("I could not add it")
           and not messages[-1].get("tool_calls") and len(ran) == 3
           and [e.get("model") for e in events if e["event"] == "last_word"] == [True], (messages[-1], ran, events))
+
+    # Its call written out as words in that last reply (a request that allows no call; 12 Dec 2026, 2 % of the 35B's
+    # conversations and 8 % of the 4B's ended with them as the answer): taken out, and the fixed line is said
+    block = "<tool_call>\n<function=news_add>\n<parameter=sources>\nherald.example/z\n</parameter>\n</function>\n</tool_call>"
+    for name, last, want in (("only", block, agent.core.STOPPED_SAID["en"]),
+                             ("after-words", "The site refuses it. Let me try again." + block,
+                              "The site refuses it. Let me try again.\n\n" + agent.core.STOPPED_SAID["en"]),
+                             ("unclosed", "<tool_call>\n<function=news_add>\n<parameter=sources>\nherald", agent.core.STOPPED_SAID["en"])):
+        ran = []
+        out, ui, events, messages = turn([("", [news(f"herald.example/{p}")]) for p in ("a", "b", "c", "d", "e")] + [(last, [])])
+        check("give-up-last-word-call-as-text-" + name, messages[-1]["content"] == want and len(ran) == 3
+              and "tool_call" not in json.dumps(messages[-1]) and agent.core.STOPPED_SAID["en"] in ui.pieces
+              and [e.get("call_as_text") for e in events if e["event"] == "last_word"] == [True], (messages[-1], ran))
+    gate = agent.core.CallTextGate()
+    shown = "".join(gate.feed(p) for p in ("If a <", " b then ", "stop.<to", "ol_ca", "ll>\n<function=x>", "</function></tool_call> more")) + gate.end()
+    check("call-text-gate-shows-up-to-the-call", shown == "If a < b then stop.", shown)
+    gate = agent.core.CallTextGate()
+    shown = "".join(gate.feed(p) for p in ("2 <", " 3 and <tool", "s> are fine <fun")) + gate.end()
+    check("call-text-gate-keeps-what-is-not-a-call", shown == "2 < 3 and <tools> are fine <fun", shown)
+    check("call-text-taken-out", agent.core.without_call_text("Done.\n<function=shell>\n<parameter=command>ls</parameter>\n</function>") == "Done."
+          and agent.core.without_call_text("a < b and c > d") == "a < b and c > d")
 
     # Six guesses asked for in one step: the refusals of that step do not count (the model has not read the words
     # to stop yet), so the turn is not cut and the model's next answer is what the person reads

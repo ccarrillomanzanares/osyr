@@ -94,6 +94,58 @@ STOPPED_SAID = {"es": "No he podido terminarlo: lo intenté varias veces y falla
                       "procedere?",
                 "pt": "Não consegui terminar: tentei várias vezes e falhava sempre da mesma forma. Como queres "
                       "continuar?"}
+# The turn reached its limit of steps: said in words too (until 12 Dec 2026 only a dim line on the screen, so nothing
+# was heard, and the conversation kept no answer: in pilot 5's exam 1 % of the 35B's conversations and 3.5 % of the
+# 4B's ended that way).
+STEPS_SAID = {"es": "Esto me está llevando muchos pasos y aún no he terminado. Di «sigue» y continúo.",
+              "en": "This is taking me many steps and I have not finished yet. Say \"go on\" and I will continue.",
+              "fr": "Cela me demande beaucoup d'étapes et je n'ai pas encore fini. Dis « continue » et je poursuis.",
+              "ca": "Això m'està portant molts passos i encara no he acabat. Digues «continua» i segueixo.",
+              "de": "Das braucht viele Schritte, und ich bin noch nicht fertig. Sag „weiter“, dann mache ich weiter.",
+              "it": "Mi sta richiedendo molti passaggi e non ho ancora finito. Di' «continua» e vado avanti.",
+              "pt": "Isto está a levar-me muitos passos e ainda não terminei. Diz «continua» e eu prossigo."}
+# A tool call written as words. A request that allows no call (last_word: tool_choice none) is answered by some
+# models with their call all the same, written out in the text: `<tool_call>\n<function=shell>...`. 12 Dec 2026,
+# pilot 5's exam: 159 of the 35B's 7,128 conversations and 529 of the fine-tuned 4B's 6,442 ended with those words as
+# the answer, every one after "[stopped: the assistant kept repeating the same step]". They are never run, shown or
+# spoken: what the person gets is the text before them and the fixed line.
+CALL_MARKS = ("<tool_call>", "<function=")
+CALL_TEXT = re.compile(r"<tool_call>.*?(?:</tool_call>|\Z)|<function=.*?(?:</function>|\Z)|</tool_call>|</function>", re.S)
+
+
+def without_call_text(text):
+    """The text with every tool call written as words taken out."""
+    return CALL_TEXT.sub("", text or "").strip()
+
+
+class CallTextGate:
+    """What may be shown of a reply's text as it arrives: everything up to the first tool call written as words,
+    nothing after it. The end of a piece that may be the start of such a mark waits for the next piece."""
+
+    def __init__(self):
+        self.held, self.shut = "", False
+
+    def feed(self, piece):
+        if self.shut:
+            return ""
+        text = self.held + piece
+        found = [i for i in (text.find(m) for m in CALL_MARKS) if i >= 0]
+        if found:
+            self.shut, self.held = True, ""
+            return text[:min(found)]
+        cut = len(text)
+        for i in range(max(0, len(text) - max(map(len, CALL_MARKS)) + 1), len(text)):
+            if text[i] == "<" and any(m.startswith(text[i:]) for m in CALL_MARKS):
+                cut = i
+                break
+        self.held = text[cut:]
+        return text[:cut]
+
+    def end(self):
+        out, self.held = ("" if self.shut else self.held), ""
+        return out
+
+
 # The words that tell a question's language apart: each language's own words, those far more typical of it than of
 # the other six (nothing two Romance languages share: "les", "per", "para", "el", "l'" and "d'" count for nobody;
 # "l'oreal" is no evidence of Catalan). detect_language scores all seven and picks one only by a clear margin.
@@ -1415,7 +1467,7 @@ class Agent:
         if aiconf.messages_api(getattr(sess, "provider", None) or {}):
             return self.complete_claude(messages, sess)
         D, R = self.ui.DIM, self.ui.RESET
-        reply, calls = [], {}
+        reply, calls, gate = [], {}, CallTextGate()
         t0, ntok = time.monotonic(), 0
         usage = timings = None
         barged = False
@@ -1443,7 +1495,9 @@ class Agent:
                     if piece:
                         ntok += 1
                         reply.append(piece)
-                        self.ui.text(piece)
+                        shown = gate.feed(piece)  # (a call written as words is neither shown nor spoken)
+                        if shown:
+                            self.ui.text(shown)
                     for tc in delta.get("tool_calls") or []:  # they arrive in pieces
                         c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
                         c["id"] = tc.get("id") or c["id"]
@@ -1457,6 +1511,12 @@ class Agent:
                 self.ui.say(f"\n{D}[interrupted: you spoke]{R}")
         dt = time.monotonic() - t0
         if not barged:
+            rest = gate.end()  # (an ending that looked like the start of a call and was not one)
+            if rest:
+                try:
+                    self.ui.text(rest)
+                except BargeIn:
+                    pass
             self.voice("text_ends", bool(reply))
         # Output tokens as the server counts them (what a provider bills; 'osyr ai usage' sums them).
         # Counting the streamed pieces gave a remote model's output too low, and 0 for an answer
@@ -2218,7 +2278,8 @@ class Agent:
         """A turn stopped (the same step again and again, or kinds refused after the words to stop): one more
         request, its tool calls not run (tool_choice none: the tools stay in the request, so the saved prompt
         holds), for the model to tell the person what failed. If it cannot (an error, only calls, nothing), a
-        fixed line in the person's language. Without this the person read nothing at all."""
+        fixed line in the person's language. Without this the person read nothing at all. A call the model writes
+        out as words in that reply is taken out of it (CALL_TEXT), and the fixed line follows what is left."""
         sess.no_calls = True
         content = ""
         try:
@@ -2228,14 +2289,27 @@ class Agent:
             content = ""
         finally:
             sess.no_calls = False
-        content = (content or "").strip()
-        self.trace("last_word", model=bool(content))
-        if not content:
+        said = without_call_text(content)
+        wrote_call = said != (content or "").strip()  # (its call written as words: not run, shown or kept)
+        content = said
+        self.trace("last_word", model=bool(content), call_as_text=wrote_call)
+        if not content or wrote_call:
+            # (with a call written out, what it said before promises a step that is not made: the fixed line follows)
             lang = (spoken_lang or self.turn_language(sess) or "en")[:2]
-            content = STOPPED_SAID.get(lang, STOPPED_SAID["en"])
-            self.ui.say(content)
+            fixed = STOPPED_SAID.get(lang, STOPPED_SAID["en"])
+            self.own_line(fixed)
+            content = f"{content}\n\n{fixed}" if content else fixed
         messages.append({"role": "assistant", "content": content, "provider": sess.provider["name"]})
         return content
+
+    def own_line(self, line):
+        """A line of the chat's own that stands for the model's answer (the turn was stopped): written as an answer
+        is, so that conversation mode says it as well (ui.say is only read)."""
+        try:
+            self.ui.text(line)
+        except BargeIn:
+            pass
+        self.voice("text_ends", True)
 
     def turn_language(self, sess):
         """The language of this turn's question, from its words (for a fixed line only: the seven of OSYR, the
@@ -2632,6 +2706,10 @@ class Agent:
         else:
             self.ui.say(f"{D}[stopped after {self.max_steps} steps; say \"go on\" to continue]{R}")
             self.trace("stopped", why="steps")
+            lang = (spoken_lang or self.turn_language(sess) or "en")[:2]
+            answer = STEPS_SAID.get(lang, STEPS_SAID["en"])
+            self.own_line(answer)
+            messages.append({"role": "assistant", "content": answer, "provider": sess.provider["name"]})
         self.answered(answer, spoken_lang, sess)
         self.save(messages)
 
@@ -2646,7 +2724,9 @@ class Agent:
         outside content; confirmations never reach the messages (sealed) and the taint is the
         session's, so nothing a rule needs is lost. told: the tokens the server counted for the
         request it refused, to measure again; refused: the server refused the last one as too long.
-        A result is cut only when the cuts can make the request fit. Returns (start, what was done)."""
+        A result is cut only when the cuts can make the request fit. Before any result is cut, the applications
+        the model opened in this turn and did not use are closed too, all but the last. Returns (start, what was
+        done)."""
         ctx = sess.ctx
         if not hasattr(ctx, "limit"):  # (a stand-in context: nothing to measure)
             return start, []
@@ -2696,6 +2776,25 @@ class Agent:
                 and not getattr(sess, "compact", False)):
             sess.compact = True
             done.append("shorter tool descriptions")
+        if excess() > 0 and getattr(sess, "open_apps", None) and changing:
+            # Applications the model itself opened in this turn (use_) and has not used, the oldest first; the one
+            # opened last stays (it may be about to use it), and so do the ones the request names and the ones a
+            # hint or choose opened. 12 Dec 2026, pilot 5 and its exam: the 4B opened application after
+            # application (ten in a turn), their tools no longer fitted with nothing left to cut, and 1 to 1.6 %
+            # of its conversations ended in "the server refused the next request". Its use_ tool comes back, and a
+            # tool of a closed application called anyway opens it again.
+            calls = [c["function"]["name"] for m in this_turn for c in m.get("tool_calls") or []
+                     if isinstance(c, dict) and isinstance(c.get("function"), dict)]
+            opened = [self.apps.stubs[n] for n in calls if n in self.apps.stubs]
+            keep = {self.apps.tools[n][0] for n in calls if n in self.apps.tools} | set(opened[-1:])
+            keep |= getattr(sess, "opened_now", set()) - set(opened)
+            keep |= self.apps.apps_named(messages[start].get("content"), APP_NAMED)
+            for app in dict.fromkeys(opened):
+                if excess() <= 0:
+                    break
+                if app in sess.open_apps and app not in keep:
+                    sess.open_apps.discard(app)
+                    done.append("closed " + app)
         answers = [i for i in range(start, len(messages)) if messages[i]["role"] == "assistant"]
         latest = answers[-1] if answers else len(messages)
         saved = sum(max(0, len(messages[i].get("content") or "") - (SHRUNK if i < latest else KEPT_MIN))

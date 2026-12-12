@@ -67,6 +67,28 @@ def main():
     check("argument-there", unseen({"call": "mail_send", "args": {"to": "a@b", "files": ["x"]}},
                                    request(user("send"))) == [])
 
+    # A value in the place of the second word, when our text shows one there; a value in another language is not seen
+    call = [{"type": "function", "function": {"name": "osyr", "description": "- call <name|number|sip:addr> (asks)\n- ui "
+                                              "accent <colour> | ui theme dark|light\n- doc <words>: the manual",
+                                              "parameters": {"properties": {"command": {}}}}},
+            {"type": "function", "function": {"name": "mail_send", "parameters": {"properties": {"to": {}}}}},
+            {"type": "function", "function": {"name": "use_notes", "parameters": {"properties": {}}}}]
+    # (a word with a capital is data already; these are the values written like a command word)
+    check("second-word-a-value-from-the-person", unseen(osyr("call john"), request(user("Call John"), tools=call)) == [])
+    check("second-word-a-value-nobody-said", unseen(osyr("call peter"), request(user("Call John"), tools=call))
+          == ["osyr 'call peter': 'peter' is in no text the model got"])
+    check("second-word-a-command-is-not-a-value", unseen(osyr("net forget cafe"), request(user("forget the cafe network")))
+          != [])
+    check("value-in-another-language", unseen(osyr("ui accent green"), request(user("pon el color verde"), tools=call))
+          == ["osyr 'ui accent green': 'green' is in no text the model got"])
+    check("doc-words-are-the-models", unseen(osyr("doc barge voice interruption"),
+                                             request(user("it cuts me off when I speak"), tools=call)) == [])
+    # use_<application> when the application's own tools are already offered (the person named it)
+    check("use-of-an-open-application", unseen({"call": "use_mail", "args": {}}, request(user("mail it"), tools=call)) == [])
+    check("use-offered", unseen({"call": "use_notes", "args": {}}, request(user("note it"), tools=call)) == [])
+    check("use-of-an-unknown-application", unseen({"call": "use_agenda", "args": {}}, request(user("x"), tools=call))
+          == ["the tool use_agenda is not offered"])
+
     # The scripted model itself, over HTTP: a request in, the step out, and what was unseen noted
     import urllib.request
     player = solvable.Player()

@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "screen record start --window"}}, {"say": "Click the window you want recorded so it has the focus, and I will try again."}]]

@@ -5,7 +5,10 @@
    under data.contacts / data.items / data.results / data.people, each with a name and its phones and
    SIP addresses under the usual names (phones, phone, tel, numbers; sip, sips, impp), as strings or
    as {number|value|uri, label|type}.
-2. Otherwise, vCards (*.vcf) in ~/Contacts: FN, TEL and IMPP/X-SIP lines.
+2. The vCards (*.vcf) in ~/Contacts: FN, TEL, EMAIL, IMPP/X-SIP and X-OSYR-CALL lines. They are the answer when
+   there is no Contacts application or it knows nobody by those words (a .vcf the person put there by hand), and they
+   complete the application's answer: it says a person has a call card but never passes the card on (a card must
+   not travel in a chat result or a log), so the card is read here, from the one vCard of that person.
 
 lookup(words) -> [{"name", "sip": [uri...], "phones": [{"number", "label"}...], "emails": [address...], "card": "osyr-call-card:..."
 or ""}] (emails and card are for private calls: a vCard line X-OSYR-CALL, or `osyr call card save`), the people whose name
@@ -153,6 +156,21 @@ def _people_from_vcards(folder=None):
     return out
 
 
+def _value(x):
+    return x["number"] if isinstance(x, dict) else x
+
+
+def _same_person(person, cards):
+    """The one vCard that is this person of the application's answer, or None: the same name, and when several
+    cards carry that name, the only one that shares a phone, a mail or a SIP address with the person. Two people
+    of the same name must never get each other's numbers or call card (a private call would ring the wrong one)."""
+    same = [c for c in cards if fold(c["name"]) == fold(person["name"])]
+    if len(same) > 1:
+        mine = {_value(x) for k in ("sip", "phones", "emails") for x in person[k]}
+        same = [c for c in same if mine & {_value(x) for k in ("sip", "phones", "emails") for x in c[k]}]
+    return same[0] if len(same) == 1 else None
+
+
 def lookup(words, folder=None):
     want = fold(words).split()
     if not want:
@@ -161,20 +179,19 @@ def lookup(words, folder=None):
     if people is None:
         people = _people_from_vcards(folder)
     elif folder is None:
-        # 12 Dec 2026: the application passes on SIP addresses but keeps the call card out of its answers (a card
-        # must not travel in a chat result or a log), and a person who is only in a per-person .vcf of ~/Contacts
-        # is not in the application at all. The vCards fill what the application's answer lacks: same name,
-        # missing fields; and when the application knows nobody by these words, the vCards are the answer.
-        cards = {fold(c["name"]): c for c in _people_from_vcards()}
+        # 12 Dec 2026: the application passes on SIP addresses but keeps the call card out of its answers, and a
+        # person who is only in a .vcf of ~/Contacts is not in the application at all. The vCards fill what the
+        # application's answer lacks, and when the application knows nobody by these words they are the answer.
+        cards = _people_from_vcards()
         for p in people:
-            c = cards.get(fold(p["name"]))
+            c = _same_person(p, cards)
             if c:
-                have = [x["number"] if isinstance(x, dict) else x for k in ("sip", "phones", "emails") for x in p[k]]
+                have = [_value(x) for k in ("sip", "phones", "emails") for x in p[k]]
                 for k in ("sip", "phones", "emails"):
-                    p[k] = p[k] + [x for x in c[k] if (x["number"] if isinstance(x, dict) else x) not in have]
+                    p[k] = p[k] + [x for x in c[k] if _value(x) not in have]
                 p["card"] = p["card"] or c["card"]
         if not people:
-            people = list(cards.values())
+            people = cards
     saved = saved_cards()
     for p in people:
         p.setdefault("emails", [])

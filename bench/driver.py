@@ -26,6 +26,21 @@ import time
 HOME = os.path.expanduser("~")
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 PROMPT = re.compile(rb"(^|\n)\s*> $")
+# "> " at the start of a line is the chat's prompt, and also how a model writes a quote ("It says:\n\n> ..."). With a
+# pause in the answer right there, the next turn was typed into the middle of it, or the chat was closed with its
+# conversation unsaved (12 Dec 2026, pilot 5's exam: 10 of the 35B's 7,128 conversations came back with no messages,
+# all of them answers that quoted a page). A turn has ended when the chat has saved the conversation since the turn
+# was typed; a turn that saves nothing (an error takes it back, a / command) is given this many seconds of silence.
+PROMPT_QUIET = 5.0
+CHATS = os.path.join(HOME, ".local/share/osyr/chats")
+
+
+def saved_since(when):
+    """Has the chat saved a conversation at or after this time?"""
+    try:
+        return any(os.stat(os.path.join(CHATS, n)).st_mtime >= when for n in os.listdir(CHATS) if n.endswith(".json"))
+    except OSError:
+        return False
 ASK = re.compile(rb"\[y/(a/)?N\] $")
 PASSWORD = re.compile(rb"\(Enter to cancel\): $")
 # The doubles' sudo asks "[sudo] password for osyr: "; the real image's asks with PAM's own
@@ -1364,6 +1379,7 @@ def converse(turns, timeout, sudo_password="osyr"):
     out, seen, todo = b"", 0, list(turns)
     asked, current, finished = [], None, False
     clocked = False  # (the clock turns were checked against midnight: before_midnight)
+    typed_at = last_output = time.time()
     end = time.time() + timeout
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], 0.2)
@@ -1375,6 +1391,7 @@ def converse(turns, timeout, sudo_password="osyr"):
             if not data:
                 break
             out += data
+            last_output = time.time()
             continue
         tail = ANSI.sub(b"", out[seen:])[-400:]
         if not tail:
@@ -1396,6 +1413,8 @@ def converse(turns, timeout, sudo_password="osyr"):
             agrees = (current or {}).get("confirm", "yes") == "yes"
             os.write(fd, (sudo_password if agrees else "").encode() + b"\r")
         elif PROMPT.search(tail):
+            if current is not None and not saved_since(typed_at) and time.time() - last_output < PROMPT_QUIET:
+                continue    # (a quote in the answer, or the prompt of a turn that saved nothing: see PROMPT_QUIET)
             seen = len(out)
             if not todo:
                 os.write(fd, b"/exit\r")
@@ -1411,6 +1430,7 @@ def converse(turns, timeout, sudo_password="osyr"):
                     sys.stderr.write(f"bench driver: waiting {wait} s for midnight to pass (a clock turn)\n")
                     time.sleep(wait)
                     end += wait
+            typed_at = time.time()
             os.write(fd, clock_words(current["user"]).encode() + b"\r")
     try:
         os.kill(pid, signal.SIGKILL)

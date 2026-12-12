@@ -542,7 +542,10 @@ def bench_cases():
             if f["id"].startswith("call-") and not f["measure_only"] and f["split"] != "train"   # (not pilot 2's training-only)
             and not f["id"].startswith(("call-private", "call-link-mail", "call-which-way", "call-verif", "call-mylink",
                                                        "call-group"))}   # (group calls: tests/callgroup_cases.py)
-    check("bench-ten-families", len(fams) == 10, sorted(fams))
+    # (the families the cases below run are there; the count grew when pilot 5's split moved the camera and
+    # screen-sharing families out of training, 12 Dec 2026)
+    needed = {f"call-{k}-{lang}" for k in ("contact", "number", "ambiguous", "answer", "hangup") for lang in ("es", "en")}
+    check("bench-call-families", needed <= set(fams), sorted(needed - set(fams)))
     for fid, f in fams.items():
         lang = f["langs"][0]
         check(f"bench-twelve {fid}", len(f["turns"][0][lang]) == 12)
