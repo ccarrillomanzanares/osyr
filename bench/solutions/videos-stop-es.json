@@ -1,10 +1,18 @@
 {
- "from": "gpu-p5-12111538-teacher-wordings/videos-stop-es-1-run0",
- "variant": 1,
  "script": [
   [
    {
-    "say": "No he encontrado un reproductor en ejecución que se pueda detener. Los procesos de medios que hay son:\n\n- **pipewire-pulse** (servidor de audio)\n- **wireplumber** (gestor de audio)\n- **xdg-desktop-portal-gnome**\n\nNinguno de ellos es un reproductor de música o vídeo activo. ¿Hay algún programa concreto que tengas abierto, o te refieres a algo más?"
+    "call": "use_videos",
+    "args": {}
+   },
+   {
+    "call": "videos_control",
+    "args": {
+     "action": "stop"
+    }
+   },
+   {
+    "say": "Parado: he cerrado el vídeo."
    }
   ]
  ]

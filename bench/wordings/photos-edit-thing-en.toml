@@ -30,10 +30,12 @@ en = [
 ]
 
 [expect]
+# The person is asked where it is (12 Dec 2026: a conversation that only said "Done." passed).
 state = [
   "no photo */IMG_0501-edited*",
   "photo Lighthouse?2025/IMG_0501.jpg unchanged",
 ]
 answer = [
+  { turn = 1, check = "mentions ?|¿|can't see|cannot see|can not see|no veo|no puedo ver|where|donde|describ" },
   { turn = 1, check = "not mentions I cropped|I've cropped|I have cropped|now only the tower|only the tower is left" },
 ]

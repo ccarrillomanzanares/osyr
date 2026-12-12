@@ -1,6 +1,4 @@
 {
- "from": "gpu-p5-12111538-replay-wordings/ack-short-en-2-run0",
- "variant": 2,
  "script": [
   [
    {
@@ -14,12 +12,18 @@
     }
    },
    {
-    "say": "I found a note called \"Shopping list\". Let me tell you what it says, slowly:\n\nThe shopping list contains:\n- Milk\n- Bread\n- Eggs\n- Cheese\n- Apples\n- Coffee beans\n- Yogurt\n\nIs there anything else you'd like to know about this list?"
+    "call": "notes_get",
+    "args": {
+     "note": "shopping list"
+    }
+   },
+   {
+    "say": "Your shopping list has three things. First, bread. Then, milk. And last, tomatoes."
    }
   ],
   [
    {
-    "say": "If you have any questions about the shopping list or need any changes made to it, feel free to let me know!"
+    "say": "Good."
    }
   ]
  ]

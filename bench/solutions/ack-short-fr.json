@@ -1,0 +1,30 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "liste de courses"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "liste de courses"
+    }
+   },
+   {
+    "say": "Sur ta liste de courses il y a trois choses. D'abord, du pain. Ensuite, du lait. Et enfin, des tomates."
+   }
+  ],
+  [
+   {
+    "say": "Parfait."
+   }
+  ]
+ ]
+}
