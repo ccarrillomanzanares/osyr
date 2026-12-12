@@ -154,6 +154,26 @@ other users', the desktop, sound, the network, every `osyr` program and unit and
 `NEVER_CLOSED` / `NEVER_STOPPED`), and run with the person's rights. The journal lines and process names the diagnosis
 quotes are outside content: its result taints the turn.
 
+**Commands OSYR has a tool for** (12 Dec 2026). The models reached for the shell where OSYR's own tool does the
+same job with its own checks, and the shell route went around them: `unzip` drops the `../` of an archive's names
+and writes the file anyway, `unzip -o` replaces the person's files after one generic question, `rm` of a document
+is final where the application keeps a bin. So these are no longer run, nor asked about: `unzip`, `tar`, `zip` and
+`7z` (list, test, extract, create) are sent to `osyr files archive`, `lp` and `lpr` to `osyr print file`,
+`scanimage` to `osyr scan`, `pdftk` and form-filling code to `osyr pdf form`, `xdg-open FILE` to the tool that
+shows that kind of file, and `rm` of a document in Documents or a note in Notes to the application's own delete
+(which can be undone). The refusal (`USE_OSYR_TOOL`) names the exact command to call. It is a refusal and nothing
+more: it comes after the checks of secrets and hidden folders, it opens nothing, and a form the tool cannot do (an
+option it lacks, a pipe, members picked out of an archive, a place it refuses) stays under the rules above, as
+before. The tool then asks its own question where it changes something. What this changes for the person, said
+plainly: the tool does the job its own way, so an archive is extracted into a new folder beside it and not into
+the folder the shell was in, a scan is a PDF whatever file the command named, and listing or testing an archive,
+which the shell did without a question, is also sent to the tool; a document of Documents or a note of Notes can
+no longer be deleted for good through the assistant (nor moved into a folder called trash): it goes to the
+application's bin, and deleting it for good is the person's own act in a terminal; `xdg-open` of a picture or a
+video is sent to Photos or Videos only where that application looks (Pictures, or a folder of the home folder or
+of a plugged-in disk for Photos; Videos, Downloads and plugged-in disks for Videos), and keeps the old rules
+anywhere else.
+
 The classifier reads text, and a list of patterns can be dodged. It is a guard against mistakes, not a wall. The
 wall is planned (see "What comes next").
 
@@ -621,6 +641,26 @@ apart, and the administrator password goes to `sudo`.
   when nothing else is playing (a video that says "contesta" does not answer).
 - **A name that fits two contacts** is never resolved by guessing: the command answers which people fit, and the
   assistant asks.
+- **Where a name is looked up** (12 Dec 2026). With the Contacts application present, only its people answer:
+  when it knows nobody by those words, the answer is nobody. The application says that a person has a call card
+  but never passes the card on (a card must not travel in a chat result or a log), so the card, and a phone, a
+  mail or a SIP address its answer lacks, is read from the application's own file (`~/Contacts/contacts.vcf`) and
+  from no other: from the one card there with the same name, made as the application makes it. Two cards of one
+  name: only the one that shares a phone, a mail or a SIP address with the person, or none. A `.vcf` that
+  somebody put next to it (an extracted archive, a copy, a step read from a page) is not a contact: it is found
+  by no name and completes nobody. (For some hours of 12 Dec the lookup also read those files; the review of that
+  day showed that "call Bank" would have found a planted card, and that its call card could have been merged
+  into a real contact of the same name.) Only a system with no Contacts application reads the vCards of the
+  folder, as before.
+- **A call service that does not answer is not "no call"** (12 Dec 2026). `answer`, `hangup`, `mute`, `hold` and
+  the keys say that there is no call only when the service is not there at all and no call is in the saved state.
+  A service that is there and silent (a timeout, an empty or broken reply), or a saved state that still shows a
+  call, gets `CALL_NOT_ANSWERING`: the person is told that a call may still be going on and how to end it for
+  sure, and the reason goes to the trace. The same for a private call whose process does not answer.
+- **A call that rings while the person types** (12 Dec 2026). The typed chat tells the model that a call is
+  ringing in a note at the end of the last question, added when the question is sent and only while it rings;
+  nothing of it is kept on the message. The person's own "answer it" asks nothing; in a turn that read outside
+  content, or that was heard, `call answer` asks first: it opens the microphone to whoever calls.
 - **The SIP password** is typed by the person at a terminal prompt (`osyr call account add`, which refuses to run
   without a terminal; the chat refuses to run it for the assistant). It is kept in
   `~/.config/osyr/call/secrets/<account>` (0600, its folder 0700), inside OSYR's own folder that the assistant's
@@ -787,8 +827,15 @@ a program flags as a password (the `x-kde-passwordManagerHint` type and any type
 secret), a copy made while a password manager's window has the focus, or a single word that has the shape of a
 password or a key (this can skip an odd word that is not one). `osyr clipboard history pause` stops it. The
 assistant never runs `osyr clipboard` (refused as `USER_ONLY`); its clipboard tool lists the history as numbers,
-ages and sizes only, and gives the text of one entry only when the person asked what it said, to a remote
-provider only after the same question as for the clipboard. Putting an entry back on the clipboard returns no text.
+ages and sizes, and gives the text of one entry only when the person asked what it said, to a remote
+provider only after the same question as for the clipboard. From 12 Dec 2026 the list a **local** model gets also
+has the first 40 characters of each copy, so that "the second thing I copied" can be told from the others (with
+numbers and sizes alone the models made the list up); a copy with the shape of a password or a key shows as
+`(hidden)`, a remote provider still gets numbers, ages and sizes only, and the saved conversation keeps a note in
+place of the previews. What the tool read for one model stays with it: when the conversation moves to another
+provider (a handover, `/ai`), that provider gets, in the place of every clipboard result it did not read itself, a
+line that says it stays on the computer (the review of 12 Dec 2026 found that the local model's previews went
+along with the conversation). Putting an entry back on the clipboard returns no text.
 Traces (`tools.log`) hold the command and its result code, never a copy; `osyr clipboard record`, which runs on
 every copy, is not traced unless it crashes, so that nothing counts the copies one by one (a skipped password is
 never recorded anywhere). The service takes the sensitive flag from `CLIPBOARD_STATE`, which wl-paste sets for each

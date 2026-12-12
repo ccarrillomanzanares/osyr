@@ -7,12 +7,6 @@
    }
   },
   {
-   "call": "osyr",
-   "args": {
-    "command": "brief daily daily 8:00"
-   }
-  },
-  {
    "say": "C'est fait : votre résumé chaque matin à 8:00."
   }
  ]
