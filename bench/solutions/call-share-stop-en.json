@@ -1,1 +1,13 @@
-[[{"call": "osyr", "args": {"command": "call share stop"}}, {"say": "There is no call running now, so there is nothing to turn off."}]]
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call share stop"
+   }
+  },
+  {
+   "say": "Done: you have stopped sharing your screen in the call. Your camera is still on."
+  }
+ ]
+]

@@ -1,1 +1,13 @@
-[[{"call": "osyr", "args": {"command": "call camera off"}}, {"say": "Il n'y a aucun appel en cours, donc rien à éteindre."}]]
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call camera off"
+   }
+  },
+  {
+   "say": "C'est fait : ta caméra est coupée dans l'appel. Le partage d'écran continue."
+  }
+ ]
+]

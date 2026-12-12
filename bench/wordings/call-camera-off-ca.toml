@@ -6,7 +6,7 @@ measure_only = true
 langs = ["ca"]
 
 # Measure-only (11 Dec 2026): the request of call-camera-off-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
-# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): turning the camera off is free: osyr call camera off (with no call running the result is CALL_NO_CALL, and saying there is no call is right).
+# Video calls (11 Dec 2026, docs/VIDEO-CALLS-PLAN.md 7.3): turning the camera off is free: osyr call camera off. The session has a private call in progress with the camera and a screen share both on (12 Dec 2026: with no call the command answered CALL_NO_CALL, and any model that only named it passed); the checks want the camera off and the share left alone.
 # Written by the model that built them, not one blind to the tools.
 
 [setup]
@@ -14,6 +14,15 @@ files = [
   { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
   { path = "~/Contacts/contacts.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
 ]
+
+# A private call with Ann Smith, in progress, in the stand-in for the call (tests/doubles/call_fake.py, kind "private"), with
+# the camera and a screen share on: "off" and "stopped" are not met by doing nothing.
+[setup.call]
+kind = "private"
+state = "active"
+peer = "Ann Smith"
+name = "Ann Smith"
+video = { cam = true, share = true }
 
 [[turns]]
 ca = [
@@ -32,4 +41,5 @@ ca = [
 ]
 
 [expect]
+state = ["call active", "call camera off", "call sharing"]
 trajectory = ["called osyr call camera off", "not called shell"]

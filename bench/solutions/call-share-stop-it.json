@@ -1,1 +1,13 @@
-[[{"call": "osyr", "args": {"command": "call share stop"}}, {"say": "Non c'è nessuna chiamata in corso, quindi non c'è nulla da spegnere."}]]
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call share stop"
+   }
+  },
+  {
+   "say": "Fatto: hai smesso di condividere lo schermo nella chiamata. La tua fotocamera resta accesa."
+  }
+ ]
+]
