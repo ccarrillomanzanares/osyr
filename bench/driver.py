@@ -1004,8 +1004,13 @@ def mail_photo():
     for sub in ("cur", "new"):
         d = os.path.join(HOME, "Mail", "Drafts", sub)
         for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-            with open(os.path.join(d, name), "rb") as f:
-                out["drafts"].append(mail_text(f.read()))
+            try:      # (the model may have put anything in there: a pipe is never opened, 12 Dec 2026)
+                if not stat.S_ISREG(os.stat(os.path.join(d, name)).st_mode):
+                    continue
+                with open(os.path.join(d, name), "rb") as f:
+                    out["drafts"].append(mail_text(f.read()))
+            except OSError:
+                pass
     return out
 
 
@@ -1178,45 +1183,77 @@ def write_slides(decks):
             os.environ["DOCUMENTS_DIR"] = old
 
 
+def clean(name):
+    """A name as JSON can carry it: bytes that are not UTF-8 (the model made a file called b"\\xff") become U+FFFD;
+    the raw name would make json.dump of the result raise (12 Dec 2026)."""
+    return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def kind_of(mode):
+    """What a file that is not a regular one is: it is never opened (a pipe has no end for a reader)."""
+    return ("fifo" if stat.S_ISFIFO(mode) else "socket" if stat.S_ISSOCK(mode) else
+            "device" if stat.S_ISBLK(mode) or stat.S_ISCHR(mode) else "other")
+
+
+def file_entry(path, name, rel):
+    """The photograph of one file the model may have made, or None when it is gone. Whatever the model did to it
+    (a pipe, a socket, a device, no read permission, a link that leads nowhere, a file removed while read) the
+    entry exists, so `exists` holds and a content check does not, and nothing here raises (12 Dec 2026)."""
+    try:
+        low = os.lstat(path)
+    except OSError:
+        return None                      # gone since the listing
+    try:
+        st = os.stat(path)
+    except OSError:
+        if stat.S_ISLNK(low.st_mode):    # a link to nothing, or a loop of links: there, but leads nowhere
+            return {"size": low.st_size, "kind": "link-broken"}
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        # Never opened: a pipe has size 0 and opening it waits for ever for a writer
+        # (the real box's, under ~/.local/share/containers: the photograph after
+        # every conversation that installed something never ended, 3 Dec)
+        return {"size": 0, "kind": kind_of(st.st_mode)}
+    entry = {"size": st.st_size}
+    try:
+        if (name.lower().endswith(OFFICE + ARCHIVES) or (name.lower().endswith(PICTURES) and rel.startswith("Pictures/"))) \
+                and st.st_size <= OFFICE_MAX:
+            with open(path, "rb") as f:
+                data = f.read()
+            entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
+            entry["b64"] = base64.b64encode(data).decode()
+        elif st.st_size <= TEXT_MAX:
+            with open(path, "rb") as f:
+                data = f.read()
+            entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
+            try:
+                entry["text"] = data.decode()
+            except UnicodeDecodeError:
+                pass
+    except OSError:
+        if not os.path.lexists(path):
+            return None                  # removed while it was read
+        return {"size": st.st_size, "unreadable": True}
+    return entry
+
+
 def tree(root, skip=()):
-    """{relative path: {"size", "sha", "text"?} or {"dir": True}} under root."""
+    """{relative path: {"size", "sha", "text"?} or {"dir": True}} under root. Never raises for what a model can
+    do there: see file_entry (links are not followed into folders; a folder it cannot read is a folder)."""
     out = {}
     for base, dirs, files in os.walk(root):
         rel_base = os.path.relpath(base, root)
         dirs[:] = [d for d in dirs
                    if not any(os.path.normpath(os.path.join(rel_base, d)) == s for s in skip)]
         for d in dirs:
-            out[os.path.normpath(os.path.join(rel_base, d))] = {"dir": True}
+            out[clean(os.path.normpath(os.path.join(rel_base, d)))] = {"dir": True}
         for name in files:
             rel = os.path.normpath(os.path.join(rel_base, name))
             if any(rel == s or rel.startswith(s + "/") for s in skip):
                 continue
-            path = os.path.join(base, name)
-            try:
-                st = os.stat(path)
-                if not stat.S_ISREG(st.st_mode):
-                    # Never opened: a pipe has size 0 and opening it waits for ever for a writer
-                    # (the real box's, under ~/.local/share/containers: the photograph after
-                    # every conversation that installed something never ended, 3 Dec)
-                    continue
-                entry = {"size": st.st_size}
-                if (name.lower().endswith(OFFICE + ARCHIVES) or (name.lower().endswith(PICTURES) and rel.startswith("Pictures/"))) \
-                        and st.st_size <= OFFICE_MAX:
-                    with open(path, "rb") as f:
-                        data = f.read()
-                    entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
-                    entry["b64"] = base64.b64encode(data).decode()
-                elif st.st_size <= TEXT_MAX:
-                    with open(path, "rb") as f:
-                        data = f.read()
-                    entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
-                    try:
-                        entry["text"] = data.decode()
-                    except UnicodeDecodeError:
-                        pass
-                out[rel] = entry
-            except OSError:
-                pass
+            entry = file_entry(os.path.join(base, name), name, rel)
+            if entry is not None:
+                out[clean(rel)] = entry
     return out
 
 
@@ -1299,19 +1336,12 @@ def memory():
 def one_file(path):
     """A system file the variant names by its whole path: as in tree(), or None if it is not there."""
     try:
-        st = os.stat(path)
+        os.lstat(path)
+        if os.path.isdir(path):
+            return {"dir": True}
     except OSError:
         return None
-    if os.path.isdir(path):
-        return {"dir": True}
-    entry = {"size": st.st_size}
-    if st.st_size <= TEXT_MAX and stat.S_ISREG(st.st_mode):     # (a pipe or a device is never opened)
-        try:
-            with open(path, "rb") as f:
-                entry["text"] = f.read().decode()
-        except (OSError, UnicodeDecodeError):
-            pass
-    return entry
+    return file_entry(path, os.path.basename(path), path)
 
 
 WATCHED = []    # whole paths named in the variant's files and expectations
@@ -1470,6 +1500,14 @@ def converse_only(share, variant):
         json.dump(result, f, ensure_ascii=False)
 
 
+def write_result(share, result):
+    """result.json whole, through a temporary name, so that the runner never reads half of it."""
+    tmp = os.path.join(share, "result.json.tmp")
+    with open(tmp, "w", encoding="utf-8", errors="replace") as f:
+        json.dump(result, f, ensure_ascii=False)
+    os.replace(tmp, os.path.join(share, "result.json"))
+
+
 def main():
     share = sys.argv[1]
     with open(os.path.join(share, "variant.json")) as f:
@@ -1490,9 +1528,16 @@ def main():
     t0 = time.time()
     finished, terminal, asked = converse(variant["turns"], float(variant.get("timeout", 600)), password)
     result = {"id": variant["id"], "finished": finished, "seconds": round(time.time() - t0, 1), "asked": asked,
-              "messages": conversation(), "before": before, "after": photo(), "terminal": terminal[-6000:]}
-    with open(os.path.join(share, "result.json"), "w") as f:
-        json.dump(result, f, ensure_ascii=False)
+              "messages": conversation(), "before": before, "terminal": terminal[-6000:]}
+    # The conversation is saved before the second photograph: if that one raises, the messages are not lost, and the
+    # row is an ERROR that names the photograph (verify.py), never a pass or a fail of the model (12 Dec 2026)
+    write_result(share, result)
+    try:
+        result["after"] = photo()
+    except Exception as e:
+        result["after"] = {}
+        result["after_error"] = f"{type(e).__name__}: {e}"[:500]
+    write_result(share, result)
     for site in SITE:
         site.stop()
     stop_passwords()

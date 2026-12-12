@@ -2510,6 +2510,10 @@ def verify(variant, result):
     if result.get("error"):
         # the session did not run (its setup raised, or it died): the model never had a conversation to be judged on
         return error_verdict(run, result, f"session: {str(result['error']).strip()[-300:]}")
+    if result.get("after_error"):
+        # the conversation ran but the photograph after it failed (driver.py main): nothing can be checked, and
+        # that is the harness's failure, not the model's (12 Dec 2026)
+        return error_verdict(run, result, f"photograph after the conversation: {str(result['after_error']).strip()[-300:]}")
     if not result.get("finished"):
         failed.append("finished")
     failed += broken_turns(variant, result)

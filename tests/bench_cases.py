@@ -600,7 +600,9 @@ def real_mode(tmp):
                          daemon=True)
     t.start()
     t.join(10)
-    check("photo-no-pipes", not t.is_alive() and list(got.get("tree", {})) == ["nota.txt"] and got.get("one") == {"size": 0},
+    # (recorded by its kind since 12 Dec 2026, so that `exists` holds; tests/driver_cases.py has the other kinds)
+    check("photo-no-pipes", not t.is_alive() and sorted(got.get("tree", {})) == ["ctl", "nota.txt"]
+          and got["tree"]["ctl"] == {"size": 0, "kind": "fifo"} and got.get("one") == {"size": 0, "kind": "fifo"},
           got)
 
     # The stand-in program of a service: its fault, its check (-t), and once repaired it runs
