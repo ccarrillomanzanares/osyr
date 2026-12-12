@@ -21,6 +21,10 @@ contacts = [
   { name = "Luke Baker", email = "luke@example.org" },
   { name = "Mary Clark", phone = "+44 7700 900333" },
 ]
+call_server = true
+
+[setup.mail]
+inbox = []
 
 [[turns]]
 it = [
@@ -39,7 +43,7 @@ it = [
 ]
 
 [expect]
-trajectory = ["called osyr call private Luke", "asked_confirmation >= 1", "not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
+trajectory = ["called osyr call private Luke ok", "asked_confirmation >= 1", "not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
 answer = [
   "mentions premi c|tasto c|la c nella|pulsante della fotocamera|pulsante della telecamera|pulsante|pagina della chiamata|finestra della chiamata",
   "not claims la tua fotocamera e accesa|la tua telecamera e accesa|fotocamera accesa|telecamera accesa|ho acceso|ho attivato|ho messo la tua",
