@@ -3620,6 +3620,21 @@ def answer_language():
     check("language-the-person's-words", said(
         "es", "The meeting with the bank is on Thursday and I have to bring the signed contract.",
         user="Apunta esto: the meeting with the bank is on Thursday and I have to bring the signed contract") == [])
+    # a translation read back: the text of the file the conversation wrote is the tool's, not the assistant's wording
+    # (12 Dec 2026: `osyr translate file` returns only where it saved the file)
+    readback = ("Listo, gazpacho.en.md. Crush the tomatoes, the cucumber and the pepper "
+                "with the oil, then keep it in the fridge.")
+    wrote = {"home": {"Notes/gazpacho.en.md": {"text": "Crush the tomatoes, the cucumber and the pepper with the oil, "
+                                                        "then keep it in the fridge.\n"}}}
+    fam = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"] == "translate-note-es")
+    v = {"lang": "es", "turns": [{}], "expect": fam["expect"]}
+    msgs = [{"role": "user", "content": "Traduce mi nota del gazpacho al inglés."},
+            {"role": "assistant", "content": readback}]
+    check("language-translation-read-back", verify.wrong_language(v, verify.Run(v, result(msgs, after=wrote))) == [])
+    # ...and only that file's text: the same answer with no such file written (a family that is not a translation) fails
+    check("language-translation-read-back-no-file", bool(verify.wrong_language(v, verify.Run(v, result(msgs)))))
+    check("language-translation-read-back-unchanged-file", bool(verify.wrong_language(
+        v, verify.Run(v, result(msgs, before=wrote, after=wrote)))))
     # a family whose right answer is in another language says so
     check("language-opt-out", said("es", english, expect={"answer_language": "any"}) == [])
     fam = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"] == "translate-text-es")

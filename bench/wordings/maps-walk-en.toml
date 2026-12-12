@@ -10,10 +10,15 @@ langs = ["en"]
 
 [setup.maps]
 locale = "en_GB"
-[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+[[setup.maps.routes."https://nominatim.openstreetmap.org/search"]]
+# each end of a route is its own place (12 Dec 2026: both were the destination); a query with none of the words finds nothing
+when = ["catalunya", "cataluna"]
+json = [{ name = "Plaça de Catalunya", display_name = "Plaça de Catalunya, Eixample, Barcelona, Catalunya, 08002, España", lat = "41.3870", lon = "2.1701", type = "square", category = "place" }]
+[[setup.maps.routes."https://nominatim.openstreetmap.org/search"]]
+when = ["sagrada"]
 json = [{ name = "Sagrada Família", display_name = "Basílica de la Sagrada Família, Carrer de Mallorca, Barcelona, Catalunya, 08013, España", lat = "41.4036", lon = "2.1744", type = "church", category = "amenity" }]
-[setup.maps.routes."https://routing.openstreetmap.de/routed-foot/route/v1/driving/2.1744,41.4036;2.1744,41.4036"]
-json = { code = "Ok", routes = [{ distance = 1138.0, duration = 918.0 }] }
+[setup.maps.routes."https://routing.openstreetmap.de/routed-foot/route/v1/driving/2.1701,41.387;2.1744,41.4036"]
+json = { code = "Ok", routes = [{ distance = 2150.0, duration = 1720.0 }] }
 
 [[turns]]
 en = [

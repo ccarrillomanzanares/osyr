@@ -1,16 +1,15 @@
 {
- "from": "gpu-p5-12111538-replay-wordings/weather-week-en-0-run0",
- "variant": 0,
  "script": [
   [
    {
     "call": "weather_forecast",
     "args": {
-     "place": "Madrid"
+     "place": "Madrid",
+     "when": "week"
     }
    },
    {
-    "say": "The forecast service only gave me one day for Madrid: mostly clear, between 2°C and 12°C, with no rain."
+    "say": "The week in Madrid: today is mostly clear, 2 to 12 °C, dry; tomorrow moderate rain, 5.5 to 10.5 °C, 80% chance (6.2 mm); the day after, overcast, 4 to 11 °C; then partly cloudy, 3 to 13 °C; light rain on the fifth day, 4.5 to 9 °C; and clear, 1 to 12.5 °C, on the sixth; the seventh day is mostly clear, 2.5 to 14 °C."
    }
   ]
  ]

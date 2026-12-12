@@ -935,6 +935,34 @@ def start_news(spec):
 PLACES_SERVERS = []
 
 
+def dated_forecast(data, tz, align="today", now=None):
+    """The forecast service's answer for the session's own days (12 Dec 2026: the stand-in gave 8 to 14 December whatever
+    the date, so index 0 was a day in the past). The answer is written as the service gives it ("current", "daily"
+    with seven days); the days become today and the six after it, in the place's zone: the series are laid on them as
+    written (align "today": the first value is today's, as the service orders them), or by weekday (align "weekday":
+    the dates written say which weekday each value is for, as a family needs when its answer names the weekend: the
+    value written for a Saturday is the one the Saturday gets). Anything else (a geocoder's answer) is left alone."""
+    import datetime
+    import zoneinfo
+    if not isinstance(data, dict) or not isinstance(data.get("daily"), dict) or not data["daily"].get("time"):
+        return data
+    if os.environ.get("NEWS_NOW"):
+        now = float(os.environ["NEWS_NOW"])
+    today = datetime.datetime.fromtimestamp(now or time.time(), zoneinfo.ZoneInfo(tz or "Europe/Madrid")).date()
+    old = [datetime.date.fromisoformat(x) for x in data["daily"]["time"]]
+    days = [today + datetime.timedelta(days=i) for i in range(len(old))]
+    if align == "weekday":
+        order = [next(j for j, d in enumerate(old) if d.weekday() == day.weekday()) for day in days]
+    else:
+        order = list(range(len(old)))
+    out = dict(data)
+    out["daily"] = {k: ([d.isoformat() for d in days] if k == "time" else [v[j] for j in order])
+                    for k, v in data["daily"].items()}
+    if isinstance(data.get("current"), dict) and data["current"].get("time"):
+        out["current"] = dict(data["current"], time=today.isoformat() + str(data["current"]["time"])[10:])
+    return out
+
+
 def start_places(spec, app):
     """setup.weather / setup.maps: the services stood in for by the same small server (NEWS_TEST_SERVER: no network),
     the system's locale, and what the person set before, written as the application keeps it. `routes` = {service
@@ -942,7 +970,15 @@ def start_places(spec, app):
     country_code, lat, lon, tz} and `morning`; maps: `home` (the address, as text)."""
     srv = news_fake().NewsSites().start()
     for url, r in (spec.get("routes") or {}).items():
-        srv.raw(url, json.dumps(r["json"]).encode(), "application/json")
+        # a list of answers ([[setup.maps.routes."URL"]]): those with `when` (words of the query) are the answers to a
+        # query that has one of them, the one without is the answer to any other (a geocoder: each place its own)
+        for e in r if isinstance(r, list) else [r]:
+            if e.get("when"):
+                srv.match(url, e["when"], json.dumps(e["json"]).encode())
+            else:
+                body = dated_forecast(e["json"], (spec.get("home") or {}).get("tz") if isinstance(spec.get("home"), dict)
+                                      else None, e.get("align", "today"))
+                srv.raw(url, json.dumps(body).encode(), "application/json")
     PLACES_SERVERS.append(srv)
     os.environ["NEWS_TEST_SERVER"] = srv.url
     os.environ["NEWS_LOCALE"] = spec.get("locale", "en_US")
