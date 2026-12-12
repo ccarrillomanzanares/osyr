@@ -3331,6 +3331,35 @@ def detect_cases():
         voice.save_prefs(saved_prefs)
 
 
+def still_bad_cases():
+    """12 Dec 2026 (pilot 5: ptt-slow, talk-nohear, talk-noisy): the status results say /report when it stays bad,
+    and the usage text of 'audio voice' shows the echo command (voice-echo-on, voice-echo-auto)."""
+    from osyr import audio, cli
+    import argparse
+    import contextlib
+    import io
+    saved = (audio.devices, audio.get_volume, audio.run)
+    try:
+        audio.devices = lambda: ([{"description": "Speakers", "default": True}], [{"description": "Mic", "default": True}])
+        audio.get_volume = lambda target: (50, False)
+        r = audio.status(argparse.Namespace())
+        check("still-bad-audio-status", r.ok and "/report" in (r.hint or ""), r.hint)
+        audio.run = lambda argv, timeout=10: (0, "", "")
+        r = audio.test(argparse.Namespace(text="x", voice="en"))
+        check("still-bad-audio-test", "/report" in (r.hint or ""), r.as_dict())
+    finally:
+        audio.devices, audio.get_volume, audio.run = saved
+    r = audio.voice_status(argparse.Namespace(lang="en"))
+    check("still-bad-voice-status", r.ok and "/report" in (r.hint or "") and "types /report" in audio.STILL_BAD, r.hint)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+        cli.main(["audio", "--help"])
+    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+        cli.main(["audio", "voice", "--help"])
+    flat = " ".join(out.getvalue().split())
+    check("usage-shows-voice-echo", "osyr audio voice echo on|off|auto" in flat, flat[-400:])
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -3355,6 +3384,7 @@ def main():
     notice_advice_cases()
     noise_cases()
     detect_cases()
+    still_bad_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 
