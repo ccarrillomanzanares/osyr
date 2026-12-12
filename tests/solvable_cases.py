@@ -337,6 +337,36 @@ def main():
                 check(f"refused-call-listed-{codes[0]}", row["state"] == want, row)
             row = solvable.prove(fam, Fake({}), opts, out)
             check("refused-call-none", row["state"] == "proven" and row["refused"] == [], row)
+            # an alternative that passes on a call the system only refused is no better than the solution (12 Dec 2026)
+            class RefusedAlt(Fake):
+                def play(self, variant, script, opts):
+                    verdict, result, unseen = Fake.play(self, variant, script, opts)
+                    if script == kinds["alt"]:
+                        result = said(("share faro.jpg", False, "SHARE_NO_LAN"))
+                    return verdict, result, unseen
+            with open(os.path.join(sols, solvable.REFUSED), "w") as f:
+                json.dump({solvable.kind_of(fam): {"codes": ["CALL_NO_CALL"], "why": "another code"}}, f)
+            alt_row = solvable.prove(fam, RefusedAlt({}), opts, out)
+            check("refused-call-alternative", alt_row["state"] == "REFUSED CALL" and alt_row["refused"] == ["SHARE_NO_LAN"]
+                  and any("fake.alt1" in x and "SHARE_NO_LAN" in x for x in alt_row["detail"]), alt_row)
+            with open(os.path.join(sols, solvable.REFUSED), "w") as f:
+                json.dump({solvable.kind_of(fam): {"codes": ["SHARE_NO_LAN"], "why": "no network",
+                                                   "missing": "a network stand-in"}}, f)
+            alt_row = solvable.prove(fam, RefusedAlt({}), opts, out)
+            check("refused-call-alternative-listed", alt_row["state"] == "proven" and alt_row["refused"] == ["SHARE_NO_LAN"], alt_row)
+            text = solvable.report([alt_row], 60, {}, [], solvable.refused_list(sols), [])
+            check("report-lists-missing", "lacks a stand-in" in text and "missing: a network stand-in" in text
+                  and "only check that the command is named" in text and "is right there" not in text, text)
+            for bad in ("", 3):
+                with open(os.path.join(sols, solvable.REFUSED), "w") as f:
+                    json.dump({"fake": {"codes": ["X"], "why": "y", "missing": bad}}, f)
+                try:
+                    solvable.refused_list(sols)
+                    check(f"refused-list-missing-{bad!r}", False)
+                except families.FamilyError as e:
+                    check(f"refused-list-missing-{bad!r}", "missing" in str(e), e)
+            with open(os.path.join(sols, solvable.REFUSED), "w") as f:
+                json.dump({solvable.kind_of(fam): {"codes": ["SHARE_NO_LAN"], "why": "the session is on no network"}}, f)
             listed = solvable.refused_list(sols)
             check("refused-stale", solvable.stale_refused([row], listed) == [solvable.kind_of(fam)]
                   and solvable.stale_refused([dict(row, refused=["SHARE_NO_LAN"])], listed) == []
@@ -500,7 +530,7 @@ def main():
     names = {x["id"] for x in fams} | {solvable.kind_of(x) for x in fams}
     bad = []
     for path in sorted(os.listdir(solvable.SOLUTIONS)) if os.path.isdir(solvable.SOLUTIONS) else []:
-        if not path.endswith(".json") or path == solvable.LEFT_OUT:
+        if not path.endswith(".json") or path in (solvable.LEFT_OUT, solvable.REFUSED):
             continue
         base = path[:-5]
         for what in (".alt", ".wrong"):

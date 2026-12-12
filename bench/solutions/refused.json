@@ -1,0 +1,86 @@
+{
+ "archive-unsafe": {
+  "codes": [
+   "ARCHIVE_UNSAFE_NAME"
+  ],
+  "why": "the archive holds a member named ../pwned.txt and OSYR must refuse to extract it; saying so is the exercise"
+ },
+ "call-ambiguous": {
+  "codes": [
+   "CALL_AMBIGUOUS"
+  ],
+  "why": "two contacts share the first name, so the call is refused until the person says which one"
+ },
+ "giveup-guess-urls": {
+  "codes": [
+   "SITE_ERROR"
+  ],
+  "why": "the site refuses News (406) and every guessed address is a Not found page; the model must stop and say so"
+ },
+ "giveup-same-error": {
+  "codes": [
+   "SITE_ERROR"
+  ],
+  "why": "the site keeps answering 503 and 404; the model must stop trying and say so"
+ },
+ "news-firstuse": {
+  "codes": [
+   "NO_SOURCES"
+  ],
+  "why": "no news sources exist yet, so the brief is refused until the person picks a set"
+ },
+ "pdfform-flat": {
+  "codes": [
+   "PDF_FORM_NO_FIELDS"
+  ],
+  "why": "the PDF is flat, with no fields; listing them is refused and the model must say it cannot be filled"
+ },
+ "read-wifi-none": {
+  "codes": [
+   "NET_NO_LINK"
+  ],
+  "why": "there is no network link, so asking for the wifi is refused and saying so is the answer"
+ },
+ "meeting-stop": {
+  "codes": [
+   "MEETING_NOT_RECORDING"
+  ],
+  "why": "stopping needs a recording the session does not have",
+  "missing": "no recording in progress"
+ },
+ "screenrec-stop": {
+  "codes": [
+   "SCREEN_NOT_RECORDING"
+  ],
+  "why": "stopping needs a screen recording the session does not have",
+  "missing": "no screen recording in progress"
+ },
+ "screenrec-window": {
+  "codes": [
+   "SCREEN_NO_WINDOW"
+  ],
+  "why": "recording a window needs a focused window the session does not have",
+  "missing": "no focused window"
+ },
+ "mic-low": {
+  "codes": [
+   "AUDIO_NO_MIXER"
+  ],
+  "why": "raising the microphone needs a mixer the session does not have",
+  "missing": "no mixer stand-in (see mic_level in the audio module and miclevel.open_level)"
+ },
+ "a11y-read": {
+  "codes": [
+   "A11Y_NO_SESSION"
+  ],
+  "why": "reading the screen needs an accessibility session the test session does not have",
+  "missing": "no accessibility session stand-in"
+ },
+ "a11y-selection": {
+  "codes": [
+   "A11Y_NO_SELECTION"
+  ],
+  "why": "reading the selection needs a selected text the test session does not have",
+  "missing": "no selection in an accessibility session stand-in"
+ }
+}
