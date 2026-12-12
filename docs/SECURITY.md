@@ -1045,6 +1045,14 @@ the chat as an application's data, so it taints the turn. Action items go to the
 exact list. `osyr meeting delete` asks, then removes the audio, the transcript and the working files. The trace holds
 durations, counts and phases, never words, titles or paths.
 
+### 11e. The morning brief (v0.57.0, [BRIEF-PLAN.md](BRIEF-PLAN.md))
+
+`osyr brief` only reads: the agenda, important new mail (flagged, or from contacts or people written to), the
+weather and headlines; it never opens, answers, moves or deletes a mail. Its result is outside content for the turn
+(what a mail or a headline says is never an order); `brief daily` and `brief off` ask their own question and are
+refused in a turn that read outside content. With a remote provider, the mail and agenda parts go to it only if the
+person allowed it to read them; otherwise they are left out, and the daily brief is phrased by OSYR's own text.
+
 ### 12. OSYR's own servers
 
 The receiver of problem reports runs as an account of its own, from code installed outside any checkout, with no
@@ -1072,6 +1080,13 @@ post-quantum: who sent a key is still proven with X25519 (with the 6 check digit
 pairing, and a yes for every key change); forging that needs a quantum computer at the moment of the attack, not
 later. Devices paired before v2 make their post-quantum key at their first start after the update; until a device
 has done so, keys sent to it are X25519 only, and both sides say so.
+
+**Secret files sealed at rest, for the phone app (v0.57.0, `osyr/filekey.py`).** When the OSYR phone app hands the
+Python programs a key from the Android Keystore (on stdin), the secret files of calls and sync (the call card's
+identity, the personal link, verified contacts, SIP passwords, the sync's keys) are written sealed: AES-256-GCM with
+the file's own name in the associated data, so a sealed file cannot be moved into another's place. With a key set, a
+plain file is refused, and a sealed file that does not open is an error, never "no file" (so a new identity is never
+made over it). Without a key, on the laptop, every file is written and read exactly as before.
 
 ### 13. The password vault
 
@@ -1147,7 +1162,8 @@ These are not faults waiting for a fix: they are how OSYR is built today.
   This will stay so; the answer is that nothing foreign runs outside a box.
 - Only the person's files can be encrypted. Nothing detects a system that was changed while the laptop was in
   someone else's hands.
-- Backups on an external disk are not encrypted.
+- Backups are encrypted (since v0.57.0) and only the recovery phrase opens them: lose the phrase and the computer, and
+  nobody can open them. Whoever holds the disk can still delete it or put back an older state of it.
 - Outgoing traffic is not limited by the firewall.
 
 ## What comes next
@@ -1159,7 +1175,7 @@ These are not faults waiting for a fix: they are how OSYR is built today.
   image update that withdraws a key.
 - **A stolen laptop and verified boot.** Everything personal on the encrypted part; a system that is checked when
   it starts.
-- **The rest, before 1.0.** The program box, the locked screen, backups, the running system.
+- **The rest, before 1.0.** The program box, the locked screen, the running system (backups are encrypted since v0.57.0).
 
 ## Reporting a security problem
 

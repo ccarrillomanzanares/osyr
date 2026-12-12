@@ -2,7 +2,7 @@
 
 Status: **shipped in v0.55.0 (11 Dec 2026)**: G1 (group crypto), G2 (server), G3 (page, mesh to 4), G5 (OSYR joins:
 helper v2, `GroupPeer`, `osyr call group`, §7.5), G6 (the forwarder `osyr-sfu` and its mode in page, helper and
-Python, §7.6) and G8 (words, bench families). **G7 done on 11 Dec 2026:** the forwarder runs on ccmai.org (UDP 49210-49260 open, `/sfu/` proxied), the call server has `--sfu-secret-file` and answers `sfu: true`, and the server and page with the group ops are live, so a group there takes up to 8. Tested from outside (a home network): 5 members joined the live forwarder in 1.9 s. Not yet tested: a real 5-person call with phones on mobile data.
+Python, §7.6) and G8 (words, bench families). **G7 done on 11 Dec 2026:** the forwarder runs on ccmai.org (UDP 49210-49260 open, `/sfu/` proxied), the call server has `--sfu-secret-file` and answers `sfu: true`, and the server and page with the group ops are live, so a group there takes up to 8. Tested from outside (a home network): 5 members joined the live forwarder in 1.9 s. Not yet tested: a real 5-person call with phones on mobile data. **12 Dec 2026, v0.57.0 (not yet released):** video and screen sharing for browser members through the forwarder (V6 in the page, V5 in the forwarder, deployed on 11 Dec; [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)), and the reconnect after a network change (a fresh forwarder ticket, mesh pairs inside the roster; CALLS-PLAN 5.8). An OSYR member of a group stays voice-only; the non-goals below are as written on the day.
 
 ## 1. Goals and non-goals
 

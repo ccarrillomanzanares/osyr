@@ -271,7 +271,7 @@ needs a model or a GPU.
   passes them is the point.
 - **After an exam: `bench/deadkinds.py NAME=FOLDER[,FOLDER...] ...`** lists the kinds every model fails and the
   ones the best model mostly fails, with the check that fails most, and exits 1 while a dead kind is not explained
-  in `bench/dead-kinds.json`. It is the rule above ("a family's failures are read before its score is used") made a
+  in `bench/dead-kinds.json` (made by the first explanation written; not in the tree on 12 Dec 2026). It is the rule above ("a family's failures are read before its score is used") made a
   step that cannot be skipped.
 
 What this does not prove: that a model *will* pass (that is the exam), nor that a pass is deserved when a check is
@@ -301,9 +301,9 @@ Added on 1 Dec 2026. The pretend machine is only as real as it was made, so the 
 | The report with intervals and the comparison of two runs (`bench/report.py`) | Done |
 | `make bench` (`bench/run.py`) | Done, one variant at a time; a run that is cut goes on where it stopped |
 | Fixtures for services, processes, the clock and disk usage | A prototype (`tests/doubles/admin.py`, 24 Nov): the scenario's `system` table. Users, mounts, timers and packages have none |
-| Several variants at once | Not done: one model server with one slot |
+| Several variants at once | Not done: one model server with one slot (12 Dec 2026: done, `bench/run.py --jobs N`, one model server per variant; `bench/solvable.py --jobs N` too) |
 | The second model in a session (for `escalate`) | The session takes both; not tried with real models |
-| Judged checks and the language of the answer | Not done |
+| Judged checks and the language of the answer | Not done (12 Dec 2026: the language of the answer is checked, see Assertions; judged checks are still not done) |
 
 ## Real image mode (design, 1 Dec 2026)
 

@@ -28,9 +28,11 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | `/clear`, `/new` | start a new conversation |
 | `/ai`, `/ai <name> [model]`, `/ai rename <old> <new>` | list the AI providers, switch to another one, give one another name |
 | `/pair` | add an AI provider by entering its key on your phone; a server it does not know is named after its address (you can type another name), and `/ai rename vps2 vps` or "rename custom to vps" changes a name later |
+| `/ai models <name>`, `/ai advise` | the models a provider offers; where the model should run on this computer (it measures first) |
+| `/model`, `/gpu on\|off` | the models on this computer (`/model get <id>`, `use`, `remove`: asks for your password); try the graphics card, kept only if it is faster |
 | `/install` | install OSYR on this computer's disk, from the USB (erases the whole disk) |
 | `/update`, `/update undo`, `/update keep` | install OSYR updates, go back to the previous version, or keep a new version that was not kept |
-| `/permissions`, `/permissions remove <n>` | what you allowed without asking, and take it back |
+| `/permissions`, `/permissions remove <n\|all>` | what you allowed without asking, and take it back |
 | `/mail account` | set up your mail account: a window of its own opens where you type your address and password (the assistant never sees them) |
 | `/report` | send a problem report to the OSYR team: it asks what happened, then shows the files it will send (logs and hardware data, never the commands the assistant ran) and asks before sending; it also asks before including your last conversations or screenshots |
 | `/report chats` | the same, including your last conversations with the assistant without asking: they help us see what went wrong |
@@ -60,7 +62,7 @@ It remembers what you ask it to: "remember that my sister is called Ana", "remem
 
 **A second, larger model.** If you added an AI provider (`/pair`) but keep the model of this computer in use, the local model can hand a task that is beyond it to that provider: a fault that takes several steps to find, for example. It asks first, because the conversation then leaves this computer: yes, always for that provider, or no. The larger model goes on with the task and asks before each change as usual; your next message goes to the local model again. `osyr ai second` shows which provider that is, `osyr ai second <name>` chooses it among several and `osyr ai second off` turns it off.
 
-**When an answer is slow to start.** The assistant says why: the first answer reads its instructions, and with the model of this computer, opening an application (Notes, Mail...) in a long conversation means reading the conversation again; it says how long, and `/new` makes it faster when it would help. With a remote provider, opening an application adds only its tools and nothing is read again. The way follows the provider in use, also when the chat falls back to the model of this computer because the server cannot be reached, and after `/ai` switches provider. Right after the computer starts, wakes up or you log in, while the network may still be connecting, the chat waits up to two minutes for the server before falling back (Ctrl+C falls back at once; Super+Space dictation already works and is sent when the chat is ready); a server that answers with an error is not waited for. A fallback does not read the instructions ahead, and the next message goes to the server again as soon as it answers. `osyr ai use local` (or `/ai local`) makes the model of this computer the chosen one. In the hands-free conversation the voice does not suggest `/new` (a spoken command is not run): type it.
+**When an answer is slow to start.** The assistant says why: the first answer reads its instructions, and with the model of this computer, opening an application (Notes, Mail...) in a long conversation means reading the conversation again; it says how long, and `/new` makes it faster when it would help. With a remote provider, opening an application adds only its tools and nothing is read again. The way follows the provider in use, also when the chat falls back to the model of this computer because the server cannot be reached, and after `/ai` switches provider. Right after the computer starts, wakes up or you log in, while the network may still be connecting, the chat waits up to two minutes for the server before falling back (Ctrl+C falls back at once; Super+Space dictation already works and is sent when the chat is ready); a server that answers with an error is not waited for. A fallback does not read the instructions ahead, and the next message goes to the server again as soon as it answers. `osyr ai use local` (or `/ai local`) makes the model of this computer the chosen one. If the server stops sending its answer, the chat does not wait for ever: when nothing at all arrives for a while (at least two and a half minutes before the answer starts, longer when there was a lot to read; two minutes once it is being written), it stops waiting and says "The server did not answer in time and I stopped waiting. Please repeat the request." in your language; what was already done stays done.
 
 **Its voice.** Spanish has two speakers, English many, the other languages one. Ask "use another voice" or run `osyr audio voice` to see which one is in use and `osyr audio voice speaker 2` to change it (it says a sample; `--lang <code>` for the voice of another language). If understanding what you say is slow on this computer, `osyr audio voice listen fast` makes it about twice as fast but it makes more mistakes (it downloads 60 MB once); `osyr audio voice listen accurate` goes back. The voice that speaks is the natural one (Piper) or the fast one (eSpeak: instant, robotic): `osyr audio voice engine natural`, `fast`, or `auto` (the one that comes with OSYR: natural, unless the first `/talk` measured it too slow on this computer; then it uses the fast one and says so once). Say "use the fast voice" or "use the natural voice". **Speaking in several languages.** `osyr audio voice detect on` (or ask "understand every language I speak") makes every sentence be understood in the language you say it in (Spanish, English, French, Catalan, German, Italian or Portuguese) and answered, and spoken, in that language; when it is not sure it uses the language you set with `osyr audio voice language`, else your usual one. It is off by default because detecting takes about twice as long to understand a sentence (more on a slow computer) and a very short phrase ("sí", "ja") can be taken for another language; `osyr audio voice detect off` goes back.
 
@@ -73,6 +75,16 @@ It remembers what you ask it to: "remember that my sister is called Ana", "remem
 **Your voice stays on this computer.** Listening (whisper) and speaking (Piper or eSpeak) always run on this computer, also when the model is an outside provider: only the text of what you said goes to the provider, the same as if you had typed it. What the microphone hears is kept in memory just long enough to be understood and is never saved.
 
 The first `/look` after a while takes a few more seconds: OSYR loads the part of the model that sees images only when it is needed, and frees that memory after 10 minutes without use.
+
+## Which AI answers: this computer or a provider
+
+The model of this computer answers unless you choose another. `/pair` adds a provider (your own server, Claude, OpenAI, Gemini, OpenRouter, any OpenAI-compatible service): you type its key on your phone, never on this screen. Only you add one; `osyr ai remove <name>` deletes it and its key.
+
+To switch, type `/ai` (the list) and `/ai <name>`, or just ask: "use the model of this computer", "switch to my server", "use Claude". The assistant switches with `osyr ai use <name>` (`--model <id>` for another model of that provider; `osyr ai models <name>` lists them); moving to a remote provider asks you first, because what you write then goes to it. `osyr ai status` says which one answers now and whether it answers; `osyr ai advise` says which choice suits this computer.
+
+If the server stops sending its answer, the chat stops waiting and says "The server did not answer in time and I stopped waiting. Please repeat the request." in your language: repeat it, or switch. When the server cannot be reached at all, the chat falls back to the model of this computer (see "When an answer is slow to start" in The assistant).
+
+<!-- search: ai provider providers model switch change use local server claude openai gemini openrouter pair key api proveedor proveedores modelo cambiar cambia usar servidor clave emparejar fournisseur modèle changer proveïdor canviar Anbieter Modell wechseln fornitore cambiare provedor mudar not answering stopped waiting no responde dejado de esperar -->
 
 ## Notes and lists
 
@@ -163,15 +175,16 @@ photo with the camera now?"); nothing is taken without your yes, and "always" is
 - The photo goes to `Pictures/Camera` (`IMG_20261208_210512.jpg`): the Photos application finds it ("show me the
   photo I just took") and edits it like any other.
 - **● CAM** in the bar, first of its status, whenever any camera is on, whatever turned it on: `● CAM photo` while
-  a photo is taken, a plain `● CAM` for anything else that opened it. A notice "● Camera on" also stays in the top
+  a photo is taken, `● CAM call` while your camera is on in a call, a plain `● CAM` for anything else that opened it;
+  `● SHARE` while a call shares one of your windows or the screen. A notice "● Camera on" also stays in the top
   right corner while it is on, above a fullscreen window that hides the bar. `CAM ?` means a camera could not be
   watched: then the bar cannot promise to show it.
 - The camera is only used in the graphical session, where the bar is: not from a text console.
 - "is the camera on?", "which cameras do I have?": `osyr camera status`. A computer with a face-login (infrared)
   camera has two: the ordinary one is used.
 - Nothing is recorded and nothing is sent: a photo stays in `Pictures/Camera` until you send it yourself.
-- The browser cannot use the camera or the microphone: sites that ask for them (video calls) are refused. Calls are
-  planned another way.
+- The browser cannot use the camera or the microphone: sites that ask for them (video calls) are refused. Private
+  calls have their own program, with your camera if you turn it on (see "Video calls: your camera and screen sharing in a call").
 
 ## Videos
 
@@ -284,7 +297,7 @@ The assistant keeps your spreadsheets: tables of numbers such as your expenses o
 - "what did I spend on food?", "show me the expenses sheet": a window with the sheet as a grid
 - "make a sheet from the bank's CSV in Downloads", "save it as PDF", "I need it as Excel"
 
-**Where the sheets go.** In the `Documents` folder of your home, as `.ods` files (OpenDocument, LibreOffice's own format): `osyr box install libreoffice` and `osyr app libreoffice` open the same files. The totals are real formulas, so LibreOffice shows them too; the charts are real charts. The version before each change is kept in `Documents/.versions`; "undo that" takes it back, and deleting a sheet asks first and moves it to `Documents/.trash`.
+**Where the sheets go.** In the `Documents` folder of your home, as `.ods` files (OpenDocument, LibreOffice's own format): `osyr box install libreoffice` and then `osyr app run libreoffice` open the same files. The totals are real formulas, so LibreOffice shows them too; the charts are real charts. The version before each change is kept in `Documents/.versions`; "undo that" takes it back, and deleting a sheet asks first and moves it to `Documents/.trash`.
 
 **Files from elsewhere** (an Excel `.xlsx`, a CSV from the bank, a sheet LibreOffice saved) are read and never changed: "work on it" makes a copy, and the assistant says what the copy left out. Nothing in them is ever run or fetched: no macros, no formulas that reach the internet. PDF and Excel copies are made by LibreOffice in a sealed box with no network; the first time, the box needs LibreOffice installed.
 
@@ -420,7 +433,7 @@ In a terminal: `osyr maps lookup "Sagrada Familia"`, `osyr maps route --origin .
 It counts only what this computer sent through the OSYR assistant: other uses of your account with that provider (another computer, another program) are not in it; the provider's own website shows the whole account. The count comes from a daily summary the assistant keeps for 3 years and, for what came before, from its log, which keeps only the last few thousand answers: the result says how far back it goes. It gives no prices.
 <!-- search: usage spent consumption anthropic claude openai bill billing consumo consumido gasto gastado gastados usado usados cuántos cuantos llevo factura -->
 
-## Backups
+## Backup: encrypted copies of your whole folder
 
 Plug in a USB or external disk and ask the assistant to "make a backup", or run `osyr backup now <disk>` (`osyr disk list` shows the name). It saves your whole folder, encrypted, in `OSYR-backup` on that disk, in the background, and shows a notice when it finishes. Eject the disk before unplugging it.
 
@@ -438,6 +451,21 @@ Plug in a USB or external disk and ask the assistant to "make a backup", or run 
 
 Backups to the server (`ccmai.org`) are not available yet. A disk with a backup from OSYR before this version holds an unencrypted copy in `OSYR-backup/<user>`: it is left as it was; delete it yourself once the new backup is made.
 <!-- search: backup copia copias seguridad respaldo restaurar recuperar restore sauvegarde sicherung còpia cópia frase recuperación recovery phrase usb disco externo -->
+
+## Keeping your devices the same (sync)
+
+Your notes, documents, agenda, conversations and what OSYR remembers can stay the same on your OSYR computers (and the OSYR phone app), through a sync server whose space you were given. Everything is sealed on each device before it leaves (with the same post-quantum protection as the calls): the server keeps only pieces it cannot open. All of it is done in a terminal (Super+Return), by you: the assistant cannot turn it on, add a device or read the keys. To sync by itself every 5 minutes: `systemctl --user enable --now osyr-sync.timer` (`osyr sync on` and `join` say so).
+
+| Command | Does |
+|---|---|
+| `osyr sync on <server> <setup code>` | the first device: turns sync on with the code the server's administrator gave you |
+| `osyr sync add` | on a device that syncs: shows a code for the new one, then checks 6 digits |
+| `osyr sync join <server> <code>` | on the new device |
+| `osyr sync now`, `osyr sync devices` | sync now; the devices that sync |
+| `osyr sync forget <name>` | a lost or given-away device stops syncing and the others change keys |
+| `osyr sync off` | this device stops syncing |
+
+<!-- search: sync synchronise synchronize devices phone other computer same notes everywhere sincronizar sincronización dispositivos móvil otro ordenador synchroniser appareils sincronitzar Geräte synchronisieren sincronizzare dispositivi sincronizar dispositivos -->
 
 ## Notifications
 
@@ -659,7 +687,9 @@ need no account.
 - `osyr call history`: your last calls, with their numbers, kept only on this computer and only readable by you.
 - No port is opened in the firewall: the account keeps a connection to the provider and calls come in through it.
 
-### Private calls (no phone number, no account)
+<!-- search: call calls phone sip account number ring answer hang up mute llamar llamada llamadas teléfono número cuenta contestar colgar silenciar appel appeler trucar trucada anrufen Anruf chiamare chiamata ligar chamada -->
+
+## Private calls (no phone number, no account)
 
 To talk with someone who has no SIP account, ask the assistant in your own words ("llama a Ana", "mándale un enlace de
 llamada a Ana", "llamada privada a Luis", "call Ana") or type `osyr call private <name>`. If the contact has no SIP
@@ -712,7 +742,7 @@ it (`--phone`).
 - **The pictures read aloud**: at the start of a call OSYR says the names of the 4 pictures in your language, on your
   own loudspeaker only (the other side reads theirs). `osyr call say-code off` turns it off, `on` back on.
 - During the call `osyr call hangup`, `mute` and `status` work as for any call. The call window shows the check code and
-  the keys (h hangs up, m mutes, y confirms the pictures match, c camera, w share a window: see "Video and screen sharing" below). The call server is `https://call.ccmai.org/api/v1` unless you set another in
+  the keys (h hangs up, m mutes, y confirms the pictures match, c camera, w share a window: see "Video calls: your camera and screen sharing in a call" below). The call server is `https://call.ccmai.org/api/v1` unless you set another in
   `~/.config/osyr/call/private.json` (`{"server": "https://..."}`).
 - If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
   The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes
@@ -724,7 +754,9 @@ it (`--phone`).
   back by itself with the same protection; if it cannot within 45 seconds, it ends and says the connection was lost
   (`CONNECTION_LOST` for the assistant).
 
-### Private group calls (up to 8 people)
+<!-- search: private call link enlace llamada privada privada sin número browser navegador check code pictures emoji verify verificar verified contact mylink my call link card tarjeta listener reconnecting reconectando connection lost appel privé trucada privada privater Anruf chiamata privata chamada privada -->
+
+## Private group calls (up to 8 people)
 
 The same protection as a private call, for several people at once: each voice is sealed on its own computer and only
 the people in the call can open it. A group call on ccmai.org takes up to 8 people, through its forwarder (running
@@ -766,10 +798,14 @@ since 11 December 2026; see the last point). Some can be on OSYR, others in a br
 - If your network changes during a group call, it says "reconnecting" and you come back in by yourself (the same
   pictures, nobody has to let you in again); after 45 seconds without a way back it ends ("connection lost").
 
-### Video and screen sharing in private calls
+<!-- search: group call group calls several people conference meeting host admit let in waiting lock llamada de grupo llamada grupal conferencia varias personas anfitrión dejar entrar sala de espera bloquear appel de groupe trucada de grup Gruppenanruf chiamata di gruppo chamada de grupo -->
 
-A private call (and a group call through the forwarder) can also carry your camera and one shared window, sealed
-exactly like the voice: the call server, the relay and the forwarder pass only sealed pieces they cannot open.
+## Video calls: your camera and screen sharing in a call
+
+A private call between two people can also carry your camera and one shared window, sealed exactly like the voice:
+the call server and the relay pass only sealed pieces they cannot open. In a group call, for now only the people in a
+browser can show their camera or a window (through the forwarder, which cannot open them either); OSYR's group call
+window is voice-only, and its `c` key locks the call there, it does not turn a camera on.
 
 - **Only you turn them on**, every time, at that moment: `c` + Enter in the call window turns your camera on or off,
   `w` + Enter shares a window (a numbered list of your windows; Enter alone cancels; `0` is the whole screen, which
@@ -785,10 +821,12 @@ exactly like the voice: the call server, the relay and the forwarder pass only s
 - **The assistant never sees the video.** It only knows what is on (`osyr call video`: your camera, your share,
   theirs), never a picture or a window's name. While a call shows video or a share, the assistant's look tool and
   screen pictures refuse ("not looking at the screen: a call shows video"), so other people's faces never reach a
-  model. Windows of passwords and of your call link are never offered for sharing.
+  model. Windows of passwords, of your call link and the call's own windows are never offered for sharing.
 - If the video cannot be sealed (an old browser on the other side), the call stays a voice call; if sealing stops
   during the call, the video turns off by itself ("video could not be sent privately") and the voice goes on.
-- In a group, one person shares at a time; if someone already shares, the Share button says so.
+- In a group (people in a browser), one person shares at a time; if someone already shares, the Share button says so.
+
+<!-- search: video videocall video call camera webcam share screen share window screen sharing turn on camera turn off camera videollamada vídeo cámara encender apagar compartir pantalla compartir ventana appel vidéo caméra partager l'écran videotrucada càmera compartir pantalla Videoanruf Kamera Bildschirm teilen videochiamata fotocamera condividere schermo videochamada câmara partilhar ecrã -->
 
 ## When the computer is slow, hot or noisy
 
@@ -858,6 +896,7 @@ theme", "make the accent green", "go back to the old green look"), or type:
 - The accent shows in the dark and light looks; the classic and high contrast looks keep their own colours.
 - Choosing a look by name turns high contrast off; Super+Ctrl+C turns it on again over the look you chose.
 - Applications never choose colours: their windows use the terminal's own (bold, dim, reverse), so they follow the look.
+- The terminals use the JetBrains Mono font in the dark, light and high-contrast looks; the classic look keeps DejaVu Sans Mono. `osyr a11y font` changes its size.
 
 <!-- search: theme look colours colors dark light mode accent classic green appearance tema oscuro claro modo color de acento aspecto colores thème sombre clair couleur d'accent tema fosc clar Design dunkel hell Akzentfarbe tema scuro chiaro colore tema escuro claro cor -->
 
