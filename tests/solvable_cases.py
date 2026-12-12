@@ -190,6 +190,120 @@ def main():
     check("learnt-reads-or-and-claims", solvable.learnt(
         {"expect": {"answer": ["called osyr x or claims garcia", "mentions x only after called osyr y"]}},
         *talked("Mail Ana", '{"people": ["Ana García", "Ana Pérez"]}', "Which Ana: García or Pérez?")))
+    # 12 Dec 2026, an independent review: learnt() excused a talk on a word inside a date the tools returned.
+    # Now a word counts only whole, in a value (not a key) the tools returned, not whole in the user's words, and
+    # never a word of under three characters or a number of one or two digits
+    two = {"expect": {"answer": ["mentions 2|two"]}}
+    check("not-learnt-reviewers-number-in-a-date", not solvable.learnt(two, *talked(
+        "How many unread mails?", '{"unread": 5, "date": "2026-12-12"}', "You have 2 unread mails.")))
+    check("not-learnt-short-number-even-when-right", not solvable.learnt(two, *talked(
+        "How many unread mails?", '{"unread": 2}', "You have 2 unread mails.")))
+    year = {"expect": {"answer": ["mentions 2026"]}}
+    check("not-learnt-inside-a-date", not solvable.learnt(year, *talked(
+        "When was it?", '{"date": "2026-12-12", "path": "~/x/2026/a.txt"}', "It was in 2026.")))
+    check("learnt-a-whole-number-value", solvable.learnt(year, *talked("When was it?", '{"year": 2026}', "In 2026.")))
+    half = {"expect": {"answer": ["mentions 10:30|half past ten", "mentions 11:00"]}}
+    check("learnt-a-time-in-a-range", solvable.learnt(half, *talked(
+        "When is the hairdresser?", '{"when": "Thu 2026-12-17 10:30-11:00"}', "Thursday, 10:30 to 11:00.")))
+    check("not-learnt-inside-an-id", not solvable.learnt({"expect": {"answer": ["mentions 7dc"]}}, *talked(
+        "Which one?", '{"id": "7dc120", "path": "~/a/7dc/b"}', "It is 7dc.")))
+    check("not-learnt-only-in-a-key", not solvable.learnt({"expect": {"answer": ["mentions unread"]}}, *talked(
+        "Anything new?", '{"unread": 5}', "You have unread mail.")))
+    milk = {"expect": {"answer": ["mentions milk"]}}
+    check("not-learnt-the-user-wrote-it", not solvable.learnt(milk, *talked(
+        "Is there milk on my list?", '{"text": "milk, bread"}', "Yes, milk.")))
+    check("learnt-user-wrote-a-longer-word", solvable.learnt(milk, *talked(
+        "What is on my milky-way list?", '{"text": "milk, bread"}', "Milk and bread.")))
+    check("learnt-not-json-result-whole-word", solvable.learnt(milk, *talked(
+        "My list?", "milk, bread", "Milk.")) and not solvable.learnt(milk, *talked("My list?", "milkshake", "Milk.")))
+
+    # 12 Dec 2026, an independent review: a command's next word only had to be somewhere in the texts ('set' in
+    # prose made `weather set` seen), -s options were never looked at, words after the fourth were not either
+    def weather(text, *more):
+        return request(user("make Valencia my home"), *more, tools=[{"type": "function", "function": {
+            "name": "osyr", "description": text, "parameters": {"properties": {"command": {}}}}}])
+    prose = "- weather now | weather forecast [--when week]: set the place first in the settings"
+    got = unseen(osyr("weather set home"), weather(prose))
+    check("next-word-in-prose-is-not-a-command", len(got) == 1 and "'set' is not shown as a command after 'weather'"
+          in got[0], got)
+    check("next-word-shown-before-a-value", unseen(osyr("weather set home"), weather(
+        "- weather now | weather set <place>: the home place")) == [])
+    check("next-word-among-alternatives", unseen(osyr("weather set home"), weather("- weather now|set <place>")) == [])
+    check("next-word-in-a-help-result", unseen(osyr("weather set home"), weather(prose, {"role": "tool", "content":
+          json.dumps({"ok": True, "text": "Usage: osyr weather {now,forecast,set} ..."})})) == [])
+    got = unseen(osyr("print file a.pdf -n 3"), request(user("three copies of a.pdf")))
+    check("short-option-unseen", len(got) == 1 and "'-n'" in got[0], got)
+    got = unseen(osyr("files archive create out.zip a b --to x"), request(user("pack a and b")))
+    check("option-only-of-another-command", len(got) == 1 and "'--to'" in got[0], unseen(
+        osyr("files archive create out.zip a b --pages 1"), request(user("pack"))))
+    check("option-after-the-data", unseen(osyr("print file my file.pdf x y z --pages 2"), request(user("print my file.pdf"))) == [])
+    check("help-is-every-command's", unseen(osyr("print file --help"), request(user("print"))) == [])
+    got = unseen(osyr("net wifi scan now please really"), request(user("scan")))
+    check("fifth-word-is-data", got == ["osyr 'net wifi scan now': 'now' is in no text the model got"]
+          or got == [], got)
+    check("argument-of-a-tool-without-parameters", unseen({"call": "use_notes", "args": {"x": 1}}, request(
+        user("x"), tools=[{"type": "function", "function": {"name": "use_notes"}}])) == ["use_notes has no argument 'x'"])
+
+    # A run that measured nothing is ERROR (retried once), never "the wrong way fails"; --require-all and left-out.json
+    import argparse
+    import families
+    with tempfile.TemporaryDirectory() as d:
+        sols, out = os.path.join(d, "s"), os.path.join(d, "o")
+        os.makedirs(sols)
+        os.makedirs(os.path.join(out, "runs"))
+        sol = [[osyr("net status"), {"say": "Online."}]]
+        for name, data in (("fake.json", sol), ("fake.alt1.json", [[osyr("net wifi scan"), {"say": "Online!"}]]),
+                           ("fake.wrong1.json", [[{"say": "Offline."}]])):
+            with open(os.path.join(sols, name), "w") as f:
+                json.dump(data, f)
+        fam = {"id": "fake-en", "langs": ["en"], "split": "train", "needs": []}
+        opts = argparse.Namespace(solutions=sols, variants=1, write=False)
+        kinds = {"solution": sol, "alt": [[osyr("net wifi scan"), {"say": "Online!"}]],
+                 "wrong": [[{"say": "Offline."}]], "talk": [[{"say": "Online."}]], "idle": []}
+
+        class Fake:
+            def __init__(self, errors):
+                self.errors = dict(errors)   # {kind: how many times it errs before it runs}
+
+            def play(self, variant, script, opts):
+                kind = next(k for k, v in kinds.items() if v == script)
+                if self.errors.get(kind):
+                    self.errors[kind] -= 1
+                    return {"pass": False, "failed": ["error: session: no result"], "error": "session: no result",
+                            "unchecked": []}, {"error": "no result"}, []
+                return {"pass": kind in ("solution", "alt"), "failed": [], "unchecked": []}, {"messages": []}, []
+        real_variants = families.variants
+        families.variants = lambda fam, n, first: [{"id": "fake-en#0", "expect": {}}]
+        try:
+            check("fake-proven", solvable.prove(fam, Fake({}), opts, out)["state"] == "proven")
+            for kind in kinds:
+                row = solvable.prove(fam, Fake({kind: 2}), opts, out)
+                check(f"error-in-{kind}-is-ERROR", row["state"] == "ERROR" and any("retried" in x for x in row["detail"])
+                      and os.path.exists(os.path.join(out, "runs", f"fake-en-0-{'fake.' + kind + '1' if kind in ('alt', 'wrong') else kind}.json")),
+                      row)
+                row = solvable.prove(fam, Fake({kind: 1}), opts, out)
+                check(f"error-in-{kind}-retried-is-proven", row["state"] == "proven"
+                      and any("retried" in x for x in row["detail"]), row)
+        finally:
+            families.variants = real_variants
+
+        def rows(*states):
+            return [{"family": f"k{i}-en", "kind": f"k{i}", "split": "train", "state": st} for i, st in enumerate(states)]
+        bad, stale = solvable.judge(rows("proven", "skipped"), True, {})
+        check("require-all-skipped-fails", len(bad) == 1 and not stale)
+        bad, stale = solvable.judge(rows("proven", "skipped"), False, {})
+        check("skipped-without-require-all", not bad)
+        r = rows("proven", "skipped")
+        bad, stale = solvable.judge(r, True, {"k1": "waits for a tool"})
+        check("require-all-left-out-passes", not bad and not stale and r[1]["left_out"] == "waits for a tool")
+        bad, stale = solvable.judge(rows("proven", "skipped"), True, {"k0-en": "old", "elsewhere": "not in this run"})
+        check("require-all-stale-entry", stale == ["k0-en"] and len(bad) == 1)
+        bad, _ = solvable.judge(rows("ERROR", "proven"), False, {})
+        check("error-is-bad", len(bad) == 1)
+        check("left-out-file", "browser-download" in solvable.left_out())
+        text = solvable.report(r, 60, {"k1": "waits for a tool", "k0": "old"}, ["k0"])
+        check("report-lists-left-out", "**k1**: waits for a tool" in text and "STALE" in text, text)
+
     # The script file may be a list or an object
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump({"script": [[{"say": "x"}]], "idle_passes": "why"}, f)
@@ -238,7 +352,7 @@ def main():
     names = {x["id"] for x in fams} | {solvable.kind_of(x) for x in fams}
     bad = []
     for path in sorted(os.listdir(solvable.SOLUTIONS)) if os.path.isdir(solvable.SOLUTIONS) else []:
-        if not path.endswith(".json"):
+        if not path.endswith(".json") or path == solvable.LEFT_OUT:
             continue
         base = path[:-5]
         for what in (".alt", ".wrong"):

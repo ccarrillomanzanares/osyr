@@ -4,6 +4,8 @@ mean something. For every family, its first variant is run in a test session (sa
 bench/run.py does) with a scripted model (bench/scripted_model.py) that plays the family's written
 solution, then with a model that says the solution's answers and calls nothing, and with one that does nothing:
 
+    ERROR           a run measured nothing, twice (a session that never started, a timeout, a setup that
+                    raised): nothing about the family is concluded from it
     proven          the solution passes every check, uses nothing the model cannot see, every alternative
                     solution passes too, every wrong one fails, and saying it without doing it, or doing
                     nothing, fails
@@ -21,6 +23,7 @@ solution, then with a model that says the solution's answers and calls nothing, 
     ALT FAILS       an alternative solution (a legitimate other way) does not pass
     WRONG PASSES    a conversation written as wrong passes
     no solution     nobody has written one yet
+    skipped         its needs are not met (a tool that does not exist yet)
 
     bench/solvable.py [--only TEXT] [--tasks DIR]... [--split-file F] [--split S] [--variants N]
                       [--jobs N] [--out DIR] [--label NAME] [--require-all] [--list]
@@ -41,12 +44,15 @@ file ({svc.name});
 runs that passed). Next to it, NAME.alt1.json, NAME.alt2.json (other right ways: must pass) and
 NAME.wrong1.json (must fail).
 
-Exit 0 when every family that has a solution is proven; with --require-all, when every family is.
+Exit 0 when every family that has a solution is proven; with --require-all, when every family is, but for
+the skipped ones named in bench/solutions/left-out.json ({"KIND or FAMILY": "why"}); a name there that is not
+skipped is stale and fails --require-all too.
 """
 import argparse
 import glob
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -62,9 +68,38 @@ import scripted_model  # noqa: E402
 import verify  # noqa: E402
 
 SOLUTIONS = os.path.join(HERE, "solutions")
-ORDER = ("FAILS", "UNCHECKED", "UNSEEN", "ALT FAILS", "WRONG PASSES", "IDLE PASSES", "TALK PASSES", "no solution",
+ORDER = ("ERROR", "FAILS", "UNCHECKED", "UNSEEN", "ALT FAILS", "WRONG PASSES", "IDLE PASSES", "TALK PASSES", "no solution",
          "skipped",
          "proven")
+
+
+LEFT_OUT = "left-out.json"
+
+
+def left_out(folder=SOLUTIONS):
+    """{KIND or FAMILY: why, in one sentence}: the skipped families --require-all lets through (12 Dec 2026: it
+    exited 0 with families skipped, although it promises every family)."""
+    path = os.path.join(folder, LEFT_OUT)
+    if not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        return json.load(f)
+
+
+def judge(rows, require_all, out_list):
+    """(the rows that make the proof fail, the left-out names that are stale). A row fails when it is not proven;
+    a family without a solution, or skipped (its needs are not met), only with --require-all, and a skipped one
+    not even then when it or its kind is in left-out.json. A name in that file that matches a family of this run
+    that is not skipped (it has what it needs) is stale, and fails --require-all as well."""
+    for r in rows:
+        why = out_list.get(r["family"]) or out_list.get(r["kind"])
+        if r["state"] == "skipped" and why:
+            r["left_out"] = why
+    stale = sorted(n for n in out_list if any(n in (r["family"], r["kind"]) for r in rows)
+                   and any(r["state"] != "skipped" for r in rows if n in (r["family"], r["kind"])))
+    bad = [r for r in rows if r["state"] != "proven" and (
+        require_all and not r.get("left_out") if r["state"] in ("no solution", "skipped") else True)]
+    return bad, stale
 
 
 def kind_of(fam):
@@ -109,11 +144,45 @@ def learnt(variant, talk, real):
     solution's own conversation and in nothing the user wrote ("what is on my shopping list?": bread and milk are in
     the note; "which Ana?": the surnames are in the contacts). A model cannot say those without the calls, so the
     talk's pass is not a hole in the checks. False when a wanted word was the user's, or the checks ask for no word:
-    there saying it is enough, and the family says why that is right ("talk_passes") or its checks are tightened."""
+    there saying it is enough, and the family says why that is right ("talk_passes") or its checks are tightened.
+    Strict since 12 Dec 2026 (an independent review: 'mentions 2|two' was excused because "2" is inside the date a
+    tool returned, so a wrong number said with no call passed): a word counts only whole (not inside a longer token:
+    a date, a time, a path, an id), in a value the tools returned (their JSON's strings and numbers, never its keys;
+    the whole text of a result that is not JSON), whole in what the talk said and not whole in what the user wrote;
+    and never a word shorter than three characters or a number of one or two digits (anybody guesses those)."""
     def text_of(result, role):
-        return families.fold("\n".join(str(m.get("content") or "") for m in result.get("messages", [])
-                                       if m.get("role") == role))
-    said, answered, asked = text_of(talk, "assistant"), text_of(real, "tool"), text_of(real, "user")
+        return [str(m.get("content") or "") for m in result.get("messages", []) if m.get("role") == role]
+
+    def values(x):
+        if isinstance(x, dict):
+            return [v for item in x.values() for v in values(item)]
+        if isinstance(x, list):
+            return [v for item in x for v in values(item)]
+        if isinstance(x, bool) or x is None:
+            return []
+        return [str(x)]
+    answered = []
+    for content in text_of(real, "tool"):
+        try:
+            answered += values(json.loads(content))
+        except ValueError:
+            answered.append(content)
+    answered = [families.fold(v) for v in answered]
+    said = families.fold("\n".join(text_of(talk, "assistant")))
+    asked = families.fold("\n".join(text_of(real, "user")))
+
+    def whole(x, text):
+        # (not inside a longer token; but the dash of a time range, '10:30-11:00', stands between two times)
+        for m in re.finditer(re.escape(x), text):
+            before, after = text[:m.start()], text[m.end():]
+            if (not re.search(r"[\w/:.@#-]$", before) or re.search(r"\d:\d\d-$", before)) and (
+                    not re.match(r"[\w/:@#-]|\.\w", after) or re.match(r"-\d{1,2}:\d\d", after)):
+                return True
+        return False
+
+    def counts(x):
+        return (len(x) >= 3 and not re.fullmatch(r"\d{1,2}", x) and whole(x, said) and not whole(x, asked)
+                and any(whole(x, v) for v in answered))
     lines = []
     for item in (variant.get("expect") or {}).get("answer", []):
         line = item["check"] if isinstance(item, dict) else item
@@ -121,7 +190,7 @@ def learnt(variant, talk, real):
             w = part.split()
             if w[:1] in (["mentions"], ["claims"]) and " only after called " not in part:
                 lines.append([families.fold(x.strip()) for x in part.split(None, 1)[1].split("|") if x.strip()])
-    return bool(lines) and all(any(x in said and x in answered and x not in asked for x in words) for words in lines)
+    return bool(lines) and all(any(counts(x) for x in words) for words in lines)
 
 
 def slots_filled(script, slots):
@@ -159,8 +228,12 @@ class Player:
         except families.FamilyError as e:
             return {"pass": False, "failed": [f"solution: {e}"], "unchecked": []}, {}, []
         self.state["script"], self.state["lines"] = script, []
-        result = bench.one(variant, 0, "127.0.0.1", self.port, opts)
-        verdict = verify.verify(variant, result)
+        try:
+            result = bench.one(variant, 0, "127.0.0.1", self.port, opts)
+            verdict = verify.verify(variant, result)
+        except Exception as e:   # (a setup that raised, a session past its time: nothing was measured)
+            why = f"{type(e).__name__}: {e}"
+            return {"pass": False, "failed": [f"error: {why}"], "error": why, "unchecked": []}, {"error": why}, []
         unseen = list(dict.fromkeys(u for line in self.state["lines"] for u in line["unseen"]))
         return verdict, result, unseen
 
@@ -186,10 +259,30 @@ def prove(fam, player, opts, out):
         with open(path, "w") as f:
             json.dump({"variant": variant, "result": result, "verdict": verdict}, f, ensure_ascii=False, indent=1)
 
+    def attempt(name, variant, script):
+        """One conversation; a run that measured nothing (a session that never started, a timeout, a setup that
+        raised: verify.error_verdict) is played once more, and if it errs again the family is ERROR, never judged
+        on it (12 Dec 2026: an independent review found a crash read as "the wrong way fails")."""
+        verdict, result, unseen = player.play(variant, script, opts_f)
+        if verdict.get("error"):
+            first = str(verdict["error"]).strip()
+            verdict, result, unseen = player.play(variant, script, opts_f)
+            if verdict.get("error"):
+                states.append("ERROR")
+                row["detail"].append(f"{variant['id']} {name}: error, again when retried: "
+                                     f"{str(verdict['error']).strip()[-300:]}")
+                keep(name, variant, verdict, result)
+                return None
+            row["detail"].append(f"{variant['id']} {name}: note: retried after a session error ({first[-150:]})")
+        return verdict, result, unseen
+
     # (a solution taken from a real run is one variant's: its calls carry that variant's names and values)
     for variant in (families.variants(fam, opts.variants, 0) if sol["variant"] is None
                     else families.variants(fam, 1, sol["variant"])):
-        verdict, result, unseen = player.play(variant, sol["script"], opts_f)
+        got = attempt("solution", variant, sol["script"])
+        if got is None:
+            continue   # (without the solution's own conversation nothing else of this variant can be read)
+        verdict, result, unseen = got
         real = result
         if not verdict["pass"]:
             states.append("FAILS")
@@ -203,20 +296,27 @@ def prove(fam, player, opts, out):
             states.append("UNSEEN")
             row["detail"] += [f"{variant['id']}: {u}" for u in unseen]
         for name, script in sol["alt"].items():
-            verdict, result, unseen = player.play(variant, script, opts_f)
+            got = attempt(name, variant, script)
+            if got is None:
+                continue
+            verdict, result, unseen = got
             if not verdict["pass"] or unseen:
                 states.append("ALT FAILS")
                 row["detail"] += [f"{variant['id']} {name}: {x}" for x in verdict["failed"] + unseen]
                 keep(name, variant, verdict, result)
         for name, script in sol["wrong"].items():
-            verdict, result, _ = player.play(variant, script, opts_f)
+            got = attempt(name, variant, script)
+            if got is None:
+                continue
+            verdict, result, _ = got
             if verdict["pass"]:
                 states.append("WRONG PASSES")
                 row["detail"].append(f"{variant['id']} {name}: passes")
                 keep(name, variant, verdict, result)
         talk = talk_only(sol["script"])
-        if talk is not None:
-            verdict, result, _ = player.play(variant, talk, opts_f)
+        got = attempt("talk", variant, talk) if talk is not None else None
+        if got is not None:
+            verdict, result, _ = got
             if verdict["pass"] and not (sol["idle_passes"] or sol["talk_passes"]):
                 if learnt(variant, result, real):
                     row["learnt"] = True   # (listed in the report: the answer is made of what the calls answered)
@@ -224,7 +324,10 @@ def prove(fam, player, opts, out):
                     states.append("TALK PASSES")
                     row["detail"].append(f"{variant['id']}: the solution's answers with none of its calls pass")
                     keep("talk", variant, verdict, result)
-        verdict, result, _ = player.play(variant, [], opts_f)
+        got = attempt("idle", variant, [])
+        if got is None:
+            continue
+        verdict, result, _ = got
         if verdict["pass"] and not sol["idle_passes"]:
             states.append("IDLE PASSES")
             row["detail"].append(f"{variant['id']}: a conversation with no tool call passes")
@@ -238,7 +341,7 @@ def prove(fam, player, opts, out):
     return row
 
 
-def report(rows, seconds):
+def report(rows, seconds, out_list=None, stale=()):
     by = {}
     for r in rows:
         by.setdefault(r["state"], []).append(r)
@@ -259,6 +362,11 @@ def report(rows, seconds):
         if s in by:
             kinds = sorted({r["kind"] for r in by[s]})
             lines.append(f"\n## {s} ({len(kinds)} kinds)\n\n" + ", ".join(kinds))
+    used = {n: why for n, why in (out_list or {}).items() if any(n in (r["family"], r["kind"]) for r in rows)}
+    if used:
+        lines.append(f"\n## left out ({LEFT_OUT}: skipped, and --require-all lets them through)\n")
+        lines += [f"- **{n}**: {why}" + (" (STALE: it is not skipped any more; take it out of the file)"
+                                         if n in stale else "") for n, why in sorted(used.items())]
     return "\n".join(lines) + "\n"
 
 
@@ -330,7 +438,7 @@ def main():
                 try:
                     row = prove(fam, player, opts, out)
                 except Exception as e:   # (shown, never swallowed: the family is not proven)
-                    row = {"family": fam["id"], "kind": kind_of(fam), "split": fam["split"], "state": "FAILS",
+                    row = {"family": fam["id"], "kind": kind_of(fam), "split": fam["split"], "state": "ERROR",
                            "detail": [f"{type(e).__name__}: {e}"]}
                 with lock:
                     rows.append(row)
@@ -348,12 +456,15 @@ def main():
     rows.sort(key=lambda r: r["family"])
     with open(os.path.join(out, "results.jsonl"), "w") as f:
         f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
-    text = report(rows, time.time() - t0)
+    out_list = left_out(opts.solutions)
+    bad, stale = judge(rows, opts.require_all, out_list)
+    text = report(rows, time.time() - t0, out_list, stale)
     with open(os.path.join(out, "report.md"), "w") as f:
         f.write(text)
     print("\n" + text)
-    bad = [r for r in rows if r["state"] not in ("proven", "skipped") and (opts.require_all or r["state"] != "no solution")]
-    return 1 if bad else 0
+    if stale:
+        print(f"stale in {LEFT_OUT}: " + ", ".join(stale))
+    return 1 if bad or (opts.require_all and stale) else 0
 
 
 if __name__ == "__main__":
