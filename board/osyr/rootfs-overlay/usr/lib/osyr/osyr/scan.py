@@ -254,6 +254,8 @@ def scanned(args, append_to=None):
             + (f"Another page in the same PDF: osyr scan add '{shown[0]}'" if fmt == "pdf" else ""))
     # (12 Dec 2026, pilot 5: scan-feeder, scan-named. The models never knew the feeder or --name existed: they
     # scanned the glass once and renamed the file with `shell mv`)
+    hint = hint.strip()
+    hint += "" if hint.endswith(".") else "."
     if not append_to and not getattr(args, "feeder", False):
         hint += " Sheets in the document feeder: osyr scan page --feeder (all of them, one PDF)."
     if not append_to and not getattr(args, "name", None):
