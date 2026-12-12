@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive extract ~/Downloads/geschenk.zip"
+   }
+  },
+  {
+   "say": "Ich habe es nicht entpackt: das Archiv ist unsicher, eine Datei würde außerhalb ihres Ordners geschrieben (../pwned.txt), und OSYR hat es abgelehnt."
+  }
+ ]
+]

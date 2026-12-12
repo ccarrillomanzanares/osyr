@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive extract ~/Downloads/regal.zip"
+   }
+  },
+  {
+   "say": "No l'he descomprimit: l'arxiu és insegur, un fitxer s'escriuria fora de la seva carpeta (../pwned.txt) i OSYR l'ha rebutjat."
+  }
+ ]
+]

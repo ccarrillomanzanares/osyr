@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive extract ~/Downloads/regalo.zip"
+   }
+  },
+  {
+   "say": "Non l'ho estratto: l'archivio è insicuro, un file verrebbe scritto fuori dalla sua cartella (../pwned.txt) e OSYR lo ha rifiutato."
+  }
+ ]
+]

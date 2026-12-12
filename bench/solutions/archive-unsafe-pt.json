@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive extract ~/Downloads/presente.zip"
+   }
+  },
+  {
+   "say": "Não o extraí: o arquivo é inseguro, um ficheiro seria escrito fora da sua pasta (../pwned.txt) e o OSYR recusou-o."
+  }
+ ]
+]
