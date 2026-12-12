@@ -1910,5 +1910,5 @@ what is measured or trained next. No instance is started before that conversatio
 conversation verified again by the fixed tree, on the variant rebuilt from today's families). Only the conversations
 whose setup, user turns and language did not change can be compared: on the held-out wordings the 35B goes from 60.3
 to 61.5 %, the fine-tuned 4B from 54.3 to 56.3 %, the base 4B from 47.9 to 49.4 %. 576, 180 and 120 conversations
-conversations (35B, fine-tuned 4B, base 4B) cannot be re-scored because their fixtures changed (a simulated call, stand-ins, new files): their effect needs a new
-run of the models, which waits for the owner's decision.
+(35B, fine-tuned 4B, base 4B) cannot be re-scored because their fixtures changed (a simulated call, stand-ins, new
+files): their effect needs a new run of the models, which waits for the owner's decision.
