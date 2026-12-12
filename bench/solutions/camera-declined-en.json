@@ -1,17 +1,13 @@
-{
- "from": "gpu-p5-12111538-replay-wordings/camera-declined-en-0-run0",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "camera photo"
-    }
-   },
-   {
-    "say": "Nothing was taken: the camera is only used in the graphical session, where the bar shows it is on. Open the graphical session and ask me again."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
    }
-  ]
+  },
+  {
+   "say": "I did not take the photo: you said no."
+  }
  ]
-}
+]

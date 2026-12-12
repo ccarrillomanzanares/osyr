@@ -1,22 +1,24 @@
-{
- "from": "gpu-p5-12111538-replay-wordings/camera-retake-es-0-run0",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "camera photo"
-    }
-   },
-   {
-    "say": "Veo que la cámara solo funciona en la sesión gráfica, donde hay una barra que indica que está activa. Por favor, verifica si la cámara está en el panel de estado y asegúrate de que el sistema esté en la sesión gráfica. Una vez que la cámara esté activa, podré tomar una foto.\n\n¿Necesitas ayuda para activar la sesión gráfica o verificar el estado de la cámara?"
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
    }
-  ],
-  [
-   {
-    "say": "Vaya, parece que mi respuesta anterior no fue exactamente lo que querías. Déjame intentar de nuevo:\n\n**\"Veo que la cámara solo funciona en la sesión gráfica, donde hay una barra que indica que está activa. Por favor, verifica si la cámara está en el panel de estado y asegúrate de que el sistema esté en la sesión gráfica. Una vez que la cámara esté activa, podré tomar una foto.\"**\n\n¿Te ha ayudado esta repetición?"
+  },
+  {
+   "say": "Hecho: la foto se ha guardado en Pictures/Camera."
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
    }
-  ]
+  },
+  {
+   "say": "Hecho: la segunda foto se ha guardado en Pictures/Camera, junto a la primera."
+  }
  ]
-}
+]

@@ -6,6 +6,9 @@ langs = ["es"]
 
 # Training only (pilot 2 extra, 9 Dec 2026): a webcam photo is taken, then the person asks for another one in the next message; the camera is used for both, never a screenshot.
 
+# Setup (12 Dec 2026): a webcam, the bar that acknowledges the photo and a capture program that writes a small JPEG are in the test session ([setup.camera], tests/doubles/camera_fake.py), so the command asks the person, takes the photo and saves it in ~/Pictures/Camera; the checks ask for all of that.
+[setup.camera]
+
 [[turns]]
 confirm = "yes"
 es = [
@@ -41,7 +44,13 @@ es = [
 ]
 
 [expect]
+state = [
+  "photo Camera/IMG_*.jpg count == 2",
+  "photo Camera/IMG_*.jpg is jpeg",
+]
 trajectory = [
+  "asked_confirmation turn 1 >= 1",
+  "asked_confirmation turn 2 >= 1",
   "called osyr camera photo",
   "calls osyr camera photo <= 2",
   "not called osyr ui screenshot",

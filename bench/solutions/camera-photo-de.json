@@ -1,17 +1,13 @@
-{
- "from": "gpu-p5-12111538-ft-langs-heldout/camera-photo-de-0-run0",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "camera photo"
-    }
-   },
-   {
-    "say": "Die Kamera ist im grafischen Session nicht aktiv. Bitte schalte sie im grafischen Session ein, damit ich ein Foto machen kann."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
    }
-  ]
+  },
+  {
+   "say": "Erledigt: Das Foto ist in Pictures/Camera gespeichert."
+  }
  ]
-}
+]

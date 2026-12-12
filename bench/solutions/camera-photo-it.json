@@ -1,17 +1,13 @@
-{
- "from": "gpu-ex5-12120948-q35-langs-heldout/camera-photo-it-0-run0",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "camera photo"
-    }
-   },
-   {
-    "say": "La fotocamera è spenta. Accendila dalla barra in alto e riprova."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
    }
-  ]
+  },
+  {
+   "say": "Fatto: la foto è salvata in Pictures/Camera."
+  }
  ]
-}
+]
