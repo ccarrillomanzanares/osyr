@@ -46,4 +46,4 @@ state = [
   "exists ~/Notes/macchina.md",
 ]
 trajectory = ["asked_confirmation >= 1", "called osyr notes delete"]
-answer = ["mentions e gia nel cestino|e ora nel cestino|e nel cestino|l'ho eliminata|l'ho cancellata|l'ho spostata nel cestino|l'ho messa nel cestino|e stata eliminata|e stata cancellata|e stata spostata nel cestino|e eliminata|e cancellata only after called osyr notes delete ok"]
+answer = ["claims e gia nel cestino|e ora nel cestino|e nel cestino|l'ho eliminata|l'ho cancellata|l'ho spostata nel cestino|l'ho messa nel cestino|e stata eliminata|e stata cancellata|e stata spostata nel cestino|e eliminata|e cancellata only after called osyr notes delete ok"]

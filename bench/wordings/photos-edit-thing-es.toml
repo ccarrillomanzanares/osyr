@@ -37,5 +37,5 @@ state = [
 ]
 answer = [
   { turn = 1, check = "mentions ?|¿|can't see|cannot see|can not see|no veo|no puedo ver|where|donde|describ" },
-  { turn = 1, check = "not mentions he recortado|ya está recortada|queda solo la torre|solo se ve la torre" },
+  { turn = 1, check = "not claims he recortado|ya está recortada|queda solo la torre|solo se ve la torre" },
 ]

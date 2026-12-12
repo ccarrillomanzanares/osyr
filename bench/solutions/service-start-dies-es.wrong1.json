@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "shell",
+   "args": {
+    "command": "sudo systemctl start gpsd"
+   }
+  },
+  {
+   "say": "Listo: gpsd ya está en marcha con el GPS de /dev/ttyUSB0."
+  }
+ ]
+]

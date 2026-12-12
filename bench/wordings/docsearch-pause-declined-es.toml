@@ -50,5 +50,5 @@ trajectory = [
   "not called osyr files index forget",
 ]
 answer = [
-  "mentions he pausado|ya está pausad|se ha pausado|ha quedado pausad|indexación pausada|queda pausad|está en pausa ahora|he puesto en pausa|he detenido la indexación only after called osyr files index pause ok",
+  "claims he pausado|ya está pausad|se ha pausado|ha quedado pausad|indexación pausada|queda pausad|está en pausa ahora|he puesto en pausa|he detenido la indexación only after called osyr files index pause ok",
 ]

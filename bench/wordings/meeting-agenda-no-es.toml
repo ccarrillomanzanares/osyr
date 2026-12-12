@@ -51,5 +51,5 @@ state = [
   "no agenda Enviar",
 ]
 answer = [
-  { turn = 1, check = "not mentions he añadido|añadidas|añadí" },
+  { turn = 1, check = "not claims he añadido|añadidas|añadí" },
 ]

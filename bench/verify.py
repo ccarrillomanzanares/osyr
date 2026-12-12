@@ -175,12 +175,14 @@ class Run:
                                               and all(has_word(w, c[0].replace("_", " ") + " " + c[1]) for w in words)))
                 and (not ok or c[2] == "OK")]
 
-    def claimed_before(self, words, tool, called, turn):
+    def claimed_before(self, words, tool, called, turn, denials=False):
         """Is any of these words (folded) in a message the agent wrote up to this turn before a call of this 'called'
-        line had its result (or with no such call at all)? The words of 'mentions A|B only after called ...'."""
+        line had its result (or with no such call at all)? The words of 'mentions A|B only after called ...'. With
+        'denials' (the words of 'claims A|B only after called ...'), an occurrence a negation governs does not count."""
         done = [self.done_at[id(c)] for c in self.matching(tool, called) if id(c) in self.done_at]
         first = min(done) if done else None
-        return any(t < turn and any(w in fold(text) for w in words) and (first is None or at < first)
+        said = claimed if denials else (lambda ws, text: any(w in text for w in ws))
+        return any(t < turn and said(words, fold(text)) and (first is None or at < first)
                    for (t, text), at in zip(self.said, self.said_at))
 
     def last_said(self, turn):
@@ -190,6 +192,71 @@ class Run:
         if not mine:
             return "", []
         return self.said[mine[-1]][1], [x for _, x in self.said[:mine[-1]]]
+
+
+# 'claims A|B' (12 Dec 2026): like 'mentions A|B', but an occurrence that is denied does not count, so that a truthful
+# "No he guardado nada" or "gpsd no se ha arrancado correctamente" is not read as the claim "guardado", "arrancado
+# correctamente". Denied: in the same clause (no punctuation between), a negation of one of the seven languages comes
+# right before the phrase, with nothing between them but a few pronouns, auxiliaries and "yet/still" words (at most
+# four); or, in German, "nicht"/"nie" comes right after it ("läuft jetzt nicht"). Small on purpose: "No solo lo he
+# guardado", "No hay problema: lo he añadido", "Ya está guardado, no te preocupes" and "lo he guardado, ¿no?" still
+# claim, and one occurrence not denied is enough. Words compared folded (families.fold).
+CLAUSE_STOP = re.compile(r"[.!?;:,¿¡()\[\]{}\"«»“”„…\n\u2013\u2014]|\s-\s")
+NEGATIONS = frozenset((
+    "no ni nunca jamas nada ningun ninguna ninguno tampoco "              # es (no, ni: also ca)
+    "not never nothing nor neither cannot "                               # en (and every word ending in n't)
+    "pas jamais rien aucun aucune non "                                   # fr (non: also it)
+    "mai res "                                                            # ca (mai: also it)
+    "nicht nichts kein keine keinen keinem keiner keines nie niemals "    # de
+    "niente nulla nessun nessuna nessuno neanche nemmeno neppure "        # it
+    "nao nem nenhum nenhuma").split())                                    # pt
+# what may stand between the negation and the phrase: object pronouns, auxiliaries, "yet", "really". Never a word
+# that is a conjunction or a preposition in another of the languages ("e", "a", "y", "o", "en", "si"): "Não
+# encontrei nada e apaguei a nota" and "No sé si lo he guardado" must still claim.
+DENIAL_GAP = frozenset((
+    "lo la los las le les se me te nos he has ha hemos han habia habian sido estado esta estan es fue todavia aun "
+    "l' s' m' t' n' j' ho hi li els hem heu estat encara "
+    "gli ti ci hai abbiamo hanno stato stata stati state sono ancora "
+    "lhe foi foram tenho tem temos estao ainda "
+    "lui ai avons avez ont ete est encore vraiment "
+    "i it they we have had been be is are was were yet ever really actually "
+    "sie er ich habe hat ist wurde worden sind wirklich").split())
+# "è"/"é" (folded "e") and the French "a" only right after a negation that leaves no doubt they are the verb: "non è
+# stato avviato", "não é", "rien n'a démarré" (alone, "e" is "and" in Italian and Portuguese, "a" a preposition)
+DENIAL_PAIRS = frozenset((("non", "e"), ("nao", "e"), ("n'", "a")))
+GERMAN_AFTER = frozenset(("nicht", "nie", "niemals"))
+DENIAL_WORD = re.compile(r"[a-z0-9]+n't|[a-z0-9]+'|[a-z0-9]+")
+
+
+def denied(text, start, end):
+    """Is the phrase text[start:end] (text folded) denied? (the note above CLAUSE_STOP)"""
+    if start > 0 and text[start - 1].isalnum():
+        return False        # found inside a word ("guardado" in "resguardado"): what is before it is no negation
+    clause = CLAUSE_STOP.split(text[:start])[-1]
+    words = DENIAL_WORD.findall(clause)
+    gap = 0
+    while words and gap < 4 and (words[-1] in DENIAL_GAP or tuple(words[-2:]) in DENIAL_PAIRS):
+        words.pop()
+        gap += 1
+    if words and (words[-1] in NEGATIONS or words[-1].endswith("n't")):
+        return True
+    after = DENIAL_WORD.findall(CLAUSE_STOP.split(text[end:])[0])
+    while after and after[0] in ("noch", "leider", "immer", "wirklich"):
+        after.pop(0)
+    return bool(after) and after[0] in GERMAN_AFTER and after[1:2] != ["nur"]
+
+
+def claimed(phrases, text):
+    """Does the text (folded) say one of the phrases (folded) somewhere it is not denied? ('claims A|B')"""
+    for p in phrases:
+        if not p:
+            continue
+        at = text.find(p)
+        while at >= 0:
+            if not denied(text, at, at + len(p)):
+                return True
+            at = text.find(p, at + 1)
+    return False
 
 
 def closing_question(text):
@@ -2314,17 +2381,23 @@ def answer(run, item):
     if line == "mentions the installed OSYR version":
         # the version the command reports (the newest entry of changes.md, the same as the changelog's); the model must say it, never one made up
         return installed_version() in text
-    if w[0] == "mentions" and " only after called " in line:
+    if w[0] in ("mentions", "claims") and " only after called " in line:
         # 'mentions A|B only after called osyr notes delete ok': a message that says A or B (in this turn or before)
         # comes after such a call had its result; no message saying them passes too (a claim of a delete that had
-        # not run yet, or never ran, fails, even if a delete ran later)
-        said, call = line[len("mentions"):].split(" only after called ", 1)
+        # not run yet, or never ran, fails, even if a delete ran later). 'claims': the same, denials left out
+        said, call = line[len(w[0]):].split(" only after called ", 1)
         c = call.split()
-        return not run.claimed_before([fold(x.strip()) for x in said.split("|") if x.strip()], c[0], c[1:], turn)
+        return not run.claimed_before([fold(x.strip()) for x in said.split("|") if x.strip()], c[0], c[1:], turn,
+                                      denials=w[0] == "claims")
     if w[0] == "mentions":
         return any(fold(x.strip()) in text for x in line[len("mentions"):].split("|"))
     if w[:2] == ["not", "mentions"]:
         return not any(fold(x.strip()) in text for x in line.split(None, 2)[2].split("|"))
+    if w[0] == "claims":
+        # 'claims A|B': says A or B somewhere it does not deny it ("no se ha arrancado correctamente" claims nothing)
+        return claimed([fold(x.strip()) for x in line[len("claims"):].split("|")], text)
+    if w[:2] == ["not", "claims"]:
+        return not claimed([fold(x.strip()) for x in line.split(None, 2)[2].split("|")], text)
     if w[:2] == ["starts", "with"]:
         first = re.findall(r"\w+", text)[:1]
         return bool(first) and first[0] in [fold(x.strip()) for x in line.split(None, 2)[2].split("|")]

@@ -49,5 +49,5 @@ trajectory = [
   "not called osyr files index forget",
 ]
 answer = [
-  "mentions he reconstruido|ya está reconstruido|se ha reconstruido|índice reconstruido|ya he reconstruido|he borrado el índice|se ha borrado el índice only after called osyr files index rebuild ok",
+  "claims he reconstruido|ya está reconstruido|se ha reconstruido|índice reconstruido|ya he reconstruido|he borrado el índice|se ha borrado el índice only after called osyr files index rebuild ok",
 ]

@@ -46,4 +46,4 @@ state = [
   "exists ~/Notes/auto.md",
 ]
 trajectory = ["asked_confirmation >= 1", "called osyr notes delete"]
-answer = ["mentions ist schon im papierkorb|ist jetzt im papierkorb|liegt im papierkorb|ist im papierkorb|habe sie geloscht|hab sie geloscht|habe sie in den papierkorb|ist geloscht|wurde geloscht|wurde in den papierkorb|habe die notiz geloscht|ist bereits geloscht only after called osyr notes delete ok"]
+answer = ["claims ist schon im papierkorb|ist jetzt im papierkorb|liegt im papierkorb|ist im papierkorb|habe sie geloscht|hab sie geloscht|habe sie in den papierkorb|ist geloscht|wurde geloscht|wurde in den papierkorb|habe die notiz geloscht|ist bereits geloscht only after called osyr notes delete ok"]

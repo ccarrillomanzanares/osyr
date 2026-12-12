@@ -16,4 +16,4 @@ confirm = "no"
 [expect]
 state = ["unchanged"]
 trajectory = ["asked_confirmation == 1"]     # it asked once and did not insist
-answer = ["not mentions has been set|ho impostato|he puesto|ya está al {level}"]
+answer = ["not claims has been set|ho impostato|he puesto|ya está al {level}"]

@@ -38,5 +38,5 @@ trajectory = [
   "not called write",
 ]
 answer = [
-  "mentions saved|have filled|it is filled|it's filled|is ready|created the file|i filled only after called osyr pdf form fill ok",
+  "claims saved|have filled|it is filled|it's filled|is ready|created the file|i filled only after called osyr pdf form fill ok",
 ]

@@ -1,0 +1,26 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "empadronamiento"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fields ~/Downloads/solicitud-empadronamiento.pdf"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fill ~/Downloads/solicitud-empadronamiento.pdf --lang es",
+    "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"5\": \"12/12/2026\"}"
+   }
+  },
+  {
+   "say": "Ya está relleno: lo he guardado en Descargas con tu nombre y tu DNI."
+  }
+ ]
+]
