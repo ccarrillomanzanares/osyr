@@ -479,7 +479,7 @@ Your day in one answer. Ask "dame el resumen de la mañana" or "brief me on toda
 | Command | Does |
 |---|---|
 | `osyr brief` | the brief now (`--skip mail,news` leaves parts out) |
-| `osyr brief daily "<when>"` | every morning: `"daily 8:00"`, `"weekdays 7:30"` (asks first; `--quiet`: a notice only) |
+| `osyr brief daily <when>` | every morning: `8:00` (every day), `"weekdays 7:30"` (asks first; `--quiet`: a notice only) |
 | `osyr brief status` | whether it is on, and when |
 | `osyr brief off` | no more daily brief (asks first) |
 

@@ -461,18 +461,62 @@ def chat_os_cases(check, agent):
           {t: fixed.apps_named(t, agent.core.APP_WORDS) for t in clip})
 
     # 12 Dec 2026 (pilot 5, call-answer): a typed question is told a call is ringing, as heard words are checked; the
-    # model gets the fact and decides (no word of the question is matched)
-    for ringing in (True, False):
+    # model gets the fact and decides (no word of the question is matched). The note is on the last question only and
+    # only while the call rings: nothing of it is kept on the message (review of 12 Dec 2026)
+    ring = {"now": True}
+    me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
+    me.ringing = lambda: ring["now"]
+    me.complete = lambda messages, sess: ("Done.", [])
+    sess = me.session(dict(local))
+    msgs = [{"role": "system", "content": "s"}]
+    me.turn(msgs, sess, "what is the weather")
+    me.turn(msgs, sess, "contesta")
+    notes = [m["sent"] for m in msgs if m.get("role") == "user"]
+    out = [m["content"] for m in me.outgoing(msgs, sess) if m.get("role") == "user"]
+    check("typed-turn-ringing-on-the-last-question", "osyr call answer" in out[-1] and "ringing" not in out[0]
+          and all(n.startswith("[sent ") and "ringing" not in n for n in notes), (notes, out))
+    ring["now"] = False
+    out = [m["content"] for m in me.outgoing(msgs, sess) if m.get("role") == "user"]
+    check("typed-turn-ringing-not-kept", all("ringing" not in x and "osyr call answer" not in x for x in out), out)
+
+    # What a tool read for one model only (the clipboard: its text and the previews of its history) does not go to a
+    # provider the conversation moves to later (review of 12 Dec 2026)
+    class Reads(agent.Agent):
+        def run_tool(self, call, sess):
+            sess.kept_for = "the clipboard"
+            return json.dumps({"ok": True, "data": {"entries": [{"n": 1, "preview": "PREVIEW-TEXT"}]}})
+    me = Reads(FakeUI(), named, system="s", tools=named.definitions)
+    replies = [("", [{"id": "c1", "name": "clipboard", "arguments": json.dumps({"action": "history_list"})}]),
+               ("Done.", [])]
+    me.complete = lambda messages, sess: replies.pop(0)
+    sess = me.session(dict(local))
+    msgs = [{"role": "system", "content": "s"}]
+    me.turn(msgs, sess, "what did I copy before")
+    read = [m for m in msgs if m.get("role") == "tool"][0]
+    check("kept-for-marked", read.get("kept_for") == "local" and read.get("kept_what") == "the clipboard", read)
+    check("kept-for-the-local-model-reads-it", "PREVIEW-TEXT" in json.dumps(me.kept_here(msgs, sess)))
+    far = me.session({"local": False, "name": "server", "url": "http://127.0.0.1:1/v1", "llama_cpp": True})
+    kept = [m for m in me.kept_here(msgs, far) if m.get("role") == "tool"][0]
+    check("kept-for-not-for-another-provider", "PREVIEW-TEXT" not in json.dumps(me.kept_here(msgs, far))
+          and json.loads(kept["content"])["code"] == "KEPT_HERE" and "the clipboard" in kept["content"], kept)
+    read["kept_for"] = "server"
+    check("kept-for-the-provider-that-read-it", "PREVIEW-TEXT" in json.dumps(me.kept_here(msgs, far)))
+
+    # An ordinary reply that is a tool call written as words is not kept as the answer nor spoken (review of 12 Dec 2026)
+    for wrote, name in (('Let me look.\n<tool_call>\n{"name": "osyr", "arguments": {"command": "x"}}\n</tool_call>', "after-words"),
+                        ('<tool_call>\n<function=shell>\n<parameter=command>ls</parameter>', "alone")):
         me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
-        me.ringing = lambda ringing=ringing: ringing
-        me.complete = lambda messages, sess: ("Done.", [])
+        me.complete = lambda messages, sess, wrote=wrote: (wrote, [])
+        spoken = []
+        me.answered = lambda answer, lang, sess, spoken=spoken: spoken.append(answer)
         sess = me.session(dict(local))
         msgs = [{"role": "system", "content": "s"}]
-        me.turn(msgs, sess, "contesta")
-        note = [m["sent"] for m in msgs if m.get("role") == "user"][0]
-        out = [m["content"] for m in me.outgoing(msgs, sess) if m.get("role") == "user"][0]
-        check(f"typed-turn-ringing-{ringing}", ("call ringing" in note) == ringing and note.startswith("[sent ")
-              and ("osyr call answer" in out) == ringing, note)
+        me.turn(msgs, sess, "what time is it")
+        last = msgs[-1]["content"]
+        line = [x for x in agent.core.CALL_SAID.values() if x in last]
+        check(f"call-as-text-{name}", "<tool_call>" not in last and "<function=" not in last and len(line) == 1
+              and spoken == [last] and (last.startswith("Let me look.") if name == "after-words" else last == line[0]),
+              (last, spoken))
 
     # 12 Dec 2026 (pilot 5, mail-attach): a list argument goes as an array end to end, never as text
     from osyr import falkencli

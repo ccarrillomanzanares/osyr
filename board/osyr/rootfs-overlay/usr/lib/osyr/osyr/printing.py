@@ -209,7 +209,9 @@ def short(p):
     return {k: p[k] for k in ("name", "model", "where", "default", "ready", "problems")}
 
 
-PRINT_OPTIONS_HINT = "To print: osyr print file FILE [--pages 2-4] [--copies 2] (one job, never print twice)."
+# (12 Dec 2026: --two-sided and --grey were in no text the model gets; "two copies, double-sided" went to lp)
+PRINT_OPTIONS_HINT = ("To print: osyr print file FILE [--pages 2-4] [--copies 2] [--two-sided] [--grey] (one job, "
+                      "never print twice).")
 
 
 def list_(args):

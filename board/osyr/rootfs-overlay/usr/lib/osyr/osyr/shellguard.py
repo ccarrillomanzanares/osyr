@@ -2329,8 +2329,23 @@ def open_redirect(c, cwd, home):
     if low.endswith(SHOW_DOCS):
         use = f"documents_show with document \"{name}\" (a PDF is shown as its pages; the path {path} also works)"
     elif low.endswith(SHOW_PICTURES):
-        use = f"photos_show with words \"{os.path.splitext(name)[0]}\""
+        # Photos looks in ~/Pictures unless it is told a folder, which may be one of the home folder or of a disk
+        # plugged in (photos_app.folder_roots). Anywhere else the tool would not find the picture: the old rules
+        # (12 Dec 2026, review: the hint named the tool whatever the folder)
+        real = resolve(ops_[0], cwd, home)
+        if zones.under(real, os.path.join(home, "Pictures")):
+            where = ""
+        elif zones.under(real, home) or any(zones.under(real, r) for r in ("/run/media", "/media", "/mnt")):
+            where = f" and folder \"{short(os.path.dirname(real), home)}\""
+        else:
+            return None
+        use = f"photos_show with words \"{os.path.splitext(name)[0]}\"{where}"
     elif low.endswith(SHOW_VIDEOS):
+        # Videos looks in ~/Videos, ~/Downloads and the sticks plugged in (videos_app.roots), nowhere else
+        real = resolve(ops_[0], cwd, home)
+        if not any(zones.under(real, r) for r in (os.path.join(home, "Videos"), os.path.join(home, "Downloads"),
+                                                  "/run/media")):
+            return None
         use = f"videos_play with what \"{os.path.splitext(name)[0]}\""
     else:
         return None

@@ -25,7 +25,8 @@ JSON) and decides by code what is important; the model only tells it.
   A part that fails or is not set up goes under `missing` with its code (`NO_HOME`, `NO_SOURCES`, `NO_ACCOUNT`,
   `TIMEOUT`), never invented. The terminal gets a plain text in the system's language (seven languages).
 - `osyr brief daily <when> [--skip ...] [--quiet]`: every morning. `<when>` is read by the routines' parser (seven
-  languages; a one-off is refused, `BRIEF_ONCE`). It asks first (its own question in the person's language), then
+  languages; a one-off is refused, `BRIEF_ONCE`); a time alone (`brief daily 8:00`) is every day, since 12 Dec 2026:
+  the days are in the command's name, the models gave the time alone and were refused. It asks first (its own question in the person's language), then
   is a **routine of kind `brief`** in `routines.json`: the same timer, login restore, battery, one run at
   a time, time limit, note in Notes and notice (spoken unless `--quiet`). One daily brief only: a new one replaces the
   old (its timer stopped, the same note kept). Missed while off: caught up only the same morning, at most 3 hours

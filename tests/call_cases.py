@@ -513,6 +513,20 @@ def chat_cases():
     check("chat-dtmf-short-no-question", r1.get("code") != "USER_DECLINED", r1)
     check("chat-dtmf-long-asks", r2.get("code") == "USER_DECLINED" and any("1234" in q for q in asked), (r2, asked))
     check("chat-dtmf-tainted-asks", r3.get("code") == "USER_DECLINED" and len(asked) == 2, (r3, asked))
+    # answer: the person's own typed words ask nothing; in a turn that read something from outside (or was heard),
+    # asked first: it opens the microphone to whoever calls (12 Dec 2026, review)
+    asked = []
+    chat.ask_yes = lambda q: asked.append(q) or False
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            a1 = chat.run_osyr("osyr call answer")
+            own = len(asked)
+            a2 = chat.run_osyr("osyr call answer", sess=types.SimpleNamespace(tainted=True))
+    finally:
+        chat.ask_yes = real_ask
+    check("chat-answer-own-words-no-question", a1.get("code") != "USER_DECLINED" and own == 0, (a1, asked))
+    check("chat-answer-tainted-asks", a2.get("code") == "USER_DECLINED" and len(asked) == 1 and "ringing" in asked[0],
+          (a2, asked))
     # Heard while a call uses the microphone: dropped (it is the call)
     real_busy = store.mic_busy
     store.mic_busy = lambda: True

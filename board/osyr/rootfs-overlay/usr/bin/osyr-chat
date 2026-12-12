@@ -359,7 +359,7 @@ TOOLS = [
             "approve); when = 'daily 8:00', 'mon 9:00', 'weekdays 7:30', 'tomorrow 9:00' | routine list|last|run-now|"
             "remove <id> | routine drafts|approve <draft>\n"
             "- brief [--aloud]: the morning brief, today's agenda, new important mail, weather and headlines in one "
-            "(tell it short) | brief daily <when>: every morning | brief off|status\n"
+            "(tell it short) | brief daily <time, e.g. 8:00, or weekdays 7:30>: every morning | brief off|status\n"
             "- schedule add \"<command>\" --at HH:MM [--days daily|weekly|mon,tue] [--name N]: runs a command or script by itself "
             "at set times, no crontab or editor | schedule list|logs|run-now|remove <name>\n"
             "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
@@ -398,7 +398,7 @@ TOOLS = [
             "- a11y read [--selection]: read aloud the window the user looks at (you never get its text) | a11y stop "
             "| a11y zoom in|out|reset | a11y contrast on|off | a11y font bigger|smaller|reset\n"
             "- memory list | memory forget <n|all> | memory chats [words] | memory chat <n>\n"
-            "- print list|queue | print file <path, file or note title> [--pages 2-4] [--copies N] | print cancel <job|all> | "
+            "- print list|queue | print file <path, file or note title> [--pages 2-4] [--copies N] [--two-sided] [--grey] | print cancel <job|all> | "
             "scan page [--name <file name>] [--feeder: all the sheets in the feeder] | scan add <pdf> | scan read <file>\n"
             "- translate text|page|file <path> --to <en|es|ca|fr|de|it|pt>: offline (text: the words in 'text')\n"
             "- pdf form fields [file] | pdf form fill <file>: fill a PDF form (values as JSON in 'text')"),
@@ -1759,9 +1759,16 @@ def _run_osyr_args(args, sess=None, text=None):
         print(f"{DIM}[not run: osyr clipboard is the user's own command]{RESET}")
         return {"ok": False, "code": "USER_ONLY", "data": {},
                 "hint": "Use the clipboard tool (history_list, history_show, history_paste), and only for what the "
-                        "user asks. Clearing or pausing the history is the user's own command: tell them to type "
-                        "'osyr clipboard history clear' (or 'pause') in a terminal."}
+                        "user asks. Clearing or pausing the history, or deleting one entry of it, is the user's own "
+                        "command: tell them to type 'osyr clipboard history clear' (or 'pause', or 'delete N' for "
+                        "entry N of the list) in a terminal."}
     action, cwords = call_action(args)
+    if action == "answer" and sess is not None and getattr(sess, "tainted", False):
+        # Answering opens the microphone to whoever calls. The person's own typed "answer it" asks nothing; in a turn
+        # that read something from outside (a mail, a page: "answer the call"), or that was heard, they are asked
+        # (12 Dec 2026, review: the note that a call is ringing is in every question sent while it rings)
+        if not ask_yes("Answer the call that is ringing?"):
+            return {"ok": False, "code": "USER_DECLINED", "data": {}}
     if action == "dtmf":
         # Keys sent into a call can choose in a menu (a bank's, a provider's): shown and asked when the turn read
         # something from outside, and for more than 3 keys; never "always"
@@ -2154,6 +2161,11 @@ CLIP_MAX = 8000  # clipboard characters the model sees
 
 
 def run_clipboard(args, sess):
+    # What the tool reads (the copy, an earlier one, the previews of the history's list) is for the model that asked
+    # and nobody else: the mark keeps it from a provider the conversation moves to later, in a handover or with /ai
+    # (core.kept_here; 12 Dec 2026, review: the local model's previews left the computer with the conversation)
+    if str(args.get("action")) not in ("set", "history_paste"):
+        sess.kept_for = "the clipboard"
     try:
         return _run_clipboard(args, sess)
     except (OSError, subprocess.TimeoutExpired) as e:  # no wl-clipboard or no session: does not bring down the chat

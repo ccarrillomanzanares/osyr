@@ -259,6 +259,12 @@ def daily_cases():
     check("routine list shows it as a brief", R.list_routines(ns()).data["routines"][0].get("kind") == "brief")
     r = B.daily(ns(when=["mañana", "a", "las", "9"]))
     check("a one-off is not a daily brief", r.code == "BRIEF_ONCE", r.code)
+    r = B.daily(ns(when=["8:00"]))
+    check("a time alone is every day (the command's own name says so)", r.code == "CONFIRM_REQUIRED"
+          and "08:00" in r.hint and r.data.get("when") == B.daily(ns(when=["daily", "8:00"])).data.get("when"),
+          (r.code, r.hint, r.data))
+    r = B.daily(ns(when=["a", "las", "25"]))
+    check("a time that is none is still refused", not r.ok and r.code not in ("CONFIRM_REQUIRED", "OK"), r.code)
     r = B.daily(ns(when=["cada", "2", "días", "a", "las", "9"]))
     check("a schedule routines cannot do is said so", r.code == "ROUTINE_UNSUPPORTED_SCHEDULE", r.code)
     r = B.off(ns())
@@ -370,7 +376,7 @@ def chat_cases():
     chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_brief", loader))
     loader.exec_module(chat)
     tool = next(t for t in chat.TOOLS if t["function"]["name"] == "osyr")["function"]["description"]
-    check("the osyr tool names the brief", "- brief [--aloud]" in tool and "brief daily <when>" in tool)
+    check("the osyr tool names the brief", "- brief [--aloud]" in tool and "brief daily <time, e.g. 8:00" in tool, tool[-900:])
     check("the brief now is not asked about", chat.is_read_only(["brief"]) and chat.is_read_only(["brief", "status"]))
     check("daily and off ask their own question", {("brief", "daily"), ("brief", "off")} <= set(chat.UNASKED))
     sess = types.SimpleNamespace(tainted=True, provider={"local": True, "name": "local"})

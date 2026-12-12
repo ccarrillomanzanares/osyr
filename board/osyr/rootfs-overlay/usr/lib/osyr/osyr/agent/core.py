@@ -97,6 +97,17 @@ STOPPED_SAID = {"es": "No he podido terminarlo: lo intenté varias veces y falla
 # The turn reached its limit of steps: said in words too (until 12 Dec 2026 only a dim line on the screen, so nothing
 # was heard, and the conversation kept no answer: in pilot 5's exam 1 % of the 35B's conversations and 3.5 % of the
 # 4B's ended that way).
+# OSYR's note at the end of the person's last message while a call rings (outgoing)
+RINGING_NOTE = ("[a call is ringing now: only if this message asks to answer it or to refuse it, osyr call answer or "
+                "osyr call hangup; otherwise leave it]")
+# An ordinary reply that is a tool call written as words (not run): what is left of it, then this line
+CALL_SAID = {"es": "No he podido dar el paso siguiente. Pídemelo otra vez.",
+             "en": "I could not take the next step. Ask me again.",
+             "fr": "Je n'ai pas pu faire l'étape suivante. Redemande-le-moi.",
+             "ca": "No he pogut fer el pas següent. Torna-m'ho a demanar.",
+             "de": "Ich konnte den nächsten Schritt nicht ausführen. Bitte frag noch einmal.",
+             "it": "Non sono riuscito a fare il passo successivo. Chiedimelo di nuovo.",
+             "pt": "Não consegui dar o passo seguinte. Pede-me outra vez."}
 STEPS_SAID = {"es": "Esto me está llevando muchos pasos y aún no he terminado. Di «sigue» y continúo.",
               "en": "This is taking me many steps and I have not finished yet. Say \"go on\" and I will continue.",
               "fr": "Cela me demande beaucoup d'étapes et je n'ai pas encore fini. Dis « continue » et je poursuis.",
@@ -1154,11 +1165,24 @@ class Agent:
         result stays on the computer and why: the call is still there, so the conversation reads in order.
         (What the assistant itself wrote after reading it, and the text of its own calls, are not taken
         out: they are the model's words.) The results are known by the mark the chat put on them when
-        the application answered ("falken"), which is never sent."""
+        the application answered ("falken"), which is never sent. The same for what a tool read for one model
+        only ("kept_for": the clipboard): another provider gets the line, not the text."""
         if sess.provider["local"]:
             return messages
         out = messages
         for i, m in enumerate(messages):
+            if m.get("role") == "tool" and m.get("kept_for") and m["kept_for"] != sess.provider["name"]:
+                # What a tool read for another model (the clipboard's text and the previews of its history, read by
+                # the model on this computer) does not go to this provider: 12 Dec 2026, review: after a handover or
+                # /ai the previews of up to 30 copies left the computer with the conversation, never asked about.
+                if out is messages:
+                    out = list(messages)
+                out[i] = dict(m, content=json.dumps({
+                    "ok": False, "code": "KEPT_HERE", "data": {},
+                    "hint": f"What {m.get('kept_what') or 'this tool'} answered here stays on the user's computer: "
+                            "it was read for another model. If it is needed, call the tool again (the user is "
+                            "asked first)."}))
+                continue
             app = m.get("falken") if m.get("role") == "tool" else None
             parts = m.get("falken_parts") if app else None
             if parts:
@@ -1200,6 +1224,14 @@ class Agent:
             messages = [{"role": "system", "content": self.system_prompt(local, sess.provider, noted, sess)}] + messages[1:]
         messages = [dict(m, content=m["content"] + "\n\n" + m["sent"]) if m.get("role") == "user" and m.get("sent")
                     and isinstance(m.get("content"), str) else m for m in messages]
+        if self.ringing():
+            # A call rings now: said at the end of the last question, as OSYR's own note, and the model decides what
+            # the words mean. Only there and only while it rings (12 Dec 2026, review: kept on the message, every
+            # later turn still read "ringing", and an unrelated question could be taken for "answer it")
+            last = max((i for i, m in enumerate(messages) if m.get("role") == "user"
+                        and isinstance(m.get("content"), str)), default=None)
+            if last is not None:
+                messages[last] = dict(messages[last], content=messages[last]["content"] + " " + RINGING_NOTE)
         messages = self.with_digest(messages, sess.provider)
         messages = self.kept_here(messages, sess)
         if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
@@ -1256,7 +1288,8 @@ class Agent:
         # What Claude answered through the Messages API is kept on its message (claude.py), and
         # who answered on every answer (memory.held_remote reads it in the saved conversation):
         # not for an OpenAI-compatible server, which may reject fields it does not know
-        own = ("anthropic_content", "provider", "falken", "falken_parts", "sent", "ran", "listing")
+        own = ("anthropic_content", "provider", "falken", "falken_parts", "sent", "ran", "listing", "kept_for",
+               "kept_what")
         messages = [{k: v for k, v in m.items() if k not in own} if any(k in m for k in own) else m
                     for m in messages]
         body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
@@ -1993,6 +2026,7 @@ class Agent:
         except ValueError:
             args = {}
         sess.from_app = None  # set when a Falken application answers this call (run_app)
+        sess.kept_for = None  # set by a tool whose result is only for the model that asked (the clipboard): kept_here
         sess.from_parts = None  # several applications in one result, by part (osyr brief): kept_here checks each
         refusal = None
         sess.ran, sess.listing = ..., False  # (app_call: the tool it ran; a listing of tools: kept whole)
@@ -2458,10 +2492,7 @@ class Agent:
         start (as if it had read outside content), no saved "always" counts in it (saved_rules), and they
         are not added to what the person said (sess.said: the names and sites looked up or opened without
         asking) nor typed (FALKEN_TYPED: the addresses Mail sends to)."""
-        stamp = sent_stamp()
-        if self.ringing():   # (the fact, at the end of the message as OSYR adds it: the model decides what the words mean)
-            stamp += " [call ringing: osyr call answer, or osyr call hangup to refuse]"
-        messages.append({"role": "user", "content": text, "sent": stamp})
+        messages.append({"role": "user", "content": text, "sent": sent_stamp()})
         self.turn_begins(sess, text)
         if not heard:
             # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
@@ -2656,6 +2687,16 @@ class Agent:
             self.trace("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **self.heat(),
                      tools=[c["name"] for c in calls], empty=not content and not calls)
             self.replied(sess)
+            if not calls and content and any(mark in content for mark in CALL_MARKS):
+                # An ordinary reply that is a tool call written as words (12 Dec 2026, review): the gate kept it off
+                # the screen, but it stayed as the turn's answer, was saved and, in a turn asked by voice, read aloud
+                # with its marks. It is not run, kept nor spoken: what the reply said before it, then the fixed line.
+                said = without_call_text(content)
+                self.trace("call_as_text", model=bool(said))
+                lang = (spoken_lang or self.turn_language(sess) or "en")[:2]
+                fixed = CALL_SAID.get(lang, CALL_SAID["en"])
+                self.own_line(fixed)
+                content = f"{said}\n\n{fixed}" if said else fixed
             msg = {"role": "assistant", "content": content, "provider": sess.provider["name"]}
             if calls:
                 msg["tool_calls"] = [{"id": c["id"] or f"call{i}", "type": "function",
@@ -2677,6 +2718,9 @@ class Agent:
                         m["ran"] = sess.ran  # (app_call: the tool it ran, None if refused; the checker reads it)
                     if getattr(sess, "listing", False):
                         m["listing"] = True  # (an application's tools: never cut, by trim nor by fit)
+                    if getattr(sess, "kept_for", None):
+                        # (what it read, and for whom: a provider the conversation moves to later does not get it)
+                        m["kept_for"], m["kept_what"] = sess.provider["name"], sess.kept_for
                     came = getattr(sess, "from_app", None)
                     if came and falken_outside(*came):
                         m["falken"] = came[0]  # an application's data: for a remote provider only after a yes (F.6)

@@ -382,6 +382,12 @@ out["redact"] = chat.redact_clipboard([
     {"role": "tool", "tool_call_id": "a", "content": json.dumps({"data": {"text": "SECRET-TEXT"}})},
     {"role": "tool", "tool_call_id": "b", "content": json.dumps({"data": {"entries": [{"n": 1, "preview": "PREVIEW-TEXT"}]}})}])
 out["osyr"] = chat.run_osyr("clipboard history list", local)
+marks = {}
+for action in ("history_list", "history_show", "history_paste"):
+    one = type("S", (), {"provider": {"local": True, "name": "local"}})()
+    chat.run_clipboard({"action": action, "n": 1}, one)
+    marks[action] = getattr(one, "kept_for", None)
+out["marks"] = marks
 out["asked"] = asked
 print(json.dumps(out))
 '''
@@ -427,6 +433,9 @@ def chat_cases():
         check(f"chat-redacted-{answer}", "SECRET-TEXT" not in json.dumps(r["redact"])
               and "PREVIEW-TEXT" not in json.dumps(r["redact"]), r["redact"])
         check(f"chat-osyr-refused-{answer}", r["osyr"]["code"] == "USER_ONLY", r["osyr"])
+        # what the tool read is marked as the asking model's alone (core.kept_here keeps it from another provider)
+        check(f"chat-reads-marked-{answer}", r["marks"] == {"history_list": "the clipboard", "history_show": "the clipboard",
+                                                           "history_paste": None}, r["marks"])
 
 
 def preview_cases():

@@ -1795,8 +1795,12 @@ REDIRECTS = [
     # showing a file
     ("xdg-open ~/Documents/report.pdf", "~", B, "documents_show with document \"report.pdf\""),
     ("xdg-open report.pdf", "~/Documents", B, "documents_show"),
-    ("xdg-open ~/Documents/pic.png", "~", B, "photos_show"),
-    ("xdg-open ~/Documents/clip.mp4", "~", B, "videos_play"),
+    ("xdg-open ~/Pictures/beach.jpg", "~", B, "photos_show with words \"beach\". "),
+    ("xdg-open ~/Documents/pic.png", "~", B, "photos_show with words \"pic\" and folder \"~/Documents\""),
+    ("xdg-open /tmp/osyr-guard-pic.png", "~", C, None),             # (Photos does not look there)
+    ("xdg-open ~/Videos/trip.mp4", "~", B, "videos_play with what \"trip\""),
+    ("xdg-open ~/Downloads/film.mkv", "~", B, "videos_play"),
+    ("xdg-open ~/Documents/clip.mp4", "~", C, None),                # (Videos does not look there)
     ("xdg-open https://example.org", "~", C, None),
     ("xdg-open ~/Documents/nothere.pdf", "~", C, None),
     ("xdg-open ~/Documents", "~", C, None),
@@ -1837,8 +1841,11 @@ def redirect_cases(home):
     with zipfile.ZipFile(os.path.join(home, ".ssh", "pack.zip"), "w") as z:
         z.writestr("n", "x")
     for f in ("Documents/Taxes/a.txt", "Documents/report.pdf", "Documents/form.pdf", "Documents/pic.png",
-              "Documents/clip.mp4", "Documents/data.bin", "Documents/notes.txt"):
+              "Documents/clip.mp4", "Documents/data.bin", "Documents/notes.txt", "Pictures/beach.jpg", "Videos/trip.mp4",
+              "Downloads/film.mkv"):
+        os.makedirs(os.path.dirname(os.path.join(home, f)), exist_ok=True)
         open(os.path.join(home, f), "w").close()
+    open("/tmp/osyr-guard-pic.png", "w").close()
     for f in ("Documents/Inventory.odt", "Documents/Letter.odt", "Documents/plain.txt", "Documents/sub/Deep.odt",
               "Notes/errands.md"):
         os.makedirs(os.path.dirname(os.path.join(home, f)), exist_ok=True)
@@ -1855,6 +1862,7 @@ def redirect_cases(home):
             failed += 1
             print(f"FAIL redirect {command!r} in {cwd}: expected {cls} / {part!r}, got {r['class']}/{r['code']} "
                   f"({r['reason']}) hint {hint[:160]!r}")
+    os.unlink("/tmp/osyr-guard-pic.png")
     r = classify("rm ~/Documents/plain.txt", home, home)
     if r["class"] != C or "for good" not in r["reason"] or "undone" not in r["reason"]:
         failed += 1
