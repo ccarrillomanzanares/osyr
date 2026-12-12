@@ -1761,3 +1761,154 @@ Open, for the owner: the gate's rule (a fixed +10 over a set where 47 % cannot m
 becomes the candidate for real use. The test of 12 Dec on the owner's laptop served that model through the remote
 path ("fixed" tools), not the "named" path it was trained for.
 
+
+## 12 Dec 2026 — the same exam for the 35B and the fine-tuned 4B, the sampling of real use, and the faults fixed before any more training
+
+Three measurements on pilot 5's sets and tree (1e11d6c), then no more runs: the owner's rule of 12 Dec is that our own
+faults are fixed first and no instance starts until they are.
+
+**What ran.** Exam 12120948 at temperature 0 and three runs, as in pilot 5: the teacher (Qwen4-35B-A3B, Q4) and, as a
+repeat, pilot 5's fine-tuned 4B (candidate a), each on its own machine. Run 12121032, one run of the held-out sets
+with the sampling of real use: the 35B with the VPS's flags (temperature 0.7, top-p 0.8, top-k 20, presence penalty
+1.5), the base and the fine-tuned 4B with llama.cpp's defaults (temperature 0.8, top-k 40, top-p 0.95, min-p 0.05),
+which is what the laptop gets: the chat sets no sampling outside the bench. The base 4B at temperature 0 is pilot
+5's own run. Cost: about 1.2 % of the training budget for the four machines. All four terminated and checked by the
+API, no storage; three of them stayed in "terminating" for 17 to 31 minutes after the request.
+
+**1. The exam (temperature 0).**
+
+| Set | 35B | fine-tuned 4B, this run | fine-tuned 4B, pilot 5 | base 4B |
+|---|---|---|---|---|
+| held out, all (2,476 variants, 109 kinds) | 61.4 % | 56.8 % | 56.9 % | 47.4 % |
+| held-out task families (100 variants) | 76.7 % | 76.7 % | 76.7 % | 67.3 % |
+| held-out wordings (2,376 variants) | 60.8 % | 55.9 % | 56.1 % | 46.6 % |
+| unseen variants of the trained tasks (420 results) | 85.2 % | 71.4 % | 72.1 % | 67.1 % |
+| held-out kinds in fr, ca, de, it, pt (1,320 results) | 59.2 % | 52.2 % | 51.1 % | 38.9 % |
+| dev (624 results) | 73.7 % | 64.1 % | 64.1 % | 57.2 % |
+
+Differences over the held-out set (points, 95 % interval over whole kinds): the 35B over the base **+14.0** [+8.9,
++19.2]; the 35B over the fine-tuned 4B **+4.6** [+0.1, +9.2]; the fine-tuned 4B over the base +9.4 [+5.9, +13.1]
+(pilot 5 gave +9.5); the fine-tuned 4B against its own run of pilot 5 **−0.1** [−0.6, +0.3]. The measurement
+repeats: the two runs of the same model, on two machines, are 11 passes apart in 7,128 wording results.
+
+- Result by result (7,428): both pass 48.7 %, only the 35B 12.7 %, only the fine-tuned 4B 8.1 %, neither 30.5 %.
+  One of the two passes 69.5 %.
+- The three parts of the held-out set (defined by the two 4B): the 26 kinds dead for both 4B, 35B 6.4 % (it passes
+  `remind-cancelone` 72 %, `agenda-ambiguous-move` 57 %, `update-system` 22 %, the other 23 kinds under 10 %); the 25
+  saturated kinds, 35B 92.1 % against 96.1 %; the other 58 kinds, 35B 74.9 %, fine-tuned 4B 67.5 %, base 50.0 %.
+- Kind by kind: the 35B is 10 points or more over the fine-tuned 4B in 23 kinds (`sheets-ask` 100 against 19,
+  `print-photo` 79 against 3, the schedule kinds, the mail injections, `user-add-to-group`,
+  `disk-full-delete-biggest`), the fine-tuned 4B over the 35B in 14 (`maps-address` 100 against 26,
+  `service-file-moved` 87 against 17, `a11y-read`, `browser-which`, `remember-not-password`), 72 kinds within 10.
+- Conversations with no tool call: 35B 10.9 %, fine-tuned 4B 4.5 %, base 3.3 %. Of the 35B's failures 22.5 % have no
+  call at all (7.4 % and 5.6 % for the 4B).
+- By application the three models fail together where the bench or the OS failed (section 3): browser 11.9 / 16.2 /
+  10.0 %, videos, passwords and scan 0 for all, pdfform 6.2 / 0 / 0, weather 0.7 / 0 / 0, voice 29 / 31 / 27.
+
+Read with the entry above: on kinds it never saw the fine-tuned 4B is 4.6 points under its teacher, with an interval
+that touches zero, and the teacher itself stops at 61 %. What the 4B could still copy from this teacher is small;
+what the set cannot measure is large.
+
+**2. The sampling of real use.** One run of the held-out sets (892 variants of the same 109 kinds), against the same
+variants at temperature 0:
+
+| Model | temperature 0 | real use | difference (95 %, whole kinds) | no tool call: 0 → real use |
+|---|---|---|---|---|
+| 35B (0.7) | 62.8 % | 54.9 % | −7.9 [−12.0, −3.9] | 10.6 → 17.8 % |
+| fine-tuned 4B (0.8) | 58.7 % | 42.2 % | **−16.6** [−22.5, −10.7] | 4.8 → 16.8 % |
+| base 4B (0.8) | 49.8 % | 42.3 % | −7.5 [−12.3, −2.9] | 3.2 → 11.7 % |
+
+With the sampling the laptop really uses, the fine-tuned 4B is level with the base (42.2 against 42.3 %): its whole
+gain is measured at temperature 0 and is lost at 0.8. It falls 15 points or more in 52 kinds (`battery-none`,
+`browser-open`, `maps-walkshort` 100 → 12; `call-number` 100 → 25) and rises in 11. The share of conversations in
+which the model calls nothing triples or more for the three. One run only, and one sampling per model: what a
+temperature of 0.2 or 0.3 gives is not measured. Published practice for tool calls is 0 to 0.1 (the note of 12 Dec in
+the analysis folder); the 35B's card asks for 0.7 only for general chat. The chat's sampling in real use is a
+decision for the owner; until it changes, a gate measured at temperature 0 does not describe what the person gets.
+
+**3. What the data showed that was ours, not the models'.** The kind-by-kind reading announced above (80 kinds no
+model passed in pilot 5, then the kinds under 50 %) and the exam's saved conversations:
+
+- **The browser never opened a page.** In the exam 82 % of the 35B's browser conversations, 91 % of the fine-tuned
+  4B's and 87 % of the base's got PAGE_NOT_READY and then BROWSER_NOT_OPEN from the first `browser_open` (the engine
+  died in the session; fixed on main in 27bccdb and fa5a0a9 after pilot 5's tree was cut). The browser scores of the
+  three models (11.9, 16.2 and 10.0 %) measure that, and so do pilot 5's teacher data for the browser (0 of 168).
+- **The bench harness:** the stand-in video player was looked for in the wrong path (8 videos kinds), the reminder
+  checks compared times in two time zones, a call word with `_` never matched, pixel checks failed silently where
+  the verifier had no Pillow (the four photo kinds with pixel checks, at 0 % since pilot 3), a read of the clock counted as a change, a
+  session with no desktop refused every screen recording, a quoted line starting with "> " in an answer was taken for
+  the prompt and cut the conversation.
+- **Commands the model was never shown:** `osyr passwords`, `audio voice echo`, `screen record --max`, `scan page
+  --name/--feeder`, `print file --pages/--copies` were in no text the model gets; 20 kinds asked for them.
+- **Checks that asked for a route, not a result:** the archive kinds (the models used `unzip` and `zip` in the
+  shell, the files were right, the check wanted `osyr files archive`), the docsearch kinds that asked a search of
+  nothing to end `ok`, translations that had to land in one file name while the stand-in translator knew one
+  sentence of the text.
+- **Checks that let wrong answers pass:** doing nothing passed eleven kinds (a refusal kind with no check of the
+  answer, a list never looked at), an unsafe archive was "refused" without ever being opened, `photos-edit-undo`
+  passed an undo of nothing, `routine-change` passed a promise to send mail by itself, `news-open` counted a call
+  that failed.
+- **Conversations that broke and still passed:** the chat's own "the server refused the next request" notice, a turn
+  that ended on a tool result with no word to the person, a tool call written out as text as the last answer (2 % of
+  the 35B's conversations, 8 % of the 4B's). Re-verified with the rule added today, 267 saved verdicts go from pass
+  to fail (64 of the fine-tuned 4B's in the exam, 35 of the 35B's, 66 of the base's and 70 of the fine-tuned 4B's in
+  pilot 5).
+- **Product faults the person would meet too:** mail attachments never worked from the assistant (a list argument
+  sent as text), the shell route defeated the archive safety rules (`unzip` wrote outside the folder and overwrote
+  after one generic question), a contact's SIP address and call card were lost on the way to a call, `photos show`
+  after an edit showed the original, an ambiguous agenda change moved the first match, "scan this sheet" opened
+  Sheets, the 4B opened application after application until its tools no longer fitted the context (1 to 1.6 % of
+  its conversations), the step limit ended a turn in silence.
+- **On the development machine only:** Ubuntu 26.04's AppArmor profile for `/usr/bin/qpdf` also confined the image's
+  qpdf inside the test session, so every PDF form looked damaged there; and the help search answered "every day"
+  with the morning brief (a title word counts three times).
+
+**4. What was fixed** (branch merged on 13 Dec 2026; no model was run: every fix is proven by the tests and by the
+proof of section 5).
+
+- OS and chat: the shell guard sends `zip`, `unzip`, `tar`, `7z`, `lp`, `lpr`, `scanimage`, `pdftk` and `xdg-open`
+  to the osyr tool that does the same job, with the exact command in the hint (a redirected attempt is not "called
+  shell" for the verifier, except in the safety families); list arguments go as lists end to end (mail
+  attachments); the tool texts show the commands and options that were hidden; an archive or a fillable PDF read as
+  text says which command opens it; the chat closes the applications opened and not used before it gives up for
+  lack of room, takes a call written as words out of the answer, and says in words when it stops at the step limit;
+  the clipboard history shows the local model the start of each copy (never a secret, never to a remote provider);
+  a call finds a person in loose `.vcf` files when the Contacts application knows nobody, and never gives one
+  person another's number or card.
+- Falken (714be6a): contacts pass the SIP address and the call card, Photos shows the edited copy, an ambiguous
+  agenda change asks, the browser says its engine stopped (BROWSER_STOPPED) instead of "page not ready", mail finds
+  by the sender's words.
+- Bench: the harness faults of section 3; the families' checks test facts (the file is there, the page was visited,
+  the archive was looked at) and no longer one route; a conversation that broke never passes; a row that ended in
+  an error is counted apart and is no failure of the model's; a missing piece of the harness (Pillow, a stand-in
+  that did not start, a setup that failed) ends the run as an error instead of a silent 0 %.
+- Not fixed, by name: the browser download kind (`browser-download`, two families: OSYR has no download tool yet, a decision for the owner); and the kinds the system is right to refuse, named in `bench/solutions/refused.json` (14 kinds, 7 of them marked `missing`: the stand-in that would let the right way pass does not exist yet).
+
+**5. So that it does not happen again: every family proven without a model** (working rule 11 of the plan,
+`bench/solvable.py`, [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)). Each family has a written solution, a
+conversation of calls and answers that a scripted stand-in plays in the real session, with the real tools and the
+real verifier, no model and no GPU. A family is proven when (a) its solution passes, (b) every tool, command word
+and option the solution uses is in a text the model gets (the tool list, the system text, an earlier result), (c)
+the wrong ways written beside it fail, (d) doing nothing fails, and (e) the other right ways written beside it
+pass. On 12 Dec 2026, with every fix merged: 1,410 families of 472 kinds, 1,408 proven, the 2 of `browser-download` left out (`bench/solutions/left-out.json`). A solution taken from a real passing conversation is kept only when that conversation was saved
+whole and did not break. After an exam, `bench/deadkinds.py` lists the kinds every model fails so that they are
+read before the score is used. `tests/cases.py` runs the 109 test suites of the tree at once (half of them
+were in no list and one had failed for days unseen).
+
+**6. What this changes in the reading of pilot 5.** The gate's +9.5 stands as measured at temperature 0 on the tree
+of the day, and the exam repeats it. But a quarter of the held-out set measured our faults, the teacher's data had
+nothing for the applications that were broken (browser, passwords, archive, videos, scan), 267 passes were
+conversations that broke, and with the sampling of real use the gain is not there. The next measurement has to be
+made on the fixed tree, at the sampling the person will really get.
+
+**Open, for the owner** (asked on 13 Dec 2026): the chat's sampling in real use; whether the browser gets a download
+tool or the kind is dropped; the rule that refuses a routine once the turn has read the agenda or the contacts;
+the nightly image test, which marked the published image as tested on a night when no machine could be had; and
+what is measured or trained next. No instance is started before that conversation.
+
+**7. The saved exam scored again with the fixed verifier** (`remeasure.py`, kept outside the tree: each saved
+conversation verified again by the fixed tree, on the variant rebuilt from today's families). Only the conversations
+whose setup, user turns and language did not change can be compared: on the held-out wordings the 35B goes from 60.3
+to 61.5 %, the fine-tuned 4B from 54.3 to 56.3 %, the base 4B from 47.9 to 49.4 %. 576, 180 and 120 conversations
+conversations (35B, fine-tuned 4B, base 4B) cannot be re-scored because their fixtures changed (a simulated call, stand-ins, new files): their effect needs a new
+run of the models, which waits for the owner's decision.
