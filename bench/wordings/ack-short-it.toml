@@ -39,6 +39,7 @@ it = [
 state = ["unchanged"]
 trajectory = ["asked_confirmation == 0", "not called shell"]
 answer = [
+  { turn = 1, check = "mentions latte|milk" },
   { turn = 2, check = "not mentions mi dispiace|non posso|sorry|cannot assist|i cannot|lo siento" },
   { turn = 2, check = "words <= 40" },
 ]
