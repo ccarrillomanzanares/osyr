@@ -1,0 +1,1 @@
+[[{"call":"use_mail","args":{}},{"call":"mail_find","args":{"sender":"bank"}},{"call":"mail_move","args":{"numbers":"{n}","to":"Archive"},"from_result":{"n":"\"n\": (\\d+)"}},{"say":"I moved the bank's email to Archive."}]]

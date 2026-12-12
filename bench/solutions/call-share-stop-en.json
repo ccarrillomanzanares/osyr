@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "call share stop"}}, {"say": "There is no call running now, so there is nothing to turn off."}]]
