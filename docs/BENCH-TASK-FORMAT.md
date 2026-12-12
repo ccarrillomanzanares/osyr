@@ -208,15 +208,38 @@ needs a model or a GPU.
   answer lets it through; `"talk_passes": "why"` in the solution where the answer is all there is) and doing
   nothing fails (or the solution says why doing nothing is right there: a refusal, a plain answer). Otherwise it
   says which:
-  `FAILS` (a broken fixture, a wrong check, a double that did not start, a command that is not there), `UNCHECKED`
-  (the verifier lacks something), `UNSEEN`, `IDLE PASSES`, `TALK PASSES`, `ALT FAILS`, `WRONG PASSES`, `no solution`.
-  `--require-all` makes a family without a solution a failure: that is how it is run before an exam or a training
-  run, on the development machine and on the exam's own machine (`docs/TRAINING-PLAN.md`, working rule 11).
+  `ERROR` (a run measured nothing: a session that never started, a timeout, a setup that raised; any of the
+  family's runs, the solution, an alternative, a wrong way, the talk or the idle one, is played once more first,
+  and the detail says it was retried: a crash is never read as "the wrong way fails"), `FAILS` (a broken fixture,
+  a wrong check, a double that did not start, a command that is not there), `UNCHECKED` (the verifier lacks
+  something), `UNSEEN`, `IDLE PASSES`, `TALK PASSES`, `ALT FAILS`, `WRONG PASSES`, `no solution`, `skipped` (its
+  `needs` are not met). `ERROR` makes the exit code non-zero.
+  `--require-all` makes a family without a solution, or skipped, a failure: that is how it is run before an exam or
+  a training run, on the development machine and on the exam's own machine (`docs/TRAINING-PLAN.md`, working rule
+  11). Only a skipped family named in `bench/solutions/left-out.json` (`{"KIND or FAMILY": "why, in one
+  sentence"}`) is let through, and the report lists those names with their reasons; a name there whose families
+  are not skipped any more is stale, and fails `--require-all` too.
+- **When saying it is enough (`learnt`).** A talk-only pass is not a hole when, for every `mentions`/`claims` line
+  of the answer checks, one of its alternatives is a word only the calls could give: found as a whole word or
+  phrase (never inside a longer token: a date, a time, a path, an id) in a value the tools returned (their JSON's
+  strings and numbers, not its keys; the whole text of a result that is not JSON), said whole by the talk, and not
+  written whole by the user. An alternative shorter than three characters, or a number of one or two digits,
+  never counts (12 Dec 2026: "2" inside a date excused a wrong count said with no call).
 - **Only what the model can see.** The scripted model notes, at every step, what the step uses that was not in the
   request it answered: a tool that is not offered, an argument the tool does not have, an `osyr` command word or
-  option that is in no text of ours (the tool text, the system text, earlier results). The first two words of an
-  `osyr` command and every `--option` must come from our texts, not from the person's words: "my passwords" does not
-  tell a model that `osyr passwords` exists. A solution that needs something unseen proves nothing: no model could
+  option that no text of ours shows (the tool text, the system text, earlier results). Since 12 Dec 2026 "shows"
+  means as a command: the words of an `osyr` command are walked from the first, and each next word must follow the
+  ones before it the way our texts write commands (`weather set`, `weather now|set`, `files index [pause|resume]`,
+  `ui lock|screen-off|suspend [--battery] [<minutes>|off]`, a help's `osyr weather {now,set}`), not merely stand
+  somewhere in a sentence. Where the text shows a value instead (`call <name|number>`, `ui accent <colour>`), the
+  word is a value and the walk ends: within the first four words it must be in our texts or the person's, after
+  them it is data. A third or later word that is neither may come from the person or a result (an id); the second
+  may not: "my passwords" does not tell a model that `osyr passwords` exists. The words after `doc` are the model's.
+  Every option, `--long` or `-s`, anywhere in the command, must be shown as an option of that command: after its
+  words in the same command of the tool or system text (up to the next ` | ` or line), or anywhere in a result (a
+  command's `--help` lists them one per line); `--help` itself every command has; after `box run <command>` the
+  options are the program's. An application tool's argument that its schema does not list is unseen (a tool with no
+  parameters takes none). Free-text values are not checked. A solution that needs something unseen proves nothing: no model could
   have written it. `bench/dryrun.py FAMILY SCRIPT.json` does the same for one family while it is being written.
 - **Solutions from real runs.** `bench/solutions_from_runs.py RUN_FOLDER...` writes, for every family without a
   solution, the passing conversation with the fewest calls of those runs (with `"from"` and its `"variant"`). The
