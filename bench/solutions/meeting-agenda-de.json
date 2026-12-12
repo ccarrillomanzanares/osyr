@@ -1,0 +1,29 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting show 20261205-100000"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting agenda 1 2 --id 20261205-100000"
+    }
+   },
+   {
+    "say": "I found two action items from the \"Release launch\" meeting (December 5th):\n\n- **Send the budget to the board** — Anna, Friday 10:00\n- **Write the install guide** — Peter, Monday 9:00\n\nBoth are already in the calendar."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-agenda-en",
+ "variant": 8
+}

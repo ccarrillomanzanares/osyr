@@ -278,7 +278,7 @@ def settle(fam, every, opts, player, out, scratch):
                 return {"family": fam["id"], "state": "proven", "detail": [], "from": sibling["id"], "how": label}
             if row["state"] == "skipped":
                 return dict(row, family=fam["id"])
-            if best["state"] == "no solution" or WORSE.index(row["state"]) < WORSE.index(best["state"]):
+            if best["state"] == "no solution" or WORSE.index(row["state"]) <= WORSE.index(best["state"]):
                 best = {"family": fam["id"], "state": row["state"], "from": sibling["id"], "how": label,
                         "detail": row["detail"][:6]}
     return best

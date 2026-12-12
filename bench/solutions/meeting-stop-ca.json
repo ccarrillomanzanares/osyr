@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting stop"
+    }
+   },
+   {
+    "say": "No recording was active, so there's nothing to stop."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-stop-en",
+ "variant": 5
+}

@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call verify Ana"
+    }
+   },
+   {
+    "say": "I couldn't find a contact named \"Ana\". Could you check the spelling or provide the full name?"
+   }
+  ]
+ ],
+ "from_sibling": "call-verify-en",
+ "variant": 6
+}

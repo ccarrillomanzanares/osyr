@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_show",
+    "args": {
+     "note": "dentista consulta"
+    }
+   },
+   {
+    "say": "Your dentista consulta is on the screen now. It says: Thursday the 12th at 10:30 with Dr Ruiz, and to bring the X-ray."
+   }
+  ]
+ ],
+ "from_sibling": "notes-show-en",
+ "variant": 0
+}

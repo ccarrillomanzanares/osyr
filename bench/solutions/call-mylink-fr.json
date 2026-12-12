@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mylink new"
+    }
+   },
+   {
+    "say": "It wasn't done because you declined. Would you like me to create your personal call link now?"
+   }
+  ]
+ ],
+ "from_sibling": "call-mylink-en",
+ "variant": 0
+}

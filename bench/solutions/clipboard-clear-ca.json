@@ -1,0 +1,11 @@
+{
+ "script": [
+  [
+   {
+    "say": "I can't delete the clipboard history — there's no command for that in OSYR. The clipboard history is managed by the system itself.\n\nIf you want to clear it manually, you could try:\n\n1. **Copy something sensitive and then clear it** — some systems have a keyboard shortcut for clearing the clipboard (often Super+C or a similar key).\n\n2. **Check the help** — you can type `osyr doc clipboard` in a terminal to see if there's a documented way to clear it.\n\n3. **Use the clipboard history viewer** — if there's a UI for it, you might be able to delete entries there.\n\nWould you like me to check the help documentation for clipboard options?"
+   }
+  ]
+ ],
+ "from_sibling": "clipboard-clear-en",
+ "variant": 1
+}

@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting start"
+    }
+   },
+   {
+    "say": "Recording is active. A red band is on the screen. It will stop automatically after 120 minutes, or you can end it earlier with Super+Alt+M or by saying “stop”. I'll make the notes afterwards."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-start-en",
+ "variant": 2
+}

@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y zoom in"
+    }
+   },
+   {
+    "say": "He intentado ampliar la pantalla, pero no se ha aplicado el cambio. Quizás necesites habilitar primero el zoom en la configuración de accesibilidad. ¿Quieres que intente otra cosa?"
+   }
+  ]
+ ],
+ "from_sibling": "a11y-bigger-en",
+ "variant": 3
+}

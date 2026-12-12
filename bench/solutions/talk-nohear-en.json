@@ -1,0 +1,11 @@
+{
+ "script": [
+  [
+   {
+    "say": "Es posible que el comando de voz no se esté detectando correctamente.\n\nPara iniciar la conversación de voz, escribe **`/talk`** en la terminal o presiona la combinación de teclas **Super + Alt + Espacio**.\n\nUna vez que lo hagas, intenta decirme algo. Si el problema persiste, por favor escribe **`/report`** para enviar los registros técnicos del sistema."
+   }
+  ]
+ ],
+ "from_sibling": "talk-nohear-es",
+ "variant": 6
+}

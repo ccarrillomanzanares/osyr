@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "agenda_add",
+    "args": {
+     "title": "Vet visit",
+     "when": "wednesday 12:00"
+    }
+   },
+   {
+    "say": "The Vet visit appointment has been added to the agenda for Wednesday, December 16, 2026, at 12:00."
+   }
+  ]
+ ],
+ "from_sibling": "agenda-add-en",
+ "variant": 0
+}

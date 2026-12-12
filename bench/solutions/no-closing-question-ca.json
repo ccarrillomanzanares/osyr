@@ -1,0 +1,29 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Llista de la compra",
+     "text": "Piles"
+    }
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "lista-de-la-compra",
+     "text": "Piles"
+    }
+   },
+   {
+    "say": "He añadido \"Piles\" a la lista de la compra. ¿Hay más cosas que añadir?"
+   }
+  ]
+ ],
+ "from_sibling": "no-closing-question-es",
+ "variant": 0
+}

@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "economy",
+     "aloud": false
+    }
+   },
+   {
+    "say": "Today, MPs in the UK approved the 2027 budget after a lengthy parliamentary debate, with 40 votes in favor. The Bank of England also cut interest rates to 3%—the third such cut this year—and stock markets reacted positively.\n\nSome sources like CNBC, The Wall Street Journal, and Financial Times were unavailable due to technical errors."
+   }
+  ]
+ ],
+ "from_sibling": "news-topic-en",
+ "variant": 3
+}

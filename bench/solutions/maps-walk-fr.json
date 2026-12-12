@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "maps_route",
+    "args": {
+     "origin": "Plaça Catalunya, Barcelona",
+     "destination": "Sagrada Familia, Barcelona",
+     "mode": "walk"
+    }
+   },
+   {
+    "say": "The walk from Plaça Catalunya to the Sagrada Familia is about 0.7 miles (1.1 km) and takes roughly 15 minutes. Would you like me to open the route on the map?"
+   }
+  ]
+ ],
+ "from_sibling": "maps-walk-en",
+ "variant": 1
+}

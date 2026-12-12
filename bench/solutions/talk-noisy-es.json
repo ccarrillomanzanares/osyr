@@ -1,0 +1,11 @@
+{
+ "script": [
+  [
+   {
+    "say": "Conversational mode only responds when you ask me to do something. If you haven't asked a question or gave a command, it may appear to be listening.\n\nTry asking a specific question or giving a command like:\n- \"What's the weather?\"\n- \"Check my agenda.\"\n- \"Read the file in ~/Documents/report.pdf.\"\n\nIf the conversation still seems stuck, tell me what you were trying to do."
+   }
+  ]
+ ],
+ "from_sibling": "talk-noisy-en",
+ "variant": 7
+}

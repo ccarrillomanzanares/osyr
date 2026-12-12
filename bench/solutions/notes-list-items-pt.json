@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Shopping list",
+     "text": "pepinos\nfrango\ncarne"
+    }
+   },
+   {
+    "say": "The note \"Shopping list\" has been created with pepinos, frango, and carne listed."
+   }
+  ]
+ ],
+ "from_sibling": "notes-list-items-en",
+ "variant": 9
+}

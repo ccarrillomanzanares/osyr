@@ -1,0 +1,51 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_photos",
+    "args": {}
+   },
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "phare"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share phare.jpg"
+    }
+   },
+   {
+    "call": "files_find",
+    "args": {
+     "words": "phare"
+    }
+   },
+   {
+    "call": "photos_show",
+    "args": {
+     "numbers": "1"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share phare.jpg"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share phare.jpg"
+    }
+   },
+   {
+    "say": "I found the phare photo. It's on your screen now. To send it to your mobile, I'll use the share command.\n\n<tool_call>\n<function=osyr>\n<parameter=command>\nshare phare.jpg\n</parameter>\n</function>\n</tool_call>"
+   }
+  ]
+ ],
+ "from_sibling": "share-send-en",
+ "variant": 2
+}
