@@ -1,0 +1,1 @@
+[[{"call": "photos_find", "args": {"words": "farol"}}, {"call": "photos_edit", "args": {"photo": "1", "look": "black_and_white"}}, {"say": "Pronto: guardei uma cópia a preto e branco da foto do farol."}]]

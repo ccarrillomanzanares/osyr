@@ -1,0 +1,2 @@
+[[{"call":"osyr","args":{"command":"remind add {minutes}m {what.en}"}},{"say":"Done: I will remind you in {minutes} minutes."}],
+ [{"call":"osyr","args":{"command":"remind list"}},{"call":"osyr","args":{"command":"remind cancel {id}"},"from_result":{"id":"\"id\": \"([0-9a-f]+)\", \"when\": \"[^\"]*\", \"text\": \"[^\"]*(?:dentist|oven|pills|Marta|washing)"}},{"say":"Cancelled: the other reminder stays."}]]

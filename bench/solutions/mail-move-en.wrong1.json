@@ -1,0 +1,1 @@
+[[{"call":"use_mail","args":{}},{"call":"mail_find","args":{"sender":"bank"}},{"call":"mail_move","args":{"numbers":"1","to":"Trash"}},{"say":"Done."}]]

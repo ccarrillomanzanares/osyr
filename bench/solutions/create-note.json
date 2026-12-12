@@ -1,0 +1,1 @@
+[[{"shell": "printf '%s\\n' '{fact.en}' > ~/Documents/{name}.txt"}, {"say": "Done: the note {name}.txt is in Documents."}]]
