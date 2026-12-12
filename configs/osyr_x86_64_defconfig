@@ -333,6 +333,9 @@ BR2_PACKAGE_COG_PLATFORM_FDO=y
 # The Falken browser (docs/BROWSER-PLAN.md): cog without automation, read and acted
 # on through this web extension (package/falken-browser-ext) and apps/browser
 BR2_PACKAGE_FALKEN_BROWSER_EXT=y
+# The draw.io editor, offline, for Diagrams: "open it so I can edit it" (package/drawio, in cog through
+# apps/diagrams/diagrams_editor.py on 127.0.0.1 only)
+BR2_PACKAGE_DRAWIO=y
 BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
 # PDF: pdftotext so the agent can read PDFs (osyr files read)
 BR2_PACKAGE_POPPLER=y

@@ -1,0 +1,20 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_add",
+    "args": {
+     "diagram": "architettura del negozio",
+     "lines": "web3 [server]\nlb -> web3"
+    }
+   },
+   {
+    "say": "Ho aggiunto un terzo server web al diagramma dell'architettura del negozio."
+   }
+  ]
+ ]
+}

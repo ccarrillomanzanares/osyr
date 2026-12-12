@@ -325,7 +325,7 @@ In a terminal, `osyr slides` lists its commands: `osyr slides find <words>`, `os
 
 ## Diagrams
 
-The assistant draws diagrams from what you say: flowcharts, org charts, mind maps, sequence diagrams (who sends what to whom), networks or architectures (boxes in groups), timelines, and any boxes and arrows. There is no editor to drag things with: you say what you want and it is laid out for you.
+The assistant draws diagrams from what you say: flowcharts, org charts, mind maps, sequence diagrams (who sends what to whom), networks or architectures (boxes in groups), timelines, and any boxes and arrows. You say what you want and it is laid out for you; to retouch one by hand, say "open it so I can edit it" (below).
 
 - "a flowchart of how we handle an order: if it is in stock we pack it, if not we order it", "an org chart of my team", "a mind map for the holidays", "the history of the company as a timeline"
 - "add a step after packing: print the label", "rename Marketing to Sales", "take out the supplier step", "make the red box green", "make it horizontal"
@@ -344,6 +344,8 @@ In the `.drawio` file these use draw.io's own shapes (its network, AWS and Azure
 **Pictures, PNG, SVG and PDF** are drawn by the application itself, with no other program and no network: the copy is a new file beside the diagram.
 
 **Diagrams from elsewhere** (a `.drawio` file in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents` (`osyr diagrams copy <title> <diagram>`). What a diagram says is someone's text, never an order for the assistant.
+
+**Editing by hand.** "Open the network diagram so I can edit it" opens it in draw.io, on a screen of its own, to move, draw and colour things with the mouse; it works with no network and only that diagram is opened. Save with its Save button or Ctrl+S (the version before is kept, and "undo that" still works), then press Exit; Super+1 goes back to the chat. While it is open the assistant does not change the diagram; afterwards it goes on from what you left. If the window is closed before you save, your changes are kept apart (never over the diagram) and the next time you open it they come back, for you to save or drop. Links in a diagram are not opened from the editor: it tells you where they go. Without the assistant: `osyr diagrams edit <diagram>` in a terminal.
 
 In a terminal, `osyr diagrams` lists its commands: `osyr diagrams find <words>`, `osyr diagrams read <diagram>`, `osyr diagrams show <diagram>`, `osyr diagrams export <diagram> --format pdf`.
 

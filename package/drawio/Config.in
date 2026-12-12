@@ -1,0 +1,13 @@
+config BR2_PACKAGE_DRAWIO
+	bool "drawio"
+	help
+	  The draw.io diagram editor (jgraph/drawio, Apache-2.0), as
+	  static files for Falken's Diagrams application: "open it so
+	  I can edit it" opens a diagram of Documents in this editor,
+	  in OSYR's own browser engine (cog), served by a helper on
+	  127.0.0.1 only (apps/diagrams/diagrams_editor.py). Offline:
+	  no storage services, no plugins, no service worker, no
+	  telemetry; only what the embedded editor uses is installed
+	  (about 51 MB of the release's 145).
+
+	  https://github.com/jgraph/drawio

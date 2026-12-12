@@ -235,7 +235,9 @@ def checks(app):
     if app == "diagrams":
         return {"diagram_files": count_files(documents_dir(), DIAGRAMS),
                 "font": "yes" if any(is_file(os.path.join(d, "DejaVuSans.ttf")) for d in (
-                    "/usr/share/fonts/dejavu", "/usr/share/fonts/truetype/dejavu")) else "no"}
+                    "/usr/share/fonts/dejavu", "/usr/share/fonts/truetype/dejavu")) else "no",
+                # (the draw.io editor of "open it so I can edit it": package/drawio)
+                "editor": "yes" if is_file("/usr/share/drawio/index.html") else "no"}
     if app == "news":
         return news_counts()
     if app == "contacts":
@@ -385,7 +387,7 @@ def falken_state():
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken")
 
 
-ERR_FILES = ("views", "browser-link", "browser-engine", "mail")   # what Falken's programs apart write on stderr
+ERR_FILES = ("views", "browser-link", "browser-engine", "mail", "diagrams-editor", "diagrams-engine")   # what Falken's programs apart write on stderr
 ERR_READ = 256 * 1024
 LINK_EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed"}
 LINK_WHY = re.compile(r"[a-z_]{1,20}")

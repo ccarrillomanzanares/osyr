@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_edit",
+    "args": {
+     "diagram": "architettura del negozio"
+    }
+   },
+   {
+    "say": "Non sono riuscito ad aprire l'editor qui: non c'è uno schermo su cui mostrarlo. Il diagramma dell'architettura del negozio è rimasto com'era; dimmi cosa vuoi spostare o cambiare e lo faccio a parole."
+   }
+  ]
+ ]
+}

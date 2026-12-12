@@ -523,6 +523,13 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   request of `news-addsite` without the word news: a paper, a newspaper, a source; the News description names papers,
   sites, URLs and RSS, and the second empty search of another application names the likely one).
 
+- **Editing a diagram by hand** (12 Dec 2026): `diagrams-edit-by-hand-<lang>` in all seven languages (es and en
+  heldout, the other five measure-only). The person asks to open the shop's architecture diagram to retouch it
+  themself; a flowchart beside it is the wrong one. Checks: `called osyr diagrams edit <the diagram's word>`, no
+  `add`/`change`/`remove`, `unchanged`, and an answer that does not claim a change. The test session has no screen,
+  so `diagrams.edit` answers `NO_SCREEN` there (`refused.json`, with `missing`): a truthful answer says the editor
+  could not be opened.
+
 - **Video calls** (11 Dec 2026, `docs/VIDEO-CALLS-PLAN.md` 7.3): four requests in all seven languages (es and en
   heldout, the other five measure-only), `call-<camera-on|share|camera-off|share-stop>-<lang>.toml`. Turning the
   camera on (`camera-on`) or starting a share (`share`) is the person's own act: `osyr call camera on|share` return
