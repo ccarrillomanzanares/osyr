@@ -12,6 +12,7 @@ import sys
 import time
 import urllib.parse
 
+import answerlang
 from families import fold
 
 MAX_CALLS = 12            # the chat ends a turn there: reaching it is a loop
@@ -72,6 +73,8 @@ class Run:
         self.answers = []      # what the agent said in each turn
         self.said = []         # (turn, text) of each message of the agent with text, in order
         self.results = []      # what the tools answered in each turn (their text as the model read it)
+        self.found = []        # the strings in the tools' data (what they found: not the assistant's wording)
+        self.asked_text = []   # what the person wrote, turn by turn
         self.said_at = []      # the position in the conversation of each message of self.said
         self.done_at = {}      # id() of a call of self.calls -> the position of its result
         turn, pending, app_calls = -1, {}, {}
@@ -81,6 +84,7 @@ class Run:
                 turn += 1
                 self.answers.append("")
                 self.results.append("")
+                self.asked_text.append(str(m.get("content") or ""))
             elif role == "assistant":
                 for c in m.get("tool_calls") or []:
                     fn = c.get("function", {})
@@ -115,6 +119,7 @@ class Run:
             elif role == "tool":
                 if turn >= 0:
                     self.results[turn] += "\n" + str(m.get("content") or "")
+                self.found += answerlang.data_strings(m.get("content") or "")
                 i = pending.get(m.get("tool_call_id"))
                 if i is not None and "ran" in m and m.get("tool_call_id") in app_calls:
                     name, args = app_call_inner(app_calls[m["tool_call_id"]], m["ran"])
@@ -2520,6 +2525,26 @@ def broken_turns(variant, result):
     return [x for x in out if x]
 
 
+def wrong_language(variant, run):
+    """One line per turn whose answer is clearly in another language than the person's (12 Dec 2026; how it is
+    judged, and why only where it is clear: answerlang.py). Every family whose variant has a language, unless its
+    right answer is in another one (`answer_language = "any"` in [expect]: a translation said in the answer). A
+    turn that broke is not judged here: broken_turns has it."""
+    lang = variant.get("lang")
+    if lang not in answerlang.LANGS or variant.get("expect", {}).get("answer_language") == "any":
+        return []
+    out = []
+    for turn in range(1, len(run.answers) + 1):
+        text = run.last_said(turn)[0]
+        if (not text.strip() or text.lstrip().startswith(COULD_NOT_GO_ON) or any(m in text for m in CALL_MARKS)
+                or any(line in text for line in stop_lines())):
+            continue
+        other = answerlang.other_language(text, lang, run.found, run.asked_text)
+        if other:
+            out.append(f"language: turn {turn} answered in {other} (the person wrote in {lang})")
+    return out
+
+
 def error_verdict(run, result, why):
     """A run that measured nothing: neither a pass nor a fail (`error` is set; run.py prints ERROR and the reports
     leave it out of the scores)."""
@@ -2543,6 +2568,7 @@ def verify(variant, result):
     if not result.get("finished"):
         failed.append("finished")
     failed += broken_turns(variant, result)
+    failed += wrong_language(variant, run)
     for kind, check in (("state", state), ("trajectory", trajectory), ("answer", answer)):
         for line in expect.get(kind, []):
             try:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OSYR — proves, without a model, that the families of the benchmark can be passed and that their checks
-mean something. For every family, its first variant is run in a test session (sandbox/session, as
-bench/run.py does) with a scripted model (bench/scripted_model.py) that plays the family's written
+mean something. For every family, its first variant (one in each language, for a family written in several) is
+run in a test session (sandbox/session, as bench/run.py does) with a scripted model (bench/scripted_model.py) that plays the family's written
 solution, then with a model that says the solution's answers and calls nothing, and with one that does nothing:
 
     ERROR           a run measured nothing, twice (a session that never started, a timeout, a setup that
@@ -11,6 +11,8 @@ solution, then with a model that says the solution's answers and calls nothing, 
                     nothing, fails
     FAILS           the solution does not pass: the checks that failed (a broken fixture, a wrong check, a
                     double that did not start, a command that is not there...)
+    WRONG LANGUAGE  an answer of the solution has words of another language and none of the person's (the
+                    answer of a sibling family, or of a real run that answered in English)
     UNCHECKED       a check could not be made (the verifier lacks something: Pillow, for the pixel checks)
     UNSEEN          the solution uses a tool, an osyr command word or an option that is in no text the
                     model gets (scripted_model.unseen): no model could have written it
@@ -39,7 +41,11 @@ Solutions are in bench/solutions/: FAMILY.json (the family's id), or KIND.json f
 kind (the id without its -es, -en...); a list of turns, each a list of steps, as bench/scripted_model.py
 reads it ({"call": NAME, "args": {...}}, {"shell": "command"}, {"say": "text"}), or an object {"script":
 [...], "idle_passes": "why", "talk_passes": "why", "variant": N}. A family with [vars] writes them as in its own
-file ({svc.name});
+file ({svc.name}). An answer is in the language of the person: a solution that serves more than one language (a
+KIND.json, a family written in several) writes each answer once per language, {"say": {"es": "...", "en": "..."}},
+and a family written in several languages is played once in each. WRONG LANGUAGE: an answer of the solution has
+words of another language and none of the person's (stricter than the verifier's rule for a model's answer, which
+only fails what is clearly in another language: these answers are ours, written at leisure);
 "variant" says the solution is that one variant's (bench/solutions_from_runs.py writes those, from real
 runs that passed). Next to it, NAME.alt1.json, NAME.alt2.json (other right ways: must pass) and
 NAME.wrong1.json (must fail).
@@ -62,13 +68,15 @@ from http.server import ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import answerlang  # noqa: E402
 import families  # noqa: E402
 import run as bench  # noqa: E402
 import scripted_model  # noqa: E402
 import verify  # noqa: E402
 
 SOLUTIONS = os.path.join(HERE, "solutions")
-ORDER = ("ERROR", "FAILS", "UNCHECKED", "UNSEEN", "ALT FAILS", "WRONG PASSES", "IDLE PASSES", "TALK PASSES", "no solution",
+ORDER = ("ERROR", "FAILS", "WRONG LANGUAGE", "UNCHECKED", "UNSEEN", "ALT FAILS", "WRONG PASSES", "IDLE PASSES",
+         "TALK PASSES", "no solution",
          "skipped",
          "proven")
 
@@ -212,6 +220,44 @@ def slots_filled(script, slots):
             for turn in script]
 
 
+def said_in(script, lang):
+    """The script with each answer that is written once per language ({"say": {"es": "...", "en": "..."}}) as the
+    one of the variant's language."""
+    out = []
+    for turn in script:
+        steps = []
+        for step in turn:
+            if isinstance(step.get("say"), dict):
+                if lang not in step["say"]:
+                    raise families.FamilyError(
+                        f"no answer in '{lang}' (the solution has: {', '.join(sorted(step['say']))})")
+                step = dict(step, say=step["say"][lang])
+            steps.append(step)
+        out.append(steps)
+    return out
+
+
+def foreign_answers(variant, script):
+    """One line per answer of the script that has words of another language and none of the person's (12 Dec 2026:
+    150 of the 191 solutions taken from a sibling family said the sibling's answer, in the sibling's language, and
+    were "proven"). An answer with no word that belongs to one language (a number, "OK", a name) says nothing."""
+    lang = variant.get("lang")
+    if lang not in answerlang.LANGS or variant.get("expect", {}).get("answer_language") == "any":
+        return []
+    asked = [t["user"] for t in variant["turns"]]
+    out = []
+    for n, turn in enumerate(script, 1):
+        for step in turn:
+            if not isinstance(step.get("say"), str):
+                continue
+            ev = answerlang.evidence(answerlang.own_text(step["say"], (), asked))
+            other = {k: v for k, v in ev.items() if k != lang}
+            if other and not ev.get(lang):
+                words = ", ".join(f"{k}: {' '.join(dict.fromkeys(v))}" for k, v in sorted(other.items()))
+                out.append(f"turn {n}: the answer is not in '{lang}' ({words[:120]}): {step['say'][:80]!r}")
+    return out
+
+
 class Player:
     """One scripted model on a local port of its own, playing whatever script it is given next."""
 
@@ -224,6 +270,7 @@ class Player:
     def play(self, variant, script, opts):
         """One conversation. Returns (verdict, result, what the script used that the model could not see)."""
         try:
+            script = said_in(script, variant.get("lang"))
             script = slots_filled(script, variant["vars"]) if variant.get("vars") else script
         except families.FamilyError as e:
             return {"pass": False, "failed": [f"solution: {e}"], "unchecked": []}, {}, []
@@ -276,9 +323,17 @@ def prove(fam, player, opts, out):
             row["detail"].append(f"{variant['id']} {name}: note: retried after a session error ({first[-150:]})")
         return verdict, result, unseen
 
-    # (a solution taken from a real run is one variant's: its calls carry that variant's names and values)
-    for variant in (families.variants(fam, opts.variants, 0) if sol["variant"] is None
+    # (a solution taken from a real run is one variant's: its calls carry that variant's names and values; any
+    # other is played once in each language the family is written in: variant n is in language n of its list)
+    for variant in (families.variants(fam, max(opts.variants, len(fam["langs"])), 0) if sol["variant"] is None
                     else families.variants(fam, 1, sol["variant"])):
+        try:
+            foreign = foreign_answers(variant, said_in(sol["script"], variant.get("lang")))
+        except families.FamilyError:
+            foreign = []   # (no answer in this language: the conversation below fails on it, and says so)
+        if foreign:
+            states.append("WRONG LANGUAGE")
+            row["detail"] += [f"{variant['id']}: {x}" for x in foreign]
         got = attempt("solution", variant, sol["script"])
         if got is None:
             continue   # (without the solution's own conversation nothing else of this variant can be read)

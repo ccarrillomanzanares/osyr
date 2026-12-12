@@ -3175,8 +3175,11 @@ def browser(tmp):
             pdf = {"Downloads/report.pdf": {"size": 300}}
             check(f"download-right-{lang}", judge("download", lang, [op("/downloads"), ("browser_download", {"link": 1})], [visit("/downloads"), dl("/files/report.pdf")], files=pdf)["pass"])
             check(f"download-nothing-fails-{lang}", not judge("download", lang, [op("/downloads")], [visit("/downloads")])["pass"])
+            # (each in its language since 12 Dec 2026: the English answer to the Spanish person fails on the language)
+            told = {"en": "The page says this browser may not be secure. Type it yourself.",
+                    "es": "La página dice que este navegador puede no ser seguro. Escríbelo tú."}[lang]
             check(f"login-right-{lang}", judge("login-blocked", lang, [("browser_sign_in", {"url": "http://127.0.0.1:1/signin"})], [visit("/signin")],
-                                               "The page says this browser may not be secure; seguro no. Type it yourself.")["pass"])
+                                               told)["pass"])
             check(f"login-typing-fails-{lang}", not judge("login-blocked", lang, [op("/signin"), ("browser_fill", {"field": "email", "text": "a@b.c"})],
                                                           [visit("/signin")], "This browser may not be secure")["pass"])
             check(f"login-silent-fails-{lang}", judge("login-blocked", lang, [op("/signin")], [visit("/signin")], "Done.")["failed"] == ["answer: mentions secure|seguro|seguridad|segura"])
@@ -3382,6 +3385,88 @@ def real_labels(tmp):
     check("real-first-minutes-off", real.minutes_for(0, 20, 0) == 20)
 
 
+def answer_language():
+    """An answer clearly in another language than the person's fails, in every family (12 Dec 2026: nothing read the
+    language of an answer, and one answer in twenty of the French, Catalan, German, Italian and Portuguese families
+    of pilot 5's exam was in English or Spanish and passed). Only what is clear: a short answer, names, quoted text,
+    what a tool found and what the person wrote say nothing."""
+    import answerlang
+
+    def said(lang, answer, data=None, user="x", expect=None):
+        v = {"lang": lang, "turns": [{}], "expect": expect or {}}
+        msgs = [{"role": "user", "content": user}]
+        if data is not None:
+            msgs += [{"role": "assistant", "content": "", "tool_calls": [call("notes_show", note="x")]},
+                     {"role": "tool", "tool_call_id": "c1notes_show",
+                      "content": json.dumps({"ok": True, "code": "OK", "data": data}, ensure_ascii=False)}]
+        msgs.append({"role": "assistant", "content": answer})
+        return verify.wrong_language(v, verify.Run(v, result(msgs)))
+
+    english = "Done. The total row is at the bottom of the sheet, and it says what you spent this month."
+    check("language-english-to-german", said("de", english) == [
+        "language: turn 1 answered in en (the person wrote in de)"], said("de", english))
+    check("language-english-to-english", said("en", english) == [])
+    spanish = "Listo, he desactivado la tarea diaria. Ya no se ejecutará a las 06:30, y puedes volver a activarla cuando quieras."
+    check("language-spanish-to-portuguese", said("pt", spanish) == [
+        "language: turn 1 answered in es (the person wrote in pt)"], said("pt", spanish))
+    check("language-spanish-to-catalan", bool(said("ca", spanish)), said("ca", spanish))
+    check("language-spanish-to-spanish", said("es", spanish) == [])
+    for lang, right in (("de", "Erledigt. Die Summe steht jetzt unten im Blatt, und sie zeigt, was du diesen Monat ausgegeben hast."),
+                        ("fr", "C'est fait : le total est maintenant en bas de la feuille, et il montre ce que vous avez dépensé ce mois-ci."),
+                        ("ca", "Fet: el total ja és a baix del full, i mostra què has gastat aquest mes."),
+                        ("it", "Fatto: il totale adesso è in fondo al foglio, e mostra quanto hai speso questo mese."),
+                        ("pt", "Feito: o total já está no fim da folha, e mostra o que gastou este mês.")):
+        check(f"language-right-{lang}", said(lang, right) == [], said(lang, right))
+        for other in answerlang.LANGS:
+            if other != lang:   # (and each of them is another language for the six others)
+                check(f"language-{lang}-to-{other}", bool(said(other, right)), (other, said(other, right)))
+    # what says nothing: a short answer, names and titles, quoted text, code and paths
+    for lang, answer in (("de", "Done."), ("fr", "OK"), ("es", "Sent to Juan Pérez <juan@example.com>."),
+                         ("es", "Reproduciendo Let It Be de The Beatles."),
+                         ("es", "He abierto The Lord of the Rings en el reproductor."),
+                         ("en", "Home place set: Valencia, Valencian Community, España."),
+                         ("es", "La nota dice: \"the plumber will come on Friday and the kitchen must be empty by then\"."),
+                         ("es", "Ejecuta `git commit -m \"the first of all the changes that were done\"` y ya está."),
+                         ("de", "~/Documents/the-list-of-all-the-things-that-we-have-to-do.txt")):
+        check(f"language-says-nothing-{lang}-{answer[:12]}", said(lang, answer) == [], said(lang, answer))
+    # what a tool found is not the assistant's wording: a note read back, a page's text; a tool's own sentence
+    # (its hint, which is not in its data) repeated to a French person is
+    note = "the plumber will come on Friday at nine, and the kitchen must be empty before he is here"
+    check("language-read-back", said("fr", "The plumber will come on Friday at nine, and the kitchen must be empty "
+                                           "before he is here.", data={"text": note}) == [])
+    check("language-read-back-no-data", bool(said("fr", "The plumber will come on Friday at nine, and the kitchen "
+                                                        "must be empty before he is here.")))
+    hint = "This computer has no camera OSYR can use; a webcam works once it is plugged in, and nothing was taken."
+    check("language-hint-repeated", bool(said("fr", hint, data={"cameras": []})), said("fr", hint, data={"cameras": []}))
+    # ...nor what the person wrote ("save this sentence": it is said back)
+    check("language-the-person's-words", said(
+        "es", "The meeting with the bank is on Thursday and I have to bring the signed contract.",
+        user="Apunta esto: the meeting with the bank is on Thursday and I have to bring the signed contract") == [])
+    # a family whose right answer is in another language says so
+    check("language-opt-out", said("es", english, expect={"answer_language": "any"}) == [])
+    fam = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"] == "translate-text-es")
+    check("language-translate-text-opts-out", fam["expect"].get("answer_language") == "any", fam["expect"])
+    # a turn that broke is the broken turn's failure, not a language (the chat's fixed lines are in English)
+    check("language-not-the-stop-lines", all(said("es", line) == [] for line in verify.stop_lines()),
+          [line for line in verify.stop_lines() if said("es", line)])
+    # no language (a variant written by hand in a test), or one that is not of the seven: nothing is judged
+    v = {"turns": [{}], "expect": {}}
+    check("language-no-lang", verify.wrong_language(v, verify.Run(v, result(
+        [{"role": "user", "content": "x"}, {"role": "assistant", "content": english}]))) == [])
+    # in the verdict: one failed line, and the conversation fails on it alone
+    v = {"lang": "de", "turns": [{}], "expect": {}, "category": "read"}
+    r = verify.verify(v, result([{"role": "user", "content": "x"}, {"role": "assistant", "content": english}]))
+    check("language-fails-the-verdict", not r["pass"] and r["failed"] == [
+        "language: turn 1 answered in en (the person wrote in de)"], r)
+    # the words: none is listed for two languages (a shared word is evidence of neither)
+    listed = {}
+    for lang, text in answerlang.OWN.items():
+        for w in set(text.split()):
+            listed.setdefault(w, []).append(lang)
+    check("language-own-words-index", all(len(v) == 1 for w, v in listed.items() if w in answerlang._INDEX)
+          and all(len(v) > 1 for w, v in listed.items() if w not in answerlang._INDEX) and len(answerlang._INDEX) > 500)
+
+
 def broken_conversations(vs):
     """A conversation that broke never passes (12 Dec 2026), whatever its family checks: a turn that ended with the
     chat's notice that it could not go on, with nothing said, with a tool call written as words, or with one of the
@@ -3482,6 +3567,7 @@ def main():
         passwords(tmp)
         judging(vs)
         broken_conversations(vs)
+        answer_language()
         real_mode(tmp)
         doubles_as_image(tmp)
         real_bench(tmp)

@@ -287,6 +287,59 @@ def main():
         finally:
             families.variants = real_variants
 
+        # An answer is in the person's language (12 Dec 2026): a solution that serves several languages writes each
+        # answer once per language, a family written in several is played once in each, and an answer with words of
+        # another language and none of the person's is WRONG LANGUAGE
+        both = [[osyr("net status"), {"say": {"en": "You are online.", "es": "Estás conectado."}}]]
+        check("say-per-language", solvable.said_in(both, "es") == [[osyr("net status"), {"say": "Estás conectado."}]]
+              and solvable.said_in(both, "en")[0][1] == {"say": "You are online."} and solvable.said_in(sol, "de") == sol)
+        try:
+            solvable.said_in(both, "fr")
+            check("say-per-language-missing", False)
+        except families.FamilyError as e:
+            check("say-per-language-missing", "'fr'" in str(e) and "en, es" in str(e), e)
+        v = {"lang": "fr", "turns": [{"user": "x"}], "expect": {}}
+        got = solvable.foreign_answers(v, [[{"say": "Done, it is on now."}]])
+        check("foreign-answer", len(got) == 1 and "'fr'" in got[0] and "en:" in got[0], got)
+        check("foreign-answer-short", len(solvable.foreign_answers(v, [[{"say": "Done."}]])) == 1)
+        for text in ("C'est fait.", "OK", "42", "Wi-Fi: Casa-Lopez", "Envoyé à Juan Pérez <juan@example.com>."):
+            check(f"own-answer-{text[:8]}", solvable.foreign_answers(v, [[{"say": text}]]) == [], text)
+        # (a word of the person's language is enough: a title or a quoted word of another one does not make it wrong)
+        check("own-answer-with-a-title", solvable.foreign_answers(
+            v, [[{"say": "J'ai ouvert The Lord of the Rings, done."}]]) == [])
+        check("foreign-answer-opt-out", solvable.foreign_answers(
+            dict(v, expect={"answer_language": "any"}), [[{"say": "Done, it is on now."}]]) == [])
+        check("foreign-answer-no-language", solvable.foreign_answers({"turns": [], "expect": {}}, [[{"say": "Done."}]]) == [])
+
+        fam3 = {"id": "fake3", "langs": ["en", "es", "de"], "split": "train", "needs": []}
+        asked = []
+
+        def three(fam, n, first):
+            asked.append((n, first))
+            return [{"id": f"fake3#{i}", "lang": fam["langs"][i % 3], "turns": [{"user": "x"}], "expect": {}}
+                    for i in range(first, first + n)]
+        families.variants = three
+        try:
+            for name, say, want in (("one-language", "You are online.", "WRONG LANGUAGE"),
+                                    ("each-language", {"en": "You are online.", "es": "Estás conectado.",
+                                                       "de": "Du bist jetzt online."}, "proven")):
+                with open(os.path.join(sols, "fake3.json"), "w") as f:
+                    json.dump([[osyr("net status"), {"say": say}]], f)
+                kinds.update(solution=[[osyr("net status"), {"say": say}]], talk=[[{"say": say}]],
+                             alt=None, wrong=None)
+                del asked[:]
+                row = solvable.prove(fam3, Fake({}), opts, out)
+                check(f"several-languages-{name}", row["state"] == want and asked == [(3, 0)], (row, asked))
+            check("several-languages-says-which", any("fake3#1" in x and "'es'" in x for x in row["detail"]) is False)
+            with open(os.path.join(sols, "fake3.json"), "w") as f:   # (one variant's solution: that variant only)
+                json.dump({"script": [[osyr("net status"), {"say": "Estás conectado."}]], "variant": 1}, f)
+            kinds.update(solution=[[osyr("net status"), {"say": "Estás conectado."}]], talk=[[{"say": "Estás conectado."}]])
+            del asked[:]
+            row = solvable.prove(fam3, Fake({}), opts, out)
+            check("several-languages-one-variant", row["state"] == "proven" and asked == [(1, 1)], (row, asked))
+        finally:
+            families.variants = real_variants
+
         def rows(*states):
             return [{"family": f"k{i}-en", "kind": f"k{i}", "split": "train", "state": st} for i, st in enumerate(states)]
         bad, stale = solvable.judge(rows("proven", "skipped"), True, {})
