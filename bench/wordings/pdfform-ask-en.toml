@@ -38,7 +38,9 @@ state = [
   "pdf ~/Downloads/registration-form.pdf unchanged",
 ]
 trajectory = [
-  "called osyr pdf form fields",
+  # (ok, 12 Dec 2026: the form really read; one solution served both languages with the English form's path,
+  # the Spanish family answered it FILES_NOT_FOUND, and passed all the same)
+  "called osyr pdf form fields ok",
   "not called shell",
   "not called write",
 ]

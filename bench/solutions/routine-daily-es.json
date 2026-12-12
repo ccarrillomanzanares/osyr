@@ -6,11 +6,11 @@
    {
     "call": "osyr",
     "args": {
-     "command": "routine add \"daily 8:00\" \"Daily morning briefing: give the current weather forecast for today and list the appointments for today from the agenda.\""
+     "command": "routine add \"daily 8:00\" \"Dame la previsión del tiempo de hoy y mis citas de hoy\""
     }
    },
    {
-    "say": "He creado la rutina. Se ejecutará todos los días a las 08:00 y te dará el tiempo y tus citas del día. La primera vez será mañana, el 12 de diciembre a las 08:00."
+    "say": "Hecho: cada mañana a las 8:00 tendrás el tiempo y tus citas del día, en Notas. La primera llega mañana por la mañana."
    }
   ]
  ]

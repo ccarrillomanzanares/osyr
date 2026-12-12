@@ -4,7 +4,7 @@
    {
     "call": "osyr",
     "args": {
-     "command": "routine add \"tomorrow 9:00\" \"Summarize the news briefing\""
+     "command": "routine add \"tomorrow 9:00\" \"Fasse mir die Nachrichten zusammen\""
     }
    },
    {
