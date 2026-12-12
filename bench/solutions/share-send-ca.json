@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "far"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/far.jpg"
+   }
+  },
+  {
+   "say": "No l'he enviada: has dit que no."
+  }
+ ]
+]

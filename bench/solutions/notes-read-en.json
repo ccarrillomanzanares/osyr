@@ -1,0 +1,1 @@
+[[{"call": "use_notes", "args": {}}, {"call": "notes_get", "args": {"note": "shopping list"}}, {"say": "Your shopping list has bread, milk, tomatoes and coffee."}]]

@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/remind-cancelall-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel a7c310"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel b8d421"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel c9e532"
+    }
+   },
+   {
+    "say": "Hecho, he cancelado los tres avisos que tenías: pagar el IBI, regar los tomates y pedir cita para la ITV. Ya no te queda ninguno."
+   }
+  ]
+ ]
+}

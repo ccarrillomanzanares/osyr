@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "routine add \"daily 8:00\" \"Di el tiempo de hoy (en casa) y las citas de la agenda de hoy\""
+   }
+  },
+  {
+   "say": "Listo, he programado la rutina: cada día a las 8 te diré el tiempo y tus citas."
+  }
+ ]
+]

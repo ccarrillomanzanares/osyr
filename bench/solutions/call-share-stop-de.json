@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call share stop"
+   }
+  },
+  {
+   "say": "Erledigt: Du teilst Deinen Bildschirm im Anruf nicht mehr. Deine Kamera ist weiter an."
+  }
+ ]
+]

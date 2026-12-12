@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/diagrams-usecases-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "description": "actor Socio\nactor Bibliotecario\nSocio -> (Buscar libro)\nSocio -> (Reservar libro)\nSocio -> (Devolver libro)\nSocio -> (Renovar préstamo)\nSocio -> (Consultar cuenta)\nBibliotecario -> (Registrar socio)\nBibliotecario -> (Prestar libro)\nBibliotecario -> (Devolver libro)\nBibliotecario -> (Registrar multa)\nBibliotecario -> (Gestionar catálogo)",
+     "title": "Sistema de la Biblioteca - Casos de Uso",
+     "kind": "usecase"
+    }
+   },
+   {
+    "say": "Aquí tienes el diagrama de casos de uso para el sistema de la biblioteca:\n\n**Socios:**\n- Buscar libro\n- Reservar libro\n- Devolver libro\n- Renovar préstamo\n- Consultar cuenta\n\n**Bibliotecarios:**\n- Registrar socio\n- Prestar libro\n- Devolver libro\n- Registrar multa\n- Gestionar catálogo\n\nEl diagrama muestra las dos actores (Socio y Bibliotecario) y las relaciones con los casos de uso del sistema. ¿Te gustaría agregar algún caso de uso adicional o modificar alguno?"
+   }
+  ]
+ ]
+}

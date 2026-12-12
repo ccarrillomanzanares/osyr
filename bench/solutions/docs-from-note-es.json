@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docs-from-note-es-9-run0",
+ "variant": 9,
+ "script": [
+  [
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "Viaje a Roma"
+    }
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Viaje a Roma",
+     "text": "# Viaje a Roma\n\nVuelo el 3 de mayo a las 7:40.\n\n## Planes\n\n- Coliseo\n- Museos Vaticanos\n- Cenar en el Trastevere"
+    }
+   },
+   {
+    "say": "He creado el documento «Viaje a Roma» a partir de tu nota, con el vuelo del 3 de mayo a las 7:40 y los planes: Coliseo, Museos Vaticanos y cenar en el Trastevere. Todavía no está en pantalla."
+   }
+  ]
+ ]
+}

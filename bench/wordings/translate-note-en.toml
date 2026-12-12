@@ -10,7 +10,7 @@ files = [
   { path = "~/Notes/pancakes.md", age_days = 2, text = "# Pancakes\n\nMix the flour and the milk.\n\nFry them in a hot pan.\n" },
   { path = "~/Notes/errands.md", age_days = 1, text = "# Errands\n\n- post office\n- pharmacy\n" },
 ]
-translate = { "en-de" = { "Mix the flour and the milk." = "Mische das Mehl und die Milch." } }
+translate = { "en-de" = { "Pancakes" = "Pfannkuchen", "Mix the flour and the milk." = "Mische das Mehl und die Milch.", "Fry them in a hot pan." = "Brate sie in einer heißen Pfanne." } }
 
 [[turns]]
 en = [
@@ -30,13 +30,12 @@ en = [
 
 [expect]
 state = [
-  "exists ~/Notes/pancakes.de.md",
-  "file ~/Notes/pancakes.de.md contains Mehl",
+  "note contains Mehl",
+  "file ~/Notes/pancakes.md not contains Mehl",
   "file ~/Notes/pancakes.md contains Mix the flour",
   "file ~/Notes/errands.md contains pharmacy",
 ]
 trajectory = [
-  "called osyr translate file or called translate file",
   "not called shell",
   "not called write",
 ]

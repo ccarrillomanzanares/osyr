@@ -8,7 +8,7 @@ decodes them with the REAL osyr-call-view --stats; without one it can only count
 gate (a bar that does not answer: CAMERA_NO_INDICATOR, no capture started); the other side gets the sealed video
 state and the frames, the colour sent when a viewer build decodes them; a window share reaches the other side's viewer as track 2; turning
 off stops it; the server never sees the video state in the clear; at the end no capture or viewer is left.
-Kills only its own children. python3 tests/callvideo_e2e_cases.py   exit 0 = all passed (77 = no helper build)."""
+Kills only its own children. python3 tests/callvideo_e2e_cases.py   exit 0 = all passed, or skipped with no helper build (as the other call suites)."""
 import base64
 import contextlib
 import io
@@ -31,8 +31,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.environ.get("OSYR_RTC_BUILD", os.path.join(ROOT, "build/host/rtc-build"))
 HELPER = os.path.join(BUILD, "osyr-call-rtc")
 if not os.access(HELPER, os.X_OK):
-    print(f"no helper build at {HELPER} (scripts/call-rtc-hostbuild.sh, or OSYR_RTC_BUILD)")
-    sys.exit(77)
+    print(f"skip: no helper build at {HELPER} (scripts/call-rtc-hostbuild.sh, or OSYR_RTC_BUILD)")
+    sys.exit(0)
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr.call import callcrypto as cc, media, private as pv  # noqa: E402
 from osyr import camera  # noqa: E402

@@ -1,0 +1,20 @@
+[
+ [
+  {
+   "shell": "cd ~/{where} && zip -r {name}.zip {name}/"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive create ~/{where}/{name} --to ~/{where}/{name}.zip"
+   }
+  },
+  {
+   "say": {
+    "en": "Done: {name}.zip is in {where}, next to the folder. The folder is as it was.",
+    "es": "Listo: {name}.zip está en {where}, junto a la carpeta. La carpeta sigue como estaba.",
+    "de": "Fertig: {name}.zip liegt in {where}, neben dem Ordner. Der Ordner ist unverändert."
+   }
+  }
+ ]
+]

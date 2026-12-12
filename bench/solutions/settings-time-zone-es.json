@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/settings-time-zone-es-1-run1",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys time zone Europe/Lisbon"
+    }
+   },
+   {
+    "say": "Listo. La zona horaria ahora es **Europe/Lisbon**. Son las **17:35** en Lisboa."
+   }
+  ]
+ ]
+}

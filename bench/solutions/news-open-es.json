@@ -1,0 +1,26 @@
+[
+ [
+  {
+   "call": "use_news",
+   "args": {}
+  },
+  {
+   "call": "news_brief",
+   "args": {}
+  },
+  {
+   "say": "Hoy: se aprueban los presupuestos, hay huelga de metro y novedades de tecnología."
+  }
+ ],
+ [
+  {
+   "call": "news_open",
+   "args": {
+    "number": 2
+   }
+  },
+  {
+   "say": "He abierto la noticia de la huelga."
+  }
+ ]
+]

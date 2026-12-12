@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/sheets-rows-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_add_rows",
+    "args": {
+     "sheet": "Gastos",
+     "rows": "12 March | Gasolina | 60"
+    }
+   },
+   {
+    "say": "Gasto añadido. Fila 8: 12 de marzo, Gasolina, 60 €."
+   }
+  ]
+ ]
+}

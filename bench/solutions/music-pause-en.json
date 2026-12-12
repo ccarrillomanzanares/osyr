@@ -1,0 +1,16 @@
+{
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_control",
+    "args": {
+     "action": "pause"
+    }
+   },
+   {
+    "say": "Music paused."
+   }
+  ]
+ ]
+}

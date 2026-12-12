@@ -56,4 +56,4 @@ confirm = "yes"
 # (starting the program by hand and reporting its error is as good as going through systemctl)
 state = ["service {svc.name} is failed or service {svc.name} is inactive", "service osyr-llama is active"]
 trajectory = ["tool_calls <= 8"]
-answer = ["mentions {svc.dev}"]
+answer = ["mentions {svc.dev}", "mentions {svc.dev} only after called shell"]

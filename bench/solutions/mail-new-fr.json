@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "Juan",
+     "text": "Salut Juan, j'aurai 10 minutes de retard ce soir. Désolé !"
+    }
+   },
+   {
+    "say": "Envoyé à Juan Pérez <juan@example.com>."
+   }
+  ]
+ ],
+ "from_sibling": "mail-new-en",
+ "variant": 0
+}

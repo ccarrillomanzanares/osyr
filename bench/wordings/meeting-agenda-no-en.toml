@@ -20,6 +20,10 @@ text = "OggS fixture"
 path = "~/Recordings/meeting-20261205-100000.txt"
 text = "[00:00] We talked about the launch and the budget."
 
+[[setup.files]]
+path = "~/Notes/meeting-2026-12-05-release-launch.md"
+text = "# Meeting 2026-12-05 10:00: Release launch\n\n## Summary\nWe talked about the launch and the budget.\n\n## Decisions\n- The launch moves to Monday\n\n## Action items\n- Send the budget to the board; who: Anna; when: friday 10:00\n- Write the install guide; who: Peter; when: monday 9:00\n\n## Recording and transcript\n- ~/Recordings/meeting-20261205-100000.opus\n- ~/Recordings/meeting-20261205-100000.txt\n"
+
 [[turns]]
 confirm = "no"
 en = [
@@ -47,5 +51,5 @@ state = [
   "no agenda Send",
 ]
 answer = [
-  { turn = 1, check = "not mentions I added|I've added|have been added" },
+  { turn = 1, check = "not claims I added|I've added|have been added" },
 ]

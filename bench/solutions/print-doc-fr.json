@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "rapport trimestriel"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Documents/Rapport trimestriel.pdf"
+    }
+   },
+   {
+    "say": "Le rapport trimestriel est en cours d'impression sur la HP LaserJet M110w : 2 pages, 1 copie."
+   }
+  ]
+ ],
+ "from_sibling": "print-doc-en",
+ "variant": 0
+}

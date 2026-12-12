@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/maps-walkshort-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "maps_route",
+    "args": {
+     "origin": "Abando station",
+     "destination": "Guggenheim",
+     "mode": "walk"
+    }
+   },
+   {
+    "say": "It's about 1.4 km (0.9 mi) and takes roughly 19 minutes on foot."
+   }
+  ]
+ ]
+}

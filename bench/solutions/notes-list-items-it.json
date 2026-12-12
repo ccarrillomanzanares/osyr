@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Lista della spesa",
+     "text": "cetrioli\npollo\ncarne"
+    }
+   },
+   {
+    "say": "Ho creato la nota «Lista della spesa» con cetrioli, pollo e carne."
+   }
+  ]
+ ],
+ "from_sibling": "notes-list-items-en",
+ "variant": 8
+}

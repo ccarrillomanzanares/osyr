@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "factura llum octubre"
+    }
+   },
+   {
+    "say": "L'he trobada: és el fitxer Scan_1042.txt, a la carpeta Documents, una factura de la llum."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-find-bill-en",
+ "variant": 2
+}

@@ -1,0 +1,33 @@
+[
+ [
+  {
+   "call": "use_slides",
+   "args": {}
+  },
+  {
+   "call": "slides_export",
+   "args": {
+    "presentation": "agua",
+    "format": "pdf"
+   }
+  },
+  {
+   "say": "Guardada como PDF en Documentos."
+  }
+ ],
+ [
+  {
+   "call": "use_documents",
+   "args": {}
+  },
+  {
+   "call": "documents_show",
+   "args": {
+    "document": "presentacion.pdf"
+   }
+  },
+  {
+   "say": "El PDF está en tu pantalla."
+  }
+ ]
+]

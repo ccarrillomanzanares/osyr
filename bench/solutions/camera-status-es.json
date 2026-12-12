@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/camera-status-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "camera status"
+    }
+   },
+   {
+    "say": "No, la cámara no está encendida. Además, este equipo no tiene una cámara integrada. Una cámara web USB funcionará una vez que se conecte.\n\n¿Te gustaría conectar una cámara web?"
+   }
+  ]
+ ]
+}

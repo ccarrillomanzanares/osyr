@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mylink new"
+    }
+   },
+   {
+    "say": "Non ho creato il nuovo link di chiamata perché non hai dato il consenso."
+   }
+  ]
+ ],
+ "from_sibling": "call-mylink-new-en",
+ "variant": 1
+}

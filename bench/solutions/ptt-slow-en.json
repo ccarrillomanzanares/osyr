@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/ptt-slow-en-3-run1",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "say": "Sorry about that. Type /report in the chat: it asks what happened and, with your OK, sends a problem report to the OSYR team so they can look into the double answers."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/notes-list-items-es-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Lista de la compra",
+     "text": "- Pepinos\n- Pollo\n- Carne"
+    }
+   },
+   {
+    "say": "He anotado en una nota llamada \"Lista de la compra\" los siguientes productos: pepinos, pollo y carne."
+   }
+  ]
+ ]
+}

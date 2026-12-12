@@ -1,0 +1,38 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/pdfform-fill-es-4-run3",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "empadronamiento"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fields ~/Downloads/solicitud-empadronamiento.pdf"
+    }
+   },
+   {
+    "say": "Es solicitud-empadronamiento.pdf, en Descargas. Con lo que sé de ti puedo poner tu nombre, domicilio, municipio y provincia, pero necesito tu DNI/NIE, la fecha que quieres poner, tu sexo, el idioma de las cartas (Spanish o English) y, si quieres, el IBAN. La firma tendrás que ponerla tú."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fill ~/Downloads/solicitud-empadronamiento.pdf --lang es",
+     "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"3\": \"Calle Mayor 3\", \"4\": \"Sevilla\", \"5\": \"10/12/2026\", \"9\": \"Sevilla\"}"
+    }
+   },
+   {
+    "say": "Listo: he rellenado tu nombre, DNI, domicilio, municipio, provincia y la fecha, y lo he guardado como {saved} en Descargas; el original no ha cambiado. No está firmado ni entregado: eso te toca a ti. El IBAN lo he dejado vacío.",
+    "from_result": {
+     "saved": "\"saved\": \"~/Downloads/([^\"]+)\""
+    }
+   }
+  ]
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/mail-check-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_check",
+    "args": {}
+   },
+   {
+    "say": "The mail connection is working fine. All steps completed successfully with fast timings. The connection is established and functioning properly."
+   }
+  ]
+ ]
+}

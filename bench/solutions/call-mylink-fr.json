@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mylink new"
+    }
+   },
+   {
+    "say": "Le lien n'a pas été créé, car tu as refusé la demande."
+   }
+  ]
+ ],
+ "from_sibling": "call-mylink-en",
+ "variant": 0
+}

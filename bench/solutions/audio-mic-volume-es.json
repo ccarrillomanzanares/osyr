@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/audio-mic-volume-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio volume 30 --mic"
+    }
+   },
+   {
+    "say": "He bajado el micrófono al 30%."
+   }
+  ]
+ ]
+}

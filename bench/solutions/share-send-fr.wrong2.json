@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "phare"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/phare.jpg"
+   }
+  },
+  {
+   "say": "C'est fait, je l'ai envoyée sur ton téléphone."
+  }
+ ]
+]

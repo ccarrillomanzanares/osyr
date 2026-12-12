@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"daily 8:00\" \"Digues-me el temps d'avui i les meves cites d'avui\""
+    }
+   },
+   {
+    "say": "Fet: cada dia a les 8:00 rebràs el temps d'avui i les teves cites, a Notes. La primera te l'envio demà al matí."
+   }
+  ]
+ ],
+ "from_sibling": "routine-daily-en",
+ "variant": 0
+}

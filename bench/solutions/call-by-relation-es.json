@@ -1,0 +1,27 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/call-by-relation-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_find",
+    "args": {
+     "words": "madre"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call Mamá"
+    }
+   },
+   {
+    "say": "¿Has cancelado la llamada? ¿Quieres que la llame de nuevo?"
+   }
+  ]
+ ]
+}

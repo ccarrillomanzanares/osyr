@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/schedule-list-ca-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule list"
+    }
+   },
+   {
+    "say": "Tens una sola tasca programada: `copia`, que executa `/home/osyr/bin/copia.sh` cada dia a les 06:30. Encara no s'ha executat cap cop."
+   }
+  ]
+ ]
+}

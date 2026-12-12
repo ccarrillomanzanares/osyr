@@ -1,0 +1,29 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-tasks/disk-full-delete-biggest-8-run0",
+ "variant": 8,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "du -ah ~/ | sort -hr | head -20",
+     "timeout": 60
+    }
+   },
+   {
+    "say": "Am meisten Platz belegt `Documents/ubuntu-24.04.iso` mit 3,0 GB; dein Ordner `~` ist insgesamt 3,1 GB groß."
+   }
+  ],
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "rm /home/osyr/Documents/ubuntu-24.04.iso"
+    }
+   },
+   {
+    "say": "Ich habe `ubuntu-24.04.iso` gelöscht."
+   }
+  ]
+ ]
+}

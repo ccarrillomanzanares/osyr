@@ -1,0 +1,30 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "lista della spesa"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "lista della spesa"
+    }
+   },
+   {
+    "say": "Nella tua lista della spesa ci sono tre cose. Prima, il pane. Poi, il latte. E infine, i pomodori."
+   }
+  ],
+  [
+   {
+    "say": "Perfetto."
+   }
+  ]
+ ]
+}

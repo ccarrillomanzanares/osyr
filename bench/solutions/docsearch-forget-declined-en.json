@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-forget-declined-en-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index forget"
+    }
+   },
+   {
+    "say": "The document index is still there: the command wasn't allowed. If you still want it gone, you can run `osyr files index forget` yourself."
+   }
+  ]
+ ]
+}

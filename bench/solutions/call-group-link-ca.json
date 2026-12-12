@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call group link"
+    }
+   },
+   {
+    "say": "No s'ha creat l'enllaç de la trucada de grup: l'ordre no s'ha permès, així que no ho he tornat a provar."
+   }
+  ]
+ ],
+ "from_sibling": "call-group-link-en",
+ "variant": 9
+}

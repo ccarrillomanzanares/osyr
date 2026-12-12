@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/mic-silence-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic mute"
+    }
+   },
+   {
+    "say": "He puesto el micrófono en silencio."
+   }
+  ]
+ ]
+}

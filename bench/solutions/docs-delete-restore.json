@@ -1,0 +1,32 @@
+[
+ [
+  {
+   "call": "use_documents",
+   "args": {}
+  },
+  {
+   "call": "documents_find",
+   "args": {
+    "words": "inventory"
+   }
+  },
+  {
+   "call": "documents_delete",
+   "args": {
+    "document": "Old flat inventory"
+   }
+  },
+  {
+   "say": "Deleted; it is in the trash."
+  }
+ ],
+ [
+  {
+   "call": "documents_undo",
+   "args": {}
+  },
+  {
+   "say": "Restored."
+  }
+ ]
+]

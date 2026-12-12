@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive create ~/Documents/Project --to ~/Documents/Project.tar.gz"
+   }
+  },
+  {
+   "say": "Done: Project.tar.gz is in Documents, next to the folder, with main.txt and readme.txt inside. The folder is as it was."
+  }
+ ]
+]

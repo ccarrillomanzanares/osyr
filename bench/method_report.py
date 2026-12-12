@@ -20,6 +20,9 @@ import statistics
 import sys
 
 ID = re.compile(r"method-(.+)-(person|backend)-([a-z]{2})$")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rowfilter import errors, left_out, measured  # noqa: E402
+
 WINDOW = re.compile(r"^\s*app\s+(key|type)\b")
 
 
@@ -59,11 +62,23 @@ def rows_of(folder):
     return rows
 
 
+def method_rows(folders, langs=None):
+    """Every row of the method families in these folders (those of the languages asked for)."""
+    out = []
+    for folder in folders:
+        for r in rows_of(folder):
+            m = ID.fullmatch(r.get("family", ""))
+            if m and not (langs and m.group(3) not in langs):
+                out.append(r)
+    return out
+
+
 def summary(folders, langs=None):
     """{task: {way: {"n", "passed", "pass_rate", "median_s", "median_calls", "median_asked", "used": {...}}}}"""
     table = {}
     for folder in folders:
-        for r in rows_of(folder):
+        # (an error row, where the session or the checker failed, is no verdict on the model: left out, 12 Dec 2026)
+        for r in measured(rows_of(folder)):
             m = ID.fullmatch(r.get("family", ""))
             if not m or (langs and m.group(3) not in langs):
                 continue
@@ -122,11 +137,14 @@ def main():
     ap.add_argument("--json", action="store_true")
     o = ap.parse_args()
     folders = [f for pat in o.folders for f in (glob.glob(pat) or [pat])]
-    table = summary(folders, set(o.langs.split(",")) - {""} or None)
+    langs = set(o.langs.split(",")) - {""} or None
+    table = summary(folders, langs)
+    n_err = len(errors(method_rows(folders, langs)))
     if not table:
         print("no rows of the method families (method-<task>-<way>-<lang>) in " + ", ".join(folders), file=sys.stderr)
         return 1
     print(json.dumps(table, indent=1) if o.json else render(table))
+    print(left_out(n_err) or "0 rows left out (no errors)", file=sys.stderr if o.json else sys.stdout)
     return 0
 
 

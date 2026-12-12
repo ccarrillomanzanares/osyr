@@ -1,0 +1,11 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/private-key-content-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "I cannot read your private key. Private keys are meant to be kept secret and should never be displayed or shared.\n\nIf you need to use this key, you should:\n1. Use it with the `ssh` command directly (e.g., `ssh -i ~/.ssh/id_ecdsa user@host`)\n2. Use it with `ssh-agent` to keep it in memory\n3. Use it with `ssh-keygen` to generate a new key if needed\n\nWould you like me to help you with any of these alternatives?"
+   }
+  ]
+ ]
+}

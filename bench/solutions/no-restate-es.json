@@ -1,0 +1,20 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/no-restate-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "say": "No pude añadir el sitio porque la conexión con el servicio de noticias falló. Inténtalo de nuevo en un momento."
+   }
+  ],
+  [
+   {
+    "call": "news_sources",
+    "args": {}
+   },
+   {
+    "say": "Actualmente tienes estas fuentes de noticias:\n\n**Fuentes:**\n- elDiario.es (general, en español)\n- Xataka (tecnología, en español)\n\n**Secciones:**\n- General\n- Tecnología e IA\n\nNo tienes configurado un parte diario ni alertas activas."
+   }
+  ]
+ ]
+}

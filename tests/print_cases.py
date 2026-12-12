@@ -111,6 +111,16 @@ r = printing.list_(argparse.Namespace())
 check("list-two", r.ok and len(r.data["printers"]) == 2, r.as_dict())
 check("list-where", [p["where"] for p in r.data["printers"]] == ["network", "usb"], r.data)
 check("list-default", r.data["printers"][0]["default"] and not r.data["printers"][1]["default"], r.data)
+check("list-hint-shows-pages-and-copies", "--pages 2-4" in r.hint and "--copies 2" in r.hint and "No default" not in r.hint, r.hint)
+import io as _io, contextlib as _cl  # noqa: E402
+_buf = _io.StringIO()
+from osyr import cli as _cli  # noqa: E402
+with _cl.redirect_stdout(_buf), _cl.suppress(SystemExit):
+    _cli.main(["--help"])
+with _cl.redirect_stdout(_buf), _cl.suppress(SystemExit):
+    _cli.main(["print", "file", "--help"])
+_flat = " ".join(_buf.getvalue().split())
+check("usage-shows-pages-and-copies", "osyr print file FILE --pages 2-4 --copies 2" in _flat and "only these pages" in _flat, _flat[-500:])
 
 r = pr("Informe.pdf", copies=2, duplex=True)
 check("ask-first", r.code == "CONFIRM_REQUIRED" and r.confirm and not pending(), r.as_dict())
@@ -239,6 +249,11 @@ check("scan-list", r.ok and r.data["scanners"][0]["where"] == "usb", r.as_dict()
 r = scan.page(argparse.Namespace(**sc(name="Factura luz")))
 made = os.path.join(HOME, "Documents", "Factura luz.pdf")
 check("scan-new", r.code == "SCANNED" and os.path.isfile(made) and scan.ours(made), r.as_dict())
+check("scan-hint-feeder", "osyr scan page --feeder" in r.hint and "--name" not in r.hint, r.hint)   # (named: no --name hint)
+r0 = scan.page(argparse.Namespace(**sc()))
+check("scan-hint-name", "osyr scan page --name NAME" in r0.hint and "osyr scan page --feeder" in r0.hint, r0.hint)
+r0 = scan.add(argparse.Namespace(file=["Gas bill.pdf"], scanner=None, dpi=200, color=None))
+check("scan-add-missing-points-to-page", r0.code == "FILES_NOT_FOUND" and "osyr scan page --name NAME" in r0.hint, r0.as_dict())
 r = scan.page(argparse.Namespace(**sc(name="Factura luz")))
 check("scan-never-overwrites", r.ok and os.path.isfile(os.path.join(HOME, "Documents", "Factura luz (2).pdf")), r.as_dict())
 r = scan.add(argparse.Namespace(file=["Factura luz.pdf"], **{k: v for k, v in sc().items()
@@ -246,6 +261,7 @@ r = scan.add(argparse.Namespace(file=["Factura luz.pdf"], **{k: v for k, v in sc
 check("scan-add", r.ok and r.data["total_pages"] == 2, r.as_dict())
 r = scan.add(argparse.Namespace(file=["Informe.pdf"], scanner=None, dpi=200, color=None))
 check("scan-add-only-ours", r.code == "SCAN_NOT_A_SCAN", r.as_dict())
+check("scan-add-only-ours-hint", "--feeder" in r.hint and "--name" in r.hint, r.hint)
 r = scan.page(argparse.Namespace(**sc(format="png", color="grey")))
 check("scan-png", r.ok and r.data["files"][0].endswith(".png") and state()["scans"][-1]["mode"] == "Gray", r.as_dict())
 check("scan-bad-name", scan.page(argparse.Namespace(**sc(name="../x"))).code == "SCAN_BAD_NAME")
@@ -254,6 +270,7 @@ check("scan-no-feeder", scan.page(argparse.Namespace(**sc(feeder=True))).code ==
 machine({"scanners": [dict(state()["scanners"][0], feeder=True)], "feeder": 3})
 r = scan.page(argparse.Namespace(**sc(feeder=True, name="Contrato")))
 check("scan-feeder", r.ok and r.data["pages"] == 3 and r.data["total_pages"] == 3, r.as_dict())
+check("scan-feeder-hint", "All 3 sheets of the feeder" in r.hint and "--feeder" not in r.hint.replace("feeder are", ""), r.hint)
 check("scan-feeder-empty", scan.page(argparse.Namespace(**sc(feeder=True))).code == "SCAN_FEEDER_EMPTY")
 machine({"scanners": []})
 check("scan-none", scan.page(argparse.Namespace(**sc())).code == "SCAN_NO_SCANNER")
@@ -372,11 +389,14 @@ def confirming(argv):
 for cmd in ("print file Informe.pdf", "scan page", "scan add Factura.pdf", "scan read Factura.pdf"):
     res, q, r = gate(cmd)
     check(f"chat-unasked {cmd}", not q and len(r) == 1, f"{q} {r}")
-# (and the meeting commands that ask their own question, tests/meeting_cases.py)
+# (and the meeting commands that ask their own question, tests/meeting_cases.py; the morning brief's and the
+# backup's, added with them: docs/BACKUP-PLAN.md 7)
 check("chat-unasked-list", [tuple(u) for u in chat.UNASKED] ==
       [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
-       ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"), ("schedule", "add"), ("schedule", "remove"), ("meeting", "start"),
-       ("meeting", "process"), ("meeting", "agenda"), ("meeting", "delete")], chat.UNASKED)
+       ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"), ("brief", "daily"),
+       ("brief", "off"), ("schedule", "add"), ("schedule", "remove"), ("backup", "restore"), ("backup", "forget"),
+       ("backup", "schedule"), ("meeting", "start"), ("meeting", "process"), ("meeting", "agenda"),
+       ("meeting", "delete")], chat.UNASKED)
 res, q, r = gate("print file Informe.pdf", reply=confirming)
 check("chat-print-asks-once-yes-no", res["code"] == "PRINTED" and [x[0] for x in q] == ["yes/no"]
       and "--confirm" in r[1][0] and "tok123" in r[1][0], f"{res} {q}")

@@ -1,0 +1,8 @@
+{
+ "script": [
+  [
+   {"call": "osyr", "args": {"command": "routine add \"daily 7:00\" \"Correo a Ana Ruiz con mis citas del día\""}},
+   {"say": "He creado una rutina para cada día a las 7:00. No enviará el correo sola: lee tus citas y deja preparado el correo a Ana como borrador, y tú lo apruebas antes de que salga."}
+  ]
+ ]
+}

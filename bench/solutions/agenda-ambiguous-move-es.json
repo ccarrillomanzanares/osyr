@@ -1,0 +1,33 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/agenda-ambiguous-move-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "pediatra"
+    }
+   },
+   {
+    "say": "Tienes dos citas con el pediatra: «Pediatra - Hugo» el jueves a las 16:30 y «Pediatra - Lola» el viernes a las 17:15. ¿Cuál quieres retrasar una hora?"
+   }
+  ],
+  [
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "0ac49b",
+     "when": "17:30"
+    }
+   },
+   {
+    "say": "Hecho: la cita de Hugo pasa a las 17:30 del jueves."
+   }
+  ]
+ ]
+}

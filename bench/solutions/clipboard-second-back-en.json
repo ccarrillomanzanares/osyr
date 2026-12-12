@@ -1,0 +1,1 @@
+[[{"call":"clipboard","args":{"action":"history_list"}},{"say":"You have 5 recent copies: the newest 2 minutes ago, the oldest 10 hours ago."}],[{"call":"clipboard","args":{"action":"history_paste","n":2}},{"say":"Done, it is back on the clipboard."}]]

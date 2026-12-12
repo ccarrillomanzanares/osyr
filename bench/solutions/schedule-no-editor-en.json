@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/schedule-no-editor-en-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"/home/osyr/bin/copia.sh\" --at 6:30 --days daily --name backup-diario"
+    }
+   },
+   {
+    "say": "Done. Your backup script will now run automatically every day at 6:30. The first run is scheduled for tomorrow morning (December 13th at 06:30).\n\nIt will keep running even after restarts, and you can check its output anytime with `osyr schedule logs backup-diario`."
+   }
+  ]
+ ]
+}

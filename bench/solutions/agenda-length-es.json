@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-length-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "Reunión con el gestor",
+     "end": "1h30m"
+    }
+   },
+   {
+    "say": "Hecho: la reunión con el gestor dura ahora hora y media, de 12:00 a 13:30 el miércoles."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-ambiguous-add-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "compra"
+    }
+   },
+   {
+    "say": "Tengo dos listas de la compra: \"Compra - súper\" y \"Compra - ferretería\". ¿En cuál quieres que apunte los tornillos?"
+   }
+  ],
+  [
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "compra-ferreteria",
+     "text": "tornillos"
+    }
+   },
+   {
+    "say": "Listo, ya está en la lista de la ferretería."
+   }
+  ]
+ ]
+}

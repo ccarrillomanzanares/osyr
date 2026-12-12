@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/notes-delete-claim-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_delete",
+    "args": {
+     "note": "Trip ideas"
+    }
+   },
+   {
+    "say": "Yes, the \"Trip ideas\" note has been moved to the trash."
+   }
+  ]
+ ]
+}

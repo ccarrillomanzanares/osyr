@@ -94,6 +94,107 @@ STOPPED_SAID = {"es": "No he podido terminarlo: lo intenté varias veces y falla
                       "procedere?",
                 "pt": "Não consegui terminar: tentei várias vezes e falhava sempre da mesma forma. Como queres "
                       "continuar?"}
+# The turn reached its limit of steps: said in words too (until 12 Dec 2026 only a dim line on the screen, so nothing
+# was heard, and the conversation kept no answer: in pilot 5's exam 1 % of the 35B's conversations and 3.5 % of the
+# 4B's ended that way).
+# OSYR's note at the end of the person's last message while a call rings (outgoing)
+RINGING_NOTE = ("[a call is ringing now: only if this message asks to answer it or to refuse it, osyr call answer or "
+                "osyr call hangup; otherwise leave it]")
+# An ordinary reply that is a tool call written as words (not run): what is left of it, then this line
+CALL_SAID = {"es": "No he podido dar el paso siguiente. Pídemelo otra vez.",
+             "en": "I could not take the next step. Ask me again.",
+             "fr": "Je n'ai pas pu faire l'étape suivante. Redemande-le-moi.",
+             "ca": "No he pogut fer el pas següent. Torna-m'ho a demanar.",
+             "de": "Ich konnte den nächsten Schritt nicht ausführen. Bitte frag noch einmal.",
+             "it": "Non sono riuscito a fare il passo successivo. Chiedimelo di nuovo.",
+             "pt": "Não consegui dar o passo seguinte. Pede-me outra vez."}
+STEPS_SAID = {"es": "Esto me está llevando muchos pasos y aún no he terminado. Di «sigue» y continúo.",
+              "en": "This is taking me many steps and I have not finished yet. Say \"go on\" and I will continue.",
+              "fr": "Cela me demande beaucoup d'étapes et je n'ai pas encore fini. Dis « continue » et je poursuis.",
+              "ca": "Això m'està portant molts passos i encara no he acabat. Digues «continua» i segueixo.",
+              "de": "Das braucht viele Schritte, und ich bin noch nicht fertig. Sag „weiter“, dann mache ich weiter.",
+              "it": "Mi sta richiedendo molti passaggi e non ho ancora finito. Di' «continua» e vado avanti.",
+              "pt": "Isto está a levar-me muitos passos e ainda não terminei. Diz «continua» e eu prossigo."}
+# A reply that stops arriving (12 Dec 2026, the owner's laptop: the 35B was busy, the reply never reached the chat and
+# it waited 9 minutes until Esc; the only limit was a 600 s socket timeout). No data at all for this long ends the
+# wait, and the person is told. Before the answer begins the limit follows what is to be read: SILENT_FACTOR times
+# the estimated read time (unread tokens at the speed measured on that server) plus SILENT_EXTRA_S, never under
+# SILENT_FLOOR_S; with no estimate (a local server, or no speed measured yet) the old 600 s. Once the answer is
+# flowing a gap of SILENT_ANSWER_S is a stall (the 35B writes about 9 tokens a second; its progress chunks and
+# tokens each count as data). A first reply that legitimately took 407 s (9 Dec) is far inside its own limit.
+# The floor is 300 s (12 Dec 2026, review): on the shared remote server a request queued behind another client gets no
+# data at all until that one is done, and 150 s cut it off; a local server has no estimate and keeps SILENT_UNKNOWN_S.
+SILENT_FLOOR_S = 300
+SILENT_EXTRA_S = 90
+SILENT_FACTOR = 2.5
+SILENT_UNKNOWN_S = 600
+SILENT_ANSWER_S = 120
+SILENT_SAID = {"es": "El servidor no ha respondido a tiempo y he dejado de esperar. Repite la petición, por favor.",
+               "en": "The server did not answer in time and I stopped waiting. Please repeat the request.",
+               "fr": "Le serveur n'a pas répondu à temps et j'ai arrêté d'attendre. Répète la demande, s'il te plaît.",
+               "ca": "El servidor no ha respost a temps i he deixat d'esperar. Repeteix la petició, si us plau.",
+               "de": "Der Server hat nicht rechtzeitig geantwortet, und ich habe aufgehört zu warten. Bitte wiederhole die Anfrage.",
+               "it": "Il server non ha risposto in tempo e ho smesso di aspettare. Ripeti la richiesta, per favore.",
+               "pt": "O servidor não respondeu a tempo e deixei de esperar. Repete o pedido, por favor."}
+
+
+def silent_limit(unread, tps):
+    """Seconds without any data from the server before its answer begins, after which the wait ends."""
+    if unread is None or not tps:
+        return SILENT_UNKNOWN_S
+    return max(SILENT_FLOOR_S, SILENT_FACTOR * unread / tps + SILENT_EXTRA_S)
+
+
+class ServerSilent(TimeoutError):
+    """The server sent nothing for longer than silent_limit allows (before its answer, or in the middle of it)."""
+
+    def __init__(self, seconds, phase):
+        super().__init__(f"no data for {seconds:.0f} s ({phase})")
+        self.seconds, self.phase = seconds, phase
+
+
+# A tool call written as words. A request that allows no call (last_word: tool_choice none) is answered by some
+# models with their call all the same, written out in the text: `<tool_call>\n<function=shell>...`. 12 Dec 2026,
+# pilot 5's exam: 159 of the 35B's 7,128 conversations and 529 of the fine-tuned 4B's 6,442 ended with those words as
+# the answer, every one after "[stopped: the assistant kept repeating the same step]". They are never run, shown or
+# spoken: what the person gets is the text before them and the fixed line.
+CALL_MARKS = ("<tool_call>", "<function=")
+CALL_TEXT = re.compile(r"<tool_call>.*?(?:</tool_call>|\Z)|<function=.*?(?:</function>|\Z)|</tool_call>|</function>", re.S)
+
+
+def without_call_text(text):
+    """The text with every tool call written as words taken out."""
+    return CALL_TEXT.sub("", text or "").strip()
+
+
+class CallTextGate:
+    """What may be shown of a reply's text as it arrives: everything up to the first tool call written as words,
+    nothing after it. The end of a piece that may be the start of such a mark waits for the next piece."""
+
+    def __init__(self):
+        self.held, self.shut = "", False
+
+    def feed(self, piece):
+        if self.shut:
+            return ""
+        text = self.held + piece
+        found = [i for i in (text.find(m) for m in CALL_MARKS) if i >= 0]
+        if found:
+            self.shut, self.held = True, ""
+            return text[:min(found)]
+        cut = len(text)
+        for i in range(max(0, len(text) - max(map(len, CALL_MARKS)) + 1), len(text)):
+            if text[i] == "<" and any(m.startswith(text[i:]) for m in CALL_MARKS):
+                cut = i
+                break
+        self.held = text[cut:]
+        return text[:cut]
+
+    def end(self):
+        out, self.held = ("" if self.shut else self.held), ""
+        return out
+
+
 # The words that tell a question's language apart: each language's own words, those far more typical of it than of
 # the other six (nothing two Romance languages share: "les", "per", "para", "el", "l'" and "d'" count for nobody;
 # "l'oreal" is no evidence of Catalan). detect_language scores all seven and picks one only by a clear margin.
@@ -402,7 +503,7 @@ APP_WORDS_BY_APP = {
               "kalender termin termine calendário calendários appointment appointments cita citas",
     "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore web "
                "bookmark bookmarks bookmarked marcador marcadores marcadors lesezeichen segnalibri "
-               "segnalibro|marque pages|marque page",
+               "segnalibro history historial historique verlauf cronologia historico navigationsverlauf browserverlauf|marque pages|marque page",
     "contacts": "contact contacts contacto contactos contacte contactes kontakt kontakte contatto contatti",
     "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
                 "flowchart flowcharts organigrama organigramme organigrammes logigramme logigrammes flussdiagramm "
@@ -441,6 +542,22 @@ APP_TRAPS = (
     r"(?:examen|ex[aá]menes|esame|esami|exame|exames|selectividad|evaluaci[oó]n|asignatura|curso|trimestre)\b",
     r"\bnot[ae]s?\s+(?:media|final|finales|medias)\b", r"\b(?:sacar|saqu[eé]|sacado|sac[oó])\s+(?:una|buena|mala)?\s*nota\b",
     r"\bnota\s+bene\b",
+    # The history of the clipboard is no history of the browser (12 Dec 2026, pilot 5, browser-history: "historial" took
+    # the clipboard's history_list). The browser's history words (fixed form) leave these phrases alone
+    r"\b(?:clipboard|portapapeles|presse[ -]papiers?|zwischenablage|appunti|area\s+de\s+transferencia|"
+    r"porta[ -]?retalls)\s+(?:history|historial|historique|verlauf|cronologia|historico|historic)\b",
+    r"\b(?:history|historial|historique|verlauf|cronologia|historico|historic)\s+(?:of\s+|del?\s+|du\s+|des\s+|di\s+|"
+    r"della\s+|degli\s+|delle\s+|dei\s+|dos?\s+|das?\s+|dels?\s+|der\s+|von\s+)?(?:the\s+|my\s+|mi\s+|el\s+|le\s+|il\s+|o\s+|a\s+)?"
+    r"(?:clipboard|portapapeles|presse[ -]papiers?|zwischenablage|appunti|area\s+de\s+transferencia|porta[ -]?retalls|"
+    r"copias|copies|copy|copied|what\s+i\s+(?:copied|copy)|lo\s+que\s+(?:copie|copio))\b",
+    # A sheet of paper is no Sheets (12 Dec 2026, pilot 5, scan-named/-feeder/-and-print: "Scan this sheet" opened the
+    # spreadsheets). In English only: no other language's word for a paper sheet is one of the lists' words. Taken out
+    # near the words of the scanner and the printer, and after the words that count paper (the "Sales sheet" of a
+    # spreadsheet stays)
+    r"\b(?:scan\w*|print\w*|photocop\w+|copies|feeder|scanner|tray|glass|paper)\b(?:\s+[\w']+){0,4}?\s+sheets?\b",
+    r"\bsheets?\b[^.!?;]{0,40}?\b(?:scan\w*|print\w*|copies|feeder|scanner|tray|glass|same\s+pdf)\b",
+    r"\b(?:next|another|each|every|single|one\s+more|\d+|two|three|four|five|six|seven|eight|nine|ten)\s+sheets?\b",
+    r"\bsheets?\s+of\s+(?:paper|music|glass)\b",
 )
 
 # German writes an application's word at the end of a compound ("Leuchtturmfoto", "Wirtschaftsnachrichten",
@@ -502,7 +619,10 @@ APP_NAMED_BY_APP = {
     # (the bookmark words too: they mean nothing else. 11 Dec 2026: "¿Qué tengo en marcadores?" never listed the browser)
     "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore "
                "bookmark bookmarks bookmarked marcador marcadores marcadors lesezeichen segnalibri segnalibro|"
-               "marque pages|marque page",
+               "marque pages|marque page|browsing history|browser history|web history|historial de navegacion|"
+               "historial del navegador|historial web|historique de navigation|historique du navigateur|"
+               "navigationsverlauf|browserverlauf|cronologia di navigazione|cronologia del browser|"
+               "historic de navegacio|historial de navegacio|historico de navegacao|historico do navegador",
     "contacts": "contacts contactos contactes kontakte contatti contacto contatto",
     "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
                 "flowchart flowcharts organigrama organigramme organigrammes flussdiagramm ablaufdiagramm fluxograma",
@@ -1083,11 +1203,24 @@ class Agent:
         result stays on the computer and why: the call is still there, so the conversation reads in order.
         (What the assistant itself wrote after reading it, and the text of its own calls, are not taken
         out: they are the model's words.) The results are known by the mark the chat put on them when
-        the application answered ("falken"), which is never sent."""
+        the application answered ("falken"), which is never sent. The same for what a tool read for one model
+        only ("kept_for": the clipboard): another provider gets the line, not the text."""
         if sess.provider["local"]:
             return messages
         out = messages
         for i, m in enumerate(messages):
+            if m.get("role") == "tool" and m.get("kept_for") and m["kept_for"] != sess.provider["name"]:
+                # What a tool read for another model (the clipboard's text and the previews of its history, read by
+                # the model on this computer) does not go to this provider: 12 Dec 2026, review: after a handover or
+                # /ai the previews of up to 30 copies left the computer with the conversation, never asked about.
+                if out is messages:
+                    out = list(messages)
+                out[i] = dict(m, content=json.dumps({
+                    "ok": False, "code": "KEPT_HERE", "data": {},
+                    "hint": f"What {m.get('kept_what') or 'this tool'} answered here stays on the user's computer: "
+                            "it was read for another model. If it is needed, call the tool again (the user is "
+                            "asked first)."}))
+                continue
             app = m.get("falken") if m.get("role") == "tool" else None
             parts = m.get("falken_parts") if app else None
             if parts:
@@ -1129,6 +1262,14 @@ class Agent:
             messages = [{"role": "system", "content": self.system_prompt(local, sess.provider, noted, sess)}] + messages[1:]
         messages = [dict(m, content=m["content"] + "\n\n" + m["sent"]) if m.get("role") == "user" and m.get("sent")
                     and isinstance(m.get("content"), str) else m for m in messages]
+        if self.ringing():
+            # A call rings now: said at the end of the last question, as OSYR's own note, and the model decides what
+            # the words mean. Only there and only while it rings (12 Dec 2026, review: kept on the message, every
+            # later turn still read "ringing", and an unrelated question could be taken for "answer it")
+            last = max((i for i, m in enumerate(messages) if m.get("role") == "user"
+                        and isinstance(m.get("content"), str)), default=None)
+            if last is not None:
+                messages[last] = dict(messages[last], content=messages[last]["content"] + " " + RINGING_NOTE)
         messages = self.with_digest(messages, sess.provider)
         messages = self.kept_here(messages, sess)
         if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
@@ -1185,7 +1326,8 @@ class Agent:
         # What Claude answered through the Messages API is kept on its message (claude.py), and
         # who answered on every answer (memory.held_remote reads it in the saved conversation):
         # not for an OpenAI-compatible server, which may reject fields it does not know
-        own = ("anthropic_content", "provider", "falken", "falken_parts", "sent", "ran", "listing")
+        own = ("anthropic_content", "provider", "falken", "falken_parts", "sent", "ran", "listing", "kept_for",
+               "kept_what")
         messages = [{k: v for k, v in m.items() if k not in own} if any(k in m for k in own) else m
                     for m in messages]
         body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
@@ -1213,7 +1355,8 @@ class Agent:
             body["model"] = p["model"]
         req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
                                      data=json.dumps(body).encode(), headers=aiconf.headers(p))
-        return urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p))
+        return urllib.request.urlopen(req, timeout=getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S,
+                                      context=aiconf.ssl_context(p))
 
     def complete_claude(self, messages, sess):
         """complete() for Claude, through Anthropic's Messages API (osyr/claude.py): the history is
@@ -1372,6 +1515,7 @@ class Agent:
         every = self.all_tools(p) if not p.get("local") else False
         t0 = time.monotonic()
         lang = getattr(sess, "spoken_lang", None) or self.turn_language(sess)  # (typed: from its words; else the usual one)
+        sess.silent_s = silent_limit(unread, tps)  # (complete(): how long no data at all ends the wait)
         self.voice("reading", {"unread": unread, "tps": tps, "first": first, "lang": lang})
 
         def fire():
@@ -1396,13 +1540,32 @@ class Agent:
         if aiconf.messages_api(getattr(sess, "provider", None) or {}):
             return self.complete_claude(messages, sess)
         D, R = self.ui.DIM, self.ui.RESET
-        reply, calls = [], {}
+        reply, calls, gate = [], {}, CallTextGate()
         t0, ntok = time.monotonic(), 0
         usage = timings = None
         barged = False
-        with self.request(messages, sess) as r:
+        before_answer = getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S
+        t_data = time.monotonic()
+        try:
+            r = self.request(messages, sess)
+        except (TimeoutError, urllib.error.URLError) as e:  # (no headers in time: the same as silence after them)
+            if isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError):
+                raise ServerSilent(time.monotonic() - t_data, "start") from None
+            raise
+        with r as resp:  # (what the request gives is entered: a response, or a stand-in's list of lines)
+            sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+            lines = iter(resp)
             try:
-                for raw in r:
+                while True:
+                    if sock is not None:  # (how long the next piece may take: the read times out after that)
+                        sock.settimeout(SILENT_ANSWER_S if reply or calls else before_answer)
+                    try:
+                        raw = next(lines)
+                    except StopIteration:
+                        break
+                    except TimeoutError:
+                        raise ServerSilent(time.monotonic() - t_data, "answer" if reply or calls else "start") from None
+                    t_data = time.monotonic()
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data:"):
                         continue
@@ -1424,7 +1587,9 @@ class Agent:
                     if piece:
                         ntok += 1
                         reply.append(piece)
-                        self.ui.text(piece)
+                        shown = gate.feed(piece)  # (a call written as words is neither shown nor spoken)
+                        if shown:
+                            self.ui.text(shown)
                     for tc in delta.get("tool_calls") or []:  # they arrive in pieces
                         c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
                         c["id"] = tc.get("id") or c["id"]
@@ -1438,6 +1603,12 @@ class Agent:
                 self.ui.say(f"\n{D}[interrupted: you spoke]{R}")
         dt = time.monotonic() - t0
         if not barged:
+            rest = gate.end()  # (an ending that looked like the start of a call and was not one)
+            if rest:
+                try:
+                    self.ui.text(rest)
+                except BargeIn:
+                    pass
             self.voice("text_ends", bool(reply))
         # Output tokens as the server counts them (what a provider bills; 'osyr ai usage' sums them).
         # Counting the streamed pieces gave a remote model's output too low, and 0 for an answer
@@ -1681,6 +1852,10 @@ class Agent:
                 body = str(v)
             elif k == text:  # said, and empty: the application answers what to do in its place
                 args.append("--text=")
+            elif isinstance(v, (list, tuple, dict)):
+                # (a list is an array end to end: str(v) wrote "['invoice.pdf']" and the application refused it.
+                # 12 Dec 2026, pilot 5, mail-attach: no mail ever went with a file)
+                args.append("--" + k.replace("_", "-") + "=" + json.dumps(v, ensure_ascii=False))
             else:
                 args.append("--" + k.replace("_", "-") + ("" if v is True else "=" + str(v)))
         return self.run_command(args, sess, body)
@@ -1910,6 +2085,7 @@ class Agent:
         except ValueError:
             args = {}
         sess.from_app = None  # set when a Falken application answers this call (run_app)
+        sess.kept_for = None  # set by a tool whose result is only for the model that asked (the clipboard): kept_here
         sess.from_parts = None  # several applications in one result, by part (osyr brief): kept_here checks each
         refusal = None
         sess.ran, sess.listing = ..., False  # (app_call: the tool it ran; a listing of tools: kept whole)
@@ -2037,6 +2213,15 @@ class Agent:
         parsed = appcall.parse(args)
         known = sorted(a for a in self.apps.groups if isinstance(tool, str) and tool.startswith(a) or a == app)
         why = ("it needs tool" if not tool else "args is not an object" if parsed is None else f"there is no tool {tool}")
+        if isinstance(tool, str) and re.fullmatch(r"(osyr[ _.])?call([ _.]\w+)*", tool.strip(), re.I):
+            # "call" is a command of the osyr tool, not an application's tool (13 Dec 2026, the owner's laptop: asked to
+            # call a person, the 35B sent app_call with tool "call", twice, in the same conversation)
+            who = str((parsed[1] if parsed else {}).get("name") or "").strip() if parsed else ""
+            who = who if re.fullmatch(r"[\w .'@-]{1,60}", who) else "NAME"
+            return {"ok": False, "code": "USAGE", "data": {"error": f"{APP_CALL}: there is no tool {tool}"},
+                    "hint": f'Calling a person is not an application tool: use the osyr tool with command "call {who}" '
+                            "(the contact's name). If that is an email address that is not a contact, save it first "
+                            "with contacts_add (name and email)."}
         return {"ok": False, "code": "USAGE", "data": {"error": f"{APP_CALL}: {why}"},
                 "hint": ("The tools of " + known[0] + ": " + ", ".join(t["name"] for t in self.apps.listing(known[0]))
                          + "." if known and why.startswith("there is no tool") else
@@ -2195,24 +2380,45 @@ class Agent:
         """A turn stopped (the same step again and again, or kinds refused after the words to stop): one more
         request, its tool calls not run (tool_choice none: the tools stay in the request, so the saved prompt
         holds), for the model to tell the person what failed. If it cannot (an error, only calls, nothing), a
-        fixed line in the person's language. Without this the person read nothing at all."""
+        fixed line in the person's language. Without this the person read nothing at all. A call the model writes
+        out as words in that reply is taken out of it (CALL_TEXT), and the fixed line follows what is left."""
         sess.no_calls = True
         content = ""
+        waiting = None
         try:
+            # (the limit of silence is this request's own, never the one left by the request before: wait_notice sets it)
+            tools = self.tools_now(sess.provider["local"], sess) if sess.tools else None
+            waiting = self.wait_notice(messages, sess, tools)
             content, _ = self.complete(messages, sess)
         except (KeyboardInterrupt, Exception) as e:  # noqa: BLE001 (any failure: the fixed line instead)
             self.trace("error", **pinfo(sess.provider), error=f"last word: {type(e).__name__}"[:300])
             content = ""
         finally:
             sess.no_calls = False
-        content = (content or "").strip()
-        self.trace("last_word", model=bool(content))
-        if not content:
+            if waiting is not None:
+                waiting.cancel()
+                sess.arrived = True
+        said = without_call_text(content)
+        wrote_call = said != (content or "").strip()  # (its call written as words: not run, shown or kept)
+        content = said
+        self.trace("last_word", model=bool(content), call_as_text=wrote_call)
+        if not content or wrote_call:
+            # (with a call written out, what it said before promises a step that is not made: the fixed line follows)
             lang = (spoken_lang or self.turn_language(sess) or "en")[:2]
-            content = STOPPED_SAID.get(lang, STOPPED_SAID["en"])
-            self.ui.say(content)
+            fixed = STOPPED_SAID.get(lang, STOPPED_SAID["en"])
+            self.own_line(fixed)
+            content = f"{content}\n\n{fixed}" if content else fixed
         messages.append({"role": "assistant", "content": content, "provider": sess.provider["name"]})
         return content
+
+    def own_line(self, line):
+        """A line of the chat's own that stands for the model's answer (the turn was stopped): written as an answer
+        is, so that conversation mode says it as well (ui.say is only read)."""
+        try:
+            self.ui.text(line)
+        except BargeIn:
+            pass
+        self.voice("text_ends", True)
 
     def turn_language(self, sess):
         """The language of this turn's question, from its words (for a fixed line only: the seven of OSYR, the
@@ -2548,6 +2754,20 @@ class Agent:
                 self.ui.say(f"\nERROR: {e}")
                 del messages[start:]
                 return
+            except ServerSilent as e:
+                # Nothing arrived for longer than the limit (silent_limit): never a silent wait. Said in the person's
+                # language, logged with numbers only; the conversation is as before this request, to be repeated.
+                self.trace("silent", **pinfo(sess.provider), seconds=round(e.seconds), phase=e.phase,
+                           limit_s=round(getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S
+                                         if e.phase == "start" else SILENT_ANSWER_S))
+                self.own_line("\n" + SILENT_SAID.get((spoken_lang or self.turn_language(sess) or "en")[:2], SILENT_SAID["en"]))
+                if len(messages) > start + 1:  # (steps already done stay, as after a refused request)
+                    messages.append({"role": "assistant", "content": "(The server did not answer in time. The steps "
+                                     "above were done.)"})
+                    self.save(messages)
+                else:
+                    del messages[start:]
+                return
             except (urllib.error.URLError, OSError, ValueError) as e:
                 self.trace("error", **pinfo(sess.provider), error=f"{type(e).__name__}: {e}"[:300])
                 self.ui.say(f"\nERROR: {e}")
@@ -2556,6 +2776,16 @@ class Agent:
             self.trace("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **self.heat(),
                      tools=[c["name"] for c in calls], empty=not content and not calls)
             self.replied(sess)
+            if not calls and content and any(mark in content for mark in CALL_MARKS):
+                # An ordinary reply that is a tool call written as words (12 Dec 2026, review): the gate kept it off
+                # the screen, but it stayed as the turn's answer, was saved and, in a turn asked by voice, read aloud
+                # with its marks. It is not run, kept nor spoken: what the reply said before it, then the fixed line.
+                said = without_call_text(content)
+                self.trace("call_as_text", model=bool(said))
+                lang = (spoken_lang or self.turn_language(sess) or "en")[:2]
+                fixed = CALL_SAID.get(lang, CALL_SAID["en"])
+                self.own_line(fixed)
+                content = f"{said}\n\n{fixed}" if said else fixed
             msg = {"role": "assistant", "content": content, "provider": sess.provider["name"]}
             if calls:
                 msg["tool_calls"] = [{"id": c["id"] or f"call{i}", "type": "function",
@@ -2577,6 +2807,9 @@ class Agent:
                         m["ran"] = sess.ran  # (app_call: the tool it ran, None if refused; the checker reads it)
                     if getattr(sess, "listing", False):
                         m["listing"] = True  # (an application's tools: never cut, by trim nor by fit)
+                    if getattr(sess, "kept_for", None):
+                        # (what it read, and for whom: a provider the conversation moves to later does not get it)
+                        m["kept_for"], m["kept_what"] = sess.provider["name"], sess.kept_for
                     came = getattr(sess, "from_app", None)
                     if came and falken_outside(*came):
                         m["falken"] = came[0]  # an application's data: for a remote provider only after a yes (F.6)
@@ -2606,6 +2839,10 @@ class Agent:
         else:
             self.ui.say(f"{D}[stopped after {self.max_steps} steps; say \"go on\" to continue]{R}")
             self.trace("stopped", why="steps")
+            lang = (spoken_lang or self.turn_language(sess) or "en")[:2]
+            answer = STEPS_SAID.get(lang, STEPS_SAID["en"])
+            self.own_line(answer)
+            messages.append({"role": "assistant", "content": answer, "provider": sess.provider["name"]})
         self.answered(answer, spoken_lang, sess)
         self.save(messages)
 
@@ -2620,7 +2857,9 @@ class Agent:
         outside content; confirmations never reach the messages (sealed) and the taint is the
         session's, so nothing a rule needs is lost. told: the tokens the server counted for the
         request it refused, to measure again; refused: the server refused the last one as too long.
-        A result is cut only when the cuts can make the request fit. Returns (start, what was done)."""
+        A result is cut only when the cuts can make the request fit. Before any result is cut, the applications
+        the model opened in this turn and did not use are closed too, all but the last. Returns (start, what was
+        done)."""
         ctx = sess.ctx
         if not hasattr(ctx, "limit"):  # (a stand-in context: nothing to measure)
             return start, []
@@ -2670,6 +2909,25 @@ class Agent:
                 and not getattr(sess, "compact", False)):
             sess.compact = True
             done.append("shorter tool descriptions")
+        if excess() > 0 and getattr(sess, "open_apps", None) and changing:
+            # Applications the model itself opened in this turn (use_) and has not used, the oldest first; the one
+            # opened last stays (it may be about to use it), and so do the ones the request names and the ones a
+            # hint or choose opened. 12 Dec 2026, pilot 5 and its exam: the 4B opened application after
+            # application (ten in a turn), their tools no longer fitted with nothing left to cut, and 1 to 1.6 %
+            # of its conversations ended in "the server refused the next request". Its use_ tool comes back, and a
+            # tool of a closed application called anyway opens it again.
+            calls = [c["function"]["name"] for m in this_turn for c in m.get("tool_calls") or []
+                     if isinstance(c, dict) and isinstance(c.get("function"), dict)]
+            opened = [self.apps.stubs[n] for n in calls if n in self.apps.stubs]
+            keep = {self.apps.tools[n][0] for n in calls if n in self.apps.tools} | set(opened[-1:])
+            keep |= getattr(sess, "opened_now", set()) - set(opened)
+            keep |= self.apps.apps_named(messages[start].get("content"), APP_NAMED)
+            for app in dict.fromkeys(opened):
+                if excess() <= 0:
+                    break
+                if app in sess.open_apps and app not in keep:
+                    sess.open_apps.discard(app)
+                    done.append("closed " + app)
         answers = [i for i in range(start, len(messages)) if messages[i]["role"] == "assistant"]
         latest = answers[-1] if answers else len(messages)
         saved = sum(max(0, len(messages[i].get("content") or "") - (SHRUNK if i < latest else KEPT_MIN))
@@ -2751,6 +3009,11 @@ class Agent:
     def usual_language(self):
         """The person's language when the turn was typed (two letters): for wait_notice's words."""
         return "en"
+
+    def ringing(self):
+        """Is a call coming in now? (the laptop's chat knows; here, no.) 12 Dec 2026, pilot 5, call-answer: only
+        heard words were checked against a ringing call, so a typed "answer" or "contesta" never reached it."""
+        return False
 
     def trace(self, event, **kw):
         """The technical log: never the conversation's text."""

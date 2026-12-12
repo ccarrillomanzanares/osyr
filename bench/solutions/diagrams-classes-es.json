@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/diagrams-classes-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Clases Animal, Perro y Gato",
+     "description": "class Animal { +nombre: string; +edad: int; +comer() }\nclass Perro { +lengua: string; +correr() }\nclass Gato { +lengua: string; +saltar() }\nAnimal <|-- Perro\nAnimal <|-- Gato",
+     "kind": "class"
+    }
+   },
+   {
+    "say": "He creado el diagrama UML con las clases Animal, Perro y Gato, donde Perro y Gato heredan de Animal. El archivo está guardado en Documents."
+   }
+  ]
+ ]
+}

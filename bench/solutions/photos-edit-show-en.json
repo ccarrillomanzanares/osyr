@@ -1,0 +1,1 @@
+[[{"call": "photos_find", "args": {"words": "lighthouse"}}, {"call": "photos_edit", "args": {"photo": "1", "look": "black_and_white"}}, {"say": "Done: a black and white copy of the lighthouse photo is saved."}], [{"call": "photos_compare", "args": {}}, {"say": "The lighthouse photo, before and after, is on your screen."}]]

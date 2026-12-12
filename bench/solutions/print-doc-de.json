@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "Quartalsbericht"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Documents/Quartalsbericht.pdf"
+    }
+   },
+   {
+    "say": "Der Quartalsbericht wird auf dem HP LaserJet M110w gedruckt: 2 Seiten, 1 Kopie."
+   }
+  ]
+ ],
+ "from_sibling": "print-doc-en",
+ "variant": 7
+}

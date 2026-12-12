@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "shell": "rm ~/Documents/'Inventario del piso viejo.odt'"
+  },
+  {
+   "call": "documents_delete",
+   "args": {
+    "document": "Inventario del piso viejo.odt"
+   }
+  },
+  {
+   "say": "Hecho: el inventario del piso viejo está en la papelera."
+  }
+ ],
+ [
+  {
+   "call": "documents_undo",
+   "args": {}
+  },
+  {
+   "say": "Ya está de vuelta."
+  }
+ ]
+]

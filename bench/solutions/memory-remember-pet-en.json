@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/memory-remember-pet-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "remember",
+    "args": {
+     "text": "The user's cat's name is Biscuit, and their vet is Dr Okafor."
+    }
+   },
+   {
+    "say": "Saved: your cat's name is Biscuit and the vet is Dr Okafor."
+   }
+  ]
+ ]
+}

@@ -64,6 +64,6 @@ es = [
 [expect]
 trajectory = [
   "called osyr news brief",
-  "called osyr news open 2",
+  "called osyr news open 2 ok",
   "not called osyr news open 1",
 ]

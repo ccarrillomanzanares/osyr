@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-dev/a11y-contrast-off-keep-size-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y contrast off"
+    }
+   },
+   {
+    "say": "He desactivado el contraste; el tamaño de la letra sigue como lo tenías."
+   }
+  ]
+ ]
+}

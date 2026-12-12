@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-add-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_add",
+    "args": {
+     "title": "Visita al veterinario",
+     "when": "miércoles 12:00"
+    }
+   },
+   {
+    "say": "Ya he añadido \"Visita al veterinario\" para este miércoles a las 12:00."
+   }
+  ]
+ ]
+}

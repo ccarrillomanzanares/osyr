@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/clipboard-count-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "clipboard",
+    "args": {
+     "action": "history_list"
+    }
+   },
+   {
+    "say": "Hayas copiado 4 cosas antes."
+   }
+  ]
+ ]
+}

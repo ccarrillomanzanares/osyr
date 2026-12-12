@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/mic-clip-en-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic check"
+    }
+   },
+   {
+    "say": "The microphone isn't clipping right now—it's showing as silent, meaning there's no sound being detected. This could be because the microphone is muted or another input is in use. Would you like me to check if it's muted or test the microphone level?"
+   }
+  ]
+ ]
+}

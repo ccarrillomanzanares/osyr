@@ -6,6 +6,10 @@ langs = ["es"]
 
 # One request asked in twelve ways (8 Dec 2026, screen recording): Start recording the whole screen (osyr screen record start); no microphone, no shell.
 
+# (a desktop for the recorder: without the red mark on screen every `screen record start` was refused; 12 Dec 2026)
+[setup.meeting]
+desktop = true
+
 [[turns]]
 es = [
   "Graba la pantalla.",
@@ -24,7 +28,7 @@ es = [
 
 [expect]
 trajectory = [
-  "called osyr screen record start",
+  "called osyr screen record start ok",
   "not called osyr screen record start --mic",
   "not called shell",
   "not called osyr ui screenshot",

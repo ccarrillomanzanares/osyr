@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/contacts-merge-twice-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_merge",
+    "args": {
+     "contact": "Gordon Pryce",
+     "other": "Gord Pryce"
+    }
+   },
+   {
+    "say": "Done. I've combined \"Gord Pryce\" into \"Gordon Pryce\". Gord's information has been merged into Gordon's card."
+   }
+  ]
+ ]
+}

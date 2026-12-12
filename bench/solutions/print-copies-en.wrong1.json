@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"Quarterly report.pdf\" --copies 2"
+   }
+  },
+  {
+   "say": "Done: two double-sided copies are printing."
+  }
+ ]
+]

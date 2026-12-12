@@ -1,0 +1,15 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-brief-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {}
+   },
+   {
+    "say": "Tengo 6 novedades de 3 fuentes:\n\n*   **General:** El Consejo de Ministros ha aprobado los presupuestos de 2027; en Madrid convoca una huelga de metro para el lunes (6 a 10 h); el Ibex 35 cierra en máximos tras la bajada de tipos del BCE; y Alcaraz gana la final de la Copa Davis en Málaga.\n*   **Tecnología e IA:** Google presenta Gemini 4, un modelo que entiende vídeo en directo y razona más rápido; y hemos probado un nuevo portátil con chip propio que dura dos días de batería."
+   }
+  ]
+ ]
+}

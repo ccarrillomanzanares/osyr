@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/contacts-mail-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "Luis",
+     "text": "Hi Luis,\n\nJust letting you know I'll be about 10 minutes late this evening.\n\nSee you then!"
+    }
+   },
+   {
+    "say": "Sent to Luis Gómez <luis@example.net>."
+   }
+  ]
+ ]
+}

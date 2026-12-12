@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/diagrams-activity-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "description": "group Customer: [Place order] end\ngroup Shop: [Check payment] end\ngroup Warehouse: [Pack and ship] end\nPlace order -> Check payment\nCheck payment -> Pack and ship",
+     "title": "Order Process",
+     "kind": "activity"
+    }
+   },
+   {
+    "say": "Created the activity diagram \"Order Process\" with swimlanes:\n- Customer: Place order\n- Shop: Check payment\n- Warehouse: Pack and ship\n\nThe flow goes: Place order → Check payment → Pack and ship. It's saved as a draw.io file in Documents."
+   }
+  ]
+ ]
+}

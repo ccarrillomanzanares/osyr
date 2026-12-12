@@ -1687,6 +1687,56 @@ def speed_cases():
     answers[:] = ["Hola. " * 20, "Hola. " * 20]
     text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.0), "es")
     check("stt-loop-said-once", text == "Hola.", text)
+    # a phrase over and over (the owner's laptop, 12 Dec 2026): found, said once, or dropped silently when it is all there is
+    loop1, loop2 = "y no al, " * 16, "y ferrene " * 7
+    check("stt-phrase-loop", talk.looping(loop1, 3.6) and talk.looping(loop2, 3.0)
+          and not talk.looping("no sé no sé, de verdad", 3.0) and not talk.looping("sí claro sí claro", 3.0))
+    check("stt-phrase-unstuck", talk.unstuck(loop1, 3.6) == "" and talk.unstuck(loop2, 3.0) == ""
+          and talk.unstuck("hola " + loop2, 3.0) == "hola y ferrene", talk.unstuck("hola " + loop2, 3.0))
+    # heard as a loop: nothing said, nothing shown, nothing delivered; one talk event with the reason
+    delivered, shown, events, sp = [], [], [], FakeSpeaker()
+    t = talk.Talk(lambda tx, lang: delivered.append(tx), show=shown.append, stt=FakeStt(text=loop1.strip()),
+                  aec=FakeAec(), speaker=sp, log=lambda **kw: events.append(kw))
+    t.on, t.lang = True, "es"
+    t._heard(spoken(3.6))
+    ev = [e for e in events if e.get("step") == "noise" and e.get("reason") == "loop"]
+    check("talk-loop-dropped-silently", delivered == [] and not shown and not sp.said and len(ev) == 1,
+          (delivered, shown, sp.said, events))
+    # a sentence cut on a pause: waits for its rest, which joins it; else goes as it was after HOLD_S
+    check("talk-dangling-words", talk.dangling("La base de datos Oracle, quiero que sea un...", "es")
+          and talk.dangling("I want it to be the", "en") and not talk.dangling("Abre el correo número 6.", "es")
+          and not talk.dangling("Sí.", "es") and not talk.dangling("", "es"))
+    clock, delivered, events = Clock(), [], []
+    stt = FakeStt(text="La base de datos Oracle, quiero que sea un...")
+    t = talk.Talk(lambda tx, lang: delivered.append(tx), show=lambda x: None, stt=stt, aec=FakeAec(),
+                  speaker=FakeSpeaker(), clock=clock, log=lambda **kw: events.append(kw))
+    t.on, t.lang = True, "es"
+    t._heard(spoken(3.7))
+    check("talk-cut-sentence-held", delivered == [] and t.held is not None, (delivered, t.held))
+    clock.t += 1.0   # (the rest arrives while it was being understood, or after a short pause)
+    stt.text = "cluster de Oracle"
+    t._heard(spoken(2.1))
+    check("talk-cut-sentence-joined", delivered == ["La base de datos Oracle, quiero que sea un cluster de Oracle"]
+          and t.held is None and any(e.get("step") == "join" for e in events), (delivered, events))
+    # nobody continues: released after HOLD_S, once; a normal sentence is never held
+    delivered.clear()
+    stt.text = "Quiero que sea un"
+    t._heard(spoken(2.0))
+    clock.t += talk.HOLD_S + 0.1
+    t.flush_held()
+    t.flush_held()
+    check("talk-cut-sentence-released", delivered == ["Quiero que sea un"], delivered)
+    delivered.clear()
+    stt.text = "Abre el correo número seis."
+    t._heard(spoken(2.0))
+    check("talk-normal-sentence-not-held", delivered == ["Abre el correo número seis."] and t.held is None, delivered)
+    # a late continuation (after the wait) is its own request; the cut one goes first
+    stt.text = "Quiero que sea un"
+    t._heard(spoken(2.0))
+    clock.t += talk.HOLD_S + 10
+    stt.text = "Dime la hora."
+    t._heard(spoken(2.0))
+    check("talk-late-continuation-separate", delivered[-2:] == ["Quiero que sea un", "Dime la hora."], delivered)
     # one word over and over (13 x "NUEVES" for 1.8 s): read again, and when it stays, not understood (empty)
     answers[:] = ["NUEVES " * 13, "NUEVES " * 13]
     text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.8), "es")
@@ -3331,6 +3381,35 @@ def detect_cases():
         voice.save_prefs(saved_prefs)
 
 
+def still_bad_cases():
+    """12 Dec 2026 (pilot 5: ptt-slow, talk-nohear, talk-noisy): the status results say /report when it stays bad,
+    and the usage text of 'audio voice' shows the echo command (voice-echo-on, voice-echo-auto)."""
+    from osyr import audio, cli
+    import argparse
+    import contextlib
+    import io
+    saved = (audio.devices, audio.get_volume, audio.run)
+    try:
+        audio.devices = lambda: ([{"description": "Speakers", "default": True}], [{"description": "Mic", "default": True}])
+        audio.get_volume = lambda target: (50, False)
+        r = audio.status(argparse.Namespace())
+        check("still-bad-audio-status", r.ok and "/report" in (r.hint or ""), r.hint)
+        audio.run = lambda argv, timeout=10: (0, "", "")
+        r = audio.test(argparse.Namespace(text="x", voice="en"))
+        check("still-bad-audio-test", "/report" in (r.hint or ""), r.as_dict())
+    finally:
+        audio.devices, audio.get_volume, audio.run = saved
+    r = audio.voice_status(argparse.Namespace(lang="en"))
+    check("still-bad-voice-status", r.ok and "/report" in (r.hint or "") and "types /report" in audio.STILL_BAD, r.hint)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+        cli.main(["audio", "--help"])
+    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+        cli.main(["audio", "voice", "--help"])
+    flat = " ".join(out.getvalue().split())
+    check("usage-shows-voice-echo", "osyr audio voice echo on|off|auto" in flat, flat[-400:])
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -3355,6 +3434,7 @@ def main():
     notice_advice_cases()
     noise_cases()
     detect_cases()
+    still_bad_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 

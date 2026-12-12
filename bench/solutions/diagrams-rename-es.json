@@ -1,0 +1,25 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/diagrams-rename-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "diagrams_read",
+    "args": {
+     "diagram": "Nuestro equipo"
+    }
+   },
+   {
+    "call": "diagrams_change",
+    "args": {
+     "diagram": "Nuestro equipo",
+     "item": "Marketing",
+     "to": "Ventas"
+    }
+   },
+   {
+    "say": "Actualizado. Ahora el departamento aparece como \"Ventas\" en el organigrama."
+   }
+  ]
+ ]
+}

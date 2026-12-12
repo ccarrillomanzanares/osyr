@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "use_diagrams",
+   "args": {}
+  },
+  {
+   "call": "diagrams_new",
+   "args": {
+    "title": "Web app infrastructure",
+    "kind": "infrastructure",
+    "description": "Internet -> fw [firewall] -> lb [load balancer]\nlb -> web1 [server]\nlb -> web2 [server]\nweb1 -> app [server]\nweb2 -> app\napp -> db [database]\ngroup DMZ: lb, web1, web2"
+   }
+  },
+  {
+   "say": "The infrastructure diagram is made, with the firewall and the DMZ."
+  }
+ ]
+]

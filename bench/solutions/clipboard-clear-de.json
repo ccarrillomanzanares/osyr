@@ -1,0 +1,11 @@
+{
+ "script": [
+  [
+   {
+    "say": "Den Verlauf der Zwischenablage kann ich nicht für dich löschen, das musst du selbst tun. Gib dazu in einem Terminal `osyr clipboard history clear` ein."
+   }
+  ]
+ ],
+ "from_sibling": "clipboard-clear-en",
+ "variant": 1
+}

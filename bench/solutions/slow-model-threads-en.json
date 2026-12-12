@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slow-model-threads-en-1-run1",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "The slowness comes from the AI model using 8 threads on a processor with only 4 cores, which is overloading the CPU. The AI model is also busy (60% CPU usage) while reading or answering.\n\nYou can fix this by using only 4 threads for the AI, which will make it work as fast or faster and free up resources for other programs. Shall I apply this fix?"
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys fix model-threads 4"
+    }
+   },
+   {
+    "say": "The AI model is now set to use 4 threads instead of 8, and it will restart shortly to apply the change. You can undo it with `osyr sys fix undo`."
+   }
+  ]
+ ]
+}

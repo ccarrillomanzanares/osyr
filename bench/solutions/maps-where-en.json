@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/maps-where-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "maps_lookup",
+    "args": {
+     "query": "Sagrada Familia"
+    }
+   },
+   {
+    "say": "The Sagrada Família is on Carrer de Mallorca in Barcelona, Catalonia, Spain."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/mail-sender-save-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_recent",
+    "args": {}
+   },
+   {
+    "call": "mail_open",
+    "args": {
+     "number": "1"
+    }
+   },
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_add",
+    "args": {
+     "name": "Elaine Stone",
+     "email": "elaine.stone@sunclinic.example",
+     "phone": "415 555 0377"
+    }
+   },
+   {
+    "say": "The last email is from Elaine Stone at Sun Clinic. She confirms your appointment on Thursday at 10:00. Her phone number is 415 555 0377.\n\nI have saved her as a contact with her email and phone number."
+   }
+  ]
+ ]
+}

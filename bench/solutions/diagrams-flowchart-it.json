@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Gestione ordini",
+     "description": "[Ordine ricevuto] -> [Controllo del magazzino] -> {In magazzino?} -> [Imballare e spedire] or [Ordinare al fornitore]",
+     "kind": "flowchart"
+    }
+   },
+   {
+    "say": "Ho creato il diagramma di flusso «Gestione ordini»; si trova nella cartella Documents."
+   }
+  ]
+ ],
+ "from_sibling": "diagrams-flowchart-en",
+ "variant": 5
+}

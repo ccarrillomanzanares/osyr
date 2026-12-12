@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "economy",
+     "aloud": false
+    }
+   },
+   {
+    "say": "Die Abgeordneten haben den Haushalt für 2027 nach langer Debatte im Parlament mit 40 Stimmen Mehrheit verabschiedet. Die Bank of England hat den Leitzins auf 3 % gesenkt, die dritte Senkung in diesem Jahr, und die Märkte stiegen.\n\nCNBC, The Wall Street Journal und die Financial Times konnten wegen Fehlern auf den Seiten nicht gelesen werden."
+   }
+  ]
+ ],
+ "from_sibling": "news-topic-en",
+ "variant": 2
+}

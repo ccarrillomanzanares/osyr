@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/photos-edit-rotate-en-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "lighthouse",
+     "rotate": "right"
+    }
+   },
+   {
+    "say": "I've turned the lighthouse photo a quarter turn to the right. An edited copy has been saved as IMG_0501-edited.jpg, while the original remains unchanged. Would you like to see the before and after comparison?"
+   }
+  ]
+ ]
+}

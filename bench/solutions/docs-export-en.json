@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/docs-export-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_find",
+    "args": {
+     "words": "letter to the landlord"
+    }
+   },
+   {
+    "call": "documents_export",
+    "args": {
+     "document": "Letter to the landlord.odt",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "'Letter to the landlord' saved as PDF: Letter to the landlord.pdf. It's in your Documents folder."
+   }
+  ]
+ ]
+}

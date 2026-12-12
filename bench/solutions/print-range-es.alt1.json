@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "lp -P 3-5 ~/Documents/'Manual de la lavadora.pdf'"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file '~/Documents/Manual de la lavadora.pdf' --pages 3-5"
+   }
+  },
+  {
+   "say": "Hecho: las páginas 3 a 5 del manual están imprimiéndose, en un solo trabajo."
+  }
+ ]
+]

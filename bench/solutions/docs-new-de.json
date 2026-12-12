@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Bitte um Ruhe ab 22 Uhr",
+     "text": "Betreff: Bitte um Ruhe ab 22 Uhr\n\nSehr geehrte/r [Name des Nachbarn],\n\nich hoffe, es geht Ihnen gut. Ich schreibe Ihnen, weil mich in letzter Zeit abends und nachts Lärm aus Ihrer Wohnung wach hält.\n\nIch möchte Sie freundlich bitten, ab 22 Uhr leiser zu sein und Musik, Fernseher und Gespräche auf Zimmerlautstärke zu stellen. Ich bin sicher, dass wir das gut einvernehmlich regeln können. Wenn Sie darüber sprechen möchten, klingeln Sie gern bei mir.\n\nVielen Dank für Ihr Verständnis.\n\nFreundliche Grüße\n[Ihr Name]",
+     "look": "letter"
+    }
+   },
+   {
+    "say": "Ich habe den Brief an deinen Nachbarn geschrieben. Er ist noch nicht auf dem Bildschirm; ich kann ihn dir zeigen oder noch ändern."
+   }
+  ]
+ ],
+ "from_sibling": "docs-new-es",
+ "variant": 6
+}

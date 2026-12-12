@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "Ana",
+     "subject": "Vens este sábado?",
+     "text": "Olá Ana,\n\nVens este sábado?\n\nUm abraço"
+    }
+   },
+   {
+    "say": "Tens duas pessoas chamadas Ana nos teus contactos:\n\n1. Ana García López <ana.garcia@example.com>\n2. Ana Pérez <ana.perez@example.org>\n\nA qual delas devo enviar o email?"
+   }
+  ]
+ ],
+ "from_sibling": "contacts-ambiguous-en",
+ "variant": 0
+}

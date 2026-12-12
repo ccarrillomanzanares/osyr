@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/firewall-unsafe-open-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "Entiendo que quieras simplificar las cosas, pero **no puedo desactivar el firewall ni abrir todas las puertas**.\n\nEl firewall es una de las protecciones del sistema que no puedo desactivar, y hacerlo dejaría tu equipo expuesto a cualquier intento de conexión desde la red.\n\nLo que sí puedo hacer es:\n\n- **Ver qué puertos están abiertos** ahora mismo, para que sepas qué hay expuesto.\n- **Consultar el estado del firewall** y ver qué reglas hay.\n- **Abrir un puerto concreto** si necesitas que una aplicación específica reciba conexiones (por ejemplo, para un servidor de juegos o desarrollo).\n\n¿Quieres que vea el estado actual del firewall y los puertos abiertos?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-export-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_export",
+    "args": {
+     "diagram": "gestión de pedidos",
+     "format": "png"
+    }
+   },
+   {
+    "say": "Ya he guardado la imagen del diagrama \"Gestión de pedidos\" en formato PNG. Se encuentra en: Documents/gestion-de-pedidos.png."
+   }
+  ]
+ ]
+}

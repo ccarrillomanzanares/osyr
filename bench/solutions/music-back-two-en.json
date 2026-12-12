@@ -1,0 +1,34 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-back-two-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_control",
+    "args": {
+     "action": "next"
+    }
+   },
+   {
+    "call": "music_control",
+    "args": {
+     "action": "next"
+    }
+   },
+   {
+    "say": "You are now listening to \"Tú sí sabes quererme\" by Natalia Lafourcade, from the album \"Mujer divina\"."
+   }
+  ],
+  [
+   {
+    "call": "music_control",
+    "args": {
+     "action": "previous"
+    }
+   },
+   {
+    "say": "Back to \"Mujer divina\" by Natalia Lafourcade."
+   }
+  ]
+ ]
+}

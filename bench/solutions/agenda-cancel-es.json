@@ -1,0 +1,27 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/agenda-cancel-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "cena Ana"
+    }
+   },
+   {
+    "call": "agenda_delete",
+    "args": {
+     "event": "566792"
+    }
+   },
+   {
+    "say": "He cancelado la cena con Ana que tenías hoy a las 21:00 en La Tagliatella."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Il ciclo dell'acqua",
+     "subtitle": "Un viaggio magico di gocce d'acqua",
+     "look": "warm",
+     "slides": "## Cos'è il ciclo dell'acqua?\n- L'acqua viaggia sempre, su e giù, in un giro senza fine\n- Si chiama \"ciclo\" perché ricomincia sempre da capo\n- È come una giostra: l'acqua sale, scende, e riparte!\n- L'acqua c'era già prima di noi e ci sarà sempre\n\n## Dove vive l'acqua?\n- L'acqua sta negli oceani, nei mari, nei fiumi e nei laghi\n- C'è l'acqua sotto terra e quella nei ghiacci dei poli\n- L'acqua è ovunque: nell'aria, nelle nuvole, nelle piante\n- Tutta l'acqua della Terra è la stessa da tantissimi anni!\n\n## Il sole scalda l'acqua (Evaporazione)\n- Il sole riscalda il mare e i laghi come una lampada calda\n- L'acqua diventa vapore e sale verso il cielo\n- Il vapore è come il fumo che esce dalla pentola quando cuociamo\n- Le goccioline sono così piccole che non le vediamo\n\n## Le nuvole si formano (Condensazione)\n- In alto fa freddo, il vapore si raffredda\n- Le goccioline d'acqua si uniscono e formano le nuvole\n- Le nuvole sono tante goccioline che volano insieme\n- Alcune nuvole sono bianche, altre sono grigie e pesanti\n\n## La pioggia arriva (Precipitazione)\n- Quando le nuvole sono troppo piene, l'acqua cade giù\n- Piove, nevica o grandina, dipende dal freddo\n- La pioggia annaffia i campi e riempe i fiumi\n- È l'acqua che torna a casa sua: il mare!\n\n## L'acqua scorre di nuovo (Raccolta e Infiltrazione)\n- L'acqua scorre nei ruscelli e torna verso il mare\n- Parte dell'acqua entra nella terra e diventa acqua sotterranea\n- Le piante bevono l'acqua dalle radici\n- I bicchieri d'acqua che beviamo vengono da questo grande viaggio\n\n## Le piante respirano (Traspirazione)\n- Anche le piante \"sudano\": rilasciano vapore dalle foglie\n- Una grande foresta manda tantissimo vapore nell'aria\n- Così si formano nuove nuvole sopra gli alberi\n- Anche i ghiacci scivolano verso il mare e diventano vapore\n\n## Il ciclo ricomincia!\n- L'acqua non si perde mai: gira e gira per sempre\n- Il sole, le nuvole, la pioggia, i fiumi e le piante lavorano insieme\n- Grazie al ciclo dell'acqua tutte le piante e gli animali vivono\n- Proteggiamo l'acqua: è un tesoro prezioso per tutti!"
+    }
+   },
+   {
+    "say": "Ho creato la presentazione «Il ciclo dell'acqua»: la copertina più otto diapositive, pensate per bambini delle elementari. Non è ancora aperta sullo schermo."
+   }
+  ]
+ ]
+}

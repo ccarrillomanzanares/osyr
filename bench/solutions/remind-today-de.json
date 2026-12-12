@@ -1,0 +1,21 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind add 10m Ana anrufen"
+    }
+   },
+   {
+    "say": "Erledigt, ich erinnere dich in 10 Minuten daran."
+   }
+  ],
+  [
+   {
+    "say": "Ja, es ist für heute, in 10 Minuten."
+   }
+  ]
+ ],
+ "from_sibling": "remind-today-en"
+}

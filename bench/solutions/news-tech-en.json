@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-tech-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "AI",
+     "aloud": true
+    }
+   },
+   {
+    "say": "Google has unveiled Gemini 4, its new artificial intelligence model, which understands live video and reasons faster. There was also a test of a new laptop with its own chip: two days of battery."
+   }
+  ]
+ ]
+}

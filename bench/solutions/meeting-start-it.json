@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting start"
+    }
+   },
+   {
+    "say": "La registrazione è partita. Finché registra vedi una banda rossa sullo schermo; si ferma da sola dopo 120 minuti, oppure prima con Super+Alt+M o dicendo «stop». Gli appunti li preparo dopo."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-start-en",
+ "variant": 1
+}

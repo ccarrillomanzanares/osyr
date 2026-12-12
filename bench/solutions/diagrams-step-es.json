@@ -1,0 +1,25 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-wordings/diagrams-step-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_read",
+    "args": {
+     "diagram": "Gestión de pedidos"
+    }
+   },
+   {
+    "call": "diagrams_add",
+    "args": {
+     "diagram": "Gestión de pedidos",
+     "lines": "Empaquetar el pedido -> [Imprimir etiqueta]\n[Imprimir etiqueta] -> [Enviarlo]",
+     "after": "Empaquetar el pedido"
+    }
+   },
+   {
+    "say": "Añadí la caja **[Imprimir etiqueta]** después de \"Empaquetar el pedido\" en el diagrama de gestión de pedidos. Ahora el flujo es:\n\n- Empaquetar el pedido → Imprimir etiqueta → Enviarlo\n\n¿Quieres que te lo muestre o hacer otra modificación?"
+   }
+  ]
+ ]
+}

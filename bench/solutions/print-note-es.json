@@ -1,0 +1,1 @@
+[[{"call":"use_notes","args":{}},{"call":"notes_find","args":{"words":"compra"}},{"call":"osyr","args":{"command":"print file lista de la compra"}},{"say":"Impreso: tu lista de la compra va hacia la impresora."}]]

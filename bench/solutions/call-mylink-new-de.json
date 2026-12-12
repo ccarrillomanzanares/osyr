@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mylink new"
+    }
+   },
+   {
+    "say": "Ich habe keinen neuen Anruflink erzeugt, weil du es nicht erlaubt hast."
+   }
+  ]
+ ],
+ "from_sibling": "call-mylink-new-en",
+ "variant": 0
+}

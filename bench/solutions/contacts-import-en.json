@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/contacts-import-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "contacts_import",
+    "args": {
+     "file": "~/Downloads/contacts.vcf"
+    }
+   },
+   {
+    "say": "Done: imported 2 people from your VCF file. One was already in your contacts."
+   }
+  ]
+ ]
+}

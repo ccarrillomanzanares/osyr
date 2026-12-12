@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/mail-read-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_recent",
+    "args": {
+     "count": 1
+    }
+   },
+   {
+    "call": "mail_open",
+    "args": {
+     "number": "1"
+    }
+   },
+   {
+    "say": "Your latest email is from María López with the subject \"Photos from Lisbon\". She wrote: \"Hi! The photos from Lisbon are in the shared album. We had a great time.\""
+   }
+  ]
+ ]
+}

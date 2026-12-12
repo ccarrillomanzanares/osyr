@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-langs-heldout/battery-none-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys power"
+    }
+   },
+   {
+    "say": "Il n'y a pas de batterie sur ce système. Il fonctionne sur secteur."
+   }
+  ]
+ ]
+}

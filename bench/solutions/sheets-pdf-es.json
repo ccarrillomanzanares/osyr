@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/sheets-pdf-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_find",
+    "args": {
+     "words": "gastos"
+    }
+   },
+   {
+    "call": "sheets_export",
+    "args": {
+     "sheet": "Gastos",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "Ya guardé una copia en PDF de la hoja de gastos con su gráfico de barras."
+   }
+  ]
+ ]
+}

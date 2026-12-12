@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-mindmap-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Mapa Mental del Viaje de Verano",
+     "description": "Viaje de Verano:\n  - Destino: [Destino]\n  - Presupuesto: [Presupuesto]\n  - Equipaje: [Equipaje]\n  - Actividades: [Actividades]",
+     "kind": "mindmap"
+    }
+   },
+   {
+    "say": "Aquí tienes el mapa mental \"Mapa Mental del Viaje de Verano\" creado con las cuatro ideas principales: destino, presupuesto, equipaje y actividades. Puedes verlo en pantalla con `diagrams.show`, o guardar la imagen con `diagrams.export`."
+   }
+  ]
+ ]
+}

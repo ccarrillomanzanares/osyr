@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/weather-now-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_now",
+    "args": {}
+   },
+   {
+    "say": "Sí, necesitas abrigo. Hace 7.4°C (como 5.1°C) en Madrid, con viento de 11 km/h y cielo casi despejado. La temperatura baja y el frío puede hacer que se sienta más frío.\n\n¿Quieres saber si lloverá mañana?"
+   }
+  ]
+ ]
+}

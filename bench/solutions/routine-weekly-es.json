@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/routine-weekly-es-2-run3",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"mon 9:00\" \"Prepara un resumen de noticias (news_brief) y la agenda semanal (agenda_list con days 7) para el usuario. Preséntalo como un briefing breve hablado: primero las noticias por sección, después la agenda de la semana.\""
+    }
+   },
+   {
+    "say": "Listo: todos los lunes a las 9:00 te daré el resumen de noticias por secciones y la agenda de la semana, empezando el próximo lunes."
+   }
+  ]
+ ]
+}

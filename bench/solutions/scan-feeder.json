@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --feeder"
+   }
+  },
+  {
+   "say": "Hecho: las tres hojas del alimentador están en un solo PDF en Documentos."
+  }
+ ]
+]

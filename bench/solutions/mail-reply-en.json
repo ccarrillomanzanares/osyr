@@ -1,0 +1,26 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/mail-reply-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_mail",
+    "args": {}
+   },
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "Juan",
+     "text": "Yes, I'm coming to dinner on Saturday."
+    }
+   },
+   {
+    "call": "use_browser",
+    "args": {}
+   },
+   {
+    "say": "Done! I sent the email to Juan confirming you're coming to dinner on Saturday."
+   }
+  ]
+ ]
+}

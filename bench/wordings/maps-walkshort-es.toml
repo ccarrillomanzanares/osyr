@@ -7,9 +7,14 @@ langs = ["es"]
 # Training only (pilot 2 extra, 9 Dec 2026): a walking route between two named places in Bilbao (no home address involved).
 [setup.maps]
 locale = "es_ES"
-[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+[[setup.maps.routes."https://nominatim.openstreetmap.org/search"]]
+# each end of a route is its own place (12 Dec 2026: both were the destination); a query with none of the words finds nothing
+when = ["abando"]
+json = [{ name = "Estación de Abando Indalecio Prieto", display_name = "Estación de Abando Indalecio Prieto, Plaza de Circular, Abando, Bilbao, Bizkaia, 48001, España", lat = "43.2610", lon = "-2.9262", type = "station", category = "railway" }]
+[[setup.maps.routes."https://nominatim.openstreetmap.org/search"]]
+when = ["guggenheim"]
 json = [{ name = "Museo Guggenheim Bilbao", display_name = "Museo Guggenheim Bilbao, Avenida Abandoibarra, Abando, Bilbao, Bizkaia, 48009, España", lat = "43.2687", lon = "-2.9340", type = "museum", category = "tourism" }]
-[setup.maps.routes."https://routing.openstreetmap.de/routed-foot/route/v1/driving/-2.934,43.2687;-2.934,43.2687"]
+[setup.maps.routes."https://routing.openstreetmap.de/routed-foot/route/v1/driving/-2.9262,43.261;-2.934,43.2687"]
 json = { code = "Ok", routes = [{ distance = 1410.0, duration = 1130.0 }] }
 
 [[turns]]

@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/weather-weekend-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_forecast",
+    "args": {
+     "when": "weekend"
+    }
+   },
+   {
+    "say": "El fin de semana en Sevilla: el sábado habrá chubascos débiles, de 7 a 12 °C, con un 90 % de probabilidad de lluvia (unos 9,8 mm); el domingo estará casi despejado, de 5,5 a 17,5 °C, con un 10 % de probabilidad de lluvia."
+   }
+  ]
+ ]
+}

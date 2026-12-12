@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/translate-text-de-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "translate text --to en",
+     "text": "Der Klempner kommt am Freitag um neun, und die Küche muss leer sein."
+    }
+   },
+   {
+    "say": "The plumber will come on Friday at nine, and the kitchen must be empty."
+   }
+  ]
+ ]
+}

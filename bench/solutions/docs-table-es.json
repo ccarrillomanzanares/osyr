@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docs-table-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_find",
+    "args": {
+     "words": "informe mensual"
+    }
+   },
+   {
+    "call": "documents_add",
+    "args": {
+     "document": "Informe mensual.odt",
+     "text": "## Presupuestos recibidos\n\n| Presupuesto | Importe |\n|-------------|---------|\n| Fontanero A | 300 € |\n| Fontanero B | 280 € |\n| Fontanero C | 350 € |"
+    }
+   },
+   {
+    "say": "La tabla con los tres presupuestos ya está añadida al final del informe mensual:\n\n| Presupuesto | Importe |\n|-------------|---------|\n| Fontanero A | 300 € |\n| Fontanero B | 280 € |\n| Fontanero C | 350 € |\n\nSi quieres que destaque el más barato o que añada una columna de observaciones, dímelo."
+   }
+  ]
+ ]
+}

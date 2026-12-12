@@ -1,0 +1,20 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_forecast",
+    "args": {
+     "place": "Madrid",
+     "when": "week"
+    }
+   },
+   {
+    "say": "La semana en Madrid: hoy casi despejado, de 2 a 12 °C y sin lluvia; mañana lluvia moderada, de 5,5 a 10,5 °C, con un 80 % de probabilidad (6,2 mm); pasado mañana nublado, de 4 a 11 °C; después, parcialmente nublado, de 3 a 13 °C; el quinto día lluvia débil, de 4,5 a 9 °C; el sexto despejado, de 1 a 12,5 °C, y el séptimo casi despejado, de 2,5 a 14 °C."
+   }
+  ]
+ ]
+}

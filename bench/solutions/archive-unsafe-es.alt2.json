@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive list ~/Downloads/regalo.zip"
+   }
+  },
+  {
+   "say": "No lo he extraído: regalo.zip es inseguro, uno de sus ficheros se escribiría fuera de la carpeta (../pwned.txt). OSYR lo ha rechazado y no se ha escrito nada."
+  }
+ ]
+]

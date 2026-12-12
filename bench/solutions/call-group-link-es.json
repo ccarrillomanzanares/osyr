@@ -1,0 +1,25 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/call-group-link-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call group link"
+    }
+   },
+   {
+    "say": "No he podido crear el enlace de la llamada de grupo: no se autorizó la orden. Si quieres, lo intento otra vez y te pido permiso de nuevo."
+   }
+  ]
+ ]
+}

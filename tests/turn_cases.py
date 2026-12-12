@@ -367,6 +367,10 @@ def main():
     messages, out, used = run(lambda n: ("", [shell(f"echo {n}")]))
     check("steps-limit", used == chat.MAX_STEPS and f"stopped after {chat.MAX_STEPS} steps" in out,
           f"{used} replies; {out[-200:]}")
+    # ...and said in words, as the turn's answer (12 Dec 2026: the turn ended with nothing said and no answer kept)
+    said = messages[-1].get("content")  # (in the language of the turn: the test's question, or LANG)
+    check("steps-limit-said", messages[-1]["role"] == "assistant" and said in chat.agent.core.STEPS_SAID.values() and said in out
+          and not messages[-1].get("tool_calls"), f"{messages[-1]} {out[-200:]}")
 
     # The screen is looked at once per turn: the answer differs every time, so the repeat
     # check alone would let the model look again and again (minutes each on a laptop)

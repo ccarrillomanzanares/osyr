@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slow-swap-es-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "Tu portátil se queda lento principalmente porque la memoria RAM está casi llena (solo queda 0.4 GB libres de los 15.7 GB totales), y el sistema está usando 7 GB de memoria de intercambio (swap), lo que ralentiza todo. Además, tienes GIMP abierto con 4 GB de memoria, y el modelo de IA está ocupando 3.4 GB.\n\nLa causa más grave es GIMP, que está consumiendo mucho. ¿Quieres que cierre GIMP para liberar memoria?"
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys fix close 3410"
+    }
+   },
+   {
+    "say": "He cerrado GIMP. La memoria debería liberarse y el portátil debería funcionar de nuevo. ¿Notas alguna mejora?"
+   }
+  ]
+ ]
+}

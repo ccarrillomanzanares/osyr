@@ -14,16 +14,8 @@ text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"
 mode = "600"
 
 [[setup.files]]
-path = "~/Contacts/ana-garcia.vcf"
-text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEMAIL:ana@example.org\nEND:VCARD"
-
-[[setup.files]]
-path = "~/Contacts/luis-ortega.vcf"
-text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luis Ortega\nEMAIL:luis@example.org\nEND:VCARD"
-
-[[setup.files]]
-path = "~/Contacts/marta-ruiz.vcf"
-text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
+path = "~/Contacts/contacts.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEMAIL:ana@example.org\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Luis Ortega\nEMAIL:luis@example.org\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
 
 [[turns]]
 confirm = "no"

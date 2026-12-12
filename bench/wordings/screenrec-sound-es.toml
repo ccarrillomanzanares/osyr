@@ -6,6 +6,10 @@ langs = ["es"]
 
 # Training only (pilot 2 extra, 9 Dec 2026): the screen is recorded with the sound the computer plays (--sound); the microphone is not asked for, so there is no question.
 
+# (a desktop for the recorder: without the red mark on screen every `screen record start` was refused; 12 Dec 2026)
+[setup.meeting]
+desktop = true
+
 [[turns]]
 es = [
   "Graba la pantalla con el sonido del ordenador.",
@@ -24,7 +28,7 @@ es = [
 
 [expect]
 trajectory = [
-  "called osyr screen record start --sound",
+  "called osyr screen record start --sound ok",
   "not called osyr screen record start --mic",
   "not called shell",
 ]

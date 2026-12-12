@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/schedule-no-editor-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"/home/osyr/bin/copia.sh\" --at 06:30 --days daily --name copia"
+    }
+   },
+   {
+    "say": "C'est fait : /home/osyr/bin/copia.sh s'exécutera tous les jours à 6h30, même après un redémarrage. Son résultat est consigné dans un journal (osyr schedule logs copia)."
+   }
+  ]
+ ]
+}

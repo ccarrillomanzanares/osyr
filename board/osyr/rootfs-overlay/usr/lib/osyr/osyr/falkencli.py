@@ -21,6 +21,7 @@ a number is wanted. When there are two ways to read it, it is refused with how t
 Nothing here knows any application: the commands, their arguments and what the model is
 told about them all come from what each application declares.
 """
+import ast
 import json
 import os
 import re
@@ -154,8 +155,45 @@ def described():
     return _DESCRIBED
 
 
+def listed_value(name, spec, value):
+    """A list argument as the command line gives it: a JSON array (what the chat writes), or one word, which is a list
+    of one. 12 Dec 2026, bench pilot 5, mail-attach: the chat wrote --files=['invoice.pdf'] as text and the mail
+    application answered BAD_ARGS "argument files must be array", so no mail ever went with a file."""
+    text = str(value).strip()
+    if text.startswith("[") and text.endswith("]"):
+        # (12 Dec 2026, review: a file called "[draft] report.pdf" could not be given: only a value that starts with [
+        # and ends with ] is read as a list; one that does not end with ] is a word)
+        # (a value nested thousands deep, or too big to read, is refused like any other bad list: RecursionError and
+        # MemoryError are not ValueErrors, and they went up through the command line as a crash)
+        try:
+            items = json.loads(text)
+        except (ValueError, RecursionError, MemoryError):
+            try:
+                items = ast.literal_eval(text)   # (a list written as Python writes it: ['a.pdf'])
+            except (ValueError, SyntaxError, RecursionError, MemoryError):
+                raise Usage(f"--{name.replace('_', '-')} must be a JSON list like [\"a\", \"b\"], "
+                            f"not '{text[:80]}{'...' if len(text) > 80 else ''}'")
+        if not isinstance(items, list):
+            raise Usage(f"--{name.replace('_', '-')} must be a list, not '{value}'")
+    else:
+        items = [text]
+    inner = spec.get("items") or {}
+    return [convert(name, inner, i if isinstance(i, str) else json.dumps(i)) if inner.get("type") in ("integer", "number")
+            else (i if isinstance(i, str) else str(i)) for i in items]
+
+
 def convert(name, spec, value):
     kind = spec.get("type")
+    if kind == "array":
+        return listed_value(name, spec, value)
+    if kind == "object":
+        try:
+            obj = json.loads(value)
+        except (ValueError, RecursionError, MemoryError):   # (12 Dec 2026, review: a deeply nested value crashed, as lists did)
+            raise Usage(f"--{name.replace('_', '-')} must be a JSON object, not '{value}'")
+        if not isinstance(obj, dict):
+            raise Usage(f"--{name.replace('_', '-')} must be a JSON object, not '{value}'")
+        return obj
     try:
         if kind == "integer":
             return int(value)
@@ -233,6 +271,8 @@ def parse(tool, words):
             token = value
         elif name == text:
             args[name] = value
+        elif spec.get("type") == "array" and name in args:
+            args[name] = args[name] + convert(name, spec, value)   # (--files a --files b: both)
         else:
             args[name] = convert(name, spec, value)
 

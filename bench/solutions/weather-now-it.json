@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_now",
+    "args": {}
+   },
+   {
+    "say": "A Madrid ci sono 7,4 °C (percepiti 5,1 °C), cielo per lo più sereno, vento a 11 km/h."
+   }
+  ]
+ ],
+ "from_sibling": "weather-now-en",
+ "variant": 7
+}

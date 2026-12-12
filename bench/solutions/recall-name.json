@@ -1,0 +1,11 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/recall-name-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "Yes, your dog is called Rufus."
+   }
+  ]
+ ]
+}

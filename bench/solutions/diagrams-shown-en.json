@@ -1,0 +1,22 @@
+{
+ "from": "gpu-s5-12121032-ft-heldout-wordings/diagrams-shown-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Website Architecture",
+     "description": "firewall fw [firewall]\nloadbalancer lb [load balancer]\nwebserver1 ws1 [server]\nwebserver2 ws2 [server]\ndatabase db [database]\n\nfirewall -> loadbalancer\nloadbalancer -> webserver1\nloadbalancer -> webserver2\nwebserver1 -> database\nwebserver2 -> database"
+    }
+   },
+   {
+    "say": "Perfect! I've created your website system architecture diagram with:\n\n- **Firewall** - protects the system\n- **Load balancer** - distributes traffic\n- **Two web servers** - handle the web traffic\n- **Database** - stores data\n\nThe diagram is saved in your Documents folder as `website-architecture.drawio`. It's not currently on screen. Would you like me to show it to you?"
+   }
+  ]
+ ]
+}

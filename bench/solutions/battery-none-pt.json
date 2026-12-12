@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-langs-heldout/battery-none-pt-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys power"
+    }
+   },
+   {
+    "say": "Não, o teu portátil não tem bateria. Corresponde a estar ligado à corrente."
+   }
+  ]
+ ]
+}

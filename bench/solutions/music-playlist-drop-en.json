@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/music-playlist-drop-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_playlist",
+    "args": {
+     "name": "Rainy Day",
+     "what": "Radiohead"
+    }
+   },
+   {
+    "say": "Created \"Rainy Day\" with 2 Radiohead songs."
+   }
+  ],
+  [
+   {
+    "call": "music_delete",
+    "args": {
+     "playlist": "Rainy Day"
+    }
+   },
+   {
+    "say": "The \"Rainy Day\" playlist has been deleted."
+   }
+  ]
+ ]
+}

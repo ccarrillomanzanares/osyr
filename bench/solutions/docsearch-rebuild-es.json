@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-rebuild-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index rebuild"
+    }
+   },
+   {
+    "say": "Indice reconstruido."
+   }
+  ]
+ ]
+}

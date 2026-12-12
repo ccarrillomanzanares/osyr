@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "leuchtturm"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/leuchtturm.jpg"
+   }
+  },
+  {
+   "say": "Ich habe es nicht gesendet: Du hast Nein gesagt."
+  }
+ ]
+]

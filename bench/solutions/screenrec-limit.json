@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "screen record start --max 10"}}, {"say": {"en": "Recording; it stops by itself after 10 minutes.", "es": "Estoy grabando; se detendrá solo a los 10 minutos."}}]]

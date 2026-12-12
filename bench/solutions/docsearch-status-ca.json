@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index"
+    }
+   },
+   {
+    "say": "El cercador ha llegit 6 fitxers (0 omesos, 0 errors) de ~/Documents i ~/Notes, i no està en pausa. Ara mateix només cerca per paraules: el model de significat no està disponible i els 6 fitxers esperen el seu índex de significat."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-status-en",
+ "variant": 3
+}

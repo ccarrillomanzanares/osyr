@@ -1,0 +1,1 @@
+[[{"call":"osyr","args":{"command":"translate file ~/Documents/meeting-letter.txt --to es"}},{"say":"I translated the letter into Spanish and saved it as meeting-letter.es.txt, next to the original."}]]

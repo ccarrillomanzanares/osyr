@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/photos-edit-crop-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "el faro",
+     "crop": "square"
+    }
+   },
+   {
+    "say": "He hecho una copia de la foto del faro, recortada al formato cuadrado, y la he guardado como IMG_0501-edited.jpg. La original no ha cambiado. ¿Quieres ver la comparación antes y después?"
+   }
+  ]
+ ]
+}

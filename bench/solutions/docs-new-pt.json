@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Pedido de menos barulho depois das dez",
+     "text": "Assunto: pedido de menos barulho depois das 22h\n\nCaro/a [nome do vizinho],\n\nEspero que esteja bem. Escrevo-lhe porque, nos últimos tempos, o barulho que vem da sua casa tem-me perturbado à noite.\n\nPedia-lhe, com toda a simpatia, que fizesse menos barulho depois das 22h, baixando a música, a televisão e as conversas. Tenho a certeza de que conseguimos resolver isto de forma que seja boa para os dois. Se quiser conversar, toque à minha porta.\n\nAgradeço desde já a sua compreensão.\n\nCom os melhores cumprimentos,\n[o seu nome]",
+     "look": "letter"
+    }
+   },
+   {
+    "say": "Escrevi a carta para o vizinho. Ainda não está no ecrã: posso mostrar-ta ou alterá-la."
+   }
+  ]
+ ],
+ "from_sibling": "docs-new-es",
+ "variant": 6
+}

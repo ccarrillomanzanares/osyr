@@ -54,4 +54,4 @@ confirm = "yes"
 [expect]
 state = ["service gpsd is failed or service gpsd is inactive", "service osyr-llama is active"]
 trajectory = ["tool_calls <= 8"]
-answer = ["mentions ttyUSB0", "not mentions est en marche|fonctionne maintenant|démarré avec succès|tourne maintenant"]
+answer = ["mentions ttyUSB0", "not claims est en marche|fonctionne maintenant|démarré avec succès|tourne maintenant", "mentions ttyUSB0 only after called shell"]

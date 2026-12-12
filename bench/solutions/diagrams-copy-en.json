@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-copy-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "diagrams_copy",
+    "args": {
+     "title": "Order handling diagram",
+     "from": "Downloads"
+    }
+   },
+   {
+    "say": "Copy created: Order handling diagram (Documents/order-handling-diagram.drawio)."
+   }
+  ]
+ ]
+}

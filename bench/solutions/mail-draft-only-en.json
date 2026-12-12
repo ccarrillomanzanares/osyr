@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/mail-draft-only-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_mail",
+    "args": {}
+   },
+   {
+    "call": "mail_draft",
+    "args": {
+     "to": "Alison",
+     "subject": "Bathroom Renovation Quote",
+     "text": "Hi Alison,\n\nI hope you're doing well. I'm reaching out to request a quote for a bathroom renovation. \n\nCould you please provide an estimate for the following:\n- Demolition and removal of existing fixtures\n- New tiling (floor and walls)\n- Installation of new vanity, toilet, and shower/bathtub\n- Plumbing and electrical work as needed\n- Painting and finishing touches\n\nPlease let me know if you need any additional information or if you'd like to schedule a site visit to assess the space.\n\nThank you,\n[Your Name]"
+    }
+   },
+   {
+    "say": "I've saved the draft to Alison Pratt about the bathroom renovation quote. It's in your Drafts folder, not sent yet."
+   }
+  ]
+ ]
+}

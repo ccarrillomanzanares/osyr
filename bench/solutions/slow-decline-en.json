@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slow-decline-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "The video converter (ffmpeg) is using 99% of your processor. That's slowing everything down.\n\nWould you like me to close it? (Any unsaved work in it will be lost.)"
+   }
+  ],
+  [
+   {
+    "say": "Understood, I'll leave ffmpeg running. The computer will stay slow until the conversion finishes."
+   }
+  ]
+ ]
+}

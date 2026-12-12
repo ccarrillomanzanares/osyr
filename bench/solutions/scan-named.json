@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name \"Gas bill\""
+   }
+  },
+  {
+   "say": "Scanned into Gas bill.pdf in Documents."
+  }
+ ]
+]

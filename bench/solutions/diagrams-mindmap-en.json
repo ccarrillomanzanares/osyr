@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-mindmap-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Summer Holidays Planning",
+     "description": "Summer Holidays 2027\n  [Where to go]\n    [Budget]\n    [Packing]\n    [Things to do]\n    [Activities]\n  end",
+     "kind": "mindmap"
+    }
+   },
+   {
+    "say": "Done. I’ve created a mind map titled \"Summer Holidays Planning\" with the following branches:\n\n- **Where to go** (destination ideas)\n- **Budget** (financial planning)\n- **Packing** (what to bring)\n- **Things to do** (activities and plans)\n- **Activities** (specific events or fun things)\n\nWould you like me to show it on the screen or add more details to any branch?"
+   }
+  ]
+ ]
+}

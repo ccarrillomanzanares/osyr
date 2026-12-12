@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_show",
+    "args": {
+     "note": "dentista"
+    }
+   },
+   {
+    "say": "Ja tens la nota «Cita del dentista» a la pantalla."
+   }
+  ]
+ ],
+ "from_sibling": "notes-show-es",
+ "variant": 2
+}

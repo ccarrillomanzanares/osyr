@@ -745,6 +745,29 @@ if alive(qpid):
     os.kill(qpid, 9)   # (only the PID this suite started)
 check("nothing-left-beside-the-form", not [n for n in os.listdir(os.path.join(HOME, "Downloads")) if n.startswith(".")])
 
+# --- a form is said to be one when it is read or found (12 Dec 2026: pilot 5, pdfform-ask/-claim/-inject) ----------
+put("isform.pdf", fx.application())
+put("notform.pdf", fx.flat())
+check("form-detected", files.pdf_is_form(os.path.join(HOME, "Downloads", "isform.pdf")))
+check("flat-is-not-a-form", not files.pdf_is_form(os.path.join(HOME, "Downloads", "notform.pdf")))
+r = osyr("files", "find", "isform", "--in", "~/Downloads")
+check("find-says-form", r["ok"] and r["data"].get("forms") == ["~/Downloads/isform.pdf"]
+      and "osyr pdf form fields ~/Downloads/isform.pdf" in (r["hint"] or ""), r)
+r = osyr("files", "find", "notform", "--in", "~/Downloads")
+check("find-flat-no-form-hint", r["ok"] and "forms" not in r["data"] and "pdf form" not in (r["hint"] or ""), r)
+if not shutil.which("pdftotext"):   # (a stand-in: this suite is about the hint, not the text)
+    shimdir = os.path.join(WORK, "shim")
+    os.makedirs(shimdir, exist_ok=True)
+    with open(os.path.join(shimdir, "pdftotext"), "w") as fh:
+        fh.write("#!/bin/sh\necho 'Application form. Name: ______'\n")
+    os.chmod(os.path.join(shimdir, "pdftotext"), 0o755)
+    os.environ["PATH"] = shimdir + os.pathsep + os.environ["PATH"]
+if True:
+    r = osyr("files", "read", "~/Downloads/isform.pdf")
+    check("read-says-form", r["ok"] and r["data"].get("form") and "osyr pdf form fields '~/Downloads/isform.pdf'" in r["hint"], r)
+    r = osyr("files", "read", "~/Downloads/notform.pdf")
+    check("read-flat-no-form-hint", r["ok"] and not r["data"].get("form") and "pdf form" not in (r["hint"] or ""), r)
+
 # --- the image keeps qpdf ------------------------------------------------------------------
 conf = open(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig")).read()
 check("defconfig-qpdf", "\nBR2_PACKAGE_QPDF=y\n" in conf)

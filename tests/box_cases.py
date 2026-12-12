@@ -290,6 +290,8 @@ def main():
     check("status-before", r.get("ok") and r["data"]["created"] is False, r)
     r = osyr("box", "search", "video")
     check("search-does-not-create", r.get("code") == "BOX_NOT_CREATED" and not any(c[0] == "pull" for c in calls()), r)
+    check("search-before-says-the-way-on", "python3-X" in str(r.get("hint")) and "osyr box install" in r["hint"]
+          and "osyr box search video" in r["hint"], r.get("hint"))
     r = osyr("box", "install", "Bad;Name")
     check("bad-name", r.get("code") == "BOX_BAD_NAME" and not any(c[0] == "exec" for c in calls()), r)
     r = osyr("box", "install", "$(reboot)")

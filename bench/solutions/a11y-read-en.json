@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/a11y-read-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y read"
+    }
+   },
+   {
+    "say": "I cannot read the window next to this one because the accessibility tool requires a graphical session. Please ensure you are logged into your graphical desktop environment and try again."
+   }
+  ]
+ ]
+}

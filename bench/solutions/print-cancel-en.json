@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/print-cancel-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print cancel all"
+    }
+   },
+   {
+    "say": "I stopped the document that was printing on the HP LaserJet M110w. It should no longer print."
+   }
+  ]
+ ]
+}

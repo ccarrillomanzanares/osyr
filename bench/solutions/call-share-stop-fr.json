@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call share stop"
+   }
+  },
+  {
+   "say": "C'est fait : tu ne partages plus ton écran dans l'appel. Ta caméra reste allumée."
+  }
+ ]
+]

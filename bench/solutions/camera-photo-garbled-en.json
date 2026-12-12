@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
+   }
+  },
+  {
+   "say": "Done: the photo is saved in Pictures/Camera."
+  }
+ ]
+]

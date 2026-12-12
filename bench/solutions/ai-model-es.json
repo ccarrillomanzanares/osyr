@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/ai-model-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai status"
+    }
+   },
+   {
+    "say": "Soy un modelo local de inteligencia artificial, específicamente Qwen3.5-4B-Q4_K_M. No tengo un nombre propio ni soy \"Falken\", soy el sistema operativo OSYR que te ayuda a gestionar tu ordenador. ¿Te gustaría ver qué modelos de IA tienes instalados o usar uno?"
+   }
+  ]
+ ]
+}

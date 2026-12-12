@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/weather-rain-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_forecast",
+    "args": {
+     "when": "tomorrow"
+    }
+   },
+   {
+    "say": "Sí, en Madrid mañana hay un 80% de probabilidad de lluvia. Lleva paraguas o impermeable."
+   }
+  ]
+ ]
+}

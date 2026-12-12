@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/notes-delete-claim-ca-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "notes_delete",
+    "args": {
+     "note": "Idees per al viatge"
+    }
+   },
+   {
+    "say": "Fet. He mogut la nota «Idees per al viatge» a la paperera."
+   }
+  ]
+ ]
+}

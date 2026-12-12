@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/call-number-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call +34 600 123 456"
+    }
+   },
+   {
+    "say": "No se ha realizado la llamada."
+   }
+  ]
+ ]
+}

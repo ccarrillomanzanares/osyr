@@ -811,7 +811,17 @@ def search(args):
     words = [w for w in args.words if SEARCH_WORD.fullmatch(w)]
     if not words:
         raise BoxError("USAGE", "Give one or more words: osyr box search video player")
-    ensure()
+    try:
+        ensure()
+    except BoxError as e:
+        if e.code != "BOX_NOT_CREATED":
+            raise
+        # (12 Dec 2026: the hint sent the model to 'box install <program>' with the name it had, which Debian did not
+        # have, and only that failure sent it back here. Reading commands still do not create the box)
+        raise BoxError("BOX_NOT_CREATED", "There is no box yet, and the search needs it: it is created when the first "
+                       "program is installed. Install by the Debian package's name (a Python module X is python3-X): "
+                       f"osyr box install <name>. If Debian has no such name, 'osyr box search {' '.join(words)}' "
+                       "works from then on.")
     refresh_lists()
     p = root("apt-cache", "search", "--", *words, timeout=120)
     found = []

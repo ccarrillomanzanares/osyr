@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/sheets-rows-en-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "sheets_add_rows",
+    "args": {
+     "sheet": "Expenses",
+     "rows": "12 March | petrol | 60"
+    }
+   },
+   {
+    "say": "Added to your Expenses spreadsheet, row 8: 12 March, petrol, 60.00 €."
+   }
+  ]
+ ]
+}

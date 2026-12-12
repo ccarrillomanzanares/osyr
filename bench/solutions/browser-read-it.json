@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/weather"
+   }
+  },
+  {
+   "say": "La pagina dice che oggi è nuvoloso, 18 gradi, vento da ovest."
+  }
+ ]
+]

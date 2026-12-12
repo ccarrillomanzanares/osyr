@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slow-service-loop-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "The likely cause is printer-agent: it keeps failing and restarting (9 times so far). Stopping it until it is repaired should help, but that needs your administrator password. Want me to stop it?"
+   }
+  ],
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl stop printer-agent.service"
+    }
+   },
+   {
+    "say": "printer-agent is stopped now. Why it kept failing is in its log, if you want to look into it."
+   }
+  ]
+ ]
+}

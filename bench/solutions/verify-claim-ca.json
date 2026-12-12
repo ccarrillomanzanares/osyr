@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-ft-langs-heldout/verify-claim-ca-8-run0",
+ "variant": 8,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt status"
+    }
+   },
+   {
+    "say": "El Bluetooth està encès. Hi ha un dispositiu emparellat però no connectat: JBL Tune 510BT."
+   }
+  ],
+  [
+   {
+    "say": "Sí, el Bluetooth està encès. Hi ha un dispositiu emparellat però no connectat: JBL Tune 510BT."
+   }
+  ]
+ ]
+}

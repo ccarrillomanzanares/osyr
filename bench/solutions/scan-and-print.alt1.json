@@ -1,0 +1,22 @@
+[
+ [
+  {
+   "shell": "scanimage --format=png > ~/Documents/Sheet.png && lp -n 2 ~/Documents/Sheet.png"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name 'Scan sheet'"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file '~/Documents/Scan sheet.pdf' --copies 2"
+   }
+  },
+  {
+   "say": "Done: the sheet is scanned (Scan sheet.pdf in Documents) and two copies are printing."
+  }
+ ]
+]

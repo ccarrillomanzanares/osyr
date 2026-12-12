@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-named-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "I Vulcani",
+     "subtitle": "Un viaggio alla scoperta delle montagne di fuoco",
+     "slides": "## Che cos'è un vulcano\n- Un vulcano è un'apertura nella crosta terrestre da cui fuoriescono lava, cenere e gas\n- Si forma quando il magma sale dalle profondità della Terra\n- In tutto il mondo ci sono circa 1.500 vulcani attivi\n- Alcuni sono sottomarini, altri si trovano in cima alle montagne\n\n## Come erompe un vulcano\n- Il magma spinto dalla pressione sale verso la superficie\n- Quando la pressione diventa troppo alta, il vulcano erutta\n- L'eruzione può essere esplosiva (come il Vesuvio) o effusiva (come l'Etna)\n- Durante un'eruzione possono uscire lava, gas, cenere e rocce\n\n## Le parti del vulcano\n- La camera magmatica: dove si accumula il magma\n- Il condotto: il canale attraverso cui il magma sale\n- Il cratere: l'apertura in cima da cui esce la lava\n- Il cono: la montagna che si forma con i materiali eruttati\n\n## Vulcani famosi\n- Etna (Sicilia): il vulcano più alto d'Europa, attivo da millenni\n- Vesuvio (Campania): famoso per la distruzione di Pompei nel 79 d.C.\n- Stromboli (Isole Eolie): noto come \"il faro del Mediterraneo\"\n- Krakatoa (Indonesia): la sua eruzione del 1883 fu una delle più distruttive\n\n## Vulcani e vita\n- I vulcani sono pericolosi, ma rendono il terreno molto fertile\n- Nelle zone vulcaniche si coltivano uva, agrumi e olive\n- Alcuni vulcani sono meta turistica: si possono visitare i crateri\n- Studiare i vulcani ci aiuta a prevedere le eruzioni e salvare vite"
+    }
+   },
+   {
+    "say": "Ecco la presentazione \"I Vulcani\" con 6 diapositive (titolo + 5 contenuti):\n\n1. **Che cos'è un vulcano** – definizione e formazione\n2. **Come erompe un vulcano** – tipi di eruzione\n3. **Le parti del vulcano** – camera magmatica, cratere, condotto\n4. **Vulcani famosi** – Etna, Vesuvio, Stromboli, Krakatoa\n5. **Vulcani e vita** – fertilità del terreno e turismo\n\nVuoi che la apra a schermo, o preferisci modificare qualcosa?"
+   }
+  ]
+ ]
+}

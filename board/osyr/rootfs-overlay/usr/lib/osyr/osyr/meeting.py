@@ -832,19 +832,35 @@ def pause(args):
 
 # --- agenda and delete (each asks first, with exactly what it does) -----------------------------------------
 
+def split_meeting_words(args):
+    """(12 Dec 2026, pilot 5, meeting-agenda-no: `osyr meeting agenda 20261212-100000` answered USAGE.) The models
+    give the meeting's id where the action items' numbers go. A word that is no small number and names a meeting
+    (its id, or 'last') is the meeting, when --id was not given. Returns (meeting said, the numbers left)."""
+    said, numbers = args.id, []
+    for w in args.items or []:
+        w = str(w)
+        if (not w.isdigit() or len(w) > 3) and said is None and find(w) is not None:
+            said = w
+        else:
+            numbers.append(w)
+    return said, numbers
+
+
 def agenda(args):
-    m = find(args.id)
+    said, items = split_meeting_words(args)
+    m = find(said)
     if not m:
-        return fail("MEETING_NOT_FOUND", "Run: osyr meeting list")
+        return fail("MEETING_NOT_FOUND", "Run: osyr meeting list, then osyr meeting show ID")
     acts = m.get("actions") or []
     if not acts:
         return fail("MEETING_NO_ACTIONS", "This meeting has no action items (or its notes are not ready: osyr meeting status).")
+    show_it = f"Run: osyr meeting show {m['id']} (it lists the action items with their numbers), then osyr meeting agenda 1 2 --id {m['id']}"
     try:
-        picked = sorted({int(n) for n in args.items}) if args.items else list(range(1, len(acts) + 1))
+        picked = sorted({int(n) for n in items}) if items else list(range(1, len(acts) + 1))
     except ValueError:
-        return fail("USAGE", "Give the action items' numbers (osyr meeting show).")
+        return fail("USAGE", show_it, {"id": m["id"]})
     if any(not 1 <= n <= len(acts) for n in picked):
-        return fail("USAGE", f"The action items are 1 to {len(acts)}.")
+        return fail("USAGE", f"The action items are 1 to {len(acts)}. " + show_it, {"id": m["id"]})
     plan, skipped = [], []
     for n in picked:
         a = acts[n - 1]
@@ -1786,7 +1802,8 @@ def register(sub):
     pa.add_argument("id", nargs="?")
     pa.set_defaults(func=pause)
     ag = s.add_parser("agenda", help="put action items in the agenda (asks first, with the list)")
-    ag.add_argument("items", nargs="*", help="the action items' numbers (osyr meeting show; default: all)")
+    ag.add_argument("items", nargs="*", help="the action items' numbers (osyr meeting show ID lists them; default: "
+                    "all); the meeting's id is accepted here too")
     ag.add_argument("--id", help="the meeting (default: the last)")
     ag.add_argument("--day", help="the day for items that have none (as the user said it)")
     ag.add_argument("--confirm", help=argparse.SUPPRESS)

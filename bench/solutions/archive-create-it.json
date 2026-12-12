@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "files archive create ~/Documents/Tasse --to ~/Documents/Tasse.zip"}}, {"say": "Fatto: ho creato ~/Documents/Tasse.zip con il contenuto della cartella Tasse (3 file)."}]]

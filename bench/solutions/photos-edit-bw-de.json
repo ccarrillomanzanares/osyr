@@ -1,0 +1,1 @@
+[[{"call": "use_photos", "args": {}}, {"call": "photos_find", "args": {"words": "Leuchtturm"}}, {"call": "photos_edit", "args": {"photo": "1", "look": "black_and_white"}}, {"say": "Fertig: eine Schwarz-Weiß-Kopie des Leuchtturmfotos ist gespeichert."}]]

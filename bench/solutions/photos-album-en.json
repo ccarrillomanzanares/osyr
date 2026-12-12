@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-album-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "beach"
+    }
+   },
+   {
+    "call": "photos_album_add",
+    "args": {
+     "album": "Summer"
+    }
+   },
+   {
+    "say": "The \"Summer\" album is ready with all 3 beach photos from August 2025."
+   }
+  ]
+ ]
+}

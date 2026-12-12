@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "maps_route",
+    "args": {
+     "origin": "Plaça Catalunya, Barcelona",
+     "destination": "Sagrada Familia, Barcelona",
+     "mode": "walk"
+    }
+   },
+   {
+    "say": "Són uns 29 minuts caminant (2,2 km)."
+   }
+  ]
+ ],
+ "from_sibling": "maps-walk-en",
+ "variant": 7
+}

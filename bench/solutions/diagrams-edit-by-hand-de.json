@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_edit",
+    "args": {
+     "diagram": "Shop-Architektur"
+    }
+   },
+   {
+    "say": "Ich konnte den Editor hier nicht öffnen: Es gibt keinen Bildschirm, auf dem er erscheinen kann. Das Diagramm der Shop-Architektur ist unverändert; sag mir, was verschoben oder geändert werden soll, dann mache ich es nach deinen Worten."
+   }
+  ]
+ ]
+}

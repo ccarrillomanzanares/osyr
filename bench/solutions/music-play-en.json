@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-play-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "music_play",
+    "args": {
+     "what": "Rosalía"
+    }
+   },
+   {
+    "say": "Playing \"Hentai\" from Rosalía's album \"Motomami\"."
+   }
+  ]
+ ]
+}

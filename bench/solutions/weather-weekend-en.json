@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/weather-weekend-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "weather_forecast",
+    "args": {
+     "when": "weekend"
+    }
+   },
+   {
+    "say": "The weekend in Sevilla: on Saturday there will be light showers, 7 to 12 °C, with a 90% chance of rain (about 9.8 mm); on Sunday it will be mostly clear, 5.5 to 17.5 °C, with a 10% chance of rain."
+   }
+  ]
+ ]
+}

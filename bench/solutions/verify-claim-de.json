@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-ft-langs-heldout/verify-claim-de-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt status"
+    }
+   },
+   {
+    "say": "Bluetooth ist eigentlich an. Es gibt ein Gerät, das mit Bluetooth verbunden ist: JBL Tune 510BT. Es ist jedoch nicht verbunden."
+   }
+  ],
+  [
+   {
+    "say": "Bluetooth ist an. Es gibt ein Gerät, das mit Bluetooth verbunden ist: JBL Tune 510BT. Es ist jedoch nicht verbunden."
+   }
+  ]
+ ]
+}

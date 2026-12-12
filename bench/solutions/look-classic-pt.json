@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "ui theme classic"
+   }
+  },
+  {
+   "say": "Voltou ao aspeto clássico verde."
+  }
+ ]
+]

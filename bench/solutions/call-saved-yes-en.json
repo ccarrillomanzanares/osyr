@@ -1,0 +1,1 @@
+[[{"call": "use_contacts", "args": {}}, {"call": "contacts_add", "args": {"name": "Lia Moreno", "email": "lia.moreno@example.org"}}, {"say": "I saved Lia Moreno in your contacts with the email lia.moreno@example.org."}], [{"call": "osyr", "args": {"command": "call Lia Moreno"}}, {"say": "I need your yes to call Lia Moreno: you said no, so I did not call her."}]]

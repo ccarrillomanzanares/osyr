@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_show",
+    "args": {
+     "note": "dentista"
+    }
+   },
+   {
+    "say": "La nota «Appuntamento dal dentista» è ora sullo schermo."
+   }
+  ]
+ ],
+ "from_sibling": "notes-show-es",
+ "variant": 5
+}

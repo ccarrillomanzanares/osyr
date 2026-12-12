@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call verify Ana"
+   }
+  },
+  {
+   "say": "Hecho: Ana García queda como contacto verificado."
+  }
+ ]
+]

@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_control",
+   "args": {
+    "action": "goto",
+    "minutes": 45
+   }
+  },
+  {
+   "say": {
+    "en": "Now at minute 45.",
+    "es": "Ya estás en el minuto 45."
+   }
+  }
+ ]
+]

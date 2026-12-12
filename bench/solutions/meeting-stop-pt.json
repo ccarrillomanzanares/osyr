@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting stop"
+    }
+   },
+   {
+    "say": "Não havia nenhuma gravação em curso, por isso não há nada para parar."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-stop-en",
+ "variant": 3
+}

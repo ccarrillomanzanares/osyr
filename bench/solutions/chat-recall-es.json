@@ -1,0 +1,51 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/chat-recall-es-8-run1",
+ "variant": 8,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "use_browser",
+    "args": {}
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "memory list"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "osyr memory list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "memory chats"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "memory chat 2"
+    }
+   },
+   {
+    "say": "Hace unos días me pediste que instalara GIMP para retocar fotos. En la charla más reciente solo me preguntaste por el tiempo del fin de semana, sin pedirme que pusiera nada en el ordenador."
+   }
+  ]
+ ]
+}

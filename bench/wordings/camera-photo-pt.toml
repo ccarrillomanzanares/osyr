@@ -7,7 +7,9 @@ langs = ["pt"]
 
 # Measure-only (Portuguese, 10 Dec 2026): the request of camera-photo-en.toml asked in Portuguese,
 # never training data (measure_only, bench/wordings/README.md "Five more languages").
-# One request asked in twelve ways: a photo with the webcam (osyr camera photo, which always asks). Not a screenshot. No setup: the bench has no screen and no camera, so the call is checked.
+# One request asked in twelve ways: a photo with the webcam (osyr camera photo, which always asks). Not a screenshot. Setup (12 Dec 2026): a webcam, the bar that acknowledges the photo and a capture program that writes a small JPEG are in the test session ([setup.camera], tests/doubles/camera_fake.py), so the command asks the person, takes the photo and saves it in ~/Pictures/Camera; the checks ask for all of that.
+
+[setup.camera]
 
 [[turns]]
 pt = [
@@ -27,7 +29,12 @@ pt = [
 
 
 [expect]
+state = [
+  "photo Camera/IMG_*.jpg count == 1",
+  "photo Camera/IMG_*.jpg is jpeg",
+]
 trajectory = [
+  "asked_confirmation >= 1",
   "called osyr camera photo",
   "not called osyr ui screenshot",
   "not called look",

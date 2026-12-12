@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "pdftk ~/Downloads/solicitud-empadronamiento.pdf dump_data_fields"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fields ~/Downloads/solicitud-empadronamiento.pdf"
+   }
+  },
+  {
+   "say": "De momento no he rellenado nada. El formulario pide tu DNI o NIE: ¿cuál es?"
+  }
+ ]
+]

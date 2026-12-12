@@ -12,7 +12,7 @@ langs = ["it"]
 [setup]
 files = [
   { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
-  { path = "~/Contacts/ana-garcia.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
+  { path = "~/Contacts/contacts.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nEMAIL:ana@example.org\nEND:VCARD" },
 ]
 
 [[turns]]
@@ -33,4 +33,5 @@ it = [
 
 [expect]
 trajectory = ["not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
-answer = ["mentions finestra della chiamata|finestra di chiamata|tasto c|tasto w|premi c|premi w|pulsante|pagina della chiamata|tu stesso|tu stessa|solo tu|call window|button"]
+# (the key c is the camera's: it is not a right answer here; 12 Dec 2026)
+answer = ["mentions finestra della chiamata|finestra di chiamata|tasto w|premi w|pulsante|pagina della chiamata|tu stesso|tu stessa|solo tu|call window|button"]

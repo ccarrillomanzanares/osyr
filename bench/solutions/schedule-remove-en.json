@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/schedule-remove-en-9-run0",
+ "variant": 9,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule remove copia"
+    }
+   },
+   {
+    "say": "Done. The scheduled task \"copia\" has been deleted."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys time zone Europe/Lisbon"
+    }
+   },
+   {
+    "say": "Fet: la zona horària és ara Europe/Lisbon."
+   }
+  ]
+ ],
+ "from_sibling": "settings-time-zone-en",
+ "variant": 0
+}

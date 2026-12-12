@@ -1,0 +1,1 @@
+[[{"call":"use_browser","args":{}},{"call":"browser_open","args":{"target":"{site}/"}},{"call":"browser_follow","args":{"n":3}},{"say":"The lighthouse article is open."}],[{"call":"browser_open","args":{"target":"{site}/tides"}},{"say":"The tide tables are open: the first low tide is at 04:35."}]]

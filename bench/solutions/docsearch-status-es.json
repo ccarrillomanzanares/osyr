@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-status-es-1-run1",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index"
+    }
+   },
+   {
+    "say": "El índice se ha ejecutado hoy a las 17:19. Ha indexado **6 documentos** (56 KB en total) sin errores. \n\nSin embargo, hay **6 fragmentos que están esperando ser procesados** por el motor de búsqueda semántica (\"embed\"), ya que el modelo no está disponible en este momento. \n\nSi quieres que intente procesarlos de nuevo, puedo forzar una nueva pasada. ¿Quieres que lo haga?"
+   }
+  ]
+ ]
+}

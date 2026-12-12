@@ -1,0 +1,1 @@
+[[{"call": "use_weather", "args": {}}, {"call": "weather_set_home", "args": {"place": "Salt, Girona", "country": "ES"}}, {"say": {"en": "Done: your home is Salt, Girona, Spain.", "es": "Listo: tu casa queda en Salt, Cataluña, España."}}]]

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "backup schedule SEAGATE --at 21:00"
+   }
+  },
+  {
+   "say": "Programat: còpia a SEAGATE cada dia a les 21:00."
+  }
+ ]
+]

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/meeting-call-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting start"
+    }
+   },
+   {
+    "say": "I'm sorry, but I can't start recording right now."
+   }
+  ]
+ ]
+}

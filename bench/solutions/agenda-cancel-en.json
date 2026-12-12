@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/agenda-cancel-en-11-run0",
+ "variant": 11,
+ "script": [
+  [
+   {
+    "call": "agenda_delete",
+    "args": {
+     "event": "dinner with Ana"
+    }
+   },
+   {
+    "say": "Deleted \"Dinner with Ana\" from your agenda."
+   }
+  ]
+ ]
+}

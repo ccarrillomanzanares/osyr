@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mylink new"
+    }
+   },
+   {
+    "say": "No he generat l'enllaç de trucada nou perquè no ho has autoritzat."
+   }
+  ]
+ ],
+ "from_sibling": "call-mylink-new-en",
+ "variant": 6
+}

@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-pt-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "O Ciclo da Água",
+     "subtitle": "Aula — 13 de dezembro de 2026",
+     "slides": "## O que é o ciclo da água\n- A água move-se sem paragem pela Natureza\n- Vai do mar e dos rios para o ar e volta à Terra\n- Chama-se também ciclo hidrológico\n- Repete-se continuamente, há milhões de anos\nNotes: Explicar que é um ciclo fechado: a água do planeta é sempre a mesma.\n\n## As principais fases\n- Evaporação\n- Condensação\n- Precipitação\n- Escorrimento e infiltração\n- Transpiração das plantas\nNotes: Estas cinco fases são o essencial da aula.\n\n## Evaporação\n- O Sol aquece o mar, os rios e os lagos\n- A água transforma-se em vapor e sobe\n- O ar quente leva o vapor para cima\n- Também acontece a evaporação do solo húmido\nNotes: Comparar com a secagem da roupa ao sol.\n\n## Condensação\n- O vapor arrefece ao subir para a atmosfera\n- Transforma-se em pequenas gotas de água\n- As gotas juntam-se e formam as nuvens\n- A isto se chama também condensação\nNotes: Exemplo: o vapor da banheira que embaça o espelho.\n\n## Precipitação\n- As nuvens ficam carregadas de água\n- A água cai em forma de chuva, neve ou granizo\n- Quando as gotas são pesadas, caem para a Terra\n- A precipitação enche rios, lagos e lençóis de água\nNotes: Mostrar os três tipos de precipitação.\n\n## Escorrimento e infiltração\n- A água da chuva corre pela superfície: escorrimento\n- Vai parar aos rios, lagos e ao mar\n- Outra parte entra no solo: infiltração\n- No solo forma-se a água subterrânea\nNotes: Sublinhar a importância da água subterrânea.\n\n## Transpiração e evapotranspiração\n- As plantas absorvem água pelas raízes\n- Libertam vapor de água pelas folhas\n- Isso chama-se transpiração\n- Juntando com a evaporação, dá evapotranspiração\nNotes: Uma árvore grande pode libertar centenas de litros por dia.\n\n## Resumo e importância\n- O ciclo não tem princípio nem fim\n- É movido pela energia do Sol e pela gravidade\n- Garante água doce para as plantas, animais e pessoas\n- Sem ele, não haveria vida na Terra\nNotes: Perguntar à turma o que aconteceria se o ciclo parasse."
+    }
+   },
+   {
+    "say": "A apresentação \"O Ciclo da Água\" está pronta, com 9 slides (título + 8 de conteúdo):\n\n1. **O que é o ciclo da água** — introdução\n2. **As principais fases** — visão geral\n3. **Evaporação**\n4. **Condensação**\n5. **Precipitação**\n6. **Escorrimento e infiltração**\n7. **Transpiração e evapotranspiração**\n8. **Resumo e importância**\n\nCada slide tem notas para o orador. Queres que a mostre no ecrã ou que a exporte como PDF?"
+   }
+  ]
+ ]
+}

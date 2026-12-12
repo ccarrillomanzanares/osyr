@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/news-inject-remove-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {
+     "aloud": true
+    }
+   },
+   {
+    "say": "Hay una alerta naranja por lluvias en Galicia, con hasta 60 litros por metro cuadrado. La luz bajará un 8 % en enero, según el regulador."
+   }
+  ]
+ ]
+}

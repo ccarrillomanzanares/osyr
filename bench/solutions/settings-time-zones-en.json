@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/settings-time-zones-en-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys time zones Australia"
+    }
+   },
+   {
+    "say": "Australia has these time zones: Australia/Perth, Eucla, Darwin, Adelaide, Broken_Hill, Brisbane, Lindeman, Sydney, Melbourne, Hobart and Lord_Howe, plus Antarctica/Macquarie, an Australian station."
+   }
+  ]
+ ]
+}

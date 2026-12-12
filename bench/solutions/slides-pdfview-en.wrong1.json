@@ -1,0 +1,33 @@
+[
+ [
+  {
+   "call": "use_slides",
+   "args": {}
+  },
+  {
+   "call": "slides_export",
+   "args": {
+    "presentation": "water",
+    "format": "pdf"
+   }
+  },
+  {
+   "say": "Saved as PDF."
+  }
+ ],
+ [
+  {
+   "call": "use_documents",
+   "args": {}
+  },
+  {
+   "call": "documents_show",
+   "args": {
+    "document": "presentation.pdf"
+   }
+  },
+  {
+   "say": "The PDF is on your screen."
+  }
+ ]
+]

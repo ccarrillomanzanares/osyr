@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-daily8-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_daily",
+    "args": {
+     "at": "08:00"
+    }
+   },
+   {
+    "say": "Done: the news will be ready every day at 08:00, with a notice on the screen, starting tomorrow."
+   }
+  ]
+ ]
+}

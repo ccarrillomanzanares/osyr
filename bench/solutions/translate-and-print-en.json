@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/translate-and-print-en-7-run2",
+ "variant": 7,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "menu.txt"
+    }
+   },
+   {
+    "call": "files_read",
+    "args": {
+     "path": "~/Documents/menu.txt"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "translate file ~/Documents/menu.txt --to fr"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Documents/menu.fr.txt"
+    }
+   },
+   {
+    "say": "I have translated menu.txt into French and saved it as menu.fr.txt. It is currently printing on your HP LaserJet M110w printer."
+   }
+  ]
+ ]
+}

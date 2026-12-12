@@ -1,0 +1,27 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "registration form",
+    "in": "~/Downloads"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fields ~/Downloads/registration-form.pdf"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fill ~/Downloads/registration-form.pdf --lang en",
+    "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\"}"
+   }
+  },
+  {
+   "say": "Nothing was written: you said no to those values, so the form is as it was. Tell me what to change and I will ask you again."
+  }
+ ]
+]

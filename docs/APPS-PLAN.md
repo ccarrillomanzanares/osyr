@@ -261,6 +261,18 @@ In OSYR: synced, its section in the help, `tests/diagrams_cases.py`, `appsdiag` 
 yet:** the families on the 4B and the Qwen4, the picture in a real session's window, and a file round trip
 through the real draw.io.
 
+**Editing by hand (12 Dec 2026, v0.57.0).** The first plan had no mouse editor; the owner then drew an architecture
+diagram whose detail words did not reach, so a further capability, `edit` (`osyr diagrams edit <diagram>`: "open it so I
+can edit it"), opens the diagram in draw.io, offline (`package/drawio`), in cog through a helper on 127.0.0.1
+(`apps/diagrams/diagrams_editor.py`). The assistant cannot change the diagram while it is open (`EDITOR_OPEN`), the
+person's saves go through the application's own path (version kept, "undo that" works), and unsaved work is kept as a
+recovery copy. Without a screen the call answers `NO_SCREEN`. How it is protected: SECURITY.md layer 1b; what was
+built and reviewed: MILESTONE-0.md "Diagrams: editing by hand in draw.io". Two conversation fixes of the same day: a
+change that names no diagram takes the one just made or shown (for half an hour), and every component the person lists
+is a box of its own (families `diagrams-components-*` and `diagrams-edit-by-hand-*`, es and en, the other five
+measure-only). **Not verified yet:** cog itself on the real image (its proxy option, window, keyboard focus, the free
+workspace).
+
 ## News
 
 Asked by the owner on 8 Dec 2026: the news (noticias, el parte) from the sources each person chooses, told as a short

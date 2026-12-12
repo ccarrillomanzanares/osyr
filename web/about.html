@@ -61,7 +61,7 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 <p class="sub">You do not open them: you ask in your own words, and the assistant uses them. Deleting asks first, and "undo that" takes back the last change.</p>
 <ul class="what">
 <li>Notes, Agenda with reminders, Contacts (import your phone's vCard), Mail, Music, Photos (shown in their own colours, crop, light, captions; the original is never changed) and Videos.</li>
-<li>Documents, Sheets and Slides, kept in LibreOffice's format and exported to PDF, Word, Excel or PowerPoint. Diagrams: flowcharts, UML, C4, infrastructure.</li>
+<li>Documents, Sheets and Slides, kept in LibreOffice's format and exported to PDF, Word, Excel or PowerPoint. Diagrams: flowcharts, UML, C4, infrastructure, drawn from what you say and opened in draw.io (offline) when you want to retouch one by hand.</li>
 <li>News from sources you choose, Weather and Maps (no account or key), and a browser you use as yours that the assistant can read and act on (Super+O opens an address or a search).</li>
 <li>A password vault with one master password: the assistant never sees a password (Super+P fills a sign-in page).</li>
 </ul>
@@ -74,8 +74,11 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 <li>Filling in PDF forms: it shows every value before saving a new copy, and never signs or sends it.</li>
 <li>"Why is my laptop slow?": the likely causes, and fixes that ask first and can be undone.</li>
 <li>Zip and other archives; printing and scanning with printers that need no driver; photos with the webcam (asks every time); screen recording; calls over the internet with a SIP account.</li>
-<li>Private calls with no phone number or account: "call Ana" mails her a link she opens in any browser. The voice is encrypted from end to end, with protection against future quantum computers, and 4 pictures on both screens show nobody is in the middle. Our server only introduces the two sides, and on mobile data or strict networks the call goes through our own relay, which only passes sealed voice. You can also have a call link of your own, like a phone number, for people who do not have OSYR, and mark contacts as verified.</li>
-<li>Private group calls: ring several contacts or share one link, and you let each person in. The same encryption, one check code for everyone, and nobody sees anyone else's address. Up to 8 people, through our forwarder (running since 11 December 2026), which only passes sealed voice.</li>
+<li>Private calls with no phone number or account: "call Ana" mails her a link she opens in any browser. The voice is encrypted from end to end, with protection against future quantum computers, and 4 pictures on both screens show nobody is in the middle. Our server only introduces the two sides, and on mobile data or strict networks the call goes through our own relay, which only passes sealed voice. You can also have a call link of your own, like a phone number, for people who do not have OSYR, and mark contacts as verified. If your network changes during a call, it comes back by itself.</li>
+<li>Video and screen sharing in private calls, sealed like the voice: your camera, or one window you choose. Only you turn them on, every time; the assistant can turn them off but never on, and it never sees the video.</li>
+<li>Private group calls: ring several contacts or share one link, and you let each person in. The same encryption, one check code for everyone, and nobody sees anyone else's address. Up to 8 people, through our forwarder (running since 11 December 2026), which only passes sealed voice and video. People in a browser can show their camera or a window; OSYR itself is voice-only in a group for now.</li>
+<li>Encrypted backups of your whole folder to a USB or external disk: only what changed, checked after writing, with a recovery phrase you keep on paper to open it on a new computer.</li>
+<li>The morning brief: your appointments, important new mail, the weather and a few headlines in one answer, now or every morning.</li>
 <li>Run a program or script by itself at set times ("run my sync script every day at 6:30"), with no editor or crontab.</li>
 <li>Translation with no Internet between English, Spanish, Catalan, French, German, Italian and Portuguese.</li>
 <li>Send files to your phone over your home wifi with a QR code, and receive them back.</li>

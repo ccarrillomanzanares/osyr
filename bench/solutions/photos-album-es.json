@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/photos-album-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "playa"
+    }
+   },
+   {
+    "call": "photos_album_add",
+    "args": {
+     "album": "verano",
+     "numbers": "all"
+    }
+   },
+   {
+    "say": "He creado el álbum \"verano\" con las 3 fotos de la playa que encontré. ¿Te gustaría verlo o añadir más fotos?"
+   }
+  ]
+ ]
+}

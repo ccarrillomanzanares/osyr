@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting start"
+    }
+   },
+   {
+    "say": "Die Aufnahme läuft. Solange sie aktiv ist, siehst du ein rotes Band auf dem Bildschirm; nach 120 Minuten endet sie automatisch, früher mit Super+Alt+M oder indem du «stop» sagst. Die Notizen erstelle ich danach."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-start-en",
+ "variant": 1
+}

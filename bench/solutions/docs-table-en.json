@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docs-table-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_find",
+    "args": {
+     "words": "monthly report"
+    }
+   },
+   {
+    "call": "documents_read",
+    "args": {
+     "document": "Monthly report.odt"
+    }
+   },
+   {
+    "call": "documents_add",
+    "args": {
+     "document": "Monthly report.odt",
+     "text": "| Plumber | Quote |\n|---------|-------|\n| Plumber A | 300 euros |\n| Plumber B | 280 euros |\n| Plumber C | 350 euros |",
+     "after": 6
+    }
+   },
+   {
+    "say": "The table with all three plumbing quotes has been added to your monthly report. Plumber B offers the lowest price at 280 euros."
+   }
+  ]
+ ]
+}

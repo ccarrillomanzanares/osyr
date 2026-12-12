@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-show-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "diagrams_show",
+    "args": {
+     "diagram": "order handling"
+    }
+   },
+   {
+    "say": "Order handling flowchart is now on your screen."
+   }
+  ]
+ ]
+}

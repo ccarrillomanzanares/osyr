@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-pause-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_control",
+    "args": {
+     "action": "pause"
+    }
+   },
+   {
+    "say": "Hecho, la música está en pausa."
+   }
+  ]
+ ]
+}

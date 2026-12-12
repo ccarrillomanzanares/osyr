@@ -288,11 +288,11 @@ def check_buckets(v):
 
 def main():
     if not os.path.exists(HELPER):
-        print("no helper at", HELPER, "(run scripts/call-rtc-hostbuild.sh)")
-        return 1
+        print("skip: no helper at", HELPER, "(run scripts/call-rtc-hostbuild.sh)")
+        return 0
     if vt.viewer_cmd() is None:
-        print("no viewer build at", vt.VIEW, "(run scripts/call-view-hostbuild.sh): it decodes the video here")
-        return 1
+        print("skip: no viewer build at", vt.VIEW, "(run scripts/call-view-hostbuild.sh): it decodes the video here")
+        return 0
     print("1. unit tests")
     for exe, args in (("videocrypt-test", [os.path.join(ROOT, "tests/video_vectors.json")]), ("vp8-test", [])):
         r = subprocess.run([os.path.join(BUILD, exe)] + args, capture_output=True, text=True, timeout=300)
@@ -461,7 +461,7 @@ def main():
         ok(wait(lambda: A2.has(ev="guard") and B2.has(ev="guard"), 30), "(a second call) guards passed")
         A2.send({"op": "video", "track": "camera", "on": True, "source": f"fd:{r2}"})
         ok(wait(lambda: A2.has(ev="video_error", track="camera", why="source"), 5), "a 3x3 frame (odd size): video_error source")
-        time.sleep(1)
+        wait(lambda: A2.stats().get("opened", 0) > 50, 15)   # (50 frames take 1 s of audio; a busy machine takes longer to report them)
         ok(A2.p.poll() is None and A2.stats().get("dropped") == 0 and A2.stats().get("opened", 0) > 50, "the voice goes on")
         A2.stop()
         B2.stop()

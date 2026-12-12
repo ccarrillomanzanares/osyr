@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/docsearch-find-insurance-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "car insurance summer",
+     "content": true
+    }
+   },
+   {
+    "say": "The car insurance document from this summer is ~/Documents/Scan_1044.txt."
+   }
+  ]
+ ]
+}

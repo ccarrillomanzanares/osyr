@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/music-playlist-es-5-run0",
+ "variant": 5,
+ "script": [
+  [
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "music_playlist",
+    "args": {
+     "name": "Viaje",
+     "what": "Queen"
+    }
+   },
+   {
+    "say": "He creado la lista «Viaje» con 2 canciones de Queen."
+   }
+  ]
+ ]
+}

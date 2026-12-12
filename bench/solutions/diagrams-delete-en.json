@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/diagrams-delete-en-1-run1",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "diagrams_delete",
+    "args": {
+     "diagram": "order handling"
+    }
+   },
+   {
+    "say": "The \"Order handling\" diagram has been moved to the trash."
+   }
+  ]
+ ]
+}

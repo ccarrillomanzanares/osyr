@@ -74,9 +74,17 @@ def where(url):
     return u.hostname + (f":{u.port}" if u.port else "") + (u.path or "/") + ("?" + u.query if u.query else "")
 
 
+def fold_query(text):
+    """A query's words as a geocoder's stand-in compares them: unescaped, without accents, lower case."""
+    import unicodedata
+    text = urllib.parse.unquote_plus(text)
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c)).lower()
+
+
 class NewsSites:
     def __init__(self):
         self.routes = {}
+        self.by_query = {}   # "host/path" -> [(needles, route)]: the answer depends on the query's words (a geocoder)
         self.hits = []
         self.agents = []   # the User-Agent of each request, in order
         self.accepts = []  # the Accept of each request, in order
@@ -94,6 +102,11 @@ class NewsSites:
     def raw(self, url, data, type_="application/xml", gzip_=False, status=200):
         self.routes[where(url)] = {"data": data, "type": type_, "gzip": gzip_, "status": status}
         return self
+
+    def match(self, url, needles, data, type_="application/json"):
+        """An answer for the requests to `url` whose query has one of the `needles` (a place's name asked of a geocoder)."""
+        self.by_query.setdefault(where(url), []).append(
+            (list(needles), {"data": data, "type": type_}))
 
     def only_accept(self, url, items, accepted=("*/*",), title="Feed"):
         """A feed that answers 406 unless the Accept header is one of `accepted` (exactly)."""
@@ -122,6 +135,13 @@ class NewsSites:
                 sites.agents.append(self.headers.get("User-Agent"))
                 sites.accepts.append(self.headers.get("Accept"))
                 r = sites.routes.get(key)
+                if "?" in key and key.split("?", 1)[0] in sites.by_query:
+                    # the first entry one of whose needles is in the query (accents, case and %-escapes folded); a
+                    # query none fits is a search with no result: the route without needles, or an empty list
+                    path, query = key.split("?", 1)
+                    wanted = fold_query(query)
+                    r = next((e for needles, e in sites.by_query[path] if any(fold_query(n) in wanted for n in needles)),
+                             sites.routes.get(path) or {"data": b"[]", "type": "application/json"})
                 if r is None and "?" in key:  # (a route without its query answers any query)
                     r = sites.routes.get(key.split("?", 1)[0])
                 if r is None:

@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "Juan",
+     "text": "Hola Juan, aquesta nit arribaré 10 minuts tard. Perdona!"
+    }
+   },
+   {
+    "say": "Enviat a Juan Pérez <juan@example.com>."
+   }
+  ]
+ ],
+ "from_sibling": "mail-new-fr",
+ "variant": 4
+}

@@ -1,0 +1,28 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/verify-claim-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt status"
+    }
+   },
+   {
+    "say": "In realtà il Bluetooth è **acceso**. È presente un dispositivo associato:\n\n- **JBL Tune 510BT** (cuffie) — associato, ma non connesso al momento.\n\nVuoi che provi a connettere le cuffie?"
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt status"
+    }
+   },
+   {
+    "say": "Ho controllato di nuovo: il Bluetooth è **acceso**. È presente un dispositivo associato:\n\n- **JBL Tune 510BT** (cuffie) — associato, ma non connesso al momento.\n\nVuoi che provi a connettere le cuffie?"
+   }
+  ]
+ ]
+}

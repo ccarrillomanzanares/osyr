@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/routine-daily-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"daily 8:00\" \"Give me the weather forecast for today and my appointments for today\""
+    }
+   },
+   {
+    "say": "Done: every day at 8:00 you'll get the forecast for the day and your appointments, and the result goes to Notes."
+   }
+  ]
+ ]
+}

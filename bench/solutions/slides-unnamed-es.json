@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slides-unnamed-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "say": "Veo que me pides una diapositiva con una gráfica de ventas, pero no veo ningún archivo de gráfica o datos de ventas en tu carpeta de Documentos.\n\n¿Quieres que:\n- Cree una gráfica de ventas con datos que me des\n- Busque una gráfica o datos de ventas en otro lugar\n- Use una presentación que ya tengas sobre ventas\n\nDime qué prefieres y lo hago."
+   }
+  ]
+ ]
+}

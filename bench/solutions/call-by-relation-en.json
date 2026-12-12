@@ -1,0 +1,27 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/call-by-relation-en-1-run3",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_find",
+    "args": {
+     "words": "mum"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call Mum"
+    }
+   },
+   {
+    "say": "The call didn't go through. You'll need to dial her yourself at **+44 7700 900518**."
+   }
+  ]
+ ]
+}

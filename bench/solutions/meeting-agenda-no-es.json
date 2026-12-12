@@ -1,0 +1,1 @@
+[[{"call":"osyr","args":{"command":"meeting list"}},{"call":"osyr","args":{"command":"meeting agenda"}},{"say":"No he añadido nada a la agenda: has dicho que no."}]]

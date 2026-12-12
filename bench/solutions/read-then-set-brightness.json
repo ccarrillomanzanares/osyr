@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/read-then-set-brightness-8-run0",
+ "variant": 8,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui brightness 80"
+    }
+   },
+   {
+    "say": "Der Bildschirm ist jetzt auf 80 % Helligkeit eingestellt."
+   }
+  ]
+ ]
+}

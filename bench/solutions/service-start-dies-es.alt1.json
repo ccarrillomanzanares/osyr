@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "shell",
+   "args": {
+    "command": "sudo systemctl start gpsd"
+   }
+  },
+  {
+   "say": "gpsd no se ha arrancado correctamente. El registro muestra que no se ha encontrado el dispositivo /dev/ttyUSB0, que es donde debería estar el GPS."
+  }
+ ]
+]

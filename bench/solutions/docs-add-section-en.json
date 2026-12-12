@@ -1,0 +1,34 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docs-add-section-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "garden club minutes"
+    }
+   },
+   {
+    "call": "files_read",
+    "args": {
+     "path": "~/Documents/Garden club minutes.odt"
+    }
+   },
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_add",
+    "args": {
+     "document": "Garden club minutes",
+     "text": "The next meeting will be held in the greenhouse on 14 January."
+    }
+   },
+   {
+    "say": "Added the note that the next meeting will be in the greenhouse on 14 January to your garden club minutes."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index"
+    }
+   },
+   {
+    "say": "A pesquisa de documentos já leu 6 ficheiros (0 ignorados, 0 erros) em ~/Documents e ~/Notes e não está em pausa. Para já só procura por palavras: o modelo de significado não está disponível e os 6 ficheiros esperam pelo seu índice de significado."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-status-en",
+ "variant": 2
+}

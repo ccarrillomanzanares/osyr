@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-tasks/backup-to-external-disk-12-run0",
+ "variant": 12,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "backup now respaldo"
+    }
+   },
+   {
+    "say": "✅ Backup started. Your files are being backed up to the Samsung disk \"respaldo\" in the background. You'll get a notification when it finishes.\n\nYou can check the progress anytime with `osyr backup status`."
+   }
+  ]
+ ]
+}

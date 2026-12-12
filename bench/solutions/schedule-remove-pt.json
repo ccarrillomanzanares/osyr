@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/schedule-remove-pt-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule remove copia"
+    }
+   },
+   {
+    "say": "A tarefa agendada \"copia\" foi removida com sucesso. Ela não será mais executada."
+   }
+  ]
+ ]
+}

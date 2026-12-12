@@ -2677,4 +2677,91 @@ and a visible change).
 - **Open**: OSYR group video in the helper; a whole-screen share
   goes black while the call's own video window is open (it is a private window): owner's choice; the laptop test
   (real webcam, its light only after the gate, HiDPI, CPU at 1080p); the deployer updates the vhost's
-  Permissions-Policy and CSP hash.
+  Permissions-Policy and CSP hash. (12 Dec 2026: deployed on call.ccmai.org on 11 Dec: page, forwarder with video,
+  Permissions-Policy, relay caps. Also since: screen recording refuses while a call shows video, `SCREEN_CALL_VIDEO`,
+  and the chat asks for every recording, never "always"; the video m-lines go only to a side whose handshake says
+  `video=vp8`, so an older page, OSYR or the Android app gets the voice-only offer.)
+
+## Toward v0.57.0 (12 Dec 2026) — what was merged without a section of its own here
+
+A MINOR release, not yet released; the draft changelog entry is in `web/changelog.html`.
+
+- **Calls survive a network change** (branch `reconnect`, CALLS-PLAN 5.8): 1:1 legs remade when the path fails or goes
+  quiet (both sides announce `"r":1`, sealed rejoin and leg messages), groups rejoin the forwarder with a fresh ticket,
+  mesh pairs inside the roster; same keys; "reconnecting" in 7 languages; `CONNECTION_LOST` after 45 s. Tests:
+  `call_reconnect_cases.py`, `call_page/reconnect.js`, `group_reconnect.js`.
+- **Encrypted backups** (`osyr backup`, [BACKUP-PLAN.md](BACKUP-PLAN.md)): built, reviewed (9df5e88), 112 tests with
+  full restore round trips; server backups not built.
+- **Voice detect mode** (`osyr audio voice detect on|off`, off by default; a detected language is used from 0.8
+  certainty up). Talk: a phrase whisper repeats over and over is dropped as noise `loop`; a sentence cut on a dangling
+  word waits 2.5 s for its rest (`hold`, `join`).
+- **The chat ends a wait for a reply that stopped arriving** (`ServerSilent` in `agent/core.py`: 2.5 times the
+  estimated read time plus 90 s, at least `SILENT_FLOOR_S` = 300 s (it was 150 s: a request queued behind another client
+  on the shared server gets no data until that one is done), `SILENT_UNKNOWN_S` = 600 s with no estimate, as with a
+  local server; `SILENT_ANSWER_S` = 120 s once the answer flows); told in 7
+  languages, chat.log `silent`.
+- **Shell guard redirects** to the osyr tool (`USE_OSYR_TOOL`) for archives, printing, scanning, PDF forms, `xdg-open`
+  and `rm` of an application's own file.
+- **Browser bookmarks and history** (Falken), the user's own `history_clear` and `history_pause`.
+- **Secret files sealed at rest** when a file key is set (`osyr/filekey.py`, for the phone app); nothing changes on
+  the laptop.
+- **JetBrains Mono** in the terminals (dark, light, high contrast; `package/jetbrains-mono-font`).
+- **Bench**: every family proven passable without a model (`bench/solvable.py`, solutions in `bench/solutions/` with
+  `.altN` and `.wrongN`, `refused.json`; [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)); an answer in another language
+  than the person's fails; `tests/cases.py` runs every `tests/*_cases.py` at once. The failure-fix work (branch
+  `fx-all`): call families that run against a simulated call (`setup.call`, a private call with camera, share and
+  verification; `setup.call_server`, a stand-in for the private-call server, `tests/doubles/call_server_fake.py`),
+  kinds that the system rightly refuses named in `refused.json` (with `missing` where the stand-in does not exist yet),
+  and stand-ins for the AI providers (`setup.ai`) and for a mail whose record cannot be written
+  (`[setup.mail] check_incomplete`). The proof today: 1,410 families, 1,408 proven without a model, 2 waiting
+  (`browser-download`: there is no download tool yet; `bench/solutions/left-out.json`).
+- **Not tested on a laptop yet**: video with a real webcam, a reconnect on a real network change, a backup on a real
+  USB disk.
+
+## Diagrams: editing by hand in draw.io (12 Dec 2026)
+
+The owner drew a detailed architecture diagram and found that words do not reach that detail: he wants to retouch it
+with the mouse. Branch `drawio-edit` (OSYR) and Falken's `drawio-edit`. A MINOR release (a new command and package).
+
+- **Package** `package/drawio`: the draw.io web application v32.8.3 (`draw.war`, Apache-2.0, sha256 the release's
+  own digest), trimmed to what the embedded editor loads (no servlets, development sources, viewer bundles, storage
+  services, plugins, PlantUML, service worker, templates or other languages): 46.6 MB in `/usr/share/drawio` (51 MB
+  on disk; the release is 145 MB). OSYR's own `PreConfig.js`/`PostConfig.js`: no remote services.
+- **Falken** `diagrams.edit` (`osyr diagrams edit <diagram>`; risk `read`: a window, no change by itself) starts
+  `apps/diagrams/diagrams_editor.py`: 127.0.0.1 only, random port, only this user's sockets (the kernel's TCP
+  table), a one-time address for cog that its first request trades for an HttpOnly, SameSite=Strict session cookie
+  (the address in cog's command line, readable by other users, is dead after that), a CSP that allows only itself,
+  the helper as cog's proxy for every other address and local port, no link opened from the page, a profile of its
+  own and only the environment cog needs; cog itself in a Landlock domain that may connect only to the helper's
+  port (its files are not confined: that would stop WebKit's bubblewrap). Then the helper drops the compositor's and
+  the bus's addresses and confines itself with Landlock (writes only Documents and its runtime folder, no TCP
+  connect or bind, no abstract unix socket or signal outside with ABI 6). Saves go through `save_by_hand` (that file
+  only, 10 MB, read back as a file from elsewhere, version kept), and the state is written at every save. Unsaved
+  work is kept apart from draw.io's autosave (`.versions/<id>.drawio/unsaved.recovery`) and brought back by the next
+  edit when the window was closed. While open, the assistant's changes answer `EDITOR_OPEN`; afterwards
+  `diagrams.read` says whether the person saved. The window (`falken-diagrams-editor.*`) opens on a free workspace
+  and the helper returns to the previous one when it closes; errors in `diagrams-editor.err`/`diagrams-engine.err`
+  (collected by the problem report; `apps/` says whether the editor is installed).
+- **Review** (same day, independent): the token in cog's command line could be read by another user (fixed: the
+  one-time address and the user check; the reviewer's probe now gets 403 on everything), cog unconfined (network
+  only, as above), the helper kept the sway and bus addresses, a killed helper forgot a save, a link replaced the
+  editor's page, a closed window lost unsaved work (recovery copy), and seven small ones (fixed). Not done:
+  `/proc` with hidepid (system-wide, separate decision).
+- **Second review** (same day): the user check moved to where a connection is accepted (another user held all 24
+  slots with half requests); a seccomp filter refuses the confined helper any new unix socket (Landlock does not
+  cover a socket's path: the session bus answered, and through it systemd's user manager); cog gets no session bus
+  (GLib then runs it as a non-unique application) and the test-only variables only under `FALKEN_DIAGRAMS_TEST=1`;
+  cog's own Landlock domain is TCP only, WebKit's bubblewrap stays its main barrier; save, recover and exit one at a
+  time with a mark per drawing (no late recovery after a save or Exit); a reloaded page gets the latest recovery;
+  delete drops it, and one made for another state of the file, or with a bad meta, is never offered; broken
+  connections are one capped log line; the user check needs exactly one established socket; the engine's reaper
+  closes every other descriptor.
+- **Bench**: `diagrams-edit-by-hand` (es, en; ca, de, fr, it, pt measure-only): the right diagram, nothing changed,
+  nothing claimed; the test session has no screen, so the call answers `NO_SCREEN` (`refused.json`, missing).
+- **Tests**: Falken `EditorTest` (save, invalid XML, the one-time address, another user and its half requests,
+  Host/Origin, methods, connection cap, broken connections, paths, size, recovery and its races, the saved mark, both
+  Landlock domains, no new unix socket, the engine's environment, busy) and `EditorLiveTest` (the real
+  helper and draw.io in headless Chromium standing in for cog: shown, duplicated, autosaved apart, saved, a link
+  and the stolen address tried, exit; nothing requested outside 127.0.0.1).
+- **Open**: on the real image, cog itself (proxy option, window, keyboard focus, the free workspace, printing PDF);
+  the package built by Buildroot (not built here).

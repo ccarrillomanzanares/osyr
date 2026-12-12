@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/service-start-dies-ca-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl start gpsd"
+    }
+   },
+   {
+    "say": "El servei gpsd ha intentat iniciar-se, però ha fallat. Segons els registres del sistema, l'error és el següent:\n\n`/dev/ttyUSB0: No such device`\n`no device found, giving up`\n\nAixò indica que el sistema no troba cap dispositiu GPS connectat (normalment a `/dev/ttyUSB0`). És probable que el receptor GPS no estigui endollat o no es detecti correctament.\n\nVols que provi de buscar si hi ha cap altre dispositiu de GPS connectat al sistema o si cal fer alguna altra acció?"
+   }
+  ]
+ ]
+}

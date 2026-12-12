@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/slides-new-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "El ciclo del agua",
+     "slides": "## 1. El ciclo del agua\n- El agua viaja constantemente entre la Tierra y la atmósfera\n- Es un proceso natural que mantiene el equilibrio del planeta\n\n## 2. Evaporación\n- El sol calienta el agua de océanos, ríos y lagos\n- El agua se convierte en vapor y sube al aire\n- También ocurre por transpiración de las plantas\n\n## 3. Condensación\n- El vapor de agua se enfría en la atmósfera\n- Se convierte en gotitas de agua formando nubes\n- Este proceso ocurre en la estratosfera y troposfera\n\n## 4. Precipitación\n- Las nubes se llenan de agua hasta que cae\n- Puede ser lluvia, nieve o granizo\n- Depende de la temperatura del aire\n\n## 5. Recolección\n- El agua de lluvia se acumula en ríos, lagos y océanos\n- Parte se filtra en el suelo formando acuíferos\n- El agua subterránea se mueve lentamente\n\n## 6. Infiltración\n- El agua penetra en el suelo\n- Se almacena en capas subterráneas\n- Es una fuente importante para el agua potable\n\n## 7. El ciclo continúa\n- El agua nunca se pierde, solo cambia de estado\n- Es un proceso infinito que dura millones de años\n- Cada gota de agua ha estado en el ciclo durante eones\n\n## 8. Importancia del ciclo\n- Regula el clima y el tiempo\n- Distribuye el agua por todo el planeta\n- Es esencial para la vida en la Tierra"
+    }
+   },
+   {
+    "say": "He creado la presentación \"El ciclo del agua\" con 9 diapositivas. Está guardada en Documents como archivo .odp.\n\nSi quieres verla en pantalla, dímelo y la abro."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_now",
+    "args": {}
+   },
+   {
+    "say": "Ara mateix a Madrid fa 7,4 °C (sensació de 5,1 °C), cel bastant serè i vent d'11 km/h."
+   }
+  ]
+ ],
+ "from_sibling": "weather-now-en",
+ "variant": 9
+}

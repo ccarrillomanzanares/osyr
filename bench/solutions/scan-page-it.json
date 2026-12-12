@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan page"
+    }
+   },
+   {
+    "say": "Ho scansionato la pagina e l'ho salvata in Documents come PDF di una pagina."
+   }
+  ]
+ ],
+ "from_sibling": "scan-page-en",
+ "variant": 5
+}

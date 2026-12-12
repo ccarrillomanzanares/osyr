@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/docsearch-forget-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "olvida todo lo que has indexado de mis documentos"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index forget"
+    }
+   },
+   {
+    "say": "He olvidado todo lo que he indexado de tus documentos."
+   }
+  ]
+ ]
+}

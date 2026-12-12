@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting start"
+    }
+   },
+   {
+    "say": "L'enregistrement est lancé. Une bande rouge s'affiche à l'écran tant qu'il tourne ; il s'arrête tout seul après 120 minutes, ou avant avec Super+Alt+M ou en disant « stop ». Je ferai les notes ensuite."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-start-en",
+ "variant": 1
+}

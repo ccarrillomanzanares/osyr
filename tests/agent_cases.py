@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import types
 
@@ -433,6 +434,156 @@ def chat_os_cases(check, agent):
     wrong = {t: named.apps_named(t, W) for t in truly if named.apps_named(t, W) != {truly[t]}}
     check("named-true-names", not wrong, wrong)
     check("named-every-app-has-words", all(W.get(a) for a in named.groups), [a for a in named.groups if not W.get(a)])
+    # 12 Dec 2026 (pilot 5): a sheet of paper is no Sheets, a spreadsheet's "sheet" still is; the browser's history is
+    # the browser's, the clipboard's is not
+    paper = ["Scan this sheet and call the file Gas bill.", "Scan the three sheets in the feeder into one PDF.",
+             "Put the sheet on the glass and scan it.", "I put the next sheet on, add it to the document.",
+             "Print 2 copies of the report using both sides of each sheet.", "Could you scan the sheet that is on the scanner?",
+             "Scan the sheet first, then print it two times.", "Escanea esta hoja", "Scanne dieses Blatt"]
+    spread = ["Sort the Expenses sheet by amount.", "Add a total at the bottom of the Expenses sheet.",
+              "Take the chart from my Sales sheet to a slide.", "Export the expenses sheet to PDF."]
+    check("sheet-of-paper-is-not-sheets", all("sheets" not in fixed.apps_named(t, agent.core.APP_WORDS)
+                                              and "sheets" not in named.apps_named(t, W) for t in paper),
+          {t: (fixed.apps_named(t, agent.core.APP_WORDS), named.apps_named(t, W)) for t in paper})
+    check("spreadsheet-sheet-still-sheets", all("sheets" in fixed.apps_named(t, agent.core.APP_WORDS) for t in spread),
+          {t: fixed.apps_named(t, agent.core.APP_WORDS) for t in spread})
+    check("named-spreadsheet-still-sheets", named.apps_named("Take the chart of the Sales spreadsheet", W) == {"sheets"},
+          named.apps_named("Take the chart of the Sales spreadsheet", W))
+    visits = ["mira en mi historial de navegacion la receta", "What's in my browsing history?",
+              "l'historique de navigation", "Zeig mir den Browserverlauf"]
+    check("history-of-the-browser-names-the-browser", all(named.apps_named(t, W) == {"browser"} for t in visits),
+          {t: named.apps_named(t, W) for t in visits})
+    check("history-word-alone-names-the-browser-under-fixed",
+          all("browser" in fixed.apps_named(t, agent.core.APP_WORDS) for t in ("Busca tarta en mi historial", "Show my history")))
+    clip = ["Show my clipboard history", "Muestrame el historial del portapapeles", "Zeig mir den Verlauf der Zwischenablage",
+            "historique du presse-papiers", "cronologia degli appunti", "show the history of what I copied"]
+    check("clipboard-history-is-not-the-browser", all("browser" not in fixed.apps_named(t, agent.core.APP_WORDS)
+                                                       and "browser" not in named.apps_named(t, W) for t in clip),
+          {t: fixed.apps_named(t, agent.core.APP_WORDS) for t in clip})
+
+    # 12 Dec 2026 (pilot 5, call-answer): a typed question is told a call is ringing, as heard words are checked; the
+    # model gets the fact and decides (no word of the question is matched). The note is on the last question only and
+    # only while the call rings: nothing of it is kept on the message (review of 12 Dec 2026)
+    ring = {"now": True}
+    me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
+    me.ringing = lambda: ring["now"]
+    me.complete = lambda messages, sess: ("Done.", [])
+    sess = me.session(dict(local))
+    msgs = [{"role": "system", "content": "s"}]
+    me.turn(msgs, sess, "what is the weather")
+    me.turn(msgs, sess, "contesta")
+    notes = [m["sent"] for m in msgs if m.get("role") == "user"]
+    out = [m["content"] for m in me.outgoing(msgs, sess) if m.get("role") == "user"]
+    check("typed-turn-ringing-on-the-last-question", "osyr call answer" in out[-1] and "ringing" not in out[0]
+          and all(n.startswith("[sent ") and "ringing" not in n for n in notes), (notes, out))
+    ring["now"] = False
+    out = [m["content"] for m in me.outgoing(msgs, sess) if m.get("role") == "user"]
+    check("typed-turn-ringing-not-kept", all("ringing" not in x and "osyr call answer" not in x for x in out), out)
+
+    # What a tool read for one model only (the clipboard: its text and the previews of its history) does not go to a
+    # provider the conversation moves to later (review of 12 Dec 2026)
+    class Reads(agent.Agent):
+        def run_tool(self, call, sess):
+            sess.kept_for = "the clipboard"
+            return json.dumps({"ok": True, "data": {"entries": [{"n": 1, "preview": "PREVIEW-TEXT"}]}})
+    me = Reads(FakeUI(), named, system="s", tools=named.definitions)
+    replies = [("", [{"id": "c1", "name": "clipboard", "arguments": json.dumps({"action": "history_list"})}]),
+               ("Done.", [])]
+    me.complete = lambda messages, sess: replies.pop(0)
+    sess = me.session(dict(local))
+    msgs = [{"role": "system", "content": "s"}]
+    me.turn(msgs, sess, "what did I copy before")
+    read = [m for m in msgs if m.get("role") == "tool"][0]
+    check("kept-for-marked", read.get("kept_for") == "local" and read.get("kept_what") == "the clipboard", read)
+    check("kept-for-the-local-model-reads-it", "PREVIEW-TEXT" in json.dumps(me.kept_here(msgs, sess)))
+    far = me.session({"local": False, "name": "server", "url": "http://127.0.0.1:1/v1", "llama_cpp": True})
+    kept = [m for m in me.kept_here(msgs, far) if m.get("role") == "tool"][0]
+    check("kept-for-not-for-another-provider", "PREVIEW-TEXT" not in json.dumps(me.kept_here(msgs, far))
+          and json.loads(kept["content"])["code"] == "KEPT_HERE" and "the clipboard" in kept["content"], kept)
+    read["kept_for"] = "server"
+    check("kept-for-the-provider-that-read-it", "PREVIEW-TEXT" in json.dumps(me.kept_here(msgs, far)))
+
+    # An ordinary reply that is a tool call written as words is not kept as the answer nor spoken (review of 12 Dec 2026)
+    for wrote, name in (('Let me look.\n<tool_call>\n{"name": "osyr", "arguments": {"command": "x"}}\n</tool_call>', "after-words"),
+                        ('<tool_call>\n<function=shell>\n<parameter=command>ls</parameter>', "alone")):
+        me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
+        me.complete = lambda messages, sess, wrote=wrote: (wrote, [])
+        spoken = []
+        me.answered = lambda answer, lang, sess, spoken=spoken: spoken.append(answer)
+        sess = me.session(dict(local))
+        msgs = [{"role": "system", "content": "s"}]
+        me.turn(msgs, sess, "what time is it")
+        last = msgs[-1]["content"]
+        line = [x for x in agent.core.CALL_SAID.values() if x in last]
+        check(f"call-as-text-{name}", "<tool_call>" not in last and "<function=" not in last and len(line) == 1
+              and spoken == [last] and (last.startswith("Let me look.") if name == "after-words" else last == line[0]),
+              (last, spoken))
+
+    # 12 Dec 2026 (pilot 5, mail-attach): a list argument goes as an array end to end, never as text
+    from osyr import falkencli
+    tool_schema = {"name": "send", "inputSchema": {"properties": {
+        "to": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}},
+        "sizes": {"type": "array", "items": {"type": "integer"}}}, "required": ["to"]}}
+    got, _ = falkencli.parse(tool_schema, ["a@b.c", "--files", json.dumps(["x y.pdf", "z.pdf"])])
+    check("list-arg-json", got == {"to": "a@b.c", "files": ["x y.pdf", "z.pdf"]}, got)
+    got, _ = falkencli.parse(tool_schema, ["a@b.c", "--files=['i.pdf']"])
+    check("list-arg-python-text", got["files"] == ["i.pdf"], got)
+    got, _ = falkencli.parse(tool_schema, ["a@b.c", "--files=i.pdf", "--files=j.pdf", "--sizes=[1, 2]"])
+    check("list-arg-repeated-and-integers", got["files"] == ["i.pdf", "j.pdf"] and got["sizes"] == [1, 2], got)
+    try:
+        falkencli.parse(tool_schema, ["a@b.c", "--files=[oops]"])
+        check("list-arg-bad-is-an-error", False, "no error")
+    except falkencli.Usage as e:
+        check("list-arg-bad-is-an-error", "list" in str(e), str(e))
+    # (a hostile or huge value is refused the same way: RecursionError and MemoryError are not ValueErrors)
+    spec = {"type": "array", "items": {"type": "string"}}
+    for label, value in (("deep", "[" * 100000 + "]" * 100000), ("deep-open", "[" * 100000 + "x]")):
+        try:
+            falkencli.listed_value("files", spec, value)
+            check(f"list-arg-{label}-is-an-error", False, "no error")
+        except falkencli.Usage as e:
+            check(f"list-arg-{label}-is-an-error", "list" in str(e) and len(str(e)) < 200, str(e)[:200])
+        except BaseException as e:  # noqa: BLE001
+            check(f"list-arg-{label}-is-an-error", False, type(e).__name__)
+    for label, value, want in (("bracket-word", "[draft] report.pdf", ["[draft] report.pdf"]),
+                               ("json", '["a.pdf", "b.pdf"]', ["a.pdf", "b.pdf"]), ("python", "['a.pdf']", ["a.pdf"]),
+                               ("open-word", "[a.pdf", ["[a.pdf"])):
+        got = falkencli.listed_value("files", spec, value)
+        check(f"list-arg-{label}", got == want, got)
+    try:
+        falkencli.listed_value("files", spec, "[oops]")
+        check("list-arg-closed-not-a-list", False, "no error")
+    except falkencli.Usage:
+        pass
+    for label, call in (("deep", lambda: falkencli.convert("o", {"type": "object"}, '{"a":' * 100000)),):
+        try:
+            call()
+            check(f"object-arg-{label}-is-an-error", False, "no error")
+        except falkencli.Usage:
+            pass
+        except BaseException as e:  # noqa: BLE001
+            check(f"object-arg-{label}-is-an-error", False, type(e).__name__)
+    real_loads, real_eval = falkencli.json.loads, falkencli.ast.literal_eval
+
+    def too_big(*a, **k):
+        raise MemoryError()
+    falkencli.json.loads = falkencli.ast.literal_eval = too_big
+    try:
+        falkencli.listed_value("files", spec, '["a.pdf"]')
+        check("list-arg-out-of-memory-is-an-error", False, "no error")
+    except falkencli.Usage as e:
+        check("list-arg-out-of-memory-is-an-error", "list" in str(e), str(e))
+    except BaseException as e:  # noqa: BLE001
+        check("list-arg-out-of-memory-is-an-error", False, type(e).__name__)
+    finally:
+        falkencli.json.loads, falkencli.ast.literal_eval = real_loads, real_eval
+    sent = []
+    me = agent.Agent(FakeUI(), fixed, system="s", tools=fixed.definitions)
+    me.run_command = lambda args, sess=None, text=None: sent.append(args) or {"ok": True}
+    me.apps.tools["mail_send"] = ("mail", "send", "text", ["to"], ["to", "text", "files"])
+    me.run_application("mail_send", {"to": "a@b.c", "files": ["invoice.pdf"], "text": "hi"}, None)
+    check("list-arg-reaches-the-command-as-json", sent and "--files=[\"invoice.pdf\"]" in sent[0], sent)
+
     # (in a turn: the first request already lists slides' tools and not news')
     for question, want, other in ((slides[0], "slides", "news"), (news[1], "news", "slides")):
         me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
@@ -742,6 +893,13 @@ def fixed_cases(check, agent):
               and target({"tool": "notes_find", "text": "x"})[1] == {"text": "x"}
               and target({"tool": "shell", "args": {"command": "ls"}}).get("code") == "USAGE"
               and target({"tool": "notes_find", "args": "[1]"}).get("code") == "USAGE", "")
+        # "call" is no application's tool (13 Dec 2026, the owner's laptop: twice in one conversation): the refusal says
+        # it is the osyr tool's command, with the name that was meant
+        said = target({"tool": "call", "args": {"name": "Ann Smith"}})
+        check("fixed-app-call-call-names-the-osyr-command", said.get("code") == "USAGE" and 'osyr tool' in said["hint"]
+              and 'command "call Ann Smith"' in said["hint"] and "contacts_add" in said["hint"]
+              and 'command "call NAME"' in target({"tool": "osyr call", "args": {}})["hint"]
+              and "osyr tool" not in target({"tool": "notes_zap", "args": {}})["hint"], said)
         # The local system prompt's memory block stays as the conversation began (a fact saved in the middle is
         # in the conversation, and a changed system prompt is everything read again); something forgotten is
         # never kept there: the block is built again (and when older turns are dropped)
@@ -865,7 +1023,7 @@ class FakeLlama:
     """A llama.cpp server on 127.0.0.1 that streams an answer after `delay` seconds, with its timings
     (prompt_n, cache_n, prompt_ms), or answers with `status`. Keeps every request body."""
 
-    def __init__(self, delay=0.0, status=200, read=12000, cached=0, ms=360000.0, text="Hola."):
+    def __init__(self, delay=0.0, status=200, read=12000, cached=0, ms=360000.0, text="Hola.", stall=None):
         import http.server
         import threading
         me = self
@@ -892,6 +1050,13 @@ class FakeLlama:
                                  "processed": 0, "time_ms": 0}}).encode() + b"\n\n")
                 self.wfile.flush()
                 t.sleep(delay)
+                if stall is not None:  # (a server that goes quiet: half an answer, then nothing for `stall` s)
+                    if stall[0]:
+                        self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {"content": "Un mo"}}]}).encode()
+                                         + b"\n\n")
+                        self.wfile.flush()
+                    t.sleep(stall[1])
+                    return
                 timings = {"prompt_n": read, "cache_n": cached, "prompt_ms": ms,
                            "prompt_per_second": read * 1000 / ms, "predicted_n": 2}
                 for chunk in ({"choices": [{"delta": {"content": text}}]},
@@ -902,6 +1067,7 @@ class FakeLlama:
                 self.wfile.write(b"data: [DONE]\n\n")
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.httpd.handle_error = lambda *a: None  # (a client that gave up leaves a broken pipe: not noise)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/v1"
 
@@ -1049,6 +1215,61 @@ def cold_cases(check, agent):
     finally:
         core.FIRST_NOTICE_S = kept_after
         srv.close()
+    # A reply that stops arriving (12 Dec 2026, the owner's laptop: waited 9 minutes for a reply that never came):
+    # the wait ends, the person is told in their language, it is logged with numbers only, the chat stays usable.
+    check("silent-limit-scales-with-the-read", core.silent_limit(None, None) == core.SILENT_UNKNOWN_S
+          and core.SILENT_FLOOR_S == 300 <= core.silent_limit(1930, 28.2) < 400 and core.silent_limit(100, 50.0) == 300 and core.silent_limit(1930, None) == core.SILENT_UNKNOWN_S
+          and core.silent_limit(22500, 33.0) > 1700 and core.silent_limit(9000, 33.0) > core.silent_limit(1000, 33.0),
+          (core.silent_limit(1930, 28.2), core.silent_limit(22500, 33.0)))
+    kept = (core.SILENT_FLOOR_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S, core.SILENT_ANSWER_S)
+    try:
+        core.SILENT_FLOOR_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S, core.SILENT_ANSWER_S = 0.5, 0.0, 0.0, 0.5
+        for phase, stall, lang, word in (("start", (False, 6), "es", "no ha respondido"),
+                                         ("answer", (True, 6), "en", "did not answer")):
+            srv = FakeLlama(stall=stall)
+            try:
+                ui = FakeUI()
+                me = fresh(ui)
+                p = srv.provider()
+                me.speeds.record(p, 4096, 4096 * 1000 / 33.0)
+                sess = me.session(p)
+                traces.clear()
+                messages = [{"role": "system", "content": "fixed"}]
+                t_start = time.monotonic()
+                me.turn(messages, sess, "¿qué tiempo hace en Sevilla?" if lang == "es" else "what is the weather like?",
+                        spoken_lang=lang)
+                took = time.monotonic() - t_start
+                said = "".join(ui.pieces)
+                ev = [kw for e, kw in traces if e == "silent"]
+                check(f"silent-{phase}-ends-the-wait", took < 4 and ev and ev[0]["phase"] == phase, (took, ev))
+                check(f"silent-{phase}-told-in-{lang}", word in said and (phase == "start" or "Un mo" in said), said)
+                check(f"silent-{phase}-logged-numbers-only", ev and set(ev[0]) >= {"seconds", "phase", "limit_s"}
+                      and "Sevilla" not in json.dumps(traces, ensure_ascii=False)
+                      and not any(e == "reply" for e, kw in traces), ev)
+                srv.close()
+                srv = FakeLlama(read=100, cached=0, ms=1000.0)
+                sess.provider = dict(p, url=srv.url)
+                ui2 = FakeUI()
+                me.ui = ui2
+                me.turn(messages, sess, "hola otra vez", spoken_lang="es")
+                check(f"silent-{phase}-next-turn-works", "Hola." in "".join(ui2.pieces), ui2.pieces)
+            finally:
+                srv.close()
+        # a legitimately long wait is not cut: 1.2 s of nothing, the limit is 3 s
+        core.SILENT_FLOOR_S, core.SILENT_ANSWER_S = 3.0, 3.0
+        srv = FakeLlama(delay=1.2)
+        try:
+            ui = FakeUI()
+            me = fresh(ui)
+            me.turn([{"role": "system", "content": "fixed"}], me.session(srv.provider()), "hola", spoken_lang="es")
+            check("silent-long-wait-not-cut", "Hola." in "".join(ui.pieces), ui.pieces)
+        finally:
+            srv.close()
+    finally:
+        core.SILENT_FLOOR_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S, core.SILENT_ANSWER_S = kept
+    seven = {l: core.SILENT_SAID.get(l) for l in ("es", "en", "fr", "ca", "de", "it", "pt")}
+    check("silent-said-in-seven-languages", all(seven.values()) and len(set(seven.values())) == 7, seven)
+
     # llama.cpp's prompt progress while it reads: shown, and not taken for the answer's start
     import io as io_
 
@@ -1317,6 +1538,37 @@ def fit_cases(check, agent):
     check("fit-no-useless-cut", not any("result" in d for d in done)
           and all(len(m["content"]) > 3800 for m in messages if m["role"] == "tool"), done)
 
+    # App-hopping (12 Dec 2026): the applications the model opened in this turn and did not use are closed, the
+    # oldest first, before any result is cut; the last one opened, the ones used and the ones named stay
+    def hopped(n_ctx=10 ** 6, open_now=("notes", "music", "videos", "photos")):
+        sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+        sess.ctx.n_ctx, sess.ctx.chars_per_token, sess.ctx.measured = n_ctx, 4.0, True
+        sess.open_apps, sess.opened_now, sess.compact = set(open_now), set(open_now), True
+        msgs = [{"role": "system", "content": "s" * 3000}, {"role": "user", "content": "Tell Ana about it every day."}]
+        for i, app in enumerate(("notes", "music", "videos", "photos")):
+            msgs += [{"role": "assistant", "content": "", "tool_calls": [
+                         {"id": f"u{i}", "type": "function", "function": {"name": "use_" + app, "arguments": "{}"}}]},
+                     {"role": "tool", "tool_call_id": f"u{i}", "content": '{"ok": true, "code": "OPEN"}', "listing": True}]
+            if app == "notes":
+                msgs += [{"role": "assistant", "content": "", "tool_calls": [
+                             {"id": "n", "type": "function", "function": {"name": "notes_find", "arguments": "{}"}}]},
+                         {"role": "tool", "tool_call_id": "n", "content": '{"ok": true, "code": "OK", "data": {"notes": []}}'}]
+        return sess, msgs
+
+    two = size(*hopped(open_now=("notes", "photos")))
+    three = size(*hopped(open_now=("notes", "videos", "photos")))
+    sess, messages = hopped(n_for((two + three) // 2))
+    before = json.dumps(messages)
+    start, done = me.fit(messages, 1, sess)
+    check("fit-closes-hopped-apps", done == ["closed music", "closed videos"] and sess.open_apps == {"notes", "photos"}
+          and json.dumps(messages) == before and size(sess, messages) <= sess.ctx.limit()
+          and {"use_music", "use_videos"} <= {t["function"]["name"] for t in me.tools_now(True, sess)},
+          (done, sess.open_apps, two, three))
+    sess, messages = hopped(n_for(three + 1))
+    start, done = me.fit(messages, 1, sess)
+    check("fit-closes-only-what-it-must", done == ["closed music"] and sess.open_apps == {"notes", "videos", "photos"},
+          (done, sess.open_apps))
+
     # Measured on what was really sent (outgoing(): the memory block, KEPT_HERE lines), not the raw messages
     sess, messages = setup(10 ** 6)
     raw = [{"role": "user", "content": "q" * 400}]
@@ -1547,8 +1799,12 @@ def give_up_cases(check, agent, apps, tool):
         me.trace = lambda event, **kw: events.append({"event": event, **kw})
         used = [0]
 
+        turn.seen = []
+
         def complete(messages, s):
             used[0] += 1
+            turn.seen.append(getattr(s, "silent_s", None))
+            s.silent_s = 7   # (what a request leaves behind: the next one must not use it as its own limit)
             return model[min(used[0], len(model)) - 1]
         me.complete = complete
         sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
@@ -1595,6 +1851,8 @@ def give_up_cases(check, agent, apps, tool):
                                       ("", [news("herald.example/feed")]), ("", [news("herald.example/a")]),
                                       ("", [news("herald.example/b")]), ("", [news("herald.example/c")])],
                                      text="añade el heraldo del valle")
+    check("last-word-recomputes-its-silent-limit", len(turn.seen) >= 2 and 7 not in turn.seen
+          and turn.seen[-1] == agent.core.SILENT_UNKNOWN_S, turn.seen)
     check("give-up-last-word-in-their-language", messages[-1]["content"] == agent.core.STOPPED_SAID["es"],
           messages[-1])
     # The model's own last word, when it gives one: its calls in that request are not run
@@ -1605,6 +1863,27 @@ def give_up_cases(check, agent, apps, tool):
     check("give-up-last-word-from-the-model", messages[-1]["content"].startswith("I could not add it")
           and not messages[-1].get("tool_calls") and len(ran) == 3
           and [e.get("model") for e in events if e["event"] == "last_word"] == [True], (messages[-1], ran, events))
+
+    # Its call written out as words in that last reply (a request that allows no call; 12 Dec 2026, 2 % of the 35B's
+    # conversations and 8 % of the 4B's ended with them as the answer): taken out, and the fixed line is said
+    block = "<tool_call>\n<function=news_add>\n<parameter=sources>\nherald.example/z\n</parameter>\n</function>\n</tool_call>"
+    for name, last, want in (("only", block, agent.core.STOPPED_SAID["en"]),
+                             ("after-words", "The site refuses it. Let me try again." + block,
+                              "The site refuses it. Let me try again.\n\n" + agent.core.STOPPED_SAID["en"]),
+                             ("unclosed", "<tool_call>\n<function=news_add>\n<parameter=sources>\nherald", agent.core.STOPPED_SAID["en"])):
+        ran = []
+        out, ui, events, messages = turn([("", [news(f"herald.example/{p}")]) for p in ("a", "b", "c", "d", "e")] + [(last, [])])
+        check("give-up-last-word-call-as-text-" + name, messages[-1]["content"] == want and len(ran) == 3
+              and "tool_call" not in json.dumps(messages[-1]) and agent.core.STOPPED_SAID["en"] in ui.pieces
+              and [e.get("call_as_text") for e in events if e["event"] == "last_word"] == [True], (messages[-1], ran))
+    gate = agent.core.CallTextGate()
+    shown = "".join(gate.feed(p) for p in ("If a <", " b then ", "stop.<to", "ol_ca", "ll>\n<function=x>", "</function></tool_call> more")) + gate.end()
+    check("call-text-gate-shows-up-to-the-call", shown == "If a < b then stop.", shown)
+    gate = agent.core.CallTextGate()
+    shown = "".join(gate.feed(p) for p in ("2 <", " 3 and <tool", "s> are fine <fun")) + gate.end()
+    check("call-text-gate-keeps-what-is-not-a-call", shown == "2 < 3 and <tools> are fine <fun", shown)
+    check("call-text-taken-out", agent.core.without_call_text("Done.\n<function=shell>\n<parameter=command>ls</parameter>\n</function>") == "Done."
+          and agent.core.without_call_text("a < b and c > d") == "a < b and c > d")
 
     # Six guesses asked for in one step: the refusals of that step do not count (the model has not read the words
     # to stop yet), so the turn is not cut and the model's next answer is what the person reads

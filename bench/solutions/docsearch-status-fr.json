@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index"
+    }
+   },
+   {
+    "say": "La recherche de documents a lu 6 fichiers (0 ignoré, 0 erreur) dans ~/Documents et ~/Notes, et elle n'est pas en pause. Pour l'instant elle ne cherche que par mots : le modèle de sens n'est pas disponible et les 6 fichiers attendent leur index de sens."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-status-en",
+ "variant": 3
+}

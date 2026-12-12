@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/contacts-find-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_find",
+    "args": {
+     "words": "Luis Gómez"
+    }
+   },
+   {
+    "say": "El teléfono de Luis Gómez es el 622 333 444."
+   }
+  ]
+ ]
+}

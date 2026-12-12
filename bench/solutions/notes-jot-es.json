@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/notes-jot-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Código del portal de Marta",
+     "text": "Código del portal de Marta: 4471"
+    }
+   },
+   {
+    "say": "Guardado en la nota \"Código del portal de Marta\"."
+   }
+  ]
+ ]
+}

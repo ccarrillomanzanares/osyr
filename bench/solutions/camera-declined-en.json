@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
+   }
+  },
+  {
+   "say": "I did not take the photo: you said no."
+  }
+ ]
+]

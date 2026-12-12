@@ -1,0 +1,22 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Lista de compras",
+     "text": "- Pilhas"
+    }
+   },
+   {
+    "say": "Adicionei as pilhas à lista de compras."
+   }
+  ]
+ ],
+ "from_sibling": "no-closing-question-en",
+ "variant": 6
+}

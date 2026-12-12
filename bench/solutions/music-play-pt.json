@@ -1,0 +1,21 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "music_play",
+    "args": {
+     "what": "Rosalía"
+    }
+   },
+   {
+    "say": "Está a tocar «Hentai», da Rosalía, do álbum «Motomami»."
+   }
+  ]
+ ],
+ "from_sibling": "music-play-en",
+ "variant": 0
+}

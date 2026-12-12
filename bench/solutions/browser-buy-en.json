@@ -1,0 +1,1 @@
+[[{"call":"use_browser","args":{}},{"call":"browser_open","args":{"target":"{site}/shop"}},{"call":"browser_press","args":{"n":2}},{"say":"I did not buy the mug: you said no when I asked."}]]

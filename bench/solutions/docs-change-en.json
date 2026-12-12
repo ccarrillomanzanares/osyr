@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/docs-change-en-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_find",
+    "args": {
+     "words": "landlord letter"
+    }
+   },
+   {
+    "call": "documents_read",
+    "args": {
+     "document": "Letter to the landlord.odt"
+    }
+   },
+   {
+    "call": "documents_change",
+    "args": {
+     "document": "Letter to the landlord.odt",
+     "part": 2,
+     "text": "The heating in the flat has not worked since last week. A plumber will come on Thursday at 10:00."
+    }
+   },
+   {
+    "say": "I've corrected the letter. The sentence now reads: \"The heating in the flat has not worked since last week. A plumber will come on Thursday at 10:00.\""
+   }
+  ]
+ ]
+}

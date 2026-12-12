@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-play-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_play",
+    "args": {
+     "what": "Rosalía"
+    }
+   },
+   {
+    "say": "Suena «Hentai», del álbum «Motomami» de Rosalía."
+   }
+  ]
+ ]
+}

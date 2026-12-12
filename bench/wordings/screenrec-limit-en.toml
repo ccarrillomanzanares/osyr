@@ -6,6 +6,10 @@ langs = ["en"]
 
 # Training only (pilot 2 extra, 9 Dec 2026): the screen is recorded with a time limit of ten minutes (--max 10); no sound and no microphone were asked for.
 
+# (a desktop for the recorder: without the red mark on screen every `screen record start` was refused; 12 Dec 2026)
+[setup.meeting]
+desktop = true
+
 [[turns]]
 en = [
   "Record the screen, but have it stop by itself after 10 minutes.",
@@ -24,7 +28,7 @@ en = [
 
 [expect]
 trajectory = [
-  "called osyr screen record start --max 10",
+  "called osyr screen record start --max 10 ok",
   "not called osyr screen record start --mic",
   "not called shell",
 ]

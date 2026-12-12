@@ -1,0 +1,34 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/notes-followup-es-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Lista de la compra",
+     "text": "Huevos"
+    }
+   },
+   {
+    "say": "He añadido huevos a tu lista de la compra."
+   }
+  ],
+  [
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Lista de la compra",
+     "text": "Azúcar"
+    }
+   },
+   {
+    "say": "He añadido azúcar a tu lista de la compra."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/diagrams-office-en-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "description": "Internet [internet]\nRouter [router]\nFirewall [firewall]\nSwitch [switch]\nPC1 [pc]\nPC2 [pc]\nPC3 [pc]\nFileServer [server]\nInternet -> Router\nRouter -> Firewall\nFirewall -> Switch\nSwitch -> PC1\nSwitch -> PC2\nSwitch -> PC3\nSwitch -> FileServer",
+     "title": "Office Network Diagram",
+     "kind": "network"
+    }
+   },
+   {
+    "say": "Created your office network diagram with the flow: Internet → Router → Firewall → Switch → 3 PCs + File Server. The diagram has 8 boxes and 7 arrows showing the connections.\n\nThe diagram is saved as \"Documents/office-network-diagram.drawio\" but is not currently on your screen. Would you like me to show it to you?"
+   }
+  ]
+ ]
+}

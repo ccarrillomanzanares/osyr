@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-export-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_export",
+    "args": {
+     "diagram": "order handling",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "Order handling has been saved as PDF: Documents/order-handling.pdf."
+   }
+  ]
+ ]
+}

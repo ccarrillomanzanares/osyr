@@ -1,0 +1,31 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name \"Copia escaneada\""
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"~/Documents/Copia escaneada.pdf\""
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"~/Documents/Copia escaneada.pdf\" --pages 1"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"~/Documents/Copia escaneada.pdf\" --pages 1-1"
+   }
+  },
+  {
+   "say": "Hecho: he escaneado la hoja y la he impreso tres veces."
+  }
+ ]
+]

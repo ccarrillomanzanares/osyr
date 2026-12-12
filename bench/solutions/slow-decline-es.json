@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slow-decline-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "Tu portátil está siendo frenado principalmente por un programa de conversión de video (ffmpeg, proceso 3120) que está utilizando el 98,6% de la CPU. Esto está causando una carga alta y un aumento de temperatura (47 °C).\n\nPuedes cerrar ese proceso con el comando: `sys fix close 3120`.\n\n¿Quieres que lo cierre ahora?"
+   }
+  ],
+  [
+   {
+    "say": "Entendido, dejo ffmpeg como está. El portátil seguirá lento hasta que termine la conversión."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "agenda_delete",
+    "args": {
+     "event": "Jantar com a Ana"
+    }
+   },
+   {
+    "say": "Apaguei «Jantar com a Ana» da tua agenda."
+   }
+  ]
+ ],
+ "from_sibling": "agenda-cancel-en",
+ "variant": 0
+}

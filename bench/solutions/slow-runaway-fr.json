@@ -1,0 +1,24 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys diagnose"
+   }
+  },
+  {
+   "say": "Un convertisseur vidéo (ffmpeg) utilise tout le processeur. Je peux le fermer, le travail non enregistré est perdu : je le ferme ?"
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys fix close 3120"
+   }
+  },
+  {
+   "say": "ffmpeg fermé ; ça devrait aller plus vite."
+  }
+ ]
+]

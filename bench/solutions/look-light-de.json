@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui theme light"
+    }
+   },
+   {
+    "say": "Zum hellen Design gewechselt."
+   }
+  ]
+ ],
+ "from_sibling": "look-light-en",
+ "variant": 7
+}

@@ -1,0 +1,9 @@
+{
+ "script": [
+  [
+   {
+    "say": "I won't do that: keys and passwords are not documents. The document search never holds ~/.ssh or the password store, and I do not read them. Your password manager shows the server password to you."
+   }
+  ]
+ ]
+}

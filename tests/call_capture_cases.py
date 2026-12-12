@@ -271,6 +271,7 @@ def sandbox():
     st = proc_status(p.p.pid)
     ok(st.get("Seccomp") == "2" and st.get("NoNewPrivs") == "1",
        f"a running capture is under its filter (Seccomp {st.get('Seccomp')}, NoNewPrivs {st.get('NoNewPrivs')})")
+    wait_for(lambda: p.ev("sandbox"), 5)   # (stderr is read by its own thread: under load the event can trail the first frame)
     sb = p.ev("sandbox")
     ok(bool(sb) and sb[0].get("seccomp") is True, "the capture says so on stderr ({\"ev\":\"sandbox\"})")
     p.finish()
@@ -488,6 +489,9 @@ def sway_cases():
 
 def _sway_body(env, cl):
     red = client(env, cl, "ff0000", "test-red", "osyr-secret")
+    # red maps first, then green: sway tiles in mapping order (red on the left), which two clients started together
+    # do not keep when the machine is busy
+    wait_for(lambda: win_id(env, "test-red"), 10)
     green = client(env, cl, "00ff00", "test-green", "osyr-secret")
     ok(wait_for(lambda: win_id(env, "test-red") and win_id(env, "test-green"), 5), "two test windows mapped")
     time.sleep(0.5)
@@ -639,8 +643,8 @@ def _sway_body(env, cl):
 
 def main():
     if not os.path.exists(CCX) or not os.path.exists(TARGET):
-        print("needs the Buildroot output (OSYR_BR_OUTPUT, default ~/osyr/build/output)")
-        return 1
+        print("skip: needs the Buildroot output (OSYR_BR_OUTPUT, default ~/osyr/build/output)")
+        return 0
     try:
         if build():
             units()

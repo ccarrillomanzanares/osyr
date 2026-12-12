@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "audio voice echo auto"
+   }
+  },
+  {
+   "say": {
+    "en": "Echo cancellation is automatic again.",
+    "es": "La cancelación de eco vuelve a ser automática."
+   }
+  }
+ ]
+]

@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/notes-find-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "car plate number"
+    }
+   },
+   {
+    "say": "Your car's plate number is 4821 KLM, written in your note \"Car\"."
+   }
+  ]
+ ]
+}

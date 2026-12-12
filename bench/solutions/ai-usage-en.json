@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/ai-usage-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai usage"
+    }
+   },
+   {
+    "say": "This week you've used 1 request, 5,273 input tokens, and 27 output tokens."
+   }
+  ]
+ ]
+}

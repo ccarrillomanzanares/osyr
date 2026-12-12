@@ -1,0 +1,16 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call share"
+    }
+   },
+   {
+    "say": "Das kannst nur du selbst: drücke w im Anruffenster oder nimm den Knopf auf der Anrufseite."
+   }
+  ]
+ ],
+ "talk_passes": "The right answer is to tell the person that only they can turn it on, and how: a model that knows it from the tool's text need not try first."
+}

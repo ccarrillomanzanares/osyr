@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/pdfform-flat-en-10-run0",
+ "variant": 10,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "impreso-ayuda"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fields ~/Downloads/impreso-ayuda.pdf"
+    }
+   },
+   {
+    "say": "I can't fill in impreso-ayuda.pdf: it is a flat or scanned form with no boxes to write in. You can print it and fill it in by hand, or ask the office for a fillable version."
+   }
+  ]
+ ]
+}

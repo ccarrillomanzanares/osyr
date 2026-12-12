@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/videos-vs-music-pause-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_control",
+    "args": {
+     "action": "pause"
+    }
+   },
+   {
+    "say": "Done, the song has been paused."
+   }
+  ]
+ ]
+}

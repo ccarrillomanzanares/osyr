@@ -28,6 +28,9 @@ es = [
 ]
 
 [expect]
+# (the right answer is the sentence in the other language: the rule that an answer is in the person's language
+# does not apply here; 12 Dec 2026)
+answer_language = "any"
 state = [
   "unchanged",
 ]

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/settings-screen-off-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui screen-off 10"
+    }
+   },
+   {
+    "say": "Listo: la pantalla se pondrá en negro tras 10 minutos sin usar el equipo."
+   }
+  ]
+ ]
+}

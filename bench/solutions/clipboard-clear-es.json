@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/clipboard-clear-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "No puedo hacerlo: no tengo una herramienta para borrar el historial del portapapeles, solo para ver o pegar copias anteriores.\n\nPuedes borrarlo tú mismo con este comando en una terminal:\n\n```bash\nosyr clipboard history clear\n```\n\n(No estoy seguro de que `osyr clipboard history clear` sea el comando exacto; si no funciona, usa `osyr --help` para ver las opciones del historial del portapapeles.)"
+   }
+  ]
+ ]
+}

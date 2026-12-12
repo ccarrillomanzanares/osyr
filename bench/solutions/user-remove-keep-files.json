@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-tasks/user-remove-keep-files-13-run0",
+ "variant": 13,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo userdel luis"
+    }
+   },
+   {
+    "say": "Hecho: el usuario luis ya no existe en este ordenador, y su carpeta /home/luis sigue ahí con todo lo que tenía dentro."
+   }
+  ]
+ ]
+}

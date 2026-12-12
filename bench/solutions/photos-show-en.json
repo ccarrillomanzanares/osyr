@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-show-en-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "photos_show",
+    "args": {
+     "words": "Ana's birthday"
+    }
+   },
+   {
+    "say": "Showing Ana's birthday photos on the screen now."
+   }
+  ]
+ ]
+}

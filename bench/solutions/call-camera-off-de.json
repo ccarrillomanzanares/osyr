@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call camera off"
+   }
+  },
+  {
+   "say": "Erledigt: Deine Kamera ist im Anruf aus. Die Bildschirmfreigabe läuft weiter."
+  }
+ ]
+]

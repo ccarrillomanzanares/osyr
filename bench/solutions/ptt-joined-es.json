@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/ptt-joined-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio volume 65"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui brightness 90"
+    }
+   },
+   {
+    "say": "El volumen está al 65 y el brillo al 90."
+   }
+  ]
+ ]
+}

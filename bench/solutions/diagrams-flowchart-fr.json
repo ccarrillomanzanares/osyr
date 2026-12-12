@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Traitement des commandes",
+     "description": "[Commande reçue] -> [Vérifier le stock] -> {En stock ?} -> [Emballer et expédier] or [Commander au fournisseur]",
+     "kind": "flowchart"
+    }
+   },
+   {
+    "say": "J'ai créé le diagramme de flux « Traitement des commandes » ; il est dans le dossier Documents."
+   }
+  ]
+ ],
+ "from_sibling": "diagrams-flowchart-en",
+ "variant": 9
+}

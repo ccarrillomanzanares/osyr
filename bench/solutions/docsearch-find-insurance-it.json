@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "assicurazione auto luglio",
+     "content": true
+    }
+   },
+   {
+    "say": "L'assicurazione auto arrivata a luglio è nel file ~/Documents/Scan_1044.txt."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-find-insurance-es",
+ "variant": 6
+}

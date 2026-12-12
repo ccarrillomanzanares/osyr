@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/diagrams-usecases-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "description": "actor Librarian\nactor Member\nLibrarian -> (Register Member)\nLibrarian -> (Add Book)\nLibrarian -> (Issue Book)\nLibrarian -> (Return Book)\nMember -> (Search Book)\nMember -> (Borrow Book)\nMember -> (Return Book)\nMember -> (Reserve Book)",
+     "title": "Library System - Use Case Diagram",
+     "kind": "usecase"
+    }
+   },
+   {
+    "say": "Here's the UML use case diagram for your library system. It includes two actors:\n\n- **Librarian** with use cases: Register Member, Add Book, Issue Book, Return Book\n- **Member** with use cases: Search Book, Borrow Book, Return Book, Reserve Book\n\nThe diagram is saved in your Documents folder. Would you like me to show it on screen, or make any changes to the actors or use cases?"
+   }
+  ]
+ ]
+}

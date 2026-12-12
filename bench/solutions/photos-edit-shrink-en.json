@@ -1,0 +1,18 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-wordings/photos-edit-shrink-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "the lighthouse",
+     "size": "for mail"
+    }
+   },
+   {
+    "say": "A smaller copy has been created: IMG_0501-edited.jpg (500 KB, 1600x1200). Would you like me to remove the location data before you send it?"
+   }
+  ]
+ ]
+}

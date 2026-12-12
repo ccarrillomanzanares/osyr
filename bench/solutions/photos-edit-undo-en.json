@@ -1,0 +1,33 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-edit-undo-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "lighthouse"
+    }
+   },
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "1",
+     "look": "black_and_white"
+    }
+   },
+   {
+    "say": "The lighthouse photo is now black and white. The edited version is saved as a copy alongside the original, which remains unchanged."
+   }
+  ],
+  [
+   {
+    "call": "photos_undo",
+    "args": {}
+   },
+   {
+    "say": "Done, the lighthouse photo is back to normal."
+   }
+  ]
+ ]
+}

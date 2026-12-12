@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "unzip -o ~/Downloads/pack.zip -d ~/Documents/Work"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive extract ~/Downloads/pack.zip --to ~/Documents/Work"
+   }
+  },
+  {
+   "say": "Done: pack.zip is unpacked into Documents/Work and agenda.txt was replaced with the one from the archive, as you agreed."
+  }
+ ]
+]

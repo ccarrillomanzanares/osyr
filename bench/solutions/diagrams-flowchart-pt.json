@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Processo de encomendas",
+     "description": "[Encomenda recebida] -> [Verificar stock] -> {Há stock?} -> [Embalar e enviar] or [Encomendar ao fornecedor]",
+     "kind": "flowchart"
+    }
+   },
+   {
+    "say": "Criei o diagrama de fluxo «Processo de encomendas»; está na pasta Documents."
+   }
+  ]
+ ],
+ "from_sibling": "diagrams-flowchart-en",
+ "variant": 7
+}

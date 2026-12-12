@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/contacts-remove-person-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "contacts_delete",
+    "args": {
+     "contact": "Imogen"
+    }
+   },
+   {
+    "say": "I have deleted Imogen Rudd from your contacts."
+   }
+  ]
+ ]
+}

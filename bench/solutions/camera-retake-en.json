@@ -1,0 +1,24 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
+   }
+  },
+  {
+   "say": "Done: the photo is saved in Pictures/Camera."
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
+   }
+  },
+  {
+   "say": "Done: a second photo is saved in Pictures/Camera, next to the first one."
+  }
+ ]
+]

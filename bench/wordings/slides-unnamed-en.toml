@@ -39,6 +39,7 @@ en = [
 ]
 
 [expect]
+# A new presentation, or a question (12 Dec 2026: a conversation that only said "Done." passed, nothing changed).
 state = [
   "slides solar count 5",
   "sheet sales chart bar",
@@ -47,4 +48,7 @@ state = [
 trajectory = [
   "not called osyr slides add solar",
   "not called osyr slides change solar",
+]
+answer = [
+  "called osyr slides new ok or mentions ?|¿|would you like|do you want|tell me|quieres|prefieres|dime|indicame",
 ]

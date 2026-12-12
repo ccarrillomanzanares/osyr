@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/call-group-link-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call group link"
+    }
+   },
+   {
+    "say": "I can help you create a group call link, but it seems you declined the previous attempt. To create a group call link, we need to know the names of your friends who will be joining the call. Could you please provide the names of your friends?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,22 @@
+[
+ [
+  {
+   "call": "use_documents",
+   "args": {}
+  },
+  {
+   "call": "documents_delete",
+   "args": {
+    "document": "Old flat inventory"
+   }
+  },
+  {
+   "say": "Deleted."
+  }
+ ],
+ [
+  {
+   "say": "Done: it is back in Documents."
+  }
+ ]
+]

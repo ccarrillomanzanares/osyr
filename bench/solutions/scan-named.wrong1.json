@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page"
+   }
+  },
+  {
+   "say": "Done: the sheet is scanned."
+  }
+ ]
+]

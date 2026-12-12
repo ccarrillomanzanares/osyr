@@ -157,6 +157,7 @@ r = osyr("translate", "text", "--to", "en", "--text", "Hola, ¿cómo estás?\n\n
 folder = os.path.join(HOME, ".local/share/osyr/translate/esen")
 check("download-and-translate", r["ok"] and r["data"]["text"] == "<esen>Hola, ¿cómo estás?\n\n<esen>La reunión es el jueves."
       and r["data"]["from"] == "es", r)
+check("text-hint-names-translate-file", r["hint"] == "To keep a translated copy of a file: osyr translate file FILE --to en", r)
 check("installed-files", sorted(os.listdir(folder)) == sorted(["config.yml", "ready", "model.esen.intgemm.alphas.bin",
                                                                "lex.50.50.esen.s2t.bin", "vocab.esen.spm"]),
       os.listdir(folder) if os.path.isdir(folder) else "none")

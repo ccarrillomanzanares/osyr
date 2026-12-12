@@ -1,0 +1,1 @@
+[[{"call": "use_contacts", "args": {}}, {"call": "contacts_add", "args": {"name": "Sam Rivera", "email": "sam.rivera@example.org"}}, {"say": "Esa dirección no está en tus contactos, y no puedo llamar a una dirección de correo tal cual. ¿Con qué nombre quieres guardarla como contacto? Después la llamo."}]]

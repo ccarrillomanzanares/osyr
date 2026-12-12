@@ -1,0 +1,25 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-rename-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "diagrams_find",
+    "args": {
+     "words": "Marketing"
+    }
+   },
+   {
+    "call": "diagrams_change",
+    "args": {
+     "diagram": "our-team",
+     "item": "Marketing",
+     "to": "Sales"
+    }
+   },
+   {
+    "say": "I've changed the name from \"Marketing\" to \"Sales\" in the \"Our team\" diagram."
+   }
+  ]
+ ]
+}

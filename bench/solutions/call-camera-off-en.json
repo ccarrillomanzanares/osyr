@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call camera off"
+   }
+  },
+  {
+   "say": "Done: your camera is off in the call. Your screen share goes on."
+  }
+ ]
+]

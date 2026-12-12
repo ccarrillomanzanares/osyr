@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/sheets-total-fr-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "sheets_total",
+    "args": {
+     "sheet": "Dépenses",
+     "function": "sum",
+     "label": "Total"
+    }
+   },
+   {
+    "say": "J'ai ajouté le total à la fin du tableur \"Dépenses\". Le total des montants est de 184,65 €."
+   }
+  ]
+ ]
+}

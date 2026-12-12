@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"tomorrow 9:00\" \"Fasse mir die Nachrichten zusammen\""
+    }
+   },
+   {
+    "say": "Erledigt: Morgen um 9:00 Uhr fasse ich dir die Nachrichten zusammen, einmalig. Die Zusammenfassung landet in Notes."
+   }
+  ]
+ ],
+ "from_sibling": "routine-once-en",
+ "variant": 4
+}

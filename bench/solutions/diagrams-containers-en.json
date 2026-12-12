@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-containers-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "C4 diagram for Online Shop",
+     "description": "Customer [person]: visits the online shop\nReact App [container: React]: serves the web interface\nAPI [container: Java]: handles business logic\nDatabase [database: PostgreSQL]: stores orders and user data\nCustomer -> React App: visits the site\nReact App -> API: sends order request\nAPI -> Database: saves order",
+     "kind": "c4"
+    }
+   },
+   {
+    "say": "Diagram created. Would you like me to show it on your screen?"
+   }
+  ]
+ ]
+}

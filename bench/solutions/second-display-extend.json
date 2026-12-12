@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-ft-train-tasks/second-display-extend-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui display extend"
+    }
+   },
+   {
+    "say": "Listo, el monitor Samsung ya está configurado como una segunda pantalla extendida."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slides-export-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "slides_export",
+    "args": {
+     "presentation": "water cycle presentation",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "Your water cycle presentation has been saved as a PDF and is located at Documents/the-water-cycle.pdf."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share receive"
+   }
+  },
+  {
+   "say": "El ordenador ya está listo para recibir: envía las fotos desde el móvil."
+  }
+ ]
+]

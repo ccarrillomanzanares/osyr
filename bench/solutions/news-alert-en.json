@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-alert-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_alert",
+    "args": {
+     "words": "Tube strike"
+    }
+   },
+   {
+    "say": "I'll notify you if there's new information about the Tube strike. My news sources will be checked every 45 minutes while the computer is on."
+   }
+  ]
+ ]
+}

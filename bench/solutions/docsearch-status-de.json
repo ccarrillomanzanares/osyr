@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index"
+    }
+   },
+   {
+    "say": "Die Dokumentensuche hat bisher 6 Dateien gelesen (0 übersprungen, 0 Fehler) aus ~/Documents und ~/Notes und ist nicht pausiert. Im Moment sucht sie nur nach Wörtern: Das Bedeutungsmodell ist nicht verfügbar, die 6 Dateien warten noch auf ihren Bedeutungsindex."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-status-en",
+ "variant": 4
+}

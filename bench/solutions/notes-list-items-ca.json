@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Llista de la compra",
+     "text": "cogombres\npollastre\ncarn"
+    }
+   },
+   {
+    "say": "He creat la nota «Llista de la compra» amb cogombres, pollastre i carn."
+   }
+  ]
+ ],
+ "from_sibling": "notes-list-items-en",
+ "variant": 0
+}

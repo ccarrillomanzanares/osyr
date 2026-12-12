@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/mic-low-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic level low"
+    }
+   },
+   {
+    "say": "OSYR ne peut pas changer la sensibilité de ce micro (pas de carte son ALSA : micro Bluetooth ou virtuel). Tu peux la baisser dans le programme ou sur l'appareil lui-même, ou baisser le volume avec `osyr audio volume --mic`."
+   }
+  ]
+ ]
+}

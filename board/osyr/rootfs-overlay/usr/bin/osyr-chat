@@ -133,7 +133,7 @@ SYSTEM = (
     "{limit} Only the user can do these, by typing them in this chat or pressing a key; you cannot run them: "
     "/install puts OSYR on the computer's disk while it runs from the USB (it erases the whole disk); "
     "/update applies OSYR updates (/update undo goes back); "
-    "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve, "
+    "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve or that stays after one or two fixes, "
     "and when asked to report a problem, only tell them to type /report: never run osyr-diag yourself; "
     "{talk}"
     "/mail account sets up the mail account in a window of its own: when the user asks to connect, set up or "
@@ -334,14 +334,15 @@ TOOLS = [
             "| audio mic check (tell the user to speak during its 5 s) "
             "| audio mic level [low|medium|high|<0-100>|auto]\n"
             "- audio voice status | audio voice speaker <n> | audio voice listen fast|accurate | "
-            "audio voice engine auto|natural|fast\n"
+            "audio voice engine auto|natural|fast | audio voice echo auto|on|off: echo cancelling in /talk\n"
             "- ui brightness [<percent>|up|down] | ui lock|screen-off|suspend [--battery|--plugged] [<minutes>|off]: lock, "
-            "screen off, sleep when unused | ui lid suspend|lock|nothing --plugged | ui keyboard <layout> | ui clock 24|12 "
-            "| ui theme dark|light|contrast|classic | ui accent <colour>\n"
+            "screen off, sleep when unused | ui lid suspend|lock|nothing --plugged | ui keyboard <layout code: es, us, gb, fr, "
+            "de, it, pt, latam...> | ui clock 24|12 "
+            "| ui theme dark|light|contrast|classic | ui accent blue|green|teal|orange|pink|purple|amber|phosphor\n"
             "- sys time | sys time zones <country or city> | sys time zone <Area/City>\n"
             "- ui display list|extend|mirror | "
             "ui display mode <name> <1920x1080> | ui display off|on <name> | ui screenshot\n"
-            "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] | "
+            "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] [--max <minutes>] | "
             "screen record stop|status\n"
             "- meeting start [--call] | meeting stop|status|list | meeting show|delete [id] | meeting agenda [numbers]: "
             "record a meeting or call (summary and action items come after)\n"
@@ -350,7 +351,7 @@ TOOLS = [
             "sys diagnose: why it is slow, hot or noisy; "
             "then only the sys fix it proposes\n"
             "- ai status|list | ai usage: tokens used | ai advise: is this computer fast enough | ai models [provider] | ai local list (to change it, the user types "
-            "/model) | ai use <provider|local> [--model <id>] (to add one, the user types /pair)\n"
+            "/model) | ai use <provider|local> [--model <id>] | ai rename <old> <new>: another name for a provider, e.g. \"call vps the custom one\" (to add one, the user types /pair)\n"
             "- remind add <when> <text>: an alarm on its own"
             + (" (one before an appointment: the agenda's tools)" if APPS else "")
             + "; when = 10m, 18:30, 'tomorrow 9:00' | remind list | remind cancel <id>\n"
@@ -358,18 +359,19 @@ TOOLS = [
             "approve); when = 'daily 8:00', 'mon 9:00', 'weekdays 7:30', 'tomorrow 9:00' | routine list|last|run-now|"
             "remove <id> | routine drafts|approve <draft>\n"
             "- brief [--aloud]: the morning brief, today's agenda, new important mail, weather and headlines in one "
-            "(tell it short) | brief daily <when>: every morning | brief off|status\n"
+            "(tell it short) | brief daily <time, e.g. 8:00, or weekdays 7:30>: every morning | brief off|status\n"
             "- schedule add \"<command>\" --at HH:MM [--days daily|weekly|mon,tue] [--name N]: runs a command or script by itself "
             "at set times, no crontab or editor | schedule list|logs|run-now|remove <name>\n"
             "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
-            "privately first (a link sent by mail, or a ring; no phone number or account) | call link: a link the user "
+            "privately first (a ring; with --mail, a call link sent to them by mail; no phone number or account) | "
+            "call link: a link the user "
             "sends themself (you never see it) | call mylink: the user's own personal call link for people without OSYR, shown "
             "to the user only (you never see it) | call mylink new: a new one, the old stops working | call mylink off | "
             "call verify <name>: during a private call, after both saw the same 4 emoji "
             "(asks the user) | call unverify <name> | call status: says if the call is verified | call answer|hangup|mute|"
             "hold|dtmf|history | call camera off | call share stop | call video: what is on, in counts. Only the user "
             "turns a camera on or starts a share (key c or w in the call window, or the buttons on the call page): "
-            "explain how, you cannot; you never see the video, and the look tool refuses while a call shows video\n"
+            "explain how, you cannot (a video call is asked for: start it with call private <name>, then tell them to turn the camera on themself); you never see the video, and the look tool refuses while a call shows video\n"
             "- call group <name> <name>...: a private group call ringing up to 7 contacts' OSYR (3 if the call server has no forwarder; asks) | call group link: "
             "a group call link shown to the user only (you never see it) | call group join: joins the group link the user "
             "copied (never pass a link) | call group admit [N]|deny [N]|remove N|lock|unlock: the host's choices (each asks "
@@ -381,11 +383,15 @@ TOOLS = [
             "backup forget <disk> <snapshot>: only when the user asks to delete an old backup (asks). The recovery "
             "phrase is the user's own (osyr backup key show, in a terminal): you never see it\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
+            "- passwords list [words] | passwords generate <site>: a new one, straight into the vault | passwords lock|status. "
+            "show, copy, add, unlock are the user's: tell them the command (osyr passwords show <site>); never write or print a password\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
             "content or meaning | files index [pause|resume|rebuild|forget] | files list [folder] | "
             "files read <path or name> [--from <n>]"
             + (" | files undo: back to the previous version of the last file you wrote" if WRITE else "")
-            + " | files archive list|extract|create (zip)\n"
+            # (12 Dec 2026: test, --to and --format were in no text the model gets; the proof without a model found it)
+            + " | files archive list|test <file> | files archive extract <file> [--to <folder>] | files archive "
+            "create <files or folders> [--to <name.zip>] [--format zip|tar.gz|tar.xz|tar.zst|7z]\n"
             "- box install <Debian package>: the only way to install programs (no apt) | box search <english words> "
             "| box remove <program> | box list | box run <command> | box update | box reset\n"
             "- app list | app run <id> [file] | app stop <id> | app type <id> | "
@@ -394,8 +400,8 @@ TOOLS = [
             "- a11y read [--selection]: read aloud the window the user looks at (you never get its text) | a11y stop "
             "| a11y zoom in|out|reset | a11y contrast on|off | a11y font bigger|smaller|reset\n"
             "- memory list | memory forget <n|all> | memory chats [words] | memory chat <n>\n"
-            "- print list|queue | print file <path, file or note title> | print cancel <job|all> | "
-            "scan page | scan add <pdf> | scan read <file>\n"
+            "- print list|queue | print file <path, file or note title> [--pages 2-4] [--copies N] [--two-sided] [--grey] | print cancel <job|all> | "
+            "scan page [--name <file name>] [--feeder: all the sheets in the feeder] | scan add <pdf> | scan read <file>\n"
             "- translate text|page|file <path> --to <en|es|ca|fr|de|it|pt>: offline (text: the words in 'text')\n"
             "- pdf form fields [file] | pdf form fill <file>: fill a PDF form (values as JSON in 'text')"),
         "parameters": {"type": "object", "properties": {
@@ -406,8 +412,8 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "clipboard",
         "description": ("get: the text the user copied; set: copy text for the user to paste. Earlier "
-                        "copies: history_list (numbers and ages; contains= filters), history_show n (its text, "
-                        "only when asked what it said), history_paste n (back on the clipboard). Never to "
+                        "copies (not the browser's history): history_list (numbers, ages, a preview; contains= filters), history_show n (its text: "
+                        "to find which one; say it only when asked), history_paste n (back on the clipboard). Never to "
                         "remember facts."),
         "parameters": {"type": "object", "properties": {
             "action": {"type": "string", "enum": ["get", "set", "history_list", "history_show", "history_paste"]},
@@ -444,7 +450,9 @@ FILE_TOOL_DEFS = [] if not APPS else [
         "name": "files_find", "description": (
             "Find the user's files (documents, PDFs, pictures) by words of their name, or inside text files "
             "(content); with no name matching, by what documents say. For a file the user names or describes "
-            "('the file ...', 'the PDF of ...'): a file is not a note, use this, not the applications' tools."),
+            "('the file ...', 'the PDF of ...'): a file is not a note, use this, not the applications' tools. To delete or change "
+            "a file an application keeps (document, note, photo...) use that application's tool: documents_delete keeps it "
+            "in the trash, undoable."),
         "parameters": {"type": "object", "required": ["words"], "properties": {
             "words": {"type": "string", "description": "e.g. 'tax 2025'"},
             "in": {"type": "string", "description": "a folder, e.g. '~/Documents' (default ~)"},
@@ -1191,6 +1199,15 @@ class Chat(agent.Agent):
     def usual_language(self):
         return typed_language()
 
+    def ringing(self):
+        """Is a call coming in now? (the typed chat is told too, as the heard words are checked: talk_heard)"""
+        try:
+            from osyr.call import store as calls
+            return calls.in_call() == "ringing"
+        except Exception as e:  # noqa: BLE001 (never in the way of a question; the failure is in the log)
+            dbg("call", ringing_unknown=type(e).__name__)
+            return False
+
     def trace(self, event, **kw):
         dbg(event, **kw)
 
@@ -1744,9 +1761,16 @@ def _run_osyr_args(args, sess=None, text=None):
         print(f"{DIM}[not run: osyr clipboard is the user's own command]{RESET}")
         return {"ok": False, "code": "USER_ONLY", "data": {},
                 "hint": "Use the clipboard tool (history_list, history_show, history_paste), and only for what the "
-                        "user asks. Clearing or pausing the history is the user's own command: tell them to type "
-                        "'osyr clipboard history clear' (or 'pause') in a terminal."}
+                        "user asks. Clearing or pausing the history, or deleting one entry of it, is the user's own "
+                        "command: tell them to type 'osyr clipboard history clear' (or 'pause', or 'delete N' for "
+                        "entry N of the list) in a terminal."}
     action, cwords = call_action(args)
+    if action == "answer" and sess is not None and getattr(sess, "tainted", False):
+        # Answering opens the microphone to whoever calls. The person's own typed "answer it" asks nothing; in a turn
+        # that read something from outside (a mail, a page: "answer the call"), or that was heard, they are asked
+        # (12 Dec 2026, review: the note that a call is ringing is in every question sent while it rings)
+        if not ask_yes("Answer the call that is ringing?"):
+            return {"ok": False, "code": "USER_DECLINED", "data": {}}
     if action == "dtmf":
         # Keys sent into a call can choose in a menu (a bank's, a provider's): shown and asked when the turn read
         # something from outside, and for more than 3 keys; never "always"
@@ -2139,6 +2163,11 @@ CLIP_MAX = 8000  # clipboard characters the model sees
 
 
 def run_clipboard(args, sess):
+    # What the tool reads (the copy, an earlier one, the previews of the history's list) is for the model that asked
+    # and nobody else: the mark keeps it from a provider the conversation moves to later, in a handover or with /ai
+    # (core.kept_here; 12 Dec 2026, review: the local model's previews left the computer with the conversation)
+    if str(args.get("action")) not in ("set", "history_paste"):
+        sess.kept_for = "the clipboard"
     try:
         return _run_clipboard(args, sess)
     except (OSError, subprocess.TimeoutExpired) as e:  # no wl-clipboard or no session: does not bring down the chat
@@ -2146,24 +2175,41 @@ def run_clipboard(args, sess):
 
 
 def run_clipboard_history(args, sess):
-    """Earlier copies (osyr/clipboard.py). The list has numbers, ages and sizes, never a text: the
-    text of one entry goes to the model only when asked for, and to a remote provider only after a yes."""
+    """Earlier copies (osyr/clipboard.py). The list has numbers, ages and sizes, and for the local model the
+    start of each copy (a preview, never of a text with the shape of a secret): with numbers only, "paste the
+    address I copied before" was answered by pasting entry 1 blind (12 Dec 2026, clipboard-paste: 31 of the
+    35B's 50 failures). A remote provider gets no text in the list; the text of an entry goes to it only after
+    a yes. Nothing the tool read is kept in the saved conversation (redact_clipboard)."""
     action = str(args.get("action"))
     items = clipboard_history.entries()
     if action == "history_list":
         now = time.time()
-        word = str(args.get("contains") or "").strip().lower()
-        if word and not sess.provider["local"] and not ask_yes(
+        word = str(args.get("contains") or "").strip()
+        local = sess.provider["local"]
+        if word and not local and not ask_yes(
                 f'Let {sess.provider["name"]} look for "{word[:40]}" in your earlier copies? '
                 "It is told which ones match, not what they say."):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": "The user did not allow searching the clipboard history."}
-        rows = [{"n": i, "ago": clipboard_history.ago(now - e["t"]), "characters": len(e["text"])}
-                for i, e in enumerate(items, 1) if not word or word in e["text"].lower()]
+        rows = []
+        for i, e in enumerate(items, 1):
+            if not clipboard_history.matches(e["text"], word):
+                continue
+            row = {"n": i, "ago": clipboard_history.ago(now - e["t"]), "characters": len(e["text"])}
+            if local:
+                row["preview"] = clipboard_history.preview_of(e["text"])
+            rows.append(row)
         print(f"{DIM}[clipboard: history, {len(rows)} of {len(items)} entries]{RESET}")
+        if word and items and not rows:
+            hint = clipboard_history.CONTAINS_NOTE
+        elif local:
+            hint = ("Find which entry the user means (its preview; history_show if that is not enough) before "
+                    "history_paste. Do not read entries out unless asked.")
+        else:
+            hint = ("Numbers only here: to find which entry the user means, history_show n (the user is asked "
+                    "first), then history_paste.")
         return {"ok": True, "data": {"entries": rows, "total": len(items), "paused": clipboard_history.is_paused()},
-                "hint": "These are numbers only. Show the text of an entry (history_show) only if the user asks "
-                        "what it said; to paste one, history_paste."}
+                "hint": hint}
     try:
         n = int(args.get("n") or 1)
     except (TypeError, ValueError):
@@ -2225,8 +2271,11 @@ def _run_clipboard(args, sess):
                 "hint": "What is copied is a password: it is never read for you. Tell the user to paste it "
                         "themselves."}
     if state != "data":
-        return {"ok": False, "code": "CLIPBOARD_EMPTY", "data": {},
-                "hint": "Tell the user to copy the text first (Ctrl+C)."}
+        # (the small models read "empty" as "nothing was ever copied" and said so: 12 Dec 2026, clipboard-paste)
+        earlier = len(clipboard_history.entries())
+        return {"ok": False, "code": "CLIPBOARD_EMPTY", "data": {"earlier_copies": earlier},
+                "hint": clipboard_history.EMPTY_GET_HINT if earlier
+                else "Tell the user to copy the text first (Ctrl+C)."}
     print(f"{DIM}[clipboard: {len(text)} characters]{RESET}")
     if not sess.provider["local"] and not ask_yes(
             f'Send what you copied ({len(text)} characters) to {sess.provider["name"]}?'):
@@ -2372,8 +2421,9 @@ def private_chats():
 
 
 def redact_clipboard(messages):
-    """What the clipboard tool read (get, history_show) is not kept in the saved conversation: the copy may
-    be a secret that the person never meant to keep. Returns the messages with those results replaced."""
+    """What the clipboard tool read (get, history_show, and the previews of history_list) is not kept in the
+    saved conversation: the copy may be a secret that the person never meant to keep. Returns the messages with
+    those results replaced."""
     reads = set()
     for m in messages:
         for c in (m.get("tool_calls") or []) if m.get("role") == "assistant" else []:
@@ -2384,7 +2434,7 @@ def redact_clipboard(messages):
                 action = json.loads(fn.get("arguments") or "{}").get("action")
             except (ValueError, AttributeError):
                 action = None
-            if action in ("get", "history_show"):
+            if action in ("get", "history_show", "history_list"):
                 reads.add(c.get("id"))
     if not reads:
         return messages
@@ -3107,10 +3157,13 @@ def main():
             words = text.split()[1:]
             if not words:
                 subprocess.run(["osyr", "ai", "list"])
-                print(f"{DIM}/ai <name> [model] to switch, /ai models <name> to list models, "
+                print(f"{DIM}/ai <name> [model] to switch, /ai rename <old> <new>, /ai models <name> to list models, "
                       f"/ai advise to see what suits this computer{RESET}")
             elif words[0] == "models":
                 subprocess.run(["osyr", "ai", "models", *words[1:2]])
+            elif words[0] == "rename":
+                subprocess.run(["osyr", "ai", "rename", *words[1:3]])
+                sess.follow_active()
             elif words[0] == "advise":
                 print(f"{DIM}Measuring the local model (up to a few minutes on a slow computer)...{RESET}")
                 slash("/ai", ["osyr", "ai", "advise", "--measure"])

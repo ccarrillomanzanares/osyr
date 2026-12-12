@@ -1,0 +1,22 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/sheets-total-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_total",
+    "args": {
+     "sheet": "Expenses",
+     "column": "Amount"
+    }
+   },
+   {
+    "say": "Total in row 8 of 'Expenses': Amount 184.65 €."
+   }
+  ]
+ ]
+}

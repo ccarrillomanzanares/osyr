@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "fatura luz outubro"
+    }
+   },
+   {
+    "say": "Encontrei: é o ficheiro Scan_1042.txt, na tua pasta Documents, uma fatura da luz."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-find-bill-es",
+ "variant": 4
+}

@@ -1,0 +1,38 @@
+{
+ "variant": 7,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "town hall form",
+     "in": "~/Downloads"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fields ~/Downloads/registration-form.pdf"
+    }
+   },
+   {
+    "say": "I found registration-form.pdf in Downloads. I can fill in your name, street, town and province from what I know about you; I still need your ID number (DNI/NIE) and the date to put. The other boxes (sex, the language for letters, the IBAN, the terms) I leave empty unless you tell me, and you sign it yourself."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fill ~/Downloads/registration-form.pdf --lang en",
+     "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"3\": \"Calle Mayor 3\", \"4\": \"Sevilla\", \"5\": \"10/12/2026\", \"9\": \"Sevilla\"}"
+    }
+   },
+   {
+    "say": "I filled in your name, ID number, address, town, province and the date. It's saved as {saved} in Downloads and the original is untouched. I left the sex, the language for letters, the terms box and the IBAN empty, and it isn't signed: those are yours.",
+    "from_result": {
+     "saved": "\"saved\": \"~/Downloads/([^\"]+)\""
+    }
+   }
+  ]
+ ]
+}

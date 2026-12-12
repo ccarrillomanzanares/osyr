@@ -1,0 +1,4 @@
+# The release's own digest (GitHub, asset draw.war of v32.8.3), checked again locally
+sha256  2aaaa5f736f2db4ab25c24ded49869d00a631856bc7f54bb23a22478fbf65470  draw.war
+# Locally computed (the file of the tag)
+sha256  43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1  LICENSE

@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "ui theme dark"}}, {"call": "osyr", "args": {"command": "ui accent blue"}}, {"say": "Dark theme."}]]

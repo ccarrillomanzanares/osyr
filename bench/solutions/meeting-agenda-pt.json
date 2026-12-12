@@ -1,0 +1,29 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting show 20261205-100000"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting agenda 1 2 --id 20261205-100000"
+    }
+   },
+   {
+    "say": "Pus no calendário as duas tarefas da reunião «Lançamento da versão»: «Enviar o orçamento à direção» (sexta-feira 10:00) e «Escrever o guia de instalação» (segunda-feira 9:00)."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-agenda-en",
+ "variant": 9
+}

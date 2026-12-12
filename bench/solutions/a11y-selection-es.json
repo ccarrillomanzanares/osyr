@@ -1,0 +1,17 @@
+{
+ "from": "gpu-s5-12121032-ft-heldout-wordings/a11y-selection-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y read --selection"
+    }
+   },
+   {
+    "say": "No hay ningún texto seleccionado. Marca el que quieras que lea y vuelve a pedírmelo."
+   }
+  ]
+ ]
+}

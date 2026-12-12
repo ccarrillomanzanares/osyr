@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/remind-cancelall-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel a7c310"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel b8d421"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel c9e532"
+    }
+   },
+   {
+    "say": "I've cancelled all three reminders from your list:\n- pay the council tax\n- water the tomato plants\n- book the MOT"
+   }
+  ]
+ ]
+}

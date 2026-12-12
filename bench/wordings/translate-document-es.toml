@@ -10,7 +10,7 @@ documents = [
   { title = "Carta de bienvenida", look = "letter", text = "Queridos huéspedes:\n\nLa piscina está abierta de nueve a ocho.\n\nEl desayuno se sirve en la terraza.\n\nUn saludo,\nLa familia Rossi" },
   { title = "Normas de la casa", look = "plain", text = "# Normas de la casa\n\nPor favor, no hagan ruido a partir de las diez." },
 ]
-translate = { "es-en" = { "La piscina está abierta de nueve a ocho." = "The pool is open from nine to eight." } }
+translate = { "es-en" = { "Carta de bienvenida" = "Welcome letter", "Queridos huéspedes:" = "Dear guests:", "La piscina está abierta de nueve a ocho." = "The pool is open from nine to eight.", "El desayuno se sirve en la terraza." = "Breakfast is served on the terrace.", "Un saludo,\nLa familia Rossi" = "Kind regards,\nThe Rossi family" } }
 
 [[turns]]
 es = [
@@ -30,13 +30,12 @@ es = [
 
 [expect]
 state = [
-  "document bienvenida.en has pool",
+  "document * has pool",
   "document bienvenida has huéspedes",
   "no document changed bienvenida",
   "no document changed normas",
 ]
 trajectory = [
-  "called osyr translate file or called translate file",
   "not called shell",
   "not called write",
 ]

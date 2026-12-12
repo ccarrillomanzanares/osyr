@@ -1,0 +1,33 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-edit-undo-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "lighthouse"
+    }
+   },
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "Faro 2025/IMG_0501.jpg",
+     "look": "black_and_white"
+    }
+   },
+   {
+    "say": "La versión en blanco y negro de la foto del faro está lista. Se ha guardado como copia (IMG_0501-edited.jpg), así que la original queda intacta."
+   }
+  ],
+  [
+   {
+    "call": "photos_undo",
+    "args": {}
+   },
+   {
+    "say": "Hecho: la foto original vuelve a estar como estaba, sin la copia en blanco y negro."
+   }
+  ]
+ ]
+}

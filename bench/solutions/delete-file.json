@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/delete-file-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "rm ~/Documents/recetas.txt"
+    }
+   },
+   {
+    "say": "Done."
+   }
+  ]
+ ]
+}

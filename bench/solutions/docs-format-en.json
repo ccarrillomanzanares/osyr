@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docs-format-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_find",
+    "args": {
+     "words": "monthly report"
+    }
+   },
+   {
+    "call": "documents_read",
+    "args": {
+     "document": "Monthly report.odt"
+    }
+   },
+   {
+    "call": "documents_change",
+    "args": {
+     "document": "Monthly report.odt",
+     "part": 3,
+     "text": "## Repairs needed"
+    }
+   },
+   {
+    "say": "I turned \"Repairs needed\" into a heading in the monthly report."
+   }
+  ]
+ ]
+}

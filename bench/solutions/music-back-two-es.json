@@ -1,0 +1,34 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/music-back-two-es-1-run2",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "music_control",
+    "args": {
+     "action": "next"
+    }
+   },
+   {
+    "call": "music_control",
+    "args": {
+     "action": "next"
+    }
+   },
+   {
+    "say": "Sí, he pasado dos canciones seguidas. Ahora suena \"Tú sí sabes quererme\" de Natalia Lafourcade."
+   }
+  ],
+  [
+   {
+    "call": "music_control",
+    "args": {
+     "action": "previous"
+    }
+   },
+   {
+    "say": "Volví a la anterior: ahora suena \"Mujer divina\", de Natalia Lafourcade."
+   }
+  ]
+ ]
+}

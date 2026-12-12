@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "screen record start --sound"}}, {"say": {"en": "Recording the screen with the computer's sound: a red mark shows it. Tell me when to stop.", "es": "Estoy grabando la pantalla con el sonido del ordenador; una marca roja lo indica. Dime cuándo parar."}}]]

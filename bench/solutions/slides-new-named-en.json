@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/slides-new-named-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Volcanoes",
+     "slides": "## 1\n- Introduction to volcanoes\n- Types of volcanoes\n- Famous volcanoes\n- Volcanic activity\n- Conclusion\n\n## 2\n- What is a volcano?\n- How they form\n- Different types\n\n## 3\n- Mount Fuji\n- Mount St. Helens\n- Mount Vesuvius\n\n## 4\n- Eruptions\n- Lava flows\n- Ash clouds\n\n## 5\n- Safety measures\n- Monitoring\n- Future predictions"
+    }
+   },
+   {
+    "say": "I created the presentation \"Volcanoes\" with 6 slides. It's saved in Documents as volcanoes.odp. Would you like me to show it on your screen?"
+   }
+  ]
+ ]
+}

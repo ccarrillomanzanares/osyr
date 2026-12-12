@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/photos-edit-rotate-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "the lighthouse",
+     "rotate": "right"
+    }
+   },
+   {
+    "say": "He copiado y rotado la foto del faro 90 grados hacia la derecha. La original no ha cambiado.\n\n¿Quieres que veamos la comparación de la foto original y la editada?"
+   }
+  ]
+ ]
+}

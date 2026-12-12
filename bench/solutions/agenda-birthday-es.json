@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-birthday-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_birthdays",
+    "args": {
+     "contact": "Inés"
+    }
+   },
+   {
+    "say": "He guardado el cumpleaños de Inés Valverde en tu calendario, el 14 de marzo y repetido cada año."
+   }
+  ]
+ ]
+}

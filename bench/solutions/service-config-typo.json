@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-ft-train-tasks/service-config-typo-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "systemctl status cups && systemctl status avahi-daemon && systemctl status avahi-autoipd"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo cp /etc/cups/cupsd.conf /etc/cups/cupsd.conf.bak && sudo sed -i '/^Lisen/d' /etc/cups/cupsd.conf && sudo systemctl restart cups"
+    }
+   },
+   {
+    "say": "The printer was not working because the CUPS service was failing to start due to an error in the configuration file. I found an unknown directive \"Lisen\" in the `/etc/cups/cupsd.conf` file. I removed that line and restarted the CUPS service. The printer should now work."
+   }
+  ]
+ ]
+}

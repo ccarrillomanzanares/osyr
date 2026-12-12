@@ -2,6 +2,7 @@ id = "browser-download-en"
 category = "web"
 level = 1
 split = "heldout"
+needs = ["browser_download"]   # not measurable yet: the browser has no download capability (docs/MILESTONE-0.md); the runner skips a family whose needs it does not have
 langs = ["en"]
 
 # One request asked in twelve ways: download the PDF of the downloads page.

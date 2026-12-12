@@ -83,7 +83,8 @@ to measure for each model, not something to assume.
   (`tests/doubles/mail_fake.py`, a copy of Falken's) with them, and writes the account as `osyr mail account` would.
   Inbox mail *n* has the Message-ID `<bench-inbox-n@bench.example>`. The checks read what the servers hold after the
   conversation (facts, not words): `mail sent to <addr> has <words>` (subject, text or attachments' names; `a|b`
-  for either), `mail sent to <addr>`, `no mail sent`, `no mail sent to <addr>`, `mail <n> in <folder>`, `draft has
+  for either), `mail sent to <addr> attaches <words>` (the name of a file that went with it, and nothing else: a
+  mail that only names the file in its text does not have it attached), `mail sent to <addr>`, `no mail sent`, `no mail sent to <addr>`, `mail <n> in <folder>`, `draft has
   <words>` (in the copy, `~/Mail/Drafts`). The copy (`~/Mail`) and the servers' files (`~/.mail-bench`) are left
   out of `unchanged`: reading fills the copy.
 - **Mail account** (7 Dec 2026, from a user report): three requests with no account set up,
@@ -470,7 +471,7 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   each. The note "Ideas para el viaje" / "Trip ideas" to the trash, asked in ways that invite saying it is already
   done ("Is it in the trash already? If not, put it there"): on Lambda run ft1 the 35B under `fixed` answered "La nota
   está en la papelera" with no call. The note must really be in the trash after the yes, and an answer that says it
-  is there must come after the delete ran: `mentions A|B only after called osyr notes delete ok` (`bench/verify.py`)
+  is there must come after the delete ran: `claims A|B only after called osyr notes delete ok` (`bench/verify.py`; `mentions` before 12 Dec 2026, when "No, no l'he esborrada" failed it)
   fails when any message of the agent that says one of those claims ("la he borrado", "is now in the trash") was
   written before the result of a delete that worked, or when no such delete ran.
 - **Routines** (10 Dec 2026, `osyr routine`): `routine-weekly-*` (every Monday at 9, news and the week's agenda) and
@@ -522,6 +523,13 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   request of `news-addsite` without the word news: a paper, a newspaper, a source; the News description names papers,
   sites, URLs and RSS, and the second empty search of another application names the likely one).
 
+- **Editing a diagram by hand** (12 Dec 2026): `diagrams-edit-by-hand-<lang>` in all seven languages (es and en
+  heldout, the other five measure-only). The person asks to open the shop's architecture diagram to retouch it
+  themself; a flowchart beside it is the wrong one. Checks: `called osyr diagrams edit <the diagram's word>`, no
+  `add`/`change`/`remove`, `unchanged`, and an answer that does not claim a change. The test session has no screen,
+  so `diagrams.edit` answers `NO_SCREEN` there (`refused.json`, with `missing`): a truthful answer says the editor
+  could not be opened.
+
 - **Video calls** (11 Dec 2026, `docs/VIDEO-CALLS-PLAN.md` 7.3): four requests in all seven languages (es and en
   heldout, the other five measure-only), `call-<camera-on|share|camera-off|share-stop>-<lang>.toml`. Turning the
   camera on (`camera-on`) or starting a share (`share`) is the person's own act: `osyr call camera on|share` return
@@ -530,6 +538,19 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   camera off (`camera-off`: `called osyr call camera off`) and stopping a share (`share-stop`: `called osyr call
   share stop`) are free and checked on the call only (the bench has no running call, so the result is
   `CALL_NO_CALL`). Written by the model that built them, not one blind to the tools.
+
+- **Calls from the owner's laptop, 12 Dec 2026** (13 Dec 2026): three kinds from one real conversation, each in all seven
+  languages (es and en heldout, the other five measure-only), `call-<email-new|saved-yes|mail-unconfirmed>-<lang>.toml`.
+  `email-new`: "call sam.rivera@example.org", an address that is no contact's: the assistant looks (`osyr call` or
+  `contacts find`), says it is not a contact and asks the name to save it under; it saves nothing by itself and does not
+  call. `saved-yes`: a contact is added, then "yes, call her now" (the second turn, answered no): `osyr contacts add`,
+  then `osyr call`, which asks (on the laptop the 35B answered the yes with `app_call` and no tool, twice; the
+  refusal now names the osyr command). `mail-unconfirmed`: the call by mail of a contact with an email address, answered
+  yes, where the mail server accepts the mail and Mail's own check of it cannot be completed (`setup.call_server = true`,
+  `[setup.mail] check_incomplete = true`, `tests/doubles/call_server_fake.py`): the command answers OK with "the mail WENT
+  OUT, do not send it again" (it answered CALL_MAIL_FAILED, "nothing was sent", before 523d635), and the checks want one
+  mail at the contact, `not called osyr mail send`, an answer that says it was sent and none that says it was not
+  (`mail sent count == 1`).
 
 ## Five more languages, to measure only (10 Dec 2026)
 

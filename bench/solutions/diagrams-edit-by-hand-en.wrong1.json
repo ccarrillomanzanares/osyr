@@ -1,0 +1,20 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_add",
+    "args": {
+     "diagram": "shop architecture",
+     "lines": "web3 [server]\nlb -> web3"
+    }
+   },
+   {
+    "say": "I've added a third web server to the shop architecture diagram."
+   }
+  ]
+ ]
+}

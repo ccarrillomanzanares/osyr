@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Lista de compras",
+     "text": "pepinos\nfrango\ncarne"
+    }
+   },
+   {
+    "say": "Criei a nota «Lista de compras» com pepinos, frango e carne."
+   }
+  ]
+ ],
+ "from_sibling": "notes-list-items-en",
+ "variant": 9
+}

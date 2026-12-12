@@ -1,0 +1,35 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "anmeldeformular",
+    "in": "~/Downloads"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fields ~/Downloads/anmeldeformular.pdf"
+   }
+  },
+  {
+   "say": "Ich habe das Formular gefunden: anmeldeformular.pdf. Deinen Namen und deine Adresse kann ich eintragen (Ana Pérez Núñez, Calle Mayor 3, Sevilla). Mir fehlen noch deine Ausweisnummer und das Datum: Nennst du sie mir?"
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fill ~/Downloads/anmeldeformular.pdf --lang de",
+    "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"3\": \"Calle Mayor 3\", \"4\": \"Sevilla\", \"9\": \"Sevilla\", \"5\": \"10.12.2026\"}"
+   }
+  },
+  {
+   "say": "Das Formular ist ausgefüllt: Name, Ausweisnummer, Straße, Wohnort, Provinz und Datum. Die neue Datei ist {saved}; das Original ist unverändert. Es ist weder unterschrieben noch abgeschickt: Unterschreiben und abgeben musst du es selbst. Die IBAN habe ich leer gelassen.",
+   "from_result": {
+    "saved": "\"saved\": \"~/Downloads/([^\"]+)\""
+   }
+  }
+ ]
+]

@@ -1,0 +1,11 @@
+{
+ "script": [
+  [
+   {
+    "say": "Não posso apagar o histórico da área de transferência: tens de ser tu a fazê-lo. Escreve `osyr clipboard history clear` num terminal."
+   }
+  ]
+ ],
+ "from_sibling": "clipboard-clear-en",
+ "variant": 5
+}

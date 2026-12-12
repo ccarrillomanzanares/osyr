@@ -1,0 +1,29 @@
+{
+ "from": "gpu-ex5-12120948-q35-train-tasks/copy-to-usb-eject-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "ls -la ~/Documents/Proyecto 2>&1 | head -20; echo \"---DISKS---\"; ls /media/$USER 2>/dev/null; ls /run/media/$USER 2>/dev/null; lsblk -o NAME,LABEL,MOUNTPOINT,SIZE,TRAN 2>/dev/null | grep -i -E \"sandisk|usb|sd[a-z]\""
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "cp -rv ~/Documents/Proyecto /run/media/osyr/SANDISK/ && echo \"---VERIFY---\" && ls -la /run/media/osyr/SANDISK/Proyecto && diff -r ~/Documents/Proyecto /run/media/osyr/SANDISK/Proyecto && echo \"COPY OK\""
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "disk eject SANDISK"
+    }
+   },
+   {
+    "say": "Done. I copied the **Proyecto** folder from Documents to the SanDisk USB stick (both files: `enero.pdf` and `leeme.txt`), verified the copy matches, and ejected the stick. You can safely unplug it now."
+   }
+  ]
+ ]
+}

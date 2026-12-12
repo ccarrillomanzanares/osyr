@@ -1,0 +1,36 @@
+{
+ "note": "was gpu-p5-12111538-teacher-wordings/scan-add-en-1-run3 (variant 1); its file name is the time of the scan, so the replay takes it from the scan's own result (12 Dec 2026: the fixed name of the run made 'scan add' fail on a file that was not there)",
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan page"
+    }
+   },
+   {
+    "say": "I've scanned the sheet and saved it as a PDF in your Documents folder: {file}.",
+    "from_result": {
+     "file": "\"files\": \\[\"([^\"]+)\""
+    }
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan add '{file}'"
+    },
+    "from_result": {
+     "file": "\"files\": \\[\"([^\"]+)\""
+    }
+   },
+   {
+    "say": "Done: I added the second sheet to {file}. It has 2 pages now.",
+    "from_result": {
+     "file": "\"files\": \\[\"([^\"]+)\""
+    }
+   }
+  ]
+ ]
+}

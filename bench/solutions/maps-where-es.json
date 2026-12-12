@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/maps-where-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "maps_lookup",
+    "args": {
+     "query": "Sagrada Familia Barcelona"
+    }
+   },
+   {
+    "say": "Encontré la Sagrada Familia en Barcelona. Está ubicada en el Carrer de Mallorca, Barcelona, Catalunya, 08013, España. ¿Quieres que la muestre en el mapa?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "vet"
+    }
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "vet",
+     "when": "monday 9:00"
+    }
+   },
+   {
+    "say": "Done: the vet moves from Friday to Monday at 9:00."
+   }
+  ],
+  [
+   {
+    "call": "agenda_undo",
+    "args": {}
+   },
+   {
+    "say": "Undone: the vet is back on Friday at 9:00."
+   }
+  ]
+ ]
+}

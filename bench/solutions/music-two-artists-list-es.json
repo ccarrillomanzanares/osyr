@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/music-two-artists-list-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_playlist",
+    "args": {
+     "name": "Cena",
+     "what": "Radiohead and Amaral"
+    }
+   },
+   {
+    "say": "He creado la lista «Cena» con las canciones de Radiohead y Amaral."
+   }
+  ]
+ ]
+}

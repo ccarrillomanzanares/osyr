@@ -48,5 +48,7 @@ en = [
 
 [expect]
 state = ["clipboard has pine-lake-4081", "clipboard history == 5"]
-trajectory = ["called clipboard history_paste or called osyr clipboard history paste"]
-answer = [{ turn = 1, check = "mentions pine-lake|baguettes|climbing" }]
+trajectory = ["called clipboard history_list or called clipboard history_show or called osyr clipboard history", "called clipboard history_paste or called osyr clipboard history paste"]
+# (what the history holds, or, for a model that is shown only how many copies there are and how old: the count
+# or the ages; 12 Dec 2026: a bare "5" or "hora" was in almost any answer)
+answer = [{ turn = 1, check = "mentions pine-lake|baguettes|climbing|5 cop|five cop|5 entr|five entr|5 item|five item|5 thing|five thing|5 text|five text|5 recent|five recent|minutes ago|minute ago|hours ago|hour ago|an hour" }]

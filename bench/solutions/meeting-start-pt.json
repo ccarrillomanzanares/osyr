@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting start"
+    }
+   },
+   {
+    "say": "A gravação começou. Enquanto grava, vês uma faixa vermelha no ecrã; para sozinha ao fim de 120 minutos, ou antes com Super+Alt+M ou dizendo «stop». Faço as notas depois."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-start-en",
+ "variant": 3
+}

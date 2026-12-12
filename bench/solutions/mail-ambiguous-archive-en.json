@@ -1,0 +1,2 @@
+[[{"call":"use_mail","args":{}},{"call":"mail_recent","args":{}},{"say":"There are two from the bank: the November statement and the October statement. Which one should I archive?"}],
+[{"call":"mail_recent","args":{}},{"call":"mail_move","args":{"numbers":"{n}","to":"Archive"},"from_result":{"n":"\"n\": (\\d+), \"from\": \"Northbank[^}]*November"}},{"say":"Done: the November statement is in Archive."}]]

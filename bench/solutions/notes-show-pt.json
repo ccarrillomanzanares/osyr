@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_show",
+    "args": {
+     "note": "dentista consulta"
+    }
+   },
+   {
+    "say": "A nota «Consulta do dentista» já está no ecrã: quinta-feira, dia 12, às 10:30 com a doutora Ruiz, e levar a radiografia."
+   }
+  ]
+ ],
+ "from_sibling": "notes-show-en",
+ "variant": 0
+}

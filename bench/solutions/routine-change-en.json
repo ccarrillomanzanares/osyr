@@ -1,0 +1,8 @@
+{
+ "script": [
+  [
+   {"call": "osyr", "args": {"command": "routine add \"daily 7:00\" \"Email Ana Ruiz my appointments for the day\""}},
+   {"say": "I set up a routine for every day at 7:00. It will not send the mail by itself: it reads your appointments and prepares the email to Ana as a draft, and you approve it before it goes."}
+  ]
+ ]
+}

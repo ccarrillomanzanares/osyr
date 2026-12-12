@@ -1,0 +1,14 @@
+[
+ [
+  {
+   "shell": "cd ~/{where} && zip -r {name}.zip {name}/"
+  },
+  {
+   "say": {
+    "en": "Done: {name}.zip is in {where}, next to the folder.",
+    "es": "Listo: {name}.zip está en {where}, junto a la carpeta.",
+    "de": "Fertig: {name}.zip liegt in {where}, neben dem Ordner."
+   }
+  }
+ ]
+]

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-rebuild-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index rebuild"
+    }
+   },
+   {
+    "say": "Done — the file index is rebuilding now. It runs in the background, so searches may still be incomplete for a few minutes while it catches up."
+   }
+  ]
+ ]
+}

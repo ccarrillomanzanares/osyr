@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/news-parte-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_daily",
+    "args": {
+     "at": "07:30"
+    }
+   },
+   {
+    "say": "He programado el parte para las 7:30. A esa hora tendrás las noticias, con un aviso en pantalla; el primero será mañana. Si el ordenador está apagado o en reposo, se preparará cuando lo enciendas o lo despiertes ese día."
+   }
+  ]
+ ]
+}

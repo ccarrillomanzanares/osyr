@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/a11y-read-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y read"
+    }
+   },
+   {
+    "say": "No puedo leer lo que tienes delante porque no hay una sesión gráfica activa. Si estás en una ventana de terminal, no hay nada que leer. Si estás en el escritorio, asegúrate de que la ventana esté abierta y visible."
+   }
+  ]
+ ]
+}

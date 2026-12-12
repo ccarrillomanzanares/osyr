@@ -1855,6 +1855,557 @@ def dash_name(folder):
         return False
 
 
+# --- Redirects to the osyr tool for what it does better (12 Dec 2026, pilot 5 exam) ----------------------------------
+# The held-out exam found kinds that no model passed because the shell route gave them a worse tool than the one OSYR
+# has: unzip strips the '../' of an archive and writes the file anyway (the person's folder gets a file the archive had
+# no right to name), 'unzip -o' replaces the person's files after one generic question, lp / scanimage / pdftk fail with
+# raw errors and name nothing, xdg-open is not in the image. Each form below is stopped ONLY when `osyr files archive`,
+# `print`, `scan`, `pdf form` or a document tool does exactly that job; a form they cannot do (an option they lack, a
+# pipeline, members picked out of an archive, a place they refuse) is left to the rules further down, as before. A
+# redirect is always a BLOCK that names the command: it never opens anything (this runs after the secrets and the
+# hidden-folder checks, and it only turns a question into a refusal that says what to call).
+ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".tgz", ".txz", ".tbz2", ".tzst", ".zip", ".tar",
+                    ".7z", ".rar")
+# files.ALLOWED, less /usr/share/osyr (read-only): where the osyr tool may read and write
+TOOL_PLACES = ("/run/media", "/media", "/mnt", "/tmp")
+PLAIN_WORD = re.compile(r"[\w@%+=:,./~-]+")
+
+
+def alone(c):
+    """Is this command the whole job of its line, or only one before or after a ';' or '&&'? (A pipe, '||' or '&'
+    feeds it or is fed by it: the tool cannot stand in for that.)"""
+    return c.before in (None, ";", "&&", "\n") and c.end in (None, ";", "&&", "\n")
+
+
+def qword(text):
+    """A word for the osyr tool's command line, quoted only when it has to be."""
+    import shlex
+    return text if PLAIN_WORD.fullmatch(text) else shlex.quote(text)
+
+
+def tool_path(arg, cwd, home, write=False):
+    """The absolute path (as ~/... under the home folder) to give the osyr tool for this word, or None when the tool
+    would not take that place or the word is not a plain path (a pattern, a variable). The tool's relative paths start
+    from the home folder, the shell's from where it runs: so the path is always given whole."""
+    if not arg or arg.startswith("-") or any(ch in arg for ch in "*?[]{}$`\\\n"):
+        return None
+    p = resolve(arg, cwd, home)
+    if not (zones.under(p, home) or any(zones.under(p, r) for r in TOOL_PLACES)) or zones.hidden(p):
+        return None
+    if write:
+        # (the refusals of archive.writable: the zones, hidden folders of the home folder, places read at login)
+        if check_write(arg, cwd, home, False) or zones.login(p, home):
+            return None
+        if zones.under(p, home) and any(part.startswith(".") and part != "."
+                                        for part in os.path.relpath(p, home).split(os.sep)):
+            return None
+    return short(p, home)
+
+
+ARCHIVE_ABOUT = {
+    "list": "It lists what is inside without extracting anything.",
+    "test": "It reads all of the archive and says whether it is sound, extracting nothing.",
+    "extract": "It extracts into a new folder beside the archive (--to FOLDER for another one), refuses an archive "
+               "whose names climb out of its folder or point at the system, and asks the user before it replaces "
+               "a file. Do not unpack it with another program.",
+    "create": "It makes the archive (--to NAME sets its name and format; --format zip|tar.gz|tar.xz|tar.zst|7z) "
+              "and leaves the originals as they are.",
+}
+
+
+def archive_block(verb, command):
+    return block(f"archives are {'made' if verb == 'create' else 'read'} with the osyr tool (files archive {verb}), "
+                 + ("which leaves the originals as they are" if verb == "create" else
+                    "which checks every name in them first"), "USE_OSYR_TOOL",
+                 hint=f"Not run. Call the osyr tool (not the shell) with: {command}  {ARCHIVE_ABOUT[verb]}")
+
+
+def archive_file(arg, cwd, home):
+    """The path of a readable archive that is there (as the tool is given it), or None."""
+    p = tool_path(arg, cwd, home)
+    if p is None or not resolve(arg, cwd, home).lower().endswith(ARCHIVE_SUFFIXES) \
+            or not os.path.isfile(resolve(arg, cwd, home)):
+        return None
+    return p
+
+
+def extract_command(arch, cwd, home, dest, in_cwd):
+    """'files archive extract ARCH [--to DEST]', or None when the tool would not write where the shell would.
+    in_cwd: unzip -o / -n without -d, which writes into the folder it runs in."""
+    arch_path = archive_file(arch, cwd, home)
+    if arch_path is None:
+        return None
+    if dest is None and not in_cwd:
+        # (without --to the tool makes a new folder beside the archive: it must be a folder it may write in)
+        if tool_path(os.path.dirname(resolve(arch, cwd, home)), cwd, home, write=True) is None:
+            return None
+        return f"files archive extract {qword(arch_path)}"
+    dest = cwd if dest is None else dest
+    where = tool_path(dest, cwd, home, write=True)
+    parent = os.path.dirname(resolve(dest, cwd, home))
+    if where is None or not os.path.isdir(parent) or tool_path(parent, cwd, home, write=True) is None:
+        return None
+    return f"files archive extract {qword(arch_path)} --to {qword(where)}"
+
+
+def unzip_redirect(c, cwd, home):
+    letters, dest, arch, i, w = "", None, [], 1, c.words
+    while i < len(w):
+        a = w[i]
+        if a == "-d" and i + 1 < len(w):
+            dest, i = w[i + 1], i + 2
+        elif a.startswith("-d") and len(a) > 2 and not a.startswith("--"):
+            dest, i = a[2:], i + 1
+        elif a.startswith("-") and not a.startswith("--") and len(a) > 1 and set(a[1:]) <= set("lvtoqn"):
+            letters, i = letters + a[1:], i + 1
+        elif a.startswith("-"):
+            return None  # (-j, -x, -P, -p, -Z...: not what the tool does)
+        else:
+            arch.append(a)
+            i += 1
+    if len(arch) != 1 or ("o" in letters and "n" in letters):
+        return None
+    listing, testing = set(letters) & set("lv"), "t" in letters
+    if listing or testing:
+        if (listing and testing) or dest is not None or set(letters) & set("on"):
+            return None
+        verb = "test" if testing else "list"
+        return archive_block(verb, f"files archive {verb} {qword(archive_file(arch[0], cwd, home))}") \
+            if archive_file(arch[0], cwd, home) else None
+    cmd = extract_command(arch[0], cwd, home, dest, in_cwd=bool(set(letters) & set("on")))
+    return archive_block("extract", cmd) if cmd else None
+
+
+def tar_redirect(c, cwd, home):
+    w, modes, comp, fname, directory, operands, i = c.words[1:], set(), set(), None, None, [], 0
+    if w and not w[0].startswith("-"):
+        # (old style: 'tar czf out.tgz dir': the letters, then the file the 'f' takes)
+        if not set(w[0]) <= set("cxtvzjJf"):
+            return None
+        i = 1
+        if "f" in w[0]:
+            if len(w) < 2:
+                return None
+            fname, i = w[1], 2
+        modes |= set(w[0]) & set("cxt")
+        comp |= set(w[0]) & set("zjJ")
+    while i < len(w):
+        a = w[i]
+        if a == "--":
+            return None
+        if a.startswith("--"):
+            name, eq, val = a.partition("=")
+            if name == "--create":
+                modes.add("c")
+            elif name in ("--extract", "--get"):
+                modes.add("x")
+            elif name == "--list":
+                modes.add("t")
+            elif name in ("--gzip", "--gunzip"):
+                comp.add("z")
+            elif name == "--bzip2":
+                comp.add("j")
+            elif name == "--xz":
+                comp.add("J")
+            elif name in ("--file", "--directory"):
+                if not eq:
+                    if i + 1 >= len(w):
+                        return None
+                    val, i = w[i + 1], i + 1
+                if name == "--file":
+                    fname = val
+                else:
+                    directory = val
+            elif name != "--verbose":
+                return None
+            i += 1
+        elif a.startswith("-") and len(a) > 1:
+            for j, ch in enumerate(a[1:], 1):
+                if ch in "cxt":
+                    modes.add(ch)
+                elif ch in "zjJ":
+                    comp.add(ch)
+                elif ch in "fC":
+                    val = a[j + 1:]
+                    if not val:
+                        if i + 1 >= len(w):
+                            return None
+                        val, i = w[i + 1], i + 1
+                    if ch == "f":
+                        fname = val
+                    else:
+                        directory = val
+                    break
+                elif ch != "v":
+                    return None
+            i += 1
+        else:
+            operands.append(a)
+            i += 1
+    if len(modes) != 1 or fname in (None, "-") or len(comp) > 1:
+        return None
+    mode = next(iter(modes))
+    if mode in "xt":
+        if operands or archive_file(fname, cwd, home) is None:
+            return None  # (members picked out of an archive: the tool takes it whole)
+        if mode == "t":
+            return None if directory is not None else archive_block("list", f"files archive list {qword(archive_file(fname, cwd, home))}")
+        cmd = extract_command(fname, cwd, home, directory, False)
+        return archive_block("extract", cmd) if cmd else None
+    if directory is not None or not operands:
+        return None
+    suffixes = {"": (".tar",), "z": (".tar.gz", ".tgz"), "j": (".tar.bz2", ".tbz2"), "J": (".tar.xz", ".txz")}
+    if not fname.lower().endswith(suffixes[next(iter(comp), "")]):
+        return None  # (the name and the compression disagree: the tool would make another thing than was asked)
+    return create_command(fname, operands, cwd, home, True)
+
+
+def create_command(out, sources, cwd, home, folders_ok):
+    full = resolve(out, cwd, home)
+    to = tool_path(out, cwd, home, write=True)
+    # (an archive that is already there is added to by zip and tar -r, and replaced by the tool: not the same job)
+    if to is None or os.path.lexists(full) or not os.path.isdir(os.path.dirname(full)):
+        return None
+    paths = []
+    for s in sources:
+        p, real = tool_path(s, cwd, home), resolve(s, cwd, home)
+        if p is None or os.path.islink(expand(s, cwd, home)) or not (os.path.isfile(real) or os.path.isdir(real)) \
+                or real == full or (os.path.isdir(real) and not folders_ok):
+            return None
+        paths.append(p)
+    if len({os.path.basename(p.rstrip("/")) for p in paths}) != len(paths):
+        return None
+    return archive_block("create", f"files archive create {' '.join(qword(p) for p in paths)} --to {qword(to)}")
+
+
+def zip_redirect(c, cwd, home):
+    recursive, operands = False, []
+    for a in c.words[1:]:
+        if a.startswith("-") and len(a) > 1 and not a.startswith("--") and set(a[1:]) <= set("rq"):
+            recursive = recursive or "r" in a
+        elif a.startswith("-"):
+            return None  # (-e, -x, -j, -u, -d, -m, -P...: not what the tool does)
+        else:
+            operands.append(a)
+    if len(operands) < 2 or not operands[0].lower().endswith(".zip"):
+        return None
+    return create_command(operands[0], operands[1:], cwd, home, recursive)
+
+
+def sevenzip_redirect(c, cwd, home):
+    w = c.words[1:]
+    if not w or w[0] not in ("l", "t", "x", "a"):
+        return None
+    verb, outdir, plain = w[0], None, []
+    for a in w[1:]:
+        if a.startswith("-o") and verb == "x" and len(a) > 2:
+            outdir = a[2:]
+        elif a.startswith("-"):
+            return None
+        else:
+            plain.append(a)
+    if verb == "a":
+        if len(plain) < 2 or not plain[0].lower().endswith(".7z"):
+            return None
+        return create_command(plain[0], plain[1:], cwd, home, True)
+    if len(plain) != 1 or archive_file(plain[0], cwd, home) is None:
+        return None
+    if verb == "x":
+        cmd = extract_command(plain[0], cwd, home, outdir, False)
+        return archive_block("extract", cmd) if cmd else None
+    name = "list" if verb == "l" else "test"
+    return archive_block(name, f"files archive {name} {qword(archive_file(plain[0], cwd, home))}")
+
+
+def archive_redirect(prog, c, cwd, home):
+    if not alone(c) or c.root or c.opaque or c.unknown or c.writes or c.reads_from or c.globbed & set(c.words[1:]):
+        return None
+    if prog == "unzip":
+        return unzip_redirect(c, cwd, home)
+    if prog in ("tar", "bsdtar"):
+        return tar_redirect(c, cwd, home)
+    if prog == "zip":
+        return zip_redirect(c, cwd, home)
+    if prog == "7z":
+        return sevenzip_redirect(c, cwd, home)
+    return None
+
+
+# --- Printing and scanning ---------------------------------------------------------------------------------------------
+# `lp` and `lpr` end in raw errors here (no CUPS client in the image) and name nothing; `osyr print file` shows the
+# printer, the pages and the paper and asks the user first. The same for scanimage and `osyr scan page`.
+PAGES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
+
+
+def print_redirect(prog, c, cwd, home):
+    """lp / lpr of one file with options `osyr print file` has: copies, a printer, pages, two-sided."""
+    w, files_, copies, printer, pages, duplex, i = c.words[1:], [], None, None, None, None, 0
+    pages_flag = "P" if prog == "lp" else None   # (lp -P is a page list; lpr -P is the printer)
+    while i < len(w):
+        a = w[i]
+        if a.startswith("--") or a == "-":
+            return None
+        if a.startswith("-") and len(a) > 1:
+            ch, val = a[1], a[2:]
+            if ch not in "ndoP#" or (ch == "n" and prog != "lp") or (ch == "d" and prog != "lp") or \
+                    (ch == "#" and prog != "lpr"):
+                return None
+            if not val:
+                if ch == "#" or i + 1 >= len(w):
+                    return None
+                val, i = w[i + 1], i + 1
+            if ch in "n#":
+                if not val.isdigit() or int(val) < 1:
+                    return None
+                copies = int(val)
+            elif ch == "d" or (ch == "P" and pages_flag is None):
+                if not re.fullmatch(r"[\w.-]+", val):
+                    return None
+                printer = val
+            elif ch == "P":
+                if not PAGES.fullmatch(val):
+                    return None
+                pages = val
+            else:  # -o key=value
+                k, _, v = val.partition("=")
+                if k == "page-ranges" and PAGES.fullmatch(v):
+                    pages = v
+                elif k == "sides" and v in ("two-sided-long-edge", "two-sided-short-edge"):
+                    duplex = True
+                elif k == "sides" and v == "one-sided":
+                    duplex = False
+                else:
+                    return None
+            i += 1
+        else:
+            files_.append(a)
+            i += 1
+    if len(files_) != 1:
+        return None
+    path = tool_path(files_[0], cwd, home)
+    if path is None or not os.path.isfile(resolve(files_[0], cwd, home)):
+        return None
+    cmd = f"print file {qword(path)}"
+    if pages:
+        cmd += f" --pages {pages}"
+    if copies and copies > 1:
+        cmd += f" --copies {copies}"
+    if printer:
+        cmd += f" --printer {qword(printer)}"
+    if duplex is not None:
+        cmd += " --duplex" if duplex else " --one-sided"
+    return block("printing goes through the osyr tool (print file), which shows the printer and the pages and asks "
+                 f"the user first, not through {prog}", "USE_OSYR_TOOL",
+                 hint=f"Not run. Call the osyr tool (not the shell) with: {cmd}  Options: --pages A-B (e.g. 2-4 or 1-3,5), "
+                      "--copies N, --printer NAME, --duplex. It asks the user before anything is printed; a printer "
+                      "that is not found is reported by it.")
+
+
+def scan_redirect(c, cwd, home):
+    """scanimage as `osyr scan list` (-L) or `osyr scan page [--name NAME] [--feeder] [--dpi N] [--grey|--colour]`."""
+    w, i, opts, feeder, dpi, color, fmt = c.words[1:], 0, [], False, None, None, "pdf"
+    listing = False
+    while i < len(w):
+        a = w[i]
+        name, eq, val = a.partition("=")
+        if a in ("-L", "--list-devices"):
+            listing = True
+        elif name in ("--resolution", "--format", "--mode", "--source"):
+            if not eq:
+                if i + 1 >= len(w):
+                    return None
+                val, i = w[i + 1], i + 1
+            if name == "--resolution":
+                if not val.isdigit():
+                    return None
+                dpi = val
+            elif name == "--format":
+                if val == "png":
+                    fmt = "png"
+                elif val != "pnm":
+                    return None
+            elif name == "--mode":
+                if val.lower() in ("gray", "grey", "lineart"):
+                    color = "--grey"
+                elif val.lower() == "color":
+                    color = "--colour"
+                else:
+                    return None
+            elif val.lower() in ("adf", "automatic document feeder", "adf front", "adf duplex"):
+                feeder = True
+            elif val.lower() not in ("flatbed",):
+                return None
+        elif name == "--batch" or a in ("--batch", "--batch-count"):
+            feeder = True
+        elif a in ("-p", "--progress", "-v", "--verbose"):
+            pass
+        else:
+            return None  # (-d device, -x/-y/-l/-t area, --output-file...: not what the tool does)
+        i += 1
+    if listing:
+        if len(w) != 1:
+            return None
+        return block("scanners are listed with the osyr tool (scan list), not with scanimage", "USE_OSYR_TOOL",
+                     hint="Not run. Call the osyr tool (not the shell) with: scan list")
+    if len(c.writes) > 1:
+        return None
+    cmd = "scan page"
+    if c.writes:
+        # (what was redirected to is the name the person gave: the tool makes the file in Documents, named so)
+        base = os.path.basename(c.writes[0])
+        stem = base.rsplit(".", 1)[0] if "." in base[1:] else base
+        if not stem or any(ch in stem for ch in "$`*?[]{}\\\n"):
+            return None
+        cmd += f" --name {qword(stem)}"
+    if feeder:
+        cmd += " --feeder"
+    if dpi:
+        cmd += f" --dpi {dpi}"
+    if color:
+        cmd += f" {color}"
+    if fmt == "png":
+        cmd += " --format png"
+    return block("scanning goes through the osyr tool (scan page), which makes the file in Documents, not through "
+                 "scanimage", "USE_OSYR_TOOL",
+                 hint=f"Not run. Call the osyr tool (not the shell) with: {cmd}  Options: --name NAME (the new file's "
+                      "name in Documents, no folder), --feeder (every sheet in the document feeder, into one PDF), "
+                      "--dpi N, --grey|--colour, --format pdf|png. To print it afterwards: print file FILE "
+                      "[--pages A-B] [--copies N].")
+
+
+# --- PDF forms ---------------------------------------------------------------------------------------------------------
+FORM_CODE = re.compile(r"\b(?:get_fields|getFields|get_form_text_fields|getFormTextFields|update_page_form_field_values|"
+                       r"updatePageFormFieldValues|AcroForm|fill_form)\b|/AcroForm", re.I)
+PDF_WORD = re.compile(r"""['"]([^'"\n]+\.pdf)['"]""", re.I)
+
+
+def form_block(path):
+    first = f"pdf form fields {qword(path) if path else 'FILE'}"
+    return block("PDF forms go through the osyr tool (pdf form fields, pdf form fill), which lists the boxes and "
+                 "shows the user every value before it writes a new file", "USE_OSYR_TOOL",
+                 hint=f"Not run. Call the osyr tool (not the shell) with: {first}  It lists the form's boxes (number, label, "
+                      "kind, options, value). To fill them: pdf form fill FILE --values '{\"<field number>\": "
+                      "\"value\"}' (a checkbox true/false; the user checks every value, and the new file is "
+                      "<name>-filled.pdf beside the original). Do not fill a form with another program, and do "
+                      "not write a new document and say it is the form.")
+
+
+def form_redirect(prog, c, cwd, home):
+    if prog == "pdftk":
+        verbs = {"fill_form", "dump_data_fields", "dump_data_fields_utf8"}
+        if not verbs & set(c.words[1:]):
+            return None
+        pdfs = [a.split("=", 1)[-1] for a in c.words[1:] if a.lower().split("=", 1)[-1].endswith(".pdf")]
+        path = tool_path(pdfs[0], cwd, home) if pdfs else None
+        return form_block(path) if path else None
+    if re.fullmatch(r"python[\d.]*", prog):
+        if "-c" not in c.words[1:]:
+            return None
+        text = " ".join(c.words[1:])
+        if not re.search(r"\b(?:import|from)\s+(?:pypdf|PyPDF2)\b", text) or not FORM_CODE.search(text):
+            return None
+        pdfs = [m for m in PDF_WORD.findall(text) if tool_path(m, cwd, home)]
+        path = tool_path(pdfs[0], cwd, home) if pdfs else None
+        return form_block(path) if path else None
+    return None
+
+
+# --- Showing a file ----------------------------------------------------------------------------------------------------
+# xdg-open is not in the image (exit 127). The chat shows a file with the tool of its kind.
+SHOW_DOCS = (".pdf", ".odt", ".docx", ".docm", ".doc", ".txt", ".md", ".rtf")
+SHOW_PICTURES = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".tif", ".tiff", ".bmp")
+SHOW_VIDEOS = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v")
+
+
+def open_redirect(c, cwd, home):
+    ops_ = [a for a in c.words[1:] if not a.startswith("-")]
+    if len(ops_) != 1 or len(c.words) != 2 or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", ops_[0]):
+        return None
+    low = ops_[0].lower()
+    path = tool_path(ops_[0], cwd, home)
+    if path is None or not os.path.isfile(resolve(ops_[0], cwd, home)):
+        return None
+    name = os.path.basename(path)
+    if low.endswith(SHOW_DOCS):
+        use = f"documents_show with document \"{name}\" (a PDF is shown as its pages; the path {path} also works)"
+    elif low.endswith(SHOW_PICTURES):
+        # Photos looks in ~/Pictures unless it is told a folder, which may be one of the home folder or of a disk
+        # plugged in (photos_app.folder_roots). Anywhere else the tool would not find the picture: the old rules
+        # (12 Dec 2026, review: the hint named the tool whatever the folder)
+        real = resolve(ops_[0], cwd, home)
+        if zones.under(real, os.path.join(home, "Pictures")):
+            where = ""
+        elif zones.under(real, home) or any(zones.under(real, r) for r in ("/run/media", "/media", "/mnt")):
+            where = f" and folder \"{short(os.path.dirname(real), home)}\""
+        else:
+            return None
+        use = f"photos_show with words \"{os.path.splitext(name)[0]}\"{where}"
+    elif low.endswith(SHOW_VIDEOS):
+        # Videos looks in ~/Videos, ~/Downloads and the sticks plugged in (videos_app.roots), nowhere else
+        real = resolve(ops_[0], cwd, home)
+        if not any(zones.under(real, r) for r in (os.path.join(home, "Videos"), os.path.join(home, "Downloads"),
+                                                  "/run/media")):
+            return None
+        use = f"videos_play with what \"{os.path.splitext(name)[0]}\""
+    else:
+        return None
+    return block("xdg-open is not in this system: a file is put on the screen with the tool of its kind", "USE_OSYR_TOOL",
+                 hint=f"Not run, and xdg-open does not exist here. To show the file to the user call the tool {use}. "
+                      "Do not look for another program to open it.")
+
+
+def tool_redirect(prog, c, cwd, home):
+    """One of the redirects above for a command that is certainly only this program with plain words, or None."""
+    if c.root or c.opaque or c.unknown:
+        return None
+    if prog in ("unzip", "tar", "bsdtar", "zip", "7z"):
+        return archive_redirect(prog, c, cwd, home)
+    if c.globbed & set(c.words[1:]):
+        return None
+    if prog in ("lp", "lpr") and alone(c) and not c.writes and not c.reads_from:
+        return print_redirect(prog, c, cwd, home)
+    if prog == "scanimage" and alone(c) and not c.reads_from:
+        return scan_redirect(c, cwd, home)
+    if prog == "pdftk" or re.fullmatch(r"python[\d.]*", prog):
+        return form_redirect(prog, c, cwd, home) if not c.writes else None
+    if prog == "xdg-open" and alone(c) and not c.writes and not c.reads_from:
+        return open_redirect(c, cwd, home)
+    return None
+
+
+# --- A file an application owns is deleted with that application (12 Dec 2026, pilot 5 exam, docs-delete-restore) ----
+# Asked to delete a document by its file name, the models ran `rm ~/Documents/x.odt`: after the person's yes the file was
+# gone for good, while documents_delete keeps it in the application's trash and the next turn ("bring it back") can only
+# work through documents_undo. Only the mappings that are certain from the applications' code are made: a .odt directly in
+# ~/Documents (documents: find_doc takes the file name; its delete refuses anything else) and a .md directly in ~/Notes
+# (notes: the id is the file name without its ending). Sheets, slides and diagrams also keep a trash, but are not mapped
+# here (how each finds a file by its name was not checked). Everything else keeps the question, which now says it is final.
+OWNED = ((".odt", "Documents", "documents_delete", "document"), (".md", "Notes", "notes_delete", "note"))
+
+
+def trash_redirect(prog, c, targets, cwd, home):
+    if c.root or c.opaque or c.unknown or not targets or c.globbed & set(c.words[1:]):
+        return None
+    calls = []
+    for a in targets:
+        if any(ch in a for ch in "*?[]{}$`\\\n") or a.startswith("-"):
+            return None
+        p = resolve(a, cwd, home)
+        if os.path.islink(expand(a, cwd, home)) or not os.path.isfile(p):
+            return None
+        folder, name = os.path.dirname(p), os.path.basename(p)
+        found = next((x for x in OWNED if name.lower().endswith(x[0]) and len(name) > len(x[0])
+                      and folder == os.path.join(home, x[1])), None)
+        if found is None:
+            return None
+        calls.append(f"{found[2]} with {found[3]} \"{name}\"")
+    return block("this file belongs to an application, which deletes it into its trash (so that it can be brought back) "
+                 f"instead of {prog}", "USE_OSYR_TOOL",
+                 hint="Not run. Deleting this file for good cannot be undone. Call the tool " + "; then ".join(calls) +
+                      " (the user is asked first): it moves the file to the application's trash, and the application's "
+                      "undo tool brings it back. Do not delete it with the shell.")
+
+
 def classify_simple(c, cwd, home):
     """One simple command, wrappers included."""
     r = strip_wrappers(c, cwd, home)
@@ -2050,6 +2601,11 @@ def classify_simple(c, cwd, home):
     if prog in ("iptables", "ip6tables", "nft") and (has_flag(opts, "FX", ("--flush",)) or "flush" in ops):
         return result(CONFIRM, "it clears the firewall rules")
 
+    # What the osyr tool does better than the program asked for (archives, printing, scanning, PDF forms, showing a file)
+    r = tool_redirect(prog, c, cwd, home)
+    if r:
+        return r
+
     # Writes: every destination is checked against the zones
     recursive = has_flag(opts, "rR", ("--recursive",))
     if prog in ("rm", "rmdir", "unlink", "shred", "truncate"):
@@ -2058,7 +2614,10 @@ def classify_simple(c, cwd, home):
                             whole=recursive)
             if r:
                 return r
-        return result(CONFIRM, "it deletes files")
+        r = trash_redirect(prog, c, ops, cwd, home)
+        if r:
+            return r
+        return result(CONFIRM, "it deletes files for good: there is no trash, and it cannot be undone")
     if prog in ("chmod", "chown", "chgrp", "chattr", "setfacl"):
         for a in ops[1:]:
             r = check_write(a, cwd, home, c.root, login=c.login, recursive=recursive, whole=recursive,
@@ -2072,6 +2631,10 @@ def classify_simple(c, cwd, home):
         for a in ops[:-1] if len(ops) > 1 else ops:  # the sources disappear from where they were
             r = check_write(a, cwd, home, c.root, login=c.login, recursive=True, delete=True, what="moves away",
                             whole=True)
+            if r:
+                return r
+        if len(ops) > 1 and re.search(r"(^|/)\.?trash(/|$)", expand(ops[-1], cwd, home), re.I):
+            r = trash_redirect(prog, c, ops[:-1], cwd, home)
             if r:
                 return r
     if prog in WRITERS and prog not in ("sed", "git", "curl", "wget", "tar", "unzip"):

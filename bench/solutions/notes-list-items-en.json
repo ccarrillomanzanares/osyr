@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-list-items-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Shopping list",
+     "text": "cucumbers\nchicken\nmeat"
+    }
+   },
+   {
+    "say": "The note \"Shopping list\" has been created with cucumbers, chicken, and meat listed."
+   }
+  ]
+ ]
+}

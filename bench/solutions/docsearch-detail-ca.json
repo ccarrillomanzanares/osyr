@@ -1,0 +1,25 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "factura luz octubre",
+     "in": "~/Documents",
+     "content": true
+    }
+   },
+   {
+    "call": "files_read",
+    "args": {
+     "path": "~/Documents/Scan_1042.txt"
+    }
+   },
+   {
+    "say": "El total a pagar de la factura de la llum d'octubre és de 92,40 €."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-detail-es",
+ "variant": 7
+}

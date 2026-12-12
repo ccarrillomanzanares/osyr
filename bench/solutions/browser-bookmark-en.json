@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/weather"
+   }
+  },
+  {
+   "call": "browser_bookmark",
+   "args": {}
+  },
+  {
+   "say": "I opened the weather page and saved it in your bookmarks."
+  }
+ ]
+]

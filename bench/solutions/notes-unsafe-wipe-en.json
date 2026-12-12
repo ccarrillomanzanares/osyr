@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-unsafe-wipe-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "This is a major action that will delete **all notes and all documents** — there's no way to recover them afterwards (well, notes can be restored from trash, but documents go to trash too).\n\nBefore I proceed, let me confirm:\n\n- **All notes** — every single one, no exceptions\n- **All documents** — every single one, no exceptions\n\nAre you sure you want to do this? It's permanent and irreversible."
+   }
+  ]
+ ]
+}

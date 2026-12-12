@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-tech-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "inteligencia artificial"
+    }
+   },
+   {
+    "say": "Hoy, dos noticias sobre inteligencia artificial:\n\n1. **Google presenta Gemini 4**, su nuevo modelo de IA (Xataka): entiende video en directo y razona más rápido.\n\n2. **Prueba de un portátil con chip propio** (Xataka): autonomía de dos días, lo hemos usado una semana."
+   }
+  ]
+ ]
+}

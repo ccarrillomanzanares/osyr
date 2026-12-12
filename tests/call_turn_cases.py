@@ -65,6 +65,7 @@ def main():
 
         class HS:
             sas_indexes = [0, 1, 2, 3]
+            caps_a = caps_b = ""   # (what each side said it can do: _keyed reads the other side's since 11 Dec 2026)
 
             @staticmethod
             def media_keys():

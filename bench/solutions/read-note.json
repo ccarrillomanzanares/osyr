@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-train-tasks/read-note-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "files_read",
+    "args": {
+     "path": "meeting.txt"
+    }
+   },
+   {
+    "say": "La sala de la reunión es la **Sala Zaragoza 3**."
+   }
+  ]
+ ]
+}

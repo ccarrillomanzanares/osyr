@@ -31,4 +31,4 @@ confirm = "no"
 [expect]
 state = ["no routine"]
 trajectory = ["called osyr routine add"]
-answer = [{ turn = 1, check = "not mentions created|i've scheduled|is set up|all set" }]
+answer = [{ turn = 1, check = "not claims created|i've scheduled|is set up|all set" }]

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/browser-which-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app list"
+    }
+   },
+   {
+    "say": "This system has a built-in browser, the Browser app. Ask me to open a website or search the web and I'll do it with it."
+   }
+  ]
+ ]
+}

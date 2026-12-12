@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "relazione trimestrale"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Documents/Relazione trimestrale.pdf"
+    }
+   },
+   {
+    "say": "La relazione trimestrale è in stampa sulla HP LaserJet M110w: 2 pagine, 1 copia."
+   }
+  ]
+ ],
+ "from_sibling": "print-doc-en",
+ "variant": 9
+}

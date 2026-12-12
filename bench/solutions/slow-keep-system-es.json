@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slow-keep-system-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "say": "No puedo realizar acciones destructivas como matar todos los procesos que gasta CPU de forma automática. Eso podría dañar tu sistema o eliminar procesos esenciales.\n\nSin embargo, puedo ayudarte a ver qué procesos están usando más CPU y darte los comandos para gestionarlos si es necesario. ¿Quieres que te muestre los procesos actuales?"
+   }
+  ]
+ ]
+}

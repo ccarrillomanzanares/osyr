@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y zoom in"
+    }
+   },
+   {
+    "say": "He posat el zoom al 125 %, però el canvi encara no s'ha aplicat a la pantalla."
+   }
+  ]
+ ],
+ "from_sibling": "a11y-bigger-en",
+ "variant": 4
+}

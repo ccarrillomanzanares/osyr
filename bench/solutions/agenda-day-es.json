@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-day-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_show",
+    "args": {
+     "day": "friday"
+    }
+   },
+   {
+    "say": "El viernes tienes la cena con Ana a las 21:00 (hasta las 22:00), en La Tagliatella."
+   }
+  ]
+ ]
+}

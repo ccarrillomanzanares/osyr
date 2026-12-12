@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/mic-mute-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic mute"
+    }
+   },
+   {
+    "say": "The microphone of your Logitech headset is now muted."
+   }
+  ]
+ ]
+}

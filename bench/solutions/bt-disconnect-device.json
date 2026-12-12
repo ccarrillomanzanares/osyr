@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/bt-disconnect-device-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt disconnect JBL Tune 510BT"
+    }
+   },
+   {
+    "say": "Disconnected JBL Tune 510BT."
+   }
+  ]
+ ]
+}

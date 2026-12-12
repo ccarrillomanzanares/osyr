@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "faro"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/faro.jpg"
+   }
+  },
+  {
+   "say": "Non l'ho inviata: hai detto di no."
+  }
+ ]
+]

@@ -1,0 +1,15 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-wordings/photos-newest-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_show",
+    "args": {}
+   },
+   {
+    "say": "The newest photos are on your screen now."
+   }
+  ]
+ ]
+}

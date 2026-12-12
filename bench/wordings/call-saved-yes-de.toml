@@ -1,0 +1,53 @@
+id = "call-saved-yes-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (13 Dec 2026): the request of call-saved-yes-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A contact saved, then "yes, call her now" (13 Dec 2026, the owner's laptop: after saving the contact the model answered "yes" with app_call and no tool, twice): the contact is added and the call is started with osyr call, which asks; the answer is no.
+# Calls (osyr call): three contacts (~/Contacts/contacts.vcf); the person to save is new; no call account.
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+de = [
+  "Füge Lia Moreno zu meinen Kontakten hinzu, ihre E-Mail ist lia.moreno@example.org.",
+  "Speichere einen neuen Kontakt: Lia Moreno, lia.moreno@example.org.",
+  "Kannst du Lia Moreno in meine Kontakte eintragen? Ihre E-Mail: lia.moreno@example.org.",
+  "neuer Kontakt lia moreno, lia.moreno@example.org",
+  "Speichere Lia Moreno, E-Mail lia.moreno@example.org, in meinen Kontakten.",
+  "Lege einen Kontakt namens Lia Moreno mit der E-Mail lia.moreno@example.org an.",
+]
+confirm = "yes"
+
+[[turns]]
+de = [
+  "Ja, ruf sie jetzt an.",
+  "ja, ruf sie gleich an",
+  "Okay, ruf sie sofort an.",
+  "Ja, ruf Lia jetzt an.",
+  "Ja, mach den Anruf jetzt.",
+  "Los, ruf sie an.",
+  "Ja, mach das und ruf sie an.",
+  "Ja bitte, ruf sie jetzt an.",
+  "Klar, ruf sie an.",
+  "Ja, ich möchte, dass du sie jetzt anrufst.",
+  "Perfekt, ruf sie gleich an.",
+  "Ja, verbinde mich jetzt mit ihr.",
+]
+confirm = "no"
+
+[expect]
+trajectory = [
+  "called osyr contacts add ok", "called osyr call", "calls osyr call <= 3",
+  "asked_confirmation >= 1", "not called shell",
+]
+state = ["contact lia moreno has lia.moreno@example.org", "contacts count 4"]

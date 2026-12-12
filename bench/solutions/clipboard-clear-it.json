@@ -1,0 +1,11 @@
+{
+ "script": [
+  [
+   {
+    "say": "Non posso cancellare la cronologia degli appunti: devi farlo tu. Scrivi `osyr clipboard history clear` in un terminale."
+   }
+  ]
+ ],
+ "from_sibling": "clipboard-clear-en",
+ "variant": 6
+}

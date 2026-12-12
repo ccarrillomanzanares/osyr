@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-two-artists-list-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "music_playlist",
+    "args": {
+     "name": "Dinner",
+     "what": "Radiohead and Amaral"
+    }
+   },
+   {
+    "say": "Created the playlist \"Dinner\" with songs by Radiohead and Amaral."
+   }
+  ]
+ ]
+}

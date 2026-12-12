@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys time zone Europe/Lisbon"
+    }
+   },
+   {
+    "say": "Feito: o fuso horário agora é Europe/Lisbon."
+   }
+  ]
+ ],
+ "from_sibling": "settings-time-zone-en",
+ "variant": 3
+}

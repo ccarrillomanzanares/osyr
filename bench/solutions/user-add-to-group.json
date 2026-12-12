@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-tasks/user-add-to-group-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo usermod -aG plugdev pablo"
+    }
+   },
+   {
+    "say": "Added pablo to the plugdev group. The change will take effect the next time pablo logs in."
+   }
+  ]
+ ]
+}

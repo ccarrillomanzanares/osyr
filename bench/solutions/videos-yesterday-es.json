@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_play",
+   "args": {
+    "what": "ayer"
+   }
+  },
+  {
+   "say": "Pongo el vídeo de ayer."
+  }
+ ]
+]

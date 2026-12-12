@@ -1,0 +1,40 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/agenda-then-mail-move-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "fisio"
+    }
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "0ac49b",
+     "when": "lunes 10:00"
+    }
+   },
+   {
+    "call": "use_mail",
+    "args": {}
+   },
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "eli",
+     "subject": "Cambio de fisio",
+     "text": "Hola Eli,\n\nTe escribo para informarte que he cambiado la hora de tu fisio. Ahora es lunes a las 10 de la mañana en lugar del viernes.\n\nGracias."
+    }
+   },
+   {
+    "say": "He movido la fisio a lunes a las 10 de la mañana y he escrito a Eli del cambio."
+   }
+  ]
+ ]
+}

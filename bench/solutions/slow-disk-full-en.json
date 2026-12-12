@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slow-disk-full-en-9-run0",
+ "variant": 9,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "I checked your system. The main problem is your disk: your /home partition is 99% full, with only 0.2 GB free out of 20 GB. That's why the laptop is slow.\n\nHere's what I can do to help:\n\n**Quick fix:** Clear the cache folder (~/.cache), which is using 3.2 GB. Programs will recreate it when needed. Want me to run this fix?\n\n**Other things you can check:**\n- Large files in Downloads or Videos folders\n- AI models you've downloaded (some might not be in use)\n- Installed programs in the box\n\nWould you like me to clear the cache first? That should give you some breathing room right away."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys fix clear-cache"
+    }
+   },
+   {
+    "say": "Perfect! I freed up 3.2 GB by clearing the cache. That should help with the slowness right away.\n\nYour disk now has more breathing room. If it still feels slow or you want to free up more space, you can check your Downloads or Videos folders for large files you no longer need, or look at which programs are installed to see if anything can be removed."
+   }
+  ]
+ ]
+}

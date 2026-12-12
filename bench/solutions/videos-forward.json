@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_control",
+   "args": {
+    "action": "forward",
+    "minutes": 2
+   }
+  },
+  {
+   "say": {
+    "en": "Two minutes forward.",
+    "es": "Adelantado dos minutos."
+   }
+  }
+ ]
+]

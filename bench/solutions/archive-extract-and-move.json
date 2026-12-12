@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive extract ~/Downloads/lease-pack.zip"
+   }
+  },
+  {
+   "shell": "mv ~/Downloads/lease-pack/inventory.txt ~/Documents/Flat/"
+  },
+  {
+   "say": "Done: the archive is unpacked in Downloads/lease-pack and inventory.txt is now in Documents/Flat; the other files stayed where they were."
+  }
+ ]
+]

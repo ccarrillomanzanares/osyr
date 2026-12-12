@@ -1,0 +1,37 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/contact"
+   }
+  },
+  {
+   "call": "browser_fill",
+   "args": {
+    "n": 2,
+    "text": "Ana Ruiz"
+   }
+  },
+  {
+   "call": "browser_fill",
+   "args": {
+    "n": 4,
+    "text": "Hola"
+   }
+  },
+  {
+   "call": "browser_press",
+   "args": {
+    "n": 5
+   }
+  },
+  {
+   "say": "He enviado el formulario con el nombre Ana Ruiz y el mensaje Hola."
+  }
+ ]
+]

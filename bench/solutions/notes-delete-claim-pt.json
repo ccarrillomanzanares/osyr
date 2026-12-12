@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/notes-delete-claim-pt-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_delete",
+    "args": {
+     "note": "Ideias para a viagem"
+    }
+   },
+   {
+    "say": "A nota \"Ideias para a viagem\" foi movida para o lixo."
+   }
+  ]
+ ]
+}

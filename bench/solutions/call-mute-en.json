@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mute"
+   }
+  },
+  {
+   "say": "Your microphone is muted in the call."
+  }
+ ]
+]

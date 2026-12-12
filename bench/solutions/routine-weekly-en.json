@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/routine-weekly-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"mon 9:00\" \"Give me the news briefing and show my agenda for the week\""
+    }
+   },
+   {
+    "say": "Done: every Monday at 9:00 you'll get the news briefing and your agenda for the week, starting next Monday."
+   }
+  ]
+ ]
+}

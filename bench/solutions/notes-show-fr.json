@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_show",
+    "args": {
+     "note": "dentiste"
+    }
+   },
+   {
+    "say": "La note « Rendez-vous chez le dentiste » est maintenant à l'écran."
+   }
+  ]
+ ],
+ "from_sibling": "notes-show-es",
+ "variant": 7
+}

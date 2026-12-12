@@ -1,0 +1,11 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/account-mail-add-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "Para configurar tu correo electrónico, por favor escribe `/mail account` en el chat."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share receive"
+   }
+  },
+  {
+   "say": "I did not start receiving: you said no."
+  }
+ ]
+]

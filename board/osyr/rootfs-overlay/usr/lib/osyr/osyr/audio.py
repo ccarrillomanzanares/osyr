@@ -23,6 +23,9 @@ from .result import REPORT, Result, fail
 
 SINK, SOURCE = "@DEFAULT_AUDIO_SINK@", "@DEFAULT_AUDIO_SOURCE@"
 STEP = 5
+# Said in the results the person asks again and again when it does not get better (12 Dec 2026, pilot 5: in the
+# held-out exam the models went on tuning the microphone for ever and never said /report)
+STILL_BAD = "Still bad after this (it does not hear, it is slow or noisy)? Stop trying: the user types /report in the chat."
 
 
 def run(args, timeout=10):
@@ -104,7 +107,7 @@ def status(args):
         lines.append(f'Mic:    {data["input"]["device"]}  {"MUTED" if in_v[1] else str(in_v[0]) + "%"}')
     else:
         lines.append("Mic:    none")
-    return Result(True, "OK", data, text="\n".join(lines))
+    return Result(True, "OK", data, STILL_BAD, text="\n".join(lines))
 
 
 def volume(args):
@@ -232,7 +235,8 @@ def mic_level(args):
         d = _level_data(mixer)
         pct = f"{d['percent']}%, " if d["percent"] is not None else ""
         how = ("chosen by you" if d["mode"] == "manual" else "automatic: lowered by itself when the sound clips")
-        return Result(True, "OK", d, "Change it: osyr audio mic level low|medium|high|<0-100>; test it: osyr audio mic check",
+        return Result(True, "OK", d, "Change it: osyr audio mic level low|medium|high|<0-100>; test it: osyr audio mic check. "
+                      + STILL_BAD,
                       text=f"Microphone level: {pct}{d['level']} ({how}).")
     if word == "auto":
         ml.save_card(mixer, "auto", "chosen")
@@ -315,7 +319,7 @@ def mic_check(args):
     lines = [f"Loudest: {a['peak_db']:.0f} dB, speech: {a['speech_db']:.0f} dB, room: {a['floor_db']:.0f} dB, "
              f"clipped: {a['clipped_pct']:.1f}% of the time ({a['seconds']:.0f} s).",
              (f"Level now: {d['level']}." if mixer is not None else "Level: not adjustable by OSYR here."), advice]
-    return Result(True, "OK", d, text="\n".join(lines))
+    return Result(True, "OK", d, STILL_BAD, text="\n".join(lines))
 
 
 def test(args):
@@ -334,7 +338,7 @@ def test(args):
             return fail("AUDIO_FAILED", "Run: osyr audio status", {"error": err.strip()})
     finally:
         os.unlink(wav)
-    return Result(True, "OK", {"text": text}, text="Played a test sound.")
+    return Result(True, "OK", {"text": text}, STILL_BAD, text="Played a test sound.")
 
 
 # A sentence to hear each voice with
@@ -374,7 +378,7 @@ def voice_status(args):
     data.update(engine=engine, engine_why=why, engine_choice=vc.engine_choice())
     if n and engine == "espeak":
         speak += f" In use now: the fast voice (eSpeak), {ENGINE_WHY.get(why, why)}; osyr audio voice engine natural for this one."
-    return Result(True, "OK", data, text=speak + "\n" + hear)
+    return Result(True, "OK", data, STILL_BAD, text=speak + "\n" + hear)
 
 
 def voice_speaker(args):
@@ -575,7 +579,8 @@ def register(sub):
     t.add_argument("text", nargs="?")
     t.add_argument("--voice", default="es", help="espeak voice (default: es)")
     t.set_defaults(func=test)
-    v = s.add_parser("voice", help="the assistant's voice: speaker, listening speed")
+    v = s.add_parser("voice", help="the assistant's voice: speaker, engine, listening speed, "
+                    "echo (osyr audio voice echo on|off|auto), interrupt, language")
     vs = v.add_subparsers(dest="voice_action")
     v.set_defaults(func=voice_status)
     st = vs.add_parser("status", help="voice in use and listening mode")

@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-ftc-dev/docs-layout-es-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_layout",
+    "args": {
+     "document": "informe mensual",
+     "orientation": "landscape",
+     "page_numbers": true
+    }
+   },
+   {
+    "say": "Ya tienes el informe mensual con páginas horizontales y numeradas."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/settings-time-zone-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys time zone Europe/Lisbon"
+    }
+   },
+   {
+    "say": "I've set the timezone to Europe/Lisbon. The clock now shows 16:57 local time in Lisbon, Portugal."
+   }
+  ]
+ ]
+}

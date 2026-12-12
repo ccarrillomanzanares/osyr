@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Bestellablauf",
+     "description": "[Bestellung eingegangen] -> [Lagerbestand prüfen] -> {Auf Lager?} -> [Verpacken und versenden] or [Beim Lieferanten bestellen]",
+     "kind": "flowchart"
+    }
+   },
+   {
+    "say": "Ich habe das Ablaufdiagramm «Bestellablauf» erstellt; es liegt in Documents/bestellablauf.drawio."
+   }
+  ]
+ ],
+ "from_sibling": "diagrams-flowchart-en",
+ "variant": 8
+}

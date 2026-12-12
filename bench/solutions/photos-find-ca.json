@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "platja"
+    }
+   },
+   {
+    "say": "He trobat 3 fotos de la platja, fetes entre el 12 i el 14 d'agost de 2025."
+   }
+  ]
+ ],
+ "from_sibling": "photos-find-en",
+ "variant": 4
+}

@@ -1,0 +1,1 @@
+[[{"call":"osyr","args":{"command":"translate file ~/Documents/aviso-vecinos.txt --to en"}},{"call":"osyr","args":{"command":"print file ~/Documents/aviso-vecinos.en.txt"}},{"say":"He traducido el aviso al inglés (aviso-vecinos.en.txt) y se está imprimiendo."}]]

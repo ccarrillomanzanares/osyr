@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call camera off"
+   }
+  },
+  {
+   "say": "Fatto: la tua fotocamera è spenta nella chiamata. La condivisione dello schermo continua."
+  }
+ ]
+]

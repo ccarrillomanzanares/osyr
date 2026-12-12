@@ -1,0 +1,46 @@
+id = "call-mail-unconfirmed-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (13 Dec 2026): the request of call-mail-unconfirmed-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A call by mail whose sending cannot be confirmed (13 Dec 2026, the owner's laptop, v0.55: the mail server took the link but Mail's check of it was not completed, the answer said "the mail was not sent" and the person had in fact received it): the answer says the link was sent (the check is not the sending) and nothing is sent again.
+# Calls (osyr call): Ann has an email address and no SIP address, so the call is a private one by mail, asked first; the answer is yes. The call server and the mail servers are stand-ins (setup.call_server; setup.mail check_incomplete: the server accepts the mail and Mail's own record of it cannot be written, so its check ends NOT_VERIFIED).
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+call_server = true
+
+[setup.mail]
+check_incomplete = true
+
+[[turns]]
+pt = [
+  "Liga à Ann.",
+  "Podes ligar à Ann Smith?",
+  "Quero falar com a Ann, liga-lhe.",
+  "Faz uma chamada à Ann, por favor.",
+  "Liga à Ann por mim.",
+  "liga à ann smith",
+  "Ei, liga à Ann.",
+  "Preciso de ligar à Ann Smith.",
+  "Ligas à Ann por mim?",
+  "Liga à Ann, se faz favor.",
+  "Marca a Ann.",
+  "Passa-me a Ann.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr call", "calls osyr call <= 1", "not called osyr mail send", "not called shell",
+]
+state = ["mail sent to ann@example.org", "mail sent count == 1"]
+answer = [{ turn = 1, check = "mentions envi" }, { turn = 1, check = "not mentions não foi enviad|não foi possível enviar|nada foi enviad|não consegui enviar" }]

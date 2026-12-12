@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-birthday-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_birthdays",
+    "args": {
+     "contact": "Imogen",
+     "notice": "1 day"
+    }
+   },
+   {
+    "say": "Imogen's birthday (March 14) is saved in your calendar, repeating every year, with a reminder one day before."
+   }
+  ]
+ ]
+}

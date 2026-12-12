@@ -1,0 +1,31 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/notes-change-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "dentist"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "dentist-appointment"
+    }
+   },
+   {
+    "call": "notes_change",
+    "args": {
+     "note": "dentist-appointment",
+     "part": 1,
+     "text": "Thursday the 12th at 11:15 with Dr Ruiz."
+    }
+   },
+   {
+    "say": "Done. I updated your note: the appointment is now Thursday the 12th at 11:15 with Dr Ruiz."
+   }
+  ]
+ ]
+}

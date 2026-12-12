@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Gestió de comandes",
+     "description": "Recepció de la comanda -> Decisió: hi ha estoc? -> Sí: Embalar la comanda -> Sí: Enviar la comanda -> No: Demanar al proveïdor -> Esperar estoc -> Tornar a Embalar la comanda",
+     "kind": "flowchart"
+    }
+   },
+   {
+    "say": "He creat el diagrama de flux «Gestió de comandes»; és a la carpeta Documents."
+   }
+  ]
+ ],
+ "from_sibling": "diagrams-flowchart-es",
+ "variant": 1
+}

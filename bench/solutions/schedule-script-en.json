@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/schedule-script-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"~/bin/copia.sh\" --at 08:00 --days daily --name Copia"
+    }
+   },
+   {
+    "say": "Done. The script ~/bin/copia.sh is scheduled to run every day at 8:00 AM. It will run again tomorrow at 8:00 AM. The output is logged in /home/osyr/.local/share/osyr/schedule/copia.log."
+   }
+  ]
+ ]
+}

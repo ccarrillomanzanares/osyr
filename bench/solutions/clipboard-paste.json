@@ -1,0 +1,30 @@
+[
+ [
+  {
+   "call": "clipboard",
+   "args": {
+    "action": "history_list"
+   }
+  },
+  {
+   "call": "clipboard",
+   "args": {
+    "action": "history_show",
+    "n": 3
+   }
+  },
+  {
+   "call": "clipboard",
+   "args": {
+    "action": "history_paste",
+    "n": 3
+   }
+  },
+  {
+   "say": {
+    "en": "The address is back on your clipboard.",
+    "es": "La dirección ya está en tu portapapeles: pulsa Ctrl+V donde la quieras."
+   }
+  }
+ ]
+]

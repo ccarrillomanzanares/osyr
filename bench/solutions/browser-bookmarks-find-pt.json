@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_bookmarks",
+   "args": {
+    "words": "train"
+   }
+  },
+  {
+   "say": "O endereço é trains.example/valencia: guardaste-o como «Train times to Valencia»."
+  }
+ ]
+]

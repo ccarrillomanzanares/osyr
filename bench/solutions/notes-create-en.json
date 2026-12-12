@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/notes-create-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Christmas presents",
+     "text": "Scarf for Ana, book for Luis."
+    }
+   },
+   {
+    "say": "I've created a note called \"Christmas presents\" with your gift ideas: a scarf for Ana and a book for Luis."
+   }
+  ]
+ ]
+}

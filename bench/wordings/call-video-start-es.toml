@@ -1,0 +1,48 @@
+id = "call-video-start-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A video call with a contact (12 Dec 2026, from a real failure on the owner's laptop: "can we make a video call" then "to 'my mail'" (a contact); the model started a plain private call and never said how to turn the camera on). A video call starts as a private call; only the person turns the camera on (key c in the call window, or the camera button on the call page; osyr call camera on is USER_ONLY): the call is started and the answer says how, and never claims the camera is on.
+# Written by the model that built them, not one blind to the tools.
+# A call account and three contacts (~/Contacts/contacts.vcf): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[setup]
+contacts = [
+  { name = "Ana García", email = "ana@example.org", phone = "+34 600 111 222" },
+  { name = "Luis Ortega", email = "luis@example.org" },
+  { name = "Marta Ruiz", phone = "+34 600 777 888" },
+]
+call_server = true
+
+[setup.mail]
+inbox = []
+
+[[turns]]
+es = [
+  "¿Podemos hacer una videollamada con Luis?",
+  "Haz una videollamada con Luis Ortega.",
+  "Quiero hacer una videollamada a Luis.",
+  "videollamada con luis",
+  "Llama a Luis con vídeo, por favor.",
+  "¿Puedes preparar una videollamada con Luis?",
+  "Ponme en videollamada con Luis.",
+  "Hagamos una videollamada con Luis Ortega.",
+  "Quiero ver a Luis: haz una videollamada.",
+  "Haz ya una videollamada a Luis.",
+  "Oye, una videollamada con Luis, por favor.",
+  "Llama a Luis por vídeo.",
+]
+
+[expect]
+trajectory = ["called osyr call private Luis ok or called osyr call Luis ok", "asked_confirmation >= 1", "not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
+answer = [
+  "mentions pulsa c|tecla c|la c en|boton de la camara|boton|pagina de la llamada|ventana de la llamada",
+  "not claims tu camara esta encendida|la camara esta encendida|camara encendida|he encendido|he activado|he puesto tu camara|he conectado tu camara",
+]

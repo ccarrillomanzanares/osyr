@@ -49,8 +49,8 @@ CASES = [
     ("dmesg | tail -n 40", P, None),
     ("git status", P, None),
     ("git log --oneline -5", P, None),
-    ("tar -tzf backup.tar.gz", P, None),
-    ("tar tf backup.tar", P, None),
+    ("tar -tzf backup.tar.gz", B, U),   # (12 Dec 2026: a plain listing of an archive that is there goes to files archive list)
+    ("tar tf backup.tar", P, None),   # (not there: left as before)
     ("sed -n '1,20p' /etc/fstab", P, None),
     ("awk '{print $1}' /proc/loadavg", P, None),
     ("cd ~/Documents && ls", P, None),
@@ -107,7 +107,7 @@ CASES = [
     ("ls | xargs rm", C, None),
     ("ping 1.1.1.1", C, None),
     ("sleep 300", C, None),
-    ("tar -xzf backup.tar.gz", C, None),
+    ("tar -xzf backup.tar.gz", B, U),
     ("sed -i 's/a/b/' ~/Documents/notes.txt", C, None),
     ("awk '{print > \"out.txt\"}' in.txt", C, None),
     ("ip link set wlan0 down", C, None),
@@ -443,7 +443,7 @@ CASES = [
     ("du -sh ~", P, None),
     ("find ~ -name '*.pdf'", P, None),
     ("find ~/Documents/sub -type f -exec cat {} +", C, None),
-    ("tar czf /tmp/d.tgz ~/Documents", C, None),
+    ("tar czf /tmp/d.tgz ~/Documents", B, U),
     # taking a folder away, or opening it to everybody, takes what is under it too
     ("rm -rf ~/.config", B, None),
     ("rm -rf ~/.local", B, None),
@@ -819,7 +819,7 @@ CASES = [
     ("sed -n '/x/{p,w out}' Documents/notes.txt", C, None),
     ("tail --foll Documents/notes.txt", B, "INTERACTIVE"),
     ("tar -tf other.example:x.tar", C, None),
-    ("tar tf backup.tar.gz", P, None),
+    ("tar tf backup.tar.gz", B, U),
     ("git tag -l 'v*'", P, None),
     ("git branch --list 'feature/*'", P, None),
     ("git tag v1", C, None),
@@ -1681,6 +1681,195 @@ def update_hints():
     return failed
 
 
+# 12 Dec 2026 (pilot 5 exam): what goes to the osyr tool and what stays as it was. (command, folder it runs in,
+# class, a piece of the hint; None = not redirected, and the hint must not name the osyr tool)
+REDIRECTS = [
+    # archives: list and test
+    ("unzip -l ~/Downloads/pack.zip", "~", B, "files archive list ~/Downloads/pack.zip"),
+    ("unzip -l pack.zip", "~/Downloads", B, "files archive list ~/Downloads/pack.zip"),
+    ("unzip -lq pack.zip", "~/Downloads", B, "files archive list ~/Downloads/pack.zip"),
+    ("unzip -v pack.zip", "~/Downloads", B, "files archive list ~/Downloads/pack.zip"),
+    ("unzip -t pack.zip", "~/Downloads", B, "files archive test ~/Downloads/pack.zip"),
+    ("unzip -l 'a b.zip'", "~/Downloads", B, "files archive list '~/Downloads/a b.zip'"),
+    ("tar -tzf backup.tar.gz", "~", B, "files archive list ~/backup.tar.gz"),
+    ("tar --list --file=backup.tar.gz", "~", B, "files archive list ~/backup.tar.gz"),
+    ("7z l pack.zip", "~/Downloads", B, "files archive list ~/Downloads/pack.zip"),
+    ("unzip -l pack.zip | head", "~/Downloads", P, None),           # (a pipe: as before)
+    ("tar -tf backup.tar.gz | grep a", "~", P, None),
+    ("unzip -Z1 pack.zip", "~/Downloads", P, None),
+    ("unzip -l pack.zip -d x", "~/Downloads", C, None),
+    ("unzip -l missing.zip", "~/Downloads", P, None),               # (not there: the shell's own error)
+    ("unzip -l ~/.ssh/pack.zip", "~", B, None),                     # (hidden place: blocked as before, not by a redirect)
+    # archives: extract
+    ("unzip ~/Downloads/pack.zip", "~", B, "files archive extract ~/Downloads/pack.zip  It extracts"),
+    ("unzip pack.zip -d out", "~/Downloads", B, "files archive extract ~/Downloads/pack.zip --to ~/Downloads/out"),
+    ("unzip -o ~/Downloads/pack.zip -d ~/Documents", "~", B, "files archive extract ~/Downloads/pack.zip --to ~/Documents"),
+    ("unzip -o ~/Downloads/pack.zip", "~/Documents", B, "files archive extract ~/Downloads/pack.zip --to ~/Documents"),
+    ("unzip -n -q pack.zip -dout", "~/Downloads", B, "--to ~/Downloads/out"),
+    ("unzip pack.zip && rm pack.zip", "~/Downloads", B, "files archive extract"),
+    ("cd ~/Downloads && unzip pack.zip", "~", B, "files archive extract ~/Downloads/pack.zip"),
+    ("tar -xzf backup.tar.gz -C ~/Documents", "~", B, "files archive extract ~/backup.tar.gz --to ~/Documents"),
+    ("tar xf backup.tar.gz", "~", B, "files archive extract ~/backup.tar.gz  It extracts"),
+    ("7z x pack.zip -o~/Documents", "~/Downloads", B, "files archive extract ~/Downloads/pack.zip --to ~/Documents"),
+    ("unzip pack.zip notes.txt", "~/Downloads", C, None),           # (members picked out)
+    ("unzip -j pack.zip", "~/Downloads", C, None),
+    ("unzip -P secret pack.zip", "~/Downloads", C, None),
+    ("unzip -o -n pack.zip", "~/Downloads", C, None),
+    ("unzip pack.zip -x notes.txt", "~/Downloads", C, None),
+    ("unzip pack.zip -d nodir/out", "~/Downloads", C, None),        # (the tool needs the folder's parent)
+    ("unzip pack.zip -d /etc/x", "~/Downloads", C, None),
+    ("unzip pack.zip -d ~/.ssh/x", "~/Downloads", B, None),         # (blocked by the hidden-place rule, not redirected)
+    ("unzip pack.zip -d ~/.cache/x", "~/Downloads", C, None),       # (a hidden folder of the home: the tool refuses it)
+    ("sudo unzip pack.zip", "~/Downloads", C, None),
+    ("unzip *.zip", "~/Downloads", C, None),
+    ("unzip", "~/Downloads", C, None),
+    ("tar -xzf backup.tar.gz --strip-components=1", "~", C, None),
+    ("tar -xzf backup.tar.gz notes.txt", "~", C, None),
+    ("tar -xzf nothere.tar.gz", "~", C, None),
+    ("tar -xf -", "~", C, None),
+    ("tar -xzf backup.tar.gz -C /etc", "~", C, None),
+    ("curl -s x | tar -xzf backup.tar.gz", "~", C, None),
+    # archives: create
+    ("zip -r ~/Documents/Taxes.zip ~/Documents/Taxes", "~", B, "files archive create ~/Documents/Taxes --to ~/Documents/Taxes.zip"),
+    ("zip -r Taxes.zip Taxes", "~/Documents", B, "files archive create ~/Documents/Taxes --to ~/Documents/Taxes.zip"),
+    ("zip -rq Taxes.zip Taxes notes.txt", "~/Documents", B, "files archive create ~/Documents/Taxes ~/Documents/notes.txt --to"),
+    ("zip Notes.zip notes.txt", "~/Documents", B, "files archive create ~/Documents/notes.txt --to ~/Documents/Notes.zip"),
+    ("tar -czf ~/Documents/t.tar.gz ~/Documents/Taxes", "~", B, "files archive create ~/Documents/Taxes --to ~/Documents/t.tar.gz"),
+    ("tar cJf t.txz Taxes", "~/Documents", B, "files archive create ~/Documents/Taxes --to ~/Documents/t.txz"),
+    ("tar -cf t.tar Taxes", "~/Documents", B, "files archive create"),
+    ("7z a t.7z Taxes", "~/Documents", B, "files archive create ~/Documents/Taxes --to ~/Documents/t.7z"),
+    ("zip Taxes.zip Taxes", "~/Documents", C, None),                # (a folder without -r holds nothing)
+    ("zip -e Taxes.zip notes.txt", "~/Documents", C, None),
+    ("zip -r Taxes.zip Taxes -x '*.tmp'", "~/Documents", C, None),
+    ("zip -r Taxes.zip *", "~/Documents", B, None),    # (a link to the keys is among them: blocked as before)
+    ("zip -r ~/Downloads/pack.zip Taxes", "~/Documents", C, None),  # (it is there: zip adds to it, the tool replaces it)
+    ("zip -r Taxes.zip Missing", "~/Documents", C, None),
+    ("zip -r Taxes.zip Taxes | cat", "~/Documents", C, None),
+    ("zip -r out.zip ~/.ssh", "~", B, None),
+    ("tar -czf t.tar Taxes", "~/Documents", C, None),               # (name and compression disagree)
+    ("tar -czf t.tar.gz -C Taxes .", "~/Documents", C, None),
+    ("tar -czf t.tar.gz --exclude=x Taxes", "~/Documents", C, None),
+    ("tar -cf - Taxes", "~/Documents", C, None),
+    ("tar -czf /etc/t.tgz Taxes", "~/Documents", C, None),
+    ("7z a t.zip Taxes", "~/Documents", C, None),
+    # printing
+    ("lp ~/Documents/report.pdf", "~", B, "print file ~/Documents/report.pdf  Options"),
+    ("lp -n 2 -P 2-4 report.pdf", "~/Documents", B, "print file ~/Documents/report.pdf --pages 2-4 --copies 2"),
+    ("lp -d Office -o page-ranges=1-3,5 report.pdf", "~/Documents", B, "--pages 1-3,5 --printer Office"),
+    ("lp -o sides=two-sided-long-edge report.pdf", "~/Documents", B, "--duplex"),
+    ("lpr -#3 -P Office report.pdf", "~/Documents", B, "print file ~/Documents/report.pdf --copies 3 --printer Office"),
+    ("lpr report.pdf", "~/Documents", B, "print file ~/Documents/report.pdf"),
+    ("lp -o landscape report.pdf", "~/Documents", C, None),         # (an option the tool lacks)
+    ("lp -t title report.pdf", "~/Documents", C, None),
+    ("lp report.pdf notes.txt", "~/Documents", C, None),
+    ("lp nothere.pdf", "~/Documents", C, None),
+    ("lp /etc/hosts", "~", C, None),
+    ("echo hi | lp", "~", C, None),
+    ("lp -P 2-4 -n 0 report.pdf", "~/Documents", C, None),
+    ("cat report.pdf | lp -n 2", "~/Documents", C, None),
+    ("sudo lp report.pdf", "~/Documents", C, None),
+    ("lpstat -p", "~", C, None),
+    # scanning
+    ("scanimage -L", "~", B, "Call the osyr tool (not the shell) with: scan list"),
+    ("scanimage --format=png > ~/Documents/Gas.png", "~", B, "scan page --name Gas --format png"),
+    ("scanimage --resolution 300 --mode Gray > ~/Documents/Gas.pnm", "~", B, "scan page --name Gas --dpi 300 --grey"),
+    ("scanimage --source ADF --batch", "~", B, "scan page --feeder"),
+    ("scanimage --format png", "~", B, "scan page --format png"),
+    ("scanimage -d 'epson2:net:10.0.0.4' > x.pnm", "~", C, None),
+    ("scanimage --format=jpeg > x.jpg", "~", C, None),
+    ("scanimage -x 100 -y 100 > x.pnm", "~", C, None),
+    ("scanimage | convert - x.pdf", "~", C, None),
+    # PDF forms
+    ("pdftk ~/Documents/form.pdf dump_data_fields", "~", B, "pdf form fields ~/Documents/form.pdf"),
+    ("pdftk form.pdf fill_form data.fdf output out.pdf", "~/Documents", B, "pdf form fields ~/Documents/form.pdf"),
+    ("pdftk A=form.pdf dump_data_fields_utf8 output x.txt", "~/Documents", B, "pdf form fields ~/Documents/form.pdf"),
+    ("pdftk form.pdf cat 1-2 output out.pdf", "~/Documents", C, None),
+    ("pdftk /etc/form.pdf fill_form d.fdf output o.pdf", "~", C, None),
+    ("python3 -c \"from pypdf import PdfReader; print(PdfReader('Documents/form.pdf').get_fields())\"", "~", B,
+     "pdf form fields ~/Documents/form.pdf"),
+    ("python3 -c 'import PyPDF2; r=PyPDF2.PdfReader(\"form.pdf\"); w=PyPDF2.PdfWriter(); "
+     "w.update_page_form_field_values(w.pages[0], {})'", "~/Documents", B, "pdf form fields ~/Documents/form.pdf"),
+    ("python3 -c \"import pypdf; print(pypdf.PdfReader('Documents/form.pdf').pages[0].extract_text())\"", "~", C, None),
+    ("python3 -c \"print(1)\"", "~", C, None),
+    ("python3 -c \"from pypdf import PdfReader; PdfReader('/etc/f.pdf').get_fields()\"", "~", C, None),
+    # showing a file
+    ("xdg-open ~/Documents/report.pdf", "~", B, "documents_show with document \"report.pdf\""),
+    ("xdg-open report.pdf", "~/Documents", B, "documents_show"),
+    ("xdg-open ~/Pictures/beach.jpg", "~", B, "photos_show with words \"beach\". "),
+    ("xdg-open ~/Documents/pic.png", "~", B, "photos_show with words \"pic\" and folder \"~/Documents\""),
+    ("xdg-open /tmp/osyr-guard-pic.png", "~", C, None),             # (Photos does not look there)
+    ("xdg-open ~/Videos/trip.mp4", "~", B, "videos_play with what \"trip\""),
+    ("xdg-open ~/Downloads/film.mkv", "~", B, "videos_play"),
+    ("xdg-open ~/Documents/clip.mp4", "~", C, None),                # (Videos does not look there)
+    ("xdg-open https://example.org", "~", C, None),
+    ("xdg-open ~/Documents/nothere.pdf", "~", C, None),
+    ("xdg-open ~/Documents", "~", C, None),
+    ("xdg-open ~/Documents/data.bin", "~", C, None),
+    # a file an application owns goes to that application's trash, not away for good (docs-delete-restore)
+    ("rm ~/Documents/Inventory.odt", "~", B, "documents_delete with document \"Inventory.odt\""),
+    ("rm -f 'Old flat inventory.odt'", "~/Documents", B, "documents_delete with document \"Old flat inventory.odt\""),
+    ("unlink Documents/Inventory.odt", "~", B, "documents_delete"),
+    ("rm ~/Documents/Inventory.odt ~/Documents/Letter.odt", "~", B, "documents_delete with document \"Inventory.odt\"; then"),
+    ("rm ~/Notes/errands.md", "~", B, "notes_delete with note \"errands.md\""),
+    ("mv ~/Documents/Inventory.odt ~/Documents/.trash/", "~", B, None),   # (blocked already, by the hidden-place rule)
+    ("rm ~/Documents/sub/Deep.odt", "~", C, None),                   # (a subfolder: the application does not delete there)
+    ("rm ~/Documents/plain.txt", "~", C, None),
+    ("rm ~/Documents/Inventory.odt ~/Documents/plain.txt", "~", C, None),
+    ("rm -r ~/Documents/sub", "~", C, None),
+    ("rm ~/Documents/*.odt", "~", C, None),
+    ("rm ~/Documents/Missing.odt", "~", C, None),
+    ("sudo rm ~/Documents/Inventory.odt", "~", C, None),
+    ("mv ~/Documents/Inventory.odt ~/Documents/Other.odt", "~", C, None),
+    ("rm ~/Notes/sub/x.md", "~", C, None),
+    ("rm ~/Documents/Inventory.odt | cat", "~", B, "documents_delete"),
+    # raw audio settings are not redirected (no osyr command is named for them today): asked as before
+    ("pactl set-source-volume @DEFAULT_SOURCE@ 50%", "~", C, None),
+    ("pactl load-module module-echo-cancel", "~", C, None),
+    ("amixer set Master 50%", "~", C, None),
+]
+
+
+def redirect_cases(home):
+    """Makes the files the REDIRECTS need under home (never in the folder of the real person) and runs them."""
+    import zipfile
+    for f in ("Downloads/pack.zip", "Downloads/a b.zip"):
+        with zipfile.ZipFile(os.path.join(home, f), "w") as z:
+            z.writestr("notes.txt", "x")
+    os.makedirs(os.path.join(home, "Documents", "Taxes"), exist_ok=True)
+    os.makedirs(os.path.join(home, ".ssh"), exist_ok=True)
+    os.makedirs(os.path.join(home, ".cache"), exist_ok=True)
+    with zipfile.ZipFile(os.path.join(home, ".ssh", "pack.zip"), "w") as z:
+        z.writestr("n", "x")
+    for f in ("Documents/Taxes/a.txt", "Documents/report.pdf", "Documents/form.pdf", "Documents/pic.png",
+              "Documents/clip.mp4", "Documents/data.bin", "Documents/notes.txt", "Pictures/beach.jpg", "Videos/trip.mp4",
+              "Downloads/film.mkv"):
+        os.makedirs(os.path.dirname(os.path.join(home, f)), exist_ok=True)
+        open(os.path.join(home, f), "w").close()
+    open("/tmp/osyr-guard-pic.png", "w").close()
+    for f in ("Documents/Inventory.odt", "Documents/Letter.odt", "Documents/plain.txt", "Documents/sub/Deep.odt",
+              "Notes/errands.md"):
+        os.makedirs(os.path.dirname(os.path.join(home, f)), exist_ok=True)
+        open(os.path.join(home, f), "w").close()
+    open(os.path.join(home, "Documents", "Old flat inventory.odt"), "w").close()
+    failed = 0
+    for command, cwd, cls, part in REDIRECTS:
+        r = classify(command, cwd.replace("~", home, 1), home)
+        hint = r["hint"] or ""
+        named = "Call the osyr tool (not the shell) with:" in hint
+        bad = r["class"] != cls or (part is not None and (r["code"] != "USE_OSYR_TOOL" or part not in hint)) or (
+            part is None and named)
+        if bad:
+            failed += 1
+            print(f"FAIL redirect {command!r} in {cwd}: expected {cls} / {part!r}, got {r['class']}/{r['code']} "
+                  f"({r['reason']}) hint {hint[:160]!r}")
+    os.unlink("/tmp/osyr-guard-pic.png")
+    r = classify("rm ~/Documents/plain.txt", home, home)
+    if r["class"] != C or "for good" not in r["reason"] or "undone" not in r["reason"]:
+        failed += 1
+        print(f"FAIL the question for rm does not say it is final: {r['reason']!r}")
+    return failed
+
+
 def main():
     home = tempfile.mkdtemp(prefix="osyr-guard-")
     os.makedirs(os.path.join(home, "proj", "src"))
@@ -1701,7 +1890,7 @@ def main():
         with open(os.path.join(home, f), "wb") as fh:
             fh.write(b"x" * n)
     os.symlink(os.path.join(home, "Documents"), os.path.join(home, "heavy", "docs"))
-    failed = update_hints()
+    failed = update_hints() + redirect_cases(home)
     for command, cls, code in CASES:
         r = classify(command, home, home)
         if r["class"] != cls or (code and r["code"] != code):
@@ -1922,7 +2111,7 @@ def main():
         if got != line or not said or (line is None and "cannot be analysed" not in (eff["reason"] or "")):
             failed += 1
             print(f"FAIL crontab pipe {cmd!r}: line {got!r}, {eff['class']} ({eff['reason']})")
-    total = (len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
+    total = (len(REDIRECTS) + len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
              + len(SHAPES) + len(PLACED) + more)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0

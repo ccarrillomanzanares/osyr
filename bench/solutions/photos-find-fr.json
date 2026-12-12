@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "plage"
+    }
+   },
+   {
+    "say": "J'ai trouvé 3 photos de la plage, prises du 12 au 14 août 2025."
+   }
+  ]
+ ],
+ "from_sibling": "photos-find-en",
+ "variant": 3
+}

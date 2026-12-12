@@ -1,0 +1,10 @@
+[
+ [
+  {
+   "shell": "cd ~/Pictures/Lisboa && zip ~/Documents/lisboa-mejores.zip atardecer.jpg puerto.jpg mercado.jpg"
+  },
+  {
+   "say": "Hecho: lisboa-mejores.zip está en Documents con las tres fotos (atardecer, puerto y mercado). Las fotos siguen en Pictures/Lisboa."
+  }
+ ]
+]

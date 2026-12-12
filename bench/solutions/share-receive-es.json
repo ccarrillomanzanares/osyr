@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share receive"
+   }
+  },
+  {
+   "say": "No he activado la recepción: has dicho que no."
+  }
+ ]
+]

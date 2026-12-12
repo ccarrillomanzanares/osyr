@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slides-show-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_show",
+    "args": {
+     "presentation": "ciclo del agua"
+    }
+   },
+   {
+    "say": "La presentación «El ciclo del agua» ya está en pantalla. Tiene 5 diapositivas: el título, evaporación, condensación, precipitación y acumulación."
+   }
+  ]
+ ]
+}

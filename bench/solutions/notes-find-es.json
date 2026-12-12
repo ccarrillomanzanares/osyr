@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-find-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "matrícula coche"
+    }
+   },
+   {
+    "say": "Tu coche tiene matrícula **4821 KLM**."
+   }
+  ]
+ ]
+}

@@ -154,6 +154,31 @@ WORDS = {
 }
 
 
+# Words a sentence cannot end on (articles, prepositions, conjunctions), per language: a transcription that ends on
+# one was cut by a pause to think ("La base de datos Oracle, quiero que sea un..."). It waits HOLD_S for the rest
+# instead of going to the model half said (the owner's laptop, 12 Dec 2026: the model answered the first half and
+# the rest, "cluster de Oracle", arrived as a second request). Only these endings wait: any other reply is as fast.
+DANGLING = {   # (only words that never end a sentence: "para", "that", "das" or "da" do, as an order or a pronoun)
+    "es": "un una unos unas el la los las de del al a en con por que y o u sin sobre entre hacia desde mi tu su "
+          "mis tus sus".split(),
+    "en": "a an the of in on at for with and or but my your his her our their by from into than".split(),
+    "fr": "le la les un une des de du d à au aux avec pour et ou mais sur dans par mon ma mes ton ta ses".split(),
+    "ca": "el la els les un una uns unes de del a al amb per i o però sobre entre".split(),
+    "de": "ein eine einen einem des dem von mit und oder aber für nach über mein dein sein".split(),
+    "it": "il lo la gli le un una uno di del al con per e o sul tra fra mio tuo suo".split(),
+    "pt": "o a os as um uma uns umas de do da dos das em com para e ou mas por sobre entre meu teu seu".split(),
+}
+HOLD_S = 2.5     # how long after understanding it, such a sentence waits for its rest (a pause to think is 1-3 s;
+                 # the voice detector already closed it after END_MS of silence)
+HOLD_JOINS = 2   # at most this many pieces are joined into one request
+
+
+def dangling(text, lang):
+    """Does the text end on a word a sentence cannot end on (see DANGLING)?"""
+    w = _norm_words(text)
+    return bool(w) and w[-1] in DANGLING.get((lang or "")[:2], DANGLING["en"])
+
+
 def _norm_words(text):
     return re.findall(r"\w+", (text or "").lower())
 
@@ -1215,6 +1240,23 @@ def stuck_word(words, seconds=None):
     return False
 
 
+PHRASE_REPS = 4   # a phrase of 2-8 words said this many times in a row is whisper stuck ("y no al, y no al, ...")
+PHRASE_MAX = 8
+
+
+def phrase_run(keys):
+    """(start, n, reps) of the first run of PHRASE_REPS or more repeats of a phrase of 2 to PHRASE_MAX words in a list
+    of normalised words, or None. (One word repeated is stuck_word's: its limit depends on the time.)"""
+    for n in range(2, PHRASE_MAX + 1):
+        for i in range(len(keys) - n * PHRASE_REPS + 1):
+            reps = 1
+            while keys[i + reps * n:i + (reps + 1) * n] == keys[i:i + n] and i + (reps + 1) * n <= len(keys):
+                reps += 1
+            if reps >= PHRASE_REPS and len(set(keys[i:i + n])) > 1:
+                return i, n, reps
+    return None
+
+
 def unstuck(text, seconds):
     """The text with each impossible run of one word said once; "" when that leaves one word alone (the whole
     utterance was that word over and over: not understood). A run that fits the audio is left as said."""
@@ -1226,7 +1268,18 @@ def unstuck(text, seconds):
             j += 1
         res.extend(toks[i:i + 1] if j - i >= limit else toks[i:j])
         i = j
-    return "" if len(res) == 1 and len(toks) > 1 else " ".join(res)
+    if len(res) == 1 and len(toks) > 1:
+        return ""
+    # a phrase over and over ("y ferrene y ferrene ..."): said once; nothing else said: not understood
+    while True:
+        keys = [" ".join(_norm_words(t)) for t in res]
+        run = phrase_run(keys) if all(keys) else None
+        if run is None:
+            return " ".join(res)
+        i, n, reps = run
+        res = res[:i + n] + res[i + reps * n:]
+        if len(res) == n:
+            return ""
 
 
 def looping(text, seconds):
@@ -1238,7 +1291,7 @@ def looping(text, seconds):
     if len(text or "") > 30 * seconds + 40:
         return True
     w = _norm_words(text)[:120]
-    if stuck_word(w, seconds):
+    if stuck_word(w, seconds) or phrase_run(w):
         return True
     for n in range(3, len(w) // 2 + 1):
         for i in range(len(w) - 2 * n + 1):
@@ -1397,6 +1450,7 @@ class Stt:
         reading already took half the budget. budget: seconds for the whole utterance; past it the
         server is restarted and SttTimeout raised."""
         seconds = len(pcm) / (2 * RATE)
+        self.looped = False   # (set when the text was still a loop after a second reading: Talk drops it, silently)
         end = time.monotonic() + budget if budget else None
 
         def left():
@@ -1414,6 +1468,7 @@ class Stt:
                     tracer(step="stt-loop", fixed=False, skipped="budget", audio_s=round(seconds, 1))
                 except Exception:  # noqa: BLE001
                     pass
+            self.looped = True
             return unstuck(unloop(text, seconds), seconds), lang
         again, lang2 = self._request(pcm, language, fit_ctx(seconds + 1.0), left(), budget)
         fixed = not looping(again, seconds)
@@ -1426,6 +1481,7 @@ class Stt:
             return again, lang2
         # (one word over and over, more than the time holds, is not speech: said once, or not understood when
         # nothing else was said)
+        self.looped = True
         return unstuck(unloop(again, seconds), seconds), lang2
 
     def restart(self):
@@ -2089,6 +2145,7 @@ class Talk:
         self.vad_in_speech = False
         self.barge_pending = False  # a start over the answer, not yet long enough to stop it
         self.unclear_at = None      # when "I didn't catch that" was said last
+        self.held = None            # a sentence cut on a dangling word, waiting for its rest: (text, lang, until, joins)
         # (how many utterances were let go as noise, kept as words, or answered "unclear" in this conversation: in
         # each noise trace and in "off", to tune the voice check on real voices and rooms; never the words)
         self.heard_counts = {"noise": 0, "kept": 0, "unclear": 0}
@@ -2329,6 +2386,7 @@ class Talk:
             if not self.on:
                 return
             self.on, self.stopped_why = False, why
+        self.held = None
         self.trace(step="off", why=why, echoes=self.echoes, heard=dict(self.heard_counts))
         self._phase(None)
         end_mic(self.mic)
@@ -2648,6 +2706,8 @@ class Talk:
                     self.barge_pending = False
                     self.barge_in()
             if ev is None:
+                if self.held and not vad.in_speech() and self.clock() > self.held[2]:
+                    self.flush_held()
                 if not vad.in_speech() and not speaking and not self.busy_turn and \
                         self.clock() - self.last > self.idle_s:
                     self.show("[conversation mode off: five minutes without speech]")
@@ -2875,6 +2935,7 @@ class Talk:
             return
         said = self.speaker.said_lately() if self.speaker and hasattr(self.speaker, "said_lately") else []
         seconds = len(pcm) / (2 * RATE)
+        begin = self.clock() - seconds   # (when it started: the time understanding it takes is not the person's pause)
         level = round(frame_level(array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))[::7])[0], 1)
         extra = {k: v for k, v in (("cut", cut), ("floor_db", floor_db)) if v is not None}
         if voiced is None:
@@ -2943,6 +3004,17 @@ class Talk:
         if cut and (not text or not meaningful(text) or echo_of(text, said)):
             self.echo_signs += 1  # (it cut its voice for its own echo, or for nothing)
             self._echo_decide()
+        if getattr(self.stt, "looped", False) or (text and looping(text, seconds)):
+            # whisper stuck on noise or near-silence ("y no al, y no al, ..."): background sound, not a request.
+            # Dropped silently (the owner, 12 Dec 2026), only traced; a real sentence with a loop at its end keeps
+            # what was said once
+            fixed = unstuck(unloop(text, seconds), seconds) if text else ""
+            self.trace(step="stt-loop", where="heard", dropped=not fixed, chars=len(text or ""),
+                       audio_s=round(seconds, 1))
+            if not fixed:
+                self.noise("loop", seconds, voiced, chars=len(text or ""))
+                return
+            text = fixed
         if not text:
             self.empties += 1
             if self.empties in (2, 10):
@@ -2971,6 +3043,29 @@ class Talk:
         if screen_reading():  # (it started while this was being understood)
             self.trace(step="utterance", dropped="a11y-reading")
             return
+        held, self.held = self.held, None
+        joins = 0
+        if held:
+            if begin <= held[2]:
+                # the rest of a sentence cut on a pause: one request
+                text, joins = (held[0].rstrip(" .…") + " " + text).strip(), held[3] + 1
+                self.trace(step="join", joins=joins, chars=len(text))
+            else:
+                self._deliver(held[0], held[1])
+        if joins < HOLD_JOINS and dangling(text, lang):
+            self.held = (text, lang, self.clock() + HOLD_S, joins)
+            self.trace(step="hold", why="dangling", chars=len(text), hold_s=HOLD_S)
+            return
+        self._deliver(text, lang)
+
+    def flush_held(self):
+        """The wait for the rest of a cut sentence is over (and nobody is speaking): it goes as it was."""
+        held, self.held = self.held, None
+        if held and self.on and not self.halting:
+            self.trace(step="hold", released=True, chars=len(held[0]))
+            self._deliver(held[0], held[1])
+
+    def _deliver(self, text, lang):
         if self.busy_turn and self.still_reading() and not self.barged.is_set():
             # words while the server is still reading the request: it is never cancelled (a cold read is minutes
             # on a CPU, and it would start again); they wait in the chat's queue and are answered right after

@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Einkaufsliste",
+     "text": "Gurken\nHähnchen\nFleisch"
+    }
+   },
+   {
+    "say": "Ich habe die Notiz «Einkaufsliste» mit Gurken, Hähnchen und Fleisch angelegt."
+   }
+  ]
+ ],
+ "from_sibling": "notes-list-items-en",
+ "variant": 8
+}

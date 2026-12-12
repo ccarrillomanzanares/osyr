@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/schedule-list-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule list"
+    }
+   },
+   {
+    "say": "Tienes un script con temporizador:\n\n- **copia**: ejecuta `/home/osyr/bin/copia.sh` cada día a las 06:30."
+   }
+  ]
+ ]
+}

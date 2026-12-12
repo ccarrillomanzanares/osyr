@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Le cycle de l'eau",
+     "subtitle": "Un voyage perpétuel de l'eau sur Terre",
+     "slides": "## Qu'est-ce que le cycle de l'eau ?\n- Un circuit continu de l'eau entre la Terre et l'atmosphère\n- Également appelé « cycle hydrologique »\n- L'eau change d'état : liquide, gazeux, solide\n- Une énergie moteur : le soleil\n- Un cycle qui ne consomme pas d'eau, elle se recycle\n\n## L'évaporation\n- Le soleil chauffe les océans, mers, lacs et rivières\n- L'eau liquide se transforme en vapeur d'eau\n- Les plantes participent aussi : la transpiration\n- L'eau monte dans l'atmosphère, leaving les sels derrière\n- C'est le point de départ du cycle\n\n## La condensation\n- En montant, l'air se refroidit\n- La vapeur d'eau redevient de minuscules gouttelettes\n- Les gouttelettes s'agglutinent : ce sont les nuages\n- L'altitude détermine la forme des nuages\n- L'air peut atteindre 100 % d'humidité\n\n## Les précipitations\n- L'eau retombe quand les nuages sont saturés\n- Pluie, neige, grêle ou pluie verglaçante\n- Dépend de la température de l'air\n- La neige fond souvent avant d'atteindre le sol\n- Les précipitations alimentent rivières et nappes\n\n## L'infiltration et le ruissellement\n- Une partie de l'eau s'infiltre dans le sol\n- Elle forme les nappes phréatiques (eaux souterraines)\n- Le reste ruisselle vers les rivières et les océans\n- Les sols forestiers filtrent et stockent l'eau\n- L'imperméabilisation des villes limite ce phénomène\n\n## Le stockage et l'écoulement\n- L'eau est stockée dans océans, glaciers et nappes\n- Les océans contiennent 97 % de l'eau de la Terre\n- Les glaciers et calottes glaciaires : 2 %\n- L'eau douce disponible est moins de 1 %\n- Les rivières ramènent l'eau vers la mer\n\n## Les facteurs qui influencent le cycle\n- La température : plus il fait chaud, plus il y a d'évaporation\n- Le vent : il déplace nuages et vapeur\n- Le relief : les montagnes bloquent les nuages\n- La végétation : elle retient et restitue l'eau\n- Les activités humaines : détournements, pollution\n\n## Pourquoi ce cycle est-il vital ?\n- Il distribue l'eau douce sur toute la planète\n- Il nettoie naturellement l'eau\n- Il régule le climat et les températures\n- Il permet l'agriculture et les écosystèmes\n- Le préserver : un enjeu pour l'avenir"
+    }
+   },
+   {
+    "say": "Votre présentation « Le cycle de l'eau » est prête avec 9 diapositives (titre + 8 diapos de contenu) :\n\n1. **Qu'est-ce que le cycle de l'eau ?** — définition et principe général\n2. **L'évaporation** — le rôle du soleil\n3. **La condensation** — formation des nuages\n4. **Les précipitations** — pluie, neige, grêle\n5. **L'infiltration et le ruissellement** — eaux souterraines et surfaces\n6. **Le stockage et l'écoulement** — océans, glaciers, rivières\n7. **Les facteurs qui influencent le cycle** — température, vent, relief\n8. **Pourquoi ce cycle est-il vital ?** — importance écologique\n\nVoulez-vous que je l'affiche à l'écran, que j'ajoute des images, ou que je la modifie ?"
+   }
+  ]
+ ]
+}

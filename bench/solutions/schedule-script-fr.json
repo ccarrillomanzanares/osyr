@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/schedule-script-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"copia.sh\" --at 08:00 --days daily --name \"Copier\""
+    }
+   },
+   {
+    "say": "Votre script `copia.sh` est lancé tous les jours à 8 h. Il continue de fonctionner après un redémarrage. Son output est enregistré dans un journal (voir `osyr schedule logs copier`). Pas besoin d'éditeur ou de crontab."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slides-showpdf-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_find",
+    "args": {
+     "words": "water cycle"
+    }
+   },
+   {
+    "call": "slides_show",
+    "args": {
+     "presentation": "the water cycle"
+    }
+   },
+   {
+    "say": "\"The water cycle\" presentation is on the screen. It has 5 slides:\n1. Title slide: \"The water cycle, Class 4B\"\n2. Evaporation: \"The sun heats the water in seas, lakes and rivers; The water turns into vapour and rises\"\n3. Condensation: \"The vapour cools and forms clouds\"\n4. Precipitation: \"Rain, snow and hail fall from the clouds\"\n5. Collection: \"Rivers carry the water back to the sea\""
+   }
+  ],
+  [
+   {
+    "call": "slides_export",
+    "args": {
+     "presentation": "the water cycle",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "\"'The water cycle' has been saved as a PDF at Documents/the-water-cycle.pdf.\""
+   }
+  ]
+ ]
+}

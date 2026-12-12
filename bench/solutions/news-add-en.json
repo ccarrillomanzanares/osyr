@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/news-add-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_add",
+    "args": {
+     "sources": "The Guardian"
+    }
+   },
+   {
+    "say": "Done — The Guardian is now one of your sources."
+   }
+  ]
+ ]
+}

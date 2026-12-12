@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_play",
+   "args": {
+    "what": "chihiro",
+    "resume": true
+   }
+  },
+  {
+   "say": {
+    "en": "Continuing Chihiro where you left it.",
+    "es": "Retomando El viaje de Chihiro desde el minuto 40."
+   }
+  }
+ ]
+]

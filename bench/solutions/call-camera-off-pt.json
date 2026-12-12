@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call camera off"
+   }
+  },
+  {
+   "say": "Feito: a tua câmara está desligada na chamada. A partilha de ecrã continua."
+  }
+ ]
+]

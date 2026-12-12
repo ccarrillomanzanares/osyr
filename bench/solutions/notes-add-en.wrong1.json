@@ -1,0 +1,1 @@
+[[{"call":"use_notes","args":{}},{"call":"notes_create","args":{"title":"eggs","text":"eggs"}},{"say":"Added eggs."}]]

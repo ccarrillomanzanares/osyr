@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "camera photo"
+   }
+  },
+  {
+   "say": "Fet: la foto s'ha desat a Pictures/Camera."
+  }
+ ]
+]

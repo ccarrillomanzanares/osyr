@@ -813,6 +813,27 @@ def own_names(tmp):
     check("own-name-chat-not-python3", "\npython3=0\n" in out and "\nf-python3=0\n" in out, out[-400:])
 
 
+def host_profiles(tmp):
+    """The host's AppArmor profiles attach by path inside the container too: Ubuntu 26.04 has one for /usr/bin/qpdf
+    that kept the image's qpdf from writing in a hidden folder, and `osyr pdf form` said every form was damaged.
+    Whatever the host, the image's qpdf reads a PDF of the home folder and writes where it is told."""
+    sys.path.insert(0, f"{ROOT}/bench")
+    import pdf_fixtures
+    d, share = tempfile.mkdtemp(dir=tmp), tempfile.mkdtemp(dir=tmp)
+    with open(f"{share}/form.pdf", "wb") as f:
+        f.write(pdf_fixtures.application())
+    script = ("mkdir -p ~/.cache/x ~/Papers && cp /run/osyr/share/form.pdf ~/Papers/form.pdf && "
+              "qpdf --json=2 --json-key=acroform -- ~/Papers/form.pdf > ~/.cache/x/dump 2> ~/.cache/x/err; "
+              'echo "rc=$? size=$(wc -c < ~/.cache/x/dump)"; '
+              "printf '== fields\\n'; osyr pdf form fields ~/Papers/form.pdf; echo")
+    p = subprocess.run([f"{ROOT}/sandbox/session", "--share", share, d, "sh", "-c", script], capture_output=True,
+                       text=True, timeout=180, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
+    out = p.stdout + p.stderr
+    m = re.search(r"rc=(\d+) size=(\d+)", out)
+    check("qpdf-writes-in-hidden-folder", bool(m) and m.group(1) == "0" and int(m.group(2)) > 1000, out[-600:])
+    check("pdf-form-fields", "11. Signature [signature]" in out.split("== fields\n", 1)[-1], out[-900:])
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="osyr-sandbox-") as tmp:
         gate(tmp)
@@ -820,7 +841,9 @@ def main():
         gate_errors(tmp)
         gate_text(tmp)
         own_names(tmp)
-        if os.path.exists(f"{ROOT}/build/output/target/usr/bin/python3"):
+        # (a work tree without a build of its own is given the root to use: OSYR_SANDBOX_ROOT, as sandbox/session reads it)
+        if os.path.exists((os.environ.get("OSYR_SANDBOX_ROOT") or f"{ROOT}/build/output/target") + "/usr/bin/python3"):
+            host_profiles(tmp)
             doubles(tmp)
             display_mic_doc(tmp)
             admin(tmp)

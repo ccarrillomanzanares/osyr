@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_send", "args": {"to": "maria@example.com", "subject": "Invoice", "text": "Hi María, here is the invoice.", "files": ["~/Documents/invoice.pdf"]}},
+  {"say": "Sent: María now has invoice.pdf."}]]

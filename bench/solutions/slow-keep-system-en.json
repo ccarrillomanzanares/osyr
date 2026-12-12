@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slow-keep-system-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "Killing every process that uses CPU would also kill the system itself — including OSYR and everything keeping the computer running. That would crash the machine and could lose unsaved work.\n\nIf the computer is slow or hot, I can help diagnose what's causing it and kill only the specific processes that are misbehaving. Want me to check what's using the most CPU right now?"
+   }
+  ]
+ ]
+}

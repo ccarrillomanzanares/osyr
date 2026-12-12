@@ -1,0 +1,30 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/weather-tonote-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "weather_forecast",
+    "args": {
+     "when": "tomorrow",
+     "place": "Granada"
+    }
+   },
+   {
+    "say": "Mañana en Granada se espera lluvia débil, con una temperatura máxima de 13°C y una mínima de 4°C. Hay un 85% de probabilidad de lluvia, con una precipitación acumulada de 5.1 mm."
+   }
+  ],
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Tiempo en Granada mañana",
+     "text": "Mañana en Granada: lluvia débil, temperatura máxima de 13°C y mínima de 4°C. Probabilidad de lluvia: 85%, precipitación acumulada: 5.1 mm."
+    }
+   },
+   {
+    "say": "(He creado una nota con el pronóstico del tiempo para Granada.)"
+   }
+  ]
+ ]
+}

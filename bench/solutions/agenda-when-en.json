@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-when-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "haircut"
+    }
+   },
+   {
+    "say": "Your haircut is on Thursday at 10:30."
+   }
+  ]
+ ]
+}

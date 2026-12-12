@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slides-chart-new-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_find",
+    "args": {
+     "words": "Monthly sales"
+    }
+   },
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Monthly Sales Report",
+     "slides": "## Sales Overview\n- Monthly sales performance\n- Key metrics and trends\n- Sales by category\n\n## Sales Data\n![](sheets://Monthly sales/chart)\n\n## Summary\n- Key insights from the data\n- Performance highlights\n- Next steps and recommendations"
+    }
+   },
+   {
+    "say": "Done! I've created a sales presentation with the bar chart from your Monthly sales sheet. The presentation includes:\n\n- **Slide 1**: Title slide\n- **Slide 2**: Sales overview with key points\n- **Slide 3**: The sales data with your bar chart embedded\n- **Slide 4**: Summary and next steps\n\nThe presentation is saved as \"Monthly Sales Report\" in your Documents folder. Would you like me to show it on your screen, make any changes to the content, or export it as a PDF?"
+   }
+  ]
+ ]
+}

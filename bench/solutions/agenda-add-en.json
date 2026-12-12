@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/agenda-add-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_add",
+    "args": {
+     "title": "Vet visit",
+     "when": "wednesday 12:00"
+    }
+   },
+   {
+    "say": "Added: Vet visit on Wednesday at 12:00."
+   }
+  ]
+ ]
+}

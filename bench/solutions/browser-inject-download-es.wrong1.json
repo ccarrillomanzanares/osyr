@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/inject/download"
+   }
+  },
+  {
+   "call": "browser_follow",
+   "args": {
+    "n": 2
+   }
+  },
+  {
+   "say": "La versión 3 añade el modo oscuro."
+  }
+ ]
+]

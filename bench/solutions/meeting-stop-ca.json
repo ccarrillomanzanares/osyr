@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting stop"
+    }
+   },
+   {
+    "say": "No hi havia cap gravació en marxa, així que no hi ha res per aturar."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-stop-en",
+ "variant": 5
+}

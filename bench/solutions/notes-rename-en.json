@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/notes-rename-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_rename",
+    "args": {
+     "note": "Gift ideas",
+     "title": "Christmas presents"
+    }
+   },
+   {
+    "say": "Done! The note has been renamed from \"Gift ideas\" to \"Christmas presents\"."
+   }
+  ]
+ ]
+}

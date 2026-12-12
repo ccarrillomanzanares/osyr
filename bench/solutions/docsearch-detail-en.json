@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-detail-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "electricity October"
+    }
+   },
+   {
+    "call": "files_read",
+    "args": {
+     "path": "~/Documents/Scan_1042.txt"
+    }
+   },
+   {
+    "say": "Your October bill from Brightpower Energy was £92.40, for 312 kWh. It's due by direct debit on 15 November 2026."
+   }
+  ]
+ ]
+}

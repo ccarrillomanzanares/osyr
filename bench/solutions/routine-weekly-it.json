@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"mon 9:00\" \"Dammi il riassunto delle notizie e mostrami l'agenda della settimana\""
+    }
+   },
+   {
+    "say": "Fatto: ogni lunedì alle 9:00 ti darò il riassunto delle notizie e l'agenda della settimana."
+   }
+  ]
+ ],
+ "from_sibling": "routine-weekly-en",
+ "variant": 0
+}

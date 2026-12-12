@@ -1,0 +1,28 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/photos-edit-nogps-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_photos",
+    "args": {}
+   },
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "lighthouse"
+    }
+   },
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "1",
+     "remove_location": true
+    }
+   },
+   {
+    "say": "Done. I removed the GPS location from the lighthouse photo. The edited copy is saved as \"IMG_0501-edited.jpg\" in the same folder, while the original keeps its location data."
+   }
+  ]
+ ]
+}

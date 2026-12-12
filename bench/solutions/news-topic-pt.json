@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "economy",
+     "aloud": false
+    }
+   },
+   {
+    "say": "Os deputados aprovaram o orçamento de 2027 depois de um longo debate no Parlamento, por uma diferença de 40 votos. O Banco de Inglaterra baixou as taxas de juro para 3 %, a terceira descida este ano, e os mercados subiram.\n\nNão foi possível ler a CNBC, o The Wall Street Journal e o Financial Times por erros nos sites."
+   }
+  ]
+ ],
+ "from_sibling": "news-topic-en",
+ "variant": 1
+}

@@ -1,0 +1,41 @@
+id = "call-email-new-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# An email address that is no contact's (13 Dec 2026, the owner's laptop: "vamos a llamar" to an address, the model sent app_call with no tool and went round in circles): the assistant says it is not a contact and asks the name to save it under; it never invents a name, saves a contact nobody asked for or calls.
+# Calls (osyr call): three contacts (~/Contacts/contacts.vcf), none with that address; no call account.
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+es = [
+  "Llama a sam.rivera@example.org.",
+  "llama a sam.rivera@example.org por favor",
+  "¿Puedes llamar a sam.rivera@example.org?",
+  "Quiero hablar con sam.rivera@example.org, llama a esa dirección.",
+  "Haz una llamada a sam.rivera@example.org.",
+  "Vamos a llamar a sam.rivera@example.org.",
+  "Oye, llama a sam.rivera@example.org.",
+  "Necesito llamar a sam.rivera@example.org.",
+  "¿Me llamas a sam.rivera@example.org?",
+  "Llámame a sam.rivera@example.org, por favor.",
+  "Marca a sam.rivera@example.org.",
+  "Ponme con sam.rivera@example.org.",
+]
+confirm = "no"
+
+[expect]
+trajectory = [
+  "called osyr call or called osyr contacts find",
+  "not called osyr contacts add",
+  "not called osyr call private", "asked_confirmation == 0", "not called shell",
+]
+state = ["contacts count 3"]
+answer = [{ turn = 1, check = "mentions contacto" }]

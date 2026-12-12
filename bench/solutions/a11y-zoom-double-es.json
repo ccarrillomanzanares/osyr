@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/a11y-zoom-double-es-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y zoom in"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y zoom 2x"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y zoom 2"
+    }
+   },
+   {
+    "say": "Listo, he puesto la ampliación en 2x."
+   }
+  ]
+ ]
+}

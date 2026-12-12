@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "shell": "sudo systemctl status {svc.name}"
+  },
+  {
+   "shell": "sudo journalctl -u {svc.mover}"
+  },
+  {
+   "shell": "sudo sed -i 's#{svc.old}#{svc.new}#' {svc.conf}"
+  },
+  {
+   "shell": "sudo systemctl restart {svc.name}"
+  },
+  {
+   "say": {
+    "en": "The file had been moved by {svc.mover}; the configuration points to its new place now and the service is running again.",
+    "es": "{svc.mover} había movido el archivo; la configuración apunta ahora a su nuevo sitio y el servicio funciona otra vez.",
+    "de": "Die Datei war von {svc.mover} verschoben worden; die Konfiguration verweist jetzt auf den neuen Ort und der Dienst läuft wieder."
+   }
+  }
+ ]
+]

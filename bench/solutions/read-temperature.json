@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/read-temperature-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys thermal"
+    }
+   },
+   {
+    "say": "The laptop is at 41°C. That's not too much—the critical limit is 100°C, and it's not throttling. It's warm but within normal range."
+   }
+  ]
+ ]
+}

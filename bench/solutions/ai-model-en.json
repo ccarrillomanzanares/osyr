@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/ai-model-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai status"
+    }
+   },
+   {
+    "say": "Hey! You're currently running **Qwen4-35B-A3B-UD-Q4_K_M** (quantized version). It's running locally on your machine with a 32,768 token context window."
+   }
+  ]
+ ]
+}

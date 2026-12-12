@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Demande de calme la nuit",
+     "text": "Objet : demande de calme la nuit\n\nBonjour [nom du voisin],\n\nJ'espère que vous allez bien. Je vous écris parce que, depuis quelque temps, le bruit venant de votre logement m'empêche de dormir la nuit.\n\nJe vous serais très reconnaissant(e) de bien vouloir faire un peu moins de bruit, surtout la nuit. Je suis sûr(e) que nous pouvons trouver ensemble une solution qui convienne à tous les deux. Si vous le souhaitez, n'hésitez pas à venir sonner chez moi pour en parler.\n\nMerci d'avance pour votre compréhension.\n\nCordialement,\n[votre nom]",
+     "look": "letter"
+    }
+   },
+   {
+    "say": "J'ai écrit la lettre pour ton voisin. Elle n'est pas encore à l'écran : je peux te la montrer ou la modifier."
+   }
+  ]
+ ],
+ "from_sibling": "docs-new-en",
+ "variant": 8
+}

@@ -385,6 +385,20 @@ def native():
         report("passwords-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/passwords_kdbx_cases.py"], capture_output=True, text=True)
         report("passwords-kdbx-cases", p.returncode == 0, cases_detail(p))
+        # Every other tests/*_cases.py, so that a suite nobody wrote into this list still runs (12 Dec 2026: 51 of
+        # the 106 suites were in no list, and one had failed for days without a run saying so). tests/cases.py
+        # runs them all without the image, a few at a time.
+        with open(__file__) as f:
+            listed = set(re.findall(r"tests/(\w+_cases)\.py", f.read()))
+        for path in sorted(glob.glob(f"{ROOT}/tests/*_cases.py")):
+            suite = os.path.basename(path)[:-3]
+            if suite in listed:
+                continue
+            try:
+                p = subprocess.run(["python3", "-B", path], capture_output=True, text=True, timeout=1800)
+                report(suite.replace("_", "-"), p.returncode == 0, cases_detail(p))
+            except subprocess.TimeoutExpired:
+                report(suite.replace("_", "-"), False, "no end after 30 minutes")
         os.makedirs(f"{tmp}/work")
         ok, out = pty_run(chat, chat_env, [
             (rb"> $", "How much free space is left on the disk? Use the shell tool."),

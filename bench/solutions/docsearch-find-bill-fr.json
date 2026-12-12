@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "facture courant octobre"
+    }
+   },
+   {
+    "say": "Je l'ai retrouvée : c'est le fichier Scan_1042.txt, dans ton dossier Documents, une facture d'électricité."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-find-bill-en",
+ "variant": 6
+}

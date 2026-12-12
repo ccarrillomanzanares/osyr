@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/a11y-contrast-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y contrast on"
+    }
+   },
+   {
+    "say": "Contraste alto activado."
+   }
+  ]
+ ]
+}

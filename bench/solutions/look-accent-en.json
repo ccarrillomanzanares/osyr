@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/look-accent-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui accent green"
+    }
+   },
+   {
+    "say": "I've set the accent colour to green. It could not be applied to the current session, so it will show from your next login."
+   }
+  ]
+ ]
+}

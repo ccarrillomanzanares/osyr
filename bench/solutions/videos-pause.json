@@ -1,0 +1,20 @@
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_control",
+   "args": {
+    "action": "pause"
+   }
+  },
+  {
+   "say": {
+    "en": "Paused.",
+    "es": "Listo, en pausa."
+   }
+  }
+ ]
+]

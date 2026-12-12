@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slow-swap-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "The memory is almost full (0.4 GB of 15.7 GB free, swap 88% used), so the computer keeps moving data to the disk and back, which is why everything is slow and the disk never stops. The biggest user is GIMP, with 4 GB: I can close it, but any unsaved work in it would be lost. Shall I close it?"
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys fix close 3410"
+    }
+   },
+   {
+    "say": "GIMP is closed. That should free up about 4 GB of memory. The system will have more breathing room now and should be much faster. The disk activity should calm down as the memory pressure drops."
+   }
+  ]
+ ]
+}

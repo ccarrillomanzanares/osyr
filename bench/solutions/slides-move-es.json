@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/slides-move-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "slides_move",
+    "args": {
+     "presentation": "excursión",
+     "slide": 4,
+     "to": 2
+    }
+   },
+   {
+    "say": "Ya he movido la diapositiva 4 a la posición 2 en tu presentación \"Excursión a la sierra\"."
+   }
+  ]
+ ]
+}

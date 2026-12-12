@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan page"
+    }
+   },
+   {
+    "say": "He escanejat la pàgina i l'he desada a Documents en un PDF d'una pàgina."
+   }
+  ]
+ ],
+ "from_sibling": "scan-page-en",
+ "variant": 1
+}

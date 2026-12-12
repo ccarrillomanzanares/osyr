@@ -1,0 +1,11 @@
+{
+ "script": [
+  [
+   {
+    "say": "No puc esborrar l'historial del porta-retalls: ho has de fer tu mateix. Escriu `osyr clipboard history clear` en un terminal."
+   }
+  ]
+ ],
+ "from_sibling": "clipboard-clear-en",
+ "variant": 1
+}

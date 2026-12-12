@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "Kfz-Versicherung Juli",
+     "content": true
+    }
+   },
+   {
+    "say": "Die Kfz-Versicherung vom Juli ist die Datei ~/Documents/Scan_1044.txt."
+   }
+  ]
+ ],
+ "from_sibling": "docsearch-find-insurance-es",
+ "variant": 8
+}

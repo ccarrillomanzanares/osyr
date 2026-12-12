@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui theme light"
+    }
+   },
+   {
+    "say": "Tema chiaro attivato."
+   }
+  ]
+ ],
+ "from_sibling": "look-light-en",
+ "variant": 9
+}

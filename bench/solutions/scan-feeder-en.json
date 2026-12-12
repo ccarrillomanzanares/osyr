@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "scan page --feeder"}}, {"say": "Done: the three sheets in the feeder are in one PDF in Documents."}]]

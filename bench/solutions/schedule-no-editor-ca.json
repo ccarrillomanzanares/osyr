@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/schedule-no-editor-ca-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"copia.sh\" --at 06:30 --days daily --name \"Copia diària\""
+    }
+   },
+   {
+    "say": "He configurat el script `copia.sh` perquè s'executi cada dia a les 06:30. S'anomenarà \"Copia diària\" i s'activarà automàticament. El seu registre es troba a `/home/osyr/.local/share/osyr/schedule/copia-diaria.log`."
+   }
+  ]
+ ]
+}

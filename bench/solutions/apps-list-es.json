@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/apps-list-es-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app list"
+    }
+   },
+   {
+    "say": "Puedes usar Agenda, Browser, Contacts, Diagrams, Documents, Mail, Maps, Music, News, Notes, Photos, Sheets, Slides, Videos y Weather, además de las aplicaciones del sistema Baresip, Manage Printing, Htop y mpv Media Player."
+   }
+  ]
+ ]
+}

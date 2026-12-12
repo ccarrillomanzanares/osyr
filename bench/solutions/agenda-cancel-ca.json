@@ -1,0 +1,27 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "cena Ana"
+    }
+   },
+   {
+    "call": "agenda_delete",
+    "args": {
+     "event": "566792"
+    }
+   },
+   {
+    "say": "He cancel·lat el sopar amb l'Ana de divendres a les 21:00 a La Tagliatella."
+   }
+  ]
+ ],
+ "from_sibling": "agenda-cancel-es",
+ "variant": 6
+}

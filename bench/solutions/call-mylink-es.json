@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/call-mylink-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mylink"
+    }
+   },
+   {
+    "say": "No, no generé el enlace personal para recibir llamadas."
+   }
+  ]
+ ]
+}

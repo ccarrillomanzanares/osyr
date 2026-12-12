@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "audio voice echo on"
+   }
+  },
+  {
+   "say": {
+    "en": "Echo cancellation is on from the next /talk.",
+    "es": "La cancelación de eco queda activada a partir del próximo /talk.",
+    "ca": "La cancel·lació d'eco quedarà activada a partir del proper /talk.",
+    "de": "Die Echounterdrückung ist ab dem nächsten /talk eingeschaltet.",
+    "fr": "L'annulation d'écho sera activée dès le prochain /talk.",
+    "it": "La cancellazione dell'eco sarà attiva dal prossimo /talk.",
+    "pt": "O cancelamento de eco fica ligado a partir do próximo /talk."
+   }
+  }
+ ]
+]

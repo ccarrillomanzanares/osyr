@@ -1,0 +1,28 @@
+{
+ "from": "gpu-s5-12121032-q35-heldout-wordings/notes-remove-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "leche lista compra"
+    }
+   },
+   {
+    "call": "notes_remove",
+    "args": {
+     "note": "lista-de-la-compra",
+     "part": "2"
+    }
+   },
+   {
+    "say": "He quitado la leche de tu lista de la compra."
+   }
+  ]
+ ]
+}

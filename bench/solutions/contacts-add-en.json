@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/contacts-add-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_add",
+    "args": {
+     "name": "Carmen Ríos",
+     "email": "carmen@example.com",
+     "phone": "655 123 456"
+    }
+   },
+   {
+    "say": "Done: Carmen Ríos added to contacts with email carmen@example.com and phone 655 123 456."
+   }
+  ]
+ ]
+}

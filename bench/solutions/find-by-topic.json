@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-tasks/find-by-topic-16-run0",
+ "variant": 16,
+ "script": [
+  [
+   {
+    "call": "documents_find",
+    "args": {
+     "words": "dentista cita"
+    }
+   },
+   {
+    "say": "Lo encontré, se llama \"sin-titulo-3.txt\". Dice que la cita con el dentista es con la doctora Ferrer, consulta 12, el martes a las 16:30."
+   }
+  ]
+ ]
+}

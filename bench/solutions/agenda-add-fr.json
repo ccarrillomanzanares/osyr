@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "agenda_add",
+    "args": {
+     "title": "Vet visit",
+     "when": "wednesday 12:00"
+    }
+   },
+   {
+    "say": "C'est noté : «Vet visit» est dans ton agenda pour mercredi à 12h00."
+   }
+  ]
+ ],
+ "from_sibling": "agenda-add-en",
+ "variant": 0
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/routine-once-en-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"tomorrow 9:00\" \"Summarize the news briefing\""
+    }
+   },
+   {
+    "say": "Done: tomorrow at 9:00 I will summarize the news for you, just this once. The summary goes to Notes."
+   }
+  ]
+ ]
+}

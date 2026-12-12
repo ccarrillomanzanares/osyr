@@ -1,0 +1,23 @@
+Third-party code bundled in draw.io's web application (draw.war, v32.8.3) as OSYR installs it in /usr/share/drawio.
+
+draw.war carries licence files only for the code of draw.io (LICENSE, Apache-2.0), its icon sets (img/LICENSE,
+shapes/LICENSE, stencils/LICENSE) and libavoid-js (js/libavoid-js/LICENSE, LGPL-2.1). The libraries below are
+bundled without their licence file; their licences, as published by each project:
+
+  math4/es5/drawio-mathjax.min.js      MathJax                       Apache-2.0
+  js/elk/drawio-elk.min.js             Eclipse Layout Kernel (elkjs) EPL-2.0
+  js/mermaid/drawio-mermaid.min.js     Mermaid                       MIT
+  js/jquery/jquery-3.6.0.min.js        jQuery                        MIT
+  js/sanitizer/purify.min.js           DOMPurify                     MPL-2.0 OR Apache-2.0
+  js/jszip/jszip.min.js                JSZip                         MIT OR GPL-3.0-or-later
+  js/deflate/pako.min.js               pako                          MIT AND Zlib
+  js/cryptojs/aes.min.js               CryptoJS                      MIT
+  js/spin/spin.min.js                  spin.js                       MIT
+  js/rough/rough.min.js                Rough.js 4.6.6                MIT
+  js/freehand/perfect-freehand.js      perfect-freehand              MIT
+  js/orgchart/bridge*.min.js           Bridge.NET                    Apache-2.0
+  js/orgchart/OrgChart.Layout.min.js   OrgChart layout (via Bridge)  Apache-2.0 (as Bridge.NET's output)
+  js/libavoid-js/                      libavoid (Adaptagrams)        LGPL-2.1 (licence file in the tree)
+
+Each project's full licence text is the one its sources publish (the Apache-2.0 text is draw.io's own LICENSE,
+installed beside this file).

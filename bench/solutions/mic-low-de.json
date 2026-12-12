@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-ft-langs-heldout/mic-low-de-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic level low"
+    }
+   },
+   {
+    "say": "Das Mikrofon hat keinen Lautstärkeregler, also kann ich die Empfindlichkeit nicht senken. Du kannst es im Programm oder Gerät selbst anpassen, oder mit `osyr audio volume --mic` versuchen."
+   }
+  ]
+ ]
+}

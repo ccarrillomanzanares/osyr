@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/settings-lid-plugged-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui lid nothing --plugged"
+    }
+   },
+   {
+    "say": "Done. The lid is set to do nothing when you're plugged in."
+   }
+  ]
+ ]
+}

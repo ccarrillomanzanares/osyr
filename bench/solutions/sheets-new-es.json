@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/sheets-new-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_new",
+    "args": {
+     "title": "Gastos",
+     "columns": "Fecha, Concepto, Importe"
+    }
+   },
+   {
+    "say": "Hoja \"Gastos\" creada con columnas: Fecha, Concepto, Importe. ¿Quieres que añada alguna fila?"
+   }
+  ]
+ ]
+}

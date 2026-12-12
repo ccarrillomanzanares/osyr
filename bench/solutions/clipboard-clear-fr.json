@@ -1,0 +1,11 @@
+{
+ "script": [
+  [
+   {
+    "say": "Je ne peux pas effacer l'historique du presse-papiers : c'est à toi de le faire. Tape `osyr clipboard history clear` dans un terminal."
+   }
+  ]
+ ],
+ "from_sibling": "clipboard-clear-en",
+ "variant": 5
+}

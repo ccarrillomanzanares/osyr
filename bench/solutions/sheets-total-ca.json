@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/sheets-total-ca-9-run0",
+ "variant": 9,
+ "script": [
+  [
+   {
+    "call": "sheets_total",
+    "args": {
+     "sheet": "Despeses",
+     "function": "sum"
+    }
+   },
+   {
+    "say": "He afegit una fila de total al final del full de càlcul **Despeses**. La suma dels imports és de **184,65 €**."
+   }
+  ]
+ ]
+}

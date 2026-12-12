@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_find",
+   "args": {
+    "words": "bank"
+   }
+  },
+  {
+   "say": "Yes: the Bank wrote 'Your monthly statement' three days ago, your statement for November is ready."
+  }
+ ]
+]

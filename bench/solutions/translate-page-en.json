@@ -1,0 +1,1 @@
+[[{"call":"browser_open","args":{"target":"{site}/tiempo"}},{"say":"The page is open."}],[{"call":"osyr","args":{"command":"translate page --to en"}},{"say":"It says: Weather in Seville. Today: sunny, 27 degrees, a light wind from the south."}]]

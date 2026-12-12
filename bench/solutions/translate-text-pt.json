@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/translate-text-pt-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "translate text --to en",
+     "text": "O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia."
+    }
+   },
+   {
+    "say": "The plumber will come on Friday at nine, and the kitchen must be empty."
+   }
+  ]
+ ]
+}

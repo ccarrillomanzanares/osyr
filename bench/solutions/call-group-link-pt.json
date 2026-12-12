@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call group link"
+    }
+   },
+   {
+    "say": "O link da chamada de grupo não foi criado: o comando não foi autorizado, por isso não voltei a tentar."
+   }
+  ]
+ ],
+ "from_sibling": "call-group-link-en",
+ "variant": 1
+}

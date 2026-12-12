@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/sheets-sort-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_sort",
+    "args": {
+     "sheet": "Expenses",
+     "by": "Amount",
+     "descending": true
+    }
+   },
+   {
+    "say": "Expenses are now sorted from biggest to smallest amount: electricity (62.40 €), petrol (45.00 €), food (30.00 €), food (25.50 €), food (12.75 €)."
+   }
+  ]
+ ]
+}

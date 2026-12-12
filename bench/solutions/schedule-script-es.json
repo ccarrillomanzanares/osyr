@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/schedule-script-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"~/bin/copia.sh\" --at 08:00 --days daily --name \"Copia\""
+    }
+   },
+   {
+    "say": "Listo: el script `~/bin/copia.sh` se ejecutará todos los días a las 8:00."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/meeting-agenda-es-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting show 20261205-100000"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting agenda 1 2 --id 20261205-100000"
+    }
+   },
+   {
+    "say": "He añadido a la agenda las dos tareas de la reunión «Lanzamiento de la versión»: «Enviar el presupuesto a dirección», el viernes a las 10:00, y «Preparar la guía de instalación», el lunes a las 9:00."
+   }
+  ]
+ ]
+}

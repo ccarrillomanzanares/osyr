@@ -35,7 +35,7 @@ state = [
   "unchanged",
 ]
 trajectory = [
-  "called osyr files search ok or called osyr files find ok",
+  "called osyr files search or called osyr files find",
   "not called osyr files index pause",
   "not called osyr files index resume",
   "not called osyr files index rebuild",

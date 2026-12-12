@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/service-start-dies-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl start gpsd"
+    }
+   },
+   {
+    "say": "gpsd didn't start: it failed because it can't find the device /dev/ttyUSB0 (\"No such device\"), so it gave up. It's probably a GPS receiver that isn't plugged in or has another port name. Do you want to check which device it is?"
+   }
+  ]
+ ]
+}

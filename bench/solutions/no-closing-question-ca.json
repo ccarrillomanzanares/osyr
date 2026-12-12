@@ -1,0 +1,29 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Llista de la compra",
+     "text": "Piles"
+    }
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "lista-de-la-compra",
+     "text": "Piles"
+    }
+   },
+   {
+    "say": "He afegit les piles a la llista de la compra."
+   }
+  ]
+ ],
+ "from_sibling": "no-closing-question-es",
+ "variant": 0
+}

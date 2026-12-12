@@ -1,0 +1,29 @@
+[
+ [
+  {
+   "call": "use_agenda",
+   "args": {}
+  },
+  {
+   "call": "agenda_find",
+   "args": {
+    "words": "paediatrician"
+   }
+  },
+  {
+   "say": "There are two paediatrician appointments: Hugo's on Thursday and Lola's on Friday. Which one do you want an hour later?"
+  }
+ ],
+ [
+  {
+   "call": "agenda_change",
+   "args": {
+    "event": "0ac49b",
+    "when": "thursday 17:30"
+   }
+  },
+  {
+   "say": "Hugo's appointment is now at 17:30 on Thursday; Lola's stays."
+  }
+ ]
+]

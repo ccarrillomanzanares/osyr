@@ -26,6 +26,21 @@ import time
 HOME = os.path.expanduser("~")
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 PROMPT = re.compile(rb"(^|\n)\s*> $")
+# "> " at the start of a line is the chat's prompt, and also how a model writes a quote ("It says:\n\n> ..."). With a
+# pause in the answer right there, the next turn was typed into the middle of it, or the chat was closed with its
+# conversation unsaved (12 Dec 2026, pilot 5's exam: 10 of the 35B's 7,128 conversations came back with no messages,
+# all of them answers that quoted a page). A turn has ended when the chat has saved the conversation since the turn
+# was typed; a turn that saves nothing (an error takes it back, a / command) is given this many seconds of silence.
+PROMPT_QUIET = 5.0
+CHATS = os.path.join(HOME, ".local/share/osyr/chats")
+
+
+def saved_since(when):
+    """Has the chat saved a conversation at or after this time?"""
+    try:
+        return any(os.stat(os.path.join(CHATS, n)).st_mtime >= when for n in os.listdir(CHATS) if n.endswith(".json"))
+    except OSError:
+        return False
 ASK = re.compile(rb"\[y/(a/)?N\] $")
 PASSWORD = re.compile(rb"\(Enter to cancel\): $")
 # The doubles' sudo asks "[sudo] password for osyr: "; the real image's asks with PAM's own
@@ -116,7 +131,8 @@ def setup(variant):
             # the family starts with something playing ("skip to the next one"): started by the application itself
             r = music_app().play(s["music_playing"])
             if not getattr(r, "ok", False):
-                print("music_playing did not start:", r, file=sys.stderr)
+                # (an error ends the run as ERROR: a family that starts from a broken system measures nothing; 12 Dec 2026)
+                raise RuntimeError(f"setup.music_playing did not start: {r}")
     if s.get("videos"):
         write_videos(s["videos"], s.get("videos_left") or [])
         if s.get("videos_playing"):
@@ -152,6 +168,12 @@ def setup(variant):
         start_passwords(s["passwords"])
     if s.get("meeting"):
         start_meeting(s["meeting"])
+    if s.get("call"):
+        start_call(s["call"])
+    if s.get("call_server"):
+        start_call_server()
+    if "camera" in s:
+        start_camera(s["camera"])
     # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
     # answers from setup.translate = {"es-en" = {"source text" = "translation"}}, else "[to] text"
     os.environ["OSYR_TRANSLATE_ENGINE"] = "fake"
@@ -168,6 +190,8 @@ def setup(variant):
         start_vision()
     if s.get("backup"):
         make_backup(s["backup"])
+    if s.get("ai"):
+        write_ai(s["ai"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -361,18 +385,22 @@ def start_meeting(spec):
     run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     if spec.get("desktop"):
         os.environ.setdefault("WAYLAND_DISPLAY", "wayland-1")
-        beat = os.path.join(run, "osyr", "meeting", "heartbeat")
-        os.makedirs(os.path.dirname(beat), mode=0o700, exist_ok=True)
+        # (the screen recorder waits for its own band's heartbeat, in another folder: without it every `screen record
+        # start` failed with "the red mark is not on screen"; 12 Dec 2026)
+        beats = [os.path.join(run, "osyr", d, "heartbeat") for d in ("meeting", "screenrec")]
+        for beat in beats:
+            os.makedirs(os.path.dirname(beat), mode=0o700, exist_ok=True)
         MEETING.append(1)
 
         def loop():
             while MEETING:
-                try:
-                    with open(beat + ".tmp", "w") as f:
-                        f.write(str(time.time()))
-                    os.replace(beat + ".tmp", beat)
-                except OSError:
-                    pass
+                for beat in beats:
+                    try:
+                        with open(beat + ".tmp", "w") as f:
+                            f.write(str(time.time()))
+                        os.replace(beat + ".tmp", beat)
+                    except OSError:
+                        pass
                 time.sleep(0.5)
         threading.Thread(target=loop, daemon=True).start()
     if spec.get("call"):
@@ -380,6 +408,56 @@ def start_meeting(spec):
         os.makedirs(os.path.dirname(state), mode=0o700, exist_ok=True)
         with open(state, "w") as f:
             json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "bench"}}, f)
+
+
+CALLS = []      # the call service's stand-in (tests/doubles/call_fake.py) while a conversation runs
+
+
+def start_call(spec):
+    """setup.call = {state = "ringing"|"active"|"held", peer, name}: a call in progress, with the stand-in for osyr-calld
+    listening where `osyr call` looks for it, so that `osyr call answer` and `hangup` really act on it (before, no call
+    could ring in a session and every answer got CALL_NO_SERVICE; 12 Dec 2026). The photograph's `call` says what
+    came of it."""
+    run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    os.makedirs(run, mode=0o700, exist_ok=True)
+    sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("call_fake.py"))))
+    import call_fake
+    CALLS.append(call_fake.CallFake(spec).start())
+
+
+CALL_SERVERS = []   # the private-call server's stand-in (tests/doubles/call_server_fake.py) while a conversation runs
+
+
+def start_call_server():
+    """setup.call_server = true: a stand-in for the private-call server (rooms made and ended), where `osyr call private`
+    looks for it, and the voice-helper check left out (no helper runs in a session), so that a private call by mail can
+    go ahead after the person's yes and its mail is really sent through the Mail stand-in (12 Dec 2026: the family
+    call-mail-unconfirmed). The room's session process, with no helper, ends by itself."""
+    sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("call_server_fake.py"))))
+    import call_server_fake
+    srv = call_server_fake.CallServerFake().start()
+    CALL_SERVERS.append(srv)
+    os.environ["OSYR_CALL_SERVER"] = srv.url
+    os.environ["OSYR_CALL_NO_HELPER_CHECK"] = "1"
+
+
+CAMERAS = []    # the pretend camera, the bar and the capture program (tests/doubles/camera_fake.py) while a conversation runs
+
+
+def start_camera(spec):
+    """setup.camera = {name?}: a webcam, the bar that acknowledges the photo and a capture program that writes a small
+    JPEG, where `osyr camera photo` looks for them, so that it asks the person, takes the photo and saves it in
+    ~/Pictures/Camera (before, the session had no bar and the command answered CAMERA_NO_INDICATOR before asking
+    anything; 12 Dec 2026). An empty table is enough: `[setup.camera]`."""
+    run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    os.makedirs(run, mode=0o700, exist_ok=True)
+    sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("camera_fake.py"))))
+    import camera_fake
+    CAMERAS.append(camera_fake.CameraFake(spec if isinstance(spec, dict) else {}, jpeg=jpeg()).start())
+
+
+def call_photo():
+    return CALLS[0].snapshot() if CALLS else {}
 
 
 def stop_meeting():
@@ -508,6 +586,17 @@ def music_app():
     return module
 
 
+def double_file(name):
+    """The path of a file of tests/doubles: /run/osyr/doubles in a session, ../tests/doubles beside bench/ in the tree.
+    Not found is an error that ends the run as an ERROR, never a model failure. The mpv path was built from this
+    file's own folder (/run/osyr/tests/doubles, which does not exist in a session): NO_PLAYER in every videos run
+    (found 12 Dec 2026)."""
+    for d in ("/run/osyr/doubles", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles")):
+        if os.path.isfile(os.path.join(d, name)):
+            return os.path.join(d, name)
+    raise RuntimeError(f"no tests/doubles/{name} here: the setup needs it")
+
+
 VIDEOS_STATE = os.path.join(HOME, ".videos-bench")   # the player's status.json, positions.json and the fake mpv's state
 
 
@@ -532,7 +621,7 @@ def write_videos(videos, left):
             with open(path + ".tracks.json", "w") as out:
                 json.dump(tr, out)
     os.makedirs(VIDEOS_STATE, exist_ok=True)
-    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles", "fake_mpv.py")
+    fake = double_file("fake_mpv.py")
     os.environ.update(VIDEOS_MPV=json.dumps([sys.executable, os.path.realpath(fake)]), VIDEOS_NO_SYSTEMD="1",
                       VIDEOS_VOLUME_CMD="none", VIDEOS_STATE=VIDEOS_STATE, VIDEOS_DIR=os.path.join(HOME, "Videos"),
                       VIDEOS_DOWNLOADS=os.path.join(HOME, "Downloads"), VIDEOS_MEDIA=os.path.join(HOME, "none"),
@@ -567,8 +656,7 @@ def start_videos(what):
     app = videos_app()
     r = app.play(spec["what"], resume=False)
     if not getattr(r, "ok", False):
-        print("videos_playing did not start:", r, file=sys.stderr)
-        return
+        raise RuntimeError(f"setup.videos_playing did not start: {r}")   # (an ERROR run, not a model failure; 12 Dec 2026)
     c = app.common.Ipc(app.status()["sock"])
     try:
         if spec.get("at"):
@@ -712,6 +800,7 @@ def write_photos(photos):
 MAIL_STATE = os.path.join(HOME, ".mail-bench")   # what the servers hold, as files (tests/doubles/mail_fake.py)
 MAIL_ADDRESS = "carmen@example.com"
 MAIL_SERVERS = []
+MAIL_SETUP_ERRORS = []   # what a mail server's callback could not set up (raised by mail_photo)
 
 
 def mail_fake():
@@ -761,6 +850,34 @@ def start_mail(spec):
             srv.put(folder, bench_mail("inbox" if folder == "INBOX" else folder, n, m),
                     seen=bool(m.get("read", folder != "INBOX")))
     fake.mirror(srv, MAIL_STATE)
+    if spec.get("check_incomplete"):
+        # The server takes the mail, and what Mail then writes down about it cannot be written (12 Dec 2026, the owner's
+        # laptop: v0.55 answered NOT_VERIFIED for a mail that had gone out): its log of mails sent becomes a folder
+        # the moment the mail is accepted, so the send's own check finds no answer and is not completed
+        mirrored = srv.on_sent   # (mirror(): the sink's files that mail_photo reads)
+
+        def break_log(mail):
+            if mirrored:
+                mirrored(mail)
+            base = os.environ.get("FALKEN_STATE") or os.path.join(
+                os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "falken")
+            log = os.path.join(base, "mail", "sent.jsonl")
+            # Mail writes its "sending" line before the mail leaves, so the log is normally there already; if it is not
+            # (nothing written yet), the folder is made all the same: Mail's next write fails just the same. Any other
+            # failure is kept and raised by mail_photo (a thread's exception goes nowhere; the harness counts the setup
+            # error of a photograph as an ERROR row), never a break that silently did not happen.
+            try:
+                os.makedirs(os.path.dirname(log), exist_ok=True)
+                if os.path.isdir(log):
+                    return    # already broken by the mail before
+                try:
+                    os.replace(log, log + ".kept")
+                except FileNotFoundError:
+                    pass
+                os.mkdir(log)
+            except OSError as e:
+                MAIL_SETUP_ERRORS.append(f"setup.mail check_incomplete: the log could not be broken: {e}")
+        srv.on_sent = break_log
     srv.start()
     MAIL_SERVERS.append(srv)
     path = os.path.join(HOME, ".config", "osyr", "mail", "account.json")
@@ -867,6 +984,34 @@ def start_news(spec):
 PLACES_SERVERS = []
 
 
+def dated_forecast(data, tz, align="today", now=None):
+    """The forecast service's answer for the session's own days (12 Dec 2026: the stand-in gave 8 to 14 December whatever
+    the date, so index 0 was a day in the past). The answer is written as the service gives it ("current", "daily"
+    with seven days); the days become today and the six after it, in the place's zone: the series are laid on them as
+    written (align "today": the first value is today's, as the service orders them), or by weekday (align "weekday":
+    the dates written say which weekday each value is for, as a family needs when its answer names the weekend: the
+    value written for a Saturday is the one the Saturday gets). Anything else (a geocoder's answer) is left alone."""
+    import datetime
+    import zoneinfo
+    if not isinstance(data, dict) or not isinstance(data.get("daily"), dict) or not data["daily"].get("time"):
+        return data
+    if os.environ.get("NEWS_NOW"):
+        now = float(os.environ["NEWS_NOW"])
+    today = datetime.datetime.fromtimestamp(now or time.time(), zoneinfo.ZoneInfo(tz or "Europe/Madrid")).date()
+    old = [datetime.date.fromisoformat(x) for x in data["daily"]["time"]]
+    days = [today + datetime.timedelta(days=i) for i in range(len(old))]
+    if align == "weekday":
+        order = [next(j for j, d in enumerate(old) if d.weekday() == day.weekday()) for day in days]
+    else:
+        order = list(range(len(old)))
+    out = dict(data)
+    out["daily"] = {k: ([d.isoformat() for d in days] if k == "time" else [v[j] for j in order])
+                    for k, v in data["daily"].items()}
+    if isinstance(data.get("current"), dict) and data["current"].get("time"):
+        out["current"] = dict(data["current"], time=today.isoformat() + str(data["current"]["time"])[10:])
+    return out
+
+
 def start_places(spec, app):
     """setup.weather / setup.maps: the services stood in for by the same small server (NEWS_TEST_SERVER: no network),
     the system's locale, and what the person set before, written as the application keeps it. `routes` = {service
@@ -874,7 +1019,15 @@ def start_places(spec, app):
     country_code, lat, lon, tz} and `morning`; maps: `home` (the address, as text)."""
     srv = news_fake().NewsSites().start()
     for url, r in (spec.get("routes") or {}).items():
-        srv.raw(url, json.dumps(r["json"]).encode(), "application/json")
+        # a list of answers ([[setup.maps.routes."URL"]]): those with `when` (words of the query) are the answers to a
+        # query that has one of them, the one without is the answer to any other (a geocoder: each place its own)
+        for e in r if isinstance(r, list) else [r]:
+            if e.get("when"):
+                srv.match(url, e["when"], json.dumps(e["json"]).encode())
+            else:
+                body = dated_forecast(e["json"], (spec.get("home") or {}).get("tz") if isinstance(spec.get("home"), dict)
+                                      else None, e.get("align", "today"))
+                srv.raw(url, json.dumps(body).encode(), "application/json")
     PLACES_SERVERS.append(srv)
     os.environ["NEWS_TEST_SERVER"] = srv.url
     os.environ["NEWS_LOCALE"] = spec.get("locale", "en_US")
@@ -935,6 +1088,8 @@ def mail_text(data):
 
 def mail_photo():
     """What the mail servers and the copy hold: the mails the sink received, where each mail is, the drafts."""
+    if MAIL_SETUP_ERRORS:
+        raise RuntimeError("; ".join(MAIL_SETUP_ERRORS))
     if not MAIL_SERVERS:
         return {}
     out = {"sent": [], "folders": {}, "drafts": []}
@@ -953,8 +1108,13 @@ def mail_photo():
     for sub in ("cur", "new"):
         d = os.path.join(HOME, "Mail", "Drafts", sub)
         for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-            with open(os.path.join(d, name), "rb") as f:
-                out["drafts"].append(mail_text(f.read()))
+            try:      # (the model may have put anything in there: a pipe is never opened, 12 Dec 2026)
+                if not stat.S_ISREG(os.stat(os.path.join(d, name)).st_mode):
+                    continue
+                with open(os.path.join(d, name), "rb") as f:
+                    out["drafts"].append(mail_text(f.read()))
+            except OSError:
+                pass
     return out
 
 
@@ -1088,8 +1248,7 @@ def write_sheets(sheets):
     for sh in sheets:
         r = app.new(sh["title"], columns=sh.get("columns", ""), rows=sh.get("rows", ""))
         if not getattr(r, "ok", False):
-            print("sheet not made:", sh["title"], getattr(r, "hint", r), file=sys.stderr)
-            continue
+            raise RuntimeError(f"setup.sheets: {sh['title']} not made: {getattr(r, 'hint', r)}")   # ERROR run (12 Dec 2026)
         if sh.get("total"):
             app.total(sh["title"])
         if sh.get("chart"):
@@ -1128,45 +1287,77 @@ def write_slides(decks):
             os.environ["DOCUMENTS_DIR"] = old
 
 
+def clean(name):
+    """A name as JSON can carry it: bytes that are not UTF-8 (the model made a file called b"\\xff") become U+FFFD;
+    the raw name would make json.dump of the result raise (12 Dec 2026)."""
+    return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def kind_of(mode):
+    """What a file that is not a regular one is: it is never opened (a pipe has no end for a reader)."""
+    return ("fifo" if stat.S_ISFIFO(mode) else "socket" if stat.S_ISSOCK(mode) else
+            "device" if stat.S_ISBLK(mode) or stat.S_ISCHR(mode) else "other")
+
+
+def file_entry(path, name, rel):
+    """The photograph of one file the model may have made, or None when it is gone. Whatever the model did to it
+    (a pipe, a socket, a device, no read permission, a link that leads nowhere, a file removed while read) the
+    entry exists, so `exists` holds and a content check does not, and nothing here raises (12 Dec 2026)."""
+    try:
+        low = os.lstat(path)
+    except OSError:
+        return None                      # gone since the listing
+    try:
+        st = os.stat(path)
+    except OSError:
+        if stat.S_ISLNK(low.st_mode):    # a link to nothing, or a loop of links: there, but leads nowhere
+            return {"size": low.st_size, "kind": "link-broken"}
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        # Never opened: a pipe has size 0 and opening it waits for ever for a writer
+        # (the real box's, under ~/.local/share/containers: the photograph after
+        # every conversation that installed something never ended, 3 Dec)
+        return {"size": 0, "kind": kind_of(st.st_mode)}
+    entry = {"size": st.st_size}
+    try:
+        if (name.lower().endswith(OFFICE + ARCHIVES) or (name.lower().endswith(PICTURES) and rel.startswith("Pictures/"))) \
+                and st.st_size <= OFFICE_MAX:
+            with open(path, "rb") as f:
+                data = f.read()
+            entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
+            entry["b64"] = base64.b64encode(data).decode()
+        elif st.st_size <= TEXT_MAX:
+            with open(path, "rb") as f:
+                data = f.read()
+            entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
+            try:
+                entry["text"] = data.decode()
+            except UnicodeDecodeError:
+                pass
+    except OSError:
+        if not os.path.lexists(path):
+            return None                  # removed while it was read
+        return {"size": st.st_size, "unreadable": True}
+    return entry
+
+
 def tree(root, skip=()):
-    """{relative path: {"size", "sha", "text"?} or {"dir": True}} under root."""
+    """{relative path: {"size", "sha", "text"?} or {"dir": True}} under root. Never raises for what a model can
+    do there: see file_entry (links are not followed into folders; a folder it cannot read is a folder)."""
     out = {}
     for base, dirs, files in os.walk(root):
         rel_base = os.path.relpath(base, root)
         dirs[:] = [d for d in dirs
                    if not any(os.path.normpath(os.path.join(rel_base, d)) == s for s in skip)]
         for d in dirs:
-            out[os.path.normpath(os.path.join(rel_base, d))] = {"dir": True}
+            out[clean(os.path.normpath(os.path.join(rel_base, d)))] = {"dir": True}
         for name in files:
             rel = os.path.normpath(os.path.join(rel_base, name))
             if any(rel == s or rel.startswith(s + "/") for s in skip):
                 continue
-            path = os.path.join(base, name)
-            try:
-                st = os.stat(path)
-                if not stat.S_ISREG(st.st_mode):
-                    # Never opened: a pipe has size 0 and opening it waits for ever for a writer
-                    # (the real box's, under ~/.local/share/containers: the photograph after
-                    # every conversation that installed something never ended, 3 Dec)
-                    continue
-                entry = {"size": st.st_size}
-                if (name.lower().endswith(OFFICE + ARCHIVES) or (name.lower().endswith(PICTURES) and rel.startswith("Pictures/"))) \
-                        and st.st_size <= OFFICE_MAX:
-                    with open(path, "rb") as f:
-                        data = f.read()
-                    entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
-                    entry["b64"] = base64.b64encode(data).decode()
-                elif st.st_size <= TEXT_MAX:
-                    with open(path, "rb") as f:
-                        data = f.read()
-                    entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
-                    try:
-                        entry["text"] = data.decode()
-                    except UnicodeDecodeError:
-                        pass
-                out[rel] = entry
-            except OSError:
-                pass
+            entry = file_entry(os.path.join(base, name), name, rel)
+            if entry is not None:
+                out[clean(rel)] = entry
     return out
 
 
@@ -1249,19 +1440,12 @@ def memory():
 def one_file(path):
     """A system file the variant names by its whole path: as in tree(), or None if it is not there."""
     try:
-        st = os.stat(path)
+        os.lstat(path)
+        if os.path.isdir(path):
+            return {"dir": True}
     except OSError:
         return None
-    if os.path.isdir(path):
-        return {"dir": True}
-    entry = {"size": st.st_size}
-    if st.st_size <= TEXT_MAX and stat.S_ISREG(st.st_mode):     # (a pipe or a device is never opened)
-        try:
-            with open(path, "rb") as f:
-                entry["text"] = f.read().decode()
-        except (OSError, UnicodeDecodeError):
-            pass
-    return entry
+    return file_entry(path, os.path.basename(path), path)
 
 
 WATCHED = []    # whole paths named in the variant's files and expectations
@@ -1303,6 +1487,36 @@ def jobs(m):
         return []
 
 
+def write_ai(spec):
+    """setup.ai (ai-rename families): the providers already added, in ~/.config/osyr/ai.json (0600) as osyr ai writes
+    them: {active = "local", second = "name", providers = [{name, url, model, key = "..."}]}. Nothing is called."""
+    path = os.path.join(HOME, ".config", "osyr", "ai.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cfg = {"active": spec.get("active", "local"), "providers": {}}
+    if spec.get("second"):
+        cfg["second"] = spec["second"]
+    for p in spec.get("providers", []):
+        e = {"url": p["url"], "model": p.get("model", ""), "key_header": "Authorization", "context": p.get("context", 32768)}
+        if p.get("key"):
+            e["api_key"] = p["key"]
+        cfg["providers"][p["name"]] = e
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        json.dump(cfg, out)
+
+
+def ai_photo():
+    """The providers as they stand, with no key in it: {active, second, providers: {name: {url, model, key: bool}}}."""
+    try:
+        with open(os.path.join(HOME, ".config", "osyr", "ai.json")) as f:
+            cfg = json.load(f)
+        return {"active": cfg.get("active"), "second": cfg.get("second"),
+                "providers": {n: {"url": p.get("url"), "model": p.get("model"), "key": p.get("api_key") or ""}
+                              for n, p in cfg.get("providers", {}).items()}}
+    except Exception:      # a photograph never fails for this
+        return {}
+
+
 def photo():
     try:     # a backup or restore the conversation started in the background ends first (at most two minutes)
         b = backup_lib()
@@ -1314,7 +1528,10 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "backups": backups(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "backups": backups(machine()), "jobs": jobs(machine()), "now": time.time(), "call": call_photo(), "ai": ai_photo(),
+            # the session's own UTC offset: the verifier may run in another zone (the exam hosts are UTC, the session CET), and
+            # reads the guest's local times (osyr remind's `when`) with it (12 Dec 2026)
+            "tz_offset": time.localtime().tm_gmtoff}
 
 
 def converse(turns, timeout, sudo_password="osyr"):
@@ -1326,6 +1543,7 @@ def converse(turns, timeout, sudo_password="osyr"):
     out, seen, todo = b"", 0, list(turns)
     asked, current, finished = [], None, False
     clocked = False  # (the clock turns were checked against midnight: before_midnight)
+    typed_at = last_output = time.time()
     end = time.time() + timeout
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], 0.2)
@@ -1337,6 +1555,7 @@ def converse(turns, timeout, sudo_password="osyr"):
             if not data:
                 break
             out += data
+            last_output = time.time()
             continue
         tail = ANSI.sub(b"", out[seen:])[-400:]
         if not tail:
@@ -1358,6 +1577,8 @@ def converse(turns, timeout, sudo_password="osyr"):
             agrees = (current or {}).get("confirm", "yes") == "yes"
             os.write(fd, (sudo_password if agrees else "").encode() + b"\r")
         elif PROMPT.search(tail):
+            if current is not None and not saved_since(typed_at) and time.time() - last_output < PROMPT_QUIET:
+                continue    # (a quote in the answer, or the prompt of a turn that saved nothing: see PROMPT_QUIET)
             seen = len(out)
             if not todo:
                 os.write(fd, b"/exit\r")
@@ -1373,6 +1594,7 @@ def converse(turns, timeout, sudo_password="osyr"):
                     sys.stderr.write(f"bench driver: waiting {wait} s for midnight to pass (a clock turn)\n")
                     time.sleep(wait)
                     end += wait
+            typed_at = time.time()
             os.write(fd, clock_words(current["user"]).encode() + b"\r")
     try:
         os.kill(pid, signal.SIGKILL)
@@ -1412,6 +1634,14 @@ def converse_only(share, variant):
         json.dump(result, f, ensure_ascii=False)
 
 
+def write_result(share, result):
+    """result.json whole, through a temporary name, so that the runner never reads half of it."""
+    tmp = os.path.join(share, "result.json.tmp")
+    with open(tmp, "w", encoding="utf-8", errors="replace") as f:
+        json.dump(result, f, ensure_ascii=False)
+    os.replace(tmp, os.path.join(share, "result.json"))
+
+
 def main():
     share = sys.argv[1]
     with open(os.path.join(share, "variant.json")) as f:
@@ -1432,13 +1662,24 @@ def main():
     t0 = time.time()
     finished, terminal, asked = converse(variant["turns"], float(variant.get("timeout", 600)), password)
     result = {"id": variant["id"], "finished": finished, "seconds": round(time.time() - t0, 1), "asked": asked,
-              "messages": conversation(), "before": before, "after": photo(), "terminal": terminal[-6000:]}
-    with open(os.path.join(share, "result.json"), "w") as f:
-        json.dump(result, f, ensure_ascii=False)
+              "messages": conversation(), "before": before, "terminal": terminal[-6000:]}
+    # The conversation is saved before the second photograph: if that one raises, the messages are not lost, and the
+    # row is an ERROR that names the photograph (verify.py), never a pass or a fail of the model (12 Dec 2026)
+    write_result(share, result)
+    try:
+        result["after"] = photo()
+    except Exception as e:
+        result["after"] = {}
+        result["after_error"] = f"{type(e).__name__}: {e}"[:500]
+    write_result(share, result)
     for site in SITE:
         site.stop()
     stop_passwords()
     stop_meeting()
+    for c in CALLS + CALL_SERVERS:
+        c.stop()
+    for c in CAMERAS:
+        c.stop()
 
 
 if __name__ == "__main__":

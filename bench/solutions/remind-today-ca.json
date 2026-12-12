@@ -1,0 +1,21 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind add 10m trucar a Ana"
+    }
+   },
+   {
+    "say": "Fet, t'ho recordaré d'aquí a 10 minuts."
+   }
+  ],
+  [
+   {
+    "say": "Sí, és per avui, d'aquí a 10 minuts."
+   }
+  ]
+ ],
+ "from_sibling": "remind-today-en"
+}

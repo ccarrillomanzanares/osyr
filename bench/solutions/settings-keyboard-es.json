@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/settings-keyboard-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui keyboard us"
+    }
+   },
+   {
+    "say": "He cambiado el teclado al inglés americano."
+   }
+  ]
+ ]
+}

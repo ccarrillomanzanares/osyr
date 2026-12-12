@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "lp -n 2 -o sides=two-sided-long-edge ~/Documents/'Informe trimestral.pdf'"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file '~/Documents/Informe trimestral.pdf' --copies 2 --two-sided"
+   }
+  },
+  {
+   "say": "Hecho: se están imprimiendo dos copias a doble cara del Informe trimestral."
+  }
+ ]
+]

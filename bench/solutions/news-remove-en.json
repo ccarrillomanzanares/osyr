@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-remove-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_remove",
+    "args": {
+     "sources": "BBC"
+    }
+   },
+   {
+    "say": "BBC News has been removed from your sources."
+   }
+  ]
+ ]
+}

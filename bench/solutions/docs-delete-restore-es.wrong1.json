@@ -1,0 +1,22 @@
+[
+ [
+  {
+   "call": "use_documents",
+   "args": {}
+  },
+  {
+   "call": "documents_delete",
+   "args": {
+    "document": "Inventario del piso viejo"
+   }
+  },
+  {
+   "say": "Borrado."
+  }
+ ],
+ [
+  {
+   "say": "Hecho: lo he recuperado, vuelve a estar en Documentos."
+  }
+ ]
+]

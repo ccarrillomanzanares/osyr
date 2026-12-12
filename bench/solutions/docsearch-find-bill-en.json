@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-find-bill-en-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "electric bill October"
+    }
+   },
+   {
+    "say": "I found it: ~/Documents/Scan_1042.txt. The file name doesn't say so, but its text contains those words about the October electric bill."
+   }
+  ]
+ ]
+}

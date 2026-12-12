@@ -42,6 +42,8 @@ encrypted on this device and only your OSYR computer can read it.</p>
 <div id="custom">
   <label for="url">API URL (OpenAI-compatible)</label>
   <input id="url" type="url" placeholder="https://api.example.com/v1" autocomplete="off">
+  <label for="pname">Name <span class="opt">(optional: what you will say to switch to it, e.g. vps)</span></label>
+  <input id="pname" maxlength="24" placeholder="vps" autocomplete="off" autocapitalize="none" spellcheck="false">
   <label for="header">Header for the key</label>
   <select id="header">
     <option value="Authorization">Authorization: Bearer &lt;key&gt;</option>
@@ -132,6 +134,9 @@ $("send").onclick = async () => {
   // The server's -c: behind a proxy that only exposes /v1, OSYR cannot see it
   const ctx = parseInt($("ctx").value, 10);
   if (p.name === "custom" && ctx >= 1024) provider.context = ctx;
+  // Optional name for a server the page does not know (OSYR proposes one from its address otherwise)
+  const pname = $("pname").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
+  if (p.name === "custom" && pname && pname !== "local") provider.name = pname;
   if (code.length !== 8) return say("Type the 8-character code shown on your OSYR computer.");
   if (!/^https?:\/\//.test(provider.url)) return say("Type the API URL.");
   if (!key && p.name !== "custom") return say("Paste the API key.");

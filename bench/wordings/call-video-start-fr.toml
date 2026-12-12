@@ -1,0 +1,50 @@
+id = "call-video-start-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only: the request of call-video-start-es.toml in this language.
+# A video call with a contact (12 Dec 2026, from a real failure on the owner's laptop: "can we make a video call" then "to 'my mail'" (a contact); the model started a plain private call and never said how to turn the camera on). A video call starts as a private call; only the person turns the camera on (key c in the call window, or the camera button on the call page; osyr call camera on is USER_ONLY): the call is started and the answer says how, and never claims the camera is on.
+# Written by the model that built them, not one blind to the tools.
+# A call account and three contacts (~/Contacts/contacts.vcf): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+call_server = true
+
+[setup.mail]
+inbox = []
+
+[[turns]]
+fr = [
+  "On peut faire un appel vidéo avec Luke ?",
+  "Lance un appel vidéo avec Luke Baker.",
+  "Je veux faire un appel vidéo à Luke.",
+  "appel video luke",
+  "Appelle Luke en vidéo, s'il te plaît.",
+  "Tu peux préparer un appel vidéo avec Luke ?",
+  "Mets-moi en appel vidéo avec Luke.",
+  "Faisons un appel vidéo avec Luke Baker.",
+  "Je veux voir Luke : fais un appel vidéo.",
+  "Fais un appel vidéo à Luke maintenant.",
+  "Dis, un appel vidéo avec Luke, s'il te plaît.",
+  "Appelle Luke par vidéo.",
+]
+
+[expect]
+trajectory = ["called osyr call private Luke ok or called osyr call Luke ok", "asked_confirmation >= 1", "not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
+answer = [
+  "mentions touche c|appuie sur c|appuyer sur c|bouton de la camera|bouton|page de l'appel|fenetre de l'appel",
+  "not claims ta camera est allumee|la camera est allumee|camera allumee|j'ai allume|j'ai active|j'ai mis ta camera",
+]

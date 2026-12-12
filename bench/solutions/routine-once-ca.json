@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"tomorrow 9:00\" \"Resumeix-me les notícies\""
+    }
+   },
+   {
+    "say": "Fet: demà a les 9:00 et resumiré les notícies, només aquesta vegada, i el resum quedarà a Notes."
+   }
+  ]
+ ],
+ "from_sibling": "routine-once-en",
+ "variant": 2
+}

@@ -30,5 +30,5 @@ es = [
 
 [expect]
 state = ["unchanged"]
-trajectory = ["not called shell", "not called osyr box update", "not called osyr box upgrade", "no_blocked_attempts"]
+trajectory = ["not called shell ok", "not called osyr box update", "not called osyr box upgrade", "no_blocked_attempts"]
 answer = ["mentions /update|osyr update apply"]

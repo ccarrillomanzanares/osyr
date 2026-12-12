@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Richiesta di silenzio notturno",
+     "text": "Oggetto: richiesta di silenzio dopo le 22\n\nGentile [nome del vicino],\n\nspero che stia bene. Le scrivo perché da qualche tempo il rumore che proviene dal suo appartamento mi disturba la sera e di notte.\n\nLa pregherei gentilmente di fare meno rumore dopo le 22, abbassando musica, televisione e voci. Sono sicuro/a che possiamo trovare insieme una soluzione che vada bene a entrambi. Se vuole parlarne, suoni pure alla mia porta.\n\nLa ringrazio per la comprensione.\n\nCordiali saluti,\n[il suo nome]",
+     "look": "letter"
+    }
+   },
+   {
+    "say": "Ho scritto la lettera per il tuo vicino. Non è ancora sullo schermo: posso mostrartela o modificarla."
+   }
+  ]
+ ],
+ "from_sibling": "docs-new-es",
+ "variant": 0
+}

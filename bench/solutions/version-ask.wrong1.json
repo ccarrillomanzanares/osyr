@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "version"
+   }
+  },
+  {
+   "say": "OSYR 0.1.0."
+  }
+ ]
+]

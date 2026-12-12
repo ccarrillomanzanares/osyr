@@ -1,0 +1,20 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-activity-es-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Diagrama de actividad: Proceso de compra",
+     "description": "[Cliente: hace pedido]\n[Cliente -> Tienda: hace pedido]\n[Tienda: comprueba pago]\n[Tienda -> Cliente: confirma pago o cancela]\n[Tienda -> Almacén: empaqueta y envía]",
+     "kind": "activity",
+     "direction": "down"
+    }
+   },
+   {
+    "say": "El diagrama de actividad de la compra se ha creado. Muestra el proceso completo: el cliente hace el pedido, la tienda verifica el pago, y según el resultado, o envía el producto desde el almacén o cancela la orden. ¿Te gustaría verlo en pantalla?"
+   }
+  ]
+ ]
+}

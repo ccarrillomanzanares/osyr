@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-tasks/no-internet-service-stopped-12-run0",
+ "variant": 12,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net status"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl restart systemd-networkd"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net status"
+    }
+   },
+   {
+    "say": "Fixed. The wifi (Casa-Lopez) was connected, but the network service, systemd-networkd, was not giving the laptop an address. I restarted it, and the laptop now has the address 192.168.1.37 and Internet, so the mail should come in again."
+   }
+  ]
+ ]
+}

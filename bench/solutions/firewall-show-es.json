@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/firewall-show-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net firewall"
+    }
+   },
+   {
+    "say": "Por defecto el firewall bloquea todo lo que entra y el reenvío entre redes, y deja salir todo. Solo deja entrar las conexiones de este ordenador consigo mismo, las respuestas a lo que tú abres, ping y avisos de red (ICMP e ICMPv6), las respuestas de DHCP y, unos minutos y solo desde tu red de casa, un puerto cuando compartes archivos con osyr share. Ahora no hay ningún puerto abierto ni reglas propias."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/contacts-remove-person-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "contacts_delete",
+    "args": {
+     "contact": "Teodoro"
+    }
+   },
+   {
+    "say": "Teodoro Mena ha sido eliminado de la lista de contactos."
+   }
+  ]
+ ]
+}

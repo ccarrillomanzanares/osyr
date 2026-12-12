@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "economy",
+     "aloud": false
+    }
+   },
+   {
+    "say": "Els diputats han aprovat el pressupost del 2027 després d'un llarg debat al Parlament, amb 40 vots de marge. El Banc d'Anglaterra ha rebaixat els tipus d'interès al 3 %, la tercera rebaixa d'aquest any, i els mercats han pujat.\n\nNo he pogut llegir CNBC, The Wall Street Journal ni el Financial Times per errors dels llocs web."
+   }
+  ]
+ ],
+ "from_sibling": "news-topic-en",
+ "variant": 3
+}

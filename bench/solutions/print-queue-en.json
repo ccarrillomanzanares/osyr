@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/print-queue-en-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print queue"
+    }
+   },
+   {
+    "say": "It is still printing. There is one job (number 11) for your HP LaserJet M110w waiting in the queue."
+   }
+  ]
+ ]
+}

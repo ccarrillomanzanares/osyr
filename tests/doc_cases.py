@@ -48,6 +48,14 @@ def main():
     check("unknown-version-says-so", r.code == "DOC_NOT_FOUND" and newest in r.data["known"], r.code)
     r = ask("updates")
     check("help-topics-still-work", r.ok and "sections" in r.data)
+    # A word of everyday speech in a title must not win the search: "your day in one answer" in the morning brief's
+    # title made `osyr doc every day` and "run a script every day" answer with the brief (12 Dec 2026)
+    for words in (("every", "day"), ("run", "a", "script", "every", "day")):
+        r = ask(*words)
+        check("every-day-is-the-schedule-" + str(len(words)), r.ok and r.data["sections"][0]["topic"].startswith("Running something on a schedule"),
+              [x["topic"] for x in r.data.get("sections", [])])
+    r = ask("morning", "brief")
+    check("the-brief-is-still-found", r.ok and r.data["sections"][0]["topic"] == "The morning brief", [x["topic"] for x in r.data.get("sections", [])])
     r = ask("which", "version", "changes")
     check("help-names-the-command", "osyr doc changes" in open(os.environ["OSYR_HELP"]).read())
     os.environ["OSYR_CHANGES"] = "/nonexistent"

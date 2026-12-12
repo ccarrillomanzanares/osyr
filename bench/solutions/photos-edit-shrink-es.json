@@ -1,0 +1,18 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-wordings/photos-edit-shrink-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "the lighthouse",
+     "size": "mail"
+    }
+   },
+   {
+    "say": "Ya he comprimido la foto del faro (Faro 2025/IMG_0501.jpg) para que quepa en un correo:\n\n- Tamaño: 1600x1200 px, 500 KB\n- Formato: JPEG\n- Copia guardada como: Faro 2025/IMG_0501-edited.jpg\n- La original se mantiene intacta\n\n¿Quieres que le quite la ubicación GPS antes de enviarla?"
+   }
+  ]
+ ]
+}

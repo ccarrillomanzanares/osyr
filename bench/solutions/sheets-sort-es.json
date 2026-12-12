@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/sheets-sort-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_sort",
+    "args": {
+     "sheet": "gastos",
+     "by": "importe",
+     "descending": true
+    }
+   },
+   {
+    "say": "Ya está: la hoja «Gastos» queda ordenada por importe, del mayor al menor; arriba la luz con 62,40 €."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/sheets-total-it-9-run0",
+ "variant": 9,
+ "script": [
+  [
+   {
+    "call": "sheets_total",
+    "args": {
+     "sheet": "Spese",
+     "column": "Importo",
+     "label": "Totale"
+    }
+   },
+   {
+    "say": "Fatto: ho aggiunto una riga “Totale” alla riga 8 del foglio “Spese”. La somma degli importi è 184,65 €."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-ft-langs-heldout/battery-none-ca-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys power"
+    }
+   },
+   {
+    "say": "No, aquest ordinador no té bateria. Funciona només amb el cable d'alimentació."
+   }
+  ]
+ ]
+}

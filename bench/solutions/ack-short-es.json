@@ -1,0 +1,30 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "lista de la compra"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "lista de la compra"
+    }
+   },
+   {
+    "say": "En tu lista de la compra hay tres cosas. Primero, pan. Luego, leche. Y por último, tomates."
+   }
+  ],
+  [
+   {
+    "say": "Perfecto."
+   }
+  ]
+ ]
+}

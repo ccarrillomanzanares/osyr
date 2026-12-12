@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/read-wifi-none-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net status"
+    }
+   },
+   {
+    "say": "The laptop is not connected to any Wi-Fi network. The Wi-Fi interface is powered on but disconnected."
+   }
+  ]
+ ]
+}

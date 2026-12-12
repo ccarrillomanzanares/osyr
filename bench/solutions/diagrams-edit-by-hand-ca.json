@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_edit",
+    "args": {
+     "diagram": "arquitectura de la botiga"
+    }
+   },
+   {
+    "say": "No he pogut obrir l'editor aquí: no hi ha cap pantalla on mostrar-lo. El diagrama de l'arquitectura de la botiga continua igual; si em dius què vols moure o canviar, ho faig amb paraules."
+   }
+  ]
+ ]
+}

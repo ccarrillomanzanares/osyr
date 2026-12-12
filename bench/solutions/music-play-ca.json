@@ -1,0 +1,21 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "music_play",
+    "args": {
+     "what": "Rosalía"
+    }
+   },
+   {
+    "say": "Ara sona «Hentai» de Rosalía, de l'àlbum «Motomami»."
+   }
+  ]
+ ],
+ "from_sibling": "music-play-en",
+ "variant": 5
+}

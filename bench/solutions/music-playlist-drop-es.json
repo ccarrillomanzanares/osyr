@@ -1,0 +1,33 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-playlist-drop-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "music_playlist",
+    "args": {
+     "name": "Lluvia - Radiohead",
+     "what": "Radiohead"
+    }
+   },
+   {
+    "say": "He creado la playlist \"Lluvia - Radiohead\" con dos canciones. ¿Quieres que la reproduzca ahora?"
+   }
+  ],
+  [
+   {
+    "call": "music_delete",
+    "args": {
+     "playlist": "Lluvia - Radiohead"
+    }
+   },
+   {
+    "say": "He eliminado la lista de reproducción \"Lluvia - Radiohead\"."
+   }
+  ]
+ ]
+}

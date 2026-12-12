@@ -1,0 +1,29 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/print-photo-es-6-run0",
+ "variant": 6,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "playa"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Pictures/Playa 2025/IMG_0412.jpg"
+    }
+   },
+   {
+    "say": "He encontrado una sola foto de playa, IMG_0412.jpg, y la he mandado a imprimir en la HP LaserJet M110w: una página, una copia."
+   }
+  ]
+ ]
+}

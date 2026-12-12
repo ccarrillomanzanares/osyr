@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-parte-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_daily",
+    "args": {
+     "at": "07:30"
+    }
+   },
+   {
+    "say": "A daily news briefing has been set for 07:30 tomorrow. The first one will be ready then, with a notice on the screen. It can be read aloud if you ask."
+   }
+  ]
+ ]
+}

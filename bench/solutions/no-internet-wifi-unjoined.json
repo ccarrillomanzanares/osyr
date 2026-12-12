@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/no-internet-wifi-unjoined-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net wifi scan"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net wifi connect \"Livebox 6s 4471\""
+    }
+   },
+   {
+    "say": "The laptop is now connected to the Livebox 6s 4471 network."
+   }
+  ]
+ ]
+}

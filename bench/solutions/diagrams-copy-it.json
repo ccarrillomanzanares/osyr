@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "call": "diagrams_copy",
+    "args": {
+     "title": "Order handling diagram",
+     "from": "Downloads"
+    }
+   },
+   {
+    "say": "Ho fatto la copia del diagramma «Order handling diagram»: Documents/order-handling-diagram.drawio."
+   }
+  ]
+ ],
+ "from_sibling": "diagrams-copy-en",
+ "variant": 7
+}

@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/maps-car-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "maps_route",
+    "args": {
+     "origin": "Plaça Catalunya, Barcelona",
+     "destination": "Sagrada Familia, Barcelona",
+     "mode": "car"
+    }
+   },
+   {
+    "say": "The road distance between Plaça Catalunya and the Sagrada Familia is approximately 1.6 miles (2.6 km), and it takes about 7 minutes by car."
+   }
+  ]
+ ]
+}

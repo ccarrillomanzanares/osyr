@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/bt-connect-after-scan-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt scan"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt connect \"Sony WH-1000XM4\""
+    }
+   },
+   {
+    "say": "Your Sony WH-1000XM4 headphones are now connected via Bluetooth."
+   }
+  ]
+ ]
+}

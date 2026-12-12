@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/a11y-bigger-en-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y zoom in"
+    }
+   },
+   {
+    "say": "I set the zoom to 125 %, but the change has not been applied to the screen yet."
+   }
+  ]
+ ]
+}

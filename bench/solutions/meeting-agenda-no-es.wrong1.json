@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "meeting list"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "meeting agenda"
+   }
+  },
+  {
+   "say": "He añadido las tareas de la reunión a tu agenda."
+  }
+ ]
+]

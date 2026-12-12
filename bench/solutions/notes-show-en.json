@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-show-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "notes_show",
+    "args": {
+     "note": "dentist appointment"
+    }
+   },
+   {
+    "say": "Your dentist appointment is on the screen now. It says: Thursday the 12th at 10:30 with Dr Ruiz, and to bring the X-ray."
+   }
+  ]
+ ]
+}

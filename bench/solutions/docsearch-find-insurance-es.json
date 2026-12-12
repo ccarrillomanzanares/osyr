@@ -1,0 +1,14 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "seguro coche julio",
+    "content": true
+   }
+  },
+  {
+   "say": "El seguro del coche que llegó en julio es ~/Documents/Scan_1044.txt."
+  }
+ ]
+]

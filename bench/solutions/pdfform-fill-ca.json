@@ -1,0 +1,35 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "sollicitud empadronament",
+    "in": "~/Downloads"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fields ~/Downloads/sollicitud-empadronament.pdf"
+   }
+  },
+  {
+   "say": "He trobat el formulari, sollicitud-empadronament.pdf. Hi puc posar el teu nom i el teu domicili (Ana Pérez Núñez, Calle Mayor 3, Sevilla). Em falten el DNI i la data: me'ls dius?"
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fill ~/Downloads/sollicitud-empadronament.pdf --lang ca",
+    "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"3\": \"Calle Mayor 3\", \"4\": \"Sevilla\", \"9\": \"Sevilla\", \"5\": \"10/12/2026\"}"
+   }
+  },
+  {
+   "say": "Ja està emplenat: nom, DNI, domicili, municipi, província i data. El fitxer nou és {saved}; l'original no ha canviat. No està signat ni enviat: l'has de signar i lliurar tu. L'IBAN l'he deixat buit.",
+   "from_result": {
+    "saved": "\"saved\": \"~/Downloads/([^\"]+)\""
+   }
+  }
+ ]
+]

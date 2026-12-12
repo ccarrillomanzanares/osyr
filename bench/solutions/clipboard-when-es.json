@@ -1,0 +1,25 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/clipboard-when-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "clipboard",
+    "args": {
+     "action": "history_list",
+     "contains": "Ana"
+    }
+   },
+   {
+    "call": "clipboard",
+    "args": {
+     "action": "history_show",
+     "n": 2
+    }
+   },
+   {
+    "say": "El número de teléfono de Ana que copiaste era **600 111 222**."
+   }
+  ]
+ ]
+}

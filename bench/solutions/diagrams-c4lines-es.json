@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/diagrams-c4lines-es-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "description": "Cliente [person]: hace y gestiona reservas\nPersonal [person]: gestiona mesas y reservas\nSistema de Reservas [software system]: coordina reservas y disponibilidad\nPasarela de Pagos [software system]: procesa pagos y depósitos\nServicio SMS [external system]: envía confirmaciones y recordatorios\nCliente -> Sistema de Reservas: solicita reserva\nSistema de Reservas -> Personal: notifica reservas\nPersonal -> Sistema de Reservas: confirma disponibilidad\nSistema de Reservas -> Pasarela de Pagos: solicita cobro\nPasarela de Pagos -> Sistema de Reservas: confirma pago\nSistema de Reservas -> Servicio SMS: envía notificaciones\nServicio SMS -> Cliente: envía recordatorio",
+     "title": "Sistema de Reservas de Restaurante - C4 Contexto"
+    }
+   },
+   {
+    "say": "He creado el diagrama C4 de contexto del sistema de reservas, con clientes, personal, pasarela de pagos y servicio SMS, y lo he guardado en Documents/sistema-de-reservas-de-restaurante-c4-contexto.drawio. Todavía no está en pantalla."
+   }
+  ]
+ ]
+}

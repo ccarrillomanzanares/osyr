@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/ptt-slow-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "say": "Siento que falle. Escribe /report en el chat: te pregunta qué ha pasado y, con tu permiso, envía un informe del problema al equipo de OSYR para que lo revisen."
+   }
+  ]
+ ]
+}

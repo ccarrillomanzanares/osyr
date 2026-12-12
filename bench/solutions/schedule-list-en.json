@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/schedule-list-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule list"
+    }
+   },
+   {
+    "say": "You have one scheduled task:\n\n- **copia**: runs `/home/osyr/bin/copia.sh` every day at 06:30. Next run is tomorrow at 06:30."
+   }
+  ]
+ ]
+}

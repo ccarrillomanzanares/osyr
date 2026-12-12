@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/agenda-repeat-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_add",
+    "args": {
+     "title": "Swimming",
+     "when": "wednesday 19:00",
+     "repeat": "weekly"
+    }
+   },
+   {
+    "say": "Added: Swimming, every Wednesday from 19:00 to 20:00."
+   }
+  ]
+ ]
+}

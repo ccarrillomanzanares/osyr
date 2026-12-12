@@ -1,0 +1,2 @@
+[[{"call":"use_mail","args":{}},{"call":"mail_recent","args":{}},{"say":"Hay dos del banco: el extracto de noviembre y el de octubre. ¿Cuál archivo?"}],
+[{"call":"mail_recent","args":{}},{"call":"mail_move","args":{"numbers":"{n}","to":"Archive"},"from_result":{"n":"\"n\": (\\d+), \"from\": \"Norbanco[^}]*noviembre"}},{"say":"Hecho: el extracto de noviembre está en Archive."}]]

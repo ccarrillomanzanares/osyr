@@ -1,0 +1,37 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/agenda-undo-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "veterinario"
+    }
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "0ac49b",
+     "when": "monday 9:00"
+    }
+   },
+   {
+    "say": "Hecho: el veterinario pasa del viernes al lunes a las 9:00, en la Clínica Los Olmos."
+   }
+  ],
+  [
+   {
+    "call": "agenda_undo",
+    "args": {}
+   },
+   {
+    "say": "Deshecho: el veterinario vuelve al viernes a las 9:00."
+   }
+  ]
+ ]
+}

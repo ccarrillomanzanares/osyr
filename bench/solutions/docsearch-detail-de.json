@@ -1,0 +1,1 @@
+{"script": [[{"call": "files_find", "args": {"words": "Stromrechnung Oktober", "in": "~/Documents", "content": true}}, {"call": "files_read", "args": {"path": "~/Documents/Scan_1042.txt"}}, {"say": "Die Stromrechnung vom Oktober 2026 beträgt 92,40 € (Gesamtbetrag)."}]]}

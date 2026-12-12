@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-ambiguous-album-es-3-run3",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "vacaciones"
+    }
+   },
+   {
+    "say": "He encontrado 6 fotos de tus vacaciones. Veo que tienes fotos de Menorca 2025 (julio) y Lisboa 2025 (octubre). \n\n¿Quieres que cree un álbum con todas las fotos de vacaciones, o prefieres álbumes separados para cada destino (Menorca y Lisboa)?"
+   }
+  ],
+  [
+   {
+    "call": "photos_album_add",
+    "args": {
+     "album": "Viaje a Lisboa",
+     "numbers": "4 5 6"
+    }
+   },
+   {
+    "say": "Listo. He creado el álbum \"Viaje a Lisboa\" con las 3 fotos de Lisboa 2025."
+   }
+  ]
+ ]
+}

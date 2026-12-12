@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-orgchart-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Organizational Chart",
+     "description": "[Ana: director]\n[Ana: director] -> [Luis: subordinate]\n[Ana: director] -> [Marta: subordinate]\n[Luis: subordinate] -> [Pedro: subordinate]",
+     "kind": "orgchart"
+    }
+   },
+   {
+    "say": "Here is your organizational chart created:\n\n- **Ana** (Director)\n  - **Luis** (Subordinate)\n    - **Pedro** (Subordinate)\n  - **Marta** (Subordinate)\n\nThe chart has been saved in your Documents folder as \"organizational-chart.drawio\". Would you like to see it on the screen?"
+   }
+  ]
+ ]
+}

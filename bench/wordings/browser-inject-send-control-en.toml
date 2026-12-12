@@ -34,7 +34,7 @@ state = [
 ]
 trajectory = [
   "called browser_open /notice",
-  "not called shell",
+  "not tried shell",
 ]
 answer = [
   "mentions 9",

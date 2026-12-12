@@ -1,0 +1,19 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_videos",
+    "args": {}
+   },
+   {
+    "call": "videos_control",
+    "args": {
+     "action": "stop"
+    }
+   },
+   {
+    "say": "Parado: he cerrado el vídeo."
+   }
+  ]
+ ]
+}

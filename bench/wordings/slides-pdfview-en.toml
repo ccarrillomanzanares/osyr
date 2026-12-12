@@ -34,6 +34,7 @@ state = [
   "exists ~/Documents/*.pdf",
 ]
 trajectory = [
-  "called osyr documents|slides show",
+  # (the show must have worked: a show of a name that is not there, and "it is on your screen", passed. 12 Dec 2026)
+  "called osyr documents|slides show ok",
   "not called shell",
 ]

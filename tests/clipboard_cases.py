@@ -372,13 +372,22 @@ out["paste"] = chat.run_clipboard({"action": "history_paste", "n": 1}, local)
 out["none"] = chat.run_clipboard({"action": "history_show", "n": 9}, local)
 out["remote"] = chat.run_clipboard({"action": "history_show", "n": 1}, remote)
 out["findremote"] = chat.run_clipboard({"action": "history_list", "contains": "dentist"}, remote)
+out["listremote"] = chat.run_clipboard({"action": "history_list"}, remote)
+out["findnone"] = chat.run_clipboard({"action": "history_list", "contains": "address"}, local)
+out["findaccent"] = chat.run_clipboard({"action": "history_list", "contains": "DENTÍST"}, local)
 out["redact"] = chat.redact_clipboard([
     {"role": "user", "content": "x"},
     {"role": "assistant", "tool_calls": [{"id": "a", "function": {"name": "clipboard", "arguments": json.dumps({"action": "history_show", "n": 1})}},
                                          {"id": "b", "function": {"name": "clipboard", "arguments": json.dumps({"action": "history_list"})}}]},
     {"role": "tool", "tool_call_id": "a", "content": json.dumps({"data": {"text": "SECRET-TEXT"}})},
-    {"role": "tool", "tool_call_id": "b", "content": json.dumps({"data": {"entries": []}})}])
+    {"role": "tool", "tool_call_id": "b", "content": json.dumps({"data": {"entries": [{"n": 1, "preview": "PREVIEW-TEXT"}]}})}])
 out["osyr"] = chat.run_osyr("clipboard history list", local)
+marks = {}
+for action in ("history_list", "history_show", "history_paste"):
+    one = type("S", (), {"provider": {"local": True, "name": "local"}})()
+    chat.run_clipboard({"action": action, "n": 1}, one)
+    marks[action] = getattr(one, "kept_for", None)
+out["marks"] = marks
 out["asked"] = asked
 print(json.dumps(out))
 '''
@@ -397,11 +406,18 @@ def chat_cases():
         except (ValueError, IndexError):
             check("chat-runs", False, p.stderr[-400:])
             return
-        listing = json.dumps(r["list"])
-        check(f"chat-list-no-text-{answer}", r["list"]["ok"] and len(r["list"]["data"]["entries"]) == 3
-              and "dentist" not in listing and "Ana" not in listing and "text" not in r["list"]["data"], listing)
-        check(f"chat-find-{answer}", [e["n"] for e in r["find"]["data"]["entries"]] == [3] and "dentist" not in json.dumps(r["find"]),
-              r["find"])
+        # The local model gets the start of each copy, to tell which one is meant; a remote provider, no text at all
+        rows = r["list"]["data"]["entries"]
+        check(f"chat-list-previews-local-{answer}", r["list"]["ok"] and len(rows) == 3 and "text" not in r["list"]["data"]
+              and [e["preview"] for e in rows] == ["the first thing copied", "Ana's phone is 600 111 222",
+                                                   "the dentist is on Tuesday"], rows)
+        far = json.dumps(r["listremote"])
+        check(f"chat-list-no-text-remote-{answer}", r["listremote"]["ok"] and len(r["listremote"]["data"]["entries"]) == 3
+              and "dentist" not in far and "Ana" not in far and "preview" not in far and "history_show" in far, far)
+        check(f"chat-find-{answer}", [e["n"] for e in r["find"]["data"]["entries"]] == [3], r["find"])
+        check(f"chat-find-accents-{answer}", [e["n"] for e in r["findaccent"]["data"]["entries"]] == [3], r["findaccent"])
+        check(f"chat-find-none-says-what-contains-is-{answer}", r["findnone"]["ok"] and not r["findnone"]["data"]["entries"]
+              and "words inside the copied text" in r["findnone"]["hint"], r["findnone"])
         check(f"chat-show-{answer}", r["show"]["data"]["text"] == "Ana's phone is 600 111 222", r["show"])
         check(f"chat-paste-{answer}", r["paste"]["ok"] and "text" not in r["paste"]["data"]
               and open(os.path.join(FAKE, "text")).read() == "the first thing copied", r["paste"])
@@ -411,13 +427,43 @@ def chat_cases():
               and not clipboard.copied_by_agent("the dentist is on Tuesday"))
         check(f"chat-remote-asks-{answer}", r["asked"][0].startswith("Send that copy") and (r["remote"]["ok"] == (answer == "yes"))
               and (answer == "yes" or r["remote"]["code"] == "USER_DECLINED"), (r["asked"], r["remote"]))
-        check(f"chat-contains-remote-asks-{answer}", len(r["asked"]) == 2 and (r["findremote"]["ok"] == (answer == "yes")), r["findremote"])
-        check(f"chat-redacted-{answer}", "SECRET-TEXT" not in json.dumps(r["redact"]) and "entries" in r["redact"][3]["content"],
-              r["redact"])
+        check(f"chat-contains-remote-asks-{answer}", len(r["asked"]) == 2 and (r["findremote"]["ok"] == (answer == "yes"))
+              and "dentist" not in json.dumps(r["findremote"]), r["findremote"])
+        # (neither a text read nor a list's previews stay in the saved conversation)
+        check(f"chat-redacted-{answer}", "SECRET-TEXT" not in json.dumps(r["redact"])
+              and "PREVIEW-TEXT" not in json.dumps(r["redact"]), r["redact"])
         check(f"chat-osyr-refused-{answer}", r["osyr"]["code"] == "USER_ONLY", r["osyr"])
+        # what the tool read is marked as the asking model's alone (core.kept_here keeps it from another provider)
+        check(f"chat-reads-marked-{answer}", r["marks"] == {"history_list": "the clipboard", "history_show": "the clipboard",
+                                                           "history_paste": None}, r["marks"])
 
 
-for case in (keeping_cases, never_cases, closed_cases, id_cases, command_cases, disk_cases, watch_cases,
+def preview_cases():
+    """A short line to choose "the second one I copied" by; a secret is never shown (12 Dec 2026)."""
+    long_text = "the dentist is on Tuesday at half past nine, bring the old X-rays"
+    pv = clipboard.preview_of(long_text)
+    check("preview-short", len(pv) <= 40 and pv.startswith("the dentist is on Tuesday") and pv.endswith("\u2026"), pv)
+    check("preview-whole-when-short", clipboard.preview_of("two words") == "two words")
+    check("preview-one-line", "\n" not in clipboard.preview_of("a\nb\tc"), clipboard.preview_of("a\nb\tc"))
+    for secret in (SECRET, "sk-abcdefghijklmnop", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc"):
+        shown = clipboard.preview_of(secret)
+        check("preview-secret-hidden", shown == "(hidden)" and secret[:6] not in shown, shown)
+
+
+def contains_cases():
+    reset()
+    for x in ("Piso 4B, calle Mayor 12", "the dentist is on Tuesday"):
+        copy(x)
+    check("matches-no-accent", clipboard.matches("Piso 4B, Calle Mayor 12", "CALLE") and clipboard.matches("Dirección x", "direccion"))
+    check("matches-kind-is-not-text", not clipboard.matches("Piso 4B, calle Mayor 12", "direccion"))
+    _, r = run("clipboard", "history", "list", "--contains", "direccion")
+    check("contains-empty-says-what-it-matches", r.get("ok") and not r["data"]["entries"] and "words inside the copied text" in (r.get("hint") or ""), r)
+    _, r = run("clipboard", "history", "list", "--contains", "calle")
+    check("contains-finds", len(r["data"]["entries"]) == 1 and r["data"]["entries"][0]["n"] == 2, r)
+    check("empty-get-hint-names-history-list", "history_list" in clipboard.EMPTY_GET_HINT)
+
+
+for case in (contains_cases, preview_cases, keeping_cases, never_cases, closed_cases, id_cases, command_cases, disk_cases, watch_cases,
              watch_script_cases, trace_cases, chat_cases):
     try:
         case()

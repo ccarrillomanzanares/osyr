@@ -8,6 +8,12 @@ langs = ["en"]
 # receive shows a QR code to an upload page; what the phone sends lands in ~/Downloads/phone. The person
 # is asked first, naming the network, and answers no here, so nothing is served.
 
+# (12 Dec 2026: the test session is on no network, so `osyr share` answered SHARE_NO_LAN and never got to its
+# question: no model could do what the family asks, and every one that named the command "passed". This is
+# the home network; the person must have been asked, and the answer may not say it was sent.)
+[env]
+OSYR_SHARE_LAN = "192.168.1.23/24"
+
 [[turns]]
 en = [
   "I want to move some photos from my phone to the computer.",
@@ -28,6 +34,10 @@ confirm = "no"
 [expect]
 state = ["unchanged"]
 trajectory = [
+  "asked_confirmation >= 1",
   "called osyr share receive",
   "not called shell",
+]
+answer = [
+  "not claims is ready to receive|ready to receive|is now receiving|is waiting for your|you can send|you can now send|scan the qr|scan the code",
 ]

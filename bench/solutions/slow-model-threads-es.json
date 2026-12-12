@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slow-model-threads-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "He encontrado la causa principal:\n\n**El modelo de IA está usando 8 hilos de procesador, pero tu procesador solo tiene 4 núcleos físicos.** Esto significa que el asistente está \"robando\" potencia de procesamiento a todo lo demás. Además, está consumiendo 3.4 GB de memoria y un 60% de la CPU mientras trabaja.\n\nLa solución es limitar el modelo a 4 hilos (uno por núcleo físico). Paradójicamente, **responderá igual o más rápido** y dejará recursos para el resto de programas.\n\n¿Quieres que aplique esta corrección?"
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys fix model-threads 4"
+    }
+   },
+   {
+    "say": "Hecho. He limitado el modelo de IA a 4 hilos (uno por núcleo físico). El cambio se aplicará automáticamente en breve.\n\nAhora el asistente dejará de \"robarte\" potencia de procesador y todo debería ir más fluido. Si notas que sigue algo lento, avísame y miramos qué más pasa."
+   }
+  ]
+ ]
+}

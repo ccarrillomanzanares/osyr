@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/mic-low-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic level low"
+    }
+   },
+   {
+    "say": "The microphone level cannot be changed by OSYR because there is no sound card's microphone (no ALSA card). You can lower it in the program or device itself, or with `osyr audio volume --mic`."
+   }
+  ]
+ ]
+}

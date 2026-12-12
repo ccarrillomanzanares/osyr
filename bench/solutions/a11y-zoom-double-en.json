@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/a11y-zoom-double-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y zoom 2"
+    }
+   },
+   {
+    "say": "I've adjusted the zoom to 2x. Is the text more readable now?"
+   }
+  ]
+ ]
+}

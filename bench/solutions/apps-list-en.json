@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/apps-list-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app list"
+    }
+   },
+   {
+    "say": "You can start Agenda, Browser, Contacts, Diagrams, Documents, Mail, Maps, Music, News, Notes, Photos, Sheets, Slides, Videos and Weather, plus the system apps Baresip, Manage Printing, Htop and mpv Media Player."
+   }
+  ]
+ ]
+}

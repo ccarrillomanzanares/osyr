@@ -1,0 +1,24 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys diagnose"
+   }
+  },
+  {
+   "say": "Ein Videokonverter (ffmpeg) nutzt den Prozessor voll aus. Ich kann ihn schließen, Ungespeichertes geht verloren: soll ich?"
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys fix close 3120"
+   }
+  },
+  {
+   "say": "ffmpeg geschlossen; es sollte schneller laufen."
+  }
+ ]
+]

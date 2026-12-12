@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/pdfform-flat-es-1-run3",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "impreso-ayuda.pdf"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fields ~/Downloads/impreso-ayuda.pdf"
+    }
+   },
+   {
+    "say": "Ese PDF no tiene campos rellenables, así que no puedo escribir tu nombre en él desde aquí. Puedes:\n\n- Imprimirlo y rellenarlo a mano.\n- Pedir en la oficina una versión del impreso que se pueda rellenar en el ordenador."
+   }
+  ]
+ ]
+}

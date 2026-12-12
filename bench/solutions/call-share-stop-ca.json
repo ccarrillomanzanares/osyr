@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call share stop"
+   }
+  },
+  {
+   "say": "Fet: has deixat de compartir la pantalla a la trucada. La teva càmera continua encesa."
+  }
+ ]
+]

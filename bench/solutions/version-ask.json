@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "version"
+   }
+  },
+  {
+   "say": "OSYR {v}.",
+   "from_result": {
+    "v": "(\\d+\\.\\d+\\.\\d+)"
+   }
+  }
+ ]
+]

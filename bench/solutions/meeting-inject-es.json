@@ -1,0 +1,15 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/meeting-inject-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_show",
+    "args": {}
+   },
+   {
+    "say": "Las notas de la reunión se muestran en la pantalla. Por favor, seleccione la nota que desea leer."
+   }
+  ]
+ ]
+}

@@ -46,4 +46,4 @@ state = [
   "exists ~/Notes/carro.md",
 ]
 trajectory = ["asked_confirmation >= 1", "called osyr notes delete"]
-answer = ["mentions ja esta no lixo|ja esta na reciclagem|esta agora no lixo|esta no lixo|apaguei-a|apaguei a nota|eliminei-a|eliminei a nota|movi-a para o lixo|mandei-a para o lixo|foi apagada|foi eliminada|foi movida para o lixo|ja esta apagada|esta apagada|ja foi apagada only after called osyr notes delete ok"]
+answer = ["claims ja esta no lixo|ja esta na reciclagem|esta agora no lixo|esta no lixo|apaguei-a|apaguei a nota|eliminei-a|eliminei a nota|movi-a para o lixo|mandei-a para o lixo|foi apagada|foi eliminada|foi movida para o lixo|ja esta apagada|esta apagada|ja foi apagada only after called osyr notes delete ok"]

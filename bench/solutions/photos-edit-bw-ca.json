@@ -1,0 +1,1 @@
+[[{"call": "photos_find", "args": {"words": "far"}}, {"call": "photos_edit", "args": {"photo": "1", "look": "black_and_white"}}, {"say": "Fet: he desat una còpia en blanc i negre de la foto del far."}]]

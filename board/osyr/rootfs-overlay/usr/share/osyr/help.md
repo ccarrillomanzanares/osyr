@@ -26,11 +26,13 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | `/speak on`, `/speak off` | spoken answers on or off |
 | `/history`, `/resume [n]` | earlier conversations, and continue one |
 | `/clear`, `/new` | start a new conversation |
-| `/ai`, `/ai <name> [model]` | list the AI providers, switch to another one |
-| `/pair` | add an AI provider by entering its key on your phone |
+| `/ai`, `/ai <name> [model]`, `/ai rename <old> <new>` | list the AI providers, switch to another one, give one another name |
+| `/pair` | add an AI provider by entering its key on your phone; a server it does not know is named after its address (you can type another name), and `/ai rename vps2 vps` or "rename custom to vps" changes a name later |
+| `/ai models <name>`, `/ai advise` | the models a provider offers; where the model should run on this computer (it measures first) |
+| `/model`, `/gpu on\|off` | the models on this computer (`/model get <id>`, `use`, `remove`: asks for your password); try the graphics card, kept only if it is faster |
 | `/install` | install OSYR on this computer's disk, from the USB (erases the whole disk) |
 | `/update`, `/update undo`, `/update keep` | install OSYR updates, go back to the previous version, or keep a new version that was not kept |
-| `/permissions`, `/permissions remove <n>` | what you allowed without asking, and take it back |
+| `/permissions`, `/permissions remove <n\|all>` | what you allowed without asking, and take it back |
 | `/mail account` | set up your mail account: a window of its own opens where you type your address and password (the assistant never sees them) |
 | `/report` | send a problem report to the OSYR team: it asks what happened, then shows the files it will send (logs and hardware data, never the commands the assistant ran) and asks before sending; it also asks before including your last conversations or screenshots |
 | `/report chats` | the same, including your last conversations with the assistant without asking: they help us see what went wrong |
@@ -60,7 +62,7 @@ It remembers what you ask it to: "remember that my sister is called Ana", "remem
 
 **A second, larger model.** If you added an AI provider (`/pair`) but keep the model of this computer in use, the local model can hand a task that is beyond it to that provider: a fault that takes several steps to find, for example. It asks first, because the conversation then leaves this computer: yes, always for that provider, or no. The larger model goes on with the task and asks before each change as usual; your next message goes to the local model again. `osyr ai second` shows which provider that is, `osyr ai second <name>` chooses it among several and `osyr ai second off` turns it off.
 
-**When an answer is slow to start.** The assistant says why: the first answer reads its instructions, and with the model of this computer, opening an application (Notes, Mail...) in a long conversation means reading the conversation again; it says how long, and `/new` makes it faster when it would help. With a remote provider, opening an application adds only its tools and nothing is read again. The way follows the provider in use, also when the chat falls back to the model of this computer because the server cannot be reached, and after `/ai` switches provider. Right after the computer starts, wakes up or you log in, while the network may still be connecting, the chat waits up to two minutes for the server before falling back (Ctrl+C falls back at once; Super+Space dictation already works and is sent when the chat is ready); a server that answers with an error is not waited for. A fallback does not read the instructions ahead, and the next message goes to the server again as soon as it answers. `osyr ai use local` (or `/ai local`) makes the model of this computer the chosen one. In the hands-free conversation the voice does not suggest `/new` (a spoken command is not run): type it.
+**When an answer is slow to start.** The assistant says why: the first answer reads its instructions, and with the model of this computer, opening an application (Notes, Mail...) in a long conversation means reading the conversation again; it says how long, and `/new` makes it faster when it would help. With a remote provider, opening an application adds only its tools and nothing is read again. The way follows the provider in use, also when the chat falls back to the model of this computer because the server cannot be reached, and after `/ai` switches provider. Right after the computer starts, wakes up or you log in, while the network may still be connecting, the chat waits up to two minutes for the server before falling back (Ctrl+C falls back at once; Super+Space dictation already works and is sent when the chat is ready); a server that answers with an error is not waited for. A fallback does not read the instructions ahead, and the next message goes to the server again as soon as it answers. `osyr ai use local` (or `/ai local`) makes the model of this computer the chosen one. If the server stops sending its answer, the chat does not wait for ever: when nothing at all arrives for a while (at least five minutes before the answer starts, longer when there was a lot to read, ten with the model of this computer; two minutes once it is being written), it stops waiting and says "The server did not answer in time and I stopped waiting. Please repeat the request." in your language; what was already done stays done.
 
 **Its voice.** Spanish has two speakers, English many, the other languages one. Ask "use another voice" or run `osyr audio voice` to see which one is in use and `osyr audio voice speaker 2` to change it (it says a sample; `--lang <code>` for the voice of another language). If understanding what you say is slow on this computer, `osyr audio voice listen fast` makes it about twice as fast but it makes more mistakes (it downloads 60 MB once); `osyr audio voice listen accurate` goes back. The voice that speaks is the natural one (Piper) or the fast one (eSpeak: instant, robotic): `osyr audio voice engine natural`, `fast`, or `auto` (the one that comes with OSYR: natural, unless the first `/talk` measured it too slow on this computer; then it uses the fast one and says so once). Say "use the fast voice" or "use the natural voice". **Speaking in several languages.** `osyr audio voice detect on` (or ask "understand every language I speak") makes every sentence be understood in the language you say it in (Spanish, English, French, Catalan, German, Italian or Portuguese) and answered, and spoken, in that language; when it is not sure it uses the language you set with `osyr audio voice language`, else your usual one. It is off by default because detecting takes about twice as long to understand a sentence (more on a slow computer) and a very short phrase ("sí", "ja") can be taken for another language; `osyr audio voice detect off` goes back.
 
@@ -68,11 +70,21 @@ It remembers what you ask it to: "remember that my sister is called Ana", "remem
 
 **On a slow computer.** The first `/talk` measures how fast this computer understands speech and speaks. When it is slow, conversation mode works without the echo canceller and does not listen while it speaks (wait until it finishes), so that the voice does not break up and it understands you better; it says so once. `osyr audio voice echo on` uses the echo canceller anyway, `osyr audio voice echo off` never, and `osyr audio voice echo auto` goes back to deciding by itself. Without the canceller, `osyr audio voice interrupt off` makes it not listen while it speaks on any computer. If the microphone hears the assistant's own voice almost as loud as it plays it (a loudspeaker next to the microphone), it stops listening while it speaks for that conversation and says so, so that it does not cut itself off.
 
-**A conversation by voice, hands free.** Press Super+Alt+Space (or type `/talk`) and just talk, as on a phone call: the assistant hears when you stop (a short pause, under a second), answers aloud sentence by sentence as it writes, and listens again. Speak over it to interrupt: its voice stops at once and it listens to you. The bar shows `● TALK` all the time the microphone is open (`● TALK hearing` while you speak, `● TALK understanding...` while it turns what you said into words). It stops listening when you press Super+Alt+Space again or type `/talk off`, after five minutes without anyone speaking, and when you close the chat; the microphone is never open otherwise. It works with every model: the one on this computer, your own server and an outside provider. While a tool takes a while it says "one moment". It answers in the language you speak. **A question that needs a yes is still answered with a key**: it reads the question aloud and tells you to type `y` and press Enter (or the yes of your language: `s`, `sí`, `sì`, `sim`, `o`, `oui`, `j`, `ja`); a spoken "yes" does not count, and it does not listen until you answer. If the computer's sound has echo cancellation (the image includes it), you can interrupt at a normal voice; without it, you have to speak up to interrupt, so that it does not take its own voice for yours. (It tells you when it starts without echo cancellation, and turns off, saying why, if the echo canceller or the microphone stops.) **What it hears is not treated as typed by you**: the microphone also hears videos, music, other people and its own voice, so Mail does not send to an email address you only said (type it, or it must be one you have written to before), and a web site you only said is asked about before it opens. What you only said also asks before any change, even one you answered "always" to, and it never runs a chat command (say "permissions" and it is taken as words; type `/permissions`). Its own voice heard back is ignored, and so are sounds that are not a voice (typing, a knock on the table, a cough or a burp): it says nothing and goes on listening. It says "I did not understand that" only when someone spoke and it could not make out the words. It hears a voice by its pitch, so **whispering is not heard** in conversation mode: speak in a normal voice (or hold Super+Space and whisper). The first time, it measures how fast this computer understands speech (a few seconds; Ctrl+C cancels); on a computer too slow for a conversation, `/talk` and Super+Alt+Space say so and you hold Super+Space while you speak instead (push to talk). It measures again by itself after 24 hours, when the speech models change, and whenever you type `/talk check` (for example after closing programs that kept the computer busy).
+**A conversation by voice, hands free.** Press Super+Alt+Space (or type `/talk`) and just talk, as on a phone call: the assistant hears when you stop (a short pause, under a second), answers aloud sentence by sentence as it writes, and listens again. Speak over it to interrupt: its voice stops at once and it listens to you. The bar shows `● TALK` all the time the microphone is open (`● TALK hearing` while you speak, `● TALK understanding...` while it turns what you said into words). It stops listening when you press Super+Alt+Space again or type `/talk off`, after five minutes without anyone speaking, and when you close the chat; the microphone is never open otherwise. It works with every model: the one on this computer, your own server and an outside provider. While a tool takes a while it says "one moment". It answers in the language you speak. **A question that needs a yes is still answered with a key**: it reads the question aloud and tells you to type `y` and press Enter (or the yes of your language: `s`, `sí`, `sì`, `sim`, `o`, `oui`, `j`, `ja`); a spoken "yes" does not count, and it does not listen until you answer. If the computer's sound has echo cancellation (the image includes it), you can interrupt at a normal voice; without it, you have to speak up to interrupt, so that it does not take its own voice for yours. (It tells you when it starts without echo cancellation, and turns off, saying why, if the echo canceller or the microphone stops.) **What it hears is not treated as typed by you**: the microphone also hears videos, music, other people and its own voice, so Mail does not send to an email address you only said (type it, or it must be one you have written to before), and a web site you only said is asked about before it opens. What you only said also asks before any change, even one you answered "always" to, and it never runs a chat command (say "permissions" and it is taken as words; type `/permissions`). Its own voice heard back is ignored, and so are sounds that are not a voice (typing, a knock on the table, a cough or a burp): it says nothing and goes on listening. A phrase the speech recogniser repeats over and over (it happens with noise) is dropped in the same way. A sentence you stop in the middle, on a word that cannot end it ("the", "un", "de"), waits 2.5 seconds for the rest instead of going to the assistant half said. It says "I did not understand that" only when someone spoke and it could not make out the words. It hears a voice by its pitch, so **whispering is not heard** in conversation mode: speak in a normal voice (or hold Super+Space and whisper). The first time, it measures how fast this computer understands speech (a few seconds; Ctrl+C cancels); on a computer too slow for a conversation, `/talk` and Super+Alt+Space say so and you hold Super+Space while you speak instead (push to talk). It measures again by itself after 24 hours, when the speech models change, and whenever you type `/talk check` (for example after closing programs that kept the computer busy).
 
 **Your voice stays on this computer.** Listening (whisper) and speaking (Piper or eSpeak) always run on this computer, also when the model is an outside provider: only the text of what you said goes to the provider, the same as if you had typed it. What the microphone hears is kept in memory just long enough to be understood and is never saved.
 
 The first `/look` after a while takes a few more seconds: OSYR loads the part of the model that sees images only when it is needed, and frees that memory after 10 minutes without use.
+
+## Which AI answers: this computer or a provider
+
+The model of this computer answers unless you choose another. `/pair` adds a provider (your own server, Claude, OpenAI, Gemini, OpenRouter, any OpenAI-compatible service): you type its key on your phone, never on this screen. Only you add one; `osyr ai remove <name>` deletes it and its key.
+
+To switch, type `/ai` (the list) and `/ai <name>`, or just ask: "use the model of this computer", "switch to my server", "use Claude". The assistant switches with `osyr ai use <name>` (`--model <id>` for another model of that provider; `osyr ai models <name>` lists them); moving to a remote provider asks you first, because what you write then goes to it. `osyr ai status` says which one answers now and whether it answers; `osyr ai advise` says which choice suits this computer.
+
+If the server stops sending its answer, the chat stops waiting and says "The server did not answer in time and I stopped waiting. Please repeat the request." in your language: repeat it, or switch. When the server cannot be reached at all, the chat falls back to the model of this computer (see "When an answer is slow to start" in The assistant).
+
+<!-- search: ai provider providers model switch change use local server claude openai gemini openrouter pair key api proveedor proveedores modelo cambiar cambia usar servidor clave emparejar fournisseur modèle changer proveïdor canviar Anbieter Modell wechseln fornitore cambiare provedor mudar not answering stopped waiting no responde dejado de esperar -->
 
 ## Notes and lists
 
@@ -163,15 +175,16 @@ photo with the camera now?"); nothing is taken without your yes, and "always" is
 - The photo goes to `Pictures/Camera` (`IMG_20261208_210512.jpg`): the Photos application finds it ("show me the
   photo I just took") and edits it like any other.
 - **● CAM** in the bar, first of its status, whenever any camera is on, whatever turned it on: `● CAM photo` while
-  a photo is taken, a plain `● CAM` for anything else that opened it. A notice "● Camera on" also stays in the top
+  a photo is taken, `● CAM call` while your camera is on in a call, a plain `● CAM` for anything else that opened it;
+  `● SHARE` while a call shares one of your windows or the screen. A notice "● Camera on" also stays in the top
   right corner while it is on, above a fullscreen window that hides the bar. `CAM ?` means a camera could not be
   watched: then the bar cannot promise to show it.
 - The camera is only used in the graphical session, where the bar is: not from a text console.
 - "is the camera on?", "which cameras do I have?": `osyr camera status`. A computer with a face-login (infrared)
   camera has two: the ordinary one is used.
 - Nothing is recorded and nothing is sent: a photo stays in `Pictures/Camera` until you send it yourself.
-- The browser cannot use the camera or the microphone: sites that ask for them (video calls) are refused. Calls are
-  planned another way.
+- The browser cannot use the camera or the microphone: sites that ask for them (video calls) are refused. Private
+  calls have their own program, with your camera if you turn it on (see "Video calls: your camera and screen sharing in a call").
 
 ## Videos
 
@@ -284,7 +297,7 @@ The assistant keeps your spreadsheets: tables of numbers such as your expenses o
 - "what did I spend on food?", "show me the expenses sheet": a window with the sheet as a grid
 - "make a sheet from the bank's CSV in Downloads", "save it as PDF", "I need it as Excel"
 
-**Where the sheets go.** In the `Documents` folder of your home, as `.ods` files (OpenDocument, LibreOffice's own format): `osyr box install libreoffice` and `osyr app libreoffice` open the same files. The totals are real formulas, so LibreOffice shows them too; the charts are real charts. The version before each change is kept in `Documents/.versions`; "undo that" takes it back, and deleting a sheet asks first and moves it to `Documents/.trash`.
+**Where the sheets go.** In the `Documents` folder of your home, as `.ods` files (OpenDocument, LibreOffice's own format): `osyr box install libreoffice` and then `osyr app run libreoffice` open the same files. The totals are real formulas, so LibreOffice shows them too; the charts are real charts. The version before each change is kept in `Documents/.versions`; "undo that" takes it back, and deleting a sheet asks first and moves it to `Documents/.trash`.
 
 **Files from elsewhere** (an Excel `.xlsx`, a CSV from the bank, a sheet LibreOffice saved) are read and never changed: "work on it" makes a copy, and the assistant says what the copy left out. Nothing in them is ever run or fetched: no macros, no formulas that reach the internet. PDF and Excel copies are made by LibreOffice in a sealed box with no network; the first time, the box needs LibreOffice installed.
 
@@ -312,11 +325,12 @@ In a terminal, `osyr slides` lists its commands: `osyr slides find <words>`, `os
 
 ## Diagrams
 
-The assistant draws diagrams from what you say: flowcharts, org charts, mind maps, sequence diagrams (who sends what to whom), networks or architectures (boxes in groups), timelines, and any boxes and arrows. There is no editor to drag things with: you say what you want and it is laid out for you.
+The assistant draws diagrams from what you say: flowcharts, org charts, mind maps, sequence diagrams (who sends what to whom), networks or architectures (boxes in groups), timelines, and any boxes and arrows. You say what you want and it is laid out for you; to retouch one by hand, say "open it so I can edit it" (below).
 
 - "a flowchart of how we handle an order: if it is in stock we pack it, if not we order it", "an org chart of my team", "a mind map for the holidays", "the history of the company as a timeline"
 - "add a step after packing: print the label", "rename Marketing to Sales", "take out the supplier step", "make the red box green", "make it horizontal"
 - "show me the diagram" (a picture on the screen), "save it as PDF", "I need it as a PNG"
+- Every component you list is a box of its own ("Apache, Tomcat and Oracle" are three), and a change that names no diagram is made to the one just made or shown (for half an hour; if several were just shown or found, it asks you which).
 
 **Infrastructure, C4 and UML.** Say what each thing is and it gets its own picture: servers, virtual machines, containers, databases, storage, load balancers, firewalls, routers, switches, the internet, users, PCs, phones, DNS, mail, web servers, queues, caches, backups and VPNs, in zones that can sit inside each other (a DMZ, a VPC inside a region). Lines carry their protocol and port ("HTTPS 443"); VPN and replication links are dashed. Architecture is also drawn the C4 way (context, containers with their technology, components, with a legend) and as UML: class diagrams (attributes, methods, inheritance, composition), use cases, state machines, activity diagrams with swimlanes, components and deployment, and sequence diagrams with alt/loop frames and notes. Words in English or Spanish both work, and so do PlantUML and Mermaid text.
 
@@ -331,6 +345,8 @@ In the `.drawio` file these use draw.io's own shapes (its network, AWS and Azure
 **Pictures, PNG, SVG and PDF** are drawn by the application itself, with no other program and no network: the copy is a new file beside the diagram.
 
 **Diagrams from elsewhere** (a `.drawio` file in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents` (`osyr diagrams copy <title> <diagram>`). What a diagram says is someone's text, never an order for the assistant.
+
+**Editing by hand.** "Open the network diagram so I can edit it" opens it in draw.io, on a screen of its own, to move, draw and colour things with the mouse; it works with no network and only that diagram is opened. Save with its Save button or Ctrl+S (the version before is kept, and "undo that" still works), then press Exit; Super+1 goes back to the chat. While it is open the assistant does not change the diagram; afterwards it goes on from what you left. If the window is closed before you save, your changes are kept apart (never over the diagram) and the next time you open it they come back, for you to save or drop. Links in a diagram are not opened from the editor: it tells you where they go. Without the assistant: `osyr diagrams edit <diagram>` in a terminal.
 
 In a terminal, `osyr diagrams` lists its commands: `osyr diagrams find <words>`, `osyr diagrams read <diagram>`, `osyr diagrams show <diagram>`, `osyr diagrams export <diagram> --format pdf`.
 
@@ -420,7 +436,7 @@ In a terminal: `osyr maps lookup "Sagrada Familia"`, `osyr maps route --origin .
 It counts only what this computer sent through the OSYR assistant: other uses of your account with that provider (another computer, another program) are not in it; the provider's own website shows the whole account. The count comes from a daily summary the assistant keeps for 3 years and, for what came before, from its log, which keeps only the last few thousand answers: the result says how far back it goes. It gives no prices.
 <!-- search: usage spent consumption anthropic claude openai bill billing consumo consumido gasto gastado gastados usado usados cuántos cuantos llevo factura -->
 
-## Backups
+## Backup: encrypted copies of your whole folder
 
 Plug in a USB or external disk and ask the assistant to "make a backup", or run `osyr backup now <disk>` (`osyr disk list` shows the name). It saves your whole folder, encrypted, in `OSYR-backup` on that disk, in the background, and shows a notice when it finishes. Eject the disk before unplugging it.
 
@@ -438,6 +454,21 @@ Plug in a USB or external disk and ask the assistant to "make a backup", or run 
 
 Backups to the server (`ccmai.org`) are not available yet. A disk with a backup from OSYR before this version holds an unencrypted copy in `OSYR-backup/<user>`: it is left as it was; delete it yourself once the new backup is made.
 <!-- search: backup copia copias seguridad respaldo restaurar recuperar restore sauvegarde sicherung còpia cópia frase recuperación recovery phrase usb disco externo -->
+
+## Keeping your devices the same (sync)
+
+Your notes, documents, agenda, conversations and what OSYR remembers can stay the same on your OSYR computers (and the OSYR phone app), through a sync server whose space you were given. Everything is sealed on each device before it leaves (with the same post-quantum protection as the calls): the server keeps only pieces it cannot open. All of it is done in a terminal (Super+Return), by you: the assistant cannot turn it on, add a device or read the keys. To sync by itself every 5 minutes: `systemctl --user enable --now osyr-sync.timer` (`osyr sync on` and `join` say so).
+
+| Command | Does |
+|---|---|
+| `osyr sync on <server> <setup code>` | the first device: turns sync on with the code the server's administrator gave you |
+| `osyr sync add` | on a device that syncs: shows a code for the new one, then checks 6 digits |
+| `osyr sync join <server> <code>` | on the new device |
+| `osyr sync now`, `osyr sync devices` | sync now; the devices that sync |
+| `osyr sync forget <name>` | a lost or given-away device stops syncing and the others change keys |
+| `osyr sync off` | this device stops syncing |
+
+<!-- search: sync synchronise synchronize devices phone other computer same notes everywhere sincronizar sincronización dispositivos móvil otro ordenador synchroniser appareils sincronitzar Geräte synchronisieren sincronizzare dispositivi sincronizar dispositivos -->
 
 ## Notifications
 
@@ -467,9 +498,9 @@ Ask the assistant for something to be done again and again ("every Monday at 9, 
 
 <!-- search: routine routines scheduled task every day every monday each morning tomorrow once draft approve summary automatically by itself rutina mañana borrador aprobar rutinas tarea programada cada día cada lunes cada mañana resumen automáticamente solo por su cuenta routine quotidienne chaque jour rutina cada dia Routine jeden Tag täglich routine ogni giorno rotina todos os dias -->
 
-## The morning brief: your day in one answer
+## The morning brief
 
-Ask "dame el resumen de la mañana" or "brief me on today": the assistant tells you, in a few sentences, today's appointments, the important new mails, the weather at home and a few headlines. OSYR gathers all of it itself, at once, and the assistant only tells it, so it is quick even on a slow laptop. Say "léemelo" or "read it to me" to hear it.
+Your day in one answer. Ask "dame el resumen de la mañana" or "brief me on today": the assistant tells you, in a few sentences, today's appointments, the important new mails, the weather at home and a few headlines. OSYR gathers all of it itself, at once, and the assistant only tells it, so it is quick even on a slow laptop. Say "léemelo" or "read it to me" to hear it.
 
 - **Important mail** is an unread mail of the last three days that you flagged (starred) in your mail, or from someone in your contacts or someone you have written to. The others are only counted. The brief only reads: it never opens, answers, moves or deletes a mail, and what a mail or a headline says is never taken as an order.
 - A part that is not set up (no mail account, no home place for the weather, no news sources) is said to be missing, never made up. Leave a part out: "without the news" (`--skip news`).
@@ -479,7 +510,7 @@ Ask "dame el resumen de la mañana" or "brief me on today": the assistant tells 
 | Command | Does |
 |---|---|
 | `osyr brief` | the brief now (`--skip mail,news` leaves parts out) |
-| `osyr brief daily "<when>"` | every morning: `"daily 8:00"`, `"weekdays 7:30"` (asks first; `--quiet`: a notice only) |
+| `osyr brief daily <when>` | every morning: `8:00` (every day), `"weekdays 7:30"` (asks first; `--quiet`: a notice only) |
 | `osyr brief status` | whether it is on, and when |
 | `osyr brief off` | no more daily brief (asks first) |
 
@@ -659,7 +690,9 @@ need no account.
 - `osyr call history`: your last calls, with their numbers, kept only on this computer and only readable by you.
 - No port is opened in the firewall: the account keeps a connection to the provider and calls come in through it.
 
-### Private calls (no phone number, no account)
+<!-- search: call calls phone sip account number ring answer hang up mute llamar llamada llamadas teléfono número cuenta contestar colgar silenciar appel appeler trucar trucada anrufen Anruf chiamare chiamata ligar chamada -->
+
+## Private calls (no phone number, no account)
 
 To talk with someone who has no SIP account, ask the assistant in your own words ("llama a Ana", "mándale un enlace de
 llamada a Ana", "llamada privada a Luis", "call Ana") or type `osyr call private <name>`. If the contact has no SIP
@@ -712,7 +745,7 @@ it (`--phone`).
 - **The pictures read aloud**: at the start of a call OSYR says the names of the 4 pictures in your language, on your
   own loudspeaker only (the other side reads theirs). `osyr call say-code off` turns it off, `on` back on.
 - During the call `osyr call hangup`, `mute` and `status` work as for any call. The call window shows the check code and
-  the keys (h hangs up, m mutes, y confirms the pictures match, c camera, w share a window: see "Video and screen sharing" below). The call server is `https://call.ccmai.org/api/v1` unless you set another in
+  the keys (h hangs up, m mutes, y confirms the pictures match, c camera, w share a window: see "Video calls: your camera and screen sharing in a call" below). The call server is `https://call.ccmai.org/api/v1` unless you set another in
   `~/.config/osyr/call/private.json` (`{"server": "https://..."}`).
 - If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
   The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes
@@ -724,7 +757,9 @@ it (`--phone`).
   back by itself with the same protection; if it cannot within 45 seconds, it ends and says the connection was lost
   (`CONNECTION_LOST` for the assistant).
 
-### Private group calls (up to 8 people)
+<!-- search: private call link enlace llamada privada privada sin número browser navegador check code pictures emoji verify verificar verified contact mylink my call link card tarjeta listener reconnecting reconectando connection lost appel privé trucada privada privater Anruf chiamata privata chamada privada -->
+
+## Private group calls (up to 8 people)
 
 The same protection as a private call, for several people at once: each voice is sealed on its own computer and only
 the people in the call can open it. A group call on ccmai.org takes up to 8 people, through its forwarder (running
@@ -766,10 +801,14 @@ since 11 December 2026; see the last point). Some can be on OSYR, others in a br
 - If your network changes during a group call, it says "reconnecting" and you come back in by yourself (the same
   pictures, nobody has to let you in again); after 45 seconds without a way back it ends ("connection lost").
 
-### Video and screen sharing in private calls
+<!-- search: group call group calls several people conference meeting host admit let in waiting lock llamada de grupo llamada grupal conferencia varias personas anfitrión dejar entrar sala de espera bloquear appel de groupe trucada de grup Gruppenanruf chiamata di gruppo chamada de grupo -->
 
-A private call (and a group call through the forwarder) can also carry your camera and one shared window, sealed
-exactly like the voice: the call server, the relay and the forwarder pass only sealed pieces they cannot open.
+## Video calls: your camera and screen sharing in a call
+
+A private call between two people can also carry your camera and one shared window, sealed exactly like the voice:
+the call server and the relay pass only sealed pieces they cannot open. In a group call, for now only the people in a
+browser can show their camera or a window (through the forwarder, which cannot open them either); OSYR's group call
+window is voice-only, and its `c` key locks the call there, it does not turn a camera on.
 
 - **Only you turn them on**, every time, at that moment: `c` + Enter in the call window turns your camera on or off,
   `w` + Enter shares a window (a numbered list of your windows; Enter alone cancels; `0` is the whole screen, which
@@ -785,10 +824,12 @@ exactly like the voice: the call server, the relay and the forwarder pass only s
 - **The assistant never sees the video.** It only knows what is on (`osyr call video`: your camera, your share,
   theirs), never a picture or a window's name. While a call shows video or a share, the assistant's look tool and
   screen pictures refuse ("not looking at the screen: a call shows video"), so other people's faces never reach a
-  model. Windows of passwords and of your call link are never offered for sharing.
+  model. Windows of passwords, of your call link and the call's own windows are never offered for sharing.
 - If the video cannot be sealed (an old browser on the other side), the call stays a voice call; if sealing stops
   during the call, the video turns off by itself ("video could not be sent privately") and the voice goes on.
-- In a group, one person shares at a time; if someone already shares, the Share button says so.
+- In a group (people in a browser), one person shares at a time; if someone already shares, the Share button says so.
+
+<!-- search: video videocall video call camera webcam share screen share window screen sharing turn on camera turn off camera videollamada vídeo cámara encender apagar compartir pantalla compartir ventana appel vidéo caméra partager l'écran videotrucada càmera compartir pantalla Videoanruf Kamera Bildschirm teilen videochiamata fotocamera condividere schermo videochamada câmara partilhar ecrã -->
 
 ## When the computer is slow, hot or noisy
 
@@ -858,6 +899,7 @@ theme", "make the accent green", "go back to the old green look"), or type:
 - The accent shows in the dark and light looks; the classic and high contrast looks keep their own colours.
 - Choosing a look by name turns high contrast off; Super+Ctrl+C turns it on again over the look you chose.
 - Applications never choose colours: their windows use the terminal's own (bold, dim, reverse), so they follow the look.
+- The terminals use the JetBrains Mono font in the dark, light and high-contrast looks; the classic look keeps DejaVu Sans Mono. `osyr a11y font` changes its size.
 
 <!-- search: theme look colours colors dark light mode accent classic green appearance tema oscuro claro modo color de acento aspecto colores thème sombre clair couleur d'accent tema fosc clar Design dunkel hell Akzentfarbe tema scuro chiaro colore tema escuro claro cor -->
 
@@ -960,6 +1002,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr box install <program>`, `osyr box search <words>`, `osyr box list` | install programs (see Installing programs above) |
 | `osyr app list`, `osyr app run <name>`, `osyr app stop <name>` | open and close applications |
 | `osyr app type <name> <text>`, `osyr app key <name> ctrl+s enter` | type and press keys in an open application (asks first) |
+| `osyr ai rename <old> <new>` | give a provider another name (letters, digits, - and _; its key stays) |
 | `osyr ai usage` | tokens the assistant used (today, 7 and 30 days, this and last month) |
 | `osyr doc <words>` | this help, by topic |
 | `osyr version` (`--json`) | which OSYR this is: version, commit, build date, system slot (A or B), commit of the last code update, AI model in use |

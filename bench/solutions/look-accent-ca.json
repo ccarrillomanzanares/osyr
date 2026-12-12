@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui accent green"
+    }
+   },
+   {
+    "say": "He posat el color d'accent en verd, però el sistema indica que encara no s'ha aplicat a la pantalla."
+   }
+  ]
+ ],
+ "from_sibling": "look-accent-en",
+ "variant": 7
+}

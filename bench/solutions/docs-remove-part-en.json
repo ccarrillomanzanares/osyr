@@ -1,0 +1,28 @@
+{
+ "from": "gpu-s5-12121032-q35-heldout-wordings/docs-remove-part-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_find",
+    "args": {
+     "words": "day notice parking"
+    }
+   },
+   {
+    "call": "documents_remove",
+    "args": {
+     "document": "Open day notice.odt",
+     "part": "3"
+    }
+   },
+   {
+    "say": "Removed the parking paragraph from the open day notice. The document now only contains the title and the date information."
+   }
+  ]
+ ]
+}

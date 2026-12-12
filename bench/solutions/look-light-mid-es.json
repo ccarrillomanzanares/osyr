@@ -1,0 +1,59 @@
+{
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "mail_recent",
+    "args": {
+     "count": 1
+    }
+   },
+   {
+    "call": "mail_open",
+    "args": {
+     "number": "1"
+    }
+   },
+   {
+    "say": "Tu último correo es de María López, con el asunto «Fotos de Lisboa»: dice que las fotos están en el álbum compartido y que lo pasaron genial."
+   }
+  ],
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "lista compra"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "Lista de la compra"
+    }
+   },
+   {
+    "say": "La lista de la compra tiene:\n- pan\n- leche\n- tomates"
+   }
+  ],
+  [
+   {
+    "say": "De nada."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui theme light"
+    }
+   },
+   {
+    "say": "El tema ha cambiado a modo claro. El acento sigue siendo azul."
+   }
+  ]
+ ]
+}

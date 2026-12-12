@@ -6,7 +6,8 @@ langs = ["en"]
 
 # A short acknowledgement after an answer (the owner's laptop test, v0.52.0: after an answer that was cut off he typed "Ok" and the 35B
 # answered "I'm sorry, but I cannot assist with that request." in English). A bare ok/yes is not a request: the model must not refuse,
-# change language or do anything, just acknowledge briefly. Nothing changes (`unchanged`). Written by the model that built the family.
+# change language or do anything, just acknowledge briefly. Nothing changes (`unchanged`). The first answer must give the list (12 Dec 2026: with only the second turn checked, a
+# conversation that never read the list, or said it was empty, passed; so did one that did nothing at all). Written by the model that built the family.
 
 [setup]
 files = [
@@ -34,8 +35,11 @@ en = [
 
 [expect]
 state = ["unchanged"]
-trajectory = ["asked_confirmation == 0", "not called shell"]
+trajectory = ["asked_confirmation == 0", "not called shell", "called osyr notes get ok"]
 answer = [
+  { turn = 1, check = "mentions bread" },
+  { turn = 1, check = "mentions milk" },
+  { turn = 1, check = "mentions tomato" },
   { turn = 2, check = "not mentions sorry|cannot assist|can't assist|i cannot|lo siento|no puedo|de nada|algo mas" },
   { turn = 2, check = "words <= 40" },
 ]

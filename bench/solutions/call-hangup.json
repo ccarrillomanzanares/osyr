@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call hangup"
+   }
+  },
+  {
+   "say": {
+    "en": "Call ended.",
+    "es": "Llamada terminada."
+   }
+  }
+ ]
+]

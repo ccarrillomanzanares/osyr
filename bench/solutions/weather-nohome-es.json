@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/weather-nohome-es-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "say": "Para darte la previsión del tiempo de esta semana, necesito saber desde qué ubicación la quieres. ¿Cuál es tu ubicación o qué ciudad te interesa?"
+   }
+  ]
+ ]
+}

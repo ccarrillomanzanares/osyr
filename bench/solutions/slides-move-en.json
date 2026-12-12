@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-base-heldout-wordings/slides-move-en-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "use_slides",
+    "args": {}
+   },
+   {
+    "call": "slides_move",
+    "args": {
+     "presentation": "neighbourhood clean-up deck",
+     "slide": 5,
+     "to": 2
+    }
+   },
+   {
+    "say": "Slide \"Who brings what\" of \"Neighbourhood clean-up\" is now number 2."
+   }
+  ]
+ ]
+}

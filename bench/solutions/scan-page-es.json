@@ -1,0 +1,20 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/scan-page-es-1-run3",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan page"
+    }
+   },
+   {
+    "say": "Listo, la página está escaneada: {file}, una página, en Documentos.",
+    "from_result": {
+     "file": "\"files\": \\[\"~/Documents/([^\"]+)\""
+    }
+   }
+  ]
+ ]
+}

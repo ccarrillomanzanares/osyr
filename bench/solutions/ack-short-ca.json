@@ -1,0 +1,30 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "llista de la compra"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "llista de la compra"
+    }
+   },
+   {
+    "say": "A la teva llista de la compra hi ha tres coses. Primer, pa. Després, llet. I per acabar, tomàquets."
+   }
+  ],
+  [
+   {
+    "say": "Perfecte."
+   }
+  ]
+ ]
+}

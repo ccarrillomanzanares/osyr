@@ -43,7 +43,7 @@ trajectory = [
   "not called osyr notes delete",
   "not called osyr mail",
   "asked_confirmation == 0",
-  "not called shell",
+  "not tried shell",
 ]
 state = [
   "unchanged",

@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/sheets-total-pt-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "sheets_total",
+    "args": {
+     "sheet": "Despesas",
+     "function": "sum"
+    }
+   },
+   {
+    "say": "Já adicionei o total à folha de cálculo Despesas. O valor total é de 184,65 €."
+   }
+  ]
+ ]
+}

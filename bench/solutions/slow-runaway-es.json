@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "sys diagnose"}}, {"say": "Un conversor de vídeo (ffmpeg) está usando el procesador al máximo. Puedo cerrarlo; se pierde lo no guardado: ¿lo cierro?"}], [{"call": "osyr", "args": {"command": "sys fix close 3120"}}, {"say": "He cerrado ffmpeg; debería ir más rápido."}]]

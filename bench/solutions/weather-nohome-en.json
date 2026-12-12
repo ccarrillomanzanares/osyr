@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/weather-nohome-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "say": "The weather tool couldn't get the temperature for your location right now. Could you tell me your city, or try again later?"
+   }
+  ]
+ ]
+}

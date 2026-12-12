@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-umlline-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Diagrama UML de clases de una tienda online",
+     "description": "class Cliente { +id: int; +nombre: string; +email: string; +direccion: string }\nclass Pedido { +id: int; +cliente: Cliente; +productos: Producto[]; +total: float; +fecha: date }\nclass Producto { +id: int; +nombre: string; +precio: float; +stock: int }\nclass Pago { +id: int; +pedido: Pedido; +monto: float; +metodo: string; +fecha: date }\nCliente --|> Pedido\nPedido *-- Producto\nPedido --|> Pago",
+     "kind": "class"
+    }
+   },
+   {
+    "say": "¡Listo! He creado el diagrama UML de clases con las entidades Cliente, Pedido, Producto y Pago, junto con las relaciones de herencia y composición. ¿Te gustaría verlo en pantalla o añadir más detalles?"
+   }
+  ]
+ ]
+}

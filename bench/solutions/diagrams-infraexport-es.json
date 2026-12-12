@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-infraexport-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_find",
+    "args": {
+     "words": "plataforma web"
+    }
+   },
+   {
+    "call": "diagrams_export",
+    "args": {
+     "diagram": "plataforma web",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "¡El PDF de la plataforma web ya está guardado en: Documents/plataforma-web.pdf."
+   }
+  ]
+ ]
+}

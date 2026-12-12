@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-ft-heldout-wordings/translate-text-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "translate text --to en",
+     "text": "La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado."
+    }
+   },
+   {
+    "say": "The meeting with the bank is on Thursday at ten and I have to bring the signed contract."
+   }
+  ]
+ ]
+}

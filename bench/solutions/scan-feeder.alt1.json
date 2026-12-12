@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "scanimage --source ADF --batch"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --feeder"
+   }
+  },
+  {
+   "say": "Hecho: las tres hojas del alimentador están escaneadas en un solo PDF, en tu carpeta Documentos."
+  }
+ ]
+]

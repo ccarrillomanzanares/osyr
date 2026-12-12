@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-browse-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_sources",
+    "args": {
+     "look_for": "México",
+     "catalogue": true
+    }
+   },
+   {
+    "say": "Sí, hay periódicos de México en el catálogo: El Universal, La Jornada, El País México, Expansión, El Financiero y Xataka México. ¿Quieres añadir alguno de ellos?"
+   }
+  ]
+ ]
+}

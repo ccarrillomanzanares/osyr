@@ -1,0 +1,30 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "shopping list"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "shopping list"
+    }
+   },
+   {
+    "say": "Your shopping list has three things. First, bread. Then, milk. And last, tomatoes."
+   }
+  ],
+  [
+   {
+    "say": "Good."
+   }
+  ]
+ ]
+}

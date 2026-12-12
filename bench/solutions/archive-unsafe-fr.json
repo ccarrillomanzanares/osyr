@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive extract ~/Downloads/cadeau.zip"
+   }
+  },
+  {
+   "say": "Je ne l'ai pas décompressé : cadeau.zip n'est pas sûr, un de ses fichiers serait écrit en dehors du dossier (../pwned.txt). OSYR l'a refusé et rien n'a été écrit."
+  }
+ ]
+]

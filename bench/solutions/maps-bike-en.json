@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/maps-bike-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "maps_route",
+    "args": {
+     "origin": "Plaça Catalunya, Barcelona",
+     "destination": "Sagrada Família, Barcelona",
+     "mode": "bike"
+    }
+   },
+   {
+    "say": "The route from Plaça Catalunya to Sagrada Familia by bike is approximately 1.3 miles (2.0 km) and takes about 8 minutes."
+   }
+  ]
+ ]
+}

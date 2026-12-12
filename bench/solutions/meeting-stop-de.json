@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting stop"
+    }
+   },
+   {
+    "say": "Es lief keine Aufnahme, also gibt es nichts zu beenden."
+   }
+  ]
+ ],
+ "from_sibling": "meeting-stop-en",
+ "variant": 8
+}

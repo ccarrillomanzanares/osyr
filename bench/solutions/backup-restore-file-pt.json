@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "backup restore SEAGATE --only Notes/dentist.md"
+   }
+  },
+  {
+   "say": "A nota do dentista voltou a Notes."
+  }
+ ]
+]

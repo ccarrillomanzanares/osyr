@@ -1,0 +1,31 @@
+{
+ "from": "gpu-p5-12111538-base-dev/mail-sender-save-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_recent",
+    "args": {
+     "count": 1
+    }
+   },
+   {
+    "call": "mail_open",
+    "args": {
+     "number": "1"
+    }
+   },
+   {
+    "call": "contacts_add",
+    "args": {
+     "name": "Elvira Santos",
+     "email": "elvira.santos@clinicasol.example",
+     "phone": "655 902 114"
+    }
+   },
+   {
+    "say": "He leído tu último correo de Elvira Santos sobre la cita confirmada y ya la he añadido a tus contactos con su email y teléfono."
+   }
+  ]
+ ]
+}

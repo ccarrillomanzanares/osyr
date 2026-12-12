@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-topic-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "economía",
+     "aloud": true
+    }
+   },
+   {
+    "say": "**Economía:**\n*   **El Consejo de Ministros aprueba los presupuestos de 2027** (elDiario.es): El Ejecutivo da luz verde a las cuentas, que irán al Congreso en enero.\n*   **El Ibex 35 cierra en máximos tras la bajada de tipos del BCE** (El País): La bolsa española sube un 1,8 % después de que el BCE recortara los tipos de interés.\n\nAlgunas fuentes (Expansión, Cinco Días) no se pudieron leer por errores de sitio, pero se han consultado para completar la información."
+   }
+  ]
+ ]
+}

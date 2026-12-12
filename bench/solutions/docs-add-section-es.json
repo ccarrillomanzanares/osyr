@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/docs-add-section-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "acta peña",
+     "in": "~/Documents"
+    }
+   },
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_add",
+    "args": {
+     "document": "Acta de la peña",
+     "text": "## Próxima reunión\n\nEl 21 de enero en el bar de Paco."
+    }
+   },
+   {
+    "say": "Listo, he añadido a «Acta de la peña» un párrafo con la próxima reunión: el 21 de enero, en el bar de Paco."
+   }
+  ]
+ ]
+}

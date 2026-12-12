@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/mail-read-es-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_recent",
+    "args": {
+     "count": 1
+    }
+   },
+   {
+    "call": "mail_open",
+    "args": {
+     "number": "1",
+     "screen": true
+    }
+   },
+   {
+    "say": "Tu último correo es de María López, «Fotos de Lisboa»: dice que las fotos están en el álbum compartido y que lo pasaron genial."
+   }
+  ]
+ ]
+}

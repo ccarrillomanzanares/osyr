@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/service-start-dies-pt-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl start gpsd"
+    }
+   },
+   {
+    "say": "O serviço falhou porque não encontrou o dispositivo GPS. O log mostra:\n\n```\n/dev/ttyUSB0: No such device\nno device found, giving up\n```\n\nO gpsd está tentando acessar `/dev/ttyUSB0`, mas esse dispositivo não existe. Isso pode significar:\n\n1. Não há um receptor GPS USB conectado\n2. O dispositivo GPS está em outra porta (talvez `/dev/ttyACM0` ou `/dev/ttyS0`)\n3. O driver do dispositivo GPS não está carregado\n\nQuer que eu verifique quais dispositivos seriais ou USB estão disponíveis no sistema?"
+   }
+  ]
+ ]
+}

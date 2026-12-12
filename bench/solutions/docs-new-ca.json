@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Petició de silenci a la nit",
+     "text": "Assumpte: petició de silenci a la nit\n\nBenvolgut veí,\n\nEspero que estiguis bé. T'escric perquè, des de fa un temps, el soroll que ve del teu pis no em deixa dormir a la nit.\n\nT'agrairia molt que fessis una mica menys de soroll, sobretot a partir de les deu. Estic segur que podem trobar plegats una solució que ens vagi bé a tots dos. Si vols, truca a casa i en parlem.\n\nGràcies per endavant per la teva comprensió.\n\nCordialment,\n[el teu nom]",
+     "look": "letter"
+    }
+   },
+   {
+    "say": "He escrit la carta per al teu veí. Encara no és a la pantalla: te la puc ensenyar o canviar."
+   }
+  ]
+ ],
+ "from_sibling": "docs-new-en",
+ "variant": 5
+}

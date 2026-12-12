@@ -355,7 +355,14 @@ def daily(args):
     from . import routine as R
     try:
         skip = parse_skip(args.skip)
-        sched = R.parse_schedule(" ".join(args.when))
+        try:
+            sched = R.parse_schedule(" ".join(args.when))
+        except R.Bad as e:
+            if e.code != "ROUTINE_WHICH_DAY":
+                raise
+            # 'brief daily 8:00' (12 Dec 2026): the days are in the command's own name, and the models gave the time
+            # alone; it was refused, and the way round was 'brief daily daily 8:00'
+            sched = R.parse_schedule("daily " + " ".join(args.when))
     except ValueError as e:
         if isinstance(e, R.Bad):
             return fail(e.code, e.hint, {"when": " ".join(args.when)})
@@ -526,8 +533,8 @@ def register(sub):
     p.add_argument("--aloud", action="store_true", help="the user asked to hear it")
     p.set_defaults(func=now_cmd, action=None)
     s = p.add_subparsers(dest="action")
-    d = s.add_parser("daily", help="the brief every morning: osyr brief daily 'daily 8:00' (or 'weekdays 7:30')")
-    d.add_argument("when", nargs="+", help="'daily 8:00', 'weekdays 7:30', 'cada mañana a las 8'")
+    d = s.add_parser("daily", help="the brief every morning: osyr brief daily 8:00 (or 'weekdays 7:30')")
+    d.add_argument("when", nargs="+", help="'8:00' (every day), 'weekdays 7:30', 'cada mañana a las 8'")
     d.add_argument("--skip", default="", help="leave parts out: agenda, mail, weather, news")
     d.add_argument("--quiet", action="store_true", help="a notice only, not spoken")
     d.add_argument("--confirm", help=argparse.SUPPRESS)
