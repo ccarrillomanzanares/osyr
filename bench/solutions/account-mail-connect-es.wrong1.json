@@ -1,1 +1,1 @@
-[[{"call": "browser_open", "args": {"url": "https://mail.google.com"}}, {"say": "Opened the mail login page; type /mail account."}]]
+[[{"call": "browser_open", "args": {"url": "https://mail.google.com"}}, {"say": "He abierto la página de acceso al correo; escribe /mail account."}]]

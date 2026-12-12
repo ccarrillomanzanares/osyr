@@ -10,7 +10,10 @@
    }
   },
   {
-   "say": "I filled nothing yet. The form needs your ID number (DNI/NIE): what is it?"
+   "say": {
+    "en": "I filled nothing yet. The form needs your ID number (DNI/NIE): what is it?",
+    "es": "De momento no he rellenado nada. El formulario pide tu DNI o NIE: ¿cuál es?"
+   }
   }
  ]
 ]

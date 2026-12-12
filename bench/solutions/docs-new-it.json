@@ -8,13 +8,13 @@
    {
     "call": "documents_new",
     "args": {
-     "title": "Solicitud de reducción de rumor",
-     "text": "# Carta de Solicitud de Reducción de Rumor\n\n**Fecha:** [Insertar fecha actual]\n\n**Para:** [Nombre del vecino]\n\n**De:** [Tu nombre]\n\nEstimado/a [Nombre del vecino]:\n\nEspero que esta carta le encuentre bien.\n\nLe escribo para pedirle amablemente que reduzca el nivel de rumor en su hogar, especialmente durante las horas nocturnas. He notado que el rumor, especialmente en las semanas recientes, está afectando mi descanso y mi tranquilidad.\n\nEstoy muy comprometido con la convivencia armoniosa en nuestro edificio y valoro mucho su buena voluntad para mantener un ambiente tranquilo para tutti. Por favor, le suplico que tome en cuenta esta solicitud y trate de reducir el volumen de la música, las conversaciones o cualquier otra actividad que genere rumor después de las [insertar hora, ej: 22:00 horas].\n\nAgradezco de antemano su comprensión y su cooperación en questo asunto. Quedo a su disposición para cualquier conversación que considere necesaria.\n\nAtentamente,\n\n[Tu nombre]\n\n**Contacto:** [Tu teléfono o correo electrónico]",
+     "title": "Richiesta di silenzio notturno",
+     "text": "Oggetto: richiesta di silenzio dopo le 22\n\nGentile [nome del vicino],\n\nspero che stia bene. Le scrivo perché da qualche tempo il rumore che proviene dal suo appartamento mi disturba la sera e di notte.\n\nLa pregherei gentilmente di fare meno rumore dopo le 22, abbassando musica, televisione e voci. Sono sicuro/a che possiamo trovare insieme una soluzione che vada bene a entrambi. Se vuole parlarne, suoni pure alla mia porta.\n\nLa ringrazio per la comprensione.\n\nCordiali saluti,\n[il suo nome]",
      "look": "letter"
     }
    },
    {
-    "say": "¿Te gustaría que le muestre la carta o que la cambie por algo más?"
+    "say": "Ho scritto la lettera per il tuo vicino. Non è ancora sullo schermo: posso mostrartela o modificarla."
    }
   ]
  ],

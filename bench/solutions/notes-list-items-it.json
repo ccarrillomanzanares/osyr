@@ -4,12 +4,12 @@
    {
     "call": "notes_create",
     "args": {
-     "title": "Shopping list",
+     "title": "Lista della spesa",
      "text": "cetrioli\npollo\ncarne"
     }
    },
    {
-    "say": "The note \"Shopping list\" has been created with cetrioli, pollo, and carne listed."
+    "say": "Ho creato la nota «Lista della spesa» con cetrioli, pollo e carne."
    }
   ]
  ],

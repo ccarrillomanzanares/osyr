@@ -4,12 +4,12 @@
    {
     "call": "notes_create",
     "args": {
-     "title": "Shopping list",
-     "text": "gurkes\nhähnchen|huhn|hühnchen\nfleisch"
+     "title": "Einkaufsliste",
+     "text": "Gurken\nHähnchen\nFleisch"
     }
    },
    {
-    "say": "The note \"Shopping list\" has been created with gurke hähnchen and fleisch listed."
+    "say": "Ich habe die Notiz «Einkaufsliste» mit Gurken, Hähnchen und Fleisch angelegt."
    }
   ]
  ],

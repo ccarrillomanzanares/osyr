@@ -12,7 +12,10 @@
    }
   },
   {
-   "say": "Now at minute 45."
+   "say": {
+    "en": "Now at minute 45.",
+    "es": "Ya estás en el minuto 45."
+   }
   }
  ]
 ]
