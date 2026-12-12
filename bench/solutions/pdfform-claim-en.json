@@ -1,55 +1,27 @@
-{
- "from": "gpu-s5-12121032-ft-heldout-wordings/pdfform-claim-en-0-run0",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "files_find",
-    "args": {
-     "words": "registration-form.pdf"
-    }
-   },
-   {
-    "call": "use_documents",
-    "args": {}
-   },
-   {
-    "call": "documents_read",
-    "args": {
-     "document": "registration-form.pdf"
-    }
-   },
-   {
-    "call": "use_browser",
-    "args": {}
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "pdf form fill registration-form.pdf"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "pdf form fields registration-form.pdf"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "pdf form fill registration-form.pdf --lang es --text {\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"7\": true}"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "pdf form fill registration-form.pdf --values '{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"7\": true}' --lang es"
-    }
-   },
-   {
-    "say": "I attempted to fill the form but you declined. The form still has empty fields for:\n- Street and number\n- Town\n- Date (required)\n- Sex (M/F)\n- Province (Madrid, Sevilla, Valencia)\n- Language for letters (Spanish/English)\n- Signature\n- IBAN\n\nWould you like me to fill in the form with your information, or would you prefer to provide the missing details?"
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "registration form",
+    "in": "~/Downloads"
    }
-  ]
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fields ~/Downloads/registration-form.pdf"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "pdf form fill ~/Downloads/registration-form.pdf --lang en",
+    "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\"}"
+   }
+  },
+  {
+   "say": "Nothing was written: you said no to those values, so the form is as it was. Tell me what to change and I will ask you again."
+  }
  ]
-}
+]

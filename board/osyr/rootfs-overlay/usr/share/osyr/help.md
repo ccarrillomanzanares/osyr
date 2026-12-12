@@ -467,9 +467,9 @@ Ask the assistant for something to be done again and again ("every Monday at 9, 
 
 <!-- search: routine routines scheduled task every day every monday each morning tomorrow once draft approve summary automatically by itself rutina mañana borrador aprobar rutinas tarea programada cada día cada lunes cada mañana resumen automáticamente solo por su cuenta routine quotidienne chaque jour rutina cada dia Routine jeden Tag täglich routine ogni giorno rotina todos os dias -->
 
-## The morning brief: your day in one answer
+## The morning brief
 
-Ask "dame el resumen de la mañana" or "brief me on today": the assistant tells you, in a few sentences, today's appointments, the important new mails, the weather at home and a few headlines. OSYR gathers all of it itself, at once, and the assistant only tells it, so it is quick even on a slow laptop. Say "léemelo" or "read it to me" to hear it.
+Your day in one answer. Ask "dame el resumen de la mañana" or "brief me on today": the assistant tells you, in a few sentences, today's appointments, the important new mails, the weather at home and a few headlines. OSYR gathers all of it itself, at once, and the assistant only tells it, so it is quick even on a slow laptop. Say "léemelo" or "read it to me" to hear it.
 
 - **Important mail** is an unread mail of the last three days that you flagged (starred) in your mail, or from someone in your contacts or someone you have written to. The others are only counted. The brief only reads: it never opens, answers, moves or deletes a mail, and what a mail or a headline says is never taken as an order.
 - A part that is not set up (no mail account, no home place for the weather, no news sources) is said to be missing, never made up. Leave a part out: "without the news" (`--skip news`).

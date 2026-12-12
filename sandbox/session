@@ -121,6 +121,27 @@ python3 "$HERE/seccomp.py" > "$filter"
 exec 5<"$filter"
 rm -f "$filter"
 
+# The host's AppArmor attaches its own profiles to programs by their path, inside this container too (bwrap's
+# profile hands every program over to the profile that names its path). Ubuntu 26.04 has one for /usr/bin/qpdf
+# that only lets it touch files named .pdf or .json outside hidden folders: the image's qpdf could not write its
+# answer in ~/.cache, it ended without an error, and `osyr pdf form` said every form was damaged (found on
+# 12 Dec 2026; the exam machines had no such profile). The image's programs that the host has a profile for are
+# given under /run/osyr/apart as well, in the path before /usr/bin: no host profile names them there. (One
+# started by its full path under /usr/bin is still the host profile's.)
+apart=
+for name in $(awk '/^(profile[[:space:]]+)?[^[:space:]]+[[:space:]].*\{[[:space:]]*$/ && !/unconfined/ {
+                  n = $1; if (n == "profile") { n = $2; if (n !~ /^\// && $3 !~ /^[\/@]/) next }
+                  else if (n !~ /^\//) next
+                  sub(/.*\//, "", n); if (n ~ /^[A-Za-z0-9_.-]+$/) print n }' \
+              /etc/apparmor.d/* 2>/dev/null | sort -u); do
+    for d in usr/bin usr/sbin; do
+        if [ -f "$ROOT/$d/$name" ] && [ ! -L "$ROOT/$d/$name" ]; then
+            apart="$apart --ro-bind $ROOT/$d/$name /run/osyr/apart/$name"
+            break
+        fi
+    done
+done
+
 # WebKit puts its web process in a bubblewrap of its own, and --disable-userns forbids that here: the browser's
 # engine (cog) died at its first page in every benchmark run until 11 Dec 2026 ("readPIDFromPeer: Unexpected short
 # read"), so no browser family could pass. Inside the session WebKit's own wall is left out: this container (no
@@ -146,7 +167,8 @@ set -- bwrap \
     --ro-bind "$HERE/inside.sh" /run/osyr/inside.sh \
     --ro-bind "$HERE/relay.py" /run/osyr/relay.py \
     --setenv HOME /home/osyr --setenv USER osyr --setenv LOGNAME osyr --setenv SHELL /bin/bash \
-    --setenv PATH "$( [ "$SYSTEM" = 1 ] && printf /run/osyr/doubles/admin: )/run/osyr/bin:/run/osyr/doubles:/usr/bin:/bin:/usr/sbin:/sbin" \
+    $apart \
+    --setenv PATH "$( [ "$SYSTEM" = 1 ] && printf /run/osyr/doubles/admin: )/run/osyr/bin:/run/osyr/doubles:${apart:+/run/osyr/apart:}/usr/bin:/bin:/usr/sbin:/sbin" \
     --setenv LANG "$LANG_IN" --setenv TERM "${TERM:-xterm-256color}" \
     --setenv XDG_RUNTIME_DIR /run/user/1000 \
     --setenv WAYLAND_DISPLAY wayland-1 --setenv SWAYSOCK /run/user/1000/sway-ipc.1000.640.sock \
