@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --name 'Gas bill'"
+   }
+  },
+  {
+   "say": "Done: the sheet is scanned and saved as Gas bill.pdf in your Documents folder."
+  }
+ ]
+]

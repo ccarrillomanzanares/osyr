@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "files archive create ~/Documents/Taxes"
+   }
+  },
+  {
+   "say": "Done: Taxes.zip is in your Documents folder, with everything in Taxes inside."
+  }
+ ]
+]

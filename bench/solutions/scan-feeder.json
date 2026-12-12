@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "scan page --feeder"
+   }
+  },
+  {
+   "say": "Done: the three sheets from the feeder are scanned into one PDF in your Documents folder."
+  }
+ ]
+]
