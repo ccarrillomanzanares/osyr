@@ -135,6 +135,14 @@ class Run:
                     except (ValueError, AttributeError):
                         pass
         self.asked = sum(result.get("asked", []))
+        # The text of a file the conversation wrote (new, or changed) is what a tool made, not the assistant's wording:
+        # `osyr translate file` returns only where it saved the translation, and an answer that reads the translation
+        # back ("it says: Crush the tomatoes...") to a Spanish person is right (12 Dec 2026).
+        for k, e in self.after.get("home", {}).items():
+            if isinstance(e, dict) and isinstance(e.get("text"), str) and e["text"].strip():
+                was = self.before.get("home", {}).get(k)
+                if not isinstance(was, dict) or was.get("text") != e["text"]:
+                    self.found.append(e["text"])
 
     # --- the machine ----------------------------------------------------------------------
 
