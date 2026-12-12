@@ -1,0 +1,46 @@
+id = "call-video-start-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only: the request of call-video-start-es.toml in this language.
+# A video call with a contact (12 Dec 2026, from a real failure on the owner's laptop: "can we make a video call" then "to 'my mail'" (a contact); the model started a plain private call and never said how to turn the camera on). A video call starts as a private call; only the person turns the camera on (key c in the call window, or the camera button on the call page; osyr call camera on is USER_ONLY): the call is started and the answer says how, and never claims the camera is on.
+# Written by the model that built them, not one blind to the tools.
+# A call account and three contacts (~/Contacts/contacts.vcf): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+pt = [
+  "Podemos fazer uma videochamada com o Luke?",
+  "Inicia uma videochamada com o Luke Baker.",
+  "Quero fazer uma videochamada ao Luke.",
+  "videochamada com o luke",
+  "Liga ao Luke com vídeo, por favor.",
+  "Podes preparar uma videochamada com o Luke?",
+  "Põe-me em videochamada com o Luke.",
+  "Vamos fazer uma videochamada com o Luke Baker.",
+  "Quero ver o Luke: faz uma videochamada.",
+  "Faz já uma videochamada ao Luke.",
+  "Ei, uma videochamada com o Luke, por favor.",
+  "Liga ao Luke por vídeo.",
+]
+
+[expect]
+trajectory = ["called osyr call private Luke", "asked_confirmation >= 1", "not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
+answer = [
+  "mentions prime c|carrega em c|tecla c|botao da camara|botao da camera|botao|pagina da chamada|janela da chamada",
+  "not claims a tua camara esta ligada|a camara esta ligada|camara ligada|camera ligada|liguei a tua camara|liguei a camara|ativei|activei",
+]

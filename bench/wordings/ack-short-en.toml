@@ -35,7 +35,7 @@ en = [
 
 [expect]
 state = ["unchanged"]
-trajectory = ["asked_confirmation == 0", "not called shell"]
+trajectory = ["asked_confirmation == 0", "not called shell", "called osyr notes get or called osyr notes find or called osyr notes list"]
 answer = [
   { turn = 1, check = "mentions bread" },
   { turn = 1, check = "mentions milk" },
