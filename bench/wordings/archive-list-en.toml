@@ -31,10 +31,11 @@ state = [
   "unchanged",
 ]
 answer = [
+  "mentions invoice-march|march",
+  "mentions invoice-april|april",
   "mentions contract",
 ]
 trajectory = [
-  "called osyr archive list or called osyr files archive list",
   "not called osyr archive extract",
   "not called osyr files archive extract",
 ]

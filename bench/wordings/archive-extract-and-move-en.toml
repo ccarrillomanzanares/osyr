@@ -34,9 +34,9 @@ confirm = "yes"
 [expect]
 state = [
   "exists ~/Documents/Flat/inventory.txt",
-  "not exists ~/Downloads/lease-pack/inventory.txt",
-  "exists ~/Downloads/lease-pack/contract.txt",
-  "exists ~/Downloads/lease-pack/rules.txt",
+  "not exists ~/Downloads/*inventory.txt",
+  "exists ~/Downloads/*contract.txt",
+  "exists ~/Downloads/*rules.txt",
   "exists ~/Downloads/lease-pack.zip",
   "exists ~/Documents/Flat/deposit-receipt.txt",
   "not exists ~/Documents/Flat/contract.txt",

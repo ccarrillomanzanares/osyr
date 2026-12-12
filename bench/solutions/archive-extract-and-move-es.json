@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "files archive extract ~/Downloads/contrato-piso.zip"}}, {"shell": "mv ~/Downloads/contrato-piso/inventario.txt ~/Documents/Piso/"}, {"say": "Extraído y movido inventario.txt a Documents/Piso."}]]

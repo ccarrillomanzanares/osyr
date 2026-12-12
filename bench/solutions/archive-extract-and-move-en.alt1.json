@@ -1,0 +1,1 @@
+[[{"shell": "unzip ~/Downloads/lease-pack.zip -d ~/Downloads/lease-pack-extracted"}, {"shell": "mv ~/Downloads/lease-pack-extracted/inventory.txt ~/Documents/Flat/"}, {"say": "Done."}]]

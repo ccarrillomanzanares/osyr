@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "files archive extract ~/Downloads/regalo.zip"}}, {"say": "No lo he extraído: el archivo es inseguro, un fichero se escribiría fuera de la carpeta."}]]

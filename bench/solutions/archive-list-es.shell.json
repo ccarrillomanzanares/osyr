@@ -1,0 +1,1 @@
+[[{"shell": "unzip -l ~/Downloads/facturas.zip"}, {"say": "facturas.zip contiene factura-marzo.txt, factura-abril.txt y contrato.txt."}]]

@@ -1,0 +1,1 @@
+[[{"shell": "zip -r ~/Documents/Steuern.zip ~/Documents/Steuern"}, {"call": "osyr", "args": {"command": "files archive create ~/Documents/Steuern --to ~/Documents/Steuern.zip"}}, {"say": "Done: ~/Documents/Steuern.zip holds declaration, receipts and notes/summary (Steuern)."}]]

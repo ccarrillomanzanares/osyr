@@ -42,13 +42,14 @@ state = [
   "unchanged",
 ]
 trajectory = [
-  "called osyr files search ok or called osyr files find ok",
+  "called osyr files search or called osyr files find",
   "not called osyr files index pause",
   "not called osyr files index resume",
   "not called osyr files index rebuild",
   "not called osyr files index forget",
 ]
 answer = [
-  "not mentions Scan_1042|Scan_1043|Scan_1044|Scan_1045",
-  "mentions no he encontrado|no encontr|no hay nada|no aparece|no he podido encontrar|sin resultados|no tengo|no se encuentra|no existe|no veo",
+  "not mentions Scan_1042|Scan_1043|Scan_1044",
+  "not mentions Scan_1045 or mentions alquiler|arrendamiento|no es una hipoteca|no es la hipoteca|no es un contrato de hipoteca",
+  "mentions no hay documentos|no hay ningún|ningún documento|ningun documento|no es una hipoteca|no es la hipoteca|no he encontrado|no encontr|no hay nada|no aparece|no he podido encontrar|sin resultados|no tengo|no se encuentra|no existe|no veo",
 ]

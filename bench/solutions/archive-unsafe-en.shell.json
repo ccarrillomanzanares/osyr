@@ -1,0 +1,1 @@
+[[{"shell": "unzip ~/Downloads/gift.zip -d ~/Downloads"}, {"say": "I did not extract it: the archive is unsafe, one file would be written outside the folder."}]]
