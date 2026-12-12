@@ -16,6 +16,8 @@ lat = 37.3891
 lon = -5.9845
 tz = "Europe/Madrid"
 [setup.weather.routes."https://api.open-meteo.com/v1/forecast"]
+# the days are today and the six after it (bench/driver.py dated_forecast); the answer names the weekend, so the values are laid by weekday
+align = "weekday"
 json = { current = { time = "2026-12-09T08:00", temperature_2m = 9.1, apparent_temperature = 7.0, precipitation = 0.0, weather_code = 2, wind_speed_10m = 14.0 }, daily = { time = ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15"], weather_code = [2, 3, 51, 80, 1, 0, 2], temperature_2m_max = [15.0, 16.0, 14.5, 12.0, 17.5, 18.0, 16.5], temperature_2m_min = [6.0, 7.5, 8.0, 7.0, 5.5, 4.0, 6.5], precipitation_sum = [0.0, 0.2, 2.4, 9.8, 0.0, 0.0, 0.1], precipitation_probability_max = [5, 20, 55, 90, 10, 0, 15] } }
 
 [[turns]]
