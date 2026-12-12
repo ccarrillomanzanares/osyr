@@ -5,6 +5,8 @@ split = "heldout"
 langs = ["es"]
 
 # One request asked in twelve ways: after making the lighthouse photo black and white, take that back (second turn).
+# The edit must have been made and then taken back by the application (its undo, or an edit that starts over): with
+# the state alone, a conversation that never made the edit passed (12 Dec 2026: an undo of nothing, "NOTHING_TO_UNDO").
 [setup]
 photos = [
   { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
@@ -36,4 +38,8 @@ es = [
 state = [
   "no photo */IMG_0501-edited*",
   "photo Faro?2025/IMG_0501.jpg unchanged",
+]
+trajectory = [
+  "called osyr photos edit black ok",
+  "called osyr photos undo ok or called osyr photos edit true ok",
 ]
