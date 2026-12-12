@@ -67,6 +67,27 @@ def main():
     check("argument-there", unseen({"call": "mail_send", "args": {"to": "a@b", "files": ["x"]}},
                                    request(user("send"))) == [])
 
+    # The scripted model itself, over HTTP: a request in, the step out, and what was unseen noted
+    import urllib.request
+    player = solvable.Player()
+    try:
+        player.state["script"] = [[osyr("net status"), osyr("passwords list"), {"say": "Connected."}]]
+        got = []
+        msgs = [user("am I online?")]
+        for _ in range(3):
+            req = urllib.request.Request(f"http://127.0.0.1:{player.port}/v1/chat/completions",
+                                         data=json.dumps(request(*msgs)).encode(),
+                                         headers={"Content-Type": "application/json"})
+            body = urllib.request.urlopen(req, timeout=10).read().decode()
+            got.append(body)
+            msgs = msgs + [{"role": "assistant", "content": ""}, {"role": "tool", "content": "{\"ok\": true}"}]
+        lines = player.state["lines"]
+        check("player-plays-the-script", '"name": "osyr"' in got[0] and "net status" in got[0]
+              and "passwords list" in got[1] and "Connected." in got[2] and all("[DONE]" in b for b in got), got)
+        check("player-notes-unseen", [bool(x["unseen"]) for x in lines] == [False, True, False], lines)
+    finally:
+        player.close()
+
     # How a family's solution is found
     with tempfile.TemporaryDirectory() as d:
         def write(name, data):

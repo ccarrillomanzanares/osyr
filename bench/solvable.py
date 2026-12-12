@@ -30,8 +30,10 @@ paid for, on the development machine and again on the exam's own machine (--requ
 Solutions are in bench/solutions/: FAMILY.json (the family's id), or KIND.json for every language of a
 kind (the id without its -es, -en...); a list of turns, each a list of steps, as bench/scripted_model.py
 reads it ({"call": NAME, "args": {...}}, {"shell": "command"}, {"say": "text"}), or an object {"script":
-[...], "idle_passes": "why"}. A family with [vars] writes them as in its own file ({svc.name}). Next to it,
-NAME.alt1.json, NAME.alt2.json (other right ways: must pass) and NAME.wrong1.json (must fail).
+[...], "idle_passes": "why", "variant": N}. A family with [vars] writes them as in its own file ({svc.name});
+"variant" says the solution is that one variant's (bench/solutions_from_runs.py writes those, from real
+runs that passed). Next to it, NAME.alt1.json, NAME.alt2.json (other right ways: must pass) and
+NAME.wrong1.json (must fail).
 
 Exit 0 when every family that has a solution is proven; with --require-all, when every family is.
 """
@@ -39,7 +41,7 @@ import argparse
 import glob
 import json
 import os
-import socket
+import signal
 import sys
 import threading
 import time
@@ -73,8 +75,9 @@ def solution_of(fam, folder=SOLUTIONS):
         if os.path.exists(path):
             with open(path) as f:
                 data = json.load(f)
-            out = {"name": name, "script": data["script"] if isinstance(data, dict) else data,
-                   "idle_passes": data.get("idle_passes") if isinstance(data, dict) else None, "alt": {}, "wrong": {}}
+            data = data if isinstance(data, dict) else {"script": data}
+            out = {"name": name, "script": data["script"], "idle_passes": data.get("idle_passes"),
+                   "variant": data.get("variant"), "alt": {}, "wrong": {}}
             for what in ("alt", "wrong"):
                 for other in sorted(glob.glob(os.path.join(folder, f"{name}.{what}[0-9]*.json"))):
                     out[what][os.path.basename(other)[:-5]] = scripted_model.load_script(other)
@@ -125,7 +128,9 @@ def prove(fam, player, opts, out):
         with open(path, "w") as f:
             json.dump({"variant": variant, "result": result, "verdict": verdict}, f, ensure_ascii=False, indent=1)
 
-    for variant in families.variants(fam, opts.variants, 0):
+    # (a solution taken from a real run is one variant's: its calls carry that variant's names and values)
+    for variant in (families.variants(fam, opts.variants, 0) if sol["variant"] is None
+                    else families.variants(fam, 1, sol["variant"])):
         verdict, result, unseen = player.play(variant, sol["script"], opts_f)
         if not verdict["pass"]:
             states.append("FAILS")
@@ -226,6 +231,7 @@ def main():
         print("without: " + ", ".join(sorted(kinds - with_one)))
         return 0
 
+    signal.signal(signal.SIGTERM, bench._terminated)   # (a stopped proof removes its sessions' folders, as run.py)
     out = os.path.join(opts.out, opts.label)
     os.makedirs(os.path.join(out, "runs"), exist_ok=True)
     for old in glob.glob(os.path.join(out, "runs", "*.json")):

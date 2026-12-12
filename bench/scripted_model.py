@@ -86,6 +86,16 @@ def unseen(step, req):
     return out
 
 
+def step_for(script, messages):
+    users = [i for i, m in enumerate(messages) if m.get("role") == "user"]
+    if not users:
+        return {"say": "Hello."}
+    turn = len(users) - 1
+    done = sum(1 for m in messages[users[-1]:] if m.get("role") == "assistant")
+    steps = script[turn] if turn < len(script) else []
+    return steps[done] if done < len(steps) else {"say": "Done."}
+
+
 def chunks(step, n):
     """The server-sent events of one streamed reply."""
     base = {"id": f"scripted-{n}", "object": "chat.completion.chunk", "model": "scripted"}
