@@ -489,15 +489,69 @@ def _app_words():
 
 APP_WORDS = _app_words()
 
-# Under "named" an application is named only by its id (and the id without its s), but the browser's bookmarks are
-# named in every language by words that mean nothing else (11 Dec 2026: "¿Qué tengo en marcadores?" never listed the
-# browser). When the strict per-language lists of p5 (APP_NAMED_BY_APP) come in, these words go in its "browser" entry
-# and this goes away.
-NAMED_EXTRA = _AppWords()
-NAMED_EXTRA["browser"] = {"browser", "browse"} | {w for w in APP_WORDS["browser"] if w not in ("web", "navegador",
-                                                                                                "navegadores", "navegadors",
-                                                                                                "navigateur", "navigateurs",
-                                                                                                "navigatore", "browsers")}
+# Under "named" an application the request names gets its tools in the first request and fit() never closes it, so a
+# word taken for a name by mistake costs a whole application's tools for the turn and puts a wrong one in front of the
+# model (11 Dec 2026, review of pilot 5: "cita de Einstein" named the agenda, "He lied" music, "foto de pantalla" photos,
+# "la carte du restaurant" maps, "un calcul" sheets, "el clima en la oficina" weather, "en la web" the browser). There
+# only these count: the applications' names and the words that mean nothing else, in the seven languages (phrases
+# after "|"); APP_WORDS, broader, stays for "fixed" and LIKELY_APP for the hints. Not "jornal" nor "infos": a
+# newspaper or some information is not always the News application.
+APP_NAMED_BY_APP = {
+    "agenda": "agenda agendas calendar calendars calendario calendarios calendrier calendriers calendari calendaris "
+              "kalender terminkalender",
+    # (the bookmark words too: they mean nothing else. 11 Dec 2026: "¿Qué tengo en marcadores?" never listed the browser)
+    "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore "
+               "bookmark bookmarks bookmarked marcador marcadores marcadors lesezeichen segnalibri segnalibro|"
+               "marque pages|marque page",
+    "contacts": "contacts contactos contactes kontakte contatti contacto contatto",
+    "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
+                "flowchart flowcharts organigrama organigramme organigrammes flussdiagramm ablaufdiagramm fluxograma",
+    "documents": "document documents documento documentos dokument dokumente documenti",
+    "mail": "mail mails email emails correo correos correu correus courriel courriels correio",
+    "maps": "map maps mapa mapas mapes mappa mappe",
+    "music": "music musica musique musik song songs cancion canciones chanson chansons canzone canzoni cancao cancoes",
+    "news": "news noticias noticies actualites actus nachrichten notizie headlines titulares|les nouvelles",
+    "notes": "note notes nota notas notiz notizen",
+    "photos": "photo photos foto fotos fotografia fotografias fotografie fotografies pictures",
+    "sheets": "sheets spreadsheet spreadsheets tableur tabellenkalkulation excel|hoja de calculo|hojas de calculo|"
+              "full de calcul|fulls de calcul|feuille de calcul|feuilles de calcul|foglio di calcolo|fogli di calcolo|"
+              "folha de calculo|folhas de calculo",
+    "slides": "slides presentacion presentaciones presentacio presentacions presentation presentations prasentation "
+              "prasentationen presentazione presentazioni apresentacao apresentacoes diapositiva diapositivas "
+              "diapositives diapos folien foliensatz",
+    "videos": "video videos",
+    "weather": "weather forecast wetter wettervorhersage meteo meteorologia|que tiempo hace|que tiempo hara|"
+               "que tiempo va a hacer|va a llover|va a nevar|quel temps|quin temps|che tempo|que tempo|tempo faz|"
+               "will it rain|will it snow|is it going to rain",
+}
+# (and the phrases in which one of those words still names nothing: a screenshot, a video call)
+APP_NAMED_TRAPS = APP_TRAPS + (
+    r"\bfotos?\s+(?:de\s+(?:la\s+)?|del(?:la|lo)?\s+|da\s+|do\s+)?(?:pantalla|schermo|tela|ecra)\b",
+    r"\bphotos?\s+d['\u2019]\s*ecran\b",
+    r"\bvideo\s*(?:calls?|llamadas?|chiamat[ae]|anrufe?|konferenz)\b",
+    r"\b(?:appels?|chamadas?|trucades?|llamadas?|chiamat[ae])\s+(?:de\s+|en\s+)?video\b",
+)
+APP_NAMED_PARTS = {"agenda": "kalender", "news": "nachrichten", "notes": "notiz notizen", "diagrams": "diagramm diagramme",
+                   "slides": "prasentation prasentationen", "documents": "dokument dokumente", "contacts": "kontakte"}
+
+
+def _named_words():
+    import unicodedata
+
+    def plain(word):
+        return "".join(c for c in unicodedata.normalize("NFD", word.lower()) if unicodedata.category(c) != "Mn")
+
+    out = _AppWords()
+    out.traps = tuple(re.compile(plain(t)) for t in APP_NAMED_TRAPS)
+    out.parts = {app: set(words.split()) for app, words in APP_NAMED_PARTS.items()}
+    out.part_traps = set(APP_PART_TRAPS)
+    for app, words in APP_NAMED_BY_APP.items():
+        first, *phrases = words.split("|")
+        out[app] = {plain(w) for w in first.split() + phrases}
+    return out
+
+
+APP_NAMED = _named_words()
 
 
 def clip(text, limit):
@@ -1895,6 +1949,30 @@ class Agent:
                 f"{guess}: if the request is about that, open it with use_{guess} and look there.")
         return self.to_model(dict(res, hint=str(res.get("hint") or "") + note), sess)
 
+    def hop_guard(self, app, res, sess):
+        """App-hopping (pilot 4, 11 Dec 2026: the fine-tuned model opened notes, mail, diagrams, documents... one use_
+        after another until the context was full, never the application the request was about). When three or more
+        applications were opened in this turn with none of their tools used, this use_ still opens what it names, but
+        its hint says which were opened unused and where the request most likely belongs (LIKELY_APP). Once a turn:
+        the same note again would only grow the request, and its guess, from the request's words, would not change."""
+        unused = sorted(a for a in getattr(sess, "opened_unused", set()) if a not in getattr(sess, "used_apps", set()))
+        if len(unused) < 3 or getattr(sess, "hop_guarded", False):
+            return res
+        sess.hop_guarded = True
+        guess = likely_app(getattr(sess, "question", ""), set())
+        self.trace("hop", apps=unused, likely=guess)
+        if not guess:
+            tail = ("Use a tool of the application the request is about, or answer the user.")
+        elif guess == app:
+            tail = f"This one, {app}, is the likely one for the request: call one of its tools."
+        elif guess in self.apps.groups and guess in sess.open_apps:
+            tail = (f"The request most likely belongs to {guess}, whose tools are already listed: call one of them.")
+        else:
+            tail = f"The request most likely belongs to {guess}: open it with use_{guess}."
+        note = (f" You have opened {', '.join(unused)} in this turn and used none of them; opening more does not do "
+                f"the request. {tail}")
+        return dict(res, hint=str(res.get("hint") or "") + note)
+
     @staticmethod
     def repeated_hint(res):
         """What the model is told when it makes the same call again with the same result. A call written wrong
@@ -2110,17 +2188,36 @@ class Agent:
                 return self.handed(name, res, sess)
         elif name in self.apps.stubs:
             app = self.apps.stubs[name]
+            # (an application whose tools are already listed in this request, named by the person or opened before:
+            # the answer is OPEN with its tool names and says so, never UNKNOWN_TOOL; pilot 4, 11 Dec 2026: the model
+            # asked for use_X again after the chat had listed X's tools and did not know what to do next)
+            already = app in (getattr(sess, "listed", set()) if self.apps.form == "fixed" else sess.open_apps)
             sess.open_apps.add(app)
             sess.opened_now = getattr(sess, "opened_now", set()) | {app}
-            res = self.open_listing(app, sess) if self.apps.form == "fixed" else {
-                "ok": True, "code": "OPEN", "data": {"tools": [t["function"]["name"] for t in self.apps.groups[app]]},
-                "hint": f"The tools of {app} are given to you now: call the one the user's request needs."}
+            if self.apps.form == "fixed":
+                res = self.open_listing(app, sess)
+                if already:
+                    res["hint"] = (f"The tools of {app} were already listed to you; nothing was done yet. Call the "
+                                   f"one the user's request needs (the listing is repeated here).")
+            else:
+                names = [t["function"]["name"] for t in self.apps.groups[app]]
+                # ("Nothing was done yet": the 4B read "The tools of browser are given to you now" as the browser
+                # being open and answered that it was; pilot 4, 11 Dec 2026)
+                res = {"ok": True, "code": "OPEN", "data": {"tools": names},
+                       "hint": (f"The tools of {app} were already listed to you; nothing was done yet. Call the one "
+                                f"the user's request needs to do it." if already else
+                                f"Nothing was done yet: the tools of {app} are listed for you now. Call the one the "
+                                f"user's request needs to do it.")}
+            if not already:
+                res = self.hop_guard(app, res, sess)  # (the ones opened before this one)
+                sess.opened_unused = getattr(sess, "opened_unused", set()) | {app}
         elif name in self.apps.one:
             res = self.run_app_action(name, args, sess)
         elif name in self.apps.tools:
             res = self.run_application(name, args, sess)
             # (called without its use_ tool: it is open from now on, so its note comes with what it answered)
             app = self.apps.tools[name][0]
+            sess.used_apps = getattr(sess, "used_apps", set()) | {app}  # (hop_guard: this one is not unused)
             if app in self.apps.groups and app not in getattr(sess, "open_apps", {app}):
                 sess.open_apps.add(app)
                 sess.opened_now = getattr(sess, "opened_now", set()) | {app}
@@ -2243,6 +2340,8 @@ class Agent:
         sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
         sess.noticed = False  # the person was told the first word is slow to come (wait_notice: once a turn)
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
+        sess.opened_unused, sess.used_apps = set(), set()  # (hop_guard: opened with use_ / their tools called, this turn)
+        sess.hop_guarded = False  # (hop_guard: its note, once a turn)
         sess.opened_now = set()  # applications opened in this turn (a use_ tool, a hint, choose): fit() keeps them
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)
@@ -2325,7 +2424,9 @@ class Agent:
         if apps.stubs and sess.tools and apps.form == "fixed":
             self.open_named(messages, sess)
         elif apps.stubs and sess.tools:
-            sess.open_apps |= apps.apps_named(messages[start].get("content"), NAMED_EXTRA)
+            # (with the strict word lists, APP_NAMED: without any an application is named by its id and its id without
+            # the s, so "Make a new presentation" named news; pilot 4, 11 Dec 2026)
+            sess.open_apps |= apps.apps_named(messages[start].get("content"), APP_NAMED)
             # (and those already used in this conversation: a resumed one too)
             sess.open_apps |= {apps.tools[c["function"]["name"]][0] for m in messages for c in m.get("tool_calls") or []
                                if isinstance(c, dict) and (c.get("function") or {}).get("name") in apps.tools
@@ -2518,7 +2619,7 @@ class Agent:
             used = {self.apps.tools[n][0] for n in calls if n in self.apps.tools}
             used |= {self.apps.stubs[n] for n in calls if n in self.apps.stubs}  # (opened by the model in this turn)
             used |= getattr(sess, "opened_now", set())  # (by a hint or by choose_app, before the model saw them)
-            for app in sorted(sess.open_apps - used - self.apps.apps_named(messages[start].get("content"), NAMED_EXTRA)):
+            for app in sorted(sess.open_apps - used - self.apps.apps_named(messages[start].get("content"), APP_NAMED)):
                 sess.open_apps.discard(app)
                 done.append("closed " + app)
                 if excess() <= 0:

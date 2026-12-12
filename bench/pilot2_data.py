@@ -9,7 +9,12 @@ does well is not forgotten). Both were sampled best-of-k (bench/run.py --tempera
 Every conversation is checked again against the split (bench/split-pilot2.json and its extra file): one from a family
 that is not a training family stops everything. Then:
 
-- dropped: with --no-interactive (pilot 3), a program that waits for a keyboard (bench/pilot3_filter.py); the
+- with --pilot5 (and everything of --pilot4): every turn trained with its own request's tools and system text
+  (bench/pilot5_turns.py): a conversation with a turn whose request is not known is dropped, a turn that calls a tool
+  its request did not list is masked, each conversation is written as one record per run of turns under the same
+  list, and the build stops (exit 4, nothing written) if a turn in the loss calls a tool its record does not list;
+- dropped: with --pilot4, a service started and never checked, and "mask_turns" written (bench/pilot4_filter.py);
+  with --no-interactive (pilot 3), a program that waits for a keyboard (bench/pilot3_filter.py); the
   same call (name and arguments) twice in a row, more than --max-calls calls, or an empty final answer
   (the first pilot's student copied the teacher's looking around without knowing when it was enough);
 - one conversation per variant and source (the one with the fewest calls), the same conversation only once;
@@ -55,12 +60,16 @@ def calls(conv):
             for m in conv["messages"] if m.get("role") == "assistant" for c in m.get("tool_calls") or []]
 
 
-def why_dropped(conv, max_calls, no_interactive=False):
+def why_dropped(conv, max_calls, no_interactive=False, pilot4=False):
     if no_interactive:   # (pilot 3: bench/pilot3_filter.py)
         from pilot3_filter import interactive
         r = interactive(conv)
         if r:
             return "interactive"
+    if pilot4:   # (bench/pilot4_filter.py)
+        from pilot4_filter import unchecked_start
+        if unchecked_start(conv):
+            return "service started, never checked"
     cs = calls(conv)
     if any(a == b for a, b in zip(cs, cs[1:])):
         return "repeated call"
@@ -109,7 +118,18 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--no-interactive", action="store_true",
                     help="drop conversations with a keyboard-bound command or result (bench/pilot3_filter.py)")
+    ap.add_argument("--pilot4", action="store_true",
+                    help="pilot 4 (bench/pilot4_filter.py): drop a service start nobody checked, and write \"mask_turns\" "
+                         "(assistant turns whose call got a self-caused error) into each conversation for the trainer")
+    ap.add_argument("--max-unknown", type=float, default=0.05,
+                    help="--pilot5: the build stops when a source loses more than this share of its conversations to "
+                         "a turn whose request is not known (a missing or wrong request log)")
+    ap.add_argument("--pilot5", action="store_true",
+                    help="pilot 5 (bench/pilot5_turns.py, implies --pilot4): each turn with its own request's tools and "
+                         "system text, one record per run of turns under one list, and the hard check of the calls")
     o = ap.parse_args()
+    if o.pilot5:
+        o.pilot4 = True
     split = load_split(o.split_file)
     fam_split, kinds = split["families"], split["kinds"]
     kind_of = {f: k for k, d in kinds.items() for f in d["families"]}
@@ -118,6 +138,7 @@ def main():
 
     by_source = collections.defaultdict(list)
     dropped = collections.Counter()
+    read = collections.Counter()   # conversations read, per source
     for spec in o.inputs:
         source, _, path = spec.partition("=")
         if source not in ("teacher", "replay") or not path:
@@ -130,10 +151,26 @@ def main():
                 print(f"REFUSED: {path} has {c['id']} of family {c['family']}, which is "
                       f"{fam_split.get(c['family'], 'not in the split')}: nothing written")
                 return 1
-            why = why_dropped(c, o.max_calls, o.no_interactive)
+            read[source] += 1
+            why = why_dropped(c, o.max_calls, o.no_interactive, o.pilot4)
             if why:
                 dropped[(source, why)] += 1
                 continue
+            if o.pilot5:
+                from pilot5_turns import complete, unlisted
+                if not complete(c):
+                    dropped[(source, "a turn's request not known")] += 1
+                    continue
+            if o.pilot4:
+                from pilot4_filter import mask_turns
+                mt = mask_turns(c)
+                if o.pilot5:
+                    ul = unlisted(c)
+                    if ul:
+                        c["unlisted_turns"] = ul
+                    mt = sorted(set(mt) | set(ul))
+                if mt:
+                    c["mask_turns"] = mt
             src, langs = fam_info[c["family"]]
             n = int(c["id"].split("#")[1])
             k = kind_of[c["family"]]
@@ -202,12 +239,27 @@ def main():
                 kinds_gain.add(c["kind"])
         gain = {"conversations": round(est), "kinds": len(kinds_gain), "variants_both_ran": sum(seen_k.values()),
                 "teacher_pass_base_fail_where_both_ran": sum(gain_k.values()), "overall_rate": round(overall, 3)}
+    records, seg = mix, None
+    if o.pilot5:
+        from pilot5_turns import check, segments
+        records = [r for c in mix for r in segments(c)]
+        bad = check(records)
+        seg = {"records": len(records),
+               "conversations_with_more_than_one_list": sum(1 for c in mix if len({t["tools"] for t in c["turns"]}) > 1),
+               "unlisted_turns_masked": sum(len(c.get("unlisted_turns", [])) for c in mix),
+               "conversations_with_unlisted_turns": sum(1 for c in mix if c.get("unlisted_turns")),
+               "trained_turns": sum(1 for r in records for i, m in enumerate(r["messages"])
+                                    if m.get("role") == "assistant" and i not in set(r["mask_turns"])),
+               "check_failures": len(bad)}
     manifest = {
         "conversations": len(mix),
+        "pilot5": seg,
         "by_source": dict(collections.Counter(c["source"] for c in mix)),
         "replay_share": round(len(chosen) / max(1, len(mix)), 3),
         "by_lang": dict(collections.Counter(c["lang"] for c in mix)),
         "by_app": dict(sorted(collections.Counter(c["app"] for c in mix).items())),
+        "masked": {"conversations": sum(1 for c in mix if c.get("mask_turns")),
+                   "turns": sum(len(c.get("mask_turns", [])) for c in mix)},
         "tool_calls": dict(collections.Counter(n for c in mix for n, _ in calls(c)).most_common()),
         "kinds_with_teacher_data": len(with_data), "training_kinds": len(train_kinds),
         "kinds_without_enough_teacher_data": [k for k in train_kinds if t_kind[k] < o.fill],
@@ -222,18 +274,30 @@ def main():
           f"{len(with_data)} kinds with at least {o.fill} teacher conversations of {len(train_kinds)} training kinds; "
           f"gain {gain}; languages {manifest['by_lang']}; dropped {manifest['dropped']}")
     stop = []
+    for src in sorted(read):   # (a source whose request logs are missing would leave a mixture of the other alone)
+        lost = dropped[(src, "a turn's request not known")]
+        if o.pilot5 and lost > o.max_unknown * read[src]:
+            stop.append(f"{src}: {lost} of {read[src]} conversations have a turn whose request is not known "
+                        f"(over {o.max_unknown:.0%}: are its request logs all there?)")
     if len(with_data) < o.min_kinds:
         stop.append(f"{len(with_data)} kinds with teacher data, under the {o.min_kinds} the owner asked for")
     if gain is not None and (gain["conversations"] < o.min_gain or gain["kinds"] < o.min_gain_kinds):
         stop.append(gain.get("unmeasured") or f"about {gain['conversations']} conversations the 4B fails, in "
                     f"{gain['kinds']} kinds (needed {o.min_gain} in {o.min_gain_kinds})")
+    if o.pilot5 and bad:
+        for b in bad[:20]:
+            print(f"CHECK: {b[0]} turn {b[1]} calls {b[2]}, which its request did not list")
+        stop.append(f"{len(bad)} calls in the loss name a tool their turn's list does not have")
     if os.path.exists(o.out):
         os.remove(o.out)
+    if o.pilot5 and bad:
+        print("STOP: " + "; ".join(stop))
+        return 4
     if stop:   # the manifest says why; no training file is written
         print("STOP: " + "; ".join(stop))
         return 3
     with open(o.out + ".part", "w") as f:
-        for c in mix:
+        for c in records:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
     os.replace(o.out + ".part", o.out)
     return 0

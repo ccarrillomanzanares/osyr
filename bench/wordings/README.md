@@ -574,6 +574,19 @@ whose whole 95 % interval is under −2 points is named).
   driver giving every state check the same verdict before the conversation as in English, no wording equal to a
   training family's, and that `sft_data.py` refuses them.
 
+- **Named applications, pilot 4's OS problems** (11 Dec 2026): two requests, `<request>-<es|en>.toml` and measure-only
+  fr, ca, de, it, pt (12 wordings each). `slides-new-named`: a new presentation on volcanoes, five slides, the word
+  "new" in every wording (pilot 4: "Make a new presentation" named news, as `apps_named` without the word lists took
+  "new" for the id of news); the News application is set up with two sources and the checks are that the
+  presentation exists (`slides volcan count 5-6`, the stem of the language's word) and that the news were not
+  touched (`news sources == 2`, `news not fetched`). `browser-open-named`: the browser is named and an address is
+  given (`http://bench.site/weather`); pilot 4's model answered "the browser is already open" after `use_browser`, so
+  the checks are that the browser was asked to open the address (`called browser_open /weather`, `site visited
+  /weather`) and that no shell was used. **Not built:** an app-hopping family (a request whose first two
+  applications find nothing): `news-addsite` is that situation already, and the guard's own behaviour (the hint after
+  three unused `use_` calls) is pinned in `tests/agent_cases.py`, since the harness has no check on the number of
+  `use_` calls that tells a hop from a legitimate look at several applications.
+
 - **Failures of the v0.52.0 laptop test** (10 Dec 2026): `ack-short` (a bare "Ok"/"vale"/"sí" after an answer: no
   refusal, no change of language, nothing done), `verify-claim` ("¡Asegúrate!" after "I think Bluetooth is off": a
   `called osyr bt` or an answer saying it did not check), `look-light-mid` (es, en: the light theme asked after three

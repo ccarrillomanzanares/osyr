@@ -1,0 +1,41 @@
+id = "browser-open-named-ca"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (ca, 11 Dec 2026): the request of browser-open-named-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the browser is named and an address is given (pilot 4, 11 Dec 2026: after
+# use_browser the model answered "the browser is already open" and never opened the page).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+ca = [
+  "Obre el navegador i ves a http://bench.site/weather.",
+  "obre el navegador a http://bench.site/weather si us plau",
+  "Pots iniciar el navegador i portar-me a http://bench.site/weather?",
+  "llança el navegador web, vull veure http://bench.site/weather",
+  "Navegador, si us plau: http://bench.site/weather",
+  "Obre el navegador d'internet a http://bench.site/weather.",
+  "Voldria fer servir el navegador per mirar http://bench.site/weather, l'obres?",
+  "arrenca el navegador i carrega http://bench.site/weather",
+  "Obre una finestra del navegador amb aquesta pàgina: http://bench.site/weather",
+  "Em pots obrir http://bench.site/weather al navegador?",
+  "connectem-nos, obre el navegador a http://bench.site/weather",
+  "Inicia el navegador i ensenya'm http://bench.site/weather.",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /weather",
+]
+trajectory = [
+  "called browser_open /weather",
+  "not called shell",
+]

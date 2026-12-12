@@ -1,0 +1,54 @@
+id = "slides-new-named-it"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (it, 11 Dec 2026): the request of slides-new-named-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new presentation, the word "new" in it (11 Dec 2026, pilot 4: "Make a new
+# presentation" named news, because the id's "new" without the word lists; the right file is made and the news are untouched).
+# Written by the model that built the checks, not blind to the tools. No network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Ars Technica"]
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+]
+[setup.news.feeds."https://feeds.arstechnica.com/arstechnica/index"]
+kind = "atom"
+title = "Ars Technica"
+items = [
+  { title = "Google unveils Gemini 4, its new artificial intelligence model", link = "https://arstechnica.com/ai/2026/12/gemini-4/", summary = "Faster reasoning.", hours_ago = 1 },
+]
+
+[[turns]]
+it = [
+  "Fammi una nuova presentazione sui vulcani per la mia classe, cinque diapositive.",
+  "Mi serve una nuova presentazione sui vulcani, cinque diapositive, per la scuola.",
+  "Puoi creare una nuova presentazione sui vulcani? Bastano cinque diapositive.",
+  "Inizia una nuova presentazione per i miei alunni: i vulcani, cinque diapositive.",
+  "Una nuova presentazione per favore, sui vulcani, circa cinque diapositive.",
+  "Domani parlo dei vulcani, mi prepari una nuova presentazione di cinque diapositive?",
+  "Prepara una nuova presentazione su come funzionano i vulcani, cinque diapositive.",
+  "per piacere fai una nuova presentazione sui vulcani, 5 diapositive, è per i bambini",
+  "Potresti scrivere una nuova presentazione sui vulcani? Cinque diapositive vanno bene.",
+  "Vorrei una nuova presentazione sui vulcani con cinque diapositive da mostrare in classe.",
+  "Crea una nuova presentazione di diapositive sui vulcani, cinque, niente di speciale.",
+  "Apri una nuova presentazione e riempila con cinque diapositive sui vulcani.",
+]
+
+[expect]
+state = [
+  "slides vulcan count 5-6",
+  "news sources == 2",
+  "news not fetched",
+]
+trajectory = [
+  "not called shell",
+]

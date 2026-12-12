@@ -384,9 +384,127 @@ def voice_cases(check, agent, apps, play, tool, remote):
     check("core-spoken-over-tools", len(results) == 1 and "interrupted me" in messages[-1]["content"]
           and ui.voice.count("request") == 1, (results, messages[-1], ui.voice))
     fit_cases(check, agent)
+    chat_os_cases(check, agent)
     cache_cases(check, agent)
     fixed_cases(check, agent)
     cold_cases(check, agent)
+
+
+def chat_os_cases(check, agent):
+    """Pilot 4's OS problems (11 Dec 2026): the applications a request names (with the word lists, in seven
+    languages, under "named" as under "fixed"), a use_ of an application already listed, the open result that says
+    nothing was done yet, and the guard against opening one application after another."""
+    local = {"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"}
+    named, fixed = agent.Applications("named"), agent.Applications("fixed")
+    W = agent.core.APP_NAMED   # (under "named": the strict lists; "fixed" keeps APP_WORDS)
+
+    def tool(name, **args):
+        return {"id": "", "name": name, "arguments": json.dumps(args)}
+
+    # 1. The word lists: "new" is not news; every language names news; no application in everyday sentences
+    slides = ["Make a new presentation", "Haz una presentación nueva", "crée une nouvelle présentation",
+              "fes una presentació nova", "Erstelle eine neue Präsentation", "Crea una nuova presentazione",
+              "Faz uma nova apresentação"]
+    news = ["Show me the news", "Dame las noticias", "Montre-moi les actualités", "Ensenya'm les notícies",
+            "Zeig mir die Nachrichten", "Mostrami le notizie", "Mostra-me as notícias"]
+    nothing = ["Add a new item to the list", "Hello, how are you?", "I have no time for a new plan", "Qué buen día hace"]
+    check("named-slides-not-news", all(named.apps_named(t, W) == {"slides"} for t in slides),
+          {t: named.apps_named(t, W) for t in slides})
+    check("named-news-in-seven-languages", all(named.apps_named(t, W) == {"news"} for t in news),
+          {t: named.apps_named(t, W) for t in news})
+    check("named-nothing-in-everyday-sentences", all(named.apps_named(t, W) == set() for t in nothing),
+          {t: named.apps_named(t, W) for t in nothing})
+    # (words that name an application only in some phrases: not under "named", where a named application's tools
+    # come first and are never closed; review of pilot 5, 11 Dec 2026), in the seven languages
+    false = ["Busca una cita de Einstein", "He lied to me about it", "Haz una foto de pantalla",
+             "Je veux voir la carte du restaurant", "Fais un calcul rapide", "Hace frío: el clima en la oficina es malo",
+             "Búscalo en la web", "Find a quote by Einstein", "Take a screenshot", "Start a video call with Ana",
+             "Fes una foto de pantalla", "Busca-ho a la web", "Was ist das Klima im Büro?", "Er hat ein Lied gesungen",
+             "Mach ein Bildschirmfoto", "Fai una foto dello schermo", "Fammi un calcolo", "Cerca sul web",
+             "Tira uma foto da tela", "Faz um cálculo", "Procura na web", "une photo d’écran", "Lance un appel vidéo"]
+    wrong = {t: named.apps_named(t, W) for t in false if named.apps_named(t, W)}
+    check("named-no-false-names", not wrong, wrong)
+    truly = {"Lis-moi les nouvelles": "news", "Abre el calendario": "agenda", "Öffne den Terminkalender": "agenda",
+             "Zeig mir die Wirtschaftsnachrichten": "news", "abre el navegador": "browser",
+             "haz una hoja de cálculo": "sheets", "crée une feuille de calcul": "sheets", "¿Qué tiempo hace mañana?":
+             "weather", "Quel temps fera-t-il demain ?": "weather", "Che tempo fa domani?": "weather",
+             "Apri le mappe": "maps", "Obre el correu": "mail", "Spiel Musik": "music", "Mostra le foto del mare":
+             "photos", "Abre os contactos": "contacts", "Apri il documento": "documents", "Öffne meine Notizen": "notes"}
+    wrong = {t: named.apps_named(t, W) for t in truly if named.apps_named(t, W) != {truly[t]}}
+    check("named-true-names", not wrong, wrong)
+    check("named-every-app-has-words", all(W.get(a) for a in named.groups), [a for a in named.groups if not W.get(a)])
+    # (in a turn: the first request already lists slides' tools and not news')
+    for question, want, other in ((slides[0], "slides", "news"), (news[1], "news", "slides")):
+        me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
+        seen = []
+
+        def complete(messages, sess, seen=seen, me=me):
+            seen.append(sorted(sess.open_apps))
+            return ("Done.", [])
+        me.complete = complete
+        sess = me.session(dict(local))
+        me.turn([{"role": "system", "content": "s"}], sess, question)
+        check("named-turn-lists-" + want, seen and seen[0] == [want] and other not in seen[0], seen)
+
+    # 2 and 4. use_X for an application already listed answers OPEN with its tools and says nothing was done
+    for form, apps_ in (("named", named), ("fixed", fixed)):
+        me = agent.Agent(FakeUI(), apps_, system="s", tools=apps_.definitions)
+        sess = me.session(dict(local))
+        sess.question = "show my notes"
+        first = json.loads(me._run_tool(tool("use_notes"), {}, sess))
+        text = first["hint"]
+        names = [t["name"] if isinstance(t, dict) else t for t in first["data"]["tools"]]
+        check(f"open-{form}-says-nothing-was-done", first["code"] == "OPEN" and text.startswith("Nothing was done yet")
+              and "notes_create" in names and "given to you now" not in text, first)
+        again = json.loads(me._run_tool(tool("use_notes"), {}, sess))
+        names = [t["name"] if isinstance(t, dict) else t for t in again["data"]["tools"]]
+        check(f"open-{form}-already-listed", again["ok"] and again["code"] == "OPEN" and "notes_create" in names
+              and "already listed" in again["hint"] and "nothing was done yet" in again["hint"], again)
+    me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
+    sess = me.session(dict(local))
+    sess.open_apps = {"browser"}  # (named in the request: its tools were in the first request)
+    out = json.loads(me._run_tool(tool("use_browser"), {}, sess))
+    check("open-named-app-named-in-request", out["code"] == "OPEN" and "browser_open" in out["data"]["tools"]
+          and "already listed" in out["hint"], out)
+
+    # 3. App-hopping: three applications opened with none of their tools used; the next use_ says where to look
+    for form, apps_ in (("named", named), ("fixed", fixed)):
+        me = agent.Agent(FakeUI(), apps_, system="s", tools=apps_.definitions)
+        traced = []
+        me.trace = lambda event, **kw: traced.append((event, kw))
+        sess = me.session(dict(local))
+        sess.question = "Add this paper to my news: https://paper.example/"
+        hints = [json.loads(me._run_tool(tool("use_" + a), {}, sess))["hint"] for a in ("notes", "mail", "diagrams")]
+        check(f"hop-guard-{form}-silent-before-three", all("opened" not in h for h in hints), hints)
+        fourth = json.loads(me._run_tool(tool("use_documents"), {}, sess))
+        check(f"hop-guard-{form}-names-the-likely-app", fourth["code"] == "OPEN" and "diagrams, mail, notes" in fourth["hint"]
+              and "use_news" in fourth["hint"] and "documents" in sess.open_apps
+              and [e for e, kw in traced if e == "hop"] == ["hop"], (fourth["hint"], traced))
+        fifth = json.loads(me._run_tool(tool("use_music"), {}, sess))
+        check(f"hop-guard-{form}-once-per-turn", "used none" not in fifth["hint"]
+              and [e for e, kw in traced if e == "hop"] == ["hop"], fifth["hint"])
+        # the next turn may say it again, with the same guess
+        sess.hop_guarded, sess.opened_unused, sess.used_apps = False, {"notes", "mail", "diagrams"}, set()
+        sixth = json.loads(me._run_tool(tool("use_sheets"), {}, sess))
+        check(f"hop-guard-{form}-guess-stays", "use_news" in sixth["hint"] or "news, whose tools" in sixth["hint"],
+              sixth["hint"])
+        # a tool of an application in use: it is no longer an unused one
+        sess2 = me.session(dict(local))
+        sess2.question = "Add this paper to my news"
+        me.run_application = lambda name, values, s: {"ok": True, "code": "OK", "data": {}}
+        me._run_tool(tool("use_notes"), {}, sess2)
+        me._run_tool(tool("use_mail"), {}, sess2)
+        me._run_tool(tool("notes_list"), {}, sess2)
+        third = json.loads(me._run_tool(tool("use_diagrams"), {}, sess2))
+        check(f"hop-guard-{form}-used-app-does-not-count", "used none" not in third["hint"], third["hint"])
+        # the likely one is already listed: say so
+        sess3 = me.session(dict(local))
+        sess3.question = "Add this paper to my news"
+        sess3.open_apps, sess3.listed = {"news"}, {"news"}
+        for a in ("notes", "mail", "diagrams"):
+            me._run_tool(tool("use_" + a), {}, sess3)
+        last = json.loads(me._run_tool(tool("use_documents"), {}, sess3))["hint"]
+        check(f"hop-guard-{form}-likely-already-listed", "news, whose tools are already listed" in last and "use_news" not in last, last)
 
 
 def cache_cases(check, agent):
@@ -598,8 +716,8 @@ def fixed_cases(check, agent):
                  "manda https://x.org a Ana por correo": {"mail"},
                  "busca Valencia en mis marcadores": {"browser"}, "Search my bookmarks for Valencia": {"browser"},
                  "cherche dans mes marque-pages": {"browser"}, "Lesezeichen über Züge": {"browser"}}
-        # Under "named" (ids only) the bookmark words name the browser too (core.NAMED_EXTRA, until p5's lists)
-        got_named = {t: every.apps_named(t, agent.core.NAMED_EXTRA) for t in
+        # Under "named" (the strict lists, core.APP_NAMED) the bookmark words name the browser too
+        got_named = {t: every.apps_named(t, agent.core.APP_NAMED) for t in
                      ("¿Qué tengo en marcadores sobre trenes?", "Search my bookmarks", "show my notes", "busca en la web")}
         check("named-bookmark-words", got_named == {"¿Qué tengo en marcadores sobre trenes?": {"browser"},
                                                     "Search my bookmarks": {"browser"}, "show my notes": {"notes"},

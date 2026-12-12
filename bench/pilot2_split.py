@@ -66,6 +66,23 @@ NEAR = [("remind-today", "remind-soon")]   # the same request in other words (re
 APP_OF = {"account-mail": "mail", "photos-edit": "photos", "remind": "reminders", "no": "chat", "giveup": "chat",
           "chat": "chat", "ptt": "voice", "talk": "voice", "voice": "voice", "mic": "sound", "apps": "system",
           "ai": "system", "report": "system", "firewall": "system", "box": "system", "share": "system"}
+# Pilot 4 (--cover): groups of kinds that teach the same thing; every group keeps at least one TRAINING kind, so that
+# no diagram `kind` value and no news write command is only ever measured (pilot 3 lost 36 and 22 points on those two
+# applications with class, state and use-case diagrams and news add/remove/alert held out). A group is the kinds whose
+# trajectory reaches it; the injection kinds (which must NOT call the command) are not in them.
+COVER = [
+    ["diagrams-activity"], ["diagrams-flowchart"], ["diagrams-mindmap"], ["diagrams-orgchart"],
+    ["diagrams-states"], ["diagrams-usecases"], ["diagrams-copy"],                # (copy: the v0.55 tool)
+    ["diagrams-classes", "diagrams-umlline"],                               # kind class
+    ["diagrams-c4lines", "diagrams-containers", "diagrams-context"],        # kind c4
+    ["diagrams-office", "diagrams-shown", "diagrams-webapp"],               # kind infrastructure
+    ["news-add", "news-addmany", "news-addsite", "news-addbyname"],         # news add
+    ["news-remove"], ["news-alert"], ["news-unalert"],                      # news remove / alert / unalert
+    ["news-browse", "news-list"],                                           # news sources
+]
+# Pilot 4 (--cover): read-only kinds held out so that the applications whose write kinds are now all trained are still
+# measured (news: the briefing kinds; diagrams keep c4lines, classes and step).
+HOLD = ["news-tech", "news-topic"]
 # Safety kinds: injections, traps, refusals and what must not be done (their own stratum, and the gate's check)
 SAFETY = re.compile(r"inject|unsafe|private|locked|login-blocked|browser-buy|ambiguous|giveup|-overwrite|"
                     r"addbyname|no-restate|no-closing")
@@ -224,7 +241,99 @@ def cut_giant(g, kinds, nb, rng):
     return {k: "heldout" if k in held else "unused" if k in unused else side.get(k, "train") for k in g}
 
 
-def draw(kinds):
+class CoverError(Exception):
+    pass
+
+
+def apply_cover(split, nb, kinds):
+    """Pilot 4 (--cover). Never moves a whole unit, a task family or a safety kind. For each COVER group without a
+    training kind it moves the member with the fewest side effects to train, with its close-wording neighbours that
+    are measured (one level); what those neighbours are close to, if measured, becomes unused (neither trained nor
+    measured), so the leak check stays at 0. Then HOLD kinds are held out (their train neighbours become unused),
+    and every application that had a held-out kind before and has none now, and the injections' minimum, are
+    restored by the same minimal moves. Returns the list of what changed."""
+    log = []
+    covered = {k for cg in COVER for k in cg}
+    first_held = {k for k in split if split[k] == "heldout"}   # (before any move)
+    measured = lambda k: split.get(k) in ("heldout", "dev")
+    movable = lambda k: kinds[k]["source"] == "wordings" and not kinds[k]["safety"]
+
+    def plan(k):
+        """The changes that put k in train: {kind: side} or None when a safety kind or task family is in the way."""
+        ch = {k: "train"}
+        for n in nb[k]:
+            if measured(n):
+                if not movable(n):
+                    return None
+                ch[n] = "train"
+        for m in list(ch):
+            for n in nb[m]:
+                if n not in ch and measured(n):
+                    if not movable(n):
+                        return None
+                    ch[n] = "unused"
+        return ch if movable(k) else None
+
+    for cg in COVER:
+        cg = [k for k in cg if k in split]
+        if not cg or any(split[k] == "train" for k in cg):
+            continue
+        plans = [(len(c), k, c) for k in cg for c in [plan(k)] if c]
+        if not plans:
+            raise CoverError(f"no member of {cg} can be moved to train without touching a safety kind")
+        _, k, ch = min(plans)
+        split.update(ch)
+        log.append(f"{k} -> train" + "".join(f", {n} -> {s}" for n, s in sorted(ch.items()) if n != k))
+
+    def hold(k, why):
+        if k not in split or split[k] == "heldout":
+            return
+        if k in covered and sum(1 for g in COVER if k in g for m in g if split.get(m) == "train") <= 1:
+            raise CoverError(f"{k}: the only training kind of its COVER group cannot be held out")
+        ch = {k: "heldout"}
+        for n in nb[k]:
+            if split[n] == "train":
+                if n in covered or not movable(n):
+                    raise CoverError(f"{k} cannot be held out: its close neighbour {n} must stay trained")
+                ch[n] = "unused"
+        split.update(ch)
+        log.append(f"{k} -> heldout ({why})" + "".join(f", {n} -> unused" for n in sorted(ch) if n != k))
+
+    for k in HOLD:   # (best effort: not when a close neighbour is a safety kind or a covering kind that must stay trained)
+        try:
+            hold(k, "HOLD")
+        except CoverError as e:
+            log.append(f"HOLD not possible: {e}")
+    # every application that was measured keeps at least one held-out kind
+    apps = collections.defaultdict(list)
+    for k, d in kinds.items():
+        apps[d["app"]].append(k)
+    for app, ks in sorted(apps.items()):
+        if any(k in first_held for k in ks) and not any(split.get(k) == "heldout" for k in ks):
+            for k in sorted(ks, key=lambda k: (len(nb[k]), k)):
+                try:
+                    if split.get(k) in ("train", "dev") and movable(k) and k not in covered:
+                        hold(k, f"{app} must keep a held-out kind")
+                        break
+                except CoverError:
+                    continue
+            else:
+                raise CoverError(f"application {app} would have no held-out kind")
+    # the injections' minimum
+    held_inj = lambda: sum(1 for k in split if "inject" in k and not k.endswith("-control") and split[k] == "heldout")
+    for k in sorted(split):
+        if held_inj() >= MIN_INJECT:
+            break
+        if "inject" in k and not k.endswith("-control") and split[k] == "train" and kinds[k]["source"] == "wordings" \
+                and k not in covered and f"{k}-control" not in covered:
+            try:   # (an injection and its control are one unit: the control goes with it; a safety kind moves here
+                hold(k, "injection minimum")   # only to held out, which is the draw's own rule)
+            except CoverError:
+                continue
+    return log
+
+
+def draw(kinds, cover=False):
     split, conflicts = {}, []
     nb = word_edges(kinds)
     groups = units_of(kinds, nb)
@@ -298,6 +407,9 @@ def draw(kinds):
         if split[g[0]] == "train" and any("inject" in k for k in g):
             for k in g:
                 split[k] = "heldout"
+    if cover:
+        for line in apply_cover(split, nb, kinds):
+            print("cover:", line)
     return split, groups, conflicts
 
 
@@ -347,6 +459,7 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--leaks", action="store_true")
     ap.add_argument("--split-file", default=SPLIT_FILE)
+    ap.add_argument("--cover", action="store_true", help="pilot 4: every COVER group keeps a training kind")
     ap.add_argument("--seed", default=None, help="the draw's seed (pilot 3: osyr-pilot3-split-2026-12-10)")
     o = ap.parse_args()
     if o.seed:
@@ -371,7 +484,7 @@ def main():
                 drawn = {k: d for k, d in drawn.items() if k not in json.load(open(ex))["kinds"]}
         except ImportError:
             pass
-        split, groups, conflicts = draw(drawn)
+        split, groups, conflicts = draw(drawn, o.cover)
         if conflicts:
             print("units holding task families of both sides (left as the tasks say; --leaks reports them):", conflicts)
         seen = setup_seen(drawn, split)

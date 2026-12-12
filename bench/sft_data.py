@@ -10,8 +10,14 @@ the model server got it. A conversation's examples come from the last request th
 it (system text, tools, every message so far and the template's options, as sent) and the final
 answer, which only the run's own record has (the gate logs requests, not answers).
 
-Each line of OUT: {"id", "family", "split", "tools", "chat_template_kwargs", "messages"}, the
-messages ending with the final answer. Nothing from a held-out family is ever written: the
+Each line of OUT: {"id", "family", "split", "tools", "chat_template_kwargs", "messages", "turns",
+"tool_lists", "systems"}, the messages ending with the final answer. "tools" is the last request's list;
+"turns" has one entry per assistant message, {"at": its index in messages, "tools": index in
+"tool_lists", "system": index in "systems"}: the tools and the system text of the request that turn
+answered (pilot 5, 11 Dec 2026: under "named" the list changes when an application opens, and
+pilot 4 trained every turn with the last request's list, so 45 % of its conversations taught calling
+a use_ tool their list did not have). A turn whose request is not in the logs has "tools": null;
+bench/pilot2_data.py --pilot5 drops such a conversation. Nothing from a held-out family is ever written: the
 script refuses a result folder that has one. With --split-file (bench/split-pilot2.json) it also refuses a folder
 with a family that the file does not give to training (dev or held out), whatever the folder's own rows say.
 Nor from a measure-only family (the requests asked in French,
@@ -74,6 +80,50 @@ def requests(logs):
     return sorted(out, key=lambda x: x[0])
 
 
+def system_of(body):
+    return "\n\n".join(m.get("content") or "" for m in body.get("messages", []) if m.get("role") == "system")
+
+
+def per_turn(messages, best, candidates):
+    """For every assistant message of a conversation (messages: the last request's, system first, and the final
+    answer), the tools and system text of the request it answered: the logged request whose messages (without the
+    system text) are exactly the ones before it. Of several (the same variant run again: its first requests are
+    alike), the latest one at or before the last request, on the same server slot first.
+    Returns (turns, tool_lists, systems, how many turns had no request)."""
+    lists, systems, turns, missing = [], [], [], 0
+    lkey, skey = {}, {}
+    plain = [m for m in messages if m.get("role") != "system"]
+    lead = len(messages) - len(plain)   # (the system messages lead)
+    t_best, s_best = best.get("_t", float("inf")), best.get("_slot")
+
+    def index(value, table, keys):
+        k = json.dumps(value, sort_keys=True, ensure_ascii=False)
+        if k not in keys:
+            keys[k] = len(table)
+            table.append(value)
+        return keys[k]
+    for i, m in enumerate(plain):
+        if m.get("role") != "assistant":
+            continue
+        if i == len(plain) - 1 and not candidates:
+            body = best
+        else:
+            found = []
+            for body in candidates:
+                bm = [x for x in body.get("messages", []) if x.get("role") != "system"]
+                if len(bm) == i and body.get("_t", 0) <= t_best and all(same(x, y) for x, y in zip(bm, plain[:i])):
+                    found.append(body)
+            found.sort(key=lambda b: (b.get("_slot") == s_best, b.get("_t", 0)))
+            body = found[-1] if found else (best if i == len(plain) - 1 else None)
+        if body is None:
+            turns.append({"at": lead + i, "tools": None, "system": None})
+            missing += 1
+            continue
+        turns.append({"at": lead + i, "tools": index(body.get("tools") or [], lists, lkey),
+                      "system": index(system_of(body), systems, skey)})
+    return turns, lists, systems, missing
+
+
 def main(argv):
     allowed = None
     if len(argv) > 2 and argv[1] == "--split-file":
@@ -102,12 +152,13 @@ def main(argv):
     # The requests whose messages (without the system text) a conversation's record starts with
     by_first = {}
     for t, slot, body in reqs:
+        body = dict(body, _t=t, _slot=slot)
         msgs = [m for m in body.get("messages", []) if m.get("role") != "system"]
         if any(not isinstance(m.get("content"), (str, type(None))) for m in msgs):
             continue   # a request with an image (screen, photo): not text the 4B can be trained on
         if msgs and msgs[0].get("role") == "user":
             by_first.setdefault(bare(msgs[0].get("content")), []).append(body)
-    kept = passed = no_match = images = 0
+    kept = passed = no_match = images = unmatched_turns = 0
     with open(out_path, "w") as out:
         for r in rows:
             if not r.get("pass"):
@@ -138,14 +189,18 @@ def main(argv):
             if best is None:
                 no_match += 1
                 continue
+            messages = [norm(m) for m in best["messages"]] + [norm(msgs[-1])]
+            turns, lists, systems, missing = per_turn(messages, best, by_first.get(bare(sent[0].get("content")), []))
+            unmatched_turns += missing
             out.write(json.dumps({"id": r["id"], "family": r["family"], "split": r.get("split"),
                                   "tools": best.get("tools") or [],
                                   "chat_template_kwargs": best.get("chat_template_kwargs") or {},
-                                  "messages": [norm(m) for m in best["messages"]] + [norm(msgs[-1])]},
+                                  "messages": messages, "turns": turns, "tool_lists": lists, "systems": systems},
                                  ensure_ascii=False) + "\n")
             kept += 1
     print(f"{len(rows)} conversations, {passed} passed, {kept} written to {out_path}, "
-          f"{no_match} passed but not matched to a logged request, {images} with an image left out")
+          f"{no_match} passed but not matched to a logged request, {images} with an image left out, "
+          f"{unmatched_turns} assistant turns whose own request was not found")
     return 0
 
 
