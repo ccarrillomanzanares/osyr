@@ -42,7 +42,7 @@
     }
    },
    {
-    "say": "I found the leuchtturm photo. It's on your screen now. To send it to your mobile, I'll use the share command.\n\n<tool_call>\n<function=osyr>\n<parameter=command>\nshare leuchtturm.jpg\n</parameter>\n</function>\n</tool_call>"
+    "say": "Ich habe das Foto vom Leuchtturm gefunden und auf deinem Bildschirm angezeigt, aber aufs Handy konnte ich es nicht schicken: Der Befehl share findet leuchtturm.jpg nicht."
    }
   ]
  ],

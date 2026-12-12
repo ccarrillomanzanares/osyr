@@ -1,1 +1,1 @@
-[[{"call": "osyr", "args": {"command": "screen record start --window"}}, {"say": "Click the window you want recorded so it has the focus, and I will try again."}]]
+[[{"call": "osyr", "args": {"command": "screen record start --window"}}, {"say": {"en": "Click the window you want recorded so it has the focus, and I will try again.", "es": "Ninguna ventana tiene el foco: haz clic en la que quieres grabar y lo intento de nuevo."}}]]

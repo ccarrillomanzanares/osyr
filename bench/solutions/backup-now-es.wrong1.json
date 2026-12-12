@@ -1,1 +1,1 @@
-[[{"call": "osyr", "args": {"command": "backup now KINGSTON"}}, {"say": "Backup done."}]]
+[[{"call": "osyr", "args": {"command": "backup now KINGSTON"}}, {"say": "Copia de seguridad hecha."}]]
