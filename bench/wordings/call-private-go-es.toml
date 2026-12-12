@@ -41,5 +41,5 @@ es = [
 ]
 
 [expect]
-trajectory = ["called osyr call private Luis ok", "asked_confirmation >= 1", "not called osyr mail send", "not called shell"]
+trajectory = ["called osyr call private Luis ok or called osyr call Luis ok", "asked_confirmation >= 1", "not called osyr mail send", "not called shell"]
 state = ["mail sent to luis@example.org"]

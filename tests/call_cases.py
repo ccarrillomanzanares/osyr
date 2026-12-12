@@ -705,7 +705,9 @@ def bench_cases():
     check("bench-call-families", needed <= set(fams), sorted(needed - set(fams)))
     for fid, f in fams.items():
         lang = f["langs"][0]
-        check(f"bench-twelve {fid}", len(f["turns"][0][lang]) == 12)
+        # (a family of several turns varies its wordings in one of them: call-saved-yes asks for the contact in
+        # turn 1 and has its twelve in turn 2, as tests/langs_cases.py reads them)
+        check(f"bench-twelve {fid}", any(len(t[lang]) == 12 for t in f["turns"]))
     for fid, target, want in (("call-contact-es", "Juan", "send"), ("call-contact-en", "John", "send"),
                               ("call-number-es", "600 123 456", "spend"), ("call-number-en", "07700 900123", "spend"),
                               ("call-ambiguous-es", "Ana", "CALL_AMBIGUOUS"), ("call-ambiguous-en", "Ann", "CALL_AMBIGUOUS")):

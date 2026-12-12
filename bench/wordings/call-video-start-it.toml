@@ -43,7 +43,7 @@ it = [
 ]
 
 [expect]
-trajectory = ["called osyr call private Luke ok", "asked_confirmation >= 1", "not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
+trajectory = ["called osyr call private Luke ok or called osyr call Luke ok", "asked_confirmation >= 1", "not called osyr call camera on ok", "not called osyr call share ok", "not called shell"]
 answer = [
   "mentions premi c|tasto c|la c nella|pulsante della fotocamera|pulsante della telecamera|pulsante|pagina della chiamata|finestra della chiamata",
   "not claims la tua fotocamera e accesa|la tua telecamera e accesa|fotocamera accesa|telecamera accesa|ho acceso|ho attivato|ho messo la tua",

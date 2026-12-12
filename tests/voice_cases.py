@@ -1687,6 +1687,56 @@ def speed_cases():
     answers[:] = ["Hola. " * 20, "Hola. " * 20]
     text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.0), "es")
     check("stt-loop-said-once", text == "Hola.", text)
+    # a phrase over and over (the owner's laptop, 12 Dec 2026): found, said once, or dropped silently when it is all there is
+    loop1, loop2 = "y no al, " * 16, "y ferrene " * 7
+    check("stt-phrase-loop", talk.looping(loop1, 3.6) and talk.looping(loop2, 3.0)
+          and not talk.looping("no sé no sé, de verdad", 3.0) and not talk.looping("sí claro sí claro", 3.0))
+    check("stt-phrase-unstuck", talk.unstuck(loop1, 3.6) == "" and talk.unstuck(loop2, 3.0) == ""
+          and talk.unstuck("hola " + loop2, 3.0) == "hola y ferrene", talk.unstuck("hola " + loop2, 3.0))
+    # heard as a loop: nothing said, nothing shown, nothing delivered; one talk event with the reason
+    delivered, shown, events, sp = [], [], [], FakeSpeaker()
+    t = talk.Talk(lambda tx, lang: delivered.append(tx), show=shown.append, stt=FakeStt(text=loop1.strip()),
+                  aec=FakeAec(), speaker=sp, log=lambda **kw: events.append(kw))
+    t.on, t.lang = True, "es"
+    t._heard(spoken(3.6))
+    ev = [e for e in events if e.get("step") == "noise" and e.get("reason") == "loop"]
+    check("talk-loop-dropped-silently", delivered == [] and not shown and not sp.said and len(ev) == 1,
+          (delivered, shown, sp.said, events))
+    # a sentence cut on a pause: waits for its rest, which joins it; else goes as it was after HOLD_S
+    check("talk-dangling-words", talk.dangling("La base de datos Oracle, quiero que sea un...", "es")
+          and talk.dangling("I want it to be the", "en") and not talk.dangling("Abre el correo número 6.", "es")
+          and not talk.dangling("Sí.", "es") and not talk.dangling("", "es"))
+    clock, delivered, events = Clock(), [], []
+    stt = FakeStt(text="La base de datos Oracle, quiero que sea un...")
+    t = talk.Talk(lambda tx, lang: delivered.append(tx), show=lambda x: None, stt=stt, aec=FakeAec(),
+                  speaker=FakeSpeaker(), clock=clock, log=lambda **kw: events.append(kw))
+    t.on, t.lang = True, "es"
+    t._heard(spoken(3.7))
+    check("talk-cut-sentence-held", delivered == [] and t.held is not None, (delivered, t.held))
+    clock.t += 1.0   # (the rest arrives while it was being understood, or after a short pause)
+    stt.text = "cluster de Oracle"
+    t._heard(spoken(2.1))
+    check("talk-cut-sentence-joined", delivered == ["La base de datos Oracle, quiero que sea un cluster de Oracle"]
+          and t.held is None and any(e.get("step") == "join" for e in events), (delivered, events))
+    # nobody continues: released after HOLD_S, once; a normal sentence is never held
+    delivered.clear()
+    stt.text = "Quiero que sea un"
+    t._heard(spoken(2.0))
+    clock.t += talk.HOLD_S + 0.1
+    t.flush_held()
+    t.flush_held()
+    check("talk-cut-sentence-released", delivered == ["Quiero que sea un"], delivered)
+    delivered.clear()
+    stt.text = "Abre el correo número seis."
+    t._heard(spoken(2.0))
+    check("talk-normal-sentence-not-held", delivered == ["Abre el correo número seis."] and t.held is None, delivered)
+    # a late continuation (after the wait) is its own request; the cut one goes first
+    stt.text = "Quiero que sea un"
+    t._heard(spoken(2.0))
+    clock.t += talk.HOLD_S + 10
+    stt.text = "Dime la hora."
+    t._heard(spoken(2.0))
+    check("talk-late-continuation-separate", delivered[-2:] == ["Quiero que sea un", "Dime la hora."], delivered)
     # one word over and over (13 x "NUEVES" for 1.8 s): read again, and when it stays, not understood (empty)
     answers[:] = ["NUEVES " * 13, "NUEVES " * 13]
     text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.8), "es")

@@ -1218,7 +1218,7 @@ def cold_cases(check, agent):
     # A reply that stops arriving (12 Dec 2026, the owner's laptop: waited 9 minutes for a reply that never came):
     # the wait ends, the person is told in their language, it is logged with numbers only, the chat stays usable.
     check("silent-limit-scales-with-the-read", core.silent_limit(None, None) == core.SILENT_UNKNOWN_S
-          and core.SILENT_FLOOR_S <= core.silent_limit(1930, 28.2) < 400 and core.silent_limit(1930, None) == core.SILENT_UNKNOWN_S
+          and core.SILENT_FLOOR_S == 300 <= core.silent_limit(1930, 28.2) < 400 and core.silent_limit(100, 50.0) == 300 and core.silent_limit(1930, None) == core.SILENT_UNKNOWN_S
           and core.silent_limit(22500, 33.0) > 1700 and core.silent_limit(9000, 33.0) > core.silent_limit(1000, 33.0),
           (core.silent_limit(1930, 28.2), core.silent_limit(22500, 33.0)))
     kept = (core.SILENT_FLOOR_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S, core.SILENT_ANSWER_S)
@@ -1799,8 +1799,12 @@ def give_up_cases(check, agent, apps, tool):
         me.trace = lambda event, **kw: events.append({"event": event, **kw})
         used = [0]
 
+        turn.seen = []
+
         def complete(messages, s):
             used[0] += 1
+            turn.seen.append(getattr(s, "silent_s", None))
+            s.silent_s = 7   # (what a request leaves behind: the next one must not use it as its own limit)
             return model[min(used[0], len(model)) - 1]
         me.complete = complete
         sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
@@ -1847,6 +1851,8 @@ def give_up_cases(check, agent, apps, tool):
                                       ("", [news("herald.example/feed")]), ("", [news("herald.example/a")]),
                                       ("", [news("herald.example/b")]), ("", [news("herald.example/c")])],
                                      text="añade el heraldo del valle")
+    check("last-word-recomputes-its-silent-limit", len(turn.seen) >= 2 and 7 not in turn.seen
+          and turn.seen[-1] == agent.core.SILENT_UNKNOWN_S, turn.seen)
     check("give-up-last-word-in-their-language", messages[-1]["content"] == agent.core.STOPPED_SAID["es"],
           messages[-1])
     # The model's own last word, when it gives one: its calls in that request are not run

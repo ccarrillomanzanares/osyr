@@ -1404,6 +1404,10 @@ def call_double(tmp):
             run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"call": before}, {"call": fake.snapshot()}))
             check("call-private-share-stop", got["ok"] and verify.state(run_, "call not sharing") is True
                   and verify.state(run_, "call camera on") is False and verify.state(run_, "call verified") is False, got)
+            for gone in ({}, {"call": None}):   # no call stand-in in the session: nothing is "off" or "not sharing"
+                run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], gone, gone))
+                check("call-state-without-a-stand-in-is-false", all(verify.state(run_, line) is False for line in (
+                    "call camera off", "call not sharing", "call verified", "call camera on", "call sharing")), gone)
             tok = pv.verify_token("Ann Smith", os.getpid())
             got = ask("verify", token=tok)
             run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"call": before}, {"call": fake.snapshot()}))

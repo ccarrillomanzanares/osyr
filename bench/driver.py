@@ -798,6 +798,7 @@ def write_photos(photos):
 MAIL_STATE = os.path.join(HOME, ".mail-bench")   # what the servers hold, as files (tests/doubles/mail_fake.py)
 MAIL_ADDRESS = "carmen@example.com"
 MAIL_SERVERS = []
+MAIL_SETUP_ERRORS = []   # what a mail server's callback could not set up (raised by mail_photo)
 
 
 def mail_fake():
@@ -859,11 +860,21 @@ def start_mail(spec):
             base = os.environ.get("FALKEN_STATE") or os.path.join(
                 os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "falken")
             log = os.path.join(base, "mail", "sent.jsonl")
+            # Mail writes its "sending" line before the mail leaves, so the log is normally there already; if it is not
+            # (nothing written yet), the folder is made all the same: Mail's next write fails just the same. Any other
+            # failure is kept and raised by mail_photo (a thread's exception goes nowhere; the harness counts the setup
+            # error of a photograph as an ERROR row), never a break that silently did not happen.
             try:
-                os.replace(log, log + ".kept")
+                os.makedirs(os.path.dirname(log), exist_ok=True)
+                if os.path.isdir(log):
+                    return    # already broken by the mail before
+                try:
+                    os.replace(log, log + ".kept")
+                except FileNotFoundError:
+                    pass
                 os.mkdir(log)
-            except OSError:
-                pass
+            except OSError as e:
+                MAIL_SETUP_ERRORS.append(f"setup.mail check_incomplete: the log could not be broken: {e}")
         srv.on_sent = break_log
     srv.start()
     MAIL_SERVERS.append(srv)
@@ -1075,6 +1086,8 @@ def mail_text(data):
 
 def mail_photo():
     """What the mail servers and the copy hold: the mails the sink received, where each mail is, the drafts."""
+    if MAIL_SETUP_ERRORS:
+        raise RuntimeError("; ".join(MAIL_SETUP_ERRORS))
     if not MAIL_SERVERS:
         return {}
     out = {"sent": [], "folders": {}, "drafts": []}

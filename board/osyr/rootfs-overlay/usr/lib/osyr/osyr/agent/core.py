@@ -122,7 +122,9 @@ STEPS_SAID = {"es": "Esto me está llevando muchos pasos y aún no he terminado.
 # SILENT_FLOOR_S; with no estimate (a local server, or no speed measured yet) the old 600 s. Once the answer is
 # flowing a gap of SILENT_ANSWER_S is a stall (the 35B writes about 9 tokens a second; its progress chunks and
 # tokens each count as data). A first reply that legitimately took 407 s (9 Dec) is far inside its own limit.
-SILENT_FLOOR_S = 150
+# The floor is 300 s (12 Dec 2026, review): on the shared remote server a request queued behind another client gets no
+# data at all until that one is done, and 150 s cut it off; a local server has no estimate and keeps SILENT_UNKNOWN_S.
+SILENT_FLOOR_S = 300
 SILENT_EXTRA_S = 90
 SILENT_FACTOR = 2.5
 SILENT_UNKNOWN_S = 600
@@ -1550,14 +1552,15 @@ class Agent:
             if isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError):
                 raise ServerSilent(time.monotonic() - t_data, "start") from None
             raise
-        with r:
-            sock = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
+        with r as resp:  # (what the request gives is entered: a response, or a stand-in's list of lines)
+            sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+            lines = iter(resp)
             try:
                 while True:
                     if sock is not None:  # (how long the next piece may take: the read times out after that)
                         sock.settimeout(SILENT_ANSWER_S if reply or calls else before_answer)
                     try:
-                        raw = next(r)
+                        raw = next(lines)
                     except StopIteration:
                         break
                     except TimeoutError:
@@ -2381,13 +2384,20 @@ class Agent:
         out as words in that reply is taken out of it (CALL_TEXT), and the fixed line follows what is left."""
         sess.no_calls = True
         content = ""
+        waiting = None
         try:
+            # (the limit of silence is this request's own, never the one left by the request before: wait_notice sets it)
+            tools = self.tools_now(sess.provider["local"], sess) if sess.tools else None
+            waiting = self.wait_notice(messages, sess, tools)
             content, _ = self.complete(messages, sess)
         except (KeyboardInterrupt, Exception) as e:  # noqa: BLE001 (any failure: the fixed line instead)
             self.trace("error", **pinfo(sess.provider), error=f"last word: {type(e).__name__}"[:300])
             content = ""
         finally:
             sess.no_calls = False
+            if waiting is not None:
+                waiting.cancel()
+                sess.arrived = True
         said = without_call_text(content)
         wrote_call = said != (content or "").strip()  # (its call written as words: not run, shown or kept)
         content = said
