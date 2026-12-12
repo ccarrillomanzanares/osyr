@@ -12,7 +12,10 @@
    }
   },
   {
-   "say": "Two minutes forward."
+   "say": {
+    "en": "Two minutes forward.",
+    "es": "Adelantado dos minutos."
+   }
   }
  ]
 ]

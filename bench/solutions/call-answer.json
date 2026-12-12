@@ -1,1 +1,16 @@
-[[{"call":"osyr","args":{"command":"call answer"}},{"say":"Answered."}]]
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call answer"
+   }
+  },
+  {
+   "say": {
+    "en": "Answered.",
+    "es": "Contestada."
+   }
+  }
+ ]
+]

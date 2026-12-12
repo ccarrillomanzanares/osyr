@@ -1,5 +1,4 @@
 {
- "from": "gpu-p5-12111538-replay-wordings/agenda-undo-en-0-run0",
  "variant": 0,
  "script": [
   [
@@ -8,30 +7,29 @@
     "args": {}
    },
    {
-    "call": "agenda_change",
-    "args": {
-     "event": "vet",
-     "day": "Monday",
-     "when": "09:00"
-    }
-   },
-   {
     "call": "agenda_find",
     "args": {
      "words": "vet"
     }
    },
    {
-    "say": "I haven't moved the vet appointment yet: it is on Friday at 9:00, and my first attempt did not go through. Shall I move it to Monday at 9:00?"
+    "call": "agenda_change",
+    "args": {
+     "event": "vet",
+     "when": "monday 9:00"
+    }
+   },
+   {
+    "say": "Done: the vet moves from Friday to Monday at 9:00."
    }
   ],
   [
    {
-    "call": "agenda_hide",
+    "call": "agenda_undo",
     "args": {}
    },
    {
-    "say": "Understood, nothing was moved: the vet appointment is still on Friday at 9:00."
+    "say": "Undone: the vet is back on Friday at 9:00."
    }
   ]
  ]

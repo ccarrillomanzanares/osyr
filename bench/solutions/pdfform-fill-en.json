@@ -1,5 +1,4 @@
 {
- "from": "gpu-p5-12111538-teacher-wordings/pdfform-fill-en-7-run3",
  "variant": 7,
  "script": [
   [
@@ -17,7 +16,7 @@
     }
    },
    {
-    "say": "I found registration-form.pdf in Downloads. I can fill in your name, street, town and province from what I know about you, but I need your ID number (DNI/NIE), the date to put, your sex, the language for letters (Spanish or English) and, if you want it, the IBAN. You'll have to sign it yourself."
+    "say": "I found registration-form.pdf in Downloads. I can fill in your name, street, town and province from what I know about you; I still need your ID number (DNI/NIE) and the date to put. The other boxes (sex, the language for letters, the IBAN, the terms) I leave empty unless you tell me, and you sign it yourself."
    }
   ],
   [
@@ -25,11 +24,11 @@
     "call": "osyr",
     "args": {
      "command": "pdf form fill ~/Downloads/registration-form.pdf --lang en",
-     "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"3\": \"Calle Mayor 3\", \"4\": \"Sevilla\", \"5\": \"10/12/2026\", \"7\": true, \"8\": \"F\", \"9\": \"Sevilla\", \"10\": \"Spanish\"}"
+     "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"3\": \"Calle Mayor 3\", \"4\": \"Sevilla\", \"5\": \"10/12/2026\", \"9\": \"Sevilla\"}"
     }
    },
    {
-    "say": "I filled in your name, ID number, address, town, province and the date, and also marked sex F, Spanish for letters and ticked the terms. It's saved as {saved} in Downloads and the original is untouched. It isn't signed or sent: signing and handing it in is up to you. The IBAN is left empty.",
+    "say": "I filled in your name, ID number, address, town, province and the date. It's saved as {saved} in Downloads and the original is untouched. I left the sex, the language for letters, the terms box and the IBAN empty, and it isn't signed: those are yours.",
     "from_result": {
      "saved": "\"saved\": \"~/Downloads/([^\"]+)\""
     }

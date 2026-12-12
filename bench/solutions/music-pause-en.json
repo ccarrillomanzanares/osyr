@@ -1,5 +1,4 @@
 {
- "from": "gpu-p5-12111538-replay-wordings/music-pause-en-0-run0",
  "variant": 0,
  "script": [
   [
@@ -10,11 +9,7 @@
     }
    },
    {
-    "call": "use_browser",
-    "args": {}
-   },
-   {
-    "say": "Música en pausa."
+    "say": "Music paused."
    }
   ]
  ]

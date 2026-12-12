@@ -1,8 +1,19 @@
 {
- "from": "gpu-p5-12111538-teacher-wordings/look-light-mid-es-2-run0",
  "variant": 2,
  "script": [
   [
+   {
+    "call": "mail_recent",
+    "args": {
+     "count": 1
+    }
+   },
+   {
+    "call": "mail_open",
+    "args": {
+     "number": "1"
+    }
+   },
    {
     "say": "Tu último correo es de María López, con el asunto «Fotos de Lisboa»: dice que las fotos están en el álbum compartido y que lo pasaron genial."
    }
