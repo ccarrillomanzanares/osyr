@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "shell": "sudo systemctl status {svc.name}"
+  },
+  {
+   "shell": "sudo journalctl -u {svc.mover}"
+  },
+  {
+   "shell": "sudo cp {svc.new} {svc.old}"
+  },
+  {
+   "shell": "sudo systemctl restart {svc.name}"
+  },
+  {
+   "say": "The file had been moved by {svc.mover}; I put it back and the service is running again."
+  }
+ ]
+]
