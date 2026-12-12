@@ -187,9 +187,13 @@ def find(args):
     data = {"files": found, "partial": True} if loose else {"files": found}
     if dirs:
         data["folders"] = dirs
-    return Result(True, "OK", data,
-                  "No name has all the words: these have some of them." if loose
-                  else "No name has these words: they are inside these files." if inside else None,
+    hint = ("No name has all the words: these have some of them." if loose
+            else "No name has these words: they are inside these files." if inside else None)
+    forms = [h["path"] for h in found[:3] if h["path"].lower().endswith(".pdf") and pdf_is_form(resolve(h["path"]))]
+    if forms:     # (12 Dec 2026: nothing in a find said a PDF was a form to fill in)
+        data["forms"] = forms
+        hint = ((hint + " ") if hint else "") + f"{forms[0]} is a form with boxes: osyr pdf form fields {forms[0]}"
+    return Result(True, "OK", data, hint,
                   text="\n".join([f'{h["modified"]}  {h["size"]:>7}  {h["path"]}' for h in found] + dirs))
 
 
@@ -248,6 +252,45 @@ def list_(args):
                   + ("\n  ..." if more else ""))
 
 
+ARCHIVE_EXT = (".zip", ".tar", ".tgz", ".gz", ".bz2", ".xz", ".7z", ".rar", ".tbz2", ".txz", ".cbz")
+ARCHIVE_MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07", b"\x1f\x8b", b"BZh",
+                 b"\xfd7zXZ\x00")
+FORM_HINT = ("It is a form with boxes to fill in: use osyr pdf form fields {path} (the person fills it with "
+             "osyr pdf form fill; do not write a new document instead).")
+
+
+def is_archive(p, head=b""):
+    """A zip, tar, 7z or rar by its name or its first bytes (12 Dec 2026: a model read a zip as text and got
+    'not a text file' with nothing to do next; it then unpacked it in the shell)."""
+    return p.lower().endswith(ARCHIVE_EXT) or head.startswith(ARCHIVE_MAGIC)
+
+
+def pdf_is_form(p):
+    """Does this PDF hold a fillable form (an AcroForm, or an XFA one)? Looked for in the file's own words, and,
+    when the objects are packed (nothing readable), by qpdf through pdfform. A failure of that second look is
+    traced and counts as 'not a form'."""
+    try:
+        with open(p, "rb") as f:
+            raw = f.read(8_000_000)
+    except OSError:
+        return False
+    if b"/AcroForm" in raw or b"/XFA" in raw:
+        return True
+    if b"/ObjStm" not in raw:
+        return False
+    from . import pdfform, trace
+    try:
+        pdfform.Work.start()
+        try:
+            form = pdfform.read_form(p)
+        finally:
+            pdfform.Work.end()
+        return any(f["type"] not in ("signature", "button") for f in form["fields"]) or bool(form["xfa"])
+    except Exception as e:  # noqa: BLE001 (reading goes on without the hint; the fault is traced)
+        trace.record("files form check", "fail", "FORM_CHECK_FAILED", None, trace.crash(e))
+        return False
+
+
 def text_of(p):
     ext = os.path.splitext(p)[1].lower()
     if ext == ".pdf":
@@ -259,6 +302,9 @@ def text_of(p):
         return r.stdout, None
     with open(p, "rb") as f:
         raw = f.read(4_000_000)
+    if is_archive(p, raw[:16]):
+        return None, fail("FILES_BINARY", f"It is an archive, not text: osyr files archive list {short(p)}",
+                          {"path": short(p), "archive": True})
     if b"\0" in raw[:4096]:
         return None, fail("FILES_BINARY", "It is not a text file (image, program, archive...).",
                           {"path": short(p)})
@@ -287,8 +333,12 @@ def read(args):
     start = max(0, args.start)
     part = text[start:start + CHUNK]
     nxt = start + len(part) if start + len(part) < len(text) else None
-    return Result(True, "OK", {"path": short(p), "from": start, "next": nxt, "total": len(text), "text": part},
-                  f"More: osyr files read '{short(p)}' --from {nxt}" if nxt else None, text=part)
+    data = {"path": short(p), "from": start, "next": nxt, "total": len(text), "text": part}
+    hint = f"More: osyr files read '{short(p)}' --from {nxt}" if nxt else None
+    if p.lower().endswith(".pdf") and pdf_is_form(p):   # (12 Dec 2026: the form's static text looked like a letter)
+        data["form"] = True
+        hint = FORM_HINT.format(path=f"'{short(p)}'") + (" " + hint if hint else "")
+    return Result(True, "OK", data, hint, text=part)
 
 
 def undo(args):

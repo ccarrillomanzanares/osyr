@@ -13,7 +13,8 @@ shape of a password or a key (see looks_secret: it may also skip an odd word tha
 mistake). Images and anything that is not text are not kept either (yet).
 
 The history is the person's: the assistant gets it only through the chat's clipboard tool, which hands over
-numbers and ages, and the text of one entry only when the person asked for it (osyr-chat, run_clipboard). The
+numbers, ages and, with a local model, a 40-character preview (preview_of: never of a secret), and the text of
+one entry only when the person asked for it (osyr-chat, run_clipboard). The
 `osyr clipboard` commands are refused to the assistant for the same reason.
 
 Traces (tools.log, through osyr's command line) hold the command's words and its result code, never a text;
@@ -37,6 +38,7 @@ from .result import Result, fail
 MAX_ENTRIES = 30
 MAX_CHARS = 100000          # a longer text is not kept
 PREVIEW = 70
+PREVIEW_SHORT = 40         # the assistant's one-line preview of an entry (preview_of)
 HINT_TYPES = re.compile(r"password|sensitive|secret", re.I)   # x-kde-passwordManagerHint and its kin
 # A window of a password manager (sway's app_id) has the focus: whatever it copies is not kept
 MANAGERS = re.compile(r"keepass|bitwarden|1password|proton.?pass|enpass|gopass|pass[-_.]?secret|"
@@ -286,6 +288,16 @@ def one_line(text, n=PREVIEW):
     t = "".join(c if c.isprintable() else " " for c in " ".join(text.split()))
     t = " ".join(t.split())
     return t if len(t) <= n else t[:n - 1] + "…"
+
+
+def preview_of(text, n=PREVIEW_SHORT):
+    """One short line of an entry for a list the assistant reads, so that "the second one I copied" can be
+    chosen by what it says (12 Dec 2026: with numbers and sizes only, the models invented the list). A text with
+    the shape of a secret is never previewed, even if an older history kept it; and the person's rule for the
+    remote providers (the text goes only after a yes) is the chat's to keep, so only a local one uses this."""
+    if looks_secret(text):
+        return "(hidden)"
+    return one_line(text, n)
 
 
 def entry_of(n, items):

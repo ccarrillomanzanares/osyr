@@ -517,6 +517,17 @@ def main():
     else:
         print("note: bsdtar not found: the .7z cases were skipped")
 
+    # reading an archive as text points at the archive command (12 Dec 2026: pilot 5, archive-extract)
+    with open(path("readme.zip"), "wb") as fh:
+        fh.write(b"PK\x03\x04" + b"\0" * 40)
+    r = files.read(types.SimpleNamespace(path=path("readme.zip"), start=0))
+    check("read-zip-points-to-archive", not r.ok and r.code == "FILES_BINARY" and "osyr files archive list" in (r.hint or "")
+          and r.data.get("archive"), r.as_dict())
+    with open(path("blob.bin"), "wb") as fh:
+        fh.write(b"\x7fELF" + b"\0" * 40)
+    r = files.read(types.SimpleNamespace(path=path("blob.bin"), start=0))
+    check("read-other-binary-unchanged", r.code == "FILES_BINARY" and "archive list" not in (r.hint or ""), r.as_dict())
+
     print(f"{COUNT[0] - len(FAILED)}/{COUNT[0]} archive cases pass")
     shutil.rmtree(HOME, ignore_errors=True)
     return 1 if FAILED else 0
