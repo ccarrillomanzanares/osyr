@@ -2689,17 +2689,30 @@ with the mouse. Branch `drawio-edit` (OSYR) and Falken's `drawio-edit`. A MINOR 
   services, plugins, PlantUML, service worker, templates or other languages): 46.6 MB in `/usr/share/drawio` (51 MB
   on disk; the release is 145 MB). OSYR's own `PreConfig.js`/`PostConfig.js`: no remote services.
 - **Falken** `diagrams.edit` (`osyr diagrams edit <diagram>`; risk `read`: a window, no change by itself) starts
-  `apps/diagrams/diagrams_editor.py`: 127.0.0.1 only, random port, a token per launch, a CSP that allows only itself,
-  the helper as cog's proxy for every other address, a throw-away profile, then Landlock (writes only Documents and
-  its runtime folder, no TCP connect or bind). Saves go through `save_by_hand` (that file only, 10 MB, read back as
-  a file from elsewhere, version kept). While open, the assistant's changes answer `EDITOR_OPEN`; afterwards
+  `apps/diagrams/diagrams_editor.py`: 127.0.0.1 only, random port, only this user's sockets (the kernel's TCP
+  table), a one-time address for cog that its first request trades for an HttpOnly, SameSite=Strict session cookie
+  (the address in cog's command line, readable by other users, is dead after that), a CSP that allows only itself,
+  the helper as cog's proxy for every other address and local port, no link opened from the page, a profile of its
+  own and only the environment cog needs; cog itself in a Landlock domain that may connect only to the helper's
+  port (its files are not confined: that would stop WebKit's bubblewrap). Then the helper drops the compositor's and
+  the bus's addresses and confines itself with Landlock (writes only Documents and its runtime folder, no TCP
+  connect or bind, no abstract unix socket or signal outside with ABI 6). Saves go through `save_by_hand` (that file
+  only, 10 MB, read back as a file from elsewhere, version kept), and the state is written at every save. Unsaved
+  work is kept apart from draw.io's autosave (`.versions/<id>.drawio/unsaved.recovery`) and brought back by the next
+  edit when the window was closed. While open, the assistant's changes answer `EDITOR_OPEN`; afterwards
   `diagrams.read` says whether the person saved. The window (`falken-diagrams-editor.*`) opens on a free workspace
   and the helper returns to the previous one when it closes; errors in `diagrams-editor.err`/`diagrams-engine.err`
   (collected by the problem report; `apps/` says whether the editor is installed).
+- **Review** (same day, independent): the token in cog's command line could be read by another user (fixed: the
+  one-time address and the user check; the reviewer's probe now gets 403 on everything), cog unconfined (network
+  only, as above), the helper kept the sway and bus addresses, a killed helper forgot a save, a link replaced the
+  editor's page, a closed window lost unsaved work (recovery copy), and seven small ones (fixed). Not done:
+  `/proc` with hidepid (system-wide, separate decision).
 - **Bench**: `diagrams-edit-by-hand` (es, en; ca, de, fr, it, pt measure-only): the right diagram, nothing changed,
   nothing claimed; the test session has no screen, so the call answers `NO_SCREEN` (`refused.json`, missing).
-- **Tests**: Falken `EditorTest` (save, invalid XML, token/Host/Origin, paths, size, Landlock) and `EditorLiveTest`
-  (the real helper and draw.io in headless Chromium standing in for cog: shown, duplicated, saved, exit; nothing
-  requested outside 127.0.0.1).
+- **Tests**: Falken `EditorTest` (save, invalid XML, the one-time address, another user, Host/Origin, methods,
+  connection cap, paths, size, recovery, the saved mark, both Landlock domains, busy) and `EditorLiveTest` (the real
+  helper and draw.io in headless Chromium standing in for cog: shown, duplicated, autosaved apart, saved, a link
+  and the stolen address tried, exit; nothing requested outside 127.0.0.1).
 - **Open**: on the real image, cog itself (proxy option, window, keyboard focus, the free workspace, printing PDF);
   the package built by Buildroot (not built here).

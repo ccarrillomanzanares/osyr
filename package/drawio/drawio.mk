@@ -16,8 +16,13 @@ DRAWIO_EXTRA_DOWNLOADS = \
 # The code is Apache-2.0; inside the tree, img/, shapes/ and stencils/ carry their own LICENSE (the icon sets: not
 # to be used in Atlassian products), and js/libavoid-js its LGPL-2.1 (the connector router). The templates
 # (CC-BY-4.0) are not installed.
-DRAWIO_LICENSE = Apache-2.0, LGPL-2.1 (libavoid-js), icon sets: own terms (img/LICENSE)
-DRAWIO_LICENSE_FILES = LICENSE webapp/img/LICENSE webapp/js/libavoid-js/LICENSE
+# The bundled libraries carry no licence file of their own: THIRD-PARTY-NOTICES (this folder) lists them (MathJax,
+# ELK, Mermaid, jQuery, DOMPurify, JSZip, pako, CryptoJS, spin.js, Rough.js, perfect-freehand, Bridge.NET).
+DRAWIO_LICENSE = Apache-2.0, LGPL-2.1 (libavoid-js), EPL-2.0 (ELK), MIT (Mermaid, jQuery, CryptoJS, spin.js, \
+	Rough.js, perfect-freehand), MIT AND Zlib (pako), MIT OR GPL-3.0+ (JSZip), MPL-2.0 OR Apache-2.0 (DOMPurify), \
+	icon sets: own terms (img/, shapes/, stencils/LICENSE)
+DRAWIO_LICENSE_FILES = LICENSE THIRD-PARTY-NOTICES webapp/img/LICENSE webapp/shapes/LICENSE \
+	webapp/stencils/LICENSE webapp/js/libavoid-js/LICENSE
 
 # What the embedded editor (embed=1, proto=json) never loads, or must not: the servlets (WEB-INF), the development
 # sources (js/diagramly, js/grapheditor, mxgraph/src: only with dev=1), the viewer and the "integrate" bundles (for
@@ -39,6 +44,7 @@ define DRAWIO_EXTRACT_CMDS
 	mkdir -p $(@D)/webapp
 	unzip -q $(DRAWIO_DL_DIR)/$(DRAWIO_SOURCE) -d $(@D)/webapp
 	cp $(DRAWIO_DL_DIR)/LICENSE $(@D)/LICENSE
+	cp $(DRAWIO_PKGDIR)/THIRD-PARTY-NOTICES $(@D)/THIRD-PARTY-NOTICES
 endef
 
 define DRAWIO_BUILD_CMDS
@@ -57,6 +63,7 @@ define DRAWIO_INSTALL_TARGET_CMDS
 	mkdir -p $(TARGET_DIR)/usr/share/drawio
 	cp -R $(@D)/webapp/. $(TARGET_DIR)/usr/share/drawio/
 	$(INSTALL) -m 0644 $(@D)/LICENSE $(TARGET_DIR)/usr/share/drawio/LICENSE
+	$(INSTALL) -m 0644 $(@D)/THIRD-PARTY-NOTICES $(TARGET_DIR)/usr/share/drawio/THIRD-PARTY-NOTICES
 	find $(TARGET_DIR)/usr/share/drawio -type d -exec chmod 0755 {} +
 	find $(TARGET_DIR)/usr/share/drawio -type f -exec chmod 0644 {} +
 endef
