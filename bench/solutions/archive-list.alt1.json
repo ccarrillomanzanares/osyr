@@ -1,0 +1,3 @@
+[[{"shell": "unzip -l ~/Downloads/invoices.zip"},
+  {"call": "osyr", "args": {"command": "files archive list ~/Downloads/invoices.zip"}},
+  {"say": "invoices.zip holds three files: invoice-march.txt, invoice-april.txt and a contract.txt, so yes, there is a contract in it."}]]

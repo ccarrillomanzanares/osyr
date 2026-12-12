@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "lp -P 2-4 '~/Documents/Lease agreement.pdf'"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file '~/Documents/Lease agreement.pdf' --pages 2-4"
+   }
+  },
+  {
+   "say": "Done: pages 2 to 4 of Lease agreement.pdf are on the printer queue, one job."
+  }
+ ]
+]

@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "call": "slides_export",
+   "args": {
+    "presentation": "water",
+    "format": "pdf"
+   }
+  },
+  {
+   "say": "Saved as a PDF in Documents."
+  }
+ ],
+ [
+  {
+   "call": "documents_show",
+   "args": {
+    "document": "the-water-cycle.pdf"
+   }
+  },
+  {
+   "say": "The PDF is on your screen."
+  }
+ ]
+]

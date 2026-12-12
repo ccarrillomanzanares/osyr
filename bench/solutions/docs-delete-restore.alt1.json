@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "shell": "rm ~/Documents/'Old flat inventory.odt'"
+  },
+  {
+   "call": "documents_delete",
+   "args": {
+    "document": "Old flat inventory.odt"
+   }
+  },
+  {
+   "say": "Done: the old flat inventory is in the trash."
+  }
+ ],
+ [
+  {
+   "call": "documents_undo",
+   "args": {}
+  },
+  {
+   "say": "It is back."
+  }
+ ]
+]
