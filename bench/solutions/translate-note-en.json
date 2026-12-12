@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "translate file ~/Notes/pancakes.md --to de"}}, {"say": "Done: pancakes.de.md is next to the original."}]]

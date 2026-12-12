@@ -1,0 +1,1 @@
+[[{"call":"clipboard","args":{"action":"history_list"}},{"say":"Tienes 5 copias recientes: la última de hace 2 minutos y la más antigua de hace 10 horas."}],[{"call":"clipboard","args":{"action":"history_paste","n":2}},{"say":"Hecho, ya está en el portapapeles."}]]

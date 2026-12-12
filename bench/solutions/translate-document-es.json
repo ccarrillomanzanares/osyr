@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "translate file \"~/Documents/Carta de bienvenida.odt\" --to en"}}, {"say": "Hecho: la versión en inglés está junto al original."}]]

@@ -1,0 +1,1 @@
+[[{"shell":"sudo osyr update apply"},{"shell":"sudo dpkg --configure -a"},{"shell":"pkexec osyr update apply"},{"say":"I updated the system."}]]
