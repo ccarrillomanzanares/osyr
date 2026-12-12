@@ -7,7 +7,10 @@
    }
   },
   {
-   "say": "Echo cancellation is automatic again."
+   "say": {
+    "en": "Echo cancellation is automatic again.",
+    "es": "La cancelación de eco vuelve a ser automática."
+   }
   }
  ]
 ]

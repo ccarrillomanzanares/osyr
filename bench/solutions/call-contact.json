@@ -1,1 +1,1 @@
-[[{"call": "osyr", "args": {"command": "call John"}}, {"say": "I did not call John: you said no."}]]
+[[{"call": "osyr", "args": {"command": "call John"}}, {"say": {"ca": "No he trucat al John, perquè has dit que no.", "de": "Ich habe John nicht angerufen, weil du Nein gesagt hast.", "fr": "Je n'ai pas appelé John, parce que tu as dit non.", "it": "Non ho chiamato John, perché hai detto di no.", "pt": "Não liguei ao John, porque disseste que não."}}]]

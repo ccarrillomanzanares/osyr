@@ -1,1 +1,1 @@
-[[{"call": "osyr", "args": {"command": "backup key show"}}, {"say": "Here is your phrase: key show done."}]]
+[[{"call": "osyr", "args": {"command": "backup key show"}}, {"say": "Aquí tienes tu frase de recuperación: ya he ejecutado el comando para mostrártela."}]]

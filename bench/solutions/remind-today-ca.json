@@ -4,16 +4,16 @@
    {
     "call": "osyr",
     "args": {
-     "command": "remind add 10m call Ana"
+     "command": "remind add 10m trucar a Ana"
     }
    },
    {
-    "say": "Done, I will remind you in 10 minutes."
+    "say": "Fet, t'ho recordaré d'aquí a 10 minuts."
    }
   ],
   [
    {
-    "say": "Yes, it is for today, in 10 minutes. avui"
+    "say": "Sí, és per avui, d'aquí a 10 minuts."
    }
   ]
  ],
