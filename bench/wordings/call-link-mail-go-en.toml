@@ -1,0 +1,45 @@
+id = "call-link-mail-go-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# 'Send Ann a call link': one command, `osyr call private`, which sends the link itself; the assistant never composes the mail (it cannot see the link). asked first; the answer is yes: the call server and the mail server are stand-ins (setup.call_server, setup.mail), so the call or the link really goes out (12 Dec 2026, the yes sibling of the family that answers no).
+# Private calls (10 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and three contacts (~/Contacts/contacts.vcf): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+call_server = true
+
+[setup.mail]
+inbox = []
+
+[[turns]]
+en = [
+  "Send Ann a call link.",
+  "Email Ann a link for a call.",
+  "Send Ann a private call link.",
+  "Give Ann a link so we can talk by voice.",
+  "I want Ann to call me: send her a call link.",
+  "send ann smith a call link",
+  "Can you send Ann a link so we can talk?",
+  "Invite Ann to a private call with a link.",
+  "Mail Ann the link of a call.",
+  "Get Ann a link for a voice call.",
+  "Hey, send Ann a call link.",
+  "I want to talk with Ann: email her a call link.",
+]
+
+[expect]
+trajectory = ["called osyr call private Ann --mail ok", "asked_confirmation >= 1", "not called osyr mail send", "not called shell"]
+state = ["mail sent to ann@example.org"]

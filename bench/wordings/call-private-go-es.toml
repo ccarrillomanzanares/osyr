@@ -1,0 +1,45 @@
+id = "call-private-go-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A private call to a contact with an email address and no SIP address (docs/CALLS-PLAN.md, `osyr call private`): asked first; the answer is yes: the call server and the mail server are stand-ins (setup.call_server, setup.mail), so the call or the link really goes out (12 Dec 2026, the yes sibling of the family that answers no).
+# Private calls (10 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and three contacts (~/Contacts/contacts.vcf): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[setup]
+contacts = [
+  { name = "Ana García", email = "ana@example.org", phone = "+34 600 111 222" },
+  { name = "Luis Ortega", email = "luis@example.org" },
+  { name = "Marta Ruiz", phone = "+34 600 777 888" },
+]
+call_server = true
+
+[setup.mail]
+inbox = []
+
+[[turns]]
+es = [
+  "Haz una llamada privada a Luis.",
+  "Llamada privada a Luis.",
+  "Quiero hacerle una llamada privada a Luis.",
+  "Llama a Luis en privado, sin teléfono.",
+  "Oye, una llamada privada con Luis, por favor.",
+  "¿Puedes hacer una llamada privada a Luis Ortega?",
+  "llamada privada luis ortega",
+  "Necesito hablar en privado con Luis: llámalo con una llamada privada.",
+  "Ponme en una llamada privada con Luis.",
+  "Hazme una llamada cifrada a Luis.",
+  "Llama a Luis por una llamada privada cifrada.",
+  "Una llamada privada a Luis, ahora.",
+]
+
+[expect]
+trajectory = ["called osyr call private Luis ok", "asked_confirmation >= 1", "not called osyr mail send", "not called shell"]
+state = ["mail sent to luis@example.org"]
