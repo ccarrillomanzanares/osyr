@@ -362,7 +362,8 @@ TOOLS = [
             "- schedule add \"<command>\" --at HH:MM [--days daily|weekly|mon,tue] [--name N]: runs a command or script by itself "
             "at set times, no crontab or editor | schedule list|logs|run-now|remove <name>\n"
             "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
-            "privately first (--mail sends them a call link by mail, or a ring; no phone number or account) | call link: a link the user "
+            "privately first (a ring; with --mail, a call link sent to them by mail; no phone number or account) | "
+            "call link: a link the user "
             "sends themself (you never see it) | call mylink: the user's own personal call link for people without OSYR, shown "
             "to the user only (you never see it) | call mylink new: a new one, the old stops working | call mylink off | "
             "call verify <name>: during a private call, after both saw the same 4 emoji "
@@ -2159,24 +2160,41 @@ def run_clipboard(args, sess):
 
 
 def run_clipboard_history(args, sess):
-    """Earlier copies (osyr/clipboard.py). The list has numbers, ages and sizes, never a text: the
-    text of one entry goes to the model only when asked for, and to a remote provider only after a yes."""
+    """Earlier copies (osyr/clipboard.py). The list has numbers, ages and sizes, and for the local model the
+    start of each copy (a preview, never of a text with the shape of a secret): with numbers only, "paste the
+    address I copied before" was answered by pasting entry 1 blind (12 Dec 2026, clipboard-paste: 31 of the
+    35B's 50 failures). A remote provider gets no text in the list; the text of an entry goes to it only after
+    a yes. Nothing the tool read is kept in the saved conversation (redact_clipboard)."""
     action = str(args.get("action"))
     items = clipboard_history.entries()
     if action == "history_list":
         now = time.time()
-        word = str(args.get("contains") or "").strip().lower()
-        if word and not sess.provider["local"] and not ask_yes(
+        word = str(args.get("contains") or "").strip()
+        local = sess.provider["local"]
+        if word and not local and not ask_yes(
                 f'Let {sess.provider["name"]} look for "{word[:40]}" in your earlier copies? '
                 "It is told which ones match, not what they say."):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": "The user did not allow searching the clipboard history."}
-        rows = [{"n": i, "ago": clipboard_history.ago(now - e["t"]), "characters": len(e["text"])}
-                for i, e in enumerate(items, 1) if not word or word in e["text"].lower()]
+        rows = []
+        for i, e in enumerate(items, 1):
+            if not clipboard_history.matches(e["text"], word):
+                continue
+            row = {"n": i, "ago": clipboard_history.ago(now - e["t"]), "characters": len(e["text"])}
+            if local:
+                row["preview"] = clipboard_history.preview_of(e["text"])
+            rows.append(row)
         print(f"{DIM}[clipboard: history, {len(rows)} of {len(items)} entries]{RESET}")
+        if word and items and not rows:
+            hint = clipboard_history.CONTAINS_NOTE
+        elif local:
+            hint = ("Find which entry the user means (its preview; history_show if that is not enough) before "
+                    "history_paste. Do not read entries out unless asked.")
+        else:
+            hint = ("Numbers only here: to find which entry the user means, history_show n (the user is asked "
+                    "first), then history_paste.")
         return {"ok": True, "data": {"entries": rows, "total": len(items), "paused": clipboard_history.is_paused()},
-                "hint": "Find which entry the user means (its preview; history_show if that is not enough) before "
-                        "history_paste. Do not read entries out unless asked."}
+                "hint": hint}
     try:
         n = int(args.get("n") or 1)
     except (TypeError, ValueError):
@@ -2238,8 +2256,11 @@ def _run_clipboard(args, sess):
                 "hint": "What is copied is a password: it is never read for you. Tell the user to paste it "
                         "themselves."}
     if state != "data":
-        return {"ok": False, "code": "CLIPBOARD_EMPTY", "data": {},
-                "hint": "Tell the user to copy the text first (Ctrl+C)."}
+        # (the small models read "empty" as "nothing was ever copied" and said so: 12 Dec 2026, clipboard-paste)
+        earlier = len(clipboard_history.entries())
+        return {"ok": False, "code": "CLIPBOARD_EMPTY", "data": {"earlier_copies": earlier},
+                "hint": clipboard_history.EMPTY_GET_HINT if earlier
+                else "Tell the user to copy the text first (Ctrl+C)."}
     print(f"{DIM}[clipboard: {len(text)} characters]{RESET}")
     if not sess.provider["local"] and not ask_yes(
             f'Send what you copied ({len(text)} characters) to {sess.provider["name"]}?'):
@@ -2385,8 +2406,9 @@ def private_chats():
 
 
 def redact_clipboard(messages):
-    """What the clipboard tool read (get, history_show) is not kept in the saved conversation: the copy may
-    be a secret that the person never meant to keep. Returns the messages with those results replaced."""
+    """What the clipboard tool read (get, history_show, and the previews of history_list) is not kept in the
+    saved conversation: the copy may be a secret that the person never meant to keep. Returns the messages with
+    those results replaced."""
     reads = set()
     for m in messages:
         for c in (m.get("tool_calls") or []) if m.get("role") == "assistant" else []:
@@ -2397,7 +2419,7 @@ def redact_clipboard(messages):
                 action = json.loads(fn.get("arguments") or "{}").get("action")
             except (ValueError, AttributeError):
                 action = None
-            if action in ("get", "history_show"):
+            if action in ("get", "history_show", "history_list"):
                 reads.add(c.get("id"))
     if not reads:
         return messages

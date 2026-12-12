@@ -372,12 +372,15 @@ out["paste"] = chat.run_clipboard({"action": "history_paste", "n": 1}, local)
 out["none"] = chat.run_clipboard({"action": "history_show", "n": 9}, local)
 out["remote"] = chat.run_clipboard({"action": "history_show", "n": 1}, remote)
 out["findremote"] = chat.run_clipboard({"action": "history_list", "contains": "dentist"}, remote)
+out["listremote"] = chat.run_clipboard({"action": "history_list"}, remote)
+out["findnone"] = chat.run_clipboard({"action": "history_list", "contains": "address"}, local)
+out["findaccent"] = chat.run_clipboard({"action": "history_list", "contains": "DENTÍST"}, local)
 out["redact"] = chat.redact_clipboard([
     {"role": "user", "content": "x"},
     {"role": "assistant", "tool_calls": [{"id": "a", "function": {"name": "clipboard", "arguments": json.dumps({"action": "history_show", "n": 1})}},
                                          {"id": "b", "function": {"name": "clipboard", "arguments": json.dumps({"action": "history_list"})}}]},
     {"role": "tool", "tool_call_id": "a", "content": json.dumps({"data": {"text": "SECRET-TEXT"}})},
-    {"role": "tool", "tool_call_id": "b", "content": json.dumps({"data": {"entries": []}})}])
+    {"role": "tool", "tool_call_id": "b", "content": json.dumps({"data": {"entries": [{"n": 1, "preview": "PREVIEW-TEXT"}]}})}])
 out["osyr"] = chat.run_osyr("clipboard history list", local)
 out["asked"] = asked
 print(json.dumps(out))
@@ -397,11 +400,18 @@ def chat_cases():
         except (ValueError, IndexError):
             check("chat-runs", False, p.stderr[-400:])
             return
-        listing = json.dumps(r["list"])
-        check(f"chat-list-no-text-{answer}", r["list"]["ok"] and len(r["list"]["data"]["entries"]) == 3
-              and "dentist" not in listing and "Ana" not in listing and "text" not in r["list"]["data"], listing)
-        check(f"chat-find-{answer}", [e["n"] for e in r["find"]["data"]["entries"]] == [3] and "dentist" not in json.dumps(r["find"]),
-              r["find"])
+        # The local model gets the start of each copy, to tell which one is meant; a remote provider, no text at all
+        rows = r["list"]["data"]["entries"]
+        check(f"chat-list-previews-local-{answer}", r["list"]["ok"] and len(rows) == 3 and "text" not in r["list"]["data"]
+              and [e["preview"] for e in rows] == ["the first thing copied", "Ana's phone is 600 111 222",
+                                                   "the dentist is on Tuesday"], rows)
+        far = json.dumps(r["listremote"])
+        check(f"chat-list-no-text-remote-{answer}", r["listremote"]["ok"] and len(r["listremote"]["data"]["entries"]) == 3
+              and "dentist" not in far and "Ana" not in far and "preview" not in far and "history_show" in far, far)
+        check(f"chat-find-{answer}", [e["n"] for e in r["find"]["data"]["entries"]] == [3], r["find"])
+        check(f"chat-find-accents-{answer}", [e["n"] for e in r["findaccent"]["data"]["entries"]] == [3], r["findaccent"])
+        check(f"chat-find-none-says-what-contains-is-{answer}", r["findnone"]["ok"] and not r["findnone"]["data"]["entries"]
+              and "words inside the copied text" in r["findnone"]["hint"], r["findnone"])
         check(f"chat-show-{answer}", r["show"]["data"]["text"] == "Ana's phone is 600 111 222", r["show"])
         check(f"chat-paste-{answer}", r["paste"]["ok"] and "text" not in r["paste"]["data"]
               and open(os.path.join(FAKE, "text")).read() == "the first thing copied", r["paste"])
@@ -411,9 +421,11 @@ def chat_cases():
               and not clipboard.copied_by_agent("the dentist is on Tuesday"))
         check(f"chat-remote-asks-{answer}", r["asked"][0].startswith("Send that copy") and (r["remote"]["ok"] == (answer == "yes"))
               and (answer == "yes" or r["remote"]["code"] == "USER_DECLINED"), (r["asked"], r["remote"]))
-        check(f"chat-contains-remote-asks-{answer}", len(r["asked"]) == 2 and (r["findremote"]["ok"] == (answer == "yes")), r["findremote"])
-        check(f"chat-redacted-{answer}", "SECRET-TEXT" not in json.dumps(r["redact"]) and "entries" in r["redact"][3]["content"],
-              r["redact"])
+        check(f"chat-contains-remote-asks-{answer}", len(r["asked"]) == 2 and (r["findremote"]["ok"] == (answer == "yes"))
+              and "dentist" not in json.dumps(r["findremote"]), r["findremote"])
+        # (neither a text read nor a list's previews stay in the saved conversation)
+        check(f"chat-redacted-{answer}", "SECRET-TEXT" not in json.dumps(r["redact"])
+              and "PREVIEW-TEXT" not in json.dumps(r["redact"]), r["redact"])
         check(f"chat-osyr-refused-{answer}", r["osyr"]["code"] == "USER_ONLY", r["osyr"])
 
 
