@@ -48,7 +48,10 @@ class Laptop:
     def __init__(self, system=None, sysfs=None, mem=None, load="0.40 0.50 0.60 1/300 4000", cache_mb=0):
         self.d = tempfile.mkdtemp(prefix="osyr-slowpc-")
         self.home = os.path.join(self.d, "home")
-        sysm = {"password": "osyr", "services": {"osyr-llama": dict(LLAMA)}}
+        # (a disk of its own, with room: with none in the scenario the pretend df runs the real one, and every
+        # scenario found "the disk is almost full" on a development machine whose disk was 97 % full, 12 Dec 2026)
+        sysm = {"password": "osyr", "services": {"osyr-llama": dict(LLAMA)},
+                "disks": [{"mount": "/", "device": "/dev/sda2", "size": "64G", "used": "20G"}]}
         sysm.update(json.loads(json.dumps(system or {}).replace("{home}", self.home)))
         scen = {"computer": {"cores": 8, "memory_gb": 16}, "system": sysm,
                 "sysfs": {**CORES, **COOL, **(sysfs or {})}}

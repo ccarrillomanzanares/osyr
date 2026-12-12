@@ -15,12 +15,14 @@ Usage: tests/passwords_cases.py     prints the cases that fail; exit code 1 if a
 - leaks: after all of it, no test secret in any log a problem report collects (osyr-diag --local), nor in any
   file of the state folder.
 """
+import ast
 import base64
 import hashlib
 import hmac
 import json
 import os
 import pty
+import re
 import select
 import shutil
 import signal
@@ -620,7 +622,11 @@ def chat_cases():
     check("the clipboard tool never reads a copy marked as a password",
           "CLIP_READ = " in src and "--list-types" not in src.split("def _run_clipboard")[1].split("\ndef ")[0]
           and "CLIPBOARD_SECRET" in src)
-    check('"always" never covers a vault command', '("backup", "restore"), ("passwords",))' in src)
+    # (12 Dec 2026: read from the tuple itself; the check compared the tuple's last characters and failed since a
+    # command was added after it)
+    m = re.search(r"^NO_ALWAYS = (\(.*?\))\s*(?:#[^\n]*)?\n(?=#|\w)", src, re.M | re.S)
+    no_always = ast.literal_eval(re.sub(r"#[^\n]*", "", m.group(1))) if m else ()
+    check('"always" never covers a vault command', ("passwords",) in no_always, no_always)
     import importlib.machinery
     import importlib.util
     loader = importlib.machinery.SourceFileLoader("osyr_chat_pw", os.path.join(OVERLAY, "bin", "osyr-chat"))
