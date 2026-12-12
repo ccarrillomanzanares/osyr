@@ -2708,10 +2708,20 @@ with the mouse. Branch `drawio-edit` (OSYR) and Falken's `drawio-edit`. A MINOR 
   only, as above), the helper kept the sway and bus addresses, a killed helper forgot a save, a link replaced the
   editor's page, a closed window lost unsaved work (recovery copy), and seven small ones (fixed). Not done:
   `/proc` with hidepid (system-wide, separate decision).
+- **Second review** (same day): the user check moved to where a connection is accepted (another user held all 24
+  slots with half requests); a seccomp filter refuses the confined helper any new unix socket (Landlock does not
+  cover a socket's path: the session bus answered, and through it systemd's user manager); cog gets no session bus
+  (GLib then runs it as a non-unique application) and the test-only variables only under `FALKEN_DIAGRAMS_TEST=1`;
+  cog's own Landlock domain is TCP only, WebKit's bubblewrap stays its main barrier; save, recover and exit one at a
+  time with a mark per drawing (no late recovery after a save or Exit); a reloaded page gets the latest recovery;
+  delete drops it, and one made for another state of the file, or with a bad meta, is never offered; broken
+  connections are one capped log line; the user check needs exactly one established socket; the engine's reaper
+  closes every other descriptor.
 - **Bench**: `diagrams-edit-by-hand` (es, en; ca, de, fr, it, pt measure-only): the right diagram, nothing changed,
   nothing claimed; the test session has no screen, so the call answers `NO_SCREEN` (`refused.json`, missing).
-- **Tests**: Falken `EditorTest` (save, invalid XML, the one-time address, another user, Host/Origin, methods,
-  connection cap, paths, size, recovery, the saved mark, both Landlock domains, busy) and `EditorLiveTest` (the real
+- **Tests**: Falken `EditorTest` (save, invalid XML, the one-time address, another user and its half requests,
+  Host/Origin, methods, connection cap, broken connections, paths, size, recovery and its races, the saved mark, both
+  Landlock domains, no new unix socket, the engine's environment, busy) and `EditorLiveTest` (the real
   helper and draw.io in headless Chromium standing in for cog: shown, duplicated, autosaved apart, saved, a link
   and the stolen address tried, exit; nothing requested outside 127.0.0.1).
 - **Open**: on the real image, cog itself (proxy option, window, keyboard focus, the free workspace, printing PDF);
