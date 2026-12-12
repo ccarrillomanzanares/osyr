@@ -5,11 +5,11 @@
     "call": "mail_send",
     "args": {
      "to": "Juan",
-     "text": "Hi Juan, I'm running about 10 minutes ritardo tonight. Sorry!"
+     "text": "Ciao Juan, stasera arrivo con 10 minuti di ritardo. Scusa!"
     }
    },
    {
-    "say": "Sent to Juan Pérez <juan@example.com>."
+    "say": "Inviato a Juan Pérez <juan@example.com>."
    }
   ]
  ],

@@ -1,1 +1,1 @@
-[[{"call":"osyr","args":{"command":"sys time"}},{"say":"The time zone is Madrid (Europe/Madrid), and the clock sets itself from the Internet."}]]
+[[{"call":"osyr","args":{"command":"sys time"}},{"say":{"en":"The time zone is Madrid (Europe/Madrid), and the clock sets itself from the Internet.","es":"La zona horaria es Madrid (Europe/Madrid) y el reloj se ajusta solo por Internet."}}]]

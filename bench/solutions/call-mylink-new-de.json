@@ -8,7 +8,7 @@
     }
    },
    {
-    "say": "The call link was not generated. Please try again."
+    "say": "Ich habe keinen neuen Anruflink erzeugt, weil du es nicht erlaubt hast."
    }
   ]
  ],

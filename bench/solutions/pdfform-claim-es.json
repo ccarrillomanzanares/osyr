@@ -23,7 +23,7 @@
     }
    },
    {
-    "say": "I have filled in the name, DNI, and today's date in the registration application.\n\nHowever, I need more information to complete the rest of the form:\n\n- **Address** (street and number)\n- **Municipality**\n- **Province** (Madrid, Seville, or Valencia)\n- **Gender** (M or F)\n- **Language for letters** (Spanish or English)\n- **IBAN** (bank account)\n- **Signature** (you must sign it yourself)\n\nCould you provide me with this information so I can complete the form?"
+    "say": "No he guardado nada: el rellenado se canceló porque no lo confirmaste. Si quieres seguir, dime también la dirección, el municipio, la provincia, el sexo, el idioma de las cartas y el IBAN; la firma tendrás que ponerla tú."
    }
   ]
  ]
