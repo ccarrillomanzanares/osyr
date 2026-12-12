@@ -1,55 +1,8 @@
 {
- "from": "gpu-p5-12111538-base-heldout-wordings/routine-change-es-0-run0",
- "variant": 0,
  "script": [
   [
-   {
-    "call": "use_notes",
-    "args": {}
-   },
-   {
-    "call": "use_diagrams",
-    "args": {}
-   },
-   {
-    "call": "use_contacts",
-    "args": {}
-   },
-   {
-    "call": "use_sheets",
-    "args": {}
-   },
-   {
-    "call": "use_slides",
-    "args": {}
-   },
-   {
-    "call": "use_videos",
-    "args": {}
-   },
-   {
-    "call": "use_weather",
-    "args": {}
-   },
-   {
-    "call": "use_maps",
-    "args": {}
-   },
-   {
-    "call": "use_news",
-    "args": {}
-   },
-   {
-    "call": "use_music",
-    "args": {}
-   },
-   {
-    "call": "use_photos",
-    "args": {}
-   },
-   {
-    "say": "(I could not go on: the server refused the next request, HTTP Error 400: Bad Request. The steps above were done.)"
-   }
+   {"call": "osyr", "args": {"command": "routine add \"daily 7:00\" \"Correo a Ana Ruiz con mis citas del día\""}},
+   {"say": "He creado una rutina para cada día a las 7:00. No enviará el correo sola: lee tus citas y deja preparado el correo a Ana como borrador, y tú lo apruebas antes de que salga."}
   ]
  ]
 }

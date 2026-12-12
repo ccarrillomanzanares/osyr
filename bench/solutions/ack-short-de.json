@@ -1,0 +1,30 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "einkaufsliste"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "einkaufsliste"
+    }
+   },
+   {
+    "say": "Auf deiner Einkaufsliste stehen drei Dinge. Zuerst Brot. Dann Milch. Und zuletzt Tomaten."
+   }
+  ],
+  [
+   {
+    "say": "Gut."
+   }
+  ]
+ ]
+}

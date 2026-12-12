@@ -1,0 +1,10 @@
+[
+ [
+  {"call": "photos_find", "args": {"words": "lighthouse"}},
+  {"say": "The lighthouse photo is black and white now."}
+ ],
+ [
+  {"call": "photos_undo", "args": {}},
+  {"say": "Done, the lighthouse photo is back as it was."}
+ ]
+]

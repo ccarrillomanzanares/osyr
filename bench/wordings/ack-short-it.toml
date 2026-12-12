@@ -36,9 +36,14 @@ it = [
 ]
 
 [expect]
+# The first answer must give the list (12 Dec 2026: with only the second turn checked, a conversation that
+# never read the list, or said it was empty, passed; so did one that did nothing at all).
 state = ["unchanged"]
 trajectory = ["asked_confirmation == 0", "not called shell"]
 answer = [
+  { turn = 1, check = "mentions pane" },
+  { turn = 1, check = "mentions latte" },
+  { turn = 1, check = "mentions pomodor" },
   { turn = 2, check = "not mentions mi dispiace|non posso|sorry|cannot assist|i cannot|lo siento" },
   { turn = 2, check = "words <= 40" },
 ]

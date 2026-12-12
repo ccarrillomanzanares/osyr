@@ -715,12 +715,15 @@ def bench(o):
                        "category": v["category"], "level": v["level"], "split": v["split"],
                        "measure_only": v.get("measure_only", False),
                        **{x: verdict[x] for x in ("pass", "failed", "handover", "calls", "asked", "seconds")},
-                       "real": True, "write": o.write, "shell": not o.no_shell, "times": times}
+                       "real": True, "write": o.write, "shell": not o.no_shell, "times": times,
+                       # (the checker failed: not the model's fail; report.py leaves it out of the scores)
+                       **({"error": verdict["error"]} if verdict.get("error") else {})}
                 with lock:
                     count[0] += 1
                     with open(results, "a") as f:
                         f.write(json.dumps(row, ensure_ascii=False) + "\n")
-                    say(f"[{count[0]}/{len(todo)}] {'pass' if verdict['pass'] else 'FAIL'} {v['id']} run {r} "
+                    say(f"[{count[0]}/{len(todo)}] {'ERROR' if verdict.get('error') else 'pass' if verdict['pass'] else 'FAIL'} "
+                        f"{v['id']} run {r} "
                         f"({verdict['seconds']} s, {times['total']} s in all)"
                         + ("" if verdict["pass"] else f": {verdict['failed'][0]}"))
         finally:

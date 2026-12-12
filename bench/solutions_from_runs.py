@@ -9,7 +9,9 @@ ones no model passes, and those are written and looked at by hand.
 RUN_FOLDER is a results folder of bench/run.py (it has runs/*.json). Of the passing conversations of a
 family, the one with the fewest tool calls is taken. The file says where it came from and which variant it
 is a solution of ("from", "variant"): bench/solvable.py plays it on that same variant. --redo writes again
-the solutions that came from runs (never one written by hand: those have no "from").
+the solutions that came from runs (never one written by hand: those have no "from"), keeping every field
+added to them by hand ("idle_passes"...). A conversation that broke (verify.broken_turns: the chat's notice
+that it could not go on, an empty answer, a call written as words) is never taken, whatever its verdict said.
 """
 import argparse
 import glob
@@ -21,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import families  # noqa: E402
 import solvable  # noqa: E402
+import verify  # noqa: E402
 
 
 def script_of(messages):
@@ -84,7 +87,7 @@ def main():
     fams = {f["id"]: f for folder in o.tasks or [os.path.join(HERE, "tasks"), os.path.join(HERE, "wordings")]
             for f in families.load_all(folder)}
     os.makedirs(o.solutions, exist_ok=True)
-    want = set()
+    want, kept = set(), {}    # kept: the fields of a solution from a run that --redo keeps (written by hand)
     for fid, fam in fams.items():
         sol = solvable.solution_of(fam, o.solutions)
         if sol is None:
@@ -94,6 +97,7 @@ def main():
                 data = json.load(f)
             if isinstance(data, dict) and data.get("from"):
                 want.add(fid)
+                kept[fid] = {k: v for k, v in data.items() if k not in ("from", "variant", "script")}
     found = {}   # family -> [(calls, n, path)]
     for folder in o.runs:
         rows = os.path.join(folder, "results.jsonl")
@@ -121,6 +125,10 @@ def main():
             except (OSError, ValueError) as e:
                 print(f"{fid}: {path}: {e}", file=sys.stderr)
                 continue
+            # (a conversation that broke passes no more, bench/verify.py broken_turns, and is no solution either:
+            #  routine-change-en's was one that ended on the chat's "the server refused" notice)
+            if verify.broken_turns(d.get("variant") or {}, d["result"]):
+                continue
             script = whole_script(d)
             if script is not None:
                 break
@@ -132,7 +140,8 @@ def main():
         if where == now:
             continue
         with open(os.path.join(o.solutions, fid + ".json"), "w") as f:
-            json.dump({"from": where, "variant": n, "script": script}, f, ensure_ascii=False, indent=1)
+            json.dump({"from": where, "variant": n, "script": script, **kept.get(fid, {})}, f, ensure_ascii=False,
+                      indent=1)
             f.write("\n")
         written += 1
     left = sorted({solvable.kind_of(fams[f]) for f in want - best})

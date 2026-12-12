@@ -167,6 +167,43 @@ def main():
         json.dump({"script": [[{"say": "x"}]], "idle_passes": "why"}, f)
     check("script-object", scripted_model.load_script(f.name) == [[{"say": "x"}]])
     os.unlink(f.name)
+    # solutions_from_runs.py --redo writes a solution from a run again and keeps what was added to it by hand; a
+    # passing conversation that broke (the chat's notice that it could not go on) is never taken
+    with tempfile.TemporaryDirectory() as d:
+        tasks, sols, run = (os.path.join(d, x) for x in ("tasks", "solutions", "run"))
+        for x in (tasks, sols, os.path.join(run, "runs")):
+            os.makedirs(x)
+        with open(os.path.join(tasks, "t-redo.toml"), "w") as f:
+            f.write('id = "t-redo"\ncategory = "files"\nlevel = 1\nsplit = "heldout"\nlangs = ["en"]\n'
+                    '[[turns]]\nen = ["Delete a.txt.", "remove a.txt", "get rid of a.txt"]\n'
+                    '[expect]\nanswer = ["mentions a.txt"]\n')
+        with open(os.path.join(sols, "t-redo.json"), "w") as f:
+            json.dump({"from": "old/t-redo-0-run0", "variant": 0, "script": [[{"say": "old"}]],
+                       "idle_passes": "kept by hand", "note": "mine"}, f)
+        good = [{"role": "user", "content": "x"}, {"role": "assistant", "content": "",
+                 "tool_calls": [{"id": "c", "type": "function", "function": {"name": "shell", "arguments": "{\"command\": \"rm a.txt\"}"}}]},
+                {"role": "tool", "tool_call_id": "c", "content": "{}"}, {"role": "assistant", "content": "a.txt is gone."}]
+        broke = good[:3] + [{"role": "assistant", "content": "(I could not go on: the server refused the next request, "
+                             "HTTP Error 400: Bad Request. The steps above were done.)"}]
+        rows = []
+        for n, msgs in ((0, broke), (1, good + good)):     # the broken one has fewer calls: it would be taken first
+            rows.append({"id": f"t-redo#{n}", "family": "t-redo", "n": n, "run": 0, "pass": True,
+                         "calls": sum(len(m.get("tool_calls") or []) for m in msgs)})
+            with open(os.path.join(run, "runs", f"t-redo-{n}-run0.json"), "w") as f:
+                json.dump({"variant": {"id": f"t-redo#{n}", "expect": {"answer": ["mentions a.txt"]}},
+                           "result": {"messages": msgs}, "verdict": {"pass": True}}, f)
+        with open(os.path.join(run, "results.jsonl"), "w") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rows))
+        import subprocess
+        p = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "bench", "solutions_from_runs.py"), run,
+                            "--tasks", tasks, "--solutions", sols, "--redo"], capture_output=True, text=True)
+        with open(os.path.join(sols, "t-redo.json")) as f:
+            got = json.load(f)
+        check("redo-keeps-hand-fields", p.returncode == 0 and got.get("idle_passes") == "kept by hand"
+              and got.get("note") == "mine", (p.stdout + p.stderr)[-400:] + str(got))
+        check("redo-takes-no-broken-conversation", got.get("variant") == 1 and got.get("from") == "run/t-redo-1-run0"
+              and got["script"][0][-1] == {"say": "a.txt is gone."}, got)
+
     # Every solution in the repository is well formed and belongs to a family
     import families
     fams = [x for folder in ("tasks", "wordings") for x in families.load_all(os.path.join(ROOT, "bench", folder))]

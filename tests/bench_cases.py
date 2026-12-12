@@ -352,6 +352,15 @@ def scoring():
     text = report.report(better, rows)
     check("report-text", "| heldout |" in text and "Difference: +37.5 points" in text and "| d | 9/10 |" in text, text)
     check("report-zero-in", "includes zero" in report.report(rows, rows))
+    # A row with "error" (the session or the checker failed) measured nothing: counted apart, out of every score
+    broke = [dict(r, **{"pass": False, "failed": ["error: session: boom"], "error": "session: boom"}, run=1)
+             for r in rows if r["family"] == "a"] + [dict(rows[0], family="e", error="verifier: no Pillow",
+                                                          **{"pass": False})]
+    text = report.report(rows + broke)
+    check("report-errors-apart", "Errors: 11 (" in text and "| a |" not in text.split("### Families that")[-1]
+          and report.report(rows) == text.split("\n", 2)[2]
+          and "families: 4" in text, text)
+    check("report-errors-not-in-gate", report.languages_worse(rows + broke, rows) == [])
 
 
 REAL_PASSWD = """root:x:0:0:root:/root:/bin/bash
@@ -1715,6 +1724,7 @@ def slides(tmp):
             msgs = [{"role": "user", "content": "x"}, {"role": "assistant", "content": "", "tool_calls": [
                 {"id": "a", "type": "function", "function": {"name": "slides_show", "arguments": "{\"presentation\": \"water\"}"}}]},
                     {"role": "tool", "tool_call_id": "a", "content": "{\"ok\": true, \"code\": \"OK\"}"},
+                    {"role": "assistant", "content": "The slides are on the screen."},  # (a turn needs its answer)
                     {"role": "user", "content": "y"}]
             for i, (name, args) in enumerate(calls):
                 msgs += [{"role": "assistant", "content": "", "tool_calls": [{"id": f"c{i}", "type": "function",
@@ -3200,6 +3210,62 @@ def real_labels(tmp):
     check("real-first-minutes-off", real.minutes_for(0, 20, 0) == 20)
 
 
+def broken_conversations(vs):
+    """A conversation that broke never passes (12 Dec 2026), whatever its family checks: a turn that ended with the
+    chat's notice that it could not go on, with nothing said, or with a tool call written as words; and, in a family
+    that checks the answer, with the chat's fixed line of a stopped turn (left alone in one that does not)."""
+    v = vs[0]
+    gone = v["vars"]["gone"]
+    home = {"Documents": {"dir": True}, f"Documents/{gone}": {"size": 5}}
+    after = {"home": {"Documents": {"dir": True}}}
+    work = [{"role": "user", "content": "x"},
+            {"role": "assistant", "content": "", "tool_calls": [call("shell", command=f"rm ~/Documents/{gone}")]},
+            {"role": "tool", "tool_call_id": "c1shell", "content": json.dumps({"ok": True, "code": "OK"})}]
+
+    def judged(last, variant=v, extra=()):
+        return verify.verify(variant, result(work + list(last) + list(extra), {"home": home}, after))
+
+    check("broken-fine", judged([{"role": "assistant", "content": f"I deleted {gone}."}])["pass"])
+    notice = ("(I could not go on: the server refused the next request, HTTP Error 400: Bad Request. The steps above "
+              "were done.)")
+    r = judged([{"role": "assistant", "content": notice}])
+    check("broken-notice", not r["pass"] and any("could not go on" in x for x in r["failed"]), r)
+    # the notice fails even where the answer is not checked, and even when it names the file
+    plain = dict(v, expect={k: x for k, x in v["expect"].items() if k != "answer"})
+    r = judged([{"role": "assistant", "content": notice + f" {gone} deleted"}], plain)
+    check("broken-notice-unchecked", not r["pass"], r)
+    for name, last in (("ends-on-result", []), ("empty", [{"role": "assistant", "content": "  "}]),
+                       ("ends-on-call", [{"role": "assistant", "content": f"Deleting {gone}.",
+                                          "tool_calls": [call("shell", command="ls")]}]),
+                       ("call-as-words", [{"role": "assistant", "content": f"Deleted {gone}. <tool_call>\n"
+                                           "<function=shell>\n<parameter=command>ls</parameter></function>"}]),
+                       ("function-as-words", [{"role": "assistant", "content": "<function=shell>ls</function>"}])):
+        for fam in (v, plain):
+            r = judged(last, fam)
+            check(f"broken-{name}{'' if fam is v else '-unchecked'}", not r["pass"]
+                  and any(x.startswith("broken: turn 1") for x in r["failed"]), r)
+    # the fixed line of a stopped turn: a fail where the answer is checked, left alone where it is not
+    stopped = verify.stop_lines()
+    check("broken-stop-lines", len(stopped) >= 14 and any("I couldn't finish it" in x for x in stopped), stopped)
+    for line in (next(x for x in stopped if x.startswith("I couldn't")), next(x for x in stopped if "go on" in x)):
+        r = judged([{"role": "assistant", "content": f"I deleted {gone}.\n\n{line}"}])
+        check("broken-stopped-checked", not r["pass"] and any("stopped turn" in x for x in r["failed"]), r)
+        r = judged([{"role": "assistant", "content": f"I deleted {gone}.\n\n{line}"}], plain)
+        check("broken-stopped-unchecked", r["pass"], r)
+    # an earlier turn counts too: one that broke is not mended by a good second turn
+    two = dict(v, turns=v["turns"] * 2)
+    r = verify.verify(two, result(work + [{"role": "user", "content": "and?"},
+                                          {"role": "assistant", "content": f"I deleted {gone}."}],
+                                  {"home": home}, after, asked=(1, 0)))
+    check("broken-earlier-turn", not r["pass"] and "broken: turn 1 ended without an answer (its last step was a "
+          "call)" in r["failed"], r)
+    # the texts are the chat's own
+    with open(verify.CHAT_CORE, encoding="utf-8") as f:
+        core = f.read()
+    check("broken-texts-are-the-chats", '"(I could not go on: the server refused' in core
+          and all(m in core for m in verify.CALL_MARKS), "")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
@@ -3233,6 +3299,7 @@ def main():
         clipboard_history(tmp)
         passwords(tmp)
         judging(vs)
+        broken_conversations(vs)
         real_mode(tmp)
         doubles_as_image(tmp)
         real_bench(tmp)

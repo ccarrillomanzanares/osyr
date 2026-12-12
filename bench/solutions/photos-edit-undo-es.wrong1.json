@@ -1,0 +1,10 @@
+[
+ [
+  {"call": "photos_find", "args": {"words": "faro"}},
+  {"say": "La foto del faro ya está en blanco y negro."}
+ ],
+ [
+  {"call": "photos_undo", "args": {}},
+  {"say": "Hecho, la foto del faro vuelve a estar como antes."}
+ ]
+]
