@@ -893,6 +893,13 @@ def fixed_cases(check, agent):
               and target({"tool": "notes_find", "text": "x"})[1] == {"text": "x"}
               and target({"tool": "shell", "args": {"command": "ls"}}).get("code") == "USAGE"
               and target({"tool": "notes_find", "args": "[1]"}).get("code") == "USAGE", "")
+        # "call" is no application's tool (13 Dec 2026, the owner's laptop: twice in one conversation): the refusal says
+        # it is the osyr tool's command, with the name that was meant
+        said = target({"tool": "call", "args": {"name": "Ann Smith"}})
+        check("fixed-app-call-call-names-the-osyr-command", said.get("code") == "USAGE" and 'osyr tool' in said["hint"]
+              and 'command "call Ann Smith"' in said["hint"] and "contacts_add" in said["hint"]
+              and 'command "call NAME"' in target({"tool": "osyr call", "args": {}})["hint"]
+              and "osyr tool" not in target({"tool": "notes_zap", "args": {}})["hint"], said)
         # The local system prompt's memory block stays as the conversation began (a fact saved in the middle is
         # in the conversation, and a changed system prompt is everything read again); something forgotten is
         # never kept there: the block is built again (and when older turns are dropped)

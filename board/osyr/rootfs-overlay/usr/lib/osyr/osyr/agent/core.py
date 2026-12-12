@@ -2210,6 +2210,15 @@ class Agent:
         parsed = appcall.parse(args)
         known = sorted(a for a in self.apps.groups if isinstance(tool, str) and tool.startswith(a) or a == app)
         why = ("it needs tool" if not tool else "args is not an object" if parsed is None else f"there is no tool {tool}")
+        if isinstance(tool, str) and re.fullmatch(r"(osyr[ _.])?call([ _.]\w+)*", tool.strip(), re.I):
+            # "call" is a command of the osyr tool, not an application's tool (13 Dec 2026, the owner's laptop: asked to
+            # call a person, the 35B sent app_call with tool "call", twice, in the same conversation)
+            who = str((parsed[1] if parsed else {}).get("name") or "").strip() if parsed else ""
+            who = who if re.fullmatch(r"[\w .'@-]{1,60}", who) else "NAME"
+            return {"ok": False, "code": "USAGE", "data": {"error": f"{APP_CALL}: there is no tool {tool}"},
+                    "hint": f'Calling a person is not an application tool: use the osyr tool with command "call {who}" '
+                            "(the contact's name). If that is an email address that is not a contact, save it first "
+                            "with contacts_add (name and email)."}
         return {"ok": False, "code": "USAGE", "data": {"error": f"{APP_CALL}: {why}"},
                 "hint": ("The tools of " + known[0] + ": " + ", ".join(t["name"] for t in self.apps.listing(known[0]))
                          + "." if known and why.startswith("there is no tool") else
