@@ -345,7 +345,30 @@ def tools():
           and sent[0]["messages"][0]["content"] == chat.SYSTEM and "PERSONAL" not in json.dumps(sent[0]), sent[:1])
 
 
+def days_in_words():
+    """The agenda reads days and months in Catalan, Italian and Portuguese too (the meetings of those languages
+    give 'divendres 10:00', 'venerd\u00ec 10:00', 'sexta-feira 10:00')."""
+    path = os.path.join(OVERLAY, "lib", "falken", "apps", "agenda", "agenda_app.py")
+    sys.path.insert(0, os.path.join(OVERLAY, "lib", "falken"))
+    loader = importlib.machinery.SourceFileLoader("agenda_app_words", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("agenda_app_words", loader))
+    loader.exec_module(mod)
+    t0 = datetime(2026, 12, 12, 9, 0)
+    for text, weekday in (("divendres 10:00", 4), ("dilluns 9:00", 0), ("venerd\u00ec 10:00", 4), ("luned\u00ec 9:00", 0),
+                          ("sexta-feira 10:00", 4), ("segunda-feira 9:00", 0), ("domenica 8:00", 6), ("ter\u00e7a 8:00", 1),
+                          ("dijous 8:00", 3), ("quinta 8:00", 3)):
+        got = mod.read_when(text, t0)
+        check(f"days in words: {text}", got["weekday"] == weekday and got["time"] is not None, got)
+    for text, month in (("15 de maig", 5), ("3 giugno", 6), ("12 de dezembro", 12), ("20 de agost", 8)):
+        try:
+            got = mod.read_when(text, t0)
+        except ValueError as e:
+            got = str(e)
+        check(f"months in words: {text}", isinstance(got, dict) and got["day"].month == month, got)
+
+
 def main():
+    days_in_words()
     reminders()
     commands()
     tools()
