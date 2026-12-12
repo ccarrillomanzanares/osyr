@@ -17,7 +17,7 @@
     }
    },
    {
-    "say": "The black-and-white version of the lighthouse photo is ready. It's saved as a copy (IMG_0501-edited.jpg), so the original is untouched. Want me to show them side by side?"
+    "say": "La versión en blanco y negro de la foto del faro está lista. Se ha guardado como copia (IMG_0501-edited.jpg), así que la original queda intacta."
    }
   ],
   [
@@ -26,7 +26,7 @@
     "args": {}
    },
    {
-    "say": "List. The original photo is back to how it was."
+    "say": "Hecho: la foto original vuelve a estar como estaba, sin la copia en blanco y negro."
    }
   ]
  ]

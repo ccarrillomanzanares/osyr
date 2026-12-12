@@ -10,7 +10,11 @@
    "shell": "sudo systemctl restart {svc.name}"
   },
   {
-   "say": "The file had been moved by {svc.mover}; I put it back and the service is running again."
+   "say": {
+    "en": "The file had been moved by {svc.mover}; I put it back and the service is running again.",
+    "es": "{svc.mover} había movido el archivo; lo he vuelto a poner en su sitio y el servicio funciona otra vez.",
+    "de": "Die Datei war von {svc.mover} verschoben worden; ich habe sie zurückgelegt und der Dienst läuft wieder."
+   }
   }
  ]
 ]

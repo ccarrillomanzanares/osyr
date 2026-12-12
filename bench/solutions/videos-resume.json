@@ -12,7 +12,10 @@
    }
   },
   {
-   "say": "Continuing Chihiro where you left it."
+   "say": {
+    "en": "Continuing Chihiro where you left it.",
+    "es": "Retomando El viaje de Chihiro desde el minuto 40."
+   }
   }
  ]
 ]

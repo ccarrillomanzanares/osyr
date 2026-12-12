@@ -21,7 +21,10 @@
    }
   },
   {
-   "say": "The address is back on your clipboard."
+   "say": {
+    "en": "The address is back on your clipboard.",
+    "es": "La dirección ya está en tu portapapeles: pulsa Ctrl+V donde la quieras."
+   }
   }
  ]
 ]

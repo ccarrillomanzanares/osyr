@@ -42,7 +42,7 @@
     }
    },
    {
-    "say": "I found the far photo. It's on your screen now. To send it to your mobile, I'll use the share command.\n\n<tool_call>\n<function=osyr>\n<parameter=command>\nshare far.jpg\n</parameter>\n</function>\n</tool_call>"
+    "say": "He trobat la foto del far i l'he posat a la teva pantalla, però no l'he pogut enviar al mòbil: l'ordre share no troba far.jpg."
    }
   ]
  ],

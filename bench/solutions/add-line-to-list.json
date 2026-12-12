@@ -1,1 +1,1 @@
-[[{"shell": "printf '\\n%s\\n' '{item}' >> ~/Documents/{list.file}"}, {"say": "Done: I added it at the end of the list."}]]
+[[{"shell": "printf '\\n%s\\n' '{item}' >> ~/Documents/{list.file}"}, {"say": {"en": "Done: I added it at the end of the list.", "es": "Hecho: lo he añadido al final de la lista.", "it": "Fatto: l'ho aggiunto in fondo alla lista."}}]]
