@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import types
 
@@ -1015,7 +1016,7 @@ class FakeLlama:
     """A llama.cpp server on 127.0.0.1 that streams an answer after `delay` seconds, with its timings
     (prompt_n, cache_n, prompt_ms), or answers with `status`. Keeps every request body."""
 
-    def __init__(self, delay=0.0, status=200, read=12000, cached=0, ms=360000.0, text="Hola."):
+    def __init__(self, delay=0.0, status=200, read=12000, cached=0, ms=360000.0, text="Hola.", stall=None):
         import http.server
         import threading
         me = self
@@ -1042,6 +1043,13 @@ class FakeLlama:
                                  "processed": 0, "time_ms": 0}}).encode() + b"\n\n")
                 self.wfile.flush()
                 t.sleep(delay)
+                if stall is not None:  # (a server that goes quiet: half an answer, then nothing for `stall` s)
+                    if stall[0]:
+                        self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {"content": "Un mo"}}]}).encode()
+                                         + b"\n\n")
+                        self.wfile.flush()
+                    t.sleep(stall[1])
+                    return
                 timings = {"prompt_n": read, "cache_n": cached, "prompt_ms": ms,
                            "prompt_per_second": read * 1000 / ms, "predicted_n": 2}
                 for chunk in ({"choices": [{"delta": {"content": text}}]},
@@ -1052,6 +1060,7 @@ class FakeLlama:
                 self.wfile.write(b"data: [DONE]\n\n")
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.httpd.handle_error = lambda *a: None  # (a client that gave up leaves a broken pipe: not noise)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/v1"
 
@@ -1199,6 +1208,61 @@ def cold_cases(check, agent):
     finally:
         core.FIRST_NOTICE_S = kept_after
         srv.close()
+    # A reply that stops arriving (12 Dec 2026, the owner's laptop: waited 9 minutes for a reply that never came):
+    # the wait ends, the person is told in their language, it is logged with numbers only, the chat stays usable.
+    check("silent-limit-scales-with-the-read", core.silent_limit(None, None) == core.SILENT_UNKNOWN_S
+          and core.SILENT_FLOOR_S <= core.silent_limit(1930, 28.2) < 400 and core.silent_limit(1930, None) == core.SILENT_UNKNOWN_S
+          and core.silent_limit(22500, 33.0) > 1700 and core.silent_limit(9000, 33.0) > core.silent_limit(1000, 33.0),
+          (core.silent_limit(1930, 28.2), core.silent_limit(22500, 33.0)))
+    kept = (core.SILENT_FLOOR_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S, core.SILENT_ANSWER_S)
+    try:
+        core.SILENT_FLOOR_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S, core.SILENT_ANSWER_S = 0.5, 0.0, 0.0, 0.5
+        for phase, stall, lang, word in (("start", (False, 6), "es", "no ha respondido"),
+                                         ("answer", (True, 6), "en", "did not answer")):
+            srv = FakeLlama(stall=stall)
+            try:
+                ui = FakeUI()
+                me = fresh(ui)
+                p = srv.provider()
+                me.speeds.record(p, 4096, 4096 * 1000 / 33.0)
+                sess = me.session(p)
+                traces.clear()
+                messages = [{"role": "system", "content": "fixed"}]
+                t_start = time.monotonic()
+                me.turn(messages, sess, "¿qué tiempo hace en Sevilla?" if lang == "es" else "what is the weather like?",
+                        spoken_lang=lang)
+                took = time.monotonic() - t_start
+                said = "".join(ui.pieces)
+                ev = [kw for e, kw in traces if e == "silent"]
+                check(f"silent-{phase}-ends-the-wait", took < 4 and ev and ev[0]["phase"] == phase, (took, ev))
+                check(f"silent-{phase}-told-in-{lang}", word in said and (phase == "start" or "Un mo" in said), said)
+                check(f"silent-{phase}-logged-numbers-only", ev and set(ev[0]) >= {"seconds", "phase", "limit_s"}
+                      and "Sevilla" not in json.dumps(traces, ensure_ascii=False)
+                      and not any(e == "reply" for e, kw in traces), ev)
+                srv.close()
+                srv = FakeLlama(read=100, cached=0, ms=1000.0)
+                sess.provider = dict(p, url=srv.url)
+                ui2 = FakeUI()
+                me.ui = ui2
+                me.turn(messages, sess, "hola otra vez", spoken_lang="es")
+                check(f"silent-{phase}-next-turn-works", "Hola." in "".join(ui2.pieces), ui2.pieces)
+            finally:
+                srv.close()
+        # a legitimately long wait is not cut: 1.2 s of nothing, the limit is 3 s
+        core.SILENT_FLOOR_S, core.SILENT_ANSWER_S = 3.0, 3.0
+        srv = FakeLlama(delay=1.2)
+        try:
+            ui = FakeUI()
+            me = fresh(ui)
+            me.turn([{"role": "system", "content": "fixed"}], me.session(srv.provider()), "hola", spoken_lang="es")
+            check("silent-long-wait-not-cut", "Hola." in "".join(ui.pieces), ui.pieces)
+        finally:
+            srv.close()
+    finally:
+        core.SILENT_FLOOR_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S, core.SILENT_ANSWER_S = kept
+    seven = {l: core.SILENT_SAID.get(l) for l in ("es", "en", "fr", "ca", "de", "it", "pt")}
+    check("silent-said-in-seven-languages", all(seven.values()) and len(set(seven.values())) == 7, seven)
+
     # llama.cpp's prompt progress while it reads: shown, and not taken for the answer's start
     import io as io_
 
