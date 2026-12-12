@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "OSYR can't change the mic level directly (no ALSA card). You can try lowering the mic volume with `osyr audio volume --mic`, or adjust it in the program or device itself."
+    "say": "OSYR no pot canviar la sensibilitat d'aquest micròfon (no té control de guany a la targeta de so; és Bluetooth o virtual). Pots abaixar-la des del programa o del dispositiu mateix, o baixar-ne el volum amb `osyr audio volume --mic`."
    }
   ]
  ]

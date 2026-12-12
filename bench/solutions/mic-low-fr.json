@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "OSYR can't change the gain of this microphone (no ALSA card: it's a Bluetooth or virtual microphone). You can lower the volume with `osyr audio volume --mic`, or adjust it directly in the program or device itself."
+    "say": "OSYR ne peut pas changer la sensibilité de ce micro (pas de carte son ALSA : micro Bluetooth ou virtuel). Tu peux la baisser dans le programme ou sur l'appareil lui-même, ou baisser le volume avec `osyr audio volume --mic`."
    }
   ]
  ]

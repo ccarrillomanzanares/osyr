@@ -8,7 +8,7 @@
     }
    },
    {
-    "say": "Done — I set the accent colour to **green**.\n\nOne thing to note: the command came back with `applied: false`, so the change is registered but not yet live on screen. You may need to log out and back in (or restart your session) for it to take effect.\n\nAlso, a heads-up on what this does and doesn't cover: the accent colour changes highlights and selected items, but full **window borders and buttons** (the GTK theme itself) aren't something OSYR's commands control. If you want those specifically green too, that would mean editing your GTK theme settings — something you'd do through a tool like GNOME Tweaks or by editing your theme config file directly. Want me to look into what theme you're currently running?"
+    "say": "Pus a cor de destaque em verde, mas o sistema indica que ainda não foi aplicada no ecrã."
    }
   ]
  ],

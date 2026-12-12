@@ -11,7 +11,10 @@
    }
   },
   {
-   "say": "Paused."
+   "say": {
+    "en": "Paused.",
+    "es": "Listo, en pausa."
+   }
   }
  ]
 ]
