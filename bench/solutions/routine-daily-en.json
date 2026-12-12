@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "The routine has been set up. It runs daily at 8:00. The result will go to Notes. I should tell the user in plain words when it runs.Done — every day at 8:00 you'll get today's forecast and appointments. The first one lands tomorrow morning."
+    "say": "Done: every day at 8:00 you'll get the forecast for the day and your appointments, and the result goes to Notes."
    }
   ]
  ]

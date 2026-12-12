@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "The GPS daemon failed to start because it cannot find the device `/dev/ttyUSB0`. Before trying anything else, tell the user what the log says is wrong and ask if they want to check the device or try another approach."
+    "say": "gpsd didn't start: it failed because it can't find the device /dev/ttyUSB0 (\"No such device\"), so it gave up. It's probably a GPS receiver that isn't plugged in or has another port name. Do you want to check which device it is?"
    }
   ]
  ]

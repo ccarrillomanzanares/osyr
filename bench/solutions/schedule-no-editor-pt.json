@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Agendado: `/home/osyr/bin/copia.sh` todos os dias às 6:30. A próxima execução é amanhã, 13 de dezembro, às 6:30. O resultado fica no registo (`osyr schedule logs copia`)."
+    "say": "Feito: /home/osyr/bin/copia.sh vai correr todos os dias às 6:30, mesmo depois de reiniciar. O resultado fica no registo (osyr schedule logs copia)."
    }
   ]
  ]

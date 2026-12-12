@@ -10,7 +10,10 @@
     }
    },
    {
-    "say": "Escaneado: **Scan 2026-12-11 18.19.pdf** (1 página) está en Documentos."
+    "say": "Listo, la página está escaneada: {file}, una página, en Documentos.",
+    "from_result": {
+     "file": "\"files\": \\[\"~/Documents/([^\"]+)\""
+    }
    }
   ]
  ]
