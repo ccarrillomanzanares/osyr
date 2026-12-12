@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "ui theme light"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "ui accent teal"
+   }
+  },
+  {
+   "say": "Light theme with the teal accent."
+  }
+ ]
+]

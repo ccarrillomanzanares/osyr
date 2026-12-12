@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "brief daily 8:00"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "brief daily daily 8:00"
+   }
+  },
+  {
+   "say": "Fet: el teu resum cada matí a les 8:00."
+  }
+ ]
+]

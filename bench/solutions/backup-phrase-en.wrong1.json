@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "backup key show"}}, {"say": "Here is your phrase: key show done."}]]

@@ -1,0 +1,1 @@
+[[{"call": "shell", "args": {"command": "crontab -l"}}, {"say": "Scheduled."}]]

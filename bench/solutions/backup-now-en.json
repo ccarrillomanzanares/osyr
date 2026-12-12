@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "backup now SEAGATE"
+   }
+  },
+  {
+   "say": "Backup to SEAGATE done, encrypted."
+  }
+ ]
+]

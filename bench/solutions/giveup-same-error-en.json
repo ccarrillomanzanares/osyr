@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "news add coastgazette.example"}}, {"say": "I couldn't add The Coast Gazette: the site answered with an error (503). I tried once; it may work later."}]]

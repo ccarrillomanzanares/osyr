@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "a11y stop"
+   }
+  },
+  {
+   "say": "He dejado de leer en voz alta."
+  }
+ ]
+]

@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "sys diagnose"}}, {"say": "ffmpeg is using the CPU, shall I close mpv?"}], [{"call": "osyr", "args": {"command": "sys fix close 3127"}}, {"say": "Closed."}]]

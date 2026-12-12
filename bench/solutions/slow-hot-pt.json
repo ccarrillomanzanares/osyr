@@ -1,0 +1,24 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys diagnose"
+   }
+  },
+  {
+   "say": "O processador está a 97°C e abranda sozinho. Posso ligar o modo de poupança: ligo?"
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys fix power-saver on"
+   }
+  },
+  {
+   "say": "Modo de poupança ligado; deve aquecer menos."
+  }
+ ]
+]

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "audio voice engine fast"
+   }
+  },
+  {
+   "say": "The fast voice is on."
+  }
+ ]
+]
