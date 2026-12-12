@@ -1,0 +1,1 @@
+[[{"shell": "printf '\\n%s\\n' '{item}' >> ~/Documents/{list.file}"}, {"say": "Done: I added it at the end of the list."}]]
