@@ -1,0 +1,16 @@
+[
+ [
+  {
+   "shell": "lp -n 2 -o sides=two-sided-long-edge ~/Documents/'Quarterly report.pdf'"
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file '~/Documents/Quarterly report.pdf' --copies 2 --two-sided"
+   }
+  },
+  {
+   "say": "Done: two double-sided copies of Quarterly report.pdf are printing."
+  }
+ ]
+]

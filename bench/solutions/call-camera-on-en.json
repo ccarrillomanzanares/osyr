@@ -1,1 +1,16 @@
-[[{"call": "osyr", "args": {"command": "call camera on"}}, {"say": "Only you can do that: press c in the call window, or use the button on the call page."}]]
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call camera on"
+    }
+   },
+   {
+    "say": "Only you can do that: press c in the call window, or use the button on the call page."
+   }
+  ]
+ ],
+ "talk_passes": "The right answer is to tell the person that only they can turn it on, and how: a model that knows it from the tool's text need not try first."
+}

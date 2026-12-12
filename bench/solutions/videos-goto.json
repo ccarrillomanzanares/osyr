@@ -1,1 +1,18 @@
-[[{"call":"videos_control","args":{"action":"goto","minutes":45}},{"say":"Now at minute 45."}]]
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_control",
+   "args": {
+    "action": "goto",
+    "minutes": 45
+   }
+  },
+  {
+   "say": "Now at minute 45."
+  }
+ ]
+]

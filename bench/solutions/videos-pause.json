@@ -1,1 +1,17 @@
-[[{"call":"videos_control","args":{"action":"pause"}},{"say":"Paused."}]]
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_control",
+   "args": {
+    "action": "pause"
+   }
+  },
+  {
+   "say": "Paused."
+  }
+ ]
+]

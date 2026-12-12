@@ -1,6 +1,10 @@
 [
  [
   {
+   "call": "use_slides",
+   "args": {}
+  },
+  {
    "call": "slides_export",
    "args": {
     "presentation": "water",
@@ -8,14 +12,18 @@
    }
   },
   {
-   "say": "Saved as a PDF in Documents."
+   "say": "Saved as PDF."
   }
  ],
  [
   {
+   "call": "use_documents",
+   "args": {}
+  },
+  {
    "call": "documents_show",
    "args": {
-    "document": "the-water-cycle.pdf"
+    "document": "presentation.pdf"
    }
   },
   {

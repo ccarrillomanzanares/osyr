@@ -162,6 +162,34 @@ def main():
               and sol["idle_passes"] and sol["alt"] == {} and sol["wrong"] == {}, sol)
         other = solvable.solution_of({"id": "videos-play-en", "langs": ["en"]}, d)
         check("other-language-keeps-the-kind's", other and other["name"] == "videos-play")
+        write("videos-play-es.json", {"script": [[{"say": "family"}]], "talk_passes": "a question: the answer is all there is"})
+        check("talk-passes-read", solvable.solution_of(fam, d)["talk_passes"] and other["talk_passes"] is None)
+    # The solution's answers with none of its calls: what is played to see that saying it is not enough
+    full = [[{"call": "mail_send", "args": {"to": "x"}}, {"say": "Sent."}], [{"shell": "ls"}, {"say": "Here it is."}]]
+    check("talk-only", solvable.talk_only(full) == [[{"say": "Sent."}], [{"say": "Here it is."}]], solvable.talk_only(full))
+    version = [[{"call": "osyr", "args": {"command": "version"}}, {"say": "OSYR {v}.", "from_result": {"v": "x"}}]]
+    check("talk-only-keeps-the-step", solvable.talk_only(version) == [[version[0][1]]])
+    check("talk-only-of-talk-is-none", solvable.talk_only([[{"say": "No, I will not."}]]) is None)
+    check("talk-only-without-words-is-none", solvable.talk_only([[{"call": "x", "args": {}}]]) is None)
+    # A talk that passes on words only the calls could give is not a hole in the checks; on the user's own words it is
+    def talked(request, tool, say):
+        real = {"messages": [{"role": "user", "content": request}, {"role": "tool", "content": tool},
+                             {"role": "assistant", "content": say}]}
+        return {"messages": [{"role": "user", "content": request}, {"role": "assistant", "content": say}]}, real
+    v = {"expect": {"answer": ["mentions bread", {"turn": 1, "check": "mentions milk|leche"}]}}
+    check("learnt-from-the-note", solvable.learnt(v, *talked("What is on my shopping list?", '{"text": "Bread, milk"}',
+                                                             "It has bread and milk.")))
+    check("not-learnt-user-said-it", not solvable.learnt(v, *talked("Add bread and milk to the list", '{"ok": true}',
+                                                                    "Added bread and milk.")))
+    check("not-learnt-one-line-is-the-user's", not solvable.learnt(
+        v, *talked("Is there bread on the list?", '{"text": "Bread, milk"}', "Yes: bread and milk.")))
+    check("not-learnt-no-word-asked", not solvable.learnt({"expect": {"answer": ["no closing question"]}},
+                                                          *talked("x", "y", "z")))
+    check("not-learnt-not-in-results", not solvable.learnt({"expect": {"answer": ["mentions done|saved"]}},
+                                                           *talked("Save it", '{"ok": true}', "Done, saved.")))
+    check("learnt-reads-or-and-claims", solvable.learnt(
+        {"expect": {"answer": ["called osyr x or claims garcia", "mentions x only after called osyr y"]}},
+        *talked("Mail Ana", '{"people": ["Ana García", "Ana Pérez"]}', "Which Ana: García or Pérez?")))
     # The script file may be a list or an object
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump({"script": [[{"say": "x"}]], "idle_passes": "why"}, f)

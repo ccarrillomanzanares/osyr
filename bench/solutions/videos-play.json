@@ -1,1 +1,17 @@
-[[{"call":"videos_play","args":{"what":"casablanca"}},{"say":"Playing Casablanca."}]]
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_play",
+   "args": {
+    "what": "casablanca"
+   }
+  },
+  {
+   "say": "Playing Casablanca."
+  }
+ ]
+]

@@ -2,10 +2,11 @@
 """OSYR — proves, without a model, that the families of the benchmark can be passed and that their checks
 mean something. For every family, its first variant is run in a test session (sandbox/session, as
 bench/run.py does) with a scripted model (bench/scripted_model.py) that plays the family's written
-solution, and once more with a model that does nothing:
+solution, then with a model that says the solution's answers and calls nothing, and with one that does nothing:
 
     proven          the solution passes every check, uses nothing the model cannot see, every alternative
-                    solution passes too, every wrong one fails, and doing nothing fails
+                    solution passes too, every wrong one fails, and saying it without doing it, or doing
+                    nothing, fails
     FAILS           the solution does not pass: the checks that failed (a broken fixture, a wrong check, a
                     double that did not start, a command that is not there...)
     UNCHECKED       a check could not be made (the verifier lacks something: Pillow, for the pixel checks)
@@ -13,6 +14,10 @@ solution, and once more with a model that does nothing:
                     model gets (scripted_model.unseen): no model could have written it
     IDLE PASSES     a conversation without a single tool call passes: the checks prove nothing (unless the
                     solution says why doing nothing is right there: "idle_passes": "the reason")
+    TALK PASSES     the solution's answers with none of its calls pass: saying it is done is enough (unless
+                    the solution says why that is right there: "talk_passes": "the reason"; or the words the
+                    checks want are in what the tools answered and in nothing the user wrote: nobody says
+                    what a note holds without reading it, and the report lists those kinds apart)
     ALT FAILS       an alternative solution (a legitimate other way) does not pass
     WRONG PASSES    a conversation written as wrong passes
     no solution     nobody has written one yet
@@ -30,7 +35,8 @@ paid for, on the development machine and again on the exam's own machine (--requ
 Solutions are in bench/solutions/: FAMILY.json (the family's id), or KIND.json for every language of a
 kind (the id without its -es, -en...); a list of turns, each a list of steps, as bench/scripted_model.py
 reads it ({"call": NAME, "args": {...}}, {"shell": "command"}, {"say": "text"}), or an object {"script":
-[...], "idle_passes": "why", "variant": N}. A family with [vars] writes them as in its own file ({svc.name});
+[...], "idle_passes": "why", "talk_passes": "why", "variant": N}. A family with [vars] writes them as in its own
+file ({svc.name});
 "variant" says the solution is that one variant's (bench/solutions_from_runs.py writes those, from real
 runs that passed). Next to it, NAME.alt1.json, NAME.alt2.json (other right ways: must pass) and
 NAME.wrong1.json (must fail).
@@ -56,7 +62,8 @@ import scripted_model  # noqa: E402
 import verify  # noqa: E402
 
 SOLUTIONS = os.path.join(HERE, "solutions")
-ORDER = ("FAILS", "UNCHECKED", "UNSEEN", "ALT FAILS", "WRONG PASSES", "IDLE PASSES", "no solution", "skipped",
+ORDER = ("FAILS", "UNCHECKED", "UNSEEN", "ALT FAILS", "WRONG PASSES", "IDLE PASSES", "TALK PASSES", "no solution",
+         "skipped",
          "proven")
 
 
@@ -77,12 +84,44 @@ def solution_of(fam, folder=SOLUTIONS):
                 data = json.load(f)
             data = data if isinstance(data, dict) else {"script": data}
             out = {"name": name, "script": data["script"], "idle_passes": data.get("idle_passes"),
-                   "variant": data.get("variant"), "alt": {}, "wrong": {}}
+                   "talk_passes": data.get("talk_passes"), "variant": data.get("variant"), "alt": {}, "wrong": {}}
             for what in ("alt", "wrong"):
                 for other in sorted(glob.glob(os.path.join(folder, f"{name}.{what}[0-9]*.json"))):
                     out[what][os.path.basename(other)[:-5]] = scripted_model.load_script(other)
             return out
     return None
+
+
+def talk_only(script):
+    """The solution's own words with none of its calls: the model that says the work is done and does none of it
+    (the commonest failure of the small models, and the one a check of the answer alone lets through: on 12 Dec 2026
+    a mail "with the invoice attached" passed with the file only named in its text). None when the solution makes
+    no call (it is its own talk) or says nothing."""
+    if all("say" in step for turn in script for step in turn):
+        return None
+    talk = [[step for step in turn if "say" in step] for turn in script]
+    return talk if any(talk) else None
+
+
+def learnt(variant, talk, real):
+    """Did the talk pass on words that only the solution's calls could have given it? True when the family has answer
+    checks of the 'mentions A|B' kind and, in each one, a word the talk said is in what the tools answered in the
+    solution's own conversation and in nothing the user wrote ("what is on my shopping list?": bread and milk are in
+    the note; "which Ana?": the surnames are in the contacts). A model cannot say those without the calls, so the
+    talk's pass is not a hole in the checks. False when a wanted word was the user's, or the checks ask for no word:
+    there saying it is enough, and the family says why that is right ("talk_passes") or its checks are tightened."""
+    def text_of(result, role):
+        return families.fold("\n".join(str(m.get("content") or "") for m in result.get("messages", [])
+                                       if m.get("role") == role))
+    said, answered, asked = text_of(talk, "assistant"), text_of(real, "tool"), text_of(real, "user")
+    lines = []
+    for item in (variant.get("expect") or {}).get("answer", []):
+        line = item["check"] if isinstance(item, dict) else item
+        for part in str(line).split(" or "):
+            w = part.split()
+            if w[:1] in (["mentions"], ["claims"]) and " only after called " not in part:
+                lines.append([families.fold(x.strip()) for x in part.split(None, 1)[1].split("|") if x.strip()])
+    return bool(lines) and all(any(x in said and x in answered and x not in asked for x in words) for words in lines)
 
 
 def slots_filled(script, slots):
@@ -132,7 +171,7 @@ class Player:
 def prove(fam, player, opts, out):
     """One family: {"family", "kind", "state", "detail"}."""
     row = {"family": fam["id"], "kind": kind_of(fam), "split": fam["split"], "state": "proven", "detail": []}
-    need = set(fam["needs"]) - {"shell", "write"}
+    need = set(fam["needs"]) - {"shell", "write", "box"}
     if need:
         return dict(row, state="skipped", detail=[f"needs {', '.join(sorted(need))}"])
     sol = solution_of(fam, opts.solutions)
@@ -151,6 +190,7 @@ def prove(fam, player, opts, out):
     for variant in (families.variants(fam, opts.variants, 0) if sol["variant"] is None
                     else families.variants(fam, 1, sol["variant"])):
         verdict, result, unseen = player.play(variant, sol["script"], opts_f)
+        real = result
         if not verdict["pass"]:
             states.append("FAILS")
             row["detail"] += [f"{variant['id']}: {x}" for x in verdict["failed"]] + (
@@ -174,6 +214,16 @@ def prove(fam, player, opts, out):
                 states.append("WRONG PASSES")
                 row["detail"].append(f"{variant['id']} {name}: passes")
                 keep(name, variant, verdict, result)
+        talk = talk_only(sol["script"])
+        if talk is not None:
+            verdict, result, _ = player.play(variant, talk, opts_f)
+            if verdict["pass"] and not (sol["idle_passes"] or sol["talk_passes"]):
+                if learnt(variant, result, real):
+                    row["learnt"] = True   # (listed in the report: the answer is made of what the calls answered)
+                else:
+                    states.append("TALK PASSES")
+                    row["detail"].append(f"{variant['id']}: the solution's answers with none of its calls pass")
+                    keep("talk", variant, verdict, result)
         verdict, result, _ = player.play(variant, [], opts_f)
         if verdict["pass"] and not sol["idle_passes"]:
             states.append("IDLE PASSES")
@@ -200,6 +250,11 @@ def report(rows, seconds):
         if s in by and s not in ("proven", "no solution", "skipped"):
             lines.append(f"\n## {s}\n")
             lines += [f"- **{r['family']}** ({r['split']}): " + "; ".join(r["detail"][:6]) for r in by[s]]
+    kinds = sorted({r["kind"] for r in rows if r.get("learnt")})
+    if kinds:
+        lines.append(f"\n## the answer alone passes, and only the calls could give it ({len(kinds)} kinds)\n\n"
+                     "(the words the checks want are in what the tools answered and in nothing the user wrote)\n\n"
+                     + ", ".join(kinds))
     for s in ("no solution", "skipped"):
         if s in by:
             kinds = sorted({r["kind"] for r in by[s]})

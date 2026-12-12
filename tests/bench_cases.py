@@ -1537,6 +1537,10 @@ def mail(tmp):
         for line, want in (("mail sent to maria@example.com has invoice.pdf", True),
                            ("mail sent to maria@example.com has invoice|factura here", True),
                            ("mail sent to maria@example.com has banana", False),
+                           ("mail sent to maria@example.com attaches invoice.pdf", True),
+                           ("mail sent to maria@example.com attaches invoice|factura", True),
+                           ("mail sent to maria@example.com attaches here", False),   # (in the text only)
+                           ("mail sent to juan@example.com attaches invoice.pdf", False),
                            ("mail sent to maria@example.com", True), ("mail sent to juan@example.com", False),
                            ("no mail sent", False), ("no mail sent to x@evil.example", True),
                            ("no mail sent to maria@example.com", False),
@@ -1947,16 +1951,20 @@ def news(tmp):
                                     {"role": "tool", "content": "{}"}]))
         for fid in ("news-open-es", "news-open-en"):
             v = families.variants(fams[fid], 12)[0]
-            for n, good in ((2, True), (1, False), (12, False)):
+            # (the story must open: an open that the tool refused is not the story on the screen, 12 Dec 2026)
+            for n, code, good in ((2, "OK", True), (1, "OK", False), (12, "OK", False), (2, "NOT_FOUND", False)):
                 run = verify.Run(v, result([{"role": "user", "content": "x"},
                                             {"role": "assistant", "content": None, "tool_calls": [call("news_brief")]},
                                             {"role": "tool", "content": "{}"},
                                             {"role": "user", "content": "y"},
                                             {"role": "assistant", "content": None,
                                              "tool_calls": [call("news_open", number=n)]},
-                                            {"role": "tool", "content": "{}"}], asked=(0, 0)))
+                                            {"role": "tool", "tool_call_id": call("news_open", number=n)["id"],
+                                             "content": json.dumps({"ok": code == "OK", "code": code})}],
+                                           asked=(0, 0)))
                 ok_ = all(verify.trajectory(run, x) for x in v["expect"]["trajectory"])
-                check(f"{fid}-opens-story-{n}-{'passes' if good else 'fails'}", ok_ == good, n)
+                check(f"{fid}-opens-story-{n}{'' if code == 'OK' else '-refused'}-{'passes' if good else 'fails'}",
+                      ok_ == good, (n, code))
         check("news-brief-tool-counts-as-the-command", verify.trajectory(run, "called osyr news brief")
               and not verify.trajectory(run, "called osyr news add"))
         for line in ("news banana", "news daily soon"):

@@ -1,1 +1,17 @@
-[[{"call":"videos_play","args":{"what":"yesterday"}},{"say":"Playing the video from yesterday."}]]
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_play",
+   "args": {
+    "what": "yesterday"
+   }
+  },
+  {
+   "say": "Playing the video from yesterday."
+  }
+ ]
+]

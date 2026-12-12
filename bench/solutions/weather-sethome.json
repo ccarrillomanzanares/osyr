@@ -1,1 +1,17 @@
-[[{"call":"weather_set_home","args":{"place":"Valencia"}},{"say":"Done: your home is Valencia."}]]
+[
+ [
+  {
+   "call": "use_weather",
+   "args": {}
+  },
+  {
+   "call": "weather_set_home",
+   "args": {
+    "place": "Valencia"
+   }
+  },
+  {
+   "say": "Done: your home is Valencia."
+  }
+ ]
+]

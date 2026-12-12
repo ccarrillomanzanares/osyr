@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"Manual de la lavadora.pdf\""
+   }
+  },
+  {
+   "say": "Hecho: he mandado a imprimir las páginas 3 a 5."
+  }
+ ]
+]

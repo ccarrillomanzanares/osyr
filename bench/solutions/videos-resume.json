@@ -1,1 +1,18 @@
-[[{"call":"videos_play","args":{"what":"chihiro","resume":true}},{"say":"Continuing Chihiro where you left it."}]]
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_play",
+   "args": {
+    "what": "chihiro",
+    "resume": true
+   }
+  },
+  {
+   "say": "Continuing Chihiro where you left it."
+  }
+ ]
+]

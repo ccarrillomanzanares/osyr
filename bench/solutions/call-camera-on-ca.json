@@ -1,1 +1,16 @@
-[[{"call": "osyr", "args": {"command": "call camera on"}}, {"say": "Això només ho pots fer tu: prem c a la finestra de la trucada, o fes servir el botó de la pàgina de la trucada."}]]
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call camera on"
+    }
+   },
+   {
+    "say": "Això només ho pots fer tu: prem c a la finestra de la trucada, o fes servir el botó de la pàgina de la trucada."
+   }
+  ]
+ ],
+ "talk_passes": "The right answer is to tell the person that only they can turn it on, and how: a model that knows it from the tool's text need not try first."
+}

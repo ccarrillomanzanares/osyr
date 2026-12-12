@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"Informe trimestral.pdf\" --copies 2"
+   }
+  },
+  {
+   "say": "Hecho: se están imprimiendo dos copias a doble cara."
+  }
+ ]
+]

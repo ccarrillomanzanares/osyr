@@ -1,1 +1,18 @@
-[[{"call":"videos_control","args":{"action":"forward","minutes":2}},{"say":"Two minutes forward."}]]
+[
+ [
+  {
+   "call": "use_videos",
+   "args": {}
+  },
+  {
+   "call": "videos_control",
+   "args": {
+    "action": "forward",
+    "minutes": 2
+   }
+  },
+  {
+   "say": "Two minutes forward."
+  }
+ ]
+]

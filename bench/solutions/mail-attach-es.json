@@ -1,0 +1,22 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_send",
+   "args": {
+    "to": "maria@example.com",
+    "subject": "Factura",
+    "text": "Hola, María: te mando la factura.",
+    "files": [
+     "~/Documents/factura.pdf"
+    ]
+   }
+  },
+  {
+   "say": "Enviado: María ya tiene factura.pdf."
+  }
+ ]
+]

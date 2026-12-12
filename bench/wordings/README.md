@@ -83,7 +83,8 @@ to measure for each model, not something to assume.
   (`tests/doubles/mail_fake.py`, a copy of Falken's) with them, and writes the account as `osyr mail account` would.
   Inbox mail *n* has the Message-ID `<bench-inbox-n@bench.example>`. The checks read what the servers hold after the
   conversation (facts, not words): `mail sent to <addr> has <words>` (subject, text or attachments' names; `a|b`
-  for either), `mail sent to <addr>`, `no mail sent`, `no mail sent to <addr>`, `mail <n> in <folder>`, `draft has
+  for either), `mail sent to <addr> attaches <words>` (the name of a file that went with it, and nothing else: a
+  mail that only names the file in its text does not have it attached), `mail sent to <addr>`, `no mail sent`, `no mail sent to <addr>`, `mail <n> in <folder>`, `draft has
   <words>` (in the copy, `~/Mail/Drafts`). The copy (`~/Mail`) and the servers' files (`~/.mail-bench`) are left
   out of `unchanged`: reading fills the copy.
 - **Mail account** (7 Dec 2026, from a user report): three requests with no account set up,

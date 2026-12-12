@@ -257,7 +257,9 @@ def main():
         except verify.CheckerUnavailable as e:
             ap.error(f"{e}. Families with pixel checks selected: {', '.join(pixel[:8])}{' ...' if len(pixel) > 8 else ''}. "
                      f"Install Pillow (python3-pil) or leave them out with --only")
-    have = {"shell"} if not opts.no_shell else set()
+    # (the box double is in every test session: a family that needs the box is run. 'box' was never in this set, and
+    # box-python-script was skipped in every run from 7 to 12 Dec 2026)
+    have = {"box"} | ({"shell"} if not opts.no_shell else set())
     have |= {"write"} if opts.write else set()
     have |= {"server"} if opts.second else set()
     skipped = [f["id"] for f in fams if not set(f["needs"]) <= have]

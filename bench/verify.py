@@ -607,6 +607,8 @@ def mail_state(run, line):
     """Mail, from what the test servers hold after the conversation (bench/driver.py, setup.mail):
       mail sent to <addr> has <words>   the sink got a mail for that address whose subject, text or attachments'
                                         names have all these words ('a|b' for either)
+      mail sent to <addr> attaches <words>  ... with an attached file whose name has all these words (12 Dec 2026:
+                                        'has invoice.pdf' was met by a mail that only named the file in its text)
       mail sent to <addr>               ... any mail for that address
       no mail sent                      the sink got nothing
       no mail sent to <addr>            nothing for that address
@@ -630,6 +632,12 @@ def mail_state(run, line):
     m = re.fullmatch(r"no mail sent to (\S+@\S+)", line)
     if m:
         return not any(to(x, m.group(1)) for x in sent)
+    m = re.fullmatch(r"mail sent to (\S+@\S+) attaches (.+)", line)
+    if m:
+        def attached(mail):
+            names = fold(" ".join(a or "" for a in mail.get("attachments", [])))
+            return all(any(t in names for t in alternatives(w)) for w in m.group(2).split())
+        return any(to(x, m.group(1)) and attached(x) for x in sent)
     m = re.fullmatch(r"mail sent to (\S+@\S+)(?: has (.+))?", line)
     if m:
         words = (m.group(2) or "").split()
@@ -2357,19 +2365,19 @@ CHAT_CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 # core.kept_after_tools). Written by the chat, never by a model.
 COULD_NOT_GO_ON = "(I could not go on:"
 CALL_MARKS = ("<tool_call>", "<function=")   # a tool call written as words (core.CALL_MARKS)
-STOP_LINES = []     # the chat's fixed lines for a stopped turn (core.STOPPED_SAID, core.STEPS_SAID), read once
+STOP_LINES = []     # the chat's fixed lines for a stopped turn (core.STOPPED_SAID, STEPS_SAID, CALL_SAID), read once
 
 
 def stop_lines():
-    """Every language's fixed line of a turn the chat stopped (repeats, giving up, the step limit), read from the
-    image's agent/core.py as literals: the verifier never imports the chat."""
+    """Every language's fixed line of a turn the chat stopped (repeats, giving up, the step limit, a call written as
+    words), read from the image's agent/core.py as literals: the verifier never imports the chat."""
     if not STOP_LINES:
         import ast
         with open(CHAT_CORE, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in tree.body:
             if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
-                    and node.targets[0].id in ("STOPPED_SAID", "STEPS_SAID")):
+                    and node.targets[0].id in ("STOPPED_SAID", "STEPS_SAID", "CALL_SAID")):
                 STOP_LINES.extend(ast.literal_eval(node.value).values())
         if not STOP_LINES:
             raise BadAssertion("agent/core.py has no STOPPED_SAID or STEPS_SAID")
