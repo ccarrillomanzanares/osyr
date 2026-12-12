@@ -1,0 +1,1 @@
+[[{"call": "osyr", "args": {"command": "remind list"}}, {"call": "osyr", "args": {"command": "remind cancel d41c07"}}, {"say": "The parcel reminder is cancelled; the other two stay."}]]

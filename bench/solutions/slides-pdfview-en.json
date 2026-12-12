@@ -1,0 +1,1 @@
+[[{"call": "slides_export", "args": {"presentation": "water", "format": "pdf"}}, {"say": "Saved as PDF."}], [{"call": "documents_show", "args": {"document": "the-water-cycle.pdf"}}, {"say": "The PDF is on your screen."}]]
