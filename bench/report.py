@@ -25,6 +25,9 @@ import os
 import random
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rowfilter import errors, measured  # noqa: E402,F401  (the same rule in every tool: 12 Dec 2026)
+
 RESAMPLES = 2000
 WORSE = -0.02   # a language is flagged when its whole 95 % interval is under -2 points
 
@@ -36,16 +39,6 @@ def load(folder):
             if line.strip():
                 rows.append(json.loads(line))
     return rows
-
-
-def errors(rows):
-    """The rows that measured nothing: the session or the checker failed (verify.error_verdict sets "error")."""
-    return [r for r in rows if r.get("error")]
-
-
-def measured(rows):
-    """The rows that are a verdict on the model: the others are errors, kept out of every score."""
-    return [r for r in rows if not r.get("error")]
 
 
 def by_family(rows):

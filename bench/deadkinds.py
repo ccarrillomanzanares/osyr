@@ -27,6 +27,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from rowfilter import left_out  # noqa: E402
 import families  # noqa: E402
 
 
@@ -47,7 +48,7 @@ def kinds():
 def load(folders, kind_of, more=()):
     """kind -> {"n", "pass", "failed": Counter of the first failed check}."""
     out = collections.defaultdict(lambda: {"n": 0, "pass": 0, "way": 0, "failed": collections.Counter(),
-                                           "way_checks": collections.Counter()})
+                                           "way_checks": collections.Counter(), "errors": 0})
     for folder in folders:
         with open(os.path.join(folder, "results.jsonl")) as f:
             for line in f:
@@ -56,6 +57,9 @@ def load(folders, kind_of, more=()):
                 r = json.loads(line)
                 fam = r["family"]
                 k = out[kind_of.get(fam) or re.sub(r"-(%s)$" % "|".join(families.LANGS), "", fam)]
+                if r.get("error"):      # measured nothing: in no count, no rate and no failed check (12 Dec 2026)
+                    k["errors"] += 1
+                    continue
                 k["n"] += 1
                 k["pass"] += bool(r["pass"])
                 if not r["pass"] and r.get("failed"):
@@ -84,7 +88,10 @@ def main():
         with open(o.explained) as f:
             explained = json.load(f)
     names = list(data)
-    every = sorted(set.intersection(*(set(d) for d in data.values())))   # the kinds every model was asked
+    # the kinds every model was asked and has at least one measured row for (a kind whose rows are all errors for a
+    # model is not dead: nothing was measured)
+    every = sorted(k for k in set.intersection(*(set(d) for d in data.values()))
+                   if all(d[k]["n"] for d in data.values()))
     rate = lambda name, k: 100.0 * data[name][k]["pass"] / data[name][k]["n"]   # noqa: E731
     dead = [k for k in every if all(rate(n, k) <= o.dead for n in names)]
     low = [k for k in every if k not in dead and max(rate(n, k) for n in names) < o.low]
@@ -101,7 +108,15 @@ def main():
         return "\n".join(lines)
 
     share = lambda ks: 100.0 * sum(data[names[0]][k]["n"] for k in ks) / total if total else 0.0   # noqa: E731
-    print(f"{len(every)} kinds asked of every model ({', '.join(names)}).\n")
+    print(f"{len(every)} kinds asked of every model ({', '.join(names)}).")
+    where = {}      # kind -> rows left out, over every model
+    for d in data.values():
+        for k, v in d.items():
+            if v["errors"]:
+                where[k] = where.get(k, 0) + v["errors"]
+    print(left_out(sum(where.values()), " (kinds: " + ", ".join(f"{k} {n}" for k, n in sorted(where.items())) + ")")
+          or "0 rows left out (no errors)")
+    print()
     print(f"## Dead: every model at or under {o.dead:g} % — {len(dead)} kinds, {share(dead):.1f} % of the results\n")
     print(table(dead) if dead else "none")
     print(f"\n## Low: the best model under {o.low:g} % — {len(low)} kinds, {share(low):.1f} % of the results\n")

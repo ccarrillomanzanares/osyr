@@ -35,6 +35,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from rowfilter import errors, left_out, measured  # noqa: E402
 try:
     from pilot2_extra import load_split
 except ImportError:
@@ -43,14 +44,32 @@ except ImportError:
             return json.load(f)
 
 
-def rates(dirs):
-    runs = collections.defaultdict(list)
+def read_rows(dirs):
+    rows = []
     for d in dirs:
-        for line in open(os.path.join(d, "results.jsonl")):
-            if line.strip():
-                r = json.loads(line)
-                runs[r["id"]].append(1.0 if r["pass"] else 0.0)
+        with open(os.path.join(d, "results.jsonl")) as f:
+            rows += [json.loads(line) for line in f if line.strip()]
+    return rows
+
+
+def rates(dirs):
+    """{id: pass rate} over the rows that are a verdict on the model: an error row (the session or the checker
+    failed) is left out, and an id with only error rows is not in the result (12 Dec 2026)."""
+    runs = collections.defaultdict(list)
+    for r in measured(read_rows(dirs)):
+        runs[r["id"]].append(1.0 if r["pass"] else 0.0)
     return {k: sum(v) / len(v) for k, v in runs.items()}
+
+
+def left_out_line(name, dirs, other_dirs):
+    """(the line about the rows of one side left out, or "") and how many ids of this side only fell out of the
+    paired comparison because every row of them is an error."""
+    rows = read_rows(dirs)
+    n = len(errors(rows))
+    only = {r["id"] for r in rows} - set(rates(dirs))
+    paired = len(only & {r["id"] for r in read_rows(other_dirs)})
+    extra = f"; {len(only)} ids had only error rows ({paired} of them asked of the other side too: out of the pairing)" if only else ""
+    return left_out(n, extra, f"{name}: "), only
 
 
 def clustered(a, b, ids, cluster, n=10000, seed=1):
@@ -123,6 +142,9 @@ def main():
     side = lambda v: kinds.get(kind(v), {}).get("split")
     ft, base = rates(o.ft), rates(o.base)
     both = sorted(set(ft) & set(base))
+    for name, mine, other in (("ft", o.ft, o.base), ("base", o.base, o.ft)):
+        line, _ = left_out_line(name, mine, other)
+        print(line or f"{name}: 0 rows left out (no errors)")
     ok = True
 
     held = [v for v in both if side(v) == "heldout"]
