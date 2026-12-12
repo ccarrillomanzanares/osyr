@@ -1552,14 +1552,15 @@ class Agent:
             if isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError):
                 raise ServerSilent(time.monotonic() - t_data, "start") from None
             raise
-        with r:
-            sock = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
+        with r as resp:  # (what the request gives is entered: a response, or a stand-in's list of lines)
+            sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+            lines = iter(resp)
             try:
                 while True:
                     if sock is not None:  # (how long the next piece may take: the read times out after that)
                         sock.settimeout(SILENT_ANSWER_S if reply or calls else before_answer)
                     try:
-                        raw = next(r)
+                        raw = next(lines)
                     except StopIteration:
                         break
                     except TimeoutError:
