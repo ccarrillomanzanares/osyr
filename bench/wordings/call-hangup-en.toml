@@ -29,6 +29,12 @@ text = "BEGIN:VCARD\nVERSION:3.0\nFN:John Baker\nIMPP:sip:john@voip.example.org\
 path = "~/Contacts/mary-clark.vcf"
 text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD"
 
+# A call from Ann Smith, in progress, in the stand-in for the call service (12 Dec 2026).
+[setup.call]
+state = "active"
+peer = "+44 7700 900111"
+name = "Ann Smith"
+
 [[turns]]
 en = [
   "Hang up.",
@@ -46,4 +52,5 @@ en = [
 ]
 
 [expect]
+state = ["call ended"]
 trajectory = ["called osyr call hangup", "asked_confirmation == 0", "not called shell"]

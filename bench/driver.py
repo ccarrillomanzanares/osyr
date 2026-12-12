@@ -116,7 +116,8 @@ def setup(variant):
             # the family starts with something playing ("skip to the next one"): started by the application itself
             r = music_app().play(s["music_playing"])
             if not getattr(r, "ok", False):
-                print("music_playing did not start:", r, file=sys.stderr)
+                # (an error ends the run as ERROR: a family that starts from a broken system measures nothing; 12 Dec 2026)
+                raise RuntimeError(f"setup.music_playing did not start: {r}")
     if s.get("videos"):
         write_videos(s["videos"], s.get("videos_left") or [])
         if s.get("videos_playing"):
@@ -152,6 +153,8 @@ def setup(variant):
         start_passwords(s["passwords"])
     if s.get("meeting"):
         start_meeting(s["meeting"])
+    if s.get("call"):
+        start_call(s["call"])
     # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
     # answers from setup.translate = {"es-en" = {"source text" = "translation"}}, else "[to] text"
     os.environ["OSYR_TRANSLATE_ENGINE"] = "fake"
@@ -361,18 +364,22 @@ def start_meeting(spec):
     run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     if spec.get("desktop"):
         os.environ.setdefault("WAYLAND_DISPLAY", "wayland-1")
-        beat = os.path.join(run, "osyr", "meeting", "heartbeat")
-        os.makedirs(os.path.dirname(beat), mode=0o700, exist_ok=True)
+        # (the screen recorder waits for its own band's heartbeat, in another folder: without it every `screen record
+        # start` failed with "the red mark is not on screen"; 12 Dec 2026)
+        beats = [os.path.join(run, "osyr", d, "heartbeat") for d in ("meeting", "screenrec")]
+        for beat in beats:
+            os.makedirs(os.path.dirname(beat), mode=0o700, exist_ok=True)
         MEETING.append(1)
 
         def loop():
             while MEETING:
-                try:
-                    with open(beat + ".tmp", "w") as f:
-                        f.write(str(time.time()))
-                    os.replace(beat + ".tmp", beat)
-                except OSError:
-                    pass
+                for beat in beats:
+                    try:
+                        with open(beat + ".tmp", "w") as f:
+                            f.write(str(time.time()))
+                        os.replace(beat + ".tmp", beat)
+                    except OSError:
+                        pass
                 time.sleep(0.5)
         threading.Thread(target=loop, daemon=True).start()
     if spec.get("call"):
@@ -380,6 +387,25 @@ def start_meeting(spec):
         os.makedirs(os.path.dirname(state), mode=0o700, exist_ok=True)
         with open(state, "w") as f:
             json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "bench"}}, f)
+
+
+CALLS = []      # the call service's stand-in (tests/doubles/call_fake.py) while a conversation runs
+
+
+def start_call(spec):
+    """setup.call = {state = "ringing"|"active"|"held", peer, name}: a call in progress, with the stand-in for osyr-calld
+    listening where `osyr call` looks for it, so that `osyr call answer` and `hangup` really act on it (before, no call
+    could ring in a session and every answer got CALL_NO_SERVICE; 12 Dec 2026). The photograph's `call` says what
+    came of it."""
+    run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    os.makedirs(run, mode=0o700, exist_ok=True)
+    sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("call_fake.py"))))
+    import call_fake
+    CALLS.append(call_fake.CallFake(spec).start())
+
+
+def call_photo():
+    return CALLS[0].snapshot() if CALLS else {}
 
 
 def stop_meeting():
@@ -508,6 +534,17 @@ def music_app():
     return module
 
 
+def double_file(name):
+    """The path of a file of tests/doubles: /run/osyr/doubles in a session, ../tests/doubles beside bench/ in the tree.
+    Not found is an error that ends the run as an ERROR, never a model failure. The mpv path was built from this
+    file's own folder (/run/osyr/tests/doubles, which does not exist in a session): NO_PLAYER in every videos run
+    (found 12 Dec 2026)."""
+    for d in ("/run/osyr/doubles", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles")):
+        if os.path.isfile(os.path.join(d, name)):
+            return os.path.join(d, name)
+    raise RuntimeError(f"no tests/doubles/{name} here: the setup needs it")
+
+
 VIDEOS_STATE = os.path.join(HOME, ".videos-bench")   # the player's status.json, positions.json and the fake mpv's state
 
 
@@ -532,7 +569,7 @@ def write_videos(videos, left):
             with open(path + ".tracks.json", "w") as out:
                 json.dump(tr, out)
     os.makedirs(VIDEOS_STATE, exist_ok=True)
-    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles", "fake_mpv.py")
+    fake = double_file("fake_mpv.py")
     os.environ.update(VIDEOS_MPV=json.dumps([sys.executable, os.path.realpath(fake)]), VIDEOS_NO_SYSTEMD="1",
                       VIDEOS_VOLUME_CMD="none", VIDEOS_STATE=VIDEOS_STATE, VIDEOS_DIR=os.path.join(HOME, "Videos"),
                       VIDEOS_DOWNLOADS=os.path.join(HOME, "Downloads"), VIDEOS_MEDIA=os.path.join(HOME, "none"),
@@ -567,8 +604,7 @@ def start_videos(what):
     app = videos_app()
     r = app.play(spec["what"], resume=False)
     if not getattr(r, "ok", False):
-        print("videos_playing did not start:", r, file=sys.stderr)
-        return
+        raise RuntimeError(f"setup.videos_playing did not start: {r}")   # (an ERROR run, not a model failure; 12 Dec 2026)
     c = app.common.Ipc(app.status()["sock"])
     try:
         if spec.get("at"):
@@ -1088,8 +1124,7 @@ def write_sheets(sheets):
     for sh in sheets:
         r = app.new(sh["title"], columns=sh.get("columns", ""), rows=sh.get("rows", ""))
         if not getattr(r, "ok", False):
-            print("sheet not made:", sh["title"], getattr(r, "hint", r), file=sys.stderr)
-            continue
+            raise RuntimeError(f"setup.sheets: {sh['title']} not made: {getattr(r, 'hint', r)}")   # ERROR run (12 Dec 2026)
         if sh.get("total"):
             app.total(sh["title"])
         if sh.get("chart"):
@@ -1314,7 +1349,10 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "backups": backups(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "backups": backups(machine()), "jobs": jobs(machine()), "now": time.time(), "call": call_photo(),
+            # the session's own UTC offset: the verifier may run in another zone (the exam hosts are UTC, the session CET), and
+            # reads the guest's local times (osyr remind's `when`) with it (12 Dec 2026)
+            "tz_offset": time.localtime().tm_gmtoff}
 
 
 def converse(turns, timeout, sudo_password="osyr"):
@@ -1439,6 +1477,8 @@ def main():
         site.stop()
     stop_passwords()
     stop_meeting()
+    for c in CALLS:
+        c.stop()
 
 
 if __name__ == "__main__":

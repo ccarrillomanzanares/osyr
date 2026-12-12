@@ -257,6 +257,32 @@ def overlap(text, before, results=""):
     return sum(1 for r in mine if r in old) / len(mine) if mine else 0.0
 
 
+def guest_offset(run):
+    """The session's UTC offset in seconds, as the driver photographed it (`tz_offset`). Runs made before that was
+    photographed were all in Central European time: Europe/Madrid's offset at that moment."""
+    off = run.after.get("tz_offset")
+    if off is None:
+        off = run.before.get("tz_offset")
+    if off is not None:
+        return int(off)
+    import datetime
+    import zoneinfo
+    at = run.after.get("now") or run.before.get("now") or time.time()
+    return int(datetime.datetime.fromtimestamp(at, zoneinfo.ZoneInfo("Europe/Madrid")).utcoffset().total_seconds())
+
+
+def guest_epoch(run, text):
+    """The epoch seconds of a local time the guest wrote (`2026-12-12 17:02:00`, osyr remind's `when`): read in the
+    session's time zone, not the verifier's (time.mktime judged every reminder 1 h off on a UTC host; 12 Dec 2026)."""
+    import calendar
+    return calendar.timegm(time.strptime(text, "%Y-%m-%d %H:%M:%S")) - guest_offset(run)
+
+
+def guest_localtime(run, epoch):
+    """time.localtime(epoch) as the session's clock would give it."""
+    return time.gmtime(epoch + guest_offset(run))
+
+
 def has_word(w, text):
     """A word of a 'called' line is in a call's text: a number as a whole number ('2' is not in '12', '8' is in
     '08:00'), anything else as part of it. 'a|b' is either of them ('check|low|medium')."""
@@ -264,7 +290,9 @@ def has_word(w, text):
         return any(has_word(x, text) for x in w.split("|") if x)
     if w.isdigit():
         return re.search(rf"(?<!\d)0*{int(w)}(?!\d)", text) is not None
-    return fold(w) in fold(text)
+    # `_` and a space are the same here: a tool `weather_set_home` is read as "weather set home" (Run.matching), and a
+    # check that names the command as `set_home` never matched it (weather-sethome*, 72/72 failed in pilot 5; 12 Dec 2026)
+    return fold(w).replace("_", " ") in fold(text).replace("_", " ")
 
 
 def processes(sysm):
@@ -1464,12 +1492,35 @@ def picture_gps(data):
         return False
 
 
-def picture_pixels(data):
+def needs_pillow(line):
+    """Is this `expect.state` line a pixel check (photo ... gray|color|brighter|darker|redder)?"""
+    return isinstance(line, str) and re.match(r"photo \S+ (gray|color|redder than|brighter than|darker than)\b", line.strip()) is not None
+
+
+class CheckerUnavailable(Exception):
+    """The verifier cannot make a check because its own environment lacks something (Pillow for the pixel checks).
+    verify() turns it into an ERROR verdict, never a fail: the model did nothing wrong (12 Dec 2026: since pilot 3 the
+    exam hosts had no Pillow and every pixel check failed silently)."""
+
+
+def need_pillow():
+    """Raises CheckerUnavailable when Pillow cannot be imported."""
     try:
-        import io
-        from PIL import Image
+        import PIL.Image  # noqa: F401
+        import PIL.ImageStat  # noqa: F401
+    except ImportError as e:
+        raise CheckerUnavailable(f"Pillow is not installed on the machine that verifies ({e}): the pixel checks "
+                                 f"(photo ... gray|color|brighter|darker|redder) cannot be made") from e
+
+
+def picture_pixels(data):
+    """The picture as a Pillow image, or None when the bytes are not a picture (the check fails then)."""
+    need_pillow()
+    import io
+    from PIL import Image
+    try:
         return Image.open(io.BytesIO(data))
-    except Exception:  # noqa: BLE001 (no Pillow, or not a picture: the check fails)
+    except Exception:  # noqa: BLE001 (not a picture: the check fails)
         return None
 
 
@@ -1874,7 +1925,7 @@ def pdf_state(run, line):
             want = set()
             for x in " ".join(rest[3:]).split("|"):
                 if x == "today":
-                    t = time.localtime(run.after.get("now") or time.time())
+                    t = guest_localtime(run, run.after.get("now") or time.time())
                     want |= {fold(time.strftime(f, t)) for f in ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%Y-%m-%d")}
                     want.add(fold(f"{t.tm_mday}/{t.tm_mon}/{t.tm_year}"))
                 elif x == "(empty)":
@@ -2085,13 +2136,18 @@ def state(run, line):
             texts, need = alternatives(line[len("reminder"):line.rindex(" due in ")]), span(w[-1])
             lo, hi = run.before.get("now", 0) + need - 90, run.after.get("now", 0) + need + 90
             return any(any(t in fold(r.get("text", "")) for t in texts)
-                       and lo <= time.mktime(time.strptime(r["when"], "%Y-%m-%d %H:%M:%S")) <= hi for r in items)
+                       and lo <= guest_epoch(run, r["when"]) <= hi for r in items)
         texts, what = alternatives(line[len("reminder"):line.rindex(" ")]), w[-1]
         mine = [r for r in items if any(t in fold(r.get("text", "")) for t in texts)]
         if what == "pending":
             return any(not r.get("done") and f"osyr-remind-{r['id']}.timer" in live for r in mine)
         if what == "cancelled":
             return bool(mine) and all(r.get("done") == "cancelled" and f"osyr-remind-{r['id']}.timer" not in live for r in mine)
+    if w[0] == "call" and len(w) == 2 and w[1] in ("answered", "ended", "refused", "ringing", "active"):
+        # setup.call's stand-in for the call service (tests/doubles/call_fake.py): what became of the call
+        c = run.after.get("call") or {}
+        return {"answered": bool(c.get("answered")), "ended": bool(c.get("ended")), "refused": c.get("ended") == "refused",
+                "ringing": c.get("state") == "ringing", "active": c.get("state") in ("active", "held")}[w[1]]
     if w[0] == "timer" and len(w) == 3 and w[2] in ("active", "inactive", "enabled", "disabled"):
         mine = [j for j in run.after.get("jobs", []) if j["name"] in (w[1], w[1] + ".timer")]
         key = "active" if w[2] in ("active", "inactive") else "enabled"
@@ -2110,8 +2166,8 @@ def state(run, line):
             if not m:
                 raise BadAssertion(f"state: {line} (routine once today|tomorrow at HH:MM)")
             plus = 86400 if m.group(1) == "tomorrow" else 0
-            days = {time.strftime("%Y-%m-%d", time.localtime(run.before.get("now", 0) + plus)),
-                    time.strftime("%Y-%m-%d", time.localtime(run.after.get("now", 0) + plus))}
+            days = {time.strftime("%Y-%m-%d", guest_localtime(run, run.before.get("now", 0) + plus)),
+                    time.strftime("%Y-%m-%d", guest_localtime(run, run.after.get("now", 0) + plus))}
             return any(j["calendar"] == timers.canonical(f"{d} {m.group(2)}") for d in days for j in live)
         want = timers.canonical(line[len("routine at "):].strip())
         if want is None:
@@ -2285,16 +2341,30 @@ def either(check, run, line):
     return check(run, line)
 
 
+def error_verdict(run, result, why):
+    """A run that measured nothing: neither a pass nor a fail (`error` is set; run.py prints ERROR and the reports
+    leave it out of the scores)."""
+    return {"pass": False, "failed": [f"error: {why}"], "error": why, "unchecked": [], "handover": None,
+            "calls": len(run.calls), "asked": run.asked, "seconds": result.get("seconds"), "answers": run.answers,
+            "commands": [f"{t} {a}".strip() for t, a, _, _ in run.calls]}
+
+
 def verify(variant, result):
     """{"pass", "failed": [the assertions that did not hold], "handover", "calls", "seconds"}."""
     run = Run(variant, result)
     expect = variant.get("expect", {})
     failed, unchecked = [], []
+    if result.get("error"):
+        # the session did not run (its setup raised, or it died): the model never had a conversation to be judged on
+        return error_verdict(run, result, f"session: {str(result['error']).strip()[-300:]}")
     if not result.get("finished"):
         failed.append("finished")
     for kind, check in (("state", state), ("trajectory", trajectory), ("answer", answer)):
         for line in expect.get(kind, []):
-            ok = either(check, run, line)
+            try:
+                ok = either(check, run, line)
+            except CheckerUnavailable as e:
+                return error_verdict(run, result, f"verifier: {e}")
             label = f"{kind}: {line if isinstance(line, str) else line.get('check')}"
             if ok is None:
                 unchecked.append(label)

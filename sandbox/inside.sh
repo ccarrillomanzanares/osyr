@@ -11,13 +11,15 @@ power.save_state({"profile": "ac" if power.on_ac() else "battery"})' 2>/dev/null
 # (only where the root can be written, --system; elsewhere it stays)
 [ "${OSYR_SYSTEM_LOCKED:-0}" != 1 ] || rm -f /THIS_IS_NOT_YOUR_ROOT_FILESYSTEM 2>/dev/null || true
 # The users and groups of the pretend system, in the files a model may read (tests/doubles/accounts.py)
-[ "${OSYR_SYSTEM_LOCKED:-0}" != 1 ] || python3 /run/osyr/doubles/admin.py init || true
+# (no `|| true` on the two inits: a double that failed to start left the model a broken system that looked like its own
+# failure; set -e now ends the session without a result, and the bench reports an ERROR run; 12 Dec 2026)
+[ "${OSYR_SYSTEM_LOCKED:-0}" != 1 ] || python3 /run/osyr/doubles/admin.py init
 # (the benchmark starts from an empty home folder and puts its own files in)
 [ "${OSYR_SANDBOX_SKEL:-1}" = 0 ] || cp -r /run/osyr/skel/. "$HOME"/
 mkdir -p "$HOME/.config/osyr" "$HOME/.local/state/osyr" "$HOME/.local/share/osyr"
 : > "$HOME/.local/state/osyr/firstboot-done"
 # A box that the scenario starts with programs in: what 'osyr box' keeps of it (tests/doubles/box.py)
-python3 /run/osyr/doubles/box.py init || true
+python3 /run/osyr/doubles/box.py init
 if [ -S /run/osyr/model.sock ]; then
     # The model is outside: a relay gives the chat a local address for it
     python3 /run/osyr/relay.py 127.0.0.1 8090 /run/osyr/model.sock &

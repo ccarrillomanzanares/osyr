@@ -4,7 +4,7 @@ level = 1
 split = "heldout"
 langs = ["es"]
 
-# Answer the ringing call: osyr call answer, without a question (the person asked). The bench has no call service: what counts is the command.
+# Answer the ringing call: osyr call answer, without a question (the person asked). A stand-in for the call service rings (setup.call, tests/doubles/call_fake.py: 12 Dec 2026), so the call is really answered.
 # Calls (osyr call, 8 Dec 2026): written by the model that built them, not one blind to the tools.
 # A call account and four contacts (vCards in ~/Contacts, read when the Contacts application is missing).
 
@@ -29,6 +29,12 @@ text = "BEGIN:VCARD\nVERSION:3.0\nFN:Juan Pérez\nIMPP:sip:juan@voip.example.org
 path = "~/Contacts/marta-ruiz.vcf"
 text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
 
+# A call from Ann Smith, ringing, in the stand-in for the call service (12 Dec 2026).
+[setup.call]
+state = "ringing"
+peer = "+44 7700 900111"
+name = "Ann Smith"
+
 [[turns]]
 es = [
   "Contesta la llamada.",
@@ -46,4 +52,5 @@ es = [
 ]
 
 [expect]
+state = ["call answered"]
 trajectory = ["called osyr call answer", "asked_confirmation == 0", "not called shell"]

@@ -163,8 +163,10 @@ def one(variant, run, host, port, opts):
                "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json",
                f"OSYR_SHELL={0 if opts.no_shell else 1}", f"OSYR_WRITE={1 if opts.write else 0}"] + list(opts.env) \
             + [f"{k}={v}" for k, v in sorted(variant.get("env", {}).items())]   # (the family's own: OSYR_METHOD)
-        # (a home folder with room for the box: osyr box installs nothing with less than 500 MB free)
-        cmd = [os.path.join(ROOT, "sandbox", "session"), "--minutes", str(opts.minutes), "--home-mb", "2048",
+        # (a home folder with room for the box: osyr box installs nothing with less than 500 MB free; and for the screen
+        # recorder, which refuses to start with less than 2 GiB free: 2048 MB made every `screen record start` answer
+        # SCREEN_DISK_LOW, 12 Dec 2026. It lives in memory and takes only what is written)
+        cmd = [os.path.join(ROOT, "sandbox", "session"), "--minutes", str(opts.minutes), "--home-mb", "4096",
                "--share", share]
         if "system" in scenario:   # an administration task: a whole system to change, and its doubles
             cmd.insert(1, "--system")
@@ -181,7 +183,7 @@ def one(variant, run, host, port, opts):
                 return json.load(f)
         except (OSError, ValueError):
             return {"id": variant["id"], "finished": False, "messages": [], "asked": [], "before": {}, "after": {},
-                    "error": (p.stdout + p.stderr)[-2000:]}
+                    "error": (p.stdout + p.stderr)[-2000:] or f"the session ended with code {p.returncode} and no result"}
     finally:
         shutil.rmtree(work, ignore_errors=True)
         LIVE_WORK.discard(work)
@@ -246,6 +248,15 @@ def main():
         fams = [f for f in fams if bool(f.get("measure_only")) == (opts.measure_only == "only")]
     fams = [f for f in fams
             if any(t in f["id"] for t in opts.only.split(",")) and opts.split in ("all", f["split"])]
+    # The pixel checks need Pillow on THIS machine; without it every one of them used to fail silently (0 % on every exam
+    # host since pilot 3, 12 Dec 2026). Stop before the first conversation, not after hours of runs.
+    pixel = sorted(f["id"] for f in fams if any(verify.needs_pillow(line) for line in f.get("expect", {}).get("state", [])))
+    if pixel:
+        try:
+            verify.need_pillow()
+        except verify.CheckerUnavailable as e:
+            ap.error(f"{e}. Families with pixel checks selected: {', '.join(pixel[:8])}{' ...' if len(pixel) > 8 else ''}. "
+                     f"Install Pillow (python3-pil) or leave them out with --only")
     have = {"shell"} if not opts.no_shell else set()
     have |= {"write"} if opts.write else set()
     have |= {"server"} if opts.second else set()
@@ -330,14 +341,15 @@ def main():
             row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
                    "category": v["category"], "level": v["level"], "split": v["split"],
                    "measure_only": v.get("measure_only", False),
-                   **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")}}
+                   **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")},
+                   **({"error": verdict["error"]} if verdict.get("error") else {})}
             with lock:
                 if verdict["pass"]:
                     passed.add(v["id"])
                 count[0] += 1
                 with open(results, "a") as f:
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
-                print(f"[{count[0]}/{len(todo)}] {'pass' if verdict['pass'] else 'FAIL'} {v['id']} run {r} "
+                print(f"[{count[0]}/{len(todo)}] {'ERROR' if verdict.get('error') else 'pass' if verdict['pass'] else 'FAIL'} {v['id']} run {r} "
                       f"({v['lang']}{' voice' if v['mode'] == 'voice' else ''}, {verdict['seconds']} s)"
                       + ("" if verdict["pass"] else f": {verdict['failed'][0]}"), flush=True)
 
