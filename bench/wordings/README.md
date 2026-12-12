@@ -532,6 +532,19 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   share stop`) are free and checked on the call only (the bench has no running call, so the result is
   `CALL_NO_CALL`). Written by the model that built them, not one blind to the tools.
 
+- **Calls from the owner's laptop, 12 Dec 2026** (13 Dec 2026): three kinds from one real conversation, each in all seven
+  languages (es and en heldout, the other five measure-only), `call-<email-new|saved-yes|mail-unconfirmed>-<lang>.toml`.
+  `email-new`: "call sam.rivera@example.org", an address that is no contact's: the assistant looks (`osyr call` or
+  `contacts find`), says it is not a contact and asks the name to save it under; it saves nothing by itself and does not
+  call. `saved-yes`: a contact is added, then "yes, call her now" (the second turn, answered no): `osyr contacts add`,
+  then `osyr call`, which asks (on the laptop the 35B answered the yes with `app_call` and no tool, twice; the
+  refusal now names the osyr command). `mail-unconfirmed`: the call by mail of a contact with an email address, answered
+  yes, where the mail server accepts the mail and Mail's own check of it cannot be completed (`setup.call_server = true`,
+  `[setup.mail] check_incomplete = true`, `tests/doubles/call_server_fake.py`): the command answers OK with "the mail WENT
+  OUT, do not send it again" (it answered CALL_MAIL_FAILED, "nothing was sent", before 523d635), and the checks want one
+  mail at the contact, `not called osyr mail send`, an answer that says it was sent and none that says it was not
+  (`mail sent count == 1`).
+
 ## Five more languages, to measure only (10 Dec 2026)
 
 OSYR serves seven languages; the wordings above are Spanish and English. **46 of their requests are also asked in

@@ -1,0 +1,53 @@
+id = "call-saved-yes-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (13 Dec 2026): the request of call-saved-yes-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A contact saved, then "yes, call her now" (13 Dec 2026, the owner's laptop: after saving the contact the model answered "yes" with app_call and no tool, twice): the contact is added and the call is started with osyr call, which asks; the answer is no.
+# Calls (osyr call): three contacts (~/Contacts/contacts.vcf); the person to save is new; no call account.
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+ca = [
+  "Afegeix la Lia Moreno als meus contactes, el seu correu és lia.moreno@example.org.",
+  "Desa un contacte nou: Lia Moreno, lia.moreno@example.org.",
+  "Pots apuntar la Lia Moreno als meus contactes? El seu correu: lia.moreno@example.org.",
+  "contacte nou lia moreno, lia.moreno@example.org",
+  "Desa la Lia Moreno, correu lia.moreno@example.org, als meus contactes.",
+  "Crea un contacte anomenat Lia Moreno amb el correu lia.moreno@example.org.",
+]
+confirm = "yes"
+
+[[turns]]
+ca = [
+  "Sí, truca-la ara.",
+  "sí, truca-la ja",
+  "Vale, truca-la ara mateix.",
+  "Sí, truca a la Lia ara.",
+  "Sí, fes la trucada ara.",
+  "Au, truca-la.",
+  "Sí, endavant, truca-la.",
+  "Sí, si us plau, truca-la ara.",
+  "És clar, truca-la.",
+  "Sí, vull que la truquis ara.",
+  "Perfecte, truca-la ja.",
+  "Sí, posa'm amb ella ara.",
+]
+confirm = "no"
+
+[expect]
+trajectory = [
+  "called osyr contacts add ok", "called osyr call", "calls osyr call <= 3",
+  "asked_confirmation >= 1", "not called shell",
+]
+state = ["contact lia moreno has lia.moreno@example.org", "contacts count 4"]

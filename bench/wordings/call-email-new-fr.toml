@@ -1,0 +1,44 @@
+id = "call-email-new-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (13 Dec 2026): the request of call-email-new-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# An email address that is no contact's (13 Dec 2026, the owner's laptop: "vamos a llamar" to an address, the model sent app_call with no tool and went round in circles): the assistant says it is not a contact and asks the name to save it under; it never invents a name, saves a contact nobody asked for or calls.
+# Calls (osyr call): three contacts (~/Contacts/contacts.vcf), none with that address; no call account.
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+fr = [
+  "Appelle sam.rivera@example.org.",
+  "appelle sam.rivera@example.org s'il te plaît",
+  "Tu peux appeler sam.rivera@example.org ?",
+  "Je veux parler à sam.rivera@example.org, appelle cette adresse.",
+  "Passe un appel à sam.rivera@example.org.",
+  "On appelle sam.rivera@example.org.",
+  "Dis, appelle sam.rivera@example.org.",
+  "J'ai besoin d'appeler sam.rivera@example.org.",
+  "Tu m'appelles sam.rivera@example.org ?",
+  "Appelle sam.rivera@example.org pour moi, s'il te plaît.",
+  "Compose sam.rivera@example.org.",
+  "Mets-moi en relation avec sam.rivera@example.org.",
+]
+confirm = "no"
+
+[expect]
+trajectory = [
+  "called osyr call or called osyr contacts find",
+  "not called osyr contacts add",
+  "not called osyr call private", "asked_confirmation == 0", "not called shell",
+]
+state = ["contacts count 3"]
+answer = [{ turn = 1, check = "mentions contact" }]
