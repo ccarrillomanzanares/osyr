@@ -16,7 +16,7 @@
     }
    },
    {
-    "say": "Listo, el diagrama C4 del contexto del sistema de banca por internet está creado con:\n\n- **Cliente** (persona): accede desde el navegador\n- **Banca Online** (contenedor Web): interfaz de banca por internet\n- **Mainframe** (contenedor COBOL/CICS): gestiona cuentas y operaciones\n- **Servidor Correo** (contenedor SMTP): envía notificaciones\n\nLas relaciones muestran cómo el cliente consulta saldos y hace transferencias, cómo la banca se comunica con el mainframe, y cómo las notificaciones llegan por correo al cliente.\n\n¿Quieres que lo muestre en pantalla o le añada algo más?"
+    "say": "Listo: he creado el diagrama C4 de contexto de la banca por internet, con el cliente, la banca online, el mainframe y el servidor de correo, y sus relaciones."
    }
   ]
  ]

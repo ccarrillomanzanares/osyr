@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "The service failed to start because the device `/dev/lirc0` is not found. The log says \"no device found, giving up\".\n\nThe device is not detected. Before trying anything else, tell me what you see when you plug it in: does the system show a new device, or do you see an error message?"
+    "say": "lircd didn't start: the log says \"/dev/lirc0: No such device\" and \"no device found, giving up\", so the system isn't detecting the device. I'm not trying anything else until it is. When you plug it in, does the system show a new device or an error message?"
    }
   ]
  ]

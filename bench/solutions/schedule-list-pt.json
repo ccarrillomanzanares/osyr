@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Tens uma tarefa agendada:\n\n- **copia** — corre todos os dias às 06:30. A próxima execução é amanhã, 13 de dezembro às 06:30."
+    "say": "Tens uma tarefa agendada: `copia`, que corre todos os dias às 06:30. Ainda não foi executada nenhuma vez."
    }
   ]
  ]

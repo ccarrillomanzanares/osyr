@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "The document index was not deleted because you did not authorize this command. You can run it yourself if you wish: `osyr files index forget`[sent Fri 2026-12-11 17:18 CET]"
+    "say": "The document index is still there: the command wasn't allowed. If you still want it gone, you can run `osyr files index forget` yourself."
    }
   ]
  ]

@@ -4,7 +4,7 @@
  "script": [
   [
    {
-    "say": "No veo el correo en la bandeja de entrada. ¿Quieres que busque en otra carpeta o que revise si hay algún problema con la conexión?"
+    "say": "Tu último correo es de María López, con el asunto «Fotos de Lisboa»: dice que las fotos están en el álbum compartido y que lo pasaron genial."
    }
   ],
   [
@@ -30,7 +30,7 @@
   ],
   [
    {
-    "say": "De nada. Aquí estoy si necesitas algo más."
+    "say": "De nada."
    }
   ],
   [
