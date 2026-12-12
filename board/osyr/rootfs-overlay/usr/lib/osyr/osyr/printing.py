@@ -209,6 +209,9 @@ def short(p):
     return {k: p[k] for k in ("name", "model", "where", "default", "ready", "problems")}
 
 
+PRINT_OPTIONS_HINT = "To print: osyr print file FILE [--pages 2-4] [--copies 2] (one job, never print twice)."
+
+
 def list_(args):
     try:
         found = printers()
@@ -218,8 +221,11 @@ def list_(args):
              + (f'  {", ".join(p["problems"])}' if p["problems"] else "") for p in found]
     trace.record("print list", "ok", "OK", None, f"printers={len(found)} usb={sum(p['where'] == 'usb' for p in found)}")
     return Result(True, "OK", {"printers": [short(p) for p in found]},
-                  None if any(p["default"] for p in found) or len(found) == 1 else
-                  "No default printer: name one with --printer, or set it with osyr print default <name>.",
+                  ("" if any(p["default"] for p in found) or len(found) == 1 else
+                   "No default printer: name one with --printer, or set it with osyr print default <name>. ")
+                  # (12 Dec 2026, pilot 5: print-range, scan-and-print. The models did not know these options:
+                  # they ran lp or qpdf in the shell, or printed twice for two copies)
+                  + PRINT_OPTIONS_HINT,
                   text="\n".join(lines))
 
 
@@ -546,14 +552,15 @@ class Words(argparse.Action):
 
 
 def register(sub):
-    p = sub.add_parser("print", help="printers: list them, print a file, the queue")
+    p = sub.add_parser("print", help="printers: list them, print a file (osyr print file FILE --pages 2-4 --copies 2), "
+                       "the queue")
     s = p.add_subparsers(dest="action", required=True)
     s.add_parser("list", help="printers found (network and USB) and which is the default").set_defaults(func=list_)
     f = s.add_parser("file", help="print a file (asks first: it shows the printer, pages and paper)")
     f.add_argument("file", nargs="+", help="its path, its name, or a note's title")
     f.add_argument("--printer", nargs="+", action=Words, help="name or part of it (default: the default printer)")
-    f.add_argument("--copies", type=int, default=1)
-    f.add_argument("--pages", help="e.g. 1-3,5")
+    f.add_argument("--copies", type=int, default=1, help="how many copies, in one job (e.g. 2)")
+    f.add_argument("--pages", help="only these pages, e.g. 2-4 or 1-3,5")
     colour = f.add_mutually_exclusive_group()
     colour.add_argument("--grey", "--gray", "--bw", "--mono", dest="color", action="store_const", const="grey",
                         help="black and white")

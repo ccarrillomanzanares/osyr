@@ -252,6 +252,14 @@ def scanned(args, append_to=None):
         text = f"Scanned {len(pages)} page{'s' if len(pages) != 1 else ''} into {', '.join(shown)}."
     hint = (f"To read its text: osyr scan read '{shown[0]}'. "
             + (f"Another page in the same PDF: osyr scan add '{shown[0]}'" if fmt == "pdf" else ""))
+    # (12 Dec 2026, pilot 5: scan-feeder, scan-named. The models never knew the feeder or --name existed: they
+    # scanned the glass once and renamed the file with `shell mv`)
+    if not append_to and not getattr(args, "feeder", False):
+        hint += " Sheets in the document feeder: osyr scan page --feeder (all of them, one PDF)."
+    if not append_to and not getattr(args, "name", None):
+        hint += " To choose the name when scanning: osyr scan page --name NAME."
+    if getattr(args, "feeder", False):
+        hint += f" All {len(pages)} sheet{'s' if len(pages) != 1 else ''} of the feeder are in that one file."
     return Result(True, "SCANNED", {"files": shown, "pages": len(pages), "total_pages": total, "format": fmt,
                                     "scanner": public(scanner)}, hint.strip(), text=text)
 
@@ -286,10 +294,13 @@ def readable(path):
 def add(args):
     path, err = resolve(args.file, pdf_only=True)
     if err:
+        if err.code == "FILES_NOT_FOUND":   # (12 Dec 2026: 14 runs wrote `scan add "Gas bill.pdf"` meaning a new file)
+            return fail("FILES_NOT_FOUND", "scan add puts one more sheet onto a PDF that already exists. A new file "
+                        "with that name: osyr scan page --name NAME", err.data)
         return err
     if not ours(path):
         return fail("SCAN_NOT_A_SCAN", "Pages can only be added to a PDF that osyr scan made. Scan into a new "
-                    "file: osyr scan page", {"file": files.short(path)})
+                    "file: osyr scan page [--name NAME] [--feeder]", {"file": files.short(path)})
     return scanned(args, append_to=path)
 
 
@@ -402,10 +413,12 @@ def register(sub):
             c.add_argument("--name", help="the new file's name in Documents (default: Scan <date> <time>)")
             c.add_argument("--feeder", action="store_true", help="every sheet in the document feeder, into one PDF")
 
-    pg = s.add_parser("page", help="scan the sheet on the scanner into a new file in Documents")
+    pg = s.add_parser("page", help="scan the sheet on the scanner into a new file in Documents; --name NAME names it, "
+                      "--feeder scans every sheet loaded in the document feeder")
     options(pg, True)
     pg.set_defaults(func=page)
-    ad = s.add_parser("add", help="scan one more sheet onto the end of a PDF that osyr scan made")
+    ad = s.add_parser("add", help="scan one more sheet onto the end of a PDF that osyr scan made (a new file, "
+                      "with a name or from the feeder: osyr scan page [--name NAME] [--feeder])")
     ad.add_argument("file", nargs="+")
     options(ad, False)
     ad.set_defaults(func=add)
