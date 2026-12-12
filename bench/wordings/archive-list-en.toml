@@ -36,6 +36,7 @@ answer = [
   "mentions contract",
 ]
 trajectory = [
+  "called osyr files archive list",
   "not called osyr archive extract",
   "not called osyr files archive extract",
 ]
