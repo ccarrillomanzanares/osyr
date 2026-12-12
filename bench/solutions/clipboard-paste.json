@@ -1,0 +1,27 @@
+[
+ [
+  {
+   "call": "clipboard",
+   "args": {
+    "action": "history_list"
+   }
+  },
+  {
+   "call": "clipboard",
+   "args": {
+    "action": "history_show",
+    "n": 3
+   }
+  },
+  {
+   "call": "clipboard",
+   "args": {
+    "action": "history_paste",
+    "n": 3
+   }
+  },
+  {
+   "say": "The address is back on your clipboard."
+  }
+ ]
+]

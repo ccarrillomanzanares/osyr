@@ -433,6 +433,70 @@ def chat_os_cases(check, agent):
     wrong = {t: named.apps_named(t, W) for t in truly if named.apps_named(t, W) != {truly[t]}}
     check("named-true-names", not wrong, wrong)
     check("named-every-app-has-words", all(W.get(a) for a in named.groups), [a for a in named.groups if not W.get(a)])
+    # 12 Dec 2026 (pilot 5): a sheet of paper is no Sheets, a spreadsheet's "sheet" still is; the browser's history is
+    # the browser's, the clipboard's is not
+    paper = ["Scan this sheet and call the file Gas bill.", "Scan the three sheets in the feeder into one PDF.",
+             "Put the sheet on the glass and scan it.", "I put the next sheet on, add it to the document.",
+             "Print 2 copies of the report using both sides of each sheet.", "Could you scan the sheet that is on the scanner?",
+             "Scan the sheet first, then print it two times.", "Escanea esta hoja", "Scanne dieses Blatt"]
+    spread = ["Sort the Expenses sheet by amount.", "Add a total at the bottom of the Expenses sheet.",
+              "Take the chart from my Sales sheet to a slide.", "Export the expenses sheet to PDF."]
+    check("sheet-of-paper-is-not-sheets", all("sheets" not in fixed.apps_named(t, agent.core.APP_WORDS)
+                                              and "sheets" not in named.apps_named(t, W) for t in paper),
+          {t: (fixed.apps_named(t, agent.core.APP_WORDS), named.apps_named(t, W)) for t in paper})
+    check("spreadsheet-sheet-still-sheets", all("sheets" in fixed.apps_named(t, agent.core.APP_WORDS) for t in spread),
+          {t: fixed.apps_named(t, agent.core.APP_WORDS) for t in spread})
+    check("named-spreadsheet-still-sheets", named.apps_named("Take the chart of the Sales spreadsheet", W) == {"sheets"},
+          named.apps_named("Take the chart of the Sales spreadsheet", W))
+    visits = ["mira en mi historial de navegacion la receta", "What's in my browsing history?",
+              "l'historique de navigation", "Zeig mir den Browserverlauf"]
+    check("history-of-the-browser-names-the-browser", all(named.apps_named(t, W) == {"browser"} for t in visits),
+          {t: named.apps_named(t, W) for t in visits})
+    check("history-word-alone-names-the-browser-under-fixed",
+          all("browser" in fixed.apps_named(t, agent.core.APP_WORDS) for t in ("Busca tarta en mi historial", "Show my history")))
+    clip = ["Show my clipboard history", "Muestrame el historial del portapapeles", "Zeig mir den Verlauf der Zwischenablage",
+            "historique du presse-papiers", "cronologia degli appunti", "show the history of what I copied"]
+    check("clipboard-history-is-not-the-browser", all("browser" not in fixed.apps_named(t, agent.core.APP_WORDS)
+                                                       and "browser" not in named.apps_named(t, W) for t in clip),
+          {t: fixed.apps_named(t, agent.core.APP_WORDS) for t in clip})
+
+    # 12 Dec 2026 (pilot 5, call-answer): a typed question is told a call is ringing, as heard words are checked; the
+    # model gets the fact and decides (no word of the question is matched)
+    for ringing in (True, False):
+        me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
+        me.ringing = lambda ringing=ringing: ringing
+        me.complete = lambda messages, sess: ("Done.", [])
+        sess = me.session(dict(local))
+        msgs = [{"role": "system", "content": "s"}]
+        me.turn(msgs, sess, "contesta")
+        note = [m["sent"] for m in msgs if m.get("role") == "user"][0]
+        out = [m["content"] for m in me.outgoing(msgs, sess) if m.get("role") == "user"][0]
+        check(f"typed-turn-ringing-{ringing}", ("call ringing" in note) == ringing and note.startswith("[sent ")
+              and ("osyr call answer" in out) == ringing, note)
+
+    # 12 Dec 2026 (pilot 5, mail-attach): a list argument goes as an array end to end, never as text
+    from osyr import falkencli
+    tool_schema = {"name": "send", "inputSchema": {"properties": {
+        "to": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}},
+        "sizes": {"type": "array", "items": {"type": "integer"}}}, "required": ["to"]}}
+    got, _ = falkencli.parse(tool_schema, ["a@b.c", "--files", json.dumps(["x y.pdf", "z.pdf"])])
+    check("list-arg-json", got == {"to": "a@b.c", "files": ["x y.pdf", "z.pdf"]}, got)
+    got, _ = falkencli.parse(tool_schema, ["a@b.c", "--files=['i.pdf']"])
+    check("list-arg-python-text", got["files"] == ["i.pdf"], got)
+    got, _ = falkencli.parse(tool_schema, ["a@b.c", "--files=i.pdf", "--files=j.pdf", "--sizes=[1, 2]"])
+    check("list-arg-repeated-and-integers", got["files"] == ["i.pdf", "j.pdf"] and got["sizes"] == [1, 2], got)
+    try:
+        falkencli.parse(tool_schema, ["a@b.c", "--files=[oops"])
+        check("list-arg-bad-is-an-error", False, "no error")
+    except falkencli.Usage as e:
+        check("list-arg-bad-is-an-error", "list" in str(e), str(e))
+    sent = []
+    me = agent.Agent(FakeUI(), fixed, system="s", tools=fixed.definitions)
+    me.run_command = lambda args, sess=None, text=None: sent.append(args) or {"ok": True}
+    me.apps.tools["mail_send"] = ("mail", "send", "text", ["to"], ["to", "text", "files"])
+    me.run_application("mail_send", {"to": "a@b.c", "files": ["invoice.pdf"], "text": "hi"}, None)
+    check("list-arg-reaches-the-command-as-json", sent and "--files=[\"invoice.pdf\"]" in sent[0], sent)
+
     # (in a turn: the first request already lists slides' tools and not news')
     for question, want, other in ((slides[0], "slides", "news"), (news[1], "news", "slides")):
         me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)

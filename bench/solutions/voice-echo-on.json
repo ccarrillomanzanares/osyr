@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "audio voice echo on"
+   }
+  },
+  {
+   "say": "Echo cancellation is on from the next /talk."
+  }
+ ]
+]

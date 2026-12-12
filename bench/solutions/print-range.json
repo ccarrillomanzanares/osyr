@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "print file \"Lease agreement.pdf\" --pages 2-4"
+   }
+  },
+  {
+   "say": "Pages 2 to 4 of the lease agreement are printing."
+  }
+ ]
+]

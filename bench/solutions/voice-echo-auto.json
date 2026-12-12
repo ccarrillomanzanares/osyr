@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "audio voice echo auto"
+   }
+  },
+  {
+   "say": "Echo cancellation is automatic again."
+  }
+ ]
+]
