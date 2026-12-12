@@ -1,0 +1,1 @@
+[[{"call":"use_notes","args":{}},{"call":"notes_find","args":{"words":"shopping"}},{"call":"osyr","args":{"command":"print file shopping list"}},{"say":"Printed: your shopping list is on its way to the printer."}]]
