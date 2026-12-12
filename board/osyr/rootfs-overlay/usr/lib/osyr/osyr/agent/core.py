@@ -567,6 +567,42 @@ def clip(text, limit):
     return rest[:keep] + f" [cut: {len(rest) - keep} more chars; ask for a part]" + tail
 
 
+def phone_zone():
+    """Android (no time.tzset): the phone's time zone, an IANA name. The app keeps it in the file OSYR_TZ_FILE (written
+    at start and when the phone's zone changes) and gives it as TZ at start. Also set as TZ in this process, so the
+    C library (bionic reads TZ at every call) and the programs started from here follow a change. None if unknown."""
+    zone = None
+    path = os.environ.get("OSYR_TZ_FILE")
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                zone = f.read(64).strip() or None
+        except OSError:
+            zone = None
+    zone = zone or os.environ.get("TZ") or None
+    if zone and not re.fullmatch(r"[A-Za-z0-9_+\-]{1,30}(?:/[A-Za-z0-9_+\-]{1,30}){0,2}", zone):
+        return None
+    if zone and os.environ.get("TZ") != zone:
+        os.environ["TZ"] = zone
+    return zone
+
+
+def zone_stamp(t=None):
+    """sent_stamp without the C library's zone: from the IANA data (zoneinfo; the phone carries the tzdata package).
+    11 Dec 2026, a real phone in Europe/Madrid: the model was told 21:04 at 23:04. None when it cannot be told."""
+    zone = phone_zone()
+    if not zone:
+        return None
+    try:
+        import datetime
+        from zoneinfo import ZoneInfo
+        d = datetime.datetime.fromtimestamp(time.time() if t is None else t, ZoneInfo(zone))
+    except Exception:  # noqa: BLE001 (an unknown zone, no data: the C library's answer, as before)
+        return None
+    abbr = d.strftime("%Z")
+    return f"[sent {d.strftime('%a')} {d.day} {d.strftime('%b %Y, %H:%M')}{' ' + abbr if abbr else ''}]"
+
+
 def sent_stamp(t=None):
     """When the person's message was sent, as the model reads it at the end of that message:
     '[sent Tue 8 Dec 2026, 08:51 CET]'. Nothing else tells the model the date and time (8 Dec 2026:
@@ -575,6 +611,10 @@ def sent_stamp(t=None):
     earlier message stay the same from request to request, so a server's saved prefix still holds."""
     if hasattr(time, "tzset"):   # (not on Android: python.org's build has none)
         time.tzset()   # (the time zone may have changed since the chat started: osyr sys time zone)
+    else:
+        stamp = zone_stamp(t)
+        if stamp:
+            return stamp
     lt = time.localtime(t)
     zone = time.strftime("%Z", lt)
     return f"[sent {time.strftime('%a', lt)} {lt.tm_mday} {time.strftime('%b %Y, %H:%M', lt)}{' ' + zone if zone else ''}]"
