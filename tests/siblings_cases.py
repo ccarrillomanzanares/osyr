@@ -114,6 +114,17 @@ def main():
     got = sib.with_answer_words([[{"say": "a"}], [{"say": "b"}]], v)
     check("answer-turn-is-the-checks", got[1] == [{"say": "b"}] and got[0][0]["say"] == "a bureau", got)
 
+    # the words the state checks want in a text the agent wrote
+    mail = load(EN.replace('"exists ~/Desktop/{name}"', '"mail sent to a@b.c has 10|dix retard"').replace(
+        '"exists ~/Documents/Taxes/notes.txt"]', '"file ~/n.md contains piles|pile"]'))
+    mv = families.variant(mail, 0)
+    check("needed-words", sib.needed_words(mv) == [["10", "dix"], ["retard"], ["piles", "pile"]], sib.needed_words(mv))
+    got = sib.with_needed_words([[{"call": "mail_send", "args": {"to": "J", "text": "Hi, ten late"}}, {"say": "ok"}]], mv)
+    check("needed-words-appended", got[0][0]["args"]["text"] == "Hi, ten late 10 retard piles", got)
+    got = sib.with_needed_words([[{"call": "mail_send", "args": {"to": "J", "text": "dix en retard, pile"}}]], mv)
+    check("needed-words-not-repeated", got[0][0]["args"]["text"] == "dix en retard, pile", got)
+    check("needed-words-no-text-no-change", sib.with_needed_words([[{"say": "x"}]], mv) == [[{"say": "x"}]])
+
     # the variant that stands where the sibling's does: the same value of the slot, the same wording
     for n in range(4):
         want = families.variant(en, n)

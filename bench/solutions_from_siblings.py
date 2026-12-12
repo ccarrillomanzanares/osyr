@@ -156,6 +156,39 @@ def with_answer_words(script, variant):
     return script
 
 
+TEXT_KEYS = ("text", "body", "content", "message")
+
+
+def needed_words(variant):
+    """[[alternatives]] the state checks of the variant want in a text the agent wrote ('mail sent to X has 10|dix
+    retard', 'file PATH contains piles', 'document * has noise|noisy', 'note items a|b, c')."""
+    out = []
+    for line in variant["expect"].get("state") or []:
+        m = re.search(r"\b(has|contains|items)\s+(.+)$", line)
+        if m and not line.startswith(("either ", "no ", "not ")):
+            parts = [x for x in (re.split(r",\s*", m.group(2)) if m.group(1) == "items" else m.group(2).split())]
+            out += [[a for a in x.split("|") if a] for x in parts if x]
+    return out
+
+
+def with_needed_words(script, variant):
+    """The script with, in the text the agent writes (the longest of the 'text', 'body', 'content', 'message'
+    arguments of its calls), the first word of each group of words a state check wants that the script does not
+    have anywhere."""
+    script = json.loads(json.dumps(script))
+    spots = [(len(str(step["args"][k])), step["args"], k) for turn in script for step in turn
+             for k in TEXT_KEYS if isinstance(step.get("args"), dict) and isinstance(step["args"].get(k), str)]
+    if not spots:
+        return script
+    _, args, key = max(spots, key=lambda x: x[0])
+    everything = families.fold(json.dumps(script, ensure_ascii=False))
+    for group in needed_words(variant):
+        if not any(families.fold(a) in everything for a in group):
+            args[key] = (args[key] + " " + group[0]).strip()
+            everything += " " + families.fold(group[0])
+    return script
+
+
 # ---------------------------------------------------------------- the variant of the family that matches
 
 def wording_indexes(fam, variant):
@@ -217,8 +250,11 @@ def tries(fam, sibling, sol):
     for label, script in (("as it is", sol["script"]),
                           ("values", derive(sol["script"], mapping(whole, words, False))),
                           ("values and words", derive(sol["script"], mapping(whole, words, True))),
-                          ("values and the answer's words",
-                           with_answer_words(derive(sol["script"], mapping(whole, words, True)), variant)),
+                          ("values and the checks' words",
+                           with_needed_words(with_answer_words(
+                               derive(sol["script"], mapping(whole, words, True)), variant), variant)),
+                          ("the checks' words",
+                           with_needed_words(with_answer_words(sol["script"], variant), variant)),
                           ("the answer's words", with_answer_words(sol["script"], variant))):
         key = json.dumps(script, sort_keys=True)
         if key not in seen:
