@@ -190,6 +190,8 @@ def setup(variant):
         start_vision()
     if s.get("backup"):
         make_backup(s["backup"])
+    if s.get("ai"):
+        write_ai(s["ai"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1472,6 +1474,36 @@ def jobs(m):
         return []
 
 
+def write_ai(spec):
+    """setup.ai (ai-rename families): the providers already added, in ~/.config/osyr/ai.json (0600) as osyr ai writes
+    them: {active = "local", second = "name", providers = [{name, url, model, key = "..."}]}. Nothing is called."""
+    path = os.path.join(HOME, ".config", "osyr", "ai.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cfg = {"active": spec.get("active", "local"), "providers": {}}
+    if spec.get("second"):
+        cfg["second"] = spec["second"]
+    for p in spec.get("providers", []):
+        e = {"url": p["url"], "model": p.get("model", ""), "key_header": "Authorization", "context": p.get("context", 32768)}
+        if p.get("key"):
+            e["api_key"] = p["key"]
+        cfg["providers"][p["name"]] = e
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        json.dump(cfg, out)
+
+
+def ai_photo():
+    """The providers as they stand, with no key in it: {active, second, providers: {name: {url, model, key: bool}}}."""
+    try:
+        with open(os.path.join(HOME, ".config", "osyr", "ai.json")) as f:
+            cfg = json.load(f)
+        return {"active": cfg.get("active"), "second": cfg.get("second"),
+                "providers": {n: {"url": p.get("url"), "model": p.get("model"), "key": p.get("api_key") or ""}
+                              for n, p in cfg.get("providers", {}).items()}}
+    except Exception:      # a photograph never fails for this
+        return {}
+
+
 def photo():
     try:     # a backup or restore the conversation started in the background ends first (at most two minutes)
         b = backup_lib()
@@ -1483,7 +1515,7 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "backups": backups(machine()), "jobs": jobs(machine()), "now": time.time(), "call": call_photo(),
+            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "backups": backups(machine()), "jobs": jobs(machine()), "now": time.time(), "call": call_photo(), "ai": ai_photo(),
             # the session's own UTC offset: the verifier may run in another zone (the exam hosts are UTC, the session CET), and
             # reads the guest's local times (osyr remind's `when`) with it (12 Dec 2026)
             "tz_offset": time.localtime().tm_gmtoff}

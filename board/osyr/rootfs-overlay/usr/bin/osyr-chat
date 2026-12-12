@@ -351,7 +351,7 @@ TOOLS = [
             "sys diagnose: why it is slow, hot or noisy; "
             "then only the sys fix it proposes\n"
             "- ai status|list | ai usage: tokens used | ai advise: is this computer fast enough | ai models [provider] | ai local list (to change it, the user types "
-            "/model) | ai use <provider|local> [--model <id>] (to add one, the user types /pair)\n"
+            "/model) | ai use <provider|local> [--model <id>] | ai rename <old> <new>: another name for a provider, e.g. \"call vps the custom one\" (to add one, the user types /pair)\n"
             "- remind add <when> <text>: an alarm on its own"
             + (" (one before an appointment: the agenda's tools)" if APPS else "")
             + "; when = 10m, 18:30, 'tomorrow 9:00' | remind list | remind cancel <id>\n"
@@ -3157,10 +3157,13 @@ def main():
             words = text.split()[1:]
             if not words:
                 subprocess.run(["osyr", "ai", "list"])
-                print(f"{DIM}/ai <name> [model] to switch, /ai models <name> to list models, "
+                print(f"{DIM}/ai <name> [model] to switch, /ai rename <old> <new>, /ai models <name> to list models, "
                       f"/ai advise to see what suits this computer{RESET}")
             elif words[0] == "models":
                 subprocess.run(["osyr", "ai", "models", *words[1:2]])
+            elif words[0] == "rename":
+                subprocess.run(["osyr", "ai", "rename", *words[1:3]])
+                sess.follow_active()
             elif words[0] == "advise":
                 print(f"{DIM}Measuring the local model (up to a few minutes on a slow computer)...{RESET}")
                 slash("/ai", ["osyr", "ai", "advise", "--measure"])

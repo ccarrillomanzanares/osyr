@@ -1,0 +1,15 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai rename custom vps"
+    }
+   },
+   {
+    "say": "Fatto: il provider custom ora si chiama vps."
+   }
+  ]
+ ]
+}

@@ -26,8 +26,8 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | `/speak on`, `/speak off` | spoken answers on or off |
 | `/history`, `/resume [n]` | earlier conversations, and continue one |
 | `/clear`, `/new` | start a new conversation |
-| `/ai`, `/ai <name> [model]` | list the AI providers, switch to another one |
-| `/pair` | add an AI provider by entering its key on your phone |
+| `/ai`, `/ai <name> [model]`, `/ai rename <old> <new>` | list the AI providers, switch to another one, give one another name |
+| `/pair` | add an AI provider by entering its key on your phone; a server it does not know is named after its address (you can type another name), and `/ai rename vps2 vps` or "rename custom to vps" changes a name later |
 | `/install` | install OSYR on this computer's disk, from the USB (erases the whole disk) |
 | `/update`, `/update undo`, `/update keep` | install OSYR updates, go back to the previous version, or keep a new version that was not kept |
 | `/permissions`, `/permissions remove <n>` | what you allowed without asking, and take it back |
@@ -960,6 +960,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr box install <program>`, `osyr box search <words>`, `osyr box list` | install programs (see Installing programs above) |
 | `osyr app list`, `osyr app run <name>`, `osyr app stop <name>` | open and close applications |
 | `osyr app type <name> <text>`, `osyr app key <name> ctrl+s enter` | type and press keys in an open application (asks first) |
+| `osyr ai rename <old> <new>` | give a provider another name (letters, digits, - and _; its key stays) |
 | `osyr ai usage` | tokens the assistant used (today, 7 and 30 days, this and last month) |
 | `osyr doc <words>` | this help, by topic |
 | `osyr version` (`--json`) | which OSYR this is: version, commit, build date, system slot (A or B), commit of the last code update, AI model in use |

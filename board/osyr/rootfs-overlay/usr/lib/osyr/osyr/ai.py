@@ -433,6 +433,59 @@ def remove(args):
                   text=f'Removed "{args.name}" (and its API key). Using "{cfg["active"]}".')
 
 
+NAME_MAX = 24
+
+
+def simple_name(name):
+    """A provider's name: letters, digits, '-' and '_' only, at most NAME_MAX characters."""
+    return (isinstance(name, str) and 0 < len(name) <= NAME_MAX
+            and all(c.isascii() and (c.isalnum() or c in "-_") for c in name))
+
+
+def suggest_name(url, taken=()):
+    """A name for a server paired without one, from its address: the first label of the host that
+    is not 'api' or 'www' (webuillama.ccmai.org -> webuillama); 'server' for an IP or nothing usable.
+    Never "local" or one in 'taken': -2, -3... is added."""
+    host = (urllib.parse.urlsplit(url or "").hostname or "").lower()
+    labels = [] if host.replace(".", "").isdigit() or ":" in host else host.split(".")
+    if len(labels) > 1 and labels[0] in ("api", "www"):
+        labels = labels[1:]
+    base = "".join(c for c in (labels[0] if labels else "") if c.isascii() and (c.isalnum() or c in "-_"))
+    base = (base[:NAME_MAX - 3].strip("-_")) or "server"
+    name, n = base, 1
+    while name == "local" or name in taken:
+        n += 1
+        name = f"{base}-{n}"
+    return name
+
+
+def rename(args):
+    old, new = args.old, args.new
+    cfg = load()
+    if old == "local":
+        return fail("AI_RESERVED_NAME", "Only added providers can be renamed.",
+                    text='"local" is the built-in model: it cannot be renamed.')
+    if old not in cfg["providers"]:
+        return fail("AI_UNKNOWN_PROVIDER", "Run: osyr ai list", {"name": old})
+    if new == "local":
+        return fail("AI_RESERVED_NAME", "Choose another name.", text='"local" is the built-in model.')
+    if not simple_name(new):
+        return fail("AI_BAD_NAME", f"Use letters, digits, - and _ (at most {NAME_MAX} characters).",
+                    {"name": new}, text=f'"{new}" is not a simple name.')
+    if new in cfg["providers"]:
+        return fail("AI_NAME_TAKEN", "Choose another name: osyr ai list", {"name": new},
+                    text=f'"{new}" already exists.')
+    # The key travels with the entry (ai.json, 0600); nothing is printed
+    cfg["providers"] = {(new if n == old else n): p for n, p in cfg["providers"].items()}
+    for role in ("active", "second"):
+        if cfg.get(role) == old:
+            cfg[role] = new
+    save(cfg)
+    return Result(True, "OK", {"old": old, "new": new, "active": cfg["active"], "second": cfg.get("second")},
+                  f"Run: osyr ai use {new}",
+                  text=f'Renamed "{old}" to "{new}". (Past usage figures keep the old name.)')
+
+
 def _pair(args):
     from . import pair  # pair imports this module
     return pair.pair(args)
@@ -490,6 +543,10 @@ def register(sub):
     sc = s.add_parser("second", help="the provider the local model hands hard tasks to (a name, or 'off')")
     sc.add_argument("name", nargs="?")
     sc.set_defaults(func=second_cmd)
+    rn = s.add_parser("rename", help="give a provider another name (its key and roles go with it)")
+    rn.add_argument("old")
+    rn.add_argument("new")
+    rn.set_defaults(func=rename)
     r = s.add_parser("remove", help="delete a provider and its API key")
     r.add_argument("name")
     r.set_defaults(func=remove)

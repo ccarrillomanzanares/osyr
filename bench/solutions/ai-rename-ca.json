@@ -1,0 +1,15 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai rename custom vps"
+    }
+   },
+   {
+    "say": "Fet: el prove\u00efdor custom ara es diu vps."
+   }
+  ]
+ ]
+}
