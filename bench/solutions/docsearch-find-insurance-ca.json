@@ -4,12 +4,12 @@
    {
     "call": "files_find",
     "args": {
-     "words": "asegurado coche julio 2025",
+     "words": "assegurança cotxe juliol",
      "content": true
     }
    },
    {
-    "say": "Aquí está el archivo de seguro del coche que llegó en julio:\n~/Documents/Scan_1044.txt\n\n¿Quieres que lo lea ahora?"
+    "say": "L'assegurança del cotxe que va arribar al juliol és ~/Documents/Scan_1044.txt."
    }
   ]
  ],
