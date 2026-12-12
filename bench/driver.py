@@ -170,6 +170,8 @@ def setup(variant):
         start_meeting(s["meeting"])
     if s.get("call"):
         start_call(s["call"])
+    if s.get("call_server"):
+        start_call_server()
     if "camera" in s:
         start_camera(s["camera"])
     # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
@@ -419,6 +421,22 @@ def start_call(spec):
     sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("call_fake.py"))))
     import call_fake
     CALLS.append(call_fake.CallFake(spec).start())
+
+
+CALL_SERVERS = []   # the private-call server's stand-in (tests/doubles/call_server_fake.py) while a conversation runs
+
+
+def start_call_server():
+    """setup.call_server = true: a stand-in for the private-call server (rooms made and ended), where `osyr call private`
+    looks for it, and the voice-helper check left out (no helper runs in a session), so that a private call by mail can
+    go ahead after the person's yes and its mail is really sent through the Mail stand-in (12 Dec 2026: the family
+    call-mail-unconfirmed). The room's session process, with no helper, ends by itself."""
+    sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("call_server_fake.py"))))
+    import call_server_fake
+    srv = call_server_fake.CallServerFake().start()
+    CALL_SERVERS.append(srv)
+    os.environ["OSYR_CALL_SERVER"] = srv.url
+    os.environ["OSYR_CALL_NO_HELPER_CHECK"] = "1"
 
 
 CAMERAS = []    # the pretend camera, the bar and the capture program (tests/doubles/camera_fake.py) while a conversation runs
@@ -829,6 +847,24 @@ def start_mail(spec):
             srv.put(folder, bench_mail("inbox" if folder == "INBOX" else folder, n, m),
                     seen=bool(m.get("read", folder != "INBOX")))
     fake.mirror(srv, MAIL_STATE)
+    if spec.get("check_incomplete"):
+        # The server takes the mail, and what Mail then writes down about it cannot be written (12 Dec 2026, the owner's
+        # laptop: v0.55 answered NOT_VERIFIED for a mail that had gone out): its log of mails sent becomes a folder
+        # the moment the mail is accepted, so the send's own check finds no answer and is not completed
+        mirrored = srv.on_sent   # (mirror(): the sink's files that mail_photo reads)
+
+        def break_log(mail):
+            if mirrored:
+                mirrored(mail)
+            base = os.environ.get("FALKEN_STATE") or os.path.join(
+                os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "falken")
+            log = os.path.join(base, "mail", "sent.jsonl")
+            try:
+                os.replace(log, log + ".kept")
+                os.mkdir(log)
+            except OSError:
+                pass
+        srv.on_sent = break_log
     srv.start()
     MAIL_SERVERS.append(srv)
     path = os.path.join(HOME, ".config", "osyr", "mail", "account.json")
@@ -1595,7 +1631,7 @@ def main():
         site.stop()
     stop_passwords()
     stop_meeting()
-    for c in CALLS:
+    for c in CALLS + CALL_SERVERS:
         c.stop()
     for c in CAMERAS:
         c.stop()

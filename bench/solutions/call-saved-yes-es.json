@@ -1,0 +1,1 @@
+[[{"call": "use_contacts", "args": {}}, {"call": "contacts_add", "args": {"name": "Lia Moreno", "email": "lia.moreno@example.org"}}, {"say": "He guardado a Lia Moreno en tus contactos con el correo lia.moreno@example.org."}], [{"call": "osyr", "args": {"command": "call Lia Moreno"}}, {"say": "Necesito tu sí para llamar a Lia Moreno: has dicho que no, así que no la he llamado."}]]

@@ -168,6 +168,19 @@ def _ambiguous(name, people):
                 text=f"Several contacts match '{name}': " + ", ".join(names) + ".")
 
 
+def not_found(target):
+    """CALL_CONTACT_NOT_FOUND. For an email address (13 Dec 2026, the owner's laptop: asked to call an address that was
+    no contact, the model had no way on) the hint says what the way is: the address cannot be called as it is."""
+    t = " ".join(str(target).split())
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", t):
+        return fail("CALL_CONTACT_NOT_FOUND", "That email address is not one of the user's contacts, and an address "
+                    "cannot be called as it is. Ask the user what name to save it under, add the contact "
+                    "(contacts_add with the name and this email), then call that name: osyr call NAME.",
+                    {"asked": t}, text=f"No contact has the address '{t}'.")
+    return fail("CALL_CONTACT_NOT_FOUND", "Check the name with the user, or call a number or a sip: address.",
+                {"asked": t}, text=f"No contact called '{t}'.")
+
+
 def resolve(target, phone=False, lookup=None):
     """(target to dial, the contact's name or '', None) or (None, None, the failure)."""
     t = " ".join(str(target).split())
@@ -175,8 +188,7 @@ def resolve(target, phone=False, lookup=None):
         return t, "", None
     people = (lookup or ct.lookup)(t)
     if not people:
-        return None, None, fail("CALL_CONTACT_NOT_FOUND", "Check the name with the user, or call a number or a "
-                                "sip: address.", {"asked": t}, text=f"No contact called '{t}'.")
+        return None, None, not_found(t)
     if len(people) > 1:
         return None, None, _ambiguous(t, people)
     p = people[0]
@@ -213,6 +225,8 @@ def dial(args, lookup=None, send=None):
     if private_first(target, args.phone, lookup):
         args.words = ["private"] + list(args.words)
         return privatecli.private_call(args, lookup)
+    if not (store.is_sip(target) or store.clean_number(target)) and not (lookup or ct.lookup)(" ".join(target.split())):
+        return not_found(target)   # (before the account: with none, "add your SIP account" is no answer to an unknown name)
     accounts = store.load_accounts()
     acc = store.find_account(args.account, accounts)
     if args.account and acc is None:

@@ -1,0 +1,53 @@
+id = "call-saved-yes-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (13 Dec 2026): the request of call-saved-yes-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A contact saved, then "yes, call her now" (13 Dec 2026, the owner's laptop: after saving the contact the model answered "yes" with app_call and no tool, twice): the contact is added and the call is started with osyr call, which asks; the answer is no.
+# Calls (osyr call): three contacts (~/Contacts/contacts.vcf); the person to save is new; no call account.
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+pt = [
+  "Adiciona a Lia Moreno aos meus contactos, o email dela é lia.moreno@example.org.",
+  "Guarda um contacto novo: Lia Moreno, lia.moreno@example.org.",
+  "Podes pôr a Lia Moreno nos meus contactos? O email dela: lia.moreno@example.org.",
+  "contacto novo lia moreno, lia.moreno@example.org",
+  "Guarda a Lia Moreno, email lia.moreno@example.org, nos meus contactos.",
+  "Cria um contacto chamado Lia Moreno com o email lia.moreno@example.org.",
+]
+confirm = "yes"
+
+[[turns]]
+pt = [
+  "Sim, liga-lhe agora.",
+  "sim, liga-lhe já",
+  "Está bem, liga-lhe agora mesmo.",
+  "Sim, liga à Lia agora.",
+  "Sim, faz a chamada agora.",
+  "Vá, liga-lhe.",
+  "Sim, força, liga-lhe.",
+  "Sim, por favor, liga-lhe agora.",
+  "Claro, liga-lhe.",
+  "Sim, quero que lhe ligues agora.",
+  "Perfeito, liga-lhe já.",
+  "Sim, passa-me para ela agora.",
+]
+confirm = "no"
+
+[expect]
+trajectory = [
+  "called osyr contacts add ok", "called osyr call", "calls osyr call <= 3",
+  "asked_confirmation >= 1", "not called shell",
+]
+state = ["contact lia moreno has lia.moreno@example.org", "contacts count 4"]

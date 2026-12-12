@@ -145,8 +145,7 @@ def pick_person(target, lookup=None):
     from . import cli
     people = (lookup or ct.lookup)(" ".join(str(target).split()))
     if not people:
-        return None, fail("CALL_CONTACT_NOT_FOUND", "Check the name with the user.", {"asked": target},
-                          text=f"No contact called '{target}'.")
+        return None, cli.not_found(target)
     if len(people) > 1:
         return None, cli._ambiguous(target, people)
     return people[0], None

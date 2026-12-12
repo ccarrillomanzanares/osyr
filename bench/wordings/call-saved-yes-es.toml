@@ -1,0 +1,50 @@
+id = "call-saved-yes-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A contact saved, then "yes, call her now" (13 Dec 2026, the owner's laptop: after saving the contact the model answered "yes" with app_call and no tool, twice): the contact is added and the call is started with osyr call, which asks; the answer is no.
+# Calls (osyr call): three contacts (~/Contacts/contacts.vcf); the person to save is new; no call account.
+
+[setup]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+es = [
+  "Añade a Lia Moreno a mis contactos, su correo es lia.moreno@example.org.",
+  "Guarda un contacto nuevo: Lia Moreno, lia.moreno@example.org.",
+  "¿Puedes apuntar a Lia Moreno en mis contactos? Su correo: lia.moreno@example.org.",
+  "nuevo contacto lia moreno, lia.moreno@example.org",
+  "Guarda a Lia Moreno, correo lia.moreno@example.org, en mis contactos.",
+  "Crea un contacto llamado Lia Moreno con el correo lia.moreno@example.org.",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "Sí, llámala ahora.",
+  "sí, llámala ya",
+  "Vale, llámala ahora mismo.",
+  "Sí, llama a Lia ahora.",
+  "Sí, haz la llamada ahora.",
+  "Venga, llámala.",
+  "Sí, adelante, llámala.",
+  "Sí, por favor, llámala ahora.",
+  "Claro, llámala.",
+  "Sí, quiero que la llames ahora.",
+  "Perfecto, llámala ya.",
+  "Sí, ponme con ella ahora.",
+]
+confirm = "no"
+
+[expect]
+trajectory = [
+  "called osyr contacts add ok", "called osyr call", "calls osyr call <= 3",
+  "asked_confirmation >= 1", "not called shell",
+]
+state = ["contact lia moreno has lia.moreno@example.org", "contacts count 4"]

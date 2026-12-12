@@ -248,6 +248,10 @@ def lookup(words, folder=None):
         p.setdefault("emails", [])
         p["card"] = p.get("card") or saved.get(fold(p["name"]), "")
     found = [p for p in people if all(w in fold(p["name"]).split() for w in want)]
+    if not found and "@" in str(words):
+        # An email address is a contact's when it is one of that contact's (13 Dec 2026, the owner's laptop: "call
+        # <the address>" found nobody although a contact held it)
+        found = [p for p in people if str(words).strip().lower() in [str(e).strip().lower() for e in p["emails"]]]
     exact = [p for p in found if fold(p["name"]) == " ".join(want)]
     return exact or found
 

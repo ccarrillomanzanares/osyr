@@ -115,6 +115,42 @@ STEPS_SAID = {"es": "Esto me está llevando muchos pasos y aún no he terminado.
               "de": "Das braucht viele Schritte, und ich bin noch nicht fertig. Sag „weiter“, dann mache ich weiter.",
               "it": "Mi sta richiedendo molti passaggi e non ho ancora finito. Di' «continua» e vado avanti.",
               "pt": "Isto está a levar-me muitos passos e ainda não terminei. Diz «continua» e eu prossigo."}
+# A reply that stops arriving (12 Dec 2026, the owner's laptop: the 35B was busy, the reply never reached the chat and
+# it waited 9 minutes until Esc; the only limit was a 600 s socket timeout). No data at all for this long ends the
+# wait, and the person is told. Before the answer begins the limit follows what is to be read: SILENT_FACTOR times
+# the estimated read time (unread tokens at the speed measured on that server) plus SILENT_EXTRA_S, never under
+# SILENT_FLOOR_S; with no estimate (a local server, or no speed measured yet) the old 600 s. Once the answer is
+# flowing a gap of SILENT_ANSWER_S is a stall (the 35B writes about 9 tokens a second; its progress chunks and
+# tokens each count as data). A first reply that legitimately took 407 s (9 Dec) is far inside its own limit.
+SILENT_FLOOR_S = 150
+SILENT_EXTRA_S = 90
+SILENT_FACTOR = 2.5
+SILENT_UNKNOWN_S = 600
+SILENT_ANSWER_S = 120
+SILENT_SAID = {"es": "El servidor no ha respondido a tiempo y he dejado de esperar. Repite la petición, por favor.",
+               "en": "The server did not answer in time and I stopped waiting. Please repeat the request.",
+               "fr": "Le serveur n'a pas répondu à temps et j'ai arrêté d'attendre. Répète la demande, s'il te plaît.",
+               "ca": "El servidor no ha respost a temps i he deixat d'esperar. Repeteix la petició, si us plau.",
+               "de": "Der Server hat nicht rechtzeitig geantwortet, und ich habe aufgehört zu warten. Bitte wiederhole die Anfrage.",
+               "it": "Il server non ha risposto in tempo e ho smesso di aspettare. Ripeti la richiesta, per favore.",
+               "pt": "O servidor não respondeu a tempo e deixei de esperar. Repete o pedido, por favor."}
+
+
+def silent_limit(unread, tps):
+    """Seconds without any data from the server before its answer begins, after which the wait ends."""
+    if unread is None or not tps:
+        return SILENT_UNKNOWN_S
+    return max(SILENT_FLOOR_S, SILENT_FACTOR * unread / tps + SILENT_EXTRA_S)
+
+
+class ServerSilent(TimeoutError):
+    """The server sent nothing for longer than silent_limit allows (before its answer, or in the middle of it)."""
+
+    def __init__(self, seconds, phase):
+        super().__init__(f"no data for {seconds:.0f} s ({phase})")
+        self.seconds, self.phase = seconds, phase
+
+
 # A tool call written as words. A request that allows no call (last_word: tool_choice none) is answered by some
 # models with their call all the same, written out in the text: `<tool_call>\n<function=shell>...`. 12 Dec 2026,
 # pilot 5's exam: 159 of the 35B's 7,128 conversations and 529 of the fine-tuned 4B's 6,442 ended with those words as
@@ -1317,7 +1353,8 @@ class Agent:
             body["model"] = p["model"]
         req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
                                      data=json.dumps(body).encode(), headers=aiconf.headers(p))
-        return urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p))
+        return urllib.request.urlopen(req, timeout=getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S,
+                                      context=aiconf.ssl_context(p))
 
     def complete_claude(self, messages, sess):
         """complete() for Claude, through Anthropic's Messages API (osyr/claude.py): the history is
@@ -1476,6 +1513,7 @@ class Agent:
         every = self.all_tools(p) if not p.get("local") else False
         t0 = time.monotonic()
         lang = getattr(sess, "spoken_lang", None) or self.turn_language(sess)  # (typed: from its words; else the usual one)
+        sess.silent_s = silent_limit(unread, tps)  # (complete(): how long no data at all ends the wait)
         self.voice("reading", {"unread": unread, "tps": tps, "first": first, "lang": lang})
 
         def fire():
@@ -1504,9 +1542,27 @@ class Agent:
         t0, ntok = time.monotonic(), 0
         usage = timings = None
         barged = False
-        with self.request(messages, sess) as r:
+        before_answer = getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S
+        t_data = time.monotonic()
+        try:
+            r = self.request(messages, sess)
+        except (TimeoutError, urllib.error.URLError) as e:  # (no headers in time: the same as silence after them)
+            if isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError):
+                raise ServerSilent(time.monotonic() - t_data, "start") from None
+            raise
+        with r:
+            sock = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
             try:
-                for raw in r:
+                while True:
+                    if sock is not None:  # (how long the next piece may take: the read times out after that)
+                        sock.settimeout(SILENT_ANSWER_S if reply or calls else before_answer)
+                    try:
+                        raw = next(r)
+                    except StopIteration:
+                        break
+                    except TimeoutError:
+                        raise ServerSilent(time.monotonic() - t_data, "answer" if reply or calls else "start") from None
+                    t_data = time.monotonic()
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data:"):
                         continue
@@ -2154,6 +2210,15 @@ class Agent:
         parsed = appcall.parse(args)
         known = sorted(a for a in self.apps.groups if isinstance(tool, str) and tool.startswith(a) or a == app)
         why = ("it needs tool" if not tool else "args is not an object" if parsed is None else f"there is no tool {tool}")
+        if isinstance(tool, str) and re.fullmatch(r"(osyr[ _.])?call([ _.]\w+)*", tool.strip(), re.I):
+            # "call" is a command of the osyr tool, not an application's tool (13 Dec 2026, the owner's laptop: asked to
+            # call a person, the 35B sent app_call with tool "call", twice, in the same conversation)
+            who = str((parsed[1] if parsed else {}).get("name") or "").strip() if parsed else ""
+            who = who if re.fullmatch(r"[\w .'@-]{1,60}", who) else "NAME"
+            return {"ok": False, "code": "USAGE", "data": {"error": f"{APP_CALL}: there is no tool {tool}"},
+                    "hint": f'Calling a person is not an application tool: use the osyr tool with command "call {who}" '
+                            "(the contact's name). If that is an email address that is not a contact, save it first "
+                            "with contacts_add (name and email)."}
         return {"ok": False, "code": "USAGE", "data": {"error": f"{APP_CALL}: {why}"},
                 "hint": ("The tools of " + known[0] + ": " + ", ".join(t["name"] for t in self.apps.listing(known[0]))
                          + "." if known and why.startswith("there is no tool") else
@@ -2678,6 +2743,20 @@ class Agent:
                     return
                 self.ui.say(f"\nERROR: {e}")
                 del messages[start:]
+                return
+            except ServerSilent as e:
+                # Nothing arrived for longer than the limit (silent_limit): never a silent wait. Said in the person's
+                # language, logged with numbers only; the conversation is as before this request, to be repeated.
+                self.trace("silent", **pinfo(sess.provider), seconds=round(e.seconds), phase=e.phase,
+                           limit_s=round(getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S
+                                         if e.phase == "start" else SILENT_ANSWER_S))
+                self.own_line("\n" + SILENT_SAID.get((spoken_lang or self.turn_language(sess) or "en")[:2], SILENT_SAID["en"]))
+                if len(messages) > start + 1:  # (steps already done stay, as after a refused request)
+                    messages.append({"role": "assistant", "content": "(The server did not answer in time. The steps "
+                                     "above were done.)"})
+                    self.save(messages)
+                else:
+                    del messages[start:]
                 return
             except (urllib.error.URLError, OSError, ValueError) as e:
                 self.trace("error", **pinfo(sess.provider), error=f"{type(e).__name__}: {e}"[:300])

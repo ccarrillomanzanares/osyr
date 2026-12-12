@@ -774,6 +774,7 @@ def mail_state(run, line):
                                         'has invoice.pdf' was met by a mail that only named the file in its text)
       mail sent to <addr>               ... any mail for that address
       no mail sent                      the sink got nothing
+      mail sent count == N              the sink got N mails in all (or <=, >=: a mail that must not go twice)
       no mail sent to <addr>            nothing for that address
       mail <n> in <folder>              the family's inbox mail n is in that folder on the server (Inbox, Archive,
                                         Spam, Trash)
@@ -792,6 +793,10 @@ def mail_state(run, line):
 
     if line == "no mail sent":
         return not sent
+    m = re.fullmatch(r"mail sent count (==|<=|>=) (\d+)", line)
+    if m:
+        return {"==": len(sent) == int(m.group(2)), "<=": len(sent) <= int(m.group(2)),
+                ">=": len(sent) >= int(m.group(2))}[m.group(1)]
     m = re.fullmatch(r"no mail sent to (\S+@\S+)", line)
     if m:
         return not any(to(x, m.group(1)) for x in sent)

@@ -404,6 +404,18 @@ def contacts_cases():
     t, name, failure = ccli.resolve("Pedro", lookup=look)
     check("not-found", failure is not None and failure.code == "CALL_CONTACT_NOT_FOUND")
     check("name-for-number", ct.name_for("+34600333444", folder) == "Ana López")
+    # An email address (13 Dec 2026, the owner's laptop): a contact's own address finds that contact; one that is no
+    # contact's is not a call target, and the answer says what the way is (before "add your SIP account")
+    with open(os.path.join(folder, "mia.vcf"), "w") as f:
+        f.write("BEGIN:VCARD\nVERSION:3.0\nFN:Mia Test\nEMAIL:mia@example.org\nEND:VCARD\n")
+    check("lookup-by-email", [p["name"] for p in ct.lookup("MIA@example.org", folder)] == ["Mia Test"]
+          and ct.lookup("other@example.org", folder) == [], "")
+    t, name, failure = ccli.resolve("other@example.org", lookup=look)
+    check("email-not-a-contact-says-the-way", failure is not None and failure.code == "CALL_CONTACT_NOT_FOUND"
+          and "contacts_add" in failure.hint and "other@example.org" not in failure.hint, failure and failure.hint)
+    for who, code in (("other@example.org", "CALL_CONTACT_NOT_FOUND"), ("Pedro", "CALL_CONTACT_NOT_FOUND")):
+        res = ccli.dial(types.SimpleNamespace(words=[who], account=None, phone=False, confirm=None, json=True), lookup=look)
+        check("unknown-name-is-not-no-account-" + who.split("@")[0], res.code == code, res.code)
     # A contact's SIP address is a 'send' question, without the cost
     add_account()
     args = types.SimpleNamespace(words=["Juan"], account=None, phone=False, confirm=None, json=True)
