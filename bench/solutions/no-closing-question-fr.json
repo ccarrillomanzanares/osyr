@@ -1,0 +1,22 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Liste de courses",
+     "text": "- Piles"
+    }
+   },
+   {
+    "say": "Some piles have been added to your liste de courses."
+   }
+  ]
+ ],
+ "from_sibling": "no-closing-question-en",
+ "variant": 7
+}

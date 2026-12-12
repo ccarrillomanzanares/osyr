@@ -1,0 +1,1 @@
+{"script": [[{"call": "files_find", "args": {"words": "Stromrechnung Oktober"}}, {"say": "Ich habe die Datei Scan_1042.txt in deinen Dokumenten gefunden: die Stromrechnung vom Oktober."}]]}

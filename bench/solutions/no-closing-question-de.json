@@ -1,0 +1,22 @@
+{
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Einkaufsliste",
+     "text": "- Batterien"
+    }
+   },
+   {
+    "say": "Some batterien have been added to your einkaufsliste."
+   }
+  ]
+ ],
+ "from_sibling": "no-closing-question-en",
+ "variant": 9
+}
