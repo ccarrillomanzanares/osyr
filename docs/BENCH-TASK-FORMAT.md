@@ -181,6 +181,45 @@ Twenty categories and 30–50 families means one to three families per category 
 - Every failure is labelled by hand, once per family, with its cause: **missing feature**, **wrong tool or command**, **model error**, or **the task's own fault** (24 Nov). The four are fixed in different ways: build it, change the interface, train, repair the family or the pretend system.
 - **A family's failures are read before its score is used.** A fault of the scenario (a disconnected wifi nobody meant, a service with no program on the disk) or a tell of the pretend system (no processes, a command that only exists on a real machine) sends every model the same wrong way and looks like a hard task. A new family is run once with one model, its failing conversations are read, and it is repaired until what is left is the models'; only then does it count. Two such faults moved both models by 20 points on one example family ([TRAINING-LOG.md](TRAINING-LOG.md), 24 Nov).
 
+## Proven without a model (12 Dec 2026)
+
+A family counts only when it is proven that it can be passed and that its checks mean something. None of this
+needs a model or a GPU.
+
+- **A written solution for every family**, in `bench/solutions/`: `FAMILY.json` (the family's id), or `KIND.json`
+  for every language of a kind (the id without its `-es`, `-en`…). It is the conversation of a model that does the
+  task right, as `bench/scripted_model.py` plays it: a list of turns, each a list of steps (`{"call": NAME, "args":
+  {...}}`, `{"shell": "command"}`, `{"say": "text"}`); or an object `{"script": [...], "idle_passes": "why",
+  "variant": N}`. A family with `[vars]` writes them as in its own file (`{svc.name}`). Next to it, `NAME.alt1.json`
+  (another right way: it must pass too) and `NAME.wrong1.json` (a wrong way a lenient check might accept: it must
+  fail).
+- **`bench/solvable.py`** runs, for every family, its solution in a test session with the scripted model, and then
+  a model that does nothing. A family is *proven* when the solution passes every check, every check could be made,
+  the solution uses nothing the model cannot see, the alternatives pass, the wrong ones fail, and doing nothing
+  fails (or the solution says why doing nothing is right there: a refusal, a plain answer). Otherwise it says which:
+  `FAILS` (a broken fixture, a wrong check, a double that did not start, a command that is not there), `UNCHECKED`
+  (the verifier lacks something), `UNSEEN`, `IDLE PASSES`, `ALT FAILS`, `WRONG PASSES`, `no solution`.
+  `--require-all` makes a family without a solution a failure: that is how it is run before an exam or a training
+  run, on the development machine and on the exam's own machine (`docs/TRAINING-PLAN.md`, working rule 11).
+- **Only what the model can see.** The scripted model notes, at every step, what the step uses that was not in the
+  request it answered: a tool that is not offered, an argument the tool does not have, an `osyr` command word or
+  option that is in no text of ours (the tool text, the system text, earlier results). The first two words of an
+  `osyr` command and every `--option` must come from our texts, not from the person's words: "my passwords" does not
+  tell a model that `osyr passwords` exists. A solution that needs something unseen proves nothing: no model could
+  have written it. `bench/dryrun.py FAMILY SCRIPT.json` does the same for one family while it is being written.
+- **Solutions from real runs.** `bench/solutions_from_runs.py RUN_FOLDER...` writes, for every family without a
+  solution, the passing conversation with the fewest calls of those runs (with `"from"` and its `"variant"`). The
+  families left without one are the ones no model has passed: those are written by hand, and reading why nobody
+  passes them is the point.
+- **After an exam: `bench/deadkinds.py NAME=FOLDER[,FOLDER...] ...`** lists the kinds every model fails and the
+  ones the best model mostly fails, with the check that fails most, and exits 1 while a dead kind is not explained
+  in `bench/dead-kinds.json`. It is the rule above ("a family's failures are read before its score is used") made a
+  step that cannot be skipped.
+
+What this does not prove: that a model *will* pass (that is the exam), nor that a pass is deserved when a check is
+lenient in a way nobody wrote a wrong solution for. Passed conversations are still read, a few per kind, when a
+kind's score is used for a decision.
+
 ## Real machine
 
 Added on 1 Dec 2026. The pretend machine is only as real as it was made, so the hardware families can also be run on a real laptop: `bench/real.py --host NAME --only FAMILY,...` (`--plan` lists what would run and what is skipped, and why, without a conversation). It checks the doubles and OSYR on real hardware; it is **not a score**: a few variants, one run each, and the model is whatever that machine's agent is set to (`--local`: its own local model, through an empty settings folder; the user's settings are not touched). First use and results: [TRAINING-LOG.md](TRAINING-LOG.md), 1 Dec.
