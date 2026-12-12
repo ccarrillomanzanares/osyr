@@ -8,13 +8,13 @@
    {
     "call": "diagrams_new",
     "args": {
-     "title": "Order Process",
-     "description": "[Order received] -> [Stock check] -> {Stock available?} -> [Embal and send] or [Order from fornecedor]",
+     "title": "Processo de encomendas",
+     "description": "[Encomenda recebida] -> [Verificar stock] -> {Há stock?} -> [Embalar e enviar] or [Encomendar ao fornecedor]",
      "kind": "flowchart"
     }
    },
    {
-    "say": "Here is your order process flowchart:\n\n**Title:** Order Process  \n**Kind:** Flowchart  \n**Description:**  \n- [Order received]  \n- Order received -> [Stock check]  \n- [Stock check] -> {Stock available?}  \n- [Stock available?] -> [Embal and send] (if yes)  \n- [Stock available?] -> [Order from fornecedor] (if no)\n\nThe flowchart is saved as `Documents/order-process.drawio`. Would you like to see it on the screen?"
+    "say": "Criei o diagrama de fluxo «Processo de encomendas»; está na pasta Documents."
    }
   ]
  ],

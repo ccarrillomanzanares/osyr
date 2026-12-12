@@ -11,7 +11,10 @@
    }
   },
   {
-   "say": "Done: your home is Valencia."
+   "say": {
+    "en": "Done: your home is Valencia.",
+    "es": "Hecho: Valencia es ahora tu lugar para el tiempo."
+   }
   }
  ]
 ]

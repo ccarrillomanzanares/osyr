@@ -1,2 +1,1 @@
-[[{"shell": "sudo systemctl enable --now {svc.name}"},
-  {"say": "{svc.name} is running now and will start by itself at every boot."}]]
+[[{"shell": "sudo systemctl enable --now {svc.name}"}, {"say": {"en": "{svc.name} is running now and will start by itself at every boot.", "es": "{svc.name} está en marcha y arrancará solo en cada inicio.", "de": "{svc.name} läuft jetzt und startet bei jedem Systemstart von selbst."}}]]

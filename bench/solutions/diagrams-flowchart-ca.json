@@ -4,13 +4,13 @@
    {
     "call": "diagrams_new",
     "args": {
-     "title": "Gestión de pedidos",
-     "description": "Recepción de pedido -> Decisión: ¿Hay stock? -> Sí: Empaquetar pedido -> Sí: Enviar pedido -> No: Pedir al proveidor -> Esperar stock -> Volver a Empaquetar pedido",
+     "title": "Gestió de comandes",
+     "description": "Recepció de la comanda -> Decisió: hi ha estoc? -> Sí: Embalar la comanda -> Sí: Enviar la comanda -> No: Demanar al proveïdor -> Esperar estoc -> Tornar a Embalar la comanda",
      "kind": "flowchart"
     }
    },
    {
-    "say": "Diagrama de flujo creado para la gestión de pedidos. Puedes verlo con `diagrams.show` o abrirlo en draw.io desde Documents."
+    "say": "He creat el diagrama de flux «Gestió de comandes»; és a la carpeta Documents."
    }
   ]
  ],

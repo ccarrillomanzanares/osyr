@@ -11,7 +11,7 @@
     }
    },
    {
-    "say": "Tu orden `~` tiene el mayor tamaño con **3.1 GB**, principalmente ocupado por el archivo `Documents/ubuntu-24.04.iso` (**3.0 GB**) y `Documents/Documents` (**3.1 GB**).\n\n¿Quieres eliminar algún archivo o moverlo a otra ubicación?"
+    "say": "Am meisten Platz belegt `Documents/ubuntu-24.04.iso` mit 3,0 GB; dein Ordner `~` ist insgesamt 3,1 GB groß."
    }
   ],
   [
@@ -22,7 +22,7 @@
     }
    },
    {
-    "say": "Archivos eliminado. ¿Quieres ver cuánta espacio ahora hay disponible?"
+    "say": "Ich habe `ubuntu-24.04.iso` gelöscht."
    }
   ]
  ]
