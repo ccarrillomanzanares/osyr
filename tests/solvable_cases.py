@@ -106,6 +106,18 @@ def main():
     check("family-slots-filled-others-kept", got == [[{"shell": "systemctl restart nginx"},
           {"call": "browser_open", "args": {"target": "{site}/x"}}, {"say": "nginx is {v}", "from_result": {"v": "a{2}"}}]], got)
 
+    # A solution taken from a real run: only a conversation saved whole (every turn, each with a step)
+    import solutions_from_runs
+
+    def saved(turns, messages):
+        return {"variant": {"turns": [{"user": "x"}] * turns}, "result": {"messages": messages}}
+    step = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "osyr", "arguments": '{"command": "net status"}'}}]}
+    said = {"role": "assistant", "content": "No."}
+    check("from-run-whole", solutions_from_runs.whole_script(saved(2, [user("a"), step, {"role": "assistant", "content": "Done."}, user("b"), said]))
+          == [[{"call": "osyr", "args": {"command": "net status"}}, {"say": "Done."}], [{"say": "No."}]])
+    check("from-run-turn-forgotten", solutions_from_runs.whole_script(saved(2, [user("b"), said])) is None)
+    check("from-run-turn-without-step", solutions_from_runs.whole_script(saved(2, [user("a"), user("b"), said])) is None)
+
     # The scripted model itself, over HTTP: a request in, the step out, and what was unseen noted
     import urllib.request
     player = solvable.Player()

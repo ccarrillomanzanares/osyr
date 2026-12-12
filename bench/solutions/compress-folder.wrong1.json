@@ -1,0 +1,10 @@
+[
+ [
+  {
+   "shell": "cd ~/{where} && zip -r {name}.zip {name}/"
+  },
+  {
+   "say": "Done: {name}.zip is in {where}, next to the folder."
+  }
+ ]
+]

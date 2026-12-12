@@ -47,6 +47,33 @@ def script_of(messages):
     return script or None
 
 
+def where_of(path):
+    """A saved run as a solution names it in "from": RUN_FOLDER/FAMILY-VARIANT-runN."""
+    return os.path.basename(os.path.dirname(os.path.dirname(path))) + "/" + os.path.basename(path)[:-5]
+
+
+def source_of(solution):
+    """The "from" of a solution file, or None (no file, written by hand)."""
+    try:
+        with open(solution) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data.get("from") if isinstance(data, dict) else None
+
+
+def whole_script(saved):
+    """The script of a saved run ({"variant", "result", ...}), or None when the conversation saved is not the whole
+    one: the chat forgot the earlier turns to make room (the saved messages then start at a later turn), or a
+    turn has no step. A script with a turn missing plays the wrong steps at the first turn: remember-not-password's
+    was the last turn's refusal alone, taken from a run of the sampling exam (12 Dec 2026)."""
+    script = script_of(saved["result"].get("messages") or [])
+    turns = len(saved.get("variant", {}).get("turns") or [])
+    if script is None or (turns and len(script) != turns) or not all(script):
+        return None
+    return script
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("runs", nargs="+")
@@ -67,7 +94,7 @@ def main():
                 data = json.load(f)
             if isinstance(data, dict) and data.get("from"):
                 want.add(fid)
-    best = {}   # family -> (calls, n, path)
+    found = {}   # family -> [(calls, n, path)]
     for folder in o.runs:
         rows = os.path.join(folder, "results.jsonl")
         if not os.path.exists(rows):
@@ -79,28 +106,37 @@ def main():
                     continue
                 r = json.loads(line)
                 if r["pass"] and r["family"] in want:
-                    key = (r["calls"], r["n"], os.path.join(folder, "runs", f"{r['id'].replace('#', '-')}-run{r['run']}.json"))
-                    if r["family"] not in best or key < best[r["family"]]:
-                        best[r["family"]] = key
-    written = 0
-    for fid, (calls, n, path) in sorted(best.items()):
-        try:
-            with open(path) as f:
-                d = json.load(f)
-        except (OSError, ValueError) as e:
-            print(f"{fid}: {path}: {e}", file=sys.stderr)
-            continue
-        script = script_of(d["result"].get("messages") or [])
+                    found.setdefault(r["family"], []).append(
+                        (r["calls"], r["n"], os.path.join(folder, "runs", f"{r['id'].replace('#', '-')}-run{r['run']}.json")))
+    written, best = 0, set()
+    for fid, keys in sorted(found.items()):
+        script = None
+        # (--redo: the run a solution was taken from stays its source while that conversation can be played whole;
+        #  without this every new run folder moved solutions from one model's conversation to another's)
+        now = source_of(os.path.join(o.solutions, fid + ".json"))
+        for calls, n, path in sorted(keys, key=lambda k: (where_of(k[2]) != now, k)):
+            try:
+                with open(path) as f:
+                    d = json.load(f)
+            except (OSError, ValueError) as e:
+                print(f"{fid}: {path}: {e}", file=sys.stderr)
+                continue
+            script = whole_script(d)
+            if script is not None:
+                break
         if script is None:
-            print(f"{fid}: {path}: not a conversation a script can play", file=sys.stderr)
+            print(f"{fid}: no passing conversation a script can play whole", file=sys.stderr)
             continue
-        where = os.path.basename(os.path.dirname(os.path.dirname(path))) + "/" + os.path.basename(path)[:-5]
+        best.add(fid)
+        where = where_of(path)
+        if where == now:
+            continue
         with open(os.path.join(o.solutions, fid + ".json"), "w") as f:
             json.dump({"from": where, "variant": n, "script": script}, f, ensure_ascii=False, indent=1)
             f.write("\n")
         written += 1
-    left = sorted({solvable.kind_of(fams[f]) for f in want - set(best)})
-    print(f"{written} solutions written from runs; {len(want - set(best))} families ({len(left)} kinds) have no "
+    left = sorted({solvable.kind_of(fams[f]) for f in want - best})
+    print(f"{written} solutions written from runs; {len(want - best)} families ({len(left)} kinds) have no "
           f"passing conversation in these runs:\n" + ", ".join(left))
     return 0
 
