@@ -47,6 +47,9 @@ exec osyr clipboard watch
 for_window [app_id="(?i)cog"] move container to workspace number 2, workspace number 2, layout tabbed
 # The Falken browser (apps/browser): one cog window per tab, app id falken-browser.t<N>, the same place
 for_window [app_id="^falken-browser\."] move container to workspace number 2, workspace number 2, layout tabbed
+# The Diagrams editor (draw.io, apps/diagrams/diagrams_editor.py): its helper opens it on a free workspace (3 on) and
+# comes back to the one before when it closes; it takes the keyboard, the person edits with the mouse
+for_window [app_id="^falken-diagrams-editor\."] focus
 # The windows of the agent's applications (Falken views: what the user asked to see) open
 # beside what is there and leave the keyboard where it was: the user goes on talking.
 no_focus [app_id="falken-view"]

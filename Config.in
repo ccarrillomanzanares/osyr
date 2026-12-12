@@ -2,6 +2,7 @@
 # <name>.mk (+ .hash), and a line here.
 source "$BR2_EXTERNAL_OSYR_PATH/package/alsa-ucm-conf/Config.in"
 source "$BR2_EXTERNAL_OSYR_PATH/package/baresip/Config.in"
+source "$BR2_EXTERNAL_OSYR_PATH/package/drawio/Config.in"
 source "$BR2_EXTERNAL_OSYR_PATH/package/bergamot-translator/Config.in"
 source "$BR2_EXTERNAL_OSYR_PATH/package/falken-browser-ext/Config.in"
 source "$BR2_EXTERNAL_OSYR_PATH/package/grim/Config.in"
