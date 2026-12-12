@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Apache, Tomcat and Oracle network",
+     "description": "Apache [server]\nTomcat [server]\nOracle [database]\nApache -> Tomcat\nTomcat -> Oracle",
+     "kind": "infrastructure"
+    }
+   },
+   {
+    "say": "I made the network diagram 'Apache, Tomcat and Oracle network' with three boxes: Apache, Tomcat and Oracle, connected in that order. It is in Documents; tell me if you want to see it on screen."
+   }
+  ]
+ ]
+}

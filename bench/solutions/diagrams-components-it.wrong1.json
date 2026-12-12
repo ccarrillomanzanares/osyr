@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Rete Apache, Tomcat e Oracle",
+     "description": "Apache [server]\nTomcat Oracle [database]\nApache -> Tomcat Oracle",
+     "kind": "infrastructure"
+    }
+   },
+   {
+    "say": "Ho fatto il diagramma di rete «Rete Apache, Tomcat e Oracle» con tre caselle: Apache, Tomcat e Oracle, collegate in quest'ordine. È in Documenti; dimmi se vuoi vederlo sullo schermo."
+   }
+  ]
+ ]
+}

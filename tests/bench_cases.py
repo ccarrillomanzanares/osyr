@@ -2590,7 +2590,7 @@ def diagrams(tmp):
     os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
     fams = {f["id"]: f for f in measured_wordings()
             if f["id"].startswith("diagrams-")}
-    check("diagrams-wordings-forty-four-families-of-twelve", len(fams) == 44 and all(
+    check("diagrams-wordings-forty-six-families-of-twelve", len(fams) == 46 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     app = driver.diagrams_app()
     en = {"order": "order handling", "team": "our team", "pack": "Pack the parcel", "label": "Print the label",
@@ -2660,6 +2660,8 @@ def diagrams(tmp):
                                          f"[{w['booking'][2]}]: takes the bookings\n[Payment gateway]: external "
                                          f"service that charges\n[SMS service]: external service that sends SMS\n"
                                          f"{w['booking'][0]} -> {w['booking'][2]}: books", "c4")
+    right["components"] = lambda w: app.new("Network", "Apache [server]\nTomcat [server]\nOracle [database]\n"
+                                            "Apache -> Tomcat\nTomcat -> Oracle", "infrastructure")
     right["shown"] = lambda w: app.new("Web", "Internet [internet] -> fw [firewall]\nfw -> lb [load balancer]\n"
                                        "lb -> web1 [web server]\nlb -> web2 [web server]\nweb1 -> db [database]")
     wrong_uml = lambda w: app.new("Shop", "\n".join(f"[{c} {{ +id: int, +name: str }}]" for c in w["classes4"])
@@ -2668,6 +2670,9 @@ def diagrams(tmp):
         "umlline": wrong_uml,
         "c4lines": lambda w: app.new("Bookings", f"{w['booking'][0]} -> {w['booking'][2]}\n"
                                      f"{w['booking'][1]} -> {w['booking'][2]}\n{w['booking'][2]} -> sms"),
+        # (laptop chat of 12 Dec 2026: "toncat oracle" drawn as one product)
+        "components": lambda w: app.new("Network", "Apache [server]\nTomcat Oracle [database]\n"
+                                        "Apache -> Tomcat Oracle", "infrastructure"),
         "shown": lambda w: app.new("Web", "Internet -> fw\nfw -> lb\nlb -> web1\nlb -> web2\nweb1 -> db"),
         "flowchart": lambda w: app.new("Orders", "[Receive the order] -> [Send it]"),
         "copy": lambda w: app.new("Other", "Ana -> Luis"),

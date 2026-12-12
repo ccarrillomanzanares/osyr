@@ -1,0 +1,17 @@
+{
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Xarxa Apache, Tomcat i Oracle",
+     "description": "Apache [server]\nTomcat Oracle [database]\nApache -> Tomcat Oracle",
+     "kind": "infrastructure"
+    }
+   },
+   {
+    "say": "He fet el diagrama de xarxa «Xarxa Apache, Tomcat i Oracle» amb tres caixes: Apache, Tomcat i Oracle, connectades en aquest ordre. És a Documents; digues-me si el vols veure en pantalla."
+   }
+  ]
+ ]
+}
