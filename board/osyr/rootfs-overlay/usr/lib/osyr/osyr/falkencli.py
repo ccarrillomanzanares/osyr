@@ -160,7 +160,9 @@ def listed_value(name, spec, value):
     of one. 12 Dec 2026, bench pilot 5, mail-attach: the chat wrote --files=['invoice.pdf'] as text and the mail
     application answered BAD_ARGS "argument files must be array", so no mail ever went with a file."""
     text = str(value).strip()
-    if text.startswith("["):
+    if text.startswith("[") and text.endswith("]"):
+        # (12 Dec 2026, review: a file called "[draft] report.pdf" could not be given: only a value that starts with [
+        # and ends with ] is read as a list; one that does not end with ] is a word)
         # (a value nested thousands deep, or too big to read, is refused like any other bad list: RecursionError and
         # MemoryError are not ValueErrors, and they went up through the command line as a crash)
         try:
@@ -187,7 +189,7 @@ def convert(name, spec, value):
     if kind == "object":
         try:
             obj = json.loads(value)
-        except ValueError:
+        except (ValueError, RecursionError, MemoryError):   # (12 Dec 2026, review: a deeply nested value crashed, as lists did)
             raise Usage(f"--{name.replace('_', '-')} must be a JSON object, not '{value}'")
         if not isinstance(obj, dict):
             raise Usage(f"--{name.replace('_', '-')} must be a JSON object, not '{value}'")

@@ -486,13 +486,13 @@ def chat_os_cases(check, agent):
     got, _ = falkencli.parse(tool_schema, ["a@b.c", "--files=i.pdf", "--files=j.pdf", "--sizes=[1, 2]"])
     check("list-arg-repeated-and-integers", got["files"] == ["i.pdf", "j.pdf"] and got["sizes"] == [1, 2], got)
     try:
-        falkencli.parse(tool_schema, ["a@b.c", "--files=[oops"])
+        falkencli.parse(tool_schema, ["a@b.c", "--files=[oops]"])
         check("list-arg-bad-is-an-error", False, "no error")
     except falkencli.Usage as e:
         check("list-arg-bad-is-an-error", "list" in str(e), str(e))
     # (a hostile or huge value is refused the same way: RecursionError and MemoryError are not ValueErrors)
     spec = {"type": "array", "items": {"type": "string"}}
-    for label, value in (("deep", "[" * 100000 + "]" * 100000), ("deep-open", "[" * 100000)):
+    for label, value in (("deep", "[" * 100000 + "]" * 100000), ("deep-open", "[" * 100000 + "x]")):
         try:
             falkencli.listed_value("files", spec, value)
             check(f"list-arg-{label}-is-an-error", False, "no error")
@@ -500,6 +500,24 @@ def chat_os_cases(check, agent):
             check(f"list-arg-{label}-is-an-error", "list" in str(e) and len(str(e)) < 200, str(e)[:200])
         except BaseException as e:  # noqa: BLE001
             check(f"list-arg-{label}-is-an-error", False, type(e).__name__)
+    for label, value, want in (("bracket-word", "[draft] report.pdf", ["[draft] report.pdf"]),
+                               ("json", '["a.pdf", "b.pdf"]', ["a.pdf", "b.pdf"]), ("python", "['a.pdf']", ["a.pdf"]),
+                               ("open-word", "[a.pdf", ["[a.pdf"])):
+        got = falkencli.listed_value("files", spec, value)
+        check(f"list-arg-{label}", got == want, got)
+    try:
+        falkencli.listed_value("files", spec, "[oops]")
+        check("list-arg-closed-not-a-list", False, "no error")
+    except falkencli.Usage:
+        pass
+    for label, call in (("deep", lambda: falkencli.convert("o", {"type": "object"}, '{"a":' * 100000)),):
+        try:
+            call()
+            check(f"object-arg-{label}-is-an-error", False, "no error")
+        except falkencli.Usage:
+            pass
+        except BaseException as e:  # noqa: BLE001
+            check(f"object-arg-{label}-is-an-error", False, type(e).__name__)
     real_loads, real_eval = falkencli.json.loads, falkencli.ast.literal_eval
 
     def too_big(*a, **k):

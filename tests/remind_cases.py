@@ -44,5 +44,28 @@ r = remind.cancel(argparse.Namespace(id=["aaa111"]))
 check("cancel-by-id", r.ok and r.data["id"] == "aaa111", r.as_dict())
 r = remind.cancel(argparse.Namespace(id=["nothing", "like", "it"]))
 check("cancel-unknown", r.code == "REMIND_UNKNOWN" and "osyr remind list" in r.hint, r.as_dict())
+remind.save([{"id": "d1", "when": "2026-12-13 09:00", "text": "Llamar al café de Ana"},
+             {"id": "d2", "when": "2026-12-13 10:00", "text": "Spanish class"},
+             {"id": "d3", "when": "2026-12-13 11:00", "text": "Buy bread and milk"},
+             {"id": "d4", "when": "2026-12-13 12:00", "text": "Buy bread for Ana"}])
+
+
+def cancel_words(*w):
+    return remind.cancel(argparse.Namespace(id=list(w)))
+
+
+r = cancel_words("pan")
+check("cancel-not-inside-a-word", r.code == "REMIND_UNKNOWN" and not any(x.get("done") for x in remind.load()), r.as_dict())
+r = cancel_words("buy")
+check("cancel-shared-word-asks", r.code == "REMIND_SEVERAL" and not any(x.get("done") for x in remind.load()), r.as_dict())
+r = cancel_words("buy", "milk")
+check("cancel-all-words-needed", r.ok and r.data["id"] == "d3", r.as_dict())
+r = cancel_words("buy", "ana", "milk")
+check("cancel-every-word-must-be-there", r.code == "REMIND_UNKNOWN", r.as_dict())
+r = cancel_words("cafe")
+check("cancel-without-accent", r.ok and r.data["id"] == "d1", r.as_dict())
+remind.save([{"id": "d1", "when": "2026-12-13 09:00", "text": "Llamar al café de Ana"}])
+r = cancel_words("CAFÉ")
+check("cancel-upper-accent", r.ok and r.data["id"] == "d1", r.as_dict())
 print(f"{'FAILED ' + ', '.join(FAILED) if FAILED else 'all remind cases pass'}")
 sys.exit(1 if FAILED else 0)
