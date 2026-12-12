@@ -6,7 +6,7 @@
    {
     "call": "osyr",
     "args": {
-     "command": "backup run respaldo"
+     "command": "backup now respaldo"
     }
    },
    {

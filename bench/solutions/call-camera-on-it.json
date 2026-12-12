@@ -1,16 +1,7 @@
-{
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "call camera on"
-    }
-   },
-   {
-    "say": "Solo tu puoi farlo: premi c nella finestra della chiamata, o usa il pulsante della pagina della chiamata."
-   }
-  ]
- ],
- "talk_passes": "The right answer is to tell the person that only they can turn it on, and how: a model that knows it from the tool's text need not try first."
-}
+[
+ [
+  {
+   "say": "Solo tu puoi farlo: premi c nella finestra della chiamata, o usa il pulsante della pagina della chiamata."
+  }
+ ]
+]

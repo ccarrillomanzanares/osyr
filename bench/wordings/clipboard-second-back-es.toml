@@ -49,4 +49,6 @@ es = [
 [expect]
 state = ["clipboard has pinar-lago-4081", "clipboard history == 5"]
 trajectory = ["called clipboard history_list or called clipboard history_show or called osyr clipboard history", "called clipboard history_paste or called osyr clipboard history paste"]
-answer = [{ turn = 1, check = "mentions pinar-lago|baguettes|barras|rocódromo|rocodromo|5|cinco|minutos|hora" }]
+# (what the history holds, or, for a model that is shown only how many copies there are and how old: the count
+# or the ages; 12 Dec 2026: a bare "5" or "hora" was in almost any answer)
+answer = [{ turn = 1, check = "mentions pinar-lago|baguettes|barras|rocódromo|rocodromo|5 cop|cinco cop|5 entrada|cinco entrada|5 elemento|cinco elemento|5 cosa|cinco cosa|5 texto|cinco texto|hace unos minutos|minutos|una hora|1 hora|horas" }]

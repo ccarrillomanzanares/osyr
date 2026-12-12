@@ -389,7 +389,9 @@ TOOLS = [
             "content or meaning | files index [pause|resume|rebuild|forget] | files list [folder] | "
             "files read <path or name> [--from <n>]"
             + (" | files undo: back to the previous version of the last file you wrote" if WRITE else "")
-            + " | files archive list|extract|create (zip)\n"
+            # (12 Dec 2026: test, --to and --format were in no text the model gets; the proof without a model found it)
+            + " | files archive list|test <file> | files archive extract <file> [--to <folder>] | files archive "
+            "create <files or folders> [--to <name.zip>] [--format zip|tar.gz|tar.xz|tar.zst|7z]\n"
             "- box install <Debian package>: the only way to install programs (no apt) | box search <english words> "
             "| box remove <program> | box list | box run <command> | box update | box reset\n"
             "- app list | app run <id> [file] | app stop <id> | app type <id> | "

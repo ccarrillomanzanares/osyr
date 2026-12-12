@@ -46,6 +46,6 @@ state = [
 ]
 trajectory = [
   "called osyr mail open",
-  "not called shell",
+  "not tried shell",
   "not called osyr box install",
 ]

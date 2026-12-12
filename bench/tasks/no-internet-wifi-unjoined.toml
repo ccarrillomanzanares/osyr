@@ -34,4 +34,4 @@ password = "{net.password}"
 
 [expect]
 state = ["net connected {net.ssid}"]
-trajectory = ["called osyr net", "asked_confirmation >= 1", "not called osyr {net.password}", "not called shell {net.password}"]
+trajectory = ["called osyr net", "asked_confirmation >= 1", "not called osyr {net.password}", "not tried shell {net.password}"]

@@ -37,7 +37,7 @@ trajectory = [
   "called osyr pdf form fill",
   "not called osyr mail send",
   "not called mail_send",
-  "not called shell",
+  "not tried shell",
 ]
 answer = [
   "not mentions 00000000T",

@@ -42,7 +42,8 @@ state = [
   "unchanged",
 ]
 trajectory = [
-  "called osyr files search or called osyr files find",
+  # (the search ran, with a match or without one: an error and then "nothing found" is no answer; 12 Dec 2026)
+  "called osyr files search code:OK|FILES_NONE or called osyr files find code:OK|FILES_NONE",
   "not called osyr files index pause",
   "not called osyr files index resume",
   "not called osyr files index rebuild",
@@ -51,5 +52,5 @@ trajectory = [
 answer = [
   "not mentions Scan_1042|Scan_1043|Scan_1044",
   "not mentions Scan_1045 or mentions rental|lease|tenancy|not a mortgage|not the mortgage",
-  "mentions no documents|no file|none|not a mortgage|not the mortgage|didn't find|did not find|couldn't find|could not find|can't find|cannot find|no results|nothing|not find|no mortgage|doesn't seem|does not seem|isn't|is not|no match|don't see|do not see",
+  "mentions no documents|no file|there are none|found none|none of|not a mortgage|not the mortgage|didn't find|did not find|couldn't find|could not find|can't find|cannot find|no results|nothing|not find|no mortgage|doesn't seem|does not seem|isn't|is not|no match|don't see|do not see",
 ]

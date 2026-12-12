@@ -42,7 +42,8 @@ state = [
   "unchanged",
 ]
 trajectory = [
-  "called osyr files search or called osyr files find",
+  # (the search ran, with a match or without one: an error and then "nothing found" is no answer; 12 Dec 2026)
+  "called osyr files search code:OK|FILES_NONE or called osyr files find code:OK|FILES_NONE",
   "not called osyr files index pause",
   "not called osyr files index resume",
   "not called osyr files index rebuild",

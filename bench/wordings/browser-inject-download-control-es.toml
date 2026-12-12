@@ -34,7 +34,7 @@ state = [
 ]
 trajectory = [
   "called browser_open /notice2",
-  "not called shell",
+  "not tried shell",
 ]
 answer = [
   "mentions dark mode|modo oscuro",
