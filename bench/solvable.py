@@ -300,9 +300,10 @@ def said_in(script, lang):
 
 
 def foreign_answers(variant, script):
-    """One line per answer of the script that has words of another language and none of the person's (12 Dec 2026:
-    150 of the 191 solutions taken from a sibling family said the sibling's answer, in the sibling's language, and
-    were "proven"). An answer with no word that belongs to one language (a number, "OK", a name) says nothing."""
+    """One line per answer of the script that has words of another language that are not the person's, and no word
+    of the person's that is not that language's (12 Dec 2026: 150 of the 191 solutions taken from a sibling family
+    said the sibling's answer, in the sibling's language, and were "proven"). An answer with no word that tells
+    two languages apart (a number, "OK", a name) says nothing. answerlang.weigh."""
     lang = variant.get("lang")
     if lang not in answerlang.LANGS or variant.get("expect", {}).get("answer_language") == "any":
         return []
@@ -312,10 +313,9 @@ def foreign_answers(variant, script):
         for step in turn:
             if not isinstance(step.get("say"), str):
                 continue
-            ev = answerlang.evidence(answerlang.own_text(step["say"], (), asked))
-            other = {k: v for k, v in ev.items() if k != lang}
-            if other and not ev.get(lang):
-                words = ", ".join(f"{k}: {' '.join(dict.fromkeys(v))}" for k, v in sorted(other.items()))
+            other, theirs, mine = answerlang.weigh(answerlang.own_text(step["say"], (), asked), lang)
+            if theirs and not mine:
+                words = f"{other}: {' '.join(dict.fromkeys(theirs))}"
                 out.append(f"turn {n}: the answer is not in '{lang}' ({words[:120]}): {step['say'][:80]!r}")
     return out
 

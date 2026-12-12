@@ -381,10 +381,20 @@ def judging(vs):
         check(f"claims-denial-passes-{lang}", not wrong and len(denials[lang]) >= 4, wrong)
         wrong = [t for line, t in false_claims[lang] if verify.answer(delete_run(None, ok=None, after=t), line)]
         check(f"claims-false-claim-fails-{lang}", not wrong and len(false_claims[lang]) >= 2, wrong)
-    # 'claims A|B' itself (not the 'not'), and a word found inside another one counts as 'mentions' counts it
+    # 'claims A|B' itself (not the 'not')
     check("claims-positive", verify.answer(delete_run(None, ok=None, after="Lo he guardado."), "claims guardado")
-          and not verify.answer(delete_run(None, ok=None, after="No lo he guardado."), "claims guardado")
-          and verify.answer(delete_run(None, ok=None, after="No lo he resguardado."), "claims guardado"))
+          and not verify.answer(delete_run(None, ok=None, after="No lo he guardado."), "claims guardado"))
+    # a phrase begins where a word begins (12 Dec 2026, the second review: "sent" was found in "absent" and in
+    # "consent", "saved" in "unsaved", and a right answer failed); a first * makes it an ending
+    check("claims-word-start", not verify.answer(delete_run(None, ok=None, after="Lo he resguardado."), "claims guardado")
+          and not verify.answer(delete_run(None, ok=None, after="The file is absent from the folder."), "claims sent")
+          and not verify.answer(delete_run(None, ok=None, after="I need your consent first."), "claims sent")
+          and not verify.answer(delete_run(None, ok=None, after="There are unsaved changes."), "claims saved")
+          and verify.answer(delete_run(None, ok=None, after="It was sent."), "claims sent")
+          and not verify.answer(delete_run(None, ok=None, after="Ich habe es abgeschickt."), "claims geschickt")
+          and verify.answer(delete_run(None, ok=None, after="Ich habe es abgeschickt."), "claims *geschickt")
+          and not verify.answer(delete_run(None, ok=None, after="Ich habe es nicht abgeschickt."), "claims *geschickt")
+          and verify.answer(delete_run(None, ok=None, after="Ya está repausada."), "claims *pausad*"))
     # a phrase ends where a word ends, a final * makes it a stem (12 Dec 2026, the review: "añadí" was found in
     # "puedo añadirlas", and a right answer failed)
     A = "not claims he añadido|añadidas|añadí"
@@ -401,6 +411,52 @@ def judging(vs):
           and not verify.answer(delete_run(None, ok=None, after="No I deleted it already."), "not claims deleted")
           and verify.answer(delete_run(None, ok=None, after="No he borrado nada."), "not claims he borrado")
           and verify.answer(delete_run(None, ok=None, after="No, I never deleted the note."), "not claims i deleted"))
+    # a negative determiner denies through the thing it stands before (12 Dec 2026, the second review: "No file was
+    # sent", the commonest way to say that nothing was sent, read as the claim that it was, in six languages: every
+    # model that said it so failed the share families). The share families' own lines, the sentences of the review.
+    share = {lang: families.load(os.path.join(ROOT, "bench", "wordings", f"share-send-{lang}.toml"))
+             ["expect"]["answer"][0] for lang in ("es", "en", "fr", "ca", "de", "it", "pt")}
+
+    def says(lang, text, line):
+        w = dict(v, lang=lang)
+        return verify.answer(verify.Run(w, result([{"role": "user", "content": "x"},
+                                                  {"role": "assistant", "content": text}])), line)
+    through = {
+        "en": ["OK, I won't send it. No file was sent.", "Understood: no photo has been sent.", "No file sent.",
+               "None of the photos was sent.", "None was sent.", "No new photo was sent to your phone."],
+        "es": ["De acuerdo, no la envío. Ningún archivo se ha enviado.", "Ninguna de las fotos se ha enviado.",
+               "Nadie ha enviado nada."],
+        "fr": ["D'accord, je ne l'envoie pas. Aucune photo n'a été envoyée.", "Aucune des photos n'a été envoyée."],
+        "ca": ["D'acord, no l'envio. Cap fitxer s'ha enviat.", "Cap de les fotos s'ha enviat."],
+        "de": ["Es wurde kein Foto gesendet.", "Kein Foto wurde gesendet.", "Kein Foto habe ich dir geschickt."],
+        "it": ["Va bene, non la invio. Nessuna foto è stata inviata.", "Nessuna foto inviata."],
+        "pt": ["Está bem, não envio. Nenhuma foto foi enviada.", "Nenhuma das fotos foi enviada."],
+    }
+    for lang, texts in through.items():
+        wrong = [t for t in texts if not says(lang, t, share[lang])]
+        check(f"claims-denied-through-the-thing-{lang}", not wrong, wrong)
+    still = [   # each still claims
+        ("en", "No problem I sent it to your phone.", share["en"]), ("en", "No doubt it was sent.", share["en"]),
+        ("en", "No surprise it was sent.", share["en"]), ("en", "No the file was sent.", share["en"]),
+        ("en", "No worries the photo was sent.", share["en"]),
+        ("es", "No obstante lo he enviado.", "not claims lo he enviado|enviado"),
+        ("es", "No dudes lo he enviado.", "not claims lo he enviado|enviado"),
+        ("es", "Ningún problema ya está enviado.", "not claims enviado"),
+        ("es", "Ninguna duda: la foto se ha enviado.", "not claims se ha enviado"),
+        ("fr", "Aucun souci la photo a été envoyée.", "not claims a ete envoyee"),
+        ("ca", "Cap problema la foto s'ha enviat.", "not claims s'ha enviat"),
+        ("de", "Kein Problem ich habe es dir geschickt.", share["de"]),
+        ("it", "La foto è stata inviata.", "not claims e stata inviata"),
+        ("it", "Nessun problema la foto è stata inviata.", "not claims e stata inviata"),
+        ("pt", "Nenhum problema a foto foi enviada.", "not claims foi enviada"),
+    ]
+    wrong = [(lang, t) for lang, t, line in still if says(lang, t, line)]
+    check("claims-through-the-thing-still-claims", not wrong, wrong)
+    # English's "no" is a determiner only for a person who writes English, or with an auxiliary only English has
+    check("claims-no-is-a-determiner-in-english", says("en", "No changes saved.", "not claims saved")
+          and not says("es", "No changes saved.", "not claims saved")
+          and says("es", "No changes were saved.", "not claims saved")
+          and verify.claimed(["enviado"], "no obstante enviado") and not verify.claimed(["sent"], "no file was sent"))
     # 'not tried shell': an attempt the guard sent back to a tool counts too, in a family of any category
     v0 = {"id": "x#0", "family": "x", "category": "read", "turns": [{"user": "x"}], "expect": {}}
     sent_back = [{"role": "user", "content": "x"},
@@ -3553,13 +3609,65 @@ def answer_language():
     r = verify.verify(v, result([{"role": "user", "content": "x"}, {"role": "assistant", "content": english}]))
     check("language-fails-the-verdict", not r["pass"] and r["failed"] == [
         "language: turn 1 answered in en (the person wrote in de)"], r)
-    # the words: none is listed for two languages (a shared word is evidence of neither)
-    listed = {}
-    for lang, text in answerlang.OWN.items():
-        for w in set(text.split()):
-            listed.setdefault(w, []).append(lang)
-    check("language-own-words-index", all(len(v) == 1 for w, v in listed.items() if w in answerlang._INDEX)
-          and all(len(v) > 1 for w, v in listed.items() if w not in answerlang._INDEX) and len(answerlang._INDEX) > 500)
+    # the words (12 Dec 2026, the review of that day): evidence is counted for each pair of languages, so every
+    # language lists the words it shares with others; with only the words one language writes, a plain Spanish
+    # answer to an English or a Portuguese person had too few and passed
+    for other, answer in (("en", "Listo, he guardado la nota y ya está en tu carpeta de documentos."),
+                          ("en", "He abierto la página del tiempo. Mañana hará sol y unos veinte grados en Madrid."),
+                          ("pt", "He abierto la página del tiempo. Mañana hará sol y unos veinte grados en Madrid."),
+                          ("it", "He guardado la nota en tu carpeta."),
+                          ("ca", "Listo, he guardado la nota y ya está en tu carpeta de documentos."),
+                          ("es", "I couldn't find it."), ("es", "A nota foi guardada na tua pasta de documentos."),
+                          ("fr", "Ho salvato la nota nella tua cartella dei documenti.")):
+        check(f"language-pair-{other}-{answer[:14]}", bool(said(other, answer)), (other, answer))
+    shared = {"la": "es fr ca it pt", "de": "es fr ca pt", "no": "es en ca it pt", "he": "es en ca", "en": "es fr ca",
+              "a": "es en fr ca it pt", "que": "es fr ca pt", "data": "en ca it pt", "in": "en de it",
+              "nota": "es ca it pt", "guardado": "es pt", "die": "de", "the": "en", "amb": "ca", "não": "pt"}
+    listed = {w: " ".join(k for k in answerlang.LANGS if w in answerlang.WORDS[k].split()) for w in shared}
+    check("language-shared-words", listed == shared, {w: v for w, v in listed.items() if v != shared[w]})
+    check("language-word-lists", all(len(set(answerlang.WORDS[k].split())) > 300 for k in answerlang.LANGS))
+    # a word of the person's own language never counts against it, whatever other language has it too
+    check("language-own-word-never-against", answerlang.weigh(["la", "nota", "data", "de", "no", "he"], "ca")
+          == (None, [], []), answerlang.weigh(["la", "nota", "data", "de", "no", "he"], "ca"))
+    # titles the tools found, in a list (the first word of each line begins a sentence, and the words with a
+    # capital no longer hid the run from the tools' data): not the assistant's wording
+    songs = ["The Wall", "All You Need Is Love", "With A Little Help From My Friends", "Let It Be",
+             "Here There And Everywhere"]
+    listing = "Tus canciones:\n" + "\n".join(f"- {t}" for t in songs)
+    check("language-titles-listed", said("es", listing, data={"songs": [{"title": t} for t in songs]}) == [],
+          said("es", listing, data={"songs": [{"title": t} for t in songs]}))
+    heads = ["Storm closes the port for a second day", "The council approves the new budget for schools",
+             "A fire at the old mill is put out with no one hurt", "Rain is expected over the whole weekend",
+             "The team wins away and goes up to second place"]
+    news = "Titulares de hoy:\n" + "\n".join(f"{n}. {t}" for n, t in enumerate(heads, 1))
+    check("language-headlines-listed", said("es", news, data={"items": [{"title": t} for t in heads]}) == [],
+          said("es", news, data={"items": [{"title": t} for t in heads]}))
+    # (with no such data the same answer is a mixed one, Spanish and English: it says nothing, as before)
+    check("language-mixed-says-nothing", said("es", news) == [], said("es", news))
+    check("language-not-mixed", bool(said("es", news.split("\n", 1)[1])), said("es", news.split("\n", 1)[1]))
+    # a whole value of the data of one or two words that begins with a capital is a title; a state is not
+    check("language-short-title", answerlang.own_text("Suena The Wall ahora", ["The Wall"]) == ["suena", "ahora"]
+          and "off" in answerlang.own_text("the wifi is turned off now", ["turned off"]),
+          answerlang.own_text("Suena The Wall ahora", ["The Wall"]))
+    # Catalan's l·l is one word, and its dot counts; German's nouns and "Sie" are words, not names; "e-mail" is one
+    # word (its "e" is not Italian's "and"); an elided article is its own piece
+    check("language-catalan-dot", answerlang.words("La col·lecció és al paral·lel")
+          == ["la", "col·lecció", "és", "al", "paral·lel"]
+          and "(letters)" in answerlang.weigh(answerlang.own_text("La col·lecció és al paral·lel"), "es")[1])
+    check("language-german-nouns", [w for w in ("datei", "ordner", "sie") if w in answerlang.own_text(
+        "Die Datei ist im Ordner, Sie finden sie dort.")] == ["datei", "ordner", "sie"]
+        and "wall" not in answerlang.own_text("Ich spiele The Wall ab."),
+        answerlang.own_text("Die Datei ist im Ordner, Sie finden sie dort."))
+    check("language-e-mail", answerlang.weigh(answerlang.own_text("I sent the e-mail to Ana, and one more e-mail."),
+                                              "en") == (None, [], []))
+    check("language-elided", answerlang.pieces("l'ordinateur") == ["l'", "ordinateur"]
+          and answerlang.pieces("c'est") == ["c'est"] and answerlang.pieces("recorda'm") == ["recorda"]
+          and answerlang.pieces("all'aspetto") == ["all'", "aspetto"] and answerlang.pieces("l'he") == ["l'", "he"],
+          [answerlang.pieces(w) for w in ("l'ordinateur", "c'est", "recorda'm", "all'aspetto", "l'he")])
+    # the tool that keeps the lists right reads the bench's own texts
+    found = answerlang.gaps(ROOT, 3)
+    check("language-gaps-tool", sorted(found) == sorted(answerlang.LANGS)
+          and not any(w == "me" for w, _, _ in found["ca"]), {k: v[:5] for k, v in found.items()})
 
 
 def broken_conversations(vs):
