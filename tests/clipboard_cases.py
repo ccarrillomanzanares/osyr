@@ -417,7 +417,32 @@ def chat_cases():
         check(f"chat-osyr-refused-{answer}", r["osyr"]["code"] == "USER_ONLY", r["osyr"])
 
 
-for case in (keeping_cases, never_cases, closed_cases, id_cases, command_cases, disk_cases, watch_cases,
+def preview_cases():
+    """A short line to choose "the second one I copied" by; a secret is never shown (12 Dec 2026)."""
+    long_text = "the dentist is on Tuesday at half past nine, bring the old X-rays"
+    pv = clipboard.preview_of(long_text)
+    check("preview-short", len(pv) <= 40 and pv.startswith("the dentist is on Tuesday") and pv.endswith("\u2026"), pv)
+    check("preview-whole-when-short", clipboard.preview_of("two words") == "two words")
+    check("preview-one-line", "\n" not in clipboard.preview_of("a\nb\tc"), clipboard.preview_of("a\nb\tc"))
+    for secret in (SECRET, "sk-abcdefghijklmnop", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc"):
+        shown = clipboard.preview_of(secret)
+        check("preview-secret-hidden", shown == "(hidden)" and secret[:6] not in shown, shown)
+
+
+def contains_cases():
+    reset()
+    for x in ("Piso 4B, calle Mayor 12", "the dentist is on Tuesday"):
+        copy(x)
+    check("matches-no-accent", clipboard.matches("Piso 4B, Calle Mayor 12", "CALLE") and clipboard.matches("Dirección x", "direccion"))
+    check("matches-kind-is-not-text", not clipboard.matches("Piso 4B, calle Mayor 12", "direccion"))
+    _, r = run("clipboard", "history", "list", "--contains", "direccion")
+    check("contains-empty-says-what-it-matches", r.get("ok") and not r["data"]["entries"] and "words inside the copied text" in (r.get("hint") or ""), r)
+    _, r = run("clipboard", "history", "list", "--contains", "calle")
+    check("contains-finds", len(r["data"]["entries"]) == 1 and r["data"]["entries"][0]["n"] == 2, r)
+    check("empty-get-hint-names-history-list", "history_list" in clipboard.EMPTY_GET_HINT)
+
+
+for case in (contains_cases, preview_cases, keeping_cases, never_cases, closed_cases, id_cases, command_cases, disk_cases, watch_cases,
              watch_script_cases, trace_cases, chat_cases):
     try:
         case()

@@ -528,7 +528,9 @@ def text_cmd(args):
     paras = re.split(r"\n\s*\n", text.strip())
     out = SEP.join(translate_blocks(paras, src, tgt, eng))
     record("text", src, tgt, paras, len(text), time.monotonic() - start, eng)
-    return Result(True, "OK", {"from": src, "to": tgt, "text": out}, text=out)
+    # (12 Dec 2026, translate-and-print: the models saved the translation with `shell cat >`; a file keeps a copy)
+    return Result(True, "OK", {"from": src, "to": tgt, "text": out},
+                  "To keep a translated copy of a file: osyr translate file FILE --to " + tgt, text=out)
 
 
 # Files: read with the Documents application's readers (Falken's docodf)

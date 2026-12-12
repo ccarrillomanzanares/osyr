@@ -75,6 +75,11 @@ def pretty(path):
     return "~" + path[len(home):] if path.startswith(home + "/") else path
 
 
+def need_total():
+    """The free space a recording needs to start: twice the floor it stops at."""
+    return 2 * MIN_FREE
+
+
 def human_mb(n):
     return f"{n / 1048576:.1f} MB" if n < 1 << 30 else f"{n / (1 << 30):.2f} GB"
 
@@ -388,7 +393,15 @@ def start(args):
         return fail("SCREEN_NO_FOLDER", "The Videos folder cannot be used.", {"error": str(e)[:100]})
     recovered = leftovers(out)
     if free < 2 * MIN_FREE:
-        return fail("SCREEN_DISK_LOW", "There is not enough free space to record (2 GB are needed).", {"free": human_mb(free)})
+        # (12 Dec 2026: "2.00 GB free, 2 GB needed" read as a contradiction: the free space was a few MB under
+        # 2 GB. All three numbers are in whole MB, the missing one rounded up, so they always add up.)
+        need_mb, free_mb = need_total() >> 20, free >> 20
+        missing_mb = max(1, need_mb - free_mb)
+        left = f"{free_mb} MB free, {need_mb} MB needed: {missing_mb} MB more must be freed"
+        return fail("SCREEN_DISK_LOW", f"Not enough free space to record ({left}). Tell the user to delete files "
+                    "they do not need, then record again.", {"free_mb": free_mb, "needed_mb": need_mb,
+                                                            "missing_mb": missing_mb},
+                    text=f"Not enough free space to record: {left}.")
     if args.format == "mp4":
         return fail("SCREEN_NO_MP4", "mp4 is not available on OSYR (no H.264 encoder); the video is saved as .webm. "
                     "Run the command without --format.", {"format": "mp4"})
@@ -511,7 +524,7 @@ def positive(text):
 def register(sub):
     p = sub.add_parser("screen", help="screen recording")
     s = p.add_subparsers(dest="action", required=True)
-    r = s.add_parser("record", help="record the screen to a video in Videos")
+    r = s.add_parser("record", help="record the screen to a video in Videos (osyr screen record start [--max MINUTES])")
     rs = r.add_subparsers(dest="op", required=True)
     st = rs.add_parser("start", help="start recording (a red mark shows on screen until it stops)")
     what = st.add_mutually_exclusive_group()
@@ -520,7 +533,7 @@ def register(sub):
     what.add_argument("--output", metavar="NAME", help="one screen (osyr ui display list)")
     st.add_argument("--sound", action="store_true", help="record the sound the computer plays")
     st.add_argument("--mic", action="store_true", help="record the microphone (the assistant asks every time)")
-    st.add_argument("--max", type=positive, metavar="MINUTES", help=f"stop after this long (default {DEFAULT_MINUTES}, at most {MAX_MINUTES})")
+    st.add_argument("--max", type=positive, metavar="MINUTES", help=f"stop after this many minutes (e.g. --max 10; default {DEFAULT_MINUTES}, at most {MAX_MINUTES})")
     st.add_argument("--format", choices=FORMATS, default="webm", help="webm (mp4 is not available)")
     st.add_argument("--fps", type=positive, help=argparse.SUPPRESS)
     st.set_defaults(func=start)
