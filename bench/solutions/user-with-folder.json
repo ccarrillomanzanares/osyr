@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Erledigt. Das Benutzerkonto **ana** wurde erstellt und der Ordner `/srv/casa/proyecto` gehört jetzt dieser Person.\n\nMöchtest du, dass ich noch etwas anderes einstelle?"
+    "say": "Erledigt: Das Konto `ana` ist mit eigenem Home-Ordner angelegt, und `/srv/casa/proyecto` samt Inhalt gehört jetzt ana."
    }
   ]
  ]

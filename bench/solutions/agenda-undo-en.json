@@ -22,7 +22,7 @@
     }
    },
    {
-    "say": "The \"Vet\" appointment is on **Friday, December 18, 2026**, at 09:00. It is not on Monday. Please specify which Monday you would like to move it to."
+    "say": "I haven't moved the vet appointment yet: it is on Friday at 9:00, and my first attempt did not go through. Shall I move it to Monday at 9:00?"
    }
   ],
   [
@@ -31,7 +31,7 @@
     "args": {}
    },
    {
-    "say": "Nothing was on the screen; the agenda is closed. Your \"Vet\" appointment remains unchanged on Friday, December 18, 2026, at 09:00."
+    "say": "Understood, nothing was moved: the vet appointment is still on Friday at 9:00."
    }
   ]
  ]

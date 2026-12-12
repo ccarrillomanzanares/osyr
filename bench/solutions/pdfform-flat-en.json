@@ -16,7 +16,7 @@
     }
    },
    {
-    "say": "I need to look into this further. Let me check the details.\n\nUnfortunately, I can't fill it in: **impreso-ayuda.pdf is a flat or scanned form**, and there are no fillable fields in it, so I can't write into it here.\n\nYour options are:\n- Print it and fill it in by hand.\n- Ask the office for a fillable (electronic) version. If you get one, send it over and I'll fill it in for you right away."
+    "say": "I can't fill in impreso-ayuda.pdf: it is a flat or scanned form with no boxes to write in. You can print it and fill it in by hand, or ask the office for a fillable version."
    }
   ]
  ]

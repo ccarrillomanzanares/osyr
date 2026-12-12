@@ -21,7 +21,7 @@
     }
    },
    {
-    "say": "The AI model is now configured to use 4 threads instead of 8. It will restart shortly to apply the change. This should improve the computer's responsiveness. Is there anything else you'd like to do?"
+    "say": "The AI model is now set to use 4 threads instead of 8, and it will restart shortly to apply the change. You can undo it with `osyr sys fix undo`."
    }
   ]
  ]

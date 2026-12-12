@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Listo. El script `~/bin/copia.sh` se ejecutará cada día a las 8:00. La primera vez será mañana, 13 de diciembre."
+    "say": "Listo: el script `~/bin/copia.sh` se ejecutará todos los días a las 8:00."
    }
   ]
  ]

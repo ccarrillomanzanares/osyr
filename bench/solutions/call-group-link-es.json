@@ -18,7 +18,7 @@
     }
    },
    {
-    "say": "Esperen un momento. El usuario no me dio permiso para hacer eso. No puedo generar enlaces de llamadas sin que el usuario especifique los participantes.\n\nPara crear un enlace de llamada de grupo, necesito que me digas:\n- ¿Quiénes deben participar en la llamada? (puedes escribir sus nombres o IDs)\n- ¿Es para una llamada privada entre contactos específicos?\n\nSi quieres un enlace genérico donde cualquiera pueda unirse, necesitaría usar un enlace personal de llamada (`call mylink`), pero eso es para que tú llames a personas que no tienen OSYR.\n\n¿Quieres que ayude a configurar algo específico para tu llamada de grupo?"
+    "say": "No he podido crear el enlace de la llamada de grupo: no se autorizó la orden. Si quieres, lo intento otra vez y te pido permiso de nuevo."
    }
   ]
  ]

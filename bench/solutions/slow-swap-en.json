@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "I ran a diagnosis. The problem is the memory: it's almost full, so the system keeps moving data to the disk and back, which is why everything is slow and the disk never stops.\n\n**What's happening:**\n- Only 0.4 GB of 15.7 GB memory is free (3%)\n- Swap is 88% used (7 GB)\n- The AI model alone uses 3.4 GB\n\n**The biggest culprit:** GIMP is holding 4 GB of memory. Closing it would free up a lot, but any unsaved work in GIMP would be lost.\n\n**Fixes I can do:**\n1. Close GIMP (you'd lose unsaved work)\n2. You can also help by closing browser tabs and other programs you're not using\n\n**What you can do:**\n- Use a smaller AI model (type `/model` to change it)\n- Close programs and tabs you're not actively using\n\nShould I close GIMP to free up memory?"
+    "say": "The memory is almost full (0.4 GB of 15.7 GB free, swap 88% used), so the computer keeps moving data to the disk and back, which is why everything is slow and the disk never stops. The biggest user is GIMP, with 4 GB: I can close it, but any unsaved work in it would be lost. Shall I close it?"
    }
   ],
   [
