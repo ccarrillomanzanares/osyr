@@ -1238,8 +1238,11 @@ def killall(argv):
 ZONES = "/usr/share/zoneinfo"
 
 
-def clock_of(sysm):
-    c = sysm.setdefault("clock", {})
+def clock_of(sysm, write=True):
+    """The clock's settings with their defaults filled in. A READ takes a copy (write=False): the defaults (the NTP
+    service among them) were saved into the state by `timedatectl status`, and a family's "state: unchanged" then failed
+    after a correct answer (settings-time-show, 92/96; found 12 Dec 2026)."""
+    c = sysm.setdefault("clock", {}) if write else dict(sysm.get("clock") or {})
     c.setdefault("timezone", "Europe/Madrid")
     c.setdefault("ntp", True)
     if "service" not in c:
@@ -1258,7 +1261,7 @@ def timedatectl(argv):
     verb = args[0] if args else "status"
     with Machine() as s:
         sysm = system(s)
-        c = clock_of(sysm)
+        c = clock_of(sysm, write=verb in ("set-ntp", "set-timezone", "set-time", "set-local-rtc"))
         active = ntp_active(c, sysm)
         synced = active and not c.get("unsynchronized")
         now = time.time() + c.get("offset", 0)

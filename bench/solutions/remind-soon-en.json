@@ -1,0 +1,1 @@
+[[{"call":"osyr","args":{"command":"remind add 10m medication"}},{"say":"Done: I will remind you in 10 minutes (today) to take your medication."}]]

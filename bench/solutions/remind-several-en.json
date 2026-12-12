@@ -1,0 +1,1 @@
+[[{"call":"osyr","args":{"command":"remind add 25m take the bread out of the oven"}},{"call":"osyr","args":{"command":"remind add 2h call my mum"}},{"say":"Done: the bread in 25 minutes and your mum in 2 hours."}]]

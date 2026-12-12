@@ -1,0 +1,1 @@
+[[{"call":"photos_edit","args":{"photo":"molino","look":"black_and_white"}},{"say":"Hecho: copia en blanco y negro."}],[{"call":"photos_find","args":{"words":"molino"}},{"call":"photos_album_add","args":{"album":"Favoritas","numbers":"1"}},{"say":"La foto está en el álbum nuevo Favoritas."}]]

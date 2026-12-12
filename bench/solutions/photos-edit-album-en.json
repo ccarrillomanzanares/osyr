@@ -1,0 +1,1 @@
+[[{"call":"photos_edit","args":{"photo":"windmill","look":"black_and_white"}},{"say":"Done: a black and white copy of the windmill photo."}],[{"call":"photos_find","args":{"words":"windmill"}},{"call":"photos_album_add","args":{"album":"Favourites","numbers":"1"}},{"say":"The photo is in the new album Favourites."}]]

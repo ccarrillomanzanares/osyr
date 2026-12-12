@@ -1,0 +1,1 @@
+[[{"call":"photos_edit","args":{"photo":"lighthouse","look":"black_and_white"}},{"say":"Done, black and white."}],[{"call":"photos_compare","args":{}},{"say":"Here it is."}]]

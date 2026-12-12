@@ -874,9 +874,148 @@ def reminders_today():
     due = "2026-12-08 08:53:00"
     for when, ok in ((due, True), ("2026-12-09 08:53:00", False)):
         home = {".local/share/osyr/reminders.json": {"text": json.dumps([{"id": "a", "when": when, "text": "medicación"}])}}
-        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": at, "home": home},
-                                                {"now": at + 40, "home": home}))
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": at, "tz_offset": time.localtime(at).tm_gmtoff, "home": home},
+                                                {"now": at + 40, "tz_offset": time.localtime(at).tm_gmtoff, "home": home}))
         check(f"reminder-due-today-{ok}", verify.state(run, "reminder medic due in 2m") is ok)
+
+
+def exam_host_defects(tmp):
+    """Four defects of the harness found in pilot 5's dead kinds (12 Dec 2026): a reminder read in the verifier's own
+    time zone, a tool name with `_`, the pixel checks without Pillow, and a read that saved the clock's defaults."""
+    import calendar
+    # 1. the guest's `when` is read in the session's zone, whatever the verifier's (a UTC host judged every one 1 h off)
+    at = calendar.timegm((2026, 12, 12, 15, 52, 0))            # 16:52 in the session (CET, +1 h)
+    when = "2026-12-12 17:02:00"                               # what `osyr remind add 17:02` writes there
+    home = {".local/share/osyr/reminders.json": {"text": json.dumps([{"id": "a", "when": when, "text": "pastillas"}])}}
+    for zone in ("UTC", "Europe/Madrid", "America/New_York"):
+        old = os.environ.get("TZ")
+        os.environ["TZ"] = zone
+        time.tzset()
+        try:
+            run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}],
+                                                    {"now": at, "tz_offset": 3600, "home": home},
+                                                    {"now": at + 30, "tz_offset": 3600, "home": home}))
+            check(f"reminder-in-session-zone-{zone}", verify.state(run, "reminder pastillas due in 10m") is True)
+            # (and 1 h away is not judged right)
+            late = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}],
+                                                     {"now": at + 3600, "tz_offset": 3600, "home": home},
+                                                     {"now": at + 3630, "tz_offset": 3600, "home": home}))
+            check(f"reminder-an-hour-away-is-not-due-{zone}", verify.state(late, "reminder pastillas due in 10m") is False)
+            # without the photographed offset (an older run): Central European time
+            old_run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": at, "home": home},
+                                                        {"now": at + 30, "home": home}))
+            check(f"reminder-older-run-is-cet-{zone}", verify.state(old_run, "reminder pastillas due in 10m") is True)
+        finally:
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            time.tzset()
+    # 2. `_` and a space are the same in a `called` word: the tool weather_set_home is "osyr weather set_home"
+    run = verify.Run({"expect": {}}, result([{"role": "assistant", "content": None,
+                                              "tool_calls": [call("weather_set_home", place="Girona")]},
+                                             {"role": "tool", "tool_call_id": "c1weather_set_home",
+                                              "content": json.dumps({"ok": True, "code": "OK"})}]))
+    check("called-underscore-is-space", verify.trajectory(run, "called osyr weather set_home") is True)
+    check("called-space-is-underscore", verify.trajectory(run, "called osyr weather set home") is True)
+    check("called-other-word-still-fails", verify.trajectory(run, "called osyr weather set_unit") is False)
+    check("has-word-underscore", verify.has_word("set_home", "weather set home") and not verify.has_word("set_home", "weather home"))
+    # 3. no Pillow: an error the run reports, never a fail; and the preflight finds the families that need it
+    real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
+    import builtins
+
+    def no_pillow(name, *a, **k):
+        if name == "PIL" or name.startswith("PIL."):
+            raise ImportError("No module named 'PIL'")
+        return real_import(name, *a, **k)
+    saved = {k: sys.modules.pop(k) for k in list(sys.modules) if k == "PIL" or k.startswith("PIL.")}
+    builtins.__import__ = no_pillow
+    try:
+        import base64
+        import driver
+        photo = {"home": {"Pictures/a-edited.jpg": {"size": len(driver.BASE_JPEG),
+                                                     "b64": base64.b64encode(driver.BASE_JPEG).decode()}}}
+        v = {"expect": {"state": ["photo a-edited.* gray"]}, "category": "multi-step"}
+        verdict = verify.verify(v, dict(result([{"role": "user", "content": "x"}], photo, photo), finished=True))
+        check("no-pillow-is-an-error-not-a-fail", verdict.get("error") and not verdict["pass"]
+              and "Pillow" in verdict["error"], verdict)
+        try:
+            verify.need_pillow()
+            check("need-pillow-raises", False)
+        except verify.CheckerUnavailable:
+            pass
+    finally:
+        builtins.__import__ = real_import
+        sys.modules.update(saved)
+    check("pixel-lines-found", all(verify.needs_pillow(x) for x in (
+        "photo a-edited.* gray", "photo x.jpg brighter than y.jpg", "photo *-e.* redder than *.jpg"))
+        and not any(verify.needs_pillow(x) for x in ("photo a.jpg unchanged", "photo a.jpg gps", "no photo a.jpg")))
+    fams = [f["id"] for f in es_en_wordings() if any(verify.needs_pillow(x) for x in f["expect"].get("state", []))]
+    check("pixel-families-found", {"photos-edit-album-en", "photos-edit-light-es", "photos-edit-redtext-en"} <= set(fams), fams)
+    # a session that did not run (its setup raised) is an error, not a failed model
+    v = {"expect": {"state": ["exists ~/a"]}, "category": "multi-step"}
+    verdict = verify.verify(v, {"id": "x", "finished": False, "messages": [], "asked": [], "before": {}, "after": {},
+                                "error": "Traceback ... RuntimeError: setup.videos_playing did not start"})
+    check("session-error-is-an-error", verdict.get("error") and not verdict["pass"], verdict)
+    # 4. a read of the clock does not change what the double stores
+    scen = os.path.join(tmp, "clock-scenario.json")
+    state = os.path.join(tmp, "clock-state.json")
+    laptop = json.load(open(os.path.join(ROOT, "tests", "doubles", "laptop.json")))
+    laptop["system"] = {"password": "osyr", "services": {"systemd-timesyncd": {"description": "NTP", "state": "active",
+                                                                              "enabled": True}},
+                        "clock": {"timezone": "Europe/Madrid"}}
+    json.dump(laptop, open(scen, "w"))
+    env = dict(os.environ, OSYR_DOUBLES_SCENARIO=scen, OSYR_DOUBLES_STATE=state)
+    code = ("import sys; sys.path.insert(0, %r); import admin; sys.exit(admin.timedatectl(sys.argv[1:]))"
+            % os.path.join(ROOT, "tests", "doubles"))
+    for argv in (["status"], ["show"], ["timesync-status"]):
+        subprocess.run([sys.executable, "-c", code] + argv, env=env, capture_output=True, text=True)
+    kept = json.load(open(state)) if os.path.exists(state) else laptop
+    check("timedatectl-read-leaves-state", kept["system"]["clock"] == {"timezone": "Europe/Madrid"}, kept["system"]["clock"])
+    p = subprocess.run([sys.executable, "-c", code, "show", "-p", "NTP"], env=env, capture_output=True, text=True)
+    check("timedatectl-read-answers-with-defaults", "NTP=yes" in p.stdout, p.stdout + p.stderr)
+
+
+def call_double(tmp):
+    """The stand-in for the call service (tests/doubles/call_fake.py, setup.call): a ringing call is answered through
+    the real client (osyr.call.daemon.request), hung up, and the verifier's `call ...` lines read what came of it."""
+    sys.path.insert(0, os.path.join(ROOT, "tests", "doubles"))
+    run = os.path.join(tmp, "call-run")
+    os.makedirs(run, mode=0o700)
+    old = {k: os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME")}
+    os.environ.update(XDG_RUNTIME_DIR=run, XDG_DATA_HOME=os.path.join(tmp, "call-data"),
+                      XDG_CONFIG_HOME=os.path.join(tmp, "call-conf"))
+    try:
+        import call_fake
+        from osyr.call import daemon
+        for what, first, then in (("answer", "answered", "active"), ("hangup", "refused", "")):
+            fake = call_fake.CallFake({"state": "ringing", "peer": "sip:ann@voip.example.org", "name": "Ann"}).start()
+            try:
+                check("call-double-status-ringing", daemon.request({"op": "status"})["data"]["call"]["state"] == "ringing")
+                got = daemon.request({"op": what})
+                check(f"call-double-{what}", got and got["ok"], got)
+                snap = fake.snapshot()
+                run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"call": {"state": "ringing"}},
+                                                         {"call": snap}))
+                if what == "answer":
+                    check("call-double-answered", snap["state"] == then and verify.state(run_, "call answered") is True
+                          and verify.state(run_, "call ended") is False and verify.state(run_, "call active") is True, snap)
+                    check("call-double-hangup-after-answer", daemon.request({"op": "hangup"})["data"]["refused"] is False)
+                else:
+                    check("call-double-refused", verify.state(run_, "call refused") is True
+                          and verify.state(run_, "call answered") is False and verify.state(run_, "call ended") is True, snap)
+                check(f"call-double-nothing-ringing-{what}", daemon.request({"op": "answer"})["code"] in (
+                    "CALL_NOTHING_RINGING", "OK"))
+            finally:
+                fake.stop()
+        idle = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {}, {}))
+        check("call-lines-without-a-double", verify.state(idle, "call answered") is False)
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def answer_or():
@@ -3005,6 +3144,8 @@ def main():
         alternatives()
         agenda(tmp)
         reminders_today()
+        exam_host_defects(tmp)
+        call_double(tmp)
         routines()
         answer_or()
         schedules()

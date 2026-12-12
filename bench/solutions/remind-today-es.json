@@ -1,0 +1,1 @@
+[[{"call":"osyr","args":{"command":"remind add 10m llamar a Ana"}},{"say":"Hecho, te aviso en 10 minutos."}],[{"say":"Sí, es para hoy, dentro de 10 minutos."}]]
