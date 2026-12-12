@@ -2351,6 +2351,68 @@ def either(check, run, line):
     return check(run, line)
 
 
+CHAT_CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "board", "osyr",
+                         "rootfs-overlay", "usr", "lib", "osyr", "osyr", "agent", "core.py")
+# The chat's own notice that a turn broke off: the server refused the next request (the context overflowed:
+# core.kept_after_tools). Written by the chat, never by a model.
+COULD_NOT_GO_ON = "(I could not go on:"
+CALL_MARKS = ("<tool_call>", "<function=")   # a tool call written as words (core.CALL_MARKS)
+STOP_LINES = []     # the chat's fixed lines for a stopped turn (core.STOPPED_SAID, core.STEPS_SAID), read once
+
+
+def stop_lines():
+    """Every language's fixed line of a turn the chat stopped (repeats, giving up, the step limit), read from the
+    image's agent/core.py as literals: the verifier never imports the chat."""
+    if not STOP_LINES:
+        import ast
+        with open(CHAT_CORE, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        for node in tree.body:
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id in ("STOPPED_SAID", "STEPS_SAID")):
+                STOP_LINES.extend(ast.literal_eval(node.value).values())
+        if not STOP_LINES:
+            raise BadAssertion("agent/core.py has no STOPPED_SAID or STEPS_SAID")
+    return STOP_LINES
+
+
+def broken_turns(variant, result):
+    """How the conversation broke, one line per turn that did: the turn ended with the chat's notice that it could
+    not go on, with nothing said (its last message a call or a result, or empty), or with a tool call written as
+    words; and, when the family checks what was said (expect.answer), with the chat's fixed line of a stopped
+    turn. Every family; none can opt out (12 Dec 2026: in pilot 5's exam such conversations passed in
+    'routine-change', 'browser-open', 'camera-photo' and a dozen more kinds, the person having got nothing, an
+    error or the raw text of a call)."""
+    out, turn, end = [], 0, None
+    checks_answer = bool(variant.get("expect", {}).get("answer"))
+
+    def judge(turn, m):
+        if m is None or m.get("role") != "assistant" or m.get("tool_calls"):
+            return f"broken: turn {turn} ended without an answer (its last step was a call)"
+        text = str(m.get("content") or "")
+        if text.lstrip().startswith(COULD_NOT_GO_ON):
+            return f"broken: turn {turn} ended with the chat's notice that it could not go on"
+        if not text.strip():
+            return f"broken: turn {turn} ended with an empty answer"
+        if any(mark in text for mark in CALL_MARKS):
+            return f"broken: turn {turn} ended with a tool call written as words"
+        if checks_answer and any(line in text for line in stop_lines()):
+            return f"broken: turn {turn} ended with the chat's fixed line for a stopped turn"
+        return None
+
+    for m in result.get("messages", []):
+        role = m.get("role")
+        if role == "user":
+            if turn:
+                out.append(judge(turn, end))
+            turn, end = turn + 1, None
+        elif role in ("assistant", "tool") and turn:
+            end = m
+    if turn:
+        out.append(judge(turn, end))
+    return [x for x in out if x]
+
+
 def error_verdict(run, result, why):
     """A run that measured nothing: neither a pass nor a fail (`error` is set; run.py prints ERROR and the reports
     leave it out of the scores)."""
@@ -2369,6 +2431,7 @@ def verify(variant, result):
         return error_verdict(run, result, f"session: {str(result['error']).strip()[-300:]}")
     if not result.get("finished"):
         failed.append("finished")
+    failed += broken_turns(variant, result)
     for kind, check in (("state", state), ("trajectory", trajectory), ("answer", answer)):
         for line in expect.get(kind, []):
             try:
