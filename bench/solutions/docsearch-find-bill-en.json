@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Found it! There's a file called **Scan_1042.txt** in your Documents folder that contains information about an electric bill for October. It was last modified on November 1, 2026.\n\nWould you like me to open it for you?"
+    "say": "I found it: ~/Documents/Scan_1042.txt. The file name doesn't say so, but its text contains those words about the October electric bill."
    }
   ]
  ]

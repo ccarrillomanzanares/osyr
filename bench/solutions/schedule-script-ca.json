@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Fet. S'executarà cada dia a les 8 del matí, començant demà diumenge 13 de desembre. Si vols comprovar que ha funcionat, pots mirar el registre amb `osyr schedule logs copia-diaria`."
+    "say": "Fet: l'script `~/bin/copia.sh` s'executarà cada dia a les 8:00. Pots veure'n el registre amb `osyr schedule logs copia-diaria`."
    }
   ]
  ]

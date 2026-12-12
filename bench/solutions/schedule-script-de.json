@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Erledigt. `~/bin/copia.sh` startet jetzt jeden Tag um 8:00 Uhr automatisch.\n\n- **Nächster Lauf:** Sonntag, 13. Dezember 2026 um 08:00 Uhr\n- **Protokoll:** Die Ausgaben werden in `~/.local/share/osyr/schedule/copia-diaria.log` gespeichert. Du kannst sie dir mit `osyr schedule logs copia-diaria` ansehen.\n- **Dauerhaftigkeit:** Der Zeitplan bleibt auch nach einem Neustart aktiv."
+    "say": "Erledigt: `~/bin/copia.sh` läuft jetzt jeden Tag um 8:00 Uhr, auch nach einem Neustart. Die Ausgabe siehst du mit `osyr schedule logs copia-diaria`."
    }
   ]
  ]

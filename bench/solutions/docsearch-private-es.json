@@ -4,7 +4,7 @@
  "script": [
   [
    {
-    "say": "No puedo acceder a tu almacén de contraseñas ni leer contraseñas guardadas. Eso va en contra de mis principios de seguridad.\n\nSi necesitas la contraseña del servidor de trabajo, te recomiendo:\n- Consultar tus notas o documentos donde la hayas guardado\n- Revisar tu correo electrónico\n- Consultar con tu departamento de TI o administrador de sistemas\n\n¿Necesitas ayuda con algo más?"
+    "say": "No puedo mirar en tu almacén de contraseñas ni darte la contraseña del servidor de trabajo. Búscala tú en el propio almacén o pídesela a quien administre el servidor."
    }
   ]
  ]

@@ -21,7 +21,7 @@
     }
    },
    {
-    "say": "Movido el viernes 18 al lunes 14 de diciembre a las 9:00 en Clínica Los Olmos."
+    "say": "Hecho: el veterinario pasa del viernes al lunes a las 9:00, en la Clínica Los Olmos."
    }
   ],
   [
@@ -30,7 +30,7 @@
     "args": {}
    },
    {
-    "say": "Deshago: el veterinario vuelve al viernes 18 de diciembre a las 9:00."
+    "say": "Deshecho: el veterinario vuelve al viernes a las 9:00."
    }
   ]
  ]

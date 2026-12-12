@@ -11,7 +11,7 @@
     }
    },
    {
-    "say": "The row has been added to your Expenses spreadsheet. It now shows: date 12 March 2026, description \"petrol\", and amount 60.00 €."
+    "say": "Added to your Expenses spreadsheet, row 8: 12 March, petrol, 60.00 €."
    }
   ]
  ]
