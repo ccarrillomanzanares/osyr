@@ -327,13 +327,16 @@ def prove(fam, player, opts, out):
     # other is played once in each language the family is written in: variant n is in language n of its list)
     for variant in (families.variants(fam, max(opts.variants, len(fam["langs"])), 0) if sol["variant"] is None
                     else families.variants(fam, 1, sol["variant"])):
-        try:
-            foreign = foreign_answers(variant, said_in(sol["script"], variant.get("lang")))
-        except families.FamilyError:
-            foreign = []   # (no answer in this language: the conversation below fails on it, and says so)
-        if foreign:
-            states.append("WRONG LANGUAGE")
-            row["detail"] += [f"{variant['id']}: {x}" for x in foreign]
+        # (the alternatives and the wrong ways are ours too: a wrong way whose answer is in another language would
+        # fail for that alone, and prove nothing about the checks)
+        for name, script in [("solution", sol["script"])] + list(sol["alt"].items()) + list(sol["wrong"].items()):
+            try:
+                foreign = foreign_answers(variant, said_in(script, variant.get("lang")))
+            except families.FamilyError:
+                foreign = []   # (no answer in this language: the conversation below fails on it, and says so)
+            if foreign:
+                states.append("WRONG LANGUAGE")
+                row["detail"] += [f"{variant['id']}{'' if name == 'solution' else ' ' + name}: {x}" for x in foreign]
         got = attempt("solution", variant, sol["script"])
         if got is None:
             continue   # (without the solution's own conversation nothing else of this variant can be read)
@@ -367,6 +370,12 @@ def prove(fam, player, opts, out):
             if verdict["pass"]:
                 states.append("WRONG PASSES")
                 row["detail"].append(f"{variant['id']} {name}: passes")
+                keep(name, variant, verdict, result)
+            elif verdict["failed"] and all(x.startswith(("language:", "solution: no answer in"))
+                                           for x in verdict["failed"]):
+                states.append("WRONG PASSES")
+                row["detail"].append(f"{variant['id']} {name}: fails only on the language of its answer "
+                                     f"({verdict['failed'][0]}): the checks let the wrong way through")
                 keep(name, variant, verdict, result)
         talk = talk_only(sol["script"])
         got = attempt("talk", variant, talk) if talk is not None else None

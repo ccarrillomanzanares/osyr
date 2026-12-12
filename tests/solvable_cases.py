@@ -330,7 +330,29 @@ def main():
                 del asked[:]
                 row = solvable.prove(fam3, Fake({}), opts, out)
                 check(f"several-languages-{name}", row["state"] == want and asked == [(3, 0)], (row, asked))
-            check("several-languages-says-which", any("fake3#1" in x and "'es'" in x for x in row["detail"]) is False)
+            # (the alternatives and the wrong ways are read too; a wrong way that fails only on its language proves
+            # nothing: WRONG PASSES)
+            with open(os.path.join(sols, "fake3.wrong1.json"), "w") as f:
+                json.dump([[{"say": "You are offline now."}]], f)
+            kinds.update(wrong=[[{"say": "You are offline now."}]])
+            row = solvable.prove(fam3, Fake({}), opts, out)
+            check("wrong-way-in-another-language", row["state"] == "WRONG LANGUAGE"
+                  and any("fake3.wrong1" in x and "'es'" in x for x in row["detail"]), row)
+
+            class OnlyLanguage(Fake):
+                def play(self, variant, script, opts):
+                    verdict, result, unseen = Fake.play(self, variant, script, opts)
+                    if script == kinds["wrong"]:
+                        verdict = dict(verdict, failed=["language: turn 1 answered in en (the person wrote in es)"])
+                    return verdict, result, unseen
+            with open(os.path.join(sols, "fake3.wrong1.json"), "w") as f:
+                json.dump([[{"say": {"en": "Offline.", "es": "Offline.", "de": "Offline."}}]], f)
+            kinds.update(wrong=[[{"say": {"en": "Offline.", "es": "Offline.", "de": "Offline."}}]])
+            row = solvable.prove(fam3, OnlyLanguage({}), opts, out)
+            check("wrong-way-fails-only-on-language", row["state"] == "WRONG PASSES"
+                  and any("only on the language" in x for x in row["detail"]), row)
+            os.remove(os.path.join(sols, "fake3.wrong1.json"))
+            kinds.update(wrong=None)
             with open(os.path.join(sols, "fake3.json"), "w") as f:   # (one variant's solution: that variant only)
                 json.dump({"script": [[osyr("net status"), {"say": "Estás conectado."}]], "variant": 1}, f)
             kinds.update(solution=[[osyr("net status"), {"say": "Estás conectado."}]], talk=[[{"say": "Estás conectado."}]])
