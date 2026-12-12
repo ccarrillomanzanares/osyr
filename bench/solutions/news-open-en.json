@@ -1,0 +1,1 @@
+[[{"call":"use_news","args":{}},{"call":"news_brief","args":{}},{"say":"Today: the 2027 budget was approved, a Tube strike is called for Monday, and Google unveiled Gemini 4."}],[{"call":"news_open","args":{"number":2}},{"say":"I opened the story about the Tube strike."}]]

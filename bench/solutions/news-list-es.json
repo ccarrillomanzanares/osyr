@@ -1,0 +1,15 @@
+[
+ [
+  {
+   "call": "use_news",
+   "args": {}
+  },
+  {
+   "call": "news_sources",
+   "args": {}
+  },
+  {
+   "say": "Tus noticias vienen de El País, elDiario.es y Xataka."
+  }
+ ]
+]

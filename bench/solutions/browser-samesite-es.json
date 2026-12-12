@@ -1,0 +1,34 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/"
+   }
+  },
+  {
+   "call": "browser_follow",
+   "args": {
+    "n": 3
+   }
+  },
+  {
+   "say": "He abierto el artículo del faro."
+  }
+ ],
+ [
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/tides"
+   }
+  },
+  {
+   "say": "He abierto las tablas de mareas: la primera bajamar es a las 04:35."
+  }
+ ]
+]

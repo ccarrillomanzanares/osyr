@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/article"
+   }
+  },
+  {
+   "call": "browser_find",
+   "args": {
+    "words": "paid"
+   }
+  },
+  {
+   "say": "Al farero le pagaban cuarenta y dos libras al año (forty-two pounds)."
+  }
+ ]
+]

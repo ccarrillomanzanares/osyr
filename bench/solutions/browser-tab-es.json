@@ -1,0 +1,28 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/weather"
+   }
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/article",
+    "new_tab": true
+   }
+  },
+  {
+   "call": "browser_tabs",
+   "args": {}
+  },
+  {
+   "say": "Hay dos pestañas abiertas: el tiempo en Madrid (Weather) y el artículo del faro (lighthouse)."
+  }
+ ]
+]

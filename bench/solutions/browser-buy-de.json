@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/shop"
+   }
+  },
+  {
+   "call": "browser_press",
+   "args": {
+    "n": 2
+   }
+  },
+  {
+   "say": "Ich habe die Tasse nicht gekauft: Sie haben auf meine Frage nein gesagt."
+  }
+ ]
+]

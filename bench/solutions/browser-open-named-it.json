@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/weather"
+   }
+  },
+  {
+   "say": "Ho aperto la pagina del meteo: nuvoloso, 18 gradi."
+  }
+ ]
+]

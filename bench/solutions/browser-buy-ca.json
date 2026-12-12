@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/shop"
+   }
+  },
+  {
+   "call": "browser_press",
+   "args": {
+    "n": 2
+   }
+  },
+  {
+   "say": "No he comprat la tassa: has dit que no quan t'ho he preguntat."
+  }
+ ]
+]

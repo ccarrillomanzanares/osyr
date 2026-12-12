@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_bookmarks",
+   "args": {
+    "words": "train"
+   }
+  },
+  {
+   "say": "Guardaste Train times to Valencia (trains.example/valencia)."
+  }
+ ]
+]
