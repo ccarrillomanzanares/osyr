@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Este micrófono no tiene control de ganancia en la tarjeta de sonido (probablemente es un micrófono Bluetooth o virtual), así que OSYR no puede reducir su sensibilidad directamente.\n\nPuedes bajar el volumen del micrófono desde el programa que uses o desde la configuración del propio dispositivo. Si quieres, puedo ajustar el volumen general del micrófono con `osyr audio volume --mic`. ¿Quieres que lo haga?"
+    "say": "O OSYR não consegue alterar a sensibilidade deste microfone (não tem controlo de ganho na placa de som; é Bluetooth ou virtual). Podes baixá-la no próprio programa ou dispositivo, ou reduzir o volume com `osyr audio volume --mic`."
    }
   ]
  ]

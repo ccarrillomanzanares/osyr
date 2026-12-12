@@ -11,7 +11,15 @@
    }
   },
   {
-   "say": "Playing Casablanca."
+   "say": {
+    "en": "Playing Casablanca.",
+    "ca": "Reproduint Casablanca (1942).",
+    "de": "Casablanca (1942) läuft jetzt.",
+    "es": "Reproduciendo Casablanca (1942).",
+    "fr": "Casablanca (1942) est en lecture.",
+    "it": "Sto riproducendo Casablanca (1942).",
+    "pt": "A reproduzir Casablanca (1942)."
+   }
   }
  ]
 ]
