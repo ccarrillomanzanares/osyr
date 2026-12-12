@@ -1,6 +1,6 @@
 # Private calls — plan (10 Dec 2026)
 
-Status (v0.54.0 ships everything below: the call, verified contacts, the TURN relay, the personal call link, 5.7 and 7.8; group calls came in v0.55.0, in [GROUP-CALLS-PLAN.md](GROUP-CALLS-PLAN.md)): **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
+Status (v0.54.0 ships everything below: the call, verified contacts, the TURN relay, the personal call link, 5.7 and 7.8; group calls came in v0.55.0, in [GROUP-CALLS-PLAN.md](GROUP-CALLS-PLAN.md); 12 Dec 2026: v0.56.0 put every group through the forwarder, and v0.57.0, not yet released, adds the reconnect after a network change (5.8) and video and screen sharing (5.9, [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)); group calls, video and screen sharing, listed below as later or as non-goals, are therefore built): **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
 (P1-P4 merged; section 7.2); the independent review's findings fixed on branch `calls-fix` (section 7.3).
 **Milestone 2 started: the desktop media helper `osyr-call-rtc` is built and talks to the page (branch
 `calls-rtc`, section 7.4)**; `osyr call private` (P5, section 7.5) runs on it and calls a browser end to end

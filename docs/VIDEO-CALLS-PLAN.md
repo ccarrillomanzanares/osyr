@@ -1,6 +1,9 @@
 # Private video calls and screen sharing — plan (11 Dec 2026)
 
-Status: **built on branch `videocalls` (11 Dec 2026), not yet released or deployed; needs the laptop test.** What
+Status (12 Dec 2026): **built and merged for v0.57.0 (not yet released); the page, the forwarder's video, the
+Permissions-Policy and the relay's higher caps (2 Mbit/s a connection, 100 Mbit/s in all) are live on call.ccmai.org
+since 11 Dec 2026; the reconnect of CALLS-PLAN 5.8 is built too; the laptop test with a real camera is pending.**
+First status: **built on branch `videocalls` (11 Dec 2026), not yet released or deployed; needs the laptop test.** What
 exists: the frame format (V1, JS/Python/C++ with shared vectors), the page 1:1 (V2/V3) and in groups on the forwarder
 (V6), the forwarder's video (V5), the helper's 1:1 video (V4), `osyr-call-capture` and `osyr-call-view` (V7), the
 OSYR Python side (V8/V9: `osyr call camera|share|video`, the call window's `c`/`w` keys, `media.py`, the bar's
@@ -314,7 +317,7 @@ track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3)
 #### As built: capture and view (11 Dec 2026, branch `videocalls-view`)
 
 `package/osyr-call-capture` and `package/osyr-call-view` (C, generic Buildroot packages, deps `wayland`,
-`wayland-protocols`, and `jpeg` when selected; not yet in the defconfig). Host build: `scripts/call-view-hostbuild.sh`
+`wayland-protocols`, and `jpeg` when selected; not yet in the defconfig; 12 Dec 2026: both packages are in the defconfig). Host build: `scripts/call-view-hostbuild.sh`
 (Buildroot's cross toolchain and sysroot, read-only, into `build/view/`); tests: `tests/call_capture_cases.py`.
 
 - **Formats** (what `osyr-call-rtc` reads and writes): capture → helper `u32le w, u32le h, I420` (sizes even, at
@@ -369,7 +372,7 @@ track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3)
 
 ### 8.3 OSYR Python
 
-`osyr call camera on|off`, `osyr call share [stop]`, `osyr call video status` in `privatecli.py`/`groupcli.py` on
+`osyr call camera on|off`, `osyr call share [stop]`, `osyr call video status` (as built: `osyr call video`) in `privatecli.py`/`groupcli.py` on
 the existing control socket; tokens as admit/remove; the picker window; the `look`/screenshot refusal while
 `osyr-call-video` exists; the state file gains counts only. After a reconnect (branch `reconnect`), video tracks
 restart with a key-frame request and the camera stays as the person left it (no new question: it was never off).

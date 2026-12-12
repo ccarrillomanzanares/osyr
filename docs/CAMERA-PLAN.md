@@ -5,6 +5,10 @@ built; calls in the browser are **not now** (the coordinator's decision of 8 Dec
 until the owner says otherwise). The rules are in [SECURITY.md](SECURITY.md) ("11b. The camera"); the person's side
 in `help.md` ("The camera").
 
+12 Dec 2026: video calls came another way, not through the browser: OSYR's private calls carry the camera through
+their own helper (`osyr-call-capture` behind the bar's `● CAM call` gate, `osyr-call-view` for the other side's
+picture), in v0.57.0 ([VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)). The browser still cannot use the camera.
+
 ## 1. Video calls in the browser: not now
 
 **What was checked.** WPE WebKit 2.50.5 can be built with MediaStream and GStreamer's WebRTC (`webrtcbin`;
