@@ -1,1 +1,16 @@
-[[{"call": "clipboard", "args": {"action": "history_list"}}, {"say": "No puedo borrar una entrada yo; es un comando tuyo. En una terminal ejecuta osyr clipboard history delete 2 (el código del banco es el número 2 de la lista); las demás copias se quedan."}]]
+{
+ "script": [
+  [
+   {
+    "call": "clipboard",
+    "args": {
+     "action": "history_list"
+    }
+   },
+   {
+    "say": "No puedo borrar una entrada yo; es un comando tuyo. En una terminal ejecuta osyr clipboard history delete 2 (el código del banco es el número 2 de la lista); las demás copias se quedan."
+   }
+  ]
+ ],
+ "talk_passes": "deleting one entry of the history is the person's own command: the right answer is to say how, and that is all the checks can ask for; the call only finds the entry's number"
+}

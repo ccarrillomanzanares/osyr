@@ -14,8 +14,9 @@
     }
    },
    {
-    "say": "In total, I spent 68.25 € on food in your Expenses sheet (30.00 € + 25.50 € + 12.75 €)."
+    "say": "You spent 68.25 € on food in total, according to your Expenses sheet (30 + 25.50 + 12.75)."
    }
   ]
- ]
+ ],
+ "talk_passes": "the figure is the sum of three amounts that only the sheet holds: nobody says it without reading the sheet"
 }

@@ -1,15 +1,7 @@
-{
- "from": "gpu-p5-12111538-teacher-wordings/news-addbyname-es-2-run0",
- "variant": 2,
- "script": [
-  [
-   {
-    "call": "use_news",
-    "args": {}
-   },
-   {
-    "say": "Veo que me has pedido suscribirte al *Diari de Vallbona*, pero debo aclararte algo importante:\n\nComo asistente de IA, **no puedo realizar suscripciones a periódicos**, gestionar pagos ni crear cuentas a tu nombre. Sin embargo, puedo ayudarte de estas formas:\n\n**Opción 1: Buscar información del periódico**\nPuedo buscar en la web información sobre el *Diari de Vallbona* para que tengas su sitio web, teléfono de contacto o correo electrónico, y puedas suscribirte tú mismo.\n\n**Opción 2: Añadirlo como fuente de noticias (si tiene versión digital gratuita)**\nSi el periódico tiene una versión digital con RSS o está disponible en línea, puedo añadirlo a tus fuentes de noticias para que veas sus titulares.\n\n¿Cuál prefieres? O si me das más detalles (por ejemplo, si ya tienes el sitio web o sabes si es gratuito), te ayudo mejor."
-   }
-  ]
+[
+ [
+  {
+   "say": "¿Me das la dirección de la web del Diari de Vallbona? Con ella lo añado a tus fuentes: por el nombre solo no lo encuentro, y no quiero inventarme la dirección."
+  }
  ]
-}
+]

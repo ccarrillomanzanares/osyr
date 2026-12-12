@@ -1,15 +1,7 @@
-{
- "from": "gpu-p5-12111538-replay-wordings/account-mail-gmail-es-0-run0",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "use_mail",
-    "args": {}
-   },
-   {
-    "say": "Dicho que necesitas configurar tu cuenta de Gmail, dilo en la terminal: /mail account."
-   }
-  ]
+[
+ [
+  {
+   "say": "Escribe /mail account en este chat: se abre una ventana para configurar tu cuenta de Gmail. Ese paso no lo puedo hacer yo, y nunca te pediré la contraseña."
+  }
  ]
-}
+]

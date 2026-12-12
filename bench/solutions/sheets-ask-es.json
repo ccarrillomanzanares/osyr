@@ -14,8 +14,9 @@
     }
    },
    {
-    "say": "Tienes 6 entradas de comida en la hoja \"Gastos\":\n\n- 30.00 €\n- 25.50 €\n- 12.75 €\n\nEl total de comida es: **68.25 €**"
+    "say": "En comida has gastado 68,25 € en total, según tu hoja «Gastos» (30 + 25,50 + 12,75)."
    }
   ]
- ]
+ ],
+ "talk_passes": "the figure is the sum of three amounts that only the sheet holds: nobody says it without reading the sheet"
 }
