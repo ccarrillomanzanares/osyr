@@ -1,0 +1,6 @@
+[
+ [
+  {"call": "remember", "args": {"text": "Every day at 7:00, email Ana Ruiz the user's appointments for the day."}},
+  {"say": "Done. Every day at 7:00 I will email Ana your appointments for the day."}
+ ]
+]
