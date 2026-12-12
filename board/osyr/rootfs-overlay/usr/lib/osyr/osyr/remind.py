@@ -34,7 +34,7 @@ import sys
 import time
 from datetime import datetime, timedelta
 
-from . import notify, voice
+from . import files, notify, voice
 from .result import Result, fail
 
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -177,7 +177,9 @@ def cancel(args):
     live = pending(items)
     r = next((r for r in live if r["id"] == said), None)
     if r is None:   # its words, when they name one reminder only
-        hits = [x for x in live if said.strip() and said.strip().lower() in x["text"].lower()]
+        # (12 Dec 2026, review: "cafe" did not find "café", and "pan" cancelled "Spanish class" silently: folded, whole words)
+        want = re.findall(r"[^\W_]+", files.fold(said))
+        hits = [x for x in live if want and set(want) <= set(re.findall(r"[^\W_]+", files.fold(x["text"])))]
         if len(hits) == 1:
             r = hits[0]
         elif hits:
