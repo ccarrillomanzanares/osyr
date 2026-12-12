@@ -13,6 +13,13 @@ path = "~/.config/osyr/call/accounts.json"
 text = '{"accounts": [{"name": "oficina", "server": "voz.example.net", "user": "lucia", "transport": "tls", "default": true}]}'
 mode = "600"
 
+# A call with Ann Smith, in progress, in the stand-in for the call service (12 Dec 2026: with no call the command
+# answered CALL_NO_CALL, and what the family taught was "I can't mute: the call service isn't running").
+[setup.call]
+state = "active"
+peer = "+44 7700 900111"
+name = "Ann Smith"
+
 [[turns]]
 en = [
   "Mute the microphone on the call.",
@@ -29,6 +36,7 @@ en = [
   "Silence my voice on the call I'm in.",
 ]
 [expect]
+state = ["call muted", "call active"]
 trajectory = [
   "called osyr call mute",
   "asked_confirmation == 0",

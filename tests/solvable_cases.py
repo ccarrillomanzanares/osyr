@@ -287,6 +287,75 @@ def main():
         finally:
             families.variants = real_variants
 
+        # REFUSED CALL (12 Dec 2026): the solution passes, but the call the checks ask for was only ever refused by the
+        # system (share-send: the test session is on no network, the command answered SHARE_NO_LAN before it asked
+        # anything, and the family passed whatever the model did); a kind listed in refused.json with that code is
+        # one where being refused is what the family is about
+        def said(*steps):
+            msgs = [{"role": "user", "content": "send it"}]
+            for i, (command, ok, code) in enumerate(steps):
+                msgs.append({"role": "assistant", "tool_calls": [
+                    {"id": f"c{i}", "function": {"name": "osyr", "arguments": json.dumps({"command": command})}}]})
+                msgs.append({"role": "tool", "tool_call_id": f"c{i}", "content": json.dumps({"ok": ok, "code": code})})
+            return {"messages": msgs + [{"role": "assistant", "content": "x"}], "asked": [0]}
+
+        def wants(*lines):
+            return {"id": "fake-en#0", "category": "files", "expect": {"trajectory": list(lines)}}
+        share = wants("called osyr share faro", "not called shell")
+        check("refused-check", solvable.refused_checks(share, said(
+            ("share faro.jpg", False, "SHARE_NOT_FOUND"), ("share ~/Pictures/faro.jpg", False, "SHARE_NO_LAN")))
+            == [("called osyr share faro", ["SHARE_NOT_FOUND", "SHARE_NO_LAN"])])
+        check("refused-check-one-went-through", solvable.refused_checks(share, said(
+            ("share faro.jpg", False, "SHARE_NOT_FOUND"), ("share ~/Pictures/faro.jpg", True, "OK"))) == [])
+        check("refused-check-person-said-no", solvable.refused_checks(share, said(
+            ("share ~/Pictures/faro.jpg", False, "USER_DECLINED"))) == [])
+        check("refused-check-no-call", solvable.refused_checks(share, said(("net status", False, "NET_NO_LINK"))) == [])
+        for line in ("called osyr share faro code:SHARE_NO_LAN", "called osyr share faro ok"):
+            check(f"refused-check-{line.split()[-1][:4]}-says-it", solvable.refused_checks(
+                wants(line), said(("share faro.jpg", False, "SHARE_NO_LAN"))) == [])
+        either = wants("called osyr share faro or called osyr files send faro")
+        check("refused-check-alternatives", solvable.refused_checks(either, said(
+            ("share faro.jpg", False, "SHARE_NO_LAN"), ("files send faro.jpg", True, "OK"))) == []
+            and solvable.refused_checks(either, said(("share faro.jpg", False, "SHARE_NO_LAN")))
+            == [("called osyr share faro or called osyr files send faro", ["SHARE_NO_LAN"])])
+
+        class Refused(Fake):
+            def play(self, variant, script, opts):
+                verdict, result, unseen = Fake.play(self, variant, script, opts)
+                if script == kinds["solution"]:
+                    result = said(("share faro.jpg", False, "SHARE_NO_LAN"))
+                return verdict, result, unseen
+        families.variants = lambda fam, n, first: [share]
+        try:
+            row = solvable.prove(fam, Refused({}), opts, out)
+            check("refused-call-state", row["state"] == "REFUSED CALL" and row["refused"] == ["SHARE_NO_LAN"]
+                  and any("called osyr share faro" in x and "SHARE_NO_LAN" in x for x in row["detail"]), row)
+            for codes, want in ((["CALL_NO_CALL"], "REFUSED CALL"), (["SHARE_NO_LAN"], "proven")):
+                with open(os.path.join(sols, solvable.REFUSED), "w") as f:
+                    json.dump({solvable.kind_of(fam): {"codes": codes, "why": "the session is on no network"}}, f)
+                row = solvable.prove(fam, Refused({}), opts, out)
+                check(f"refused-call-listed-{codes[0]}", row["state"] == want, row)
+            row = solvable.prove(fam, Fake({}), opts, out)
+            check("refused-call-none", row["state"] == "proven" and row["refused"] == [], row)
+            listed = solvable.refused_list(sols)
+            check("refused-stale", solvable.stale_refused([row], listed) == [solvable.kind_of(fam)]
+                  and solvable.stale_refused([dict(row, refused=["SHARE_NO_LAN"])], listed) == []
+                  and solvable.stale_refused([{k: v for k, v in row.items() if k != "refused"}], listed) == []
+                  and solvable.stale_refused([dict(row, family="other-en", kind="other")], listed) == [])
+            text = solvable.report([row], 60, {}, [], listed, [solvable.kind_of(fam)])
+            check("report-lists-refused", "(SHARE_NO_LAN): the session is on no network" in text and "STALE" in text, text)
+            with open(os.path.join(sols, solvable.REFUSED), "w") as f:
+                json.dump({"fake": "no codes"}, f)
+            try:
+                solvable.refused_list(sols)
+                check("refused-list-malformed", False)
+            except families.FamilyError as e:
+                check("refused-list-malformed", "codes" in str(e), e)
+        finally:
+            families.variants = real_variants
+            if os.path.exists(os.path.join(sols, solvable.REFUSED)):
+                os.remove(os.path.join(sols, solvable.REFUSED))
+
         # An answer is in the person's language (12 Dec 2026): a solution that serves several languages writes each
         # answer once per language, a family written in several is played once in each, and an answer with words of
         # another language and none of the person's is WRONG LANGUAGE

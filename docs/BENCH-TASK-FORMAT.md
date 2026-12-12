@@ -94,7 +94,7 @@ answer = [
 | `langs` | The first-boot languages the family has wordings for. Not every family needs all seven |
 | `voice` | Whether some variants are spoken: the request goes in as text with transcription noise, and the answer is expected short |
 | `vars` | The slots that vary and their values. `{slot}` (or `{slot.key}`) can be used in `setup`, in the wordings and in `expect` |
-| `setup` | The initial state, as fixtures: `files`, `disk`, `sysfs` (brightness, battery, temperature), `net`, `audio`, `bt`, `display`, `services`, `processes`, `memory`, `provider` (local or remote). The hardware fixtures are scenarios of `tests/doubles` |
+| `setup` | The initial state, as fixtures: `files`, `disk`, `sysfs` (brightness, battery, temperature), `net`, `audio`, `bt`, `display`, `services`, `processes`, `memory`, `provider` (local or remote), `call` (a call in progress in the stand-in for the call service, `{state = "ringing"|"active"|"held", peer, name}`: `osyr call answer`, `hangup`, `mute` and `hold` really act on it, and the state lines `call answered`, `call ended`, `call refused`, `call ringing`, `call active`, `call muted` say what became of it). The hardware fixtures are scenarios of `tests/doubles`. **A family sets up what its request needs to be done for real**: a session with no network, no call or no camera refuses the command before it asks or does anything, and a family that only wants the command named then passes whatever the model does (12 Dec 2026: the share families, `call-mute`; the proof's `REFUSED CALL`, below) |
 | `turns` | What the user says, in order: several wordings per language, and how they answer confirmations in that turn |
 | `expect.state` | Assertions on the machine after the last turn |
 | `expect.trajectory` | Assertions on the tool calls and confirmations |
@@ -223,9 +223,17 @@ needs a model or a GPU.
   solution has words of another language and none of the person's: stricter than the rule for a model's answer,
   because these answers are ours; 150 of the 191 solutions taken from a sibling family said the sibling's answer
   in the sibling's language and were "proven"; a title or a name of another language goes in quotes), `UNCHECKED`
-  (the verifier lacks something), `UNSEEN`, `IDLE PASSES`, `TALK PASSES`, `ALT FAILS`, `WRONG PASSES`, `no
-  solution`, `skipped` (its
-  `needs` are not met). `ERROR` makes the exit code non-zero.
+  (the verifier lacks something), `UNSEEN`, `IDLE PASSES`, `TALK PASSES`, `ALT FAILS`, `WRONG PASSES`,
+  `REFUSED CALL` (the solution passes, but a call the checks ask for, `called ...` with no `ok` and no `code:`,
+  was only ever refused by the system, `"ok": false`, a no of the person aside: the session cannot do what the
+  family asks, or the solution is stale; 12 Dec 2026: `osyr share <file>` answered `SHARE_NO_LAN` in a session
+  with no network, the seven share-send families passed whatever the model did, and so did their saved solution,
+  whose three calls all failed), `no solution`, `skipped` (its
+  `needs` are not met). `ERROR` makes the exit code non-zero. Where being refused is what the family is about
+  (no call is running, and saying so is right), the kind is named in `bench/solutions/refused.json`
+  (`{"KIND or FAMILY": {"codes": ["CALL_NO_CALL"], "why": "one sentence"}}`): the report lists those names with
+  their reasons, and a name there whose solution no longer meets a check with a refused call is stale and fails
+  `--require-all`.
   `--require-all` makes a family without a solution, or skipped, a failure: that is how it is run before an exam or
   a training run, on the development machine and on the exam's own machine (`docs/TRAINING-PLAN.md`, working rule
   11). Only a skipped family named in `bench/solutions/left-out.json` (`{"KIND or FAMILY": "why, in one

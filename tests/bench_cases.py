@@ -1237,8 +1237,21 @@ def call_double(tmp):
                     "CALL_NOTHING_RINGING", "OK"))
             finally:
                 fake.stop()
+        # (12 Dec 2026: call-mute ran with no call, `osyr call mute` answered CALL_NO_CALL, and the family, training
+        # only, taught "I can't mute: the call service isn't running")
+        fake = call_fake.CallFake({"state": "active", "peer": "+44 7700 900111", "name": "Ann"}).start()
+        try:
+            before = fake.snapshot()
+            got = daemon.request({"op": "mute", "state": "on"})
+            snap = fake.snapshot()
+            run_ = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"call": before}, {"call": snap}))
+            check("call-double-mute", got and got["ok"] and got["data"]["muted"] is True and before["muted"] is False
+                  and verify.state(run_, "call muted") is True and verify.state(run_, "call active") is True, (got, snap))
+        finally:
+            fake.stop()
         idle = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {}, {}))
-        check("call-lines-without-a-double", verify.state(idle, "call answered") is False)
+        check("call-lines-without-a-double", verify.state(idle, "call answered") is False
+              and verify.state(idle, "call muted") is False)
     finally:
         for k, v in old.items():
             if v is None:

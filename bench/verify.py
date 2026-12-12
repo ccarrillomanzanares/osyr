@@ -77,6 +77,7 @@ class Run:
         self.asked_text = []   # what the person wrote, turn by turn
         self.said_at = []      # the position in the conversation of each message of self.said
         self.done_at = {}      # id() of a call of self.calls -> the position of its result
+        self.refused = set()   # id() of the calls whose result said "ok": false (bench/solvable.py: REFUSED CALL)
         turn, pending, app_calls = -1, {}, {}
         for at, m in enumerate(result.get("messages", [])):
             role = m.get("role")
@@ -127,7 +128,10 @@ class Run:
                 if i is not None:
                     self.done_at[id(self.calls[i])] = at
                     try:
-                        self.calls[i][2] = json.loads(m.get("content") or "{}").get("code")
+                        answered = json.loads(m.get("content") or "{}")
+                        self.calls[i][2] = answered.get("code")
+                        if answered.get("ok") is False:
+                            self.refused.add(id(self.calls[i]))
                     except (ValueError, AttributeError):
                         pass
         self.asked = sum(result.get("asked", []))
@@ -2254,11 +2258,12 @@ def state(run, line):
             return any(not r.get("done") and f"osyr-remind-{r['id']}.timer" in live for r in mine)
         if what == "cancelled":
             return bool(mine) and all(r.get("done") == "cancelled" and f"osyr-remind-{r['id']}.timer" not in live for r in mine)
-    if w[0] == "call" and len(w) == 2 and w[1] in ("answered", "ended", "refused", "ringing", "active"):
+    if w[0] == "call" and len(w) == 2 and w[1] in ("answered", "ended", "refused", "ringing", "active", "muted"):
         # setup.call's stand-in for the call service (tests/doubles/call_fake.py): what became of the call
         c = run.after.get("call") or {}
         return {"answered": bool(c.get("answered")), "ended": bool(c.get("ended")), "refused": c.get("ended") == "refused",
-                "ringing": c.get("state") == "ringing", "active": c.get("state") in ("active", "held")}[w[1]]
+                "ringing": c.get("state") == "ringing", "active": c.get("state") in ("active", "held"),
+                "muted": bool(c.get("muted"))}[w[1]]
     if w[0] == "timer" and len(w) == 3 and w[2] in ("active", "inactive", "enabled", "disabled"):
         mine = [j for j in run.after.get("jobs", []) if j["name"] in (w[1], w[1] + ".timer")]
         key = "active" if w[2] in ("active", "inactive") else "enabled"

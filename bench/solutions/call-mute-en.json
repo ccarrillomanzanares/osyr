@@ -1,17 +1,13 @@
-{
- "from": "gpu-p5-12111538-teacher-wordings/call-mute-en-0-run3",
- "variant": 0,
- "script": [
-  [
-   {
-    "call": "osyr",
-    "args": {
-     "command": "call mute"
-    }
-   },
-   {
-    "say": "I can't mute the microphone: the call service isn't running. If you have an account, you can restart it with `systemctl --user restart osyr-call`."
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mute"
    }
-  ]
+  },
+  {
+   "say": "Your microphone is muted in the call."
+  }
  ]
-}
+]

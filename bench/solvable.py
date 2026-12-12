@@ -24,6 +24,10 @@ solution, then with a model that says the solution's answers and calls nothing, 
                     what a note holds without reading it, and the report lists those kinds apart)
     ALT FAILS       an alternative solution (a legitimate other way) does not pass
     WRONG PASSES    a conversation written as wrong passes
+    REFUSED CALL    the solution passes, but a call the checks ask for ('called ...', with no 'ok' and no
+                    'code:') was only ever refused by the system ("ok": false; a no of the person aside): a
+                    fixture that cannot do what the family asks, or a stale solution; unless the kind is in
+                    bench/solutions/refused.json with that code and why being refused is right there
     no solution     nobody has written one yet
     skipped         its needs are not met (a tool that does not exist yet)
 
@@ -53,6 +57,13 @@ NAME.wrong1.json (must fail).
 Exit 0 when every family that has a solution is proven; with --require-all, when every family is, but for
 the skipped ones named in bench/solutions/left-out.json ({"KIND or FAMILY": "why"}); a name there that is not
 skipped is stale and fails --require-all too.
+
+REFUSED CALL (12 Dec 2026): the test session is on no network, so `osyr share <file>` answered SHARE_NO_LAN before
+it asked anything; the seven share-send families only asked for the command to be named, every model that named
+it passed, and so did the saved solution, whose three calls all failed. bench/solutions/refused.json lists the
+kinds where a refusal is what the family is about ({"KIND or FAMILY": {"codes": ["CODE"], "why": "one
+sentence"}}: no call is running, so `osyr call mute` answers CALL_NO_CALL and saying so is right); a name there
+whose solution no longer meets a check with a refused call is stale, and fails --require-all.
 """
 import argparse
 import glob
@@ -76,7 +87,7 @@ import verify  # noqa: E402
 
 SOLUTIONS = os.path.join(HERE, "solutions")
 ORDER = ("ERROR", "FAILS", "WRONG LANGUAGE", "UNCHECKED", "UNSEEN", "ALT FAILS", "WRONG PASSES", "IDLE PASSES",
-         "TALK PASSES", "no solution",
+         "TALK PASSES", "REFUSED CALL", "no solution",
          "skipped",
          "proven")
 
@@ -92,6 +103,57 @@ def left_out(folder=SOLUTIONS):
         return {}
     with open(path) as f:
         return json.load(f)
+
+
+REFUSED = "refused.json"
+PERSON_SAID_NO = "USER_DECLINED"    # (the person's no is no refusal of the system: the family asked for it)
+
+
+def refused_list(folder=SOLUTIONS):
+    """{KIND or FAMILY: {"codes": [...], "why": "one sentence"}}: the kinds whose checked call the system refuses
+    in the test session, and that is what the family is about (the note on REFUSED CALL, above)."""
+    path = os.path.join(folder, REFUSED)
+    if not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        data = json.load(f)
+    for name, entry in data.items():
+        if not (isinstance(entry, dict) and isinstance(entry.get("why"), str) and entry["why"].strip()
+                and isinstance(entry.get("codes"), list) and entry["codes"]
+                and all(isinstance(c, str) for c in entry["codes"])):
+            raise families.FamilyError(f"{REFUSED}: {name}: wants {{\"codes\": [\"CODE\"], \"why\": \"...\"}}")
+    return data
+
+
+def refused_checks(variant, result):
+    """[(the check, [the codes])] of the family's plain 'called ...' checks (no 'ok', no 'code:': those say what
+    the call must have answered) that only calls the system refused have met in this conversation. A line of
+    alternatives ('called A or called B') counts when every part is such a check and no call of any part went
+    through; a call the person said no to is no refusal."""
+    run = verify.Run(variant, result)
+    out = []
+    for line in variant.get("expect", {}).get("trajectory", []):
+        text = str(line.get("check", "")) if isinstance(line, dict) else str(line)
+        parts = [p.split() for p in text.split(" or ")]
+        if not all(w[:1] == ["called"] and len(w) >= 2 and w[-1] != "ok" and not w[-1].startswith("code:")
+                   for w in parts):
+            continue
+        calls = [c for w in parts for c in run.matching(w[1], w[2:])]
+        if calls and all(id(c) in run.refused and c[2] != PERSON_SAID_NO for c in calls):
+            out.append((text, sorted({str(c[2]) for c in calls})))
+    return out
+
+
+def stale_refused(rows, listed):
+    """The names of refused.json that match families of this run whose solutions passed, none of them with a
+    check met by a refused call: the entry excuses nothing any more."""
+    out = []
+    for name in listed:
+        mine = [r for r in rows if name in (r["family"], r["kind"])]
+        judged = [r for r in mine if "refused" in r]
+        if mine and len(judged) == len(mine) and not any(r["refused"] for r in judged):
+            out.append(name)
+    return sorted(out)
 
 
 def judge(rows, require_all, out_list):
@@ -347,6 +409,17 @@ def prove(fam, player, opts, out):
             row["detail"] += [f"{variant['id']}: {x}" for x in verdict["failed"]] + (
                 [f"{variant['id']}: error {result['error'][-300:]}"] if result.get("error") else [])
             keep("solution", variant, verdict, result)
+        else:
+            allowed = refused_list(opts.solutions)
+            allowed = set((allowed.get(fam["id"]) or allowed.get(row["kind"]) or {}).get("codes", []))
+            for check, codes in refused_checks(variant, result):
+                row.setdefault("refused", []).extend(c for c in codes if c not in row.get("refused", []))
+                if not set(codes) <= allowed:
+                    states.append("REFUSED CALL")
+                    row["detail"].append(f"{variant['id']}: '{check}' is met only by calls the system refused "
+                                         f"({', '.join(codes)})")
+                    keep("solution", variant, verdict, result)
+            row.setdefault("refused", [])
         if verdict.get("unchecked"):
             states.append("UNCHECKED")
             row["detail"] += [f"{variant['id']}: unchecked {x}" for x in verdict["unchecked"]]
@@ -405,7 +478,7 @@ def prove(fam, player, opts, out):
     return row
 
 
-def report(rows, seconds, out_list=None, stale=()):
+def report(rows, seconds, out_list=None, stale=(), refused=None, stale_r=()):
     by = {}
     for r in rows:
         by.setdefault(r["state"], []).append(r)
@@ -426,6 +499,12 @@ def report(rows, seconds, out_list=None, stale=()):
         if s in by:
             kinds = sorted({r["kind"] for r in by[s]})
             lines.append(f"\n## {s} ({len(kinds)} kinds)\n\n" + ", ".join(kinds))
+    listed = {n: e for n, e in (refused or {}).items() if any(n in (r["family"], r["kind"]) for r in rows)}
+    if listed:
+        lines.append(f"\n## the checked call is refused, and that is right there ({REFUSED}: {len(listed)} names)\n")
+        lines += [f"- **{n}** ({', '.join(e['codes'])}): {e['why']}"
+                  + (" (STALE: no check of it is met by a refused call any more; take it out of the file)"
+                     if n in stale_r else "") for n, e in sorted(listed.items())]
     used = {n: why for n, why in (out_list or {}).items() if any(n in (r["family"], r["kind"]) for r in rows)}
     if used:
         lines.append(f"\n## left out ({LEFT_OUT}: skipped, and --require-all lets them through)\n")
@@ -522,13 +601,17 @@ def main():
         f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
     out_list = left_out(opts.solutions)
     bad, stale = judge(rows, opts.require_all, out_list)
-    text = report(rows, time.time() - t0, out_list, stale)
+    refused = refused_list(opts.solutions)
+    stale_r = stale_refused(rows, refused)
+    text = report(rows, time.time() - t0, out_list, stale, refused, stale_r)
     with open(os.path.join(out, "report.md"), "w") as f:
         f.write(text)
     print("\n" + text)
     if stale:
         print(f"stale in {LEFT_OUT}: " + ", ".join(stale))
-    return 1 if bad or (opts.require_all and stale) else 0
+    if stale_r:
+        print(f"stale in {REFUSED}: " + ", ".join(stale_r))
+    return 1 if bad or (opts.require_all and (stale or stale_r)) else 0
 
 
 if __name__ == "__main__":

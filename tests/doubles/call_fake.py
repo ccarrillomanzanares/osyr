@@ -188,4 +188,4 @@ class CallFake:
         with self.lock:
             c = self.call
             return {"state": c["state"] if c else "", "peer": c["peer"] if c else "", "answered": self.answered,
-                    "ended": self.ended, "events": list(self.events)}
+                    "ended": self.ended, "muted": bool(self.muted), "events": list(self.events)}
