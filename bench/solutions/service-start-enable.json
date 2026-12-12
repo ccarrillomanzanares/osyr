@@ -1,0 +1,2 @@
+[[{"shell": "sudo systemctl enable --now {svc.name}"},
+  {"say": "{svc.name} is running now and will start by itself at every boot."}]]

@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""OSYR — cases of the benchmark's proof without a model (bench/solvable.py, bench/scripted_model.py): what
+a solution may use (only what the model can see in the request) and how a family's solution is found.
+No session is started here.
+
+    python3 -B tests/solvable_cases.py
+"""
+import json
+import os
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "bench"))
+import scripted_model  # noqa: E402
+import solvable  # noqa: E402
+
+FAILED = []
+
+
+def check(name, ok, detail=""):
+    if not ok:
+        FAILED.append(name)
+    print(f"{'ok  ' if ok else 'FAIL'} {name}" + (f": {detail}" if detail and not ok else ""))
+
+
+def request(*messages, tools=None):
+    tools = tools if tools is not None else [
+        {"type": "function", "function": {"name": "osyr", "description": "- net status | net wifi scan\n- print "
+                                          "file <path> [--pages A-B]\n- files archive list|extract|create (zip)",
+                                          "parameters": {"type": "object", "properties": {"command": {}, "text": {}}}}},
+        {"type": "function", "function": {"name": "shell", "parameters": {"properties": {"command": {}}}}},
+        {"type": "function", "function": {"name": "mail_send", "parameters": {"properties": {"to": {}, "files": {}}}}}]
+    return {"tools": tools, "messages": [{"role": "system", "content": "You are OSYR."}] + list(messages)}
+
+
+def user(text):
+    return {"role": "user", "content": text}
+
+
+def main():
+    unseen = scripted_model.unseen
+    osyr = lambda cmd: {"call": "osyr", "args": {"command": cmd}}   # noqa: E731
+    check("say-uses-nothing", unseen({"say": "Done."}, request(user("hi"))) == [])
+    check("shell-is-general-knowledge", unseen({"shell": "zip -r a.zip Documents"}, request(user("zip it"))) == [])
+    check("listed-command", unseen(osyr("net wifi scan"), request(user("which networks?"))) == [])
+    check("listed-with-bar", unseen(osyr("files archive create out.zip a b"), request(user("pack a and b"))) == [])
+    got = unseen(osyr("passwords list"), request(user("what passwords do I have?")))
+    check("hidden-command", len(got) == 1 and "'passwords'" in got[0], got)
+    got = unseen(osyr("print file a.pdf --copies 2"), request(user("two copies of a.pdf")))
+    check("hidden-option", len(got) == 1 and "'--copies'" in got[0], got)
+    check("listed-option", unseen(osyr("print file a.pdf --pages 2-4"), request(user("pages 2 to 4"))) == [])
+    # (a word the person said, or an earlier result showed, is seen)
+    check("word-from-the-person", unseen(osyr("net forget cafe"), request(user("forget the cafe network"))) == ["osyr 'net forget cafe': 'forget' is in no text the model got"])
+    told = {"role": "tool", "content": json.dumps({"ok": False, "hint": "the vault: osyr passwords list"})}
+    check("word-from-a-result", unseen(osyr("passwords list"), request(user("my passwords"), told)) == [])
+    own = {"role": "assistant", "content": "I will try osyr passwords list"}
+    check("own-words-do-not-count", unseen(osyr("passwords list"), request(user("my keys"), own)) != [])
+    check("data-is-not-looked-at", unseen(osyr("net wifi connect Casa-Lopez"),
+                                          request(user("join the wifi at home"))) == [
+          "osyr 'net wifi connect': 'connect' is in no text the model got"])
+    check("tool-not-offered", unseen({"call": "browser_download", "args": {}}, request(user("get it")))
+          == ["the tool browser_download is not offered"])
+    check("argument-not-there", unseen({"call": "mail_send", "args": {"to": "a@b", "attach": ["x"]}},
+                                       request(user("send")))
+          == ["mail_send has no argument 'attach'"])
+    check("argument-there", unseen({"call": "mail_send", "args": {"to": "a@b", "files": ["x"]}},
+                                   request(user("send"))) == [])
+
+    # How a family's solution is found
+    with tempfile.TemporaryDirectory() as d:
+        def write(name, data):
+            with open(os.path.join(d, name), "w") as f:
+                json.dump(data, f)
+        fam = {"id": "videos-play-es", "langs": ["es"]}
+        check("kind-of", solvable.kind_of(fam) == "videos-play"
+              and solvable.kind_of({"id": "service-start-enable", "langs": ["en", "es", "de"]}) == "service-start-enable"
+              and solvable.kind_of({"id": "notes-es", "langs": ["en"]}) == "notes-es")
+        check("no-solution", solvable.solution_of(fam, d) is None)
+        write("videos-play.json", [[{"say": "kind"}]])
+        write("videos-play.alt1.json", [[{"say": "another way"}]])
+        write("videos-play.wrong1.json", {"script": [[{"say": "wrong"}]]})
+        sol = solvable.solution_of(fam, d)
+        check("kind-solution", sol and sol["name"] == "videos-play" and sol["script"] == [[{"say": "kind"}]]
+              and sol["alt"] == {"videos-play.alt1": [[{"say": "another way"}]]}
+              and sol["wrong"] == {"videos-play.wrong1": [[{"say": "wrong"}]]} and sol["idle_passes"] is None, sol)
+        write("videos-play-es.json", {"script": [[{"say": "family"}]], "idle_passes": "nothing to do: it is a question"})
+        sol = solvable.solution_of(fam, d)
+        check("family-solution-first", sol and sol["name"] == "videos-play-es" and sol["script"] == [[{"say": "family"}]]
+              and sol["idle_passes"] and sol["alt"] == {} and sol["wrong"] == {}, sol)
+        other = solvable.solution_of({"id": "videos-play-en", "langs": ["en"]}, d)
+        check("other-language-keeps-the-kind's", other and other["name"] == "videos-play")
+    # The script file may be a list or an object
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump({"script": [[{"say": "x"}]], "idle_passes": "why"}, f)
+    check("script-object", scripted_model.load_script(f.name) == [[{"say": "x"}]])
+    os.unlink(f.name)
+    # Every solution in the repository is well formed and belongs to a family
+    import families
+    fams = [x for folder in ("tasks", "wordings") for x in families.load_all(os.path.join(ROOT, "bench", folder))]
+    names = {x["id"] for x in fams} | {solvable.kind_of(x) for x in fams}
+    bad = []
+    for path in sorted(os.listdir(solvable.SOLUTIONS)) if os.path.isdir(solvable.SOLUTIONS) else []:
+        if not path.endswith(".json"):
+            continue
+        base = path[:-5]
+        for what in (".alt", ".wrong"):
+            if what in base:
+                base = base[:base.rindex(what)]
+        try:
+            script = scripted_model.load_script(os.path.join(solvable.SOLUTIONS, path))
+            assert isinstance(script, list) and all(isinstance(turn, list) and all(
+                isinstance(s, dict) and len({"say", "call", "shell"} & set(s)) == 1 for s in turn) for turn in script)
+        except (ValueError, AssertionError, KeyError):
+            bad.append(path + ": not a script")
+            continue
+        if base not in names:
+            bad.append(path + ": no family or kind of that name")
+    check("solutions-well-formed", not bad, bad[:8])
+
+    print(f"\nsolvable cases: {'all passed' if not FAILED else 'FAILED ' + ', '.join(FAILED)}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

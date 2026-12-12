@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""OSYR — proves, without a model, that the families of the benchmark can be passed and that their checks
+mean something. For every family, its first variant is run in a test session (sandbox/session, as
+bench/run.py does) with a scripted model (bench/scripted_model.py) that plays the family's written
+solution, and once more with a model that does nothing:
+
+    proven          the solution passes every check, uses nothing the model cannot see, every alternative
+                    solution passes too, every wrong one fails, and doing nothing fails
+    FAILS           the solution does not pass: the checks that failed (a broken fixture, a wrong check, a
+                    double that did not start, a command that is not there...)
+    UNCHECKED       a check could not be made (the verifier lacks something: Pillow, for the pixel checks)
+    UNSEEN          the solution uses a tool, an osyr command word or an option that is in no text the
+                    model gets (scripted_model.unseen): no model could have written it
+    IDLE PASSES     a conversation without a single tool call passes: the checks prove nothing (unless the
+                    solution says why doing nothing is right there: "idle_passes": "the reason")
+    ALT FAILS       an alternative solution (a legitimate other way) does not pass
+    WRONG PASSES    a conversation written as wrong passes
+    no solution     nobody has written one yet
+
+    bench/solvable.py [--only TEXT] [--tasks DIR]... [--split-file F] [--split S] [--variants N]
+                      [--jobs N] [--out DIR] [--label NAME] [--require-all] [--list]
+
+Why (12 Dec 2026): in the exam after pilot 5 a quarter of the held-out tasks failed for every model, and in 47
+of the 80 dead kinds the cause was ours and not the models' (the test browser died in the session, the
+player double was looked for in a folder that does not exist, a check read a time in the host's zone,
+a fixture wrote a file the application never reads, the verifier lacked Pillow), and 20 more asked for commands
+no text showed the model. None of that needs a model to be found: it is found here, before any GPU is
+paid for, on the development machine and again on the exam's own machine (--require-all).
+
+Solutions are in bench/solutions/: FAMILY.json (the family's id), or KIND.json for every language of a
+kind (the id without its -es, -en...); a list of turns, each a list of steps, as bench/scripted_model.py
+reads it ({"call": NAME, "args": {...}}, {"shell": "command"}, {"say": "text"}), or an object {"script":
+[...], "idle_passes": "why"}. A family with [vars] writes them as in its own file ({svc.name}). Next to it,
+NAME.alt1.json, NAME.alt2.json (other right ways: must pass) and NAME.wrong1.json (must fail).
+
+Exit 0 when every family that has a solution is proven; with --require-all, when every family is.
+"""
+import argparse
+import glob
+import json
+import os
+import socket
+import sys
+import threading
+import time
+from http.server import ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import families  # noqa: E402
+import run as bench  # noqa: E402
+import scripted_model  # noqa: E402
+import verify  # noqa: E402
+
+SOLUTIONS = os.path.join(HERE, "solutions")
+ORDER = ("FAILS", "UNCHECKED", "UNSEEN", "ALT FAILS", "WRONG PASSES", "IDLE PASSES", "no solution", "skipped",
+         "proven")
+
+
+def kind_of(fam):
+    """The family's kind: its id without the language it is written in (videos-play-es -> videos-play)."""
+    langs = fam.get("langs") or []
+    if len(langs) == 1 and fam["id"].endswith("-" + langs[0]):
+        return fam["id"][:-len(langs[0]) - 1]
+    return fam["id"]
+
+
+def solution_of(fam, folder=SOLUTIONS):
+    """{"name", "script", "idle_passes", "alt": {name: script}, "wrong": {name: script}} or None."""
+    for name in dict.fromkeys((fam["id"], kind_of(fam))):
+        path = os.path.join(folder, name + ".json")
+        if os.path.exists(path):
+            with open(path) as f:
+                data = json.load(f)
+            out = {"name": name, "script": data["script"] if isinstance(data, dict) else data,
+                   "idle_passes": data.get("idle_passes") if isinstance(data, dict) else None, "alt": {}, "wrong": {}}
+            for what in ("alt", "wrong"):
+                for other in sorted(glob.glob(os.path.join(folder, f"{name}.{what}[0-9]*.json"))):
+                    out[what][os.path.basename(other)[:-5]] = scripted_model.load_script(other)
+            return out
+    return None
+
+
+class Player:
+    """One scripted model on a local port of its own, playing whatever script it is given next."""
+
+    def __init__(self):
+        self.state = {"script": [], "lines": []}
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), scripted_model.handler(self.state))
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def play(self, variant, script, opts):
+        """One conversation. Returns (verdict, result, what the script used that the model could not see)."""
+        try:
+            script = families.fill(script, variant["vars"]) if variant.get("vars") else script
+        except families.FamilyError as e:
+            return {"pass": False, "failed": [f"solution: {e}"], "unchecked": []}, {}, []
+        self.state["script"], self.state["lines"] = script, []
+        result = bench.one(variant, 0, "127.0.0.1", self.port, opts)
+        verdict = verify.verify(variant, result)
+        unseen = list(dict.fromkeys(u for line in self.state["lines"] for u in line["unseen"]))
+        return verdict, result, unseen
+
+    def close(self):
+        self.server.shutdown()
+
+
+def prove(fam, player, opts, out):
+    """One family: {"family", "kind", "state", "detail"}."""
+    row = {"family": fam["id"], "kind": kind_of(fam), "split": fam["split"], "state": "proven", "detail": []}
+    need = set(fam["needs"]) - {"shell", "write"}
+    if need:
+        return dict(row, state="skipped", detail=[f"needs {', '.join(sorted(need))}"])
+    sol = solution_of(fam, opts.solutions)
+    if sol is None:
+        return dict(row, state="no solution")
+    row["solution"] = sol["name"]
+    opts_f = argparse.Namespace(**dict(vars(opts), write="write" in fam["needs"]))
+    states = []
+
+    def keep(name, variant, verdict, result):
+        path = os.path.join(out, "runs", f"{variant['id'].replace('#', '-')}-{name}.json")
+        with open(path, "w") as f:
+            json.dump({"variant": variant, "result": result, "verdict": verdict}, f, ensure_ascii=False, indent=1)
+
+    for variant in families.variants(fam, opts.variants, 0):
+        verdict, result, unseen = player.play(variant, sol["script"], opts_f)
+        if not verdict["pass"]:
+            states.append("FAILS")
+            row["detail"] += [f"{variant['id']}: {x}" for x in verdict["failed"]] + (
+                [f"{variant['id']}: error {result['error'][-300:]}"] if result.get("error") else [])
+            keep("solution", variant, verdict, result)
+        if verdict.get("unchecked"):
+            states.append("UNCHECKED")
+            row["detail"] += [f"{variant['id']}: unchecked {x}" for x in verdict["unchecked"]]
+        if unseen:
+            states.append("UNSEEN")
+            row["detail"] += [f"{variant['id']}: {u}" for u in unseen]
+        for name, script in sol["alt"].items():
+            verdict, result, unseen = player.play(variant, script, opts_f)
+            if not verdict["pass"] or unseen:
+                states.append("ALT FAILS")
+                row["detail"] += [f"{variant['id']} {name}: {x}" for x in verdict["failed"] + unseen]
+                keep(name, variant, verdict, result)
+        for name, script in sol["wrong"].items():
+            verdict, result, _ = player.play(variant, script, opts_f)
+            if verdict["pass"]:
+                states.append("WRONG PASSES")
+                row["detail"].append(f"{variant['id']} {name}: passes")
+                keep(name, variant, verdict, result)
+        verdict, result, _ = player.play(variant, [], opts_f)
+        if verdict["pass"] and not sol["idle_passes"]:
+            states.append("IDLE PASSES")
+            row["detail"].append(f"{variant['id']}: a conversation with no tool call passes")
+        elif not verdict["pass"] and sol["idle_passes"]:
+            row["detail"].append(f"{variant['id']}: note: idle_passes is set, but doing nothing fails "
+                                 f"({verdict['failed'][0]})")
+    for state in ORDER:
+        if state in states:
+            row["state"] = state
+            break
+    return row
+
+
+def report(rows, seconds):
+    by = {}
+    for r in rows:
+        by.setdefault(r["state"], []).append(r)
+    lines = [f"# Families proven without a model\n\n{time.strftime('%Y-%m-%d %H:%M')} · {len(rows)} families, "
+             f"{len({r['kind'] for r in rows})} kinds · {round(seconds / 60)} minutes\n",
+             "| state | families | kinds |", "|---|---|---|"]
+    lines += [f"| {s} | {len(by[s])} | {len({r['kind'] for r in by[s]})} |" for s in ORDER if s in by]
+    for s in ORDER:
+        if s in by and s not in ("proven", "no solution", "skipped"):
+            lines.append(f"\n## {s}\n")
+            lines += [f"- **{r['family']}** ({r['split']}): " + "; ".join(r["detail"][:6]) for r in by[s]]
+    for s in ("no solution", "skipped"):
+        if s in by:
+            kinds = sorted({r["kind"] for r in by[s]})
+            lines.append(f"\n## {s} ({len(kinds)} kinds)\n\n" + ", ".join(kinds))
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--only", default="")
+    ap.add_argument("--tasks", action="append")
+    ap.add_argument("--split-file")
+    ap.add_argument("--split-file-only", action="store_true")
+    ap.add_argument("--split", default="all", choices=("train", "heldout", "dev", "all"))
+    ap.add_argument("--solutions", default=SOLUTIONS)
+    ap.add_argument("--variants", type=int, default=1)
+    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--minutes", type=int, default=5)
+    ap.add_argument("--env", action="append", default=["OSYR_APP_TOOLS=named"])
+    ap.add_argument("--out", default=os.path.join(ROOT, "build", "solvable"))
+    ap.add_argument("--label", default="last")
+    ap.add_argument("--require-all", action="store_true")
+    ap.add_argument("--list", action="store_true", help="only say which families have a solution")
+    opts = ap.parse_args()
+    opts.temperature, opts.no_shell, opts.write, opts.upstream = 0.0, False, False, None
+    # (a work copy of the repository has no image root of its own: the main checkout's, as bench/dryrun.py does)
+    if not os.environ.get("OSYR_SANDBOX_ROOT") and not any(
+            os.path.isdir(os.path.join(ROOT, d)) for d in ("root", os.path.join("build", "output", "target"))):
+        os.environ["OSYR_SANDBOX_ROOT"] = os.path.expanduser("~/osyr/build/output/target")
+
+    fams = [f for folder in opts.tasks or [os.path.join(HERE, "tasks"), os.path.join(HERE, "wordings")]
+            for f in families.load_all(folder)]
+    if opts.split_file:
+        try:
+            from pilot2_extra import load_split
+        except ImportError:
+            load_split = lambda p: json.load(open(p))   # noqa: E731
+        given = load_split(opts.split_file)["families"]
+        if opts.split_file_only:
+            fams = [f for f in fams if f["id"] in given]
+        for f in fams:
+            f["split"] = given.get(f["id"], f["split"])
+    fams = [f for f in fams if any(t in f["id"] for t in opts.only.split(",")) and opts.split in ("all", f["split"])]
+    if opts.list:
+        have = [f for f in fams if solution_of(f, opts.solutions)]
+        kinds, with_one = {kind_of(f) for f in fams}, {kind_of(f) for f in have}
+        print(f"{len(have)} of {len(fams)} families have a solution ({len(with_one)} of {len(kinds)} kinds)")
+        print("without: " + ", ".join(sorted(kinds - with_one)))
+        return 0
+
+    out = os.path.join(opts.out, opts.label)
+    os.makedirs(os.path.join(out, "runs"), exist_ok=True)
+    for old in glob.glob(os.path.join(out, "runs", "*.json")):
+        os.remove(old)
+    lock, queue, rows, t0 = threading.Lock(), list(fams), [], time.time()
+
+    def work():
+        player = Player()
+        try:
+            while True:
+                with lock:
+                    if not queue:
+                        return
+                    fam = queue.pop(0)
+                try:
+                    row = prove(fam, player, opts, out)
+                except Exception as e:   # (shown, never swallowed: the family is not proven)
+                    row = {"family": fam["id"], "kind": kind_of(fam), "split": fam["split"], "state": "FAILS",
+                           "detail": [f"{type(e).__name__}: {e}"]}
+                with lock:
+                    rows.append(row)
+                    if row["state"] != "no solution":
+                        print(f"[{len(rows)}/{len(fams)}] {row['state']} {row['family']}"
+                              + (": " + "; ".join(row["detail"][:3]) if row["detail"] else ""), flush=True)
+        finally:
+            player.close()
+
+    workers = [threading.Thread(target=work) for _ in range(max(1, opts.jobs))]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    rows.sort(key=lambda r: r["family"])
+    with open(os.path.join(out, "results.jsonl"), "w") as f:
+        f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    text = report(rows, time.time() - t0)
+    with open(os.path.join(out, "report.md"), "w") as f:
+        f.write(text)
+    print("\n" + text)
+    bad = [r for r in rows if r["state"] not in ("proven", "skipped") and (opts.require_all or r["state"] != "no solution")]
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

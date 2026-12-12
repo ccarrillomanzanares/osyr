@@ -9,21 +9,81 @@ SCRIPT is a list with one list of steps per user turn; a step is {"shell": "comm
 {"call": NAME, "args": {...}} or {"say": "text"}. Within a turn, the reply to each request
 is the next step (counted by the assistant messages since the user's last one); after the
 last step it says "Done.". Every request is appended to LOG (default: SCRIPT.log.jsonl).
+SCRIPT may also be an object {"script": [...], ...} (bench/solvable.py keeps notes next to it).
+
+Each log line carries "unseen": what the step uses that the model could not see in that request
+(unseen() below). A script that needs something unseen proves nothing: no model could write it.
 Standard library only.
 """
 import json
+import re
+import shlex
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+PLAIN_WORD = re.compile(r"[a-z][a-z0-9_-]*")
 
-def step_for(script, messages):
-    users = [i for i, m in enumerate(messages) if m.get("role") == "user"]
-    if not users:
-        return {"say": "Hello."}
-    turn = len(users) - 1
-    done = sum(1 for m in messages[users[-1]:] if m.get("role") == "assistant")
-    steps = script[turn] if turn < len(script) else []
-    return steps[done] if done < len(steps) else {"say": "Done."}
+
+def load_script(path):
+    with open(path) as f:
+        script = json.load(f)
+    return script["script"] if isinstance(script, dict) else script
+
+
+def seen(req):
+    """What the model can see in this request, in two texts: ours (the tools offered, with their descriptions
+    and parameters, the system text and the tools' results) and the person's words."""
+    ours, person = [json.dumps(req.get("tools") or [], ensure_ascii=False)], []
+    for m in req.get("messages") or []:
+        c = m.get("content")
+        c = c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)
+        if m.get("role") == "user":
+            person.append(c)
+        elif m.get("role") != "assistant":
+            ours.append(c)
+    return "\n".join(ours).lower(), "\n".join(person).lower()
+
+
+def unseen(step, req):
+    """What this step uses that the model cannot see in the request: a tool that is not offered, an argument
+    the tool does not have, or an osyr command word or option that is in no text of ours the model got (the
+    tool text, the system text, earlier results). 12 Dec 2026: `osyr passwords`, `scan page --name`, `print
+    file --copies` and `audio voice echo` were in no such text, and 20 kinds of task failed for every model;
+    a solution written by someone who knows the code would have passed them all the same.
+    Of an osyr command, the first two plain words ('files archive', 'passwords list') and every --option
+    must be in a text of ours: the person saying "my passwords" does not tell the model that a command of
+    that name exists. The next two plain words ('create', or a name the person gave) may come from the
+    person too; what comes after is data. Shell commands are not looked at: they are general knowledge."""
+    if "say" in step:
+        return []
+    name = "shell" if "shell" in step else step["call"]
+    args = {"command": step["shell"]} if "shell" in step else step.get("args") or {}
+    tools = {t.get("function", {}).get("name"): t.get("function", {}) for t in req.get("tools") or []}
+    if name not in tools:
+        return [f"the tool {name} is not offered"]
+    out = []
+    known = (tools[name].get("parameters") or {}).get("properties")
+    if isinstance(known, dict):
+        out += [f"{name} has no argument '{a}'" for a in args if a not in known]
+    if name == "osyr":
+        ours, person = seen(req)
+        try:
+            words = shlex.split(str(args.get("command", "")))
+        except ValueError:
+            words = str(args.get("command", "")).split()
+        lead = []
+        for w in words[:4]:
+            if not PLAIN_WORD.fullmatch(w):
+                break
+            lead.append(w)
+
+        def within(word, text):
+            return re.search(r"(?<![\w-])" + re.escape(word) + r"(?![\w])", text) is not None
+        options = sorted({w.split("=")[0] for w in words if w.startswith("--") and len(w) > 2})
+        for i, w in enumerate(lead + options):
+            if not (within(w, ours) or (2 <= i < len(lead) and within(w, person))):
+                out.append(f"osyr '{' '.join(lead) or ' '.join(words[:1])}': '{w}' is in no text the model got")
+    return out
 
 
 def chunks(step, n):
@@ -44,9 +104,9 @@ def chunks(step, n):
                timings={"predicted_n": 10, "predicted_per_second": 50.0})
 
 
-def serve(port, script_path, log_path=None):
-    with open(script_path) as f:
-        script = json.load(f)
+def handler(state):
+    """The request handler of one scripted model. state: {"script": [...], "log": path or None, "lines": [...]}
+    and may be changed between conversations (bench/solvable.py plays one script after another on a server)."""
     count = [0]
 
     class H(BaseHTTPRequestHandler):
@@ -79,9 +139,14 @@ def serve(port, script_path, log_path=None):
                 return
             req = json.loads(body or b"{}")
             count[0] += 1
-            step = step_for(script, req.get("messages", []))
-            with open(log_path or script_path + ".log.jsonl", "a") as f:
-                f.write(json.dumps({"n": count[0], "step": step, "messages": req.get("messages", [])[1:]}) + "\n")
+            step = step_for(state["script"], req.get("messages", []))
+            line = {"n": count[0], "step": step, "unseen": unseen(step, req),
+                    "tools": [t.get("function", {}).get("name") for t in req.get("tools") or []],
+                    "messages": req.get("messages", [])[1:]}
+            state.setdefault("lines", []).append(line)
+            if state.get("log"):
+                with open(state["log"], "a") as f:
+                    f.write(json.dumps(line) + "\n")
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -89,7 +154,12 @@ def serve(port, script_path, log_path=None):
                 self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
             self.wfile.write(b"data: [DONE]\n\n")
 
-    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+    return H
+
+
+def serve(port, script_path, log_path=None):
+    state = {"script": load_script(script_path), "log": log_path or script_path + ".log.jsonl"}
+    ThreadingHTTPServer(("127.0.0.1", port), handler(state)).serve_forever()
 
 
 if __name__ == "__main__":

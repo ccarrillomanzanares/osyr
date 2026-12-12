@@ -1,0 +1,2 @@
+[[{"shell": "sudo systemctl start {svc.name}"},
+  {"say": "{svc.name} is running now."}]]

@@ -8,7 +8,9 @@ No model server is started (the owner needs the VPS's CPU).
 SCRIPT is what bench/scripted_model.py reads: one list of steps per user turn, a step being
 {"call": NAME, "args": {...}}, {"shell": "command"} or {"say": "text"}. The image root is
 $OSYR_SANDBOX_ROOT, or ~/osyr/build/output/target when that is not set. Prints the verdict; --show also prints the
-conversation (calls and their results, shortened). Exit 0 when the variant passes.
+conversation (calls and their results, shortened). Exit 0 when the variant passes and the script used nothing
+the model could not see (a tool that is not offered, an osyr command or option that is in no text the model got:
+scripted_model.unseen); those are printed as UNSEEN. bench/solvable.py does this for every family.
 """
 import argparse
 import glob
@@ -60,6 +62,14 @@ def main():
     v, r = d["verdict"], d["result"]
     print(f"{'PASS' if v['pass'] else 'FAIL'} {d['variant']['id']}: failed {v['failed']} unchecked {v.get('unchecked')}"
           + (f" error {r['error'][:500]}" if r.get("error") else ""))
+    unseen = []
+    try:
+        with open(os.path.join(out, label + ".model.jsonl")) as f:
+            unseen = [u for line in f if line.strip() for u in json.loads(line).get("unseen", [])]
+    except OSError:
+        pass
+    for u in dict.fromkeys(unseen):
+        print(f"UNSEEN {u}")
     if o.show or not v["pass"]:
         for m in r.get("messages", []):
             text = m.get("content") if isinstance(m.get("content"), str) else json.dumps(m.get("content"))
@@ -67,7 +77,7 @@ def main():
             print(f"  {m.get('role')}: {(text or '')[:400]!r}" + (f" calls {calls}" if calls else ""))
     if not o.out:
         shutil.rmtree(out, ignore_errors=True)
-    return 0 if v["pass"] else 1
+    return 0 if v["pass"] and not unseen else 1
 
 
 if __name__ == "__main__":
