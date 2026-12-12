@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Du hast einen geplanten Job:\n\n- **copia** – führt `/home/osyr/bin/copia.sh` jeden Tag um 06:30 aus. Nächste Ausführung: 13. Dezember 2026 um 06:30."
+    "say": "Du hast einen geplanten Job: `copia` führt `/home/osyr/bin/copia.sh` jeden Tag um 06:30 aus. Er ist noch nie gelaufen."
    }
   ]
  ]

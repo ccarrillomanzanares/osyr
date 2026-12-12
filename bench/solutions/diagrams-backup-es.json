@@ -18,7 +18,7 @@
     }
    },
    {
-    "say": "He añadido el servidor de backup al diagrama, conectado a la base de datos con un enlace de TCP 9000. ¿Quieres que muestre el diagrama o añadas algo más?"
+    "say": "He añadido el servidor de backup al diagrama de la plataforma web, unido a la base de datos por TCP 9000."
    }
   ]
  ]

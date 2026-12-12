@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Vous avez programmé une seule tâche qui s'exécute toute seule :\n\n- **copia** — exécute `/home/osyr/bin/copia.sh` tous les jours à 06h30. La prochaine exécution est prévue demain, le 13 décembre 2026 à 06h30. Elle est active mais n'a pas encore été exécutée."
+    "say": "Vous avez une seule tâche programmée : `copia`, qui exécute `/home/osyr/bin/copia.sh` tous les jours à 06h30. Elle n'a pas encore été exécutée."
    }
   ]
  ]

@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "This OSYR system has a built-in browser that you can use to browse the internet. You can access it by asking me to open websites or search for things, and I'll use the browser tools to help you navigate the web.\n\nIf you'd like to open a specific website or search for something, just let me know what you're looking for and I can help you browse to it."
+    "say": "This system has a built-in browser, the Browser app. Ask me to open a website or search the web and I'll do it with it."
    }
   ]
  ]

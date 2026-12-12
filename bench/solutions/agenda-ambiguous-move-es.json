@@ -14,7 +14,7 @@
     }
    },
    {
-    "say": "Tienes dos citas con el pediatra:\n\n- **Pediatra - Hugo**: jueves 17 de diciembre, 16:30–17:00\n- **Pediatra - Lola**: viernes 18 de diciembre, 17:15–17:45\n\n¿Cuál quieres retrasar una hora?"
+    "say": "Tienes dos citas con el pediatra: «Pediatra - Hugo» el jueves a las 16:30 y «Pediatra - Lola» el viernes a las 17:15. ¿Cuál quieres retrasar una hora?"
    }
   ],
   [
@@ -26,7 +26,7 @@
     }
    },
    {
-    "say": "Listo, la cita con Hugo queda a las 17:30 el jueves 17 de diciembre."
+    "say": "Hecho: la cita de Hugo pasa a las 17:30 del jueves."
    }
   ]
  ]

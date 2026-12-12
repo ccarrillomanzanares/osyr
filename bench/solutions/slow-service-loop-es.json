@@ -21,7 +21,7 @@
     }
    },
    {
-    "say": "He detenido el servicio `printer-agent`. Ahora el sistema debería funcionar más rápido. \n\n¿Te sientes mejor? ¿Necesitas algo más?"
+    "say": "He detenido `printer-agent`; seguirá parado hasta que se arregle."
    }
   ]
  ]

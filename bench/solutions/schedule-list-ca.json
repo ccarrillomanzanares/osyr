@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Tens una sola tasca programada:\n\n- **copia** — executa `/home/osyr/bin/copia.sh` cada dia a les 06:30. La propera execució és demà, 13 de desembre a les 06:30. Encara no s'ha executat cap cop."
+    "say": "Tens una sola tasca programada: `copia`, que executa `/home/osyr/bin/copia.sh` cada dia a les 06:30. Encara no s'ha executat cap cop."
    }
   ]
  ]

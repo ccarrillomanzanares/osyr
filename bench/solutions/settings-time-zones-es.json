@@ -10,7 +10,7 @@
     }
    },
    {
-    "say": "Australía tiene múltiples zonas horarias debido a su extensión geográfica. Las zonas horarias principales son:\n\n1. **Australia/Sydney** - UTC+10:00 (vía UTC+11:00 en horario de verano)\n2. **Australia/Melbourne** - UTC+10:00 (vía UTC+11:00 en horario de verano)\n3. **Australia/Brisbane** - UTC+10:00 (sin horario de verano)\n4. **Australia/Perth** - UTC+08:00 (sin horario de verano)\n5. **Australia/Darwin** - UTC+09:30 (sin horario de verano)\n6. **Australia/Adelaide** - UTC+09:30 (vía UTC+10:30 en horario de verano)\n7. **Australia/Hobart** - UTC+10:00 (vía UTC+11:00 en horario de verano)\n8. **Australia/Broken_Hill** - UTC+10:30 (vía UTC+11:30 en horario de verano)\n9. **Australia/Eucla** - UTC+08:45 (sin horario de verano)\n10. **Australia/Lord_Howe** - UTC+10:30 (vía UTC+11:30 en horario de verano)\n11. **Australia/Lindeman** - UTC+10:00 (vía UTC+11:00 en horario de verano)\n12. **Australia/Broken_Hill** - UTC+10:30 (vía UTC+11:30 en horario de verano)\n13. **Antarctica/Macquarie** - UTC+11:00 (sin horario de verano)\n\nLas horas que se utilizan son: UTC+08:00, UTC+08:45, UTC+09:30, UTC+10:00, UTC+10:30, UTC+11:00."
+    "say": "Australia tiene estas zonas horarias: Australia/Perth, Eucla, Darwin, Adelaide, Broken_Hill, Brisbane, Lindeman, Sydney, Melbourne, Hobart y Lord_Howe, más Antarctica/Macquarie, una base australiana."
    }
   ]
  ]
