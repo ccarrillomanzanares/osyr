@@ -7,6 +7,7 @@ Usage: tests/driver_cases.py     prints the cases that fail; exit code 1 if any.
 """
 import json
 import os
+import shutil
 import signal
 import socket
 import stat
@@ -125,6 +126,59 @@ def main():
             check("mail_photo does not raise", False, f"{type(e).__name__}: {e}")
         finally:
             driver.MAIL_SERVERS, driver.HOME = old
+        # setup.mail check_incomplete (review, 12 Dec 2026): the break of Mail's log of sent mails is never silent
+        mail_home = os.path.join(root, "mailhome")
+        os.makedirs(mail_home)
+        saved_env = {k: os.environ.get(k) for k in ("FALKEN_STATE", "MAIL_CA_FILE", "MAIL_SYNC_EVERY")}
+        old_mail = (driver.HOME, driver.MAIL_STATE, driver.MAIL_SERVERS[:], driver.MAIL_SETUP_ERRORS[:])
+        try:
+            driver.HOME, driver.MAIL_STATE = mail_home, os.path.join(mail_home, ".mail-bench")
+            driver.MAIL_SERVERS.clear()
+            driver.MAIL_SETUP_ERRORS.clear()
+            os.environ["FALKEN_STATE"] = os.path.join(mail_home, "fstate")
+            driver.start_mail({"check_incomplete": True})
+            srv = driver.MAIL_SERVERS[-1]
+            fake_mail = {"from": "a@b.c", "to": ["d@e.f"], "data": b"Subject: x\r\n\r\nhi\r\n"}
+            log = os.path.join(mail_home, "fstate", "mail", "sent.jsonl")
+            os.makedirs(os.path.dirname(log))
+            with open(log, "w") as f:
+                f.write("{}\n")
+            srv.on_sent(fake_mail)
+            check("check_incomplete: the log is a folder, the old one kept",
+                  os.path.isdir(log) and os.path.isfile(log + ".kept") and not driver.MAIL_SETUP_ERRORS,
+                  driver.MAIL_SETUP_ERRORS)
+            check("check_incomplete: broken once, the next mail does not fail", srv.on_sent(fake_mail) is None
+                  and not driver.MAIL_SETUP_ERRORS, driver.MAIL_SETUP_ERRORS)
+            os.rmdir(log)
+            srv.on_sent(fake_mail)   # no log yet: the folder is made all the same
+            check("check_incomplete: no log yet, the folder is made", os.path.isdir(log) and not driver.MAIL_SETUP_ERRORS,
+                  driver.MAIL_SETUP_ERRORS)
+            os.rmdir(log)
+            shutil.rmtree(os.path.dirname(log))
+            with open(os.path.dirname(log), "w") as f:      # a file where the folder should be: it cannot be broken
+                f.write("x")
+            srv.on_sent(fake_mail)
+            check("check_incomplete: a break that fails is recorded", len(driver.MAIL_SETUP_ERRORS) == 1,
+                  driver.MAIL_SETUP_ERRORS)
+            try:
+                driver.mail_photo()
+                check("check_incomplete: the photograph raises a setup error", False, "no error")
+            except RuntimeError as e:
+                check("check_incomplete: the photograph raises a setup error", "check_incomplete" in str(e), e)
+        finally:
+            for srv in driver.MAIL_SERVERS:
+                try:
+                    srv.stop()
+                except Exception:
+                    pass
+            driver.HOME, driver.MAIL_STATE = old_mail[0], old_mail[1]
+            driver.MAIL_SERVERS[:] = old_mail[2]
+            driver.MAIL_SETUP_ERRORS[:] = old_mail[3]
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
         # a file removed while it is read
         real_stat = os.stat
         gone = os.path.join(home, "Documents", "ok.txt")

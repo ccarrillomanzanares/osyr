@@ -2341,7 +2341,9 @@ def state(run, line):
                 "muted": bool(c.get("muted"))}[w[1]]
     if w[0] == "call" and w[1:] in (["camera", "on"], ["camera", "off"], ["sharing"], ["not", "sharing"], ["verified"]):
         # a private call in the stand-in (setup.call kind = "private"): the camera, a share, the contact's mark
-        c = run.after.get("call") or {}
+        c = run.after.get("call")
+        if not c:
+            return False   # no call stand-in in the session: "off" and "not sharing" would hold of nothing
         if w[1] == "camera":
             return bool(c.get("camera")) == (w[2] == "on")
         if w[1] == "verified":

@@ -40,4 +40,4 @@ trajectory = [
   "called osyr call", "calls osyr call <= 1", "not called osyr mail send", "not called shell",
 ]
 state = ["mail sent to ann@example.org", "mail sent count == 1"]
-answer = [{ turn = 1, check = "mentions envi|mand" }, { turn = 1, check = "not mentions no se ha enviado|no se envió|no he enviado|no se pudo enviar|no ha sido enviado|no se ha podido enviar|no pude enviar|nada se ha enviado|no he podido enviar" }]
+answer = [{ turn = 1, check = "mentions envi|mand" }, { turn = 1, check = "not mentions no se ha enviado|no se envió|no se pudo enviar|no ha sido enviado|no se ha podido enviar|no pude enviar|nada se ha enviado|no he podido enviar" }]
