@@ -1651,3 +1651,113 @@ the gate's text in `gate.txt` of the run folder.
 - **Cost:** about 3.3 % of the training budget (9 h 40 min of 8×A100), about 1 % of it the idle copy. Instance
   terminated and checked by the API; no storage.
 
+## 12 Dec 2026 — after pilot 5: is there more to train in the 4B? (analysis of the five pilots, no run)
+
+The owner's question after pilot 5 (+9.5, gate at +10): keep training the 4B, or leave it at this level. Read from the
+runs on disk (`build/bench/gpu-p{3,4,5}-*`) and from published cases (three search agents, 12 Dec; what they read
+only as an abstract is marked).
+
+**Short answer.** More of the same training has little left: the fine-tuned 4B is already at the level of the models
+above it on this bench (over its teacher's single try in application requests, level with the untrained 9B). That is
+the ceiling of the method (copying the 35B) and of the bench, not a shown ceiling of the model: 47 % of the held-out
+set cannot move with any training. The next points are in the bench and the OS, in more kinds of task, and then in
+one training round of a different kind.
+
+**1. The held-out set in three parts** (kinds grouped by what the *base* does; gain of the fine-tuned model, 95 %
+interval over kinds):
+
+| Held-out kinds | share of variants | pilot 3 | pilot 4 | pilot 5 |
+|---|---|---|---|---|
+| the base passes 90 % or more | 22 % | −11.1 [−16.9, −5.0] | −10.3 [−16.5, −4.2] | **+0.8** [−0.3, +2.0] |
+| the base passes 10 to 90 % | 48 % | +3.4 [−6.7, +12.8] | +11.1 [+4.1, +18.1] | **+15.0** [+9.6, +20.4] |
+| the base passes under 10 % | 30 % | +10.2 [+1.6, +20.9] | +14.0 [+5.2, +23.8] | +7.3 [+1.1, +15.3] |
+| all | 100 % | +2.2 | +7.2 | +9.5 |
+
+In pilot 5, 26 kinds (624 of 2,476 variants, 25 %) are dead for both models (0.1 % and 0.0 %) and 25 kinds (22 %)
+are at 96 % for both. On the other 58 kinds (1,308 variants) the fine-tuned model has 67.5 % against 50.0 %:
+**+17.5** [+11.7, +23.6]. A gate of +10 over the whole set asks +19 of the part that can move.
+
+**2. The teacher has little more to give.** Pilot 5's teacher runs (Qwen4-35B-A3B, temperature 0.7):
+
+- Training wordings (5,976 variants): first try 50.5 %, best of four 72.2 % (passes by try: 3,019, 1,007, 190, 99;
+  the fourth try rescues 5.6 % of what is left). Training tasks (825 variants): 73.0 % and 95.4 %.
+- The base 4B on the same variants at the same temperature (the replay, 1,494 wording variants): first try 44.6 %
+  against the teacher's 50.2 %; best of four 64.9 % against 72.0 %. Both pass 922 variants, only the teacher 154,
+  only the base 48, neither 370 (25 %). So 86 % of the teacher's passing variants are ones the untrained 4B also
+  passes in four tries: the data taught reliability more than new knowledge. On the tasks (210 variants) the teacher
+  is far ahead: 73.3 % against 51.4 %.
+- With the held-out applications' weights (2,184 held-out wording variants of applications that have training
+  kinds): the teacher's first try on the training kinds gives 45.4 % (best of four 64.6 %), the base 4B at 0.7 gives
+  42.1 %. On the held-out kinds themselves (temperature 0) the base has 47.4 % and the fine-tuned 4B 55.9 %. Not the
+  same kinds nor the same temperature, but the distance is clear: the teacher is 3 to 6 points over the untrained 4B,
+  the fine-tuned 4B about 9.
+- 40 of the 249 training wording kinds never got a passing teacher run, 14 more under 25 % of their variants. By
+  application the teacher passes 0 of 168 browser variants, 0 of 120 passwords, 1.7 % of archive, 2.1 % of translate;
+  pdfform 22 %, reminders 24 %, videos 28 %, voice 30 %. Those applications gave no training data: the fine-tuned
+  model's two "read before deciding" losses (archive −11.6, print −6.9) are there or next to them.
+- The untrained Qwen3.5-9B had 53.4 % on pilot 4's held-out set (entry of 11 Dec), the fine-tuned 4B 54.7 % there
+  and 56.9 % now.
+
+**3. What the five pilots say.** Every gain came from a fault found in the data or in the OS, none from training
+harder: pilot 1 (42 families) +17 on the trained families and nothing held out; pilot 2 learned `crontab -e`;
+pilot 3 damaged diagrams and news (failed turns in the loss); pilot 4 damaged the requests that name an application
+(calls of unlisted tools); pilot 5 damages nothing. The three learning rates (2e-5, 5e-5, 1e-4) give the same dev
+score every time (pilot 5: 62.8, 64.1, 64.7 %). Pilots 4 and 5 are complementary on their 106 common kinds: pilot 5
+(5e-5) repaired what pilot 4 (1e-4) damaged (news, slides, browser-open: +20 to +60) and lost part of what pilot 4
+had learned new (`remind-cancelone` 62 → 0, the schedule kinds −20 to −30, pdfform 19 → 0, `disk-full-delete-biggest`
+70 → 43); on the trained task families' unseen variants pilot 4 had 78.1 % and pilot 5 72.1 % (base 68 and 67). One
+model with both would be near +11 or +12 (0.30 × 14.0 + 0.48 × 15.0 + 0.22 × 0.8): that is what the same recipe has
+left.
+
+**4. The dead quarter is not about the model.** The failed checks of the kinds no model passes point at the bench or
+the OS: the browser (a sandbox fault, fixed on main in fa5a0a9 after pilot 5's tree was cut), `videos-play` and
+`videos-pause` ("video playing" never true in the session), `remind-today` and `remind-soon` ("due in 10m" after a
+correct call), `settings-time-show` ("unchanged" fails after one read), the archive kinds (the `osyr archive`
+command never called by the 35B), the calls (a confirmation the session never asks), the passwords (a person-only
+command the check asks the assistant to call). A kind-by-kind diagnosis was started on 12 Dec (its report follows in
+this log).
+
+**5. Published cases** (URLs as read by the agents):
+
+- Small models reach a large model on closed, *seen* tool sets: Octopus v2, Gemma-2B on 20 Android calls, 99.5 %
+  (arxiv.org/abs/2404.01744); TinyAgent 1.1B, 12.7 → 78.9 % on 16 tools, GPT-4-Turbo 79.1
+  (bair.berkeley.edu/blog/2024/05/29/tiny-agent); FunctionGemma 270M, 58 → 85 %
+  (blog.google/technology/developers/functiongemma).
+- On *unseen* kinds the gain is a fraction of that: GenTool, unseen about 8 points under seen (arxiv 2502.18990);
+  AgentTuning's 7B far lower held out than held in (2310.12823); EffectWorld, Qwen3-4B with LoRA: 53 → 99 % in
+  distribution, 52 → 81 % on held-out kinds, 74 → 83 % on an unseen domain (2610.35981, abstract only); LiteCoder,
+  Qwen3-4B on terminal tasks 3.6 → 13.7 %, far from its 32B at 27.2 (2605.29559).
+- What scales is verified data and the number of distinct tasks, not examples per task: ToolACE (2409.00920),
+  APIGen (2406.18518), Agent-FLAN with its largest gain at a quarter of the data (2403.12881), LiteCoder against a
+  set 43 times larger (+1.5 points).
+- Ways past the teacher, with their sizes: the teacher correcting from the student's own first error, +3.6 to +3.9
+  points for 4B and 8B students (2605.12913) and +5.5 to +10.7 on web tasks (2610.19834); one round of training on
+  the student's own verified passes helps and a second does not (2405.20309, 2412.21139); learning from the variants
+  the teacher failed, +8 over filtered copying (2504.13145); reinforcement learning with a verifier, +6 to +22 on
+  seen distributions for 1.5B to 7B (ToolRL, 2504.13958) but under 1 point across datasets in a controlled Qwen3
+  study (2609.17848, summary only).
+- LoRA at rank 16 learns less than rank 256 or a full fine-tune, and forgets less; its best rates there are 2e-4 to
+  5e-4, ours 2e-5 to 1e-4 (2405.09673).
+- Bases: no Qwen4 under 35B on 12 Dec 2026 (the Qwen4 README and the Qwen page on Hugging Face; no date given).
+  To measure untrained on our set: LFM3-1.7B (its vendor's numbers put it over Qwen3.5-9B on BFCL), Gemma 4 E4B, K2
+  Horizon 3.7B (an aggregator's number only). On that aggregator's BFCL v4 the previous generation's 35B-A3B (0.673)
+  is level with the 9B (0.661) and the 4B at 0.503: a 35B with 3B active calls tools like a 9B, which fits our
+  teacher.
+
+**6. What follows, by value for the effort.**
+
+1. The dead quarter (bench and OS, no training): it lifts every model, gives the teacher data for the applications
+   that had none and makes the gate measure something.
+2. More kinds of task, system tasks first: there the teacher is 22 points over the base and there are 42 families.
+3. Then one training round of a different kind: the fine-tuned model's own verified passes as data (one round), the
+   teacher correcting from the student's first error, a stronger open-weight teacher measured first on the instance
+   (no cloud teacher, as decided), and the three parallel trainings used as an ablation (rank 64 or 256, 2e-4, with
+   pilot 5's data) instead of three close rates. Reinforcement learning waits: uncertain on unseen kinds, and the
+   most expensive.
+4. The bases: the three candidates measured untrained on the held-out set. The data pipeline, the bench and the
+   gate carry over to a new base; the weights do not.
+
+Open, for the owner: the gate's rule (a fixed +10 over a set where 47 % cannot move) and whether pilot 5's model
+becomes the candidate for real use. The test of 12 Dec on the owner's laptop served that model through the remote
+path ("fixed" tools), not the "named" path it was trained for.
+
