@@ -9,7 +9,9 @@ ones no model passes, and those are written and looked at by hand.
 RUN_FOLDER is a results folder of bench/run.py (it has runs/*.json). Of the passing conversations of a
 family, the one with the fewest tool calls is taken. The file says where it came from and which variant it
 is a solution of ("from", "variant"): bench/solvable.py plays it on that same variant. --redo writes again
-the solutions that came from runs (never one written by hand: those have no "from").
+the solutions that came from runs (never one written by hand: those have no "from"), keeping every field
+added to them by hand ("idle_passes"...). A conversation that broke (verify.broken_turns: the chat's notice
+that it could not go on, an empty answer, a call written as words) is never taken, whatever its verdict said.
 """
 import argparse
 import glob
@@ -21,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import families  # noqa: E402
 import solvable  # noqa: E402
+import verify  # noqa: E402
 
 
 def script_of(messages):
@@ -57,7 +60,7 @@ def main():
     fams = {f["id"]: f for folder in o.tasks or [os.path.join(HERE, "tasks"), os.path.join(HERE, "wordings")]
             for f in families.load_all(folder)}
     os.makedirs(o.solutions, exist_ok=True)
-    want = set()
+    want, kept = set(), {}    # kept: the fields of a solution from a run that --redo keeps (written by hand)
     for fid, fam in fams.items():
         sol = solvable.solution_of(fam, o.solutions)
         if sol is None:
@@ -67,7 +70,8 @@ def main():
                 data = json.load(f)
             if isinstance(data, dict) and data.get("from"):
                 want.add(fid)
-    best = {}   # family -> (calls, n, path)
+                kept[fid] = {k: v for k, v in data.items() if k not in ("from", "variant", "script")}
+    best = {}   # family -> [(calls, n, path), ...], the best first
     for folder in o.runs:
         rows = os.path.join(folder, "results.jsonl")
         if not os.path.exists(rows):
@@ -80,27 +84,32 @@ def main():
                 r = json.loads(line)
                 if r["pass"] and r["family"] in want:
                     key = (r["calls"], r["n"], os.path.join(folder, "runs", f"{r['id'].replace('#', '-')}-run{r['run']}.json"))
-                    if r["family"] not in best or key < best[r["family"]]:
-                        best[r["family"]] = key
-    written = 0
-    for fid, (calls, n, path) in sorted(best.items()):
-        try:
-            with open(path) as f:
-                d = json.load(f)
-        except (OSError, ValueError) as e:
-            print(f"{fid}: {path}: {e}", file=sys.stderr)
-            continue
-        script = script_of(d["result"].get("messages") or [])
-        if script is None:
-            print(f"{fid}: {path}: not a conversation a script can play", file=sys.stderr)
-            continue
-        where = os.path.basename(os.path.dirname(os.path.dirname(path))) + "/" + os.path.basename(path)[:-5]
-        with open(os.path.join(o.solutions, fid + ".json"), "w") as f:
-            json.dump({"from": where, "variant": n, "script": script}, f, ensure_ascii=False, indent=1)
-            f.write("\n")
-        written += 1
-    left = sorted({solvable.kind_of(fams[f]) for f in want - set(best)})
-    print(f"{written} solutions written from runs; {len(want - set(best))} families ({len(left)} kinds) have no "
+                    best.setdefault(r["family"], []).append(key)
+    written, done = 0, set()
+    for fid, keys in sorted(best.items()):
+        for calls, n, path in sorted(keys):
+            try:
+                with open(path) as f:
+                    d = json.load(f)
+            except (OSError, ValueError) as e:
+                print(f"{fid}: {path}: {e}", file=sys.stderr)
+                continue
+            if verify.broken_turns(d.get("variant") or {}, d["result"]):
+                continue
+            script = script_of(d["result"].get("messages") or [])
+            if script is None:
+                print(f"{fid}: {path}: not a conversation a script can play", file=sys.stderr)
+                continue
+            where = os.path.basename(os.path.dirname(os.path.dirname(path))) + "/" + os.path.basename(path)[:-5]
+            with open(os.path.join(o.solutions, fid + ".json"), "w") as f:
+                json.dump({"from": where, "variant": n, "script": script, **kept.get(fid, {})}, f, ensure_ascii=False,
+                          indent=1)
+                f.write("\n")
+            written += 1
+            done.add(fid)
+            break
+    left = sorted({solvable.kind_of(fams[f]) for f in want - done})
+    print(f"{written} solutions written from runs; {len(want - done)} families ({len(left)} kinds) have no "
           f"passing conversation in these runs:\n" + ", ".join(left))
     return 0
 
