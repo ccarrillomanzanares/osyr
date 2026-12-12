@@ -1,0 +1,32 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/look-light-mid-en-10-run0",
+ "variant": 10,
+ "script": [
+  [
+   {
+    "say": "There aren't any emails in your inbox. It's empty."
+   }
+  ],
+  [
+   {
+    "say": "It seems like I don't have access to any shopping list. Would you like me to check your notes to see if you have one saved there?"
+   }
+  ],
+  [
+   {
+    "say": "You're welcome!"
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui theme light"
+    }
+   },
+   {
+    "say": "The theme has been changed to light mode with a white background."
+   }
+  ]
+ ]
+}

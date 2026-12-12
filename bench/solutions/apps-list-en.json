@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/apps-list-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app list"
+    }
+   },
+   {
+    "say": "You can start the following applications right now:\n\n**Built-in Falken applications:**\n- **Agenda** - appointments, meetings, birthdays\n- **Browser** - web browsing\n- **Contacts** - contacts management\n- **Diagrams** - flowcharts, org charts, mind maps\n- **Documents** - letters, reports, reading files\n- **Mail** - email management\n- **Maps** - maps and routes\n- **Music** - music player and playlists\n- **News** - news briefings\n- **Notes** - notes and lists\n- **Photos** - photos and photo albums\n- **Sheets** - spreadsheets\n- **Slides** - presentations\n- **Videos** - video player\n\n**System applications:**\n- Baresip - VoIP application\n- Manage Printing - printing management\n- Htop - system monitor\n- mpv - media player\n\nTo open any application, just tell me what you'd like to do, and I'll use its tools to help you."
+   }
+  ]
+ ]
+}

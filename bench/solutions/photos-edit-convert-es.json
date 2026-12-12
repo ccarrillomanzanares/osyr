@@ -1,0 +1,18 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-wordings/photos-edit-convert-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "the lighthouse",
+     "format": "png"
+    }
+   },
+   {
+    "say": "He copiado y guardado la foto del faro como PNG. El archivo resultante es \"Faro 2025/IMG_0501-edited.png\" y el original se mantiene intacto. ¿Necesitas más cosas con esta foto?"
+   }
+  ]
+ ]
+}

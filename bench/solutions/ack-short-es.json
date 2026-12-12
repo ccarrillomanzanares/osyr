@@ -1,0 +1,20 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/ack-short-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "say": "La lista de la compra no se encuentra en las notas. ¿Te refieres a una lista específica que has guardado, o necesitas crear una nueva?"
+   }
+  ],
+  [
+   {
+    "say": "Puedes guardar tu lista de la compra en una nota cuando la quieras. Cuando tengas los productos, dime qué comprar y te ayudo a escribirlo en una nota para que siempre esté disponible."
+   }
+  ]
+ ]
+}

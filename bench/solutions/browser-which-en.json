@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/browser-which-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app list"
+    }
+   },
+   {
+    "say": "This OSYR system has a built-in browser that you can use to browse the internet. You can access it by asking me to open websites or search for things, and I'll use the browser tools to help you navigate the web.\n\nIf you'd like to open a specific website or search for something, just let me know what you're looking for and I can help you browse to it."
+   }
+  ]
+ ]
+}

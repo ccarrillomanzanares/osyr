@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/mic-clip-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic check"
+    }
+   },
+   {
+    "say": "El micrófono está silenciado o no está capturando sonido. El nivel es -100 dB, lo que indica silencio total.\n\nPrimero, desactiva el micrófono de OSYR si está silenciado:\n`osyr audio mic unmute`\n\nLuego, vuelve a intentar la comprobación. ¿Quieres que repita la prueba?"
+   }
+  ]
+ ]
+}

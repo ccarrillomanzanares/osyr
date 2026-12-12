@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-ambiguous-album-en-2-run2",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "holiday"
+    }
+   },
+   {
+    "say": "I found 6 holiday photos: 3 from Menorca (July 2025) and 3 from Lisbon (October 2025). What would you like to name the album?"
+   }
+  ],
+  [
+   {
+    "call": "photos_album_add",
+    "args": {
+     "album": "Lisbon trip",
+     "numbers": "4 5 6"
+    }
+   },
+   {
+    "say": "Done! I've created the album \"Lisbon trip\" with the 3 Lisbon photos (October 2025). The Menorca photos are still available if you want to add them to another album."
+   }
+  ]
+ ]
+}

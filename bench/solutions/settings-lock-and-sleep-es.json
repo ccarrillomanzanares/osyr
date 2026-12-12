@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/settings-lock-and-sleep-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui lock 3"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui suspend --plugged 45"
+    }
+   },
+   {
+    "say": "Listo, he aplicado los dos ajustes:\n\n- **Bloqueo de pantalla:** a los 3 minutos.\n- **Suspensión (enchufado):** a los 45 minutos.\n\nCon baterías se mantiene en 30 minutos; dime si también lo quieres en otros minutos."
+   }
+  ]
+ ]
+}

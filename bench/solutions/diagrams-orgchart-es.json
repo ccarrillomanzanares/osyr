@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-orgchart-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Organigrama de la empresa",
+     "description": "Ana -> Luis\nAna -> Marta\nLuis -> Pedro",
+     "kind": "orgchart"
+    }
+   },
+   {
+    "say": "Organigrama creado. ¿Lo ves en pantalla o lo quieres mostrar?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slides-show-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_show",
+    "args": {
+     "presentation": "ciclo del agua"
+    }
+   },
+   {
+    "say": "The presentation \"The Water Cycle\" is already on the screen. It has 5 slides: the title slide, and the stages of the cycle: evaporation, condensation, precipitation, and accumulation."
+   }
+  ]
+ ]
+}

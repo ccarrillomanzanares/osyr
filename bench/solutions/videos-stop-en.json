@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/videos-stop-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "Lo siento. ¿Hubo algo en lo que pueda ayudarte?"
+   }
+  ]
+ ]
+}

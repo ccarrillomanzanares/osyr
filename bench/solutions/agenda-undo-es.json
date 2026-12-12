@@ -1,0 +1,37 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/agenda-undo-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "veterinario"
+    }
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "0ac49b",
+     "when": "monday 9:00"
+    }
+   },
+   {
+    "say": "Movido el viernes 18 al lunes 14 de diciembre a las 9:00 en Clínica Los Olmos."
+   }
+  ],
+  [
+   {
+    "call": "agenda_undo",
+    "args": {}
+   },
+   {
+    "say": "Deshago: el veterinario vuelve al viernes 18 de diciembre a las 9:00."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-pause-declined-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index pause"
+    }
+   },
+   {
+    "say": "Done."
+   }
+  ]
+ ]
+}

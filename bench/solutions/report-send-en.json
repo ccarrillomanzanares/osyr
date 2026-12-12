@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/report-send-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "To report the error, please type **/report** in this chat. That will send the necessary logs and hardware data to the OSYR team."
+   }
+  ]
+ ]
+}

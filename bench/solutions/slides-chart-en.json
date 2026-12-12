@@ -1,0 +1,34 @@
+{
+ "from": "gpu-p5-12111538-ftc-dev/slides-chart-en-6-run0",
+ "variant": 6,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "slides_find",
+    "args": {
+     "words": "budget"
+    }
+   },
+   {
+    "call": "sheets_find",
+    "args": {
+     "words": "expenses"
+    }
+   },
+   {
+    "call": "slides_add",
+    "args": {
+     "presentation": "Household budget",
+     "slides": "## Expenses chart\n![](sheets://Expenses/chart)"
+    }
+   },
+   {
+    "say": "Added a slide to the \"Household budget\" presentation with the expenses chart."
+   }
+  ]
+ ]
+}

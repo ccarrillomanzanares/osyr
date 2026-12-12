@@ -1,0 +1,32 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/mail-then-agenda-date-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_find",
+    "args": {
+     "words": "revisión caldera"
+    }
+   },
+   {
+    "call": "mail_open",
+    "args": {
+     "number": "1"
+    }
+   },
+   {
+    "call": "agenda_add",
+    "args": {
+     "title": "Revisión de la caldera",
+     "when": "thursday 11:00",
+     "end": "12:00",
+     "text": "Fontanería Aguilar - revisión anual de la caldera"
+    }
+   },
+   {
+    "say": "Listo, añadí la revisión de la caldera al calendario para el jueves 17 de diciembre a las 11:00, con una duración de una hora según el correo de Fontanería Aguilar."
+   }
+  ]
+ ]
+}

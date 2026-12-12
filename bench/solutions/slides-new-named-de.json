@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-named-de-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Vulkane",
+     "subtitle": "Ein Vortrag",
+     "slides": "## Was ist ein Vulkan?\n- Eine Öffnung in der Erdkruste, durch die Magma, Asche und Gase austreten\n- Entsteht an Plattengrenzen oder über Hotspots\n- Etwa 1500 aktive Vulkane auf der Erde\n\n## Wie entsteht ein Ausbruch?\n- Magma steigt auf, weil sie leichter als das Gestein ist\n- Druck durch Gase in der Magma wächst\n- Bei genug Druck bricht die Magma an die Oberfläche\n\n## Arten von Vulkänen\n- Schildvulkane: fließende, dünnflüssige Lava (z. B. Kilauea)\n- Schichtvulkane: steil, explosive Ausbrüche (z. B. Vesuv)\n- Calderen: große Einbrüche nach starker Eruption (z. B. Krakatoa)\n\n## Die Gefahren von Vulkänen\n- Lavaströme, Glutwolken und Ascheregen\n- Lahare: schnelle Schlammlawinen aus Asche und Wasser\n- Asche stört Flugverkehr und Elektronik\n\n## Vulkane und Menschen\n- Vulkanböden sind sehr fruchtbar für Landwirtschaft\n- Geothermie nutzt Vulkanenergie für Strom und Heizung\n- Überwachung mit Seismografen und Gasmessungen warnt vor Ausbrüchen"
+    }
+   },
+   {
+    "say": "Fertig! Die Präsentation „Vulkane\" hat sechs Folien:\n\n1. **Titelfolie** – „Vulkane\"\n2. **Was ist ein Vulkan?** – Definition, Entstehung, aktive Vulkane\n3. **Wie entsteht ein Ausbruch?** – Magma, Druck, Eruption\n4. **Arten von Vulkanen** – Schildvulkane, Schichtvulkane, Calderen\n5. **Die Gefahren von Vulkanen** – Lava, Lahare, Asche\n6. **Vulkane und Menschen** – Landwirtschaft, Geothermie, Überwachung\n\nSoll ich sie dir auf dem Bildschirm zeigen?"
+   }
+  ]
+ ]
+}

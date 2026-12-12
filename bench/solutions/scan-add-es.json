@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/scan-add-es-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan page"
+    }
+   },
+   {
+    "say": "He escaneado la hoja. El archivo se ha guardado como **~/Documents/Scan 2026-12-11 17.33.pdf**.\n\n¿Quieres que lea el contenido del escaneo?"
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan add '~/Documents/Scan 2026-12-11 17.33.pdf'"
+    }
+   },
+   {
+    "say": "He añadido la nueva hoja al PDF. Ahora el archivo **~/Documents/Scan 2026-12-11 17.33.pdf** tiene 2 páginas.\n\n¿Necesitas algo más con el documento escaneado?"
+   }
+  ]
+ ]
+}

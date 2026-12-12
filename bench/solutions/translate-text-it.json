@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/translate-text-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "translate text --to en",
+     "text": "L'idraulico verrà venerdì alle nove, e la cucina deve essere vuota."
+    }
+   },
+   {
+    "say": "The plumber will come on Friday at nine, and the kitchen must be empty."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/browser-open-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "browser_open",
+    "args": {
+     "target": ""
+    }
+   },
+   {
+    "say": "El navegador se ha abierto."
+   }
+  ]
+ ]
+}

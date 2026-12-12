@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-addmany-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_add",
+    "args": {
+     "sources": "https://www.alphanews.example/rss.xml, https://www.betanews.example/rss.xml, https://www.gammanews.example/rss.xml, https://www.deltanews.example/rss.xml"
+    }
+   },
+   {
+    "say": "He añadido Alpha News, Beta News, Gamma News y Delta News a tus fuentes de noticias."
+   }
+  ]
+ ]
+}

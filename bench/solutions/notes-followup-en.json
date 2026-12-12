@@ -1,0 +1,34 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/notes-followup-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Shopping List",
+     "text": "- Eggs"
+    }
+   },
+   {
+    "say": "Done, eggs added to your shopping list."
+   }
+  ],
+  [
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "shopping-list",
+     "text": "- Sugar"
+    }
+   },
+   {
+    "say": "Sugar added to your shopping list."
+   }
+  ]
+ ]
+}

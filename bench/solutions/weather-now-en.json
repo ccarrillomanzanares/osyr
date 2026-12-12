@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/weather-now-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_now",
+    "args": {}
+   },
+   {
+    "say": "Now in Madrid: 7.4°C, feels like 5.1°C, mostly clear, wind 11.0 mph. Yes, you'll likely need a light coat to go out."
+   }
+  ]
+ ]
+}

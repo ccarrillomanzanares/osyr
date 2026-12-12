@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/photos-find-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "beach"
+    }
+   },
+   {
+    "say": "Found 3 photos of the beach taken between August 12 and 14, 2025. Would you like to see them now?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/version-ask-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "version"
+    }
+   },
+   {
+    "say": "Está en la versión **0.55.0**."
+   }
+  ]
+ ]
+}

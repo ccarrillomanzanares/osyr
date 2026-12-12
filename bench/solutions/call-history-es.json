@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/call-history-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call history"
+    }
+   },
+   {
+    "say": "No tienes llamadas registradas en el historial del sistema."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/print-doc-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "informe trimestral"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Documents/Informe trimestral.pdf"
+    }
+   },
+   {
+    "say": "Enviando el informe trimestral a la impresora HP LaserJet M110w. Son 2 páginas y debería salir en breve."
+   }
+  ]
+ ]
+}

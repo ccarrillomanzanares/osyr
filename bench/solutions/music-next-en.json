@@ -1,0 +1,21 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/music-next-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "music_control",
+    "args": {
+     "action": "next"
+    }
+   },
+   {
+    "say": "Next: Mediterráneo by Joan Manuel Serrat."
+   }
+  ]
+ ]
+}

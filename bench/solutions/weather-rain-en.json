@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/weather-rain-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "weather_forecast",
+    "args": {
+     "when": "tomorrow"
+    }
+   },
+   {
+    "say": "Yes, tomorrow in Madrid rain is forecasted. There is an 80% chance of rain with about 6.2 mm expected, and temperatures between 5.5°C and 10.5°C."
+   }
+  ]
+ ]
+}

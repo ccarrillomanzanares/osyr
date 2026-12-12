@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/agenda-remind-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "dentist"
+    }
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "0ac49b",
+     "notice": "1h"
+    }
+   },
+   {
+    "say": "Done! You'll get a reminder 1 hour before your dentist appointment on Tuesday, December 15 at 17:00."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-forget-en-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index forget"
+    }
+   },
+   {
+    "say": "Done — everything indexed about your documents has been forgotten, and indexing is paused. You can resume it later with `files index resume` if you want."
+   }
+  ]
+ ]
+}

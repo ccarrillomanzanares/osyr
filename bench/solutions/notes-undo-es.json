@@ -1,0 +1,40 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-undo-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "compra"
+    }
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Lista de la compra",
+     "text": "pilas"
+    }
+   },
+   {
+    "say": "Añadí \"pilas\" a la lista de la compra."
+   }
+  ],
+  [
+   {
+    "call": "notes_remove",
+    "args": {
+     "note": "Lista de la compra",
+     "part": "5"
+    }
+   },
+   {
+    "say": "Eliminé \"pilas\" de la lista."
+   }
+  ]
+ ]
+}

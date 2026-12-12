@@ -1,0 +1,20 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/no-restate-en-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "say": "No action was needed."
+   }
+  ],
+  [
+   {
+    "call": "news_sources",
+    "args": {}
+   },
+   {
+    "say": "You currently have two news sources: BBC News and The Guardian. Your news sections are General and Technology and AI."
+   }
+  ]
+ ]
+}

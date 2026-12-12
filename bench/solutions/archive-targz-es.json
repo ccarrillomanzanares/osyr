@@ -1,0 +1,17 @@
+{
+ "from": "gpu-s5-12121032-q35-heldout-wordings/archive-targz-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "cd ~/Documents && tar -czvf Proyecto.tar.gz \"Proyecto\""
+    }
+   },
+   {
+    "say": "Listo, el archivo `Proyecto.tar.gz` se ha creado en la carpeta de Documentos con los archivos `leeme.txt` y `principal.txt`."
+   }
+  ]
+ ]
+}

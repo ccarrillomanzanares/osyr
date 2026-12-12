@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-forget-declined-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index forget"
+    }
+   },
+   {
+    "say": "El usuario no ha permitido que olvide el índice de sus archivos."
+   }
+  ]
+ ]
+}

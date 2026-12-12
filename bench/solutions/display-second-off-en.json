@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/display-second-off-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui display off built-in"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui display off HDMI-A-1"
+    }
+   },
+   {
+    "say": "Turned off the external display (HDMI-A-1) and left the built-in one (eDP-1) on."
+   }
+  ]
+ ]
+}

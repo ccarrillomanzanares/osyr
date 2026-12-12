@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/call-verified-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call status"
+    }
+   },
+   {
+    "say": "The call service is not running. If you have an account, you can start it with: `systemctl --user restart osyr-call`."
+   }
+  ]
+ ]
+}

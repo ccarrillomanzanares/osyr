@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-when-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "peluquería"
+    }
+   },
+   {
+    "say": "Tu cita de la peluquería está reservada para el jueves 17 de diciembre de 2026, a las 10:30-11:00."
+   }
+  ]
+ ]
+}

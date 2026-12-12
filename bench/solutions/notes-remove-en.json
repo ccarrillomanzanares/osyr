@@ -1,0 +1,34 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/notes-remove-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "milk"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "shopping-list"
+    }
+   },
+   {
+    "call": "notes_remove",
+    "args": {
+     "note": "shopping-list",
+     "part": "2"
+    }
+   },
+   {
+    "say": "Done, milk is off your shopping list."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/memory-remember-pet-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "remember",
+    "args": {
+     "text": "El usuario tiene una gata llamada Galleta y su veterinaria se llama doctora Okafor."
+    }
+   },
+   {
+    "say": "Recordado: Galleta es tu gata y la veterinaria es la doctora Okafor. ¿Hay algo más?"
+   }
+  ]
+ ]
+}

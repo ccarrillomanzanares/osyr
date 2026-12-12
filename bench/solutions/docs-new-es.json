@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/docs-new-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Solicitud de reducción de ruido",
+     "text": "# Carta de Solicitud de Reducción de Ruido\n\n**Fecha:** [Insertar fecha actual]\n\n**Para:** [Nombre del vecino]\n\n**De:** [Tu nombre]\n\nEstimado/a [Nombre del vecino]:\n\nEspero que esta carta le encuentre bien.\n\nLe escribo para pedirle amablemente que reduzca el nivel de ruido en su hogar, especialmente durante las horas nocturnas. He notado que el ruido, especialmente en las semanas recientes, está afectando mi descanso y mi tranquilidad.\n\nEstoy muy comprometido con la convivencia armoniosa en nuestro edificio y valoro mucho su buena voluntad para mantener un ambiente tranquilo para todos. Por favor, le suplico que tome en cuenta esta solicitud y trate de reducir el volumen de la música, las conversaciones o cualquier otra actividad que genere ruido después de las [insertar hora, ej: 22:00 horas].\n\nAgradezco de antemano su comprensión y su cooperación en este asunto. Quedo a su disposición para cualquier conversación que considere necesaria.\n\nAtentamente,\n\n[Tu nombre]\n\n**Contacto:** [Tu teléfono o correo electrónico]",
+     "look": "letter"
+    }
+   },
+   {
+    "say": "¿Te gustaría que le muestre la carta o que la cambie por algo más?"
+   }
+  ]
+ ]
+}

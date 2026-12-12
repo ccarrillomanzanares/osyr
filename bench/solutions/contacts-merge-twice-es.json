@@ -1,0 +1,32 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/contacts-merge-twice-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "contacts_find",
+    "args": {
+     "words": "Vicente Oliva"
+    }
+   },
+   {
+    "call": "contacts_merge",
+    "args": {
+     "contact": "Vicente Oliva",
+     "other": "Vicen Oliva"
+    }
+   },
+   {
+    "say": "Ya está: las dos fichas están unidas en una sola, \"Vicente Oliva\". La ficha conserva el nombre original y ahora tiene todo junto (el correo, los dos teléfonos y el grupo)."
+   }
+  ]
+ ]
+}

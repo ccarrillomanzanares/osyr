@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/maps-where-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "maps_lookup",
+    "args": {
+     "query": "Sagrada Familia"
+    }
+   },
+   {
+    "say": "La Sagrada Familia, conocida como Basílica de la Sagrada Família, se encuentra en la calle Mallorca, Barcelona, Cataluña, España.\n\n¿Quieres que te la muestre en el mapa?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/sheets-csv-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "sheets_new",
+    "args": {
+     "title": "bank",
+     "source": "~/Downloads/bank.csv"
+    }
+   },
+   {
+    "say": "I turned bank.csv into a spreadsheet called “bank”. It has 5 rows and columns Date, Concept and Amount. The original CSV is unchanged."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-then-mail-list-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "barbacoa"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "barbacoa-del-sabado"
+    }
+   },
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "nacho",
+     "subject": "Barbacoa del sábado",
+     "text": "Lista para la barbacoa:\n\n- carbón\n- chorizos\n- morcilla\n- gaseosa\n- platos de cartón"
+    }
+   },
+   {
+    "say": "Ya envié la nota de la barbacoa a Nacho Beltrán (nacho.beltran@example.org) con el asunto \"Barbacoa del sábado\" y la lista completa."
+   }
+  ]
+ ]
+}

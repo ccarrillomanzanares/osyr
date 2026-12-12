@@ -1,0 +1,36 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/photos-album-takeout-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "Sierra de Gredos"
+    }
+   },
+   {
+    "call": "photos_album_add",
+    "args": {
+     "album": "Excursión",
+     "numbers": "all"
+    }
+   },
+   {
+    "say": "¡Perfecto! He añadido las 3 fotos de la Sierra de Gredos al nuevo álbum llamado \"Excursión\". Las fotos están en el álbum y se han creado los archivos correspondientes.\n\n¿Te gustaría ver el álbum o añadir más fotos?"
+   }
+  ],
+  [
+   {
+    "call": "photos_album_remove",
+    "args": {
+     "album": "Excursión",
+     "numbers": "3"
+    }
+   },
+   {
+    "say": "¡La tercera foto ha sido eliminada del álbum Excursión! Ahora el álbum tiene 2 fotos y las fotos originales se quedan donde estaban."
+   }
+  ]
+ ]
+}

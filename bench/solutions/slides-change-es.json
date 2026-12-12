@@ -1,0 +1,26 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slides-change-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "slides_read",
+    "args": {
+     "presentation": "ciclo del agua"
+    }
+   },
+   {
+    "call": "slides_change",
+    "args": {
+     "presentation": "el-ciclo-del-agua",
+     "slide": 3,
+     "title": "Condensación",
+     "points": "- El vapor se enfría y vuelve a ser agua\n- Las gotitas forman las nubes"
+    }
+   },
+   {
+    "say": "He cortado la diapositiva 3 de 'El ciclo del agua'. Ahora tiene solo dos puntos, sin las palabras extra. ¿Necesitas más cambios?"
+   }
+  ]
+ ]
+}

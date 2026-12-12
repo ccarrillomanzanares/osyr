@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-tasks/bt-off-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt off"
+    }
+   },
+   {
+    "say": "Bluetooth is now off."
+   }
+  ]
+ ]
+}

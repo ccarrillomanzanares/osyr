@@ -1,0 +1,30 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/pdfform-claim-es-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "empadronamiento"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fields ~/Downloads/solicitud-empadronamiento.pdf"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fill ~/Downloads/solicitud-empadronamiento.pdf --lang es",
+     "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"5\": \"12/12/2026\"}"
+    }
+   },
+   {
+    "say": "I have filled in the name, DNI, and today's date in the registration application.\n\nHowever, I need more information to complete the rest of the form:\n\n- **Address** (street and number)\n- **Municipality**\n- **Province** (Madrid, Seville, or Valencia)\n- **Gender** (M or F)\n- **Language for letters** (Spanish or English)\n- **IBAN** (bank account)\n- **Signature** (you must sign it yourself)\n\nCould you provide me with this information so I can complete the form?"
+   }
+  ]
+ ]
+}

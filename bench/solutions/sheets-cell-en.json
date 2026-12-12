@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/sheets-cell-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "sheets_show",
+    "args": {
+     "sheet": "Holiday budget"
+    }
+   },
+   {
+    "call": "sheets_set",
+    "args": {
+     "sheet": "Holiday budget",
+     "cells": "B3: 610"
+    }
+   },
+   {
+    "say": "The planned amount for the hotel in the Holiday budget spreadsheet has been changed to 610."
+   }
+  ]
+ ]
+}

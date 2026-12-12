@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/share-receive-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "share receive"
+    }
+   },
+   {
+    "say": "To send a PDF from your phone to your laptop, you need to make sure both devices are on the same Wi-Fi network. \n\nHere is how you can do it:\n\n1. **Check your connection:** Make sure your laptop is connected to your home Wi-Fi. (The system indicated it might not be connected right now).\n2. **Start receiving:** Once connected, I can start the receiving process on your laptop.\n3. **Send from phone:** You will then use the sharing feature on your phone to send the file to your laptop.\n\nWould you like me to check your network status or help you connect to your Wi-Fi first?"
+   }
+  ]
+ ]
+}

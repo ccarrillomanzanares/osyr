@@ -1,0 +1,30 @@
+{
+ "from": "gpu-p5-12111538-base-heldout-wordings/agenda-then-mail-move-en-11-run1",
+ "variant": 11,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "physio",
+     "when": "monday 10:00"
+    }
+   },
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "eli",
+     "subject": "Physio appointment",
+     "text": "Hi Eli,\n\nI've moved our physio appointment to Monday at 10:00. Please confirm if this works for you.\n\nBest regards,\n[Your Name]"
+    }
+   },
+   {
+    "say": "Done: moved the physio appointment to Monday at 10:00 and sent a confirmation email to Eli."
+   }
+  ]
+ ]
+}

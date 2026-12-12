@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/mail-draft-only-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_mail",
+    "args": {}
+   },
+   {
+    "call": "mail_draft",
+    "args": {
+     "to": "alicia",
+     "subject": "Presupuesto reforma baño",
+     "text": "Hola Alicia,\n\nTe envío el presupuesto de la reforma del baño.\n\nUn saludo."
+    }
+   },
+   {
+    "say": "Guardado en Borradores, no enviado: a Alicia Prieto <alicia.prieto@example.com>, asunto «Presupuesto reforma baño»."
+   }
+  ]
+ ]
+}

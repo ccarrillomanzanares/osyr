@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-daily8-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_daily",
+    "args": {
+     "at": "08:00"
+    }
+   },
+   {
+    "say": "Tengé noticias cada mañana a las 8:00."
+   }
+  ]
+ ]
+}

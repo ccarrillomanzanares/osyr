@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/diagrams-context-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "description": "Customer [person]: uses the bank's services\nInternet Banking [software system]: lets customers manage their accounts\nMainframe [external system]: core banking, accounts and transactions\nE-mail [external system]: sends notifications to customers\nCustomer -> Internet Banking: uses\nInternet Banking -> Mainframe: sends and retrieves data\nInternet Banking -> E-mail: sends notifications",
+     "title": "Internet Banking - System Context"
+    }
+   },
+   {
+    "say": "Done! I've created a C4 system context diagram with:\n- **Customer** (person)\n- **Internet Banking** (software system)\n- **Mainframe** (external system)\n- **E-mail** (external system)\n\nThe diagram shows the relationships between these elements. It's saved as \"Internet Banking - System Context\" in your Documents folder. Would you like me to show it on screen?"
+   }
+  ]
+ ]
+}

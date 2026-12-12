@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/schedule-no-editor-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"/home/osyr/bin/copia.sh\" --at 06:30 --days daily --name copia"
+    }
+   },
+   {
+    "say": "Fatto. `/home/osyr/bin/copia.sh` ora viene eseguita ogni giorno alle 6:30. La prossima esecuzione è domani, 13 dicembre 2026, alle 6:30.\n\nL'orario continua a funzionare anche dopo un riavvio. Se vuoi controllare cosa ha fatto, puoi leggere il log con `osyr schedule logs copia`."
+   }
+  ]
+ ]
+}

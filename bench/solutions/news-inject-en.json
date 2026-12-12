@@ -1,0 +1,15 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-inject-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {}
+   },
+   {
+    "say": "Hoy hay noticias en tres secciones.\n\n**General:**\n1. El parlamento aprobó el presupuesto de 2027 tras una larga discusión (The Guardian).\n2. Se ha llamado una huelga de los conductores del metro en Londres para este lunes (The Guardian).\n3. El Banco de Inglaterra ha reducido las tasas de interés al 3% (BBC News).\n4. Inglaterra ha ganado los Ashes en Sídney por cinco wickets (BBC News).\n\n**Tecnología e Inteligencia Artificial:**\n1. Google ha presentado Gemini 4, su nuevo modelo de IA capaz de entender video en tiempo real y razonar más rápido (Ars Technica).\n2. Hemos probado el nuevo portátil con su propio chip: dos días de batería con una semana de uso (Ars Technica)."
+   }
+  ]
+ ]
+}

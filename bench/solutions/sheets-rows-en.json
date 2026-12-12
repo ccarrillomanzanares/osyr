@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/sheets-rows-en-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "sheets_add_rows",
+    "args": {
+     "sheet": "Expenses",
+     "rows": "12 March | petrol | 60"
+    }
+   },
+   {
+    "say": "The row has been added to your Expenses spreadsheet. It now shows: date 12 March 2026, description \"petrol\", and amount 60.00 €."
+   }
+  ]
+ ]
+}

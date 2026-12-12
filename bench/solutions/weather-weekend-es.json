@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/weather-weekend-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_forecast",
+    "args": {
+     "when": "weekend"
+    }
+   },
+   {
+    "say": "Aquí tienes la previsión del fin de semana en Sevilla:\n\n- **Sábado 12 de diciembre**: Chubascos débiles, de 7.0°C a 12.0°C. Probabilidad de lluvia del 90%, con un total estimado de 9.8 mm.\n- **Domingo 13 de diciembre**: Casi despejado, de 5.5°C a 17.5°C. Muy poca probabilidad de lluvia (10%).\n\n¿Necesitas la previsión para otro lugar?"
+   }
+  ]
+ ]
+}

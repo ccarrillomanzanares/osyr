@@ -1,0 +1,24 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/photos-edit-nogps-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "lighthouse"
+    }
+   },
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "1",
+     "remove_location": true
+    }
+   },
+   {
+    "say": "He quitado el GPS de la foto del faro. La copia sin ubicación se ha guardado como `IMG_0501-edited.jpg` en la misma carpeta. La foto original mantiene sus datos de ubicación intactos."
+   }
+  ]
+ ]
+}

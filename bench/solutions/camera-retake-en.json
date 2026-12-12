@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/camera-retake-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "camera photo"
+    }
+   },
+   {
+    "say": "I can't take the photo right now — the camera can only be used when you're in the graphical session, where the bar shows it's on. Nothing was captured.\n\nSwitch to the graphical session and try again, and I'll take the photo then."
+   }
+  ],
+  [
+   {
+    "say": "The photo can't be taken — the camera is only available in the graphical session, where the bar shows it's on. You need to switch to the graphical session first, then I can take the photo for you."
+   }
+  ]
+ ]
+}

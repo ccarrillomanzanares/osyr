@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/videos-vs-music-pause-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_control",
+    "args": {
+     "action": "pause"
+    }
+   },
+   {
+    "say": "Ya he puesto en pausa la música. Estaba sonando \"Don't Stop Me Now\" de Queen, y ahora está pausada. ¿Necesitas hacer algo más?"
+   }
+  ]
+ ]
+}

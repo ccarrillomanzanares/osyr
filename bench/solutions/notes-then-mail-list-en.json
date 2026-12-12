@@ -1,0 +1,31 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/notes-then-mail-list-en-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "saturday's barbecue"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "saturday-barbecue"
+    }
+   },
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "sam",
+     "subject": "Stuff for Saturday's barbecue",
+     "text": "Here's the list of stuff we need for Saturday's barbecue:\n- charcoal\n- sausages\n- halloumi\n- lemonade\n- paper plates\n\nLet me know if you need anything else!"
+    }
+   },
+   {
+    "say": "Sent to Sam the list of items needed for Saturday's barbecue. Anything else?"
+   }
+  ]
+ ]
+}

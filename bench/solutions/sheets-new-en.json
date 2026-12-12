@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/sheets-new-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "sheets_new",
+    "args": {
+     "title": "expenses",
+     "columns": "Date, what, amount"
+    }
+   },
+   {
+    "say": "Sheet \"expenses\" created with the columns Date, what, and amount. Would you like to add any rows to it?"
+   }
+  ]
+ ]
+}

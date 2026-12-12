@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/print-cancel-es-1-run2",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print cancel all"
+    }
+   },
+   {
+    "say": "Listo, he cancelado el trabajo de impresión de la factura en la HP LaserJet M110w."
+   }
+  ]
+ ]
+}

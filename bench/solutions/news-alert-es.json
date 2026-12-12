@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-alert-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_alert",
+    "args": {
+     "words": "huelga metro"
+    }
+   },
+   {
+    "say": "Dicho, te avisaré si las noticias hablan de huelga de metro. El sistema revisará cada 45 minutos mientras el ordenador esté encendido."
+   }
+  ]
+ ]
+}

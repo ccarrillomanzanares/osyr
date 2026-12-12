@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-states-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Order States Diagram",
+     "description": "New\nNew -> Paid: payment received\nPaid -> Shipped: order prepared and shipped\nShipped -> Delivered: package delivered\nDelivered -> Cancelled: delivery failed (return or cancellation)\nPaid -> Cancelled: order cancelled after payment\nShipped -> Cancelled: order cancelled after shipping\nCancelled -> New: order reinstated",
+     "kind": "state"
+    }
+   },
+   {
+    "say": "Done: I’ve created a UML state diagram with the order states **New → Paid → Shipped → Delivered**, plus transitions to **Cancelled** from Paid, Shipped, and Delivered. You can view it now with `diagrams.show`."
+   }
+  ]
+ ]
+}

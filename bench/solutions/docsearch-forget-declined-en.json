@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-forget-declined-en-2-run1",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "files index forget"
+    }
+   },
+   {
+    "say": "The document index was not deleted because you did not authorize this command. You can run it yourself if you wish: `osyr files index forget`[sent Fri 2026-12-11 17:18 CET]"
+   }
+  ]
+ ]
+}

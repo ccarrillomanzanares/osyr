@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/ptt-slow-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "say": "No hay una herramienta directa para el comando `/voice` en el sistema. Sin embargo, para iniciar la conversación por voz, el usuario debe pulsar **Super+Alt+Space** o escribir **`/talk`**.\n\nSi el problema persiste, el usuario puede intentar:\n1.  Verificar el estado de la red y el audio con `net status` y `audio status`.\n2.  Diagnosticar posibles problemas de rendimiento o calor con `sys diagnose`.\n3.  Si se requiere un reporte técnico, usar `sys power` o `sys thermal` para obtener datos, aunque el comando específico para reportes suele ser `/report` (si está disponible) o enviar los logs manualmente.\n\n¿Te gustaría que verifiquemos el estado de la red o el audio?"
+   }
+  ]
+ ]
+}

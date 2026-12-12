@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/news-unalert-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_unalert",
+    "args": {
+     "which": "huelga aeropuerto"
+    }
+   },
+   {
+    "say": "Ya cancelé la alerta sobre la huelga del aeropuerto."
+   }
+  ]
+ ]
+}

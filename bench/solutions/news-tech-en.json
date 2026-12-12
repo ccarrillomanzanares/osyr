@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-tech-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "AI",
+     "aloud": true
+    }
+   },
+   {
+    "say": "Hoy Google ha lanzado Gemini 4, su nuevo modelo de inteligencia artificial, capaz de entender video en tiempo real y razonar más rápido. También se ha probado una nueva laptop con su propio chip, y duró dos días con batería."
+   }
+  ]
+ ]
+}

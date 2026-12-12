@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/notes-jot-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Marta's building door code",
+     "text": "Marta's building has the door code 4471"
+    }
+   },
+   {
+    "say": "I've noted it down: \"Marta's building door code\" — the door code is 4471."
+   }
+  ]
+ ]
+}

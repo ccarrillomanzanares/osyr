@@ -1,0 +1,15 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slides-unnamed-en-7-run0",
+ "variant": 7,
+ "script": [
+  [
+   {
+    "call": "use_slides",
+    "args": {}
+   },
+   {
+    "say": "Which presentation should the sales chart go into? You have \"Solar Energy at Home\" from the other day, or another one. And do you have the sales figures in a spreadsheet or a file, or will you tell me the numbers?"
+   }
+  ]
+ ]
+}

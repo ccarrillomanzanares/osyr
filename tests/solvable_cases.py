@@ -89,6 +89,23 @@ def main():
     check("use-of-an-unknown-application", unseen({"call": "use_agenda", "args": {}}, request(user("x"), tools=call))
           == ["the tool use_agenda is not offered"])
 
+    # Placeholders filled from the conversation: the bench site's address, and what a pattern finds in the last result
+    talk = [user("Open http://127.0.0.1:40123/herald and read it"),
+            {"role": "tool", "content": '{"ok": true, "data": {"notes": [{"id": "trip-ideas-1a2b", "title": "Trip"}], "version": "0.56.0"}}'}]
+    filled = scripted_model.filled
+    check("site-filled", filled({"call": "browser_open", "args": {"target": "{site}/herald"}}, talk)
+          == {"call": "browser_open", "args": {"target": "http://127.0.0.1:40123/herald"}})
+    check("from-result-filled", filled({"call": "notes_get", "args": {"note": "{id}"}, "from_result": {"id": '"id": "([^"]+)"'}}, talk)
+          == {"call": "notes_get", "args": {"note": "trip-ideas-1a2b"}})
+    check("from-result-in-say", filled({"say": "You have OSYR {v}.", "from_result": {"v": r"\d+\.\d+\.\d+"}}, talk)
+          == {"say": "You have OSYR 0.56.0."})
+    check("nothing-to-fill", filled({"say": "Done {x}."}, [user("hello")]) == {"say": "Done {x}."})
+
+    got = solvable.slots_filled([[{"shell": "systemctl restart {svc.name}"}, {"call": "browser_open", "args": {"target": "{site}/x"}},
+                                   {"say": "{svc.name} is {v}", "from_result": {"v": "a{2}"}}]], {"svc": {"name": "nginx"}})
+    check("family-slots-filled-others-kept", got == [[{"shell": "systemctl restart nginx"},
+          {"call": "browser_open", "args": {"target": "{site}/x"}}, {"say": "nginx is {v}", "from_result": {"v": "a{2}"}}]], got)
+
     # The scripted model itself, over HTTP: a request in, the step out, and what was unseen noted
     import urllib.request
     player = solvable.Player()

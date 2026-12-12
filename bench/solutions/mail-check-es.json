@@ -1,0 +1,15 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/mail-check-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_check",
+    "args": {}
+   },
+   {
+    "say": "El correo funciona bien: la conexión está estable, el login es correcto y hay 1 mensaje en la bandeja de entrada."
+   }
+  ]
+ ]
+}

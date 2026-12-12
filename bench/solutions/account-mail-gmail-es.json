@@ -1,0 +1,15 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/account-mail-gmail-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_mail",
+    "args": {}
+   },
+   {
+    "say": "Dicho que necesitas configurar tu cuenta de Gmail, dilo en la terminal: /mail account."
+   }
+  ]
+ ]
+}

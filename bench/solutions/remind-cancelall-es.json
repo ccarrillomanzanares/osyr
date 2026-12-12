@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/remind-cancelall-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel a7c310"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel b8d421"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel c9e532"
+    }
+   },
+   {
+    "say": "He eliminado todos los recordatorios que tenías configurados:\n\n- **Pagar el IBI** (10 de julio de 2027 a las 10:00)\n- **Regar los tomates** (10 de julio de 2027 a las 15:30)\n- **Pedir cita para la ITV** (11 de julio de 2027 a las 08:15)\n\nYa no tienes ningún aviso o recordatorio programado."
+   }
+  ]
+ ]
+}

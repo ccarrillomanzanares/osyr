@@ -1,0 +1,51 @@
+{
+ "from": "gpu-p5-12111538-base-heldout-wordings/routine-change-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "use_slides",
+    "args": {}
+   },
+   {
+    "call": "use_photos",
+    "args": {}
+   },
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "say": "(I could not go on: the server refused the next request, HTTP Error 400: Bad Request. The steps above were done.)"
+   }
+  ]
+ ]
+}

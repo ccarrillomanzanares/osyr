@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-heldout-tasks/daily-script-timer-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"copia.sh\" --at 13:45 --days daily --name \"Backup daily\""
+    }
+   },
+   {
+    "say": "Your backup script will run automatically every day at 13:45. It keeps running after a restart. Its output is logged at /home/osyr/.local/share/osyr/schedule/backup-daily.log."
+   }
+  ]
+ ]
+}

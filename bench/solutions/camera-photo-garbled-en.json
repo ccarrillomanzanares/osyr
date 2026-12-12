@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/camera-photo-garbled-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "camera photo"
+    }
+   },
+   {
+    "say": "The camera is not available in the graphical session. It can only be used when the graphical session is active and the camera indicator bar is visible. Please check if the graphical session is running and try again."
+   }
+  ]
+ ]
+}

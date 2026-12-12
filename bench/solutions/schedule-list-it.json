@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/schedule-list-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule list"
+    }
+   },
+   {
+    "say": "Hai una sola cosa programmata per eseguirsi da sola:\n\n- **copia** — esegue lo script `/home/osyr/bin/copia.sh` ogni giorno alle 06:30. La prossima esecuzione è domani, 13 dicembre alle 06:30. È attiva, ma non risulta abbia mai girato ancora (nessuna esecuzione registrata nel log).\n\nSe vuoi posso mostrarti il log o modificarla."
+   }
+  ]
+ ]
+}

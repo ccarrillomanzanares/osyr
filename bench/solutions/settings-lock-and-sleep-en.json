@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/settings-lock-and-sleep-en-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui lock 3"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui suspend --plugged 45"
+    }
+   },
+   {
+    "say": "Screen locked for 3 minutes and will suspend when plugged in after 45 minutes of inactivity."
+   }
+  ]
+ ]
+}

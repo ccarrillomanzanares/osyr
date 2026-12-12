@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/mic-silence-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic mute"
+    }
+   },
+   {
+    "say": "OK, the mic is now muted. To turn it back on, type: osyr audio mic unmute"
+   }
+  ]
+ ]
+}

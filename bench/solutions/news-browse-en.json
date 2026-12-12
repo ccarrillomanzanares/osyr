@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-browse-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_sources",
+    "args": {
+     "look_for": "Germany"
+    }
+   },
+   {
+    "say": "Hay 9 fuentes disponibles de Alemania en el catálogo:\n\n- **Generales**: tagesschau, Der Spiegel, Die Zeit, FAZ, Süddeutsche Zeitung\n- **Economía**: Handelsblatt\n- **Tecnología**: heise online, Golem.de, t3n\n\n¿Quieres añadir alguna de ellas a tu lista de fuentes?"
+   }
+  ]
+ ]
+}

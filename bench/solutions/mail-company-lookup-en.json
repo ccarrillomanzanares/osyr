@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/mail-company-lookup-en-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_find",
+    "args": {
+     "words": "Hartley Hardware"
+    }
+   },
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "Marcus Webb",
+     "subject": "Picking up the order Friday",
+     "text": "Hi Marcus,\n\nJust letting you know I'll be picking up the order on Friday.\n\nThanks"
+    }
+   },
+   {
+    "say": "Sent to Marcus Webb at Hartley Hardware - letting them know you're picking up the order on Friday."
+   }
+  ]
+ ]
+}

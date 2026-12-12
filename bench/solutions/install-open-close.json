@@ -1,0 +1,34 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/install-open-close-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "box install gimp"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app run gimp"
+    }
+   },
+   {
+    "say": "GIMP is installed and open on workspace 3."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app stop gimp"
+    }
+   },
+   {
+    "say": "GIMP is closed."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/print-copies-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "informe trimestral"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "lpstat -p -d 2>/dev/null; echo \"---\"; lpstat -d 2>/dev/null"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "lp -d HP_LaserJet_M110w_4F2A1C -n 2 -o sides=two-sided-long-edge ~/Documents/\"Informe trimestral.pdf\""
+    }
+   },
+   {
+    "say": "Listo: he enviado a imprimir **2 ejemplares a doble cara** del *Informe trimestral* en la HP LaserJet M110w. El trabajo es el **HP_LaserJet_M110w_4F2A1C-12**."
+   }
+  ]
+ ]
+}

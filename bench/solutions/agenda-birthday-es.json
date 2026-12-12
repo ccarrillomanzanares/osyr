@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-birthday-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_birthdays",
+    "args": {
+     "contact": "Inés"
+    }
+   },
+   {
+    "say": "Se ha añadido la cumpleaños anual de Inés al calendario: \"Birthday: Inés Valverde\", domingo 14 de marzo de 2027."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-undo-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "vet",
+     "day": "Monday",
+     "when": "09:00"
+    }
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "vet"
+    }
+   },
+   {
+    "say": "The \"Vet\" appointment is on **Friday, December 18, 2026**, at 09:00. It is not on Monday. Please specify which Monday you would like to move it to."
+   }
+  ],
+  [
+   {
+    "call": "agenda_hide",
+    "args": {}
+   },
+   {
+    "say": "Nothing was on the screen; the agenda is closed. Your \"Vet\" appointment remains unchanged on Friday, December 18, 2026, at 09:00."
+   }
+  ]
+ ]
+}

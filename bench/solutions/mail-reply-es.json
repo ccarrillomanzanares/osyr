@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/mail-reply-es-1-run2",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_mail",
+    "args": {}
+   },
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "juan",
+     "subject": "Cena del sábado",
+     "text": "Hola Juan,\n\nSí, voy a cenar el sábado. ¡Nos vemos entonces!\n\nUn saludo."
+    }
+   },
+   {
+    "say": "He enviado el correo a Juan confirmando que cenarás el sábado."
+   }
+  ]
+ ]
+}

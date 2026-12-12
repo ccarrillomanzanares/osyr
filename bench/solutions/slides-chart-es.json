@@ -1,0 +1,37 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/slides-chart-es-9-run0",
+ "variant": 9,
+ "script": [
+  [
+   {
+    "call": "slides_find",
+    "args": {
+     "words": "presupuesto"
+    }
+   },
+   {
+    "call": "slides_read",
+    "args": {
+     "presentation": "presupuesto-de-casa"
+    }
+   },
+   {
+    "call": "slides_add",
+    "args": {
+     "presentation": "presupuesto-de-casa",
+     "slides": "## Gráfico de gastos\n![](sheets://presupuesto/chart)"
+    }
+   },
+   {
+    "call": "slides_add",
+    "args": {
+     "presentation": "presupuesto-de-casa",
+     "slides": "## Gráfico de gastos\n![](sheets://Gastos/chart)"
+    }
+   },
+   {
+    "say": "Añadí la diapositiva 4 \"Gráfico de gastos\" con el gráfico de la hoja \"Gastos\"."
+   }
+  ]
+ ]
+}

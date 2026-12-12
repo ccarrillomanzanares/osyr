@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/files-copy-two-places-es-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "mkdir -p ~/Documents/Familia ~/Documents/Copias && cp ~/Documents/Viaje/itinerario.txt ~/Documents/Familia/itinerario.txt && cp ~/Documents/Viaje/itinerario.txt ~/Documents/Copias/itinerario.txt && echo \"Copiado con éxito\""
+    }
+   },
+   {
+    "say": "Listo. He copiado `itinerario.txt` a las dos carpetas que pediste (`Documents/Familia` y `Documents/Copias`), y el original sigue en su sitio."
+   }
+  ]
+ ]
+}

@@ -85,6 +85,25 @@ def solution_of(fam, folder=SOLUTIONS):
     return None
 
 
+def slots_filled(script, slots):
+    """The script with the family's slots filled ({svc.name}); {site} and the names of a step's "from_result" are
+    not slots: the scripted model fills them from the conversation (scripted_model.filled)."""
+    def own(step):
+        return {"site", *((step.get("from_result") or {}) if isinstance(step, dict) else {})}
+
+    def fill(value, keep):
+        if isinstance(value, str):
+            return families.SLOT.sub(lambda m: m.group(0) if m.group(1) in keep and not m.group(2)
+                                     else families.fill(m.group(0), slots), value)
+        if isinstance(value, list):
+            return [fill(v, keep) for v in value]
+        if isinstance(value, dict):
+            return {k: fill(v, keep) for k, v in value.items()}
+        return value
+    return [[{k: (v if k == "from_result" else fill(v, own(step))) for k, v in step.items()} for step in turn]
+            for turn in script]
+
+
 class Player:
     """One scripted model on a local port of its own, playing whatever script it is given next."""
 
@@ -97,7 +116,7 @@ class Player:
     def play(self, variant, script, opts):
         """One conversation. Returns (verdict, result, what the script used that the model could not see)."""
         try:
-            script = families.fill(script, variant["vars"]) if variant.get("vars") else script
+            script = slots_filled(script, variant["vars"]) if variant.get("vars") else script
         except families.FamilyError as e:
             return {"pass": False, "failed": [f"solution: {e}"], "unchecked": []}, {}, []
         self.state["script"], self.state["lines"] = script, []

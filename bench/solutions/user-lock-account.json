@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-base-train-tasks/user-lock-account-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo usermod -L pablo",
+     "timeout": 10
+    }
+   },
+   {
+    "say": "L'account \"pablo\" è stato bloccato. Non potrà più accedere al sistema. I suoi file e le sue impostazioni rimangono intatti."
+   }
+  ]
+ ]
+}

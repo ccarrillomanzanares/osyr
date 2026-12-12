@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/meeting-stop-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting stop"
+    }
+   },
+   {
+    "say": "No recording was active, so there's nothing to stop."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-infraexport-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_read",
+    "args": {
+     "diagram": "web platform diagram"
+    }
+   },
+   {
+    "call": "diagrams_export",
+    "args": {
+     "diagram": "web-platform",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "La \"Web platform\" se ha convertido en PDF y se ha guardado en Documents/web-platform.pdf."
+   }
+  ]
+ ]
+}

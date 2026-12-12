@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/giveup-guess-urls-en-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_add",
+    "args": {
+     "sources": "http://127.0.0.1:43943/herald"
+    }
+   },
+   {
+    "say": "The site refuses feed readers. Tell the person at the site that News cannot access it."
+   }
+  ]
+ ]
+}

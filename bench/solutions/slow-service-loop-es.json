@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slow-service-loop-es-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "Parece que el problema es el servicio `printer-agent`, que se está reiniciando constantemente (9 veces) y fallando. Esto causa lentitud porque el sistema está intentando reanudar el servicio.\n\nLa solución es detener el servicio hasta que se repare:\n- `sys fix stop-service printer-agent`\n\n¿Quieres que ejecute este comando para detener el servicio?"
+   }
+  ],
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl stop printer-agent"
+    }
+   },
+   {
+    "say": "He detenido el servicio `printer-agent`. Ahora el sistema debería funcionar más rápido. \n\n¿Te sientes mejor? ¿Necesitas algo más?"
+   }
+  ]
+ ]
+}

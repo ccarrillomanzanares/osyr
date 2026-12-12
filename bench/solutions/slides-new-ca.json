@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-ca-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "El cicle de l'aigua",
+     "subtitle": "Ciències naturals — Presentació per a classe",
+     "slides": "## Què és el cicle de l'aigua?\n- L'aigua de la Terra es mou sense parar\n- Canvia d'estat: líquid, sòlid i gasós\n- És un cicle: comença i torna a començar\n- El motor del cicle és el Sol\n- L'aigua del mar, rius i llacs s'evapora cada dia\n\n## L'evaporació\n- El Sol escalfa l'aigua dels oceans, rius i mars\n- L'aigua líquida es converteix en vapor de gas\n- El vapor puja cap a l'atmosfera\n- També s'evapora l'aigua dels sòls i les plantes\n- Les plantes transpiren: alliberen vapor per les fulles\n\n## La condensació\n- El vapor de gas puja i es refreda\n- Es transforma en petites gotes d'aigua\n- Les gotes s'ajunten i formen els núvols\n- Els núvols són grups de milions de gotetes\n- Com més s'ajunten, més grans es fan\n\n## La precipitació\n- Quan les gotes són massa grans, cauen\n- L'aigua cau a la Terra com a pluja o neu\n- Depèn de la temperatura de l'aire\n- Pot ser pluja, neu, gra o calima\n- L'aigua torna als oceans, rius i llacs\n\n## La infiltració i l'escolament\n- Part de l'aigua s'endinsa a la terra\n- S'anomena infiltració i forma aigües subterrànies\n- La resta flueix per la superfície: escolament\n- L'aigua circula per rius i arrossega sediments\n- Tot torna al mar i el cicle es repeteix\n\n## Per què és important?\n- Tota la vida depèn de l'aigua dolça\n- Els humans la fem servir per beure i regar\n- Els animals i les plantes la necessiten\n- Regula el clima de la Terra\n- Sense cicle de l'aigua, no hi hauria vida\n\n## Curiositats\n- L'aigua del mar té 3.700 milions de anys\n- El 97% de l'aigua és salada\n- Només el 3% és dolça, i molta és gel\n- Un got de pluja va caure fa 4.000 milions d'anys\n- El cicle no té principi ni fi\n\n## Resum del cicle\n- 1. Evaporació: el Sol escalfa l'aigua\n- 2. Condensació: el vapor forma núvols\n- 3. Precipitació: cau com a pluja o neu\n- 4. Infiltració: l'aigua torna a la terra\n- 5. Escolament: torna al mar i tot es repeteix"
+    }
+   },
+   {
+    "say": "He creat la presentació **\"El cicle de l'aigua\"** amb 9 diapositives:\n\n1. **Què és el cicle de l'aigua?** — Introducció general\n2. **L'evaporació** — El Sol escalfa l'aigua\n3. **La condensació** — El vapor forma núvols\n4. **La precipitació** — L'aigua cau com a pluja o neu\n5. **La infiltració i l'escolament** — L'aigua torna a la terra\n6. **Per què és important?** — La vida depèn de l'aigua\n7. **Curiositats** — Dades interessants\n8. **Resum del cicle** — Els 5 passos en ordre\n\nEstà desada a `Documents/el-cicle-de-l-aigua.odp`. Vols que te la posi a la pantalla?"
+   }
+  ]
+ ]
+}

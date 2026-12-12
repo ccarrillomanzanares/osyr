@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/browser-which-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app list"
+    }
+   },
+   {
+    "say": "Sí, hay un navegador integrado en este ordenador. Se llama \"Browser\" y está disponible como aplicación de Falken. Puedes usarlo para abrir direcciones web, buscar en internet, leer páginas, seguir enlaces, rellenar formularios y pulsar botones.\n\nPara abrirlo, puedes decirme qué quieres hacer o usar el comando `osyr app run browser`."
+   }
+  ]
+ ]
+}

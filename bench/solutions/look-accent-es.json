@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/look-accent-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui accent green"
+    }
+   },
+   {
+    "say": "Listo, ya cambié el color de realce a verde."
+   }
+  ]
+ ]
+}

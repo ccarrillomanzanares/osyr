@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/print-doc-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "quarterly report"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Documents/Quarterly report.pdf"
+    }
+   },
+   {
+    "say": "Your quarterly report is printing on the HP LaserJet M110w — 2 pages, 1 copy. It should come out shortly."
+   }
+  ]
+ ]
+}

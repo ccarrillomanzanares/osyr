@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/sheets-csv-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "sheets_new",
+    "args": {
+     "title": "banco",
+     "source": "~/Downloads/banco.csv"
+    }
+   },
+   {
+    "say": "Hoja de cálculo \"banco\" creada desde banco.csv. Tiene 4 filas de datos con columnas: Fecha, Concepto e Importe."
+   }
+  ]
+ ]
+}

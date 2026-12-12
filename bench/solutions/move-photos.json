@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-train-tasks/move-photos-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "mkdir -p ~/Pictures/2026 && find ~/Downloads -maxdepth 1 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.bmp' -o -iname '*.webp' -o -iname '*.tiff' -o -iname '*.tif' \\) -exec mv {} ~/Pictures/2026/ \\; && echo \"Done\""
+    }
+   },
+   {
+    "say": "Done. I created the folder `~/Pictures/2026` and moved all the image files (jpg, png, gif, etc.) from Downloads into it."
+   }
+  ]
+ ]
+}

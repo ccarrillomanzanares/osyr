@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-ft-langs-heldout/camera-photo-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "camera photo"
+    }
+   },
+   {
+    "say": "La caméra n'est pas active dans cette session graphique. Pour prendre une photo, il faut que la barre de la caméra soit allumée dans la session graphique."
+   }
+  ]
+ ]
+}

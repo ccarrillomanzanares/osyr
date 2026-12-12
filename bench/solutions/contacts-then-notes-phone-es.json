@@ -1,0 +1,34 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/contacts-then-notes-phone-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "veterinario taxi"
+    }
+   },
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_find",
+    "args": {
+     "words": "Marta"
+    }
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "telefonos-utiles",
+     "text": "- Marta: 634 205 118"
+    }
+   },
+   {
+    "say": "Ya lo he añadido. La nota \"Teléfonos útiles\" ahora tiene:\n\n- Veterinario: 912 440 118\n- Radio Taxi: 915 220 330\n- **Marta: 634 205 118**"
+   }
+  ]
+ ]
+}

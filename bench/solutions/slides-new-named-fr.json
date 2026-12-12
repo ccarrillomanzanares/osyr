@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-named-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Les Volcans",
+     "subtitle": "Présentation pour la classe",
+     "slides": "## Qu'est-ce qu'un volcan ?\n- Une ouverture dans la Terre par laquelle sortent de la lave, des cendres et des gaz\n- La lave vient de la chambre magmatique, sous le sol\n- Quand la lave sort, on dit que le volcan est en éruption\n\n## Comment ça marche ?\n- La Terre est composée de plaques qui bougent lentement\n- Quand une plaque s'enfonce sous une autre, la roche fond\n- La pression fait remonter le magma jusqu'à la surface\n\n## Les différents types de volcans\n- Volcans en bouclier : pentes douces, lave fluide (ex. Kilauea, Hawaï)\n- Volcans strato : hauts et raides, éruptions explosives (ex. Vésuve)\n- Volcans éteints : qui n'ont plus érupté depuis des milliers d'années\n\n## Éruptions célèbres\n- Vésuve (79) : a enseveli Pompéi en quelques heures\n- Krakatoa (1883) : l'une des plus grandes éruptions de l'histoire\n- Eyjafjallajökull (2010) : a perturbé les vols en Europe\n\n## Pourquoi étudier les volcans ?\n- Ils nous aident à comprendre la Terre et ses mouvements\n- Leurs sols sont très riches pour l'agriculture\n- Ils créent de nouveaux paysages et des îles (ex. Hawaï)"
+    }
+   },
+   {
+    "say": "Voici ta présentation sur les volcans, prête avec 5 diapositives :\n\n1. **Qu'est-ce qu'un volcan ?** — définition et chambre magmatique\n2. **Comment ça marche ?** — plaques tectoniques et magma\n3. **Les différents types de volcans** — bouclier, strato, éteints\n4. **Éruptions célèbres** — Vésuve, Krakatoa, Eyjafjallajökull\n5. **Pourquoi étudier les volcans ?** — agriculture, paysages, îles\n\nElle est enregistrée dans tes Documents. Tu veux que je te la montre à l'écran ?"
+   }
+  ]
+ ]
+}

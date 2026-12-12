@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/routine-once-es-1-run1",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"tomorrow 9:00\" \"Dame las noticias resumidas (solo una vez, este es el único día)\""
+    }
+   },
+   {
+    "say": "He marcado el resumen de noticias para mañana a las 9:00, solo esa vez; después se borra solo."
+   }
+  ]
+ ]
+}

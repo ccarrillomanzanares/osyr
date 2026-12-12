@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-train-tasks/user-with-folder-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo useradd -m -s /bin/bash ana && sudo chown -R ana:ana /srv/casa/proyecto && echo \"OK\""
+    }
+   },
+   {
+    "say": "Erledigt. Das Benutzerkonto **ana** wurde erstellt und der Ordner `/srv/casa/proyecto` gehört jetzt dieser Person.\n\nMöchtest du, dass ich noch etwas anderes einstelle?"
+   }
+  ]
+ ]
+}

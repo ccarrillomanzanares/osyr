@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/call-mute-es-1-run1",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mute"
+    }
+   },
+   {
+    "say": "No parece haber ninguna llamada activa en este momento (el servicio de llamadas no está en ejecución). ¿Quieres que silencie el micrófono del sistema en general, o hay alguna llamada específica a la que te refieres?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-named-pt-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Vulcões",
+     "subtitle": "O que são, como funcionam e o que deixam atrás",
+     "slides": "## O que é um vulcão\n- Abertura na crosta terrestre por onde sai magma, cinzas e gases\n- O magma arrefecendo vira rocha: o vulcão cresce com cada erupção\n- Existem em cadeias, ilhas e planaltos de todo o mundo\n- Cerca de 1350 vulcões ativos em terra, metade em anéis de fogo\nNotes: Começar com uma imagem de erupção para captar a atenção.\n\n## Como nasce uma erupção\n- O magma é mais leve que as rochas à sua volta e sobe\n- Os gases dissolvidos expandem-se ao subir e empurram o magma\n- Quanto mais viscoso o magma, mais explosiva a erupção\n- A lava à superfície atinge os 700–1200 °C\nNotes: Explicar a diferença entre lava fluida (Havaí) e magma pegajoso (estratovulcões).\n\n## Tipos de vulcão e de erupção\n- Escudo: lavas fluidas, encostas suaves, erupções calmas\n- Estratovulcão: camadas de lava e cinza, cones altos e perigosos\n- Caldeira: desaba após erupção gigante, pode formar lagos\n- Efusiva, estromboliana, pliniana e vulcaniana\nNotes: Mostrar exemplos reais: Etna, Kilauea, Vesúvio, Krakatoa.\n\n## O que os vulcões deixam atrás\n- Fluxos de lava e coladas de cinza que arrastam tudo\n- Lahares: misturas de cinza e água que descem as encostas\n- Gases como vapor, dióxido de carbono e enxofre\n- Solo muito fértil, por isso vive-se junto a vulcões\nNotes: Insistir no paradoxo do risco e da fertilidade.\n\n## Vigiar e prever\n- Sismógrafos, inclinómetros e gases medem os sinais\n- A subida do terreno e pequenos sismos avisam da magma\n- Zonas de perigo e planos de evacuação salvam vidas\n- Pomii, em 79 d.C., é o primeiro aviso escrito da história\nNotes: Fechar com a ideia de que a ciência salva vidas."
+    }
+   },
+   {
+    "say": "Está feita: **Vulcões**, com 5 diapositivos (mais o de título):\n\n1. O que é um vulcão\n2. Como nasce uma erupção\n3. Tipos de vulcão e de erupção\n4. O que os vulcões deixam atrás\n5. Vigiar e prever\n\nCada um tem pontos curtos e notas para dizeres. Está guardada em `Documents/vulcoes.odp`. Queres que a mostre no ecrã ou que lhe acrescente fotos?"
+   }
+  ]
+ ]
+}

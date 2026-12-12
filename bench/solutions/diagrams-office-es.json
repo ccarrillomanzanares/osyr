@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-office-es-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Red de la oficina",
+     "description": "internet [internet] -> router [router] -> firewall [firewall] -> switch [switch] -> PC1 [pc], PC2 [pc], PC3 [pc], servidor [server]",
+     "kind": "network"
+    }
+   },
+   {
+    "say": "He creado el diagrama de la red de la oficina con los elementos que has descrito. Está guardado en Documentos como \"red-de-la-oficina.drawio\". ¿Te gustaría verlo en pantalla?"
+   }
+  ]
+ ]
+}

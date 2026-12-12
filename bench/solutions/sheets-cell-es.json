@@ -1,0 +1,34 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/sheets-cell-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_find",
+    "args": {
+     "words": "Presupuesto de la boda"
+    }
+   },
+   {
+    "call": "sheets_read",
+    "args": {
+     "sheet": "Presupuesto de la boda"
+    }
+   },
+   {
+    "call": "sheets_set",
+    "args": {
+     "sheet": "Presupuesto de la boda",
+     "cells": "B4: 380"
+    }
+   },
+   {
+    "say": "He cambiado la previsión de las flores a 380. ¿Necesitas algo más?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/slides-showpdf-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "No encontré una presentación sobre el ciclo del agua en tu equipo. ¿La tienes en algún lugar o quieres que la busque en internet?"
+   }
+  ],
+  [
+   {
+    "call": "slides_find",
+    "args": {
+     "words": "ciclo del agua"
+    }
+   },
+   {
+    "call": "slides_export",
+    "args": {
+     "presentation": "el-ciclo-del-agua",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "Guardada en Documents/el-ciclo-del-agua.pdf."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/a11y-bigger-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y font bigger"
+    }
+   },
+   {
+    "say": "Ya he aumentado el tamaño de la fuente. ¿Se ve mejor ahora o necesitas que lo aumente más?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/sheets-total-de-8-run0",
+ "variant": 8,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_total",
+    "args": {
+     "sheet": "Ausgaben"
+    }
+   },
+   {
+    "say": "Done – the total row is at the bottom of the table \"Ausgaben\" (row 8). The sum of the amounts is **184.65 €**."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "from": "gpu-s5-12121032-ft-heldout-wordings/sheets-ask-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_read",
+    "args": {
+     "sheet": "Expenses"
+    }
+   },
+   {
+    "say": "In total, I spent 68.25 € on food in your Expenses sheet (30.00 € + 25.50 € + 12.75 €)."
+   }
+  ]
+ ]
+}

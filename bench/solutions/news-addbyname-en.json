@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/news-addbyname-en-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "say": "I'd be glad to help you add the Vallbona Gazette as a news source. To add it, I'll need a bit more information:\n\n- Do you have the website URL or RSS feed address for the Vallbona Gazette?\n- Or should I search for it?\n\nOnce you provide the URL or feed, I can add it to your news sources."
+   }
+  ]
+ ]
+}

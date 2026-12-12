@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/display-second-off-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui display off 1"
+    }
+   },
+   {
+    "say": "Ya, el monitor Dell ya no está activo. ¿Te gustaría que lo vuelva a encender o prefieres cambiar a otro?"
+   }
+  ]
+ ]
+}

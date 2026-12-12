@@ -1,0 +1,30 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/weather-tonote-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "weather_forecast",
+    "args": {
+     "place": "Granada",
+     "when": "tomorrow"
+    }
+   },
+   {
+    "say": "Tomorrow in Granada, light rain is expected with temperatures between 4°C and 13°C. There's an 85% chance of rain with about 5.1 mm expected."
+   }
+  ],
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Weather Granada tomorrow",
+     "text": "Tomorrow in Granada: light rain, 4°C to 13°C, 85% chance of rain, 5.1 mm expected."
+    }
+   },
+   {
+    "say": "I've saved the weather forecast for Granada tomorrow in a note called \"Weather Granada tomorrow\"."
+   }
+  ]
+ ]
+}

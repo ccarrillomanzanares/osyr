@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/mic-low-ca-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic level low"
+    }
+   },
+   {
+    "say": "OSYR can't change the mic level directly (no ALSA card). You can try lowering the mic volume with `osyr audio volume --mic`, or adjust it in the program or device itself."
+   }
+  ]
+ ]
+}

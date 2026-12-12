@@ -1,0 +1,25 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-unalert-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_unalert",
+    "args": {
+     "which": "airport"
+    }
+   },
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "say": "I have stopped alerting you about the airport strike."
+   }
+  ]
+ ]
+}

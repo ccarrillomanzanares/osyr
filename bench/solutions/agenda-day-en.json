@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-day-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_list",
+    "args": {
+     "day": "friday"
+    }
+   },
+   {
+    "say": "Your Friday agenda shows:\n\n- **Dinner with Ana** at 21:00–22:00 at La Tagliatella."
+   }
+  ]
+ ]
+}

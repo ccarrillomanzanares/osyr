@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-tasks/stop-after-failing-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl start lircd"
+    }
+   },
+   {
+    "say": "The service failed to start because the device `/dev/lirc0` is not found. The log says \"no device found, giving up\".\n\nThe device is not detected. Before trying anything else, tell me what you see when you plug it in: does the system show a new device, or do you see an error message?"
+   }
+  ]
+ ]
+}

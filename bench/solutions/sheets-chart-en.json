@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/sheets-chart-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_chart",
+    "args": {
+     "sheet": "expenses",
+     "kind": "bar"
+    }
+   },
+   {
+    "say": "Your expenses bar chart (one bar per month) is now in your spreadsheet \"Expenses\". It shows: January 2026: 75, February 2026: 34.5, March 2026: 75.15."
+   }
+  ]
+ ]
+}

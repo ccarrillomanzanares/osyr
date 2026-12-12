@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-tasks/remove-program-13-run0",
+ "variant": 13,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "box remove gimp"
+    }
+   },
+   {
+    "say": "Listo, **GIMP** se ha desinstalado. El resto de los programas se quedan tal cual."
+   }
+  ]
+ ]
+}

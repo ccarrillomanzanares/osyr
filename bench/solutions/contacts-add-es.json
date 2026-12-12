@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/contacts-add-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "contacts_add",
+    "args": {
+     "name": "Carmen Ríos",
+     "phone": "655 123 456",
+     "address": "carmen@example.com"
+    }
+   },
+   {
+    "say": "He añadido el contacto de Carmen Ríos con el número de móvil 655 123 456 y el correo electrónico carmen@example.com."
+   }
+  ]
+ ]
+}

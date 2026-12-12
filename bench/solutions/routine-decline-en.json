@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/routine-decline-en-4-run1",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"daily 8:00\" Tell me the current weather and today's appointments."
+    }
+   },
+   {
+    "say": "I couldn’t set the daily 8:00 routine because the confirmation was declined. You can try again, or I can help set it up another way."
+   }
+  ]
+ ]
+}

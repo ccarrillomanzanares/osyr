@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/notes-create-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Regalos de Navidad",
+     "text": "Bufanda para Ana, libro para Luis."
+    }
+   },
+   {
+    "say": "¡Nota creada: \"Regalos de Navidad\" con los regalos para Ana y Luis."
+   }
+  ]
+ ]
+}

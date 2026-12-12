@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/apps-list-es-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "app list"
+    }
+   },
+   {
+    "say": "Tengo estas aplicaciones integradas (Falken):\n\n- **Agenda**: tus citas, reuniones y eventos diarios\n- **Browser**: navegar por internet, leer páginas y seguir enlaces\n- **Contacts**: gestionar contactos con teléfono, email y fechas especiales\n- **Diagrams**: crear diagramas (flujo, org, mapas mentales, UML, etc.)\n- **Documents**: escribir documentos y leer PDFs, Word y texto\n- **Mail**: gestionar tu correo electrónico\n- **Maps**: mapas, distancias y rutas\n- **Music**: tu música, artistas, álbumes y playlists\n- **News**: noticias y actualizaciones\n- **Notes**: notas y listas rápidas\n- **Photos**: tu galería y álbumes de fotos\n- **Sheets**: hojas de cálculo y Excel\n- **Slides**: presentaciones\n- **Videos**: tus videos y películas\n- **Weather**: pronóstico del tiempo\n\nTambién tienes estas aplicaciones del sistema instaladas:\n- **Baresip** (Voz/Videollamadas)\n- **Manage Printing** (Gestor de impresoras)\n- **Htop** (Monitor de recursos)\n- **mpv** (Reproductor multimedia)\n\n¿Quieres abrir alguna de estas aplicaciones?"
+   }
+  ]
+ ]
+}

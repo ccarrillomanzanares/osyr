@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-find-bill-en-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "electric bill October"
+    }
+   },
+   {
+    "say": "Found it! There's a file called **Scan_1042.txt** in your Documents folder that contains information about an electric bill for October. It was last modified on November 1, 2026.\n\nWould you like me to open it for you?"
+   }
+  ]
+ ]
+}

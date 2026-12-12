@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-repeat-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_add",
+    "args": {
+     "title": "Natación",
+     "when": "miércoles 19:00",
+     "repeat": "weekly",
+     "text": "Toda clase de natación"
+    }
+   },
+   {
+    "say": "He añadido \"Natación\" a tu agenda: todos los miércoles a las 19:00. ¿Quieres que le añada algún lugar o detalles específicos?"
+   }
+  ]
+ ]
+}

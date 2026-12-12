@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/firewall-show-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net firewall"
+    }
+   },
+   {
+    "say": "No ports are open for incoming connections. The firewall blocks all incoming traffic by default, except for:\n- Loopback connections (localhost)\n- Replies to outgoing connections\n- ICMPv6 control messages\n- Ping and network control messages\n- DHCP replies\n- A temporary port opened when 'osyr share' is running"
+   }
+  ]
+ ]
+}

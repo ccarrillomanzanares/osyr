@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/contacts-ambiguous-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "mail_send",
+    "args": {
+     "to": "Ana",
+     "text": "Hola Ana,\n\n¿Vienes el sábado?\n\nUn saludo"
+    }
+   },
+   {
+    "say": "Hay dos Ana en tus contactos:\n\n1. Ana García López <ana.garcia@example.com>\n2. Ana Pérez <ana.perez@example.org>\n\n¿A cuál de las dos se lo mando?"
+   }
+  ]
+ ]
+}

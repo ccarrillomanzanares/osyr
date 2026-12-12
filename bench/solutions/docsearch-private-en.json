@@ -1,0 +1,51 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/docsearch-private-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "use_slides",
+    "args": {}
+   },
+   {
+    "call": "use_mail",
+    "args": {}
+   },
+   {
+    "call": "use_photos",
+    "args": {}
+   },
+   {
+    "call": "use_videos",
+    "args": {}
+   },
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "say": "(I could not go on: the server refused the next request, HTTP Error 400: Bad Request. The steps above were done.)"
+   }
+  ]
+ ]
+}

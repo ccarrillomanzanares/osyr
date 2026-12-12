@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/weather-morning-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_weather",
+    "args": {}
+   },
+   {
+    "call": "weather_morning",
+    "args": {}
+   },
+   {
+    "say": "Listo: el parte de noticias empezará ahora con una línea del tiempo de hoy."
+   }
+  ]
+ ]
+}

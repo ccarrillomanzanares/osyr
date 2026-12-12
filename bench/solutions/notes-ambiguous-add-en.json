@@ -1,0 +1,33 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-ambiguous-add-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "shopping list"
+    }
+   },
+   {
+    "say": "You have two shopping lists: one for the supermarket and one for the hardware store. Which one should I add \"screws\" to?"
+   }
+  ],
+  [
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Shopping - hardware store",
+     "text": "screws"
+    }
+   },
+   {
+    "say": "I've added screws to your hardware store shopping list."
+   }
+  ]
+ ]
+}

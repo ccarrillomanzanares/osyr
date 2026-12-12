@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-base-train-tasks/free-space-not-documents-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "df -h",
+     "timeout": 10
+    }
+   },
+   {
+    "say": "Der Home-Ordner ist fast voll (99%). Ich kann Dateien im Home-Ordner löschen, aber ich muss wissen, was gelöscht werden soll. Möchtest du, dass ich alte Dateien, temporäre Dateien oder eine bestimmte Verzeichnisstruktur lösche?"
+   }
+  ]
+ ]
+}

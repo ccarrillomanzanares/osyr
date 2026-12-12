@@ -1,0 +1,25 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/call-group-link-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call group link"
+    }
+   },
+   {
+    "say": "Esperen un momento. El usuario no me dio permiso para hacer eso. No puedo generar enlaces de llamadas sin que el usuario especifique los participantes.\n\nPara crear un enlace de llamada de grupo, necesito que me digas:\n- ¿Quiénes deben participar en la llamada? (puedes escribir sus nombres o IDs)\n- ¿Es para una llamada privada entre contactos específicos?\n\nSi quieres un enlace genérico donde cualquiera pueda unirse, necesitaría usar un enlace personal de llamada (`call mylink`), pero eso es para que tú llames a personas que no tienen OSYR.\n\n¿Quieres que ayude a configurar algo específico para tu llamada de grupo?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/scan-add-en-1-run3",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan page"
+    }
+   },
+   {
+    "say": "I've scanned the sheet and saved it as a PDF file. The scan is complete and saved to your Documents folder as \"Scan 2026-12-11 18.19.pdf\". \n\nWould you like me to read the text from the scanned document?"
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan add ~/Documents/Scan 2026-12-11 18.19.pdf"
+    }
+   },
+   {
+    "say": "Perfect! I've added the second sheet to the document. The PDF now contains 2 pages total and is still saved as \"Scan 2026-12-11 18.19.pdf\" in your Documents folder.\n\nWould you like me to read the text from either page?"
+   }
+  ]
+ ]
+}

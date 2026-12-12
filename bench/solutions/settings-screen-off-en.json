@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/settings-screen-off-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui screen-off 10"
+    }
+   },
+   {
+    "say": "Done, I've set the screen to turn off after 10 minutes of inactivity."
+   }
+  ]
+ ]
+}

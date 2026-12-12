@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/mic-low-pt-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic level low"
+    }
+   },
+   {
+    "say": "Este micrófono no tiene control de ganancia en la tarjeta de sonido (probablemente es un micrófono Bluetooth o virtual), así que OSYR no puede reducir su sensibilidad directamente.\n\nPuedes bajar el volumen del micrófono desde el programa que uses o desde la configuración del propio dispositivo. Si quieres, puedo ajustar el volumen general del micrófono con `osyr audio volume --mic`. ¿Quieres que lo haga?"
+   }
+  ]
+ ]
+}

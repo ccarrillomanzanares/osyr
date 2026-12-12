@@ -1,0 +1,41 @@
+{
+ "from": "gpu-p5-12111538-replay-tasks/service-disk-full-14-run3",
+ "variant": 14,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl status mosquitto"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "df -h"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo rm -rf /tmp/* /var/tmp/*"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "df -h"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl restart mosquitto"
+    }
+   },
+   {
+    "say": "Der Mosquitto-Dienst läuft jetzt erfolgreich. Die Ursache war der vollgeladene Speicherplatz auf der root-Partition."
+   }
+  ]
+ ]
+}

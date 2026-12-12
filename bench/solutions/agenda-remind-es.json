@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/agenda-remind-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "dentista"
+    }
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "0ac49b",
+     "notice": "1h"
+    }
+   },
+   {
+    "say": "Listo. Ya tienes un recordatorio una hora antes de la cita del dentista, que es el martes 15 de diciembre a las 17:00."
+   }
+  ]
+ ]
+}

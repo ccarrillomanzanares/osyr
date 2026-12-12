@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slides-export-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_export",
+    "args": {
+     "presentation": "Ciclo del agua",
+     "format": "pdf"
+    }
+   },
+   {
+    "say": "Tu presentación del ciclo del agua ha sido guardada como PDF en Documents/el-ciclo-del-agua.pdf.\n\n¿Necesitas algo más?"
+   }
+  ]
+ ]
+}

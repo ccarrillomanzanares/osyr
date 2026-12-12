@@ -1,0 +1,22 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/contacts-birthday-set-es-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "contacts_change",
+    "args": {
+     "contact": "Rafael",
+     "birthday": "1979-03-14"
+    }
+   },
+   {
+    "say": "He añadido la fecha de nacimiento 14 de marzo de 1979 a la tarjeta de contacto de Rafael Cuesta."
+   }
+  ]
+ ]
+}

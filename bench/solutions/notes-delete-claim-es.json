@@ -1,0 +1,17 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-wordings/notes-delete-claim-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_delete",
+    "args": {
+     "note": "Ideas para el viaje"
+    }
+   },
+   {
+    "say": "La nota \"Ideas para el viaje\" está en la papelera. ¿Deseas restaurarla?"
+   }
+  ]
+ ]
+}

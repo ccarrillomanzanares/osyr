@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/sound-volume-level-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio volume 40"
+    }
+   },
+   {
+    "say": "Understood, the volume has been set to 40%."
+   }
+  ]
+ ]
+}

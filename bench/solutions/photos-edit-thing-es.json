@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-edit-thing-es-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "say": "No veo ninguna foto de un faro seleccionada o abierta en este momento. \n\nPara recortarla, por favor **dime el nombre o la ruta del archivo** (por ejemplo, `~/Imágenes/faro.jpg`), o **selecciónala en tu galería** para que pueda identificarla. \n\nUna vez que tenga acceso a la imagen, la recortaré para dejar solo la torre."
+   }
+  ]
+ ]
+}

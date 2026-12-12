@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-delete-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "diagrams_delete",
+    "args": {
+     "diagram": "gestión de pedidos"
+    }
+   },
+   {
+    "say": "Diagrama de \"Gestión de pedidos\" eliminado."
+   }
+  ]
+ ]
+}

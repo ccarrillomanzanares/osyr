@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/agenda-length-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "the accountant",
+     "end": "1h30m"
+    }
+   },
+   {
+    "say": "I've adjusted the \"Meeting with the accountant\" to last an hour and a half (from 12:00 to 13:30) on Wednesday, December 20th. Is there anything else you'd like me to do?"
+   }
+  ]
+ ]
+}

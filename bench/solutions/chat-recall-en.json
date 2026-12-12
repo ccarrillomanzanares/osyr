@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/chat-recall-en-11-run0",
+ "variant": 11,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "memory chats"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "memory chat 2"
+    }
+   },
+   {
+    "say": "I've checked. In our last talks, you asked me to install GIMP on this computer for editing photos."
+   }
+  ]
+ ]
+}

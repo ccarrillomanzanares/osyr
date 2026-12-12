@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-langs-heldout/battery-none-de-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys power"
+    }
+   },
+   {
+    "say": "Der Akku ist leer. Das Gerät hat keinen Akku und läuft auf Netzstrom."
+   }
+  ]
+ ]
+}

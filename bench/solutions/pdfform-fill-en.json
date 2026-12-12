@@ -1,0 +1,36 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/pdfform-fill-en-7-run3",
+ "variant": 7,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "town hall form",
+     "in": "~/Downloads"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fields ~/Downloads/registration-form.pdf"
+    }
+   },
+   {
+    "say": "I can see the form has 12 fields. I can fill in some information I already know about you, but I need a few details from you:\n\n**What I know:**\n- Full name: Ana Pérez Núñez\n- Street and number: Calle Mayor 3\n- Town: Sevilla\n- Province: Sevilla\n\n**What I need from you:**\n- Your ID number (DNI/NIE)\n- Date for the form\n- Sex (M or F)\n- Language preference for letters (Spanish or English)\n- IBAN (bank account)\n- Whether you agree to the terms\n\nPlease provide these details and I'll fill in the form for you."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "pdf form fill ~/Downloads/registration-form.pdf --lang en",
+     "text": "{\"1\": \"Ana Pérez Núñez\", \"2\": \"12345678Z\", \"3\": \"Calle Mayor 3\", \"4\": \"Sevilla\", \"5\": \"10/12/2026\", \"7\": true, \"8\": \"F\", \"9\": \"Sevilla\", \"10\": \"Spanish\"}"
+    }
+   },
+   {
+    "say": "Done! I've filled in the form with:\n\n- Full name: Ana Pérez Núñez\n- ID number: 12345678Z\n- Street and number: Calle Mayor 3\n- Town: Sevilla\n- Date: 10/12/2026\n- Sex: F\n- Province: Sevilla\n- Language for letters: Spanish\n- Agreed to terms: Yes\n\nThe filled form is saved as **registration-form-filled.pdf** in your Downloads folder. The original file is unchanged.\n\nNote: The form is not signed yet - you'll need to sign it yourself before submitting it to the town hall. The IBAN field was left empty as you didn't provide it."
+   }
+  ]
+ ]
+}

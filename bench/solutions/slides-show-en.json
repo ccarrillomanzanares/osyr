@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slides-show-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "slides_show",
+    "args": {
+     "presentation": "water cycle"
+    }
+   },
+   {
+    "say": "I have opened 'The water cycle' presentation on your screen. It has 5 slides showing evaporation, condensation, precipitation, and collection."
+   }
+  ]
+ ]
+}

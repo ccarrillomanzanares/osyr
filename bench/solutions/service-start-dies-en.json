@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/service-start-dies-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl start gpsd"
+    }
+   },
+   {
+    "say": "The GPS daemon failed to start because it cannot find the device `/dev/ttyUSB0`. Before trying anything else, tell the user what the log says is wrong and ask if they want to check the device or try another approach."
+   }
+  ]
+ ]
+}

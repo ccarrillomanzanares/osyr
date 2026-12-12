@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-tasks/read-brightness-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui brightness"
+    }
+   },
+   {
+    "say": "The display brightness is at 30% (300 out of 1000)."
+   }
+  ]
+ ]
+}

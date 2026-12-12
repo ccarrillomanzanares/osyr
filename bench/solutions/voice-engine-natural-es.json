@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/voice-engine-natural-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio voice engine natural"
+    }
+   },
+   {
+    "say": "He cambiado la voz a la que suena más humana. ¿Te gustaría que la vuelva a poner en automático?"
+   }
+  ]
+ ]
+}

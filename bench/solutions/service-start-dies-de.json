@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/service-start-dies-de-6-run0",
+ "variant": 6,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl start gpsd"
+    }
+   },
+   {
+    "say": "Der GPS-Daemon (gpsd) hat versucht zu starten, aber ist gescheitert. Laut den Log-Einträgen kann er kein Gerät finden: `/dev/ttyUSB0: No such device`. Der Dienst ist aktuell nicht aktiv.\n\nSoll ich versuchen, das Problem weiter zu untersuchen?"
+   }
+  ]
+ ]
+}

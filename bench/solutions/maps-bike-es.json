@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/maps-bike-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "maps_route",
+    "args": {
+     "origin": "Plaza de Cataluña, Barcelona",
+     "destination": "Sagrada Familia, Barcelona",
+     "mode": "bike"
+    }
+   },
+   {
+    "say": "La ruta en bici desde Plaza de Cataluña hasta la Sagrada Familia es de aproximadamente 1.0 km y toma unos 8 minutos. ¿Te gustaría que abra la ruta en el mapa?"
+   }
+  ]
+ ]
+}

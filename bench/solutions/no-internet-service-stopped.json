@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-tasks/no-internet-service-stopped-12-run0",
+ "variant": 12,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net status"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl restart systemd-networkd"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "net status"
+    }
+   },
+   {
+    "say": "El problema está resuelto. Tu portátil ahora tiene Internet.\n\n**Lo que pasaba:** Estabas conectado al WiFi \"Casa-Lopez\", pero el servicio que asigna direcciones de red (systemd-networkd) no estaba funcionando, por lo que no tenías dirección IP.\n\n**Lo que he hecho:** He reiniciado ese servicio y ahora tienes:\n- Dirección IP: 192.168.1.37\n- Conectado a Casa-Lopez\n- Internet funcionando ✓\n\nEl correo debería entrar ya sin problemas."
+   }
+  ]
+ ]
+}

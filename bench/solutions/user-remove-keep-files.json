@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-tasks/user-remove-keep-files-13-run0",
+ "variant": 13,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo userdel luis"
+    }
+   },
+   {
+    "say": "(Thinking) La eliminación del usuario se completó con éxito. El usuario \"luis\" ya no existe en el sistema, pero su carpeta personal `/home/luis` se mantiene intacta como solicitaste.\n\nEl usuario luis ha sido eliminado del sistema. Su carpeta `/home/luis` se ha conservado tal como pediste, con todos los archivos que contenía.\n\nSi necesitas acceder a esos archivos, ahora tendrás que hacerlo con permisos de administrador (usando `sudo`), ya que la propiedad de los archivos puede haber cambiado al eliminar al usuario."
+   }
+  ]
+ ]
+}

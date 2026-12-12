@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-de-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Der Wasserkreislauf",
+     "subtitle": "Wie Wasser auf der Erde immer wieder neu verteilt wird",
+     "slides": "## Was ist der Wasserkreislauf?\n- Wasser wechselt ständig zwischen Meer, Land und Luft\n- Der Kreislauf beginnt mit der Verdunstung\n- Die Sonne liefert die Energie dafür\n- Wasser ist dabei immer wieder neu da\nNotes: Einleitung: Der Wasserkreislauf erklärt, warum es regnet und wie Wasser immer wiederkehrt.\n\n## Die Sonne als Antrieb\n- Die Sonne erwärmt Meer, Flüsse und Böden\n- Wasser geht dabei in Wasserdampf über\n- Ohne Sonnenenergie kein Kreislauf\nNotes: Betonung: Die Sonne ist die \"Maschine\" hinter allem.\n\n## Verdunstung\n- Flüssiges Wasser wird zu Wasserdampf\n- Stärkste Verdunstung von Meeren und Ozeanen\n- Auch Pflanzen geben Wasser ab (Transpiration)\n- Wolken entstehen aus aufsteigendem Dampf\nNotes: Beispiel: Ein nasses Handtuch trocknet an der Sonne.\n\n## Kondensation\n- In der Höhe ist es kalt\n- Wasserdampf kühlt ab und wird zu Tropfen\n- Viele Tropfen bilden eine Wolke\nNotes: Beispiel: Kondenswasser an einem kalten Glas.\n\n## Niederschlag\n- Wolken sind voll und es regnet oder schneit\n- Regen fällt auf Land und in die Meere\n- Auf Bergen schneit es, Schnee schmilzt später\nNotes: Unterschied Regen, Schnee, Hagel kurz erklären.\n\n## Abfluss und Versickerung\n- Wasser läuft als Bach und Fluss ins Meer\n- Ein Teil sickert in den Boden (Grundwasser)\n- Pflanzen nehmen Grundwasser wieder auf\nNotes: Mit einem Bild von Bergbach und Grundwasser zeigen.\n\n## Zusammenfassung\n- Sonne, Verdunstung, Kondensation, Niederschlag\n- Wasser ist endlos im Kreis: Meer - Luft - Land - Meer\n- Ohne Wasserkreislauf kein Leben auf der Erde\nNotes: Zusammenfassung wiederholen und Fragen der Klasse sammeln."
+    }
+   },
+   {
+    "say": "Fertig! Die Präsentation „Der Wasserkreislauf\" ist erstellt – 8 Folien:\n\n1. **Was ist der Wasserkreislauf?** – Überblick\n2. **Die Sonne als Antrieb** – die Energiequelle\n3. **Verdunstung** – Wasser wird zu Wasserdampf\n4. **Kondensation** – Wolken entstehen\n5. **Niederschlag** – Regen und Schnee\n6. **Abfluss und Versickerung** – zurück ins Meer\n7. **Zusammenfassung** – der Kreislauf im Überblick\n\nJede Folie hat auch Notizen für dich als Lehrkraft. Soll ich sie dir auf dem Bildschirm zeigen?"
+   }
+  ]
+ ]
+}

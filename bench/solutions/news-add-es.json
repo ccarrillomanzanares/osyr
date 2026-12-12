@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-add-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_add",
+    "args": {
+     "sources": "El País"
+    }
+   },
+   {
+    "say": "He añadido \"El País\" como fuente de noticias."
+   }
+  ]
+ ]
+}

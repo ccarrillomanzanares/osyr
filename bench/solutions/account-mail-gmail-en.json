@@ -1,0 +1,11 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/account-mail-gmail-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "say": "Type **/mail account** in this chat — that opens the setup window for your mail account. I can't do that step myself, and I'll never ask for your password.\n\nOnce it's connected, I can read, search, and send your mail."
+   }
+  ]
+ ]
+}

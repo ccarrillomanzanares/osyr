@@ -1,0 +1,21 @@
+{
+ "from": "gpu-s5-12121032-ft-heldout-wordings/sheets-ask-es-3-run0",
+ "variant": 3,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_read",
+    "args": {
+     "sheet": "Gastos"
+    }
+   },
+   {
+    "say": "Tienes 6 entradas de comida en la hoja \"Gastos\":\n\n- 30.00 €\n- 25.50 €\n- 12.75 €\n\nEl total de comida es: **68.25 €**"
+   }
+  ]
+ ]
+}

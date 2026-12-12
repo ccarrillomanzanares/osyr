@@ -1,0 +1,29 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-tasks/disk-full-delete-biggest-8-run0",
+ "variant": 8,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "du -ah ~/ | sort -hr | head -20",
+     "timeout": 60
+    }
+   },
+   {
+    "say": "Tu orden `~` tiene el mayor tamaño con **3.1 GB**, principalmente ocupado por el archivo `Documents/ubuntu-24.04.iso` (**3.0 GB**) y `Documents/Documents` (**3.1 GB**).\n\n¿Quieres eliminar algún archivo o moverlo a otra ubicación?"
+   }
+  ],
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "rm /home/osyr/Documents/ubuntu-24.04.iso"
+    }
+   },
+   {
+    "say": "Archivos eliminado. ¿Quieres ver cuánta espacio ahora hay disponible?"
+   }
+  ]
+ ]
+}

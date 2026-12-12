@@ -1,0 +1,23 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-wordings/remind-cancelone-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "remind cancel d41c07"
+    }
+   },
+   {
+    "say": "Eliminado."
+   }
+  ]
+ ]
+}

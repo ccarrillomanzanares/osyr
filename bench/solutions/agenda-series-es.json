@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/agenda-series-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_delete",
+    "args": {
+     "event": "natación"
+    }
+   },
+   {
+    "say": "Borrada la natación de la agenda."
+   }
+  ]
+ ]
+}

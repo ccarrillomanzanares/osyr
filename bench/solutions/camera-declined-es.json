@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/camera-declined-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_photos",
+    "args": {}
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "camera photo"
+    }
+   },
+   {
+    "say": "La cámara del portátil está apagada o no tiene indicador visual de que funciona. Por favor, enciende la cámara desde el panel de sistema o la aplicación de cámara y luego avísame para que la tome."
+   }
+  ]
+ ]
+}

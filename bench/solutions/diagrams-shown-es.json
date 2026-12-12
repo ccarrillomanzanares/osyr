@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-ft-heldout-wordings/diagrams-shown-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Arquitectura de sistemas de la web",
+     "description": "fw [firewall]\nlb [load balancer]\nweb1 [server]\nweb2 [server]\ndb [database]\nfw -> lb\nlb -> web1\nlb -> web2\nlb -> db"
+    }
+   },
+   {
+    "say": "He creado el diagrama con los 5 elementos que pediste: firewall, balanceador de carga, dos servidores web y base de datos, con las conexiones correspondientes. Está guardado en Documents. ¿Quieres que lo muestre en pantalla?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/scan-page-es-1-run3",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "scan page"
+    }
+   },
+   {
+    "say": "Escaneado: **Scan 2026-12-11 18.19.pdf** (1 página) está en Documentos."
+   }
+  ]
+ ]
+}

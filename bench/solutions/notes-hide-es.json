@@ -1,0 +1,30 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/notes-hide-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_show",
+    "args": {
+     "note": "lista de la compra"
+    }
+   },
+   {
+    "say": "La lista de la compra está en pantalla."
+   }
+  ],
+  [
+   {
+    "call": "notes_hide",
+    "args": {}
+   },
+   {
+    "say": "La lista está oculta."
+   }
+  ]
+ ]
+}

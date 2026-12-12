@@ -1,0 +1,24 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/agenda-move-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "dentist"
+    }
+   },
+   {
+    "call": "agenda_change",
+    "args": {
+     "event": "0ac49b",
+     "when": "2026-12-15 18:00"
+    }
+   },
+   {
+    "say": "Listo, he actualizado la cita del dentista. Ahora está a las 18:00 del martes 15 de diciembre."
+   }
+  ]
+ ]
+}

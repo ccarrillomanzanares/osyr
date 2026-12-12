@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/call-verify-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call verify Ana Garcia"
+    }
+   },
+   {
+    "say": "No hay una llamada activa con Ana García. La verificación solo se puede hacer durante una llamada privada en curso. Si quieres, puedo iniciar una llamada con ella primero."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-undo-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "shopping list"
+    }
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "shopping-list",
+     "text": "batteries"
+    }
+   },
+   {
+    "say": "Done! I added \"batteries\" to your shopping list."
+   }
+  ],
+  [
+   {
+    "call": "notes_remove",
+    "args": {
+     "note": "shopping-list",
+     "part": "5"
+    }
+   },
+   {
+    "say": "Removed \"batteries\" from your shopping list."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/routine-daily-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "routine add \"daily 8:00\" \"Daily morning briefing: give the current weather forecast for today and list the appointments for today from the agenda.\""
+    }
+   },
+   {
+    "say": "He creado la rutina. Se ejecutará todos los días a las 08:00 y te dará el tiempo y tus citas del día. La primera vez será mañana, el 12 de diciembre a las 08:00."
+   }
+  ]
+ ]
+}

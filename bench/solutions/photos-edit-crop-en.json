@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-edit-crop-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "lighthouse"
+    }
+   },
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "1",
+     "crop": "square"
+    }
+   },
+   {
+    "say": "The square version has been created. I cropped the lighthouse photo to a 1200×1200 square. The original photo is unchanged, and the square copy is saved as \"IMG_0501-edited.jpg\" in the same folder."
+   }
+  ]
+ ]
+}

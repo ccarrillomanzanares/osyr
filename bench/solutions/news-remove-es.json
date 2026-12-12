@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-remove-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_remove",
+    "args": {
+     "sources": "BBC"
+    }
+   },
+   {
+    "say": "He eliminado la BBC Mundo de tus fuentes de noticias. Ahora tienes El País y elDiario.es."
+   }
+  ]
+ ]
+}

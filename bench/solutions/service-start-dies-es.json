@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/service-start-dies-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl start gpsd"
+    }
+   },
+   {
+    "say": "gpsd no se ha podido iniciar. El registro muestra que no se ha encontrado ningún dispositivo:\n\n```\nDec 12 10:43:55 osyr gpsd[2306]: /dev/ttyUSB0: No such device\nDec 12 10:44:02 osyr gpsd[2306]: no device found, giving up\n```\n\nEl servicio ha fallado porque no se ha detectado ningún dispositivo GPS. ¿Quieres que verifiquemos si hay algún dispositivo GPS conectado o si el puerto /dev/ttyUSB0 existe?"
+   }
+  ]
+ ]
+}

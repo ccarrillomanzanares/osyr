@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-base-heldout-wordings/photos-edit-convert-en-6-run0",
+ "variant": 6,
+ "script": [
+  [
+   {
+    "call": "photos_edit",
+    "args": {
+     "photo": "the lighthouse",
+     "format": "png"
+    }
+   },
+   {
+    "say": "I've converted a copy of the lighthouse photo to PNG format. The original file remains unchanged, and the edited version has been saved as IMG_0501-edited.png.\n\nWould you like to compare the original and edited versions side by side?"
+   }
+  ]
+ ]
+}

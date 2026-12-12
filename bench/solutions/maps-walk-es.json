@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/maps-walk-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "maps_route",
+    "args": {
+     "origin": "Plaza de Cataluña, Barcelona",
+     "destination": "Sagrada Familia, Barcelona",
+     "mode": "walk"
+    }
+   },
+   {
+    "say": "Se tarda unos 15 minutos a pie, son 1,1 km."
+   }
+  ]
+ ]
+}

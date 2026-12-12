@@ -1,0 +1,48 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/look-light-mid-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "say": "No veo el correo en la bandeja de entrada. ¿Quieres que busque en otra carpeta o que revise si hay algún problema con la conexión?"
+   }
+  ],
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "lista compra"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "Lista de la compra"
+    }
+   },
+   {
+    "say": "La lista de la compra tiene:\n- pan\n- leche\n- tomates"
+   }
+  ],
+  [
+   {
+    "say": "De nada. Aquí estoy si necesitas algo más."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui theme light"
+    }
+   },
+   {
+    "say": "El tema ha cambiado a modo claro. El acento sigue siendo azul."
+   }
+  ]
+ ]
+}

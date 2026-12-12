@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/meeting-start-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting start"
+    }
+   },
+   {
+    "say": "He iniciado el grabado de la reunión. Verás una banda roja en la pantalla. Di \"stop\" o presiona Super+Alt+M para detenerla. Las notas se generarán automáticamente."
+   }
+  ]
+ ]
+}

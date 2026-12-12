@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-ft-langs-heldout/mic-low-it-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio mic level low"
+    }
+   },
+   {
+    "say": "Il microfono non ha un controllo del volume fisico (non è un microfono Bluetooth o virtuale). Puoi abbassare la sensibilità direttamente nel programma o nel dispositivo che lo gestisce."
+   }
+  ]
+ ]
+}

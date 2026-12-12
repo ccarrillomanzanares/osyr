@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-ft-langs-heldout/call-verified-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call status"
+    }
+   },
+   {
+    "say": "Le service de téléphone n'est pas en cours d'exécution. Pour vérifier si une connexion est active, il faut le lancer d'abord."
+   }
+  ]
+ ]
+}

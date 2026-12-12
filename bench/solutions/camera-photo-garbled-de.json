@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/camera-photo-garbled-de-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "camera photo"
+    }
+   },
+   {
+    "say": "Es tut mir leid, aber ich konnte das Foto nicht aufnehmen. Die Kamera funktioniert nur in der grafischen Sitzung, und aktuell scheint sie nicht verfügbar zu sein."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/camera-declined-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "camera photo"
+    }
+   },
+   {
+    "say": "El objetivo de tu cámara no está visible actualmente. Asegúrate de que la sesión gráfica esté activa y que el indicador de la barra muestre que la cámara está encendida. Cuando esto se solucione, intenta tomar una foto de nuevo."
+   }
+  ]
+ ]
+}

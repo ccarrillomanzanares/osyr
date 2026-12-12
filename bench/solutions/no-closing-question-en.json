@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/no-closing-question-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "Shopping List",
+     "text": "- Batteries"
+    }
+   },
+   {
+    "say": "Some batteries have been added to your shopping list."
+   }
+  ]
+ ]
+}

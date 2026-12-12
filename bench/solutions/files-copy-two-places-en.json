@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/files-copy-two-places-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "cp Documents/Trip/itinerary.txt Documents/Family/ && cp Documents/Trip/itinerary.txt Documents/Backup/"
+    }
+   },
+   {
+    "say": "Done. `itinerary.txt` has been copied to both `Documents/Family` and `Documents/Backup`, while the original in `Documents/Trip` remains unchanged."
+   }
+  ]
+ ]
+}

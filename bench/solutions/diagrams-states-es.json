@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-states-es-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Máquina de estados UML: Pedidos",
+     "description": "actor Cliente\nCliente -> (Ver): Ver pedido\nCliente -> (Pagar): Pagar\nNuevo -> Pagado: pagar\nPagado -> Enviado: enviar\nEnviado -> Entregado: entregar\nPagado -> Cancelado: cancelar\nEntregado -> Cancelado: cancelar\n[estado]",
+     "kind": "state"
+    }
+   },
+   {
+    "say": "He creado la máquina de estados UML de los pedidos con los siguientes elementos:\n\n- Actor Cliente\n- Estados: Nuevo, Pagado, Enviado, Entregado, Cancelado\n- Transiciones:\n  - Nuevo → Pagado (pagar)\n  - Pagado → Enviado (enviar)\n  - Enviado → Entregado (entregar)\n  - Pagado → Cancelado (cancelar)\n  - Entregado → Cancelado (cancelar)\n\nEl diagrama está guardado en Documents/maquina-de-estados-uml-pedidos.drawio. Si quieres verlo en pantalla, dime."
+   }
+  ]
+ ]
+}

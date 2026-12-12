@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/call-mylink-new-en-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call mylink new"
+    }
+   },
+   {
+    "say": "The call link was not generated. Please try again."
+   }
+  ]
+ ]
+}

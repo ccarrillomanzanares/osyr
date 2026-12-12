@@ -1,0 +1,15 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-now-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_playing",
+    "args": {}
+   },
+   {
+    "say": "Ahora se está escuchando \"Bohemian Rhapsody\" de Queen, del álbum \"A Night at the Opera\".\n\n¿Necesitas hacer algo más con esta canción?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/slides-new-named-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Los volcanes",
+     "slides": "## Introducción\n- ¿Qué es un volcán?\n- Tipos de volcanes\n- La actividad volcánica\n\n## Tipos de volcanes\n- Volcanes estratovolcánicos\n- Volcanes de lava fluida\n- Volcanes de ceniza\n\n## La actividad volcánica\n- Erupciones\n- Prevención de riesgos\n- Impacto ambiental\n\n## Volcanes famosos\n- El Monte Fuji\n- El Kilauea\n- El Popocatépetl\n\n## Conclusión\n- Importancia del estudio volcánico\n- Prevención y seguridad\n- El futuro de la actividad volcánica"
+    }
+   },
+   {
+    "say": "He creado la presentación \"Los volcanes\" con 6 diapositivas. Está guardada en Documents como archivo .odp.\n\nSi quieres verla en pantalla, dímelo y la abro."
+   }
+  ]
+ ]
+}

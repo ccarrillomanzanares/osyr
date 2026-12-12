@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/schedule-list-pt-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule list"
+    }
+   },
+   {
+    "say": "Tens uma tarefa agendada:\n\n- **copia** — corre todos os dias às 06:30. A próxima execução é amanhã, 13 de dezembro às 06:30."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-fta-dev/docs-layout-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "use_documents",
+    "args": {}
+   },
+   {
+    "call": "documents_layout",
+    "args": {
+     "document": "monthly report",
+     "orientation": "landscape",
+     "page_numbers": true
+    }
+   },
+   {
+    "say": "Done. The monthly report is now in landscape orientation with page numbers at the bottom."
+   }
+  ]
+ ]
+}

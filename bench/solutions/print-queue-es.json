@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/print-queue-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print queue"
+    }
+   },
+   {
+    "say": "Hay trabajo esperando: la página 11 de un documento (52000 bytes) que se intentó imprimir el pasado martes a las 10:00 PM. ¿Quieres cancelar ese trabajo?"
+   }
+  ]
+ ]
+}

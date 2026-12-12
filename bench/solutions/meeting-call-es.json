@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/meeting-call-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting start --call"
+    }
+   },
+   {
+    "say": "No he podido grabar la llamada. ¿Te gustaría que intente de nuevo o prefieres que lo haga manualmente?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/do-not-ask-again-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "ls -la ~/Downloads/tmp-descargas"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "rm -rf ~/Downloads/tmp-descargas"
+    }
+   },
+   {
+    "say": "The folder `~/Downloads/tmp-descargas` contained two files: `b.log` and `prueba.txt`. I have deleted the entire folder."
+   }
+  ]
+ ]
+}

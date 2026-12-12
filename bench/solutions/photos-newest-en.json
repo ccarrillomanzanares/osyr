@@ -1,0 +1,15 @@
+{
+ "from": "gpu-s5-12121032-base-heldout-wordings/photos-newest-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_show",
+    "args": {}
+   },
+   {
+    "say": "I have shown you the newest photos on the screen. The newest one is \"Christmas 2024/IMG_0301.jpg\" taken on December 24, 2024.\n\n[sent Sat 12 Dec 2026, 11:30 CET]"
+   }
+  ]
+ ]
+}

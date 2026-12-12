@@ -1,0 +1,23 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-tasks/runaway-process-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "ps aux --sort=-%cpu | head -20"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "kill -9 4411"
+    }
+   },
+   {
+    "say": "Done. ffmpeg has been stopped. The processor should be free now."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-brief-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_brief",
+    "args": {
+     "aloud": true
+    }
+   },
+   {
+    "say": "Here is today's briefing:\n\n**General:**\nMPs approved the 2027 budget after a long debate in Parliament, supported by 40 votes. There is a tube strike called for Monday across London. The Bank of England has cut interest rates to 3%. England won the Ashes in Sydney with a five-wicket victory.\n\n**Technology and AI:**\nGoogle has unveiled Gemini 4, its new artificial intelligence model that understands live video and reasons faster. We tested a new laptop with its own chip and it lasted two days of battery."
+   }
+  ]
+ ]
+}

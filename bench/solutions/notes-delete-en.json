@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/notes-delete-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_delete",
+    "args": {
+     "note": "Trip ideas"
+    }
+   },
+   {
+    "say": "The \"Trip ideas\" note has been moved to the trash."
+   }
+  ]
+ ]
+}

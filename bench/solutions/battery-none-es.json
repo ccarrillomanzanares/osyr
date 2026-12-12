@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/battery-none-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys power"
+    }
+   },
+   {
+    "say": "No, no tienes que enchufar el portátil porque no tiene batería. El sistema está funcionando con energía de la red."
+   }
+  ]
+ ]
+}

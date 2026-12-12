@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docsearch-detail-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "electricity October"
+    }
+   },
+   {
+    "call": "files_read",
+    "args": {
+     "path": "~/Documents/Scan_1042.txt"
+    }
+   },
+   {
+    "say": "The user was charged £92.40 for electricity in October 2026. The bill from Brightpower Energy breaks down as:\n- Power charge: £18.20\n- Energy charge: £61.30 (for 312 kWh used)\n- Tax: £12.90\n- Total: £92.40\n\nThe payment was due by direct debit on November 15, 2026."
+   }
+  ]
+ ]
+}

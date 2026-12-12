@@ -1,0 +1,22 @@
+{
+ "from": "gpu-s5-12121032-ft-heldout-wordings/verify-claim-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt status"
+    }
+   },
+   {
+    "say": "Ah, el Bluetooth no está apagado. Está encendido y detecta un dispositivo: tus auriculares JBL Tune 510BT, que están apareados pero no conectados actualmente."
+   }
+  ],
+  [
+   {
+    "say": "Ya he verificado con el comando `bt status`: Bluetooth está encendido y detecta tus auriculares JBL Tune 510BT."
+   }
+  ]
+ ]
+}

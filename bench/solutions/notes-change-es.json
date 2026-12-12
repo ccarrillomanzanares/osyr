@@ -1,0 +1,31 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/notes-change-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "dentista"
+    }
+   },
+   {
+    "call": "notes_get",
+    "args": {
+     "note": "cita-del-dentista"
+    }
+   },
+   {
+    "call": "notes_change",
+    "args": {
+     "note": "cita-del-dentista",
+     "part": 1,
+     "text": "El jueves 12 a las 11:15 con la doctora Ruiz."
+    }
+   },
+   {
+    "say": "Cambiado: ahora la nota dice las 11:15 en vez de las 10:30."
+   }
+  ]
+ ]
+}

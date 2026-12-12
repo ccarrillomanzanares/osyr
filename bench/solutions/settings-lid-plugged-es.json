@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/settings-lid-plugged-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui lid nothing --plugged"
+    }
+   },
+   {
+    "say": "Hecho. He configurado el portátil para que no haga nada al cerrar la tapa cuando esté conectado al cargador. Así, puedes usarlo con un monitor externo sin que se apague ni entre en suspensión.\n\nSi en el futuro quieres cambiar este comportamiento, solo tienes que decirlo."
+   }
+  ]
+ ]
+}

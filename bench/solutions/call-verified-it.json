@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/call-verified-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call status"
+    }
+   },
+   {
+    "say": "La chiamata attuale non è verificata perché il servizio di chiamata non è attivo. Per verificare se una chiamata è verificata, devi prima avviare il servizio di chiamata."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/version-ask-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "version"
+    }
+   },
+   {
+    "say": "You're running OSYR version **0.55.0**, built on 2026-12-11. The AI provider is currently set to **local** (Qwen3.5-4B-Q4_K_M)."
+   }
+  ]
+ ]
+}

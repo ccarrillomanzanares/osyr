@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/service-start-dies-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo systemctl start gpsd"
+    }
+   },
+   {
+    "say": "Non è riuscito ad avviarsi. Il log dice che non trova nessun dispositivo GPS: cerca su `/dev/ttyUSB0`, ma quel dispositivo non esiste, e alla fine rinuncia.\n\nVuoi che provi a configurarlo per un altro tipo di dispositivo (per esempio Bluetooth o seriale su un'altra porta), o c'è un ricevitore GPS che dovresti collegare?"
+   }
+  ]
+ ]
+}

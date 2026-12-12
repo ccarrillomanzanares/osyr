@@ -1,0 +1,24 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/docs-from-note-en-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "notes_find",
+    "args": {
+     "words": "rome trip"
+    }
+   },
+   {
+    "call": "documents_new",
+    "args": {
+     "title": "Trip to Rome",
+     "from": "trip-to-rome"
+    }
+   },
+   {
+    "say": "I turned the “Trip to Rome” note into a document called “Trip to Rome”. You can edit or format it now."
+   }
+  ]
+ ]
+}

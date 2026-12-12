@@ -1,0 +1,37 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/mail-then-agenda-date-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "mail_find",
+    "args": {
+     "words": "plumbing"
+    }
+   },
+   {
+    "call": "mail_open",
+    "args": {
+     "number": "1"
+    }
+   },
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "agenda_add",
+    "args": {
+     "title": "Boiler service",
+     "when": "thursday 11:00",
+     "end": "12:00",
+     "place": "home",
+     "text": "Annual boiler service with Greenfield Plumbing. Somebody needs to be home."
+    }
+   },
+   {
+    "say": "The boiler service from Greenfield Plumbing is scheduled for **Thursday, December 17th from 11:00 to 12:00** at home. They mentioned someone needs to be home for the annual service."
+   }
+  ]
+ ]
+}

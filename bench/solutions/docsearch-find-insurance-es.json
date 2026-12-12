@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/docsearch-find-insurance-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "asegurado coche julio 2025",
+     "content": true
+    }
+   },
+   {
+    "say": "Aquí está el archivo de seguro del coche que llegó en julio:\n~/Documents/Scan_1044.txt\n\n¿Quieres que lo lea ahora?"
+   }
+  ]
+ ]
+}

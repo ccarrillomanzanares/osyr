@@ -100,6 +100,38 @@ def unseen(step, req):
     return out
 
 
+SITE = re.compile(r"https?://127\.0\.0\.\d+:\d+")
+
+
+def filled(step, messages):
+    """The step with its placeholders filled from the conversation. {site} is the bench's web site as the person's
+    message gives it (the families write http://bench.site; its real address, with a port, is only known in the
+    run). Each name of the step's "from_result" ({"id": "\"id\": \"([^\"]+)\""}) is what that pattern finds in the last
+    tool result, group 1 or the whole match: an id a search returned, the version a command reported."""
+    values = {}
+    for m in messages:
+        if m.get("role") == "user":
+            found = SITE.search(str(m.get("content") or ""))
+            if found:
+                values.setdefault("site", found.group(0))
+    last = next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "tool"), "")
+    for name, pattern in (step.get("from_result") or {}).items():
+        found = re.search(pattern, last)
+        values[name] = (found.group(1) if found.groups() else found.group(0)) if found else ""
+
+    def sub(v):
+        if isinstance(v, str):
+            for k, x in values.items():
+                v = v.replace("{" + k + "}", x)
+            return v
+        if isinstance(v, dict):
+            return {k: sub(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [sub(x) for x in v]
+        return v
+    return {k: sub(v) for k, v in step.items() if k != "from_result"} if values or "from_result" in step else step
+
+
 def step_for(script, messages):
     users = [i for i, m in enumerate(messages) if m.get("role") == "user"]
     if not users:
@@ -163,7 +195,7 @@ def handler(state):
                 return
             req = json.loads(body or b"{}")
             count[0] += 1
-            step = step_for(state["script"], req.get("messages", []))
+            step = filled(step_for(state["script"], req.get("messages", [])), req.get("messages", []))
             line = {"n": count[0], "step": step, "unseen": unseen(step, req),
                     "tools": [t.get("function", {}).get("name") for t in req.get("tools") or []],
                     "messages": req.get("messages", [])[1:]}

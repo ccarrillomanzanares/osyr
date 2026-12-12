@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/weather-week-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "weather_forecast",
+    "args": {
+     "place": "Madrid"
+    }
+   },
+   {
+    "say": "For the next few days:\n\n- **Tuesday (2026-12-08)**: mostly clear, 2°C to 12°C, no rain.\n\nLet me know if you'd like to see the forecast for a specific day or for another location."
+   }
+  ]
+ ]
+}

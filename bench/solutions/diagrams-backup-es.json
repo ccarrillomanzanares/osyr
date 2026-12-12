@@ -1,0 +1,25 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-backup-es-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_read",
+    "args": {
+     "diagram": "plataforma web"
+    }
+   },
+   {
+    "call": "diagrams_add",
+    "args": {
+     "diagram": "plataforma web",
+     "lines": "db -> backup [backup server]: TCP 9000",
+     "after": "db"
+    }
+   },
+   {
+    "say": "He añadido el servidor de backup al diagrama, conectado a la base de datos con un enlace de TCP 9000. ¿Quieres que muestre el diagrama o añadas algo más?"
+   }
+  ]
+ ]
+}

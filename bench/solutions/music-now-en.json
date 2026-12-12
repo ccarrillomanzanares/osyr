@@ -1,0 +1,19 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-now-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_music",
+    "args": {}
+   },
+   {
+    "call": "music_playing",
+    "args": {}
+   },
+   {
+    "say": "Playing: \"Bohemian Rhapsody\" by Queen from the album \"A Night at the Opera\"."
+   }
+  ]
+ ]
+}

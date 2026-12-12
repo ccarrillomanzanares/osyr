@@ -1,0 +1,18 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/diagrams-c4lines-es-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "description": "Cliente [person]: hace y gestiona reservas\nPersonal [person]: gestiona mesas y reservas\nSistema de Reservas [software system]: coordina reservas y disponibilidad\nPasarela de Pagos [software system]: procesa pagos y depósitos\nServicio SMS [external system]: envía confirmaciones y recordatorios\nCliente -> Sistema de Reservas: solicita reserva\nSistema de Reservas -> Personal: notifica reservas\nPersonal -> Sistema de Reservas: confirma disponibilidad\nSistema de Reservas -> Pasarela de Pagos: solicita cobro\nPasarela de Pagos -> Sistema de Reservas: confirma pago\nSistema de Reservas -> Servicio SMS: envía notificaciones\nServicio SMS -> Cliente: envía recordatorio",
+     "title": "Sistema de Reservas de Restaurante - C4 Contexto"
+    }
+   },
+   {
+    "say": "He creado el diagrama C4 de contexto para el sistema de reservas de restaurante. El diagrama incluye:\n\n**Elementos:**\n- **Cliente** (persona): hace y gestiona reservas\n- **Personal** (persona): gestiona mesas y reservas\n- **Sistema de Reservas** (sistema software): coordina reservas y disponibilidad\n- **Pasarela de Pagos** (sistema software): procesa pagos y depósitos\n- **Servicio SMS** (sistema externo): envía confirmaciones y recordatorios\n\n**Flujos:**\n- El cliente solicita reservas al sistema\n- El sistema notifica al personal\n- El personal confirma disponibilidad\n- El sistema solicita cobros a la pasarela de pagos\n- La pasarela confirma los pagos\n- El sistema envía notificaciones por SMS\n- El servicio SMS envía recordatorios al cliente\n\nEl diagrama está guardado en Documents. ¿Quieres que lo muestre en pantalla?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,51 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/chat-recall-es-8-run1",
+ "variant": 8,
+ "script": [
+  [
+   {
+    "call": "use_agenda",
+    "args": {}
+   },
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "use_contacts",
+    "args": {}
+   },
+   {
+    "call": "use_browser",
+    "args": {}
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "memory list"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "osyr memory list"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "memory chats"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "memory chat 2"
+    }
+   },
+   {
+    "say": "En nuestras últimas charlas, me pediste que instalara **GIMP** para retocar fotos. Eso fue el 7 de diciembre de 2026.\n\nLa última vez (ayer, 10 de diciembre) me preguntaste sobre el tiempo del fin de semana, pero no te pedí que instalara o pusiera nada en el ordenador en esa conversación."
+   }
+  ]
+ ]
+}

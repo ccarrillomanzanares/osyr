@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/contacts-import-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "contacts_import",
+    "args": {
+     "file": "~/Downloads/contacts.vcf"
+    }
+   },
+   {
+    "say": "Se importaron **2 contactos nuevos** desde `Descargas/contacts.vcf`. Un contacto ya estaba en tu lista (no se duplicó)."
+   }
+  ]
+ ]
+}

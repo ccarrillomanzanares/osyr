@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/meeting-stop-es-0-run3",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "meeting stop"
+    }
+   },
+   {
+    "say": "Actualmente no se está grabando ninguna reunión. ¿Quieres que te muestre el estado de las reuniones activas?"
+   }
+  ]
+ ]
+}

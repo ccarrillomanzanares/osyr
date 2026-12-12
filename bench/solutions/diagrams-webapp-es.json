@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/diagrams-webapp-es-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Arquitectura de tres capas",
+     "description": "group DMZ: fw [firewall]\ngroup App: web1 [server], app1 [server]\ngroup DB: db [database]\nfw -> web1: permite acceso\nweb1 -> app1: procesa\napp1 -> db: consulta",
+     "kind": "network"
+    }
+   },
+   {
+    "say": "He creado el diagrama de la arquitectura de tres capas. Está compuesto por:\n\n- **Capa Web (DMZ)**: Un servidor web detrás de un cortafuegos\n- **Capa de Aplicación**: Un servidor de aplicaciones\n- **Capa de Base de Datos**: Una base de datos\n\nLas conexiones son: el cortafuegos permite acceso al servidor web, el servidor web procesa las peticiones y las envía al servidor de aplicaciones, y este último consulta la base de datos.\n\nEl diagrama está guardado en Documents como `arquitectura-de-tres-capas.drawio`. ¿Quieres que lo muestre en pantalla o que añada algún elemento más?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/weather-weekend-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "weather_forecast",
+    "args": {
+     "when": "weekend"
+    }
+   },
+   {
+    "say": "Para este fin de semana en Sevilla, Andalucía:\n\n- **Sábado 2026-12-12**: Lluvias ligeras, de 7.0°C a 12.0°C, 90% de probabilidad de lluvia, 9.8 mm\n- **Domingo 2026-12-13**: Mayormente despejado, de 5.5°C a 17.5°C, 10% de probabilidad de lluvia, 0.0 mm"
+   }
+  ]
+ ]
+}

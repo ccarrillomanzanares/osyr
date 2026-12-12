@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/schedule-no-editor-de-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"bin/copia.sh\" --at 06:30 --days daily --name \"Backup Daily\""
+    }
+   },
+   {
+    "say": "Die Sicherung wird jeden Tag um 6:30 Uhr automatisch ausgeführt. Sie läuft auch nach einem Neustart weiter. Das Ergebnis wird im Log-Datei gespeichert."
+   }
+  ]
+ ]
+}

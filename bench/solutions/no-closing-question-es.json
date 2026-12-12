@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/no-closing-question-es-0-run2",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_notes",
+    "args": {}
+   },
+   {
+    "call": "notes_create",
+    "args": {
+     "title": "Lista de la compra",
+     "text": "Pilas"
+    }
+   },
+   {
+    "call": "notes_add",
+    "args": {
+     "note": "lista-de-la-compra",
+     "text": "Pilas"
+    }
+   },
+   {
+    "say": "He añadido \"Pilas\" a la lista de la compra. ¿Hay más cosas que añadir?"
+   }
+  ]
+ ]
+}

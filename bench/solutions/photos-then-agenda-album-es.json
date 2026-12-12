@@ -1,0 +1,30 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/photos-then-agenda-album-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "fiesta Rosa"
+    }
+   },
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "fiesta Rosa"
+    }
+   },
+   {
+    "call": "photos_album_add",
+    "args": {
+     "album": "Fiesta de los 70 de la tía Rosa",
+     "numbers": "all"
+    }
+   },
+   {
+    "say": "He creado el álbum \"Fiesta de los 70 de la tía Rosa\" con las 3 fotos de la fiesta."
+   }
+  ]
+ ]
+}

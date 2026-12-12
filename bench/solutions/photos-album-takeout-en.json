@@ -1,0 +1,36 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/photos-album-takeout-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "Peak District"
+    }
+   },
+   {
+    "call": "photos_album_add",
+    "args": {
+     "album": "Hike",
+     "numbers": "1-3"
+    }
+   },
+   {
+    "say": "I created the \"Hike\" album with your 3 Peak District photos from June 2025."
+   }
+  ],
+  [
+   {
+    "call": "photos_album_remove",
+    "args": {
+     "album": "Hike",
+     "numbers": "3"
+    }
+   },
+   {
+    "say": "Removed the third photo from the \"Hike\" album. It now has 2 photos left."
+   }
+  ]
+ ]
+}

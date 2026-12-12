@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/slides-new-named-ca-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "slides_new",
+    "args": {
+     "title": "Els volcans",
+     "subtitle": "Ciències de la Terra",
+     "slides": "## Què és un volcà?\n- Una obertura per on surt magma, gasos i cendra de l'interior de la Terra\n- El magma surt del mantell i puja fins a la superfície\n- Quan surt, el diem lava\n- Hi ha volcans a terra i també al fons del mar\n\n## Com funciona un volcà?\n- El magma s'acumula en una cambra magmàtica\n- La pressió fa que el magma pugi pel conducte\n- Surta per el cràter de la part de dalt\n- Un cop a fora, la lava es refreda i forma roca\n\n## Tipus de volcans\n- Actius: poden entrar en erupció ara o aviat\n- Adormits: no ho fan des de fa molt de temps\n- Extints: no tornaran a fer mai una erupció\n- Exemple: el Mont Vesubi és actiu, el Teide està adormit\n\n## Les erupcions\n- Unes són suaus, amb lava que flueix a poc a poc\n- Altres són explosives i llancen cendra i gasos\n- La lava pot arribar a 1.200 °C\n- Els volcans poden provocar allaus i pluges de l'hum\n\n## Volcans famosos\n- Vesubi (Itàlia): va destruir Pompeia l'any 79\n- Krakatoa (Indonèsia): la gran erupció de 1883\n- Etna (Sicília): el volcà actiu més alt d'Europa\n- Teide (Tenerife): el punt més alt d'Espanya"
+    }
+   },
+   {
+    "say": "Fet! He creat la presentació **«Els volcans»** amb 6 diapositives (la portada + 5 de contingut):\n\n1. **Què és un volcà?** — definició i conceptes bàsics\n2. **Com funciona un volcà?** — cambra magmàtica, conducte, cràter\n3. **Tipus de volcans** — actius, adormits i extints\n4. **Les erupcions** — suaus vs. explosives, temperatura de la lava\n5. **Volcans famosos** — Vesubi, Krakatoa, Etna i Teide\n\nEstà desada a `Documents/els-volcans.odp`. Vols que te la mostri a la pantalla?"
+   }
+  ]
+ ]
+}

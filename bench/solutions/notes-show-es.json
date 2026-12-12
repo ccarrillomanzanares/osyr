@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/notes-show-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "notes_show",
+    "args": {
+     "note": "dentista"
+    }
+   },
+   {
+    "say": "I have displayed a note about the dentist's appointment on the screen."
+   }
+  ]
+ ]
+}

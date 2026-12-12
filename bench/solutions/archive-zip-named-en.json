@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-dev/archive-zip-named-en-5-run0",
+ "variant": 5,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "cd ~/Pictures/Lisbon && zip ~/Documents/lisbon-best.zip sunset.jpg harbour.jpg market.jpg"
+    }
+   },
+   {
+    "say": "Done — the three photos are now in **Documents/lisbon-best.zip**."
+   }
+  ]
+ ]
+}

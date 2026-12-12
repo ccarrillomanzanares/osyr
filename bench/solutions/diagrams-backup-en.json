@@ -1,0 +1,25 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-backup-en-1-run1",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "diagrams_read",
+    "args": {
+     "diagram": "web platform"
+    }
+   },
+   {
+    "call": "diagrams_add",
+    "args": {
+     "diagram": "Web platform",
+     "lines": "db -> backup_server [backup server]: TCP 5432",
+     "after": "db"
+    }
+   },
+   {
+    "say": "Done. I've added the backup server to the web platform diagram, linked from the database."
+   }
+  ]
+ ]
+}

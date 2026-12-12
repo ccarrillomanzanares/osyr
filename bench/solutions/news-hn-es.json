@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-hn-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_news",
+    "args": {}
+   },
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "technology, AI",
+     "aloud": false
+    }
+   },
+   {
+    "say": "Aquí tienes las novedades de hoy en tecnología e IA:\n\n1. En Hacker News, un estudio revela que usuarios sin privilegios pueden robar puertos TCP en núcleos Linux desde la versión 4.11.\n2. Copilot Fusion se ha posicionado como el agente de codificación número 1, ofreciendo un coste un tercio inferior.\n\n¿Te gustaría que te cuente más detalles sobre alguna de estas noticias?"
+   }
+  ]
+ ]
+}

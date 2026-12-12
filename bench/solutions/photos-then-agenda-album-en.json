@@ -1,0 +1,30 @@
+{
+ "from": "gpu-ex5-12120948-q35-heldout-wordings/photos-then-agenda-album-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "agenda_find",
+    "args": {
+     "words": "aunt rosa party"
+    }
+   },
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "aunt rosa party"
+    }
+   },
+   {
+    "call": "photos_album_add",
+    "args": {
+     "album": "Aunt Rosa's 70th birthday party",
+     "numbers": "1-3"
+    }
+   },
+   {
+    "say": "Done. I created the album **\"Aunt Rosa's 70th birthday party\"** (the title from the agenda) and added the 3 photos from the party folder."
+   }
+  ]
+ ]
+}

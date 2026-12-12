@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/a11y-contrast-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "a11y contrast on"
+    }
+   },
+   {
+    "say": "I've enabled higher contrast mode. Can you see the colours better now?"
+   }
+  ]
+ ]
+}

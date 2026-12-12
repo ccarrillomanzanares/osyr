@@ -1,0 +1,25 @@
+{
+ "from": "gpu-s5-12121032-q35-heldout-wordings/diagrams-step-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_find",
+    "args": {
+     "words": "order handling"
+    }
+   },
+   {
+    "call": "diagrams_add",
+    "args": {
+     "diagram": "Order handling",
+     "lines": "[Print the label]",
+     "after": "Pack the parcel"
+    }
+   },
+   {
+    "say": "Added \"Print the label\" after \"Pack the parcel\" in the Order handling diagram. The flow now goes: Pack the parcel → Print the label → (next step)."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/maps-address-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_maps",
+    "args": {}
+   },
+   {
+    "call": "maps_lookup",
+    "args": {
+     "query": "Teatro Arriaga"
+    }
+   },
+   {
+    "say": "El Teatro Arriaga está en Plaza Arriaga, Casco Viejo, Bilbao, Bizkaia, 48005, España."
+   }
+  ]
+ ]
+}

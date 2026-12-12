@@ -1,0 +1,29 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/print-copies-en-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "files_find",
+    "args": {
+     "words": "quarterly report"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print list"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "lp -d HP_LaserJet_M110w_4F2A1C -n 2 -o sides=two-sided-long-edge ~/Documents/Quarterly\\ report.pdf"
+    }
+   },
+   {
+    "say": "Done. I sent **Quarterly report.pdf** to the HP LaserJet M110w: 2 copies, double-sided."
+   }
+  ]
+ ]
+}

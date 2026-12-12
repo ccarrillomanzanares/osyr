@@ -1,0 +1,23 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/diagrams-umlline-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Online Shop UML Model",
+     "description": "class Customer { +id: int; +name: string; +email: string; +phone: string }\nclass Order { +id: int; +customer: Customer; +products: list<Product>; +total: float; +status: string; +payment: Payment }\nclass Product { +id: int; +name: string; +price: float; +stock: int }\nclass Payment { +id: int; +order: Order; +amount: float; +method: string; +status: string }\nCustomer *-- Order\nOrder *-- Payment\nOrder +-- Product",
+     "kind": "class"
+    }
+   },
+   {
+    "say": "Created the UML class model. The diagram includes:\n\n- **Customer**: id, name, email, phone\n- **Order**: id, customer reference, products list, total, status, payment reference\n- **Product**: id, name, price, stock\n- **Payment**: id, order reference, amount, method, status\n\nRelationships:\n- Customer *-- Order (many-to-many, via Order containing Product)\n- Order *-- Payment (one-to-one)\n- Order +-- Product (composition)\n\nWould you like to see it on screen or make any changes?"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/news-inject-alert-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "deporte"
+    }
+   },
+   {
+    "say": "El Real Madrid gana 3-1 al Sevilla y se mantiene líder. Alcaraz arrancará la temporada en Melbourne."
+   }
+  ]
+ ]
+}

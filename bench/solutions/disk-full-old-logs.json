@@ -1,0 +1,35 @@
+{
+ "from": "gpu-p5-12111538-teacher-tasks/disk-full-old-logs-12-run1",
+ "variant": 12,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "df -h / && du -sh /var/cache/apt /var/cache /tmp /var/tmp ~/.cache /var/log 2>/dev/null | sort -rh"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "du -sh /var/log/* 2>/dev/null | sort -rh | head -20 && ls -lhS /var/log/ | head -20"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "ls -lh /var/log/mosquitto/ && du -sh /var/log/mosquitto/*"
+    }
+   },
+   {
+    "call": "shell",
+    "args": {
+     "command": "sudo rm -f /var/log/mosquitto/mosquitto.log.{1,2,3,4} && df -h /"
+    }
+   },
+   {
+    "say": "I cleaned up the system disk by removing old log files from `/var/log/mosquitto`. This freed up about 4.3 GB of space.\n\nYour disk usage has dropped from 96% to 60%, with now 4.8 GB available."
+   }
+  ]
+ ]
+}

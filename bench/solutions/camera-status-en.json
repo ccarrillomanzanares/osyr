@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/camera-status-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "camera status"
+    }
+   },
+   {
+    "say": "Your computer does not have an internal camera. OSYR uses a USB webcam if one is plugged in.\n\nTo check for a connected camera, try:\n\n`camera status`"
+   }
+  ]
+ ]
+}

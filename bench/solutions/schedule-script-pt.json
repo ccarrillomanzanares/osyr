@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/schedule-script-pt-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"~/bin/copia.sh\" --at 08:00 --days daily --name copia-diaria"
+    }
+   },
+   {
+    "say": "Está feito. O script `~/bin/copia.sh` vai correr todos os dias às 08:00, a começar amanhã (13 de dezembro). A tarefa chama-se `copia-diaria` e continua ativa mesmo depois de reiniciares.\n\nSe quiseres ver o que ela fez, podes consultar o registo com `osyr schedule logs copia-diaria`."
+   }
+  ]
+ ]
+}

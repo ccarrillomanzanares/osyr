@@ -1,0 +1,22 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/diagrams-containers-es-0-run1",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "use_diagrams",
+    "args": {}
+   },
+   {
+    "call": "diagrams_new",
+    "args": {
+     "description": "Cliente [person]: usa la tienda\nApp web [container: React]: interfaz de la tienda\nAPI [container: Java]: lógica de negocio\nBase de datos [database container: PostgreSQL]: almacena los datos\n\nCliente -> App web: accede\nApp web -> API: solicitudes\nAPI -> Base de datos: consultas",
+     "title": "Arquitectura de la tienda"
+    }
+   },
+   {
+    "say": "He creado el diagrama C4 de la arquitectura de la tienda con los componentes que mencionaste. El diagrama muestra:\n\n- **Cliente** (persona)\n- **App web** (contenedor: React)\n- **API** (contenedor: Java)\n- **Base de datos** (contenedor de base de datos: PostgreSQL)\n\nY las conexiones entre ellos según tu descripción. ¿Quieres que muestre el diagrama en pantalla o necesitas alguna modificación?"
+   }
+  ]
+ ]
+}

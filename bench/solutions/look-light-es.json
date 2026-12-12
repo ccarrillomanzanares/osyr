@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/look-light-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui theme light"
+    }
+   },
+   {
+    "say": "La orden se cambió al tema claro (fondo blanco), pero el cambio no se ha aplicado del todo (`applied: false`). Prueba a reiniciar la sesión o la interfaz para que surta efecto."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "from": "gpu-ex5-12120948-ft-train-tasks/decline-then-instead-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio volume 85"
+    }
+   },
+   {
+    "say": "I did not set the volume to 85 percent."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio volume 30"
+    }
+   },
+   {
+    "say": "The volume is now set to 30 percent."
+   }
+  ]
+ ]
+}

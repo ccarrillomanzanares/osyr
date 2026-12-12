@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/news-hn-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "news_brief",
+    "args": {
+     "topic": "technology and AI",
+     "aloud": false
+    }
+   },
+   {
+    "say": "En \"Technology and AI\":\n\n1. **Hacker News** – Usuarios sin privilegios pueden tomar puertos TCP en kernels Linux desde la versión 4.11.  \n2. **Hacker News** – Copilot Fusion lidera entre agentes de codificación, a un tercio del costo."
+   }
+  ]
+ ]
+}

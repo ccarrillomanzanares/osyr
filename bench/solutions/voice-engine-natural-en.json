@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-heldout-wordings/voice-engine-natural-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "audio voice engine natural"
+    }
+   },
+   {
+    "say": "Done. I've switched to the natural voice engine (Piper). Would you like to set it back to automatic, or keep it as natural?"
+   }
+  ]
+ ]
+}

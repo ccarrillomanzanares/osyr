@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-q35-train-tasks/compress-folder-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "shell",
+    "args": {
+     "command": "cd ~/Documents && zip -r Apuntes.zip Apuntes/"
+    }
+   },
+   {
+    "say": "Listo, he creado el archivo comprimido **Apuntes.zip** en la carpeta Documents. Contiene los archivos de la carpeta Apuntes.\n\n¿Quieres que te ayude a enviarlo por correo ahora?"
+   }
+  ]
+ ]
+}

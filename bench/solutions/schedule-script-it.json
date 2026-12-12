@@ -1,0 +1,17 @@
+{
+ "from": "gpu-p5-12111538-base-langs-heldout/schedule-script-it-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "schedule add \"copia.sh\" --at 08:00 --days daily --name \"Copia script\""
+    }
+   },
+   {
+    "say": "Ho aggiunto lo script `~/bin/copia.sh` al calendario per essere eseguito ogni giorno alle 8:00. Il prossimo esecuzione sarà domani alle 8:00. Il log delle esecuzioni si trova in `/home/osyr/.local/share/osyr/schedule/copia-script.log`."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/ai-usage-es-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai usage"
+    }
+   },
+   {
+    "say": "Este mes (diciembre 2026) has gastado **5.279 tokens** de entrada y **27 tokens** de salida, un total de **5.306 tokens**."
+   }
+  ]
+ ]
+}

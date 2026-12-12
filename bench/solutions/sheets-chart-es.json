@@ -1,0 +1,37 @@
+{
+ "from": "gpu-p5-12111538-teacher-wordings/sheets-chart-es-4-run0",
+ "variant": 4,
+ "script": [
+  [
+   {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
+    "call": "sheets_find",
+    "args": {
+     "words": "gastos"
+    }
+   },
+   {
+    "call": "sheets_read",
+    "args": {
+     "sheet": "Gastos"
+    }
+   },
+   {
+    "call": "sheets_chart",
+    "args": {
+     "sheet": "Gastos",
+     "kind": "bar",
+     "values": "C",
+     "labels": "A",
+     "title": "Gastos por mes"
+    }
+   },
+   {
+    "say": "El gráfico de barras está listo en tu hoja \"Gastos\". Muestra los totales mensuales:\n\n- **Enero:** 75,00 €\n- **Febrero:** 34,50 €\n- **Marzo:** 75,15 €\n\nLos datos están agrupados por mes automáticamente a partir de las fechas."
+   }
+  ]
+ ]
+}

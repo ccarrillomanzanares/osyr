@@ -1,0 +1,18 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/music-playlist-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "music_playlist",
+    "args": {
+     "name": "Road trip",
+     "what": "Queen songs"
+    }
+   },
+   {
+    "say": "Done! I created the playlist \"Road trip\" with 2 Queen songs. You can play it with `music_play` and \"Road trip\"."
+   }
+  ]
+ ]
+}

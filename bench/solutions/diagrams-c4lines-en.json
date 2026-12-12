@@ -1,0 +1,19 @@
+{
+ "from": "gpu-ex5-12120948-ft-heldout-wordings/diagrams-c4lines-en-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "diagrams_new",
+    "args": {
+     "title": "Restaurant Booking System",
+     "description": "Customer [person]: books a table\nRestaurant staff [person]: books a table\nBooking system [system]: takes the bookings\nPayment gateway [external system]: charges the card\nSMS service [external system]: sends the SMS\nCustomer -> Booking system: books a table\nRestaurant staff -> Booking system: books a table\nBooking system -> Payment gateway: charges the card\nBooking system -> SMS service: sends the SMS",
+     "kind": "c4"
+    }
+   },
+   {
+    "say": "The C4 context diagram \"Restaurant Booking System\" has been created. It includes:\n\n- **Customer** and **Restaurant staff** as external actors\n- **Booking system** as the central system\n- **Payment gateway** and **SMS service** as external systems\n\nThe diagram shows:\n- Both Customer and Restaurant staff booking tables through the Booking system\n- The Booking system charging cards via the Payment gateway\n- The Booking system sending SMS messages via the SMS service\n\nThe diagram is saved as a draw.io file in Documents. Would you like me to show it on screen?"
+   }
+  ]
+ ]
+}

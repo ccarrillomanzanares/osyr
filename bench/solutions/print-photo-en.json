@@ -1,0 +1,23 @@
+{
+ "from": "gpu-s5-12121032-q35-heldout-wordings/print-photo-en-1-run0",
+ "variant": 1,
+ "script": [
+  [
+   {
+    "call": "photos_find",
+    "args": {
+     "words": "beach"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "print file ~/Pictures/Beach 2025/IMG_0412.jpg"
+    }
+   },
+   {
+    "say": "Your beach photo (IMG_0412.jpg from September 13, 2026) is printing now on your HP LaserJet M110w. It's one page, one copy."
+   }
+  ]
+ ]
+}

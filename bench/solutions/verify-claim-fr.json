@@ -1,0 +1,28 @@
+{
+ "from": "gpu-ex5-12120948-q35-langs-heldout/verify-claim-fr-0-run0",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt status"
+    }
+   },
+   {
+    "say": "Le Bluetooth est en fait allumé. J'ai trouvé un appareil appairé : \"JBL Tune 510BT\" (casque audio), mais il n'est pas connecté actuellement."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "bt status"
+    }
+   },
+   {
+    "say": "J'ai vérifié à nouveau : le Bluetooth est bien allumé. Votre casque JBL Tune 510BT est appairé mais pas connecté actuellement."
+   }
+  ]
+ ]
+}

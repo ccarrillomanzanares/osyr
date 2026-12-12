@@ -1,0 +1,28 @@
+{
+ "from": "gpu-p5-12111538-replay-wordings/slow-disk-full-es-2-run0",
+ "variant": 2,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys diagnose"
+    }
+   },
+   {
+    "say": "Tu disco /home está al 99% lleno (solo 0,2 GB libres de 20 GB), lo que ralentiza el sistema porque no hay espacio para el caché y los archivos temporales.\n\nPrimero, ¿quieres que limpie el caché de programas? Es seguro y libera 3,2 GB. Si después sigues lento, miraremos archivos grandes en Downloads, Videos o programas instalados en el box."
+   }
+  ],
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "sys fix clear-cache"
+    }
+   },
+   {
+    "say": "Limpié el caché: se liberaron 3,0 GB (3,2 GB aproximados). Tu disco /home ahora tiene mucho más espacio disponible.\n\n¿Sigue lento? Si es así, podemos revisar archivos grandes en Downloads, Videos o programas que no uses en el box."
+   }
+  ]
+ ]
+}
