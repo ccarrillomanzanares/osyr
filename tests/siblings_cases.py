@@ -75,6 +75,10 @@ def main():
     check("equal-texts-are-not-paired", all(a != b for a, b in whole + words) and ("photo.jpg", "photo.jpg") not in whole)
     check("pairs-words", ("Desktop", "Bureau") in words and ("Taxes", "Impots") in words and ("done", "bureau") in words,
           words)   # (also the words of the texts that have as many words, paths split at '/')
+    check("file-stems-are-paired-as-names", ("notes", "notes") not in words and
+          sib.pairs(load(EN.replace("Taxes/notes.txt", "Taxes/shopping-list.md")),
+                    load(FR.replace("Impots/notes.txt", "Impots/liste-de-courses.md")))[1].count(
+              ("shopping list", "liste de courses")) >= 1)
     check("wordings-are-not-paired", all("copy" not in a.lower() for a, _ in whole + words))
 
     # the longest first, everything in one pass, inside a longer text

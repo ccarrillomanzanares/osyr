@@ -66,6 +66,9 @@ def pairs(sibling, fam):
         if y is None or x == y:
             continue
         whole.append((x, y))
+        stems = [re.sub(r"[-_]+", " ", os.path.splitext(os.path.basename(t))[0]) for t in (x, y)]
+        if all(re.search(r"\.\w{1,5}$", t) for t in (x, y)) and stems[0] != stems[1] and len(stems[0]) >= MIN_TOKEN:
+            words.append(tuple(stems))   # (a file 'shopping-list.md' is the note 'Shopping List' in the person's words)
         xs, ys = x.split(), y.split()
         if len(xs) == len(ys):
             for p, q in zip(xs, ys):
