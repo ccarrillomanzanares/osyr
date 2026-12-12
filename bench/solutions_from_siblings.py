@@ -34,7 +34,7 @@ import families  # noqa: E402
 import solvable  # noqa: E402
 
 LANG_ORDER = ("en", "es", "fr", "de", "it", "pt", "ca")
-SPLIT_TOKENS = re.compile(r"[\s|/,;:=()\[\]\"]+")
+SPLIT_TOKENS = re.compile(r"[\s/,;:=()\[\]\"]+")
 MIN_TOKEN = 3
 CHECK_LINES = ("state", "trajectory", "answer")
 
@@ -53,9 +53,11 @@ def leaves(value, path=""):
 
 
 def pairs(sibling, fam):
-    """[(sibling's text, family's text)] for every place that exists in both files and holds different texts: the
-    whole texts first, then the words of two texts that have the same number of words (an expected word 'veterinari'
-    inside 'agenda veterinari at wednesday 12:00'). What the files say about themselves (id, wordings) is left out."""
+    """([whole], [words]): (sibling's text, family's text) for every place that exists in both files and holds
+    different texts. The whole texts first (a path, a title, a check line). Then the words of two texts that have the
+    same number of words: an expected word 'noisy' inside 'document * has noise|noisy', and, where the two sides
+    write alternatives ('noise|noisy' against 'larm|laut|ruhe'), each of the sibling's alternatives goes to the
+    family's first one. What the files say about themselves (id, wordings) is left out."""
     a = dict(leaves({k: sibling.get(k) for k in ("setup", "expect", "vars", "env")}))
     b = dict(leaves({k: fam.get(k) for k in ("setup", "expect", "vars", "env")}))
     whole, words = [], []
@@ -64,27 +66,49 @@ def pairs(sibling, fam):
         if y is None or x == y:
             continue
         whole.append((x, y))
-        xs, ys = [t for t in SPLIT_TOKENS.split(x) if t], [t for t in SPLIT_TOKENS.split(y) if t]
+        xs, ys = x.split(), y.split()
         if len(xs) == len(ys):
-            words += [(p, q) for p, q in zip(xs, ys) if p != q and len(p) >= MIN_TOKEN]
+            for p, q in zip(xs, ys):
+                if p == q:
+                    continue
+                first = q.split("|")[0]
+                words += [(alt, first) for alt in p.split("|") if len(alt) >= MIN_TOKEN]
+                words += [(t, u) for t, u in zip(SPLIT_TOKENS.split(p), SPLIT_TOKENS.split(q))
+                          if t != u and len(t) >= MIN_TOKEN and "|" not in p]
     return whole, words
 
 
 def mapping(whole, words, with_words):
-    """{old: new}: the first pairing wins when one text pairs with two (the same text in two places)."""
-    out = {}
-    for old, new in whole + (words if with_words else []):
-        out.setdefault(old, new)
-    return out
+    """({old: new} exact, {old: new} for words, case aside): the first pairing wins when one text pairs with two."""
+    exact, loose = {}, {}
+    for old, new in whole:
+        exact.setdefault(old, new)
+    if with_words:
+        for old, new in words:
+            loose.setdefault(old.lower(), new)
+    return exact, loose
 
 
 def replace_all(text, table):
     """'text' with every key of 'table' replaced by its value in one pass, the longest key first (so that a
-    replaced text is never replaced again, and a key inside a path or a longer sentence is found)."""
-    if not table:
+    replaced text is never replaced again, and a key inside a path or a longer sentence is found). 'table' is a
+    dict (exact) or the pair (exact, loose) of mapping(): a loose key is found in any case and its value takes the
+    capital the found one had."""
+    exact, loose = table if isinstance(table, tuple) else (table, {})
+    if not exact and not loose:
         return text
-    rx = re.compile("|".join(re.escape(k) for k in sorted(table, key=lambda k: (-len(k), k))))
-    return rx.sub(lambda m: table[m.group(0)], text)
+    parts = []
+    if exact:
+        parts.append("(?P<e>" + "|".join(re.escape(k) for k in sorted(exact, key=lambda k: (-len(k), k))) + ")")
+    if loose:
+        parts.append("(?P<l>(?i:" + "|".join(re.escape(k) for k in sorted(loose, key=lambda k: (-len(k), k))) + "))")
+
+    def one(m):
+        if exact and m.group("e") is not None:
+            return exact[m.group(0)]
+        new = loose[m.group(0).lower()]
+        return new[:1].upper() + new[1:] if m.group(0)[:1].isupper() else new
+    return re.sub("|".join(parts), one, text)
 
 
 def derive(script, table):

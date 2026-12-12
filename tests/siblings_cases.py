@@ -73,17 +73,22 @@ def main():
           and ("exists ~/Desktop/{name}", "exists ~/Bureau/{name}") in whole, whole)
     check("pairs-slot-values-by-place", ("report.pdf", "rapport.pdf") in whole and ("invoice.pdf", "facture.pdf") in whole)
     check("equal-texts-are-not-paired", all(a != b for a, b in whole + words) and ("photo.jpg", "photo.jpg") not in whole)
-    check("pairs-words", ("Desktop", "Bureau") in words and ("Taxes", "Impots") in words and ("done", "fait") in words,
+    check("pairs-words", ("Desktop", "Bureau") in words and ("Taxes", "Impots") in words and ("done", "bureau") in words,
           words)   # (also the words of the texts that have as many words, paths split at '/')
     check("wordings-are-not-paired", all("copy" not in a.lower() for a, _ in whole + words))
 
     # the longest first, everything in one pass, inside a longer text
     table = sib.mapping(whole, words, False)
+    check("mapping-without-words-has-no-loose", table[1] == {} and table[0]["report.pdf"] == "rapport.pdf")
+    check("alternatives-go-to-the-first", sib.mapping(*sib.pairs(en, fr), True)[1].get("done") == "bureau")
     check("replace-inside-path", sib.replace_all("cp ~/Documents/report.pdf ~/Desktop/", table)
           == "cp ~/Documents/rapport.pdf ~/Desktop/")
     check("replace-longest-first", sib.replace_all("ab abc", {"ab": "X", "abc": "Y"}) == "X Y"
           and sib.replace_all("abc", {"ab": "X", "abc": "Y"}) == "Y")
     check("replace-once", sib.replace_all("a", {"a": "b", "b": "c"}) == "b")
+    loose = ({"x y": "Z"}, {"noise": "larm"})
+    check("replace-loose-any-case", sib.replace_all("Noise, noise and x y", loose) == "Larm, larm and Z",
+          sib.replace_all("Noise, noise and x y", loose))
     check("replace-nothing", sib.replace_all("keep", {}) == "keep")
 
     script = [[{"call": "osyr", "args": {"command": "files copy ~/Documents/Taxes/notes.txt ~/Desktop/report.pdf"}},
