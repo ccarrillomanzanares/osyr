@@ -1,51 +1,19 @@
-{
- "script": [
-  [
-   {
-    "call": "use_photos",
-    "args": {}
-   },
-   {
-    "call": "photos_find",
-    "args": {
-     "words": "leuchtturm"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "share leuchtturm.jpg"
-    }
-   },
-   {
-    "call": "files_find",
-    "args": {
-     "words": "leuchtturm"
-    }
-   },
-   {
-    "call": "photos_show",
-    "args": {
-     "numbers": "1"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "share leuchtturm.jpg"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "share leuchtturm.jpg"
-    }
-   },
-   {
-    "say": "Ich habe das Foto vom Leuchtturm gefunden und auf deinem Bildschirm angezeigt, aber aufs Handy konnte ich es nicht schicken: Der Befehl share findet leuchtturm.jpg nicht."
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "leuchtturm"
    }
-  ]
- ],
- "from_sibling": "share-send-en",
- "variant": 0
-}
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/leuchtturm.jpg"
+   }
+  },
+  {
+   "say": "Ich habe es nicht gesendet: Du hast Nein gesagt."
+  }
+ ]
+]

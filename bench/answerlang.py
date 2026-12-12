@@ -70,7 +70,8 @@ OWN = {
           "pot poden cal vol diu puguis vulguis fes digues avisa'm sisplau d'acord has esta any ser hola aquí "
           "queda dit dos et just coses vaig vam soc sóc mateix mateixa llista canviat tancat engegat apagat "
           "activat desactivat connectat eliminat mogut copiat guardat posat llest llesta potser llavors ahir "
-          "correu contrasenya escriu ordinador xarxa missatge volum pàgina adreça setmana trucada imatge cançó",
+          "correu contrasenya escriu ordinador xarxa missatge volum pàgina adreça setmana trucada imatge cançó "
+          "enviada guardada eliminada",
     "de": "des also der die das und ist sind war ich du sie wir ihr dein deine nicht kein keine mit für von zu "
           "auf im den dem ein eine einen wurde wurden habe hat haben kann kannst möchtest soll auch aber oder "
           "wenn jetzt hier erledigt fertig datei ordner notiz gesendet gespeichert hinzugefügt gelöscht "
@@ -97,7 +98,7 @@ OWN = {
           "coisa mês em fim até há ter ele ela eles elas nós lhe foram enviei criei abri apaguei adicionei "
           "encontrei mudei guardei liguei desliguei defini fica ficou prima tens som comigo fechado ligado "
           "desligado removido alterado ainda enviado eliminado esta ser desde guardado senha rede mensagem "
-          "endereço chamada imagem ecrã",
+          "endereço chamada imagem ecrã enviada guardada eliminada",
 }
 # a letter (or sign) that only one of the seven writes
 MARKS = {"es": "ñ¿¡", "pt": "ãõ", "de": "äöüß", "fr": "œ", "ca": "·"}

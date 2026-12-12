@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "far"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/far.jpg"
+   }
+  },
+  {
+   "say": "Fet: l'he enviada al teu mòbil."
+  }
+ ]
+]

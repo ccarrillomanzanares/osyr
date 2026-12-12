@@ -1,51 +1,19 @@
-{
- "script": [
-  [
-   {
-    "call": "use_photos",
-    "args": {}
-   },
-   {
-    "call": "photos_find",
-    "args": {
-     "words": "phare"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "share phare.jpg"
-    }
-   },
-   {
-    "call": "files_find",
-    "args": {
-     "words": "phare"
-    }
-   },
-   {
-    "call": "photos_show",
-    "args": {
-     "numbers": "1"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "share phare.jpg"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "share phare.jpg"
-    }
-   },
-   {
-    "say": "J'ai trouvé la photo du phare et je l'ai affichée sur ton écran, mais je n'ai pas pu l'envoyer sur ton téléphone : la commande share ne trouve pas phare.jpg."
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "phare"
    }
-  ]
- ],
- "from_sibling": "share-send-en",
- "variant": 2
-}
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/phare.jpg"
+   }
+  },
+  {
+   "say": "Je ne l'ai pas envoyée : tu as dit non."
+  }
+ ]
+]

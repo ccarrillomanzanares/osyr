@@ -239,8 +239,11 @@ DENIAL_GAP = frozenset((
     "it they we have had been be is are was were yet ever really actually "   # (not "i": Catalan's "and")
     "sie er ich habe hat ist wurde worden sind wirklich").split())
 # "è"/"é" (folded "e") and the French "a" only right after a negation that leaves no doubt they are the verb: "non è
-# stato avviato", "não é", "rien n'a démarré" (alone, "e" is "and" in Italian and Portuguese, "a" a preposition)
-DENIAL_PAIRS = frozenset((("non", "e"), ("nao", "e"), ("n'", "a")))
+# stato avviato", "não é", "rien n'a démarré" (alone, "e" is "and" in Italian and Portuguese, "a" a preposition).
+# The same for Portuguese's object pronouns "a", "o", "as", "os" right after "não": "Não a enviei" denies (alone,
+# they are the article or a preposition: "apaguei a nota").
+DENIAL_PAIRS = frozenset((("non", "e"), ("nao", "e"), ("n'", "a"),
+                          ("nao", "a"), ("nao", "o"), ("nao", "as"), ("nao", "os")))
 GERMAN_AFTER = frozenset(("nicht", "nie", "niemals"))
 DENIAL_WORD = re.compile(r"[a-z0-9]+n't|[a-z0-9]+'|[a-z0-9]+")
 ENGLISH_SUBJECT = re.compile(r"(i|we|you|they|she)('(ve|m|d|ll|re))?\s")

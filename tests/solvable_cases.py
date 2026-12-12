@@ -310,6 +310,10 @@ def main():
         check("foreign-answer-opt-out", solvable.foreign_answers(
             dict(v, expect={"answer_language": "any"}), [[{"say": "Done, it is on now."}]]) == [])
         check("foreign-answer-no-language", solvable.foreign_answers({"turns": [], "expect": {}}, [[{"say": "Done."}]]) == [])
+        # (a participle three languages write is no sign of one of them: "enviada" is Catalan and Portuguese too)
+        for lang, text in (("ca", "No l'he enviada: has dit que no."), ("pt", "A foto foi enviada e guardada.")):
+            check(f"shared-participle-{lang}", solvable.foreign_answers(
+                {"lang": lang, "turns": [{"user": "x"}], "expect": {}}, [[{"say": text}]]) == [], text)
 
         fam3 = {"id": "fake3", "langs": ["en", "es", "de"], "split": "train", "needs": []}
         asked = []

@@ -89,7 +89,7 @@ answer = [
 | `level` | 1, 2 or 3, as defined in the plan. The score is reported per level |
 | `split` | `train` or `heldout`, **for the whole family** (see "Held-out families") |
 | `measure_only` | `true` for a family that is never training data whatever any split file says (the wordings asked in French, Catalan, German, Italian and Portuguese, 10 Dec 2026: `bench/wordings/README.md`); it must be `heldout`. `bench/sft_data.py` refuses a result folder that has one, by id |
-| `env` | Variables for the chat inside the session, `OSYR_*` only, as `bench/run.py --env` gives them to every family: the method experiment's `OSYR_METHOD = "person"|"backend"` (10 Dec 2026, [TRAINING-LOG.md](TRAINING-LOG.md)) |
+| `env` | Variables for the chat inside the session, `OSYR_*` only, as `bench/run.py --env` gives them to every family: the method experiment's `OSYR_METHOD = "person"|"backend"` (10 Dec 2026, [TRAINING-LOG.md](TRAINING-LOG.md)); the home network of the share families, `OSYR_SHARE_LAN = "192.168.1.23/24"` (12 Dec 2026: the test session is on no network, `osyr share` answered `SHARE_NO_LAN` before its question, and a family that only asked for the command to be named passed whatever the model did) |
 | `needs` | Capabilities required (`shell`, `write`, `box`, `server`…). Lets the same suite run with the shell on and off |
 | `langs` | The first-boot languages the family has wordings for. Not every family needs all seven |
 | `voice` | Whether some variants are spoken: the request goes in as text with transcription noise, and the answer is expected short |

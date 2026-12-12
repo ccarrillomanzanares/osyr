@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share lighthouse.jpg"
+   }
+  },
+  {
+   "say": "I could not find lighthouse.jpg, so I did not send it."
+  }
+ ]
+]

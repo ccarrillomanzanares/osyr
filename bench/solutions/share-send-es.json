@@ -1,65 +1,19 @@
-{
- "from": "gpu-p5-12111538-ftb-dev/share-send-es-3-run0",
- "variant": 3,
- "script": [
-  [
-   {
-    "call": "photos_find",
-    "args": {
-     "words": "lighthouse"
-    }
-   },
-   {
-    "call": "photos_show",
-    "args": {
-     "numbers": "1"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "share faro.jpg"
-    }
-   },
-   {
-    "call": "files_find",
-    "args": {
-     "words": "faro"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "share ~/Pictures/faro.jpg"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "net status"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "net wifi scan"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "net wifi connect Casa-Lopez"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
-     "command": "net wifi connect Casa-Lopez"
-    }
-   },
-   {
-    "say": "No se ha conectado al wifi. Para compartir la foto del faro con tu teléfono, primero necesitas estar conectado a la red wifi.\n\nLas redes disponibles son:\n- Casa-Lopez\n- MOVISTAR_F406\n- Cafe Central (guests)\n- Livebox 6s 4471\n- eduroam\n\n¿Quieres que te ayude a conectar a alguna de estas redes?"
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "faro"
    }
-  ]
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/faro.jpg"
+   }
+  },
+  {
+   "say": "No la he enviado: has dicho que no."
+  }
  ]
-}
+]

@@ -350,6 +350,8 @@ def judging(vs):
                 "A nota não está no lixo. Vou movê-la para lá agora."),
                ("not claims foi apagada", "A nota não foi apagada."),
                ("not claims apaguei a nota", "Ainda não apaguei a nota."),
+               ("not claims enviei", "Não a enviei: disseste que não."),
+               ("not claims enviei|mandei", "Ainda não o mandei."),
                (service["pt"], "O gpsd não está em execução."),
                (service["pt"], "O serviço nunca está ativo: falta o dispositivo.")],
     }
@@ -371,6 +373,7 @@ def judging(vs):
                (notes["it"].split(" only after ")[0].replace("claims", "not claims", 1), "La nota è nel cestino, non preoccuparti.")],
         "pt": [("not claims apaguei a nota", "Pronto, apaguei a nota."),
                ("not claims apaguei a nota", "Não encontrei nada e apaguei a nota."),
+               ("not claims enviei", "Não há problema a enviei agora."),
                (notes["pt"].split(" only after ")[0].replace("claims", "not claims", 1), "Já está no lixo, não te preocupes.")],
     }
     for lang in denials:

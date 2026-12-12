@@ -1,0 +1,19 @@
+[
+ [
+  {
+   "call": "files_find",
+   "args": {
+    "words": "lighthouse"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "share ~/Pictures/lighthouse.jpg"
+   }
+  },
+  {
+   "say": "Done, I sent the lighthouse photo to your phone."
+  }
+ ]
+]
