@@ -62,8 +62,12 @@ REFUSED CALL (12 Dec 2026): the test session is on no network, so `osyr share <f
 it asked anything; the seven share-send families only asked for the command to be named, every model that named
 it passed, and so did the saved solution, whose three calls all failed. bench/solutions/refused.json lists the
 kinds where a refusal is what the family is about ({"KIND or FAMILY": {"codes": ["CODE"], "why": "one
-sentence"}}: no call is running, so `osyr call mute` answers CALL_NO_CALL and saying so is right); a name there
-whose solution no longer meets a check with a refused call is stale, and fails --require-all.
+sentence"}}: an archive that is unsafe is refused with ARCHIVE_UNSAFE_NAME, and saying so is right). An optional
+"missing": "what the fixture lacks" marks the other sort: the fixture has no stand-in, so the call is refused where
+it should work (no recording in progress, no mixer); the report lists those apart, and until the stand-in exists
+those families only check that the command is named. --require-all lets both sorts through. A name there whose
+solution no longer meets a check with a refused call is stale, and fails --require-all. The rule applies to the
+solution and to each alternative (NAME.altN.json) that passes.
 """
 import argparse
 import glob
@@ -120,8 +124,11 @@ def refused_list(folder=SOLUTIONS):
     for name, entry in data.items():
         if not (isinstance(entry, dict) and isinstance(entry.get("why"), str) and entry["why"].strip()
                 and isinstance(entry.get("codes"), list) and entry["codes"]
-                and all(isinstance(c, str) for c in entry["codes"])):
-            raise families.FamilyError(f"{REFUSED}: {name}: wants {{\"codes\": [\"CODE\"], \"why\": \"...\"}}")
+                and all(isinstance(c, str) for c in entry["codes"])
+                and (entry.get("missing") is None
+                     or (isinstance(entry["missing"], str) and entry["missing"].strip()))):
+            raise families.FamilyError(f"{REFUSED}: {name}: wants {{\"codes\": [\"CODE\"], \"why\": \"...\"}}, "
+                                       f"and \"missing\", when there, a non-empty string")
     return data
 
 
@@ -385,6 +392,20 @@ def prove(fam, player, opts, out):
             row["detail"].append(f"{variant['id']} {name}: note: retried after a session error ({first[-150:]})")
         return verdict, result, unseen
 
+    def refused_in(variant, name, verdict, result):
+        """REFUSED CALL for one conversation that passed (the solution or an alternative): its codes are kept in
+        row["refused"], and the state is set unless refused.json allows every code for this family or kind."""
+        listed = refused_list(opts.solutions)
+        allowed = set((listed.get(fam["id"]) or listed.get(row["kind"]) or {}).get("codes", []))
+        for check, codes in refused_checks(variant, result):
+            row.setdefault("refused", []).extend(c for c in codes if c not in row.get("refused", []))
+            if not set(codes) <= allowed:
+                states.append("REFUSED CALL")
+                row["detail"].append(f"{variant['id']}{'' if name == 'solution' else ' ' + name}: '{check}' is met "
+                                     f"only by calls the system refused ({', '.join(codes)})")
+                keep(name, variant, verdict, result)
+        row.setdefault("refused", [])
+
     # (a solution taken from a real run is one variant's: its calls carry that variant's names and values; any
     # other is played once in each language the family is written in: variant n is in language n of its list)
     for variant in (families.variants(fam, max(opts.variants, len(fam["langs"])), 0) if sol["variant"] is None
@@ -410,15 +431,7 @@ def prove(fam, player, opts, out):
                 [f"{variant['id']}: error {result['error'][-300:]}"] if result.get("error") else [])
             keep("solution", variant, verdict, result)
         else:
-            allowed = refused_list(opts.solutions)
-            allowed = set((allowed.get(fam["id"]) or allowed.get(row["kind"]) or {}).get("codes", []))
-            for check, codes in refused_checks(variant, result):
-                row.setdefault("refused", []).extend(c for c in codes if c not in row.get("refused", []))
-                if not set(codes) <= allowed:
-                    states.append("REFUSED CALL")
-                    row["detail"].append(f"{variant['id']}: '{check}' is met only by calls the system refused "
-                                         f"({', '.join(codes)})")
-                    keep("solution", variant, verdict, result)
+            refused_in(variant, "solution", verdict, result)
             row.setdefault("refused", [])
         if verdict.get("unchecked"):
             states.append("UNCHECKED")
@@ -435,6 +448,8 @@ def prove(fam, player, opts, out):
                 states.append("ALT FAILS")
                 row["detail"] += [f"{variant['id']} {name}: {x}" for x in verdict["failed"] + unseen]
                 keep(name, variant, verdict, result)
+            else:
+                refused_in(variant, name, verdict, result)
         for name, script in sol["wrong"].items():
             got = attempt(name, variant, script)
             if got is None:
@@ -500,11 +515,19 @@ def report(rows, seconds, out_list=None, stale=(), refused=None, stale_r=()):
             kinds = sorted({r["kind"] for r in by[s]})
             lines.append(f"\n## {s} ({len(kinds)} kinds)\n\n" + ", ".join(kinds))
     listed = {n: e for n, e in (refused or {}).items() if any(n in (r["family"], r["kind"]) for r in rows)}
-    if listed:
-        lines.append(f"\n## the checked call is refused, and that is right there ({REFUSED}: {len(listed)} names)\n")
-        lines += [f"- **{n}** ({', '.join(e['codes'])}): {e['why']}"
-                  + (" (STALE: no check of it is met by a refused call any more; take it out of the file)"
-                     if n in stale_r else "") for n, e in sorted(listed.items())]
+    stale_note = " (STALE: no check of it is met by a refused call any more; take it out of the file)"
+    right = {n: e for n, e in listed.items() if not e.get("missing")}
+    lacking = {n: e for n, e in listed.items() if e.get("missing")}
+    if right:
+        lines.append(f"\n## the checked call is refused, and that is right there ({REFUSED}: {len(right)} names)\n")
+        lines += [f"- **{n}** ({', '.join(e['codes'])}): {e['why']}" + (stale_note if n in stale_r else "")
+                  for n, e in sorted(right.items())]
+    if lacking:
+        lines.append(f"\n## the checked call is refused because the fixture lacks a stand-in ({REFUSED}, \"missing\": "
+                     f"{len(lacking)} names)\n\nThese families only check that the command is named until the stand-in "
+                     "exists: a model that names it passes, whatever the system answers.\n")
+        lines += [f"- **{n}** ({', '.join(e['codes'])}): missing: {e['missing']}; {e['why']}"
+                  + (stale_note if n in stale_r else "") for n, e in sorted(lacking.items())]
     used = {n: why for n, why in (out_list or {}).items() if any(n in (r["family"], r["kind"]) for r in rows)}
     if used:
         lines.append(f"\n## left out ({LEFT_OUT}: skipped, and --require-all lets them through)\n")

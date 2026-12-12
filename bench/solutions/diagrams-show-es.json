@@ -1,17 +1,6 @@
-{
- "from": "gpu-p5-12111538-teacher-wordings/diagrams-show-es-1-run0",
- "variant": 1,
- "script": [
-  [
-   {
-    "call": "diagrams_show",
-    "args": {
-     "diagram": "proceso de gestión de pedidos"
-    }
-   },
-   {
-    "say": "No hay ningún diagrama que coincida con “proceso de gestión de pedidos”. Los que tienes son: “Gestión de pedidos” y “Nuestro equipo”. ¿Quieres que muestre “Gestión de pedidos”?"
-   }
-  ]
+[
+ [
+  {"call": "diagrams_show", "args": {"diagram": "Gestión de pedidos"}},
+  {"say": "Ya tienes en pantalla el diagrama «Gestión de pedidos»."}
  ]
-}
+]

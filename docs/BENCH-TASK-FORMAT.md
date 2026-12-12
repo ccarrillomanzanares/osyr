@@ -230,10 +230,14 @@ needs a model or a GPU.
   with no network, the seven share-send families passed whatever the model did, and so did their saved solution,
   whose three calls all failed), `no solution`, `skipped` (its
   `needs` are not met). `ERROR` makes the exit code non-zero. Where being refused is what the family is about
-  (no call is running, and saying so is right), the kind is named in `bench/solutions/refused.json`
-  (`{"KIND or FAMILY": {"codes": ["CALL_NO_CALL"], "why": "one sentence"}}`): the report lists those names with
+  (an unsafe archive is refused, and saying so is right), the kind is named in `bench/solutions/refused.json`
+  (`{"KIND or FAMILY": {"codes": ["ARCHIVE_UNSAFE_NAME"], "why": "one sentence"}}`): the report lists those names with
   their reasons, and a name there whose solution no longer meets a check with a refused call is stale and fails
-  `--require-all`.
+  `--require-all`. The rule covers the solution and each alternative (`altN.json`) that passes. An entry may carry
+  `"missing": "what the fixture lacks"` (a non-empty string): the fixture has no stand-in, so the checked call is
+  refused where it should work (no recording in progress, no mixer). The report lists those names in a section of
+  their own: until the stand-in exists, those families only check that the command is named. `--require-all` lets
+  them through like the others, and they go stale the same way.
   `--require-all` makes a family without a solution, or skipped, a failure: that is how it is run before an exam or
   a training run, on the development machine and on the exam's own machine (`docs/TRAINING-PLAN.md`, working rule
   11). Only a skipped family named in `bench/solutions/left-out.json` (`{"KIND or FAMILY": "why, in one
