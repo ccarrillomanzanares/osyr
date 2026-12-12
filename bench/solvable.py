@@ -207,7 +207,9 @@ def report(rows, seconds):
     return "\n".join(lines) + "\n"
 
 
-def main():
+def options(argv=None):
+    """The command line's options, with the defaults the proof runs with (bench/solutions_from_siblings.py takes them
+    the same way, so that "proven" means the same there)."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--only", default="")
     ap.add_argument("--tasks", action="append")
@@ -223,12 +225,17 @@ def main():
     ap.add_argument("--label", default="last")
     ap.add_argument("--require-all", action="store_true")
     ap.add_argument("--list", action="store_true", help="only say which families have a solution")
-    opts = ap.parse_args()
+    opts = ap.parse_args(argv)
     opts.temperature, opts.no_shell, opts.write, opts.upstream = 0.0, False, False, None
     # (a work copy of the repository has no image root of its own: the main checkout's, as bench/dryrun.py does)
     if not os.environ.get("OSYR_SANDBOX_ROOT") and not any(
             os.path.isdir(os.path.join(ROOT, d)) for d in ("root", os.path.join("build", "output", "target"))):
         os.environ["OSYR_SANDBOX_ROOT"] = os.path.expanduser("~/osyr/build/output/target")
+    return opts
+
+
+def main():
+    opts = options()
 
     fams = [f for folder in opts.tasks or [os.path.join(HERE, "tasks"), os.path.join(HERE, "wordings")]
             for f in families.load_all(folder)]
