@@ -1846,8 +1846,14 @@ def ai_state(run, line):
         return ai.get(w[1]) == w[2]
     if len(w) == 4 and w[1] == "temperature":
         saved = ai.get("temperature")
+        try:
+            want = float(w[3])
+        except ValueError:
+            raise BadAssertion(f"state: {line}")
+        if w[2] not in ("==", ">=", "<=", "<", ">", "!="):
+            raise BadAssertion(f"state: {line}")
         return compare(float(saved) if isinstance(saved, (int, float)) and not isinstance(saved, bool) else 0.0,
-                       w[2], float(w[3]))
+                       w[2], want)
     raise BadAssertion(f"state: {line}")
 
 

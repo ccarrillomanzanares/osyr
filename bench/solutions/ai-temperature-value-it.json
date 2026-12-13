@@ -1,0 +1,21 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "doc temperature"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai temperature 0.5"
+    }
+   },
+   {
+    "say": "Fatto: la temperatura è 0,5. Vale dalla prossima volta che apri la chat."
+   }
+  ]
+ ]
+}

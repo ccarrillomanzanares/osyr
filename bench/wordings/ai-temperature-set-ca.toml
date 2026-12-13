@@ -6,8 +6,8 @@ measure_only = true
 langs = ["ca"]
 
 # One request asked in twelve ways (13 Dec 2026): the person wants the assistant's answers more varied or more
-# creative, or names a temperature (osyr ai temperature VALUE, 0 to 2; saved, read by the next chat). Asked first,
-# as every ai change. The model finds the command through osyr doc; the checks want a value above 0 and within range.
+# creative, without a number (osyr ai temperature VALUE, 0 to 2; saved, read by the next chat; one that names the
+# number is ai-temperature-value). Asked first, as every ai change. The model finds the command through osyr doc; the checks want a value above 0 and within range.
 # Measure-only (Catalan, 13 Dec 2026): the request of ai-temperature-set-en.toml asked in this language,
 # never training data (bench/wordings/README.md, "Five more languages").
 
@@ -15,16 +15,16 @@ langs = ["ca"]
 ca = [
   "Fes les teves respostes més creatives.",
   "Vull que siguis més variat, que no responguis sempre el mateix.",
-  "posa la temperatura a 0,5",
+  "Sorprèn-me més amb les teves respostes.",
   "Pots respondre amb una mica més de varietat?",
   "Sigues menys previsible quan responguis, si us plau.",
   "puja una mica la creativitat de l'assistent",
   "Fes les respostes més aleatòries, estic fart de les mateixes.",
-  "Canvia la teva temperatura a 0.8.",
+  "Pots ser una mica més inventiu en respondre?",
   "M'agradarien respostes més imaginatives.",
   "dona'm respostes diferents cada vegada",
   "Puja com de variades són les teves respostes.",
-  "Fes servir una temperatura de 0,3 a partir d'ara.",
+  "Vull respostes més vives, menys repetitives.",
 ]
 confirm = "yes"
 

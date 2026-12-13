@@ -14,6 +14,7 @@ rejects it as too long, trims and retries.
 """
 import json
 import os
+import secrets
 import ssl
 import sys
 import urllib.error
@@ -42,6 +43,8 @@ def load():
             cfg = json.load(f)
     except (OSError, ValueError):
         cfg = {}
+    if not isinstance(cfg, dict):   # (a file that parses but is not what osyr ai writes: nothing in it is used)
+        cfg = {}
     cfg.setdefault("active", "local")
     cfg.setdefault("providers", {})
     return cfg
@@ -51,7 +54,7 @@ def save(cfg):
     os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
     # (never through a link: a planted CONFIG.tmp is refused, and replacing a link in CONFIG's place replaces the
     # link itself, not what it points to)
-    tmp = f"{CONFIG}.{os.getpid()}.tmp"
+    tmp = f"{CONFIG}.{secrets.token_hex(6)}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
         with os.fdopen(fd, "w") as f:
@@ -110,29 +113,56 @@ TEMPERATURE_MAX = 2.0
 
 
 def parse_temperature(text):
-    """A number from 0 to 2 ('0,3' is 0.3: people type commas), or None."""
+    """A number from 0 to 2 ('0,3' is 0.3: people type commas), or None. No underscores ('0.0_5' is not a number
+    anyone typed), and -0 is 0."""
+    t = str(text).strip().replace(",", ".")
+    if "_" in t:
+        return None
     try:
-        v = float(str(text).strip().replace(",", "."))
+        v = float(t)
     except ValueError:
         return None
-    return v if 0 <= v <= TEMPERATURE_MAX and v == v else None  # (NaN and infinity never pass)
+    return v + 0.0 if 0 <= v <= TEMPERATURE_MAX else None  # (NaN and infinity never pass; -0.0 + 0.0 is 0.0)
+
+
+def _file_config():
+    """(the content of ai.json as a dict, None) or (None, why it cannot be used). Missing is an empty one."""
+    try:
+        with open(CONFIG) as f:
+            cfg = json.load(f)
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError):
+        return None, "ai.json cannot be read"
+    return (cfg, None) if isinstance(cfg, dict) else (None, "ai.json is not what osyr ai writes")
+
+
+def _saved(cfg):
+    """The saved temperature of a config: a float, or None (none saved, or not a number from 0 to 2)."""
+    v = (cfg or {}).get("temperature")
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return parse_temperature(v)
 
 
 def temperature_setting(env=None):
     """(value, source, problem) for the chat: the environment variable (a bad one raises ValueError, as it always
-    did), then the value saved with 'osyr ai temperature', then 0. A saved value that is not a number from 0 to 2
-    is ignored: the default and the problem (a sentence) come back, for the chat to say and trace."""
+    did), then the value saved with 'osyr ai temperature', then 0. A saved value that is not a number from 0 to 2,
+    or an ai.json that cannot be read, is ignored: the default and the problem (a sentence) come back, for the
+    chat to say and trace. Never raises for the file."""
     env = os.environ if env is None else env
     if env.get(TEMPERATURE_ENV):
         return float(env[TEMPERATURE_ENV]), "environment", None
-    cfg = load()
+    cfg, why = _file_config()
+    if cfg is None:
+        return TEMPERATURE_DEFAULT, "default", f"{why}; using the temperature {TEMPERATURE_DEFAULT:g}"
     if "temperature" not in cfg:
         return TEMPERATURE_DEFAULT, "default", None
-    v = cfg["temperature"]
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or parse_temperature(v) is None:
+    v = _saved(cfg)
+    if v is None:
         return TEMPERATURE_DEFAULT, "default", ("the saved temperature in ai.json is not a number from 0 to 2; "
                                                 f"using {TEMPERATURE_DEFAULT:g} (osyr ai temperature default removes it)")
-    return float(v), "saved", None
+    return v, "saved", None
 
 
 def temperature_cmd(args):
@@ -141,6 +171,7 @@ def temperature_cmd(args):
     except ValueError:
         return fail("AI_TEMPERATURE_ENV", f"Unset {TEMPERATURE_ENV} or give it a number from 0 to 2",
                     {"variable": TEMPERATURE_ENV})
+    cfg, why = _file_config()
     if args.value is not None:
         if source == "environment":
             problem = None   # (the variable still wins: the value is saved anyway, and the answer says so below)
@@ -152,12 +183,7 @@ def temperature_cmd(args):
             if new is None:
                 return fail("AI_TEMPERATURE_RANGE", "Give a number from 0 to 2 (0 = always the same answer; "
                             "0.7 = more varied), or 'default'", {"value": args.value[:40]})
-        try:
-            with open(CONFIG) as f:
-                json.load(f)
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError):
+        if cfg is None:
             # (saving would write the file again without what could not be read: the providers and their keys)
             return fail("AI_CONFIG_UNREADABLE", "Fix or remove ~/.config/osyr/ai.json first", {})
         cfg = load()
@@ -179,9 +205,13 @@ def temperature_cmd(args):
     where = {"environment": f"from {TEMPERATURE_ENV}", "saved": "saved with osyr ai temperature",
              "default": "the default"}[source]
     text = f"Temperature {v:g}, {where}. Local model and OpenAI-compatible providers only; Anthropic's are never sent one."
+    saved = _saved(cfg)
+    if source == "environment" and saved is not None:
+        text += f"\nSaved value: {saved:g} (not used while {TEMPERATURE_ENV} is set)."
     if problem:
         text += "\n" + problem
-    return Result(True, "OK", {"temperature": v, "source": source} | ({"warning": problem} if problem else {}), text=text)
+    return Result(True, "OK", {"temperature": v, "source": source, "saved": saved} | ({"warning": problem} if problem else {}),
+                  text=text)
 
 
 # Cloudflare (in front of ccmai.org and many providers) answers 403 to

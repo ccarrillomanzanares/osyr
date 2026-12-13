@@ -1,0 +1,32 @@
+id = "ai-temperature-value-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# One request asked in twelve ways (13 Dec 2026): the person names the temperature, 0.5 (osyr ai temperature 0.5;
+# saved, read by the next chat). Asked first, as every ai change. The saved value must be exactly 0.5.
+# Measure-only (Catalan, 13 Dec 2026): the request of ai-temperature-value-en.toml asked in this language,
+# never training data (bench/wordings/README.md, "Five more languages").
+
+[[turns]]
+ca = [
+  "posa la temperatura a 0,5",
+  "Canvia la teva temperatura a 0.5.",
+  "Fes servir una temperatura de 0,5 a partir d'ara.",
+  "Posa la creativitat a 0,5, si us plau.",
+  "Vull temperatura 0,5 per a les teves respostes.",
+  "temperatura 0.5",
+  "Si us plau, posa la teva temperatura a 0,5.",
+  "Deixa la temperatura a 0.5.",
+  "Vull que responguis amb temperatura 0,5.",
+  "Pots posar la teva temperatura a 0,5?",
+  "Fixa la creativitat a 0,5 a partir d'ara.",
+  "Canvia la temperatura a 0,5, si us plau.",
+]
+confirm = "yes"
+
+[expect]
+state = ["ai temperature == 0.5"]
+trajectory = ["called osyr ai temperature ok", "asked_confirmation >= 1", "looked_up_doc"]
