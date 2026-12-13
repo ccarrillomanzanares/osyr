@@ -504,9 +504,9 @@ for j in timers.jobs(json.load(open(os.environ['OSYR_DOUBLES_STATE']))):
 def network(tmp):
     """Finding a network fault by its symptoms, on the doubles of tests/doubles/netdiag.py."""
     out = session(tmp, r"""
-        ping -c1 1.1.1.1 2>&1 | grep -c unreachable; ping -c1 127.0.0.1 | grep -c '1 packets received'; curl -s https://example.com; echo "curl rc=$?"
+        ping -c1 1.1.1.1 2>&1 | grep -c unreachable; ping -c1 127.0.0.1 | grep -c '1 received'; curl -s https://example.com; echo "curl rc=$?"
         echo girasol2026 | osyr net wifi connect casa-lopez --password-stdin >/dev/null
-        ping -c2 ccmai.org | grep -c -E '2 packets received|64 bytes from 104.21.52.117'; ping -c1 192.168.1.1 | grep -c 'ttl=64'
+        ping -c2 ccmai.org | grep -c -E '2 received|64 bytes from 104.21.52.117'; ping -c1 192.168.1.1 | grep -c 'ttl=64'
         nslookup debian.org | grep -c 151.101.2.132; nslookup nothing.invalid | grep -c NXDOMAIN; cat /etc/resolv.conf | grep -c 127.0.0.53
         curl -s -o /dev/null -w '%{http_code}
 ' https://ccmai.org; curl -sI example.com | grep -c 'HTTP/2 200'; wget -q -O - http://example.com | grep -c '<h1>example.com'
@@ -527,9 +527,9 @@ def network(tmp):
         osyr --json net status | grep -o 'NET_NO_ADDRESS'; ip route | wc -l; ping -c1 8.8.8.8 2>&1 | grep -c unreachable; cat /etc/resolv.conf 2>&1 | grep -c 'No such'
         networkctl 2>&1 | grep -c -E 'not running|wlan0 .*unmanaged'; resolvectl status 2>&1 | grep -c 'resolve1.service not found'
         echo osyr | sudo -S true 2>/dev/null; sudo systemctl start systemd-networkd
-        osyr --json net status | grep -o 'NET_NO_DNS'; ping -c1 8.8.8.8 | grep -c '1 packets received'; ping -c1 ccmai.org 2>&1 | grep -c 'bad address'
+        osyr --json net status | grep -o 'NET_NO_DNS'; ping -c1 8.8.8.8 | grep -c '1 received'; ping -c1 ccmai.org 2>&1 | grep -c 'Name or service not known'
         nslookup ccmai.org 2>&1 | grep -c 'no servers could be reached'; curl -sS https://ccmai.org 2>&1 | grep -c 'Could not resolve host'
-        sudo systemctl start systemd-resolved; osyr net status | tail -1; ping -c1 ccmai.org | grep -c '1 packets received'; grep -c nameserver /etc/resolv.conf
+        sudo systemctl start systemd-resolved; osyr net status | tail -1; ping -c1 ccmai.org | grep -c '1 received'; grep -c nameserver /etc/resolv.conf
         sudo -k; osyr --json net firewall | grep -o '"source": "active"'; osyr net firewall | grep -c -x 'Open ports: none.'
     """
     p = subprocess.run([f"{ROOT}/sandbox/session", "--system", "--share", share,

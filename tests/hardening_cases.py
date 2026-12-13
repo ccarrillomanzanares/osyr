@@ -65,6 +65,7 @@ SYSCTL = {
     "net.ipv6.conf.all.accept_redirects": "0", "net.ipv6.conf.default.accept_redirects": "0",
     "net.ipv4.conf.all.send_redirects": "0", "net.ipv4.conf.default.send_redirects": "0",
     "net.ipv6.conf.all.use_tempaddr": "2", "net.ipv6.conf.default.use_tempaddr": "2",
+    "net.ipv4.ping_group_range": "0 2147483647",    # ping without a setuid bit (iputils' datagram sockets), IPv4 and IPv6
 }
 
 
@@ -302,7 +303,40 @@ def wifi_bluetooth_cases():
 
 # --- 4.7 the build -------------------------------------------------------------------------------------------------
 
+def ping_cases():
+    """BusyBox without the setuid bit: ping is iputils' (SECURITY-PLAN 4.8)."""
+    defc = read(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig"))
+    for line in ("BR2_PACKAGE_IPUTILS=y", "BR2_PACKAGE_IPUTILS_PING=y", "# BR2_PACKAGE_IPUTILS_ARPING is not set",
+                 "# BR2_PACKAGE_IPUTILS_CLOCKDIFF is not set", "# BR2_PACKAGE_IPUTILS_TRACEPATH is not set"):
+        check(f"iputils-defconfig {line}", re.search(rf"^{re.escape(line)}$", defc, re.M) is not None, "not written")
+    # The setuid bit stays a BusyBox build matter: FEATURE_SUID is not turned off in OSYR's fragment
+    frag = read(os.path.join(ROOT, "board", "osyr", "busybox.fragment"))
+    check("busybox-feature-suid-kept", "FEATURE_SUID" not in frag, "the fragment must not switch FEATURE_SUID off")
+    # Every option the assistant's ping rules let through exists in iputils' ping (its usage, read on iputils 20250605)
+    iputils_opts = set("346aABcCdeEfhHiIlLmMnOpqQsStUvVwW")
+    sg = read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr", "shellguard.py"))
+    m = re.search(r'"ping": \("(\w*)", "(\w*)", "(\w*)"\)', sg)
+    used = set("".join(m.groups())) if m else set()
+    check("ping-options-exist-in-iputils", m is not None and used <= iputils_opts, f"{sorted(used - iputils_opts)}")
+    ppath = os.path.join(OVERLAY, "etc", "sysctl.d", "80-osyr-hardening.conf")
+    check("ping-group-range-written", parse_sysctl(read(ppath)).get("net.ipv4.ping_group_range") == "0 2147483647")
+    # In the Buildroot tree of the main build: the names, where iputils installs ping, and the order
+    bdir = os.path.expanduser("~/osyr/build/buildroot/package")
+    if os.path.isdir(os.path.join(bdir, "iputils")):
+        cfg = read(os.path.join(bdir, "iputils", "Config.in"))
+        for sym in ("BR2_PACKAGE_IPUTILS", "BR2_PACKAGE_IPUTILS_PING", "BR2_PACKAGE_IPUTILS_ARPING",
+                    "BR2_PACKAGE_IPUTILS_CLOCKDIFF", "BR2_PACKAGE_IPUTILS_TRACEPATH"):
+            check(f"buildroot-has {sym}", re.search(rf"^config {sym}$", cfg, re.M) is not None)
+        bb = read(os.path.join(bdir, "busybox", "busybox.mk"))
+        check("busybox-installs-after-iputils", "$(if $(BR2_PACKAGE_IPUTILS),iputils)" in bb)
+        check("busybox-does-not-overwrite", "install-noclobber" in bb)
+        mk = read(os.path.join(bdir, "iputils", "iputils.mk"))
+        check("iputils-ping-permissions-are-4755-without-xattr", re.search(r"/bin/ping\s+f 4755", mk) is not None,
+              "the table line that permissions.txt overrides changed")
+
+
 def build_cases():
+    ping_cases()
     defc = read(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig"))
     for line in ("BR2_PIC_PIE=y", "BR2_RELRO_FULL=y", "BR2_SSP_STRONG=y", "BR2_FORTIFY_SOURCE_2=y"):
         check(f"defconfig {line}", re.search(rf"^{line}$", defc, re.M) is not None, "not written")
@@ -389,16 +423,16 @@ def inventory_cases():
           f"{perm_paths} / {sorted(paths)}")
     # The seven that do not need the bit (SECURITY-PLAN 4.8): the build's own permission table, which is applied last,
     # takes it off; they stay installed, root only
-    NOT_SETUID = ("/usr/bin/chfn", "/usr/bin/chsh", "/usr/bin/chage", "/usr/bin/expiry", "/usr/bin/gpasswd",
+    NOT_SETUID = ("/bin/busybox", "/bin/ping", "/usr/bin/chfn", "/usr/bin/chsh", "/usr/bin/chage", "/usr/bin/expiry", "/usr/bin/gpasswd",
                   "/usr/bin/newgrp", "/usr/libexec/ssh-keysign")
     entries = {m[1]: m[2] for m in re.finditer(r"^(\S+)\s+f\s+([0-7]{3,4})\s", perm, re.M)}
     for path in NOT_SETUID:
         mode = entries.get(path, "")
         check(f"setuid-off-in-permissions-table {path}", mode.zfill(4) == "0755", f"board/osyr/permissions.txt says {mode!r}")
         check(f"setuid-off-not-in-list {path}", path not in paths, "still in the inventory")
-    keep = {"/bin/busybox", "/usr/bin/newgidmap", "/usr/bin/newuidmap", "/usr/bin/passwd", "/usr/bin/sudo",
+    keep = {"/usr/bin/newgidmap", "/usr/bin/newuidmap", "/usr/bin/passwd", "/usr/bin/sudo",
             "/usr/libexec/dbus-daemon-launch-helper", "/usr/sbin/unix_chkpwd"}
-    check("inventory-is-the-seven-kept", paths == keep, f"extra {sorted(paths - keep)} missing {sorted(keep - paths)}")
+    check("inventory-is-the-six-kept", paths == keep, f"extra {sorted(paths - keep)} missing {sorted(keep - paths)}")
     # Nothing in the tree runs one of the seven as an ordinary user and relies on the bit
     users = []
     for top in ("board", "scripts", "sandbox"):

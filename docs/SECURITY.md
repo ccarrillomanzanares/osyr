@@ -1258,6 +1258,7 @@ reads the files. What was left out, and why, is in [HARDENING-PART-B-NOTES.md](H
   key does nothing (`sysrq=0`).
 - A router cannot redirect this computer's traffic, and this computer sends no redirects (`accept_redirects` and
   `send_redirects` 0); IPv6 addresses for outgoing connections are temporary (`use_tempaddr=2`).
+- Any group may open an ICMP datagram socket (`ping_group_range`): that is how `ping` works with no setuid bit.
 - User namespaces stay on: podman and the boxes of the assistant need them.
 
 **Kernel options** (`board/osyr/kernel/osyr.fragment`, each with its reason there): FireWire is off (a
@@ -1304,9 +1305,13 @@ and says there are no file capabilities. The build's tools made 14 programs setu
 bit and lost it (`board/osyr/permissions.txt`, applied after the packages' own): `chfn`, `chsh`, `chage`, `expiry`,
 `gpasswd`, `newgrp` and `ssh-keysign`. They stay installed, mode 0755, for root's own use. OSYR has one account, one
 shell, no group passwords, no password ageing and SSH off, so nothing runs them as the person (searched in the tree
-and in the tests). Seven remain: `sudo`, `passwd` (the person changes their own password), `unix_chkpwd` (the screen
+and in the tests). Six remain: `sudo`, `passwd` (the person changes their own password), `unix_chkpwd` (the screen
 lock checks the password with it), `newuidmap` and `newgidmap` (rootless containers and the boxes), the D-Bus launch
-helper, and `busybox` (for its `su` and `ping`; whether it needs the bit is still open). The tests compare the list
+helper. `busybox` lost the bit too (decided 13 Dec 2026): it had it only for its `su`, `ping` and `traceroute`. `ping` is now
+iputils' (the only iputils program in the image): without privilege it opens an ICMP datagram socket, which the kernel
+allows to every group (`net.ipv4.ping_group_range`, written in the sysctl file above, for IPv4 and IPv6). `su` and
+`traceroute` stop working for the person; nothing used them (root has no password, `sudo` is the way). BusyBox keeps
+`FEATURE_SUID`, so its other applets would still give root up if the bit ever came back. The tests compare the list
 with the built image's files and permission table, and the booted image is compared with `find`; anything not on the
 list fails both. `bwrap` is not setuid and must not be.
 

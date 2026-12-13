@@ -129,6 +129,16 @@ BR2_PACKAGE_IWD=y
 # the kernel wants a signed regulatory database (CONFIG_CFG80211_REQUIRE_SIGNED_REGDB): without it the radio keeps the "world" rules
 BR2_PACKAGE_WIRELESS_REGDB=y
 BR2_PACKAGE_IPROUTE2=y
+# ping, and only ping, from iputils (docs/SECURITY-PLAN.md 4.8, 13 Dec 2026): BusyBox's ping opens a raw socket and
+# so needed /bin/busybox to be setuid root. iputils' ping falls back to an ICMP datagram socket when it has no
+# privilege (the kernel allows it to every group: net.ipv4.ping_group_range, etc/sysctl.d/80-osyr-hardening.conf), so
+# nothing here needs a setuid or capability bit: board/osyr/permissions.txt sets /bin/ping and /bin/busybox to 0755.
+# BusyBox installs after iputils and does not overwrite a real program (install-noclobber, BUSYBOX_DEPENDENCIES).
+BR2_PACKAGE_IPUTILS=y
+# BR2_PACKAGE_IPUTILS_ARPING is not set
+# BR2_PACKAGE_IPUTILS_CLOCKDIFF is not set
+BR2_PACKAGE_IPUTILS_PING=y
+# BR2_PACKAGE_IPUTILS_TRACEPATH is not set
 
 # --- Graphics: Wayland (sway + foot) ----------------------------------------
 # wlroots can draw without a GPU (pixman renderer): works on old GPUs

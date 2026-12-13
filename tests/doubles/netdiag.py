@@ -79,7 +79,7 @@ def reaches(net, addr):
     return local(net, addr) or net["internet"]
 
 
-# --- ping (busybox) ----------------------------------------------------------------------
+# --- ping (iputils: the image's ping since 13 Dec 2026; BusyBox's needed a setuid bit) --------
 
 def ping(argv):
     count, target, i = 4, None, 0
@@ -95,24 +95,25 @@ def ping(argv):
             target = a
         i += 1
     if target is None:
-        die("BusyBox v1.37.0 multi-call binary.\n\nUsage: ping [OPTIONS] HOST", 1)
+        die("ping: usage error: Destination address required", 2)
     net, _ = state()
     addr, why = resolve(net, target)
     if addr is None:
-        die(f"ping: bad address '{target}'", 1)
+        die(f"ping: {target}: Name or service not known", 2)
     if not addr.startswith("127.") and net["address"] is None:
-        print(f"PING {target} ({addr}): 56 data bytes")
-        die("ping: sendto: Network is unreachable", 1)
-    print(f"PING {target} ({addr}): 56 data bytes")
+        die("ping: connect: Network is unreachable", 2)
+    print(f"PING {target} ({addr}) 56(84) bytes of data.")
     if not reaches(net, addr):
-        print(f"\n--- {target} ping statistics ---\n{count} packets transmitted, 0 packets received, 100% packet loss")
+        print(f"\n--- {target} ping statistics ---\n{count} packets transmitted, 0 received, 100% packet loss, time {(count - 1) * 1000}ms")
         return 1
     base = 0.05 if addr.startswith("127.") else 2.1 if local(net, addr) else 14.0 + zlib.crc32(addr.encode()) % 20
     times = [base + (k * 37 % 10) / 10 for k in range(count)]
     for k, t in enumerate(times):
-        print(f"64 bytes from {addr}: seq={k} ttl={64 if local(net, addr) else 117} time={t:.3f} ms")
-    print(f"\n--- {target} ping statistics ---\n{count} packets transmitted, {count} packets received, 0% packet loss")
-    print(f"round-trip min/avg/max = {min(times):.3f}/{sum(times) / count:.3f}/{max(times):.3f} ms")
+        print(f"64 bytes from {addr}: icmp_seq={k + 1} ttl={64 if local(net, addr) else 117} time={t:.3f} ms")
+    mean = sum(times) / count
+    mdev = (sum((t - mean) ** 2 for t in times) / count) ** 0.5
+    print(f"\n--- {target} ping statistics ---\n{count} packets transmitted, {count} received, 0% packet loss, time {(count - 1) * 1000}ms")
+    print(f"rtt min/avg/max/mdev = {min(times):.3f}/{mean:.3f}/{max(times):.3f}/{mdev:.3f} ms")
     return 0
 
 

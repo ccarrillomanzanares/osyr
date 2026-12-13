@@ -6,9 +6,7 @@
 #
 # <mode> <owner>:<group> <path>        (regular files only; the folders with the setgid bit are not programs)
 #
-# busybox: the su and ping applets need it (the build has CONFIG_FEATURE_SUID and no suid config file, so the
-# applets that do not need root give it up when they start). su, ping and the rest are links to this file
-4755 root:root /bin/busybox
+# (/bin/busybox had the bit for its su, ping and traceroute and lost it on 13 Dec 2026: ping is iputils' now, with no bit.)
 # passwd: the person changes their own password. The id-map helpers are what rootless containers (podman, the boxes)
 # use to get their user namespace's ranges. (chage, chfn, chsh, expiry, gpasswd, newgrp and ssh-keysign had the bit
 # and lost it on 13 Dec 2026: board/osyr/permissions.txt, SECURITY-PLAN 4.8. They stay installed, mode 0755.)

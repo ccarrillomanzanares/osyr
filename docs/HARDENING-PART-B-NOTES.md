@@ -66,7 +66,7 @@ section `[hardening]`.
   because the built `target/` folder alone shows modes without those entries. File capabilities: none (no `xattr` in
   the table). Follow-up of 13 Dec 2026: `chfn`, `chsh`, `chage`, `expiry`, `gpasswd`, `newgrp` and `ssh-keysign` lost the
   bit (lines in `board/osyr/permissions.txt`, which makedevs applies after the packages' own entries, as it does for
-  `unix_chkpwd`); 7 remain. Checked before: nothing in `board/`, `package/`, `scripts/`, `sandbox/`, `tests/` or the
+  `unix_chkpwd`); busybox followed the same day, see the section below (6 remain). Checked before: nothing in `board/`, `package/`, `scripts/`, `sandbox/`, `tests/` or the
   help runs them as the person (`shellguard.py` only names `chsh`, `chfn` and `newgrp` in lists of programs it refuses;
   `tests/sandbox_cases.py` and `tests/doubles/accounts.py` use a fake `gpasswd` run as root); `osyr-firstboot` sets the
   password with `chpasswd`, not `chage`. What stops working for a person at a terminal: `chsh`, `chfn`, `newgrp`,
@@ -126,7 +126,24 @@ lets them reach `/run/user/1000/bus` (a connect on a read-only bind mount works 
 a real USB stick still shows up for the session; the boot has no ordering cycle; an A/B update and its rollback still work; that the
 whole image builds with fortify level 2; that suspend works with IBT and strict IOMMU on both laptops.
 
-## Why busybox is setuid, and what needs it (13 Dec 2026; read only, nothing changed)
+## Why busybox was setuid, and what was done (13 Dec 2026)
+
+**Done (owner's decision, 13 Dec 2026): option 2 below.** `BR2_PACKAGE_IPUTILS=y` with only `_PING`; `/bin/busybox f 755` and
+`/bin/ping f 755` in `permissions.txt`; `FEATURE_SUID=y` kept; `net.ipv4.ping_group_range = 0 2147483647` written in
+`80-osyr-hardening.conf`. Read before writing it: iputils is in `BUSYBOX_DEPENDENCIES` and BusyBox installs with
+`install-noclobber`, so it installs after iputils and does not overwrite it; on this merged-/usr image iputils
+installs ping straight to `/usr/bin/ping` (no move) and makes the `ping6` link; its table line is `/bin/ping f 4755`
+because `BR2_ROOTFS_DEVICE_TABLE_SUPPORTS_EXTENDED_ATTRIBUTES` is not set, so no capability either, and the later
+`permissions.txt` line wins. iputils 20250605 is also what the build machine has: run as an ordinary user, with its
+capability removed, it pings `127.0.0.1` and `::1` (and `-6 localhost`), and `-c -W -w -i -s -q -4 -6` work; the
+kernel's `ping_group_range` is one setting for both families. Every ping option `shellguard.py` lets through
+(`4 6 q n v c W w i s t`) exists in iputils. The other places that run ping: `net.py`'s hint (`ping -c 2 <router>`),
+`tests/vm-checks.sh`, `tests/sandbox_cases.py` and `tests/turn_cases.py` (through doubles); `osyr-diag`, `osyr-hwtest`
+and the self-test do not call it. **The ping double (`tests/doubles/netdiag.py`) printed BusyBox's text** (`N packets
+received`, `bad address`); it now prints iputils' (`N received`, `Name or service not known`, `icmp_seq=`), and
+`sandbox_cases.py` greps were changed to match. The text below is what was found before.
+
+(Findings, as first written)
 
 **Why.** Buildroot's `package/busybox/busybox.mk` puts `/bin/busybox f 4755` in the permission table of every
 single-binary build (`BR2_PACKAGE_BUSYBOX_INDIVIDUAL_BINARIES` is not set), and its default `busybox.config` has

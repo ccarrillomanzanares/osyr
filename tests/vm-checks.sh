@@ -2063,8 +2063,8 @@ for kv in kernel.kptr_restrict=1 kernel.dmesg_restrict=1 kernel.yama.ptrace_scop
         net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.default.accept_redirects=0 \
         net.ipv6.conf.all.accept_redirects=0 net.ipv6.conf.default.accept_redirects=0 \
         net.ipv4.conf.all.send_redirects=0 net.ipv4.conf.default.send_redirects=0 \
-        net.ipv6.conf.all.use_tempaddr=2 net.ipv6.conf.default.use_tempaddr=2; do
-    k=${kv%%=*}; want=${kv#*=}; got=$(cat /proc/sys/$(echo "$k" | tr . /) 2>&1)
+        net.ipv6.conf.all.use_tempaddr=2 net.ipv6.conf.default.use_tempaddr=2 "net.ipv4.ping_group_range=0 2147483647"; do
+    k=${kv%%=*}; want=${kv#*=}; got=$(cat /proc/sys/$(echo "$k" | tr . /) 2>&1 | tr '\t' ' ')
     [ "$got" = "$want" ] || bad="$bad $k=$got(want $want)"
 done
 [ -z "$bad" ] && pass sysctl-hardening-values || fail sysctl-hardening-values "$bad"
@@ -2225,12 +2225,23 @@ for top in ("/usr", "/bin", "/sbin", "/lib", "/opt", "/etc"):
 open("/tmp/hardening-caps.txt", "w").write("\n".join(found))
 sys.exit(1 if found else 0)
 PY
-# the seven that lost the setuid bit (board/osyr/permissions.txt): still installed, mode 0755, root's
+# the seven that lost the setuid bit (board/osyr/permissions.txt): still installed, mode 0755, root's (busybox and ping below)
 bad=""
 for f in /usr/bin/chfn /usr/bin/chsh /usr/bin/chage /usr/bin/expiry /usr/bin/gpasswd /usr/bin/newgrp /usr/libexec/ssh-keysign; do
     [ "$(stat -c '%a %U' $f 2>/dev/null)" = "755 root" ] || bad="$bad $f=$(stat -c '%a %U' $f 2>&1)"
 done
 [ -z "$bad" ] && pass setuid-taken-off-seven || fail setuid-taken-off-seven "$bad"
+# BusyBox itself is not setuid, and ping is iputils' (a real file, not a link to busybox, no bit, no capability)
+[ "$(stat -c '%a %U' /bin/busybox)" = "755 root" ] && pass busybox-not-setuid || fail busybox-not-setuid "$(stat -c '%a %U' /bin/busybox)"
+pp=$(readlink -f /usr/bin/ping)
+[ "$(basename "$pp")" = ping ] && [ "$(stat -c '%a %U' "$pp")" = "755 root" ] && ping -V 2>&1 | grep -q iputils \
+    && pass ping-is-iputils || fail ping-is-iputils "$pp $(stat -c '%a' "$pp") $(ping -V 2>&1 | head -1)"
+# ping as the person, with no privilege: ICMP datagram sockets, IPv4 and IPv6 (net.ipv4.ping_group_range)
+[ "$(id -u)" != 0 ] && ping -c 1 -W 3 127.0.0.1 >/dev/null 2>/tmp/ping4.err && pass ping-as-person-ipv4 || fail ping-as-person-ipv4 "$(head -2 /tmp/ping4.err | tr '\n' ' ')"
+ping -6 -c 1 -W 3 ::1 >/dev/null 2>/tmp/ping6.err && pass ping-as-person-ipv6 || fail ping-as-person-ipv6 "$(head -2 /tmp/ping6.err | tr '\n' ' ')"
+# su is BusyBox's and needs the bit it no longer has: it refuses at once, with no prompt, for the person
+timeout 10 su -c true </dev/null >/dev/null 2>/tmp/su.err; rc=$?
+[ "$rc" != 0 ] && [ "$rc" != 124 ] && grep -qi 'suid\|permission\|must be' /tmp/su.err && pass su-refused-for-person || fail su-refused-for-person "rc=$rc $(head -2 /tmp/su.err | tr '\n' ' ')"
 # the ones that keep the bit still do their work as the person: passwd reads /etc/shadow for the person's own line
 # (the status line starts with the account name and a letter), the lock's unix_chkpwd is checked in the [desktop] section (lock-password-ok)
 pw=$(/usr/bin/passwd -S 2>&1)
