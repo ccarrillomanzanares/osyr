@@ -61,6 +61,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import families  # noqa: E402
+import runfiles  # noqa: E402
 import verify  # noqa: E402
 
 SCENARIO = os.path.join(ROOT, "tests", "doubles", "laptop.json")
@@ -396,8 +397,7 @@ def main():
             made += 1
             after_run(v, res, state)
             verdict = verify.verify(v, res)
-            with open(os.path.join(out, "runs", v["id"].replace("#", "-") + "-run0.json"), "w") as f:
-                json.dump({"variant": v, "result": res, "verdict": verdict}, f, ensure_ascii=False, indent=1)
+            runfiles.save_run(out, v["id"].replace("#", "-") + "-run0", {"variant": v, "result": res, "verdict": verdict})
             row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": 0, "lang": v["lang"], "mode": v["mode"],
                    "category": v["category"], "level": v["level"], "split": v["split"], "notes": v["real"]["notes"],
                    "measure_only": v.get("measure_only", False),

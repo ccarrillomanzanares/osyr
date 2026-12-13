@@ -63,6 +63,7 @@ sys.path.insert(0, HERE)
 import families  # noqa: E402
 import report  # noqa: E402
 import slotgate  # noqa: E402
+import runfiles  # noqa: E402
 import verify  # noqa: E402
 
 ME_HOME = "/home/osyr"
@@ -711,6 +712,7 @@ def bench(o):
                         say(f"ERROR {v['id']} run {r}: {err[-300:]}")
                     continue
                 os.replace(os.path.join(o.dir, label, "run.json"), os.path.join(out, "runs", name + ".json"))
+                runfiles.gzip_file(os.path.join(out, "runs", name + ".json"))
                 row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
                        "category": v["category"], "level": v["level"], "split": v["split"],
                        "measure_only": v.get("measure_only", False),

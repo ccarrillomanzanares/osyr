@@ -17,6 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "bench"))
 import families  # noqa: E402
 import report  # noqa: E402
+import runfiles  # noqa: E402
 import verify  # noqa: E402
 
 
@@ -3789,8 +3790,46 @@ def broken_conversations(vs):
           and all(m in core for m in verify.CALL_MARKS), "")
 
 
+def saved_runs(tmp):
+    """13 Dec 2026: a run folder keeps its conversations as NAME.json.gz; folders written before hold NAME.json, and
+    every reader takes both."""
+    import gzip
+    import method_report
+    import solutions_from_runs
+    folder = os.path.join(tmp, "gzfolder")
+    os.makedirs(os.path.join(folder, "runs"))
+    data = {"variant": {"id": "fam#0"}, "result": {"messages": [{"role": "assistant", "content": "h\u00e9 \u2713"}]},
+            "verdict": {"pass": True}}
+    p = runfiles.save_run(folder, "fam-0-run0", data)
+    check("runs-save-gz", p.endswith("fam-0-run0.json.gz") and os.path.exists(p), p)
+    with gzip.open(p, "rt", encoding="utf-8") as f:
+        check("runs-save-is-gzip-json", json.load(f) == data)
+    check("runs-load-gz", runfiles.load_run(p) == data)
+    with open(os.path.join(folder, "runs", "fam-1-run0.json"), "w") as f:      # an old folder's file
+        json.dump(data, f)
+    check("runs-load-plain", runfiles.load_run(os.path.join(folder, "runs", "fam-1-run0.json")) == data)
+    check("runs-path-either", runfiles.run_path(folder, "fam-0-run0").endswith(".json.gz")
+          and runfiles.run_path(folder, "fam-1-run0").endswith(".json") and runfiles.run_path(folder, "nope") is None)
+    check("runs-iter", [s for s, _ in runfiles.iter_runs(folder)] == ["fam-0-run0", "fam-1-run0"], runfiles.iter_runs(folder))
+    check("runs-glob-finds-gz", [os.path.basename(x) for x in runfiles.run_glob(os.path.join(folder, "runs", "*.json"))]
+          == ["fam-0-run0.json.gz", "fam-1-run0.json"])
+    check("runs-stem", runfiles.stem_of("/x/a-run0.json.gz") == "a-run0" and runfiles.stem_of("a-run0.json") == "a-run0")
+    check("runs-where-of", solutions_from_runs.where_of(p) == "gzfolder/fam-0-run0", solutions_from_runs.where_of(p))
+    q = runfiles.gzip_file(os.path.join(folder, "runs", "fam-1-run0.json"))
+    check("runs-gzip-file", q.endswith(".json.gz") and not os.path.exists(q[:-3]) and runfiles.load_run(q) == data)
+    # a reader on a folder of gz files: the way each conversation took (method_report) is read from them
+    row = {"id": "fam#0", "family": "fam", "n": 0, "run": 0, "pass": True}
+    with open(os.path.join(folder, "results.jsonl"), "w") as f:
+        f.write(json.dumps(row) + "\n")
+    rows = method_report.rows_of(folder)
+    check("runs-reader-finds-gz", rows and rows[0]["way"] != "unknown", rows)
+    os.remove(p)
+    check("runs-reader-missing-is-unknown", method_report.rows_of(folder)[0]["way"] == "unknown")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
+        saved_runs(tmp)
         fam, vs = drawing(tmp)
         alternatives()
         agenda(tmp)

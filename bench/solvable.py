@@ -87,6 +87,7 @@ import answerlang  # noqa: E402
 import families  # noqa: E402
 import run as bench  # noqa: E402
 import scripted_model  # noqa: E402
+import runfiles  # noqa: E402
 import verify  # noqa: E402
 
 SOLUTIONS = os.path.join(HERE, "solutions")
@@ -371,9 +372,7 @@ def prove(fam, player, opts, out):
     states = []
 
     def keep(name, variant, verdict, result):
-        path = os.path.join(out, "runs", f"{variant['id'].replace('#', '-')}-{name}.json")
-        with open(path, "w") as f:
-            json.dump({"variant": variant, "result": result, "verdict": verdict}, f, ensure_ascii=False, indent=1)
+        runfiles.save_run(out, f"{variant['id'].replace('#', '-')}-{name}", {"variant": variant, "result": result, "verdict": verdict})
 
     def attempt(name, variant, script):
         """One conversation; a run that measured nothing (a session that never started, a timeout, a setup that
@@ -589,7 +588,7 @@ def main():
     signal.signal(signal.SIGTERM, bench._terminated)   # (a stopped proof removes its sessions' folders, as run.py)
     out = os.path.join(opts.out, opts.label)
     os.makedirs(os.path.join(out, "runs"), exist_ok=True)
-    for old in glob.glob(os.path.join(out, "runs", "*.json")):
+    for old in runfiles.run_glob(os.path.join(out, "runs", "*.json")):
         os.remove(old)
     lock, queue, rows, t0 = threading.Lock(), list(fams), [], time.time()
 

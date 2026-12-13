@@ -24,6 +24,8 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import runfiles  # noqa: E402
 
 
 def main():
@@ -54,12 +56,12 @@ def main():
     finally:
         model.terminate()   # only the process started here
         model.wait()
-    runs = [p for p in glob.glob(os.path.join(out, label, "runs", "*.json"))
+    runs = [p for p in runfiles.run_glob(os.path.join(out, label, "runs", "*.json"))
             if os.path.basename(p).startswith(o.family + "-")]
     if not runs:
         print(run.stdout[-2000:], run.stderr[-2000:])
         return 2
-    d = json.load(open(runs[0]))
+    d = runfiles.load_run(runs[0])
     v, r = d["verdict"], d["result"]
     unseen = []
     try:
