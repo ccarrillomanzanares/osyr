@@ -1334,6 +1334,7 @@ def guard_cases(check):
             # The command's own reading of its line, one by one: (the words after 'browser open',
             # the address, or None for a refusal; True for a search)
             import importlib.util as _iu
+            sys.path.insert(0, os.path.join(ROOT, 'board/osyr/rootfs-overlay/usr/lib/falken/apps/browser'))  # (its helper browser_download)
             _spec = _iu.spec_from_file_location('browser_app_t', os.path.join(ROOT, 'board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py'))
             oweb = _iu.module_from_spec(_spec)
             sys.path.insert(0, os.path.join(ROOT, 'board/osyr/rootfs-overlay/usr/lib/falken'))

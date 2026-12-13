@@ -478,7 +478,7 @@ def main():
         check("require-all-stale-entry", stale == ["k0-en"] and len(bad) == 1)
         bad, _ = solvable.judge(rows("ERROR", "proven"), False, {})
         check("error-is-bad", len(bad) == 1)
-        check("left-out-file", "browser-download" in solvable.left_out())
+        check("left-out-file", isinstance(solvable.left_out(), dict) and "browser-download" not in solvable.left_out())  # (browser-download has its tool since 13 Dec 2026)
         text = solvable.report(r, 60, {"k1": "waits for a tool", "k0": "old"}, ["k0"])
         check("report-lists-left-out", "**k1**: waits for a tool" in text and "STALE" in text, text)
 
