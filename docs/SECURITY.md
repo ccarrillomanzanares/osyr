@@ -858,7 +858,8 @@ outside content (a page) the chat asks first, with the address, and a page's tex
 itself; asked for directly in a turn that read nothing, it runs. The address follows rule 0.6, and the call runs with
 the address its preview showed (`--target`, never the link's number again: a page that swaps a link while the
 person reads the question cannot change what is fetched; a follow likewise runs with the link's address and is
-refused, `PAGE_CHANGED`, when the link moved). The fetch: `http(s)` only, at most 5 redirects, never from `https` to
+refused, `PAGE_CHANGED`, when the link moved; a press or a fill the chat asked about after a page was read runs
+with the words the question showed, and is refused when the host's preview before the run shows other ones). The fetch: `http(s)` only, at most 5 redirects, never from `https` to
 `http`; a download that began on the public web never connects to this computer or the local network (each
 connection's peer address is checked after DNS, so a redirect or a name that turns local is refused,
 `LOCAL_ADDRESS`; through a proxy the proxy decides); 1 GiB and 512 MiB left free; an hour in all, enforced; written

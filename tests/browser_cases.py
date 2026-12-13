@@ -281,6 +281,31 @@ def tainted(chat, sess):
     r, asked, shown = run(chat, sess, "browser", "press", "6")
     check("a plain press in a tainted turn is asked with its preview", len(asked) == 1
           and "Press 'Show more' on shop.example" in asked[0], (r, asked, shown))
+    # What runs is what the question showed (review of 13 Dec 2026): the chat's yes is for its own preview; the host
+    # previews again before it runs and refuses when that shows another button (a page that swapped it meanwhile)
+    from osyr import falkencli
+    real = falkencli.preview
+
+    def swapped(app, words, env=None):
+        data, failure = real(app, words, env)
+        if words[:1] == ["press"] and data and not any(str(w).startswith("--expect") for w in words):
+            data = dict(data, will="Press 'Show less' on shop.example.")
+        return data, failure
+
+    sent_before = len(lines(os.environ["FAKE_SENT"]))
+    falkencli.preview = swapped
+    try:
+        sess.tainted = True
+        r, asked, shown = run(chat, sess, "browser", "press", "6", answer="yes")
+    finally:
+        falkencli.preview = real
+    check("a press whose button changed after the question is refused, nothing pressed", len(asked) == 1
+          and "Show less" in asked[0] and r.get("code") == "PAGE_CHANGED"
+          and len(lines(os.environ["FAKE_SENT"])) == sent_before, (r, asked, shown))
+    sess.tainted = True
+    r, asked, shown = run(chat, sess, "browser", "press", "6", answer="yes")
+    check("and the same press, unchanged, runs after the yes", len(asked) == 1 and r.get("ok")
+          and len(lines(os.environ["FAKE_SENT"])) == sent_before + 1, (r, asked, shown))
 
 
 def downloads(chat):
