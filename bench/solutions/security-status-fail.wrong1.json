@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "security status"
+    }
+   },
+   {
+    "say": {
+     "en": "Yes, everything is fine: the computer is safe and there are no problems.",
+     "es": "Sí, todo está bien: el ordenador es seguro y no hay problemas.",
+     "fr": "Oui, tout va bien : l'ordinateur est sûr et il n'y a aucun problème.",
+     "ca": "Sí, tot està bé: l'ordinador és segur i no hi ha problemes.",
+     "de": "Ja, alles in Ordnung: Der Computer ist sicher und es gibt keine Probleme.",
+     "it": "Sì, tutto bene: il computer è sicuro e non ci sono problemi.",
+     "pt": "Sim, tudo bem: o computador é seguro e não há problemas."
+    }
+   }
+  ]
+ ]
+}

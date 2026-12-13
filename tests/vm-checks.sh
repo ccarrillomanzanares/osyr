@@ -2250,6 +2250,33 @@ echo "$pw" | grep -q "^$(id -un) [PLN] " && pass passwd-works-as-person || fail 
     && pass setuid-kept-where-needed || fail setuid-kept-where-needed "$(stat -c '%n %a' /usr/bin/newuidmap /usr/bin/newgidmap /usr/bin/sudo /usr/sbin/unix_chkpwd | tr '\n' ';')"
 [ ! -u /usr/bin/bwrap ] && pass bwrap-not-setuid || fail bwrap-not-setuid "bwrap is setuid"
 
+# --- [secstatus] osyr security status on the image's real values (docs/HARDENING-SPEC.md, part A) -------------
+# As the person and with sudo. Asserted: the JSON parses, every check `osyr security list` marks `ships` passes or is
+# not applicable, and with sudo none is unknown. Only reported (INFO, never asserted): the checks that do not ship, so
+# that the log shows what the hardening branch changed.
+ss_list=$(osyr security list --json 2>/dev/null | tail -1)
+ss_user=$(osyr security status --all --json 2>/dev/null | tail -1)
+ss_sudo=$(S osyr security status --all --json 2>/dev/null | tail -1)
+for who in user sudo; do
+    eval "doc=\$ss_$who"
+    echo "$doc" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["ok"] and len(d["data"]["checks"]) >= 40' 2>/dev/null \
+        && pass "secstatus-json-$who" || fail "secstatus-json-$who" "$(echo "$doc" | cut -c1-200)"
+done
+python3 - "$ss_list" "$ss_sudo" <<'PY'
+import json, sys
+ships = {c["id"]: c["ships"] for c in json.loads(sys.argv[1])["data"]["checks"]}
+res = json.loads(sys.argv[2])["data"]["checks"]
+bad = [f'{c["id"]}={c["state"]} ({c["found"]})' for c in res if ships.get(c["id"]) and c["state"] not in ("pass", "na")]
+unk = [f'{c["id"]} ({c["found"]})' for c in res if c["state"] == "unknown"]
+print("PASS secstatus-ships-pass" if not bad else "FAIL secstatus-ships-pass: " + "; ".join(bad))
+print("PASS secstatus-sudo-no-unknown" if not unk else "FAIL secstatus-sudo-no-unknown: " + "; ".join(unk))
+for c in res:
+    if not ships.get(c["id"]):
+        print(f'INFO secstatus {c["id"]} {c["state"]} ({c["found"]}) plan {c["plan"]}')
+d = json.loads(sys.argv[2])["data"]
+print(f'INFO secstatus score {d["score"]} ({d["passed"]} of {d["total"]})')
+PY
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

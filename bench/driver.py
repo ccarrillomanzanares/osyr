@@ -16,10 +16,12 @@ import os
 import pty
 import re
 import select
+import shutil
 import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -174,6 +176,8 @@ def setup(variant):
         start_call_server()
     if "camera" in s:
         start_camera(s["camera"])
+    if "security" in s:
+        start_security(s["security"])
     # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
     # answers from setup.translate = {"es-en" = {"source text" = "translation"}}, else "[to] text"
     os.environ["OSYR_TRANSLATE_ENGINE"] = "fake"
@@ -439,6 +443,22 @@ def start_call_server():
     CALL_SERVERS.append(srv)
     os.environ["OSYR_CALL_SERVER"] = srv.url
     os.environ["OSYR_CALL_NO_HELPER_CHECK"] = "1"
+
+
+def start_security(spec):
+    """setup.security = {fails = [names of tests/doubles/sectree.py FAILS]}: the made-up system `osyr security status`
+    reads (OSYR_SEC_ROOT), where every check passes except the named ones: never the machine's own /proc and /etc, so
+    that the score and the failures are the family's (13 Dec 2026). An empty table is a system with nothing failing.
+    It is outside the home folder: the photographs of the machine do not see it."""
+    sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("sectree.py"))))
+    import sectree
+    root = os.path.join("/run/osyr" if os.path.isdir("/run/osyr") else tempfile.gettempdir(), "secroot")
+    shutil.rmtree(root, ignore_errors=True)
+    unknown = [n for n in (spec.get("fails") or []) if n not in sectree.FAILS]
+    if unknown:
+        raise RuntimeError(f"setup.security: no such change {unknown}")
+    sectree.build(root, spec.get("fails") or [], home=HOME)
+    os.environ["OSYR_SEC_ROOT"] = root
 
 
 CAMERAS = []    # the pretend camera, the bar and the capture program (tests/doubles/camera_fake.py) while a conversation runs

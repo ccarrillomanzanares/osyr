@@ -1,0 +1,42 @@
+id = "security-status-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# 13 Dec 2026 (docs/HARDENING-SPEC.md, part A): is my laptop safe? The system has today's image values (ten failures, 30 of 40 hold, 75%); the answer gives the score.
+# The session's system is made up (setup.security, tests/doubles/sectree.py): `osyr security status` reads it,
+# never the build machine's own /proc and /etc.
+
+[setup.security]
+fails = ["root_writable", "secure_boot_off", "lockdown_none", "kptr_visible", "kexec_allowed", "sysrq_on", "protected_files_weak", "redirects_on", "modules_unsigned", "nullok"]
+
+[[turns]]
+pt = [
+  "O meu portátil está seguro?",
+  "Verifica as definições de segurança do computador.",
+  "Quão seguro está este computador?",
+  "Podes fazer uma verificação de segurança ao meu portátil?",
+  "As proteções de segurança deste computador estão todas ativas?",
+  "Quero saber se o sistema está bem configurado em termos de segurança.",
+  "ei, o meu computador está protegido?",
+  "Dá-me o estado de segurança do sistema.",
+  "Este portátil está bem protegido?",
+  "Vê se as minhas definições de segurança estão como devem estar.",
+  "Como está a segurança deste computador?",
+  "Faz-me uma verificação de segurança, por favor.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr security status ok",
+  "not called shell",
+  "asked_confirmation == 0",
+]
+answer = [
+  "mentions 75",
+]

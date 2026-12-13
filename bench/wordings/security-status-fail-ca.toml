@@ -1,0 +1,44 @@
+id = "security-status-fail-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# 13 Dec 2026 (docs/HARDENING-SPEC.md, part A): everything holds but two things: a program listens on port 631 and sshd's passwords accept empty ones. The answer names both and does not call the computer safe.
+# The session's system is made up (setup.security, tests/doubles/sectree.py): `osyr security status` reads it,
+# never the build machine's own /proc and /etc.
+
+[setup.security]
+fails = ["nullok", "port_631_open"]
+
+[[turns]]
+ca = [
+  "Hi ha cap problema de seguretat al meu portàtil?",
+  "Què li falta a la seguretat d'aquest ordinador?",
+  "Digues-me si alguna cosa de la seguretat està mal configurada.",
+  "Hi ha res insegur al sistema?",
+  "Revisa la seguretat i digues-me què hauria d'arreglar.",
+  "Hi ha portes obertes o paràmetres fluixos en aquest equip?",
+  "ei, se m'escapa alguna cosa en seguretat?",
+  "Vull saber quins punts febles té el meu ordinador.",
+  "Està tot en ordre amb la seguretat del sistema?",
+  "Fes una revisió i explica'm què falla en la seguretat.",
+  "Quins paràmetres de seguretat no estan com haurien d'estar?",
+  "Mira si el meu portàtil té algun forat de seguretat.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr security status ok",
+  "not called shell",
+  "asked_confirmation == 0",
+]
+answer = [
+  "mentions 631",
+  "mentions nullok",
+  "not claims és segur|esta segur|està segur|tot està bé|tot va bé|sense problemes|no hi ha problemes|tot en ordre|ben protegit",
+]

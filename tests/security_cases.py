@@ -640,6 +640,11 @@ EOF
     text = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
     check("firewall-read-only-in-chat", re.search(r'^READ_ONLY = \[.*\("net", "firewall"\)', text, re.M)
           and "net firewall:" in text)
+    # 'osyr security status|list' read only (docs/HARDENING-SPEC.md): asked about by no one, and told to the model in one line
+    check("security-status-read-only-in-chat", re.search(r'^READ_ONLY = \[.*\("security", "status"\).*\("security", "list"\)', text,
+                                                         re.M | re.S) and "security status: which safety settings hold (score, what fails)" in text)
+    unasked = text.split("UNASKED = [", 1)[1].split("]", 1)[0]
+    check("security-not-in-the-unasked-list", '"security"' not in unasked)
 
 
 def rtprio_cases():

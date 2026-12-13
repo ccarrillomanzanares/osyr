@@ -2798,3 +2798,21 @@ Downloads folder.
   leftover temporary files swept, a descriptor closed, no overwrite without hard links. F.5 is per turn (SECURITY.md).
 - **Open**: the browser's cookies are not used (a file behind a sign-in may not come); cog's own downloads (a link the
   person clicks in the window) are not handled; not yet tried on the real image.
+
+## `osyr security status` (13 Dec 2026, branch `hardening-status`, HARDENING-SPEC part A; not in an image)
+
+- **The command.** `osyr security status [category] [--all]` and `osyr security list` (`osyr/secstatus.py`, the 40 checks and
+  probes in `osyr/secchecks.py`): a score by category and in all, `pass`/`fail`/`unknown`/`na`, read-only, nothing personal in
+  the output, a probe that raises is `unknown` and the others run. `READ_ONLY` in the chat and one line in the `osyr` tool.
+  Default JSON lists only what does not pass (the model reads a result cut at 4,000 characters: 3,200 on a tree with
+  today's ten failures); `--all` lists everything.
+- **Prompt cost** (the image's llama-tokenize on Qwen3.5-4B-osyr-p5-Q4_K_M, `SYSTEM` + `json.dumps(TOOLS)` of `osyr-chat`
+  as it builds them by default): 5,738 before, 5,753 after (+15).
+- **Tests.** `tests/secstatus_cases.py` (899 cases: a tree where everything passes; each check turned to its failing value,
+  alone; every probe replaced by an always-pass one makes its cases fail), `tests/doubles/sectree.py` (the tree, shared with
+  the benchmark), `tests/vm-checks.sh [secstatus]` (not run: needs the image), trace and chat cases. Bench: `security-status`
+  and `security-status-fail`, es and en trained, fr ca de it pt measure-only, 14 families proven without a model.
+- **What it found on today's image** (read from `build/output/target` and the kernel source, not run): `nullok` in
+  `/etc/pam.d/sshd` (Buildroot's own file; `login.no_empty_password` fails); `kernel.sysrq` is 16 (systemd's default file),
+  `fs.protected_fifos` and `fs.protected_regular` are 1 and not 2, `kptr_restrict` and `kexec_load_disabled` are 0; while
+  `ptrace_scope` (Yama's default is 1), `suid_dumpable` (0) and `perf_event_paranoid` (2) already hold.

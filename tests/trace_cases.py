@@ -197,6 +197,8 @@ def cli_cases():
                         (["app", "run", f"https://{PRIVATE}.example/"], "app run"),
                         (["remind", "add", "10m", PRIVATE.lower()], "remind add"),
                         (["--json", "net", "status"], "net status"),
+                        (["security", "status", "kernel", "--all"], "security status"),
+                        (["security", "list"], "security list"),
                         ([PRIVATE.lower()], "?")):
         check(f"words {want}", cli.command_words(p, words) == want, cli.command_words(p, words))
     reset()

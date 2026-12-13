@@ -640,3 +640,9 @@ whose whole 95 % interval is under −2 points is named).
   now --wait` and then deletes or changes files (`driver.py make_backup`); the checks open the backup with the home's
   key: `backup <label> has|lacks <glob>`, `backup <label> snapshots <op> <n>`. Written by the model that wrote the
   commands, not one blind to them.
+
+- **Security status** (13 Dec 2026, HARDENING-SPEC part A): `security-status-<lang>` (is my laptop safe? The made-up system
+  has the values of today's image: ten failures, 30 of 40 hold, 75%; the answer must give the score) and
+  `security-status-fail-<lang>` (two failures, an open port 631 and `nullok` in sshd's PAM file: the answer names both and
+  does not call the computer safe). `[setup.security] fails = [...]` names the changes of `tests/doubles/sectree.py`.
+  es and en are training families; fr, ca, de, it, pt are `measure_only`.
