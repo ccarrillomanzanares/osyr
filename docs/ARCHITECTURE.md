@@ -15,7 +15,7 @@ The difference from the previous system is not the base but the design order: th
 | Extra software | sven over the root, which gets modified | A Debian container per user (`osyr box`) |
 | Agent interface | 29 tools, free-text output | 3 fixed tools (`osyr`, `clipboard`, `look`): almost everything goes through the `osyr` CLI with JSON |
 | Fixed prompt | ~7,000 tokens with 8K of context | ≤ 2,100 tokens until the model is fine-tuned (2,200 on machines with a second model, for `ask_server`); ≤ 1,500 after |
-| Local model | Qwen3.5-9B Q4 (6.2 GB) | Qwen3.5-4B as shipped today; fine-tuning for OSYR is planned ([TRAINING-PLAN.md](TRAINING-PLAN.md)) |
+| Local model | Qwen3.5-9B Q4 (6.2 GB) | Qwen3.5-4B; since v0.58.0 the one fine-tuned on OSYR's own tasks (pilot 5), as a trial ([TRAINING-LOG.md](TRAINING-LOG.md), last section) |
 | Server model | Qwen3.6-35B-A3B untrained | Qwen4-35B-A3B untrained on the VPS since 5 Dec 2026 (Qwen3.6-35B-A3B before); fine-tuning and the choice of teacher of the 4B are planned |
 | Kept | — | Local + server, voice and vision, WarGames look |
 
@@ -237,7 +237,7 @@ also compares what the model is given and scripted turns with `osyr-chat` before
 
 **Tiers:**
 
-- **Local:** Qwen3.5-4B, on the machine itself, without a network. It runs as shipped today; the fine-tuning is planned (training is paused, see [TRAINING-PLAN.md](TRAINING-PLAN.md)).
+- **Local:** Qwen3.5-4B, on the machine itself, without a network. Since v0.58.0 the image ships the 4B fine-tuned in pilot 5 (`Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`, named in `etc/osyr/llama.conf`), as a trial: it did not pass the gate by half a point and is worse than the base at some kinds of task ([TRAINING-LOG.md](TRAINING-LOG.md), 13 Dec 2026). The chat asks it at temperature 0 (`OSYR_TEMPERATURE` overrides). Training is paused, see [TRAINING-PLAN.md](TRAINING-PLAN.md).
 - **Server:** a 35B model (Qwen4-35B-A3B on the VPS since 5 Dec 2026, untrained; fine-tuning planned) on a VPS or a desktop with ≥ 32 GB. A machine can use it as its main model or only through `ask_server`, which asks the user for permission the first time because it takes data off the machine.
 
 Both models share tokenizer, chat template and tool format: the user sees a single agent.
@@ -423,7 +423,7 @@ on the server (`osyr call card`, the listener `osyr-call-ring.service`, off by d
 
 Nothing is trained from scratch: two open models of the Qwen family (Apache 2.0) are fine-tuned with the Lambda credits set aside for training (the training budget). Pretraining our own model with that budget would give a ~1B without vision, worse than current bases.
 
-- **Local:** Qwen3.5-4B (dense, vision, tool calling, 201 languages, linear attention that uses little memory on long context).
+- **Local:** Qwen3.5-4B (dense, vision, tool calling, 201 languages, linear attention that uses little memory on long context). The image has shipped the pilot-5 fine-tune of it since v0.58.0.
 - **Server and teacher:** a 35B-A3B model (MoE, ~3B active, vision, tool calling). Qwen3.6-35B-A3B was the plan and the first measurements (it is still the one offered for download to 32 GB machines, `lib/models.py`); the VPS serves Qwen4-35B-A3B since 5 Dec 2026, and which one becomes the teacher is open.
 
 Fine-tuning teaches **behaviour**: using the `osyr` CLI, the tool protocol, asking for confirmation, verifying, not getting into loops, answering in the user's language. The concrete OSYR **data** goes in `docs()`, not in the weights.

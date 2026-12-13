@@ -28,7 +28,7 @@ Early test build, **v0.58.0** (13 Dec 2026). It boots in QEMU (BIOS and UEFI) an
 
 ### Recent versions
 
-- **v0.58.0** (13 Dec 2026): the browser downloads files into Downloads (asks when a page suggested it; exactly the address shown), whole-screen sharing in calls really shows the screen (black only for the password vault or a shown password, a red band above full-screen windows, notifications held back), the diagrams editor opens on a real computer, and no secret on another program's command line.
+- **v0.58.0** (13 Dec 2026): the local model is the Qwen3.5-4B fine-tuned on OSYR's own tasks (a trial; see [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md)) and the chat answers at temperature 0 (`OSYR_TEMPERATURE` changes it), the browser downloads files into Downloads (asks when a page suggested it; exactly the address shown), whole-screen sharing in calls really shows the screen (black only for the password vault or a shown password, a red band above full-screen windows, notifications held back), the diagrams editor opens on a real computer, and no secret on another program's command line.
 - **v0.57.0** (13 Dec 2026): video and screen sharing in private calls (only the person turns them on; OSYR voice-only in groups for now), calls that survive a network change, encrypted backups with a recovery phrase, the morning brief, voice that follows the language you speak, browser bookmarks and history, JetBrains Mono in the terminals, a chat that stops waiting for a server that stopped answering, and many fixes found by proving every benchmark family.
 - **v0.56.0**: calls from OSYR work again (the v0.54.0/v0.55.0 images had a broken call helper); every group call goes through ccmai.org's forwarder (up to 8 people), and a call where no voice gets through ends and says so; status words in the language you write; the battery command named as it is; a mail invitation never sent twice.
 - **v0.55.0**: private group calls (ring contacts or share a group link, the host lets each person in, one group check code, nobody sees anyone's address; 4 people on ccmai.org until its forwarder for 5 to 8 is installed); diagrams copied with their own command; the assistant told when a service it started died; News found by more words; the embedding server patient with a busy processor.
@@ -172,7 +172,8 @@ flowchart TB
 
 ```bash
 git clone https://github.com/ccarrillomanzanares/osyr && cd osyr
-make model        # Qwen3.5-4B Q4_K_M + vision projector, whisper, voices and the document-search model into models/
+make model        # base Qwen3.5-4B Q4_K_M + vision projector, whisper, voices and the document-search model into models/
+                  # (not the fine-tuned model: see below)
 make              # clones Buildroot 2026.08.1 into build/buildroot the first time
 make qemu         # or 'make qemu-uefi'; QEMU_DISPLAY=vnc=:1 on a headless server
 make test         # native (image binaries on the host), vm (QEMU) and install (disk installer)
@@ -194,6 +195,8 @@ A build tree made before v0.52.0 needs `make -C build/buildroot O=$PWD/build/out
 A build tree made before v0.53.0 needs nothing by hand for the login screen: the new packages greetd (`package/greetd`, Rust, its crates downloaded once) and Buildroot's cage are built by themselves, since the changed defconfig is applied again; the FTS5 note above also applies to a tree that built v0.51.0 or v0.52.0 on top of an older one (post-build stops it).
 A build tree made before v0.57.0 needs nothing by hand for video calls and the terminal font: the new packages osyr-call-capture, osyr-call-view (source in the tree) and jetbrains-mono-font (`package/`), and Buildroot's libvpx, are built by themselves, since the changed defconfig is applied again; osyr-call-rtc is rebuilt with VP8 because its version changed (0.4.0).
 A build tree made before v0.54.0 needs nothing by hand for private calls: the new packages libdatachannel (`package/libdatachannel`, a git download with its submodules, so the build machine needs `git`) and osyr-call-rtc (`package/osyr-call-rtc`, source in the tree) are built by themselves, since the changed defconfig is applied again.
+
+The image ships the one model that `board/osyr/rootfs-overlay/etc/osyr/llama.conf` names (`MODEL=`, `MMPROJ=`): since v0.58.0 the fine-tuned `Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`. `make model` downloads only the base model, so the fine-tuned file has to be put in `models/` by hand; without it `post-build.sh` warns and copies what is in `models/` (the base model), and the image runs the base model. To go back to the base model for good, set `MODEL=Qwen3.5-4B-Q4_K_M.gguf` in `llama.conf`.
 
 The image is written to `build/output/images/osyr.img`. Write it to a USB stick with `dd`, balenaEtcher or Rufus.
 
