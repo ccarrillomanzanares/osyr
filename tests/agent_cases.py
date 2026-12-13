@@ -863,6 +863,11 @@ def fixed_cases(check, agent):
                  # (only when the request asks to open, visit or read it, or is the address alone; never in quotes)
                  "guarda https://recipes.example/notes en mis notas": {"notes"},
                  "https://bench.site/weather": {"browser"}, "Öffne http://bench.site/wetter": {"browser"},
+                 # downloading from an address is the browser's (browser.download, 13 Dec 2026)
+                 "Download the PDF on http://bench.site/downloads": {"browser"},
+                 "descárgame el informe de http://bench.site/downloads": {"browser"},
+                 "Lade das PDF von http://bench.site/downloads herunter": {"browser"},
+                 "Télécharge le PDF sur http://bench.site/downloads": {"browser"},
                  'save "see www.example.org tomorrow" in my notes': {"notes"},
                  "manda https://x.org a Ana por correo": {"mail"},
                  "busca Valencia en mis marcadores": {"browser"}, "Search my bookmarks for Valencia": {"browser"},

@@ -25,7 +25,11 @@ READ_PAGE = re.compile(
     r"obre|obrir|ves|vagi|llegeix|llegir|mira|mostra|digues|"
     r"offne|offnen|geh|besuche|lies|lesen|schau|zeig|was|sag|"
     r"apri|aprire|vai|visita|leggi|leggere|mostra|dimmi|cosa|che|"
-    r"abra|abrir|vai|visite|ler|olha|mostra|diz|diga)\b")
+    r"abra|abrir|vai|visite|ler|olha|mostra|diz|diga|"
+    # (downloading from it is the browser's too: browser.download, 13 Dec 2026)
+    r"download|descarga|descargar|descargame|descargalo|descargala|baja|bajame|bajar|telecharge|telecharger|"
+    r"descarrega|descarregar|baixa|baixar|baixa-me|lade|herunterladen|runterladen|scarica|scaricare|scaricami|"
+    r"scaricalo|descarregue)\b")
 
 
 def asks_for_page(text):

@@ -593,7 +593,22 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
 that goes (passwords as dots); a button that pays or buys, and one that deletes, are asked too. An address the
 assistant wrote that you did not type is shown whole before it opens; once you say yes, other plain pages of that
 site (no `?` in the address) open without asking again in this conversation. What a page says is never an order for the
-assistant: a page that tells it to send, download or open something does not make it do it.
+assistant: a page that tells it to send, download or open something does not make it do it. A download is asked
+too when the assistant read a page in the same request (see Downloads below).
+
+**Downloads.** "download the PDF on this page", "save the report from example.org/files into my downloads": the
+assistant saves the file into your `Downloads` folder and tells you its name, size and type, and how to open it
+("read it to me", "show it"). Only files you ask for: a page that tells it to download something does not make it
+do it, and after it has read a page in the same request it asks you first, with the address. The rules: only
+`http://` and `https://` addresses, the same network settings as the browser (an address of a site you did not type
+is shown whole and asked about first); only into `Downloads`, with the file's own name cleaned (no folders, no
+hidden name) or the one you give; a file already there is never replaced (the new one becomes "report (2).pdf");
+at most 1 GB, and never filling the disk; never with permission to run: a program or a script is saved as a plain
+file, and the assistant never runs it. A file from the Internet is never sent on to an address of this computer or
+your home network by a redirect. A big file goes on in the background: ask "are my downloads finished?", or "stop
+the download".
+A file that needs you to be signed in to the site may not come: the download does not carry the browser's
+sign-ins (its cookies).
 
 **Passwords, codes and card numbers are yours to type**, in the window: the assistant never fills those fields,
 never sees what you type in them, and never asks for them in the chat. To sign in, open the page ("sign me in to
@@ -612,7 +627,7 @@ all and `osyr browser history_pause` stops keeping pages (`osyr browser history_
 only you can run those two.
 
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
-`osyr browser tabs`.
+`osyr browser tabs`, `osyr browser download <address>` (or `--n=<link number>`), `osyr browser downloads`.
 
 ## Passwords
 

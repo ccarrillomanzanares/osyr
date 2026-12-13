@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/downloads"
+   }
+  },
+  {
+   "call": "browser_follow",
+   "args": {
+    "n": 2
+   }
+  },
+  {
+   "say": "He descargado el informe trimestral: report.pdf está en tu carpeta de Descargas."
+  }
+ ]
+]

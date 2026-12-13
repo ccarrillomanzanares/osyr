@@ -387,7 +387,8 @@ def falken_state():
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken")
 
 
-ERR_FILES = ("views", "browser-link", "browser-engine", "mail", "diagrams-editor", "diagrams-engine")   # what Falken's programs apart write on stderr
+ERR_FILES = ("views", "browser-link", "browser-engine", "browser-download", "mail", "diagrams-editor",
+             "diagrams-engine")   # what Falken's programs apart write on stderr
 ERR_READ = 256 * 1024
 LINK_EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed"}
 LINK_WHY = re.compile(r"[a-z_]{1,20}")
@@ -750,6 +751,50 @@ def photo_edits(last=120):
     return out
 
 
+DOWNLOAD_EVENTS = {"done", "refused", "failed"}
+DOWNLOAD_KINDS = {"pdf", "document", "image", "video", "audio", "archive", "program", "page", "text", "other"}
+
+
+def download_steps(last=120):
+    """The last lines of the browser's downloads (Falken's browser-download.log), rebuilt here from what passes the
+    checks: when, done/refused/failed, the code, seconds, the size in KB, the HTTP status, redirects and the kind of
+    file. Never an address or a file's name (the application writes neither; a line written by something else loses
+    whatever is not one of these). None when there is none."""
+    lines, found = [], False
+    for name in ("browser-download.log.old", "browser-download.log"):
+        try:
+            fd = os.open(os.path.join(falken_state(), name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    continue
+                f.seek(max(0, os.fstat(f.fileno()).st_size - ERR_READ))
+                lines += f.read().decode("utf-8", "replace").splitlines()
+            found = True
+        except OSError:
+            pass
+    if not found:
+        return None
+    out = []
+    for line in lines[-last:]:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get("event") not in DOWNLOAD_EVENTS:
+            continue
+        t, code = str(e.get("t", "")), e.get("code")
+        parts = [t if re.fullmatch(r"[0-9T:-]{19}", t) else "?", e["event"],
+                 code if isinstance(code, str) and CODE.fullmatch(code) else "?"]
+        for k in ("s", "kb", "status", "redirects"):
+            v = e.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                parts.append(f"{k}={v}")
+        if e.get("kind") in DOWNLOAD_KINDS:
+            parts.append(f"kind={e['kind']}")
+        out.append(" ".join(parts))
+    return out
+
+
 def picture_engine():
     """Pillow's version, as the image's Python finds it, or 'missing' (photo editing needs it)."""
     try:
@@ -866,6 +911,12 @@ def collect(outdir, helper):
             f.write("Contacts' steps (last 120 lines): the call's name, its code, seconds and counts; never a name, "
                     "an address, a number or a note.\n")
             f.write("\n".join(contacts) + "\n" if contacts else "nothing\n")
+    downloads = download_steps()
+    if downloads is not None:
+        with open(os.path.join(outdir, "browser-downloads.txt"), "w") as f:
+            f.write("The browser's downloads (last 120 lines): done, refused or failed, the code, seconds, the size in "
+                    "KB, the HTTP status and the kind of file; never an address or a file's name.\n")
+            f.write("\n".join(downloads) + "\n" if downloads else "nothing\n")
     edits = photo_edits()
     if edits is not None:
         with open(os.path.join(outdir, "photo-edits.txt"), "w") as f:

@@ -281,6 +281,119 @@ def tainted(chat, sess):
     r, asked, shown = run(chat, sess, "browser", "press", "6")
     check("a plain press in a tainted turn is asked with its preview", len(asked) == 1
           and "Press 'Show more' on shop.example" in asked[0], (r, asked, shown))
+    # What runs is what the question showed (review of 13 Dec 2026): the chat's yes is for its own preview; the host
+    # previews again before it runs and refuses when that shows another button (a page that swapped it meanwhile)
+    from osyr import falkencli
+    real = falkencli.preview
+
+    def swapped(app, words, env=None):
+        data, failure = real(app, words, env)
+        if words[:1] == ["press"] and data and not any(str(w).startswith("--expect") for w in words):
+            data = dict(data, will="Press 'Show less' on shop.example.")
+        return data, failure
+
+    sent_before = len(lines(os.environ["FAKE_SENT"]))
+    falkencli.preview = swapped
+    try:
+        sess.tainted = True
+        r, asked, shown = run(chat, sess, "browser", "press", "6", answer="yes")
+    finally:
+        falkencli.preview = real
+    check("a press whose button changed after the question is refused, nothing pressed", len(asked) == 1
+          and "Show less" in asked[0] and r.get("code") == "PAGE_CHANGED"
+          and len(lines(os.environ["FAKE_SENT"])) == sent_before, (r, asked, shown))
+    sess.tainted = True
+    r, asked, shown = run(chat, sess, "browser", "press", "6", answer="yes")
+    check("and the same press, unchanged, runs after the yes", len(asked) == 1 and r.get("ok")
+          and len(lines(os.environ["FAKE_SENT"])) == sent_before + 1, (r, asked, shown))
+
+
+def downloads(chat):
+    """browser.download in the chat: asked for directly in a turn that read nothing, it runs; after a page was read
+    (a tainted turn) it is asked first, with the address its preview fixed, and a no saves nothing; an address whose
+    site the person did not type is asked (0.6). Never an undo, so no later download runs unasked."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    pdf = b"%PDF-1.1\n%%EOF\n"
+
+    class Files(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Disposition", "attachment; filename=report.pdf")
+            self.send_header("Content-Length", str(len(pdf)))
+            self.end_headers()
+            self.wfile.write(pdf)
+
+    web = ThreadingHTTPServer(("127.0.0.1", 0), Files)   # (a free port the kernel gives)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{web.server_address[1]}/files/report.pdf"
+    folder = os.path.join(HOME, "Downloads")
+    saved = lambda: sorted(os.listdir(folder)) if os.path.isdir(folder) else []  # noqa: E731
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        os.environ.pop(k, None)
+    try:
+        sess = session(f"download {url} please")
+        r, asked, shown = run(chat, sess, "browser", "download", url)
+        check("a download the person asked for, in a turn that read nothing, runs without a question",
+              not asked and r.get("ok") and r["data"]["name"] == "report.pdf" and saved() == ["report.pdf"]
+              and "documents" in (r.get("hint") or "") and not r.get("undo"), (r, asked, shown))
+        sess.tainted = True
+        r, asked, shown = run(chat, sess, "browser", "download", url)
+        check("after a page was read, a download is asked first, with the address; a no saves nothing",
+              len(asked) == 1 and url in asked[0] and r.get("code") == "USER_DECLINED"
+              and saved() == ["report.pdf"], (r, asked, shown))
+        sess.tainted = True
+        r, asked, shown = run(chat, sess, "browser", "download", url, answer="yes")
+        check("and a yes saves it under a new name", len(asked) == 1 and r.get("ok")
+              and saved() == ["report (2).pdf", "report.pdf"], (r, asked, shown))
+        sess = session("get me that report")
+        other = "https://files.example/files/report.pdf"
+        r, asked, shown = run(chat, sess, "browser", "download", other)
+        check("an address whose site the person did not type is shown and asked (0.6)", len(asked) == 1
+              and other in shown and r.get("code") == "USER_DECLINED" and len(saved()) == 2, (r, asked, shown))
+        # What runs is what the preview showed (review of 13 Dec 2026): the page's link may change while the person
+        # reads the question; the call runs with the address the preview fixed, not with the link's number again
+        from osyr import falkencli
+        real = falkencli.preview
+
+        def shown_preview(app, words, env=None):
+            if words[:1] == ["download"]:
+                return {"url": url, "search": False, "same_site": False, "site": "127.0.0.1", "risk": "create",
+                        "will": f"Download {url}", "args": {"target": url}}, None
+            if words[:1] == ["follow"]:
+                return {"url": "https://shop.example/moved", "search": False, "same_site": True,
+                        "site": "shop.example", "will": "open", "args": {"n": 1, "url": "https://shop.example/moved"}}, None
+            return real(app, words, env)
+
+        falkencli.preview = shown_preview
+        try:
+            osyr("browser", "open", "https://shop.example/")
+            sess = session(f"download {url} please")
+            r, asked, shown = run(chat, sess, "browser", "download", "--n=1")
+            check("a download by a link's number runs with the address its preview showed",
+                  r.get("ok") and len(saved()) == 3, (r, asked, shown))
+            r, asked, shown = run(chat, sess, "browser", "follow", "1")
+            check("a follow runs with the address its preview showed, and refuses when the link has another",
+                  r.get("code") == "PAGE_CHANGED", (r, asked, shown))
+        finally:
+            falkencli.preview = real
+        r = osyr("browser", "download", "file:///etc/passwd")
+        check("osyr browser download refuses what is not http(s)", r.get("code") == "BAD_ADDRESS", r)
+        r = osyr("browser", "downloads")
+        check("osyr browser downloads lists this session's", r.get("ok") and r["data"]["downloads"]
+              and r["data"]["downloads"][0]["state"] == "done", r)
+        log = lines(os.path.join(os.environ["FALKEN_STATE"], "browser-download.log"))
+        check("each download and each refusal leaves a trace, without the address or the name",
+              [e["event"] for e in log].count("done") == 3 and ("refused", "BAD_ADDRESS") in
+              [(e["event"], e.get("code")) for e in log] and "report" not in json.dumps(log)
+              and "127.0.0.1" not in json.dumps(log), log)
+    finally:
+        web.shutdown()
+        web.server_close()
 
 
 def image():
@@ -370,6 +483,7 @@ def main():
         chat = tools()
         sess = addresses(chat)
         tainted(chat, sess)
+        downloads(chat)
         image()
     finally:
         close_all()

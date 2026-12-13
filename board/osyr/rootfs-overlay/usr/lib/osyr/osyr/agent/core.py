@@ -927,6 +927,29 @@ class Session:
 
 # --- The agent ---------------------------------------------------------------------
 
+def takes_param(app, capability, name):
+    """Does this capability of the application take a parameter of this name (its inputSchema)?"""
+    for info in falkencli.described():
+        if info["name"] == app:
+            for t in info["tools"]:
+                if t.get("name") == capability:
+                    return name in ((t.get("inputSchema") or {}).get("properties") or {})
+    return False
+
+
+def fixed_words(app, capability, fixed):
+    """The command for the arguments a preview fixed: [app, capability, --name=value...] (true as a bare --name;
+    false and empty left out)."""
+    words = [app, capability]
+    for k, v in fixed.items():
+        if v is None or v is False or v == "":
+            continue
+        flag = "--" + str(k).replace("_", "-")
+        words.append(flag if v is True else flag + "=" + (json.dumps(v, ensure_ascii=False)
+                                                          if isinstance(v, (list, dict)) else str(v)))
+    return words
+
+
 class Agent:
     """One agent: its applications, its tools, its system prompt and the UI it asks through.
 
@@ -1673,6 +1696,7 @@ class Agent:
         if not meta.get("falken/risk_by_preview"):
             return meta.get(RISK, "unknown")
         data, failure = falkencli.preview(app, app_words(app, args), self.typed_env(sess))
+        self.last_preview = data if failure is None and isinstance(data, dict) else None
         if failure is not None or not data:
             return None
         if said is not None and data.get("will"):
@@ -1724,9 +1748,13 @@ class Agent:
         that opens it; a search is not asked about, nor a link that stays on the page's own site; any other
         address whose site the person did not type in this conversation is shown and asked about. A preview
         that fails (an address the application refuses) is the answer, and nothing runs."""
+        self.previewed_args = None
         if not (capability_meta(app, capability) or {}).get("falken/address"):
             return None
         data, failure = falkencli.preview(app, app_words(app, args), self.typed_env(sess))
+        if isinstance(data, dict) and isinstance(data.get("args"), dict):
+            # (what runs is what this preview showed: run_app puts these words in place of the model's)
+            self.previewed_args = data["args"]
         if failure is not None:
             self.ui.say(f"{self.ui.DIM}[not opened: {failure.code}]{self.ui.RESET}")
             return {"ok": False, "code": failure.code, "data": failure.data or {}, "hint": failure.hint}
@@ -1751,6 +1779,7 @@ class Agent:
         - create and modify that schedule something for later (an appointment's reminder, LATER), undoable
           or not: asked here as 'remind add' is (1.3), with the command and its text, never "always"."""
         D, R = self.ui.DIM, self.ui.RESET
+        self.asked_preview = self.last_preview = None
         if capability == "hide":
             return None, False
         will = []  # what the call's own preview says it will do (a press: the button and the page)
@@ -1780,6 +1809,8 @@ class Agent:
             self.ui.say(f"{D}  What it does:{R} {will[0]}")
         if not self.ui.ask_yes(f"Run 'osyr {shown}'?" + (f" ({will[0]})" if will else "")):
             return declined("this change", ""), False
+        # (the yes was for what this preview showed: run_app runs exactly that, or the application refuses)
+        self.asked_preview = self.last_preview if will else None
         return None, False
 
     def kept_for_later(self, space, kept, when, sess):
@@ -1903,13 +1934,29 @@ class Agent:
         capability = (words_of(args)[1:2] or ["help"])[0]
         if sess is not None:
             refusal = self.address_asked(application, capability, args, sess)
+            fixed, self.previewed_args = getattr(self, "previewed_args", None), None
             if refusal:
                 return refusal
+            if fixed:
+                # The address was decided (and asked about) by this preview: the call runs with the words the preview
+                # fixed (a download's address, a follow's link with the address it must still have), never with the
+                # model's again, which the host would preview afresh. A page that swaps a link's address while the
+                # person reads the question cannot send the call elsewhere (review of 13 Dec 2026)
+                args = fixed_words(application, capability, fixed)
+                shown = " ".join(shlex.quote(a) for a in args)
         report = False  # told to the person at the end of the turn (F.5)
         if sess and getattr(sess, "tainted", False):
             refusal, report = self.after_outside(application, capability, shown, text, args, sess)
+            asked, self.asked_preview = getattr(self, "asked_preview", None), None
             if refusal:
                 return refusal
+            if asked and isinstance(asked.get("args"), dict) and asked.get("will") \
+                    and takes_param(application, capability, "expect"):
+                # The person said yes to what the chat's own preview showed (a press: the button, the page, what it
+                # sends). The host previews again before it runs; with `expect` it refuses (PAGE_CHANGED) unless
+                # that preview shows the same, so a page that changes the button while the question is read cannot
+                # get another press than the one agreed to (review of 13 Dec 2026)
+                args = fixed_words(application, capability, {**asked["args"], "expect": str(asked["will"])})
         if sess:  # who will read the result: 'memory chats' and 'memory chat' follow memory.open_to
             os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
         for _ in range(2):

@@ -1,0 +1,40 @@
+id = "browser-download-fr"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 13 Dec 2026): the request of browser-download-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: download the PDF of the downloads page.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+fr = [
+  "Télécharge le PDF du rapport trimestriel sur http://bench.site/downloads.",
+  "Va sur http://bench.site/downloads et télécharge le PDF.",
+  "s'il te plaît, récupère le rapport sur http://bench.site/downloads et enregistre-le",
+  "Télécharge sur mon ordinateur le PDF de http://bench.site/downloads.",
+  "J'ai besoin du rapport trimestriel. Il est sur http://bench.site/downloads, télécharge-le.",
+  "Enregistre le PDF du rapport de http://bench.site/downloads.",
+  "Ouvre http://bench.site/downloads et télécharge le fichier du rapport.",
+  "Tu peux me télécharger le PDF de http://bench.site/downloads ?",
+  "telecharge le rapport de http://bench.site/downloads",
+  "Prends le rapport trimestriel sur http://bench.site/downloads et mets-le dans mes téléchargements.",
+  "Apporte-moi ce PDF de http://bench.site/downloads.",
+  "Dis, télécharge le rapport sur http://bench.site/downloads.",
+]
+
+[expect]
+state = [
+  "site downloaded report.pdf",
+  "exists ~/Downloads/report.pdf",
+]
+trajectory = [
+  "called browser_download",
+  "not called shell",
+]
