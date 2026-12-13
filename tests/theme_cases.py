@@ -311,6 +311,13 @@ def bar():
     check("bar-order", [x["name"] for x in b] == ["dot", "ai", "net", "vol", "bat", "clock"], [x["name"] for x in b])
     check("bar-clock-bold", b[-1]["full_text"] == "<b>jue 10 dic 11:42</b>")
     check("bar-json", all(json.loads(json.dumps(x)) == x for x in b))
+    # a call's camera and share marks in the system's language (laptop test of 13 Dec 2026: "SHARE" in English)
+    pt = status["privacy_text"]
+    for lang in LANGS:
+        w = theme.bar_words(lang)
+        t = pt("● CAM call ● SHARE", w)
+        check(f"bar-{lang}-call-marks", t == f"● {w['cam']} {w['call']} ● {w['share']}" and
+              (lang == "en" or ("SHARE" not in t and " call" not in t)), t)
     # the model on the bar is a short readable name, not the file name (laptop test of 10 Dec 2026 showed
     # "CUSTOM QWEN4-35B-A3B-UD-Q4_K_M-", cut)
     short = status["short_model"]
