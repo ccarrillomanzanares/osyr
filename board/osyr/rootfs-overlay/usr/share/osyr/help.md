@@ -832,17 +832,19 @@ window is voice-only, and its `c` key locks the call there, it does not turn a c
   camera on or start a share ("enciende mi cámara" gets an explanation of how you do it); it can turn them off:
   `osyr call camera off`, `osyr call share stop` ("apaga la cámara", "deja de compartir").
 - **You always see what is on**: the call window says "Your camera is on: the other side sees you" or "You are
-  sharing" for as long as it lasts, and the bar shows the camera and the sharing marks in your language. When the
-  camera turns on, a short notice says so above any window, even a full-screen one (then it goes; the bar's mark
-  stays). While you share, the red band at the top of the screen says what is shared, the whole screen or one window
-  (in a whole-screen share the band is in the picture too, so the other side sees it); without the band on screen a
-  share does not start, and it stops if the band goes away. The page shows a red line. The call window also says
+  sharing" for as long as it lasts, and the bar shows the camera and the sharing marks in your language. While your
+  camera is on or you share, the red band at the top of the screen says so, above every window, even a full-screen
+  one: "Your camera is on", or what is shared, the whole screen or one window (in a whole-screen share the band is in
+  the picture too, so the other side sees it). Without the band on screen a share does not start, and it stops if
+  the band goes away. When the camera turns on, a short notice says so too. During a whole-screen share other
+  programs' notifications are held back (they could show private things); they appear when it ends. The page shows a red line. The call window also says
   when the other side's camera or share is on. The call's own video window opens when the other side's camera or
   share comes on and closes when both are off.
-- **Private windows pause a whole-screen share**: while a window of passwords or secrets is on screen, the other
-  side sees a black picture instead of your screen. You are told: a notice ("Screen share paused"), the red band
+- **Private windows pause a share**: while a window of passwords or secrets is on screen (a whole-screen share), or
+  while `osyr passwords show` shows a password in a terminal (any share), the other side sees a black picture. You are told: a notice ("Screen share paused"), the red band
   and the call window say so, and when the window closes the share comes back by itself ("Screen share resumed").
-  The call's own video window does not pause it (it only shows what the other side already sends).
+  The call's own windows do not pause it (the video only shows what the other side already sends; the check code is
+  on their screen too), but they are never offered for sharing.
 - 360p at 15 pictures a second for the camera, a few pictures a second for a share; voice comes first: if the
   network is poor, the video gets worse and the voice does not.
 - **The assistant never sees the video.** It only knows what is on (`osyr call video`: your camera, your share,

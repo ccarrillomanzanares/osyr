@@ -996,8 +996,10 @@ no rule that tags cameras for `uaccess`, so no per-seat ACL is added. Who that l
 at once. It shows `● CAM photo` while `osyr camera photo` has the camera and a plain `● CAM` for every open beyond
 the one accounted for, so a second program opening the camera during a photo is shown too. New cameras are
 watched as they are plugged in; a node that cannot be watched shows `CAM ?`. While a camera is open the bar also
-keeps a notice on mako's overlay layer ("● Camera on", app `OSYR camera`), above a fullscreen window, which hides
-the bar. `osyr camera photo` opens the camera only after the bar has answered that it drew `● CAM photo` and put
+keeps a notice on mako's overlay layer ("● Camera on", app `OSYR camera`, in the person's language), above a
+fullscreen window, which hides the bar. For a private call's camera that notice is short (6 s: kept, it covered the
+call's video window and check code) and the lasting sign above a fullscreen window is the red band instead, which
+`osyr-recbar` shows in overlay mode ("● Your camera is on...") for as long as the call's camera is on. `osyr camera photo` opens the camera only after the bar has answered that it drew `● CAM photo` and put
 up that notice (a nonce written back, within 3 seconds); with no bar, a dead one or one that does not answer, it
 refuses (`CAMERA_NO_INDICATOR`): no photo from a text console. Limits: for a program other than `camera photo` the
 mark appears just after the open, not before (it is a notice, not a gate); a process holding the camera from
@@ -1014,15 +1016,28 @@ sends a photo by itself: sending one is a mail or a message the person asks for,
 `osyr-call-capture`, which takes the same bar gate as a photo (`● CAM call`, the nonce answer within 3 s, else
 `CAMERA_NO_INDICATOR`), only after the person's own key or click (10c), and hands frames to the call's media helper
 alone: no file is written and nothing is kept after the call. The bar shows `● SHARE` while a window or the screen is
-shared. The assistant never receives a frame; look and screenshots refuse while a call shows video.
+shared, and the red band (in overlay mode, above fullscreen windows) says what is shared, the whole screen or one
+window: a share starts only once `osyr-recbar` has drawn the band for that share (it writes back the share's own
+generation, on the monotonic clock, within 4 s; else `SHARE_NO_BAND`, nothing captured) and stops when that beat is
+missing for 6 s (`SHARE_NO_BAND`). During a whole-screen share mako is in do-not-disturb (mode `call-share`:
+other programs' notifications hidden, OSYR's overlay notices shown), set by `osyr-recbar` before it beats and
+removed when the share ends or its call process is gone. The assistant never receives a frame; look and screenshots
+refuse while a call shows video.
 
 **Video calls (in the image from the release that ships them; [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md) 8.2).** The call's camera and
 screen are read by `osyr-call-capture`, its own process: it can open the camera only after the bar has shown
 `● CAM call` (the same nonce gate as a photo: no "go <nonce>" on its stdin, no open), never picks an infrared camera,
 and closes the device the moment the call process closes its stdin or stops it. It can capture the screen or one
 window through sway's own protocols (no portal, nothing in PipeWire), but never a window of the password vault,
-an `osyr-secret` window or the call's own video window: a share of one is refused, and a whole-screen share sends
-black while one is open. The other side's video is decoded and shown by `osyr-call-view`: the media helper that holds the call keys
+an `osyr-secret` window or the call's own windows (`osyr-call-video`, `osyr-call`): a share of one is refused and
+they are never listed. A whole-screen share sends black while a vault or `osyr-secret` window is open, and either
+share sends black while `osyr passwords show` has a password in a terminal (its `shown.<pid>` markers, watched by the
+capture through `--private-markers`; a marker folder that cannot be read counts as one); the person is told (a
+notice "Screen share paused", the band and the call window; trace `SHARE_PAUSED_PRIVATE` / `SHARE_RESUMED`), and
+the picture comes back by itself afterwards. Since 13 Dec 2026 the call's own windows do not black out a
+whole-screen share: the video window shows only what the call's members already send, and the control window's
+check code is on their screens too (blacking out for it would black out every share, as the first laptop test
+showed). The other side's video is decoded and shown by `osyr-call-view`: the media helper that holds the call keys
 only opens (authenticates) each frame and passes it on still encoded, and links no video decoder, so libvpx's decoder,
 the code that parses hostile input, runs where there is nothing to steal, and only a call member's frames reach it.
 Neither program holds a key or can reach the network: both run under `no_new_privs` and a seccomp filter that

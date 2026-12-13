@@ -245,10 +245,11 @@ def grown(s):
 
 # --- the red band -------------------------------------------------------------------------------------
 
-def bar(show):
-    """Shows or hides the red bar. True if sway did it."""
+def bar(show, overlay=False):
+    """Shows or hides the red bar. True if sway did it. overlay: drawn above every window, a fullscreen one too
+    (a call's camera or share: osyr-recbar); else docked (a fullscreen window covers it)."""
     try:
-        p = subprocess.run(["swaymsg", "bar", BAR, "mode", "dock" if show else "invisible"],
+        p = subprocess.run(["swaymsg", "bar", BAR, "mode", ("overlay" if overlay else "dock") if show else "invisible"],
                            capture_output=True, timeout=5, env=wayland_env())
     except (OSError, subprocess.TimeoutExpired):
         return False

@@ -96,6 +96,10 @@ class VideoMedia:
         self.on_off = on_off or (lambda track, why: None)      # a source ended by itself
         self.gate = gate                                        # camera gate: callable(nonce) -> bool (bar drew it)
         self.on_private = on_private or (lambda track, on: None)   # a whole-screen share blacked out / back
+        # the password vault's runtime folder: its shown.<pid> markers say a password is shown in a terminal
+        # (passwords/onscreen.py); passed even when it does not exist yet (the capture watches it)
+        self.markers_dir = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "osyr",
+                                        "passwords")
         self.src = {}                                           # track -> (read fd for the helper, write fd here)
         for t in TRACKS:
             r, w = os.pipe()
@@ -160,6 +164,7 @@ class VideoMedia:
             else:
                 return "SHARE_CANCELLED"
             argv.append("--gate")
+            argv += ["--private-markers", self.markers_dir]   # (a password shown in a terminal: black meanwhile)
         self.stop(track)
         try:
             p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -172,12 +177,12 @@ class VideoMedia:
             p.stdin.flush()
             ok = self.gate(track, nonce) if self.gate else True
             if not ok:
-                self._kill(p)
+                self._kill(p, close_out=True)
                 return "CAMERA_NO_INDICATOR" if track == "camera" else "SHARE_NO_BAND"
             p.stdin.write(f"go {nonce}\n".encode())
             p.stdin.flush()
         except OSError:
-            self._kill(p)
+            self._kill(p, close_out=True)
             return "CALL_NO_CAMERA" if track == "camera" else "SHARE_FAILED"
         with self._lock:
             self.procs[track] = p
@@ -242,7 +247,9 @@ class VideoMedia:
             self._kill(p)
 
     @staticmethod
-    def _kill(p):
+    def _kill(p, close_out=False):
+        """Stops our own child (by its handle). close_out: its stdout and stderr too (only where no thread of ours
+        reads them: a capture that never got its go)."""
         try:
             p.stdin.close()
         except (OSError, AttributeError):
@@ -255,6 +262,13 @@ class VideoMedia:
             p.wait()
         except OSError:
             pass
+        if close_out:
+            for f in (p.stdout, p.stderr):
+                try:
+                    if f is not None:
+                        f.close()
+                except OSError:
+                    pass
 
     # --- the video window ---
     def _view_loop(self):

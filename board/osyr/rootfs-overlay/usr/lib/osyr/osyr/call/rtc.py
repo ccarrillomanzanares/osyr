@@ -284,10 +284,12 @@ class Peer:
                 return {"ok": False, "code": err}
             self.helper.send({"op": "video", "track": track, "on": True, "source": self.media.source(track)})
         else:
-            if self.helper is not None:
-                self.helper.send({"op": "video", "track": track, "on": False})
-            if self.media is not None:
-                self.media.stop(track)
+            try:
+                if self.helper is not None:
+                    self.helper.send({"op": "video", "track": track, "on": False})
+            finally:                # (the capture stops even when the helper cannot be told: it is gone or broken)
+                if self.media is not None:
+                    self.media.stop(track)
         self._shows[track] = bool(on)
         if self.video_ok:
             try:

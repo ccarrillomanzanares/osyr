@@ -165,21 +165,89 @@ def call_sharing(state=None):
         return False
 
 
-def call_share_band():
-    """The red band's words while a private call shares (osyr-recbar; VIDEO-CALLS-PLAN 7.2): what is shared, the
-    whole screen or one window (never which), or that a whole-screen share is paused (black) for a private window.
-    Empty when nothing is shared."""
+def call_band(state=None):
+    """What the red band (osyr-recbar) shows for a live private call (VIDEO-CALLS-PLAN 7.2), in the person's language:
+    {"text": "" or the words, "gen": the share's band generation or None, "dnd": a whole-screen share is on}. The
+    camera's part while the call's camera is on (above a fullscreen window the band is the lasting sign: the notice is
+    short); the share's part says what is shared, the whole screen or one window (never which), or that a whole-screen
+    share is paused (black) for a private window. Never raises."""
+    out = {"text": "", "gen": None, "dnd": False}
     try:
         from .call import private, store
-        s = store.read_private()
-        if not call_sharing(s):
-            return ""
+        from .passwords import onscreen
+        s = store.read_private() if state is None else state
+        if not onscreen.call_video(s):
+            return out
         c = s.get("call") or {}
-        if c.get("share_paused"):
-            return private.words("band_share_paused")
-        return private.words("band_share_screen" if c.get("share_kind") == "screen" else "band_share_window")
+        v = c.get("video") or {}
+        parts = []
+        if v.get("cam"):
+            parts.append(private.words("win_cam_on"))
+        if v.get("share"):
+            if c.get("share_paused"):
+                parts.append(private.words("band_share_paused"))
+            else:
+                parts.append(private.words("band_share_screen" if c.get("share_kind") == "screen" else "band_share_window"))
+            g = c.get("band")
+            out["gen"] = g if isinstance(g, str) and len(g) <= 40 else None
+            out["dnd"] = c.get("share_kind") == "screen"
+        out["text"] = "   ".join(parts)
     except Exception:  # noqa: BLE001 (the band never breaks on this)
-        return ""
+        pass
+    return out
+
+
+def call_share_band():
+    """The band's words for the call (call_band()["text"])."""
+    return call_band()["text"]
+
+
+def band_path():
+    """$XDG_RUNTIME_DIR/osyr/call-band: osyr-recbar writes there "<generation> <monotonic seconds>" each second the band
+    is on screen with a call's share in it; the call waits for its own generation (private.py), on the monotonic
+    clock (the same CLOCK_MONOTONIC for every process: a change of the wall clock cannot fake or hide a beat)."""
+    return os.path.join(runtime_dir(), "osyr", "call-band")
+
+
+def call_band_beat(gen):
+    try:
+        _private_dir(os.path.dirname(band_path()))
+        with open(band_path() + ".tmp", "w") as f:
+            f.write(f"{gen} {time.monotonic():.3f}")
+        os.replace(band_path() + ".tmp", band_path())
+    except OSError:
+        pass
+
+
+def call_band_seen():
+    """(generation, monotonic seconds) of the band's last beat for a call's share, or (None, None)."""
+    try:
+        gen, mono = _read(band_path()).split()
+        return gen, float(mono)
+    except ValueError:
+        return None, None
+
+
+DND = {"on": None}
+DND_MODE = "call-share"      # etc/xdg/mako/config: other programs' notifications hidden (they are content)
+
+
+def call_dnd(on):
+    """mako's do-not-disturb while a call shares the whole screen (osyr-recbar, every second): set when asked, removed
+    when not; the first call of a process always sets it right, so a mode left by a crash is removed. True when
+    mako's mode is as asked."""
+    on = bool(on)
+    if DND["on"] is on:
+        return True
+    try:
+        r = subprocess.run(["makoctl", "mode", "-a" if on else "-r", DND_MODE], capture_output=True, timeout=5,
+                           stdin=subprocess.DEVNULL)
+        ok = r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    if ok:
+        DND["on"] = on
+    return ok
 
 
 def refresh_bar():
@@ -238,8 +306,9 @@ def acknowledge(text):
 
 
 NOTICE = {"on": ""}
-CALL_NOTICE_MS = 6000     # a call's camera: a short notice (it covered the video window and the check code); the bar's
-                          # mark is the lasting sign, and the call window and the other side's page say it too
+CALL_NOTICE_MS = 6000     # a call's camera: a short notice (it covered the video window and the check code); the
+                          # lasting signs are the bar's mark and, above fullscreen windows, the red band in overlay
+                          # mode (call_band, osyr-recbar)
 NOTICE_WORDS = {
     "en": ("● Camera on", "Photo being taken.", "Your camera is on in a call.", "A program has the camera open."),
     "es": ("● Cámara encendida", "Haciendo una foto.", "Tu cámara está encendida en una llamada.",

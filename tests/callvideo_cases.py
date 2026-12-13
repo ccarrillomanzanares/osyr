@@ -285,28 +285,140 @@ def main():
         check(f"share words {lang}", all(w.get(k) for k in pv.SHARE_WORDS["en"]) and
               (lang == "en" or w["band_share_paused"] != pv.WORDS["en"]["band_share_paused"]))
 
-    # 10. the red band gates a share: no beat, no share; the band gone for BAND_GRACE_S, the share stops
-    kept = (pv.band_age, pv.BAND_WAIT_S, pv.BAND_GRACE_S)
+    # 10. the red band gates a share: osyr-recbar's beat of the share's own generation (monotonic clock); without it
+    # the share does not start, and it stops when the beat stops (SHARE_NO_BAND)
+    from osyr import camera as cam_mod
+    import threading
+    kept = (pv.BAND_WAIT_S, pv.BAND_GRACE_S)
+    beating = {"on": False}
+
+    def recbar():            # what osyr-recbar does each round, faster: read the state, beat its generation
+        while beating.get("run", True):
+            if beating["on"]:
+                b = cam_mod.call_band()
+                if b["gen"]:
+                    cam_mod.call_band_beat(b["gen"])
+            time.sleep(0.1)
+    rb = threading.Thread(target=recbar, daemon=True)
+    rb.start()
     try:
         s7 = session()
         s7.brief = lambda *a: told.append(a)
         s7.share_kind = "window"
-        pv.band_age, pv.BAND_WAIT_S = (lambda: 1e9), 0.4
+        pv.BAND_WAIT_S = 0.6
         check("band: no beat -> the share does not start", s7._gate("screen", "n") is False and not s7.video["share"])
+        cam_mod.call_band_beat(f"{os.getpid()}.1")      # an older share's beat
+        check("band: an older share's beat does not count", s7._gate("screen", "n") is False)
         n = len(told)
-        pv.band_age = lambda: 0.0
-        check("band: a beat -> the share starts, with a short notice of what is shared",
+        beating["on"] = True
+        check("band: its own beat -> the share starts, with a short notice of what is shared",
               s7._gate("screen", "n") is True and s7.video["share"] and told[n:][:1] and told[n][0] == pv.words("band_share_window"), told[n:])
+        b = cam_mod.call_band()
+        check("band: the band's words and generation; no do-not-disturb for a window share",
+              b["text"] == pv.words("band_share_window") and b["gen"] == f"{os.getpid()}.{s7._share_gen}" and not b["dnd"], b)
+        s7.share_kind = "screen"
+        s7.write_state()
+        check("band: a whole-screen share asks for do-not-disturb", cam_mod.call_band()["dnd"] is True)
         before = len(codes())
-        pv.band_age = lambda: 1e9
         pv.BAND_GRACE_S = 0.5
+        time.sleep(1.3)
+        check("band: beating -> the share goes on", s7.video["share"])
+        beating["on"] = False
         end = time.monotonic() + 4
-        while s7.video["share"] and time.monotonic() < end:
+        while (s7.video["share"] or "SHARE_NO_BAND" not in codes()[before:]) and time.monotonic() < end:
             time.sleep(0.1)
         check("band: gone -> the share stops (SHARE_NO_BAND)", not s7.video["share"] and "SHARE_NO_BAND" in codes()[before:]
               and s7.peer.calls[-1] == ("share", False, None), codes()[before:])
+        s7.handle("camera", on=True, token=pv.video_token("camera", pid))
+        b = cam_mod.call_band()
+        check("band: the camera on is on the band too (its lasting sign above fullscreen)",
+              b["text"] == pv.words("win_cam_on") and b["gen"] is None and not b["dnd"], b)
+        s7.handle("camera", on=False)
+        check("band: nothing on, no band", cam_mod.call_band()["text"] == "")
     finally:
-        pv.band_age, pv.BAND_WAIT_S, pv.BAND_GRACE_S = kept
+        beating["run"] = False
+        pv.BAND_WAIT_S, pv.BAND_GRACE_S = kept
+
+    # 11. the band above fullscreen windows (overlay mode) and mako's do-not-disturb, through stand-ins
+    fake_bin = os.path.join(HOME, "bin")
+    os.makedirs(fake_bin, exist_ok=True)
+    cmdlog = os.path.join(HOME, "cmds.log")
+    for prog in ("swaymsg", "makoctl"):
+        with open(os.path.join(fake_bin, prog), "w") as f:
+            f.write(f'#!/bin/sh\necho "{prog} $*" >> {cmdlog}\n')
+        os.chmod(os.path.join(fake_bin, prog), 0o755)
+    old_path = os.environ["PATH"]
+    os.environ["PATH"] = fake_bin + ":" + old_path
+    try:
+        from osyr import screen as scr
+        scr.bar(True, overlay=True)
+        scr.bar(True)
+        scr.bar(False)
+        cam_mod.DND["on"] = None
+        cam_mod.call_dnd(False)          # (a new osyr-recbar: removes a mode a crash may have left)
+        cam_mod.call_dnd(True)
+        cam_mod.call_dnd(True)
+        cam_mod.call_dnd(False)
+        got = open(cmdlog).read().splitlines()
+        check("band: overlay while a call's part shows, dock otherwise, invisible when nothing",
+              got[:3] == ["swaymsg bar osyr-rec mode overlay", "swaymsg bar osyr-rec mode dock",
+                          "swaymsg bar osyr-rec mode invisible"], got)
+        check("do-not-disturb: removed at start, set once, removed after",
+              got[3:] == ["makoctl mode -r call-share", "makoctl mode -a call-share", "makoctl mode -r call-share"], got)
+        mako = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/etc/xdg/mako/config")).read()
+        check("mako: the call-share mode hides others' notices, not OSYR's overlay ones",
+              "[mode=call-share]\ninvisible=1" in mako and '[mode=call-share app-name="OSYR camera"]\ninvisible=0' in mako)
+    finally:
+        os.environ["PATH"] = old_path
+
+    # 12. a capture refused at the gate leaves no pipe open; the capture stops even when the helper cannot be told
+    made = []
+    real_popen = media.subprocess.Popen
+
+    class Rec(real_popen):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            made.append(self)
+    media.subprocess.Popen = Rec
+    try:
+        m5 = media.VideoMedia(capture=cap, gate=lambda track, nonce: False)
+        err = m5.start("screen", "screen")
+    finally:
+        media.subprocess.Popen = real_popen
+    check("media: refused at the gate -> SHARE_NO_BAND, the capture's pipes closed",
+          err == "SHARE_NO_BAND" and made and made[-1].stdout.closed and made[-1].stderr.closed, err)
+    check("media: the screen share's capture is told where the password markers are",
+          "--private-markers" in made[-1].args and made[-1].args[made[-1].args.index("--private-markers") + 1].endswith("osyr/passwords"),
+          made[-1].args)
+    m5.close()
+    from osyr.call import rtc
+
+    class Broken:
+        def send(self, msg):
+            raise OSError("helper gone")
+    stopped = []
+    pr = object.__new__(rtc.Peer)
+    pr.helper, pr.want_video, pr.peer_v = Broken(), False, False
+    pr.media = type("M", (), {"stop": lambda self, t: stopped.append(t)})()
+    pr._shows = {"camera": False, "screen": True}
+    try:
+        pr.video("share", False)
+    except OSError:
+        pass
+    check("rtc: the capture stops even when the helper cannot be told", stopped == ["screen"], stopped)
+
+    class RaisingPeer(FakePeer):
+        def video(self, op, on, target=None):
+            if not on:
+                raise OSError("helper gone")
+            return super().video(op, on, target)
+    s8 = session()
+    s8.peer = RaisingPeer()
+    stopped.clear()
+    s8.peer.media = type("M", (), {"stop": lambda self, t: stopped.append(t)})()
+    s8.handle("share", on=True, target="screen", token=pv.video_token("share", pid))
+    s8.on_video("off", {"track": "screen", "why": "SHARE_NO_BAND"})
+    check("session: band lost and the helper broken -> the capture still stops", stopped == ["screen"] and not s8.video["share"], stopped)
 
     # 7. traces: codes only
     log = os.path.join(HOME, ".local/state/osyr/tools.log")

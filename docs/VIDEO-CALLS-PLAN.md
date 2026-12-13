@@ -229,8 +229,17 @@ forwarder, never forwarded: it rebuilds every header already) — decision V-D5.
   **As built (13 Dec 2026, after the first laptop test, where none of this showed and every whole-screen share
   arrived black):** the band is `osyr-recbar`'s, with "● Sharing the whole screen with the call" / "● Sharing one
   window with the call" in the person's language (never the window's title: the call's state file holds only
-  `share_kind` screen|window); the share starts only once the band has beaten (4 s, else `SHARE_NO_BAND`) and stops
-  when it has not beaten for 6 s (`SHARE_NO_BAND`). In a whole-screen share the band is part of the picture (it is
+  `share_kind` screen|window and the share's band generation); the share starts only once `osyr-recbar` has drawn
+  the band for that generation and written it back with a monotonic time (4 s, else `SHARE_NO_BAND`) and stops when
+  that beat is missing for 6 s (`SHARE_NO_BAND`). While a call's camera is on or it shares, the band is in sway's
+  **overlay** mode, above fullscreen windows (a docked band is hidden by one: checked under headless sway); it also
+  says "your camera is on", the lasting sign the short camera notice no longer is. During a whole-screen share mako
+  is in the `call-share` mode (others' notifications invisible, OSYR's overlay ones shown), set by `osyr-recbar`
+  before it beats and removed when the share or its call process ends. Either share is black while `osyr passwords
+  show` has a password in a terminal (`--private-markers`, fail closed); after any pause the capture session
+  restarts so the picture comes back even when nothing on screen changed. The call's control window (`osyr-call`)
+  is refused and never listed, like the video window, and does not black out a whole-screen share either. In a
+  whole-screen share the band is part of the picture (it is
   a sway bar, a layer surface the output capture includes; it says only that the screen is shared, which the other
   side knows anyway); masking it was judged too fragile (its place depends on the look's bars and the output scale).
   A short overlay notice (6 s) says what is shared when it starts. A black-out for a private window is told, never
@@ -240,8 +249,7 @@ forwarder, never forwarded: it rebuilds every header already) — decision V-D5.
   window (`osyr-call-video`) no longer blacks out a whole-screen share**: it shows only what the call's members
   already send (no new content for them); it stays out of window shares, the picker and the assistant's look. The
   video window closes once the other side sends nothing (both tracks stopped). The other side is not told of a
-  pause (the page still says "is sharing"; it sees black). mako's do-not-disturb during a whole-screen share is
-  **not built**.
+  pause (the page still says "is sharing"; it sees black).
 - **The question** is OSYR's own window, answered only from a real keyboard (no auto-repeat, no virtual keyboard:
   CAMERA-PLAN 1 findings), with a pause before it accepts anything, on the overlay layer so no page or window
   covers it. In the call window, keys `c` (camera) and `w` (share a window; as built: not `s`, which is yes in Spanish and Portuguese) raise the same question; the person's own key

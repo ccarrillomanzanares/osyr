@@ -74,3 +74,15 @@ background-color=#000000
 text-color=#ffffff
 border-color=#ffff00
 border-size=3
+
+# A private call shares the whole screen (osyr-recbar, osyr/camera.py call_dnd: makoctl mode -a call-share, removed
+# when the share ends or its call is gone): notifications are content, so they are hidden; OSYR's own overlay notices
+# (the camera, the share, recording) still show
+[mode=call-share]
+invisible=1
+
+[mode=call-share app-name="OSYR camera"]
+invisible=0
+
+[mode=call-share app-name="OSYR recording"]
+invisible=0

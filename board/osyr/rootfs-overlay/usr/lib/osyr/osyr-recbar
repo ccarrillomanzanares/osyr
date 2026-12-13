@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
 """OSYR — the text of the red band that shows on top of the screen while the screen is being recorded (sway bar
 "osyr-rec", etc/sway/config.d/60-osyr-screenrec.conf), while a meeting is recorded (osyr meeting), and while a
-private call shares a window or the screen (osyr/camera.py call_share_band; the share stops when the band stops
-beating, osyr/call/private.py). It also puts the band right with the recording: shown while one runs (even if
-someone hid it with swaymsg), hidden when none does (a recording that died)."""
+private call has its camera on or shares a window or the screen (osyr/camera.py call_band: then in overlay mode,
+above fullscreen windows; mako's do-not-disturb during a whole-screen share; the share waits for, and stops without,
+the beat of its own generation, osyr/call/private.py). It also puts the band right with the recording: shown while
+one runs (even if someone hid it with swaymsg), hidden when none does (a recording that died)."""
 import os
 import sys
 import time
@@ -18,16 +19,18 @@ while True:
         met = meeting.bar_text()
     except Exception:              # noqa: BLE001 (the screen's band never depends on it)
         met = ""
-    try:                           # a private call sharing a window or the screen (VIDEO-CALLS-PLAN 7.2)
-        share = camera.call_share_band()
-    except Exception:              # noqa: BLE001
-        share = ""
-    text = "   ".join(t for t in (screen.bar_text(), met, share) if t)
+    call = camera.call_band()      # a private call's camera or share (VIDEO-CALLS-PLAN 7.2); never raises
+    dnd = camera.call_dnd(call["dnd"])     # (a whole-screen share: other notifications hidden; removed after)
+    text = "   ".join(t for t in (screen.bar_text(), met, call["text"]) if t)
     want = bool(text)
-    done = screen.bar(want) if (want or last) else False   # while recording it is asked every second: a band hidden by hand comes back
+    # while recording it is asked every second: a band hidden by hand comes back. A call's part puts it in overlay
+    # mode, above a fullscreen window (a docked band is hidden by one)
+    done = screen.bar(want, overlay=bool(call["text"])) if (want or last) else False
     last = want
     if want and done:
-        screen.beat()              # the band is on screen: the recording, or a call's share, may go on
+        screen.beat()              # the band is on screen: the recording may go on (screen.run checks it)
         meeting.beat()             # (and a meeting's, meeting.run)
     print(text or " ", flush=True)
+    if want and done and call["gen"] and dnd:   # the call's share it drew (after the words are out), once
+        camera.call_band_beat(call["gen"])      # do-not-disturb is as it should be
     time.sleep(1)

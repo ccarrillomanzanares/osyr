@@ -92,7 +92,18 @@ BAR = {"answers": True}
 camera.call_gate = lambda nonce, device="": BAR["answers"]       # (the bar's acknowledgement: tested in camera's suite)
 camera.call_gate_end = lambda: None
 camera.refresh_bar = lambda: None
-pv.band_age = lambda: 0.0      # (the red band's beat: no osyr-recbar here; the band's gate is in callvideo_cases.py)
+_beats = {}
+pv.band_seen = lambda: (_beats.get("gen"), time.monotonic())  # (osyr-recbar's beat: none here; the gate: callvideo_cases.py)
+_real_write = pv.Session._write_state
+
+
+def _write_and_beat(self):     # the band "drawn" as soon as the state asks for it
+    _real_write(self)
+    if self.video["share"]:
+        _beats["gen"] = self._band_id(self._share_gen)
+
+
+pv.Session._write_state = _write_and_beat
 
 
 def helper_cmd(name):
