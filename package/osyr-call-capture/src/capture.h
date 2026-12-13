@@ -25,6 +25,7 @@ enum {
 extern volatile sig_atomic_t g_stop;
 extern int g_out_fd;
 extern int g_force_screencopy;
+extern const char *g_markers_dir;
 
 /* One JSON event line on stderr, e.g. ev("{\"ev\":\"opened\",\"source\":\"camera\"}"). */
 void ev(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -51,6 +52,8 @@ int screen_run(const char *spec);
 /* app ids whose windows are never captured (window: refused, output: black while one is mapped) */
 int app_id_private(const char *app_id);
 int app_id_blacks_screen(const char *app_id);
+/* a live shown.<pid> marker in the vault's runtime folder (or one that cannot be read): 1 */
+int markers_on(const char *dir);
 
 /* a camera name with "IR", "infrared" or "infra-red" as a word (osyr/camera.py's INFRARED) */
 int name_infrared(const char *name);

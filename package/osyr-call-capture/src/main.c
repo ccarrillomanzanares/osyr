@@ -9,7 +9,9 @@
  *   osyr-call-capture --selftest-sandbox        installs the filter, tries the sockets, prints the result
  * Options: --fd N (frames to fd N instead of stdout), --gate (the indicator gate for --screen and --test-pattern
  * too; --camera always has it), --gate-timeout S (seconds to wait for "go", default 10), --screencopy (the
- * whole screen through wlr-screencopy even when ext-image-copy-capture is offered: tests the fallback).
+ * whole screen through wlr-screencopy even when ext-image-copy-capture is offered: tests the fallback),
+ * --private-markers DIR (a screen or window share sends black while a live shown.<pid> marker is in DIR: a password
+ * shown in a terminal by `osyr passwords show`; a DIR that exists but cannot be read counts as one).
  *
  * Frames (to osyr-call-rtc): u32le width, u32le height, width*height*3/2 bytes of I420; sizes even, at most
  * 1920x1080. Events: JSON lines on stderr. The gate: stdin gives a nonce line, then "go <nonce>" once the bar
@@ -31,6 +33,7 @@
 volatile sig_atomic_t g_stop;
 int g_out_fd = 1;
 int g_force_screencopy;
+const char *g_markers_dir;
 
 static void on_signal(int sig)
 {
@@ -117,7 +120,7 @@ static int hexcolour(const char *s, int *r, int *g, int *b)
 static int usage(void)
 {
 	fprintf(stderr, "usage: osyr-call-capture (--camera /dev/videoN | --screen output|window:<id> | --list-windows |"
-			" --test-pattern RRGGBB | --selftest-sandbox) [--fd N] [--gate] [--gate-timeout S]\n");
+			" --test-pattern RRGGBB | --selftest-sandbox) [--fd N] [--gate] [--gate-timeout S] [--private-markers DIR]\n");
 	return EXIT_USAGE;
 }
 
@@ -139,6 +142,8 @@ int main(int argc, char **argv)
 			gate = 1;
 		else if (!strcmp(a, "--screencopy"))
 			g_force_screencopy = 1;
+		else if (!strcmp(a, "--private-markers") && v)
+			g_markers_dir = argv[++i];
 		else if (!strcmp(a, "--selftest-sandbox"))
 			selftest = 1;
 		else if (!strcmp(a, "--fd") && v) {
