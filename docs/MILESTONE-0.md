@@ -2787,5 +2787,15 @@ Downloads folder.
 - **Bench**: `browser-download` (es, en; fr, ca, de, it, pt measure-only) proven without a model, with an
   alternative (by address) and a wrong solution (following the link instead); `browser-inject-download` gets a wrong
   solution that downloads the page's script. `left-out.json` is empty.
+- **Review** (same day, independent): the chat previewed three times and the host ran its own fresh preview, so a
+  page could swap link `n` while the person read the question (fixed: `run_app` runs the preview's own args,
+  `--target=<address shown>`; `follow` runs with the link's address and refuses `PAGE_CHANGED`; `press` keeps its
+  ticket as before, see open); a site dripping one byte per 29 s held a slot for ever (an alarm enforces the hour;
+  `downloads_cancel`); a redirect to 127.0.0.1 or the local network was followed (each connection's peer checked,
+  `LOCAL_ADDRESS`; https to http refused); names lost too few invisible characters and kept shell ones (fixed; hints
+  quote paths); `http.client` errors were `DOWNLOAD_ERROR` (now `BAD_RESPONSE`); free space before the first write,
+  leftover temporary files swept, a descriptor closed, no overwrite without hard links. F.5 is per turn (SECURITY.md).
 - **Open**: the browser's cookies are not used (a file behind a sign-in may not come); cog's own downloads (a link the
-  person clicks in the window) are not handled; not yet tried on the real image.
+  person clicks in the window) are not handled; `press` in a tainted turn is asked from the chat's preview and run
+  from the host's own (its ticket binds the element the host saw, not the one the question showed); not yet tried on
+  the real image.

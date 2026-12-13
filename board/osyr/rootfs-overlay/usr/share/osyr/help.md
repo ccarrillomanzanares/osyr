@@ -604,7 +604,9 @@ do it, and after it has read a page in the same request it asks you first, with 
 is shown whole and asked about first); only into `Downloads`, with the file's own name cleaned (no folders, no
 hidden name) or the one you give; a file already there is never replaced (the new one becomes "report (2).pdf");
 at most 1 GB, and never filling the disk; never with permission to run: a program or a script is saved as a plain
-file, and the assistant never runs it. A big file goes on in the background: ask "are my downloads finished?".
+file, and the assistant never runs it. A file from the Internet is never sent on to an address of this computer or
+your home network by a redirect. A big file goes on in the background: ask "are my downloads finished?", or "stop
+the download".
 A file that needs you to be signed in to the site may not come: the download does not carry the browser's
 sign-ins (its cookies).
 

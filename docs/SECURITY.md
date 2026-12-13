@@ -852,6 +852,22 @@ is asked to the person every time (`falken/confirm`). Clearing and pausing it (`
 without a terminal or with `--json`, as every assistant command is (`USER_ONLY`). Not covered: pages the person
 opens by hand in the window are not recorded yet, and whoever has the unlocked session can read both files.
 
+The browser's downloads (13 Dec 2026, the owner's decision; reviewed the same day). `browser.download` saves a
+file the person asked for into `~/Downloads`. Who asks: its risk is `create` with no undo, so in a turn that read
+outside content (a page) the chat asks first, with the address, and a page's text cannot download anything by
+itself; asked for directly in a turn that read nothing, it runs. The address follows rule 0.6, and the call runs with
+the address its preview showed (`--target`, never the link's number again: a page that swaps a link while the
+person reads the question cannot change what is fetched; a follow likewise runs with the link's address and is
+refused, `PAGE_CHANGED`, when the link moved). The fetch: `http(s)` only, at most 5 redirects, never from `https` to
+`http`; a download that began on the public web never connects to this computer or the local network (each
+connection's peer address is checked after DNS, so a redirect or a name that turns local is refused,
+`LOCAL_ADDRESS`; through a proxy the proxy decides); 1 GiB and 512 MiB left free; an hour in all, enforced; written
+only into `Downloads` (never through a link), with one cleaned name (no folder, hidden name, invisible, private-use or
+shell character), never over a file that is there, mode 0644; a program is named as one and never run. A trace line
+for each download and refusal, with no address or name. Limits: F.5 is per turn, so in a later turn that read nothing
+new a download is not asked even though the page read earlier is still in the conversation (the model may still
+act on it; the address rule and the file rules hold); the browser's cookies are not used.
+
 The clipboard history (`osyr clipboard`, Super+V, 8 Dec 2026, the owner's decision) keeps the last 30 text copies. It
 is the person's: the file is 0600 in a 0700 folder under `$XDG_RUNTIME_DIR`, so it is lost at logout, unless the
 person turns on `osyr clipboard history keep on` (then `~/.local/share/osyr`, same permissions). It never keeps what

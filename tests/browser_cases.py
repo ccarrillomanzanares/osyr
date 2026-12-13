@@ -330,6 +330,32 @@ def downloads(chat):
         r, asked, shown = run(chat, sess, "browser", "download", other)
         check("an address whose site the person did not type is shown and asked (0.6)", len(asked) == 1
               and other in shown and r.get("code") == "USER_DECLINED" and len(saved()) == 2, (r, asked, shown))
+        # What runs is what the preview showed (review of 13 Dec 2026): the page's link may change while the person
+        # reads the question; the call runs with the address the preview fixed, not with the link's number again
+        from osyr import falkencli
+        real = falkencli.preview
+
+        def shown_preview(app, words, env=None):
+            if words[:1] == ["download"]:
+                return {"url": url, "search": False, "same_site": False, "site": "127.0.0.1", "risk": "create",
+                        "will": f"Download {url}", "args": {"target": url}}, None
+            if words[:1] == ["follow"]:
+                return {"url": "https://shop.example/moved", "search": False, "same_site": True,
+                        "site": "shop.example", "will": "open", "args": {"n": 1, "url": "https://shop.example/moved"}}, None
+            return real(app, words, env)
+
+        falkencli.preview = shown_preview
+        try:
+            osyr("browser", "open", "https://shop.example/")
+            sess = session(f"download {url} please")
+            r, asked, shown = run(chat, sess, "browser", "download", "--n=1")
+            check("a download by a link's number runs with the address its preview showed",
+                  r.get("ok") and len(saved()) == 3, (r, asked, shown))
+            r, asked, shown = run(chat, sess, "browser", "follow", "1")
+            check("a follow runs with the address its preview showed, and refuses when the link has another",
+                  r.get("code") == "PAGE_CHANGED", (r, asked, shown))
+        finally:
+            falkencli.preview = real
         r = osyr("browser", "download", "file:///etc/passwd")
         check("osyr browser download refuses what is not http(s)", r.get("code") == "BAD_ADDRESS", r)
         r = osyr("browser", "downloads")
@@ -337,7 +363,7 @@ def downloads(chat):
               and r["data"]["downloads"][0]["state"] == "done", r)
         log = lines(os.path.join(os.environ["FALKEN_STATE"], "browser-download.log"))
         check("each download and each refusal leaves a trace, without the address or the name",
-              [e["event"] for e in log].count("done") == 2 and ("refused", "BAD_ADDRESS") in
+              [e["event"] for e in log].count("done") == 3 and ("refused", "BAD_ADDRESS") in
               [(e["event"], e.get("code")) for e in log] and "report" not in json.dumps(log)
               and "127.0.0.1" not in json.dumps(log), log)
     finally:
