@@ -104,3 +104,46 @@ CONFIG_SYSTEM_REVOCATION_KEYS=""
 # CONFIG_DEBUG_INFO_DWARF5 is not set
 CONFIG_DEBUG_INFO_NONE=y
 # CONFIG_DEBUG_INFO_BTF is not set
+
+# --- Hardening that costs nothing (docs/SECURITY-PLAN.md 4.3; docs/SECURITY.md "The running system's settings") ------
+# Each one was read in the Kconfig of the kernel the build uses (6.18.10) and against the .config it produced.
+# NOT here, on purpose (they go with plan 5.4, after verified boot): KEXEC, MODULE_SIG_FORCE and the lockdown level.
+
+# FireWire gives a plugged-in device direct memory access (the old DMA attack), and no laptop the project targets
+# has the port. Off: the stack, its three drivers and the TI sniffer. The sound drivers for FireWire depend on it
+# and go with it.
+# CONFIG_FIREWIRE is not set
+# CONFIG_FIREWIRE_OHCI is not set
+# CONFIG_FIREWIRE_SBP2 is not set
+# CONFIG_FIREWIRE_NET is not set
+# CONFIG_FIREWIRE_NOSY is not set
+
+# /proc/kcore is the live kernel memory as a file, readable by root. Nothing in the image reads it.
+# CONFIG_PROC_KCORE is not set
+
+# Hibernation writes memory to disk, and the image has no swap on disk (zram only) and no resume= on its kernel line.
+# Suspend (to RAM) stays.
+# CONFIG_HIBERNATION is not set
+
+# TIOCSTI pushes keystrokes into another program's terminal. Already off in the base; written here so it stays off.
+# CONFIG_LEGACY_TIOCSTI is not set
+
+# Indirect Branch Tracking: indirect calls in the kernel must land on an ENDBR instruction (a processor without the
+# feature runs the same code, the marks are plain no-ops). objtool is already built (CONFIG_OBJTOOL=y).
+CONFIG_X86_KERNEL_IBT=y
+
+# Data corruption found by the kernel's list checks stops the program that hit it (an oops) and does not go on.
+# BUG_ON_DATA_CORRUPTION selects LIST_HARDENED; both written so that neither depends on the other.
+CONFIG_BUG_ON_DATA_CORRUPTION=y
+CONFIG_LIST_HARDENED=y
+
+# A device's DMA mapping is closed as soon as the driver unmaps it (the lazy mode leaves a window). Costs a little speed
+# on storage and network with an IOMMU. The choice has three members: the lazy one goes off, the strict one on.
+# CONFIG_IOMMU_DEFAULT_DMA_LAZY is not set
+CONFIG_IOMMU_DEFAULT_DMA_STRICT=y
+
+# debugfs (/sys/kernel/debug) is not registered: its files show kernel internals and some can change them. Nothing in
+# the image reads it (systemd's sys-kernel-debug.mount has ConditionPathExists=/sys/kernel/debug, a folder that the
+# kernel does not create in this mode, so the unit is skipped, not failed). Another choice of the same menu.
+# CONFIG_DEBUG_FS_ALLOW_ALL is not set
+CONFIG_DEBUG_FS_ALLOW_NONE=y

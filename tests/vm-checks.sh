@@ -2054,6 +2054,179 @@ systemctl is-enabled -q avahi-dnsconfd 2>/dev/null && fail avahi-dnsconfd "enabl
 r=$(osyr scan list --json 2>/dev/null)
 echo "$r" | grep -q '"code": "SCAN_NO_SCANNER"\|"code": "OK"' && pass scan-list || fail scan-list "$r"
 
+# --- [hardening] The running system's settings: sysctl, kernel options, confined root services, ICMP, build, privileged programs (SECURITY-PLAN 4.2-4.8) ---
+# 4.2: every value of etc/sysctl.d/80-osyr-hardening.conf, read back from /proc/sys
+bad=""
+for kv in kernel.kptr_restrict=1 kernel.dmesg_restrict=1 kernel.yama.ptrace_scope=1 kernel.unprivileged_bpf_disabled=1 \
+        kernel.kexec_load_disabled=1 kernel.perf_event_paranoid=2 kernel.sysrq=0 fs.protected_hardlinks=1 \
+        fs.protected_symlinks=1 fs.protected_fifos=2 fs.protected_regular=2 fs.suid_dumpable=0 \
+        net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.default.accept_redirects=0 \
+        net.ipv6.conf.all.accept_redirects=0 net.ipv6.conf.default.accept_redirects=0 \
+        net.ipv4.conf.all.send_redirects=0 net.ipv4.conf.default.send_redirects=0 \
+        net.ipv6.conf.all.use_tempaddr=2 net.ipv6.conf.default.use_tempaddr=2; do
+    k=${kv%%=*}; want=${kv#*=}; got=$(cat /proc/sys/$(echo "$k" | tr . /) 2>&1)
+    [ "$got" = "$want" ] || bad="$bad $k=$got(want $want)"
+done
+[ -z "$bad" ] && pass sysctl-hardening-values || fail sysctl-hardening-values "$bad"
+[ "$(systemctl is-failed systemd-sysctl.service)" != failed ] && pass sysctl-service-ok || \
+    fail sysctl-service-ok "$(journalctl -b -u systemd-sysctl --no-pager -o cat 2>&1 | tail -3 | tr '\n' ' ')"
+# user namespaces stay on: a rootless container and the boxes need them
+python3 -c 'import os; os.unshare(os.CLONE_NEWUSER)' 2>/tmp/userns.err && pass userns-still-on || fail userns-still-on "$(cat /tmp/userns.err | tail -1)"
+# ptrace_scope=1: a program cannot attach to another that is not its child (the child itself still can: gdb, strace)
+python3 - <<'PY' && pass ptrace-not-a-stranger || fail ptrace-not-a-stranger "attached to a process that is not its child"
+import ctypes, os, signal, subprocess, sys
+libc = ctypes.CDLL(None, use_errno=True)
+libc.ptrace.restype = ctypes.c_long
+# a program that is not ours: started by a shell that exits at once, so init (or a reaper) adopts it
+p = subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True)
+pid = int(p.stdout.strip())
+try:
+    r = libc.ptrace(16, pid, None, None)        # PTRACE_ATTACH
+    sys.exit(1 if r == 0 else 0)
+finally:
+    os.kill(pid, signal.SIGKILL)
+PY
+# 4.3: the kernel's own options, from /proc/config.gz (IKCONFIG_PROC)
+if [ -r /proc/config.gz ]; then
+    cfg=$(zcat /proc/config.gz)
+    bad=""
+    for o in X86_KERNEL_IBT BUG_ON_DATA_CORRUPTION LIST_HARDENED IOMMU_DEFAULT_DMA_STRICT DEBUG_FS_ALLOW_NONE; do
+        echo "$cfg" | grep -q "^CONFIG_$o=y$" || bad="$bad $o"
+    done
+    for o in FIREWIRE FIREWIRE_OHCI FIREWIRE_SBP2 FIREWIRE_NET FIREWIRE_NOSY PROC_KCORE HIBERNATION LEGACY_TIOCSTI \
+            DEBUG_FS_ALLOW_ALL IOMMU_DEFAULT_DMA_LAZY; do
+        echo "$cfg" | grep -q "^CONFIG_$o=[ym]$" && bad="$bad $o(on)"
+    done
+    [ -z "$bad" ] && pass kernel-hardening-options || fail kernel-hardening-options "$bad"
+else
+    fail kernel-hardening-options "no /proc/config.gz"
+fi
+[ ! -e /proc/kcore ] && pass no-proc-kcore || fail no-proc-kcore "/proc/kcore exists"
+[ ! -e /sys/kernel/debug ] && ! grep -q '^debugfs ' /proc/mounts && pass no-debugfs || fail no-debugfs "debugfs is there"
+[ "$(systemctl is-failed sys-kernel-debug.mount)" != failed ] && pass debugfs-mount-not-failed || fail debugfs-mount-not-failed "failed"
+[ ! -e /sys/power/disk ] && [ ! -d /sys/bus/firewire ] && pass no-hibernation-no-firewire || fail no-hibernation-no-firewire "$(ls -d /sys/power/disk /sys/bus/firewire 2>&1 | tr '\n' ' ')"
+# suspend still there (the lid and the idle lock use it)
+grep -qw mem /sys/power/state && pass suspend-still-there || fail suspend-still-there "$(cat /sys/power/state)"
+# 4.4: the confinement the units were given is what systemd applies, and none of them failed
+bad=""
+for u in osyr-diskwatch osyr-factory-check osyr-power osyr-version-sync osyr-zram osyr-firewall osyr-growroot; do
+    [ "$(systemctl show -p NoNewPrivileges --value $u.service)" = yes ] || bad="$bad $u:NoNewPrivileges"
+    [ "$(systemctl is-failed $u.service)" != failed ] || bad="$bad $u:failed"
+done
+for u in osyr-diskwatch osyr-factory-check osyr-power; do
+    [ "$(systemctl show -p ProtectSystem --value $u.service)" = strict ] || bad="$bad $u:ProtectSystem"
+done
+[ "$(systemctl show -p IPAddressDeny --value osyr-zram.service)" != "" ] || bad="$bad osyr-zram:IPAddressDeny"
+[ -z "$bad" ] && pass root-units-confined || fail root-units-confined "$bad"
+# and still do their work: the zram swap is on, the firewall is loaded, the factory flag was written, diskwatch runs
+[ "$(systemctl is-active osyr-zram.service)" = active ] && grep -q '^/dev/zram0 ' /proc/swaps && pass zram-works-confined || fail zram-works-confined "$(systemctl is-active osyr-zram.service); $(cat /proc/swaps | tr '\n' ' ')"
+S nft list table inet osyr >/dev/null 2>&1 && [ "$(systemctl is-active osyr-firewall.service)" = active ] && pass firewall-loaded-confined || fail firewall-loaded-confined "$(systemctl is-active osyr-firewall.service)"
+[ "$(systemctl is-active osyr-diskwatch.service)" = active ] && pass diskwatch-runs-confined || fail diskwatch-runs-confined "$(systemctl is-active osyr-diskwatch.service)"
+[ -e /run/osyr/factory-checked ] && pass factory-check-wrote-flag || fail factory-check-wrote-flag "no /run/osyr/factory-checked: $(journalctl -b -u osyr-factory-check --no-pager -o cat 2>&1 | tail -3 | tr '\n' ' ')"
+[ -s /run/osyr/power.json ] && pass power-wrote-state || fail power-wrote-state "no /run/osyr/power.json: $(journalctl -b -u osyr-power --no-pager -o cat 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(systemctl show -p Result --value osyr-version-sync.service)" = success ] && pass version-sync-confined || fail version-sync-confined "$(systemctl show -p Result --value osyr-version-sync.service)"
+# the disk mounted by osyr-automount must be seen by the session (no private mount namespace): a real removable disk
+# is not at hand in the VM, so what is read here is the settings of an instance of the unit (loaded, not started)
+[ "$(systemctl show -p NoNewPrivileges --value osyr-automount@vm-check.service)" = yes ] && [ "$(systemctl show -p ProtectSystem --value osyr-automount@vm-check.service)" = no ] \
+    && [ "$(systemctl show -p PrivateTmp --value osyr-automount@vm-check.service)" = no ] && pass automount-no-mount-namespace || fail automount-no-mount-namespace "the automount unit got a mount-namespace directive"
+# the model's units: no network but this computer's own
+bad=""
+for u in osyr-llama osyr-llama-vision osyr-embed; do
+    systemctl show -p IPAddressDeny --value $u.service | grep -q . || bad="$bad $u"
+done
+[ -z "$bad" ] && pass model-units-no-network || fail model-units-no-network "no IPAddressDeny:$bad"
+if systemctl is-active -q osyr-llama.service; then
+    curl -sf -m 5 http://127.0.0.1:8083/health >/dev/null && pass model-answers-on-loopback || fail model-answers-on-loopback "no answer from 127.0.0.1:8083"
+fi
+# the unit's own score, when the image has the tool: shown, not asserted
+command -v systemd-analyze >/dev/null && for u in osyr-diskwatch osyr-factory-check osyr-power osyr-version-sync osyr-zram \
+        osyr-firewall osyr-growroot osyr-automount@ crond osyr-boot-ok; do
+    echo "INFO exposure $u: $(systemd-analyze security --no-pager $u.service 2>/dev/null | tail -1)"
+done
+# 4.5: ICMP, only the named types; IPv6 neighbour discovery still works
+rules=$(S nft list chain inet osyr input 2>&1)
+echo "$rules" | grep -Eq 'l4proto (ipv6-)?icmp accept' && fail icmp-typed-only "an ICMP rule accepts every type" || pass icmp-typed-only
+echo "$rules" | grep -q 'destination-unreachable' && echo "$rules" | grep -q 'packet-too-big' && echo "$rules" | grep -q 'nd-neighbor-advert' \
+    && echo "$rules" | grep -q 'nd-router-advert' && echo "$rules" | grep -Eq 'echo-request limit rate 5/second' \
+    && pass icmp-rules-loaded || fail icmp-rules-loaded "$(echo "$rules" | grep -i icmp | tr '\n' ' ')"
+gw6=$(ip -6 route show default 2>/dev/null | awk '/via/ {print $3; exit}')
+if [ -n "$gw6" ]; then
+    ping -6 -c 2 -W 5 "$gw6" >/dev/null 2>&1 && pass ipv6-gateway-answers || fail ipv6-gateway-answers "no answer from $gw6 (neighbour discovery or its ICMP)"
+    ip -6 neigh show 2>/dev/null | grep -q "$gw6.*\(REACHABLE\|STALE\|DELAY\|PROBE\)" && pass ipv6-neighbour-learnt || \
+        fail ipv6-neighbour-learnt "$(ip -6 neigh show | tr '\n' ' ')"
+else
+    echo "SKIP ipv6-gateway: this VM has no IPv6 default route"
+fi
+ping -c 2 -W 5 "$HOST" >/dev/null 2>&1 && pass ipv4-ping-out || echo "INFO ipv4 ping to $HOST gets no answer (the host may drop it)"
+# iwd: the wifi address is the network's own, not the hardware address
+grep -q '^AddressRandomization=network$' /etc/iwd/main.conf && pass iwd-address-randomization || fail iwd-address-randomization "$(grep -i random /etc/iwd/main.conf)"
+# Bluetooth: AutoEnable=false was not applied (docs/HARDENING-PART-B-NOTES.md); said here so the log shows the state
+echo "INFO bluetooth AutoEnable: $(grep -s '^AutoEnable' /etc/bluetooth/main.conf || echo 'default (true)')"
+# 4.7: the image's own programs are position independent and have full RELRO
+python3 - <<'PY' && pass build-pie-relro || fail build-pie-relro "$(cat /tmp/hardening-elf.txt 2>/dev/null | head -3 | tr '\n' ' ')"
+import struct, sys
+def elf(path):
+    d = open(path, "rb").read(65536)
+    if d[:4] != b"\x7fELF" or d[4] != 2:
+        return "not a 64-bit ELF"
+    etype = struct.unpack_from("<H", d, 16)[0]
+    phoff, = struct.unpack_from("<Q", d, 32)
+    phentsize, phnum = struct.unpack_from("<HH", d, 54)
+    relro, dyn = False, None
+    for i in range(phnum):
+        p = phoff + i * phentsize
+        ptype = struct.unpack_from("<I", d, p)[0]
+        if ptype == 0x6474e552:
+            relro = True
+        elif ptype == 2:
+            dyn = struct.unpack_from("<QQ", d, p + 8)   # p_offset, p_vaddr
+            dsize = struct.unpack_from("<Q", d, p + 32)[0]
+    now = False
+    if dyn:
+        raw = open(path, "rb").read()
+        for q in range(dyn[0], dyn[0] + dsize, 16):
+            tag, val = struct.unpack_from("<qQ", raw, q)
+            if tag == 0: break
+            if tag == 24 or (tag == 30 and val & 8) or (tag == 0x6ffffffb and val & 1):
+                now = True
+    out = []
+    if etype != 3: out.append("not PIE")
+    if not (relro and now): out.append("not full RELRO")
+    return ", ".join(out)
+bad = []
+for f in ("/usr/bin/sudo", "/usr/bin/passwd", "/usr/sbin/unix_chkpwd", "/usr/bin/bwrap", "/usr/sbin/nft",
+          "/usr/lib/systemd/systemd", "/usr/sbin/crond", "/bin/busybox", "/usr/bin/python3"):
+    import os
+    try:
+        r = elf(os.path.realpath(f))
+    except OSError as e:
+        r = f"unreadable: {e}"
+    if r: bad.append(f"{f}: {r}")
+open("/tmp/hardening-elf.txt", "w").write("\n".join(bad))
+sys.exit(1 if bad else 0)
+PY
+# 4.8: the privileged programs are the ones in the list, and nothing else
+LIST=/usr/share/osyr/privileged-programs.txt
+want=$(sed 's/#.*//' $LIST | sed '/^\[capabilities\]/,$d' | awk 'NF' | awk '{print $1, $2, $3}' | sort)
+have=$(find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -printf '%m %u:%g %p\n' 2>/dev/null | sort)
+[ "$want" = "$have" ] && pass privileged-programs-listed || fail privileged-programs-listed "new: $(echo "$have" | grep -vxF "$want" | tr '\n' ';') gone: $(echo "$want" | grep -vxF "$have" | tr '\n' ';')"
+python3 - <<'PY' && pass no-file-capabilities || fail no-file-capabilities "$(cat /tmp/hardening-caps.txt 2>/dev/null | head -3 | tr '\n' ' ')"
+import os, sys
+found = []
+for top in ("/usr", "/bin", "/sbin", "/lib", "/opt", "/etc"):
+    for d, _, files in os.walk(top):
+        for f in files:
+            p = os.path.join(d, f)
+            try:
+                if not os.path.islink(p) and "security.capability" in os.listxattr(p):
+                    found.append(p)
+            except (OSError, TypeError):
+                pass
+open("/tmp/hardening-caps.txt", "w").write("\n".join(found))
+sys.exit(1 if found else 0)
+PY
+[ ! -u /usr/bin/bwrap ] && pass bwrap-not-setuid || fail bwrap-not-setuid "bwrap is setuid"
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

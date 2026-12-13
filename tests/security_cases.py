@@ -583,6 +583,18 @@ EOF
     r = fw("/bin/false")
     check("firewall-image-defaults", r.get("ok") and r["data"]["incoming"]["open_ports"] == []
           and "/etc/nftables.d/" in (r.get("hint") or ""), str(r))
+    # ICMP in the image's own rules (SECURITY-PLAN 4.5): only named types, ping at a rate, IPv6 keeps what it cannot
+    # work without; the reader still says it in plain words and reports no open port
+    conf = open(os.path.join(OVERLAY, "etc", "nftables.conf")).read()
+    check("firewall-icmp-only-named-types", not re.search(r"l4proto\s+(ipv6-)?icmp\s+accept", conf)
+          and re.search(r"icmp type echo-request limit rate \d+/second", conf)
+          and re.search(r"icmpv6 type \{[^}]*packet-too-big[^}]*\}", conf)
+          and re.search(r"icmpv6 type \{[^}]*nd-neighbor-solicit[^}]*nd-neighbor-advert[^}]*nd-router-advert", conf), conf)
+    r = fw("/bin/false")
+    check("firewall-icmp-read-in-plain-words", r.get("ok") and r["data"]["incoming"]["open_ports"] == []
+          and "ping and network control messages (ICMP)" in r["data"]["incoming"]["allowed"]
+          and "IPv6 control messages (ICMPv6)" in r["data"]["incoming"]["allowed"]
+          and r["data"]["incoming"]["other_rules"] == [], str(r))
     # A rule with a comment or a counter still accepts; a chain it jumps to is read in its place; a port
     # another table's input chain accepts is not open while osyr's own chain drops it (each table's
     # input chain sees every packet)

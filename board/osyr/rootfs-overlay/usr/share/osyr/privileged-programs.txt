@@ -1,0 +1,34 @@
+# OSYR — the setuid and setgid programs, and the file capabilities, the image has (docs/SECURITY-PLAN.md 4.8,
+# docs/SECURITY.md "The running system's settings"). A program with one of these bits runs with its owner's rights
+# whoever starts it, so the list is closed: tests/hardening_cases.py compares it with the built image's files and the
+# build's permission table, and tests/vm-checks.sh [hardening] compares it with `find / -xdev -perm /6000` on the
+# booted image. Anything not here fails both. A new line needs a reason, written in docs/SECURITY.md.
+#
+# <mode> <owner>:<group> <path>        (regular files only; the folders with the setgid bit are not programs)
+#
+# busybox: the su and ping applets need it (the build has CONFIG_FEATURE_SUID and no suid config file, so the
+# applets that do not need root give it up when they start). su, ping and the rest are links to this file
+4755 root:root /bin/busybox
+# The shadow-utils programs: a person changes their own password, name or shell; the id-map helpers are what rootless
+# containers (podman, the boxes) use to get their user namespace's ranges
+4755 root:root /usr/bin/chage
+4755 root:root /usr/bin/chfn
+4755 root:root /usr/bin/chsh
+4755 root:root /usr/bin/expiry
+4755 root:root /usr/bin/gpasswd
+4755 root:root /usr/bin/newgidmap
+4755 root:root /usr/bin/newgrp
+4755 root:root /usr/bin/newuidmap
+4755 root:root /usr/bin/passwd
+# sudo: how the person acts as administrator (the assistant asks first)
+4755 root:root /usr/bin/sudo
+# D-Bus activates a system service for a program that is not root; only root and the dbus group may run it
+4750 root:dbus /usr/libexec/dbus-daemon-launch-helper
+# OpenSSH's host-based authentication helper. SSH is off in the image, the helper is not used: a candidate to remove
+4711 root:root /usr/libexec/ssh-keysign
+# PAM checks a password for a program that is not root (the screen lock): board/osyr/permissions.txt
+4755 root:root /usr/sbin/unix_chkpwd
+
+# The image has no file capabilities (no `getcap` in it: read with the extended attribute security.capability).
+# One line each, as: <path> <capabilities>
+[capabilities]

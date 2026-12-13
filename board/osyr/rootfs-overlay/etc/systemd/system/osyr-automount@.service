@@ -9,3 +9,13 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/osyr/osyr-automount add %I
 ExecStop=/usr/lib/osyr/osyr-automount remove %I
+# Confinement (docs/SECURITY.md "The running system's settings"). Only what cannot change what the person sees:
+# the disk is mounted under /run/media/osyr for the person's session, and a private mount namespace (ProtectSystem,
+# ProtectHome, PrivateTmp, ProtectKernel*, ProtectControlGroups, PrivateDevices) would keep that mount inside this
+# unit, invisible to the session and to 'osyr disk eject'. So none of those here.
+NoNewPrivileges=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# Unix sockets (the notice to the session's bus, systemctl) and netlink (mount, lsblk); no network
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any

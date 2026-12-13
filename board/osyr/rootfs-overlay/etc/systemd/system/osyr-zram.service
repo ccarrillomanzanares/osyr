@@ -14,6 +14,14 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/osyr-zram start
 ExecStop=/usr/bin/osyr-zram stop
+# Confinement (docs/SECURITY.md "The running system's settings"), only the directives that add no mount and no
+# ordering: this unit runs before /tmp is mounted and an ordering cycle here once dropped that mount (see Unit above).
+# No Protect*/Private*: it loads the zram module, writes /sys and starts swap.
+NoNewPrivileges=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
 
 [Install]
 WantedBy=swap.target

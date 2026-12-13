@@ -8,3 +8,9 @@ Before=systemd-user-sessions.service
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/osyr/osyr-growroot
+# Confinement (docs/SECURITY.md "The running system's settings"): only what changes nothing about what it does. It
+# rewrites the partition table of the disk it runs from and grows the mounted root: a wrong directive here is a system
+# that does not grow, or does not start. No Protect*/Private*, no address-family list.
+NoNewPrivileges=yes
+RestrictRealtime=yes
+LockPersonality=yes

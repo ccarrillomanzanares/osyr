@@ -25,6 +25,10 @@ SupplementaryGroups=render
 Environment=XDG_CACHE_HOME=%C/osyr-llama-vision
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# No network but this computer's own (the clients, the proxy and the health check are all on 127.0.0.1 or a unix
+# socket): what the comment above promised, now enforced by the kernel
+IPAddressDeny=any
+IPAddressAllow=localhost
 Nice=5
 # Like the agent's: if memory runs short, the kernel should kill this one first
 OOMScoreAdjust=600

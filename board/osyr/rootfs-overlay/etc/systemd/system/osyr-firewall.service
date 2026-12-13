@@ -14,6 +14,12 @@ RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /etc/nftables.conf
 ExecReload=/usr/sbin/nft -f /etc/nftables.conf
 ExecStop=/usr/sbin/nft destroy table inet osyr
+# Confinement (docs/SECURITY.md "The running system's settings"): only what changes nothing about what nft sees. The
+# unit is the firewall of a system that starts with nothing open, before the network, with no default dependencies:
+# a mistake here is a computer with no firewall. No Protect*/Private*/address-family list.
+NoNewPrivileges=yes
+RestrictRealtime=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=sysinit.target

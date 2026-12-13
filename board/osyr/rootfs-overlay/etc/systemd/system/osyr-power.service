@@ -12,6 +12,23 @@ Wants=osyr-version-sync.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/osyr sys power apply
+# Confinement (docs/SECURITY.md "The running system's settings"). It writes /run/osyr (state, the model's thread file)
+# and sysfs (cpufreq, the backlight: /sys is not made read-only, so no ProtectKernelTunables), asks systemd and logind
+# over D-Bus, tells the session over its bus (/run/user read-only, a socket can still be connected to) and asks the
+# local model whether it is busy (loopback only).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
 
 [Install]
 WantedBy=multi-user.target

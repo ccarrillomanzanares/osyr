@@ -869,11 +869,15 @@ net.ipv6.conf.all.use_tempaddr = 2
 
 Do not turn off unprivileged user namespaces: podman and the boxes of 1.1 need them. A check in `tests/vm-checks.sh` reads each value back.
 
+**State, 13 Dec 2026 (branch `hardening-system`).** `etc/sysctl.d/80-osyr-hardening.conf` written with the 20 values of the specification (the list above plus the `default` forms of redirects and temporary addresses); every key was checked to exist in the built kernel's `.config` (yama is in `CONFIG_LSM`). The search for programs that attach to another process or use SysRq found none (list in `HARDENING-PART-B-NOTES.md`). **Still to prove on a booted image:** `systemd-sysctl` runs without error and every value reads back (`[hardening]`), and that nothing the person does breaks with `protected_regular=2`.
+
 ### 4.3 Kernel configuration · M · [A]
 
 `board/osyr/kernel/kernel_base.config:3` says it was generated from Ubuntu's settings for 6.11, and the build uses kernel.org 6.18.10 (`configs/osyr_x86_64_defconfig:38`). Options that exist only in Ubuntu's kernel are dropped without a word (for example `CONFIG_LOCK_DOWN_IN_SECURE_BOOT`), so lockdown stays "none" (`CONFIG_LOCK_DOWN_KERNEL_FORCE_NONE=y`). Also: `MODULE_SIG_FORCE` not set, `DEBUG_FS_ALLOW_ALL=y`, `KEXEC=y`, `PROC_KCORE=y`, FireWire as modules, `HIBERNATION=y` unused.
 
 **Do.** Run `kernel-hardening-checker` on the `.config` the build really produced, fix what costs nothing in `board/osyr/kernel/osyr.fragment` (FireWire, `PROC_KCORE`, `KEXEC`, hibernation, debugfs), and write down each exception with its reason. `MODULE_SIG_FORCE` and lockdown go with 5.4. Test on both laptops.
+
+**State, 13 Dec 2026 (branch `hardening-system`).** Written in `osyr.fragment`, each option with its reason, read in the Kconfig of 6.18.10 and against the `.config` the v0.58.0 build produced: FireWire (`FIREWIRE`, `_OHCI`, `_SBP2`, `_NET`, and `_NOSY`), `PROC_KCORE`, `HIBERNATION` off; `LEGACY_TIOCSTI` pinned off; `X86_KERNEL_IBT`, `BUG_ON_DATA_CORRUPTION`, `LIST_HARDENED`, `IOMMU_DEFAULT_DMA_STRICT` on; `DEBUG_FS_ALLOW_NONE` in place of `ALLOW_ALL`. Nothing in the tree reads debugfs or `/proc/kcore` (tested). `KEXEC`, `MODULE_SIG_FORCE` and lockdown are left for 5.4. **Still to prove on a booted image:** that the kernel builds with IBT (objtool is already on) and boots on both laptops, that `/proc/config.gz` shows the values (`vm-checks.sh` `[hardening]`), that `sys-kernel-debug.mount` is skipped and not failed, that suspend still works, and what strict IOMMU costs on the laptop's storage. `kernel-hardening-checker` was not run.
 
 ### 4.4 Root services with no confinement · M · [A]
 
@@ -883,9 +887,13 @@ Do not turn off unprivileged user namespaces: podman and the boxes of 1.1 need t
 
 Also `usr/lib/osyr/osyr-automount` runs as root through a `NOPASSWD` rule (`etc/sudoers.d/zz-osyr-disk`), starts with `#!/usr/bin/env python3` and calls `findmnt`, `sync`, `umount`, `systemctl` by bare name: safe only if `sudo` replaces the caller's `PATH`; from the sources it does (0.15), and 0.3 and 0.4 make it not depend on that.
 
+**State, 13 Dec 2026 (branch `hardening-system`).** Written: `osyr-diskwatch`, `osyr-factory-check`, `osyr-power`, `osyr-version-sync`, `osyr-zram`, `osyr-automount@`, `osyr-firewall` and `osyr-growroot` have the directives their programs bear (table in SECURITY.md section 14); `osyr-boot-ok` and `crond` were left alone on purpose; the three model units have `IPAddressDeny=any` and `IPAddressAllow=localhost`. Not done: `CapabilityBoundingSet=` and `SystemCallFilter=@system-service` for the model (the GPU's ioctls were not certain), and `systemd-analyze security` ceilings (the image has no `systemd-analyze`; the check prints the score when the tool is there). **Still to prove on a booted image:** every unit starts and does its work (the checks look at the zram swap, the firewall table, the flag and state files, the version record); that the notice to the session still arrives from `osyr-diskwatch` and `osyr-power` with `/run/user` read-only; that a real USB stick is still mounted where the person sees it; that the boot has no ordering cycle; an update to a new version and its rollback.
+
 ### 4.5 Radio and firewall details · S · [A] [V]
 
 Bluetooth starts at every boot (`board/osyr/post-build.sh:140`): off until used (`AutoEnable=false`). `etc/iwd/main.conf` sets no `AddressRandomization`: use `network`. The firewall accepts every ICMP type and has no output chain (`etc/nftables.conf`, read by the reviewer): limit ICMP to what is needed, with a rate. Confirm the closed firewall from outside, with a scan from a second virtual machine over IPv4 and IPv6 (the owner's audit list).
+
+**State, 13 Dec 2026 (branch `hardening-system`).** Written: the firewall's ICMP rules (only the named types, ping at a rate, IPv6 neighbour discovery, router advertisements, path MTU and multicast listener queries; `nft -c` could not be run on the build machine: no permission), and `AddressRandomization=network` in iwd. **Not done:** `AutoEnable=false` for Bluetooth: `osyr bt` powers the adapter on scan and connect, but a paired keyboard, mouse or headset would stop reconnecting by itself at boot until someone ran `osyr bt on` (reasons and the options in `HARDENING-PART-B-NOTES.md`). **Still to prove on a booted image:** the rules load, IPv6 works (the check pings the VM's IPv6 gateway when it has one), wifi reconnects at a known network; the scan from a second machine over IPv4 and IPv6 is still to do.
 
 ### 4.6 The program box · M–L · R3 R4 R5 · [V] [R] · decision D13 (answered: the box has its own settings)
 
@@ -904,9 +912,13 @@ The ways out are listed in F.8. Changes, in order of value for effort:
 
 None of `BR2_PIC_PIE`, `BR2_RELRO_*`, `BR2_SSP_*`, `BR2_FORTIFY_SOURCE_*` is written in the defconfig: Buildroot's defaults decide. Write `BR2_PIC_PIE=y`, `BR2_RELRO_FULL=y`, `BR2_SSP_STRONG=y`, `BR2_FORTIFY_SOURCE_2=y`, and check the image with `checksec`.
 
+**State, 13 Dec 2026 (branch `hardening-system`).** The four names exist in Buildroot 2026.08.1's `Config.in` and are written in the defconfig. The build's `.config` already had PIE, full RELRO and the strong stack protector from Buildroot's defaults (and fortify level 1): level 2 is the one real change, and it rebuilds every package. A case reads nine of the built image's programs with `readelf` (all pass today), and `vm-checks.sh` reads the headers of nine programs on the booted image. **Still to prove:** that the whole image builds with fortify 2 (a package that fails with it would need level 1 for itself) and boots; `checksec` was not run.
+
 ### 4.8 An inventory of privileged programs · S · [A]
 
 One setuid entry of OSYR's own (`board/osyr/permissions.txt:7`, `unix_chkpwd`); the packages' are not in the repository. A check in `vm-checks.sh` compares `find / -xdev -perm /6000` and the file capabilities with a list, and fails on anything new. `bwrap` must not be on it.
+
+**State, 13 Dec 2026 (branch `hardening-system`).** `usr/share/osyr/privileged-programs.txt`: 14 setuid files (the plan said one of OSYR's own and ten of the packages: the build's permission table also makes `busybox`, `sudo` and the D-Bus helper setuid) and no file capabilities. A case compares it with the built target and the build's permission table, and with a made-up setuid file that is not on it (fails); `vm-checks.sh` compares it with `find / -xdev -type f -perm /6000` and walks `/usr`, `/etc` and the program folders for capabilities. `bwrap` is not setuid (tested). **Still to prove on a booted image:** that the list equals what the real file system has (owners and modes after `makedevs` and the packages' own steps).
 
 ### 4.9 Login · S, low · [A]
 

@@ -5,6 +5,20 @@ Documentation=file:/usr/lib/osyr/osyr/factorypw.py
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/osyr/osyr-factory-check
+# Confinement (docs/SECURITY.md "The running system's settings"): it reads /etc/shadow and writes two small files in
+# /run/osyr (made by the program itself, so the folder may not exist when the unit starts: /run is the path given).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
 
 [Install]
 WantedBy=multi-user.target

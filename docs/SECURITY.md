@@ -1235,6 +1235,74 @@ autofill's JavaScript has not yet been run in a real WebKit (the plan lists what
 program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
 sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
 
+### 14. The running system's settings (13 Dec 2026, branch `hardening`)
+
+Written from [SECURITY-PLAN.md](SECURITY-PLAN.md) 4.2 to 4.8. These are the cheap settings: no new program, no new
+service, nothing the person sees. They are in the branch, **not proven on a booted image yet**; each has a line in
+`tests/vm-checks.sh` (section `[hardening]`) that reads it back there, and a case in `tests/hardening_cases.py` that
+reads the files. What was left out, and why, is in [HARDENING-PART-B-NOTES.md](HARDENING-PART-B-NOTES.md).
+
+**Kernel settings** (`/etc/sysctl.d/80-osyr-hardening.conf`, read after systemd's own file and before the zram one):
+
+- The kernel hides its addresses (`kptr_restrict=1`), keeps its log for administrators (`dmesg_restrict=1`) and
+  does not give ordinary programs its performance counters (`perf_event_paranoid=2`). A program of the person gets
+  less to aim at.
+- A program can read or change another program's memory only if it started it (`yama.ptrace_scope=1`): the
+  password vault already protects its own memory this way (section 13), now every program of the person is
+  covered against a second one that went wrong. Nothing in OSYR attaches to a program it did not start (the list of
+  what was searched is in the notes file). `strace` and `gdb` still work on a program they start themselves.
+- A program that crashes while it holds extra rights leaves no memory dump (`suid_dumpable=0`). Links, fifos and
+  files in shared folders such as `/tmp` cannot be used to trick a program into following what another account
+  planted (`protected_hardlinks`, `protected_symlinks`, `protected_fifos=2`, `protected_regular=2`).
+- Unprivileged eBPF stays off, no other kernel can be loaded after start (`kexec_load_disabled=1`) and the SysRq
+  key does nothing (`sysrq=0`).
+- A router cannot redirect this computer's traffic, and this computer sends no redirects (`accept_redirects` and
+  `send_redirects` 0); IPv6 addresses for outgoing connections are temporary (`use_tempaddr=2`).
+- User namespaces stay on: podman and the boxes of the assistant need them.
+
+**Kernel options** (`board/osyr/kernel/osyr.fragment`, each with its reason there): FireWire is off (a
+plugged-in FireWire device can read the memory of the computer; no supported laptop has the port); `/proc/kcore`
+(the live kernel as a file) is off; hibernation is off (the image has no swap on disk, and nothing resumes); debugfs
+is not registered (`DEBUG_FS_ALLOW_NONE`); the kernel stops the program that hits a corrupted list instead of going
+on (`BUG_ON_DATA_CORRUPTION`, `LIST_HARDENED`); indirect branches in the kernel must land on a marked place
+(`X86_KERNEL_IBT`); a device's memory mapping is closed as soon as its driver lets go (strict IOMMU mode).
+`LEGACY_TIOCSTI` stays off. **Not changed here:** `KEXEC`, `MODULE_SIG_FORCE` and the lockdown level: they go with
+the verified boot (SECURITY-PLAN 5.4).
+
+**Root services.** Nine of the system's units ran as root with nothing around them. Each now has the directives its
+program bears, found by reading what the program writes, which devices it opens and which programs it starts:
+
+| Unit | What it needs | What it got | Left out, and why |
+|---|---|---|---|
+| `osyr-diskwatch` | reads the journal; tells the session over its bus | everything: no new rights, system read-only, home read-only, own `/tmp`, no module/log/cgroup access, no realtime, no network at all | nothing |
+| `osyr-factory-check` | reads `/etc/shadow`; writes `/run/osyr` | everything, system read-only except `/run`, home hidden | nothing |
+| `osyr-power` | writes `/run/osyr` and `/sys` (cpufreq, backlight); asks systemd and logind; tells the session; asks the local model | system read-only except `/run`, home read-only, own `/tmp`, no network but this computer | `ProtectKernelTunables` (it writes `/sys`) |
+| `osyr-version-sync` | rewrites `/etc/os-release` and the build record | home hidden, own `/tmp`, no network, no new rights | `ProtectSystem` (it writes through links, not one short list of paths) |
+| `osyr-zram` | loads the zram module, writes `/sys`, starts swap, before `/tmp` exists | no new rights, no realtime, no network | every directive that adds a mount: this unit once dropped the `/tmp` mount through an ordering cycle |
+| `osyr-automount@` | mounts a disk for the person's session | no new rights, no realtime, no network | every directive that gives it a private view of the file system: the mount would stay inside the unit and the person would never see the disk |
+| `osyr-firewall` | `nft -f` before the network | no new rights, no realtime | the rest: a mistake leaves a computer with no firewall |
+| `osyr-growroot` | rewrites the partition table of its own disk and grows the mounted root | no new rights, no realtime | the rest: a mistake is a system that does not grow or does not start |
+| `osyr-boot-ok` | decides whether the new version is kept (the one that rolls back) | nothing | all: left out on purpose |
+| `crond` | runs the person's own jobs, as the person | nothing | all: whatever limits the unit gives would reach every job |
+
+The model's units (`osyr-llama`, `osyr-llama-vision`, `osyr-embed`) already had a confined file system; their
+comment said they have no network, and now the kernel enforces it: `IPAddressDeny=any`, with the loopback allowed.
+
+**Network.** The firewall no longer accepts every ICMP type: only the errors a computer needs, ping at 5 a second,
+and, for IPv6, packet-too-big (path MTU discovery), neighbour discovery, router advertisements and multicast
+listener queries (without them IPv6, and mDNS on some switches, stop working). The wifi address is made from the
+network's name (`AddressRandomization=network`): the same at the same network, different at every other, so networks
+cannot be linked by it. Bluetooth is not changed (see the notes file).
+
+**The build.** The defconfig now writes the build protections Buildroot already gave (position-independent
+executables, full RELRO, strong stack protector) and raises the fortify level to 2. The tests read the headers of a
+few of the image's own programs, and the booted image's, for PIE and full RELRO.
+
+**Privileged programs.** `usr/share/osyr/privileged-programs.txt` lists the setuid and setgid programs the image has
+(14 today: busybox for `su` and `ping`, the shadow-utils, `sudo`, the D-Bus helper, `ssh-keysign`, `unix_chkpwd`) and
+says there are no file capabilities. The tests compare it with the built image, and the booted image is compared
+with `find`; anything not on the list fails both. `bwrap` is not setuid and must not be.
+
 ## Priorities
 
 The sound (PipeWire and WirePlumber, and the echo canceller of conversation mode) may lower its niceness to -11,

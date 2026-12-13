@@ -11,6 +11,14 @@ BR2_TOOLCHAIN_BUILDROOT_CXX=y
 BR2_KERNEL_HEADERS_AS_KERNEL=y
 BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_18=y
 BR2_CCACHE=y
+# Build protections (docs/SECURITY-PLAN.md 4.7). Buildroot's defaults already gave position-independent executables,
+# full RELRO and the strong stack protector (read in the build's .config); written here so that a change of Buildroot's
+# defaults cannot take them away without a diff. Fortify level 2 is new (the build had 1): it adds run-time checks in
+# the string and memory functions of glibc. Changing it rebuilds every package.
+BR2_PIC_PIE=y
+BR2_RELRO_FULL=y
+BR2_SSP_STRONG=y
+BR2_FORTIFY_SOURCE_2=y
 # Top-level parallel build: several packages at once (make -jN).
 BR2_PER_PACKAGE_DIRECTORIES=y
 
