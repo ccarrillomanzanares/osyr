@@ -1,6 +1,6 @@
 # Private video calls and screen sharing — plan (11 Dec 2026)
 
-Status (12 Dec 2026): **built and merged for v0.57.0 (not yet released); the page, the forwarder's video, the
+Status (12 Dec 2026): **built and merged for v0.57.0 (released 13 Dec 2026); the page, the forwarder's video, the
 Permissions-Policy and the relay's higher caps (2 Mbit/s a connection, 100 Mbit/s in all) are live on call.ccmai.org
 since 11 Dec 2026; the reconnect of CALLS-PLAN 5.8 is built too; the laptop test with a real camera is pending.**
 First status: **built on branch `videocalls` (11 Dec 2026), not yet released or deployed; needs the laptop test.** What

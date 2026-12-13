@@ -2,7 +2,7 @@
 
 11 Dec 2026 · branch `morningbrief` · code: `osyr/brief.py`, tests: `tests/brief_cases.py`
 
-Status (12 Dec 2026): built and merged, in v0.57.0 (not yet released).
+Status (12 Dec 2026): built and merged, in v0.57.0 (13 Dec 2026).
 
 **The need** (owner's approval, 11 Dec 2026): "dame el resumen de la mañana" gives today's agenda, the important new
 mails, the weather and the news headlines, as text in the chat and, if asked, spoken; and the same every morning at a

@@ -1,6 +1,6 @@
 # Encrypted backups — plan (11 Dec 2026)
 
-Status (12 Dec 2026): **built, in v0.57.0 (not yet released)**: `osyr backup now|list|files|status|verify|restore|forget|schedule|key`, with the independent review's fixes (commit 9df5e88). Not built: backups to the person's space on the server. Not tested yet: a real laptop with a real USB disk.
+Status (12 Dec 2026): **built, in v0.57.0 (13 Dec 2026)**: `osyr backup now|list|files|status|verify|restore|forget|schedule|key`, with the independent review's fixes (commit 9df5e88). Not built: backups to the person's space on the server. Not tested yet: a real laptop with a real USB disk.
 
 Approved by the owner on 11 Dec 2026: "back up everything", encrypted, to a USB or external disk, or to the
 person's space on the server. This replaces the plain rsync copy of `osyr backup run` (MILESTONE-0, improvement 15),

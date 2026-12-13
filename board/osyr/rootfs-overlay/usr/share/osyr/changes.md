@@ -1,7 +1,7 @@
 # OSYR: what each version brought
 
 
-## v0.57.0 — draft, not released yet (date and image size to be set at release)
+## v0.57.0 — 2026-12-13
 ### changes
 - Video and screen sharing in private calls. In a call between two people, `c` + Enter in the call window turns your camera on or off, and `w` + Enter shares one window or the whole screen (a numbered list of your windows; Enter alone cancels). People in a browser get Camera and Share a window buttons on the call page. The pictures are sealed end to end like the voice: the call server, the relay and the forwarder only pass pieces they cannot open. Only you turn your camera on or start a share, every time, at that moment: the assistant explains how, and can turn them off (`osyr call camera off`, `osyr call share stop`) but never on. The call window, the bar and the call page show what is on for as long as it lasts. The camera sends 360p at 15 pictures a second and a share a few a second; the voice comes first when the network is poor. The other side's video is drawn by a separate program with no network and no keys. In a group call, people in a browser can show their camera or one window through ccmai.org's forwarder (one share at a time); OSYR itself stays voice-only in a group call for now. A call with an older OSYR, call page or phone app stays a voice call.
 - While a call shows video or a share, the assistant cannot look at the screen (`/look`, `osyr ai look`), take a screen picture or record the screen, so other people's faces never reach a model or a file. The chat now asks before every screen recording ("always" is no longer offered).

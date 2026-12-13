@@ -2684,7 +2684,7 @@ and a visible change).
 
 ## Toward v0.57.0 (12 Dec 2026) — what was merged without a section of its own here
 
-A MINOR release, not yet released; the draft changelog entry is in `web/changelog.html`.
+A MINOR release, v0.57.0, published 13 Dec 2026; the changelog entry is in `web/changelog.html`.
 
 - **Calls survive a network change** (branch `reconnect`, CALLS-PLAN 5.8): 1:1 legs remade when the path fails or goes
   quiet (both sides announce `"r":1`, sealed rejoin and leg messages), groups rejoin the forwarder with a fresh ticket,
