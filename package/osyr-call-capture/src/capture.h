@@ -50,6 +50,7 @@ int screen_run(const char *spec);
 
 /* app ids whose windows are never captured (window: refused, output: black while one is mapped) */
 int app_id_private(const char *app_id);
+int app_id_blacks_screen(const char *app_id);
 
 /* a camera name with "IR", "infrared" or "infra-red" as a word (osyr/camera.py's INFRARED) */
 int name_infrared(const char *name);

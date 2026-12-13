@@ -171,6 +171,9 @@ static void t_names(void)
 	      "private app ids");
 	CHECK(!app_id_private("foot") && !app_id_private("osyr-secret2") && !app_id_private("") && !app_id_private(NULL),
 	      "other app ids");
+	CHECK(app_id_blacks_screen("osyr-secret") && app_id_blacks_screen("falken-passwords") &&
+	      !app_id_blacks_screen("osyr-call-video") && !app_id_blacks_screen("foot") && !app_id_blacks_screen(NULL),
+	      "the secret windows black out a whole-screen share, the call's own video window does not");
 }
 
 static uint8_t *frame(uint8_t track, uint32_t body, size_t *len, uint8_t fill)

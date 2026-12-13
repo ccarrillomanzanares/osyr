@@ -6,8 +6,9 @@
  * 1920x1080 (shrunk by an integer factor), a fixed 5 fps: the last frame is sent again when nothing changed.
  *
  * Private windows (app ids osyr-secret, falken-passwords, osyr-call-video; V-D8): a window share of one is refused
- * (exit 3, also when a shared window takes such an app id later); a whole-screen share sends black frames while
- * any is mapped, captures nothing meanwhile, and says so on stderr: {"ev":"private_window","on":true|false}.
+ * (exit 3, also when a shared window takes such an app id later). A whole-screen share sends black frames while a
+ * secret one (osyr-secret, falken-passwords; not the call's own video window, names.c) is mapped, captures nothing
+ * meanwhile, and says so on stderr: {"ev":"private_window","on":true|false}.
  * Without the toplevel list it cannot know, so it refuses (fail closed). */
 #include <errno.h>
 #include <poll.h>
@@ -195,7 +196,7 @@ static int any_private(void)
 {
 	struct toplevel *t;
 	wl_list_for_each(t, &W.tops, link)
-		if (!t->closed && app_id_private(t->app_id))
+		if (!t->closed && app_id_blacks_screen(t->app_id))
 			return 1;
 	return 0;
 }

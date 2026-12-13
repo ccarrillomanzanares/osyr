@@ -16,7 +16,7 @@
      wlr-screencopy with --screencopy); a whole-screen share turns black while an osyr-secret window is mapped
      ({"ev":"private_window"} on and off); a window share of a private window is refused (exit 3), also when the
      shared window turns private; the viewer decodes VP8 and draws both tiles (checked with grim; streams from the
-     host's ffmpeg), removes a stopped one, makes whole-screen shares black (its app id is private), runs under
+     host's ffmpeg), removes a stopped one, is never offered for sharing but does not black out a whole-screen share, runs under
      Landlock, and exits 2 on bad framing. (Its decoding of hostile frames: tests/call_view_fuzz_cases.py.)
 
 Built by scripts/call-view-hostbuild.sh (cross, Buildroot's toolchain, read-only) into build/view; the binaries run
@@ -612,8 +612,8 @@ def _sway_body(env, cl):
     _, ws = list_windows(env)
     ok(not any(w.get("app_id") == "osyr-call-video" for w in ws), "the video window is never offered for sharing")
     p, rc = capture_for(env, "output", 1.0)
-    ok(p.ev_time("private_window", on=True) and all(f[3][3] for f in p.frames if f[3]),
-       "while the video window is open a whole-screen share is black (its app id is private)")
+    ok(not p.ev_time("private_window", on=True) and p.frames and not all(f[3][3] for f in p.frames if f[3]),
+       "the call's own video window does not black out a whole-screen share (it shows only what the call sends)")
     v.send(vt.record(2, b""))
     time.sleep(0.6)
     ppm = grim_ppm(env, os.path.join(TMP, "shot2.ppm"))

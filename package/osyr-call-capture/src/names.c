@@ -28,6 +28,7 @@ int name_infrared(const char *name)
 	}
 }
 
+/* Never shared as a window, never offered in the list: the secret windows and the call's own video window. */
 int app_id_private(const char *app_id)
 {
 	static const char *const priv[] = {"osyr-secret", "falken-passwords", "osyr-call-video"};
@@ -39,3 +40,12 @@ int app_id_private(const char *app_id)
 	return 0;
 }
 
+
+/* What blacks out a whole-screen share while it is mapped: the secret windows only. The call's own video window
+ * (osyr-call-video) does not: it shows only what the people in the call already send to it (their own camera or
+ * share), so a whole-screen share that includes it gives them nothing new. It stays private for window shares and
+ * for the assistant's look (VIDEO-CALLS-PLAN 7.2, 13 Dec 2026). */
+int app_id_blacks_screen(const char *app_id)
+{
+	return app_id_private(app_id) && strcmp(app_id, "osyr-call-video") != 0;
+}
