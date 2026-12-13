@@ -1300,9 +1300,15 @@ executables, full RELRO, strong stack protector) and raises the fortify level to
 few of the image's own programs, and the booted image's, for PIE and full RELRO.
 
 **Privileged programs.** `usr/share/osyr/privileged-programs.txt` lists the setuid and setgid programs the image has
-(14 today: busybox for `su` and `ping`, the shadow-utils, `sudo`, the D-Bus helper, `ssh-keysign`, `unix_chkpwd`) and
-says there are no file capabilities. The tests compare it with the built image, and the booted image is compared
-with `find`; anything not on the list fails both. `bwrap` is not setuid and must not be.
+and says there are no file capabilities. The build's tools made 14 programs setuid; seven of them had no use for the
+bit and lost it (`board/osyr/permissions.txt`, applied after the packages' own): `chfn`, `chsh`, `chage`, `expiry`,
+`gpasswd`, `newgrp` and `ssh-keysign`. They stay installed, mode 0755, for root's own use. OSYR has one account, one
+shell, no group passwords, no password ageing and SSH off, so nothing runs them as the person (searched in the tree
+and in the tests). Seven remain: `sudo`, `passwd` (the person changes their own password), `unix_chkpwd` (the screen
+lock checks the password with it), `newuidmap` and `newgidmap` (rootless containers and the boxes), the D-Bus launch
+helper, and `busybox` (for its `su` and `ping`; whether it needs the bit is still open). The tests compare the list
+with the built image's files and permission table, and the booted image is compared with `find`; anything not on the
+list fails both. `bwrap` is not setuid and must not be.
 
 ## Priorities
 

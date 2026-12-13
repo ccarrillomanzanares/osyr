@@ -18,3 +18,16 @@
 # screen's osyr-greeter among them) could read what is not private inside it. etc/tmpfiles.d/osyr-greeter.conf
 # sets it again at each start, for installed /home partitions and computers updated from an older image.
 /home/osyr	d	700	1000	1000	-	-	-	-	-
+#
+# Setuid taken off the programs the image has no use for it on (13 Dec 2026, docs/SECURITY-PLAN.md 4.8). The table is
+# applied after the packages' own (shadow's make them 4755, openssh's ssh-keysign is 4711 in the tree), so these lines
+# win. They stay installed, mode 0755, for root's own use. Nothing in OSYR runs them as the person: one account, one
+# shell, no group passwords, no password ageing, SSH off. What keeps the bit: sudo, passwd, unix_chkpwd, newuidmap,
+# newgidmap, the D-Bus helper (and busybox, still to be decided). tests/hardening_cases.py reads this list.
+/usr/bin/chfn	f	755	0	0	-	-	-	-	-
+/usr/bin/chsh	f	755	0	0	-	-	-	-	-
+/usr/bin/chage	f	755	0	0	-	-	-	-	-
+/usr/bin/expiry	f	755	0	0	-	-	-	-	-
+/usr/bin/gpasswd	f	755	0	0	-	-	-	-	-
+/usr/bin/newgrp	f	755	0	0	-	-	-	-	-
+/usr/libexec/ssh-keysign	f	755	0	0	-	-	-	-	-

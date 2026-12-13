@@ -9,23 +9,16 @@
 # busybox: the su and ping applets need it (the build has CONFIG_FEATURE_SUID and no suid config file, so the
 # applets that do not need root give it up when they start). su, ping and the rest are links to this file
 4755 root:root /bin/busybox
-# The shadow-utils programs: a person changes their own password, name or shell; the id-map helpers are what rootless
-# containers (podman, the boxes) use to get their user namespace's ranges
-4755 root:root /usr/bin/chage
-4755 root:root /usr/bin/chfn
-4755 root:root /usr/bin/chsh
-4755 root:root /usr/bin/expiry
-4755 root:root /usr/bin/gpasswd
+# passwd: the person changes their own password. The id-map helpers are what rootless containers (podman, the boxes)
+# use to get their user namespace's ranges. (chage, chfn, chsh, expiry, gpasswd, newgrp and ssh-keysign had the bit
+# and lost it on 13 Dec 2026: board/osyr/permissions.txt, SECURITY-PLAN 4.8. They stay installed, mode 0755.)
 4755 root:root /usr/bin/newgidmap
-4755 root:root /usr/bin/newgrp
 4755 root:root /usr/bin/newuidmap
 4755 root:root /usr/bin/passwd
 # sudo: how the person acts as administrator (the assistant asks first)
 4755 root:root /usr/bin/sudo
 # D-Bus activates a system service for a program that is not root; only root and the dbus group may run it
 4750 root:dbus /usr/libexec/dbus-daemon-launch-helper
-# OpenSSH's host-based authentication helper. SSH is off in the image, the helper is not used: a candidate to remove
-4711 root:root /usr/libexec/ssh-keysign
 # PAM checks a password for a program that is not root (the screen lock): board/osyr/permissions.txt
 4755 root:root /usr/sbin/unix_chkpwd
 

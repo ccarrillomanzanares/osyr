@@ -344,9 +344,10 @@ def parse_list(text):
     return progs, caps
 
 
-def from_tree(target, table):
+def from_tree(target, table, extra=""):
     """The setuid/setgid regular files the image will have: the target's own modes, then the build's permission table
-    (which is applied last, as makedevs does), as 'mode owner:group path'."""
+    (which is applied last, as makedevs does), as 'mode owner:group path'. `extra` is table text applied after it: the
+    current board/osyr/permissions.txt, which an older build's table does not have yet."""
     found = {}
     for top, dirs, files in os.walk(target):
         for f in files:
@@ -356,7 +357,7 @@ def from_tree(target, table):
             mode = os.lstat(p).st_mode
             if mode & 0o6000:
                 found["/" + os.path.relpath(p, target)] = [format(mode & 0o7777, "o"), "root", "root"]
-    for line in read(table).splitlines():
+    for line in (read(table) + "\n" + extra).splitlines():
         s = line.split("#", 1)[0].split()
         if len(s) < 5 or s[1] != "f":
             continue
@@ -386,11 +387,44 @@ def inventory_cases():
     perm_paths = re.findall(r"^(\S+)\s+f\s+[24567][0-7]{3}\s", perm, re.M)
     check("inventory-lists-permissions-txt-setuid", perm_paths and all(p in paths for p in perm_paths),
           f"{perm_paths} / {sorted(paths)}")
+    # The seven that do not need the bit (SECURITY-PLAN 4.8): the build's own permission table, which is applied last,
+    # takes it off; they stay installed, root only
+    NOT_SETUID = ("/usr/bin/chfn", "/usr/bin/chsh", "/usr/bin/chage", "/usr/bin/expiry", "/usr/bin/gpasswd",
+                  "/usr/bin/newgrp", "/usr/libexec/ssh-keysign")
+    entries = {m[1]: m[2] for m in re.finditer(r"^(\S+)\s+f\s+([0-7]{3,4})\s", perm, re.M)}
+    for path in NOT_SETUID:
+        mode = entries.get(path, "")
+        check(f"setuid-off-in-permissions-table {path}", mode.zfill(4) == "0755", f"board/osyr/permissions.txt says {mode!r}")
+        check(f"setuid-off-not-in-list {path}", path not in paths, "still in the inventory")
+    keep = {"/bin/busybox", "/usr/bin/newgidmap", "/usr/bin/newuidmap", "/usr/bin/passwd", "/usr/bin/sudo",
+            "/usr/libexec/dbus-daemon-launch-helper", "/usr/sbin/unix_chkpwd"}
+    check("inventory-is-the-seven-kept", paths == keep, f"extra {sorted(paths - keep)} missing {sorted(keep - paths)}")
+    # Nothing in the tree runs one of the seven as an ordinary user and relies on the bit
+    users = []
+    for top in ("board", "scripts", "sandbox"):
+        for d, _, files in os.walk(os.path.join(ROOT, top)):
+            if "/vendor" in d or "/call/" in d:
+                continue
+            for f in files:
+                fp = os.path.join(d, f)
+                if os.path.getsize(fp) > 2_000_000 or os.path.islink(fp):
+                    continue
+                try:
+                    t = read(fp)
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for ln in t.splitlines():
+                    if re.search(r"(?<![\w-])(chage|chfn|chsh|expiry|gpasswd|newgrp|ssh-keysign)\s", ln) \
+                            and not ln.lstrip().startswith("#") and "falken-browser-ext" not in fp \
+                            and not fp.endswith((".md", "shellguard.py", "privileged-programs.txt", "permissions.txt")) \
+                            and "sudo" not in ln and "def " not in ln and not re.search(r"\bexpiry\b", ln):
+                        users.append(f"{os.path.relpath(fp, ROOT)}: {ln.strip()[:80]}")
+    check("setuid-off-nothing-relies-on-it", not users, "; ".join(users[:5]))
     # Against the built image, when there is one
     table = os.path.join(os.path.dirname(TARGET), "build", "buildroot-fs", "full_devices_table.txt") if TARGET else ""
     if TARGET and os.path.isfile(table):
-        built = from_tree(TARGET, table)
-        check("inventory-matches-build", built == progs, f"in the build, not in the list: {sorted(built - progs)}; "
+        built = from_tree(TARGET, table, perm)
+        check("inventory-matches-build (the build's table, then this tree's permissions.txt)", built == progs, f"in the build, not in the list: {sorted(built - progs)}; "
               f"in the list, not in the build: {sorted(progs - built)}")
         check("build-table-has-no-capabilities", not re.search(r"\bxattr\b|cap_|capabilit", read(table), re.I))
         # The check fails on something new: a made-up setuid file in a copy of the tree is not in the list

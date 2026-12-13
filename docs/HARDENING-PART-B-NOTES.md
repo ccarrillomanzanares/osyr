@@ -62,9 +62,15 @@ section `[hardening]`.
   known, tmpfs-only path.
 - Item 6: the plan says "ten setuid programs come with the packages" and one of OSYR's; the build's permission table
   (`output/build/buildroot-fs/full_devices_table.txt`) also makes `busybox`, `sudo` and the D-Bus helper setuid, so
-  the list has **14** files. `/usr/libexec/ssh-keysign` (4711) is there although SSH is off: a candidate to remove
-  (not done: it is the openssh package's file). The inventory is compared with the build's table because the
-  built `target/` folder alone shows modes without those entries. File capabilities: none (no `xattr` in the table).
+  the image had **14** files. The inventory is compared with the build's table (then this tree's `permissions.txt`)
+  because the built `target/` folder alone shows modes without those entries. File capabilities: none (no `xattr` in
+  the table). Follow-up of 13 Dec 2026: `chfn`, `chsh`, `chage`, `expiry`, `gpasswd`, `newgrp` and `ssh-keysign` lost the
+  bit (lines in `board/osyr/permissions.txt`, which makedevs applies after the packages' own entries, as it does for
+  `unix_chkpwd`); 7 remain. Checked before: nothing in `board/`, `package/`, `scripts/`, `sandbox/`, `tests/` or the
+  help runs them as the person (`shellguard.py` only names `chsh`, `chfn` and `newgrp` in lists of programs it refuses;
+  `tests/sandbox_cases.py` and `tests/doubles/accounts.py` use a fake `gpasswd` run as root); `osyr-firstboot` sets the
+  password with `chpasswd`, not `chage`. What stops working for a person at a terminal: `chsh`, `chfn`, `newgrp`,
+  `gpasswd` (all useless on a one-account system). `passwd` and the screen lock are untouched.
 - Item 5: Buildroot's defaults already gave PIE, full RELRO and strong SSP in the produced `.config`; only fortify
   moves (1 to 2). The change rebuilds all packages.
 
@@ -119,3 +125,43 @@ a file in `/tmp` that another account made; whether `ProtectHome=read-only` on `
 lets them reach `/run/user/1000/bus` (a connect on a read-only bind mount works on Linux, but this was not run); that
 a real USB stick still shows up for the session; the boot has no ordering cycle; an A/B update and its rollback still work; that the
 whole image builds with fortify level 2; that suspend works with IBT and strict IOMMU on both laptops.
+
+## Why busybox is setuid, and what needs it (13 Dec 2026; read only, nothing changed)
+
+**Why.** Buildroot's `package/busybox/busybox.mk` puts `/bin/busybox f 4755` in the permission table of every
+single-binary build (`BR2_PACKAGE_BUSYBOX_INDIVIDUAL_BINARIES` is not set), and its default `busybox.config` has
+`CONFIG_FEATURE_SUID=y` without `FEATURE_SUID_CONFIG`. `board/osyr/busybox.fragment` does not touch either. With
+`FEATURE_SUID` and no config file (`libbb/appletlib.c`, `check_suid`): an applet marked `BB_SUID_REQUIRE` refuses to
+run unless it is root ("must be suid to work properly"); `BB_SUID_MAYBE` applets run with whatever rights the
+process has (root, here, when started by the person); every other applet is `BB_SUID_DROP` (it gives the rights back
+first). When the caller is already root nothing is checked: root needs no bit.
+
+**Applets of `include/applets.h` marked REQUIRE or MAYBE, against this build's `.config`:**
+
+| Applet | Mark | In the image's busybox | How it is installed | Used by the person? |
+|---|---|---|---|---|
+| `su` | REQUIRE | yes | link to busybox | No. Root has no password, `shellguard.py` refuses `su`, the person uses `sudo`; root running `su` needs no bit |
+| `vlock` | REQUIRE | yes | link | No (searched) |
+| `ping` | MAYBE | yes (`ping6` no) | link | **Yes.** The assistant runs it without asking (`shellguard.py` allows `ping` with limits), `osyr net` tells the person `ping -c 2 <router>`. BusyBox's ping opens a raw ICMP socket only (`networking/ping.c`: `SOCK_RAW`), so it needs root |
+| `traceroute` | MAYBE | yes (`traceroute6` no) | link | No tool or help text uses it; raw sockets, needs root |
+| `login`, `passwd`, `crontab`, `mount`, `findfs` | REQUIRE or MAYBE | `login`, `passwd`, `crontab`, `mount` enabled | **real files, not links**: `login` and `mount` come from other packages, `passwd` is the shadow one (setuid on its own), `/usr/bin/crontab` is OSYR's wrapper that calls busybox's only as root and otherwise goes through `sudo` and `osyr-crontab` | The applets inside busybox are never reached as the person |
+| `wall`, `ping6`, `traceroute6`, `findfs` | | not built | | |
+
+So today the bit is needed for exactly one thing the person does: **`ping`** (and `traceroute`, unused). Without it,
+`su`, `vlock` and busybox's `ping`/`traceroute` stop working for the person; `crontab` keeps working (root path).
+
+**Options.**
+
+1. *Keep it as it is.* One setuid file of about 300 applets, safe by the DROP rule, but it is the largest privileged
+   program in the image and the only reason for four setuid links.
+2. *Recommended: take the bit off and give `ping` another way.* Add `BR2_PACKAGE_IPUTILS=y` with
+   `BR2_PACKAGE_IPUTILS_PING=y` (and `_TRACEPATH` if wanted): iputils' ping uses ICMP datagram sockets, which need no
+   privilege when `net.ipv4.ping_group_range` covers the person's group, and systemd's own `50-default.conf` (already in
+   the image) sets `0 2147483647`. Its permission table line is `4755` here (the build has no extended attributes,
+   `BR2_ROOTFS_DEVICE_TABLE_SUPPORTS_EXTENDED_ATTRIBUTES` is not set), so `permissions.txt` must also say
+   `/bin/ping f 755 0 0` and `/bin/busybox f 755 0 0`; `FEATURE_SUID=y` can stay (it keeps the DROP rule if the bit ever
+   comes back). Breaks: `su` and `vlock` for a person (nothing uses them), `traceroute` (unless iputils' `tracepath`).
+   Costs one small package and a build; must be proven on the booted image: `ping -c 1 <gateway>` as the person, the
+   firewall's rate limit for echo, and that the iputils link replaces busybox's in `/bin`.
+3. *Take `su`, `vlock`, `traceroute` out of the busybox configuration and keep the bit for `ping`.* Does not remove the
+   setuid file, only narrows what it can do: little gain.

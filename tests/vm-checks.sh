@@ -2225,6 +2225,18 @@ for top in ("/usr", "/bin", "/sbin", "/lib", "/opt", "/etc"):
 open("/tmp/hardening-caps.txt", "w").write("\n".join(found))
 sys.exit(1 if found else 0)
 PY
+# the seven that lost the setuid bit (board/osyr/permissions.txt): still installed, mode 0755, root's
+bad=""
+for f in /usr/bin/chfn /usr/bin/chsh /usr/bin/chage /usr/bin/expiry /usr/bin/gpasswd /usr/bin/newgrp /usr/libexec/ssh-keysign; do
+    [ "$(stat -c '%a %U' $f 2>/dev/null)" = "755 root" ] || bad="$bad $f=$(stat -c '%a %U' $f 2>&1)"
+done
+[ -z "$bad" ] && pass setuid-taken-off-seven || fail setuid-taken-off-seven "$bad"
+# the ones that keep the bit still do their work as the person: passwd reads /etc/shadow for the person's own line
+# (the status line starts with the account name and a letter), the lock's unix_chkpwd is checked in the [desktop] section (lock-password-ok)
+pw=$(/usr/bin/passwd -S 2>&1)
+echo "$pw" | grep -q "^$(id -un) [PLN] " && pass passwd-works-as-person || fail passwd-works-as-person "$pw"
+[ "$(stat -c '%a %U' /usr/bin/newuidmap /usr/bin/newgidmap /usr/bin/sudo /usr/sbin/unix_chkpwd | tr '\n' ';')" = "4755 root;4755 root;4755 root;4755 root;" ] \
+    && pass setuid-kept-where-needed || fail setuid-kept-where-needed "$(stat -c '%n %a' /usr/bin/newuidmap /usr/bin/newgidmap /usr/bin/sudo /usr/sbin/unix_chkpwd | tr '\n' ';')"
 [ ! -u /usr/bin/bwrap ] && pass bwrap-not-setuid || fail bwrap-not-setuid "bwrap is setuid"
 
 # --- [end] Always run
