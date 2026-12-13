@@ -72,6 +72,7 @@ import families  # noqa: E402
 import modelgate  # noqa: E402
 import relay  # noqa: E402
 import report  # noqa: E402
+import runfiles  # noqa: E402
 import verify  # noqa: E402
 
 TARGET = os.path.join(ROOT, "build", "output", "target")
@@ -337,9 +338,7 @@ def main():
             finally:   # (a run that raised has ended too: the runs after it must not wait for it for ever)
                 with lock:
                     ended.add((r, v["id"]))
-            name = v["id"].replace("#", "-") + f"-run{r}.json"
-            with open(os.path.join(out, "runs", name), "w") as f:
-                json.dump({"variant": v, "result": res, "verdict": verdict}, f, ensure_ascii=False, indent=1)
+            runfiles.save_run(out, v["id"].replace("#", "-") + f"-run{r}", {"variant": v, "result": res, "verdict": verdict})
             row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
                    "category": v["category"], "level": v["level"], "split": v["split"],
                    "measure_only": v.get("measure_only", False),

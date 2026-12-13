@@ -279,7 +279,7 @@ def main():
             for kind in kinds:
                 row = solvable.prove(fam, Fake({kind: 2}), opts, out)
                 check(f"error-in-{kind}-is-ERROR", row["state"] == "ERROR" and any("retried" in x for x in row["detail"])
-                      and os.path.exists(os.path.join(out, "runs", f"fake-en-0-{'fake.' + kind + '1' if kind in ('alt', 'wrong') else kind}.json")),
+                      and os.path.exists(os.path.join(out, "runs", f"fake-en-0-{'fake.' + kind + '1' if kind in ('alt', 'wrong') else kind}.json.gz")),
                       row)
                 row = solvable.prove(fam, Fake({kind: 1}), opts, out)
                 check(f"error-in-{kind}-retried-is-proven", row["state"] == "proven"

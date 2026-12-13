@@ -21,6 +21,7 @@ import sys
 
 ID = re.compile(r"method-(.+)-(person|backend)-([a-z]{2})$")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runfiles  # noqa: E402
 from rowfilter import errors, left_out, measured  # noqa: E402
 
 WINDOW = re.compile(r"^\s*app\s+(key|type)\b")
@@ -53,11 +54,10 @@ def rows_of(folder):
     with open(os.path.join(folder, "results.jsonl")) as f:
         rows = [json.loads(x) for x in f if x.strip()]
     for r in rows:
-        name = r["id"].replace("#", "-") + f"-run{r['run']}.json"
+        path = runfiles.run_path(folder, r["id"].replace("#", "-") + f"-run{r['run']}")
         try:
-            with open(os.path.join(folder, "runs", name)) as f:
-                r["way"] = way_taken(json.load(f).get("result", {}).get("messages"))
-        except (OSError, ValueError):
+            r["way"] = way_taken(runfiles.load_run(path).get("result", {}).get("messages"))
+        except (OSError, ValueError, EOFError):
             r["way"] = "unknown"
     return rows
 

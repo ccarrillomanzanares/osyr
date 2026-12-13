@@ -31,6 +31,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import families  # noqa: E402
+import runfiles  # noqa: E402
 
 SPLIT_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
 # Since 8 Dec 2026 the chat sends a user message with when it was sent at its end ("[sent Tue 8 Dec 2026, 08:51
@@ -166,8 +167,8 @@ def main(argv):
             passed += 1
             # (bench/run.py names a record FAMILY-N-runR.json)
             try:
-                rec = json.load(open(os.path.join(result_dir, "runs", f"{r['id'].replace('#', '-')}-run{r['run']}.json")))
-            except (OSError, ValueError):
+                rec = runfiles.load_run(runfiles.run_path(result_dir, f"{r['id'].replace('#', '-')}-run{r['run']}"))
+            except (OSError, ValueError, EOFError):
                 rec = None
             if rec is None:
                 no_match += 1

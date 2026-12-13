@@ -22,6 +22,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import families  # noqa: E402
+import runfiles  # noqa: E402
 import solvable  # noqa: E402
 import verify  # noqa: E402
 
@@ -52,7 +53,7 @@ def script_of(messages):
 
 def where_of(path):
     """A saved run as a solution names it in "from": RUN_FOLDER/FAMILY-VARIANT-runN."""
-    return os.path.basename(os.path.dirname(os.path.dirname(path))) + "/" + os.path.basename(path)[:-5]
+    return os.path.basename(os.path.dirname(os.path.dirname(path))) + "/" + runfiles.stem_of(path)
 
 
 def source_of(solution):
@@ -111,7 +112,8 @@ def main():
                 r = json.loads(line)
                 if r["pass"] and r["family"] in want:
                     found.setdefault(r["family"], []).append(
-                        (r["calls"], r["n"], os.path.join(folder, "runs", f"{r['id'].replace('#', '-')}-run{r['run']}.json")))
+                        (r["calls"], r["n"], runfiles.run_path(folder, f"{r['id'].replace('#', '-')}-run{r['run']}")
+                         or os.path.join(folder, "runs", f"{r['id'].replace('#', '-')}-run{r['run']}.json")))
     written, best = 0, set()
     for fid, keys in sorted(found.items()):
         script = None
@@ -120,9 +122,8 @@ def main():
         now = source_of(os.path.join(o.solutions, fid + ".json"))
         for calls, n, path in sorted(keys, key=lambda k: (where_of(k[2]) != now, k)):
             try:
-                with open(path) as f:
-                    d = json.load(f)
-            except (OSError, ValueError) as e:
+                d = runfiles.load_run(path)
+            except (OSError, ValueError, EOFError) as e:
                 print(f"{fid}: {path}: {e}", file=sys.stderr)
                 continue
             # (a conversation that broke passes no more, bench/verify.py broken_turns, and is no solution either:
