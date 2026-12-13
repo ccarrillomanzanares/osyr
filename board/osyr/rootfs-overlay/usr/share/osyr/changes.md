@@ -7,6 +7,7 @@
 - After you say yes to pressing a button or filling a field on a page the assistant has read, it presses exactly what the question showed; if the page changed meanwhile, nothing is pressed.
 - Sharing the whole screen in a call now really shows your screen (it arrived black while the call's video window was open). It goes black, and you are told "screen share paused", only while the password vault is open or a password is shown in a terminal. A red band says what you share and stays above full-screen windows (a share does not start without it), other programs' notifications are held back during a whole-screen share, and the band also says when your camera is on in a call.
 - The call's camera notice and the bar's marks are in your language; the camera notice is brief, the band and the bar keep showing it.
+- The local assistant now answers at temperature 0 (before, the model server's default of 0.8): measured on the benchmark's held-out sets, the fine-tuned 4B passes 58.7 % at 0 against 42.2 % at 0.8, and the 35B 62.8 % against 54.9 %. The same question gets the same answer; `OSYR_TEMPERATURE` still changes it.
 - `osyr sync join` asks for the pairing code instead of taking it on the command line (where other programs could read it); `osyr sync add` prints it on its own line.
 ### fixes
 - The diagrams editor (`osyr diagrams edit`, new in v0.57.0) did not open on a real computer: its window closed at once. It opens now.

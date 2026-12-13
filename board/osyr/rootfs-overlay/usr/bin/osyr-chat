@@ -78,8 +78,10 @@ SHELL = os.environ.get("OSYR_SHELL", "1") != "0"  # the shell tool (the benchmar
 # The write and edit tools are off unless asked for: the untrained 4B model misuses them (it
 # "answers" a question about a file by writing a new one). See docs/TRAINING-LOG.md, 13 Nov 2026.
 WRITE = os.environ.get("OSYR_WRITE", "0") == "1"
-# The benchmark fixes the sampling (temperature 0 and a seed); nobody else sets these
-TEMPERATURE = float(os.environ["OSYR_TEMPERATURE"]) if os.environ.get("OSYR_TEMPERATURE") else None
+# Temperature 0 by default (13 Dec 2026): at the llama-server default of 0.8 the fine-tuned 4B lost its whole gain
+# over the base (58.7 % at 0 against 42.2 % at 0.8 on the held-out sets; docs/TRAINING-LOG.md, 12 Dec, section 2).
+# The benchmark sets it (and a seed) itself; OSYR_TEMPERATURE still overrides it. Anthropic requests never send it.
+TEMPERATURE = float(os.environ["OSYR_TEMPERATURE"]) if os.environ.get("OSYR_TEMPERATURE") else 0.0
 SEED = int(os.environ["OSYR_SEED"]) if os.environ.get("OSYR_SEED") else None
 SANDBOX = os.environ.get("OSYR_SANDBOX") == "1"  # the web sandbox (sandbox/ in the repository): a pretend laptop
 TOOL_OUTPUT = agent.core.TOOL_OUTPUT  # characters of tool output the model sees (~1,000 tokens)

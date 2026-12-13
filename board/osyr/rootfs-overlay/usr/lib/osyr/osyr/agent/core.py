@@ -978,7 +978,7 @@ class Agent:
         self.uncut = set()  # handlers whose text is not cut to tool_output (they cut it themselves)
         self.max_reply, self.history_share = max_reply, history_share
         self.max_steps, self.max_repeats, self.tool_output = max_steps, max_repeats, tool_output
-        # The benchmark fixes the sampling (temperature 0 and a seed); nobody else sets these
+        # osyr-chat passes temperature 0 (the benchmark too, with a seed); None leaves the server's default
         self.temperature, self.seed, self.slot = temperature, seed, slot
         # A note about the last saved conversation (memory.digest), for a new chat to know what "the
         # program I asked you to install" is. It is not part of the system prompt (system + tools stay
