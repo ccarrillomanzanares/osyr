@@ -1,6 +1,18 @@
 # OSYR: what each version brought
 
 
+## v0.58.0 — 2026-12-13
+### changes
+- The browser downloads files: "download that PDF" or "download the third link" saves the file in your Downloads folder and the assistant says its name, size and kind and how to open it (`osyr browser downloads` lists them, `downloads_cancel` stops one). It never replaces a file (a new name instead), never makes a file runnable, stops at 1 GB, and asks you first when the download comes from a page it has read; what runs is exactly the address the question showed. A public download that redirects to an address of your own network or computer is refused.
+- After you say yes to pressing a button or filling a field on a page the assistant has read, it presses exactly what the question showed; if the page changed meanwhile, nothing is pressed.
+- Sharing the whole screen in a call now really shows your screen (it arrived black while the call's video window was open). It goes black, and you are told "screen share paused", only while the password vault is open or a password is shown in a terminal. A red band says what you share and stays above full-screen windows (a share does not start without it), other programs' notifications are held back during a whole-screen share, and the band also says when your camera is on in a call.
+- The call's camera notice and the bar's marks are in your language; the camera notice is brief, the band and the bar keep showing it.
+- `osyr sync join` asks for the pairing code instead of taking it on the command line (where other programs could read it); `osyr sync add` prints it on its own line.
+### fixes
+- The diagrams editor (`osyr diagrams edit`, new in v0.57.0) did not open on a real computer: its window closed at once. It opens now.
+- OSYR's own programs no longer put secrets where other programs can read them: the pairing QR codes, the password vault's window, the assistant's copies to the clipboard and the text read aloud by the simple voice now travel privately; a test keeps it so.
+- Stopping the camera or a share no longer records a false privacy error in the log.
+
 ## v0.57.0 — 2026-12-13
 ### changes
 - Video and screen sharing in private calls. In a call between two people, `c` + Enter in the call window turns your camera on or off, and `w` + Enter shares one window or the whole screen (a numbered list of your windows; Enter alone cancels). People in a browser get Camera and Share a window buttons on the call page. The pictures are sealed end to end like the voice: the call server, the relay and the forwarder only pass pieces they cannot open. Only you turn your camera on or start a share, every time, at that moment: the assistant explains how, and can turn them off (`osyr call camera off`, `osyr call share stop`) but never on. The call window, the bar and the call page show what is on for as long as it lasts. The camera sends 360p at 15 pictures a second and a share a few a second; the voice comes first when the network is poor. The other side's video is drawn by a separate program with no network and no keys. In a group call, people in a browser can show their camera or one window through ccmai.org's forwarder (one share at a time); OSYR itself stays voice-only in a group call for now. A call with an older OSYR, call page or phone app stays a voice call.
@@ -93,14 +105,3 @@
 - The Inter font of the new look is used after `osyr update image` too (an old font list was kept).
 - "Why is my laptop slow?" no longer names its own check as the cause.
 - The update log says how each update went: by files or the whole image, how many files were copied or downloaded, and how much.
-
-## v0.52.0 — 2026-12-10
-### changes
-- A new look. The desktop is dark by default, with a thin bar on top that stays quiet until something needs you: the camera, the microphone and calls in red first, whether the assistant is ready, then the network, volume, battery and clock, in your language. Windows have small gaps and a coloured border on the one in use; the bar, titles, notices and menus use the Inter font. Ask "put the light theme", "make the accent green" or "go back to the old green look", or type `osyr ui theme dark|light|contrast|classic` and `osyr ui accent` with a colour (blue, green, teal, orange, pink, purple, amber or phosphor). Classic is the earlier look exactly; high contrast is still Super+Ctrl+C. Windows, bar, notices, menus, open terminals and the lock screen all follow the look. Applications still never choose colours: their windows now show the status beside the title, thin lines above and below, and the keys in bold. The image grows by about 860 KB.
-- Right after the computer starts, wakes up or you log in, while the wifi may still be connecting, the chat waits up to two minutes for your remote AI provider instead of falling back to the model of this computer at once (Ctrl+C falls back straight away; a server that answers with an error is not waited for). A fallback no longer spends minutes reading the assistant's instructions ahead, and that reading is skipped when this computer is measured too slow to finish it in time.
-- The model of this computer keeps its instructions already read after `osyr update image`, so the first answer after an update is not slower.
-- On a computer without a battery, asking about the battery gets a plain "this computer has no battery; it runs on mains power" (`osyr sys power` says `has_battery`).
-### fixes
-- A request the model of this computer gives up on stops in seconds instead of keeping the processor busy for minutes (it reads in smaller batches, at the same speed).
-- Wifi: the newer firmware of the Realtek RTL8723BE card is in the image (the driver asked for it first and fell back to the older one).
-- "Update the system" no longer ends up running the box's package update in the shell: the assistant is pointed to `/update`.
