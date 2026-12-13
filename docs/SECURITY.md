@@ -1278,6 +1278,10 @@ These are not faults waiting for a fix: they are how OSYR is built today.
   image update that withdraws a key.
 - **A stolen laptop and verified boot.** Everything personal on the encrypted part; a system that is checked when
   it starts.
+- **Safe values that are measured and come back.** A comparison with a system that ships hardened by default
+  ([HARDENED-DEFAULTS.md](HARDENED-DEFAULTS.md), 13 Dec 2026) gave three things OSYR lacks: a score by category on
+  the running laptop, hardened values that are put back when they drift, and relaxing one category with a reason.
+  Built in a branch of its own with its own test image.
 - **The rest, before 1.0.** The program box, the locked screen, the running system (backups are encrypted since v0.57.0).
 
 ## Reporting a security problem
