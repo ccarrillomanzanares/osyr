@@ -1912,3 +1912,21 @@ whose setup, user turns and language did not change can be compared: on the held
 to 61.5 %, the fine-tuned 4B from 54.3 to 56.3 %, the base 4B from 47.9 to 49.4 %. 576, 180 and 120 conversations
 (35B, fine-tuned 4B, base 4B) cannot be re-scored because their fixtures changed (a simulated call, stand-ins, new
 files): their effect needs a new run of the models, which waits for the owner's decision.
+
+## 13 Dec 2026 — the fine-tuned 4B of pilot 5 goes into the image (v0.58.0), as a trial on the owner's laptop
+
+The owner's decision, to try it in real use: v0.58.0 ships the 4B of pilot 5 (run `12111538`, learning rate a) in
+place of the base model, with the chat at temperature 0 (the sampling its gain was measured at). No run was made for
+this: nothing here is a new measurement.
+
+- **The file:** `Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`, 2,707,514,144 bytes, sha256
+  `f1bcf92ad0f049d889313eb4db77fcb8124e3bfa4bd71802fbc45dc6927f8106` (the export of the run, unchanged). The vision
+  projector is the base model's. `etc/osyr/llama.conf` names it and `post-build.sh` copies the model named there, so
+  the commit says which model an image has; `make model` still downloads the base only (the fine-tuned file is not
+  published apart from the image).
+- **What is known of it** (the sections of 12 Dec above): +9.5 points on the held-out kinds at temperature 0, the
+  gate missed by half a point; worse than the base on archive (−11.6), print (−6.9) and admin-procs (−16.7); level
+  with the base at the sampling the laptop used until now (0.8), which v0.58.0 changes to 0.
+- **What is not known:** it was trained on the v0.55.0 tree and has not been measured on today's (the fixes of
+  12–13 Dec, the diagrams editor, the call changes); its vision with the base projector was not measured either.
+- **To go back:** `MODEL=Qwen3.5-4B-Q4_K_M.gguf` in `llama.conf` and a new image.

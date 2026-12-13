@@ -1272,7 +1272,7 @@ def update_image_test(tmp, disk):
         out = apply("update-image-apply")
         report("update-image-apply", "RC=0" in out and "is ready (system B" in out, out[-500:])
         # the models are not downloaded: they come from the current slot
-        report("update-image-small", "Copying Qwen3.5-4B-Q4_K_M.gguf" in out
+        report("update-image-small", re.search(r"Copying Qwen3\.5-4B-\S*Q4_K_M\.gguf", out) is not None
                and re.search(r"Downloading OSYR v99.0.0-test \(0\.[0-9] GB", out) is not None, out[-500:])
         if "RC=0" not in out:
             return

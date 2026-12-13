@@ -1702,9 +1702,11 @@ check ai-local-list osyr ai local list
 # (a hard link where /home is on the system's partition, as in the USB image: the copy does
 # not fit there)
 S mkdir -p /home/.osyr/models
-if S ln /usr/share/osyr/models/Qwen3.5-4B-Q4_K_M.gguf /home/.osyr/models/copy-of-4B.gguf 2>/dev/null || {
+# the image's model, whatever its name (the fine-tuned one since v0.58.0)
+SMALL_GGUF=$(ls /usr/share/osyr/models/*.gguf | grep -v mmproj | head -n1)
+if S ln "$SMALL_GGUF" /home/.osyr/models/copy-of-4B.gguf 2>/dev/null || {
         [ "$(df -m /home | awk 'NR==2 {print $4}')" -gt 4000 ] &&
-        S cp /usr/share/osyr/models/Qwen3.5-4B-Q4_K_M.gguf /home/.osyr/models/copy-of-4B.gguf; }; then
+        S cp "$SMALL_GGUF" /home/.osyr/models/copy-of-4B.gguf; }; then
     S sed -i 's|^MODEL=.*|MODEL=/home/.osyr/models/copy-of-4B.gguf|' /etc/osyr/llama.conf
     S systemctl restart osyr-llama
     i=0; while [ $i -lt 120 ] && ! curl -sf -m 5 http://127.0.0.1:8083/health >/dev/null; do sleep 5; i=$((i + 1)); done

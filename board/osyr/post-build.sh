@@ -48,11 +48,26 @@ echo "post-build: $n ggml CPU variants in /usr/lib/ggml"
 [ "$n" -gt 0 ] || echo "post-build: WARNING: no CPU variants; check external.mk"
 
 # --- Local model (milestone 0: inside the root) -----------------------------
-# 'make model' leaves them in models/; here they are copied into the image if present.
+# 'make model' leaves them in models/. The image ships ONE model: the one etc/osyr/llama.conf names
+# (MODEL= and MMPROJ=), so the commit says which model an image has. The fine-tuned model is not
+# downloaded by 'make model' (it comes from the training runs): without it, whatever is in models/
+# is copied, with a warning, and osyr-llama autodetects it.
 mkdir -p "$TARGET_DIR/usr/share/osyr/models"
-if ls "$ROOT_DIR"/models/*.gguf >/dev/null 2>&1; then
+# what an earlier build left: a model that is no longer the image's must not stay
+find "$TARGET_DIR/usr/share/osyr/models" -maxdepth 1 -name '*.gguf' -delete
+conf_model=$(sed -n 's/^MODEL=//p' "$TARGET_DIR/etc/osyr/llama.conf" | head -n1)
+conf_mmproj=$(sed -n 's/^MMPROJ=//p' "$TARGET_DIR/etc/osyr/llama.conf" | head -n1)
+if [ -n "$conf_model" ] && [ -f "$ROOT_DIR/models/$conf_model" ]; then
+    cp -f "$ROOT_DIR/models/$conf_model" "$TARGET_DIR/usr/share/osyr/models/"
+    if [ -n "$conf_mmproj" ] && [ -f "$ROOT_DIR/models/$conf_mmproj" ]; then
+        cp -f "$ROOT_DIR/models/$conf_mmproj" "$TARGET_DIR/usr/share/osyr/models/"
+    else
+        echo "post-build: WARNING: no vision projector models/$conf_mmproj (run 'make model')"
+    fi
+    echo "post-build: models copied: $conf_model $conf_mmproj"
+elif ls "$ROOT_DIR"/models/*.gguf >/dev/null 2>&1; then
     cp -f "$ROOT_DIR"/models/*.gguf "$TARGET_DIR/usr/share/osyr/models/"
-    echo "post-build: models copied: $(ls "$ROOT_DIR"/models/*.gguf | xargs -n1 basename | tr '\n' ' ')"
+    echo "post-build: WARNING: models/$conf_model (the model llama.conf names) is missing; copied instead: $(ls "$ROOT_DIR"/models/*.gguf | xargs -n1 basename | tr '\n' ' ')"
 else
     echo "post-build: WARNING: no models in models/ (run 'make model')"
 fi
