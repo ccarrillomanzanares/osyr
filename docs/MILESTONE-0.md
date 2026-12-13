@@ -2817,3 +2817,10 @@ A MINOR release (it changes the model and a default); the changelog entry is in 
 - **Diagrams editor**: it opens on a real laptop (Falken `27f641a`: no made-up bus address for cog).
 - **No secret on a command line**: [SECURITY.md](SECURITY.md) 12c; `tests/secretargv_cases.py` guards it.
 - **Bench**: saved conversations are stored as `runs/NAME.json.gz` ([BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)).
+
+## v0.58.1: a provider that refuses the temperature (13 Dec 2026, branch `temp-fallback`)
+
+Since v0.58.0 the chat sends `temperature` to every non-Anthropic provider. Strict servers (some models take only their own value) answer 400 "Unrecognized request argument supplied: temperature", and the turn ended with "ERROR: HTTP Error 400". The native checks `chat-remote-provider` and `chat-switch-during-warmup` (tests/mock_openai.py, which answers that way to any key outside model/messages/stream/stream_options/max_tokens) failed on it.
+
+- `agent/core.py`: on a 400 whose body names `temperature` (and not a context length), the request is made again once without it; `sess.no_temperature` keeps the provider so it is not sent again in the conversation; one line on screen ("[this provider does not take a temperature: its own is used]", as the tools notice) and a `temperature_refused` trace. It combines with the tools fallback in either order (one retry each, no loop). Any other 400 is reported as before; Anthropic never had a temperature.
+- `tests/turn_cases.py` (`temperature_refused_cases`): temperature only, tools then temperature, temperature then tools, neither, a context-length 400, another 400, the notice once, and the real `tests/mock_openai.py` unchanged. They fail without the fix.

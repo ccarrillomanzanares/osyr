@@ -57,6 +57,13 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.58.1 — 2026-12-13</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>fixes</h3>
+<ul><li>An AI provider that refuses the temperature setting (some models accept only their own) no longer ends the question with "HTTP Error 400". Since v0.58.0 the chat sends temperature 0 to the providers you added; now, when one refuses it, the chat asks again without it, says "this provider does not take a temperature: its own is used" once, and does not send it to that provider again in that conversation. Any other error from the provider is shown as before.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.58.0 — 2026-12-13</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
