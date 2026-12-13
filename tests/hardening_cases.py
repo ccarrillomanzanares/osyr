@@ -110,7 +110,7 @@ def sysctl_cases():
 # option -> wanted line. "n" is "# CONFIG_X is not set".
 KERNEL_WANT = {
     "FIREWIRE": "n", "FIREWIRE_OHCI": "n", "FIREWIRE_SBP2": "n", "FIREWIRE_NET": "n", "FIREWIRE_NOSY": "n",
-    "PROC_KCORE": "n", "HIBERNATION": "n", "LEGACY_TIOCSTI": "n", "X86_KERNEL_IBT": "y",
+    "PROC_KCORE": "n", "LEGACY_TIOCSTI": "n", "X86_KERNEL_IBT": "y",
     "BUG_ON_DATA_CORRUPTION": "y", "LIST_HARDENED": "y", "IOMMU_DEFAULT_DMA_STRICT": "y",
     "IOMMU_DEFAULT_DMA_LAZY": "n", "DEBUG_FS_ALLOW_NONE": "y", "DEBUG_FS_ALLOW_ALL": "n",
 }

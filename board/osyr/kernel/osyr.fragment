@@ -121,9 +121,10 @@ CONFIG_DEBUG_INFO_NONE=y
 # /proc/kcore is the live kernel memory as a file, readable by root. Nothing in the image reads it.
 # CONFIG_PROC_KCORE is not set
 
-# Hibernation writes memory to disk, and the image has no swap on disk (zram only) and no resume= on its kernel line.
-# Suspend (to RAM) stays.
-# CONFIG_HIBERNATION is not set
+# Hibernation stays in the kernel (decided 13 Dec 2026): it is not usable today (no swap on disk, no resume= on the
+# kernel line), and it will be built encrypted together with verified boot (docs/SECURITY-PLAN.md 5.1), which brings
+# the early boot step that unlocks the saved memory. Never to an unencrypted area: the saved memory holds the disk's
+# key and the vault's.
 
 # TIOCSTI pushes keystrokes into another program's terminal. Already off in the base; written here so it stays off.
 # CONFIG_LEGACY_TIOCSTI is not set

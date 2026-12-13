@@ -100,7 +100,7 @@ For each: 6.18.10 Kconfig, the produced `.config` value, what is set, why it is 
 | `FIREWIRE`, `_OHCI`, `_SBP2`, `_NET` | `=m` | off | `SND_FIREWIRE` (bool, was `=y`) and `TARGET_SBP` depend on `FIREWIRE` and go with it; nothing selects it | no supported laptop has the port; a module that was never loaded |
 | `FIREWIRE_NOSY` | `=m` | off | `depends on PCI`-style, not on `FIREWIRE` | same hardware class |
 | `PROC_KCORE` | `=y` | off | selects `VMCORE_INFO`; nothing selects `PROC_KCORE` | nothing reads it (searched) |
-| `HIBERNATION` | `=y` | off | `HIBERNATION_SNAPSHOT_DEV` depends on it; nothing selects it | no resume target (no swap on disk, no `resume=`), `lid hibernate` is refused; suspend (`PM_SLEEP`) stays |
+| `HIBERNATION` | `=y` | **left on** (owner's decision, 13 Dec 2026: hibernation will be built encrypted with verified boot) | `HIBERNATION_SNAPSHOT_DEV` depends on it; nothing selects it | no resume target (no swap on disk, no `resume=`), `lid hibernate` is refused; suspend (`PM_SLEEP`) stays |
 | `LEGACY_TIOCSTI` | not set | not set (written) | `default y` in Kconfig, so the base's line is what keeps it off | nothing |
 | `X86_KERNEL_IBT` | not set | `=y` | `CC_HAS_IBT=y`, `HAVE_OBJTOOL=y`, selects `OBJTOOL` (already `=y`) and `X86_CET` (`=y`) | needs a kernel build; on a CPU without IBT the marks are no-ops |
 | `BUG_ON_DATA_CORRUPTION` | not set | `=y` | selects `LIST_HARDENED` | a corruption already found by the checks stops the program that hit it |

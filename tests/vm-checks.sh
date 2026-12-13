@@ -2093,7 +2093,7 @@ if [ -r /proc/config.gz ]; then
     for o in X86_KERNEL_IBT BUG_ON_DATA_CORRUPTION LIST_HARDENED IOMMU_DEFAULT_DMA_STRICT DEBUG_FS_ALLOW_NONE; do
         echo "$cfg" | grep -q "^CONFIG_$o=y$" || bad="$bad $o"
     done
-    for o in FIREWIRE FIREWIRE_OHCI FIREWIRE_SBP2 FIREWIRE_NET FIREWIRE_NOSY PROC_KCORE HIBERNATION LEGACY_TIOCSTI \
+    for o in FIREWIRE FIREWIRE_OHCI FIREWIRE_SBP2 FIREWIRE_NET FIREWIRE_NOSY PROC_KCORE LEGACY_TIOCSTI \
             DEBUG_FS_ALLOW_ALL IOMMU_DEFAULT_DMA_LAZY; do
         echo "$cfg" | grep -q "^CONFIG_$o=[ym]$" && bad="$bad $o(on)"
     done
@@ -2104,7 +2104,7 @@ fi
 [ ! -e /proc/kcore ] && pass no-proc-kcore || fail no-proc-kcore "/proc/kcore exists"
 [ ! -e /sys/kernel/debug ] && ! grep -q '^debugfs ' /proc/mounts && pass no-debugfs || fail no-debugfs "debugfs is there"
 [ "$(systemctl is-failed sys-kernel-debug.mount)" != failed ] && pass debugfs-mount-not-failed || fail debugfs-mount-not-failed "failed"
-[ ! -e /sys/power/disk ] && [ ! -d /sys/bus/firewire ] && pass no-hibernation-no-firewire || fail no-hibernation-no-firewire "$(ls -d /sys/power/disk /sys/bus/firewire 2>&1 | tr '\n' ' ')"
+[ ! -d /sys/bus/firewire ] && pass no-firewire || fail no-firewire "/sys/bus/firewire exists"
 # suspend still there (the lid and the idle lock use it)
 grep -qw mem /sys/power/state && pass suspend-still-there || fail suspend-still-there "$(cat /sys/power/state)"
 # 4.4: the confinement the units were given is what systemd applies, and none of them failed

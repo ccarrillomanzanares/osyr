@@ -1262,7 +1262,8 @@ reads the files. What was left out, and why, is in [HARDENING-PART-B-NOTES.md](H
 
 **Kernel options** (`board/osyr/kernel/osyr.fragment`, each with its reason there): FireWire is off (a
 plugged-in FireWire device can read the memory of the computer; no supported laptop has the port); `/proc/kcore`
-(the live kernel as a file) is off; hibernation is off (the image has no swap on disk, and nothing resumes); debugfs
+(the live kernel as a file) is off; hibernation stays in the kernel but cannot be used yet (no swap on disk, nothing resumes: it will come encrypted,
+with verified boot); debugfs
 is not registered (`DEBUG_FS_ALLOW_NONE`); the kernel stops the program that hits a corrupted list instead of going
 on (`BUG_ON_DATA_CORRUPTION`, `LIST_HARDENED`); indirect branches in the kernel must land on a marked place
 (`X86_KERNEL_IBT`); a device's memory mapping is closed as soon as its driver lets go (strict IOMMU mode).
