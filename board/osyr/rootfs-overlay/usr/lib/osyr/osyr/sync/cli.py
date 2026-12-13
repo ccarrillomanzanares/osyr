@@ -485,16 +485,23 @@ def off(acc=None, out=print, ask=input):
 PERSON_ONLY = ("on", "add", "join", "forget", "off")
 
 
-def code_of(args, question, ask=input):
-    """The code: asked here (typed, not on the command line), or the one given on the command line, which is then
-    taken off this process's command line at once (join waits minutes, and any user of the computer can read a
-    command line: /proc/PID/cmdline)."""
+def code_of(args, question, ask=input, warn=None):
+    """The code: asked here (typed, not on the command line: the safe way), or the one given on the command line,
+    which is then taken off this process's command line (join waits minutes, and any user of the computer can read
+    a command line: /proc/PID/cmdline). It was visible from the start until then; if it cannot be taken off, the
+    person is told."""
     if args.code:
         from .. import procname
         try:
-            procname.cmdline([w for w in sys.argv if w != args.code])
+            procname.cmdline(sys.argv[:1] + [w for w in sys.argv[1:] if w != args.code])
+            with open("/proc/self/cmdline", "rb") as f:
+                gone = args.code.encode() not in f.read()
         except (OSError, ValueError, IndexError):
-            pass
+            gone = False
+        if not gone:
+            (warn or (lambda t: print(t, file=sys.stderr)))(
+                "Note: the code stays visible to other users of this computer while this runs (next time, leave it "
+                "out: it is asked).")
         return args.code
     code = ""
     while not code:

@@ -17,6 +17,7 @@ Two parts:
 
 Usage: tests/secretargv_cases.py     prints the cases that fail; exit code 1 if any. No root needed.
 """
+import argparse
 import ast
 import io
 import json
@@ -49,9 +50,12 @@ SKIPPED = re.compile(r"(^|/)(vendor|node_modules|__pycache__)/|^bench/(solutions
 
 # A name that holds a secret: what flows into an argv through it is a finding
 SECRET_NAME = re.compile(r"(?i)(^|_)(pass(word|wd|phrase)?|pw|pwd|secrets?|tokens?|api_?key|apikey|psk|credentials?|"
-                         r"private_?key|master_?key|file_?key|room_?secret|link_secret)$")
+                         r"private_?key|master_?key|file_?key|room_?secret|link_secret|codes?|pin|otp|invite|links?|"
+                         r"cookies?|session(_?id)?|auth|keys?|boot)$")
 NOT_SECRET_NAME = re.compile(r"(?i)(max|prompt|completion|n|num|count|input|output|total|cache\w*)_tokens?$|^tokens$"
-                             r"|^secrets$")   # (the module: secrets.token_hex)
+                             r"|^secrets$"   # (the module: secrets.token_hex)
+                             r"|(exit|return|status|err|error|http|lang|language|country|key|char|lang_?code)_?codes?$"
+                             r"|^(sort|hot|dict|sym|xkb|map)_?keys?$|_link$(?<=sym_link)")
 # Options that take a secret as their value
 SECRET_OPTION = re.compile(r"^(--?(password|passwd|passphrase|pass|api-?key|apikey|token|secret|psk|credentials?|"
                            r"auth-token|access-token|bearer)|-passin|-passout|-k)(=.*)?$")
@@ -59,9 +63,14 @@ SECRET_TEXT = re.compile(r"(^|[^\w])pass:|Authorization:|Bearer |://[^/\s:@]+:[^
                          r"|\{(token|secret|password|key)\}")   # (a placeholder filled in later: "{token}")
 # Programs that print or keep what they are given: any data they get goes on stdin, never in argv
 DATA_SINKS = {"qrencode", "wl-copy", "espeak", "espeak-ng", "notify-send"}
+# Programs that open, show or run what they are given (an address, a file, a command): any argument that is not a
+# constant is reviewed (an ALLOW entry with its reason). The draw.io editor's token address went to cog this way
+LAUNCHERS = {"cog", "cogctl", "xdg-open", "gio", "foot", "footclient", "sh", "bash", "dash", "systemd-run", "firefox",
+             "chromium", "mpv"}
+LAUNCHER_CALLS = {"cog", "cogctl", "engine", "terminal", "foot_command"}   # (functions that name such a program)
 # Programs whose -u/--user takes user:password
 USER_PASS = {"curl", "wget"}
-PROGRAMS = DATA_SINKS | USER_PASS | {
+PROGRAMS = DATA_SINKS | USER_PASS | LAUNCHERS | {
     "openssl", "gpg", "sshpass", "ssh", "scp", "rsync", "mysql", "psql", "cryptsetup", "iwctl", "nmcli", "wpa_cli",
     "wpa_passphrase", "baresip", "cog", "cogctl", "busctl", "foot", "sh", "bash", "systemd-run", "git", "7z", "zip",
     "unzip", "smbclient", "keepassxc-cli", "age", "sudo", "wtype", "mpv", "chpasswd", "passwd", "htpasswd", "rclone",
@@ -85,7 +94,68 @@ ALLOW = [
     ("board/osyr/rootfs-overlay/usr/bin/osyr-diag", r"printf 'Authorization: Bearer %s",
      "printf is the shell's own (no process, no command line): the line goes into a 0600 header file that curl "
      "reads with -H @file"),
-    ("bench/run.py", r'add_argument\("--until-pass"', "a flag (run until a variant passes), not a password"),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py', '\\[sys.executable, \\"-I\\", \\"-B\\", LINK\\]',
+     "LINK is the path of the browser's link program, not a link"),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py', 'add_argument\\("--session"',
+     "the conversation's name (to keep undo apart), not a session secret"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/a11y.py', '"--ocr", g\\] \\+ \\(\\["--from-key"\\] if from_key',
+     'from_key is a yes/no: the reading was started by a key'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/audio.py', 'lg.add_argument\\("code"\\)',
+     'a language code (es, en...)'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/docsearch.py', '\\[sys.executable, "-I", "-c", code, LIB',
+     "code is the child's Python source, a constant string"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py', '"xkb_layout", code\\]',
+     'a keyboard layout code'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py', 'add_argument\\("keys", nargs="\\+"',
+     'keyboard keys to press (ctrl+s, enter)'),
+    ('scripts/image-manifest.py', '"-f", key, "-n", "osyr-image"|add_argument\\("--key"',
+     "the path of the release signing key file (ssh-keygen -f), not the key; owner's machine"),
+    ('board/osyr/rootfs-overlay/usr/bin/osyr-firstboot', 'sudo\\(\\["sh", "-c", f"cat > \\{path\\}"\\]',
+     "a root file's path; its content goes on stdin"),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py', 'cmd = \\[cog\\(\\)|proc = subprocess.Popen\\(cmd, stdin',
+     "the browser tab: app id, folders and the address the person or the agent opens. An address of a website may carry the site's own token; OSYR never opens one of its own secrets here (left to the browser work, SECURITY.md 12c)"),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py', 'cmd = \\[cogctl\\(\\)|return subprocess.run\\(cmd, stdin',
+     "cogctl's app id, object path, action and the address to open: as cog's above"),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/diagrams/diagrams_editor.py', '\\[shutil.which\\(engine\\(\\)\\)',
+     "the editor's one-time address (/open/<token>: used once at start, useless after) and the loopback proxy (SECURITY.md 1b)"),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/music/music_app.py', '\\["systemd-run", "--user"',
+     'unit name, state folder and the MUSIC_PLAY* settings: no secret'),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/videos/videos_app.py', '\\["systemd-run", "--user"',
+     "unit name, VIDEOS_* settings and the player's command (files, the state folder): no secret"),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py', 'words = \\["foot", "--log-level=error", "--app-id=falken-view"',
+     "the view window: an application's name and title"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter', 'cmd = \\["foot", "-c", FOOT_INI\\]|foot\\[:-2\\] \\+ \\["-C"\\]|foot = \\["foot", "-c", FOOT_INI\\] \\+ foot',
+     "the login screen's look options (-o) and its own program"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr-settings-root', '\\["/usr/bin/systemd-run", "--quiet"',
+     'a delay and a unit name with a timestamp'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/a11y.py', 'return \\[\\*foot_command\\(\\), \\*args\\]|return \\["foot", "-c", FOOT_INI, \\*(args|ov)\\]|\\["foot", "-C", "-c", FOOT_INI, \\*ov\\]',
+     "the terminal builder: look and accessibility options, then its callers' words (each caller is scanned and reviewed itself)"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py', 'cmd = \\[\\*a11y.foot_command\\(\\), "--title", app\\["name"\\]|p = subprocess.Popen\\(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE',
+     'a box program in a terminal: its name and its own command'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py', 'cmd = a11y.terminal\\("--app-id=" \\+ onscreen.SECRET_APP_ID',
+     'the link window: the path of a 0600 file it deletes at once, never the link'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py', '\\["/usr/bin/foot", "--app-id=osyr-call"',
+     'the call window: a title and a constant Python line'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py', '\\[\\*a11y.foot_command\\(\\), "--log-level=error", "--app-id=falken-view"',
+     "the view window: an application's name and title"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/meeting.py', 'cmd = a11y.terminal\\("--app-id", ASK_APP_ID|subprocess.Popen\\(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\\n *start_new_session=True, env=wayland_env',
+     'a question window: constant words'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py', 'words = a11y.terminal\\("--log-level=error", "--app-id=falken-passwords"',
+     "the vault's window: the socket's path only; its token goes in its environment"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py', '\\["sh", "-c", \'"\\$@" </dev/null',
+     "the voice server's own program path"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py', '\\["systemd-run", "--user", "--quiet", f"--unit=',
+     "a unit name, a time and a reminder's id: no text, no secret"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/routine.py', '\\["systemd-run", "--user", "--quiet", f"--unit=|p = subprocess.run\\(cmd, capture_output=True, text=True, timeout=15\\)',
+     "a unit name, a time and a routine's id"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/share.py', 'cmd = a11y.terminal\\("--title", WINDOW_TITLE',
+     'the QR window: the path of a 0600 file, never the address'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py', '\\["bash", "-c", script, "osyr-shell"\\]',
+     "the assistant's own command (it never holds a secret: passwords go on stdin, asked by the chat)"),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/translate.py', 'cmd = a11y.terminal\\("--log-level=error", "--app-id=osyr-translation"|subprocess.Popen\\(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\\n *start_new_session=True\\)\\n *except OSError:\\n *os.unlink\\(path\\)',
+     'the translation window: the path of its 0600 text file'),
+    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py', '\\["sh", "-c", f"exec 3<&0;',
+     "the voice's shell: Piper's list-file path or nothing; espeak's text comes on fd 3"),
     ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/audio.py", r'run\(\["espeak", "-v", args.voice, "-w", wav, text\]',
      "osyr audio test's sentence: the person's own test text, already on osyr's own command line (--text)"),
 ]
@@ -118,9 +188,11 @@ def dotted(node):
 
 
 def names_in(node):
-    """The identifiers a value is made of: names, attributes and constant subscript keys (job["secret"])."""
+    """The identifiers a value is made of: names, attributes and constant subscript keys (job["secret"]). A name
+    whose attribute is taken (code.SRC: a module) is not the value itself, its attribute is."""
+    bases = {id(n.value) for n in ast.walk(node) if isinstance(n, ast.Attribute)}
     for n in ast.walk(node):
-        if isinstance(n, ast.Name):
+        if isinstance(n, ast.Name) and id(n) not in bases:
             yield n.id
         elif isinstance(n, ast.Attribute):
             yield n.attr
@@ -136,8 +208,23 @@ def secret_name(name):
 
 
 def program_of(elts):
-    if elts and isinstance(elts[0], ast.Constant) and isinstance(elts[0].value, str):
-        return os.path.basename(elts[0].value)
+    """The program a list starts with: a constant, or a function that names a launcher (cog(), shutil.which(engine()),
+    *a11y.foot_command())."""
+    if not elts:
+        return None
+    first = elts[0].value if isinstance(elts[0], ast.Starred) else elts[0]
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        return os.path.basename(first.value)
+    while isinstance(first, ast.Call):
+        name = dotted(first.func)
+        if name in LAUNCHER_CALLS:
+            return "foot" if name in ("terminal", "foot_command") else "cog" if name == "engine" else name
+        if name == "which" and first.args:
+            first = first.args[0]
+            continue
+        break
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        return os.path.basename(first.value)
     return None
 
 
@@ -156,8 +243,8 @@ def argv_findings(node, program=None):
         else:
             parts.append(n)
     flatten(node)
-    if program is None and parts and isinstance(parts[0], ast.Constant) and isinstance(parts[0].value, str):
-        program = os.path.basename(parts[0].value)
+    if program is None:
+        program = program_of(parts)
     for i, p in enumerate(parts):
         if isinstance(p, ast.Constant) and isinstance(p.value, str):
             v = p.value
@@ -168,6 +255,9 @@ def argv_findings(node, program=None):
                 found.append(f"{program} {v} takes user:password on the command line")
             elif SECRET_TEXT.search(v):
                 found.append(f"{v[:40]!r} puts a secret on the command line")
+            continue
+        if program in LAUNCHERS and i > 0 and not (isinstance(p, ast.Call) and dotted(p.func) in LAUNCHER_CALLS):
+            found.append(f"data in {program}'s argv (an address, a path, a command): reviewed in ALLOW")
             continue
         if isinstance(p, ast.JoinedStr):
             for c in p.values:
@@ -186,12 +276,20 @@ def argv_findings(node, program=None):
 
 
 def assigned_lists(fn):
-    """name -> the list literals assigned to it in a function (cmd = [...]), for a call that passes the name."""
+    """name -> the list literals assigned to it in a function (cmd = [...]), and what is added to it later
+    (cmd.append(x), cmd.extend(y), cmd += y), for a call that passes the name."""
     out = {}
     for n in ast.walk(fn):
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
-                and isinstance(n.value, (ast.List, ast.Tuple, ast.BinOp)):
+                and isinstance(n.value, (ast.List, ast.Tuple, ast.BinOp, ast.Call)):
             out.setdefault(n.targets[0].id, []).append(n.value)
+        elif isinstance(n, ast.AugAssign) and isinstance(n.op, ast.Add) and isinstance(n.target, ast.Name):
+            out.setdefault(n.target.id, []).append(n.value)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) \
+                and n.func.attr in ("append", "extend", "insert") and n.args:
+            v = n.args[-1]
+            out.setdefault(n.func.value.id, []).append(ast.List(elts=[v], ctx=ast.Load()) if n.func.attr != "extend"
+                                                       else v)
     return out
 
 
@@ -209,8 +307,10 @@ def scan_python(path, text):
             if not isinstance(n, ast.Call) or id(n) in seen:
                 continue
             name = dotted(n.func)
+            flag = any(k.arg == "action" and isinstance(k.value, ast.Constant)
+                       and k.value.value in ("store_true", "store_false", "count") for k in n.keywords)
             if name == "add_argument" and n.args and isinstance(n.args[0], ast.Constant) \
-                    and isinstance(n.args[0].value, str):
+                    and isinstance(n.args[0].value, str) and not flag:
                 opt = n.args[0].value
                 if SECRET_OPTION.match(opt) or secret_name(opt.lstrip("-").replace("-", "_")) \
                         or (opt == "code" and "sync" in path):
@@ -226,13 +326,26 @@ def scan_python(path, text):
                 continue
             seen.add(id(n))
             nodes = [argv] + (lists.get(argv.id, []) if isinstance(argv, ast.Name) else [])
+            program = None
             for a in nodes:
+                if isinstance(a, ast.Call) and dotted(a.func) in LAUNCHER_CALLS:   # cmd = a11y.terminal(...)
+                    a = ast.List(elts=[a] + list(a.args), ctx=ast.Load())
+                elif isinstance(a, ast.Call):
+                    continue
+                elif program is not None and not isinstance(a, ast.Name):
+                    a = ast.List(elts=[ast.Constant(program)] + ([a] if not isinstance(a, (ast.List, ast.Tuple))
+                                                                 else list(a.elts)), ctx=ast.Load())
+                parts_program = program_of(a.elts) if isinstance(a, (ast.List, ast.Tuple)) else None
+                program = program or parts_program
                 for why in argv_findings(a):
                     found.append((n.lineno, why))
     # Lists that start with a known program, wherever they are (an argv built for a wrapper: sh(), run()...)
     for n in ast.walk(tree):
         if isinstance(n, ast.List) and program_of(n.elts) in PROGRAMS:
             for why in argv_findings(n):
+                found.append((n.lineno, why))
+        elif isinstance(n, ast.Call) and dotted(n.func) in ("terminal", "foot_command") and n.args:
+            for why in argv_findings(ast.List(elts=[ast.Constant("foot")] + list(n.args), ctx=ast.Load())):
                 found.append((n.lineno, why))
     return sorted(set(found))
 
@@ -330,6 +443,19 @@ def scanner_cases():
     check("finds the old pairing QR", hits('subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1", s["url"]])'))
     check("finds the old sync QR", hits('subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1", line])'))
     check("finds the old chat copy", hits('p = subprocess.run(["wl-copy", "--", text], capture_output=True)'))
+    check("finds the draw.io bug: a token address in cog's argv",
+          hits('def f(port, token):\n    url = f"http://127.0.0.1:{port}/open/{token}"\n'
+               '    subprocess.Popen(["cog", "--gapplication-app-id=x", url])'))
+    check("finds the address in cog's argv through shutil.which(engine())",
+          hits('subprocess.Popen([shutil.which(engine()), "--x", srv.address()])'))
+    check("finds a code given to sh -c", hits('subprocess.run(["sh", "-c", "osyr sync join $1", "sh", code])'))
+    check("finds a code by a wider name", hits('subprocess.run(["helper", invite_code])')
+          and hits('subprocess.run(["helper", otp])') and hits('subprocess.run(["helper", session_id])'))
+    check("follows .append", hits('def f(pw):\n    cmd = ["tool"]\n    cmd.append(pw)\n    subprocess.run(cmd)'))
+    check("follows +=", hits('def f(link):\n    cmd = ["tool"]\n    cmd += ["--to", link]\n    subprocess.run(cmd)'))
+    check("finds a terminal's argument", hits('cmd = a11y.terminal("--title", "x", "sh", "-c", "s", "sh", url)'))
+    check("leaves exit codes and modules alone", not hits('subprocess.run(["tool", str(exit_code), code.SRC])'))
+    check("leaves a yes/no option alone", not hits('p.add_argument("--from-key", action="store_true")'))
     check("leaves stdin alone", not hits('subprocess.run(["qrencode", "-t", "ANSIUTF8"], input=line.encode())'))
     check("leaves --password-stdin alone", not hits('subprocess.run(["osyr", "net", "--password-stdin"], input=pw)'))
     check("leaves model token counts alone", not hits('subprocess.run(["x", str(max_tokens)])'))
@@ -428,6 +554,30 @@ def real_cases():
         left = [f for f in os.listdir(os.path.join(TMP, "osyr")) if f.startswith("say-") and f.endswith(".txt")
                 and "err" not in f] if os.path.isdir(os.path.join(TMP, "osyr")) else []
         check("voice (espeak): the text's file is gone once read", not left, left)
+
+        def text_files():
+            d = os.path.join(TMP, "osyr")
+            return [f for f in os.listdir(d) if f.startswith("say-") and f.endswith(".txt") and "err" not in f] \
+                if os.path.isdir(d) else []
+        # Stopped at once (stop_speaking's SIGTERM to the group): no file was ever left to delete
+        voice.speak(SECRET + " stopped.", lang="en")
+        files_now = text_files()
+        voice.stop_speaking()
+        time.sleep(0.3)
+        check("voice (espeak): no file while it speaks, nor after a stop", not files_now and not text_files(),
+              (files_now, text_files()))
+        # The voice does not start at all: no file left either
+        real_popen = voice.subprocess.Popen
+
+        def broken(*_a, **_k):
+            raise OSError("no sh")
+        voice.subprocess.Popen = broken
+        try:
+            code = voice.speak(SECRET + " never.", lang="en")
+        finally:
+            voice.subprocess.Popen = real_popen
+        check("voice (espeak): a voice that cannot start leaves no file", code == "VOICE_NO_START"
+              and not text_files(), (code, text_files()))
     except Exception as e:  # noqa: BLE001
         check("voice (espeak): runs", False, repr(e))
 
@@ -461,6 +611,21 @@ def real_cases():
             "cli.code_of(argparse.Namespace(code=sys.argv[-1]), 'x'); "
             "print(open('/proc/self/cmdline','rb').read().decode())"), LIB, "sync", "join", "https://s", SECRET],
             capture_output=True, text=True, timeout=30)
+        warned = []
+        real = sync_cli.sys.argv
+        from osyr import procname
+        real_cmdline = procname.cmdline
+
+        def cannot(_argv):
+            raise OSError("no /proc/self/mem")
+        procname.cmdline = cannot
+        try:
+            sync_cli.code_of(argparse.Namespace(code="ZZ-" + SECRET), "x", warn=warned.append)
+        finally:
+            procname.cmdline = real_cmdline
+        check("sync: told when the code could not be taken off the command line",
+              len(warned) == 1 and "visible" in warned[0] and SECRET not in warned[0], warned)
+        check("sync: (argv kept)", sync_cli.sys.argv is real)
         check("sync: a code on the command line is taken off it at once",
               child.returncode == 0 and SECRET not in child.stdout and "join" in child.stdout,
               (child.returncode, child.stdout, child.stderr[-300:]))
@@ -473,6 +638,20 @@ def real_cases():
         d = share.runtime_dir()
         check("share: its folder is in the runtime folder, 0700", d.startswith(TMP)
               and (os.stat(d).st_mode & 0o777) == 0o700, d)
+        old = os.environ["XDG_RUNTIME_DIR"]
+        os.environ["XDG_RUNTIME_DIR"] = "/proc/no-such-runtime"
+        try:
+            try:
+                share.runtime_dir()
+                said = None
+            except share.ShareError as e:
+                said = e
+            check("share: no private runtime folder is a clear refusal, not a traceback",
+                  said is not None and said.code == "SHARE_NO_RUNTIME" and said.hint, said)
+            r = share.stop(argparse.Namespace(json=False))
+            check("share: stop without a runtime folder does not break", r is not None, r)
+        finally:
+            os.environ["XDG_RUNTIME_DIR"] = old
     except Exception as e:  # noqa: BLE001
         check("share: runs", False, repr(e))
 

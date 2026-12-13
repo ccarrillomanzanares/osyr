@@ -89,11 +89,16 @@ def short(p):
 def runtime_dir():
     # (never a name of its own in the shared /tmp: another user could make that folder first and read the address)
     d = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "osyr", "share")
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    st = os.lstat(d)
-    if st.st_uid != os.getuid() or not stat.S_ISDIR(st.st_mode):
-        raise OSError(f"{d} is not this user's folder")
-    os.chmod(d, 0o700)
+    try:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        st = os.lstat(d)
+        if st.st_uid != os.getuid() or not stat.S_ISDIR(st.st_mode):
+            raise PermissionError(f"{d} is not this user's folder")
+        os.chmod(d, 0o700)
+    except OSError as e:
+        raise ShareError("SHARE_NO_RUNTIME", f"This session has no private runtime folder ({d}: "
+                         f"{getattr(e, 'strerror', None) or e}): sharing needs one, to keep the address private.",
+                         "Run osyr share in a terminal of the graphical session (logged in, not through su or sudo).")
     return d
 
 
@@ -816,6 +821,7 @@ def start(kind, args, files):
         return refusal
     share = server = None
     try:
+        runtime_dir()   # (the address's private folder: a clear refusal here, not a traceback in serve)
         share = Share(kind, files, where["network"], minutes)
         if kind == "receive":
             share.inbox_fd = ready_inbox()
@@ -894,7 +900,7 @@ def stop(args):
     try:
         folder = runtime_dir()
         names = os.listdir(folder)
-    except OSError:
+    except (OSError, ShareError):
         names = []
     for name in names:
         if not name.endswith(".pid"):

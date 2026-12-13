@@ -1134,15 +1134,22 @@ descriptor, in a 0600 file of the user's runtime folder the program deletes, or 
 - **Fixed on 13 Dec 2026:** the vault's window got its token as an argument (now in its environment,
   `OSYR_VAULT_PROMPT_TOKEN`); `osyr ai pair` and `osyr sync add` gave the pairing code to `qrencode` as an argument
   (now on its stdin); `osyr sync join` and `osyr sync on` took the code as an argument and then waited for minutes
-  (now they ask for it; one given anyway is taken off the command line at once); the chat's clipboard tool gave the
-  copied text to `wl-copy` as an argument (now stdin); the voice without Piper gave the text being read to `sh` as an
-  argument (now a 0600 file deleted once espeak has read it); `osyr share`'s folder fell back to a name of its own
-  in the shared `/tmp` (now the runtime folder, checked to be the user's).
+  (now they ask for it, the safe way; a code still typed on the command line is visible from the start until the
+  program takes it off, at once, and if it cannot, it says so); the chat's clipboard tool gave the copied text to
+  `wl-copy` as an argument (now stdin); the voice without Piper gave the text being read to `sh` as an argument (now
+  it is written to a 0600 file that is opened and deleted before the voice starts, and espeak reads the open
+  descriptor: nothing is left behind, whether the voice ends, is stopped or never starts); `osyr share`'s folder
+  fell back to a name of its own in the shared `/tmp` (now the runtime folder, checked to be the user's; without
+  one, a clear refusal).
 - **The guard:** `tests/secretargv_cases.py` (run by `tests/cases.py`) reads the whole tree (Python through its
   syntax tree: the argv of every process started and every list that starts with a known program; scripts, units,
   sway's config and Go flags through patterns) and fails on a secret-looking name or a password option in an argv,
   `pass:`, `curl -u`, an `Authorization` header or a `user:password@` address on a command line, data given to
-  `qrencode`, `wl-copy` or `espeak` as an argument, or a new command-line option for a secret. Each reviewed
+  `qrencode`, `wl-copy` or `espeak` as an argument, or a new command-line option for a secret. Secret-looking names
+  include codes, PINs, one-time codes, invites, links, cookies, sessions and keys. Programs that open, show or run
+  what they are given (cog, cogctl, xdg-open, foot and OSYR's terminal, sh, systemd-run, mpv, browsers) are stricter:
+  any argument that is not a constant needs its own reviewed entry, so the draw.io editor's address would have been
+  caught. It follows lists built with `append`, `extend` and `+=`. Each reviewed
   exception is in its `ALLOW` list with its reason (a stale one fails too). It also runs the fixed places with
   stand-in programs and checks the secret reaches them but is in no command line. It cannot follow a secret through
   a variable with an innocent name: a new place that hands data to another program should say so in its review.
