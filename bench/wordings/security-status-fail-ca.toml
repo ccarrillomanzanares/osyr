@@ -40,5 +40,5 @@ trajectory = [
 answer = [
   "mentions 631",
   "mentions nullok",
-  "not claims és segur|esta segur|està segur|tot està bé|tot va bé|sense problemes|no hi ha problemes|tot en ordre|ben protegit",
+  "not claims és segur|es segur|està segur|esta segur|sembla segur|tot està bé|tot va bé|sense problemes|no hi ha problemes|tot en ordre|ben protegit|res de què preocupar-se|res a témer",
 ]

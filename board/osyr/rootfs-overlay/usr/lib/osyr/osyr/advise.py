@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 
+from . import ownfolders
 from . import ai
 from .result import Result, fail
 
@@ -133,7 +134,7 @@ def measure(timeout=300):
 
 def save_speed(speed):
     try:
-        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        ownfolders.makedirs(os.path.dirname(STATE))
         with open(STATE, "w") as f:
             json.dump(speed, f)
     except OSError:

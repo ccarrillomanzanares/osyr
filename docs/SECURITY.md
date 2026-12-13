@@ -1315,10 +1315,10 @@ allows to every group (`net.ipv4.ping_group_range`, written in the sysctl file a
 with the built image's files and permission table, and the booted image is compared with `find`; anything not on the
 list fails both. `bwrap` is not setuid and must not be.
 
-### 15. What holds on this computer: `osyr security status` (13 Dec 2026, branch `hardening-status`, [HARDENING-SPEC.md](HARDENING-SPEC.md))
+### 15. What holds on this computer: `osyr security status` (13 Dec 2026, branches `hardening-status` and `hardening`, [HARDENING-SPEC.md](HARDENING-SPEC.md))
 
 A read-only command, `osyr security status [category] [--all]`, and `osyr security list`. It says, on the running
-computer, which of OSYR's safe values hold: one closed list of 40 checks in seven categories (`osyr/secchecks.py`),
+computer, which of OSYR's safe values hold: one closed list of 42 checks in seven categories (`osyr/secchecks.py`),
 each with an id, a title, the value expected and the value found. The assistant runs it without asking (it is in
 `READ_ONLY` of the chat) and answers "is my laptop safe?" from it.
 
@@ -1327,6 +1327,16 @@ each with an id, a title, the value expected and the value found. The assistant 
   (`na`: no UEFI, SSH off, no install record) are counted on neither side and reported apart; with nothing counted the
   score is null, never 100. It is settings that hold, not a guarantee that nothing is wrong, and a failure that the
   plan knows (`plan`) still counts: the score is honest.
+- **Made-up values say so.** With `OSYR_SEC_ROOT` set (the tests and the benchmark do), the data has `"made_up": true`, the
+  first line of the text says the values are a made-up tree's and not this computer's, and the trace has `made_up=1`; a root with
+  no `/etc/passwd` and no `/proc/cmdline` is refused (`NO_SYSTEM`). A category asked for (`security status kernel`) says so in
+  `data.category` and in its first line, and is not worded as the whole computer's score.
+- **What it found, and what was done about it (13 Dec 2026).** `nullok` in `/etc/pam.d/sshd` (Buildroot's own file, from
+  openssh's `contrib/sshd.pam.generic`: an account with an empty password could log in over ssh): the overlay has its own
+  `etc/pam.d/sshd`, the same without `nullok`; the package's `/usr/lib/pam.d/login` also has it but `/etc/pam.d/login`
+  replaces it. OSYR's own folders in the home (`~/.config/osyr`, `~/.local/share/osyr`, `~/.local/state/osyr`) are made 0700
+  by the modules that write there (`osyr/ownfolders.py`) and closed again at each start by `osyr-getty`; the home was
+  already 0700, so this is a second lock.
 - **It changes nothing and asks for nothing.** It runs as the person; `sudo osyr security status` reads a few places
   more (sudoers, shadow). No new sudo rule, no setuid program, no service. The firewall rules are read with the one
   passwordless rule `osyr net firewall` already uses.
@@ -1349,18 +1359,18 @@ each with an id, a title, the value expected and the value found. The assistant 
 | `boot.secure_boot` | Secure Boot on | on | no (plan 5.1) |
 | `boot.root_readonly` | System files read-only | / mounted read-only | no (plan 4.1) |
 | `boot.lockdown` | Kernel lockdown on | integrity or confidentiality | no (plan 5.4) |
-| `boot.cmdline_clean` | No way around the login at boot | none of init=, rd.break, rescue, emergency, single | yes |
+| `boot.cmdline_clean` | No way around the login at boot | no rescue, emergency, single, debug shell, init= or rd.break | yes |
 | **Kernel** | | | |
-| `kernel.kptr_restrict` | Kernel addresses hidden | >= 1 | no (plan 4.2) |
+| `kernel.kptr_restrict` | Kernel addresses hidden | >= 1 | yes |
 | `kernel.dmesg_restrict` | Kernel log for administrators only | 1 | yes |
 | `kernel.ptrace_scope` | One program cannot read another's memory | >= 1 | yes |
 | `kernel.unprivileged_bpf` | Ordinary users cannot load kernel programs (BPF) | >= 1 | yes |
-| `kernel.kexec_disabled` | No loading of another kernel | 1 (or not built) | no (plan 4.2) |
+| `kernel.kexec_disabled` | No loading of another kernel | 1 (or not built) | yes |
 | `kernel.perf_paranoid` | Performance counters closed to users | >= 2 | yes |
-| `kernel.sysrq` | Magic SysRq key off | 0 | no (plan 4.2) |
+| `kernel.sysrq` | Magic SysRq key off | 0 | yes |
 | `kernel.suid_dumpable` | No memory dumps of privileged programs | 0 | yes |
 | `kernel.protected_links` | Links in shared folders protected | hardlinks 1 and symlinks 1 | yes |
-| `kernel.protected_files` | Files and pipes in shared folders protected | fifos 2 and regular 2 | no (plan 4.2) |
+| `kernel.protected_files` | Files and pipes in shared folders protected | fifos 2 and regular 2 | yes |
 | `kernel.aslr` | Memory layout randomised | 2 | yes |
 | `kernel.modules_signed` | Only signed kernel modules load | enforced | no (plan 5.4) |
 | **Network** | | | |
@@ -1368,27 +1378,29 @@ each with an id, a title, the value expected and the value found. The assistant 
 | `network.firewall_input_drop` | Incoming connections dropped by default | policy drop | yes |
 | `network.firewall_forward_drop` | Forwarding between networks dropped | policy drop | yes |
 | `network.no_open_listeners` | Nothing listening to the network | no open ports (except osyr share's) | yes |
-| `network.redirects_off` | Route redirects ignored and not sent | accept 0 (IPv4, IPv6), send 0 | no (plan 4.2) |
+| `network.redirects_off` | Route redirects ignored and not sent | accept 0 (IPv4, IPv6), send 0 | yes |
 | `network.source_route_off` | Source-routed packets refused | 0 | yes |
 | `network.name_broadcast_off` | No name announcements (LLMNR, mDNS) | LLMNR=no and MulticastDNS=no | yes |
+| `network.wifi_address_private` | Wifi address differs on each network | iwd AddressRandomization=network | yes |
 | **Accounts and login** | | | |
 | `login.no_factory_password` | No account with the factory password | none | yes |
-| `login.lockout` | Lock after wrong passwords | pam_faillock in login and greetd, with a deny | yes |
-| `login.no_empty_password` | No empty passwords accepted | no nullok in /etc/pam.d | yes |
-| `login.ssh` | SSH off, or only with keys and no root | off; or PasswordAuthentication no and PermitRootLogin no | yes |
+| `login.lockout` | Lock after wrong passwords | pam_faillock (preauth and authfail) in login and greetd, with a deny | yes |
+| `login.no_empty_password` | No empty passwords accepted | no nullok in /etc/pam.d or /usr/lib/pam.d | yes |
+| `login.ssh` | SSH off, or only with keys and no root | off; or key login only, no root, no empty passwords | yes |
 | `login.screen_lock` | Screen locks by itself | lock after some minutes | yes |
 | `login.home_private` | Home folder closed to other accounts | mode 0700 | yes |
 | **Administrator rights** | | | |
 | `admin.sudo_defaults` | sudo's own settings fixed | env_reset, use_pty, timestamp_type=tty, secure_path, timeout <= 5 | yes |
 | `admin.passwordless_rules` | Only the shipped commands run as root without a password | exactly the shipped list | yes |
 | `admin.root_login_off` | Root has no password to log in with | root account locked | yes |
+| `admin.privileged_programs` | Only the listed programs run with another account's rights | the setuid and setgid files are the list's (/usr/share/osyr/privileged-programs.txt) | yes |
 | **Updates** | | | |
 | `updates.signers` | Update signing keys protected | root's, not writable by others, at least one key | yes |
 | `updates.https_only` | Updates only over https | REPO and IMAGE_URL start with https:// | yes |
 | `updates.not_testing` | Not in test mode | no /etc/osyr/testing | yes |
 | `updates.system_files_root` | System files are root's and closed | root's, not writable by group or others | yes |
 | **The assistant** | | | |
-| `assistant.model_local_only` | The local model listens on this computer only | HOST=127.0.0.1 | yes |
+| `assistant.model_local_only` | The local model listens on this computer only | HOST=127.0.0.1, no other --host | yes |
 | `assistant.permissions_private` | The assistant's saved permissions are private | the person's, mode 0600 in a closed folder | yes |
 | `assistant.secret_places_private` | Folders with keys and OSYR's records are private | each existing one mode 0700 | yes |
 

@@ -7,6 +7,7 @@ without a terminal), with a time limit, with the same
 English output whatever the system language, and with the output trimmed for
 the model and saved whole to a file.
 """
+from . import ownfolders
 import json
 import os
 import re
@@ -296,7 +297,7 @@ def _prune():
 def audit(**kw):
     """One line per request. It stays on this computer: osyr-diag does not collect it."""
     try:
-        os.makedirs(STATE, exist_ok=True)
+        ownfolders.makedirs(STATE)
         if os.path.exists(AUDIT) and os.path.getsize(AUDIT) > AUDIT_MAX:
             os.replace(AUDIT, AUDIT + ".old")
         with open(os.open(AUDIT, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
@@ -316,7 +317,7 @@ def load():
 
 
 def save(rules):
-    os.makedirs(os.path.dirname(PERMISSIONS), exist_ok=True)
+    ownfolders.makedirs(os.path.dirname(PERMISSIONS))
     tmp = PERMISSIONS + ".tmp"
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(rules, f, ensure_ascii=False, indent=1)

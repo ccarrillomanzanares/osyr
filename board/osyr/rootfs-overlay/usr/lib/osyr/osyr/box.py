@@ -42,6 +42,7 @@ import sys
 import tempfile
 import time
 
+from . import ownfolders
 from . import zones
 from . import yesno
 from .result import Result, fail
@@ -113,7 +114,7 @@ def load(name, default):
 
 
 def save(name, value):
-    os.makedirs(state_dir(), exist_ok=True)
+    ownfolders.makedirs(state_dir())
     tmp = os.path.join(state_dir(), name + ".tmp")
     with open(tmp, "w") as f:
         json.dump(value, f, ensure_ascii=False)
@@ -352,7 +353,7 @@ def remake_lock():
     """One command at a time makes the box again or tidies up after a remake: another one that
     arrived meanwhile would take the half-made box for a leftover and delete it. The system
     lets go of the lock by itself when the command dies, however it dies."""
-    os.makedirs(state_dir(), exist_ok=True)
+    ownfolders.makedirs(state_dir())
     with open(os.path.join(state_dir(), "remake.lock"), "w") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -457,7 +458,7 @@ def refresh_lists(force=False):
     if p.returncode != 0:
         raise BoxError("BOX_DOWNLOAD_FAILED", "Check the Internet connection and try again.",
                        {"error": (p.stderr or p.stdout).strip()[-300:]})
-    os.makedirs(state_dir(), exist_ok=True)
+    ownfolders.makedirs(state_dir())
     open(stamp, "w").close()
 
 
@@ -876,7 +877,7 @@ def output_files():
     """Where a command run with 'box run' writes: files, not pipes, so that a program left running
     with its window never waits on a reader that has gone (the chat reads this command's output
     to its end)."""
-    os.makedirs(state_dir(), exist_ok=True)
+    ownfolders.makedirs(state_dir())
     files = []
     for name in ("run.out", "run.err"):
         path = os.path.join(state_dir(), name)

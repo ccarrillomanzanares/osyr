@@ -265,6 +265,24 @@ def watchdog():
     getty(env, "tty1", "linux")
     check("home-closed-700", stat.S_IMODE(os.stat(f"{d}/home-osyr").st_mode) == 0o700
           and "closed to other users" in (read(f"{d}/log") or ""), oct(os.stat(f"{d}/home-osyr").st_mode))
+    # OSYR's own folders in the home closed too (a second lock), by name and with no link followed
+    if os.geteuid() != 0:
+        d, env = getty_env("g-own-folders", True, False)
+        home = f"{d}/home-osyr"
+        for rel in (".config/osyr", ".local/share/osyr", ".local/state/osyr"):
+            os.makedirs(os.path.join(home, rel))
+            os.chmod(os.path.join(home, rel), 0o755)
+        os.makedirs(f"{d}/elsewhere")
+        os.chmod(f"{d}/elsewhere", 0o755)
+        os.rmdir(os.path.join(home, ".local/state/osyr"))
+        os.symlink(f"{d}/elsewhere", os.path.join(home, ".local/state/osyr"))   # a link in the place of a folder
+        env["OSYR_OWNFOLDERS"] = os.path.join(LIB, "osyr", "ownfolders.py")
+        getty(env, "tty1", "linux")
+        modes = {rel: stat.S_IMODE(os.stat(os.path.join(home, rel)).st_mode) for rel in (".config/osyr", ".local/share/osyr")}
+        check("own-folders-closed-700", set(modes.values()) == {0o700} and "OSYR's folders closed" in (read(f"{d}/log") or ""),
+              f"{modes} {read(d + '/log')}")
+        check("own-folders-link-not-followed", stat.S_IMODE(os.stat(f"{d}/elsewhere").st_mode) == 0o755,
+              oct(os.stat(f"{d}/elsewhere").st_mode))
     # shown, then the screen stops answering (its heartbeat stale): greetd stopped, the text login with the reason
     d, env = getty_env("g-hang", True, False, greetd="ready-then-hang")
     t0 = time.monotonic()

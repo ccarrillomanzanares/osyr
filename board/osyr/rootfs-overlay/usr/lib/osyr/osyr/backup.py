@@ -30,6 +30,7 @@ import sys
 import time
 import zlib
 
+from . import ownfolders
 from . import disk, trace
 from .result import REPORT, Result, fail
 
@@ -436,7 +437,7 @@ def load_state():
 
 
 def store_state(state):
-    os.makedirs(STATE_DIR, exist_ok=True)
+    ownfolders.makedirs(STATE_DIR)
     with open(STATE + ".tmp", "w") as f:
         json.dump(state, f, indent=1)
     os.replace(STATE + ".tmp", STATE)

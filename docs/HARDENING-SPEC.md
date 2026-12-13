@@ -257,3 +257,61 @@ main session does: write the checks, do not claim they pass.
   with `os.makedirs` and the default mode, so on a real image the folder may be 0755: if so, both checks fail and that is
   a finding to report, not something adjusted. Not measured (no image run).
 - **`web/help.html`** was not re-rendered: it is rendered at release and is already behind `help.md` (no "Video calls" in it).
+
+### Review of Part A and the merge with Part B (13 Dec 2026, branch `hardening`)
+
+What a review found in `osyr security status`, and what was done (every case was seen to fail with its fix taken out, by
+replacing the code with its old form; `tests/secstatus_cases.py`):
+
+- **Probes that passed on an unsafe machine, fixed.** `Defaults !authenticate` in any scope fails `admin.passwordless_rules`;
+  a `Defaults` line that covers only some users, hosts, run-as users or commands (`Defaults:user`, `@host`, `>runas`, `!cmd`) and
+  weakens `env_reset`, `use_pty`, `secure_path`, `timestamp_type` or the timeout fails `admin.sudo_defaults`; both sudo checks
+  follow `@include`, `#include`, `@includedir` and `#includedir` (a relative name is relative to the folder of the file that has
+  the line, as in sudo; `%h` and a missing or unreadable file are `unknown`, never a pass; nested 128 deep at most); a second
+  `NOPASSWD` after the `:` that starts another `host = commands`, and a rule for `a, b ALL=...`, are read.
+- **`boot.cmdline_clean`** has systemd's whole list (`emergency`, `rescue`, `rd.emergency`, `rd.rescue`, `1`, `S`, `s`, `-s`,
+  `single`, `-b`, `rd.break`, `rd.shell`, the debug shell, `init=`, `rdinit=`, `systemd.unit=` and `rd.systemd.unit=` naming
+  anything but the default target, `mask`, `wants`, `setenv`, `run`). The image's `board/osyr/grub.cfg` normal entry is clean
+  and its recovery entry (`systemd.unit=rescue.target`) fails: a test reads the file.
+- **`login.ssh`** reads `Match` blocks (any that sets `PasswordAuthentication`, `KbdInteractiveAuthentication` or
+  `PermitRootLogin` to anything but `no`, or `PermitEmptyPasswords yes`, fails), and checks `KbdInteractiveAuthentication`
+  (and the old name `ChallengeResponseAuthentication`) and `PermitEmptyPasswords`, with OpenSSH's defaults as the values.
+- **`assistant.model_local_only`** reads the launcher's settings as `/usr/bin/osyr-llama` does: it sources `llama.conf`, the
+  battery profile in `/run/osyr` and `llama-threads.conf`, the last assignment wins and `+=` appends; a `--host` in
+  `EXTRA_ARGS` that is not loopback fails; a line that is not a plain assignment, or that assigns `HOST`, `EXTRA_ARGS` or
+  `LLAMA_ARG_HOST` with a shell expansion, fails ("cannot be read as plain settings").
+- **`login.no_empty_password`** reads `/usr/lib/pam.d` for the services with no file in `/etc/pam.d`; **`login.lockout`**
+  needs `pam_faillock` on an `auth` line, both `preauth` and `authfail`; **`network.firewall_input_drop`** fails also when a chain
+  that drops by default has a rule that accepts every packet (a bare `accept`, with or without a counter or comment, also
+  in a chain it jumps to); a UDP6 listener on `::` is a case.
+- **OSYR_SEC_ROOT on a real image:** the variable stays (the project's other test overrides work like it), but the result says
+  so: `"made_up": true` in the data, the first line of the text says the values are a made-up tree's, and the trace has
+  `made_up=1`. Without it the field is false and there is no line. The benchmark fixture does not hide it: its tree is made up,
+  the model may read it, and no family asks the model to deny it. A root that has neither `/etc/passwd` nor `/proc/cmdline`
+  (empty, wrong) is refused with code `NO_SYSTEM` instead of reading as a computer where everything is missing.
+- **`security status CATEGORY`** says which category in `data.category`, and its first text line says it is that part, not the
+  whole computer.
+- **The person's files.** `idle.conf` is read from an open file descriptor: a pipe or a device is `unknown`, and as root a link is
+  not followed (`O_NOFOLLOW`), `unknown`. `systemctl` runs by its full path (`/usr/bin/systemctl`), and the home folder comes
+  from the password database (`pwd`), not `$HOME` (in a made-up tree `$HOME` still names the tree's folder).
+- **Part B's settings now ship.** `kernel.kptr_restrict`, `kernel.kexec_disabled`, `kernel.sysrq`, `kernel.protected_files` and
+  `network.redirects_off` pass on the image (`etc/sysctl.d/80-osyr-hardening.conf`), so they have no plan; the made-up tree for
+  "the image" has four failures left (read-only system, Secure Boot, lockdown, signed modules): 38 of 42, 90 %.
+- **Two checks added for what Part B did.** `admin.privileged_programs`: the setuid and setgid regular files in the folders of the
+  `PATH` (not the person's own), `/usr/lib` and `/usr/libexec` are the ones of `/usr/share/osyr/privileged-programs.txt`, with
+  its modes and owners (extra, changed or gone fails; an unreadable folder is `unknown` unless something else already fails).
+  `network.wifi_address_private`: iwd's `AddressRandomization=network` (`na` without iwd). `kernel.ping_unprivileged` is not a
+  safety setting and is not checked.
+- **The finding `nullok` in `/etc/pam.d/sshd` is fixed in the image.** Buildroot's openssh installs `contrib/sshd.pam.generic`
+  there; the overlay now has `etc/pam.d/sshd`, line for line the same without `nullok` on the password line (a test compares
+  the two when a build is there). Every other file of `/etc/pam.d` is OSYR's and has none; the package's own
+  `/usr/lib/pam.d/login` has `nullok` twice but `/etc/pam.d/login` replaces it (PAM reads the vendor folder only when
+  `/etc/pam.d` has no file of that name); a test and `vm-checks.sh [hardening] pam-no-nullok` look at both folders.
+- **OSYR's own folders in the home** (`~/.config/osyr`, `~/.local/share/osyr`, `~/.local/state/osyr`): made 0700 where the
+  commonly used modules create them (`osyr/ownfolders.py`; every folder it makes, not only the last), and closed again at each
+  start by `osyr-getty` for existing ones (from open folders, by name, no link followed). Left alone: the many `os.makedirs`
+  calls of other modules in folders below those (they inherit nothing: each such module that makes a new `osyr` folder first
+  would give it the umask's mode, until the next start closes it), the system's own `/var/lib/osyr`, and any place that is not
+  in the home. The home itself is 0700, so this is depth, not a hole.
+- **Not done:** `web/help.html` is still not re-rendered (release time); nothing was run on a booted image.
+

@@ -10,12 +10,13 @@ checks ran. The score is settings that hold, not a guarantee that nothing is wro
 import os
 
 from . import secchecks
-from .result import Result
+from .result import Result, fail
 
 # (the last words of the output: the text of a person's terminal and the hint of the assistant's result are this one)
 SUDO_HINT = ("{n} check(s) need administrator rights to be read: the user can run 'sudo osyr security status' "
              "in a terminal to include them (do not run it yourself).")
 ORDER = {"fail": 0, "unknown": 1, "na": 2, "pass": 3}
+ANCHORS = ("/etc/passwd", "/proc/cmdline")   # a system has at least one of these
 
 
 def score(passed, failed):
@@ -48,10 +49,20 @@ def line(r):
     return text + r["found"]
 
 
-def report(s, shown, all_):
+MADE_UP = ("These values come from a made-up tree (OSYR_SEC_ROOT), not from this computer.")
+
+
+def report(s, shown, all_, category=None, made_up=False):
     pct = lambda v: "-" if v is None else f"{v}%"
-    lines = [f"Safety settings that hold: {s['passed']} of {s['total']} ({pct(s['score'])}). "
-             "This counts settings, it is not a guarantee."]
+    if category:   # (a part is never worded as the whole computer's score)
+        title = dict(secchecks.CATEGORIES)[category]
+        lines = [f"Safety settings that hold in one part only, {title} (not the whole computer): {s['passed']} of "
+                 f"{s['total']} ({pct(s['score'])}). This counts settings, it is not a guarantee."]
+    else:
+        lines = [f"Safety settings that hold: {s['passed']} of {s['total']} ({pct(s['score'])}). "
+                 "This counts settings, it is not a guarantee."]
+    if made_up:
+        lines.insert(0, MADE_UP)
     for c in s["categories"]:
         lines.append(f"  {c['title']}: {c['passed']} of {c['total']} ({pct(c['score'])})")
     for state, head in (("fail", "Not as expected:"), ("unknown", "Could not be read:"),
@@ -65,17 +76,22 @@ def report(s, shown, all_):
 
 def status(args):
     category = getattr(args, "category", None)
+    if not any(os.path.exists(secchecks.P(a)) for a in ANCHORS):
+        # (a wrong or empty OSYR_SEC_ROOT would read as a computer where everything is missing: it is refused)
+        return fail("NO_SYSTEM", hint="There is no system to read here: neither /etc/passwd nor /proc/cmdline is "
+                                      "there. If OSYR_SEC_ROOT is set, it names a folder that is not a system's.")
+    made_up = bool(secchecks.root())
     results, errors = secchecks.run(category)
     s = summarize(results)
     shown = sorted(results, key=lambda r: ORDER[r["state"]]) if args.all else \
         sorted([r for r in results if r["state"] != "pass"], key=lambda r: ORDER[r["state"]])
     # (the list the model reads is cut at 4,000 characters: what passes is only counted unless --all asks for it)
-    data = {**s, "checks": shown}
+    data = {**s, "category": category, "made_up": made_up, "checks": shown}
     r = Result(True, "OK", data, hint=SUDO_HINT.format(n=s["unknown"]) if s["unknown"] and not s["as_root"] else None,
-               text=report(s, shown, args.all))
+               text=report(s, shown, args.all, category, made_up))
     # the trace: counts and ids only, never a value found
     r.trace = f"score={s['score']} failed={s['total'] - s['passed']} unknown={s['unknown']}" + \
-        "".join(f" error={i}:{c}" for i, c in errors)
+        (" made_up=1" if made_up else "") + "".join(f" error={i}:{c}" for i, c in errors)
     return r
 
 

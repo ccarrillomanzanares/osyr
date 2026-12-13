@@ -8,6 +8,7 @@ import argparse
 import os
 import subprocess
 
+from . import ownfolders
 from .result import Result, fail
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -199,7 +200,7 @@ def clock(args):
         return Result(True, "OK", {"hours": h}, text=f"The bar's clock shows {h} hours.")
     h = int(args.hours)
     path = clock_conf()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ownfolders.makedirs(os.path.dirname(path))
     with open(path, "w") as f:
         f.write(f"# osyr ui clock: the bar's clock, 24 or 12 hours\nHOURS={h}\n")
     from . import voice

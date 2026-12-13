@@ -638,13 +638,22 @@ EOF
           and any("drop" in o and "dport 9" in o for o in inc.get("other_rules", [])), str(inc))
     # The chat runs it without asking: it only reads
     text = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
-    check("firewall-read-only-in-chat", re.search(r'^READ_ONLY = \[.*\("net", "firewall"\)', text, re.M)
-          and "net firewall:" in text)
+    read_only = chat_read_only(text)
+    check("firewall-read-only-in-chat", ("net", "firewall") in read_only and "net firewall:" in text)
     # 'osyr security status|list' read only (docs/HARDENING-SPEC.md): asked about by no one, and told to the model in one line
-    check("security-status-read-only-in-chat", re.search(r'^READ_ONLY = \[.*\("security", "status"\).*\("security", "list"\)', text,
-                                                         re.M | re.S) and "security status: which safety settings hold (score, what fails)" in text)
+    check("security-status-read-only-in-chat", {("security", "status"), ("security", "list")} <= set(read_only)
+          and "security status: which safety settings hold (score, what fails)" in text)
     unasked = text.split("UNASKED = [", 1)[1].split("]", 1)[0]
     check("security-not-in-the-unasked-list", '"security"' not in unasked)
+
+
+def chat_read_only(source):
+    """The tuples of osyr-chat's READ_ONLY list, read from its syntax (not from where an entry sits in the text)."""
+    import ast
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "READ_ONLY" for t in node.targets):
+            return ast.literal_eval(node.value)
+    return []
 
 
 def rtprio_cases():

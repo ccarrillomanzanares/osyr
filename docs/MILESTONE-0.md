@@ -2801,7 +2801,7 @@ Downloads folder.
 
 ## `osyr security status` (13 Dec 2026, branch `hardening-status`, HARDENING-SPEC part A; not in an image)
 
-- **The command.** `osyr security status [category] [--all]` and `osyr security list` (`osyr/secstatus.py`, the 40 checks and
+- **The command.** `osyr security status [category] [--all]` and `osyr security list` (`osyr/secstatus.py`, the 42 checks and
   probes in `osyr/secchecks.py`): a score by category and in all, `pass`/`fail`/`unknown`/`na`, read-only, nothing personal in
   the output, a probe that raises is `unknown` and the others run. `READ_ONLY` in the chat and one line in the `osyr` tool.
   Default JSON lists only what does not pass (the model reads a result cut at 4,000 characters: 3,200 on a tree with
@@ -2816,3 +2816,11 @@ Downloads folder.
   `/etc/pam.d/sshd` (Buildroot's own file; `login.no_empty_password` fails); `kernel.sysrq` is 16 (systemd's default file),
   `fs.protected_fifos` and `fs.protected_regular` are 1 and not 2, `kptr_restrict` and `kexec_load_disabled` are 0; while
   `ptrace_scope` (Yama's default is 1), `suid_dumpable` (0) and `perf_event_paranoid` (2) already hold.
+- **Review fixes (13 Dec 2026, branch `hardening`, merged with Part B).** The sudo checks follow includes and read scoped
+  `Defaults` and `!authenticate`; `boot.cmdline_clean` has systemd's whole list; `login.ssh` reads `Match` blocks, keyboard-interactive
+  and empty passwords; `assistant.model_local_only` reads the launcher's settings the way the launcher does; a made-up root says
+  `made_up` in data, text and trace; a wrong root is `NO_SYSTEM`; two checks added (`admin.privileged_programs`,
+  `network.wifi_address_private`), so 42; Part B's sysctl values ship (the bench's image tree: 38 of 42, 90 %); `nullok` removed
+  from the image's `/etc/pam.d/sshd` (overlay file); OSYR's own folders in the home made and kept 0700 (`osyr/ownfolders.py`,
+  `osyr-getty`). Details and what was left: `docs/HARDENING-SPEC.md`, "Review of Part A and the merge with Part B".
+

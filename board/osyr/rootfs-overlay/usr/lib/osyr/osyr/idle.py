@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 
+from . import ownfolders
 from .result import Result, fail
 
 LOCK_DEFAULT, LOCK_MAX = 20, 240
@@ -36,23 +37,28 @@ def conf_path():
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "osyr", "idle.conf")
 
 
-def read():
-    """{KEY: int}: only the values written as plain numbers (the last line of each wins)."""
+def parse(lines):
+    """{KEY: int} from the lines of idle.conf: only the values written as plain numbers (the last line of each wins)."""
     out = {}
+    for line in lines:
+        k, _, v = line.strip().partition("=")
+        if k in KEYS and v.isdigit() and len(v.lstrip("0") or "0") <= 3:
+            out[k] = int(v)
+    return out
+
+
+def read():
+    """{KEY: int} of the person's idle.conf."""
     try:
         with open(conf_path()) as f:
-            for line in f:
-                k, _, v = line.strip().partition("=")
-                if k in KEYS and v.isdigit() and len(v.lstrip("0") or "0") <= 3:
-                    out[k] = int(v)
+            return parse(f)
     except OSError:
-        pass
-    return out
+        return {}
 
 
 def write(values):
     path = conf_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ownfolders.makedirs(os.path.dirname(path))
     lines = ["# osyr ui lock|screen-off|suspend: minutes without use (0 = never). Read by osyr-idle as numbers."]
     lines += [f"{k}={values[k]}" for k in KEYS if k in values]
     tmp = path + ".tmp"
@@ -61,9 +67,10 @@ def write(values):
     os.replace(tmp, path)
 
 
-def settings():
-    """The values osyr-idle uses: lock, screen_off (None: never), suspend battery/plugged (0: never)."""
-    v = read()
+def settings(v=None):
+    """The values osyr-idle uses: lock, screen_off (None: never), suspend battery/plugged (0: never).
+    v: the numbers already read (osyr/secchecks.py reads the file itself, with care); default: the person's file."""
+    v = read() if v is None else v
     lock = v.get("LOCK_MINUTES", LOCK_DEFAULT)
     if "SCREEN_OFF_MINUTES" in v:
         off = v["SCREEN_OFF_MINUTES"] or None

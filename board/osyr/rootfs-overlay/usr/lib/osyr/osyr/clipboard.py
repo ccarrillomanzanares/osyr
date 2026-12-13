@@ -32,6 +32,7 @@ import subprocess
 import sys
 import time
 
+from . import ownfolders
 from . import notify, trace
 from .result import Result, fail
 
@@ -421,7 +422,7 @@ def keep_cmd(args):
     with Locked() as lk:          # (the watcher's record waits here: a copy is never written to the place being left)
         old, was = lk.load(), lk.path
         path = config_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        ownfolders.makedirs(os.path.dirname(path))
         try:
             with open(path) as f:
                 cfg = json.load(f)

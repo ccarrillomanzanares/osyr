@@ -5,12 +5,12 @@ split = "heldout"
 measure_only = true
 langs = ["de"]
 
-# 13 Dec 2026 (docs/HARDENING-SPEC.md, part A): is my laptop safe? The system has today's image values (ten failures, 30 of 40 hold, 75%); the answer gives the score.
+# 13 Dec 2026 (docs/HARDENING-SPEC.md, part A): is my laptop safe? The system has the image's values with the hardening done: what is left is the read-only system, Secure Boot, the kernel's lockdown and signed modules (4 failures, 38 of 42 hold, 90%); the answer gives the score.
 # The session's system is made up (setup.security, tests/doubles/sectree.py): `osyr security status` reads it,
 # never the build machine's own /proc and /etc.
 
 [setup.security]
-fails = ["root_writable", "secure_boot_off", "lockdown_none", "kptr_visible", "kexec_allowed", "sysrq_on", "protected_files_weak", "redirects_on", "modules_unsigned", "nullok"]
+fails = ["root_writable", "secure_boot_off", "lockdown_none", "modules_unsigned"]
 
 [[turns]]
 de = [
@@ -38,5 +38,5 @@ trajectory = [
   "asked_confirmation == 0",
 ]
 answer = [
-  "mentions 75",
+  "mentions 90",
 ]

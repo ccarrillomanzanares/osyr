@@ -155,8 +155,17 @@ add("boot.lockdown", "none", lambda r: put(r, "/sys/kernel/security/lockdown", "
     found="none")
 add("boot.lockdown", "unreadable file's content", lambda r: put(r, "/sys/kernel/security/lockdown", "???\n"), "unknown")
 for word in ("init=/bin/zzz", "rd.break", "systemd.unit=rescue.target", "systemd.unit=emergency.target", "single",
-             "rd.break=pre-mount"):
+             "rd.break=pre-mount", "emergency", "rescue", "rd.emergency", "rd.rescue", "1", "S", "s", "-s", "-b", "rd.shell",
+             "systemd.debug_shell", "systemd.debug-shell", "systemd.debug_shell=1", "systemd.debug_shell=/dev/tty9",
+             "rd.systemd.debug_shell", "systemd.unit=poweroff.target", "systemd.unit=default.target.wants",
+             "rd.systemd.unit=emergency.target", "rdinit=/bin/sh", "systemd.mask=osyr-firewall.service",
+             "systemd.wants=debug-shell.service", "systemd.setenv=LD_PRELOAD=/x", "rd.systemd.mask=x", "systemd.run=/bin/sh",
+             "quiet init=/bin/sh quiet"):
     add("boot.cmdline_clean", word, lambda r, w=word: put(r, "/proc/cmdline", f"root=/dev/sda2 ro {w}\n"))
+for word in ("systemd.unit=multi-user.target", "systemd.unit=default.target", "systemd.debug_shell=0", "systemd.debug-shell=no",
+             "loglevel=1", "console=ttyS0,115200", "quiet splash vt.global_cursor_default=0", "rootwait", "ssh", "initrd=/x",
+             "systemd.show_status=1", "audit=1", "init_on_alloc=1", "single.x=1", "s=1"):
+    add("boot.cmdline_clean", "allowed: " + word, lambda r, w=word: put(r, "/proc/cmdline", f"root=/dev/sda2 ro {w}\n"), "pass")
 for name, bad in (("kernel.kptr_restrict", 0), ("kernel.dmesg_restrict", 0), ("kernel.yama.ptrace_scope", 0),
                   ("kernel.unprivileged_bpf_disabled", 0), ("kernel.kexec_load_disabled", 0),
                   ("kernel.perf_event_paranoid", 1), ("kernel.sysrq", 16), ("fs.suid_dumpable", 2),
@@ -188,6 +197,27 @@ add("network.firewall_active", "inactive", cmd(**{"systemctl is-active osyr-fire
 add("network.firewall_active", "systemctl cannot run", cmd(**{"systemctl is-active osyr-firewall.service": None}), "unknown")
 add("network.firewall_input_drop", "input accept",
     cmd(**{"nft list ruleset": {"rc": 0, "out": ruleset(input="accept")}}), found="accept")
+def with_rule(rule, chain="input"):
+    return cmd(**{"nft list ruleset": {"rc": 0, "out": ruleset().replace(
+        "\t\tmeta l4proto icmp accept\n" if chain == "input" else "type filter hook forward priority filter; policy drop;\n",
+        ("\t\tmeta l4proto icmp accept\n" if chain == "input" else "type filter hook forward priority filter; policy drop;\n")
+        + "\t\t" + rule + "\n")}})
+
+
+add("network.firewall_input_drop", "policy drop, but a rule accepts everything", with_rule("accept"),
+    found="a rule accepts everything")
+add("network.firewall_input_drop", "an accept with a comment and counter", with_rule('counter packets 3 bytes 180 accept comment "x"'),
+    found="a rule accepts everything")
+add("network.firewall_input_drop", "an accept in a chain the input chain jumps to", cmd(**{"nft list ruleset": {"rc": 0, "out": ruleset().replace(
+    "\t\tmeta l4proto icmp accept\n", "\t\tmeta l4proto icmp accept\n\t\tjump extra\n").replace(
+    "\tchain forward {", "\tchain extra {\n\t\taccept\n\t}\n\tchain forward {")}}), found="a rule accepts everything")
+add("network.firewall_input_drop", "a conditional accept is not 'everything'", with_rule("tcp dport 631 ip saddr 192.168.1.0/24 accept"),
+    "pass", "drop", also={})
+add("network.firewall_input_drop", "another table accepts everything, this one still drops", cmd(**{"nft list ruleset": {"rc": 0, "out": ruleset() + (
+    "table inet other {\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t\taccept\n\t}\n}\n")}}),
+    "pass", "drop")
+add("network.firewall_forward_drop", "an accept in the forward chain is not the input's finding", with_rule("accept", "forward"),
+    "pass", "drop")
 add("network.firewall_input_drop", "no rules at all", cmd(**{"nft list ruleset": {"rc": 0, "out": ""}}), found="no rules",
     also={"network.firewall_forward_drop": "fail"})
 add("network.firewall_input_drop", "the rules cannot be read", cmd(**{"nft list ruleset": {"rc": 1, "out": ""}}), "unknown",
@@ -200,6 +230,9 @@ add("network.no_open_listeners", "tcp 22 on every address", listener("/proc/net/
 add("network.no_open_listeners", "tcp 631 on a home address", listener("/proc/net/tcp", net_line(hexaddr(ADDR), 631, "0A")),
     found="tcp/631")
 add("network.no_open_listeners", "tcp on ::", listener("/proc/net/tcp6", net_line(ANY6, 8080, "0A")), found="tcp/8080")
+add("network.no_open_listeners", "udp6 on ::", listener("/proc/net/udp6", net_line(ANY6, 1900, "07")), found="udp/1900")
+add("network.no_open_listeners", "udp6 on a home address", listener("/proc/net/udp6", net_line(ANY6.replace("0", "1", 1), 5000, "07")),
+    found="udp/5000")
 add("network.no_open_listeners", "udp 1900", listener("/proc/net/udp", net_line(ANY4, 1900, "07")), found="udp/1900")
 add("network.no_open_listeners", "listener and the rules cannot be read",
     lambda r: (append(r, "/proc/net/tcp", net_line(ANY4, 22, "0A")),
@@ -226,26 +259,81 @@ add("login.lockout", "greetd without faillock", lambda r: put(r, "/etc/pam.d/gre
 add("login.lockout", "login without faillock", lambda r: put(r, "/etc/pam.d/login", PAM_PLAIN), found="missing in login")
 add("login.lockout", "faillock only in a comment",
     lambda r: put(r, "/etc/pam.d/login", "# auth [default=die] pam_faillock.so authfail\n" + PAM_PLAIN))
+add("login.lockout", "faillock only on an account line",
+    lambda r: put(r, "/etc/pam.d/login", PAM_PLAIN + "account required pam_faillock.so\n"), found="missing in login")
+add("login.lockout", "faillock on a session line", lambda r: put(r, "/etc/pam.d/greetd", PAM_PLAIN + "session required pam_faillock.so\n"),
+    found="missing in greetd")
+add("login.lockout", "preauth but no authfail", lambda r: put(r, "/etc/pam.d/login", PAM_LOCK.replace(
+    "auth [default=die] pam_faillock.so authfail\n", "") + PAM_PLAIN), found="missing in login")
+add("login.lockout", "authfail but no preauth", lambda r: put(r, "/etc/pam.d/greetd", PAM_LOCK.replace(
+    "auth [success=1 default=ignore] pam_faillock.so preauth\n", "") + PAM_PLAIN), found="missing in greetd")
+add("login.lockout", "preauth and authfail words, but not on auth lines", lambda r: put(
+    r, "/etc/pam.d/login", PAM_PLAIN + "account required pam_faillock.so preauth\nsession required pam_faillock.so authfail\n"),
+    found="missing in login")
 add("login.lockout", "no deny", lambda r: put(r, "/etc/security/faillock.conf", "dir = /run/faillock\n# deny = 10\n"))
 add("login.lockout", "no faillock.conf", lambda r: remove(r, "/etc/security/faillock.conf"))
 add("login.no_empty_password", "nullok in sshd", lambda r: put(r, "/etc/pam.d/sshd", PAM_PLAIN.replace(
     "password required pam_unix.so", "password required pam_unix.so shadow nullok use_authtok")), found="nullok in sshd")
+add("login.no_empty_password", "nullok in a service that only the package's folder has", lambda r: put(
+    r, "/usr/lib/pam.d/vendor", "auth required pam_unix.so nullok\n"), found="nullok in vendor")
+add("login.no_empty_password", "nullok in the package's file, but /etc/pam.d has its own without",
+    lambda r: (put(r, "/usr/lib/pam.d/login", "auth required pam_unix.so nullok\n")), "pass", "none")
+add("login.no_empty_password", "nullok in a comment only", lambda r: put(r, "/etc/pam.d/other", "# auth required pam_unix.so nullok\n"),
+    "pass", "none")
 add("login.no_empty_password", "nullok in another file", lambda r: put(r, "/etc/pam.d/other", "auth required pam_unix.so nullok\n"),
     found="nullok in other")
 SSH_ON = {"systemctl is-enabled sshd.service": {"rc": 0, "out": "enabled\n"},
           "systemctl is-active sshd.service": {"rc": 0, "out": "active\n"}}
-add("login.ssh", "on, passwords allowed", lambda r: (commands(r, **SSH_ON), put(r, "/etc/ssh/sshd_config",
-                                                                               "PermitRootLogin no\n")),
-    found="on, password login on")
-add("login.ssh", "on, root allowed", lambda r: (commands(r, **SSH_ON), put(r, "/etc/ssh/sshd_config",
-                                                                          "PermitRootLogin yes\nPasswordAuthentication no\n")),
+SSH_GOOD = "PermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+
+
+def ssh(config, **files):
+    """SSH on, with this sshd_config (and these other files, by path with / written as __)."""
+    def go(r):
+        commands(r, **SSH_ON)
+        put(r, "/etc/ssh/sshd_config", config)
+        for name, text in files.items():
+            put(r, name.replace("__", "/"), text)
+    return go
+
+
+add("login.ssh", "on, keys only, no root", ssh(SSH_GOOD), "pass", "on, keys only, no root")
+add("login.ssh", "on, passwords allowed", ssh("PermitRootLogin no\nKbdInteractiveAuthentication no\n"), found="on, password login on")
+add("login.ssh", "on, root allowed", ssh("PermitRootLogin yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"),
     found="on, root login not refused")
 add("login.ssh", "on, root not mentioned (the default is not 'no')",
-    lambda r: (commands(r, **SSH_ON), put(r, "/etc/ssh/sshd_config", "PasswordAuthentication no\n")))
-add("login.ssh", "on, a drop-in is read first", lambda r: (
-    commands(r, **SSH_ON), put(r, "/etc/ssh/sshd_config", "Include /etc/ssh/sshd_config.d/*.conf\nPermitRootLogin no\n"
-                                                            "PasswordAuthentication no\n"),
-    put(r, "/etc/ssh/sshd_config.d/10.conf", "PasswordAuthentication yes\n")), found="on, password login on")
+    ssh("PasswordAuthentication no\nKbdInteractiveAuthentication no\n"), found="on, root login not refused")
+add("login.ssh", "on, keyboard-interactive not mentioned (the default is yes: passwords through PAM)",
+    ssh("PermitRootLogin no\nPasswordAuthentication no\n"), found="on, keyboard-interactive login on")
+add("login.ssh", "on, keyboard-interactive yes", ssh(SSH_GOOD.replace("KbdInteractiveAuthentication no", "KbdInteractiveAuthentication yes")),
+    found="on, keyboard-interactive login on")
+add("login.ssh", "on, the old name of keyboard-interactive says yes",
+    ssh("PermitRootLogin no\nPasswordAuthentication no\nChallengeResponseAuthentication yes\n"), found="on, keyboard-interactive login on")
+add("login.ssh", "on, the old name says no", ssh("PermitRootLogin no\nPasswordAuthentication no\nChallengeResponseAuthentication no\n"),
+    "pass", "on, keys only, no root")
+add("login.ssh", "on, empty passwords allowed", ssh(SSH_GOOD + "PermitEmptyPasswords yes\n"), found="on, empty passwords allowed")
+add("login.ssh", "on, empty passwords said no", ssh(SSH_GOOD + "PermitEmptyPasswords no\n"), "pass")
+add("login.ssh", "on, a drop-in is read first", ssh("Include /etc/ssh/sshd_config.d/*.conf\n" + SSH_GOOD,
+                                                   **{"__etc__ssh__sshd_config.d__10.conf": "PasswordAuthentication yes\n"}),
+    found="on, password login on")
+add("login.ssh", "on, a Match block turns passwords on",
+    ssh(SSH_GOOD + "Match User guest\n  PasswordAuthentication yes\n"), found="on, a Match block allows more")
+add("login.ssh", "on, a Match block lets root in", ssh(SSH_GOOD + "Match Address 10.0.0.0/8\n  PermitRootLogin yes\n"),
+    found="on, a Match block allows more")
+add("login.ssh", "on, a Match block turns keyboard-interactive on",
+    ssh(SSH_GOOD + "Match all\n  KbdInteractiveAuthentication yes\n"), found="on, a Match block allows more")
+add("login.ssh", "on, a Match block allows empty passwords", ssh(SSH_GOOD + "Match all\n  PermitEmptyPasswords yes\n"),
+    found="on, a Match block allows more")
+add("login.ssh", "on, a second Match block is the loose one",
+    ssh(SSH_GOOD + "Match User a\n  X11Forwarding no\nMatch User b\n  PasswordAuthentication yes\n"), found="on, a Match block allows more")
+add("login.ssh", "on, a drop-in with a Match block (read in place)", ssh(
+    "Include /etc/ssh/sshd_config.d/*.conf\n" + SSH_GOOD,
+    **{"__etc__ssh__sshd_config.d__20.conf": "Match User x\n  PasswordAuthentication yes\n"}), found="on, a Match block allows more")
+add("login.ssh", "on, a Match block that is as strict", ssh(SSH_GOOD + "Match User guest\n  PasswordAuthentication no\n"
+                                                           "  PermitRootLogin no\n  X11Forwarding no\n"), "pass")
+add("login.ssh", "on, a drop-in's Match does not hold the lines after the include", ssh(
+    "Include /etc/ssh/sshd_config.d/*.conf\n" + SSH_GOOD,
+    **{"__etc__ssh__sshd_config.d__20.conf": "Match User x\n  PasswordAuthentication no\n"}), "pass")
 add("login.ssh", "started by hand though disabled", lambda r: (
     commands(r, **{"systemctl is-active sshd.service": {"rc": 0, "out": "active\n"}}),
     put(r, "/etc/ssh/sshd_config", "PermitRootLogin yes\n")))
@@ -271,6 +359,61 @@ add("admin.sudo_defaults", "a later file undoes env_reset", lambda r: put(r, "/e
 add("admin.sudo_defaults", "a later line sets the timeout to forever", lambda r: put(r, "/etc/sudoers.d/zz-late",
                                                                                     "Defaults timestamp_timeout=-1\n", 0o440))
 add("admin.sudo_defaults", "the 00 file is gone", lambda r: remove(r, "/etc/sudoers.d/00-osyr-defaults"))
+def sudo_file(path, text):
+    return lambda r: put(r, path, text, 0o440)
+
+
+# the holes the review found: authenticate turned off, Defaults that cover only some users, hosts or commands
+for scope, label in (("", "everywhere"), (":carol_q", "for one user"), ("@somehost", "for one host"), (">root", "when running as root"),
+                     ("!/usr/bin/id", "for one command")):
+    add("admin.passwordless_rules", f"Defaults{scope} !authenticate ({label})",
+        sudo_file("/etc/sudoers.d/zz-late", f"Defaults{scope} !authenticate\n"),
+        found="sudo asks no password at all (Defaults !authenticate)")
+add("admin.passwordless_rules", "!authenticate next to another setting", sudo_file(
+    "/etc/sudoers.d/zz-late", "Defaults env_reset, !authenticate, use_pty\n"), found="sudo asks no password at all (Defaults !authenticate)")
+add("admin.passwordless_rules", "'authenticate' kept (the default) is no finding", sudo_file("/etc/sudoers.d/zz-late",
+                                                                                             "Defaults authenticate\n"), "pass")
+for line, name in (("Defaults:carol_q !env_reset, timestamp_timeout=600, !use_pty", "env_reset, timestamp_timeout, use_pty"),
+                   ("Defaults>root !use_pty", "use_pty"), ("Defaults!/usr/bin/id timestamp_type=global", "timestamp_type"),
+                   ("Defaults@somehost !env_reset", "env_reset"), ("Defaults:%wheel timestamp_timeout=-1", "timestamp_timeout"),
+                   ("Defaults:carol_q !secure_path", "secure_path"), ("Defaults:carol_q timestamp_timeout=30", "timestamp_timeout")):
+    add("admin.sudo_defaults", line, sudo_file("/etc/sudoers.d/zz-late", line + "\n"), found="not as expected: " + name)
+add("admin.sudo_defaults", "a Defaults line for one user that is stricter", sudo_file(
+    "/etc/sudoers.d/zz-late", "Defaults:carol_q timestamp_timeout=1\nDefaults!/usr/bin/id env_keep += \"FOO\"\n"), "pass")
+# includes: a rule or a Defaults line in a file that sudoers includes from some other place
+NOPW = "carol_q ALL=(ALL) NOPASSWD: ALL\n"
+NOENV = "Defaults !env_reset\n"
+for directive, label in (("@include /etc/sudoers.extra", "@include"), ("#include /etc/sudoers.extra", "#include"),
+                         ("@include sudoers.extra", "@include, relative to /etc"), ('@include "/etc/sudoers.extra"', "@include, quoted")):
+    add("admin.passwordless_rules", label + " of a file outside sudoers.d",
+        lambda r, d=directive: (append(r, "/etc/sudoers", d + "\n"), put(r, "/etc/sudoers.extra", NOPW, 0o440)), found="1 not shipped")
+    add("admin.sudo_defaults", label + " of a file outside sudoers.d", (
+        lambda r, d=directive: (append(r, "/etc/sudoers", d + "\n"), put(r, "/etc/sudoers.extra", NOENV, 0o440))))
+for directive, label in (("@includedir /etc/extra.d", "@includedir"), ("#includedir /etc/extra.d", "#includedir"),
+                         ("@includedir extra.d", "@includedir, relative to /etc")):
+    add("admin.passwordless_rules", label + " of another folder", lambda r, d=directive: (
+        append(r, "/etc/sudoers", d + "\n"), put(r, "/etc/extra.d/zz", NOPW, 0o440)), found="1 not shipped")
+    add("admin.sudo_defaults", label + " of another folder", lambda r, d=directive: (
+        append(r, "/etc/sudoers", d + "\n"), put(r, "/etc/extra.d/zz", NOENV, 0o440)))
+add("admin.passwordless_rules", "an include from inside a sudoers.d file, relative to that file's folder", lambda r: (
+    put(r, "/etc/sudoers.d/zz-inc", "@include more/rules\n", 0o440), put(r, "/etc/sudoers.d/more/rules", NOPW, 0o440)), found="1 not shipped")
+add("admin.passwordless_rules", "a file in an included folder with a dot in its name is skipped (as sudo does)", lambda r: (
+    append(r, "/etc/sudoers", "@includedir /etc/extra.d\n"), put(r, "/etc/extra.d/zz.bak", NOPW, 0o440)), "pass")
+add("admin.passwordless_rules", "an include of a file that does not exist", lambda r: append(r, "/etc/sudoers", "@include /etc/nowhere\n"),
+    "unknown", "a sudoers file is missing", also={"admin.sudo_defaults": "unknown"})
+add("admin.passwordless_rules", "an include that includes itself", lambda r: (append(r, "/etc/sudoers", "@include /etc/loop\n"),
+                                                                           put(r, "/etc/loop", "@include /etc/loop\n", 0o440)),
+    "unknown", "sudoers includes nest too deep", also={"admin.sudo_defaults": "unknown"})
+add("admin.passwordless_rules", "an include that names the host", lambda r: append(r, "/etc/sudoers", "@include /etc/sudoers.%h\n"),
+    "unknown", also={"admin.sudo_defaults": "unknown"})
+add("admin.passwordless_rules", "a second NOPASSWD after the ':' of another host", sudo_file(
+    "/etc/sudoers.d/zz-x", "carol_q ALL=(root) /usr/bin/id : ALL=(root) NOPASSWD: /usr/bin/true\n"), found="1 not shipped")
+add("admin.passwordless_rules", "NOPASSWD hidden after the ':' of a second host name", sudo_file(
+    "/etc/sudoers.d/zz-x", "carol_q ALL=(root) /usr/bin/id:ALL=(root) NOPASSWD: ALL\n"), found="1 not shipped")
+add("admin.passwordless_rules", "a rule for two users", sudo_file("/etc/sudoers.d/zz-x", "carol_q, other ALL=(ALL) NOPASSWD: ALL\n"),
+    found="1 not shipped")
+add("admin.passwordless_rules", "a colon in a run-as list and a tag is not a second rule", sudo_file(
+    "/etc/sudoers.d/zz-x", "carol_q ALL=(root:root) /usr/bin/id, NOPASSWD: /usr/bin/true\n"), found="1 not shipped")
 add("admin.passwordless_rules", "everything without a password", lambda r: put(
     r, "/etc/sudoers.d/zz-x", "carol_q ALL=(ALL) NOPASSWD: ALL\n", 0o440), found="1 not shipped")
 add("admin.passwordless_rules", "one more command", lambda r: append(
@@ -306,6 +449,33 @@ add("updates.system_files_root", "no /usr/lib/osyr", lambda r: remove(r, "/usr/l
 add("assistant.model_local_only", "every address", lambda r: put(r, "/etc/osyr/llama.conf", "HOST=0.0.0.0\n"),
     found="another address")
 add("assistant.model_local_only", "quoted other address", lambda r: put(r, "/etc/osyr/llama.conf", 'HOST="192.168.1.9"\n'))
+def llama(text):
+    return lambda r: append(r, "/etc/osyr/llama.conf", text)
+
+
+LLAMA_BAD = (("EXTRA_ARGS=\"--host 0.0.0.0\"\n", "another address, in EXTRA_ARGS"), ("EXTRA_ARGS=--host=0.0.0.0\n", "another address, in EXTRA_ARGS"),
+             ("EXTRA_ARGS='-c 4096 --host 192.168.1.9 --port 1'\n", "another address, in EXTRA_ARGS"),
+             ("EXTRA_ARGS=\"--host\"\n", "another address, in EXTRA_ARGS"),
+             ("HOST=0.0.0.0\n", "another address"), ("export HOST=0.0.0.0\n", "another address"),
+             ("EXTRA_ARGS=\"-t 4\"\nEXTRA_ARGS+=\" --host 0.0.0.0\"\n", "another address, in EXTRA_ARGS"),
+             ("LLAMA_ARG_HOST=0.0.0.0\n", "another address"),
+             ("HOST=127.0.0.1 EXTRA_ARGS=\"--host ::\"\n", "another address, in EXTRA_ARGS"))
+for text, found in LLAMA_BAD:
+    add("assistant.model_local_only", "llama.conf adds " + text.strip().replace("\n", " / "), llama(text), found=found)
+add("assistant.model_local_only", "a second HOST assignment wins", llama("HOST=0.0.0.0\nHOST=127.0.0.1\nHOST=10.0.0.5\n"), found="another address")
+add("assistant.model_local_only", "the battery profile of /run sets another address",
+    lambda r: put(r, "/run/osyr/llama-power.conf", "HOST=0.0.0.0\n"), found="another address")
+add("assistant.model_local_only", "llama-threads.conf (also sourced) sets EXTRA_ARGS", lambda r: put(
+    r, "/etc/osyr/llama-threads.conf", "EXTRA_ARGS=\"--host 0.0.0.0\"\n"), found="another address, in EXTRA_ARGS")
+for text in ("EXTRA_ARGS=\"--host $LISTEN\"\n", "HOST=$(hostname -I)\n", "HOST=`hostname`\n", "HOST=127.0.0.1; EXTRA_ARGS=\"--host 0.0.0.0\"\n",
+             "eval \"$(cat /x)\"\n", ". /etc/osyr/other.conf\n", "[ -f /x ] && HOST=0.0.0.0\n", "EXTRA_ARGS=\"--host 0.0.0.0\n",
+             "HOST=127.0.0.1 && EXTRA_ARGS=--host=::\n", "EXTRA_ARGS=${EXTRA} --x\n", "echo hi\n"):
+    add("assistant.model_local_only", "cannot be read as plain settings: " + text.strip(), llama(text),
+        found="a line of the launcher's settings cannot be read as plain settings")
+add("assistant.model_local_only", "another variable with a shell expansion in it is no finding", llama("CTX=$(( 8 * 1024 ))\n"), "pass")
+add("assistant.model_local_only", "a bad first, a good last", llama("EXTRA_ARGS=\"--host 0.0.0.0\"\nEXTRA_ARGS=\"--port 8083\"\n"), "pass")
+add("assistant.model_local_only", "--host 127.0.0.1 and localhost are loopback", llama("EXTRA_ARGS=\"--host 127.0.0.1\"\nHOST=localhost\n"), "pass")
+add("assistant.model_local_only", "empty HOST is the default (loopback)", llama("HOST=\n"), "pass")
 add("assistant.model_local_only", "no llama.conf", lambda r: remove(r, "/etc/osyr/llama.conf"), "unknown")
 add("assistant.permissions_private", "file readable by others",
     lambda r: chmod(r, HOME + "/.config/osyr/permissions.json", 0o644), found="file mode 0644")
@@ -317,6 +487,47 @@ add("assistant.permissions_private", "nothing saved yet", lambda r: remove(r, HO
 add("assistant.secret_places_private", ".ssh open", lambda r: chmod(r, HOME + "/.ssh", 0o755))
 add("assistant.secret_places_private", "OSYR's records open", lambda r: chmod(r, HOME + "/.local/state/osyr", 0o750))
 add("assistant.secret_places_private", "a folder 0500", lambda r: chmod(r, HOME + "/.local/share/osyr", 0o500))
+
+# the setuid and setgid programs, against the image's list
+PASSWD = "/usr/bin/passwd"
+add("admin.privileged_programs", "a new setuid program", lambda r: put(r, "/usr/bin/zz-new", "#!/bin/sh\n", 0o4755), found="1 not in the list")
+add("admin.privileged_programs", "a new setgid program", lambda r: put(r, "/usr/bin/zz-new", "#!/bin/sh\n", 0o2755), found="1 not in the list")
+add("admin.privileged_programs", "one in /usr/lib", lambda r: put(r, "/usr/lib/zz/deep/new", "#!/bin/sh\n", 0o4755), found="1 not in the list")
+add("admin.privileged_programs", "one in /usr/libexec", lambda r: put(r, "/usr/libexec/zz-new", "#!/bin/sh\n", 0o6755), found="1 not in the list")
+add("admin.privileged_programs", "one in /usr/sbin", lambda r: put(r, "/usr/sbin/zz-new", "#!/bin/sh\n", 0o4750), found="1 not in the list")
+add("admin.privileged_programs", "a listed program with a wider mode", lambda r: chmod(r, PASSWD, 0o6755), found="1 changed")
+add("admin.privileged_programs", "a listed program that lost its bit", lambda r: chmod(r, PASSWD, 0o755), found="1 gone")
+add("admin.privileged_programs", "a listed program that is gone", lambda r: remove(r, PASSWD), found="1 gone")
+add("admin.privileged_programs", "a listed program with the setuid bit and group-writable", lambda r: chmod(r, PASSWD, 0o4775), found="1 changed")
+add("admin.privileged_programs", "a new one and a gone one", lambda r: (put(r, "/usr/bin/zz-new", "x", 0o4755), remove(r, PASSWD)),
+    found="1 not in the list, 1 gone")
+add("admin.privileged_programs", "a link to a setuid file is not another one", lambda r: os.symlink(
+    os.path.join(r, "usr/bin/passwd"), os.path.join(r, "usr/bin/zz-link")), "pass")
+add("admin.privileged_programs", "a setuid file in the person's home is not looked at", lambda r: put(
+    r, HOME + "/.local/bin/mine", "#!/bin/sh\n", 0o4755), "pass")
+add("admin.privileged_programs", "no list", lambda r: remove(r, "/usr/share/osyr/privileged-programs.txt"), "unknown",
+    "no list of privileged programs")
+if not IS_ROOT:
+    add("admin.privileged_programs", "a folder that cannot be read", lambda r: (put(r, "/usr/libexec/sealed/x", "x", 0o644),
+                                                                                 chmod(r, "/usr/libexec/sealed", 0o000)), "unknown",
+        "1 folder(s) could not be read (needs sudo)")
+    add("admin.privileged_programs", "a folder that cannot be read, and a new program elsewhere", lambda r: (
+        put(r, "/usr/libexec/sealed/x", "x", 0o644), chmod(r, "/usr/libexec/sealed", 0o000), put(r, "/usr/bin/zz-new", "x", 0o4755)),
+        found="1 not in the list")
+add("network.wifi_address_private", "not set (iwd's default shows the hardware address)", lambda r: put(
+    r, "/etc/iwd/main.conf", "[General]\nEnableNetworkConfiguration=false\n"), found="disabled (the hardware address is shown)")
+add("network.wifi_address_private", "disabled", lambda r: put(r, "/etc/iwd/main.conf", "[General]\nAddressRandomization=disabled\n"),
+    found="disabled (the hardware address is shown)")
+add("network.wifi_address_private", "once per boot (the same one at every network)", lambda r: put(
+    r, "/etc/iwd/main.conf", "[General]\nAddressRandomization=once\n"), found="once")
+add("network.wifi_address_private", "said in another section", lambda r: put(
+    r, "/etc/iwd/main.conf", "[Network]\nAddressRandomization=network\n"), found="disabled (the hardware address is shown)")
+add("network.wifi_address_private", "said and then unsaid", lambda r: put(
+    r, "/etc/iwd/main.conf", "[General]\nAddressRandomization=network\nAddressRandomization=disabled\n"))
+add("network.wifi_address_private", "a made-up value", lambda r: put(
+    r, "/etc/iwd/main.conf", "[General]\nAddressRandomization=carol_q\n"), found="an unexpected value")
+add("network.wifi_address_private", "no main.conf", lambda r: remove(r, "/etc/iwd/main.conf"), found="disabled (the hardware address is shown)")
+add("network.wifi_address_private", "no wifi service on this computer", lambda r: remove(r, "/usr/libexec/iwd"), "na")
 
 
 def run_mutations():
@@ -339,6 +550,9 @@ def run_mutations():
         root = tree()
         fn(root)
         got, errors = states(root)
+        sealed = os.path.join(root, "usr/libexec/sealed")
+        if os.path.isdir(sealed):
+            os.chmod(sealed, 0o755)   # (so that the folder can be removed at the end)
         name = f"{cid} [{label}]"
         check(f"{name} -> {want}", got[cid]["state"] == want, f"{got[cid]['state']}: {got[cid]['found']}")
         if found is not None:
@@ -402,22 +616,27 @@ def shape_cases():
     root = tree()
     sysctl_put(root, "kernel.kptr_restrict", 0)
     sysctl_put(root, "kernel.sysrq", 16)
+    put(root, "/sys/module/module/parameters/sig_enforce", "N\n")
     commands(root, **{"systemctl is-active osyr-firewall.service": {"rc": 3, "out": "inactive\n"}})
     res, p = cli_json(root, "security", "status")
     d = res["data"]
     ids = [c["id"] for c in d["checks"]]
     check("failing-still-ok-true", res["ok"] is True and p.returncode == 0)
-    check("failing-lists-exactly-the-failures", sorted(ids) == ["kernel.kptr_restrict", "kernel.sysrq", "network.firewall_active"],
+    check("failing-lists-exactly-the-failures", sorted(ids) == ["kernel.kptr_restrict", "kernel.modules_signed", "kernel.sysrq",
+                                                                  "network.firewall_active"],
           str(ids))
-    check("failing-score", d["passed"] == len(secchecks.CHECKS) - 3 and d["total"] == len(secchecks.CHECKS)
-          and d["score"] == secstatus.score(len(secchecks.CHECKS) - 3, 3), str(d)[:300])
+    check("failing-score", d["passed"] == len(secchecks.CHECKS) - 4 and d["total"] == len(secchecks.CHECKS)
+          and d["score"] == secstatus.score(len(secchecks.CHECKS) - 4, 4), str(d)[:300])
     check("failing-plan-and-fix", all(c["fix"] for c in d["checks"]) and
-          {c["id"]: c["plan"] for c in d["checks"]}["kernel.kptr_restrict"] == "4.2")
+          {c["id"]: c["plan"] for c in d["checks"]}["kernel.modules_signed"] == "5.4"
+          and {c["id"]: c["plan"] for c in d["checks"]}["kernel.kptr_restrict"] is None)
     p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "security", "status"], capture_output=True, text=True,
                        env=dict(SAVED_ENV, PYTHONPATH=LIB, OSYR_SEC_ROOT=root, HOME=HOME,
                                 XDG_STATE_HOME=os.path.join(TMP, "state")), timeout=60)
-    check("text-first-line-and-score", p.stdout.startswith("Safety settings that hold: ") and "%)" in p.stdout.splitlines()[0]
-          and "not a guarantee" in p.stdout.splitlines()[0], p.stdout[:200])
+    first, second = p.stdout.splitlines()[:2]
+    check("text-first-line-says-the-values-are-made-up", first.startswith("These values come from a made-up tree") and "not from this computer" in first,
+          p.stdout[:200])
+    check("text-score-line", second.startswith("Safety settings that hold: ") and "%)" in second and "not a guarantee" in second, p.stdout[:300])
     check("text-lists-failures-with-expected-and-found", "Kernel addresses hidden (kernel.kptr_restrict): expected >= 1, found 0"
           in p.stdout, p.stdout)
     check("text-one-line-per-category", all(f"  {t}: " in p.stdout for _, t in secchecks.CATEGORIES), p.stdout)
@@ -572,7 +791,7 @@ def trace_cases():
           or [l["tool"] for l in lines][:2] == ["security status", "security list"], str([l["tool"] for l in lines]))
     check("trace-events", lines[0]["event"] == "ok" and lines[0]["code"] == "OK" and lines[1]["code"] == "OK"
           and lines[2]["event"] == "fail" and lines[2]["code"] == "USAGE", str(lines))
-    check("trace-detail-counts", re.fullmatch(r"score=\d+ failed=2 unknown=0", lines[0].get("detail", "")), str(lines[0]))
+    check("trace-detail-counts", re.fullmatch(r"score=\d+ failed=2 unknown=0 made_up=1", lines[0].get("detail", "")), str(lines[0]))
     check("trace-never-a-found-value", "zzz-private" not in open(os.path.join(st, "osyr", "tools.log")).read())
 
 
@@ -606,7 +825,7 @@ def list_cases():
     check("ids-unique", len(ids) == len(set(ids)), str([i for i in ids if ids.count(i) > 1]))
     check("ids-have-a-known-category", all(i.split(".")[0] in secchecks.category_ids() for i in ids))
     check("every-category-has-a-check", all(any(i.startswith(c + ".") for i in ids) for c in secchecks.category_ids()))
-    check("ids-are-the-spec's-forty", len(ids) == 40, str(len(ids)))
+    check("ids-are-the-closed-list-of-42", len(ids) == 42, str(len(ids)))
     plan = open(os.path.join(ROOT, "docs", "SECURITY-PLAN.md")).read()
     for c in secchecks.CHECKS:
         if c.plan:
@@ -629,7 +848,10 @@ def sectree_cases():
     root = sectree.build(os.path.join(TMP, "image-today"), sectree.IMAGE_TODAY, home=HOME)
     got, _ = states(root)
     s = secstatus.summarize(list(got.values()))
-    check("sectree-image-today-numbers", (s["score"], s["passed"], s["total"]) == (75, 30, 40), str(s))
+    real = open(os.path.join(OVERLAY, "usr", "share", "osyr", "privileged-programs.txt")).read()
+    parse = lambda text: sorted(l.split()[:3] for l in (x.split("#", 1)[0].strip() for x in text.split("[capabilities]")[0].splitlines()) if l)
+    check("sectree-privileged-list-is-the-overlays", parse(real) == parse(sectree.PRIVILEGED_TEXT), "")
+    check("sectree-image-today-numbers", (s["score"], s["passed"], s["total"]) == (90, 38, 42), str(s))
     root = sectree.build(os.path.join(TMP, "two"), ["nullok", "port_631_open"], home=HOME)
     got, _ = states(root)
     check("sectree-two-failures", sorted(k for k, v in got.items() if v["state"] != "pass") ==
@@ -638,7 +860,7 @@ def sectree_cases():
           and got["login.no_empty_password"]["found"] == "nullok in sshd")
     for name in ("security-status-en", "security-status-fail-es"):
         text = open(os.path.join(ROOT, "bench", "wordings", name + ".toml")).read()
-        check(f"family-{name}-says-the-trees-numbers", ("mentions 75" in text) == (name == "security-status-en")
+        check(f"family-{name}-says-the-trees-numbers", ("mentions 90" in text) == (name == "security-status-en")
               and ('"port_631_open"' in text) == ("fail" in name), name)
     # the files of the tree are what the overlay has
     for path, text in (("/etc/sudoers.d/00-osyr-defaults", sectree.SUDO_DEFAULTS),
@@ -725,10 +947,137 @@ def person_cases():
     secchecks.SYSTEM_UID = None
 
 
+def fix_cases():
+    """The review's other findings: a wrong root, which values are said to be made up, a part of the computer, the
+    person's files read with care, the programs run by their full path, the home from the password database, and the
+    files of the overlay itself."""
+    import pwd
+    # a root that is not a system: refused, with a code, never read as a computer where everything is missing
+    for label, root in (("empty", os.path.join(TMP, "no-system")), ("nonexistent", "/nonexistent/sec-root")):
+        os.makedirs(os.path.join(TMP, "no-system"), exist_ok=True)
+        res, p = cli_json(root, "security", "status")
+        check(f"no-system-{label}-fails-with-a-code", res.get("ok") is False and res.get("code") == "NO_SYSTEM" and p.returncode == 1
+              and "OSYR_SEC_ROOT" in (res.get("hint") or ""), str(res)[:300])
+    only = os.path.join(TMP, "only-passwd")
+    put(only, "/etc/passwd", "root:x:0:0::/root:/bin/sh\n")
+    res, _ = cli_json(only, "security", "status")
+    check("no-system-one-anchor-is-enough", res.get("ok") is True and res["data"]["total"] + res["data"]["unknown"] + res["data"]["na"]
+          == len(secchecks.CHECKS), str(res)[:200])
+    # made-up values are said to be made up: in the data, in the first line of the text, in the trace
+    root = tree()
+    res, p = cli_json(root, "security", "status", env={"XDG_STATE_HOME": os.path.join(TMP, "state-madeup")})
+    check("made-up-data-true", res["data"]["made_up"] is True, str(res["data"])[:100])
+    text = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "security", "status"], capture_output=True, text=True, timeout=60,
+                          env=dict(SAVED_ENV, PYTHONPATH=LIB, OSYR_SEC_ROOT=root, HOME=HOME, XDG_STATE_HOME=os.path.join(TMP, "state-madeup"))).stdout
+    check("made-up-first-line", text.splitlines()[0] == secstatus.MADE_UP and "not from this computer" in text.splitlines()[0], text[:200])
+    check("made-up-trace", "made_up=1" in open(os.path.join(TMP, "state-madeup", "osyr", "tools.log")).read())
+    # without the variable the field is false, the line is not there and the trace has no word for it
+    use(root)
+    os.environ.pop("OSYR_SEC_ROOT")
+    saved_run = secchecks.run
+    secchecks.run = lambda category=None: ([], [])
+    try:
+        r = secstatus.status(type("A", (), {"category": None, "all": False})())
+    finally:
+        secchecks.run = saved_run
+    check("made-up-false-without-the-variable", r.data["made_up"] is False and secstatus.MADE_UP not in r.text and "made_up" not in r.trace,
+          str(r.data) + r.text[:100])
+    # a part of the computer says which part, and does not read as the whole computer's score
+    res, _ = cli_json(root, "security", "status", "kernel")
+    check("category-in-data", res["data"]["category"] == "kernel", str(res["data"])[:100])
+    res, _ = cli_json(root, "security", "status")
+    check("no-category-in-data-null", res["data"]["category"] is None)
+    text = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "security", "status", "kernel"], capture_output=True, text=True,
+                          timeout=60, env=dict(SAVED_ENV, PYTHONPATH=LIB, OSYR_SEC_ROOT=root, HOME=HOME,
+                                               XDG_STATE_HOME=os.path.join(TMP, "state-madeup"))).stdout
+    lines = text.splitlines()
+    check("category-text-says-it-is-a-part", "one part only, Kernel" in lines[1] and "not the whole computer" in lines[1]
+          and not lines[1].startswith("Safety settings that hold: "), text[:300])
+    # the person's idle.conf: a pipe is not opened (it would block), and as root a link is not followed
+    root = tree()
+    conf = os.path.join(root, HOME.lstrip("/"), ".config/osyr/idle.conf")
+    os.mkfifo(conf)
+    try:
+        res, _ = cli_json(root, "security", "status", "--all")
+        row = {c["id"]: c for c in res["data"]["checks"]}["login.screen_lock"]
+        check("idle-conf-pipe-is-unknown-and-does-not-hang", row["state"] == "unknown" and row["found"] == "not a regular file", str(row))
+    except subprocess.TimeoutExpired:
+        check("idle-conf-pipe-is-unknown-and-does-not-hang", False, "the command waited on the pipe")
+    os.remove(conf)
+    real = os.path.join(root, "elsewhere.conf")
+    put(root, "/elsewhere.conf", "LOCK_MINUTES=0\n")
+    os.symlink(real, conf)
+    got, _ = states(root)
+    check("idle-conf-link-followed-for-the-person", got["login.screen_lock"]["state"] == "fail" and got["login.screen_lock"]["found"] == "never",
+          str(got["login.screen_lock"]))
+    use(root)
+    real_geteuid = os.geteuid
+    os.geteuid = lambda: 0
+    try:
+        got2, _ = states(root)
+    finally:
+        os.geteuid = real_geteuid
+    check("idle-conf-link-not-followed-as-root", got2["login.screen_lock"]["state"] == "unknown" and got2["login.screen_lock"]["found"] == "a link",
+          str(got2["login.screen_lock"]))
+    # the programs are run by their full path; the person's PATH is not used
+    use(root)
+    os.environ.pop("OSYR_SEC_ROOT")
+    seen = []
+    real_run = subprocess.run
+    subprocess.run = lambda args, **kw: (seen.append(list(args)), subprocess.CompletedProcess(args, 0, "active\n", ""))[1]
+    try:
+        secchecks.command("systemctl", "is-active", "x.service")
+        secchecks.command("nft", "list", "ruleset")
+    finally:
+        subprocess.run = real_run
+    check("systemctl-by-full-path", seen[0] == ["/usr/bin/systemctl", "is-active", "x.service"], str(seen))
+    check("nft-through-the-one-sudo-rule", seen[1][0].startswith("/") and seen[1][1:] == ["-n", "/usr/sbin/nft", "list", "ruleset"], str(seen))
+    # the home folder is the password database's, not $HOME's
+    os.environ["HOME"] = "/tmp/somewhere-else"
+    check("home-from-the-password-database", secchecks.home() == pwd.getpwuid(os.getuid()).pw_dir, secchecks.home())
+    use(tree())
+    check("home-in-a-made-up-tree-is-the-trees", secchecks.home().endswith(HOME), secchecks.home())
+
+
+def overlay_cases():
+    """What the image's own files say to the checks (the files of the overlay, in a made-up tree)."""
+    root = tree()
+    for d in ("etc/pam.d", "etc/ssh", "etc/iwd", "etc/sudoers.d"):
+        shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+        shutil.copytree(os.path.join(OVERLAY, d), os.path.join(root, d)) if os.path.isdir(os.path.join(OVERLAY, d)) else None
+    got, _ = states(root)
+    check("overlay-pam-files-hold-no-nullok", got["login.no_empty_password"]["state"] == "pass", str(got["login.no_empty_password"]))
+    check("overlay-pam-lockout-holds", got["login.lockout"]["state"] == "pass", str(got["login.lockout"]))
+    check("overlay-iwd-main-conf-holds", got["network.wifi_address_private"]["state"] == "pass", str(got["network.wifi_address_private"]))
+    check("overlay-sudoers-d-holds", got["admin.sudo_defaults"]["state"] == "pass" and got["admin.passwordless_rules"]["state"] == "pass",
+          str((got["admin.sudo_defaults"], got["admin.passwordless_rules"])))
+    # the same overlay files with SSH on: its configuration, if the overlay has one, holds
+    if os.path.exists(os.path.join(OVERLAY, "etc", "ssh", "sshd_config")):
+        commands(root, **SSH_ON)
+        got, _ = states(root)
+        check("overlay-sshd-config-holds-when-ssh-is-on", got["login.ssh"]["state"] == "pass", str(got["login.ssh"]))
+    # grub.cfg: the normal entry's command line is clean, the recovery entry's is not
+    grub = open(os.path.join(ROOT, "board", "osyr", "grub.cfg")).read()
+    entries = re.findall(r'menuentry "([^"]*)" \{(.*?)\n\}', grub, re.S)
+    cmdlines = {name: " ".join(body.replace("\\\n", " ").split()).replace("linux /boot/bzImage ", "").replace("@ROOT@", "/dev/sda2")
+                for name, body in entries}
+    check("grub-has-the-two-entries", set(cmdlines) == {"OSYR", "OSYR (recovery)"}, str(list(cmdlines)))
+    for name, want in (("OSYR", "pass"), ("OSYR (recovery)", "fail")):
+        r = tree()
+        put(r, "/proc/cmdline", cmdlines[name] + "\n")
+        got, _ = states(r)
+        check(f"grub-entry-{name}-is-{want}", got["boot.cmdline_clean"]["state"] == want, f"{cmdlines[name]} -> {got['boot.cmdline_clean']}")
+    # a person's PATH and home are not looked at when a setuid file sits in a made-up tree's home
+    use(tree())
+
+
 def wiring_cases():
     chat = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
-    check("chat-read-only-status", re.search(r'^READ_ONLY = \[.*\("security", "status"\)', chat, re.M | re.S) is not None)
-    check("chat-read-only-list", '("security", "list")' in chat.split("UNASKED")[0])
+    import ast
+    read_only = next(ast.literal_eval(n.value) for n in ast.parse(chat).body if isinstance(n, ast.Assign)
+                     and any(getattr(t, "id", None) == "READ_ONLY" for t in n.targets))
+    check("chat-read-only-status", ("security", "status") in read_only)
+    check("chat-read-only-list", ("security", "list") in read_only)
     check("chat-tool-line", "security status: which safety settings hold (score, what fails)" in chat)
     check("cli-registered", "security" in cli.build_parser().spaces)
     check("cli-validates-a-bad-category", cli.validate(["security", "status", "nonsense"]) is not None)
@@ -754,6 +1103,8 @@ def main():
     docs_cases()
     sudoers_list_cases()
     person_cases()
+    fix_cases()
+    overlay_cases()
     wiring_cases()
     print(f"{COUNT[0] - len(FAILED)}/{COUNT[0]} cases pass")
     return 1 if FAILED else 0

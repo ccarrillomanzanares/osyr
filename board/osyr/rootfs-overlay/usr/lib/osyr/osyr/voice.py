@@ -5,6 +5,7 @@ Holding Super+Space records; on release it is transcribed and the text reaches
 the chat (input file + SIGUSR1 to the osyr-chat process). In the chat, /voice
 records until Enter is pressed.
 """
+from . import ownfolders
 import contextlib
 import functools
 import json
@@ -48,7 +49,7 @@ def lang_code(explicit=None):
 
 
 def save_prefs(p):
-    os.makedirs(os.path.dirname(PREFS), exist_ok=True)
+    ownfolders.makedirs(os.path.dirname(PREFS))
     with open(PREFS + ".tmp", "w") as f:
         json.dump(p, f, indent=1)
     os.replace(PREFS + ".tmp", PREFS)

@@ -12,6 +12,7 @@ parent) say so and skip when it is not there.
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -475,6 +476,108 @@ def inventory_cases():
         print("note: no built image here: the inventory is not compared with build/output/target")
 
 
+# --- 4.x no PAM service accepts an empty password (the finding of `osyr security status`, 13 Dec 2026) -------------
+
+def pam_cases():
+    """Buildroot's /etc/pam.d/sshd (openssh's contrib/sshd.pam.generic) has `nullok` on its password line. OSYR ships its
+    own, the same line for line without it, and no other PAM file of the image has the word."""
+    mine = os.path.join(OVERLAY, "etc", "pam.d")
+    sshd = os.path.join(mine, "sshd")
+    check("pam-sshd-is-in-the-overlay", os.path.isfile(sshd), sshd)
+    if not os.path.isfile(sshd):
+        return
+
+    def active(path):
+        return [" ".join(l.split()) for l in read(path).splitlines() if l.strip() and not l.lstrip().startswith("#")]
+
+    check("pam-overlay-files-have-no-nullok", not [n for n in os.listdir(mine) if "nullok" in " ".join(active(os.path.join(mine, n)))],
+          str(os.listdir(mine)))
+    check("pam-sshd-keeps-the-first-line", read(sshd).startswith("#%PAM-1.0\n"))
+    check("pam-sshd-has-the-four-kinds", {l.split()[0] for l in active(sshd)} == {"auth", "account", "password", "session"})
+    if not TARGET:
+        print("note: no built image here: the PAM files are not compared with build/output/target")
+        return
+    theirs = os.path.join(TARGET, "etc", "pam.d", "sshd")
+    if os.path.isfile(theirs) and "nullok" in read(theirs):   # (the package's own file, before the overlay: a build has it)
+        want = [l.replace(" nullok", "") for l in active(theirs)]
+        check("pam-sshd-is-buildroots-without-nullok", active(sshd) == want, f"{active(sshd)} != {want}")
+    # What the image has once the overlay is on top: /etc/pam.d, and /usr/lib/pam.d for a service /etc/pam.d does not have
+    etc = {n: os.path.join(TARGET, "etc", "pam.d", n) for n in os.listdir(os.path.join(TARGET, "etc", "pam.d"))} \
+        if os.path.isdir(os.path.join(TARGET, "etc", "pam.d")) else {}
+    etc.update({n: os.path.join(mine, n) for n in os.listdir(mine)})
+    vendor = os.path.join(TARGET, "usr", "lib", "pam.d")
+    vendor = {n: os.path.join(vendor, n) for n in os.listdir(vendor)} if os.path.isdir(vendor) else {}
+    used = dict(etc)
+    used.update({n: p for n, p in vendor.items() if n not in etc})
+    bad = sorted(n for n, p in used.items() if "nullok" in " ".join(active(p)))
+    check("pam-no-service-accepts-empty-passwords", not bad, str(bad))
+    shadowed = sorted(n for n, p in vendor.items() if "nullok" in " ".join(active(p)))
+    print(f"note: package PAM files with nullok that /etc/pam.d replaces: {shadowed}")
+
+
+# --- OSYR's own folders in the home are closed (0700) -----------------------------------------------------------------
+
+def folders_cases():
+    import stat as st
+    from osyr import ai, idle, ownfolders, shell
+    old = os.umask(0o022)
+    try:
+        with tempfile.TemporaryDirectory(prefix="osyr-folders-") as tmp:
+            mode = lambda p: st.S_IMODE(os.stat(p).st_mode)
+            # makedirs: every folder it makes is 0700, one that was there is left alone
+            os.makedirs(os.path.join(tmp, "a"), mode=0o755)
+            ownfolders.makedirs(os.path.join(tmp, "a", "b", "c", "osyr"))
+            check("folders-makedirs-every-new-one-0700", all(mode(os.path.join(tmp, "a", x)) == 0o700 for x in ("b", "b/c", "b/c/osyr")),
+                  str([oct(mode(os.path.join(tmp, "a", x))) for x in ("b", "b/c", "b/c/osyr")]))
+            check("folders-makedirs-leaves-an-old-one", mode(os.path.join(tmp, "a")) == 0o755)
+            ownfolders.makedirs(os.path.join(tmp, "a", "b"))   # (again: no error, nothing changes)
+            # the writers that make them
+            cfg, state = os.path.join(tmp, "cfg"), os.path.join(tmp, "state")
+            os.environ["XDG_CONFIG_HOME"] = cfg
+            old_perm, old_ai = shell.PERMISSIONS, ai.CONFIG
+            shell.PERMISSIONS = os.path.join(cfg, "osyr", "permissions.json")
+            ai.CONFIG = os.path.join(cfg, "osyr", "ai.json")
+            try:
+                idle.write({"LOCK_MINUTES": 5})
+                check("folders-idle-write-makes-config-osyr-0700", mode(os.path.join(cfg, "osyr")) == 0o700, oct(mode(os.path.join(cfg, "osyr"))))
+                shutil.rmtree(os.path.join(cfg, "osyr"))
+                shell.save([])
+                check("folders-permissions-save-makes-it-0700", mode(os.path.join(cfg, "osyr")) == 0o700)
+                shutil.rmtree(os.path.join(cfg, "osyr"))
+                ai.save({"active": "local", "providers": {}})
+                check("folders-ai-save-makes-it-0700", mode(os.path.join(cfg, "osyr")) == 0o700)
+            finally:
+                shell.PERMISSIONS, ai.CONFIG = old_perm, old_ai
+                os.environ.pop("XDG_CONFIG_HOME", None)
+            # close(): open ones closed, one that is another account's, a link, a file or a closed one left as it is
+            home = os.path.join(tmp, "home")
+            for rel in (".config/osyr", ".local/share/osyr", ".local/state/osyr"):
+                os.makedirs(os.path.join(home, rel))
+                os.chmod(os.path.join(home, rel), 0o775)
+            os.chmod(os.path.join(home, ".local/state/osyr"), 0o700)
+            got = ownfolders.close(home, os.getuid())
+            check("folders-close-the-open-ones", sorted(got) == [".config/osyr", ".local/share/osyr"]
+                  and mode(os.path.join(home, ".config/osyr")) == 0o700 and mode(os.path.join(home, ".local/share/osyr")) == 0o700, str(got))
+            os.chmod(os.path.join(home, ".config/osyr"), 0o755)
+            check("folders-close-not-another-accounts", ownfolders.close(home, os.getuid() + 1) == []
+                  and mode(os.path.join(home, ".config/osyr")) == 0o755)
+            shutil.rmtree(os.path.join(home, ".local/share/osyr"))
+            os.makedirs(os.path.join(tmp, "elsewhere"), mode=0o755)
+            os.symlink(os.path.join(tmp, "elsewhere"), os.path.join(home, ".local/share/osyr"))
+            ownfolders.close(home, os.getuid())
+            check("folders-close-follows-no-link", mode(os.path.join(tmp, "elsewhere")) == 0o755)
+            os.symlink(os.path.join(tmp, "elsewhere"), os.path.join(tmp, "homelink"))
+            check("folders-close-a-home-that-is-a-link-is-left", ownfolders.close(os.path.join(tmp, "homelink"), os.getuid()) == []
+                  and mode(os.path.join(tmp, "elsewhere")) == 0o755)
+            check("folders-close-no-home-no-error", ownfolders.close(os.path.join(tmp, "nowhere"), os.getuid()) == [])
+    finally:
+        os.umask(old)
+    # the getty calls it at each start, as root, from the open folders
+    getty = read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-getty"))
+    check("folders-getty-closes-them-after-the-home", "    close_home\n    close_own_folders\n" in getty
+          and "ownfolders.py" in getty and "O_NOFOLLOW" in read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr", "ownfolders.py")))
+
+
 def main():
     sysctl_cases()
     fragment_cases()
@@ -483,6 +586,8 @@ def main():
     wifi_bluetooth_cases()
     build_cases()
     inventory_cases()
+    pam_cases()
+    folders_cases()
     total = COUNT[0]
     print(f"{total - len(FAILED)}/{total} cases pass")
     return 1 if FAILED else 0

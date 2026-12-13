@@ -34,6 +34,7 @@ import sys
 import time
 from datetime import datetime, timedelta
 
+from . import ownfolders
 from . import files, notify, voice
 from .result import Result, fail
 
@@ -94,7 +95,7 @@ def load():
 
 
 def save(items):
-    os.makedirs(os.path.dirname(DATA), exist_ok=True)
+    ownfolders.makedirs(os.path.dirname(DATA))
     tmp = DATA + ".tmp"
     with open(tmp, "w") as f:
         json.dump(items, f, ensure_ascii=False, indent=1)
@@ -359,7 +360,7 @@ def agenda_tick(args=None, clock=None):
         announce_agenda(n, missed)
         told_now.append(key)
     week = (now - timedelta(days=7)).strftime("%Y-%m-%d")
-    os.makedirs(os.path.dirname(AGENDA_STATE), exist_ok=True)
+    ownfolders.makedirs(os.path.dirname(AGENDA_STATE))
     tmp = AGENDA_STATE + ".tmp"
     with open(tmp, "w") as f:
         json.dump({"last": upto.strftime(FMT), "told": sorted(k for k in told if k.split(" ")[1] >= week)}, f)

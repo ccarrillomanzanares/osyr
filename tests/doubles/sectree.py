@@ -79,6 +79,35 @@ GOOD_SYSCTL = {"kernel.kptr_restrict": 1, "kernel.dmesg_restrict": 1, "kernel.ya
                "net.ipv4.conf.all.send_redirects": 0, "net.ipv4.conf.all.accept_source_route": 0}
 
 
+# The list of setuid and setgid programs the image is allowed (usr/share/osyr/privileged-programs.txt), as a made-up
+# tree has it. A session of the benchmark sees the image's /usr/share only in part, so the list is also written out
+# here; tests/secstatus_cases.py compares it with the file in the overlay.
+PRIVILEGED_TEXT = """# (made-up copy of usr/share/osyr/privileged-programs.txt)
+4755 root:root /usr/bin/newgidmap
+4755 root:root /usr/bin/newuidmap
+4755 root:root /usr/bin/passwd
+4755 root:root /usr/bin/sudo
+4750 root:dbus /usr/libexec/dbus-daemon-launch-helper
+4755 root:root /usr/sbin/unix_chkpwd
+
+[capabilities]
+"""
+IWD_MAIN = "[General]\nEnableNetworkConfiguration=false\nAddressRandomization=network\n\n[Network]\nNameResolvingService=systemd\n"
+
+
+def privileged_programs():
+    """[(mode, path)] of the programs in that list."""
+    out = []
+    for line in PRIVILEGED_TEXT.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line == "[capabilities]":
+            break
+        f = line.split()
+        if len(f) == 3:
+            out.append((int(f[0], 8), f[2]))
+    return out
+
+
 def put(root, path, text="", mode=None, binary=False):
     full = os.path.join(root, path.lstrip("/"))
     os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -152,6 +181,14 @@ def tree(root, home="/home/osyr"):
     put(root, "/etc/osyr/llama.conf", "MODEL=m.gguf\nHOST=127.0.0.1\nPORT=8083\n")
     put(root, "/usr/lib/osyr/osyr/x.py", "x = 1\n", 0o644)
     put(root, "/usr/bin/osyr-thing", "#!/bin/sh\n", 0o755)
+    put(root, "/usr/share/osyr/privileged-programs.txt", PRIVILEGED_TEXT, 0o644)
+    for mode, path in privileged_programs():
+        put(root, path, "#!/bin/sh\n", mode)
+    os.makedirs(os.path.join(root, "usr/lib/systemd/system"), exist_ok=True)
+    if not os.path.lexists(os.path.join(root, "usr/lib/systemd/system/default.target")):
+        os.symlink("multi-user.target", os.path.join(root, "usr/lib/systemd/system/default.target"))   # (the image's)
+    put(root, "/usr/libexec/iwd", "#!/bin/sh\n", 0o755)
+    put(root, "/etc/iwd/main.conf", IWD_MAIN, 0o644)
     put(root, "/run/osyr/factory-checked", "")
     put(root, "/etc/pam.d/login", PAM_LOCK + PAM_PLAIN)
     put(root, "/etc/pam.d/greetd", PAM_LOCK + PAM_PLAIN)
@@ -224,10 +261,13 @@ FAILS = {
     "firewall_stopped": _commands(**{"systemctl is-active osyr-firewall.service": {"rc": 3, "out": "inactive\n"}}),
     "factory_password": lambda r, h: put(r, "/run/osyr/factory-password", "osyr\n"),
     "lock_never": lambda r, h: put(r, h + "/.config/osyr/idle.conf", "LOCK_MINUTES=0\n"),
+    "wifi_address_shown": lambda r, h: put(r, "/etc/iwd/main.conf", IWD_MAIN.replace("AddressRandomization=network", "")),
+    "setuid_extra": lambda r, h: put(r, "/usr/bin/zz-extra", "#!/bin/sh\n", 0o4755),
 }
-# What a laptop with today's image looks like: the values it has before the hardening branch.
-IMAGE_TODAY = ["root_writable", "secure_boot_off", "lockdown_none", "kptr_visible", "kexec_allowed", "sysrq_on",
-               "protected_files_weak", "redirects_on", "modules_unsigned", "nullok"]
+# What a laptop with the image of the hardening branch looks like: what is still not done (a read-only system,
+# Secure Boot, the kernel's lockdown, signed modules: SECURITY-PLAN 4.1, 5.1, 5.4). The sysctl values, the empty
+# passwords of sshd and the rest are the branch's and hold.
+IMAGE_TODAY = ["root_writable", "secure_boot_off", "lockdown_none", "modules_unsigned"]
 
 
 def build(root, fails=(), home="/home/osyr"):

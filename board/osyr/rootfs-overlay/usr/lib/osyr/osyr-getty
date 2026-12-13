@@ -131,6 +131,22 @@ close_home() {
     else log "could not close home $h to other users" warning; fi
 }
 
+# OSYR's own folders in the home (.config/osyr, .local/share/osyr, .local/state/osyr) closed too, those an older start left
+# open (the home is closed already: this is a second lock). Done from the open folders, by name and with no link
+# followed, so that the person cannot point one at something else for root to change.
+close_own_folders() {
+    if [ -n "$OSYR_LOGIN_HOME" ]; then h=$OSYR_LOGIN_HOME     # tests
+    else
+        h=$(getent passwd "$WHO" 2>/dev/null | cut -d: -f6)
+        case $h in /home/?*) ;; *) return 0 ;; esac
+    fi
+    [ -d "$h" ] && [ ! -L "$h" ] || return 0
+    uid=$(stat -c %u "$h" 2>/dev/null) || return 0
+    [ "$uid" -gt 0 ] 2>/dev/null || return 0
+    closed=$(python3 -I "${OSYR_OWNFOLDERS:-/usr/lib/osyr/osyr/ownfolders.py}" "$h" "$uid" 2>/dev/null | tr '\n' ' ')
+    [ -z "$closed" ] || log "OSYR's folders closed to other users (700): $closed"
+}
+
 # Is the screen still alive? Its ready file is touched every few seconds (osyr-greeter HEARTBEAT).
 age_of() {
     m=$(stat -c %Y "$1" 2>/dev/null) || { echo 0; return; }
@@ -170,6 +186,7 @@ graphical() {
     fi
     [ -n "$OSYR_TEST" ] || udevadm settle --timeout=10 2>/dev/null || log "udev still busy after 10s" warning
     close_home
+    close_own_folders
     { mkdir -p "$(dirname "$USER_FILE")" && printf '%s\n' "$WHO" > "$USER_FILE.tmp" && chmod 644 "$USER_FILE.tmp" \
         && mv -f "$USER_FILE.tmp" "$USER_FILE"; } 2>/dev/null || return 3
     rm -f "$READY" "$SESSION_MARK"

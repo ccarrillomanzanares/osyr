@@ -49,6 +49,7 @@ import time
 import unicodedata
 from datetime import date as Date, datetime, timedelta
 
+from . import ownfolders
 from . import trace, yesno
 from .agent.ui import UI
 from .result import Result, fail
@@ -713,7 +714,7 @@ def locked():
         finally:
             _HELD.depth -= 1
         return
-    os.makedirs(os.path.dirname(DATA), exist_ok=True)
+    ownfolders.makedirs(os.path.dirname(DATA))
     fd = os.open(DATA + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)

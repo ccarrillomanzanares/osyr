@@ -22,6 +22,7 @@ import urllib.request
 
 from osyr import yesno
 
+from . import ownfolders
 from .result import Result, fail
 
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
@@ -48,7 +49,7 @@ def load():
 
 
 def save(cfg):
-    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    ownfolders.makedirs(os.path.dirname(CONFIG))
     tmp = CONFIG + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:

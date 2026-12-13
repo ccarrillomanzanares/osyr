@@ -2205,6 +2205,11 @@ for f in ("/usr/bin/sudo", "/usr/bin/passwd", "/usr/sbin/unix_chkpwd", "/usr/bin
 open("/tmp/hardening-elf.txt", "w").write("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
+# no PAM service takes an empty password: /etc/pam.d, and /usr/lib/pam.d for the services /etc/pam.d does not have
+nl=""
+for f in /etc/pam.d/*; do grep -v '^[[:space:]]*#' "$f" | grep -q nullok && nl="$nl $f"; done
+for f in /usr/lib/pam.d/*; do [ -e "/etc/pam.d/$(basename "$f")" ] || { grep -v '^[[:space:]]*#' "$f" | grep -q nullok && nl="$nl $f"; }; done
+[ -z "$nl" ] && pass pam-no-nullok || fail pam-no-nullok "$nl"
 # 4.8: the privileged programs are the ones in the list, and nothing else
 LIST=/usr/share/osyr/privileged-programs.txt
 want=$(sed 's/#.*//' $LIST | sed '/^\[capabilities\]/,$d' | awk 'NF' | awk '{print $1, $2, $3}' | sort)
@@ -2259,13 +2264,18 @@ ss_user=$(osyr security status --all --json 2>/dev/null | tail -1)
 ss_sudo=$(S osyr security status --all --json 2>/dev/null | tail -1)
 for who in user sudo; do
     eval "doc=\$ss_$who"
-    echo "$doc" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["ok"] and len(d["data"]["checks"]) >= 40' 2>/dev/null \
+    echo "$doc" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["ok"] and len(d["data"]["checks"]) >= 42 and d["data"]["made_up"] is False' 2>/dev/null \
         && pass "secstatus-json-$who" || fail "secstatus-json-$who" "$(echo "$doc" | cut -c1-200)"
 done
 python3 - "$ss_list" "$ss_sudo" <<'PY'
 import json, sys
-ships = {c["id"]: c["ships"] for c in json.loads(sys.argv[1])["data"]["checks"]}
-res = json.loads(sys.argv[2])["data"]["checks"]
+try:
+    ships = {c["id"]: c["ships"] for c in json.loads(sys.argv[1])["data"]["checks"]}
+    res = json.loads(sys.argv[2])["data"]["checks"]
+except (ValueError, KeyError, TypeError) as e:   # (a line that is not JSON, or not the shape: say so, never print nothing)
+    print(f"FAIL secstatus-ships-pass: the output is not the expected JSON ({type(e).__name__}): {sys.argv[2][:120]!r}")
+    print("FAIL secstatus-sudo-no-unknown: the output is not the expected JSON")
+    sys.exit(0)
 bad = [f'{c["id"]}={c["state"]} ({c["found"]})' for c in res if ships.get(c["id"]) and c["state"] not in ("pass", "na")]
 unk = [f'{c["id"]} ({c["found"]})' for c in res if c["state"] == "unknown"]
 print("PASS secstatus-ships-pass" if not bad else "FAIL secstatus-ships-pass: " + "; ".join(bad))

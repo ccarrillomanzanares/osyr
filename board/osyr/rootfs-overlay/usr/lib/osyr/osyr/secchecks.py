@@ -16,14 +16,16 @@ A probe never raises out of run(): an exception is `unknown`, with the exception
 the list of them for the trace. Nothing personal is ever put in `found`: counts, numbers, fixed words and the
 names of system files and settings only.
 """
+import errno
 import glob
+import grp
 import json
 import os
 import pwd
 import re
+import shlex
 import stat
 import subprocess
-from contextlib import contextmanager
 
 from . import factorypw, net
 
@@ -122,6 +124,9 @@ def number(name):
 
 # --- the programs it runs ------------------------------------------------------------------------------------
 
+SYSTEMCTL = "/usr/bin/systemctl"   # (the image has it here; /bin is a link to /usr/bin)
+
+
 def command(*words):
     """(returncode, output) of a read-only program. With a root prefix, from <prefix>/commands.json
     ({"systemctl is-active osyr-firewall.service": {"rc": 0, "out": "active"}}); anything not listed there is
@@ -136,6 +141,8 @@ def command(*words):
     if words[0] == "nft":   # the one passwordless sudo rule of osyr net firewall: nothing else is allowed through it
         from . import security
         args = [security.SUDO, "-n", net.NFT, *words[1:]]
+    elif words[0] == "systemctl":   # by its full path, as nft and sudo are: the person's PATH is not trusted
+        args = [SYSTEMCTL, *words[1:]]
     else:
         args = list(words)
     try:
@@ -179,10 +186,17 @@ def person_uid():
 
 
 def home():
+    """The person's home folder: from the password database, not from $HOME (which a program can set). In a
+    made-up tree there is no password database to ask: the tree's own folder named by $HOME stands for it."""
     s = sudo_user()
     if s:
         return s.pw_dir
-    return P(os.path.expanduser("~"))
+    if root():
+        return P(os.path.expanduser("~"))
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        raise Unreadable("no home folder in the password database")
 
 
 def config_dir():
@@ -191,18 +205,25 @@ def config_dir():
     return base or os.path.join(home(), ".config")
 
 
-@contextmanager
-def config_env():
-    """XDG_CONFIG_HOME pointing at the person's folder, for the readers that other modules already have."""
-    old = os.environ.get("XDG_CONFIG_HOME")
-    os.environ["XDG_CONFIG_HOME"] = config_dir()
+def regular_file_text(absolute, limit=65536):
+    """The text of one of the person's files, or None if there is none. Only a regular file is opened: a pipe
+    would make the reader wait for ever, and as root a link is not followed (the person could point it at
+    a file only root may read). Anything else is Unreadable, with a fixed word."""
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | (os.O_NOFOLLOW if os.geteuid() == 0 else 0)
     try:
-        yield
+        fd = os.open(absolute, flags)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except PermissionError:
+        raise Unreadable("needs sudo")
+    except OSError as e:   # (ELOOP: a link, met as root)
+        raise Unreadable("a link" if e.errno == errno.ELOOP else type(e).__name__)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Unreadable("not a regular file")
+        return os.read(fd, limit).decode("utf-8", "replace")
     finally:
-        if old is None:
-            os.environ.pop("XDG_CONFIG_HOME", None)
-        else:
-            os.environ["XDG_CONFIG_HOME"] = old
+        os.close(fd)
 
 
 # --- the list ------------------------------------------------------------------------------------------------------
@@ -299,16 +320,56 @@ def _lockdown():
     return (PASS if m[1] in ("integrity", "confidentiality") else FAIL), m[1]
 
 
-BAD_BOOT_WORDS = re.compile(r"^(init=|rd\.break(=|$)|systemd\.unit=(rescue|emergency)|single$)")
+# What systemd and the kernel read from the command line that starts a shell, a rescue mode or another program
+# before the login (kernel-command-line(7) and systemd(1) of the image's systemd 258): whole words, words with a
+# value, and the debug shell. board/osyr/grub.cfg's normal entry has none of them; its recovery entry has one.
+BOOT_WORDS = frozenset({"emergency", "rescue", "rd.emergency", "rd.rescue", "1", "S", "s", "-s", "single", "-b",
+                        "rd.break", "rd.shell"})
+BOOT_WITH_VALUE = frozenset({"init", "rdinit", "rd.break", "systemd.mask", "rd.systemd.mask", "systemd.wants",
+                             "rd.systemd.wants", "systemd.setenv", "rd.systemd.setenv", "systemd.run",
+                             "rd.systemd.run"})
+BOOT_DEBUG_SHELL = frozenset({"systemd.debug_shell", "systemd.debug-shell", "rd.systemd.debug_shell",
+                              "rd.systemd.debug-shell"})
+BOOT_UNIT = frozenset({"systemd.unit", "rd.systemd.unit"})
 
 
-@check("boot.cmdline_clean", "No way around the login at boot", "none of init=, rd.break, rescue, emergency, single",
+def default_targets():
+    """The names that mean the normal start: default.target and what it points to in this image."""
+    names = {"default.target"}
+    for path in ("/etc/systemd/system/default.target", "/usr/lib/systemd/system/default.target"):
+        try:
+            names.add(os.path.basename(os.readlink(P(path))))
+        except OSError:
+            pass
+    return names if len(names) > 1 else names | {"graphical.target"}
+
+
+def boot_problem(word, ok_units):
+    """The name to show for one command line word that skips the normal start, or None."""
+    name, eq, value = word.partition("=")
+    if not eq:
+        return name if name in BOOT_WORDS | BOOT_DEBUG_SHELL else None
+    if name in BOOT_WITH_VALUE:
+        return name + "="
+    if name in BOOT_DEBUG_SHELL:
+        return name + "=" if value.lower() not in ("0", "no", "false", "off", "n", "f") else None
+    if name in BOOT_UNIT:
+        return name + "=" if value not in ok_units else None
+    return None
+
+
+@check("boot.cmdline_clean", "No way around the login at boot", "no rescue, emergency, single, debug shell, init= or rd.break",
        fix="This start used kernel options that skip the system's normal start. Restart without them.")
 def _cmdline():
     text = slurp("/proc/cmdline")
     if text is None:
         return UNKNOWN, "not present"
-    bad = [w.split("=")[0] + ("=" if "=" in w else "") for w in text.split() if BAD_BOOT_WORDS.match(w)]
+    ok_units = default_targets()
+    bad = []
+    for w in text.split():
+        name = boot_problem(w, ok_units)
+        if name and name not in bad:
+            bad.append(name)
     return (FAIL, ", ".join(bad)) if bad else (PASS, "clean")
 
 
@@ -318,7 +379,7 @@ def sysctl_fix(setting, value):
     return f"Set {setting} to {value} in /etc/sysctl.d."
 
 
-@check("kernel.kptr_restrict", "Kernel addresses hidden", ">= 1", ships=False, plan="4.2",
+@check("kernel.kptr_restrict", "Kernel addresses hidden", ">= 1",
        fix=sysctl_fix("kernel.kptr_restrict", 1))
 def _kptr():
     return at_least("kernel.kptr_restrict", 1)
@@ -341,7 +402,7 @@ def _bpf():
     return at_least("kernel.unprivileged_bpf_disabled", 1)
 
 
-@check("kernel.kexec_disabled", "No loading of another kernel", "1 (or not built)", ships=False, plan="4.2",
+@check("kernel.kexec_disabled", "No loading of another kernel", "1 (or not built)",
        fix=sysctl_fix("kernel.kexec_load_disabled", 1))
 def _kexec():
     return exactly("kernel.kexec_load_disabled", 1, nonexistent=(PASS, "not built"))
@@ -353,7 +414,7 @@ def _perf():
     return at_least("kernel.perf_event_paranoid", 2)
 
 
-@check("kernel.sysrq", "Magic SysRq key off", "0", ships=False, plan="4.2", fix=sysctl_fix("kernel.sysrq", 0))
+@check("kernel.sysrq", "Magic SysRq key off", "0", fix=sysctl_fix("kernel.sysrq", 0))
 def _sysrq():
     return exactly("kernel.sysrq", 0)
 
@@ -378,7 +439,7 @@ def _links():
 
 
 @check("kernel.protected_files", "Files and pipes in shared folders protected", "fifos 2 and regular 2",
-       ships=False, plan="4.2", fix="Set fs.protected_fifos and fs.protected_regular to 2 in /etc/sysctl.d.")
+       fix="Set fs.protected_fifos and fs.protected_regular to 2 in /etc/sysctl.d.")
 def _files():
     return pair(["fs.protected_fifos", "fs.protected_regular"], 2)
 
@@ -413,7 +474,21 @@ def policy_of(hook):
         return FAIL, "no rules"
     summary = net.firewall_summary(chains)
     blocked = summary["incoming"]["default"] if hook == "input" else summary["forwarding"]
-    return (PASS if blocked == "blocked" else FAIL), ("drop" if blocked == "blocked" else "accept")
+    if blocked != "blocked":
+        return FAIL, "accept"
+    if hook == "input" and accepts_everything(chains):
+        return FAIL, "a rule accepts everything"
+    return PASS, "drop"
+
+
+def accepts_everything(chains):
+    """True when a chain of the input hook that drops by default has a rule that accepts every packet (a bare
+    `accept`, with or without a comment or counter), in the chain itself or in one it jumps to."""
+    for c in chains:
+        if c["hook"] == "input" and c["policy"] in ("drop", "reject"):
+            if any(net.bare_rule(r) == "accept" for r in net.chain_rules(chains, c)):
+                return True
+    return False
 
 
 @check("network.firewall_input_drop", "Incoming connections dropped by default", "policy drop",
@@ -480,7 +555,6 @@ def all_zero(names):
 
 
 @check("network.redirects_off", "Route redirects ignored and not sent", "accept 0 (IPv4, IPv6), send 0",
-       ships=False, plan="4.2",
        fix="Set accept_redirects (IPv4 and IPv6) and send_redirects to 0 in /etc/sysctl.d.")
 def _redirects():
     return all_zero(["net.ipv4.conf.all.accept_redirects", "net.ipv6.conf.all.accept_redirects",
@@ -517,6 +591,31 @@ def _names():
     return (FAIL, ", ".join(on) + " on") if on else (PASS, "off")
 
 
+def ini(text):
+    """{(section, key): value} of an INI file (iwd's); the last of each key wins."""
+    out, section = {}, ""
+    for line in lines_of(text):
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+        elif "=" in line:
+            k, _, v = line.partition("=")
+            out[(section, k.strip())] = v.strip()
+    return out
+
+
+@check("network.wifi_address_private", "Wifi address differs on each network", "iwd AddressRandomization=network",
+       fix="Set AddressRandomization=network in the [General] part of /etc/iwd/main.conf.")
+def _wifi_address():
+    if not os.path.exists(P("/usr/libexec/iwd")):
+        return NA, "no wifi service on this computer"
+    text = slurp("/etc/iwd/main.conf")
+    value = ini(text).get(("General", "AddressRandomization"), "disabled")   # (iwd's default: the hardware address)
+    if value == "network":
+        return PASS, "per network"
+    return FAIL, value + (" (the hardware address is shown)" if value == "disabled" else "") if value in (
+        "disabled", "once") else "an unexpected value"
+
+
 # --- login --------------------------------------------------------------------------------------------------------
 
 @check("login.no_factory_password", "No account with the factory password", "none",
@@ -532,18 +631,21 @@ def _factory():
     return PASS, "none"
 
 
-def pam_has(name, word):
-    return any(word in line for line in lines_of(slurp("/etc/pam.d/" + name)))
+def pam_faillock_on_auth(name):
+    """(preauth, authfail): whether the service's stack has pam_faillock on an `auth` line, before and after pam_unix.
+    A pam_faillock on an account or session line only counts nothing."""
+    auth = [l for l in lines_of(slurp("/etc/pam.d/" + name)) if re.match(r"-?auth\s", l) and "pam_faillock" in l]
+    return any("preauth" in l.split() for l in auth), any("authfail" in l.split() for l in auth)
 
 
-@check("login.lockout", "Lock after wrong passwords", "pam_faillock in login and greetd, with a deny",
-       fix="Put pam_faillock back in /etc/pam.d/login and greetd, and a deny line in /etc/security/faillock.conf.")
+@check("login.lockout", "Lock after wrong passwords", "pam_faillock (preauth and authfail) in login and greetd, with a deny",
+       fix="Put the pam_faillock preauth and authfail lines back in /etc/pam.d/login and greetd, and a deny line in /etc/security/faillock.conf.")
 def _lockout():
     missing = []
     for name in ("login", "greetd"):
         if slurp("/etc/pam.d/" + name) is None:
             missing.append(name)
-        elif not pam_has(name, "pam_faillock"):
+        elif not all(pam_faillock_on_auth(name)):
             missing.append(name)
     conf = slurp("/etc/security/faillock.conf")
     deny = None if conf is None else kv(conf).get("deny")
@@ -554,43 +656,55 @@ def _lockout():
     return (FAIL, "missing in " + ", ".join(missing)) if missing else (PASS, f"deny after {deny}")
 
 
-@check("login.no_empty_password", "No empty passwords accepted", "no nullok in /etc/pam.d",
-       fix="Take the word nullok out of the files of /etc/pam.d that have it.")
+@check("login.no_empty_password", "No empty passwords accepted", "no nullok in /etc/pam.d or /usr/lib/pam.d",
+       fix="Take the word nullok out of the PAM files that have it.")
 def _nullok():
     names = listdir("/etc/pam.d")
     if names is None:
         return UNKNOWN, "no /etc/pam.d"
+    # a service with no file in /etc/pam.d is read from the package's folder, /usr/lib/pam.d
+    vendor = [n for n in listdir("/usr/lib/pam.d") or [] if n not in names]
     bad = [n for n in names if re.search(r"\bnullok", " ".join(lines_of(slurp("/etc/pam.d/" + n))))]
+    bad += [n for n in vendor if re.search(r"\bnullok", " ".join(lines_of(slurp("/usr/lib/pam.d/" + n))))]
     return (FAIL, "nullok in " + ", ".join(bad)) if bad else (PASS, "none")
 
 
-def effective_sshd(path):
-    """({keyword: first value}, stopped) of an sshd_config: the first value of a keyword is the one in force,
-    Include lines are read in place, and the global part ends at the first Match."""
-    out = {}
+SSH_ALIAS = {"challengeresponseauthentication": "kbdinteractiveauthentication"}   # (the old name of the same setting)
+
+
+def parse_sshd(path, out=None, ctx=None, depth=0):
+    """{"global": {keyword: first value}, "matches": [{keyword: first value}, ...]} of an sshd_config: the first
+    value of a keyword is the one in force; Include lines are read in place; after a Match line the settings are
+    that block's (until the next Match or the end of the file, an included file's own Match ending with it)."""
+    if out is None:
+        out = {"global": {}, "matches": []}
+    if depth > 16:
+        raise Unreadable("sshd_config includes nest too deep")
     for line in lines_of(slurp(path)):
-        m = re.match(r"([A-Za-z]+)\s*[=\s]\s*(.*)$", line)
+        m = re.match(r"([A-Za-z0-9]+)\s*[=\s]\s*(.*)$", line)
         if not m:
             continue
-        word, rest = m[1].lower(), m[2].strip()
+        word, rest = SSH_ALIAS.get(m[1].lower(), m[1].lower()), m[2].strip()
         if word == "match":
-            return out, True
-        if word == "include":
+            out["matches"].append({})
+            ctx = len(out["matches"]) - 1
+        elif word == "include":
             for pattern in rest.split():
                 pattern = pattern if pattern.startswith("/") else os.path.join("/etc/ssh", pattern)
                 for sub in sorted(glob.glob(P(pattern))):
-                    got, stop = effective_sshd(sub[len(root()):] if root() else sub)
-                    for k, v in got.items():
-                        out.setdefault(k, v)
-                    if stop:
-                        return out, True
-            continue
-        out.setdefault(word, rest.strip('"'))
-    return out, False
+                    parse_sshd(sub[len(root()):] if root() else sub, out, ctx, depth + 1)
+        else:
+            (out["global"] if ctx is None else out["matches"][ctx]).setdefault(word, rest.strip('"'))
+    return out
 
 
-@check("login.ssh", "SSH off, or only with keys and no root", "off; or PasswordAuthentication no and PermitRootLogin no",
-       fix="Turn SSH off, or set PasswordAuthentication no and PermitRootLogin no in /etc/ssh/sshd_config.")
+def ssh_no(value):
+    return value.lower() in ("no", "false")
+
+
+@check("login.ssh", "SSH off, or only with keys and no root", "off; or key login only, no root, no empty passwords",
+       fix="Turn SSH off, or set PasswordAuthentication no, KbdInteractiveAuthentication no and PermitRootLogin no "
+           "in /etc/ssh/sshd_config, with nothing in a Match block that undoes them.")
 def _ssh():
     enabled = service_state("is-enabled", "sshd.service")
     try:
@@ -601,12 +715,22 @@ def _ssh():
         return PASS, "off"
     if not os.path.exists(P("/etc/ssh/sshd_config")):
         return UNKNOWN, "SSH is on and its configuration cannot be read"
-    cfg, _ = effective_sshd("/etc/ssh/sshd_config")
-    bad = []
-    if cfg.get("passwordauthentication", "yes").lower() != "no":
+    parsed = parse_sshd("/etc/ssh/sshd_config")
+    cfg, bad = parsed["global"], []
+    if not ssh_no(cfg.get("passwordauthentication", "yes")):
         bad.append("password login on")
     if cfg.get("permitrootlogin", "prohibit-password").lower() != "no":
         bad.append("root login not refused")
+    if not ssh_no(cfg.get("kbdinteractiveauthentication", "yes")):
+        bad.append("keyboard-interactive login on")
+    if cfg.get("permitemptypasswords", "no").lower() in ("yes", "true"):
+        bad.append("empty passwords allowed")
+    for block in parsed["matches"]:   # (a Match block may only be as strict, or stricter)
+        if any(k in block and not ssh_no(block[k]) for k in ("passwordauthentication", "kbdinteractiveauthentication")) \
+                or ("permitrootlogin" in block and block["permitrootlogin"].lower() != "no") \
+                or block.get("permitemptypasswords", "no").lower() in ("yes", "true"):
+            bad.append("a Match block allows more")
+            break
     return (FAIL, "on, " + ", ".join(bad)) if bad else (PASS, "on, keys only, no root")
 
 
@@ -614,8 +738,8 @@ def _ssh():
        fix="Turn the automatic screen lock on in the lock settings: the screen should lock after a few minutes without use.")
 def _screen_lock():
     from . import idle
-    with config_env():
-        minutes = idle.settings()["lock_minutes"]
+    text = regular_file_text(os.path.join(config_dir(), "osyr", "idle.conf"))
+    minutes = idle.settings(idle.parse(text.splitlines()) if text else {})["lock_minutes"]
     return (PASS, f"after {minutes} min") if minutes else (FAIL, "never")
 
 
@@ -641,20 +765,65 @@ def _home():
 
 # --- admin --------------------------------------------------------------------------------------------------------
 
-def sudoers_texts():
-    """The text of /etc/sudoers and of /etc/sudoers.d, in the order sudo reads them."""
-    texts = []
-    main = slurp("/etc/sudoers")
-    if main is None:
-        raise Unreadable("no /etc/sudoers")
-    texts.append(main)
-    for n in listdir("/etc/sudoers.d") or []:
-        if "." in n or n.endswith("~"):
+def sudoers_lines(text):
+    """The lines of a sudoers file that say something: comments and blanks out, continued lines joined. A line that
+    starts with # is a comment, except `#include`, `#includedir` and `#<number>` (a user id, as sudo reads them)."""
+    out, carry = [], ""
+    for raw in (text or "").splitlines():
+        line = raw.rstrip()
+        if line.endswith("\\"):
+            carry += line[:-1] + " "
             continue
-        t = slurp("/etc/sudoers.d/" + n)
-        if t is not None:
-            texts.append(t)
-    return texts
+        line = (carry + line).strip()
+        carry = ""
+        if line and (not line.startswith("#") or re.match(r"#(includedir|include|\d)", line)):
+            out.append(line)
+    return out
+
+
+SUDO_INCLUDE = re.compile(r"^[@#](include|includedir)\s+(.*\S)\s*$")
+
+
+def sudoers_expand(path, seen, depth=0):
+    """The lines of a sudoers file with each @include, #include, @includedir and #includedir line replaced by what it
+    names, read in place as sudo does (a relative name is relative to the folder of the file that has the line; a
+    folder's files in name order, those with a dot or ending in ~ left out). A file that is not there or that cannot be
+    read is Unreadable: a rule may be in it. `seen` collects the folders read."""
+    if depth > 128:   # (sudo's own limit)
+        raise Unreadable("sudoers includes nest too deep")
+    text = slurp(path)
+    if text is None:
+        raise Unreadable("a sudoers file is missing")
+    out = []
+    for line in sudoers_lines(text):
+        m = SUDO_INCLUDE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        target = m[2].strip().strip('"')
+        if "%h" in target:   # (the host's name: not looked up here)
+            raise Unreadable("a sudoers include names the host")
+        target = os.path.normpath(target if target.startswith("/") else os.path.join(os.path.dirname(path), target))
+        if m[1] == "include":
+            out += sudoers_expand(target, seen, depth + 1)
+            continue
+        seen.add(target)
+        for n in listdir(target) or []:
+            if "." not in n and not n.endswith("~") and os.path.isfile(P(os.path.join(target, n))):   # (regular files only)
+                out += sudoers_expand(os.path.join(target, n), seen, depth + 1)
+    return out
+
+
+def sudoers_texts():
+    """The text sudo reads, as one item: /etc/sudoers with its includes followed in place, then /etc/sudoers.d if
+    nothing included it (a file left there is meant to apply)."""
+    seen = set()
+    lines = sudoers_expand("/etc/sudoers", seen)
+    if "/etc/sudoers.d" not in seen:
+        for n in listdir("/etc/sudoers.d") or []:
+            if "." not in n and not n.endswith("~") and os.path.isfile(P("/etc/sudoers.d/" + n)):
+                lines += sudoers_expand("/etc/sudoers.d/" + n, seen)
+    return ["\n".join(lines)]
 
 
 def split_top(text):
@@ -662,26 +831,71 @@ def split_top(text):
     return [m.group(0).strip() for m in re.finditer(r'(?:\\.|"[^"]*"|[^,\\"])+', text) if m.group(0).strip()]
 
 
+DEFAULTS_LINE = re.compile(r"Defaults(?:([:@>!])\s*(\S+))?\s+(.*)$")
+
+
+def defaults_items(texts):
+    """[(scope, name, value)] of every Defaults line, in order. scope: None for `Defaults x`, else the qualifier
+    (`Defaults:user`, `Defaults@host`, `Defaults>runas`, `Defaults!command`). value: False when negated (`!x`),
+    True for a flag, else the text after `=`."""
+    out = []
+    for text in texts:
+        for line in sudoers_lines(text):
+            m = DEFAULTS_LINE.match(line)
+            if not m:
+                continue
+            for item in split_top(m[3]):
+                neg = item.startswith("!")
+                name, sep, value = item.lstrip("!").partition("=")
+                out.append((m[1] and m[1] + m[2], name.strip().rstrip("+-"),
+                            False if neg else (value.strip().strip('"') if sep else True)))
+    return out
+
+
 def sudo_defaults(texts):
     """{name: value} of the unqualified Defaults lines, in order: the last word on each name."""
     state = {}
-    for text in texts:
-        for line in lines_of(text):
-            m = re.match(r"Defaults\s+(.*)$", line)
-            if not m:
-                continue
-            for item in split_top(m[1]):
-                neg = item.startswith("!")
-                name, sep, value = item.lstrip("!").partition("=")
-                name = name.strip().rstrip("+-")
-                state[name] = False if neg else (value.strip().strip('"') if sep else True)
+    for scope, name, value in defaults_items(texts):
+        if scope is None:
+            state[name] = value
     return state
 
 
+def weakens(name, value):
+    """Whether one setting, in a Defaults line that covers only some users, hosts or commands, weakens a setting that
+    the check wants everywhere."""
+    if name in ("env_reset", "use_pty", "secure_path"):
+        return value is False
+    if name == "timestamp_type":
+        return value != "tty"
+    if name == "timestamp_timeout":
+        try:
+            return not 0 <= float(value) <= 5
+        except (TypeError, ValueError):
+            return True
+    return False
+
+
+def scoped_weakening(texts):
+    """The names of the watched settings that a qualified Defaults line weakens (for its own users, hosts or commands)."""
+    bad = []
+    for scope, name, value in defaults_items(texts):
+        if scope is not None and weakens(name, value) and name not in bad:
+            bad.append(name)
+    return bad
+
+
+def authenticate_off(texts):
+    """Whether any Defaults line (of any scope) turns authenticate off: sudo then asks no password for the rules it covers."""
+    return any(name == "authenticate" and value is False for _, name, value in defaults_items(texts))
+
+
 @check("admin.sudo_defaults", "sudo's own settings fixed", "env_reset, use_pty, timestamp_type=tty, secure_path, timeout <= 5",
-       fix="Restore /etc/sudoers.d/00-osyr-defaults, and remove any later line that changes these settings.")
+       fix="Restore /etc/sudoers.d/00-osyr-defaults, and remove any later line that changes these settings, "
+           "for everyone or for some users, hosts or commands.")
 def _sudo_defaults():
-    d = sudo_defaults(sudoers_texts())
+    texts = sudoers_texts()
+    d = sudo_defaults(texts)
     bad = []
     if d.get("env_reset") is not True:
         bad.append("env_reset")
@@ -697,6 +911,7 @@ def _sudo_defaults():
             bad.append("timestamp_timeout")
     except (TypeError, ValueError):
         bad.append("timestamp_timeout")
+    bad += [n for n in scoped_weakening(texts) if n not in bad]
     return (FAIL, "not as expected: " + ", ".join(bad)) if bad else (PASS, "as expected")
 
 
@@ -717,43 +932,86 @@ NOPASSWD_SHIPPED = frozenset({
     "osyr|root|/usr/lib/osyr/osyr-share-port close *",
 })
 
-TAGS = re.compile(r"^(?:(NOPASSWD|PASSWD|SETENV|NOSETENV|EXEC|NOEXEC|LOG_INPUT|NOLOG_INPUT|LOG_OUTPUT|NOLOG_OUTPUT"
-                  r"|MAIL|NOMAIL|FOLLOW|NOFOLLOW|INTERCEPT|NOINTERCEPT)\s*:\s*)")
+TAG_NAMES = ("NOPASSWD", "PASSWD", "SETENV", "NOSETENV", "EXEC", "NOEXEC", "LOG_INPUT", "NOLOG_INPUT", "LOG_OUTPUT",
+             "NOLOG_OUTPUT", "MAIL", "NOMAIL", "FOLLOW", "NOFOLLOW", "INTERCEPT", "NOINTERCEPT")
+TAGS = re.compile(r"^(?:(" + "|".join(TAG_NAMES) + r")\s*:\s*)")
+
+
+def split_privileges(rest):
+    """The privileges of one user line, split at the `:` that starts another `host = commands` (`a ALL=/x : b ALL=/y`),
+    not at a tag's colon (NOPASSWD:), a run-as list's (root:root) or one inside quotes or after a backslash."""
+    parts, buf, depth, quote, esc = [], "", 0, False, False
+    for ch in rest:
+        if esc:
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == '"':
+            quote = not quote
+        elif not quote and ch == "(":
+            depth += 1
+        elif not quote and ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == ":" and not quote and depth == 0:
+            word = re.search(r"(\w+)\s*$", buf)
+            if not (word and word[1] in TAG_NAMES):
+                parts.append(buf)
+                buf = ""
+                continue
+        buf += ch
+    return parts + [buf]
+
+
+def user_specs(line):
+    """[(who, 'the commands part')] of a user line, one per `host = commands` it has."""
+    m = re.match(r"(.+?)\s+(\S+?)\s*=\s*(.*)$", line)
+    if not m:
+        return []
+    who, parts = re.sub(r"\s+", "", m[1]), split_privileges(m[3])
+    out = [[who, parts[0]]]
+    for seg in parts[1:]:
+        h = re.match(r"\s*(\S+?)\s*=\s*(.*)$", seg)
+        if h:
+            out.append([who, h[2]])
+        else:   # (a colon inside a command's arguments)
+            out[-1][1] += ":" + seg
+    return out
 
 
 def passwordless(texts):
     """The set of 'who|as whom|command' that sudoers lets run without a password."""
     found = set()
     for text in texts:
-        for line in lines_of(text):
+        for line in sudoers_lines(text):
             if re.match(r"(Defaults|\w+_Alias|@include|#include)", line):
                 continue
-            m = re.match(r"(\S+)\s+\S+\s*=\s*(.*)$", line)
-            if not m:
-                continue
-            who, nopass, runas = m[1], False, "root"
-            for item in split_top(m[2]):
-                r = re.match(r"\(([^)]*)\)\s*(.*)$", item)
-                if r:
-                    runas, item = r[1].split(":")[0].strip() or "root", r[2]
-                while True:
-                    t = TAGS.match(item)
-                    if not t:
-                        break
-                    if t[1] == "NOPASSWD":
-                        nopass = True
-                    elif t[1] == "PASSWD":
-                        nopass = False
-                    item = item[t.end():]
-                if nopass and item.strip():
-                    found.add(f"{who}|{runas}|{' '.join(item.split())}")
+            for who, rest in user_specs(line):
+                nopass, runas = False, "root"
+                for item in split_top(rest):
+                    r = re.match(r"\(([^)]*)\)\s*(.*)$", item)
+                    if r:
+                        runas, item = r[1].split(":")[0].strip() or "root", r[2]
+                    while True:
+                        t = TAGS.match(item)
+                        if not t:
+                            break
+                        if t[1] == "NOPASSWD":
+                            nopass = True
+                        elif t[1] == "PASSWD":
+                            nopass = False
+                        item = item[t.end():]
+                    if nopass and item.strip():
+                        found.add(f"{who}|{runas}|{' '.join(item.split())}")
     return found
 
 
 @check("admin.passwordless_rules", "Only the shipped commands run as root without a password", "exactly the shipped list",
-       fix="Remove any sudoers rule that gives NOPASSWD beyond the ones OSYR ships.")
+       fix="Remove any sudoers rule that gives NOPASSWD beyond the ones OSYR ships, and any Defaults line that turns the password off.")
 def _passwordless():
-    got = passwordless(sudoers_texts())
+    texts = sudoers_texts()
+    if authenticate_off(texts):
+        return FAIL, "sudo asks no password at all (Defaults !authenticate)"
+    got = passwordless(texts)
     extra, missing = got - NOPASSWD_SHIPPED, NOPASSWD_SHIPPED - got
     if not extra and not missing:
         return PASS, f"{len(got)} rules, as shipped"
@@ -775,6 +1033,98 @@ def _root_login():
         if f[0] == "root" and len(f) > 1:
             return (PASS, "locked") if f[1][:1] in ("!", "*") else (FAIL, "root has a password")
     return UNKNOWN, "no root entry"
+
+
+PRIVILEGED_LIST = "/usr/share/osyr/privileged-programs.txt"
+PRIVILEGED_DIRS = ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/lib", "/usr/libexec")
+
+
+def privileged_listed():
+    """{path: (mode, owner, group)} of the programs the image is allowed to have with a setuid or setgid bit, from
+    its list (the part before [capabilities])."""
+    out = {}
+    text = slurp(PRIVILEGED_LIST)
+    if text is None:
+        raise Unreadable("no list of privileged programs")
+    for line in lines_of(text):
+        if line == "[capabilities]":
+            break
+        f = line.split()
+        if len(f) == 3 and re.fullmatch(r"[0-7]{4}", f[0]) and ":" in f[1]:
+            out[f[2]] = (f[0], *f[1].split(":", 1))
+    return out
+
+
+def privileged_found():
+    """({path: (mode, uid, gid)} of the regular files with a setuid or setgid bit, how many folders could not be read)
+    in the folders of the PATH and /usr/lib and /usr/libexec: the places a program is started from, not a walk of the
+    whole disk (the person's own folders are left out)."""
+    tops = list(PRIVILEGED_DIRS)
+    if not root():
+        tops += [d for d in os.environ.get("PATH", "").split(":") if d.startswith("/")]
+    mine = os.path.realpath(home()) if not root() else None
+    seen, stack = set(), []
+    for d in tops:
+        real = os.path.realpath(P(d))
+        if os.path.isdir(real) and real not in seen and not (mine and (real + "/").startswith(mine + "/")):
+            seen.add(real)
+            stack.append(real)
+    found, unreadable, done = {}, 0, set()
+    while stack:
+        d = stack.pop()
+        if d in done:
+            continue
+        done.add(d)
+        try:
+            with os.scandir(d) as it:
+                entries = list(it)
+        except PermissionError:
+            unreadable += 1
+            continue
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                stack.append(e.path)
+            elif stat.S_ISREG(st.st_mode) and st.st_mode & 0o6000:
+                found[e.path[len(root()):] if root() else e.path] = (f"{stat.S_IMODE(st.st_mode):04o}", st.st_uid, st.st_gid)
+    return found, unreadable
+
+
+def privileged_differs(path, listed, have):
+    """Whether a file's mode or owner is not the listed one. In a made-up tree the owner is the tree's own (standing
+    for root) and the group is not looked at."""
+    mode, owner, group = listed
+    if have[0] != mode:
+        return True
+    if root():
+        return owner == "root" and have[1] != system_uid()
+    try:
+        return pwd.getpwuid(have[1]).pw_name != owner or grp.getgrgid(have[2]).gr_name != group
+    except KeyError:
+        return True
+
+
+@check("admin.privileged_programs", "Only the listed programs run with another account's rights",
+       "the setuid and setgid files are the list's (/usr/share/osyr/privileged-programs.txt)",
+       fix="A program has a setuid or setgid bit that OSYR does not list (or a listed one lost its mode). "
+           "Take the bit off the extra one, or restore the system.")
+def _privileged():
+    listed = privileged_listed()
+    found, unreadable = privileged_found()
+    extra = [p for p in found if p not in listed]
+    changed = [p for p in found if p in listed and privileged_differs(p, listed[p], found[p])]
+    gone = [p for p in listed if p not in found]
+    if extra or changed or gone:
+        parts = [f"{n} {w}" for n, w in ((len(extra), "not in the list"), (len(changed), "changed"), (len(gone), "gone")) if n]
+        return FAIL, ", ".join(parts)
+    if unreadable:
+        return UNKNOWN, f"{unreadable} folder(s) could not be read (needs sudo)"
+    return PASS, f"{len(found)} as listed"
 
 
 # --- updates ------------------------------------------------------------------------------------------------------
@@ -859,14 +1209,65 @@ def _system_files():
 
 # --- assistant ----------------------------------------------------------------------------------------------------
 
-@check("assistant.model_local_only", "The local model listens on this computer only", "HOST=127.0.0.1",
-       fix="Set HOST=127.0.0.1 in /etc/osyr/llama.conf and restart osyr-llama.")
+ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\+?)=(.*)$", re.S)
+LAUNCHER_WATCHED = ("HOST", "EXTRA_ARGS", "LLAMA_ARG_HOST")
+LAUNCHER_FILES = ("/etc/osyr/llama.conf", "/run/osyr/llama-power.conf", "/etc/osyr/llama-threads.conf")
+
+
+class Uninterpretable(Exception):
+    """A line of a launcher file that is not a plain assignment and could change what the launcher does."""
+
+
+def launcher_settings():
+    """{NAME: value} the launcher (/usr/bin/osyr-llama) ends up with: it sources llama.conf, then the battery profile in
+    /run/osyr, then llama-threads.conf, as shell, so the last assignment of a name wins and `+=` appends. Only plain
+    assignments are read. A line that is anything else, or that assigns a watched name with a shell expansion in it
+    ($, backticks, ;, &, |, redirections, parentheses), raises Uninterpretable."""
+    values = {}
+    for path in LAUNCHER_FILES:
+        for line in lines_of(slurp(path)):
+            if re.search(r"[$`;&|<>()\\]", line):
+                names = re.findall(r"(?:^|\s)(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\+?=", line)
+                if not names or any(n in LAUNCHER_WATCHED for n in names) or not re.match(
+                        r"(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\+?=", line):
+                    raise Uninterpretable(line[:1])
+                continue   # (an assignment of some other name, with an expansion in it: it cannot change the watched ones)
+            try:
+                words = shlex.split(line)
+            except ValueError:
+                raise Uninterpretable("quote")
+            if words[:1] == ["export"]:
+                words = words[1:]
+            for w in words:
+                m = ASSIGNMENT.match(w)
+                if not m:
+                    raise Uninterpretable("command")
+                values[m[1]] = (values.get(m[1], "") if m[2] else "") + m[3]
+    return values
+
+
+def loopback_host(host):
+    return host in ("localhost", "::1") or re.fullmatch(r"127(\.\d{1,3}){3}", host) is not None
+
+
+@check("assistant.model_local_only", "The local model listens on this computer only", "HOST=127.0.0.1, no other --host",
+       fix="Set HOST=127.0.0.1 in /etc/osyr/llama.conf, take any --host out of EXTRA_ARGS, and restart osyr-llama.")
 def _model_host():
-    text = slurp("/etc/osyr/llama.conf")
-    if text is None:
+    if slurp("/etc/osyr/llama.conf") is None:
         return UNKNOWN, "no llama.conf"
-    host = kv(text).get("HOST", "127.0.0.1")
-    return (PASS if host == "127.0.0.1" else FAIL), ("127.0.0.1" if host == "127.0.0.1" else "another address")
+    try:
+        v = launcher_settings()
+    except Uninterpretable:
+        return FAIL, "a line of the launcher's settings cannot be read as plain settings"
+    if not loopback_host(v.get("HOST") or "127.0.0.1") or not loopback_host(v.get("LLAMA_ARG_HOST") or "127.0.0.1"):
+        return FAIL, "another address"
+    args = v.get("EXTRA_ARGS", "").split()
+    for i, a in enumerate(args):
+        if a == "--host" or a.startswith("--host="):
+            value = a.partition("=")[2] if "=" in a else (args[i + 1] if i + 1 < len(args) else "")
+            if not loopback_host(value):
+                return FAIL, "another address, in EXTRA_ARGS"
+    return PASS, "this computer only"
 
 
 @check("assistant.permissions_private", "The assistant's saved permissions are private", "the person's, mode 0600 in a closed folder",

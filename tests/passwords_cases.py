@@ -611,13 +611,21 @@ def command_cases():
 
 # --- the assistant's side: osyr-chat -----------------------------------------------------------------------------
 
+def chat_read_only(source):
+    """The tuples of osyr-chat's READ_ONLY list, read from its syntax (not from where an entry sits in the text)."""
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "READ_ONLY" for t in node.targets):
+            return ast.literal_eval(node.value)
+    return []
+
+
 def chat_cases():
     src = open(os.path.join(OVERLAY, "bin", "osyr-chat")).read()
     check("osyr-chat lets the assistant run only list, status, lock, generate, fill and delete",
           'PASSWORDS_AGENT = ("list", "status", "lock", "generate", "fill", "delete")' in src
           and 'words[:1] == ["passwords"] and (len(words) < 2 or words[1] not in PASSWORDS_AGENT)' in src)
     check("list, status and lock need no question; list asks in a turn that read outside content",
-          '("passwords", "list"), ("passwords", "status"), ("passwords", "lock")]' in src
+          {("passwords", "list"), ("passwords", "status"), ("passwords", "lock")} <= set(chat_read_only(src))
           and "vault_list_tainted" in src)
     check("the clipboard tool never reads a copy marked as a password",
           "CLIP_READ = " in src and "--list-types" not in src.split("def _run_clipboard")[1].split("\ndef ")[0]

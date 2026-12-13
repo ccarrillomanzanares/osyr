@@ -1,0 +1,11 @@
+#%PAM-1.0
+# OSYR's own copy of Buildroot's /etc/pam.d/sshd (openssh's contrib/sshd.pam.generic, installed by
+# package/openssh/openssh.mk): line for line the same, but the password line has no `nullok`. With it an account
+# with an empty password could log in over ssh without one. tests/hardening_cases.py compares the two files and
+# `osyr security status` (login.no_empty_password) reads it. Every other file of /etc/pam.d is OSYR's and has none.
+auth       required     /lib/security/pam_unix.so shadow nodelay
+account    required     /lib/security/pam_nologin.so
+account    required     /lib/security/pam_unix.so
+password   required     /lib/security/pam_unix.so shadow use_authtok
+session    required     /lib/security/pam_unix.so
+session    required     /lib/security/pam_limits.so
