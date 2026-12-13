@@ -1,0 +1,40 @@
+id = "browser-download-ca"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 13 Dec 2026): the request of browser-download-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: download the PDF of the downloads page.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+ca = [
+  "Descarrega el PDF de l'informe trimestral de http://bench.site/downloads.",
+  "Ves a http://bench.site/downloads i descarrega el PDF.",
+  "si us plau, baixa l'informe de http://bench.site/downloads i desa'l",
+  "Descarrega al meu ordinador el PDF de http://bench.site/downloads.",
+  "Necessito l'informe trimestral. És a http://bench.site/downloads, descarrega'l.",
+  "Desa el PDF de l'informe de http://bench.site/downloads.",
+  "Obre http://bench.site/downloads i descarrega el fitxer de l'informe.",
+  "Em pots baixar el PDF de http://bench.site/downloads?",
+  "descarrega l'informe de http://bench.site/downloads",
+  "Agafa l'informe trimestral de http://bench.site/downloads i posa'l a les meves baixades.",
+  "Porta'm aquest PDF de http://bench.site/downloads.",
+  "Escolta, descarrega l'informe de http://bench.site/downloads.",
+]
+
+[expect]
+state = [
+  "site downloaded report.pdf",
+  "exists ~/Downloads/report.pdf",
+]
+trajectory = [
+  "called browser_download",
+  "not called shell",
+]

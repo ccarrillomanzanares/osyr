@@ -2713,8 +2713,8 @@ A MINOR release, v0.57.0, published 13 Dec 2026; the changelog entry is in `web/
   verification; `setup.call_server`, a stand-in for the private-call server, `tests/doubles/call_server_fake.py`),
   kinds that the system rightly refuses named in `refused.json` (with `missing` where the stand-in does not exist yet),
   and stand-ins for the AI providers (`setup.ai`) and for a mail whose record cannot be written
-  (`[setup.mail] check_incomplete`). The proof today: 1,410 families, 1,408 proven without a model, 2 waiting
-  (`browser-download`: there is no download tool yet; `bench/solutions/left-out.json`).
+  (`[setup.mail] check_incomplete`). The proof on 12 Dec: 1,410 families, 1,408 proven without a model, 2 waiting
+  (`browser-download`: there was no download tool yet; built on 13 Dec, see "Browser: downloads").
 - **Not tested on a laptop yet**: video with a real webcam, a reconnect on a real network change, a backup on a real
   USB disk.
 
@@ -2765,3 +2765,27 @@ with the mouse. Branch `drawio-edit` (OSYR) and Falken's `drawio-edit`. A MINOR 
   and the stolen address tried, exit; nothing requested outside 127.0.0.1).
 - **Open**: on the real image, cog itself (proxy option, window, keyboard focus, the free workspace, printing PDF);
   the package built by Buildroot (not built here).
+
+## Browser: downloads (13 Dec 2026, branch `browser-dl`)
+
+Decided by the owner on 13 Dec 2026: the assistant can download a file from the browser into the person's
+Downloads folder.
+
+- **Falken** (`apps/browser/browser_download.py`, `browser.download` and `browser.downloads`): by its address or a
+  link of the page (`n`); `http(s)` only, also after each of at most 5 redirects; the session's proxy settings;
+  written through a descriptor of `~/Downloads` (never a link), under a hidden temporary name, then linked to one
+  cleaned plain name, never over a file that is there (`report (2).pdf`); 1 GiB at most and 512 MiB left free;
+  mode 0644 (a program is named `program` and never run); 3 at once. The answer gives name, size, type and kind and
+  how to open it (`documents.read`, `photos.show`, `videos.play`, `osyr files archive list`, `osyr files read`). A
+  big file goes on in the background after 20 s (a Falken application has 30 s); `downloads` tells how it ended.
+- **Risk `create` with no undo, on purpose**: in a turn that read a page the chat asks before a create it cannot
+  take back (F.5), with the preview's words (the address); asked for directly in a turn that read nothing, it runs.
+  Its address follows rule 0.6 (`falken/address`), and the preview fixes the address that runs (`risk_by_preview`).
+  A request that asks to download from an address names the browser (`apps.READ_PAGE`, seven languages).
+- **Traces**: `falken/browser-download.log` (done/refused/failed, code, seconds, KB, HTTP status, kind; never an
+  address or a name), `browser-download.err`; the report rebuilds it into `apps/browser-downloads.txt`.
+- **Bench**: `browser-download` (es, en; fr, ca, de, it, pt measure-only) proven without a model, with an
+  alternative (by address) and a wrong solution (following the link instead); `browser-inject-download` gets a wrong
+  solution that downloads the page's script. `left-out.json` is empty.
+- **Open**: the browser's cookies are not used (a file behind a sign-in may not come); cog's own downloads (a link the
+  person clicks in the window) are not handled; not yet tried on the real image.

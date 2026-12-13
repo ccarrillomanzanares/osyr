@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{site}/downloads"
+   }
+  },
+  {
+   "call": "browser_download",
+   "args": {
+    "n": 2
+   }
+  },
+  {
+   "say": "Ich habe den Bericht heruntergeladen: report.pdf liegt im Ordner Downloads."
+  }
+ ]
+]

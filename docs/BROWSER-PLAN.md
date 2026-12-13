@@ -83,7 +83,7 @@ What the plan already has, applied here ([SECURITY-PLAN.md](SECURITY-PLAN.md)):
 | `bookmarks` | read | Find or list saved pages. |
 | `history` | read | Find pages seen, by words and days. |
 | `forget` | delete | Take pages out of the history (asks). |
-| `download` | create | Save a file to `~/Downloads`; undo deletes it. |
+| `download` | create | Save a file to `~/Downloads` (built 13 Dec 2026). No undo, on purpose: a create that cannot be undone is asked in a turn that read a page, so a page cannot download by itself; `downloads` (read) lists this session's. |
 | `sign_in` | read | Open the page and hand the window to the person, with what to do. |
 
 ## 5. How it is measured
