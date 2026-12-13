@@ -46,7 +46,7 @@ h1{color:var(--bright);letter-spacing:.18em;text-shadow:0 0 14px rgba(0,255,0,.4
    V1 — TERMINAL: the website IS the OSYR terminal
    ========================================================= */
 .v1 .screen{
-  width:min(880px,95vw);height:min(94vh,660px);background:var(--panel);
+  width:min(880px,95vw);height:min(96vh,700px);background:var(--panel);
   border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;
   overflow:hidden;box-shadow:0 0 30px rgba(0,255,0,.05);
 }
@@ -67,7 +67,7 @@ h1{color:var(--bright);letter-spacing:.18em;text-shadow:0 0 14px rgba(0,255,0,.4
 .v1 .cmdline .prompt{color:var(--bright)}
 .v1 .cmdline .cmd{color:var(--ink)}
 .v1 .btn{margin-bottom:.9rem}
-.v1 .partners{margin-bottom:1.4rem}
+.v1 .partners{margin-bottom:.9rem}
 .v1 .github{font-size:.72rem}
 .v1 .foot{display:none}
 .v1 .term-foot{padding:.5rem 1.8rem .7rem;border-top:1px solid var(--line);display:flex;justify-content:space-between;
@@ -130,15 +130,15 @@ h1{color:var(--bright);letter-spacing:.18em;text-shadow:0 0 14px rgba(0,255,0,.4
 
 /* ---------- front page on a single screen ---------- */
 .v1 .term-body{overflow-y:auto}  /* very short screens: scroll inside, do not clip */
-.v1 .brand .hex svg{width:84px}
+.v1 .brand .hex svg{width:70px}
 .v1 h1{margin:.3rem 0 .15rem}
 .dl-col{width:min(370px,100%);margin:0;padding:.8rem 1rem .5rem}
 .dl-col .btn{margin-bottom:.4rem}
 .oneliner{color:#22cc22;font-size:.82rem;margin:.75rem auto 0;max-width:640px;line-height:1.5}
-.links{margin-top:.55rem;margin-bottom:1.6rem;font-size:.8rem}
+.links{margin-top:.45rem;margin-bottom:.9rem;font-size:.8rem}
 .links a{color:var(--bright);text-decoration:none;margin:0 .6rem}
 .links a:hover{text-shadow:0 0 8px rgba(0,255,0,.6)}
-.warn{color:#ccff33;font-size:.72rem;margin:.65rem auto .85rem;max-width:640px;border:1px solid #556600;border-radius:4px;padding:.35rem .7rem;background:#0b0f00}
+.warn{color:#ccff33;font-size:.7rem;line-height:1.4;margin:.55rem auto .5rem;max-width:none;border:1px solid #556600;border-radius:4px;padding:.35rem .7rem;background:#0b0f00}
 .tech{color:var(--bright);border:1px solid var(--line);border-radius:4px;padding:.3rem .6rem;font-size:.75rem;letter-spacing:.05em}
 @media (max-width:760px){
   html,body{height:auto;overflow-x:hidden}
@@ -177,6 +177,7 @@ h1{color:var(--bright);letter-spacing:.18em;text-shadow:0 0 14px rgba(0,255,0,.4
 </div>
 </div>
 <p class="oneliner">Your own AI assistant, running on your laptop &mdash; even without Internet. Talk to it, and it runs the system for you.</p>
+<p class="warn">Early test build, provided &ldquo;as is&rdquo; with no warranty (MIT License). OSYR and its AI can make mistakes: check before you confirm, and keep sensitive data and banking away from it. Installing to disk <b>erases the whole disk</b> you choose.</p>
 <div class="links"><a href="about.html">What OSYR does &amp; requirements &rarr;</a><a href="help.html">Help &amp; shortcuts &rarr;</a><a href="releases/">How to install, checksums &rarr;</a><a href="changelog.html">Changelog &rarr;</a></div>
 
 <div class="partners">

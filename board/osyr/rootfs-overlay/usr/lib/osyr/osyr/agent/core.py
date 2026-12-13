@@ -880,6 +880,7 @@ class Session:
         self.provider = provider
         self.ctx = agent.context(provider)
         self.tools = True       # turned off if the provider does not support tools
+        self.no_temperature = set()  # the providers that refused the temperature (it is not sent to them again)
         self.speak_always = False
         self.spoken_lang = None  # language of the question when it came by voice (this turn)
         self.read_aloud = False  # an application said the person asked to hear its answer (this turn)
@@ -1361,8 +1362,8 @@ class Agent:
             if getattr(sess, "no_calls", False):
                 body["tool_choice"] = "none"  # (last_word: the same tools, so the saved prompt holds; no call)
         sess.ctx.tools_chars = len(json.dumps(body.get("tools") or []))  # (what calibrate() counts)
-        if self.temperature is not None:
-            body["temperature"] = self.temperature
+        if self.temperature is not None and p.get("name") not in getattr(sess, "no_temperature", ()):
+            body["temperature"] = self.temperature   # (not to a provider that refused it: no_temperature)
         if p["llama_cpp"] and stream:
             body["return_progress"] = True  # (how much of the prompt it has read, while it reads: the status line)
         if p["llama_cpp"]:
@@ -2788,6 +2789,15 @@ class Agent:
                 if e.code == 400 and sess.tools and "tool" in body:
                     sess.tools = False  # provider without tools: carry on without them
                     self.ui.say(f"{D}[this provider does not support tools]{R}")
+                    continue
+                if (e.code == 400 and self.temperature is not None and "temperature" in body
+                        and "context" not in body and "exceed" not in body
+                        and sess.provider.get("name") not in getattr(sess, "no_temperature", ())):
+                    # A provider that refuses the parameter (some models take only their own): once, without it,
+                    # and not sent to it again in this conversation. Another cause of the 400 is not masked.
+                    sess.no_temperature = set(getattr(sess, "no_temperature", ())) | {sess.provider.get("name")}
+                    self.trace("temperature_refused", **pinfo(sess.provider))
+                    self.ui.say(f"{D}[this provider does not take a temperature: its own is used]{R}")
                     continue
                 too_long = e.code == 400 and ("context" in body or "exceed" in body)
                 counted = re.search(r"request \((\d+) tokens\)", body) if too_long else None

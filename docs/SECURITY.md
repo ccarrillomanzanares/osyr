@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.54.0 (10 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.58.0 (13 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -1449,6 +1449,10 @@ These are not faults waiting for a fix: they are how OSYR is built today.
   image update that withdraws a key.
 - **A stolen laptop and verified boot.** Everything personal on the encrypted part; a system that is checked when
   it starts.
+- **Safe values that are measured and come back.** A comparison with a system that ships hardened by default
+  ([HARDENED-DEFAULTS.md](HARDENED-DEFAULTS.md), 13 Dec 2026) gave three things OSYR lacks: a score by category on
+  the running laptop, hardened values that are put back when they drift, and relaxing one category with a reason.
+  Built in a branch of its own with its own test image.
 - **The rest, before 1.0.** The program box, the locked screen, the running system (backups are encrypted since v0.57.0).
 
 ## Reporting a security problem

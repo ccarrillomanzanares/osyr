@@ -1,13 +1,17 @@
 # OSYR: what each version brought
 
 
+## v0.58.1 — 2026-12-13
+### fixes
+- An AI provider that refuses the temperature setting (some models accept only their own) no longer ends the question with "HTTP Error 400". Since v0.58.0 the chat sends temperature 0 to the providers you added; now, when one refuses it, the chat asks again without it, says "this provider does not take a temperature: its own is used" once, and does not send it to that provider again in that conversation. Any other error from the provider is shown as before.
+
 ## v0.58.0 — 2026-12-13
 ### changes
 - The browser downloads files: "download that PDF" or "download the third link" saves the file in your Downloads folder and the assistant says its name, size and kind and how to open it (`osyr browser downloads` lists them, `downloads_cancel` stops one). It never replaces a file (a new name instead), never makes a file runnable, stops at 1 GB, and asks you first when the download comes from a page it has read; what runs is exactly the address the question showed. A public download that redirects to an address of your own network or computer is refused.
 - After you say yes to pressing a button or filling a field on a page the assistant has read, it presses exactly what the question showed; if the page changed meanwhile, nothing is pressed.
 - Sharing the whole screen in a call now really shows your screen (it arrived black while the call's video window was open). It goes black, and you are told "screen share paused", only while the password vault is open or a password is shown in a terminal. A red band says what you share and stays above full-screen windows (a share does not start without it), other programs' notifications are held back during a whole-screen share, and the band also says when your camera is on in a call.
 - The call's camera notice and the bar's marks are in your language; the camera notice is brief, the band and the bar keep showing it.
-- The local model is now the Qwen3.5-4B fine-tuned on OSYR's own tasks (the fifth training pilot, 12 Dec 2026), in place of the base Qwen3.5-4B. It is a trial: on that pilot's held-out tasks it passed 58.7 % against the base's 49.8 % at temperature 0, half a point short of the gain asked of it, and it was worse than the base at archives, printing and runaway processes. It was trained on v0.55.0 and has not been measured on this version. `osyr ai status` names it (`Qwen3.5-4B-osyr-p5-Q4_K_M`). This update downloads the model (2.7 GB).
+- The local model is now the Qwen3.5-4B fine-tuned on OSYR's own tasks (the fifth training pilot, 12 Dec 2026), in place of the base Qwen3.5-4B. It is a trial: on that pilot's held-out tasks it passed 58.7 % against the base's 49.8 % at temperature 0, half a point short of the gain asked of it, and it was worse than the base at archives, printing and runaway processes. It was trained on v0.55.0 and has not been measured on this version. `osyr ai status` names it (`Qwen3.5-4B-osyr-p5-Q4_K_M`). Because the model changed, this update downloads the whole image and not the small one.
 - The local assistant now answers at temperature 0 (before, the model server's default of 0.8): measured on the benchmark's held-out sets, the fine-tuned 4B passes 58.7 % at 0 against 42.2 % at 0.8, and the 35B 62.8 % against 54.9 %. The same question gets the same answer; `OSYR_TEMPERATURE` still changes it.
 - `osyr sync join` asks for the pairing code instead of taking it on the command line (where other programs could read it); `osyr sync add` prints it on its own line.
 ### fixes
@@ -84,26 +88,3 @@
 ### fixes
 - Wifi on computers with the Realtek RTL8723BE card no longer drops every few minutes (the card's PCIe power saving is off).
 - The assistant is no longer offered programs that wait for a keyboard (editors, `crontab -e`): it is told the command that does the same.
-
-## v0.53.0 — 2026-12-10
-### changes
-- A login screen. When an installed computer asks for your password at start, it does so on a full screen in your look and language: the ccmai logo in your accent colour, your user name, the password field (one asterisk per key), the clock, the version and the network. Nothing changes on the USB stick or on an encrypted disk, which start without asking. If the screen cannot start or stops answering, the text login of before asks instead; Ctrl+Alt+F2 opens a text console at any time. The image grows by about 1.4 MB.
-- The lock screen looks like the login screen: the logo, your user name, a small ring in the middle, the version, the time it was locked and the network.
-- After 10 wrong passwords within 15 minutes, the account waits 5 minutes before it accepts the right one, at the login screen and at the text login alike (the screen says so in your language; restarting also ends the wait). Your home folder is now readable only by you.
-- Photos look like photos. Each photo is drawn with its own colours and a fine dither, so a sky or a face is smooth instead of a few flat bands like an old 256-colour screen. The first draw of a big photo takes a moment longer.
-- In a voice conversation, sounds that are not a voice (typing, a knock on the table, a cough) are ignored in silence instead of getting "I did not understand that" each time; that message now comes only after someone really spoke. Short answers such as "mhm", "ja" or "sì" still count. Whispering is not heard: speak in your normal voice.
-- The light look is a warm ivory, like cream paper, instead of cool white and grey, on the desktop, the login screen and the lock screen.
-- Asking to update the system with apt, dnf or pacman is pointed to `/update` (OSYR has no package manager; programs go in the box with `osyr box install`).
-- "Why is my laptop slow?" now says when the AI model itself is busy reading or answering.
-- The bar shows a short model name ("QWEN4 35B") instead of the model's file name.
-### fixes
-- A note's list (shopping, things to take) shows one item per line.
-- Bluetooth finds devices: the scan keeps searching for the whole wait instead of stopping at once, and a device that sends extra data no longer makes every Bluetooth command fail.
-- A microphone that is too loud is turned down further, below the old lowest level, until it no longer distorts; in a voice conversation a distorted or very long recording no longer counts as the model being slow.
-- The screen locks before the computer goes to sleep (closing the lid, low battery, idle), not after it wakes up. Pressing lock several times starts it only once.
-- The assistant no longer gets stuck in a program that waits for a keyboard (`crontab -e`, `vi`, `systemctl edit`, `git commit` without a message): it is told the way to do the same with a command, and pagers print straight away.
-- "Look at the screen" with a remote model sends a smaller picture and gets the answer as it comes, so a slow answer no longer fails after 100 seconds.
-- Finding a document by what it says really works now: the images of v0.51.0 and v0.52.0 were built without the full-text search it needs. The build now stops if it is missing, and a build without it says plainly that the search is not available, instead of failing in the background every 15 minutes.
-- The Inter font of the new look is used after `osyr update image` too (an old font list was kept).
-- "Why is my laptop slow?" no longer names its own check as the cause.
-- The update log says how each update went: by files or the whole image, how many files were copied or downloaded, and how much.

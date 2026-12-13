@@ -403,7 +403,7 @@ HP Notebook, board 82F6, AMD A8-7410 (Mullins, Radeon R5, `radeon`), 6.7 GiB, BI
 
 - Buildroot **2026.08.1**, glibc toolchain, **x86-64 baseline** CPU (runs on any 64-bit PC).
 - Buildroot's own llama.cpp (**b8117**) with `GGML_BACKEND_DL` + `GGML_CPU_ALL_VARIANTS`; `post-build.sh` moves the variants to `/usr/lib/ggml`. Checked in the b8117 code: it already has the `qwen35` architecture and the `qwen3vl_merger` projector, no need to bump the version.
-- Milestone 0 model: `unsloth/Qwen3.5-4B-GGUF`, **Q4_K_M quantisation (2.74 GB)** + vision projector (`mmproj`). It is kept in `models/` (outside git) and `post-build.sh` copies it to `/usr/share/osyr/models/`. 7 GB ext4 root so that it fits.
+- Milestone 0 model: `unsloth/Qwen3.5-4B-GGUF`, **Q4_K_M quantisation (2.74 GB)** + vision projector (`mmproj`). It is kept in `models/` (outside git) and `post-build.sh` copies it to `/usr/share/osyr/models/`. 7 GB ext4 root so that it fits. Since v0.58.0 the image ships the model that `etc/osyr/llama.conf` names (the fine-tuned `Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`), and `post-build.sh` copies that one; `make model` still downloads only the base.
 - Graphical session: sway (reads i3 configuration) + foot; wlroots with a software renderer if there is no 3D GPU. libseat uses logind (systemd), no seatd daemon.
 - 16K local context; port 8083 as in the previous system.
 - **mesa with LLVM** (29 Oct): iris and crocus (Intel), radeonsi (AMD) and llvmpipe require it in mesa 26; iris also needs the precompiled compiler (host-mesa3d + libclc). Buildroot silently drops iris if LLVM is missing. Before (28 Oct) it went without LLVM and on Intel and modern AMD sway drew with pixman.
@@ -2824,3 +2824,28 @@ Downloads folder.
   from the image's `/etc/pam.d/sshd` (overlay file); OSYR's own folders in the home made and kept 0700 (`osyr/ownfolders.py`,
   `osyr-getty`). Details and what was left: `docs/HARDENING-SPEC.md`, "Review of Part A and the merge with Part B".
 
+## v0.58.0 (13 Dec 2026): the pilot-5 model, temperature 0 (branch `main`)
+
+A MINOR release (it changes the model and a default); the changelog entry is in `web/changelog.html`.
+
+- **The model of the image** (`etc/osyr/llama.conf`): `MODEL=Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`, the 4B fine-tuned in
+  pilot 5, with the base model's vision projector (`MMPROJ=Qwen3.5-4B-mmproj-F16.gguf`). `post-build.sh` removes any
+  `.gguf` an earlier build left in the image and copies the files `llama.conf` names from `models/`; if the named
+  model is missing it warns and copies what is in `models/`. `make model` downloads the base only. It is a trial: the
+  facts, and what is not known, are in the last section of [TRAINING-LOG.md](TRAINING-LOG.md).
+- **Temperature 0** (`usr/bin/osyr-chat`, `TEMPERATURE`): the chat sends it unless `OSYR_TEMPERATURE` says another.
+- **Browser downloads**: see "Browser: downloads" above (`browser.download`, `downloads`, `downloads_cancel`).
+- **Calls**: a whole-screen share shows the screen; only a secret window or a password shown in a terminal makes it
+  black, with a notice; the red band is above full-screen windows and a share does not start without it; mako is in
+  do-not-disturb during a whole-screen share; the camera notice and the bar's marks are in the system's language
+  ([VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md), [SECURITY.md](SECURITY.md)).
+- **Diagrams editor**: it opens on a real laptop (Falken `27f641a`: no made-up bus address for cog).
+- **No secret on a command line**: [SECURITY.md](SECURITY.md) 12c; `tests/secretargv_cases.py` guards it.
+- **Bench**: saved conversations are stored as `runs/NAME.json.gz` ([BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)).
+
+## v0.58.1: a provider that refuses the temperature (13 Dec 2026, branch `temp-fallback`)
+
+Since v0.58.0 the chat sends `temperature` to every non-Anthropic provider. Strict servers (some models take only their own value) answer 400 "Unrecognized request argument supplied: temperature", and the turn ended with "ERROR: HTTP Error 400". The native checks `chat-remote-provider` and `chat-switch-during-warmup` (tests/mock_openai.py, which answers that way to any key outside model/messages/stream/stream_options/max_tokens) failed on it.
+
+- `agent/core.py`: on a 400 whose body names `temperature` (and not a context length), the request is made again once without it; `sess.no_temperature` keeps the provider so it is not sent again in the conversation; one line on screen ("[this provider does not take a temperature: its own is used]", as the tools notice) and a `temperature_refused` trace. It combines with the tools fallback in either order (one retry each, no loop). Any other 400 is reported as before; Anthropic never had a temperature.
+- `tests/turn_cases.py` (`temperature_refused_cases`): temperature only, tools then temperature, temperature then tools, neither, a context-length 400, another 400, the notice once, and the real `tests/mock_openai.py` unchanged. They fail without the fix.

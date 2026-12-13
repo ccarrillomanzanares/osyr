@@ -78,7 +78,7 @@ The first `/look` after a while takes a few more seconds: OSYR loads the part of
 
 ## Which AI answers: this computer or a provider
 
-The model of this computer answers unless you choose another. `/pair` adds a provider (your own server, Claude, OpenAI, Gemini, OpenRouter, any OpenAI-compatible service): you type its key on your phone, never on this screen. Only you add one; `osyr ai remove <name>` deletes it and its key.
+The model of this computer answers unless you choose another. Since v0.58.0 it is the Qwen3.5-4B fine-tuned on OSYR's own tasks, as a trial: on the tasks held out of its training it scored higher than the base model, but it is worse at archives, printing and runaway processes, and it was not measured on this version. It answers at temperature 0, so the same question gets the same answer (`OSYR_TEMPERATURE` changes that). `/pair` adds a provider (your own server, Claude, OpenAI, Gemini, OpenRouter, any OpenAI-compatible service): you type its key on your phone, never on this screen. Only you add one; `osyr ai remove <name>` deletes it and its key.
 
 To switch, type `/ai` (the list) and `/ai <name>`, or just ask: "use the model of this computer", "switch to my server", "use Claude". The assistant switches with `osyr ai use <name>` (`--model <id>` for another model of that provider; `osyr ai models <name>` lists them); moving to a remote provider asks you first, because what you write then goes to it. `osyr ai status` says which one answers now and whether it answers; `osyr ai advise` says which choice suits this computer.
 
@@ -627,7 +627,7 @@ all and `osyr browser history_pause` stops keeping pages (`osyr browser history_
 only you can run those two.
 
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
-`osyr browser tabs`, `osyr browser download <address>` (or `--n=<link number>`), `osyr browser downloads`.
+`osyr browser tabs`, `osyr browser download <address>` (or `--n=<link number>`), `osyr browser downloads`, `osyr browser downloads_cancel <number>` (the number in that list).
 
 ## Passwords
 

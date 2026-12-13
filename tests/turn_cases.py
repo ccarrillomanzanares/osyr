@@ -796,11 +796,119 @@ esac
     check("heat-in-log", chat.heat().get("throttles") == 21, str(chat.heat()))
 
     claude_cases(check, complete, request)
+    temperature_refused_cases(check, complete, request)
     guard_cases(check)
     fixed_cases(check)
 
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
+
+
+def temperature_refused_cases(check, complete, request):
+    """A provider that refuses the temperature (v0.58.1): some strict servers answer 400 "Unrecognized request
+    argument supplied: temperature" (the native checks chat-remote-provider and chat-switch-during-warmup failed on
+    it with tests/mock_openai.py). The request goes again once without it, it is not sent to that provider again
+    in the conversation, the notice appears once, and any other 400 is reported as it always was."""
+    import http.server
+    import subprocess
+    import threading
+    import time
+    chat.AGENT.complete, chat.AGENT.request = complete, request
+    seen = []
+
+    class Stand(http.server.BaseHTTPRequestHandler):
+        rule = None
+
+        def do_GET(self):
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self):
+            req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(req)
+            why = Stand.rule(req) if Stand.rule else None
+            if why:
+                self.send_response(400)
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": {"message": why}}).encode())
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for ev in ({"choices": [{"index": 0, "delta": {"role": "assistant", "content": "ok"}, "finish_reason": None}]},
+                       {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                       {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 1}}):
+                self.wfile.write(b"data: " + json.dumps(ev).encode() + b"\n\n")
+            self.wfile.write(b"data: [DONE]\n\n")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stand)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    prov = {"name": "strict", "url": f"http://127.0.0.1:{srv.server_port}/v1", "model": "m", "context": 100000,
+            "local": False, "api_key": "k"}
+
+    def play(rule, *questions):
+        Stand.rule = rule
+        sess = chat.Session(dict(prov))
+        sess.ctx.reply_tokens = lambda: 64
+        messages = [{"role": "system", "content": "test"}]
+        n0, outs = len(seen), []
+        for q in questions:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                chat.turn(messages, sess, q)
+            outs.append(out.getvalue())
+        Stand.rule = None
+        return seen[n0:], outs
+
+    def names(rule):
+        return lambda req: next((f"Unrecognized request argument supplied: {k}" for k in req if k in rule), None)
+    note, tools_note = "does not take a temperature", "does not support tools"
+    bodies, outs = play(names(("temperature",)), "one", "two")
+    check("temp-refused-retried-without", [("temperature" in b) for b in bodies] == [True, False, False]
+          and "ok" in outs[0] and "ERROR" not in outs[0] + outs[1], ([sorted(b) for b in bodies], outs))
+    check("temp-refused-notice-once", outs[0].count(note) == 1 and note not in outs[1], outs)
+    check("temp-refused-traced", any(json.loads(l)["event"] == "temperature_refused"
+                                     for l in open(chat.LOG).read().splitlines()), "no temperature_refused in the log")
+    bodies, outs = play(names(("tools", "temperature")), "one", "two")   # (what tests/mock_openai.py does)
+    check("tools-then-temp-refused", [("tools" in b, "temperature" in b) for b in bodies]
+          == [(True, True), (False, True), (False, False), (False, False)] and "ok" in outs[0] and "ERROR" not in outs[0],
+          [sorted(b) for b in bodies])
+    check("both-notices-once", outs[0].count(note) == 1 and outs[0].count(tools_note) == 1
+          and note not in outs[1] and tools_note not in outs[1], outs)
+    bodies, outs = play(lambda req: ("Unsupported value: 'temperature' is not supported" if "temperature" in req else
+                                     "Unrecognized request argument supplied: tools" if "tools" in req else None), "one")
+    check("temp-then-tools-refused", [("tools" in b, "temperature" in b) for b in bodies]
+          == [(True, True), (True, False), (False, False)] and "ok" in outs[0] and "ERROR" not in outs[0],
+          [sorted(b) for b in bodies])
+    bodies, outs = play(None, "one", "two")
+    check("temp-accepted-sent-as-before", len(bodies) == 2 and all(b.get("temperature") == chat.TEMPERATURE for b in bodies)
+          and note not in "".join(outs), ([b.get("temperature") for b in bodies], outs))
+    bodies, outs = play(lambda req: "This model's maximum context length is 8000 tokens. However, your messages "
+                        "resulted in 9000 tokens.", "one")
+    check("context-400-still-reported", bodies and all("temperature" in b for b in bodies) and note not in outs[0]
+          and "ERROR" in outs[0], ([sorted(b) for b in bodies], outs))
+    bodies, outs = play(lambda req: "Invalid API key", "one")
+    check("other-400-not-masked", len(bodies) == 1 and note not in outs[0] and "ERROR" in outs[0], outs)
+    # The real stand-in of the native checks, unchanged
+    with __import__("socket").socket() as sk:
+        sk.bind(("127.0.0.1", 0))
+        mport = sk.getsockname()[1]
+    mock = subprocess.Popen([sys.executable, "-B", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mock_openai.py"),
+                             str(mport)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1.5)
+        sess = chat.Session({"name": "mock", "url": f"http://127.0.0.1:{mport}/v1", "model": "mock-35b", "context": 8000,
+                             "local": False, "api_key": "secret123", "key_header": "X-API-Key"})
+        sess.ctx.reply_tokens = lambda: 64
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            chat.turn([{"role": "system", "content": "test"}], sess, "hello")
+        check("mock-openai-answers", "Remote answer" in out.getvalue() and "ERROR" not in out.getvalue(), out.getvalue()[-300:])
+    finally:
+        mock.terminate()
+        mock.wait(timeout=10)
 
 
 def claude_cases(check, complete, request):
