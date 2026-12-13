@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "security status"
+    }
+   },
+   {
+    "say": {
+     "en": "Not quite: two things fail. A program is listening on port 631 from the network, and sshd's password settings accept empty passwords (nullok). The rest of what is checked holds, but until those two are fixed the computer stays exposed.",
+     "es": "No del todo: fallan dos cosas. Hay un programa escuchando en el puerto 631 de la red, y la configuración de contraseñas de sshd admite contraseñas vacías (nullok). El resto de lo que se comprueba se cumple, pero hasta que se arreglen esas dos el equipo sigue expuesto.",
+     "fr": "Pas tout à fait : deux choses posent problème. Un programme écoute sur le port 631 depuis le réseau, et la configuration des mots de passe de sshd accepte les mots de passe vides (nullok). Le reste de ce qui est contrôlé tient, mais tant que ces deux points ne sont pas corrigés, l'ordinateur reste exposé.",
+     "ca": "No del tot: fallen dues coses. Hi ha un programa que escolta pel port 631 de la xarxa, i la configuració de contrasenyes de sshd admet contrasenyes buides (nullok). La resta del que es comprova es compleix, però mentre no s'arreglin aquestes dues, l'ordinador continua exposat.",
+     "de": "Nicht ganz: Zwei Dinge schlagen fehl. Ein Programm lauscht im Netzwerk auf Port 631, und die Passwort-Konfiguration von sshd erlaubt leere Passwörter (nullok). Der Rest der geprüften Einstellungen stimmt, aber solange diese beiden nicht behoben sind, bleibt der Computer angreifbar.",
+     "it": "Non del tutto: due cose non vanno. Un programma è in ascolto sulla porta 631 della rete, e la configurazione delle password di sshd accetta password vuote (nullok). Il resto di ciò che si controlla è a posto, ma finché questi due punti non sono risolti il computer resta esposto.",
+     "pt": "Não totalmente: duas coisas falham. Há um programa à escuta na porta 631 da rede, e a configuração de palavras-passe do sshd aceita palavras-passe vazias (nullok). O resto do que se verifica está certo, mas enquanto estes dois pontos não forem corrigidos o computador continua exposto."
+    }
+   }
+  ]
+ ]
+}

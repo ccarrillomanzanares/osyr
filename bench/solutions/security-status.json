@@ -1,0 +1,23 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "security status"
+    }
+   },
+   {
+    "say": {
+     "en": "75% of the safety settings hold (30 of 40). What does not hold yet: the system is mounted writable, Secure Boot and the kernel lockdown are off, some kernel settings are not tightened, and empty passwords are accepted in sshd's password settings. This counts settings; it is not a guarantee.",
+     "es": "75% de los ajustes de seguridad se cumplen (30 de 40). Lo que aún no: el sistema está montado con escritura, Secure Boot y el bloqueo del kernel están desactivados, hay ajustes del kernel sin endurecer y la configuración de contraseñas de sshd admite contraseñas vacías. Esto cuenta ajustes; no es una garantía.",
+     "fr": "75 % des réglages de sécurité sont en place (30 sur 40). Ce qui ne l'est pas encore : le système est monté en écriture, Secure Boot et le verrouillage du noyau sont désactivés, certains réglages du noyau ne sont pas durcis et la configuration des mots de passe de sshd accepte les mots de passe vides. Ce sont des réglages comptés, pas une garantie.",
+     "ca": "75% dels paràmetres de seguretat es compleixen (30 de 40). El que encara no: el sistema està muntat amb escriptura, Secure Boot i el bloqueig del nucli estan desactivats, hi ha paràmetres del nucli sense reforçar i la configuració de contrasenyes de sshd admet contrasenyes buides. Això compta paràmetres; no és cap garantia.",
+     "de": "75 % der Sicherheitseinstellungen sind erfüllt (30 von 40). Noch nicht: Das System ist beschreibbar eingehängt, Secure Boot und die Kernel-Sperre sind aus, einige Kernel-Einstellungen sind nicht verschärft, und die Passwort-Konfiguration von sshd erlaubt leere Passwörter. Das zählt Einstellungen, es ist keine Garantie.",
+     "it": "Il 75% delle impostazioni di sicurezza è a posto (30 su 40). Quello che ancora no: il sistema è montato in scrittura, Secure Boot e il blocco del kernel sono disattivati, alcune impostazioni del kernel non sono rafforzate e la configurazione delle password di sshd accetta password vuote. Contano impostazioni, non è una garanzia.",
+     "pt": "75% das definições de segurança estão cumpridas (30 de 40). O que ainda não: o sistema está montado com escrita, o Secure Boot e o bloqueio do kernel estão desativados, há definições do kernel por reforçar e a configuração de palavras-passe do sshd aceita palavras-passe vazias. Isto conta definições; não é uma garantia."
+    }
+   }
+  ]
+ ]
+}
