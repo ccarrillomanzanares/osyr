@@ -835,6 +835,15 @@ The serial console [V]: `console=ttyS0` is on every kernel line (`board/osyr/gru
 
 The design says "read-only root"; it is mounted `rw` (`board/osyr/grub.cfg:9`; `lib/slots.py:17`: `KERNEL_ARGS = "rootwait rw …"`). `osyr update code` writes on the running root, so this depends on how updates work under verified boot. D1 was answered "both now": the root becomes a read-only image that the kernel checks (5.1, step 4), and this task is then done by construction. A first step that still pays for itself: `ro` in the kernel line, with the code updater remounting `rw` for the seconds it writes. It shows at once everything that writes on the root, which is the list step 1 of 5.1 needs.
 
+### 4.1b Secrets on command lines · S · R5 · [V] (13 Dec 2026, after the draw.io editor's token was read by another user)
+
+`/proc` stays without `hidepid` (owner's decision, 13 Dec 2026), so OSYR's own programs never put a secret in another
+program's arguments. Found and fixed: the vault window's token (now its environment), the pairing code given to
+`qrencode` by `osyr ai pair` and `osyr sync add` (now stdin), the code on `osyr sync join`/`on`'s command line for
+minutes (now asked; one given is taken off at once), the chat's copy given to `wl-copy` and the voice's text given to
+`sh` (stdin, a 0600 file), and `osyr share`'s `/tmp` fallback folder. The rule, the guard
+(`tests/secretargv_cases.py`, with its reviewed allow list) and what was left are in [SECURITY.md](SECURITY.md) 12c.
+
 ### 4.2 Kernel settings · S · [A]
 
 The only file in `etc/sysctl.d/` is for zram. Add `80-osyr-hardening.conf`:

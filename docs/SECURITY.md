@@ -220,7 +220,7 @@ docstring is the detailed list; two independent reviews on the day of writing, b
   **TCP only** (it may connect to the helper's port alone). Its files are not confined, because Landlock's file rules
   stop WebKit's bubblewrap: **WebKit's own sandbox (bubblewrap) is cog's main barrier**, not OSYR's Landlock.
 - **What is left.** `/proc` has no `hidepid`, so other processes' command lines are visible to every user of the
-  system (the one-time address makes that harmless here; the setting is system-wide and a separate decision). The
+  system (the one-time address makes that harmless here; `hidepid` stays off, decided 13 Dec 2026: see 12c). The
   helper and cog have not been tried on the real image yet (MILESTONE-0, "Diagrams: editing by hand in draw.io").
 - **Errors** are on stderr, in Falken's `diagrams-editor.err` and `diagrams-engine.err`, which the problem report
   collects (see [TRACES.md](TRACES.md)).
@@ -1119,6 +1119,45 @@ identity, the personal link, verified contacts, SIP passwords, the sync's keys) 
 the file's own name in the associated data, so a sealed file cannot be moved into another's place. With a key set, a
 plain file is refused, and a sealed file that does not open is an error, never "no file" (so a new identity is never
 made over it). Without a key, on the laptop, every file is written and read exactly as before.
+
+### 12c. Secrets never on a command line (13 Dec 2026)
+
+A command line is readable by every user of the computer (`/proc/PID/cmdline`, `ps`): `/proc` is mounted without
+`hidepid`, and that stays (decided 13 Dec 2026). The draw.io editor showed what that costs: it put a token address
+in cog's arguments, and another local user read it and used it (fixed with a one-time address, 1b). **The rule:
+OSYR's own programs never put a secret in another program's arguments** (a password, a key, a token, a code, a link
+or address that opens something, a call's or a sync's secret). It goes on the program's stdin, through an inherited
+descriptor, in a 0600 file of the user's runtime folder the program deletes, or in the program's environment
+(readable by the same user only). A program of someone else's that only takes a secret as an argument is wrapped
+(iwctl's passphrase is typed on a pseudo-terminal) or given a file.
+
+- **Fixed on 13 Dec 2026:** the vault's window got its token as an argument (now in its environment,
+  `OSYR_VAULT_PROMPT_TOKEN`); `osyr ai pair` and `osyr sync add` gave the pairing code to `qrencode` as an argument
+  (now on its stdin); `osyr sync join` and `osyr sync on` took the code as an argument and then waited for minutes
+  (now they ask for it, the safe way; a code still typed on the command line is visible from the start until the
+  program takes it off, at once, and if it cannot, it says so); the chat's clipboard tool gave the copied text to
+  `wl-copy` as an argument (now stdin); the voice without Piper gave the text being read to `sh` as an argument (now
+  it is written to a 0600 file that is opened and deleted before the voice starts, and espeak reads the open
+  descriptor: nothing is left behind, whether the voice ends, is stopped or never starts); `osyr share`'s folder
+  fell back to a name of its own in the shared `/tmp` (now the runtime folder, checked to be the user's; without
+  one, a clear refusal).
+- **The guard:** `tests/secretargv_cases.py` (run by `tests/cases.py`) reads the whole tree (Python through its
+  syntax tree: the argv of every process started and every list that starts with a known program; scripts, units,
+  sway's config and Go flags through patterns) and fails on a secret-looking name or a password option in an argv,
+  `pass:`, `curl -u`, an `Authorization` header or a `user:password@` address on a command line, data given to
+  `qrencode`, `wl-copy` or `espeak` as an argument, or a new command-line option for a secret. Secret-looking names
+  include codes, PINs, one-time codes, invites, links, cookies, sessions and keys. Programs that open, show or run
+  what they are given (cog, cogctl, xdg-open, foot and OSYR's terminal, sh, systemd-run, mpv, browsers) are stricter:
+  any argument that is not a constant needs its own reviewed entry, so the draw.io editor's address would have been
+  caught. It follows lists built with `append`, `extend` and `+=`. Each reviewed
+  exception is in its `ALLOW` list with its reason (a stale one fails too). It also runs the fixed places with
+  stand-in programs and checks the secret reaches them but is in no command line. It cannot follow a secret through
+  a variable with an innocent name: a new place that hands data to another program should say so in its review.
+- **Left, and why:** `osyr net wifi connect --password` and `osyr ai add --api-key` still exist for the person's
+  own use (their help says they are visible; nothing of OSYR's uses them); the text the assistant types (`wtype`),
+  notices (`busctl`), Piper's sentence when the voice reads aloud (sherpa-onnx takes it only as an argument) and the
+  address the browser opens (`cog`) are personal text but not secrets by rule; a Falken or `osyr` confirmation token
+  on `--confirm` is single-use and bound to its action.
 
 ### 13. The password vault
 

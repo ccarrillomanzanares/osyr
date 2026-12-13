@@ -387,12 +387,13 @@ first load, published at its next cycle). `tests/sync_pq_cases.py` should run on
 
 ## 5. The person's commands (`cli.py`)
 
-`osyr sync on <server-url> <setup-code> [--name N]` (the first device: enrol, `SyncKeys.new()`, the `devices`
+`osyr sync on <server-url> [--name N]` (asks the setup code; the first device: enrol, `SyncKeys.new()`, the `devices`
 item with itself), `osyr sync add` (the inviter's side of pairing: the code as text and, with `qrencode`, a QR
 code; waits for `b_commit`, puts a pairing-only `a_pub`, reads `b_pub` with B's id, `check_commit`, shows the 6 digits and asks yes/no in the
 terminal, puts the wrap, confirms the new device on the server and adds it to `devices`; the new device's id is
 the one it committed to in `b_commit`; stopped any other way, it forgets that device on the server),
-`osyr sync join <server-url> <code> [--name N]` (the joiner's side: `b_commit`, then `b_pub` after `a_pub`, the
+`osyr sync join <server-url> [--name N]` (asks the code `add` shows, never on the command line: other users can
+read a command line; the joiner's side: `b_commit`, then `b_pub` after `a_pub`, the
 digits, the wrap, a first cycle once the `devices` item names it with its own key), `osyr sync now` (asks yes/no in
 the terminal for a key change from another device; the timer cannot ask: it warns and waits),
 `osyr sync devices` (also shows devices the server has that are not in the local list, and unconfirmed ones),

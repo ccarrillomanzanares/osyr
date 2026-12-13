@@ -5,6 +5,7 @@ Holding Super+Space records; on release it is transcribed and the text reaches
 the chat (input file + SIGUSR1 to the osyr-chat process). In the chat, /voice
 records until Enter is pressed.
 """
+import contextlib
 import functools
 import json
 import os
@@ -667,8 +668,23 @@ def speak(text, lang=None, wait=False, limit=2000, reader=False):
         with open(lst, "w") as f:
             f.write("\n".join(lines) + "\n")
         cmd, args = f'{SAY_PIPER} "$1" "$2" "$3"', [piper, lst, str(speaker(voice))]
+        text_fd = subprocess.DEVNULL
     else:
-        cmd, args = f'printf "%s" "$1" | espeak -v {voice} -s 165 --stdout | pw-play -', [text]
+        # The text is never on the command line (a command line is readable by every user of the computer:
+        # /proc/PID/cmdline): it is written to a 0600 file, opened, and the file is deleted before the voice
+        # starts; the voice reads it from the open descriptor (its fd 3), so nothing is left behind, whether the
+        # voice ends, is stopped or never starts
+        d = os.path.join(runtime_dir(), "osyr")
+        os.makedirs(d, exist_ok=True)
+        said = os.path.join(d, f"say-{os.getpid()}-{time.monotonic_ns()}.txt")
+        try:
+            with os.fdopen(os.open(said, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
+                f.write(text)
+            text_fd = os.open(said, os.O_RDONLY | os.O_NOFOLLOW)
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(said)
+        cmd, args = f'espeak -v {voice} -s 165 --stdout --stdin <&3 | pw-play -', []
     d = os.path.join(runtime_dir(), "osyr")
     os.makedirs(d, exist_ok=True)
     err = os.path.join(d, f"say-err-{os.getpid()}-{time.monotonic_ns()}.txt")
@@ -692,13 +708,17 @@ def speak(text, lang=None, wait=False, limit=2000, reader=False):
     # and the rest of the group is reaped by the system (otherwise the zombies of an open
     # chat would look like live voices). The group keeps its pid as its id.
     try:
-        p = subprocess.Popen(["sh", "-c", f"{{ {cmd}; }} </dev/null >/dev/null 2>&1 &", "osyr-voice", *args],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=env,
+        # (fd 3: espeak's text, given as this sh's stdin; the voice itself reads /dev/null)
+        p = subprocess.Popen(["sh", "-c", f"exec 3<&0; {{ {cmd}; }} </dev/null >/dev/null 2>&1 &", "osyr-voice",
+                              *args], stdin=text_fd, stdout=subprocess.DEVNULL, env=env,
                              stderr=subprocess.DEVNULL, start_new_session=True)
         p.wait(timeout=10)
     except (OSError, subprocess.TimeoutExpired) as e:
         _trace_speak("fail", "VOICE_NO_START", engine, voice, type(e).__name__)
         mark_failure("VOICE_NO_START")
         return "VOICE_NO_START"
+    finally:
+        if text_fd is not subprocess.DEVNULL:
+            os.close(text_fd)
     _save(_voices() + [p.pid])
     return None

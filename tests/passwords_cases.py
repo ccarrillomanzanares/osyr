@@ -663,7 +663,8 @@ def chat_cases():
 
 PROMPT_FAKE = r'''
 import json, os, socket, sys
-path, token, record, answer = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+path, record, answer = sys.argv[1], sys.argv[2], sys.argv[3]
+token = os.environ["OSYR_VAULT_PROMPT_TOKEN"]   # (never in argv: tests/secretargv_cases.py)
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 s.connect(path)
 f = s.makefile("rwb")
@@ -920,7 +921,7 @@ def fill_cases():
     asked = os.path.join(TMP, "prompt.jsonl")
 
     answer_file = os.path.join(TMP, "prompt-answer")
-    os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps([sys.executable, prompt, "{sock}", "{token}", asked,
+    os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps([sys.executable, prompt, "{sock}", asked,
                                                            answer_file])
 
     def prompt_answers(answer):

@@ -110,7 +110,7 @@ def pair(args):
         print("On your phone or another computer, open:\n")
         print(f"    {s['url']}\n")
         if shutil.which("qrencode"):
-            subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1", s["url"]])
+            subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1"], input=s["url"].encode())   # (stdin: the url holds the code)
         print(f"and type the code  {s['code']}  if it asks for it.")
         print("Waiting... (Ctrl+C to cancel)")
         end = time.monotonic() + min(int(s.get("expires", WAIT)), WAIT)

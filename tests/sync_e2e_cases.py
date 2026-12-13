@@ -139,8 +139,8 @@ def pair(url, a, b, answer="y"):
     def inviter():
         def out(text):
             a.out(text)
-            if "osyr sync join" in str(text) and not code:
-                code.append(str(text).split("osyr sync join")[1].split()[1])
+            if "osyr sync join" in str(text) and not code:   # (the code is typed when join asks: never in argv)
+                code.append(str(text).split("type this code when it asks:")[1].split()[0])
 
         def ask(question):
             asked.append(question)
