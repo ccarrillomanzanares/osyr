@@ -1235,6 +1235,85 @@ autofill's JavaScript has not yet been run in a real WebKit (the plan lists what
 program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
 sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
 
+### 14. What holds on this computer: `osyr security status` (13 Dec 2026, branch `hardening-status`, [HARDENING-SPEC.md](HARDENING-SPEC.md))
+
+A read-only command, `osyr security status [category] [--all]`, and `osyr security list`. It says, on the running
+computer, which of OSYR's safe values hold: one closed list of 40 checks in seven categories (`osyr/secchecks.py`),
+each with an id, a title, the value expected and the value found. The assistant runs it without asking (it is in
+`READ_ONLY` of the chat) and answers "is my laptop safe?" from it.
+
+- **What the score is.** Passed over passed plus failed, in whole percent, per category and in all. A check that
+  could not be read (`unknown`, with the reason: "needs sudo", an exception's class) and one that does not apply
+  (`na`: no UEFI, SSH off, no install record) are counted on neither side and reported apart; with nothing counted the
+  score is null, never 100. It is settings that hold, not a guarantee that nothing is wrong, and a failure that the
+  plan knows (`plan`) still counts: the score is honest.
+- **It changes nothing and asks for nothing.** It runs as the person; `sudo osyr security status` reads a few places
+  more (sudoers, shadow). No new sudo rule, no setuid program, no service. The firewall rules are read with the one
+  passwordless rule `osyr net firewall` already uses.
+- **Nothing personal comes out.** No user name, home path, address, network name, host name, key or hash: a listening
+  port is a number and a protocol, a failing file is a mode or a count. The trace line (`tools.log`) has the words
+  `security status`, the score, the number failing and unknown, and the id and class of a probe that raised; never a
+  found value. Tested on a tree full of such things.
+- **A probe never raises out.** An exception is `unknown` with its class name; the others still run.
+- **Tested on a made-up tree.** Every probe reads through `OSYR_SEC_ROOT` (`/proc`, `/sys`, `/etc`, `/run`, `/usr` and
+  the person's home); programs it runs (`systemctl`, the firewall read) are answered from `commands.json` of the tree
+  there, never run. `tests/secstatus_cases.py` turns each check to its failing value, one at a time, on a tree where
+  everything passes, and requires that only that check fails; the benchmark's sessions use such a tree too
+  (`tests/doubles/sectree.py`), never the build machine's own `/proc`. `tests/vm-checks.sh [secstatus]` runs it on the
+  booted image: every check marked `ships` must pass.
+
+| Check | What | Expected | Passes on the image as built |
+|---|---|---|---|
+| **Boot and disk** | | | |
+| `boot.home_encrypted` | Home folder encrypted | encrypted at install | yes |
+| `boot.secure_boot` | Secure Boot on | on | no (plan 5.1) |
+| `boot.root_readonly` | System files read-only | / mounted read-only | no (plan 4.1) |
+| `boot.lockdown` | Kernel lockdown on | integrity or confidentiality | no (plan 5.4) |
+| `boot.cmdline_clean` | No way around the login at boot | none of init=, rd.break, rescue, emergency, single | yes |
+| **Kernel** | | | |
+| `kernel.kptr_restrict` | Kernel addresses hidden | >= 1 | no (plan 4.2) |
+| `kernel.dmesg_restrict` | Kernel log for administrators only | 1 | yes |
+| `kernel.ptrace_scope` | One program cannot read another's memory | >= 1 | yes |
+| `kernel.unprivileged_bpf` | Ordinary users cannot load kernel programs (BPF) | >= 1 | yes |
+| `kernel.kexec_disabled` | No loading of another kernel | 1 (or not built) | no (plan 4.2) |
+| `kernel.perf_paranoid` | Performance counters closed to users | >= 2 | yes |
+| `kernel.sysrq` | Magic SysRq key off | 0 | no (plan 4.2) |
+| `kernel.suid_dumpable` | No memory dumps of privileged programs | 0 | yes |
+| `kernel.protected_links` | Links in shared folders protected | hardlinks 1 and symlinks 1 | yes |
+| `kernel.protected_files` | Files and pipes in shared folders protected | fifos 2 and regular 2 | no (plan 4.2) |
+| `kernel.aslr` | Memory layout randomised | 2 | yes |
+| `kernel.modules_signed` | Only signed kernel modules load | enforced | no (plan 5.4) |
+| **Network** | | | |
+| `network.firewall_active` | Firewall running | osyr-firewall.service active | yes |
+| `network.firewall_input_drop` | Incoming connections dropped by default | policy drop | yes |
+| `network.firewall_forward_drop` | Forwarding between networks dropped | policy drop | yes |
+| `network.no_open_listeners` | Nothing listening to the network | no open ports (except osyr share's) | yes |
+| `network.redirects_off` | Route redirects ignored and not sent | accept 0 (IPv4, IPv6), send 0 | no (plan 4.2) |
+| `network.source_route_off` | Source-routed packets refused | 0 | yes |
+| `network.name_broadcast_off` | No name announcements (LLMNR, mDNS) | LLMNR=no and MulticastDNS=no | yes |
+| **Accounts and login** | | | |
+| `login.no_factory_password` | No account with the factory password | none | yes |
+| `login.lockout` | Lock after wrong passwords | pam_faillock in login and greetd, with a deny | yes |
+| `login.no_empty_password` | No empty passwords accepted | no nullok in /etc/pam.d | yes |
+| `login.ssh` | SSH off, or only with keys and no root | off; or PasswordAuthentication no and PermitRootLogin no | yes |
+| `login.screen_lock` | Screen locks by itself | lock after some minutes | yes |
+| `login.home_private` | Home folder closed to other accounts | mode 0700 | yes |
+| **Administrator rights** | | | |
+| `admin.sudo_defaults` | sudo's own settings fixed | env_reset, use_pty, timestamp_type=tty, secure_path, timeout <= 5 | yes |
+| `admin.passwordless_rules` | Only the shipped commands run as root without a password | exactly the shipped list | yes |
+| `admin.root_login_off` | Root has no password to log in with | root account locked | yes |
+| **Updates** | | | |
+| `updates.signers` | Update signing keys protected | root's, not writable by others, at least one key | yes |
+| `updates.https_only` | Updates only over https | REPO and IMAGE_URL start with https:// | yes |
+| `updates.not_testing` | Not in test mode | no /etc/osyr/testing | yes |
+| `updates.system_files_root` | System files are root's and closed | root's, not writable by group or others | yes |
+| **The assistant** | | | |
+| `assistant.model_local_only` | The local model listens on this computer only | HOST=127.0.0.1 | yes |
+| `assistant.permissions_private` | The assistant's saved permissions are private | the person's, mode 0600 in a closed folder | yes |
+| `assistant.secret_places_private` | Folders with keys and OSYR's records are private | each existing one mode 0700 | yes |
+
+This table is checked against `osyr security list` by `tests/secstatus_cases.py`.
+
 ## Priorities
 
 The sound (PipeWire and WirePlumber, and the echo canceller of conversation mode) may lower its niceness to -11,

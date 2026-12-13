@@ -876,6 +876,16 @@ It never closes or stops the system's own programs or other users', the desktop,
 
 OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftables.conf`: everything goes out, and from outside only replies to connections opened from this computer come in (plus ping and DHCP). There is no iptables, ufw or firewalld. `osyr net firewall` shows the active rules in plain words (ask the assistant: "show me the firewall rules"). While `osyr share` runs it opens one port, only to the home network and only for those minutes (set `share4`; the kernel closes it by itself when the time is up). To open a port, add a file in `/etc/nftables.d/` (for SSH, `ssh.nft` with `add rule inet osyr input tcp dport 22 accept`) and run `sudo systemctl reload osyr-firewall`.
 
+## Is this computer safe?
+
+<!-- search: safe safety secure security score check settings protected protection hardening vulnerable problem weak sudo is my laptop safe seguro seguridad segura ajustes revisar protegido protección puntuación es seguro mi portátil revisión de seguridad sécurité sûr sécurisé réglages protégé contrôle de sécurité mon portable est-il sûr seguretat segur paràmetres protegit revisió de seguretat Sicherheit sicher Einstellungen geschützt Sicherheitscheck ist mein Laptop sicher sicurezza sicuro impostazioni protetto controllo di sicurezza il mio portatile è sicuro segurança seguro definições protegido verificação de segurança o meu portátil está seguro -->
+
+Ask the assistant ("is my laptop safe?", "check the security settings", "¿está seguro mi portátil?") or run `osyr security status`. It reads the computer and says which of OSYR's safe settings hold, as a score by category: boot and disk, kernel, network, accounts and login, administrator rights, updates, and the assistant. Then it lists what does not hold, each with what was expected, what was found and what to do about it. `osyr security status kernel` shows one category, `--all` lists what holds too, and `osyr security list` shows every check with the value it expects.
+
+It only reads: it changes nothing, asks for nothing and needs no password. Some checks (the administrator rules, the root account) can only be read with administrator rights; the result says how many were left out, and `sudo osyr security status` in a terminal includes them. A check that cannot be read, or does not apply (no UEFI, SSH off), is reported apart and is not in the score.
+
+The score counts settings that hold. It is not a guarantee that nothing is wrong, and a low number is not an error of the command: some settings are known to be missing in this version (the system is mounted writable, Secure Boot and the kernel lockdown are off, a few kernel settings are not tightened yet) and are counted as they are. Nothing personal is in the result: no names, addresses or keys.
+
 ## Accessibility: reading aloud, zoom and contrast
 
 OSYR can read the screen aloud, make everything bigger and switch to high contrast. Ask the assistant in your own words ("read me what is on the screen", "bigger", "high contrast"), use the keys, or type the commands. The settings stay after a restart.
@@ -983,6 +993,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 |---|---|
 | `osyr net status` | network and Internet |
 | `osyr net firewall` | the active firewall rules: what may come in (open ports) and go out. OSYR's firewall is nftables (`/etc/nftables.conf`, local rules in `/etc/nftables.d/`), not iptables, ufw or firewalld |
+| `osyr security status [category] [--all]`, `osyr security list` | which safety settings hold on this computer: a score by category and what fails; it only reads (`sudo` reads a few more places) |
 | `osyr net wifi scan`, `osyr net wifi connect <name>` | wifi networks |
 | `osyr share <files>`, `osyr share receive`, `osyr share stop` | send files to your phone, or receive them from it, over the home wifi with a QR code (asks first; it ends after the download or in 10 minutes) |
 | `osyr audio status`, `osyr audio test` | sound |

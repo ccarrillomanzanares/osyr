@@ -330,6 +330,7 @@ TOOLS = [
         "description": (
             "Run an OSYR system command; the result is JSON. Use ONLY these commands ('<command> --help' "
             "gives its options):\n"
+            "- security status: which safety settings hold (score, what fails)\n"
             "- net status | net firewall: open ports | net wifi scan|disconnect | net wifi connect <ssid> (never write or ask "
             "for a wifi password: OSYR asks the user privately)\n"
             "- audio status|test | audio volume <0-100|up|down> [--mic] | audio mute <on|off> | audio mic mute|unmute "
@@ -556,7 +557,9 @@ def look_possible(sess=None):
 
 
 # Queries the agent can run without asking (they change nothing)
-READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
+READ_ONLY = [("net", "status"), ("net", "firewall"),
+             # which safety settings hold (a score and what fails): reads only, changes nothing (docs/HARDENING-SPEC.md)
+             ("security", "status"), ("security", "list"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("meeting", "stop"), ("meeting", "status"), ("meeting", "list"), ("meeting", "show"), ("meeting", "pause"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
