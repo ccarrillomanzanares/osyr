@@ -92,6 +92,7 @@ BAR = {"answers": True}
 camera.call_gate = lambda nonce, device="": BAR["answers"]       # (the bar's acknowledgement: tested in camera's suite)
 camera.call_gate_end = lambda: None
 camera.refresh_bar = lambda: None
+pv.band_age = lambda: 0.0      # (the red band's beat: no osyr-recbar here; the band's gate is in callvideo_cases.py)
 
 
 def helper_cmd(name):

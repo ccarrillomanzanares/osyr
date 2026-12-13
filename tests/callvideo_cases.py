@@ -9,7 +9,9 @@ the token of the person's yes and only when video is possible; OFF is free; stat
 only (no title, no picture); the look/screenshot refusal while a call shows video (onscreen reason "video"); the shell
 guard refuses the call's media programs; the call window shows the notices and the c/s keys in 7 languages; traces
 carry codes only; media.py's view pipe passes the helper's VP8 records on whole, stops at bad framing, and asks for a
-key frame (once, rate-limited) when a viewer starts or says need_key.
+key frame (once, rate-limited) when a viewer starts or says need_key; the video window closes when the other side sends
+nothing; a person's stop is traced as that stop only; a whole-screen share blacked out for a private window is told
+(notice, band, call window, trace) and the red band gates a share (13 Dec 2026).
 """
 import contextlib
 import io
@@ -190,6 +192,121 @@ def main():
     check("media: a length above 4 MiB is bad framing (no viewer started)", m2.viewer is None and not asks, asks)
     m.close()
     m2.close()
+
+    # 6b. the viewer closes once the other side sends nothing (no empty video window left open; 13 Dec 2026)
+    m3 = media.VideoMedia(viewer=[sys.executable, script, got])
+    m3.ask_key = lambda t: None
+    os.write(m3.view_w, recs[0] + recs[1])
+    time.sleep(0.8)
+    opened = m3.viewer_open()
+    os.write(m3.view_w, b"\x01" + struct.pack("<I", 0))
+    time.sleep(0.3)
+    check("media: one track stopped, the other still coming: the window stays", opened and m3.viewer_open())
+    os.write(m3.view_w, b"\x02" + struct.pack("<I", 0))
+    time.sleep(0.5)
+    check("media: both tracks stopped: the video window is closed", not m3.viewer_open())
+    os.write(m3.view_w, recs[0])
+    time.sleep(0.8)
+    check("media: ... and opens again with the next frame", m3.viewer_open())
+    m3.close()
+
+    # 6c. the capture's {"ev":"private_window"} reaches the session (media.py reads the capture's stderr)
+    cap = os.path.join(HOME, "cap.py")
+    with open(cap, "w") as f:
+        f.write(f"#!{sys.executable}\nimport sys, time, json\nsys.stdin.readline(); sys.stdin.readline()\n"
+                "sys.stderr.write('junk\\n' + json.dumps({'ev': 'private_window', 'on': True}) + '\\n'); sys.stderr.flush()\n"
+                "time.sleep(0.3)\nsys.stderr.write(json.dumps({'ev': 'private_window', 'on': False}) + '\\n'); sys.stderr.flush()\n"
+                "time.sleep(5)\n")
+    seen = []
+    os.chmod(cap, 0o755)
+    m4 = media.VideoMedia(capture=cap, on_private=lambda t, on: seen.append((t, on)))
+    err = m4.start("screen", "screen")
+    time.sleep(1.0)
+    check("media: a whole-screen share's private_window on/off reaches the session",
+          err is None and seen == [("screen", True), ("screen", False)], (err, seen))
+    m4.close()
+
+    # 8. a person's own stop is traced as that stop only (the helper's "video off" during it is not a guard)
+    log = os.path.join(HOME, ".local/state/osyr/tools.log")
+
+    def codes():
+        return [json.loads(x).get("code") for x in open(log)] if os.path.exists(log) else []
+
+    class EchoPeer(FakePeer):     # the helper's {"ev":"video","on":false} arrives while the stop is being made
+        def video(self, op, on, target=None):
+            if not on:
+                self.sess.on_event("video", {"track": "camera" if op == "camera" else "screen", "dir": "send", "on": False})
+            return super().video(op, on, target)
+
+    s5 = session()
+    s5.peer = EchoPeer()
+    s5.peer.sess = s5
+    s5.handle("camera", on=True, token=pv.video_token("camera", pid))
+    s5.handle("share", on=True, target="screen", token=pv.video_token("share", pid))
+    before = len(codes())
+    s5.handle("camera", on=False)
+    s5.handle("share", on=False)
+    new = codes()[before:]
+    check("trace: camera off and share stop log only CAMERA_OFF and SHARE_STOPPED", new == ["CAMERA_OFF", "SHARE_STOPPED"], new)
+    check("trace: ... and the helper is told once per stop", [c for c in s5.peer.calls if not c[1]] ==
+          [("camera", False, None), ("share", False, None)], s5.peer.calls)
+    s5.handle("camera", on=True, token=pv.video_token("camera", pid))
+    before = len(codes())
+    s5.on_event("video", {"track": "camera", "dir": "send", "on": False})
+    check("trace: the helper turning a track off by itself is still VIDEO_NOT_PRIVATE",
+          codes()[before:] == ["VIDEO_NOT_PRIVATE"] and not s5.video["cam"], codes()[before:])
+
+    # 9. a whole-screen share blacked out for a private window: the person is told, the trace says so
+    told = []
+    s6 = session()
+    s6.brief = lambda title, body, tag: told.append((title, body, tag))
+    s6._share_private("screen", True)
+    check("paused: nothing when nothing is shared", not told and not s6.share_paused)
+    s6.handle("share", on=True, target="screen", token=pv.video_token("share", pid))
+    before = len(codes())
+    s6._share_private("camera", True)
+    s6._share_private("screen", True)
+    s6._share_private("screen", True)
+    st = store.read_private()
+    check("paused: one notice, in words", len(told) == 1 and told[0][0] == pv.words("n_share_paused") and told[0][2] == "osyr-call-share", told)
+    check("paused: the state file says so (the band, the call window)", st["call"].get("share_paused") is True
+          and st["call"].get("share_kind") == "screen", st["call"])
+    from osyr import camera as cam_mod
+    check("paused: the band says the call sees black", cam_mod.call_share_band() == pv.words("band_share_paused"), cam_mod.call_share_band())
+    check("paused: the call window says it", pv.words("band_share_paused") in pc.render(st, "en"))
+    s6._share_private("screen", False)
+    check("resumed: told, and the band says what is shared", len(told) == 2 and told[1][0] == pv.words("n_share_resumed")
+          and cam_mod.call_share_band() == pv.words("band_share_screen"), (told, cam_mod.call_share_band()))
+    check("paused/resumed: traced as codes", codes()[before:] == ["SHARE_PAUSED_PRIVATE", "SHARE_RESUMED"], codes()[before:])
+    s6.handle("share", on=False)
+    check("band: empty when nothing is shared", cam_mod.call_share_band() == "" and "share_paused" not in store.read_private()["call"])
+    for lang in ("es", "en", "fr", "ca", "de", "it", "pt"):
+        w = pv.WORDS[lang]
+        check(f"share words {lang}", all(w.get(k) for k in pv.SHARE_WORDS["en"]) and
+              (lang == "en" or w["band_share_paused"] != pv.WORDS["en"]["band_share_paused"]))
+
+    # 10. the red band gates a share: no beat, no share; the band gone for BAND_GRACE_S, the share stops
+    kept = (pv.band_age, pv.BAND_WAIT_S, pv.BAND_GRACE_S)
+    try:
+        s7 = session()
+        s7.brief = lambda *a: told.append(a)
+        s7.share_kind = "window"
+        pv.band_age, pv.BAND_WAIT_S = (lambda: 1e9), 0.4
+        check("band: no beat -> the share does not start", s7._gate("screen", "n") is False and not s7.video["share"])
+        n = len(told)
+        pv.band_age = lambda: 0.0
+        check("band: a beat -> the share starts, with a short notice of what is shared",
+              s7._gate("screen", "n") is True and s7.video["share"] and told[n:][:1] and told[n][0] == pv.words("band_share_window"), told[n:])
+        before = len(codes())
+        pv.band_age = lambda: 1e9
+        pv.BAND_GRACE_S = 0.5
+        end = time.monotonic() + 4
+        while s7.video["share"] and time.monotonic() < end:
+            time.sleep(0.1)
+        check("band: gone -> the share stops (SHARE_NO_BAND)", not s7.video["share"] and "SHARE_NO_BAND" in codes()[before:]
+              and s7.peer.calls[-1] == ("share", False, None), codes()[before:])
+    finally:
+        pv.band_age, pv.BAND_WAIT_S, pv.BAND_GRACE_S = kept
 
     # 7. traces: codes only
     log = os.path.join(HOME, ".local/state/osyr/tools.log")

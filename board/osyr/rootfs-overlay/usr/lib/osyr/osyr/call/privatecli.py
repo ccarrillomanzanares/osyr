@@ -545,6 +545,8 @@ def render(state, language=None):
         for k, word in (("cam", "win_cam_on"), ("share", "win_share_on"), ("peer_cam", "win_peer_cam"), ("peer_share", "win_peer_share")):
             if v.get(k):
                 lines.append(pv.words(word))     # (always visible while on: VIDEO-CALLS-PLAN 7.1 rule 4)
+            if k == "share" and v.get(k) and c.get("share_paused"):
+                lines.append(pv.words("band_share_paused"))   # (a whole-screen share blacked out: never silent)
         lines += ["", pv.words("win_keys")]
         if v.get("possible"):
             lines.append(pv.words("win_video_keys"))
