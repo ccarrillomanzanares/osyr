@@ -38,6 +38,7 @@ import shlex
 import shutil
 import signal
 import socketserver
+import stat
 import subprocess
 import sys
 import threading
@@ -86,8 +87,13 @@ def short(p):
 
 
 def runtime_dir():
-    d = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/osyr-{os.getuid()}", "osyr", "share")
+    # (never a name of its own in the shared /tmp: another user could make that folder first and read the address)
+    d = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "osyr", "share")
     os.makedirs(d, mode=0o700, exist_ok=True)
+    st = os.lstat(d)
+    if st.st_uid != os.getuid() or not stat.S_ISDIR(st.st_mode):
+        raise OSError(f"{d} is not this user's folder")
+    os.chmod(d, 0o700)
     return d
 
 

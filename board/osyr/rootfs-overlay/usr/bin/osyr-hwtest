@@ -298,7 +298,7 @@ def t_clipboard():
     token = f"osyr-hwtest-{os.getpid()}"
     try:
         # wl-copy stays behind to serve the clipboard: it must not keep this program's output open
-        subprocess.run(["wl-copy", token], timeout=5, check=True, stdin=subprocess.DEVNULL,
+        subprocess.run(["wl-copy"], input=token.encode(), timeout=5, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         _, out, _ = sh(["wl-paste", "--no-newline"], 5)
     except (OSError, subprocess.SubprocessError) as e:

@@ -2252,7 +2252,7 @@ def _run_clipboard(args, sess):
         text = str(args.get("text") or "")
         print(f"{DIM}[clipboard: copy {len(text)} characters]{RESET}")
         clipboard_history.mark_agent_copy(text)     # (osyr call group join refuses a link the assistant copied)
-        p = subprocess.run(["wl-copy", "--", text], capture_output=True, text=True, env=env, timeout=10)
+        p = subprocess.run(["wl-copy"], input=text, capture_output=True, text=True, env=env, timeout=10)   # (stdin, never argv)
         return ({"ok": True, "data": {"copied": len(text)}} if p.returncode == 0 else
                 {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": p.stderr.strip()}})
     # A copy marked as a password (osyr passwords copy, or another password manager: the type

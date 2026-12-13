@@ -668,7 +668,15 @@ def speak(text, lang=None, wait=False, limit=2000, reader=False):
             f.write("\n".join(lines) + "\n")
         cmd, args = f'{SAY_PIPER} "$1" "$2" "$3"', [piper, lst, str(speaker(voice))]
     else:
-        cmd, args = f'printf "%s" "$1" | espeak -v {voice} -s 165 --stdout | pw-play -', [text]
+        # The text goes in a file only this user reads, never on the command line (a command line is readable by
+        # every user of the computer: /proc/PID/cmdline); the file is gone when espeak has read it
+        d = os.path.join(runtime_dir(), "osyr")
+        os.makedirs(d, exist_ok=True)
+        said = os.path.join(d, f"say-{os.getpid()}-{time.monotonic_ns()}.txt")
+        with os.fdopen(os.open(said, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
+            f.write(text)
+        cmd, args = (f'espeak -v {voice} -s 165 --stdout --stdin < "$1" | pw-play -; r=$?; rm -f -- "$1"; (exit $r)',
+                     [said])
     d = os.path.join(runtime_dir(), "osyr")
     os.makedirs(d, exist_ok=True)
     err = os.path.join(d, f"say-err-{os.getpid()}-{time.monotonic_ns()}.txt")

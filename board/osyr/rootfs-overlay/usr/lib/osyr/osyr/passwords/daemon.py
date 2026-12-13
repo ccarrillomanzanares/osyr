@@ -308,7 +308,12 @@ class Browser:
 PROMPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "osyr-vault-prompt")
 
 
-def prompt_command(sock, token):
+PROMPT_TOKEN_ENV = "OSYR_VAULT_PROMPT_TOKEN"   # the window's token: in its environment, never its argv
+
+
+def prompt_command(sock):
+    """The window's command line: the socket's path only. Its token goes in its environment (PROMPT_TOKEN_ENV),
+    which only this user can read: a command line is readable by every user of the computer (/proc/PID/cmdline)."""
     custom = os.environ.get("OSYR_TEST_PASSWORDS_PROMPT")
     if custom:
         words = json.loads(custom)
@@ -317,10 +322,10 @@ def prompt_command(sock, token):
         # falken- window), and a page cannot draw over another window
         from .. import a11y   # (the person's look and accessibility options, as every terminal of OSYR's)
         words = a11y.terminal("--log-level=error", "--app-id=falken-passwords", "--title", "OSYR passwords",
-                              "--window-size-chars=72x14", sys.executable, "-I", "-B", PROMPT, "{sock}", "{token}")
+                              "--window-size-chars=72x14", sys.executable, "-I", "-B", PROMPT, "{sock}")
     else:
         raise Refused("NO_SCREEN", "The vault asks for the person's key in a window: there is no screen.")
-    return [str(w).replace("{sock}", sock).replace("{token}", token) for w in words]
+    return [str(w).replace("{sock}", sock) for w in words]
 
 
 def ask_person(question):
@@ -349,7 +354,8 @@ def ask_person(question):
         with open(marker, "w") as fh:
             fh.write(str(os.getpid()))
         try:
-            proc = subprocess.Popen(prompt_command(path, token), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            proc = subprocess.Popen(prompt_command(path), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    env=dict(os.environ, **{PROMPT_TOKEN_ENV: token}),
                                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
         except OSError:
             note("prompt_failed", "start")

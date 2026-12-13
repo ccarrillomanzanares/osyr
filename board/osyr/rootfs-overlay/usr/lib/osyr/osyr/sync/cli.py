@@ -1,9 +1,11 @@
 """osyr sync — the person's commands for keeping their devices the same (docs/SYNC-PROTOCOL.md).
 
-  osyr sync on <server-url> <setup-code> [--name N]   the first device: enrol, make the keys, the devices list
+  osyr sync on <server-url> [--name N]                the first device: asks the setup code; enrol, make the
+                                                      keys, the devices list
   osyr sync add                                       another device: shows a code, checks the 6 digits, hands
                                                       over the keys (the inviter's side of pairing)
-  osyr sync join <server-url> <code> [--name N]       on the new device (the joiner's side)
+  osyr sync join <server-url> [--name N]              on the new device (the joiner's side): asks the code
+  (A code given on the command line still works, and is taken off it at once: other users can read a command line.)
   osyr sync now                                       one sync cycle (what the timer runs every 5 minutes)
   osyr sync devices                                   the devices of this space
   osyr sync forget <name>                             a lost or given-away device: refused by the server, and the
@@ -232,10 +234,13 @@ def add(acc=None, out=print, ask=input, sleep=time.sleep, wait=WAIT, show_qr=Tru
     st = acc.state()
     not_behind(acc, st, c)
     code, _ = c.invite()
-    line = f"osyr sync join {acc.me.server} {code}"
-    out(f"On the other device, run:\n\n    {line}\n\n(the code works for 10 minutes)")
+    # The code is typed when join asks for it, not on its command line: a command line is readable by every user
+    # of that computer (/proc/PID/cmdline), and join waits there for minutes
+    line = f"osyr sync join {acc.me.server}"
+    out(f"On the other device, run:\n\n    {line}\n\nand type this code when it asks:  {code}\n"
+        f"(the code works for 10 minutes)")
     if show_qr and shutil.which("qrencode"):
-        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1", line])
+        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1"], input=f"{line} {code}".encode())   # (stdin)
     out("Waiting for the other device... (Ctrl+C to cancel)")
     b_id, done = None, False
     try:
@@ -480,6 +485,23 @@ def off(acc=None, out=print, ask=input):
 PERSON_ONLY = ("on", "add", "join", "forget", "off")
 
 
+def code_of(args, question, ask=input):
+    """The code: asked here (typed, not on the command line), or the one given on the command line, which is then
+    taken off this process's command line at once (join waits minutes, and any user of the computer can read a
+    command line: /proc/PID/cmdline)."""
+    if args.code:
+        from .. import procname
+        try:
+            procname.cmdline([w for w in sys.argv if w != args.code])
+        except (OSError, ValueError, IndexError):
+            pass
+        return args.code
+    code = ""
+    while not code:
+        code = ask(question).strip()
+    return code
+
+
 def run(args):
     """`osyr sync ...`: the person's alone."""
     if os.geteuid() == 0:
@@ -500,11 +522,11 @@ def run(args):
         Unavailable = RuntimeError
     try:
         if args.action == "on":
-            on(args.server, args.code, args.name)
+            on(args.server, code_of(args, "Setup code: "), args.name)
         elif args.action == "add":
             add()
         elif args.action == "join":
-            join(args.server, args.code, args.name)
+            join(args.server, code_of(args, "Code (shown by osyr sync add on the other device): "), args.name)
         elif args.action == "now":
             r = now()
             return Result(True, "OK", {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()
@@ -534,12 +556,13 @@ def register(sub):
     s = p.add_subparsers(dest="action", required=True)
     a = s.add_parser("on", help="the first device: turn sync on with the setup code of your server")
     a.add_argument("server", help="the server's address, e.g. https://example.org/osyr-sync")
-    a.add_argument("code", help="the setup code the server's administrator gave you")
+    a.add_argument("code", nargs="?", help="the setup code the server's administrator gave you (better: leave it out, "
+                                           "it is asked: a command line is visible to other programs)")
     a.add_argument("--name", help="this device's name (default: its host name)")
     s.add_parser("add", help="add another device (shows a code for it)")
     a = s.add_parser("join", help="on a new device: join with the code that osyr sync add showed")
     a.add_argument("server")
-    a.add_argument("code")
+    a.add_argument("code", nargs="?", help="leave it out: it is asked (a command line is visible to other programs)")
     a.add_argument("--name", help="this device's name (default: its host name)")
     s.add_parser("now", help="sync now")
     s.add_parser("devices", help="the devices that sync")

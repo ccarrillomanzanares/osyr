@@ -2,7 +2,8 @@
 
 The vault (daemon.py) starts it in a terminal window of its own (foot, app id falken-passwords: sway floats it, a
 web page cannot draw over another window, and `osyr app type` never types into a falken- window nor while this
-window is up). It connects to the one-shot socket the vault gave it, says the token it was given, and is told the
+window is up). It connects to the one-shot socket the vault gave it, says the token it was given (in its environment,
+OSYR_VAULT_PROMPT_TOKEN: a command line is readable by every user of the computer), and is told the
 site and the user names, each with a random letter. The person presses the letter of the account to fill (any
 other key does nothing; Esc or q cancels). Only the letter goes back. No password ever reaches this window.
 
@@ -56,10 +57,14 @@ def wait_key(keys, fd=0):
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
+TOKEN_ENV = "OSYR_VAULT_PROMPT_TOKEN"   # (daemon.PROMPT_TOKEN_ENV: the token comes in the environment, not argv)
+
+
 def main(argv):
-    if len(argv) != 2:
+    token = os.environ.pop(TOKEN_ENV, "")
+    if len(argv) != 1 or not token:
         return 2
-    path, token = argv
+    path = argv[0]
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         s.connect(path)

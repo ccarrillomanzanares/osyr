@@ -187,7 +187,8 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
     an echo of "yes" does not confirm.
   - What was typed before the window came up is flushed, and keys in its first half second do not count.
   - The vault takes the answer only from a process under the window it started (`SO_PEERCRED` and the process
-    tree) that says the window's random token.
+    tree) that says the window's random token (given in its environment, never its command line: other users can
+    read a command line; 13 Dec 2026).
   - While the window is up, `prompt.up` exists. `osyr app type` (wtype) then refuses to type anything, whatever
     window it meant, and it checks the focus once more just before typing. It also never types into a `falken-`
     window.

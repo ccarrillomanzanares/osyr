@@ -461,9 +461,9 @@ Your notes, documents, agenda, conversations and what OSYR remembers can stay th
 
 | Command | Does |
 |---|---|
-| `osyr sync on <server> <setup code>` | the first device: turns sync on with the code the server's administrator gave you |
+| `osyr sync on <server>` | the first device: turns sync on; it asks for the setup code the server's administrator gave you |
 | `osyr sync add` | on a device that syncs: shows a code for the new one, then checks 6 digits |
-| `osyr sync join <server> <code>` | on the new device |
+| `osyr sync join <server>` | on the new device; it asks for the code `osyr sync add` shows |
 | `osyr sync now`, `osyr sync devices` | sync now; the devices that sync |
 | `osyr sync forget <name>` | a lost or given-away device stops syncing and the others change keys |
 | `osyr sync off` | this device stops syncing |
