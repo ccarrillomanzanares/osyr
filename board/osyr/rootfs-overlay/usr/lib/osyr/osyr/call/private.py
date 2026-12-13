@@ -46,6 +46,9 @@ CAPS = "codec=opus"   # (nothing in the clear about this side: plan 7.3, finding
 RING_MAX_AGE = 3600
 RING_SKEW = 120        # seconds a ring may seem to come from the future (two clocks)
 RING_ANSWER_S = 40
+BAND_WAIT_S = 4        # a share starts only once the red band shows it (osyr-recbar beats every second)
+BAND_GRACE_S = 6       # ... and stops when it has not beaten for this long (screen.GRACE, as a recording)
+BRIEF_MS = 6000        # the share's notices on the overlay layer: short; the band and the bar stay
 CARD_PREFIX = "osyr-call-card:v1."
 RING_TAG = 3
 MYLINK_PREFIX = "r2."
@@ -281,6 +284,59 @@ WORDS = {
            "say_changed": 'Atenção: a chave de segurança deste contacto mudou. Comparai os desenhos antes de falar: {code}.',
            "identity_fail": 'O outro lado não conseguiu provar que é {who}: a chamada foi cortada.'},
 }
+
+# a share of a window or the screen (VIDEO-CALLS-PLAN 7.2): the red band's text, and what the person is told when a
+# whole-screen share is blacked out because a private window is on screen (13 Dec 2026)
+SHARE_WORDS = {
+    "en": {"band_share_screen": "● Sharing the whole screen with the call", "band_share_window": "● Sharing one window with the call",
+           "band_share_paused": "● Sharing paused: a private window is on screen, the call sees black",
+           "n_share_paused": "Screen share paused",
+           "n_share_paused_body": "A private window (passwords, secrets) is on screen: the call sees a black picture until it closes.",
+           "n_share_resumed": "Screen share resumed: the call sees your screen again."},
+    "es": {"band_share_screen": "● Compartiendo toda la pantalla con la llamada", "band_share_window": "● Compartiendo una ventana con la llamada",
+           "band_share_paused": "● Compartir en pausa: hay una ventana privada en pantalla, la llamada ve negro",
+           "n_share_paused": "Compartir pantalla en pausa",
+           "n_share_paused_body": "Hay una ventana privada (contraseñas, secretos) en pantalla: la llamada ve una imagen negra hasta que se cierre.",
+           "n_share_resumed": "Se vuelve a compartir la pantalla: la llamada la ve otra vez."},
+    "ca": {"band_share_screen": "● Compartint tota la pantalla amb la trucada", "band_share_window": "● Compartint una finestra amb la trucada",
+           "band_share_paused": "● Compartició en pausa: hi ha una finestra privada a la pantalla, la trucada veu negre",
+           "n_share_paused": "Compartició de pantalla en pausa",
+           "n_share_paused_body": "Hi ha una finestra privada (contrasenyes, secrets) a la pantalla: la trucada veu una imatge negra fins que es tanqui.",
+           "n_share_resumed": "Es torna a compartir la pantalla: la trucada la torna a veure."},
+    "fr": {"band_share_screen": "● Partage de tout l’écran avec l’appel", "band_share_window": "● Partage d’une fenêtre avec l’appel",
+           "band_share_paused": "● Partage en pause : une fenêtre privée est à l’écran, l’appel voit du noir",
+           "n_share_paused": "Partage d’écran en pause",
+           "n_share_paused_body": "Une fenêtre privée (mots de passe, secrets) est à l’écran : l’appel voit une image noire jusqu’à sa fermeture.",
+           "n_share_resumed": "Partage d’écran repris : l’appel voit de nouveau votre écran."},
+    "de": {"band_share_screen": "● Der ganze Bildschirm wird mit dem Anruf geteilt", "band_share_window": "● Ein Fenster wird mit dem Anruf geteilt",
+           "band_share_paused": "● Teilen pausiert: ein privates Fenster ist offen, der Anruf sieht Schwarz",
+           "n_share_paused": "Bildschirmfreigabe pausiert",
+           "n_share_paused_body": "Ein privates Fenster (Passwörter, Geheimnisse) ist auf dem Bildschirm: der Anruf sieht ein schwarzes Bild, bis es geschlossen wird.",
+           "n_share_resumed": "Bildschirmfreigabe läuft wieder: der Anruf sieht Ihren Bildschirm wieder."},
+    "it": {"band_share_screen": "● Condivisione di tutto lo schermo con la chiamata", "band_share_window": "● Condivisione di una finestra con la chiamata",
+           "band_share_paused": "● Condivisione in pausa: c’è una finestra privata sullo schermo, la chiamata vede nero",
+           "n_share_paused": "Condivisione schermo in pausa",
+           "n_share_paused_body": "C’è una finestra privata (password, segreti) sullo schermo: la chiamata vede un’immagine nera finché non si chiude.",
+           "n_share_resumed": "Condivisione schermo ripresa: la chiamata vede di nuovo il tuo schermo."},
+    "pt": {"band_share_screen": "● A partilhar o ecrã inteiro com a chamada", "band_share_window": "● A partilhar uma janela com a chamada",
+           "band_share_paused": "● Partilha em pausa: há uma janela privada no ecrã, a chamada vê preto",
+           "n_share_paused": "Partilha de ecrã em pausa",
+           "n_share_paused_body": "Há uma janela privada (palavras-passe, segredos) no ecrã: a chamada vê uma imagem preta até ela fechar.",
+           "n_share_resumed": "Partilha de ecrã retomada: a chamada volta a ver o seu ecrã."},
+}
+for _l, _w in SHARE_WORDS.items():
+    WORDS[_l].update(_w)
+
+
+def band_seen():
+    """(generation, monotonic seconds) of the red band's last beat for a call's share (osyr-recbar writes it once the
+    band shows that share, above fullscreen windows, and do-not-disturb is as it should be), or (None, None)."""
+    from .. import camera
+    return camera.call_band_seen()
+
+
+def _brief_notice(title, body, tag):
+    notify.send(title, body, "normal", BRIEF_MS, replace=tag, app="OSYR camera")
 
 
 def lang():
@@ -877,13 +933,15 @@ class Session:
     run() returns when the call is over; the reason is in .reason (a fixed word, also the trace's code)."""
 
     def __init__(self, side, secret, cap=None, name="", server=None, helper=None, run=None, notice=None,
-                 start_time=None, stun=None, identity=None, speak=None, video=None):
+                 start_time=None, stun=None, identity=None, speak=None, video=None, brief=None):
         self.side = side
         self.cap, self.name = cap, name
         self.server = server or Server()
         self.helper_cmd = helper
         self.run_dir = run or store.run_dir()
         self.notice = notice or (lambda title, body, tag: notify.send(title, body, "critical", 60000, replace=tag))
+        # a short notice on the overlay layer (above fullscreen windows): the band and the bar are the lasting signs
+        self.brief = brief or (notice if notice is not None else _brief_notice)
         self.stun = stun or settings()["stun"]
         self.identity = identity
         # video only with a real helper and the two video programs installed (media.py); tests pass video=True
@@ -907,6 +965,12 @@ class Session:
         # video (VIDEO-CALLS-PLAN 7, 8.3): what is on, in counts only; never a picture or a window title here
         self.video = {"cam": False, "share": False, "peer_cam": False, "peer_share": False, "tiles": 0}
         self.video_stats = {}
+        # what is shared, for the band ("screen" or "window", never which window) and whether the whole-screen share
+        # is blacked out now because a private window is on screen
+        self.share_kind, self.share_paused, self._share_gen = None, False, 0
+        # self.video, share_paused and _share_gen change from several threads (the person's commands, the helper's
+        # events, the capture's events, the band's watch): each change and each state written under this lock
+        self._vlock = threading.RLock()
 
     @property
     def helper(self):
@@ -925,7 +989,7 @@ class Session:
         if not self.want_video:
             return rtc.RtcHelper.from_command(self.helper_cmd, stderr=os.path.join(self.run_dir, "rtc.err"))
         m = media.VideoMedia(title=words("win_title"),
-                             on_off=self._source_ended, gate=self._gate)
+                             on_off=self._source_ended, gate=self._gate, on_private=self._share_private)
         try:
             h = rtc.RtcHelper.from_command(list(self.helper_cmd) + m.helper_args(), stderr=os.path.join(self.run_dir, "rtc.err"),
                                            pass_fds=m.pass_fds())
@@ -940,24 +1004,89 @@ class Session:
         return h
 
     def _gate(self, track, nonce):
-        """The bar draws the mark first (SECURITY.md 11b): the camera waits for "● CAM call"; a share shows
-        "● SHARE" from the state file (written before the capture starts)."""
+        """The marks go up first (SECURITY.md 11b): the camera waits for the bar's "● CAM call"; a share for the
+        red band (osyr-recbar reads the state file written here and beats while the band is on screen): no beat
+        within BAND_WAIT_S, no share (SHARE_NO_BAND). Then a short notice on the overlay layer, and a watch that
+        stops the share if the band stops beating for BAND_GRACE_S (as a screen recording)."""
         from .. import camera
         if track != "camera":
-            self.video["share"] = True        # (shown at once; set back if the share does not start)
-            self.write_state()
+            with self._vlock:
+                self.video["share"] = True        # (shown at once; set back if the share does not start)
+                self.share_paused = False
+                self._share_gen += 1
+                gen = self._share_gen
+                self.write_state()
             camera.refresh_bar()
+            mine = self._band_id(gen)
+            t0 = time.monotonic()
+            while True:
+                g, mono = band_seen()
+                if g == mine and mono is not None and mono >= t0:
+                    break
+                if time.monotonic() - t0 > BAND_WAIT_S:
+                    with self._vlock:
+                        if self._share_gen == gen:
+                            self.video["share"] = False
+                            self.write_state()
+                    return False
+                time.sleep(0.1)
+            text = words("band_share_screen" if self.share_kind == "screen" else "band_share_window")
+            self._brief(text, "", "osyr-call-share")
+            threading.Thread(target=self._band_watch, args=(gen,), daemon=True).start()
             return True
         return camera.call_gate(nonce)
+
+    def _band_id(self, gen):
+        """The band generation of this process's share number gen, as the state file and osyr-recbar's beat say it."""
+        return f"{os.getpid()}.{gen}"
+
+    def _brief(self, title, body, tag):
+        try:
+            self.brief(title, body, tag)
+        except Exception:  # noqa: BLE001 (a notice that does not show never stops the call; the band still does)
+            pass
+
+    def _band_watch(self, gen):
+        """While this share lasts the band must keep beating with its generation (monotonic clock), else the share
+        stops (SHARE_NO_BAND)."""
+        mine = self._band_id(gen)
+        while gen == self._share_gen and self.video["share"] and self.state != "ended":
+            time.sleep(1)
+            g, mono = band_seen()
+            lost = g != mine or mono is None or time.monotonic() - mono > BAND_GRACE_S
+            if lost and gen == self._share_gen and self.video["share"]:
+                self.on_video("off", {"track": "screen", "why": "SHARE_NO_BAND"})
+                return
+
+    def _share_private(self, track, on):
+        """The capture blacks out a whole-screen share while a private window is on screen (or no longer): the person
+        is told (a short notice, the band) and the trace says so; never a silent black share."""
+        with self._vlock:
+            if track != "screen" or not self.video["share"] or bool(on) == self.share_paused:
+                return
+            self.share_paused = bool(on)
+            self.write_state()
+        self.trace("share", "SHARE_PAUSED_PRIVATE" if on else "SHARE_RESUMED")
+        if on:
+            self._brief(words("n_share_paused"), words("n_share_paused_body"), "osyr-call-share")
+        else:
+            self._brief(words("n_share_resumed"), "", "osyr-call-share")
 
     def _source_ended(self, track, why):
         self.on_video("off", {"track": track, "why": why})
 
     # state file (for the bar, Talk, osyr call status); never the link, the secret or an address
     def write_state(self):
+        with self._vlock:
+            self._write_state()
+
+    def _write_state(self):
         c = {"state": self.state, "peer": self.name or "guest", "kind": "private", "muted": self.muted,
              "seconds": int(time.time() - self.connected_at) if self.connected_at else 0, "trust": self.trust,
              "video": dict(self.video, possible=self.video_possible())}
+        if self.video["share"]:      # (the band's words and generation: osyr-recbar, camera.call_band)
+            c["share_kind"], c["share_paused"] = self.share_kind or "window", self.share_paused
+            c["band"] = self._band_id(self._share_gen)
         try:
             store.private_dir(self.run_dir)
             store.write_private(store.private_state_file(self.run_dir),
@@ -1012,9 +1141,10 @@ class Session:
         elif kind == "video" and isinstance(data, dict):
             if data.get("dir") == "recv":
                 t = "peer_cam" if data["track"] == "camera" else "peer_share"
-                self.video[t] = bool(data.get("on")) or self.video[t]
-                self.video["tiles"] = sum(1 for k in ("peer_cam", "peer_share") if self.video[k])
-                self.write_state()
+                with self._vlock:
+                    self.video[t] = bool(data.get("on")) or self.video[t]
+                    self.video["tiles"] = sum(1 for k in ("peer_cam", "peer_share") if self.video[k])
+                    self.write_state()
             elif not data.get("on") and self.video["cam" if data["track"] == "camera" else "share"]:
                 self.on_video("off", {"track": data["track"], "why": "VIDEO_NOT_PRIVATE"})
         elif kind == "video_error" and isinstance(data, dict):
@@ -1080,12 +1210,20 @@ class Session:
                 return {"ok": False, "code": "VIDEO_UNAVAILABLE", "data": {"video": dict(self.video, possible=False)}}
             if op == "share" and kw.get("target") != "screen" and not str(kw.get("target") or "").startswith("window:"):
                 return {"ok": False, "code": "SHARE_CANCELLED"}
-        r = self.peer.video(op, on, kw.get("target")) if hasattr(self.peer, "video") else {"ok": not on, "code": "VIDEO_UNAVAILABLE"}
-        if r.get("ok") or not on:
-            self.video[what] = on
+            if op == "share":
+                self.share_kind = "screen" if kw.get("target") == "screen" else "window"
         else:
-            self.video[what] = False
-        self.write_state()
+            # (marked off before the helper is told: its "video off" event is then this stop, not a track the helper
+            # turned off by itself, which on_event would trace as VIDEO_NOT_PRIVATE)
+            with self._vlock:
+                self.video[what] = False
+                if op == "share":
+                    self.share_paused = False
+                    self._share_gen += 1
+        r = self.peer.video(op, on, kw.get("target")) if hasattr(self.peer, "video") else {"ok": not on, "code": "VIDEO_UNAVAILABLE"}
+        with self._vlock:
+            self.video[what] = bool(on and r.get("ok"))
+            self.write_state()
         if op == "camera" or not on or not r.get("ok"):
             from .. import camera
             if op == "camera" and not (on and r.get("ok")):
@@ -1102,21 +1240,37 @@ class Session:
     def on_video(self, kind, data):
         """Events of the other side's video (the sealed {"t":"video"} message, tiles shown): counts only."""
         if kind == "peer":
-            self.video["peer_cam"], self.video["peer_share"] = bool(data.get("cam")), bool(data.get("share"))
+            with self._vlock:
+                self.video["peer_cam"], self.video["peer_share"] = bool(data.get("cam")), bool(data.get("share"))
         elif kind == "tiles":
-            self.video["tiles"] = int(data or 0)
+            with self._vlock:
+                self.video["tiles"] = int(data or 0)
         elif kind == "off":           # a track stopped by itself (not private, the source or the encoder gone):
             op = "camera" if data.get("track") == "camera" else "share"     # stopped everywhere, as a person's off
-            self.video["cam" if op == "camera" else "share"] = False
+            with self._vlock:
+                self.video["cam" if op == "camera" else "share"] = False
+                if op == "share":
+                    self.share_paused = False
+                    self._share_gen += 1
+                self.write_state()
             self.trace(op, str(data.get("why") or "VIDEO_FAILED"))
             try:
                 if hasattr(self.peer, "video"):
                     self.peer.video(op, False)
-            except Exception:  # noqa: BLE001 (the call goes on)
+            except Exception:  # noqa: BLE001 (the call goes on; the capture is stopped below anyway)
                 pass
+            m = getattr(self.peer, "media", None)
+            if m is not None:        # (the source stops even when telling the helper failed: rtc.Peer.video too)
+                try:
+                    m.stop("camera" if op == "camera" else "screen")
+                except Exception:  # noqa: BLE001
+                    pass
+            from .. import camera
             if op == "camera":
-                from .. import camera
                 camera.call_gate_end()
+            self.write_state()
+            camera.refresh_bar()
+            return
         self.write_state()
 
     # control (osyr call hangup / mute / status / verify / camera / share / video)

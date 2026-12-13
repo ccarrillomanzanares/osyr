@@ -418,14 +418,15 @@ def dot(colour):
     return {"name": "dot", "full_text": "●", "color": "#" + colour, "separator": False, "separator_block_width": 6}
 
 
-PRIVACY_WORDS = ("CAM", "photo", "TALK", "hearing", "understanding...", "REC")
+PRIVACY_WORDS = ("CAM", "photo", "call", "SHARE", "TALK", "hearing", "understanding...", "REC")
 PRIVACY_RED = "ff6060"      # (high contrast: on the bar's black, 6.0:1)
 
 
 def privacy_text(text, words):
-    """'● CAM photo', '● TALK hearing', '● REC' in the system's language (the calls' words already are)."""
-    keys = {"CAM": "cam", "photo": "photo", "TALK": "talk", "hearing": "hearing", "understanding...": "understanding",
-            "REC": "rec"}
+    """'● CAM photo', '● CAM call', '● SHARE', '● TALK hearing', '● REC' in the system's language (the calls'
+    own block already is)."""
+    keys = {"CAM": "cam", "photo": "photo", "call": "call", "SHARE": "share", "TALK": "talk", "hearing": "hearing",
+            "understanding...": "understanding", "REC": "rec"}
     return " ".join(words.get(keys[w], w) if w in keys else w for w in text.split(" "))
 
 

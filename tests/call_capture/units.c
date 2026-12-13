@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "capture.h"
 #include "reader.h"
@@ -171,6 +173,43 @@ static void t_names(void)
 	      "private app ids");
 	CHECK(!app_id_private("foot") && !app_id_private("osyr-secret2") && !app_id_private("") && !app_id_private(NULL),
 	      "other app ids");
+	CHECK(app_id_blacks_screen("osyr-secret") && app_id_blacks_screen("falken-passwords") &&
+	      !app_id_blacks_screen("osyr-call-video") && !app_id_blacks_screen("foot") && !app_id_blacks_screen(NULL),
+	      "the secret windows black out a whole-screen share, the call's own video window does not");
+	CHECK(app_id_private("osyr-call") && !app_id_blacks_screen("osyr-call"),
+	      "the call's control window (check code) is never shared as a window, and does not black out the screen");
+}
+
+/* --private-markers: a live shown.<pid> marker blacks out; a dead one, other names, no folder do not; an unreadable
+ * folder does (fail closed) */
+static void t_markers(void)
+{
+	char dir[] = "/tmp/osyr-markers-XXXXXX", path[256];
+	if (!mkdtemp(dir)) {
+		CHECK(0, "a temporary folder");
+		return;
+	}
+	CHECK(!markers_on(NULL) && !markers_on("/nonexistent/osyr-markers"), "no folder: nothing shown");
+	CHECK(!markers_on(dir), "an empty folder: nothing shown");
+	snprintf(path, sizeof path, "%s/shown.999999999", dir);
+	fclose(fopen(path, "w"));
+	snprintf(path, sizeof path, "%s/shown.abc", dir);
+	fclose(fopen(path, "w"));
+	snprintf(path, sizeof path, "%s/other.%d", dir, (int)getpid());
+	fclose(fopen(path, "w"));
+	CHECK(!markers_on(dir), "a dead or malformed marker, another name: nothing shown");
+	snprintf(path, sizeof path, "%s/shown.%d", dir, (int)getpid());
+	fclose(fopen(path, "w"));
+	CHECK(markers_on(dir), "a live shown.<pid> marker: a password is shown");
+	unlink(path);
+	chmod(dir, 0);
+	int unreadable = access(dir, R_OK) != 0;
+	CHECK(!unreadable || markers_on(dir), "a folder that cannot be read counts as shown (fail closed)");
+	chmod(dir, 0700);
+	char cmd[300];
+	snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+	if (system(cmd) != 0)
+		printf("  (could not remove %s)\n", dir);
 }
 
 static uint8_t *frame(uint8_t track, uint32_t body, size_t *len, uint8_t fill)
@@ -263,6 +302,7 @@ int main(void)
 	t_ycbcr();
 	t_pattern();
 	t_names();
+	t_markers();
 	t_reader();
 	printf(fails ? "%d failed\n" : "all passed\n", fails);
 	return fails != 0;

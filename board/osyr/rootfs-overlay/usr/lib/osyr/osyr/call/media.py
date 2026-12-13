@@ -15,6 +15,12 @@ to ask the other side for one (at most every KEY_ASK_S per track).
 The camera's gate (SECURITY.md 11b): osyr-call-capture --camera waits for "go <nonce>" on its stdin and opens
 nothing before; the nonce is given only once the bar has drawn "● CAM call" (camera.py, the same acknowledgement as a
 photo's), within 3 seconds, else CAMERA_NO_INDICATOR and nothing is opened.
+
+A whole-screen share sends black frames while a secret window (osyr-secret, the password vault) is on screen: the
+capture says so on its stderr ({"ev":"private_window","on":true|false}) and on_private(track, on) tells the session,
+which tells the person (a notice, the band) and the trace: a share is never black without the person knowing. The
+call's own video window does not black it out (osyr-call-capture's names.c). The video window is closed once the
+other side sends nothing (both tracks stopped): an empty window is not left open.
 """
 import json
 import os
@@ -83,11 +89,17 @@ def read_vp8(f):
 class VideoMedia:
     """The pipes and the two kinds of child processes of one call. Kills only its own children."""
 
-    def __init__(self, title="Call", capture=None, viewer=None, camera_device=None, on_off=None, gate=None):
+    def __init__(self, title="Call", capture=None, viewer=None, camera_device=None, on_off=None, gate=None,
+                 on_private=None):
         self.capture, self.viewer_cmd, self.title = capture or CAPTURE, viewer or VIEWER, title
         self.camera_device = camera_device
         self.on_off = on_off or (lambda track, why: None)      # a source ended by itself
         self.gate = gate                                        # camera gate: callable(nonce) -> bool (bar drew it)
+        self.on_private = on_private or (lambda track, on: None)   # a whole-screen share blacked out / back
+        # the password vault's runtime folder: its shown.<pid> markers say a password is shown in a terminal
+        # (passwords/onscreen.py); passed even when it does not exist yet (the capture watches it)
+        self.markers_dir = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "osyr",
+                                        "passwords")
         self.src = {}                                           # track -> (read fd for the helper, write fd here)
         for t in TRACKS:
             r, w = os.pipe()
@@ -152,9 +164,10 @@ class VideoMedia:
             else:
                 return "SHARE_CANCELLED"
             argv.append("--gate")
+            argv += ["--private-markers", self.markers_dir]   # (a password shown in a terminal: black meanwhile)
         self.stop(track)
         try:
-            p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  close_fds=True)
         except OSError:
             return "CALL_NO_CAMERA" if track == "camera" else "SHARE_FAILED"
@@ -164,17 +177,41 @@ class VideoMedia:
             p.stdin.flush()
             ok = self.gate(track, nonce) if self.gate else True
             if not ok:
-                self._kill(p)
-                return "CAMERA_NO_INDICATOR"
+                self._kill(p, close_out=True)
+                return "CAMERA_NO_INDICATOR" if track == "camera" else "SHARE_NO_BAND"
             p.stdin.write(f"go {nonce}\n".encode())
             p.stdin.flush()
         except OSError:
-            self._kill(p)
+            self._kill(p, close_out=True)
             return "CALL_NO_CAMERA" if track == "camera" else "SHARE_FAILED"
         with self._lock:
             self.procs[track] = p
         threading.Thread(target=self._relay, args=(track, p), daemon=True).start()
+        threading.Thread(target=self._events, args=(track, p), daemon=True).start()
         return None
+
+    def _events(self, track, p):
+        """The capture's stderr (JSON lines, bounded; also read so that it never blocks on a full pipe): only
+        {"ev":"private_window","on":bool} is acted on, and only while p is this track's capture."""
+        f = p.stderr
+        if f is None:
+            return
+        try:
+            while True:
+                line = f.readline(512)
+                if not line:
+                    return
+                try:
+                    j = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(j, dict) and j.get("ev") == "private_window" and isinstance(j.get("on"), bool):
+                    with self._lock:
+                        mine = self.procs.get(track) is p
+                    if mine and not self.closed:
+                        self.on_private(track, j["on"])
+        except (OSError, ValueError):
+            return
 
     def _relay(self, track, p):
         w = self.src[track][1]
@@ -210,10 +247,12 @@ class VideoMedia:
             self._kill(p)
 
     @staticmethod
-    def _kill(p):
+    def _kill(p, close_out=False):
+        """Stops our own child (by its handle). close_out: its stdout and stderr too (only where no thread of ours
+        reads them: a capture that never got its go)."""
         try:
             p.stdin.close()
-        except OSError:
+        except (OSError, AttributeError):
             pass
         try:
             p.terminate()          # (our own child, by its handle)
@@ -223,6 +262,13 @@ class VideoMedia:
             p.wait()
         except OSError:
             pass
+        if close_out:
+            for f in (p.stdout, p.stderr):
+                try:
+                    if f is not None:
+                        f.close()
+                except OSError:
+                    pass
 
     # --- the video window ---
     def _view_loop(self):
@@ -237,6 +283,9 @@ class VideoMedia:
                 self._receiving.discard(t)
             else:
                 self._receiving.add(t)
+            if stopped and not self._receiving:
+                self.close_viewer()     # the other side sends nothing now: no empty window left open
+                continue
             v = self._viewer(want=not stopped)
             if v is None:
                 continue

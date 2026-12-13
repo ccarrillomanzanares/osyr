@@ -5,9 +5,11 @@
  * buffers; for the whole screen, wlr-screencopy-unstable-v1 when the ext protocols are missing. At most
  * 1920x1080 (shrunk by an integer factor), a fixed 5 fps: the last frame is sent again when nothing changed.
  *
- * Private windows (app ids osyr-secret, falken-passwords, osyr-call-video; V-D8): a window share of one is refused
- * (exit 3, also when a shared window takes such an app id later); a whole-screen share sends black frames while
- * any is mapped, captures nothing meanwhile, and says so on stderr: {"ev":"private_window","on":true|false}.
+ * Private windows (app ids osyr-secret, falken-passwords, osyr-call-video, osyr-call; V-D8): a window share of one is
+ * refused (exit 3, also when a shared window takes such an app id later). A whole-screen share sends black frames
+ * while a secret one (osyr-secret, falken-passwords; not the call's own windows, names.c) is mapped, captures nothing
+ * meanwhile, and says so on stderr: {"ev":"private_window","on":true|false}; so does either share while a password is
+ * shown in a terminal (--private-markers, names.c markers_on).
  * Without the toplevel list it cannot know, so it refuses (fail closed). */
 #include <errno.h>
 #include <poll.h>
@@ -195,7 +197,7 @@ static int any_private(void)
 {
 	struct toplevel *t;
 	wl_list_for_each(t, &W.tops, link)
-		if (!t->closed && app_id_private(t->app_id))
+		if (!t->closed && app_id_blacks_screen(t->app_id))
 			return 1;
 	return 0;
 }
@@ -422,6 +424,26 @@ static void ext_request(void)
 	C.pending_epoch = C.epoch;
 }
 
+/* A fresh session: its first frame is the whole source at once. After a pause for privacy nothing on screen may
+ * change (a password shown in a terminal elsewhere, then closed), and a session copies only on new damage: without
+ * this the share would stay black. */
+static void ext_restart(void)
+{
+	if (C.frame) {
+		ext_image_copy_capture_frame_v1_destroy(C.frame);
+		C.frame = NULL;
+	}
+	if (C.sess)
+		ext_image_copy_capture_session_v1_destroy(C.sess);
+	C.pending = 0;
+	C.sess_ready = 0;
+	C.pfmt_ok = 0;
+	C.full_damage = 1;
+	C.sess = ext_image_copy_capture_manager_v1_create_session(W.icm, C.src,
+								   EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS);
+	ext_image_copy_capture_session_v1_add_listener(C.sess, &se_l, NULL);
+}
+
 /* --- wlr-screencopy (the whole screen only) --------------------------------------------------------------------- */
 
 static void wl_do_copy(struct zwlr_screencopy_frame_v1 *f)
@@ -552,13 +574,18 @@ static void tick(void)
 			C.rc = EXIT_PRIVATE;
 			return;
 		}
-	} else {
-		int p = any_private();
+	}
+	{
+		/* black while a secret window is mapped (whole screen) or a password is shown in a terminal (both:
+		 * which terminal is not known) */
+		int p = (!C.win && any_private()) || markers_on(g_markers_dir);
 		if (p != C.private_on) {
 			C.private_on = p;
 			C.epoch++;
 			C.have_latest = 0; /* after a private window: black until a fresh capture arrives */
 			ev("{\"ev\":\"private_window\",\"on\":%s}", p ? "true" : "false");
+			if (!p && C.use_ext && C.sess)
+				ext_restart(); /* (that fresh capture, even when nothing on screen changes) */
 		}
 	}
 	/* the fixed rate: the last capture again, or black (a private window, or one just gone and no fresh

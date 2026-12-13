@@ -278,7 +278,37 @@ def watch():
     check("watch-plugged-closed", not w.in_use(), w.count)
 
 
+def call_notice():
+    """A call's camera: a short notice in the system's language; a share alone is not "the camera is on" (laptop
+    test of 13 Dec 2026: the English notice stayed the whole call over the video window and the check code)."""
+    os.environ["LANG"] = "es_ES.UTF-8"
+    camera.NOTICE["on"] = ""
+    try:
+        n = len(notices())
+        camera.notice("● CAM call")
+        new = notices()[n:]
+        check("call-notice-spanish-brief", len(new) == 1 and "Cámara encendida" in new[0] and "llamada" in new[0]
+              and new[0].rstrip().endswith(str(camera.CALL_NOTICE_MS)), new)
+        n = len(notices())
+        camera.notice("● CAM call ● SHARE")
+        check("call-notice-share-adds-nothing", notices()[n:] == [], notices()[n:])
+        camera.notice("● SHARE")
+        new = notices()[n:]
+        check("share-alone-not-a-camera", not any("Notify" in x for x in new) and any("CloseNotification" in x for x in new), new)
+        n = len(notices())
+        camera.notice("● CAM")
+        new = notices()[n:]
+        check("other-opener-notice-stays", len(new) == 1 and "Un programa" in new[0] and new[0].rstrip().endswith(" 0"), new)
+        for lang in camera.NOTICE_WORDS:
+            w = camera.notice_words(lang)
+            check(f"notice-words-{lang}", len(w) == 4 and all(w) and (lang == "en" or w != camera.NOTICE_WORDS["en"]))
+    finally:
+        os.environ["LANG"] = "en_US.UTF-8"
+        camera.notice("")
+
+
 if __name__ == "__main__":
     main()
+    call_notice()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} camera cases pass")
     sys.exit(1 if FAILED else 0)

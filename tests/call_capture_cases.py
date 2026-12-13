@@ -16,7 +16,7 @@
      wlr-screencopy with --screencopy); a whole-screen share turns black while an osyr-secret window is mapped
      ({"ev":"private_window"} on and off); a window share of a private window is refused (exit 3), also when the
      shared window turns private; the viewer decodes VP8 and draws both tiles (checked with grim; streams from the
-     host's ffmpeg), removes a stopped one, makes whole-screen shares black (its app id is private), runs under
+     host's ffmpeg), removes a stopped one, is never offered for sharing but does not black out a whole-screen share, runs under
      Landlock, and exits 2 on bad framing. (Its decoding of hostile frames: tests/call_view_fuzz_cases.py.)
 
 Built by scripts/call-view-hostbuild.sh (cross, Buildroot's toolchain, read-only) into build/view; the binaries run
@@ -458,8 +458,19 @@ def sway_cases():
     rt = os.path.join(TMP, "rt")
     os.mkdir(rt, 0o700)
     cfg = os.path.join(TMP, "sway.cfg")
+    # the red band as in etc/sway/config.d/60-osyr-screenrec.conf (invisible until asked), its swaybar through the
+    # target tree's loader
+    status, wrap = os.path.join(TMP, "band-status.sh"), os.path.join(TMP, "swaybar.sh")
+    with open(status, "w") as f:
+        f.write("#!/bin/sh\nwhile true; do echo 'Sharing'; sleep 1; done\n")
+    with open(wrap, "w") as f:
+        f.write("#!/bin/sh\nexec " + " ".join(LOADER) + " " + os.path.join(TARGET, "usr/bin/swaybar") + ' "$@"\n')
+    os.chmod(status, 0o755)
+    os.chmod(wrap, 0o755)
     with open(cfg, "w") as f:
-        f.write("output HEADLESS-1 resolution 1280x720\ndefault_border none\nfocus_follows_mouse no\n")
+        f.write("output HEADLESS-1 resolution 1280x720\ndefault_border none\nfocus_follows_mouse no\n"
+                f"bar {{\n id osyr-rec\n position top\n mode invisible\n height 26\n swaybar_command {wrap}\n"
+                f" status_command {status}\n colors {{\n  background #cc0000\n }}\n}}\n")
     env = dict(os.environ, XDG_RUNTIME_DIR=rt, WLR_BACKENDS="headless", WLR_RENDERER="pixman",
                WLR_LIBINPUT_NO_DEVICES="1", HOME=TMP)
     env.pop("WAYLAND_DISPLAY", None)
@@ -483,8 +494,37 @@ def sway_cases():
         return
     try:
         _sway_body(env, cl)
+        band_overlay(env, cl, rt, sw)
     finally:
         stop(sw)
+
+
+def band_overlay(env, cl, rt, sw):
+    """The red band above a fullscreen window: in "dock" mode a fullscreen window hides it, in "overlay" mode (what
+    osyr-recbar asks while a call shares or has the camera on, osyr/screen.py bar) it is drawn above it."""
+    import glob
+    socks = glob.glob(os.path.join(rt, f"sway-ipc.*.{sw.pid}.sock")) or glob.glob(os.path.join(rt, "sway-ipc.*.sock"))
+    if not socks:
+        ok(False, "sway's IPC socket")
+        return
+    env = dict(env, SWAYSOCK=socks[0])
+    msg = LOADER + [os.path.join(TARGET, "usr/bin/swaymsg")]
+    g = client(env, cl, "00ff00", "test-full")
+    wait_for(lambda: win_id(env, "test-full"), 5)
+    subprocess.run(msg + ["[app_id=test-full]", "fullscreen", "enable"], env=env, capture_output=True, timeout=10)
+    seen = {}
+    for mode in ("dock", "overlay", "invisible"):
+        r = subprocess.run(msg + ["bar", "osyr-rec", "mode", mode], env=env, capture_output=True, text=True, timeout=10)
+        time.sleep(1.5)
+        ppm = grim_ppm(env, os.path.join(TMP, f"band-{mode}.ppm"))
+        if r.returncode != 0 or ppm is None:
+            ok(False, f"band mode {mode}: swaymsg and grim ({r.stdout[-200:]})")
+            continue
+        w, _, px = ppm
+        seen[mode] = count_near((w, 10, px[:w * 3 * 10]), (0xcc, 0, 0), 20)
+    ok(seen.get("overlay", 0) > 500 and seen.get("dock", 1) == 0 and seen.get("invisible", 1) == 0,
+       f"the band shows above a fullscreen window only in overlay mode (red samples at the top: {seen})")
+    stop(g)
 
 
 def _sway_body(env, cl):
@@ -581,6 +621,47 @@ def _sway_body(env, cl):
     rc2 = subprocess.run(LOADER + [CAP, "--screen", "window:no-such-window"], env=env, capture_output=True,
                          stdin=subprocess.PIPE, timeout=10).returncode
     ok(rc2 == 5, f"an unknown window: exit {rc2}")
+
+    # a password shown in a terminal (`osyr passwords show`: a shown.<pid> marker): either share is black meanwhile
+    mk = os.path.join(TMP, "pwmarkers")
+    os.mkdir(mk, 0o700)
+    marker = os.path.join(mk, f"shown.{os.getpid()}")
+    for spec in ("output", "window:" + str(win_id(env, "test-red"))):
+        p = Proc([CAP, "--screen", spec, "--private-markers", mk], env=env, keep_bodies=True)
+        wait_for(lambda: len(p.frames) >= 3, 3)
+        open(marker, "w").close()
+        on = wait_for(lambda: p.ev_time("private_window", on=True), 3)
+        time.sleep(1.0)
+        os.unlink(marker)
+        off = wait_for(lambda: p.ev_time("private_window", on=False), 3)
+        time.sleep(1.2)
+        p.finish()
+        ok(on and off, f"{spec.split(':')[0]} share: a password shown in a terminal turns private_window on, then off")
+        t_on, t_off = p.ev_time("private_window", on=True), p.ev_time("private_window", on=False)
+        if t_on and t_off:
+            during = [f for f in p.frames if f[3] and t_on + 0.25 < f[0] < t_off]
+            after = [f for f in p.frames if f[3] and f[0] > t_off + 0.6]
+            ok(during and all(f[3][3] for f in during) and after and not after[-1][3][3],
+               f"{spec.split(':')[0]} share: black while it is shown, the picture again after ({len(during)}, {len(after)})")
+    os.chmod(mk, 0)
+    if not os.access(mk, os.R_OK):      # (root reads anyway: then this case says nothing)
+        p, rc = capture_for(env, "output", 1.0, ("--private-markers", mk))
+        ok(p.ev_time("private_window", on=True) and all(f[3][3] for f in p.frames if f[3]),
+           "a markers folder that cannot be read: black (fail closed)")
+    os.chmod(mk, 0o700)
+
+    # the call's control window (app id osyr-call: the check code): never shared as a window, never offered, and it
+    # does not black out a whole-screen share (it is open the whole call)
+    ctl = client(env, cl, "ff00ff", "osyr-call")
+    time.sleep(1.5)       # (not listed, so not waited for by its id)
+    ppm = grim_ppm(env, os.path.join(TMP, "ctl.ppm"))
+    ok(ppm is not None and count_near(ppm, (255, 0, 255), 20) > 1000, "the control window is on screen")
+    _, ws = list_windows(env)
+    ok(not any(w.get("app_id") == "osyr-call" for w in ws), "the call's control window is never offered for sharing")
+    p, rc = capture_for(env, "output", 1.0)
+    ok(not p.ev_time("private_window", on=True) and p.frames and not all(f[3][3] for f in p.frames if f[3]),
+       "the call's control window does not black out a whole-screen share")
+    stop(ctl)
     stop(red)
     time.sleep(0.3)
 
@@ -612,8 +693,8 @@ def _sway_body(env, cl):
     _, ws = list_windows(env)
     ok(not any(w.get("app_id") == "osyr-call-video" for w in ws), "the video window is never offered for sharing")
     p, rc = capture_for(env, "output", 1.0)
-    ok(p.ev_time("private_window", on=True) and all(f[3][3] for f in p.frames if f[3]),
-       "while the video window is open a whole-screen share is black (its app id is private)")
+    ok(not p.ev_time("private_window", on=True) and p.frames and not all(f[3][3] for f in p.frames if f[3]),
+       "the call's own video window does not black out a whole-screen share (it shows only what the call sends)")
     v.send(vt.record(2, b""))
     time.sleep(0.6)
     ppm = grim_ppm(env, os.path.join(TMP, "shot2.ppm"))

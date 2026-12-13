@@ -217,12 +217,39 @@ forwarder, never forwarded: it rebuilds every header already) — decision V-D5.
 - **Camera**: as `osyr camera photo` (CAMERA-PLAN 3): the call writes its state with a nonce; the capture opens
   `/dev/video*` only after the bar has drawn `● CAM call` and mako's overlay notice "● Camera on: sent to the
   call", and written the nonce back; no answer = `CAMERA_NO_INDICATOR`, no camera. The inotify watch already shows
-  `● CAM` for any other opener.
+  `● CAM` for any other opener. **As built (13 Dec 2026):** the call's notice is short (6 s; it covered the video
+  window and the check code for the whole call) and in the person's language, as are the bar's marks (`● CÁMARA
+  llamada`, `● COMPARTIENDO`); the bar's mark is the lasting sign. A share alone no longer puts up the camera's
+  notice.
 - **Screen share**: the red band of screen recording (`osyr-recbar`, heartbeat) with "Sharing: <window title> /
   whole screen", plus an overlay notice; frames go out only while the band beats (6 s rule as meetings). mako goes
   to do-not-disturb during a whole-screen share (notifications are content). While a window with app id
   `osyr-secret`, the password vault or a terminal showing a password is visible, a **whole-screen share sends a
   black frame** ("paused: private window"); a window share refuses those windows outright.
+  **As built (13 Dec 2026, after the first laptop test, where none of this showed and every whole-screen share
+  arrived black):** the band is `osyr-recbar`'s, with "● Sharing the whole screen with the call" / "● Sharing one
+  window with the call" in the person's language (never the window's title: the call's state file holds only
+  `share_kind` screen|window and the share's band generation); the share starts only once `osyr-recbar` has drawn
+  the band for that generation and written it back with a monotonic time (4 s, else `SHARE_NO_BAND`) and stops when
+  that beat is missing for 6 s (`SHARE_NO_BAND`). While a call's camera is on or it shares, the band is in sway's
+  **overlay** mode, above fullscreen windows (a docked band is hidden by one: checked under headless sway); it also
+  says "your camera is on", the lasting sign the short camera notice no longer is. During a whole-screen share mako
+  is in the `call-share` mode (others' notifications invisible, OSYR's overlay ones shown), set by `osyr-recbar`
+  before it beats and removed when the share or its call process ends. Either share is black while `osyr passwords
+  show` has a password in a terminal (`--private-markers`, fail closed); after any pause the capture session
+  restarts so the picture comes back even when nothing on screen changed. The call's control window (`osyr-call`)
+  is refused and never listed, like the video window, and does not black out a whole-screen share either. In a
+  whole-screen share the band is part of the picture (it is
+  a sway bar, a layer surface the output capture includes; it says only that the screen is shared, which the other
+  side knows anyway); masking it was judged too fragile (its place depends on the look's bars and the output scale).
+  A short overlay notice (6 s) says what is shared when it starts. A black-out for a private window is told, never
+  silent: the capture's `{"ev":"private_window"}` reaches the session (media.py), which traces
+  `SHARE_PAUSED_PRIVATE` / `SHARE_RESUMED`, shows a notice ("Screen share paused" / "resumed"), and the band and
+  the call window say "Sharing paused: a private window is on screen, the call sees black". **The call's own video
+  window (`osyr-call-video`) no longer blacks out a whole-screen share**: it shows only what the call's members
+  already send (no new content for them); it stays out of window shares, the picker and the assistant's look. The
+  video window closes once the other side sends nothing (both tracks stopped). The other side is not told of a
+  pause (the page still says "is sharing"; it sees black).
 - **The question** is OSYR's own window, answered only from a real keyboard (no auto-repeat, no virtual keyboard:
   CAMERA-PLAN 1 findings), with a pause before it accepts anything, on the overlay layer so no page or window
   covers it. In the call window, keys `c` (camera) and `w` (share a window; as built: not `s`, which is yes in Spanish and Portuguese) raise the same question; the person's own key
@@ -243,7 +270,8 @@ forwarder, never forwarded: it rebuilds every header already) — decision V-D5.
 | | record video (no command exists), describe faces, or keep a picture |
 
 Traces (`tools.log`): `call camera`, `call share` with codes only (`CAMERA_ON`, `CAMERA_OFF`, `SHARE_WINDOW`,
-`SHARE_SCREEN`, `SHARE_CANCELLED`, `CAMERA_NO_INDICATOR`, `VIDEO_NOT_PRIVATE`, `VIDEO_BUSY`), never titles,
+`SHARE_SCREEN`, `SHARE_CANCELLED`, `CAMERA_NO_INDICATOR`, `VIDEO_NOT_PRIVATE`, `VIDEO_BUSY`; since 13 Dec 2026
+`SHARE_NO_BAND`, `SHARE_PAUSED_PRIVATE`, `SHARE_RESUMED`), never titles,
 resolutions or names. Per the project rules, every new command and failure gets bench families (es, en; fr, ca, de,
 it, pt measure-only): `call-camera-on`, `call-camera-off`, `call-share`, `call-share-stop`, `call-video-no-look`
 (the call must not be followed by a look or screenshot).
@@ -337,7 +365,8 @@ track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3)
   changed). `--list-windows`: `{"id","title","app_id"}` per window, private ones left out. Private app ids
   (`osyr-secret`, `falken-passwords`, `osyr-call-video`): `window:` refused (exit 3), also when the shared window
   takes such an app id later (a black frame, then exit 3); `output` sends black frames and captures nothing while
-  one is mapped (`{"ev":"private_window","on":true|false}`), and after it closes stays black until a fresh capture.
+  a secret one (`osyr-secret`, `falken-passwords`; since 13 Dec 2026 not `osyr-call-video`) is mapped
+  (`{"ev":"private_window","on":true|false}`), and after it closes stays black until a fresh capture.
   No toplevel list = no screen share (it could not see private windows). `--test-pattern RRGGBB` for tests.
   Exit codes: 0 stopped, 2 usage, 3 private window, 4 gate, 5 no usable source, 6 compositor, 7 sandbox.
 - **`osyr-call-view --title T [--layout side|big]`**: decodes the VP8 frames with libvpx (the image's, VP8 only, one
@@ -363,7 +392,8 @@ track keys, `subscribe`), the bucket histogram, and anything in the Python (8.3)
   not among the process's fds before go; wrong, late, missing go); 640x360 at 15 fps; and under a **headless sway
   1.12 from the Buildroot target tree** (pixman renderer): window and whole-screen capture of coloured test windows
   (both protocols), black frames exactly while an `osyr-secret` window is mapped, private windows refused, the
-  viewer's tiles checked with grim, its window making whole-screen shares black, bad input exit 2.
+  viewer's tiles checked with grim, its window not offered for sharing and (since 13 Dec 2026) not blacking out
+  whole-screen shares, bad input exit 2.
 - **Not tested here, for the laptop**: a real webcam (YUYV and MJPEG, the 15 fps pacing, the light and `● CAM call`
   only after go; never without the owner's OK), an IR camera refused, a HiDPI or rotated output (the transform event
   is ignored), several outputs (`output` takes the first), CPU at 1080p 5 fps, and the viewer under a

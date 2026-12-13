@@ -15,7 +15,8 @@ Who may do what (plan 7.1, 7.3; SECURITY.md "Calls", video):
   picture, a window title, a resolution or a name of a window. While a call shows video or shares a screen, the look
   tool, osyr ai look and osyr ui screenshot refuse (passwords/onscreen.py, reason "video").
 Traces (tools.log, tool "call video"): CAMERA_ON, CAMERA_OFF, SHARE_WINDOW, SHARE_SCREEN, SHARE_CANCELLED,
-SHARE_STOPPED, CAMERA_NO_INDICATOR, VIDEO_NOT_PRIVATE, VIDEO_BUSY, VIDEO_UNAVAILABLE, USER_ONLY: codes only.
+SHARE_STOPPED, CAMERA_NO_INDICATOR, SHARE_NO_BAND, VIDEO_NOT_PRIVATE, VIDEO_BUSY, VIDEO_UNAVAILABLE, USER_ONLY: codes
+only. The session's own lines (tool "call private") add SHARE_PAUSED_PRIVATE / SHARE_RESUMED (private.py).
 """
 import sys
 
@@ -36,6 +37,8 @@ TEXT = {"CALL_NO_CALL": "There is no private call now.",
                              "cannot do it).",
         "CAMERA_NO_INDICATOR": "The bar did not show that the camera would be on, so it was not turned on.",
         "CALL_NO_CAMERA": "No camera could be used.",
+        "SHARE_NO_BAND": "The red band that shows a share did not appear on the screen, so nothing was shared.",
+        "SHARE_FAILED": "The share could not start.",
         "VIDEO_BUSY": "Someone else is already sharing: one share at a time.",
         "VIDEO_NOT_PRIVATE": "Video could not be sent privately, so it was turned off. The voice call goes on.",
         "SHARE_CANCELLED": "Nothing is shared.",
