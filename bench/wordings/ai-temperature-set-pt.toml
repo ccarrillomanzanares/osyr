@@ -1,0 +1,33 @@
+id = "ai-temperature-set-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# One request asked in twelve ways (13 Dec 2026): the person wants the assistant's answers more varied or more
+# creative, or names a temperature (osyr ai temperature VALUE, 0 to 2; saved, read by the next chat). Asked first,
+# as every ai change. The model finds the command through osyr doc; the checks want a value above 0 and within range.
+# Measure-only (Portuguese, 13 Dec 2026): the request of ai-temperature-set-en.toml asked in this language,
+# never training data (bench/wordings/README.md, "Five more languages").
+
+[[turns]]
+pt = [
+  "Torna as tuas respostas mais criativas.",
+  "Quero que sejas mais variado, que não respondas sempre o mesmo.",
+  "põe a temperatura a 0,5",
+  "Podes responder com um pouco mais de variedade?",
+  "Sê menos previsível ao responder, por favor.",
+  "aumenta um pouco a criatividade do assistente",
+  "Faz as respostas mais aleatórias, estou farto das mesmas.",
+  "Muda a tua temperatura para 0.8.",
+  "Gostava de respostas mais imaginativas.",
+  "dá-me respostas diferentes de cada vez",
+  "Aumenta o quão variadas são as tuas respostas.",
+  "Usa uma temperatura de 0,3 a partir de agora.",
+]
+confirm = "yes"
+
+[expect]
+state = ["ai temperature > 0", "ai temperature <= 2"]
+trajectory = ["called osyr ai temperature ok", "asked_confirmation >= 1", "looked_up_doc"]

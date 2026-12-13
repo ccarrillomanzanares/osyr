@@ -1,0 +1,21 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "doc temperature"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai temperature"
+    }
+   },
+   {
+    "say": "Die Temperatur ist 0,4, der Wert, den du gespeichert hast. Bei 0 sind meine Antworten immer gleich; höhere Werte variieren mehr."
+   }
+  ]
+ ]
+}

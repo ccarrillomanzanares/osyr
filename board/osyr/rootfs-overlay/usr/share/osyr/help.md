@@ -86,6 +86,13 @@ If the server stops sending its answer, the chat stops waiting and says "The ser
 
 <!-- search: ai provider providers model switch change use local server claude openai gemini openrouter pair key api proveedor proveedores modelo cambiar cambia usar servidor clave emparejar fournisseur modèle changer proveïdor canviar Anbieter Modell wechseln fornitore cambiare provedor mudar not answering stopped waiting no responde dejado de esperar -->
 
+## How varied the answers are (temperature)
+
+`osyr ai temperature` shows how varied the assistant's answers are; `osyr ai temperature 0.3` changes it (a number from 0 to 2; `0,3` works too) and `osyr ai temperature default` goes back to 0. You can also ask: "make the answers more creative", "set the temperature to 0.5". It is saved for you and takes effect the next time you open the chat (`/new` does not re-read it).
+
+At 0 the assistant gives the same answer to the same question, and 0 is what measured best: it makes the fewest mistakes with commands. A higher value gives more varied, more creative answers, but also more mistakes with commands: wrong words, wrong options, a step forgotten. Raise it only for writing and ideas, and in small steps. It applies to the model of this computer and to OpenAI-compatible providers; Claude (Anthropic) is never sent one, so it changes nothing there.
+<!-- search: temperature temperatura creativity creative creativity more creative random randomness variety varied different answers same answer every time repeat deterministic creatividad creativo creativa aleatorio aleatoriedad variedad respuestas distintas diferentes misma respuesta siempre igual créativité aléatoire température creativitat aleatori resposta Kreativität Zufall Temperatur creatività casuale risposta criatividade aleatório resposta -->
+
 ## Notes and lists
 
 The assistant keeps your notes and lists for you. There is no notes program to open: ask in your own words, however they come out.
@@ -1029,6 +1036,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr app list`, `osyr app run <name>`, `osyr app stop <name>` | open and close applications |
 | `osyr app type <name> <text>`, `osyr app key <name> ctrl+s enter` | type and press keys in an open application (asks first) |
 | `osyr ai rename <old> <new>` | give a provider another name (letters, digits, - and _; its key stays) |
+| `osyr ai temperature [0-2\|default]` | show or set how varied the assistant's answers are (default 0; next chat) |
 | `osyr ai usage` | tokens the assistant used (today, 7 and 30 days, this and last month) |
 | `osyr doc <words>` | this help, by topic |
 | `osyr version` (`--json`) | which OSYR this is: version, commit, build date, system slot (A or B), commit of the last code update, AI model in use |
