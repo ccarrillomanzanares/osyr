@@ -2084,9 +2084,10 @@ def report_cases():
     real.spoken = [["hola", time.monotonic() - 2]]
     check("report-voice-tail", tail and not real.played_within(talk.ECHO_TAIL_S))
     # the reference: what the loudspeaker plays (its WAV's level, 20 ms steps), with 300 ms of delay allowed
+    # (the loud part ends at 1.0 s: 1.3 s is exactly the window edge, which float rounding of `now` decides, so 1.32)
     now = time.monotonic()
     real.playing = [now - 1.0, [-100.0] * 40 + [-20.0] * 10 + [-100.0] * 50, None]
-    at_once, later = real.reference(now - 1.0 + 0.85), real.reference(now - 1.0 + 1.3)
+    at_once, later = real.reference(now - 1.0 + 0.85), real.reference(now - 1.0 + 1.32)
     real.playing = None
     nothing = real.reference(now)
     real.playing = [now - 1.0, [], None]
