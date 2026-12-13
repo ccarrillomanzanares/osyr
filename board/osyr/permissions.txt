@@ -32,7 +32,7 @@
 /usr/bin/newgrp	f	755	0	0	-	-	-	-	-
 /usr/libexec/ssh-keysign	f	755	0	0	-	-	-	-	-
 #
-# BusyBox without the setuid bit (13 Dec 2026, owner's decision): Buildroot makes /bin/busybox 4755 so that its su, ping
+# BusyBox without the setuid bit (decided 13 Dec 2026): Buildroot makes /bin/busybox 4755 so that its su, ping
 # and traceroute can open raw sockets or read /etc/shadow as the person. Nothing the person does needs that now: ping is
 # iputils' (ICMP datagram sockets, no privilege), su is not used (root has no password; sudo is the way), traceroute and
 # vlock are used by nothing. FEATURE_SUID stays on in the BusyBox configuration, so if the bit ever came back the
