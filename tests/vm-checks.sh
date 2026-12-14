@@ -7,9 +7,14 @@
 # Every section starts with '# --- [name]': 'make test-vm ONLY=name,name' runs only those
 # (tests/run.py cuts the script there), so a section must not need an earlier one.
 HOST=${HOST:-10.0.2.2}; PW=${PW:-osyr}
+# The person under test: whoever runs the script (the USB stick: osyr; the two-person installed disk: each of them in
+# turn, see [multiuser]). Checks use $ME, $HOME and $(id -u), never the name osyr, /home/osyr or uid 1000.
+# TAG (default empty) is put in front of every check name, so the same section run by two people reports twice;
+# ROLE is admin or other (only [multiuser] sets it), OTHER is the other person's name and OTHER_PW its password.
+ME=$(id -un); TAG=${TAG:-}; ROLE=${ROLE:-}; OTHER=${OTHER:-}; OTHER_PW=${OTHER_PW:-}
 S() { echo "$PW" | sudo -S -p "" "$@"; }
-pass() { echo "PASS $1"; }
-fail() { echo "FAIL $1: $2"; }
+pass() { echo "PASS $TAG$1"; }
+fail() { echo "FAIL $TAG$1: $2"; }
 check() { # check <name> <command...>: PASS if the command exits with 0
     n="$1"; shift
     if out=$("$@" 2>&1); then pass "$n"; else fail "$n" "$(echo "$out" | tail -2 | tr '\n' ' ')"; fi
@@ -160,6 +165,8 @@ if [ "$PW" = osyr ]; then
     ! sed -n '/^def set_password/,/^def disclaimer/p' /usr/bin/osyr-firstboot | grep -q 'Y/n' && \
         pass factory-wizard-no-optional-question || fail factory-wizard-no-optional-question "the password step still asks"
 fi
+# --- M6 begin ---
+# --- M6 end ---
 
 # --- [login] The console login on tty1: the stick logs in by itself every time (3.3); the installed
 # cases (unencrypted: password at start; encrypted: automatic once) are checked by tests/run.py on the disk
@@ -183,9 +190,9 @@ r=$(OSYR_INSTALL_INFO="$lt/install.conf" OSYR_GREETER_FAILED="$lt/none" /usr/lib
 [ "$(/usr/lib/osyr/osyr-getty --decide-screen)" = "text autologin" ] && pass login-screen-not-on-stick || \
     fail login-screen-not-on-stick "$(/usr/lib/osyr/osyr-getty --decide-screen)"
 rm -rf "$lt"
-lh=$(S -u osyr-greeter ls /home/osyr 2>&1 >/dev/null)
-[ "$(stat -c %a /home/osyr)" = 700 ] && case $lh in *"Permission denied"*) true ;; *) false ;; esac \
-    && pass login-screen-no-home || fail login-screen-no-home "$(stat -c %a /home/osyr): $lh"
+lh=$(S -u osyr-greeter ls "$HOME" 2>&1 >/dev/null)
+[ "$(stat -c %a "$HOME")" = 700 ] && case $lh in *"Permission denied"*) true ;; *) false ;; esac \
+    && pass login-screen-no-home || fail login-screen-no-home "$(stat -c %a "$HOME"): $lh"
 systemctl show user-970.slice -p IPAddressDeny --value | grep -q . && pass login-screen-no-ip || \
     fail login-screen-no-ip "$(systemctl show user-970.slice -p IPAddressDeny 2>&1)"
 [ "$(systemctl show user-970.slice -p DevicePolicy --value)" = closed ] && pass login-screen-devices || \
@@ -203,6 +210,8 @@ for i in $(seq 30); do [ -s /var/lib/osyr/login-look.conf ] && break; sleep 1; d
 [ "$(stat -c %U:%a /var/lib/osyr/login-look.conf 2>&1)" = root:644 ] && grep -qx 'THEME=[a-z]*' /var/lib/osyr/login-look.conf \
     && grep -q '"tool": "login-look"' ~/.local/state/osyr/tools.log \
     && pass login-screen-look-copied || fail login-screen-look-copied "$(cat /var/lib/osyr/login-look.conf 2>&1 | tr '\n' ' ')"
+# --- M2 begin ---
+# --- M2 end ---
 
 # --- [network] Network ---------------------------------------------------------------------
 check net-status osyr net status
@@ -530,6 +539,9 @@ grep -q '^REJECTED.*not signed by an OSYR release key' /tmp/badsig.out && pass i
         pass update-no-reboot || fail update-no-reboot "$(tail -3 /tmp/upd-apply.out | tr '\n' ' ')"
     S osyr update code rollback >/dev/null && ! command -v osyr-test-update >/dev/null && pass update-rollback || fail update-rollback "?"
 }
+# --- M5 begin ---
+# --- M5 end ---
+
 # --- [clipboard] Clipboard and dictation (wl-clipboard, wtype) ----------------------------------------
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 printf 'copied text ñ' | wl-copy && [ "$(wl-paste --no-newline)" = "copied text ñ" ] && pass clipboard || fail clipboard "$(wl-paste 2>&1 | head -1)"
@@ -537,7 +549,7 @@ printf 'copied text ñ' | wl-copy && [ "$(wl-paste --no-newline)" = "copied text
 wtype -M shift -m shift && pass dictate-wtype || fail dictate-wtype "virtual keyboard refused"
 
 # --- [a11y] Accessibility (osyr a11y, 8 Dec): foot hands its text on the reader's key, zoom, contrast ------------
-export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 # foot 1.26 takes the options osyr-term adds (otherwise osyr-term leaves them out)
 foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light -o "font=JetBrains Mono:size=14,DejaVu Sans Mono:size=14" >/dev/null 2>&1 \
     && pass a11y-foot-options || fail a11y-foot-options "$(foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light 2>&1 | head -2)"
@@ -549,11 +561,11 @@ def walk(n):
     for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c)
 walk(json.load(sys.stdin))' | head -1)
 swaymsg "[con_id=${con:-0}] focus" >/dev/null 2>&1
-rm -f /run/user/1000/osyr/a11y-take.txt
+rm -f /run/user/$(id -u)/osyr/a11y-take.txt
 wtype -k XF86Launch9; sleep 2
-grep -q "a11y visible check 4521" /run/user/1000/osyr/a11y-take.txt 2>/dev/null && pass a11y-pipe-visible || \
-    fail a11y-pipe-visible "foot handed nothing on XF86Launch9: $(ls -l /run/user/1000/osyr/ 2>&1 | tr '\n' ' ')"
-rm -f /run/user/1000/osyr/a11y-take.txt
+grep -q "a11y visible check 4521" /run/user/$(id -u)/osyr/a11y-take.txt 2>/dev/null && pass a11y-pipe-visible || \
+    fail a11y-pipe-visible "foot handed nothing on XF86Launch9: $(ls -l /run/user/$(id -u)/osyr/ 2>&1 | tr '\n' ' ')"
+rm -f /run/user/$(id -u)/osyr/a11y-take.txt
 swaymsg "[con_id=${con:-0}] focus" >/dev/null 2>&1
 r=$(osyr a11y read --json)
 [ "$(echo "$r" | wj 'd["code"] + " " + d["data"].get("source", "")')" = "OK terminal" ] && ! echo "$r" | grep -q 4521 \
@@ -575,7 +587,7 @@ check a11y-contrast-off osyr a11y contrast off
 pkill -f 'app-id osyr-a11y-test'; rm -f ~/.config/osyr/a11y.json; swaymsg workspace number 1 >/dev/null
 
 # --- [look] The look (osyr ui theme / accent, 10 Dec; docs/LOOK-PLAN.md): Inter, foot's options, the bar ------------
-export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 [ "$(fc-match Inter family)" = "Inter Variable" ] && pass look-inter-font || fail look-inter-font "$(fc-match Inter)"
 # The terminals' font (JetBrains Mono, package/jetbrains-mono-font), then DejaVu Sans Mono for what it lacks (☐ U+2610),
 # then the colour emoji
@@ -604,7 +616,7 @@ tail -5 ~/.local/state/osyr/tools.log | grep -q '"tool": "ui theme"' && pass loo
 # is focused and checked, wtype's unicode arrives right (accents, ñ, ¿, quotes, a newline), Ctrl+D (a key
 # combination of drive.py) reaches the window. The 10 ms between characters is unmeasured: if characters
 # are lost here, raise drive.DELAY_MS.
-export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 rm -f /tmp/drive-typed.txt
 foot --app-id osyr-drive-test sh -c 'cat > /tmp/drive-typed.txt' >/dev/null 2>&1 &
 sleep 4
@@ -631,7 +643,7 @@ r=$(osyr app type foot hello --json | jcode); [ "$r" = APP_NOT_FOUND ] && pass d
 # The Notes application through the osyr command, as the agent uses it, and its view in a real window:
 # it opens, it shows the note that was asked for, the keyboard stays where it was (the user goes on
 # talking to the chat) and hide closes it. The notes go to /tmp, like all test data.
-export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 export NOTES_DIR=/tmp/falken-notes FALKEN_AUDIT=/tmp/falken-audit.jsonl
 rm -rf /tmp/falken-notes
 views() { swaymsg -t get_tree | python3 -c 'import json,sys
@@ -788,7 +800,7 @@ sudo -n /usr/lib/osyr/osyr-crontab -c /etc/sudoers.d - </dev/null >/dev/null 2>&
 [ "$r1" != 0 ] && [ "$r2" != 0 ] && [ "$r3" != 0 ] && [ ! -e /var/spool/cron/crontabs/root ] && pass cron-helper-narrow || \
     fail cron-helper-narrow "exits $r1 $r2 $r3; $(ls /var/spool/cron/crontabs | tr '\n' ' ')"
 i=0; while [ ! -e /tmp/cron-ran ] && [ $i -lt 100 ]; do sleep 2; i=$((i + 1)); done
-[ -e /tmp/cron-ran ] && [ "$(stat -c %U /tmp/cron-ran)" = osyr ] && pass cron-runs || \
+[ -e /tmp/cron-ran ] && [ "$(stat -c %U /tmp/cron-ran)" = "$ME" ] && pass cron-runs || \
     fail cron-runs "$(ls -l /tmp/cron-ran 2>&1); $(journalctl -u crond -b --no-pager | tail -3 | tr '\n' ' ')"
 crontab -r 2>/dev/null; crontab -l >/dev/null 2>&1 && fail cron-remove "the table is still there" || pass cron-remove
 
@@ -796,7 +808,7 @@ crontab -r 2>/dev/null; crontab -l >/dev/null 2>&1 && fail cron-remove "the tabl
 d=$(osyr disk list --json | wj '[x["path"] for x in d["data"]["disks"] if x["name"]=="OSYRTEST"][0]' 2>/dev/null)
 [ "$d" = /run/media/osyr/OSYRTEST ] && pass disk-automount || fail disk-automount "$(osyr disk list 2>&1 | tail -2); $(systemctl status 'osyr-automount@*' --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 osyr files list "$d" --json | wj 'd["data"]["entries"]' | grep -q hello.txt && pass disk-files || fail disk-files "?"
-echo test > "$d/written.txt" && [ "$(stat -c %U "$d/written.txt")" = osyr ] && pass disk-writable || fail disk-writable "?"
+echo test > "$d/written.txt" && [ "$(stat -c %U "$d/written.txt")" = "$ME" ] && pass disk-writable || fail disk-writable "?"
 # Encrypted backup to the USB stick (docs/BACKUP-PLAN.md): in the background, everything (keys too), nothing readable
 # on the stick; then one file brought back after deleting it (asked: the --confirm token of its own question)
 mkdir -p ~/Documents && echo "bk OSYR-VM-MARK" > ~/Documents/bk-test.txt
@@ -871,7 +883,7 @@ for t in web-window web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t 
 # the link's socket alone), the reader
 # runs in its isolated world (the page cannot see it), password fields are refused and never read, a form's press
 # asks with dots, the tab's window lands on workspace 2, and no WebDriver runs.
-export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 export FALKEN_AUDIT=/tmp/falken-audit.jsonl
 mkdir -p /tmp/fbt
 cat > /tmp/fbt/index.html <<'HTML'
@@ -893,14 +905,14 @@ sleep 1
 cog --help-all 2>&1 | grep -q -- --sandbox-ro-path && pass fbrowser-cog-sandbox-path || fail fbrowser-cog-sandbox-path "cog without the patch"
 r=$(osyr browser open http://127.0.0.1:8766/ --json 2>&1)
 echo "$r" | wj 'd["code"] == "OK" and "Hello from the Falken test page" in d["data"]["text"] and any("button: Press me" in i for i in d["data"]["items"])' \
-    | grep -q True && pass fbrowser-open-read || fail fbrowser-open-read "$(echo "$r" | tail -c 300) $(ls -la /run/user/1000/falken/browser 2>&1 | tr '\n' ' ')"
+    | grep -q True && pass fbrowser-open-read || fail fbrowser-open-read "$(echo "$r" | tail -c 300) $(ls -la /run/user/$(id -u)/falken/browser 2>&1 | tr '\n' ' ')"
 # Only http(s): file: would give the model local files (the old osyr web's web-no-file-url)
 [ "$(osyr browser open file:///etc/passwd --json | jcode)" = BAD_ADDRESS ] && pass fbrowser-no-file-url || fail fbrowser-no-file-url "file:// was opened"
-[ "$(stat -c %a /run/user/1000/falken/browser 2>/dev/null)" = 700 ] && [ "$(stat -c %a /run/user/1000/falken/browser-link 2>/dev/null)" = 700 ] \
-    && pass fbrowser-socket-folder-700 || fail fbrowser-socket-folder-700 "$(stat -c %a /run/user/1000/falken/browser /run/user/1000/falken/browser-link 2>&1)"
+[ "$(stat -c %a /run/user/$(id -u)/falken/browser 2>/dev/null)" = 700 ] && [ "$(stat -c %a /run/user/$(id -u)/falken/browser-link 2>/dev/null)" = 700 ] \
+    && pass fbrowser-socket-folder-700 || fail fbrowser-socket-folder-700 "$(stat -c %a /run/user/$(id -u)/falken/browser /run/user/$(id -u)/falken/browser-link 2>&1)"
 # The sandbox sees one folder of the runtime folder, with the link's socket alone (no tabs.json, no page sockets)
-[ "$(ls -A /run/user/1000/falken/browser-link 2>&1)" = link.sock ] && pass fbrowser-link-folder-alone || fail fbrowser-link-folder-alone "$(ls -A /run/user/1000/falken/browser-link 2>&1)"
-ls /run/user/1000/falken/browser/*.*.sock >/dev/null 2>&1 && fail fbrowser-no-page-sockets "$(ls /run/user/1000/falken/browser)" || pass fbrowser-no-page-sockets
+[ "$(ls -A /run/user/$(id -u)/falken/browser-link 2>&1)" = link.sock ] && pass fbrowser-link-folder-alone || fail fbrowser-link-folder-alone "$(ls -A /run/user/$(id -u)/falken/browser-link 2>&1)"
+ls /run/user/$(id -u)/falken/browser/*.*.sock >/dev/null 2>&1 && fail fbrowser-no-page-sockets "$(ls /run/user/$(id -u)/falken/browser)" || pass fbrowser-no-page-sockets
 # WebKit's cache in the profile, not in ~/.cache (the boxes and the shell see that)
 [ -d "$HOME/.local/share/falken/browser/cache" ] && [ ! -e "$HOME/.cache/falken/browser" ] && pass fbrowser-cache-hidden \
     || fail fbrowser-cache-hidden "$(ls -d "$HOME/.local/share/falken/browser/cache" "$HOME/.cache/falken/browser" 2>&1)"
@@ -1069,6 +1081,8 @@ swaymsg -t get_inputs -r | grep -q '"xkb_active_layout_name": "English (US)"' &&
 osyr ui keyboard es >/dev/null
 osyr ui clock 12 >/dev/null; [ "$(osyr ui clock --json | jval '["hours"]')" = 12 ] && pass clock-12 || fail clock-12 "?"
 osyr ui clock 24 >/dev/null
+# --- M3 begin ---
+# --- M3 end ---
 
 # --- [hwtest] Guided hardware test (osyr-hwtest): no questions, what needs neither the graphical
 # session nor the model; the result is collected by osyr-diag --quick
@@ -1521,7 +1535,7 @@ rootdev=$(findmnt -no SOURCE /)
 echo "INFO box-room as the image leaves it: $(free) MB free"
 S tune2fs -m 1 "$rootdev" >/dev/null 2>&1
 echo "INFO box-room with most of what is kept for root lent: $(free) MB free"
-[ "$(stat -c '%a %U' /usr/bin/newuidmap)" = "4755 root" ] && grep -q '^osyr:' /etc/subuid && pass box-ids || fail box-ids "$(stat -c '%a %U' /usr/bin/newuidmap) $(cat /etc/subuid)"
+[ "$(stat -c '%a %U' /usr/bin/newuidmap)" = "4755 root" ] && grep -q "^$ME:" /etc/subuid && pass box-ids || fail box-ids "$(stat -c '%a %U' /usr/bin/newuidmap) $(cat /etc/subuid)"
 r=$(osyr box status --json); [ "$(echo "$r" | wj 'd["data"]["created"]')" = False ] && pass box-status-empty || fail box-status-empty "$r"
 r=$(osyr box search video --json | jcode); [ "$r" = BOX_NOT_CREATED ] && pass box-search-does-not-create || fail box-search-does-not-create "$r"
 mkdir -p ~/.ssh && echo SECRET-KEY > ~/.ssh/id_test && echo visible > ~/box-visible.txt
@@ -1534,7 +1548,7 @@ r=$(stat -c '%u' "$XDG_RUNTIME_DIR/osyr" "$XDG_RUNTIME_DIR/osyr/box-started" "$X
 r=$(osyr box run hello --json); case "$(echo "$r" | wj 'd["data"]["stdout"].strip()')" in "Hello, world!"|"¡Hola mundo!") true ;; *) false ;; esac && pass box-run || fail box-run "$(echo "$r" | cut -c1-200)"
 # What the box sees: the user's files, as the same user; not the keys, not the assistant's settings
 r=$(osyr box run sh -c 'id -u; cat ~/box-visible.txt; touch ~/box-made.txt' --json | wj 'd["data"]["stdout"].split()')
-[ "$r" = "['1000', 'visible']" ] && [ "$(stat -c %U ~/box-made.txt)" = osyr ] && pass box-sees-home || fail box-sees-home "$r $(stat -c %U ~/box-made.txt 2>&1)"
+[ "$r" = "['$(id -u)', 'visible']" ] && [ "$(stat -c %U ~/box-made.txt)" = "$ME" ] && pass box-sees-home || fail box-sees-home "$r $(stat -c %U ~/box-made.txt 2>&1)"
 r=$(osyr box run sh -c 'cat ~/.ssh/id_test ~/.config/osyr/* ~/.local/share/osyr/*/* 2>/dev/null | wc -c; ls ~/.ssh ~/.config/osyr 2>/dev/null | grep -c .' --json | wj 'd["data"]["stdout"].split()')
 [ "$r" = "['0', '0']" ] || [ "$r" = "['0', '2']" ] && pass box-hides-secrets || fail box-hides-secrets "$r"
 # (the folders look empty from inside, or cannot be opened at all; '2' = the two titles ls prints)
@@ -1560,7 +1574,7 @@ n=$(echo "$r" | grep -c '^mv .*: [1-9]'); z=$(echo "$r" | grep -c '^mv .*: 0')
 # What a program writes under ~/.config and ~/.local/share is still the user's, outside; ~/.config's own files are seen from inside
 echo seen-inside > ~/.config/box-probe.txt
 r=$(osyr box run sh -c 'cat ~/.config/box-probe.txt; mkdir -p ~/.config/box-prog ~/.local/share/box-prog && echo c > ~/.config/box-prog/s && echo d > ~/.local/share/box-prog/s' --json | wj 'd["data"]["stdout"].strip()')
-[ "$r" = seen-inside ] && [ "$(cat ~/.config/box-prog/s ~/.local/share/box-prog/s | tr '\n' ' ')" = "c d " ] && [ "$(stat -c %U ~/.config/box-prog/s)" = osyr ] \
+[ "$r" = seen-inside ] && [ "$(cat ~/.config/box-prog/s ~/.local/share/box-prog/s | tr '\n' ' ')" = "c d " ] && [ "$(stat -c %U ~/.config/box-prog/s)" = "$ME" ] \
     && pass box-config-still-writable || fail box-config-still-writable "$r $(cat ~/.config/box-prog/s ~/.local/share/box-prog/s 2>&1 | tr '\n' ' ')"
 rm -rf ~/.config/box-probe.txt ~/.config/box-prog ~/.local/share/box-prog
 # The assistant's log, made after the box, is not seen from inside, and writing to it from inside changes nothing outside
@@ -1636,7 +1650,7 @@ from osyr import box, cli
 box.MIN_FREE_MB = 300
 sys.exit(cli.main(sys.argv[1:]))' box install foot --json 2>>/tmp/box-install.err)
 echo "$r" | wj '[a["id"] for a in d["data"]["applications"]]' | grep -q "'foot'" && pass box-install-app || fail box-install-app "$(echo "$r" | cut -c1-300)"
-export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 r=$(OSYR_APPLICATIONS=/nonexistent osyr app run foot --wait 8 --json)
 ws=$(echo "$r" | wj 'd["data"].get("workspace")')
 sleep 5
@@ -1718,13 +1732,15 @@ if S ln "$SMALL_GGUF" /home/.osyr/models/copy-of-4B.gguf 2>/dev/null || {
 else
     fail model-from-home "less than 4 GB free in /home"
 fi
+# --- M4 begin ---
+# --- M4 end ---
 
 # --- [skel] The shell files: shipped in /usr/share/osyr/skel, copied into the home as the user ---
 # The image starts with them in place, owned by osyr, and the update step has recorded them
 for f in .bashrc .bash_profile; do
-    check "skel-$f-in-home" sh -c "cmp -s /usr/share/osyr/skel/$f ~/$f && [ \"\$(stat -c %U ~/$f)\" = osyr ]"
+    check "skel-$f-in-home" sh -c "cmp -s /usr/share/osyr/skel/$f ~/$f && [ \"\$(stat -c %U ~/$f)\" = $ME ]"
 done
-check "skel-none-in-overlay-home" sh -c '! ls /home/osyr/.bashrc.osyr-tmp /home/osyr/.bash_profile.osyr-tmp 2>/dev/null'
+check "skel-none-in-overlay-home" sh -c '! ls $HOME/.bashrc.osyr-tmp $HOME/.bash_profile.osyr-tmp 2>/dev/null'
 # A changed copy is kept and the shipped one is left beside it; an unchanged one follows the shipped one
 cp ~/.bashrc /tmp/bashrc.keep
 echo "# mine" >> ~/.bashrc
@@ -1750,6 +1766,8 @@ ln -sfn /etc/shadow ~/.bashrc.osyr-tmp
 /usr/lib/osyr/osyr-skel-sync >/dev/null 2>&1
 [ ! -e ~/.bashrc.osyr-tmp ] && [ ! -L ~/.bashrc.osyr-tmp ] && [ "$(S stat -c %U /etc/shadow)" = root ] && \
     pass skel-old-link-cleared || fail skel-old-link-cleared "$(ls -la ~/.bashrc.osyr-tmp 2>&1) $(S stat -c %U /etc/shadow)"
+# --- M1 begin ---
+# --- M1 end ---
 
 # --- [inputrc] A ~/.inputrc cannot change what the keys type in the chat ----------------------------
 # GNU readline reads ~/.inputrc; a line that binds n to y would answer the chat's questions.
@@ -2237,7 +2255,7 @@ for f in /usr/lib/pam.d/*; do [ -e "/etc/pam.d/$(basename "$f")" ] || { grep -v 
 # and with it nothing was found or closed on a real start (v0.59.0 on the laptop: two folders left 0755 from an older
 # version)
 h=$(/usr/lib/osyr/osyr-getty --home 2>&1)
-[ "$h" = /home/osyr ] && pass getty-finds-the-home || fail getty-finds-the-home "got '$h'"
+[ "$h" = "$HOME" ] && pass getty-finds-the-home || fail getty-finds-the-home "got '$h'"
 # 4.8: the privileged programs are the ones in the list, and nothing else
 LIST=/usr/share/osyr/privileged-programs.txt
 # (the image's find is BusyBox's, which has no -printf: the walk is Python's. /usr/sbin is a link to bin (merged /usr),
@@ -2312,6 +2330,8 @@ echo "$pw" | grep -q "^$(id -un) [PLN] " && pass passwd-works-as-person || fail 
 [ "$(stat -c '%a %U' /usr/bin/newuidmap /usr/bin/newgidmap /usr/bin/sudo /usr/sbin/unix_chkpwd | tr '\n' ';')" = "4755 root;4755 root;4755 root;4755 root;" ] \
     && pass setuid-kept-where-needed || fail setuid-kept-where-needed "$(stat -c '%n %a' /usr/bin/newuidmap /usr/bin/newgidmap /usr/bin/sudo /usr/sbin/unix_chkpwd | tr '\n' ';')"
 [ ! -u /usr/bin/bwrap ] && pass bwrap-not-setuid || fail bwrap-not-setuid "bwrap is setuid"
+# --- E begin ---
+# --- E end ---
 
 # --- [secstatus] osyr security status on the image's real values (docs/HARDENING-SPEC.md, part A) -------------
 # As the person and with sudo. Asserted: the JSON parses, every check `osyr security list` marks `ships` passes or is
@@ -2356,6 +2376,63 @@ for c in res:
 d = json.loads(sys.argv[2])["data"]
 print(f'INFO secstatus score {d["score"]} ({d["passed"]} of {d["total"]})')
 PY
+# --- M7 begin ---
+# --- M7 end ---
+
+# --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------
+# NOT part of the USB-stick run: tests/run.py multiuser() installs on a second disk, adds a second person and runs this
+# section over the serial console once as each of them: ROLE=admin (the first person, wheel) and ROLE=other, with
+# TAG=admin-/other- on every check name, PW the person's password, OTHER and OTHER_PW the other person's. Checks that
+# need the machine as a whole (not once per person) test [ "$ROLE" = admin ]. Packages' checks go in the blocks below
+# (named PKG-mu: the plain PKG block is in the section the USB stick runs).
+if [ -z "$ROLE" ]; then
+    echo "INFO multiuser: only on the installed two-person machine (ONLY=multiuser tests/run.py install)"
+else
+# The machine is the installed one: /home encrypted, no automatic login, two people, each home theirs and closed to the other
+r=$(findmnt -no SOURCE,FSTYPE /home)
+[ "$r" = "/dev/mapper/home ext4" ] && grep -qx 'ENCRYPTED=yes' /etc/osyr/install.conf \
+    && pass mu-installed-encrypted || fail mu-installed-encrypted "$r"
+/usr/lib/osyr/osyr-getty --decide | grep -qx password && pass mu-no-autologin || fail mu-no-autologin "$(/usr/lib/osyr/osyr-getty --decide 2>&1)"
+n=$(awk -F: '$3 >= 1000 && $3 < 60000' /etc/passwd | wc -l)
+[ "$n" = 2 ] && pass mu-two-people || fail mu-two-people "$n accounts: $(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' /etc/passwd | tr '\n' ' ')"
+id -Gn | tr ' ' '\n' | grep -qx osyr-people && pass mu-in-people-group || fail mu-in-people-group "$(id -Gn)"
+if [ "$ROLE" = admin ]; then
+    id -Gn | tr ' ' '\n' | grep -qx wheel && pass mu-role-admin || fail mu-role-admin "$(id -Gn)"
+else
+    id -Gn | tr ' ' '\n' | grep -qx wheel && fail mu-role-ordinary "$ME is in wheel: $(id -Gn)" || pass mu-role-ordinary
+fi
+loginctl list-sessions --no-legend | awk '{print $3}' | grep -qx "$ME" && pass mu-session-is-mine || fail mu-session-is-mine "$(loginctl list-sessions --no-legend | tr '\n' ' ')"
+[ "$(stat -c '%U %a' "$HOME")" = "$ME 700" ] && pass mu-home-mine-0700 || fail mu-home-mine-0700 "$(stat -c '%U %a' "$HOME")"
+fscryptctl get_policy "$HOME" >/dev/null 2>/tmp/fscrypt.err && pass mu-home-encrypted-mine || fail mu-home-encrypted-mine "$(head -c 200 /tmp/fscrypt.err)"
+ls "/home/$OTHER" >/dev/null 2>/tmp/other-home.err && fail mu-other-home-closed "listed /home/$OTHER" || pass mu-other-home-closed
+S stat -c '%U:%a' /home/.osyr-state | grep -qx root:700 && pass mu-state-folder-root || fail mu-state-folder-root "$(S stat -c '%U:%a' /home/.osyr-state 2>&1)"
+k=$(S ls /home/.osyr-state/homekeys 2>&1 | grep -c '\.json$')
+[ "$k" = 2 ] && pass mu-key-file-per-person || fail mu-key-file-per-person "$k key files"
+
+# --- E-mu begin ---
+# --- E-mu end ---
+
+# --- M1-mu begin ---
+# --- M1-mu end ---
+
+# --- M2-mu begin ---
+# --- M2-mu end ---
+
+# --- M3-mu begin ---
+# --- M3-mu end ---
+
+# --- M4-mu begin ---
+# --- M4-mu end ---
+
+# --- M5-mu begin ---
+# --- M5-mu end ---
+
+# --- M6-mu begin ---
+# --- M6-mu end ---
+
+# --- M7-mu begin ---
+# --- M7-mu end ---
+fi
 
 # --- [end] Always run
 pkill -CONT -x swayidle

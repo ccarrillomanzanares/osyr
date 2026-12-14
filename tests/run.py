@@ -22,6 +22,10 @@ piece, ONLY=name,name runs only those parts (make test-vm ONLY=models,firstboot)
   install  'install' (encrypted and plain installs and their boots) and 'update-image'
            (the plain install, then the image update on it; its file-by-file checks,
            update-image-files-*, mount the image's root with sudo and are skipped without it)
+  multiuser the multi-user machine (docs/MULTIUSER-PLAN.md): installs on a second disk with a first person
+           typed by name and an encrypted /home, adds a second person, boots it and runs the '[multiuser]'
+           section of tests/vm-checks.sh once as each of them (over the serial console, TAG admin-/other-).
+           Part of 'install' and 'all'; alone: ONLY=multiuser tests/run.py install
 The native phase has no parts and is skipped by 'all' when ONLY is given. Before publishing,
 the whole run.
 """
@@ -59,7 +63,7 @@ LIB = os.path.join(OVERLAY, "usr", "lib", "osyr")
 MODELS = os.path.join(TARGET, "usr", "share", "osyr", "models")
 
 ONLY = [x for x in re.split(r"[,\s]+", os.environ.get("ONLY", "")) if x]
-INSTALL_PARTS = ("install", "update-image")
+INSTALL_PARTS = ("install", "update-image", "multiuser")
 
 results = []
 log = None
@@ -99,12 +103,19 @@ def vm_sections():
     return parts[0], [(re.match(r"# --- \[([\w-]+)\]", x)[1], x) for x in parts[1:]]
 
 
-def vm_script():
-    """The checks to run in the VM: every section, or the ONLY ones; each announces itself
-    with the time, to know afterwards how long it took."""
+# Sections that only make sense on the installed two-person machine: not part of the USB-stick run
+# (tests/run.py multiuser() runs them, by name)
+MULTIUSER_SECTIONS = ("multiuser",)
+
+
+def vm_script(only=None):
+    """The checks to run in the VM: every section (but the multi-user ones), or the ONLY ones; with
+    `only`, exactly those sections. Each announces itself with the time, to know afterwards how
+    long it took."""
     head, sections = vm_sections()
     return head + "".join(f'echo "SECTION {name} $(date +%s)"\n{text}' for name, text in sections
-                          if name == "end" or want(name))
+                          if name == "end" or (name in only if only else
+                                               want(name) and name not in MULTIUSER_SECTIONS))
 
 
 def free_port():
@@ -947,8 +958,9 @@ def own_password(s):
     serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd; passwd -l root'; sudo -k")
 
 
-def serial_login(s, q, seconds=900, passphrase=None, password="osyr"):
-    """Waits for the login (first answering the /home passphrase if asked) and logs in as osyr."""
+def serial_login(s, q, seconds=900, passphrase=None, password="osyr", user="osyr"):
+    """Waits for the login (first answering the /home passphrase if asked) and logs in as `user`
+    (the USB stick and the older installs: osyr)."""
     end = time.time() + seconds
     asked = 0
     while time.time() < end and q.poll() is None:
@@ -964,7 +976,7 @@ def serial_login(s, q, seconds=900, passphrase=None, password="osyr"):
             s.buf = s.buf.replace(b"passphrase for", b"")
             continue
         if s.wait(rb"login: $", 10):
-            s.send("osyr")
+            s.send(user)
             s.wait(rb"Password: ", 30)
             s.send(password)
             # osyr's prompt is coloured: "$\e[0m ". Up to 5 min: without KVM the login
@@ -1206,6 +1218,149 @@ def install():
     finally:
         if q and q.poll() is None:
             q.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# --- Multi-user phase: the installed machine with an encrypted /home and two people -------------------
+# docs/MULTIUSER-PLAN.md. What the installer and `osyr people add` must offer for a run without a person at the
+# keyboard (files, never argv: the passwords and the phrases are secrets):
+#   osyr-install ... --user NAME --user-password-file FILE --user-phrase-file FILE
+#       the first person's name and password; the recovery phrase is written to the file (0600, root) and the
+#       "type back two groups" step is skipped. --passphrase-file and --recovery-key-file keep their meaning
+#       (the start-up passphrase of the encrypted /home, and the volume's recovery key).
+#   osyr people add NAME [--admin] --password-file FILE --phrase-file FILE     (run through sudo by an administrator)
+#       the same two files for the new person; without --admin they are an ordinary person.
+# The first person is an administrator (wheel); the second, ordinary.
+MU_FIRST, MU_SECOND = "ana", "ben"
+# (12 or more characters, not mostly easy words: the installer's and passwd's rule)
+MU_PW = {MU_FIRST: "marble-otter-sprint-41", MU_SECOND: "violet-canyon-drift-58"}
+MU_ROLE = {MU_FIRST: "admin", MU_SECOND: "other"}
+
+
+def mu_logout(s, seconds=180):
+    """Ends the serial console's session and waits for the next login prompt."""
+    s.buf = b""
+    s.send("exit")
+    return s.wait(rb"login: $", seconds)
+
+
+def mu_login(s, q, person, passphrase=None, seconds=900):
+    """Logs in as one of the two people on the serial console (the start-up /home passphrase first, if asked)."""
+    return serial_login(s, q, seconds, passphrase, MU_PW[person], person)
+
+
+def run_as_person(s, q, person, cmd, seconds=120, passphrase=None):
+    """One command as `person`: logs in, runs it, logs out; returns what it printed. For the checks of a whole
+    section use mu_checks (one login). The console must be at its login prompt."""
+    ok, _ = mu_login(s, q, person, passphrase)
+    if not ok:
+        return f"LOGIN-FAILED {person}: {s.text()[-200:]}"
+    out = serial_run(s, cmd, seconds)
+    mu_logout(s)
+    return out
+
+
+def checks_results(out):
+    """Reports the PASS and FAIL lines the checks script printed; True when it ran to its end."""
+    for m in re.finditer(r"^(PASS|FAIL) (\S+)(?:: (.*))?$", out, re.M):
+        report(m.group(2), m.group(1) == "PASS", m.group(3) or "")
+    return "CHECKS DONE" in out
+
+
+def mu_checks(s, hport, person, other, seconds=3600):
+    """The [multiuser] section as `person` (already logged in on the serial console): every check name starts
+    with the role (admin- or other-), so the two runs report separately."""
+    role = MU_ROLE[person]
+    s.buf = b""
+    # (test passwords of a throwaway machine; the checks script is downloaded to a file, stdin from /dev/null)
+    s.send(f"curl -s -o /tmp/vm-checks.sh http://10.0.2.2:{hport}/vm-checks.sh && HOST=10.0.2.2 PW={MU_PW[person]} "
+           f"TAG={role}- ROLE={role} OTHER={other} OTHER_PW={MU_PW[other]} sh /tmp/vm-checks.sh </dev/null 2>&1; "
+           f"echo CHECKS-END")
+    s.wait(rb"\nCHECKS-END\r?\n", seconds)
+    out = s.text()
+    open(f"{RESULTS}/multiuser-{role}.txt", "w").write(out)
+    if not checks_results(out):
+        report(f"{role}-multiuser-checks-complete", False, "the script did not finish")
+    for m in re.finditer(r"^INFO .*$", out, re.M):
+        say(m.group(0)[:300])
+    return out
+
+
+def multiuser():
+    say("== multiuser: install with a first person by name, add a second, run [multiuser] as each (QEMU)")
+    if not os.path.exists(IMAGE):
+        report("multiuser-image", False, "no image: run 'make' first")
+        return
+    tmp = tempfile.mkdtemp(prefix="osyr-multiuser-", dir=os.path.join(ROOT, "build"))
+    disk = f"{tmp}/disk.img"
+    q = web = None
+    try:
+        os.makedirs(f"{tmp}/www")
+        open(f"{tmp}/www/vm-checks.sh", "w").write(vm_script(MULTIUSER_SECTIONS))
+        hport = free_port()
+        web = subprocess.Popen(["python3", "-m", "http.server", str(hport), "--bind", "127.0.0.1",
+                                "--directory", f"{tmp}/www"], stdout=subprocess.DEVNULL,
+                               stderr=open(f"{RESULTS}/multiuser-http.log", "w"))
+        with open(disk, "wb") as f:
+            f.truncate(30 * 1024 ** 3)
+        # 1. install from the stick: the volume's passphrase and recovery key as before, plus the first person
+        q, s = qemu_boot(tmp, [(IMAGE, True), (disk, False)], name="mu-usb")
+        ok, _ = serial_login(s, q)
+        report("multiuser-usb-boots", ok, s.text()[-300:])
+        if not ok:
+            return
+        own_password(s)
+        sudo = f"echo {INSTALL_PW} | sudo -S -p ''"
+        first = MU_FIRST
+        out = serial_run(s, f"umask 077; printf '{INSTALL_PP}\\n' > /tmp/pp; printf '{MU_PW[first]}\\n' > /tmp/upw; "
+                            f"{sudo} osyr-install --disk /dev/vdb --confirm vdb --passphrase-file /tmp/pp "
+                            f"--recovery-key-file /tmp/rk --user {first} --user-password-file /tmp/upw "
+                            f"--user-phrase-file /tmp/uph; echo RC=$?; "
+                            f"echo PHRASE-MODE=$({sudo} stat -c %a /tmp/uph)", 3600)
+        open(f"{RESULTS}/multiuser-install-run.txt", "w").write(out)
+        report("multiuser-install-runs", "RC=0" in out and "OSYR is installed" in out, out[-400:])
+        report("multiuser-install-phrase-file", "PHRASE-MODE=600" in out, out[-200:])
+        q.kill()
+        q.wait()
+        if "RC=0" not in out:
+            return
+        # 2. the disk alone (BIOS): the start-up passphrase, then the first person at the login prompt. Not in
+        # snapshot mode: the second person is added in this boot and the disk keeps them
+        q, s = qemu_boot(tmp, [(disk, False)], name="mu-disk")
+        ok, _ = mu_login(s, q, first, passphrase=INSTALL_PP)
+        open(f"{RESULTS}/multiuser-serial.txt", "w").write(s.text())
+        report("multiuser-first-person-logs-in", ok, s.text()[-300:])
+        if not ok:
+            return
+        # 3. the administrator adds the second person (an ordinary one)
+        second = MU_SECOND
+        pw = MU_PW[first]
+        out = serial_run(s, f"umask 077; d=$(mktemp -d); printf '{MU_PW[second]}\\n' > $d/pw; "
+                            f"echo {pw} | sudo -S -p '' osyr people add {second} --password-file $d/pw "
+                            f"--phrase-file $d/ph; echo RC=$?; rm -rf $d; osyr people list", 600)
+        open(f"{RESULTS}/multiuser-people-add.txt", "w").write(out)
+        report("multiuser-second-person-added", "RC=0" in out and re.search(rf"\b{second}\b", out) is not None,
+               out[-400:])
+        if "RC=0" not in out:
+            return
+        # 4. the checks as the administrator, then as the other person (a fresh login: the first one's home is
+        # closed when their session ends)
+        mu_checks(s, hport, first, second)
+        report("multiuser-first-person-logs-out", mu_logout(s), s.text()[-200:])
+        ok, _ = mu_login(s, q, second)
+        report("multiuser-second-person-logs-in", ok, s.text()[-300:])
+        if ok:
+            mu_checks(s, hport, second, first)
+            mu_logout(s)
+        # 5. the first person gets in again after a logout
+        out = run_as_person(s, q, first, "echo BACK=$(id -un)", 60)
+        report("multiuser-first-person-back", f"BACK={first}" in out, out[-200:])
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        report("multiuser-setup", False, str(e))
+    finally:
+        for p in (q, web):
+            if p and p.poll() is None:
+                p.kill()
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -1574,7 +1729,7 @@ def main():
     global log
     procguard.install()  # helpers and /tmp folders go with the run, SIGTERM and SIGINT included
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
-    vm_parts = [name for name, _ in vm_sections()[1] if name != "end"] + ["firstboot"]
+    vm_parts = [name for name, _ in vm_sections()[1] if name != "end" and name not in MULTIUSER_SECTIONS] + ["firstboot"]
     unknown = [x for x in ONLY if x not in vm_parts and x not in INSTALL_PARTS]
     if unknown:
         print(f"ONLY: no part called {', '.join(unknown)}.\n  vm: {' '.join(vm_parts)}\n"
@@ -1590,8 +1745,10 @@ def main():
         native()
     if which in ("vm", "all") and (not ONLY or any(x in vm_parts for x in ONLY)):
         vm()
-    if which in ("install", "all") and (not ONLY or any(x in INSTALL_PARTS for x in ONLY)):
+    if which in ("install", "all") and (not ONLY or any(x in ("install", "update-image") for x in ONLY)):
         install()
+    if which in ("install", "all") and want("multiuser"):
+        multiuser()
     failed = [r for r in results if not r[1]]
     say(f"\n{len(results) - len(failed)}/{len(results)} passed"
         + (f" (only {' '.join(ONLY)})" if ONLY else "") + f". Details in {RESULTS}/")
