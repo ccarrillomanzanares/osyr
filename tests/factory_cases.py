@@ -58,18 +58,36 @@ def shadow(**accounts):
 
 
 # --- the rule for a new password ---------------------------------------------------------------
-GOOD = ["correct-horse-9", "Tr0ub4dor&3x", "mi clave de casa 2026", "12345678a", "qwertyuiopx"]
-REFUSED = [("", "marcos"), ("short1", "marcos"), ("1234567", "marcos"),  # too short
-           ("osyrosyr", "marcos"), ("OSYR", "marcos"),  # the factory one, repeated or in capitals
-           ("Marcos123", "marcos123"), ("marcos123", "marcos123"),  # the user name
-           ("qwertyuiop", "marcos"), ("QWERTYUI", "marcos"), ("poiuytrewq", "marcos"),  # keyboard rows
-           ("asdfghjkl", "marcos"), ("lkjhgfdsa", "marcos"),
-           ("12345678", "marcos"), ("1234567890", "marcos"), ("azertyuiop", "marcos"),
-           ("password", "marcos"), ("PASSWORD", "marcos"), ("aaaaaaaa", "marcos")]
+GOOD = ["correct-horse-9", "Tr0ub4dor&3x", "mi clave de casa 2026", "12345678a1234x", "qwertyuiopx9z2",
+        "hunter2hunter2", "orangutan-purple-7", "Pelusa es mi gato"]
+REFUSED = [("", "marcos"), ("short1", "marcos"), ("12345678901", "marcos"),  # too short (11)
+           ("osyrosyrosyr", "marcos"), ("OSYR12345678", "marcos"), ("osyr", "marcos"),  # the factory one, repeated, in capitals
+           ("Marcos123", "marcos123"), ("marcos123456", "marcos"), ("MarcosMarcos1", "marcos"),  # the user name
+           ("qwertyuiop12", "marcos"), ("QWERTYUIOP", "marcos"), ("poiuytrewq12", "marcos"),  # keyboard rows
+           ("asdfghjkl123", "marcos"), ("lkjhgfdsa", "marcos"),
+           ("1234567890123", "marcos"), ("azertyuiop123", "marcos"),
+           ("aaaaaaaaaaaa", "marcos"), ("abababababab", "marcos"),  # one or two characters repeated
+           # the commonest passwords, in the seven languages (what the helper and the installer also refuse)
+           ("password1234", "marcos"), ("P4ssw0rd!2026", "marcos"), ("contraseña2026", "marcos"),
+           ("iloveyou12345", "marcos"), ("teamo1234567", "marcos"), ("motdepasse123", "marcos"),
+           ("contrasenya2026", "marcos"), ("passwort12345", "marcos"), ("ciaociao12345", "marcos"),
+           ("senha12345678", "marcos"), ("mamamama1234", "marcos"), ("holaholahola1", "marcos")]
 for pw in GOOD:
     check(f"rule-accepts {pw!r}", factorypw.refusal(pw, "marcos") is None, str(factorypw.refusal(pw, "marcos")))
 for pw, user in REFUSED:
     check(f"rule-refuses {pw!r}", factorypw.refusal(pw, user) is not None, "accepted")
+# each rule answers with its own code (the helper and the callers can tell them apart)
+for pw, user, code in (("short", "marcos", "LENGTH"), ("osyrosyrosyr", "marcos", "FACTORY"),
+                       ("marcos123456", "marcos", "NAME"), ("qwertyuiop12", "marcos", "KEYBOARD"),
+                       ("abababababab", "marcos", "REPEATED"), ("password1234", "marcos", "COMMON")):
+    got = factorypw.refusal_code(pw, user)
+    check(f"rule-code-{code}", got is not None and got[0] == code and got[0] in factorypw.CODES, str(got))
+check("rule-code-none-when-good", factorypw.refusal_code("correct-horse-9", "marcos") is None)
+check("rule-without-user-name", factorypw.refusal("correct-horse-9") is None and factorypw.refusal("marcos123456") is None)
+from osyr import multiuser as mu  # noqa: E402
+check("rule-min-len-is-the-interface-one", factorypw.MIN_LEN == mu.PASSWORD_MIN_LEN == 12)
+check("rule-the-name-is-case-folded", factorypw.refusal("MARCOS123456", "Marcos") is not None)
+check("rule-a-name-inside-a-long-phrase-is-fine", factorypw.refusal("marcos likes tea in the evening", "marcos") is None)
 check("rule-sentence-is-plain", all(factorypw.refusal(pw, "u") for pw in ("short", "osyrosyr", "qwertyuiop")))
 
 # --- the hash ----------------------------------------------------------------------------------
@@ -337,22 +355,22 @@ def drive(fn, *answers):
 
 # Enter, a short one, the factory one, the user name, a keyboard row, a mismatch... then a good one
 state()
-res, out = drive(fb.set_password, "", "short1", "osyrosyr", "marcos123", "qwertyuiop", "12345678",
-                 "good-pass-9", "other-pass-9", "good-pass-9", "good-pass-9")
+res, out = drive(fb.set_password, "", "short1", "osyrosyrosyr", "Marcos123456", "qwertyuiop12", "123456789012",
+                 "good-pass-99xyz", "other-pass-9", "good-pass-99xyz", "good-pass-99xyz")
 check("wizard-completes", res is True, out)
-check("wizard-password-changed", open(STATE + "/pw").read() == "good-pass-9", open(STATE + "/pw").read())
+check("wizard-password-changed", open(STATE + "/pw").read() == "good-pass-99xyz", open(STATE + "/pw").read())
 check("wizard-account-not-from-environment", "someone-else" not in out and calls().count("ok chpasswd") == 1, str(calls()))
 check("wizard-lock-then-check", calls()[-2:] == ["ok passwd -l root", "ok /usr/lib/osyr/osyr-factory-check"], str(calls()))
 check("wizard-root-locked", os.path.exists(STATE + "/locked") and open(STATE + "/locked").read() == "root")
 lines = out.splitlines()
-check("wizard-said-why-each-time", lines.count("At least 8 characters.") == 2
+check("wizard-said-why-each-time", lines.count("At least 12 characters.") == 2
       and sum(l.startswith("Not that one") for l in lines) == 2 and out.count("Too easy") == 2 and "do not match" in out and "Password changed" in out, out)
 check("wizard-no-skip-offer", "[Y/n]" not in out and "Skipped" not in out and "Enter" not in out, out)
 
 # Ctrl+C does not leave the step; Ctrl+D does, with the way back said
 state()
-res, out = drive(fb.set_password, KeyboardInterrupt(), "good-pass-9", KeyboardInterrupt(), "good-pass-9", "good-pass-9")
-check("wizard-ctrl-c-stays", res is True and open(STATE + "/pw").read() == "good-pass-9" and "cannot be skipped" in out, out)
+res, out = drive(fb.set_password, KeyboardInterrupt(), "good-pass-99xyz", KeyboardInterrupt(), "good-pass-99xyz", "good-pass-99xyz")
+check("wizard-ctrl-c-stays", res is True and open(STATE + "/pw").read() == "good-pass-99xyz" and "cannot be skipped" in out, out)
 state()
 res, out = drive(fb.set_password, EOFError())
 check("wizard-ctrl-d-leaves", res is False and "comes back" in out and open(STATE + "/pw").read() == "osyr", out)
@@ -399,23 +417,23 @@ check("wizard-own-ctrl-c-stays", res is True and "cannot be skipped" in out and 
 # the lock fails and the check still lists root: not done, in both branches; in the one that changes
 # the password it says the password WAS changed
 state(lock_fails=True, check="root")
-res, out = drive(fb.set_password, "good-pass-9", "good-pass-9")
-check("wizard-changed-root-not-locked", res is False and open(STATE + "/pw").read() == "good-pass-9"
+res, out = drive(fb.set_password, "good-pass-99xyz", "good-pass-99xyz")
+check("wizard-changed-root-not-locked", res is False and open(STATE + "/pw").read() == "good-pass-99xyz"
       and "WAS changed" in out and "comes back at the next start" in out and "is locked" not in out, f"{res} {out}")
 state("mine-own-pass", lock_fails=True, check="root")
 res, out = drive(fb.set_password, "mine-own-pass")
 check("wizard-own-root-not-locked", res is False and "could not be locked" in out and "is locked" not in out, f"{res} {out}")
 # the lock "worked" but the check still lists root: the check's answer comes first
 state(check="root")
-res, out = drive(fb.set_password, "good-pass-9", "good-pass-9")
+res, out = drive(fb.set_password, "good-pass-99xyz", "good-pass-99xyz")
 check("wizard-check-comes-first", res is False and "WAS changed" in out, f"{res} {out}")
 # the lock fails and the check cannot say: not done
 state(lock_fails=True)
-res, out = drive(fb.set_password, "good-pass-9", "good-pass-9")
+res, out = drive(fb.set_password, "good-pass-99xyz", "good-pass-99xyz")
 check("wizard-lock-fails-check-unknown", res is False, f"{res} {out}")
 # the lock command fails but the check says root is safe (it was locked already): done
 state(lock_fails=True, check="safe")
-res, out = drive(fb.set_password, "good-pass-9", "good-pass-9")
+res, out = drive(fb.set_password, "good-pass-99xyz", "good-pass-99xyz")
 check("wizard-changed-root-already-locked", res is True and "is locked" in out, f"{res} {out}")
 state("mine-own-pass", lock_fails=True, check="safe")
 res, out = drive(fb.set_password, "mine-own-pass")
@@ -423,7 +441,7 @@ check("wizard-own-root-already-locked", res is True and "is locked" in out and a
 
 # chpasswd fails: it says why, and after three times where the way out is
 state(fail=True)
-res, out = drive(fb.set_password, *["good-pass-9", "good-pass-9"] * 3)
+res, out = drive(fb.set_password, *["good-pass-99xyz", "good-pass-99xyz"] * 3)
 check("wizard-failing-chpasswd", res is False and out.count("Could not change it") == 3 and "keeps failing" in out, out)
 
 # Ctrl+C anywhere in the step (the title, the sudo check, the change itself) does not leave it
@@ -457,13 +475,13 @@ for name, only_for in (("heading", None), ("password_is_factory", None), ("sudo"
     else:
         setattr(fb, name, once(fn))
     try:
-        res, out = drive(fb.set_password, "good-pass-9", "good-pass-9", "good-pass-9", "good-pass-9")
+        res, out = drive(fb.set_password, "good-pass-99xyz", "good-pass-99xyz", "good-pass-99xyz", "good-pass-99xyz")
     except KeyboardInterrupt:
         res, out = "the interrupt got out", ""
     for n, f in real.items():
         setattr(fb, n, f)
     check(f"wizard-ctrl-c-in-{name}", res is True and "cannot be skipped" in out, f"{res} {out}")
-    check(f"wizard-ctrl-c-in-{name}-password-set", open(STATE + "/pw").read() == "good-pass-9")
+    check(f"wizard-ctrl-c-in-{name}-password-set", open(STATE + "/pw").read() == "good-pass-99xyz")
 
 # main(): the flag is written only with a password of the person's own; the sentence on screen
 fb.FLAG = os.path.join(TMP, "state", "osyr", "firstboot-done")
@@ -517,6 +535,256 @@ try:
 finally:
     os.system = real_system
     fb.pwd.getpwuid = real_getpwuid
+
+# --- machine steps once, personal steps per person, must_change (M6; the helper is the fake) -----------------------
+sys.path.insert(0, os.path.join(ROOT, "tests", "doubles"))
+import homekey_fake  # noqa: E402
+from osyr import multiuser as mu  # noqa: E402
+
+check("helper-called-with-sudo-by-default", fb.HELPER_SUDO is True and fb.HELPER is None)
+MU = os.path.join(TMP, "mu")
+os.makedirs(MU, exist_ok=True)
+open(os.path.join(MU, "passwd"), "w").write("ana:x:1001:990::/home/ana:/bin/sh\nbob:x:1002:990::/home/bob:/bin/sh\n"
+                                          "carol:x:1003:990::/home/carol:/bin/sh\nerin:x:1004:990::/home/erin:/bin/sh\nosyr:x:1000:1000::/home/osyr:/bin/sh\n")
+open(os.path.join(MU, "group"), "w").write("wheel:x:10:ana,carol\nosyr-people:x:990:ana,bob,carol,erin\n")
+fb.PASSWD_FILE, fb.GROUP_FILE = os.path.join(MU, "passwd"), os.path.join(MU, "group")
+INSTALL = os.path.join(MU, "install.conf")
+fb.INSTALL_CONF = INSTALL
+fb.MACHINE_FLAG = os.path.join(MU, "machine-setup-done")
+HK = homekey_fake.HomekeyFake(os.path.join(MU, "hk"))
+fb.HELPER, fb.HELPER_SUDO = homekey_fake.PATH, False
+ORDER = []
+for name in ("set_language", "set_keyboard", "set_timezone", "network", "assistant", "set_own_language", "set_look",
+             "own_assistant", "set_password"):
+    def rec(_n=name):
+        ORDER.append(_n)
+        return True
+    rec.__name__ = name
+    setattr(fb, name, rec)
+real_personal_password = fb.personal_password
+
+
+def rec_personal_password():
+    ORDER.append("personal_password")
+    return real_personal_password()
+
+
+rec_personal_password.__name__ = "personal_password"
+fb.personal_password = rec_personal_password
+real_mark = fb.mark_machine_done
+
+
+def fake_mark():
+    ORDER.append("mark_machine_done")
+    open(fb.MACHINE_FLAG, "w").close()
+    return True
+
+
+fb.mark_machine_done = fake_mark
+UIDS = {"ana": 1001, "bob": 1002, "carol": 1003, "erin": 1004, "osyr": 1000}
+SECRETS = ("temp-pass-1234", "good-new-pass-9", "wrong-temp-pass", "other-pass-9876")
+
+
+def home_flag(name):
+    return os.path.join(MU, "home", name, "firstboot-done")
+
+
+def reset_flags(*names):
+    for n in names:
+        try:
+            os.remove(home_flag(n))
+        except OSError:
+            pass
+
+
+def as_person(name, *answers, argv=(), force=None, env_must=False, sudo_pw="mine-own-pass"):
+    """Run main() as person `name`: their own home flag, the helper's environment as sudo would give it."""
+    ORDER[:] = []
+    fb.pwd.getpwuid = lambda u, _n=name: types.SimpleNamespace(pw_name=_n)
+    fb.FLAG = home_flag(name)
+    fb.HELPER_ENV = HK.env(SUDO_UID=UIDS[name], **({"OSYR_HOMEKEY_FAKE_FORCE": force} if force else {}))
+    if env_must:
+        os.environ["OSYR_MUST_CHANGE"] = "1"
+    sys.argv = ["osyr-firstboot", *argv]
+    state(sudo_pw)  # the pretend sudo: a clean list of calls
+    try:
+        return drive(fb.main, *answers)
+    except EOFError:
+        return "the end of input got out", ""
+    finally:
+        os.environ.pop("OSYR_MUST_CHANGE", None)
+        sys.argv = ["osyr-firstboot"]
+
+
+def must_change_again(name="bob"):
+    HK.call("reset", (name,), ("temp-pass-1234",))
+    reset_flags(name)
+
+
+def passwd_calls_since(n):
+    return [c for c in HK.calls()[n:] if "passwd" in str(c.get("argv"))]
+
+
+for n in ("ana", "bob", "carol", "erin", "osyr"):
+    os.makedirs(os.path.join(MU, "home", n), exist_ok=True)
+os.system = lambda c: 0
+fb.ask = lambda *a, **k: ""
+# three people with a password an administrator chose; bob's must be changed
+for n in ("ana", "bob", "carol", "erin"):
+    res, _ = HK.call("create", (n,), ("temp-pass-1234",))
+    check(f"mu-fake-creates-{n}", res["ok"], str(res))
+HK.call("reset", ("bob",), ("temp-pass-1234",))
+check("mu-bob-must-change", HK.state()["people"]["bob"]["must_change"] and not HK.state()["people"]["ana"]["must_change"])
+
+PERSONAL = ["set_own_language", "set_keyboard", "set_look", "own_assistant"]
+MACHINE = ["set_language", "set_timezone", "network", "assistant"]
+
+# the USB stick: no install.conf, one run, the steps as before, the machine flag never written
+rc, out = as_person("osyr", sudo_pw="osyr")
+check("mode-stick-without-install-conf", fb.mode() == "stick")
+check("stick-steps-as-before", rc == 0 and ORDER == ["set_language", "set_keyboard", "set_timezone", "set_password",
+                                                      "network", "assistant"] and not os.path.exists(fb.MACHINE_FLAG), f"{rc} {ORDER}")
+check("stick-flag-written", os.path.exists(home_flag("osyr")))
+check("stick-says-the-factory-password", "known to everyone" in out, out)
+# an installed disk whose account is not a person (a machine updated from before 0.60, plain home): the stick's flow
+open(INSTALL, "w").write("LOGIN_USER=osyr\n")
+rc, out = as_person("osyr", argv=("--force",))
+check("installed-but-not-a-person-is-stick", fb.mode() == "stick" and ORDER[3] == "set_password", str(ORDER))
+reset_flags("osyr")
+
+# a person who is not an administrator, before the machine was set up: personal steps only, the machine flag stays away
+n0 = len(HK.calls())
+rc, out = as_person("bob", "temp-pass-1234", "good-new-pass-9", "good-new-pass-9")
+check("mode-person-on-installed-disk", fb.mode() == "person")
+check("person-not-admin-no-machine-steps", rc == 0 and ORDER == ["personal_password"] + PERSONAL
+      and not os.path.exists(fb.MACHINE_FLAG), f"{rc} {ORDER} {out}")
+check("person-not-admin-told-to-ask-one", "An administrator has not set up the computer" in out, out)
+check("person-flag-written", os.path.exists(home_flag("bob")))
+# must_change handled through the helper: the password changed in the helper's state, the flag cleared, no chpasswd
+st = HK.state()["people"]["bob"]
+check("must-change-through-helper", st["password"] == "good-new-pass-9" and st["must_change"] is False, str(st))
+check("must-change-never-chpasswd-or-sudo", calls() == [], str(calls()))
+check("must-change-helper-passwd-called-once", len(passwd_calls_since(n0)) == 1, str(HK.calls()[n0:]))
+check("must-change-secrets-not-in-argv-log-or-screen", all(sv not in str(HK.calls()) and sv not in out for sv in SECRETS),
+      str(HK.calls()[-2:]))
+check("must-change-asked-current-new-repeat", asked() == ["Current password: ", "New password: ", "Repeat it: "], str(asked()))
+# a person with no must_change is not asked for a password at all
+rc, out = as_person("erin")
+check("no-must-change-no-password-question", rc == 0 and asked() == [] and "Current password" not in out
+      and ORDER[0] == "personal_password", f"{asked()} {out}")
+
+# the first administrator: personal steps, then the machine steps once, then the flag
+rc, out = as_person("ana")
+check("admin-first-login-personal-then-machine", rc == 0
+      and ORDER == ["personal_password"] + PERSONAL + MACHINE + ["mark_machine_done"], f"{rc} {ORDER}")
+check("machine-flag-written", os.path.exists(fb.MACHINE_FLAG))
+check("admin-told-about-machine-steps", "You are an administrator" in out, out)
+check("admin-has-no-factory-password-flow", "known to everyone" not in out, out)
+# the machine steps are done: a second administrator's first login runs only the personal steps
+rc, out = as_person("carol")
+check("second-admin-only-personal-steps", rc == 0 and ORDER == ["personal_password"] + PERSONAL, f"{rc} {ORDER}")
+check("second-admin-not-told-the-machine-is-unset", "has not set up" not in out and "You are an administrator" not in out, out)
+rc, out = as_person("bob")   # his flag is there already: nothing at all
+check("already-done-runs-nothing", rc == 0 and ORDER == [] and out == "", f"{rc} {ORDER}")
+# --force runs the machine steps again for an administrator, never for a person who is not one
+rc, out = as_person("ana", argv=("--force",))
+check("force-reruns-machine-for-admin", ORDER == ["personal_password"] + PERSONAL + MACHINE + ["mark_machine_done"], str(ORDER))
+rc, out = as_person("bob", argv=("--force",))
+check("force-never-machine-for-non-admin", ORDER == ["personal_password"] + PERSONAL, str(ORDER))
+check("machine-flag-is-not-per-person", not os.path.exists(os.path.join(MU, "home", "ana", "machine-setup-done")))
+
+# a failing personal step does not stop the first start or the other steps
+reset_flags("carol")
+real_look = fb.set_look
+
+
+def failing_look():
+    raise OSError("no home")
+
+
+failing_look.__name__ = "set_look"
+fb.set_look = failing_look
+rc, out = as_person("carol")
+check("person-failing-step-skipped", rc == 0 and ORDER == ["personal_password", "set_own_language", "set_keyboard", "own_assistant"]
+      and "This step failed" in out and os.path.exists(home_flag("carol")), f"{rc} {ORDER} {out}")
+fb.set_look = real_look
+reset_flags("carol")
+
+# must_change: wrong current password, a weak one refused before the helper, a mismatch, then done
+must_change_again()
+n0 = len(HK.calls())
+rc, out = as_person("bob", "wrong-temp-pass", "good-new-pass-9", "good-new-pass-9",   # wrong current -> asked again
+                    "temp-pass-1234", "password1234", "good-new-pass-9", "other-pass-9876", "good-new-pass-9", "good-new-pass-9")
+st = HK.state()["people"]["bob"]
+check("must-change-wrong-current-then-done", rc == 0 and st["password"] == "good-new-pass-9" and st["must_change"] is False
+      and "not your current password" in out and "Too easy" in out and "do not match" in out, f"{rc} {out}")
+check("must-change-weak-never-reaches-the-helper", len(passwd_calls_since(n0)) == 2, str(passwd_calls_since(n0)))
+# Ctrl+D leaves: flag unwritten, still must_change, exit 1, the way back said, no other step ran
+must_change_again()
+rc, out = as_person("bob", "temp-pass-1234", EOFError())
+check("must-change-ctrl-d-leaves", rc == 1 and not os.path.exists(home_flag("bob"))
+      and HK.state()["people"]["bob"]["must_change"] and "comes back" in out and "not finished" in out, f"{rc} {out}")
+check("must-change-leaving-runs-no-other-step", ORDER == ["personal_password"], str(ORDER))
+# Ctrl+C does not leave the step
+must_change_again()
+rc, out = as_person("bob", "temp-pass-1234", KeyboardInterrupt(), "good-new-pass-9", "good-new-pass-9")
+check("must-change-ctrl-c-stays", rc == 0 and "cannot be skipped" in out
+      and HK.state()["people"]["bob"]["password"] == "good-new-pass-9", f"{rc} {out}")
+# the helper says WEAK_PASSWORD (its own list may be longer): said, and the person asked again
+must_change_again()
+rc, out = as_person("bob", "temp-pass-1234", "good-new-pass-9", "good-new-pass-9", EOFError(), force="passwd=WEAK_PASSWORD")
+check("must-change-helper-weak-said", rc == 1 and "Too easy to guess" in out and HK.state()["people"]["bob"]["must_change"], f"{rc} {out}")
+# too many wrong tries: stops, comes back
+must_change_again()
+rc, out = as_person("bob", "temp-pass-1234", "good-new-pass-9", "good-new-pass-9", force="passwd=RATE_LIMITED")
+check("must-change-rate-limited-stops", rc == 1 and "wait a minute" in out and not os.path.exists(home_flag("bob")), f"{rc} {out}")
+# another failure code: named, asked again, a hint after three
+must_change_again()
+rc, out = as_person("bob", "temp-pass-1234", *["good-new-pass-9", "good-new-pass-9"] * 3, EOFError(), force="passwd=IO")
+check("must-change-other-failure-hint", rc == 1 and out.count("Could not change it (IO)") == 3 and "keeps failing" in out, out)
+# the session says OSYR_MUST_CHANGE=1 although the key file does not: asked all the same
+reset_flags("carol")
+HK.call("passwd", (), ("temp-pass-1234", "carol-own-pass-1"), sudo_uid=UIDS["carol"])
+rc, out = as_person("carol", "carol-own-pass-1", "good-new-pass-9", "good-new-pass-9", env_must=True)
+check("must-change-from-the-session-env", rc == 0 and HK.state()["people"]["carol"]["password"] == "good-new-pass-9"
+      and asked() == ["Current password: ", "New password: ", "Repeat it: "], f"{rc} {asked()} {out}")
+
+# the helper is run through multiuser.call_helper with sudo (the default), passwords as stdin lines, never arguments
+seen = {}
+real_call = mu.call_helper
+
+
+def spy(command, args=(), secret_lines=(), **kw):
+    seen.update(command=command, args=args, lines=secret_lines, kw=kw)
+    return mu.result("OK")
+
+
+fb.HELPER, fb.HELPER_SUDO, fb.HELPER_ENV = None, True, None
+mu.call_helper = spy
+try:
+    fb.homekey("passwd", ("old-secret-1234", "new-secret-1234"))
+finally:
+    mu.call_helper = real_call
+check("passwd-through-call-helper-with-sudo", seen.get("command") == "passwd" and seen["kw"].get("sudo") is True
+      and seen["lines"] == ("old-secret-1234", "new-secret-1234") and seen["args"] == (), str(seen))
+fb.HELPER, fb.HELPER_SUDO = homekey_fake.PATH, False
+
+# the installed disk never tries the factory password with sudo (a failed try counts towards the lockout)
+state("my-own-password-1")
+PROMPTS.clear()
+fb.read_password = typed("my-own-password-1")
+fb.SUDO_PASSWORD = None
+ok_, _e = fb.sudo(["true"], None, retry=False)
+check("installed-disk-asks-for-the-password-once", ok_ and PROMPTS == ["Your password (the machine's settings need it): "]
+      and fb.SUDO_PASSWORD == "my-own-password-1", f"{PROMPTS}")
+check("installed-disk-main-starts-without-a-sudo-password", "SUDO_PASSWORD = None" in
+      open(os.path.join(OVERLAY, "usr", "bin", "osyr-firstboot")).read())
+fb.mark_machine_done = real_mark
+# the real marker: root writes the flag through sudo (the pretend one runs the command as is)
+state("mine")
+fb.SUDO_PASSWORD = "mine"
+ok_ = fb.mark_machine_done()
+check("mark-machine-done-uses-sudo", "ok mkdir -p " + os.path.dirname(fb.MACHINE_FLAG) in calls(), str(calls()))
 
 # --- the image's files --------------------------------------------------------------------------
 for name in ("system-auth", "login", "sudo"):
