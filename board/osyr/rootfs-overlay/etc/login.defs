@@ -1,0 +1,66 @@
+# OSYR — shadow's settings for useradd, userdel, chpasswd and the rest (docs/MULTIUSER-PLAN.md 2.1, 2.3.3).
+# The values of shadow's own file, with OSYR's changes marked. osyr people and osyr-install run useradd -M: the home
+# is made by osyr-homekey (encrypted while empty), so HOME_MODE matters only for a home made another way.
+#
+# Ageing: no PASS_MAX_DAYS, PASS_MIN_DAYS or PASS_WARN_AGE (OSYR): a person's password is also the key to their
+# files and only osyr-homekey changes it; an expiry would make PAM ask for a new password the helper never sees.
+# Without these lines useradd writes the fields empty (osyr security status checks no person has them).
+
+FAIL_DELAY		3
+FAILLOG_ENAB		yes
+LOG_UNKFAIL_ENAB	no
+LOG_OK_LOGINS		no
+LASTLOG_ENAB		yes
+MAIL_CHECK_ENAB		yes
+OBSCURE_CHECKS_ENAB	yes
+PORTTIME_CHECKS_ENAB	yes
+QUOTAS_ENAB		yes
+SYSLOG_SU_ENAB		yes
+SYSLOG_SG_ENAB		yes
+CONSOLE		/etc/securetty
+MOTD_FILE	/etc/motd
+FTMP_FILE	/var/log/btmp
+NOLOGINS_FILE	/etc/nologin
+SU_NAME		su
+MAIL_DIR	/var/spool/mail
+HUSHLOGIN_FILE	.hushlogin
+ENV_HZ		HZ=100
+ENV_SUPATH	PATH=/sbin:/bin:/usr/sbin:/usr/bin
+ENV_PATH	PATH=/bin:/usr/bin
+TTYGROUP	tty
+TTYPERM		0600
+ERASECHAR	0177
+KILLCHAR	025
+UMASK		022
+# OSYR: a home is its person's only (osyr/multiuser.py; tmpfiles closes every /home/* again at each start)
+HOME_MODE	0700
+PASS_MIN_LEN	5
+# OSYR: people's uids 1000-59999 (osyr/multiuser.py FIRST_UID, LAST_UID; osyr update image carries that range)
+UID_MIN			 1000
+UID_MAX			59999
+SYS_UID_MIN		  101
+SYS_UID_MAX		  999
+# Subordinate ids for each person's box (podman rootless): useradd gives every new person a range of its own
+SUB_UID_MIN		   100000
+SUB_UID_MAX		600100000
+SUB_UID_COUNT		    65536
+GID_MIN			 1000
+GID_MAX			59999
+SYS_GID_MIN		  101
+SYS_GID_MAX		  999
+SUB_GID_MIN		   100000
+SUB_GID_MAX		600100000
+SUB_GID_COUNT		    65536
+LOGIN_RETRIES		5
+LOGIN_TIMEOUT		60
+PASS_CHANGE_TRIES	5
+PASS_ALWAYS_WARN	yes
+CHFN_AUTH		yes
+CHFN_RESTRICT		rwh
+# OSYR: the same hash as pam_unix's (etc/pam.d/system-auth: sha512) where shadow hashes itself
+ENCRYPT_METHOD SHA512
+DEFAULT_HOME	yes
+NONEXISTENT	/nonexistent
+ENVIRON_FILE	/etc/environment
+USERGROUPS_ENAB yes
+PREVENT_NO_AUTH superuser

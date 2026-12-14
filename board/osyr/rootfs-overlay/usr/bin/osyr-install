@@ -28,14 +28,18 @@ from /boot/bzImage of the active root, chosen by the grubenv slot variable
 The disk's GRUB cores (/usr/lib/osyr/boot, from post-build.sh) look for
 /osyr/grub/grub.cfg: they do not mix it up with the USB, which looks for /boot/grub/grub.cfg.
 
-The system and /home are copied from the USB as they are: password, language,
-wifi, AI providers and chat history stay the same on the disk. That is why it
-refuses to start while the osyr (or root) account has the factory password.
+The system is copied from the USB (with its Wi-Fi networks); the USB's account and its home are not
+(docs/MULTIUSER-PLAN.md 5, items 3-4). The installer asks only the first person's user name and password: that
+person is made on the disk as an administrator (useradd -M in osyr-people and wheel, osyr/people.py), their home is
+made by osyr-homekey encrypted with their own key while it is empty, and their recovery phrase is shown once and two
+of its groups typed back. Nobody is logged in automatically on the disk: the login screen asks. The record says
+ADMINS=<name>. It refuses to start while root has the factory password (root's account is copied).
 
 Usage: sudo osyr-install                 (interactive)
        sudo osyr-install --list          (disks it can be installed on)
-       sudo osyr-install --disk /dev/sdX --confirm sdX --passphrase-file F --recovery-key-file K
-       sudo osyr-install --disk /dev/sdX --confirm sdX --no-encrypt
+       sudo osyr-install --disk /dev/sdX --confirm sdX --passphrase-file F --recovery-key-file K \
+                         --user NAME --user-password-file P --user-phrase-file R
+       sudo osyr-install --disk /dev/sdX --confirm sdX --no-encrypt --user NAME --user-password-file P --user-phrase-file R
 
 While copying, screen locking and blanking on idle are paused
 (/run/osyr/no-idle, see osyr-idle): on the HP 15-ba the screen went
@@ -45,6 +49,7 @@ import argparse
 import json
 import os
 import secrets
+import shlex
 import shutil
 import stat
 import subprocess
@@ -73,7 +78,8 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-install")
-from osyr import diskcrypt, factorypw, privstate, yesno  # noqa: E402
+from osyr import diskcrypt, factorypw, people, privstate, yesno  # noqa: E402
+from osyr import multiuser as mu  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 from osyr.slots import grub_cfg, grubenv  # noqa: E402  (shared with update image)
 
@@ -101,10 +107,7 @@ def factory_problem():
         print("Could not check whether the password is still the factory one; installing anyway.",
               file=sys.stderr)
         return None
-    if "osyr" in left:
-        return ("The osyr account still has the factory password, which everyone knows, and the installation "
-                "would copy it to the disk. Choose your own first: run osyr-firstboot --force (or passwd), "
-                "then run osyr-install again.")
+    # (the USB's own account is not copied any more: only root's matters)
     if "root" in left:
         return ("The root account still has the factory password, which everyone knows. Lock it with "
                 "sudo passwd -l root, then run osyr-install again.")
@@ -304,11 +307,11 @@ def admins(root):
     return out or ["osyr"]
 
 
-def configure_root(root, sig, home_uuid, disk, encrypted):
+def configure_root(root, sig, home_uuid, disk, encrypted, person=None):
     """Root A knows it is on a disk: /home (encrypted or not) and the installation data."""
-    # Login: with ENCRYPTED=yes the user is logged in automatically once per start (the disk
-    # passphrase stands in front); with ENCRYPTED=no never. /usr/lib/osyr/osyr-getty reads this
-    # file, and 'osyr update image' carries it to the new system, so nothing else records the choice.
+    # Login: never automatic on a disk, encrypted or not (docs/MULTIUSER-PLAN.md D3: each home opens only with its
+    # person's password, and only the login can give it). /usr/lib/osyr/osyr-getty reads this file (no LOGIN_USER=
+    # any more: older records may still have one), and 'osyr update image' carries it to the new system.
     if encrypted:
         open(f"{root}/etc/crypttab", "w").write(
             "# Encrypted /home: systemd-cryptsetup asks for the passphrase (or the recovery key)\n"
@@ -321,7 +324,10 @@ def configure_root(root, sig, home_uuid, disk, encrypted):
     with open(f"{root}{INSTALL_INFO}", "w") as f:
         f.write(f"# Written by osyr-install\nDATE={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n"
                 f"DISK_ID=0x{sig:08x}\nSLOT=a\nMODEL={(disk.get('model') or '').strip()}\n"
-                f"ENCRYPTED={'yes' if encrypted else 'no'}\nADMINS={','.join(admins(root))}\n")
+                f"ENCRYPTED={'yes' if encrypted else 'no'}\nADMINS={person or ','.join(admins(root))}\n")
+    # the machine's own flags (osyr/factorypw.py, osyr-firstboot) live here: root's, always there
+    os.makedirs(f"{root}/var/lib/osyr", mode=0o755, exist_ok=True)
+    os.chmod(f"{root}/var/lib/osyr", 0o755)
     # the USB's journal does not belong to this machine
     shutil.rmtree(f"{root}/var/log/journal", ignore_errors=True)
     os.makedirs(f"{root}/var/log/journal", exist_ok=True)
@@ -343,18 +349,17 @@ ERASED = False  # from here on the disk is no longer what it was
 
 
 def needed_space(disk, source="/"):
-    """None if it fits; otherwise, why. Before erasing anything: a large /home on the
-    USB does not fit in the data partition of a small disk."""
+    """None if it fits; otherwise, why. Before erasing anything. The USB's /home is not copied (the first person
+    starts with an empty home), so only the system and the room for files count."""
     size = int(disk["size"])
     slot = slot_size(size)
     home_part = size - 2 * slot - ESP_MIB * 2 ** 20
-    home = du(f"{source.rstrip('/')}/home")
-    system = du(source) - home  # -x: only the root (on the USB, /home is inside it)
+    system = du(source) - du(f"{source.rstrip('/')}/home")  # -x: only the root (on the USB, /home is inside it)
     margin = 1.1
     if system * margin > slot:
         return f"the system needs {human(system)} and each system slot has {human(slot)}"
-    if home * margin + 512 * 2 ** 20 > home_part:
-        return f"your files need {human(home)} and there is room for {human(home_part)}"
+    if home_part < 2 * GiB:
+        return f"there is room for only {human(home_part)} of files"
     return None
 
 
@@ -386,8 +391,47 @@ def private_places(root):
             if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
 
 
-def install(disk, passphrase, source="/", recovery=None):
-    """passphrase None: unencrypted /home. recovery: the recovery key for the second key slot (encrypted only)."""
+def helper_in(target):
+    """A small program that runs the target's osyr-homekey inside the target (chroot): multiuser.call_helper runs one
+    program, and the new person's account, home and key file belong to the target, not to the USB."""
+    path = f"{WORK}/homekey-in-target"
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700), "w") as f:
+        f.write(f'#!/bin/sh\nexec /usr/sbin/chroot {shlex.quote(target)} {mu.HELPER} "$@"\n')
+    return path
+
+
+def first_person(target, name, password, sys_=None):
+    """The first person on the target (an administrator) with an encrypted home, made inside the target; the USB's
+    own account is taken out of the copy first (its name may be chosen again). Returns the recovery phrase."""
+    sys_ = sys_ or people.System(prefix=target, chroot=target, helper=helper_in(target))
+    try:
+        with open(sys_.passwd) as f:
+            stick = any(line.split(":", 1)[0] == mu.STICK_USER for line in f)
+    except OSError as e:
+        raise InstallError(f"reading the new system's accounts: {e}")
+    if stick:
+        rc, out = sys_.run([people.TOOLS["userdel"], mu.STICK_USER])
+        if rc != 0:
+            raise InstallError(f"taking the USB's account out of the new system: {out}")
+        for rel in (f"{people.CRONTABS}/{mu.STICK_USER}", f"{mu.LINGER}/{mu.STICK_USER}",
+                    f"{privstate.STORE}/cron/crontabs/{mu.STICK_USER}"):
+            try:
+                os.unlink(sys_.path(rel))
+            except OSError:
+                pass
+    res, phrase = people.create_account(sys_, name, password, admin=True)
+    if not res.get("ok"):
+        raise InstallError(f"making {name}'s account: {res.get('detail') or res.get('code')}")
+    return phrase
+
+
+def install(disk, passphrase, source="/", recovery=None, person=None):
+    """passphrase None: unencrypted /home. recovery: the recovery key for the second key slot (encrypted only).
+    person: (name, password) of the first person. Returns that person's recovery phrase (or None without one)."""
     global ERASED
     path = disk["path"]
     src, mnt = f"{WORK}/src", f"{WORK}/target"
@@ -454,16 +498,25 @@ def install(disk, passphrase, source="/", recovery=None):
                     os.chmod(where, stat.S_IMODE(st.st_mode))
             except OSError as e:
                 raise InstallError(f"moving the system's personal settings to the encrypted part: {e}")
-        step("Copying your files")
-        homes = sorted(e for e in os.listdir(f"{src}/home") if e != os.path.basename(privstate.STORE))
-        if homes:
-            copy_tree(f"{src}/home", home, homes, "home")
+        # The USB's home is not copied: the first person starts with an empty home, encrypted with their own key
+        # and made inside the new system (its accounts, its osyr-homekey, its /etc/skel)
+        phrase = None
+        if person:
+            step(f"Making {person[0]}'s account and encrypted home")
+            for dev, where, opts in ((home, f"{mnt}/home", ["--bind"]), ("proc", f"{mnt}/proc", ["-t", "proc"]),
+                                     ("/dev", f"{mnt}/dev", ["--bind"]),
+                                     ("tmpfs", f"{mnt}/run", ["-t", "tmpfs", "-o", "mode=0755,size=16m"])):
+                os.makedirs(where, exist_ok=True)
+                run(["mount", *opts, dev, where])
+                mounted.append(("mount", where))
+            phrase = first_person(mnt, *person)
 
         step("Setting up the boot loader (BIOS and UEFI)")
         uuid_a, uuid_b = blkid(p_a, "UUID"), blkid(p_b, "UUID")
-        configure_root(mnt, sig, blkid(p_home, "UUID"), disk, bool(passphrase))
+        configure_root(mnt, sig, blkid(p_home, "UUID"), disk, bool(passphrase), person[0] if person else None)
         install_grub(path, esp, sig, uuid_a, uuid_b)
         run(["sync"])
+        return phrase
     finally:
         idle_pause(False)
         for kind, what in reversed(mounted):
@@ -599,6 +652,61 @@ def show_recovery_key(key):
     return False
 
 
+def name_problem(name):
+    """Why this cannot be the first person's user name, in a sentence, or None. The USB's own account is not carried
+    to the disk, so its name (osyr) is free there."""
+    code = mu.name_refusal(name)
+    if code == "EXISTS" and name == mu.STICK_USER:
+        code = None
+    return people.NAME_HELP[code] if code else None
+
+
+def ask_person():
+    """The first person: only a user name and a password (the owner wants no long form). (name, password) or None."""
+    print("\nThe first person on this computer, its administrator. Others can be added later (osyr people add).")
+    name = None
+    for _ in range(3):
+        n = ask("Your user name (lowercase, for example ana): ").strip()
+        if not n:
+            return None
+        problem = name_problem(n)
+        if problem:
+            print(problem)
+            continue
+        name = n
+        break
+    if not name:
+        return None
+    print(f"\nYour password, to log in as {name}. It also locks your files: nobody can read them without it (or your "
+          "recovery phrase, shown at the end).")
+    print(f"At least {mu.PASSWORD_MIN_LEN} characters: a few ordinary words in a row are easy to remember and hard "
+          "to guess.")
+    for _ in range(3):
+        p1 = read_password("Password: ")
+        if not p1:
+            return None
+        problem = people.password_problem(p1, name)
+        if problem:
+            print(problem)
+            continue
+        if read_password("Repeat it: ") == p1:
+            return name, p1
+        print("They do not match.")
+    return None
+
+
+def check_phrase(name, phrase):
+    """The recovery phrase shown once and two groups typed back (D8). The disk is already installed: it is shown
+    again until it is checked (a few rounds)."""
+    io = people.TermIO(out=sys.stdout)
+    for _ in range(5):
+        if people.confirm_phrase(io, phrase, name):
+            return True
+        print("The installation is finished, but the phrase must be written down: it is shown again.")
+    print(f"The recovery phrase was not checked. After logging in, {name} can make a new one: osyr people recovery.")
+    return False
+
+
 def write_recovery_key(path, key):
     """--recovery-key-file: a new file, mode 0600, never an existing one or a link."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -616,6 +724,10 @@ def main():
     p.add_argument("--recovery-key-file", metavar="FILE",
                    help="with --passphrase-file: a NEW file (written 0600) to write the recovery key to")
     p.add_argument("--no-encrypt", action="store_true", help="do not encrypt /home (the password is asked at every start; no automatic login)")
+    p.add_argument("--user", metavar="NAME", help="the first person's user name (otherwise it is asked)")
+    p.add_argument("--user-password-file", metavar="FILE", help="with --user: a file with their password")
+    p.add_argument("--user-phrase-file", metavar="FILE",
+                   help="with --user: a NEW file (written 0600) for their recovery phrase (no typing back)")
     args = p.parse_args()
 
     if args.list:
@@ -670,8 +782,8 @@ def main():
     print("\n".join(contents(disk)))
     print(f"  New layout: boot {ESP_MIB} MB, system A {slot // GiB} GiB, system B {slot // GiB} GiB "
           f"(for updates), your files {human(int(disk['size']) - 2 * slot - ESP_MIB * 2 ** 20)}")
-    print("  The system and your files on this USB are copied as they are "
-          "(password, language, wifi, chats).")
+    print("  The system and its Wi-Fi networks are copied from this USB; the USB's account and files are not: "
+          "the person you name next starts with an empty home.")
 
     problem = needed_space(disk)
     if problem:
@@ -711,6 +823,38 @@ def main():
             print("No passphrase: nothing was changed.")
             return 1
 
+    if args.user:
+        problem = name_problem(args.user)
+        if problem:
+            print(f"The user name {args.user!r} is not accepted. {problem}", file=sys.stderr)
+            return 1
+        if not args.user_password_file or not args.user_phrase_file:
+            print("With --user, give --user-password-file FILE and --user-phrase-file FILE (a new file for the "
+                  "recovery phrase).", file=sys.stderr)
+            return 1
+        if os.path.lexists(args.user_phrase_file):
+            print(f"{args.user_phrase_file} already exists: the recovery phrase goes to a new file.", file=sys.stderr)
+            return 1
+        try:
+            pw = people.read_password_file(args.user_password_file)
+        except OSError as e:
+            print(f"Cannot read {args.user_password_file}: {e.strerror}", file=sys.stderr)
+            return 1
+        problem = people.password_problem(pw, args.user)
+        if problem:
+            print(f"The password is not accepted. {problem}", file=sys.stderr)
+            return 1
+        person = (args.user, pw)
+    elif args.user_password_file or args.user_phrase_file or args.passphrase_file:
+        print("Scripted: say who the first person is with --user NAME --user-password-file FILE "
+              "--user-phrase-file FILE.", file=sys.stderr)
+        return 1
+    else:
+        person = ask_person()
+        if not person:
+            print("No first person: nothing was changed.")
+            return 1
+
     recovery = None
     if passphrase:
         recovery = new_recovery_key()
@@ -731,7 +875,7 @@ def main():
     print(f"\nInstalling OSYR on {disk['name']}...")
     t0 = time.time()
     try:
-        install(disk, passphrase, recovery=recovery)
+        phrase = install(disk, passphrase, recovery=recovery, person=person)
     except (InstallError, KeyboardInterrupt) as e:
         why = "cancelled" if isinstance(e, KeyboardInterrupt) else f"FAILED: {e}"
         print(f"\nThe installation {why}", file=sys.stderr)
@@ -741,9 +885,22 @@ def main():
         else:
             print("Nothing was changed on the disk.", file=sys.stderr)
         return 1
+    name = person[0]
+    person = None
     print(f"\nOSYR is installed on {disk['name']} ({(time.time() - t0) / 60:.0f} min).")
+    if args.user_phrase_file:
+        try:
+            people.write_new_file(args.user_phrase_file, phrase)
+            print(f"{name}'s recovery phrase is in {args.user_phrase_file}: keep it somewhere safe.")
+        except OSError as e:
+            print(f"Could not write the recovery phrase to {args.user_phrase_file} ({e.strerror}). After logging in, "
+                  f"{name} can make a new one: osyr people recovery.", file=sys.stderr)
+    else:
+        check_phrase(name, phrase)
+    phrase = None
     print("Turn the computer off, remove the USB and turn it on"
-          + (": it will ask for the passphrase." if passphrase else ": it will ask for your password."))
+          + (": it will ask for the start-up passphrase, then " if passphrase else ": the login screen asks ")
+          + f"{name}'s password.")
     return 0
 
 

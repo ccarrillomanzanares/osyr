@@ -1,0 +1,616 @@
+#!/usr/bin/env python3
+"""OSYR — the people of the computer: `osyr people` and its root side (osyr/people.py, osyr-people-root;
+docs/MULTIUSER-PLAN.md 2.1, 2.3.3, 2.3.4, M1).
+
+Usage: python3 -B tests/people_cases.py     prints the cases that fail; exit code 1 if any.
+No root: the account tools are a pretend runner that edits passwd/group/shadow files in a temporary folder and
+records what it was given; osyr-homekey is tests/doubles/homekey_fake.py. What needs the real thing (useradd, the
+encrypted home, logging in) is in M9's QEMU block (tests/vm-checks.sh, "M1").
+"""
+import io
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import tmpclean  # noqa: F401  (removes this suite's temporary folders at exit)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
+sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
+sys.path.insert(0, os.path.join(HERE, "doubles"))
+from osyr import multiuser as mu  # noqa: E402
+from osyr import people  # noqa: E402
+import homekey_fake  # noqa: E402
+
+TMP = os.path.realpath(tempfile.mkdtemp(prefix="osyr-people-"))
+FAILED, COUNT = [], [0]
+GOOD = "tea kettle river lamp"
+GOOD2 = "blue garden under snow"
+
+
+def check(name, ok, detail=""):
+    COUNT[0] += 1
+    if not ok:
+        FAILED.append(name)
+        print(f"FAIL {name} {str(detail)[:400]}")
+
+
+class FakeAccounts:
+    """useradd, userdel, chpasswd, chage, gpasswd on the files of a System(prefix=...). Records every call (argv and
+    whether it had input). useradd writes ageing fields as shadow's old defaults did (0:99999:7), so only chage
+    clears them: a test of "no ageing" can fail."""
+
+    def __init__(self, prefix):
+        self.prefix = prefix
+        self.calls = []
+        self.inputs = []
+        self.fail = set()
+
+    def f(self, rel):
+        return os.path.join(self.prefix, rel)
+
+    def rows(self, rel):
+        with open(self.f(rel)) as fh:
+            return [ln.rstrip("\n").split(":") for ln in fh if ln.strip()]
+
+    def save(self, rel, rows):
+        with open(self.f(rel), "w") as fh:
+            fh.write("".join(":".join(r) + "\n" for r in rows))
+
+    def __call__(self, argv, input=None):
+        self.calls.append(list(argv))
+        if input is not None:
+            self.inputs.append(input)
+        tool = os.path.basename(argv[0])
+        if tool in self.fail:
+            return 1, f"{tool} failed"
+        name = argv[-1]
+        if tool == "useradd":
+            pw = self.rows("etc/passwd")
+            if any(r[0] == name for r in pw):
+                return 9, "exists"
+            uid = 1000
+            while any(r[2] == str(uid) for r in pw):
+                uid += 1
+            pw.append([name, "x", str(uid), str(uid), "", argv[argv.index("-d") + 1], argv[argv.index("-s") + 1]])
+            self.save("etc/passwd", pw)
+            gr = self.rows("etc/group")
+            gr.append([name, "x", str(uid), ""])
+            for g in argv[argv.index("-G") + 1].split(","):
+                for r in gr:
+                    if r[0] == g:
+                        r[3] = ",".join([m for m in r[3].split(",") if m] + [name])
+            self.save("etc/group", gr)
+            sh = self.rows("etc/shadow")
+            sh.append([name, "!", "20000", "0", "99999", "7", "", "", ""])
+            self.save("etc/shadow", sh)
+        elif tool == "userdel":
+            self.save("etc/passwd", [r for r in self.rows("etc/passwd") if r[0] != name])
+            self.save("etc/shadow", [r for r in self.rows("etc/shadow") if r[0] != name])
+            gr = [r for r in self.rows("etc/group") if r[0] != name]
+            for r in gr:
+                r[3] = ",".join(m for m in r[3].split(",") if m and m != name)
+            self.save("etc/group", gr)
+        elif tool == "chpasswd":
+            who, _, pw = input.rstrip("\n").partition(":")
+            sh = self.rows("etc/shadow")
+            for r in sh:
+                if r[0] == who:
+                    r[1] = "$6$hash-of-" + str(len(pw))
+                    r[2] = "20100"
+            self.save("etc/shadow", sh)
+        elif tool == "chage":
+            sh = self.rows("etc/shadow")
+            for r in sh:
+                if r[0] == name:
+                    r[3:8] = ["", "", "", "", ""]
+            self.save("etc/shadow", sh)
+        elif tool == "gpasswd":
+            op, who, grp = argv[1], argv[2], argv[3]
+            gr = self.rows("etc/group")
+            for r in gr:
+                if r[0] == grp:
+                    ms = [m for m in r[3].split(",") if m and m != who]
+                    r[3] = ",".join(ms + ([who] if op == "-a" else []))
+            self.save("etc/group", gr)
+        return 0, ""
+
+
+class ScriptIO:
+    """The terminal of the root side: passwords from a list; group questions answered from the phrase it showed
+    (or with given answers)."""
+
+    def __init__(self, secrets=(), answers=None):
+        self.secrets = list(secrets)
+        self.answers = answers          # None: answer right
+        self.text = []
+        self.asked = []
+
+    def say(self, text=""):
+        self.text.append(text)
+
+    def secret(self, prompt):
+        self.asked.append(prompt)
+        if not self.secrets:
+            raise EOFError
+        return self.secrets.pop(0)
+
+    def ask(self, prompt):
+        self.asked.append(prompt)
+        if self.answers is not None:
+            if not self.answers:
+                raise EOFError
+            return self.answers.pop(0)
+        phrase = re.findall(r"(?:[0-9A-Z]{4}-){13}[0-9A-Z]{4}", "\n".join(self.text))[-1]
+        n = int(re.search(r"group number (\d+)", prompt).group(1))
+        return phrase.split("-")[n - 1].lower()
+
+    def clear(self):
+        self.text.append("<clear>")
+
+    def shown(self):
+        found = re.findall(r"(?:[0-9A-Z]{4}-){13}[0-9A-Z]{4}", "\n".join(self.text))
+        return found[-1] if found else None
+
+
+N = [0]
+
+
+def machine(installed=True, people_=(("osyr", 1000, True),)):
+    """A pretend computer: account files, /home, the state folder, a homekey fake; returns (System, FakeAccounts,
+    HomekeyFake)."""
+    N[0] += 1
+    pre = os.path.join(TMP, f"m{N[0]}")
+    for d in ("etc/osyr", "home/.osyr-state/homekeys", "var/lib/systemd/linger", "var/spool/cron/crontabs"):
+        os.makedirs(os.path.join(pre, d), exist_ok=True)
+    pw = ["root:x:0:0::/root:/bin/sh", "osyr-greeter:x:970:970::/:/bin/false"]
+    gr = ["root:x:0:", "osyr-greeter:x:970:"]
+    sh = ["root:*:::::::"]
+    wheel, members = [], []
+    for name, uid, admin in people_:
+        pw.append(f"{name}:x:{uid}:{uid}::/home/{name}:/bin/bash")
+        gr.append(f"{name}:x:{uid}:")
+        sh.append(f"{name}:$6$x:20000::::::")
+        members.append(name)
+        if admin:
+            wheel.append(name)
+        os.makedirs(os.path.join(pre, "home", name), mode=0o700)
+    gr += [f"wheel:x:10:{','.join(wheel)}", f"{mu.GROUP}:x:{mu.GID}:{','.join(members)}", "render:x:105:"]
+    for rel, rows in (("etc/passwd", pw), ("etc/group", gr), ("etc/shadow", sh)):
+        with open(os.path.join(pre, rel), "w") as f:
+            f.write("\n".join(rows) + "\n")
+    if installed:
+        with open(os.path.join(pre, "etc/osyr/install.conf"), "w") as f:
+            f.write("DATE=x\nENCRYPTED=yes\nADMINS=osyr\n")
+    acc = FakeAccounts(pre)
+    hk = homekey_fake.HomekeyFake(os.path.join(TMP, f"hk{N[0]}"))
+    sys_ = people.System(prefix=pre, run=acc, helper=homekey_fake.PATH, helper_env=hk.env())
+    return sys_, acc, hk
+
+
+def groups_of(sys_, name):
+    with open(sys_.group) as f:
+        return {ln.split(":")[0] for ln in f if name in ln.rstrip("\n").split(":")[3].split(",")}
+
+
+def shadow_line(sys_, name):
+    with open(sys_.shadow) as f:
+        return next((ln for ln in f if ln.split(":")[0] == name), "")
+
+
+def all_argv(acc, hk):
+    return [w for c in acc.calls for w in c] + [w for c in hk.calls() for w in c["argv"]]
+
+
+# --- the password rule, the ageing fields ----------------------------------------------------------------------
+
+def rule_cases():
+    for p in ("short", "abcdefghijk", "osyrosyrosyr", "qwertyuiop12"[:10]):
+        check(f"password-refused {p!r}", people.password_problem(p, "ana") is not None)
+    check("password-refused-the-name", people.password_problem("anaanaanaana", "anaanaanaana") is not None)
+    check("password-line-break-refused", people.password_problem("tea kettle\nriver lamp", "ana") is not None)
+    check("password-accepted", people.password_problem(GOOD, "ana") is None, people.password_problem(GOOD, "ana"))
+    check("password-says-it-locks-files", "files" in people.password_problem("short", "ana"))
+    check("min-length-is-the-interfaces", str(mu.PASSWORD_MIN_LEN) in people.password_problem("short"))
+    check("ageing-none", people.ageing_fields("ana:$6$x:20100::::::") == [])
+    check("ageing-old-defaults", people.ageing_fields("ana:$6$x:20100:0:99999:7:::") == ["min", "max", "warn"])
+    check("ageing-forced-change", people.ageing_fields("ana:$6$x:0::::::") == ["lastchg"])
+    check("ageing-expire", people.ageing_fields("ana:$6$x:1:::::19000:") == ["expire"])
+
+
+# --- add ----------------------------------------------------------------------------------------------------------
+
+def add_cases():
+    # names refused before anything is asked or run
+    for name, why in ((".ana", "BAD_NAME"), ("Ana", "BAD_NAME"), ("ana.b", "BAD_NAME"), ("1ana", "BAD_NAME"),
+                      ("root", "SYSTEM_NAME"), ("wheel", "SYSTEM_NAME"), ("osyr-people", "SYSTEM_NAME"),
+                      ("systemd-x", "SYSTEM_NAME"), ("osyr-x", "SYSTEM_NAME"), ("osyr", "EXISTS"),
+                      ("a" * 33, "BAD_NAME"), ("render", "SYSTEM_NAME")):
+        sys_, acc, hk = machine()
+        io_ = ScriptIO([GOOD, GOOD])
+        res = people.root_add(sys_, io_, name)
+        check(f"name-refused {name[:10]!r}", res["code"] == "USAGE" and res.get("reason") == why
+              and not acc.calls and not hk.calls() and not io_.asked, res)
+    # the USB stick keeps its one person
+    sys_, acc, hk = machine(installed=False)
+    res = people.root_add(sys_, ScriptIO([GOOD, GOOD]), "ana")
+    check("stick-refused", res.get("reason") == "STICK" and not acc.calls, res)
+
+    # a person: account, password from stdin, no ageing, encrypted home made by the helper, phrase confirmed
+    sys_, acc, hk = machine()
+    io_ = ScriptIO([GOOD, GOOD])
+    res = people.root_add(sys_, io_, "ana")
+    check("add-ok", res.get("ok") and res.get("user") == "ana" and res.get("admin") is False, res)
+    check("add-in-osyr-people-only", groups_of(sys_, "ana") == {mu.GROUP}, groups_of(sys_, "ana"))
+    check("add-listed", "ana" in dict(sys_.people()) and "ana" not in sys_.admins())
+    ua = next(c for c in acc.calls if c[0].endswith("useradd"))
+    check("useradd-no-home-made", "-M" in ua and "-m" not in ua and ua[ua.index("-d") + 1] == "/home/ana"
+          and ua[0] == "/usr/sbin/useradd", ua)
+    check("no-ageing-fields", people.ageing_fields(shadow_line(sys_, "ana")) == [], shadow_line(sys_, "ana"))
+    check("password-on-stdin-only", f"ana:{GOOD}\n" in acc.inputs and GOOD not in " ".join(all_argv(acc, hk)))
+    calls = hk.calls()
+    check("helper-create-after-account", [c["argv"] for c in calls][:1] == [["create", "ana"]]
+          and calls[0]["stdin_lines"] == 1, calls)
+    check("helper-env-has-no-secret", not any(k.startswith(("PASSWORD", "PHRASE")) for c in calls for k in c["env_keys"]))
+    phrase = hk.state()["people"]["ana"]["phrase"]
+    check("phrase-shown-once-in-the-terminal", sum(phrase in t for t in io_.text) == 1, io_.text)
+    check("phrase-two-groups-asked", sum("group number" in a for a in io_.asked) == 2, io_.asked)
+    check("phrase-off-screen-after", "<clear>" in io_.text)
+    check("phrase-not-in-result", phrase not in json.dumps(res))
+    check("phrase-never-in-argv", phrase not in " ".join(all_argv(acc, hk)))
+    check("admins-record-follows", "ADMINS=osyr\n" in open(sys_.install_info).read())
+    # an administrator
+    sys_, acc, hk = machine()
+    res = people.root_add(sys_, ScriptIO([GOOD, GOOD]), "luis", admin=True)
+    check("add-admin", res.get("ok") and groups_of(sys_, "luis") == {mu.GROUP, "wheel"}
+          and sys_.admins() == ["osyr", "luis"], (res, groups_of(sys_, "luis")))
+    check("admins-record-updated", "ADMINS=osyr,luis\n" in open(sys_.install_info).read(),
+          open(sys_.install_info).read())
+    # weak passwords asked again; three weak ones: nobody added
+    sys_, acc, hk = machine()
+    io_ = ScriptIO(["short", GOOD, "other words here!!"])
+    res = people.root_add(sys_, io_, "mar")
+    check("mismatch-then-out", res.get("reason") == "NO_PASSWORD" and not acc.calls and not hk.calls(), res)
+    sys_, acc, hk = machine()
+    res = people.root_add(sys_, ScriptIO(["short", "osyrosyrosyr", "qwertyuiop"]), "mar")
+    check("weak-three-times", res.get("reason") == "NO_PASSWORD" and not acc.calls, res)
+    sys_, acc, hk = machine()
+    io_ = ScriptIO(["short", GOOD, GOOD])
+    res = people.root_add(sys_, io_, "mar")
+    check("weak-then-good", res.get("ok") and any("files" in t for t in io_.text), (res, io_.text))
+    # the phrase not typed back: nothing stays
+    for label, answers in (("wrong", ["AAAA", "BBBB"] * 3), ("cancel", ["cancel"]), ("eof", [])):
+        sys_, acc, hk = machine()
+        res = people.root_add(sys_, ScriptIO([GOOD, GOOD], answers=list(answers)), "nora")
+        check(f"phrase-{label}-nothing-kept", res.get("reason") == "PHRASE_NOT_CONFIRMED"
+              and "nora" not in open(sys_.passwd).read() and "nora" not in open(sys_.group).read()
+              and any(c[0].endswith("userdel") and c[-1] == "nora" for c in acc.calls)
+              and ["lock", "nora"] in [c["argv"] for c in hk.calls()], res)
+    # Enter shows the phrase again, then the right answers
+    sys_, acc, hk = machine()
+    io_ = ScriptIO([GOOD, GOOD], answers=[""])
+    first = {"n": 0}
+    real_ask = io_.ask
+
+    def ask_then_right(prompt):
+        first["n"] += 1
+        if first["n"] == 1:
+            return ""
+        io_.answers = None
+        return real_ask(prompt)
+    io_.ask = ask_then_right
+    res = people.root_add(sys_, io_, "pau")
+    check("enter-shows-again", res.get("ok") and sum(io_.shown() in t for t in io_.text if io_.shown()) == 2, res)
+    # the helper refuses: the account goes again
+    sys_, acc, hk = machine()
+    sys_.helper_env = hk.env(OSYR_HOMEKEY_FAKE_FORCE="create=WEAK_PASSWORD")
+    res = people.root_add(sys_, ScriptIO([GOOD, GOOD]), "rita")
+    check("helper-refused-account-undone", res.get("code") == "WEAK_PASSWORD" and "rita" not in open(sys_.passwd).read(), res)
+    # chpasswd fails: the account goes again, the helper never runs
+    sys_, acc, hk = machine()
+    acc.fail.add("chpasswd")
+    res = people.root_add(sys_, ScriptIO([GOOD, GOOD]), "sol")
+    check("chpasswd-failed-undone", res.get("code") == "IO" and "sol" not in open(sys_.passwd).read() and not hk.calls(), res)
+    # scripted: password from a file, phrase to a NEW 0600 file, no typing back
+    sys_, acc, hk = machine()
+    pwf = os.path.join(TMP, "pw-file")
+    with open(pwf, "w") as f:
+        f.write(GOOD + "\n")
+    phf = os.path.join(TMP, "phrase-file")
+    io_ = ScriptIO()
+    res = people.root_add(sys_, io_, "teo", phrase_file=phf, password_file=pwf)
+    check("scripted-add", res.get("ok") and open(phf).read().strip() == hk.state()["people"]["teo"]["phrase"]
+          and stat.S_IMODE(os.stat(phf).st_mode) == 0o600 and not io_.asked, res)
+    res = people.root_add(sys_, ScriptIO(), "uma", phrase_file=phf, password_file=pwf)
+    check("scripted-phrase-file-must-be-new", res["code"] == "USAGE" and "uma" not in open(sys_.passwd).read(), res)
+
+
+# --- remove -------------------------------------------------------------------------------------------------------
+
+def person_with_home(sys_, hk, name, admin=False):
+    people.root_add(sys_, ScriptIO([GOOD, GOOD]), name, admin=admin)
+    home = os.path.join(sys_.home, name)
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    with open(os.path.join(home, "notes.txt"), "w") as f:
+        f.write("mine")
+    home_id = hk.state()["people"][name]["home_id"]
+    kf = mu.keyfile_path(home_id, sys_.homekeys)
+    with open(kf, "w") as f:
+        f.write("{}")
+    with open(os.path.join(sys_.crontabs, name), "w") as f:
+        f.write("* * * * * true\n")
+    open(os.path.join(sys_.linger, name), "w").close()
+    return home, kf
+
+
+def remove_cases():
+    sys_, acc, hk = machine()
+    home, kf = person_with_home(sys_, hk, "ana")
+    res = people.root_remove(sys_, ScriptIO(), "ana", None)
+    check("remove-needs-keep-or-delete", res["code"] == "USAGE" and os.path.isdir(home), res)
+    check("remove-parser-keep-delete-exclusive", subprocess.run(
+        [sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from osyr import people; "
+         "people.root_parser().parse_args(['remove', 'ana', '--keep', '--delete'])",
+         os.path.join(OVERLAY, "usr/lib/osyr")], capture_output=True).returncode != 0)
+    acc.calls.clear()
+    res = people.root_remove(sys_, ScriptIO(), "ana", True)
+    moved = res.get("moved_to") or ""
+    check("remove-keep-ok", res.get("ok") and res.get("kept") is True, res)
+    check("remove-keep-in-removed", os.path.dirname(moved) == sys_.removed
+          and re.fullmatch(r"ana-\d{8}-\d{6}", os.path.basename(moved)), moved)
+    check("remove-home-and-key-together", open(os.path.join(moved, "notes.txt")).read() == "mine"
+          and os.path.exists(moved + ".json") and not os.path.exists(kf) and not os.path.exists(home))
+    check("removed-folder-closed", stat.S_IMODE(os.stat(sys_.removed).st_mode) == 0o700)
+    check("remove-crontab-goes-with-home", os.path.exists(moved + ".crontab")
+          and not os.path.exists(os.path.join(sys_.crontabs, "ana")))
+    check("remove-linger-gone", not os.path.exists(os.path.join(sys_.linger, "ana")))
+    check("remove-account-gone", "ana" not in open(sys_.passwd).read() and "ana" not in dict(sys_.people()))
+    hc = [c["argv"] for c in hk.calls()]
+    check("remove-locks-before-userdel", ["lock", "ana"] in hc and any(c[0].endswith("userdel") for c in acc.calls), hc)
+    # delete
+    sys_, acc, hk = machine()
+    home, kf = person_with_home(sys_, hk, "bea")
+    res = people.root_remove(sys_, ScriptIO(), "bea", False)
+    check("remove-delete", res.get("ok") and not os.path.exists(home) and not os.path.exists(kf)
+          and not os.path.exists(sys_.removed) and not os.path.exists(os.path.join(sys_.crontabs, "bea")), res)
+    # the helper could not stop them: nothing removed
+    sys_, acc, hk = machine()
+    home, kf = person_with_home(sys_, hk, "cai")
+    sys_.helper_env = hk.env(OSYR_HOMEKEY_FAKE_FORCE="lock=BUSY")
+    res = people.root_remove(sys_, ScriptIO(), "cai", True)
+    check("remove-busy-nothing-done", res["code"] == "BUSY" and os.path.isdir(home) and "cai" in open(sys_.passwd).read(), res)
+    # not a person; the last administrator; yourself
+    sys_, acc, hk = machine()
+    check("remove-not-a-person", people.root_remove(sys_, ScriptIO(), "root", True)["code"] == "NOT_A_PERSON")
+    res = people.root_remove(sys_, ScriptIO(), "osyr", True)
+    check("remove-last-admin-refused", res.get("reason") == "LAST_ADMIN" and "osyr" in open(sys_.passwd).read()
+          and not acc.calls, res)
+    people.root_add(sys_, ScriptIO([GOOD, GOOD]), "dan", admin=True)
+    os.environ["SUDO_UID"] = str(dict(sys_.people())["dan"])
+    try:
+        res = people.root_remove(sys_, ScriptIO(), "dan", True)
+        check("remove-self-refused", res.get("reason") == "SELF", res)
+        res = people.root_remove(sys_, ScriptIO(), "osyr", False)
+        check("remove-other-admin-when-two", res.get("ok") and sys_.admins() == ["dan"], res)
+        check("admins-record-after-remove", "ADMINS=dan\n" in open(sys_.install_info).read())
+    finally:
+        del os.environ["SUDO_UID"]
+
+
+# --- admin, password reset, linger ----------------------------------------------------------------------------------
+
+def admin_cases():
+    sys_, acc, hk = machine()
+    check("admin-off-last-refused", people.root_admin(sys_, ScriptIO(), "osyr", False).get("reason") == "LAST_ADMIN"
+          and "osyr" in sys_.admins())
+    people.root_add(sys_, ScriptIO([GOOD, GOOD]), "eva")
+    res = people.root_admin(sys_, ScriptIO(), "eva", True)
+    check("admin-on", res.get("ok") and res.get("changed") and "eva" in sys_.admins(), res)
+    check("admin-on-again-no-change", people.root_admin(sys_, ScriptIO(), "eva", True).get("changed") is False)
+    res = people.root_admin(sys_, ScriptIO(), "osyr", False)
+    check("admin-off-when-two", res.get("ok") and sys_.admins() == ["eva"], res)
+    check("admin-gpasswd-used", any(c[:2] == ["/usr/bin/gpasswd", "-d"] for c in acc.calls))
+    check("admin-not-a-person", people.root_admin(sys_, ScriptIO(), "nobody", True)["code"] == "NOT_A_PERSON")
+
+
+def password_cases():
+    sys_, acc, hk = machine()
+    people.root_add(sys_, ScriptIO([GOOD, GOOD]), "fer")
+    old_phrase = hk.state()["people"]["fer"]["phrase"]
+    acc.inputs.clear()
+    io_ = ScriptIO([GOOD2, GOOD2])
+    res = people.root_password(sys_, io_, "fer")
+    st = hk.state()["people"]["fer"]
+    check("reset-ok", res.get("ok") and res.get("moved_to", "").startswith(mu.REMOVED) and res.get("phrase_confirmed"), res)
+    check("reset-through-helper", ["reset", "fer"] in [c["argv"] for c in hk.calls()] and st["password"] == GOOD2
+          and st["must_change"] is True and st["phrase"] != old_phrase)
+    check("reset-password-not-in-argv", GOOD2 not in " ".join(all_argv(acc, hk)) and f"fer:{GOOD2}\n" in acc.inputs)
+    check("reset-no-ageing", people.ageing_fields(shadow_line(sys_, "fer")) == [])
+    check("reset-new-phrase-shown", io_.shown() == st["phrase"])
+    sys_.helper_env = hk.env(OSYR_HOMEKEY_FAKE_FORCE="reset=BUSY")
+    res = people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "fer")
+    check("reset-logged-in-refused", res["code"] == "BUSY", res)
+    sys_.helper_env = hk.env()
+    os.environ["SUDO_UID"] = str(dict(sys_.people())["fer"])
+    try:
+        check("reset-self-refused", people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "fer").get("reason") == "SELF")
+    finally:
+        del os.environ["SUDO_UID"]
+    # a plain home (no key file: from before 0.60): only the account's password
+    res = people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "osyr")
+    check("reset-plain-home", res.get("ok") and res.get("encrypted") is False
+          and ["reset", "osyr"] not in [c["argv"] for c in hk.calls()], res)
+
+
+def linger_cases():
+    sys_, acc, hk = machine(people_=(("osyr", 1000, True), ("gil", 1001, False)))
+    for n in ("osyr", "gil", "systemd-timesync"):
+        open(os.path.join(sys_.linger, n), "w").close()
+    done = people.clear_linger(sys_)
+    check("linger-people-cleared", sorted(done) == ["gil", "osyr"] and os.listdir(sys_.linger) == ["systemd-timesync"],
+          (done, os.listdir(sys_.linger)))
+    check("linger-again-nothing", people.clear_linger(sys_) == [])
+    unit = open(os.path.join(OVERLAY, "etc/systemd/system/osyr-linger-clear.service")).read()
+    check("linger-unit", "ExecStart=/usr/lib/osyr/osyr-people-root linger-clear" in unit
+          and "Before=systemd-logind.service" in unit)
+    pb = open(os.path.join(ROOT, "board/osyr/post-build.sh")).read()
+    check("linger-unit-enabled", "sysinit.target.wants/osyr-linger-clear.service" in pb)
+
+
+# --- the root side's command line ---------------------------------------------------------------------------------------
+
+def root_main_cases():
+    sys_, acc, hk = machine()
+    for argv, want in ((["nothing"], 2), (["remove", "osyr"], 2), (["admin", "osyr", "maybe"], 2), ([], 2),
+                       (["linger-clear"], 0), (["remove", "osyr", "--keep"], 1)):
+        out = io.StringIO()
+        real = sys.stdout
+        sys.stdout = out
+        stderr = sys.stderr
+        sys.stderr = io.StringIO()
+        try:
+            rc = people.root_main(argv, sys_, ScriptIO())
+        finally:
+            sys.stdout, sys.stderr = real, stderr
+        line = out.getvalue().strip().splitlines()
+        check(f"root-main {argv}", rc == want and len(line) == 1 and json.loads(line[0])["ok"] == (want == 0),
+              (rc, out.getvalue()))
+    script = os.path.join(OVERLAY, "usr/lib/osyr/osyr-people-root")
+    check("root-script-executable", os.access(script, os.X_OK)
+          and open(script).readline().strip() == "#!/usr/bin/python3 -I")
+    if os.geteuid() != 0:
+        p = subprocess.run([sys.executable, "-I", script, "linger-clear"], capture_output=True, text=True)
+        check("root-script-refuses-non-root", p.returncode == 2 and "osyr people" in p.stderr, p.stderr)
+
+
+# --- osyr people (the person's side) ------------------------------------------------------------------------------------
+
+def front_cases():
+    import argparse
+    sub = argparse.ArgumentParser().add_subparsers(dest="space")
+    people.register(sub)
+    parser = sub.choices["people"]
+    keep = (people.ask, people.run_root, people.installed, sys.stdin)
+    roots, asked = [], []
+
+    class Tty(io.StringIO):
+        def isatty(self):
+            return True
+
+    try:
+        people.installed = lambda *a: True
+        sys.stdin = Tty()
+        people.run_root = lambda argv: (roots.append(argv), (0, {"ok": True, "code": "OK", "moved_to": "/x"}))[1]
+        old_people = mu.people
+        mu.people = lambda *a, **k: [("osyr", 1000), ("ana", 1001)]
+        try:
+            for answers, want in ((["y", "keep"], "--keep"), (["y", "delete", "y"], "--delete"),
+                                  (["y", "k"], "--keep"), (["n"], None), (["y", ""], None), (["y", "delete", "n"], None),
+                                  (["y", "maybe"], None)):
+                roots.clear()
+                asked.clear()
+                people.ask = lambda prompt: (asked.append(prompt), answers[len(asked) - 1])[1]
+                out = io.StringIO()
+                real = sys.stdout
+                sys.stdout = out
+                try:
+                    res = people.remove(parser.parse_args(["remove", "ana"]))
+                finally:
+                    sys.stdout = real
+                got = roots[0][-1] if roots else None
+                check(f"front-remove {answers}", got == want and res.ok == (want is not None)
+                      and any("keep or delete" in a for a in asked) == (answers[0] == "y"), (roots, asked))
+            # asked again the next time: nothing remembered
+            asked.clear()
+            answers = ["y", "keep"]
+            people.ask = lambda prompt: (asked.append(prompt), answers[len(asked) - 1])[1]
+            sys.stdout, real = io.StringIO(), sys.stdout
+            try:
+                people.remove(parser.parse_args(["remove", "ana"]))
+            finally:
+                sys.stdout = real
+            check("front-remove-asks-each-time", len(asked) == 2)
+            check("front-remove-no-skip-option", subprocess.run(
+                [sys.executable, "-B", "-c", "import argparse,sys; sys.path.insert(0, sys.argv[1]); from osyr import people; "
+                 "s = argparse.ArgumentParser().add_subparsers(); people.register(s); "
+                 "s.choices['people'].parse_args(['remove', 'ana', '--keep'])", os.path.join(OVERLAY, "usr/lib/osyr")],
+                capture_output=True).returncode != 0)
+        finally:
+            mu.people = old_people
+        # add: terminal only (unless both files), the name checked first
+        sys.stdin = io.StringIO()
+        roots.clear()
+        res = people.add(parser.parse_args(["add", "ana2"]))
+        check("front-add-needs-terminal", res.code == "NEEDS_TERMINAL" and not roots, res.code)
+        res = people.add(parser.parse_args(["add", "ana2", "--password-file", "/p", "--phrase-file", "/q"]))
+        check("front-add-scripted", res.ok and roots and roots[-1][:2] == ["add", "ana2"]
+              and "--password-file" in roots[-1] and "--phrase-file" in roots[-1], roots)
+        sys.stdin = Tty()
+        roots.clear()
+        res = people.add(parser.parse_args(["add", "Bad.Name"]))
+        check("front-add-bad-name", res.code == "BAD_NAME" and not roots)
+        res = people.add(parser.parse_args(["add", "zoe", "--admin"]))
+        check("front-add-admin-passed", roots == [["add", "zoe", "--admin"]])
+        people.run_root = lambda argv: (1, None)
+        res = people.add(parser.parse_args(["add", "zoe"]))
+        check("front-not-admin", res.code == "NOT_ADMIN" and "chat" in res.hint)
+        people.installed = lambda *a: False
+        res = people.add(parser.parse_args(["add", "zoe"]))
+        check("front-stick-refused", res.code == "STICK")
+        # list: names and roles only
+        res = people.list_(parser.parse_args(["list"]))
+        check("front-list", all(set(r) == {"name", "uid", "admin"} for r in res.data["people"]))
+        check("front-password-asks-and-warns", "LOST" in open(people.__file__).read())
+        check("front-recovery-registered", "recovery" in parser._subparsers._group_actions[0].choices)
+    finally:
+        people.ask, people.run_root, people.installed, sys.stdin = keep
+
+
+# --- the image's files --------------------------------------------------------------------------------------------------
+
+def files_cases():
+    users = open(os.path.join(ROOT, "board/osyr/users.txt")).read()
+    check("users-group-line", re.search(rf"^- -1 {mu.GROUP} {mu.GID} ", users, re.M) is not None)
+    osyr = next(ln.split() for ln in users.splitlines() if ln.startswith("osyr "))
+    check("users-osyr-in-people", mu.GROUP in osyr[7].split(","), osyr)
+    check("users-no-device-groups", not {"audio", "video", "render"} & set(osyr[7].split(",")), osyr)
+    defs = open(os.path.join(OVERLAY, "etc/login.defs")).read()
+    live = {ln.split()[0]: ln.split()[1] for ln in defs.splitlines() if ln.strip() and not ln.startswith("#")}
+    check("login-defs-home-mode", live.get("HOME_MODE") == "0700")
+    check("login-defs-no-ageing", not {"PASS_MAX_DAYS", "PASS_MIN_DAYS", "PASS_WARN_AGE"} & set(live))
+    check("login-defs-uid-range", int(live["UID_MIN"]) == mu.FIRST_UID and int(live["UID_MAX"]) == mu.LAST_UID)
+    check("login-defs-subids", live.get("SUB_UID_COUNT") == "65536" and live.get("SUB_GID_COUNT") == "65536")
+    tmpf = open(os.path.join(OVERLAY, "etc/tmpfiles.d/osyr-greeter.conf")).read()
+    check("tmpfiles-every-home", "z /home/* 0700 - - -" in tmpf and "z /home/osyr 0700 - - -" in tmpf)
+    check("tmpfiles-notices", "d /var/lib/osyr/notices 0770 root wheel -" in tmpf)
+    pb = open(os.path.join(ROOT, "board/osyr/post-build.sh")).read()
+    check("skel-made-by-post-build", '"$TARGET_DIR/etc/skel/$(basename "$f")"' in pb
+          and "usr/share/osyr/skel/.[!.]*" in pb)
+    skel = open(os.path.join(OVERLAY, "usr/share/osyr/skel/.bash_profile")).read()
+    check("skel-starts-the-desktop", "osyr-session" in skel)
+    perm = open(os.path.join(ROOT, "board/osyr/permissions.txt")).read()
+    check("passwd-not-setuid", re.search(r"^/usr/bin/passwd\s+f\s+755\s+0\s+0\s", perm, re.M) is not None)
+    check("diag-token-people", re.search(rf"^/etc/osyr/diag.token\s+f\s+640\s+0\s+{mu.GID}\s", perm, re.M) is not None)
+    check("accounts-changed-not-on-stick", people.accounts_changed(os.path.join(TMP, "no-record")) is False)
+
+
+def main():
+    rule_cases()
+    add_cases()
+    remove_cases()
+    admin_cases()
+    password_cases()
+    linger_cases()
+    root_main_cases()
+    front_cases()
+    files_cases()
+    print(f"{COUNT[0] - len(FAILED)}/{COUNT[0]} cases pass")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

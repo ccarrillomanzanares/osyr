@@ -981,6 +981,56 @@ def serial_run(s, cmd, seconds=120):
     return s.text()
 
 
+# --- M1 begin ---
+def m1_people_checks(s, name, password, second="bob", second_pw="second-person-pw-4"):
+    """docs/MULTIUSER-PLAN.md M1, on an installed disk that osyr-install made with `--user NAME
+    --user-password-file F --user-phrase-file R`, logged in on the serial console as that first person (an
+    administrator). Call it after the disk boots (BIOS run). Checks: the first person is the record's administrator,
+    in wheel and osyr-people, with a 0700 home of their own; the USB's osyr account is not on the disk; `osyr people
+    add` (scripted: password and phrase files) makes a second person who exists with no password ageing, a 0700
+    encrypted home and a subordinate id range, and cannot read the first person's home; `osyr people list`; the
+    second person removed with --keep goes to /home/.osyr-removed with its key file beside it; linger cleared at boot."""
+    sudo = f"echo {password} | sudo -S -p ''"
+    out = serial_run(s, f"cat /etc/osyr/install.conf; id {name}; stat -c 'HOME=%U %a' /home/{name}; "
+                        "grep -c '^osyr:' /etc/passwd; ls -a /etc/skel; systemctl is-active osyr-linger-clear; "
+                        f"{sudo} stat -c 'REMOVEDMODE=%a' /home/.osyr-removed 2>&1 | tail -1")
+    open(f"{RESULTS}/m1-first-person.txt", "w").write(out)
+    report("m1-first-person-admin", f"ADMINS={name}" in out and "LOGIN_USER" not in out
+           and re.search(r"groups=.*\bwheel\b", out) is not None and "osyr-people" in out, out[-400:])
+    report("m1-first-person-home", f"HOME={name} 700" in out, out[-300:])
+    report("m1-stick-account-not-carried", name == "osyr" or re.search(r"^0$", out, re.M) is not None, out[-300:])
+    report("m1-skel", ".bash_profile" in out and ".bashrc" in out, out[-300:])
+    report("m1-linger-clear-ran", re.search(r"^(active|inactive)$", out, re.M) is not None, out[-300:])
+    out = serial_run(s, f"umask 077; printf '%s\\n' '{second_pw}' > /tmp/m1-pw; rm -f /tmp/m1-phrase; "
+                        f"{sudo} -v; osyr people add {second} --password-file /tmp/m1-pw --phrase-file /tmp/m1-phrase; "
+                        "echo ADD-RC=$?; rm -f /tmp/m1-pw; "
+                        f"{sudo} stat -c 'PHRASEMODE=%a' /tmp/m1-phrase; osyr people list --json; "
+                        f"id {second}; {sudo} stat -c 'HOME2=%U %a' /home/{second}; "
+                        f"grep -c '^{second}:' /etc/subuid; "
+                        f"{sudo} awk -F: '$1==\"{second}\" {{print \"AGE=[\" $4 $5 $6 $7 $8 \"]\"}}' /etc/shadow; "
+                        f"{sudo} /usr/lib/osyr/osyr-homekey status {second}; "
+                        f"{sudo} sudo -u {second} ls /home/{name} 2>&1 | tail -1", 600)
+    open(f"{RESULTS}/m1-people-add.txt", "w").write(out)
+    report("m1-add-second", "ADD-RC=0" in out and "PHRASEMODE=600" in out
+           and re.search(rf'"name": "{second}", "uid": \d+, "admin": false', out) is not None
+           and re.search(rf"uid=\d+\({second}\).*osyr-people", out) is not None
+           and re.search(rf"uid=\d+\({second}\).*\bwheel\b", out) is None, out[-500:])
+    report("m1-second-home-encrypted", f"HOME2={second} 700" in out and '"encrypted": true' in out, out[-400:])
+    report("m1-second-subids", re.search(r"^1$", out, re.M) is not None, out[-300:])
+    report("m1-no-ageing", "AGE=[]" in out, out[-300:])
+    report("m1-second-cannot-read-first", "Permission denied" in out, out[-300:])
+    report("m1-password-not-shown", second_pw not in out.replace(f"'{second_pw}'", ""), "")
+    out = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-people-root remove {second} --keep; echo RM-RC=$?; "
+                        f"grep -c '^{second}:' /etc/passwd; "
+                        f"{sudo} sh -c 'ls -d /home/.osyr-removed/{second}-* ; ls /home/.osyr-removed'; "
+                        f"{sudo} /usr/lib/osyr/osyr-people-root remove {name} --delete; echo LAST-RC=$?")
+    open(f"{RESULTS}/m1-people-remove.txt", "w").write(out)
+    report("m1-remove-keep", "RM-RC=0" in out and re.search(rf"/home/.osyr-removed/{second}-\d{{8}}-\d{{6}}$", out, re.M)
+           is not None and re.search(rf"^{second}-\d{{8}}-\d{{6}}\.json$", out, re.M) is not None, out[-400:])
+    report("m1-last-admin-or-self-refused", "LAST-RC=1" in out, out[-300:])
+# --- M1 end ---
+
+
 def install():
     say("== install: osyr-install from the USB stick to a second disk (QEMU)"
         + (f", only {' '.join(ONLY)}" if ONLY else ""))

@@ -3,8 +3,15 @@
 # would treat osyr as a system user (user-light session, no systemd --user).
 # Not in the input group: sway opens the devices through logind/libseat, and
 # with it any osyr process could read the raw keyboard (passwords included).
-# Password "osyr" (=osyr in clear text). To be changed in the installer (milestone 4).
-osyr 1000 osyr 1000 =osyr /home/osyr /bin/bash audio,video,render,wheel,systemd-journal OSYR user
+# Password "osyr" (=osyr in clear text): the USB stick's one person. osyr-install does not carry this account to the
+# disk: it makes the first person with the name and password typed there.
+osyr 1000 osyr 1000 =osyr /home/osyr /bin/bash wheel,systemd-journal,osyr-people OSYR user
+# Every person of the computer is in osyr-people (docs/MULTIUSER-PLAN.md 2.1): the login screen lists its members and
+# the everyday sudo rules name it. gid fixed (osyr/multiuser.py GID): osyr update image carries memberships by name.
+# Only the group ("-": no user). Nobody is in audio, video or render (v0.60.0): the microphone, camera, sound card and
+# GPU come with the session on screen (udev's uaccess, through logind). The people osyr-install and osyr people make
+# get osyr-people (and wheel for an administrator).
+- -1 osyr-people 990 - - - - People of this computer
 # The graphical login screen (/usr/lib/osyr/osyr-greeter, run by greetd): no password, no home, no
 # group of anyone's, no shell. uid fixed for its slice's limits (etc/systemd/system/user-970.slice.d).
 osyr-greeter 970 osyr-greeter 970 ! - /bin/false - OSYR login screen
