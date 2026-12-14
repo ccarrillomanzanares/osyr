@@ -261,12 +261,14 @@ class System:
 
     def accounts_changed(self):
         """A password changed here: the other system slot's accounts are older now (people.accounts_changed marks it
-        stale, so its next start merges this one's; only on an installed disk). Never fails the change."""
+        stale, so its next start merges this one's; only on an installed disk). Never fails the change: None, or
+        what went wrong (the caller logs it)."""
         try:
             from . import people
             people.accounts_changed(install_info=self.path(people.INSTALL_INFO))
         except Exception as e:  # noqa: BLE001
-            self.log(f"the other system was not marked stale: {type(e).__name__}: {e}")
+            return f"the other system was not marked stale: {type(e).__name__}: {e}"
+        return None
 
     def kdf(self, secret, salt, t, m, p):
         return ossl.argon2("ARGON2ID", secret, salt, t, m, p, length=mu.WRAP_KEY_BYTES)
@@ -368,6 +370,11 @@ class Homekey:
         # of its own, and never logs it). Set by run().
         self.phrase_in_answer = False
         self.answer_phrase = None
+
+    def stale_other(self):
+        why = self.sys.accounts_changed()
+        if why:
+            self.sys.log(why)
 
     def emit_phrase(self, text):
         if self.phrase_in_answer:
@@ -798,7 +805,7 @@ class Homekey:
     def cmd_passwd(self, acc, old, new):
         res = self._passwd(acc, old, new)
         if res.get("ok"):
-            self.sys.accounts_changed()
+            self.stale_other()
         return res
 
     def _passwd(self, acc, old, new):
@@ -887,7 +894,7 @@ class Homekey:
                 code = self.change_password(acc, kf, key, new)
                 if code == "OK":
                     self.sys.log(f"{acc.name}: new password from the recovery phrase")
-                    self.sys.accounts_changed()
+                    self.stale_other()
                 return mu.result(code)
             finally:
                 ossl.zero(key)
@@ -1045,7 +1052,7 @@ class Homekey:
                 raise
             self.sys.log(f"{acc.name}: reset without the phrase: old home and key file moved to {moved}")
             if code == "OK":
-                self.sys.accounts_changed()
+                self.stale_other()
         return mu.result(code, moved_to=moved, **({} if code == "OK" else data))
 
     def cmd_status(self, only=None):
