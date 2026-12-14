@@ -10,30 +10,106 @@ import ctypes
 import os
 
 FACTORY = "osyr"
-MIN_LEN = 8
+MIN_LEN = 12  # = multiuser.PASSWORD_MIN_LEN (a test checks they agree): a person's password also locks their files
 SHADOW = os.environ.get("OSYR_SHADOW", "/etc/shadow")
 ACCOUNTS = ("osyr", "root")  # the ones the image ships with the factory password
 FLAG = "/run/osyr/factory-password"  # written at boot by osyr-factory-check: account names, never a secret
 CHECKED = "/run/osyr/factory-checked"  # empty, left beside the flag when the check could be made
 
-# What people type when told to "make it hard": the rows of the keyboard (also backwards
-# and in the French and German layouts) and the three words everyone tries first.
-# Not a strength meter: it only shuts the doors that are open to anyone.
+# The one rule for a new password. Callers: osyr-firstboot, osyr-install (M1), osyr-people-root (M1) and
+# the helper osyr-homekey (E, which answers WEAK_PASSWORD):
+#     factorypw.refusal(password, user="") -> None (accepted) or one plain sentence
+#     factorypw.refusal_code(password, user="") -> None or (code, sentence); code is one of CODES
+# It is not a strength meter: it shuts the doors open to anyone (too short, the factory password, the account
+# name, keyboard rows, one character repeated, the commonest passwords of the seven languages).
+CODES = ("LENGTH", "FACTORY", "NAME", "KEYBOARD", "REPEATED", "COMMON")
+
+# Keyboard rows (also backwards and in the French and German layouts).
 ROWS = ("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", "azertyuiop", "qsdfghjklm", "qwertzuiop",
-        "yxcvbnm", "1qaz2wsx3edc", "qazwsxedc")
-WORDS = ("password", "contrasena", "contraseña", "passw0rd")
+        "yxcvbnm", "1qaz2wsx3edc", "qazwsxedc", "abcdefghijklmnopqrstuvwxyz", "12345678901234567890")
+
+# The commonest passwords and the words people build them from, in es, en, fr, ca, de, it, pt. Lower case, no accents
+# (the check folds both). A password is refused when, after dropping digits and symbols at its ends and
+# undoing the usual look-alike letters (4 for a, 0 for o...), what is left is one of these, or one repeated,
+# or two of them side by side. The list is short on purpose: with 12 characters minimum only these
+# stems can still be guessed in a few tries.
+COMMON = frozenset("""
+password passw0rd pass passwd contrasena clave secreto secret admin administrator administrador root toor welcome
+bienvenido bienvenida login letmein master dragon monkey shadow sunshine princess football baseball soccer hockey
+iloveyou loveyou abc abcdef abcdefg trustno1 qwerty qwertz azerty asdf asdfgh zxcvb zxcvbn computer ordenador
+ordinateur computador rechner internet mypassword mipassword micontrasena tuclave changeme cambiame test testing
+prueba probando hello hola bonjour salut hallo ciao ola ola123 buenosdias buenasnoches buongiorno guten
+amor amorcito cariño carino mivida teamo teamoo te amo tequiero tequieromucho corazon princesa princesita
+mariposa estrella estrellita tigre leon lobo gato perro bebe nena nene flores chocolate futbol barcelona
+barca realmadrid madrid sevilla valencia athletic atletico boca river messi ronaldo cristiano
+michael jennifer jordan superman batman pokemon starwars matrix liverpool chelsea arsenal manchester
+jesus dios diosmio familia mama papa mamamia hermano hermana amigos amigo amiga
+motdepasse motdepasse1 bonjour123 azertyuiop soleil chouchou doudou jetaime tuaime chaton chocolat marseille
+paris amour cherie
+contrasenya clau secreta molt visca barca1899 catalunya gracies bonavida
+passwort kennwort geheim hallo123 schatz liebe sonne fussball hamburg berlin bayern deutschland
+sommer winter frühling fruhling mondschein mauer
+parola password1 segreto ciao123 amore ciaociao tiamo juventus milan inter napoli roma italia stella
+senha segredo senha123 palavra benfica sporting porto portugal obrigado saudade lisboa brasil
+qazwsx qazwsxedc 1qaz2wsx zaq12wsx 1q2w3e4r 1q2w3e 123qwe qweasd qweasdzxc poiuytrewq lkjhgfdsa
+letmein123 iloveyou123 welcome123 admin123 password123 root123 osyrosyr osyr
+""".split())
+# the look-alike letters people swap in (p4ssw0rd, s3cr3t)
+LEET = str.maketrans("4301!$5@7", "aeoiissat")
+_STRIP = "0123456789!?.,;:-_*#+=~ "
+
+
+def _fold(text):
+    """Lower case, accents removed (Español -> espanol)."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
+
+
+def _stem(text):
+    """What is left of a password once its digits and symbols at both ends are gone."""
+    return _fold(text).strip(_STRIP)
+
+
+def _is_common(low):
+    """The password is, once folded and de-leeted, a common word, one repeated, or two of them side by side."""
+    for form in {_stem(low), _stem(low).translate(LEET).strip(_STRIP), _fold(low).translate(LEET).strip(_STRIP)}:
+        if not form:
+            continue
+        if form in COMMON:
+            return True
+        # one word repeated, or two words joined (mamamama, passwordpassword, holamundo is not in the list)
+        for w in COMMON:
+            if len(w) >= 3 and form.startswith(w):
+                rest = form[len(w):].strip(_STRIP)
+                if rest in COMMON or (rest and (w * 6).startswith(rest)):
+                    return True
+    return False
+
+
+def refusal_code(password, user=""):
+    """None if the password may be chosen; otherwise (code, the reason in a sentence)."""
+    low = password.lower()
+    who = user.lower()
+    if len(password) < MIN_LEN:
+        return "LENGTH", f"At least {MIN_LEN} characters."
+    if FACTORY in low and low.replace(FACTORY, "").strip(_STRIP) == "":
+        return "FACTORY", "Not that one: it is the factory password."
+    if who and (low == who or _stem(low) == _stem(who) or
+                (len(who) >= 3 and who in low and len(low.replace(who, "").strip(_STRIP)) <= 3)):
+        return "NAME", "Not that one: it is your user name."
+    if any(t in row or t in row[::-1] for row in ROWS for t in (low, _stem(low)) if len(t) >= (6 if t != low else 1)):
+        return "KEYBOARD", "Too easy to guess (a row of the keyboard)."
+    if len(set(low)) <= 2 or len(set(low)) == 1:
+        return "REPEATED", "Too easy to guess (one or two characters repeated)."
+    if _is_common(low):
+        return "COMMON", "Too easy to guess (a word or password everyone tries first)."
+    return None
 
 
 def refusal(password, user=""):
     """None if the password may be chosen; otherwise the reason, in a sentence."""
-    low = password.lower()
-    if len(password) < MIN_LEN:
-        return f"At least {MIN_LEN} characters."
-    if low in (FACTORY, user.lower()) or low.replace(FACTORY, "") == "":
-        return "Not that one: it is the factory password or your user name."
-    if any(low in row or low in row[::-1] for row in ROWS) or low in WORDS or len(set(low)) == 1:
-        return "Too easy to guess (a row of the keyboard, a word everyone tries, one character repeated)."
-    return None
+    r = refusal_code(password, user)
+    return r[1] if r else None
 
 
 _LIBS = ("libcrypt.so.2", "libcrypt.so.1", "libcrypt.so")

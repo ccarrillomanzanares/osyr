@@ -1,15 +1,18 @@
 #!/usr/bin/python3 -I
-"""OSYR — first start: language, keyboard, time zone, own password, network
-and where the assistant's model should run. Started by sway before the chat as long as
-~/.local/state/osyr/firstboot-done does not exist. Enter keeps each value as is,
-except for the password.
+"""OSYR — first start. Two kinds of steps (docs/MULTIUSER-PLAN.md, package M6):
 
-The image ships with osyr/osyr and root/osyr: passwords anyone knows, with
-sudo. Here the osyr password is changed (this step cannot be skipped: without
-it the flag is not written and the wizard comes back) and root is locked
-(administration is done with sudo). Passwords never go on the command line.
-Exit code 1 if it was left without a password of the person's own, or with
-root not known to be locked.
+  machine steps  once per machine, by an administrator: the machine's language (login screen), time zone,
+                 network, and how the local model runs (osyr ai advise). Their flag: MACHINE_FLAG (root's).
+                 A person who is not an administrator never sees them.
+  personal steps once per person, at their first login: the password (only when an administrator made it for
+                 them: the key file's must_change), language, keyboard, look and their own assistant (a remote
+                 provider, optional). Their flag: ~/.local/state/osyr/firstboot-done (in their own home).
+
+On the USB stick (no /etc/osyr/install.conf: one person, `osyr`) nothing changes: one run, the steps as before,
+and the factory password (osyr/osyr, root/osyr) must be changed and root locked. On an installed disk there is no
+factory password: a person's password changes only through `osyr-homekey passwd` (sudo, old and new on stdin), never
+shadow expiry. Passwords never go on the command line. Enter keeps each value as is.
+Exit code 1 if it was left without the password the first start requires.
 """
 import json
 import os
@@ -23,9 +26,16 @@ if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-firstboot")
 from osyr import factorypw, security, yesno  # noqa: E402  (security.SUDO: sudo by its full path)
+from osyr import multiuser as mu  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 
 DEFAULT_PASSWORD = "osyr"
+INSTALL_CONF = "/etc/osyr/install.conf"       # there on an installed disk, not on the USB stick
+MACHINE_FLAG = "/var/lib/osyr/machine-setup-done"   # root's: the machine steps were done (an administrator wrote it)
+PASSWD_FILE, GROUP_FILE = "/etc/passwd", "/etc/group"
+HELPER = None          # the tests give the fake (tests/doubles/homekey_fake.py); None is the real osyr-homekey
+HELPER_ENV = None
+HELPER_SUDO = True     # passwd is run with sudo -n: the person comes from SUDO_UID
 FLAG = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                     "osyr", "firstboot-done")
 
@@ -71,7 +81,7 @@ def ask(prompt, default=""):
     return ans or default
 
 
-SUDO_PASSWORD = DEFAULT_PASSWORD  # changes if the user sets their own
+SUDO_PASSWORD = DEFAULT_PASSWORD  # changes if the user sets their own; None on an installed disk until asked
 
 LANGUAGES = [("es_ES.UTF-8", "Español"), ("en_US.UTF-8", "English"), ("ca_ES.UTF-8", "Català"),
              ("fr_FR.UTF-8", "Français"), ("de_DE.UTF-8", "Deutsch"), ("it_IT.UTF-8", "Italiano"),
@@ -114,6 +124,37 @@ def set_language():
         print(f"{LANGUAGES[i][1]}: applied at the next login.")
 
 
+LANG_FILE = os.path.expanduser("~/.config/osyr/lang")   # LANG=xx_YY: the person's own (osyr-session reads it)
+
+
+def set_own_language():
+    """A person's language: a file in their own home, no root. The machine's language (login screen) is an
+    administrator's step."""
+    heading("LANGUAGE")
+    cur = ""
+    try:
+        cur = open(LANG_FILE).read().strip().partition("=")[2]
+    except OSError:
+        cur = os.environ.get("LANG", "")
+    i = pick("Language", [n for _, n in LANGUAGES], next((n for c, n in LANGUAGES if c == cur), ""))
+    if i is None:
+        return
+    os.makedirs(os.path.dirname(LANG_FILE), exist_ok=True)
+    with open(LANG_FILE, "w") as f:
+        f.write(f"LANG={LANGUAGES[i][0]}\n")
+    print(f"{LANGUAGES[i][1]}: applied at your next login.")
+
+
+def set_look():
+    """The person's own look (theme, accent): `osyr ui theme|accent`, which writes into their home."""
+    heading("LOOK")
+    names = ["dark", "light", "classic"]
+    i = pick("Look", names, "")
+    if i is not None:
+        res = osyr("ui", "theme", names[i])
+        print(f"Look: {names[i]}." if res.get("ok") else f"Could not change it: {res.get('code')}.")
+
+
 def set_keyboard():
     heading("KEYBOARD")
     conf = os.path.expanduser("~/.config/sway/config.d/10-osyr-keyboard.conf")
@@ -129,7 +170,8 @@ def set_keyboard():
     with open(conf, "w") as f:
         f.write(f"# OSYR — keyboard chosen at first start\ninput type:keyboard xkb_layout {xkb}\n")
     subprocess.run(["swaymsg", "input", "type:keyboard", "xkb_layout", xkb], capture_output=True)
-    write_root_file("/etc/vconsole.conf", f"KEYMAP={console}\n")
+    if mode() == "stick":
+        write_root_file("/etc/vconsole.conf", f"KEYMAP={console}\n")
     print(f"{name}: applied.")
 
 
@@ -156,6 +198,8 @@ def sudo(args, password, stdin_rest="", retry=True):
     asks for it: if sudo had it cached it would not read that line and it would
     reach the command (chpasswd, as if it were a user)."""
     global SUDO_PASSWORD
+    if password is None:   # an installed disk: no default password to try, ask once for the administrator's own
+        password = SUDO_PASSWORD = read_password("Your password (the machine's settings need it): ")
     try:
         p = subprocess.run([security.SUDO, "-k", "-S", "-p", "", *args], input=f"{password}\n{stdin_rest}",
                            capture_output=True, text=True, timeout=60)
@@ -353,43 +397,189 @@ def assistant():
         print("\nTo see this again or change it, in the chat: /ai advise")
 
 
+def own_assistant():
+    """A person's own assistant setup: the machine's model works for everyone; a remote provider is theirs
+    (its keys stay in their home). Nothing changes unless they ask."""
+    heading("YOUR ASSISTANT")
+    print("The assistant on this computer is ready to use. You can also connect a model of your own\n"
+          "(another machine or a provider): its key stays in your folder, nobody else sees it.")
+    if yesno.yes(ask("Connect one now? [y/N] ")):
+        subprocess.run(["osyr", "ai", "pair"])
+    else:
+        print("Later, in the chat: /pair")
+
+
+def current_user():
+    return pwd.getpwuid(os.getuid()).pw_name  # the account itself, not what the environment says
+
+
+def mode():
+    """"person": an installed disk and the account is a member of osyr-people. "stick": everything else (the USB
+    stick, or a machine updated from before 0.60 with its plain home): one run, the factory password flow."""
+    if not os.path.exists(INSTALL_CONF):
+        return "stick"
+    return "person" if current_user() in [n for n, _ in mu.people(PASSWD_FILE, GROUP_FILE)] else "stick"
+
+
+def is_admin():
+    return current_user() in mu.admins(PASSWD_FILE, GROUP_FILE)
+
+
+def homekey(command, secret_lines=()):
+    """osyr-homekey through multiuser.call_helper: secrets on stdin, never argv. (result dict, fd 3 text)."""
+    return mu.call_helper(command, (), secret_lines, helper=HELPER, env=HELPER_ENV, sudo=HELPER_SUDO)
+
+
+def must_change_pending():
+    """Did an administrator make this person's password? The key file's must_change flag, asked through the helper
+    (`status`), or said by the session (OSYR_MUST_CHANGE=1, not a secret). Unknown counts as no: the session's
+    own check (osyr-session) is the second line, and the files stay locked either way."""
+    if os.environ.get("OSYR_MUST_CHANGE") == "1":
+        return True
+    try:
+        res, _ = mu.call_helper("status", (current_user(),), (), helper=HELPER, env=HELPER_ENV, sudo=HELPER_SUDO)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return any(r.get("must_change") for r in (res.get("people") or []) if r.get("user") == current_user())
+
+
+def personal_password():
+    """The forced change of a person made by an administrator: through `osyr-homekey passwd` (it also moves the key of
+    their files), never chpasswd and never shadow expiry. Cannot be skipped: True when done or not needed, False if
+    they leave (Ctrl+D): the flag stays unwritten and the question comes back. Ctrl+C starts the step again."""
+    while True:
+        try:
+            return personal_password_step()
+        except KeyboardInterrupt:
+            print("\nThis step cannot be skipped. To leave without a password, press Ctrl+D.")
+
+
+def personal_password_step():
+    global SUDO_PASSWORD
+    if not must_change_pending():
+        return True
+    user = current_user()
+    heading("PASSWORD")
+    print("An administrator chose your first password. Choose your own now: it also locks your files.\n"
+          f"At least {factorypw.MIN_LEN} characters, and a long phrase is better than a short odd word.\n"
+          "(To leave without one, press Ctrl+D: this question comes back.)")
+    old, failures = None, 0
+    while True:
+        try:
+            if old is None:
+                old = read_password("Current password: ")
+            new = read_password("New password: ")
+            why = factorypw.refusal(new, user)
+            if why:
+                print(why)
+                continue
+            if new != read_password("Repeat it: "):
+                print("They do not match. Try again.")
+                continue
+        except KeyboardInterrupt:
+            print("\nThis step cannot be skipped. To leave without a password, press Ctrl+D.")
+            continue
+        except EOFError:
+            print(f"\nLeft without a password of your own. {COMES_BACK}")
+            return False
+        res, _ = homekey("passwd", (old, new))
+        code = res.get("code")
+        if code == "OK":
+            SUDO_PASSWORD = new
+            print("Password changed. Use the new one from now on.")
+            return True
+        failures += 1
+        if code == "BAD_SECRET":
+            print("That is not your current password.")
+            old = None
+        elif code == "WEAK_PASSWORD":
+            print(factorypw.refusal(new, user) or "Too easy to guess.")
+        elif code == "RATE_LIMITED":
+            print(f"Too many wrong tries: wait a minute. {COMES_BACK}")
+            return False
+        else:
+            print(f"Could not change it ({code}).")
+        if failures >= 3:
+            print("If this keeps failing, press Ctrl+D and try again at the next start.")
+
+
+def machine_done():
+    return os.path.exists(MACHINE_FLAG)
+
+
+def mark_machine_done():
+    ok, _ = sudo(["mkdir", "-p", os.path.dirname(MACHINE_FLAG)], SUDO_PASSWORD, retry=False)
+    return ok and write_root_file(MACHINE_FLAG, "")
+
+
 FINISHED = []  # set by main() only on a real first run that reached its end: the failed steps
 
 
+def mandatory(step):
+    return step is set_password or step is personal_password   # these two do not let the first start end undone
+
+
+def plan():
+    """(kind, the steps to run now, the machine steps among them): the personal steps of this person and, when they
+    are an administrator and the machine was not set up yet (or --force), the machine steps. The stick: one list."""
+    kind = mode()
+    if kind == "stick":
+        return kind, (set_language, set_keyboard, set_timezone, set_password, network, assistant), ()
+    machine = ()
+    if is_admin() and (not machine_done() or "--force" in sys.argv):
+        machine = (set_language, set_timezone, network, assistant)
+    return kind, (personal_password, set_own_language, set_keyboard, set_look, own_assistant) + machine, machine
+
+
 def main():
+    global SUDO_PASSWORD
     if os.path.exists(FLAG) and "--force" not in sys.argv:
         return 0
+    kind, steps, machine = plan()
+    if kind == "person":
+        SUDO_PASSWORD = None   # no factory password to try on an installed disk: asked once, only if needed
     os.system("clear")
     say("OSYR FIRST START", 0.05)
-    if password_is_factory():
+    if kind == "stick" and password_is_factory():
         print("This is OSYR as it ships: its password (\"osyr\") is known to everyone until you change it.\n"
               "You will choose your own in a few steps.")
+    if machine:
+        print("You are an administrator and this computer is not set up yet: a few questions are about the computer\n"
+              "itself (time zone, network, how the assistant runs). The rest are about you.")
+    elif kind == "person" and not machine_done():
+        print("An administrator has not set up the computer yet (time zone, network): ask one. The questions below\n"
+              "are only about you.")
     print("A few quick questions. Press Enter to keep what is there.\n")
     try:
         disclaimer()
     except KeyboardInterrupt:
         print("\nSkipped.")
     failed = []  # (step name, error class): what the trace says went wrong, never the message
-    steps = (set_language, set_keyboard, set_timezone, set_password, network, assistant)
     STEP["of"] = len(steps)
     for STEP["n"], step in enumerate(steps, 1):
         done = True
         try:
             done = step()
-        except KeyboardInterrupt:  # (the password step handles Ctrl+C itself; if one gets out, it is not done)
+        except KeyboardInterrupt:  # (the password steps handle Ctrl+C themselves; if one gets out, it is not done)
             print("\nSkipped. Run it again with: osyr-firstboot --force")
-            done = step is not set_password
+            done = not mandatory(step)
         except (OSError, subprocess.SubprocessError, ValueError, EOFError) as e:
             # a failing step does not repeat the whole first start on every start
             print(f"This step failed ({e or 'no answer'}); skipped. Run it again with: osyr-firstboot --force")
             failed.append(f"{step.__name__} {type(e).__name__}")
-            done = step is not set_password
+            done = not mandatory(step)
         print()
-        if step is set_password and not done:
+        if mandatory(step) and not done:
             # the password is the one step that does come back: the flag stays unwritten
-            print("The first start is not finished: it needs a password of your own and the root account locked.\n"
-                  "Run it again with: osyr-firstboot")
+            print("The first start is not finished: it needs " + ("a password of your own and the root account locked"
+                  if kind == "stick" else "a password of your own") + ".\nRun it again with: osyr-firstboot")
             return 1
+    if machine:
+        try:
+            if not mark_machine_done():
+                failed.append("mark_machine_done failed")
+        except (OSError, subprocess.SubprocessError, EOFError) as e:
+            failed.append(f"mark_machine_done {type(e).__name__}")
     os.makedirs(os.path.dirname(FLAG), exist_ok=True)
     open(FLAG, "w").close()
     print()

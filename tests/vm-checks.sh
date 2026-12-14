@@ -161,6 +161,45 @@ if [ "$PW" = osyr ]; then
         pass factory-wizard-no-optional-question || fail factory-wizard-no-optional-question "the password step still asks"
 fi
 
+# --- M6 begin --- First start split: machine steps once (administrator), personal steps per person (mu-m6)
+# The password rule the helper, the installer and the wizard share (12 characters, common passwords, the name)
+r=$(python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr import factorypw, multiuser
+print(factorypw.MIN_LEN == multiuser.PASSWORD_MIN_LEN == 12,
+      [(factorypw.refusal_code(p, "ana") or ("OK",))[0] for p in ("short1", "osyrosyrosyr", "ana123456789", "qwertyuiop12", "aaaaaaaaaaaa", "password1234", "correct-horse-9")])' 2>&1 | tail -1)
+[ "$r" = "True ['LENGTH', 'FACTORY', 'NAME', 'KEYBOARD', 'REPEATED', 'COMMON', 'OK']" ] && pass firstboot-password-rule || \
+    fail firstboot-password-rule "$r"
+# the person's password goes through the helper, never chpasswd, on an installed disk
+grep -q 'homekey("passwd"' /usr/bin/osyr-firstboot && grep -q 'MACHINE_FLAG' /usr/bin/osyr-firstboot && \
+    pass firstboot-split-present || fail firstboot-split-present "no homekey passwd / machine flag in osyr-firstboot"
+if [ -e /etc/osyr/install.conf ]; then
+    # an installed disk: a person who is not the first one sees only the personal steps once the machine is set up
+    second=$(awk -F: '$3>=1000 && $3<60000 {print $1}' /etc/passwd | sort | sed -n 2p)
+    if [ -n "$second" ] && [ -e /var/lib/osyr/machine-setup-done ]; then
+        r=$(runuser -u "$second" -- python3 -I -c 'import sys, importlib.machinery, importlib.util
+l = importlib.machinery.SourceFileLoader("fb", "/usr/bin/osyr-firstboot")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("fb", l)); l.exec_module(m)
+sys.argv = ["osyr-firstboot"]
+k, steps, machine = m.plan()
+print(k, [f.__name__ for f in steps], len(machine))' 2>&1 | tail -1)
+        [ "$r" = "person ['personal_password', 'set_own_language', 'set_keyboard', 'set_look', 'own_assistant'] 0" ] && \
+            pass firstboot-second-person-personal-only || fail firstboot-second-person-personal-only "$r"
+    fi
+    [ -e /var/lib/osyr/machine-setup-done ] && [ "$(stat -c '%U' /var/lib/osyr/machine-setup-done)" = root ] && \
+        pass firstboot-machine-flag-root || fail firstboot-machine-flag-root "$(ls -l /var/lib/osyr/machine-setup-done 2>&1)"
+else
+    # the stick: one person, one run, the factory-password flow as before; no machine flag
+    r=$(python3 -I -c 'import sys, importlib.machinery, importlib.util
+l = importlib.machinery.SourceFileLoader("fb", "/usr/bin/osyr-firstboot")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("fb", l)); l.exec_module(m)
+sys.argv = ["osyr-firstboot"]
+k, steps, machine = m.plan()
+print(k, [f.__name__ for f in steps], len(machine))' 2>&1 | tail -1)
+    [ "$r" = "stick ['set_language', 'set_keyboard', 'set_timezone', 'set_password', 'network', 'assistant'] 0" ] && \
+        pass firstboot-stick-unchanged || fail firstboot-stick-unchanged "$r"
+fi
+# --- M6 end ---
+
 # --- [login] The console login on tty1: the stick logs in by itself every time (3.3); the installed
 # cases (unencrypted: password at start; encrypted: automatic once) are checked by tests/run.py on the disk
 [ -x /usr/lib/osyr/osyr-getty ] && [ "$(/usr/lib/osyr/osyr-getty --decide)" = "autologin osyr" ] && [ ! -e /etc/osyr/install.conf ] \
