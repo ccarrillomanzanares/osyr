@@ -2823,6 +2823,11 @@ Downloads folder.
   `network.wifi_address_private`), so 42; Part B's sysctl values ship (the bench's image tree: 38 of 42, 90 %); `nullok` removed
   from the image's `/etc/pam.d/sshd` (overlay file); OSYR's own folders in the home made and kept 0700 (`osyr/ownfolders.py`,
   `osyr-getty`). Details and what was left: `docs/HARDENING-SPEC.md`, "Review of Part A and the merge with Part B".
+- **First image in QEMU (13 Dec 2026, stale `.config`: no iputils, FORTIFY 1), 82 of 89.** Fixed after it: the VM check of the
+  privileged programs (BusyBox `find` has no `-printf`), the probe `admin.privileged_programs` (`/usr/sbin` is a link to `bin`),
+  `~/.local/state/osyr` made 0755 by `osyr-session` (now 0700), the IPv6 gateway check (networkd's `nhid` read as the
+  gateway), and `[secstatus]` now expects the factory-password checks to fail before 'firstboot' and pass after it. The ping
+  failures were the stale build. Needs a build from the defconfig to see them pass (`docs/HARDENING-SPEC.md`, "The first image").
 
 ## v0.58.0 (13 Dec 2026): the pilot-5 model, temperature 0 (branch `main`)
 

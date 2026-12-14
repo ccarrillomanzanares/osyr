@@ -505,6 +505,18 @@ add("admin.privileged_programs", "a link to a setuid file is not another one", l
     os.path.join(r, "usr/bin/passwd"), os.path.join(r, "usr/bin/zz-link")), "pass")
 add("admin.privileged_programs", "a setuid file in the person's home is not looked at", lambda r: put(
     r, HOME + "/.local/bin/mine", "#!/bin/sh\n", 0o4755), "pass")
+def merged_sbin(r):
+    """The image's own layout: /usr/sbin is a link to bin, so the listed /usr/sbin/unix_chkpwd is /usr/bin/unix_chkpwd on disk
+    (seen in the VM, 13 Dec 2026: it came out as '1 not in the list, 1 gone')."""
+    remove(r, "/usr/sbin")
+    put(r, "/usr/bin/unix_chkpwd", "#!/bin/sh\n", 0o4755)
+    os.symlink("bin", os.path.join(r, "usr/sbin"))
+
+
+add("admin.privileged_programs", "/usr/sbin is a link to bin (the image's merged /usr): the listed name is the same file",
+    merged_sbin, "pass")
+add("admin.privileged_programs", "/usr/sbin is a link to bin and a listed program there lost its bit",
+    lambda r: (merged_sbin(r), chmod(r, "/usr/bin/unix_chkpwd", 0o755)), found="1 gone")
 add("admin.privileged_programs", "no list", lambda r: remove(r, "/usr/share/osyr/privileged-programs.txt"), "unknown",
     "no list of privileged programs")
 if not IS_ROOT:

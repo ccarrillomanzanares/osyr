@@ -2,7 +2,11 @@
 # OSYR — starts the sway session from tty1 (called by ~/.bash_profile).
 # logind (pam_systemd) has already created XDG_RUNTIME_DIR and the session; libseat uses it.
 LOG_DIR="$HOME/.local/state/osyr"
-mkdir -p "$LOG_DIR"
+# Private (0700), like OSYR's other folders (osyr/ownfolders.py): this is the first program of a new home to make it, and
+# with the session's umask it came out 0755 on a fresh image (vm [secstatus], 13 Dec 2026). One that an earlier program
+# of this same start left open is closed here too (the person's own folder, not a link); osyr-getty does it at each start.
+(umask 077 && mkdir -p "$LOG_DIR")
+[ -d "$LOG_DIR" ] && [ ! -L "$LOG_DIR" ] && [ -O "$LOG_DIR" ] && chmod go= "$LOG_DIR" 2>/dev/null
 
 # ~/.bashrc and ~/.bash_profile: the shipped ones are copied here, as the user, when they
 # change (root does not write in /home). Takes effect at the next login. Never blocks the session.

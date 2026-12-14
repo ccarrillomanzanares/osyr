@@ -2149,10 +2149,17 @@ echo "$rules" | grep -Eq 'l4proto (ipv6-)?icmp accept' && fail icmp-typed-only "
 echo "$rules" | grep -q 'destination-unreachable' && echo "$rules" | grep -q 'packet-too-big' && echo "$rules" | grep -q 'nd-neighbor-advert' \
     && echo "$rules" | grep -q 'nd-router-advert' && echo "$rules" | grep -Eq 'echo-request limit rate 5/second' \
     && pass icmp-rules-loaded || fail icmp-rules-loaded "$(echo "$rules" | grep -i icmp | tr '\n' ' ')"
-gw6=$(ip -6 route show default 2>/dev/null | awk '/via/ {print $3; exit}')
+# The gateway and its interface by their keywords, not by column: systemd-networkd gives the route a nexthop object, so
+# the line is 'default nhid 3392142995 via fe80::2 dev ens2 proto ra ...' (13 Dec 2026: the third word was the nhid).
+# A link-local gateway needs its interface (fe80::2%ens2). tests/hardening_cases.py runs this awk on both forms.
+GW6_AWK='{ v = ""; d = ""; for (i = 1; i < NF; i++) { if ($i == "via") v = $(i + 1); if ($i == "dev") d = $(i + 1) } if (v != "") { print v, d; exit } }'
+gw6x=$(ip -6 route show default 2>/dev/null | awk "$GW6_AWK")
+gw6=${gw6x%% *}; gw6dev=${gw6x#* }
 if [ -n "$gw6" ]; then
-    ping -6 -c 2 -W 5 "$gw6" >/dev/null 2>&1 && pass ipv6-gateway-answers || fail ipv6-gateway-answers "no answer from $gw6 (neighbour discovery or its ICMP)"
-    ip -6 neigh show 2>/dev/null | grep -q "$gw6.*\(REACHABLE\|STALE\|DELAY\|PROBE\)" && pass ipv6-neighbour-learnt || \
+    case $gw6 in fe80:*) gw6to="$gw6%$gw6dev" ;; *) gw6to=$gw6 ;; esac
+    ping -6 -c 2 -W 5 "$gw6to" >/tmp/ping6gw.err 2>&1 && pass ipv6-gateway-answers || \
+        fail ipv6-gateway-answers "no answer from $gw6to (neighbour discovery or its ICMP): $(tail -2 /tmp/ping6gw.err | tr '\n' ' ')"
+    ip -6 neigh show dev "$gw6dev" 2>/dev/null | grep -E "^$gw6 .*(REACHABLE|STALE|DELAY|PROBE)" >/dev/null && pass ipv6-neighbour-learnt || \
         fail ipv6-neighbour-learnt "$(ip -6 neigh show | tr '\n' ' ')"
 else
     echo "SKIP ipv6-gateway: this VM has no IPv6 default route"
@@ -2212,8 +2219,38 @@ for f in /usr/lib/pam.d/*; do [ -e "/etc/pam.d/$(basename "$f")" ] || { grep -v 
 [ -z "$nl" ] && pass pam-no-nullok || fail pam-no-nullok "$nl"
 # 4.8: the privileged programs are the ones in the list, and nothing else
 LIST=/usr/share/osyr/privileged-programs.txt
-want=$(sed 's/#.*//' $LIST | sed '/^\[capabilities\]/,$d' | awk 'NF' | awk '{print $1, $2, $3}' | sort)
-have=$(find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -printf '%m %u:%g %p\n' 2>/dev/null | sort)
+# (the image's find is BusyBox's, which has no -printf: the walk is Python's. /usr/sbin is a link to bin (merged /usr),
+# so a listed path is compared by its real folder: /usr/sbin/unix_chkpwd is found as /usr/bin/unix_chkpwd)
+want=$(sed 's/#.*//' $LIST | sed '/^\[capabilities\]/,$d' | awk 'NF' | while read -r m o p; do
+    echo "$m $o $(readlink -f "$(dirname "$p")")/$(basename "$p")"; done | sort)
+have=$(python3 - <<'PY' | sort
+import grp, os, pwd, stat
+dev = os.lstat("/").st_dev
+def name(f, i):
+    try:
+        return f(i)[0]
+    except KeyError:
+        return str(i)
+for d, dirs, files in os.walk("/"):
+    keep = []
+    for x in dirs:
+        try:
+            if os.lstat(os.path.join(d, x)).st_dev == dev:
+                keep.append(x)
+        except OSError:
+            pass
+    dirs[:] = keep
+    for f in files:
+        p = os.path.join(d, f)
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and st.st_mode & 0o6000:
+            print(f"{stat.S_IMODE(st.st_mode):o} {name(pwd.getpwuid, st.st_uid)}:{name(grp.getgrgid, st.st_gid)} {p}")
+PY
+)
+[ -n "$have" ] || have="(the walk found nothing)"
 [ "$want" = "$have" ] && pass privileged-programs-listed || fail privileged-programs-listed "new: $(echo "$have" | grep -vxF "$want" | tr '\n' ';') gone: $(echo "$want" | grep -vxF "$have" | tr '\n' ';')"
 python3 - <<'PY' && pass no-file-capabilities || fail no-file-capabilities "$(cat /tmp/hardening-caps.txt 2>/dev/null | head -3 | tr '\n' ' ')"
 import os, sys
@@ -2259,6 +2296,10 @@ echo "$pw" | grep -q "^$(id -un) [PLN] " && pass passwd-works-as-person || fail 
 # As the person and with sudo. Asserted: the JSON parses, every check `osyr security list` marks `ships` passes or is
 # not applicable, and with sudo none is unknown. Only reported (INFO, never asserted): the checks that do not ship, so
 # that the log shows what the hardening branch changed.
+# The image as it ships has the factory password (osyr/osyr) on the person and on root, and tests/run.py changes it only
+# after these sections ('firstboot', which also locks root). So with PW=osyr the two checks that look for it must FAIL,
+# saying so (they are what tells the person): login.no_factory_password ("2 account(s) ...") and admin.root_login_off
+# ("root has the factory password"). With another PW (an image whose first start was done) they must pass like the rest.
 ss_list=$(osyr security list --json 2>/dev/null | tail -1)
 ss_user=$(osyr security status --all --json 2>/dev/null | tail -1)
 ss_sudo=$(S osyr security status --all --json 2>/dev/null | tail -1)
@@ -2267,7 +2308,7 @@ for who in user sudo; do
     echo "$doc" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["ok"] and len(d["data"]["checks"]) >= 42 and d["data"]["made_up"] is False' 2>/dev/null \
         && pass "secstatus-json-$who" || fail "secstatus-json-$who" "$(echo "$doc" | cut -c1-200)"
 done
-python3 - "$ss_list" "$ss_sudo" <<'PY'
+python3 - "$ss_list" "$ss_sudo" "$([ "$PW" = osyr ] && echo factory || echo changed)" <<'PY'
 import json, sys
 try:
     ships = {c["id"]: c["ships"] for c in json.loads(sys.argv[1])["data"]["checks"]}
@@ -2276,7 +2317,15 @@ except (ValueError, KeyError, TypeError) as e:   # (a line that is not JSON, or 
     print(f"FAIL secstatus-ships-pass: the output is not the expected JSON ({type(e).__name__}): {sys.argv[2][:120]!r}")
     print("FAIL secstatus-sudo-no-unknown: the output is not the expected JSON")
     sys.exit(0)
-bad = [f'{c["id"]}={c["state"]} ({c["found"]})' for c in res if ships.get(c["id"]) and c["state"] not in ("pass", "na")]
+FACTORY = {"login.no_factory_password": "2 account(s) with the factory password",
+           "admin.root_login_off": "root has the factory password"}
+factory = sys.argv[3] == "factory"
+def wrong(c):
+    if factory and c["id"] in FACTORY:     # (the factory password is still there: these must find it)
+        return not (c["state"] == "fail" and c["found"] == FACTORY[c["id"]])
+    return ships.get(c["id"]) and c["state"] not in ("pass", "na")
+bad = [f'{c["id"]}={c["state"]} ({c["found"]})' for c in res if wrong(c)]
+bad += [f"{i}=missing" for i in FACTORY if factory and i not in {c["id"] for c in res}]
 unk = [f'{c["id"]} ({c["found"]})' for c in res if c["state"] == "unknown"]
 print("PASS secstatus-ships-pass" if not bad else "FAIL secstatus-ships-pass: " + "; ".join(bad))
 print("PASS secstatus-sudo-no-unknown" if not unk else "FAIL secstatus-sudo-no-unknown: " + "; ".join(unk))

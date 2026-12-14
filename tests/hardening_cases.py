@@ -278,6 +278,23 @@ def firewall_icmp_cases():
     check("firewall-icmp6-echo-limited", re.search(r"icmpv6 type echo-request limit rate \d+/second", v6j) is not None, v6j)
     check("firewall-icmp6-no-redirect-no-router-solicit", "nd-redirect" not in v6j and "nd-router-solicit" not in v6j,
           "redirects are off, and a host does not answer router solicitations")
+    # vm-checks [hardening] finds the IPv6 gateway by keyword: with systemd-networkd the route has a nexthop id before
+    # 'via' (13 Dec 2026: the check pinged the id, 3392142995, and blamed the ICMP rules, which were fine)
+    vm = read(os.path.join(ROOT, "tests", "vm-checks.sh"))
+    m = re.search(r"^GW6_AWK='(.*)'$", vm, re.M)
+    lines = {"default nhid 3392142995 via fe80::2 dev ens2 proto ra metric 1024 expires 3590sec hoplimit 64 pref medium\n": "fe80::2 ens2",
+             "default via fe80::1 dev eth0 proto static metric 1024 onlink pref medium\n": "fe80::1 eth0",
+             "default via 2001:db8::1 dev wlan0 proto dhcp metric 600\n": "2001:db8::1 wlan0", "": ""}
+    got = {}
+    for line, want in lines.items():
+        r = subprocess.run(["awk", m[1] if m else "{}"], input=line, capture_output=True, text=True, timeout=10)
+        got[line[:30]] = (r.stdout.strip(), want)
+    check("vm-ipv6-gateway-by-keyword", m is not None and all(a == b for a, b in got.values()), str(got))
+    # Neighbour discovery is accepted although 'ct state invalid drop' comes first: the kernel leaves it untracked (not
+    # invalid), so the rules about it must only come after the policy lines, never be needed before them
+    i_inv = next((i for i, r in enumerate(rules) if r == "ct state invalid drop"), -1)
+    i_nd = next((i for i, r in enumerate(rules) if "nd-neighbor-solicit" in r), -1)
+    check("firewall-icmp6-nd-after-the-state-rules", 0 <= i_inv < i_nd, str(rules[:8]))
     # The reader of the firewall (osyr net firewall) understands each rule as a rule it knows
     from osyr import net
     kinds = [net.describe_rule(r)[0] for r in rules]
@@ -517,6 +534,39 @@ def pam_cases():
 
 # --- OSYR's own folders in the home are closed (0700) -----------------------------------------------------------------
 
+def folders_session_cases():
+    """~/.local/state/osyr on a fresh home: osyr-session is the first program to make it (13 Dec 2026, the VM's [secstatus]
+    found it 0755), and skel-sync makes skel-base inside it. Both with the session's usual umask 022."""
+    import stat as st
+    from osyr import skel
+    session = read(os.path.join(OVERLAY, "usr", "bin", "osyr-session"))
+    head = session[session.index('LOG_DIR="$HOME'):session.index("# ~/.bashrc and ~/.bash_profile")]
+    mode = lambda p: st.S_IMODE(os.stat(p).st_mode)
+    with tempfile.TemporaryDirectory(prefix="osyr-session-") as home:
+        state = os.path.join(home, ".local", "state", "osyr")
+        run = lambda: subprocess.run(["sh", "-c", "umask 022\n" + head], env={"HOME": home, "PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+                                     capture_output=True, text=True, timeout=10)
+        r = run()
+        check("folders-session-makes-state-osyr-0700", r.returncode == 0 and mode(state) == 0o700
+              and mode(os.path.dirname(state)) == 0o700, f"rc={r.returncode} {r.stderr} {oct(mode(state)) if os.path.isdir(state) else 'missing'}")
+        os.chmod(state, 0o755)
+        run()
+        check("folders-session-closes-an-open-state-osyr", mode(state) == 0o700, oct(mode(state)))
+        shutil.rmtree(state)
+        os.makedirs(os.path.join(home, "elsewhere"), mode=0o755)
+        os.symlink(os.path.join(home, "elsewhere"), state)
+        run()
+        check("folders-session-follows-no-link", mode(os.path.join(home, "elsewhere")) == 0o755)
+    old = os.umask(0o022)
+    try:
+        with tempfile.TemporaryDirectory(prefix="osyr-skel-") as tmp:
+            skel.write(os.path.join(tmp, "state", "osyr", "skel-base", ".bashrc"), b"x")
+            got = [mode(os.path.join(tmp, "state", *p)) for p in (("osyr",), ("osyr", "skel-base"))]
+            check("folders-skel-base-makes-state-osyr-0700", got == [0o700, 0o700], str([oct(m) for m in got]))
+    finally:
+        os.umask(old)
+
+
 def folders_cases():
     import stat as st
     from osyr import ai, idle, ownfolders, shell
@@ -572,8 +622,9 @@ def folders_cases():
             check("folders-close-no-home-no-error", ownfolders.close(os.path.join(tmp, "nowhere"), os.getuid()) == [])
     finally:
         os.umask(old)
+    folders_session_cases()
     # the getty calls it at each start, as root, from the open folders
-    getty = read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-getty"))
+    getty =read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-getty"))
     check("folders-getty-closes-them-after-the-home", "    close_home\n    close_own_folders\n" in getty
           and "ownfolders.py" in getty and "O_NOFOLLOW" in read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr", "ownfolders.py")))
 

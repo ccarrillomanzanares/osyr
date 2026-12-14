@@ -22,6 +22,8 @@ import os
 import stat
 import tempfile
 
+from . import ownfolders
+
 SKEL = "/usr/share/osyr/skel"
 # sha256 of the last versions root ever wrote into the home: the two frozen files under
 # rootfs-overlay/home/osyr/ (see above). A system from before skel/ has no recorded base; a file
@@ -50,7 +52,7 @@ def read(path):
 
 def write(path, data):
     d = os.path.dirname(path)
-    os.makedirs(d, exist_ok=True)
+    ownfolders.makedirs(d)   # (skel-base is in ~/.local/state/osyr: every folder it makes is 0700)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".osyr-tmp-")
     try:
         with os.fdopen(fd, "wb") as f:

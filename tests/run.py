@@ -876,6 +876,16 @@ def vm():
             s.wait(rb"\nFB-END\r?\n", 60)
             report("firstboot-factory-warning-cleared", "Nothing needs your attention" in s.text()
                    and "FLAG-RC=1" in s.text(), s.text()[-300:])
+            # `osyr security status` now passes the two checks that [secstatus] (run before this, with the factory
+            # password) must see fail: no account with the factory password, root locked
+            s.buf = b""
+            s.send("echo new-password1 | sudo -S -p '' osyr security status --all --json 2>/dev/null | tail -1 | python3 -c "
+                   "'import json,sys; d=json.loads(sys.stdin.read()); "
+                   "print(\"SS\", *sorted(c[\"id\"]+\"=\"+c[\"state\"] for c in d[\"data\"][\"checks\"] "
+                   "if c[\"id\"] in (\"login.no_factory_password\", \"admin.root_login_off\")))'; echo FB-END")
+            s.wait(rb"\nFB-END\r?\n", 120)
+            report("firstboot-secstatus-factory-gone",
+                   "SS admin.root_login_off=pass login.no_factory_password=pass" in s.text(), s.text()[-300:])
 
         monitor(mon, f"screendump {tmp}/screen.ppm")
         try:

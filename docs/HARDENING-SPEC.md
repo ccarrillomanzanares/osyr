@@ -315,3 +315,32 @@ replacing the code with its old form; `tests/secstatus_cases.py`):
   in the home. The home itself is 0700, so this is depth, not a hole.
 - **Not done:** `web/help.html` is still not re-rendered (release time); nothing was run on a booted image.
 
+### The first image of the branch in QEMU (13-14 Dec 2026)
+
+The image was built with a stale Buildroot `.config` (the defconfig was not applied again), so it had no iputils and
+FORTIFY stayed at 1; `make test-vm ONLY=firstboot,system,falken,hardening,secstatus`, 82 of 89. What each failure was:
+
+- **`ping-is-iputils`, `ping-as-person-ipv4`, `ping-as-person-ipv6`:** the stale build (BusyBox's ping, which has no `-V` or
+  `-6` and, without the setuid bit, no raw socket). Nothing changed; to be seen again on a build from the defconfig.
+- **`privileged-programs-listed`: a bug of the check.** The image's `find` is BusyBox's, which has no `-printf`: the walk found
+  nothing and every listed program came out "gone". The walk is now Python's, and a listed path is compared by its real
+  folder, because of the next point.
+- **`admin.privileged_programs` ("1 not in the list, 1 gone"): a bug of the probe.** The image's `/usr/sbin` is a link to
+  `bin` (merged `/usr`), so the listed `/usr/sbin/unix_chkpwd` was found as `/usr/bin/unix_chkpwd`. The probe compares the
+  listed paths with their folders' links followed (`privileged_real`); two cases with a linked `/usr/sbin`.
+- **`assistant.secret_places_private` (`.local/state/osyr` 0755): real, fixed at its source.** `osyr-session` is the first
+  program of a new home to make that folder (`mkdir -p` with the session's umask, 022); `osyr-getty` closes it only at the
+  next start. `osyr-session` now makes it with umask 077 and closes one an earlier program of the same start left open (its
+  own folder, not a link); `skel.py` (skel-base, inside it) makes its folders with `ownfolders.makedirs`. Cases in
+  `tests/hardening_cases.py` run the session's lines with umask 022.
+- **`login.no_factory_password` and `admin.root_login_off`: expected in this test flow.** The image ships with the factory
+  password on the person and root; `tests/run.py` changes it ('firstboot') after the `vm-checks.sh` sections. `[secstatus]`
+  now requires these two to fail, with their findings, while `PW=osyr` (they are how the person is told), and to pass with any
+  other password; a new `firstboot-secstatus-factory-gone` reads them again after the first start and requires both to pass.
+- **`ipv6-gateway-answers`, `ipv6-neighbour-learnt`: a bug of the check, not the ICMP rules.** systemd-networkd's default route
+  has a nexthop id (`default nhid 3392142995 via fe80::2 dev ens2 ...`), so the third word was the id and the check pinged
+  it. It now takes the words after `via` and `dev` and pings the link-local gateway with its interface (`fe80::2%ens2`). The
+  rules were already right: neighbour solicitations and advertisements and router advertisements are accepted, the kernel
+  leaves them untracked (so `ct state invalid drop` before them does not drop them), and the echo reply is `established`.
+  The neighbour entry was learnt (`router STALE`, from the router advertisement). Not yet seen passing on an image.
+

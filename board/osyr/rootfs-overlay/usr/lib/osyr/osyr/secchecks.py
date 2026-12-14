@@ -1055,6 +1055,14 @@ def privileged_listed():
     return out
 
 
+def privileged_real(path):
+    """The path a listed program really has (its folders' links followed, the file itself not), in the same form as
+    privileged_found()'s keys."""
+    real = os.path.join(os.path.realpath(os.path.dirname(P(path))), os.path.basename(path))
+    r = root()
+    return real[len(r):] if r and real.startswith(r + "/") else real
+
+
 def privileged_found():
     """({path: (mode, uid, gid)} of the regular files with a setuid or setgid bit, how many folders could not be read)
     in the folders of the PATH and /usr/lib and /usr/libexec: the places a program is started from, not a walk of the
@@ -1114,7 +1122,9 @@ def privileged_differs(path, listed, have):
        fix="A program has a setuid or setgid bit that OSYR does not list (or a listed one lost its mode). "
            "Take the bit off the extra one, or restore the system.")
 def _privileged():
-    listed = privileged_listed()
+    # The list names each program where people know it; the walk finds it where it really is. The image's /usr/sbin is
+    # a link to bin (merged /usr), so /usr/sbin/unix_chkpwd is found as /usr/bin/unix_chkpwd: compare real paths.
+    listed = {privileged_real(p): v for p, v in privileged_listed().items()}
     found, unreadable = privileged_found()
     extra = [p for p in found if p not in listed]
     changed = [p for p in found if p in listed and privileged_differs(p, listed[p], found[p])]
