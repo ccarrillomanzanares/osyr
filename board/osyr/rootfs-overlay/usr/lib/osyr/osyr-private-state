@@ -1,0 +1,18 @@
+#!/usr/bin/python3 -I
+"""OSYR — at each start of an installation with an encrypted /home, binds the system's personal state (wifi and
+Bluetooth keys, crontabs, journal, the local model's saved prompt) from /home/.osyr-state onto its places under
+/var (osyr/privstate.py; docs/SECURITY-PLAN.md 3.1). Run by osyr-private-state.service.
+
+Usage: osyr-private-state           bind (moving what is in clear into the encrypted store first)
+       osyr-private-state --stop    unbind (at shutdown)
+       osyr-private-state --check   exit 0 when this installation is encrypted, 1 if not (changes nothing)
+"""
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import privstate, procname  # noqa: E402
+
+procname.own("osyr-private-state")  # (its own name in ps and the journal, not python3)
+
+if __name__ == "__main__":
+    sys.exit(privstate.main(sys.argv[1:]))

@@ -27,7 +27,7 @@ import shlex
 import stat
 import subprocess
 
-from . import factorypw, net
+from . import diskcrypt, factorypw, net
 
 PASS, FAIL, UNKNOWN, NA = "pass", "fail", "unknown", "na"
 
@@ -270,6 +270,99 @@ def _home_encrypted():
         return NA, "no install record (running from the USB stick)"
     v = kv(text).get("ENCRYPTED", "no")
     return (PASS if v == "yes" else FAIL), ("encrypted" if v == "yes" else "not encrypted")
+
+
+def install_record():
+    """The install record's settings, or None on the USB stick (no record)."""
+    text = slurp("/etc/osyr/install.conf")
+    return None if text is None else kv(text)
+
+
+def mounts_in_force():
+    """{mount point: (source, [options])} from /proc/mounts; the last line of a point is the one in force."""
+    text = slurp("/proc/mounts")
+    if text is None:
+        raise Unreadable("not present")
+    out = {}
+    for line in text.splitlines():
+        f = line.split()
+        if len(f) >= 4:
+            out[f[1].replace("\\040", " ")] = (f[0], f[3].split(","))
+    return out
+
+
+@check("boot.home_nosuid", "No privileged programs or device files from the home folders", "the home folders' disk mounted nosuid,nodev",
+       fix="Mount the home folders' disk with nosuid,nodev in the file system table; the next system update adds them by itself.")
+def _home_nosuid():
+    rec = install_record()
+    home = mounts_in_force().get("/home")
+    if home is None:
+        return (NA, "no separate home disk (running from the USB stick)") if rec is None else (UNKNOWN, "home disk not mounted")
+    missing = [o for o in ("nosuid", "nodev") if o not in home[1]]
+    return (FAIL, "without " + " and ".join(missing)) if missing else (PASS, "nosuid,nodev")
+
+
+# The places osyr/privstate.py binds from the encrypted home disk (the same list; read here without importing it)
+PRIVATE_PLACES = [("/var/lib/iwd", "wifi keys"), ("/var/lib/bluetooth", "Bluetooth keys"), ("/var/spool/cron", "crontabs"),
+                  ("/var/log/journal", "journal"), ("/var/cache/private/osyr-llama", "model cache")]
+
+
+@check("boot.state_encrypted", "Wifi and Bluetooth keys, crontabs, journal and model cache on the encrypted disk",
+       "each bound from the encrypted home disk",
+       fix="Restart: at each start the system moves them to the encrypted home disk (the journal of osyr-private-state says why not).")
+def _state_encrypted():
+    rec = install_record()
+    if rec is None:
+        return NA, "no install record (running from the USB stick)"
+    if rec.get("ENCRYPTED", "no") != "yes":
+        return NA, "home not encrypted (see boot.home_encrypted)"
+    table = mounts_in_force()
+    home = table.get("/home")
+    if home is None:
+        return UNKNOWN, "home disk not mounted"
+    out = [label for path, label in PRIVATE_PLACES if table.get(path, ("",))[0] != home[0]]
+    if out:
+        return FAIL, "on the clear system disk: " + ", ".join(out)
+    return PASS, f"{len(PRIVATE_PLACES)} of {len(PRIVATE_PLACES)} on the encrypted disk"
+
+
+CRYPTSETUP = "/usr/sbin/cryptsetup"
+
+
+def luks_settings(text):
+    """(segment ciphers, key sizes in bits, key slot KDFs) from `cryptsetup luksDump` of a LUKS2 volume."""
+    ciphers = re.findall(r"^\s+cipher:\s+(\S+)", text, re.M)
+    keys = [int(n) for n in re.findall(r"^\s+Key:\s+(\d+) bits", text, re.M)]
+    kdfs = re.findall(r"^\s+PBKDF:\s+(\S+)", text, re.M)
+    return ciphers, keys, kdfs
+
+
+@check("boot.disk_encryption_strong", "Disk encryption settings strong",
+       f"{diskcrypt.CIPHER}, {diskcrypt.KEY_BITS}-bit key, {diskcrypt.PBKDF} in every key slot",
+       fix="These are chosen when the disk is encrypted: a new installation has them (cryptsetup reencrypt can change "
+           "an existing one, slowly).")
+def _luks():
+    rec = install_record()
+    if rec is None:
+        return NA, "no install record (running from the USB stick)"
+    if rec.get("ENCRYPTED", "no") != "yes":
+        return NA, "home not encrypted (see boot.home_encrypted)"
+    m = re.search(r"^\s*home\s+UUID=([0-9A-Fa-f-]+)\s", slurp("/etc/crypttab") or "", re.M)
+    if not m:
+        return UNKNOWN, "no home line in /etc/crypttab"
+    if not root() and os.geteuid() != 0:
+        return UNKNOWN, "needs sudo"
+    rc, out = command(CRYPTSETUP, "luksDump", "/dev/disk/by-uuid/" + m[1])
+    if rc != 0:
+        return UNKNOWN, "cryptsetup not available" if rc == 127 else "the encrypted volume could not be read"
+    ciphers, keys, kdfs = luks_settings(out)
+    if not ciphers or not keys or not kdfs:
+        return UNKNOWN, "unexpected cryptsetup output"
+    bad = sorted({c for c in ciphers if c != diskcrypt.CIPHER}) \
+        + sorted({f"{k}-bit key" for k in keys if k < diskcrypt.KEY_BITS}) + sorted({k for k in kdfs if k != diskcrypt.PBKDF})
+    slots = f"{len(kdfs)} key slot{'s' if len(kdfs) != 1 else ''}"
+    return (FAIL, ", ".join(bad) + f" ({slots})") if bad else (
+        PASS, f"{diskcrypt.CIPHER}, {diskcrypt.KEY_BITS}-bit key, {diskcrypt.PBKDF} ({slots})")
 
 
 SECURE_BOOT_VAR = "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"

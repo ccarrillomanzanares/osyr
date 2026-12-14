@@ -1,0 +1,26 @@
+# OSYR — the system's personal state on the encrypted /home (osyr/privstate.py; docs/SECURITY-PLAN.md 3.1).
+# Only on an installation whose install record says ENCRYPTED=yes (ExecCondition): the USB stick and an
+# unencrypted installation are not touched. Wanted by sysinit.target through
+# sysinit.target.d/10-osyr-private-state.conf (a code update delivers files, not the links of systemctl enable).
+# Order: after /home is open (the passphrase), before the journal leaves /run for /var/log/journal and before
+# every service that reads or writes those places (iwd, bluetooth, crond, the local model; all of them start
+# after sysinit.target). At shutdown it stops after them and unbinds before /home is closed.
+[Unit]
+Description=OSYR: wifi and Bluetooth keys, crontabs, journal and model cache on the encrypted /home
+Documentation=file:/usr/lib/osyr/osyr/privstate.py
+DefaultDependencies=no
+ConditionPathExists=/etc/osyr/install.conf
+RequiresMountsFor=/home /var
+After=local-fs.target
+Before=sysinit.target systemd-journal-flush.service systemd-tmpfiles-setup.service
+Before=iwd.service bluetooth.service crond.service osyr-llama.service
+Conflicts=shutdown.target
+Before=shutdown.target umount.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecCondition=/usr/lib/osyr/osyr-private-state --check
+ExecStart=/usr/lib/osyr/osyr-private-state
+ExecStop=/usr/lib/osyr/osyr-private-state --stop
+SyslogIdentifier=osyr-private-state

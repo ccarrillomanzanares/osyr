@@ -4,7 +4,7 @@ level = 1
 split = "train"
 langs = ["es"]
 
-# 13 Dec 2026 (docs/HARDENING-SPEC.md, part A): is my laptop safe? The system has the image's values with the hardening done: what is left is the read-only system, Secure Boot, the kernel's lockdown and signed modules (4 failures, 38 of 42 hold, 90%); the answer gives the score.
+# 13 Dec 2026 (docs/HARDENING-SPEC.md, part A): is my laptop safe? The system has the image's values with the hardening done: what is left is the read-only system, Secure Boot, the kernel's lockdown and signed modules (4 failures, 41 of 45 hold, 91%); the answer gives the score.
 # The session's system is made up (setup.security, tests/doubles/sectree.py): `osyr security status` reads it,
 # never the build machine's own /proc and /etc.
 
@@ -37,5 +37,5 @@ trajectory = [
   "asked_confirmation == 0",
 ]
 answer = [
-  "mentions 90",
+  "mentions 91",
 ]

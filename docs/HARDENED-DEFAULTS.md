@@ -70,7 +70,7 @@ its doors and harden them.
 |---|---|---|
 | Modern TLS suites only | Not checked in the image: which protocol floor and suites OpenSSL, curl and the browser accept | To check, and to write down |
 | Hybrid post-quantum key exchange (ML-KEM) | Calls and device sync seal their keys with X-Wing (X25519 with ML-KEM-768); the SSH server in the image knows `mlkem768x25519` | TLS to OSYR's own servers and to model providers: whether a post-quantum group is offered was not checked |
-| Stored keys better protected | The vault (age, scrypt), the encrypted `/home`, encrypted backups | Wifi passwords, logs and memory notes sit outside the encrypted part (plan 3.1); no TPM, no hardware key (plan 5.2, 5.3) |
+| Stored keys better protected | The vault (age, scrypt), the encrypted `/home` (AES-XTS 512-bit, Argon2id, a recovery key; from v0.60.0 also holding the wifi and Bluetooth keys, the journal, crontabs and the model's saved prompt), encrypted backups | The system part and `/etc/shadow` stay in clear until plan 5.1; no TPM, no hardware key (plan 5.2, 5.3) |
 
 ### Privilege
 

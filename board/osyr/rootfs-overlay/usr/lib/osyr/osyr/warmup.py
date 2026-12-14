@@ -231,7 +231,11 @@ def plan(tokens, read_tps, limit=WARM_LIMIT):
     return True, round(need), "fits"
 
 
-def slot_name(model, size, build, prefix):
-    """The saved state's file name: the model file (name and size), the llama.cpp build and the prompt."""
+def slot_name(model, size, build, prefix, uid=None):
+    """The saved state's file name: whose it is (the account's uid: several people may share the computer one day,
+    and each keeps their own newest states, osyr-llama), then a hash of the model file (name and size), the llama.cpp
+    build and the prompt. llama-server takes a bare file name in one folder (--slot-save-path), so the uid is in the
+    name, not a folder of its own."""
     key = "\0".join((model or "", str(size or ""), build or "", prefix))
-    return "prefix-" + hashlib.sha256(key.encode()).hexdigest()[:16] + ".bin"
+    uid = os.getuid() if uid is None else int(uid)
+    return f"prefix-u{uid}-" + hashlib.sha256(key.encode()).hexdigest()[:16] + ".bin"

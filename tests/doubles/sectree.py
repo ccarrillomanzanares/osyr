@@ -92,6 +92,44 @@ PRIVILEGED_TEXT = """# (made-up copy of usr/share/osyr/privileged-programs.txt)
 
 [capabilities]
 """
+# The mounts of an installed, encrypted system: /home from the LUKS volume with nosuid,nodev, and the system's personal
+# places bound from it (osyr/privstate.py). ROOT_MOUNT is the line a change can turn writable.
+ROOT_MOUNT = "/dev/sda2 / ext4 ro,relatime 0 0\n"
+HOME_MOUNTS = ("/dev/mapper/home /home ext4 rw,nosuid,nodev,relatime 0 0\n"
+               + "".join(f"/dev/mapper/home {p} ext4 rw,nosuid,nodev,noexec,relatime 0 0\n" for p, _ in secchecks.PRIVATE_PLACES))
+MOUNTS = ROOT_MOUNT + "proc /proc proc rw 0 0\n" + HOME_MOUNTS
+HOME_UUID = "0b5e8c4e-1111-4222-8333-944455556666"
+LUKS_DUMP = """LUKS header information
+Version:       \t2
+Label:         \tosyr-home
+
+Data segments:
+  0: crypt
+\toffset: 16777216 [bytes]
+\tlength: (whole device)
+\tcipher: aes-xts-plain64
+\tsector: 4096 [bytes]
+
+Keyslots:
+  0: luks2
+\tKey:        512 bits
+\tPriority:   normal
+\tCipher:     aes-xts-plain64
+\tCipher key: 512 bits
+\tPBKDF:      argon2id
+\tTime cost:  4
+  1: luks2
+\tKey:        512 bits
+\tPriority:   normal
+\tCipher:     aes-xts-plain64
+\tCipher key: 512 bits
+\tPBKDF:      argon2id
+Tokens:
+Digests:
+  0: pbkdf2
+\tHash:       sha256
+"""
+LUKS_DUMP_CMD = f"{secchecks.CRYPTSETUP} luksDump /dev/disk/by-uuid/{HOME_UUID}"
 IWD_MAIN = "[General]\nEnableNetworkConfiguration=false\nAddressRandomization=network\n\n[Network]\nNameResolvingService=systemd\n"
 
 
@@ -143,7 +181,8 @@ def commands(root, **changes):
     base = {"systemctl is-active osyr-firewall.service": {"rc": 0, "out": "active\n"},
             "systemctl is-enabled sshd.service": {"rc": 1, "out": "disabled\n"},
             "systemctl is-active sshd.service": {"rc": 3, "out": "inactive\n"},
-            "nft list ruleset": {"rc": 0, "out": ruleset()}}
+            "nft list ruleset": {"rc": 0, "out": ruleset()},
+            LUKS_DUMP_CMD: {"rc": 0, "out": LUKS_DUMP}}
     if os.path.exists(path):
         base = json.load(open(path))
     for k, v in changes.items():
@@ -169,7 +208,8 @@ def tree(root, home="/home/osyr"):
     os.makedirs(root, exist_ok=True)
     for n, v in GOOD_SYSCTL.items():
         sysctl_put(root, n, v)
-    put(root, "/proc/mounts", "/dev/sda2 / ext4 ro,relatime 0 0\nproc /proc proc rw 0 0\n")
+    put(root, "/proc/mounts", MOUNTS)
+    put(root, "/etc/crypttab", f"# encrypted /home\nhome UUID={HOME_UUID} none luks,tries=0\n")
     put(root, "/proc/cmdline", "BOOT_IMAGE=/vmlinuz root=/dev/sda2 ro quiet\n")
     put(root, "/sys/module/module/parameters/sig_enforce", "Y\n")
     put(root, "/sys/kernel/security/lockdown", "none [integrity] confidentiality\n")
@@ -243,7 +283,7 @@ def _commands(**changes):
 
 
 FAILS = {
-    "root_writable": lambda r, h: put(r, "/proc/mounts", "/dev/sda2 / ext4 rw,relatime 0 0\n"),
+    "root_writable": lambda r, h: put(r, "/proc/mounts", MOUNTS.replace(ROOT_MOUNT, ROOT_MOUNT.replace(" ro,", " rw,"))),
     "secure_boot_off": lambda r, h: put(r, "/sys/firmware/efi/efivars/" + secchecks.SECURE_BOOT_VAR,
                                         b"\x06\x00\x00\x00\x00", binary=True),
     "lockdown_none": lambda r, h: put(r, "/sys/kernel/security/lockdown", "[none] integrity confidentiality\n"),

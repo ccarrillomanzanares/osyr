@@ -153,11 +153,13 @@ fi
 
 # State of the agent's fixed prompt (system + tools) saved on disk:
 # osyr-chat restores it and the first message does not wait for it to be processed
-# (~50 s on the HP 15s). See warm_prefix in osyr-chat. The 3 most recent are kept.
+# (~50 s on the HP 15s). See warm_prefix in osyr-chat. The 3 most recent of each account are kept
+# (prefix-u<uid>-<hash>.bin, warmup.slot_name; the older prefix-<hash>.bin count as one more group).
 slots="${CACHE_DIRECTORY:-/var/cache/osyr-llama}/slots"
 if mkdir -p "$slots" 2>/dev/null; then
     # shellcheck disable=SC2012  # our own names, no spaces
-    ls -t "$slots"/*.bin 2>/dev/null | tail -n +4 | xargs -r rm -f
+    ls -t "$slots"/*.bin 2>/dev/null \
+        | awk -F/ '{ g = $NF; sub(/-[0-9a-f]+\.bin$/, "", g); if (++n[g] > 3) print }' | xargs -r rm -f
     set -- "$@" --slot-save-path "$slots"
 fi
 

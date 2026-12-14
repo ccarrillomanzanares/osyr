@@ -547,6 +547,16 @@ To be told something at a time, without running anything, a reminder is simpler:
 
 <!-- search: osyr schedule schedule scheduled scheduling cron crontab timer timers daily hourly weekly every day hour week automatically repeat recurring periodically programar programado programada programarlo tarea tareas cada día dia días dias diario diaria diariamente todos semana semanal automáticamente automaticamente repetir temporizador ejecutar periódicamente -->
 
+## Installing OSYR on this computer's disk
+
+<!-- search: install disk encrypt encryption passphrase recovery key forgot passphrase hard drive instalar disco cifrar cifrado frase de paso clave de recuperación olvidé la contraseña del disco installer disque chiffrer chiffrement phrase de passe clé de récupération instal·lar xifrar xifratge clau de recuperació installieren Festplatte verschlüsseln Verschlüsselung Passphrase Wiederherstellungsschlüssel installare cifrare crittografia passphrase chiave di recupero instalar disco cifrar encriptação frase-passe chave de recuperação -->
+
+From OSYR running on the USB stick, type `/install` in the OSYR chat (or `sudo osyr-install` in a terminal). It erases the whole disk you choose and copies the system and your files to it.
+
+- **Encrypt your files** (recommended on a laptop): then nobody who takes the computer can read them, nor your wifi passwords, Bluetooth pairings, the system's logs or what the assistant keeps of you. You choose a **passphrase**, asked every time the computer starts. It belongs to the household: everyone who starts this computer needs it (each person still has their own password). At least 12 characters; a few ordinary words in a row are easy to remember and hard to guess. Too simple ones (a repeated letter, "osyr", "password", a row of the keyboard) are refused.
+- **The recovery key** is for the administrator (the person installing): before anything is erased, the installer shows a key of six groups of letters and digits. Write it on paper and keep it away from the computer; it asks you to type one group back. If you ever forget the passphrase, type the key instead (with the dashes) when the computer asks for the passphrase. It is shown only once and OSYR keeps no copy: without the passphrase and without the key, the files cannot be recovered.
+- Without encryption, nobody is logged in by itself: you type your password at every start.
+
 ## Updates
 
 OSYR checks for updates once a day (and 15 minutes after starting) and tells you with a notice. It never installs anything by itself.
