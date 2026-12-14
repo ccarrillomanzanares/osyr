@@ -1492,9 +1492,26 @@ def update_image_test(tmp, disk):
         if files:
             damage_object(www, files["sha"][FILES_DAMAGED], files["csize"][FILES_DAMAGED])
         manifest(False, files)
+        # --- M5 begin ---
+        # Two people on the running system (M9: make them with `osyr people add`, so each has a key file and an
+        # encrypted home; useradd stands in for the accounts here): the update to the other slot must carry both,
+        # with their subordinate ranges, and every login file the merge touches must keep its mode.
+        serial_run(s, f"for n in anaq benq; do {sudo} useradd -m -G osyr-people $n; "
+                      f"echo \"$n:$(echo x | openssl passwd -6 -stdin)\" | {sudo} chpasswd -e; done; "
+                      f"{sudo} usermod --add-subuids 300000-365535 --add-subgids 300000-365535 anaq; "
+                      f"{sudo} usermod --add-subuids 400000-465535 --add-subgids 400000-465535 benq", 60)
+        # --- M5 end ---
         out = apply("update-image-apply2")
         report("update-image-full", "RC=0" in out and "Copying" not in out
                and re.search(r"Downloading OSYR v99.0.0-test \([3-9]\.[0-9] GB", out) is not None, out[-300:])
+        # --- M5 begin ---
+        out5 = serial_run(s, f"{sudo} mount -o ro {part[new]} /mnt; grep -c '^anaq:\\|^benq:' /mnt/etc/passwd "
+                             f"/mnt/etc/shadow /mnt/etc/subuid /mnt/etc/subgid; grep osyr-people /mnt/etc/group; "
+                             f"stat -c '%a' /mnt/etc/shadow; {sudo} umount /mnt", 60)
+        open(f"{RESULTS}/update-image-people.txt", "w").write(out5)
+        report("update-image-people-kept", all(f"/mnt/etc/{f}:2" in out5 for f in ("passwd", "shadow", "subuid", "subgid"))
+               and "anaq" in out5 and "benq" in out5 and re.search(r"^600$", out5, re.M) is not None, out5[-400:])
+        # --- M5 end ---
         if files:
             # the slot is the whole image's root: without the two files of the list (/boot: root only)
             out2 = serial_run(s, f"{sudo} mount -o ro {part[new]} /mnt; ls /mnt/{FILES_MARK}; "

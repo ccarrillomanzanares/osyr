@@ -575,6 +575,229 @@ def login_cases(check):
     check("login-record-in-copy-list", "etc/osyr/install.conf" in image.COPY_FILES)
 
 
+def people_cases(check, types):
+    """Several people (docs/MULTIUSER-PLAN.md 2.3.5): both slots keep every account, whichever way an update, a keep or
+    a rollback goes; a system that cannot open the encrypted homes is never the way to go."""
+    from osyr import multiuser as mu
+    base = f"{TMP}/people"
+    ENV = "root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534::/:/bin/false\n"
+
+    def person(n, uid, shell="/bin/bash"):
+        return f"{n}:x:{uid}:{uid}::/home/{n}:{shell}\n"
+
+    def system(name, people, shadow=None, members=None, subs=None, groups_extra=""):
+        r = f"{base}/{name}"
+        shutil.rmtree(r, ignore_errors=True)
+        pw = ENV + "".join(person(n, u) for n, u in people)
+        gr = "root:x:0:\nwheel:x:10:" + ",".join(n for n, _ in people[:1]) + "\n" \
+            f"{mu.GROUP}:x:{mu.GID}:" + ",".join(members if members is not None else [n for n, _ in people]) + "\n" \
+            + "".join(f"{n}:x:{u}:\n" for n, u in people) + groups_extra
+        sh = "root:!:1::::::\n" + "".join(f"{n}:{(shadow or {}).get(n, '$6$x')}:1::::::\n" for n, _ in people)
+        write(r, "etc/passwd", pw.encode())
+        write(r, "etc/group", gr.encode())
+        write(r, "etc/shadow", sh.encode(), 0o600)
+        write(r, "etc/gshadow", b"root:::\n", 0o600)
+        text = "".join(f"{n}:{100000 + 65536 * i}:65536\n" for i, (n, _) in enumerate(people)) if subs is None else subs
+        write(r, "etc/subuid", text.encode())
+        write(r, "etc/subgid", text.encode())
+        return r
+
+    def lines(r, f):
+        return open(f"{r}/etc/{f}").read().splitlines()
+
+    def names(r):
+        return [n for n, _ in mu.people(f"{r}/etc/passwd", f"{r}/etc/group")]
+
+    def hash_of(r, who):
+        return next(l.split(":")[1] for l in lines(r, "shadow") if l.startswith(who + ":"))
+
+    # slot A (running) has ana and ben; slot B (the other) only ana: merge into B keeps both, with A's passwords and ranges
+    a = system("a", [("ana", 1000), ("ben", 1001)], shadow={"ana": "$6$newA", "ben": "$6$benA"})
+    b = system("b", [("ana", 1000)], shadow={"ana": "$6$oldB"})
+    clash = image.merge_accounts(a, b)
+    check("people-merge-adds-person", names(b) == ["ana", "ben"] and clash == [], (names(b), clash))
+    check("people-merge-password-from-source", hash_of(b, "ana") == "$6$newA" and hash_of(b, "ben") == "$6$benA")
+    check("people-merge-group-members", f"{mu.GROUP}:x:{mu.GID}:ana,ben" in lines(b, "group"), lines(b, "group"))
+    check("people-merge-own-group", any(l.startswith("ben:x:1001:") for l in lines(b, "group")), lines(b, "group"))
+    check("people-merge-subids", "ben:165536:65536" in lines(b, "subuid") and "ben:165536:65536" in lines(b, "subgid")
+          and "ana:100000:65536" in lines(b, "subuid"), (lines(b, "subuid"), lines(b, "subgid")))
+    check("people-merge-shadow-mode", os.stat(f"{b}/etc/shadow").st_mode & 0o777 == 0o600)
+    # the other way, as a rollback does it: B is now running; ben's password changed and cat was added there
+    write(b, "etc/passwd", (open(f"{b}/etc/passwd").read() + person("cat", 1002)).encode())
+    write(b, "etc/group", (open(f"{b}/etc/group").read().replace(f"{mu.GID}:ana,ben", f"{mu.GID}:ana,ben,cat")
+                           + "cat:x:1002:\n").encode())
+    write(b, "etc/shadow", open(f"{b}/etc/shadow").read().replace("$6$benA", "$6$benB").encode() + b"cat:$6$cat:1::::::\n", 0o600)
+    write(b, "etc/subuid", (open(f"{b}/etc/subuid").read() + "cat:231072:65536\n").encode())
+    write(b, "etc/subgid", (open(f"{b}/etc/subgid").read() + "cat:231072:65536\n").encode())
+    image.merge_accounts(b, a)
+    check("people-back-adds-person", names(a) == ["ana", "ben", "cat"], names(a))
+    check("people-back-password-changed", hash_of(a, "ben") == "$6$benB" and hash_of(a, "cat") == "$6$cat", lines(a, "shadow"))
+    check("people-back-subids", "cat:231072:65536" in lines(a, "subuid") and "cat:231072:65536" in lines(a, "subgid"))
+    check("people-back-system-users-stay", any(l.startswith("nobody:") for l in lines(a, "passwd")))
+    # a range that overlaps another person's in the target is not carried, and the clash is told
+    c = system("c", [("ana", 1000)], subs="ana:100000:65536\n")
+    d = system("d", [("ana", 1000), ("dan", 1003)], subs="ana:100000:65536\ndan:100000:65536\n")
+    clash = image.merge_accounts(d, c)
+    check("people-subid-clash-told", clash == ["dan"] and "dan:100000:65536" not in lines(c, "subuid"), (clash, lines(c, "subuid")))
+    # an old slot without the people group: the person still arrives, with their own group
+    old = system("old", [("ana", 1000)])
+    write(old, "etc/group", b"root:x:0:\nana:x:1000:\n")
+    image.merge_accounts(a, old)
+    check("people-merge-old-slot-without-group", "ben" in [l.split(":")[0] for l in lines(old, "passwd")]
+          and any(l.startswith("ben:x:1001:") for l in lines(old, "group")), lines(old, "group"))
+    # carried by a rollback / keep (migrate, fresh=False): the person added while B ran exists in A, with the files listed
+    check("people-copy-list", all(f in image.COPY_FILES for f in ("etc/subuid", "etc/subgid", "etc/login.defs")))
+    for rel, src_text in (("etc/fstab", "UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n"),):
+        write(b, rel, src_text.encode())
+        write(a, rel, b"UUID=n / ext4 defaults 0 1\n")
+    write(b, "etc/login.defs", b"SUB_UID_MIN 100000\n")
+    mark = f"{a}{mu.STALE_ACCOUNTS}"
+    image.mark_stale(a, "b")
+    check("people-stale-mark-written", open(mark).read() == "b\n")
+    with contextlib.redirect_stdout(io.StringIO()):
+        image.migrate(b, a, "a", None, fresh=False)
+    check("people-rollback-keeps-added-person", names(a) == ["ana", "ben", "cat"] and hash_of(a, "ben") == "$6$benB", names(a))
+    check("people-rollback-copies-login-defs", open(f"{a}/etc/login.defs").read() == "SUB_UID_MIN 100000\n")
+    check("people-migrate-clears-target-mark", not os.path.exists(mark))
+    # a running system that is itself marked stale takes the other's accounts first, so no newer password is lost
+    e = system("e", [("ana", 1000)], shadow={"ana": "$6$oldE"})
+    f = system("f", [("ana", 1000)], shadow={"ana": "$6$newF"})
+    write(f, "etc/fstab", b"UUID=n / ext4 defaults 0 1\n")
+    write(e, "etc/fstab", b"UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n")
+    image.mark_stale(e, "b")
+    with contextlib.redirect_stdout(io.StringIO()):
+        image.migrate(e, f, "b", None)
+    check("people-stale-source-merged-first", hash_of(f, "ana") == "$6$newF" and hash_of(e, "ana") == "$6$newF"
+          and not os.path.exists(f"{e}{mu.STALE_ACCOUNTS}"))
+
+    # the boot merge of a marked slot (osyr update image accounts)
+    g = system("g", [("ana", 1000)], shadow={"ana": "$6$oldG"})
+    h = system("h", [("ana", 1000), ("eve", 1004)], shadow={"ana": "$6$newH", "eve": "$6$eve"})
+    keep = {n: getattr(image, n) for n in ("need_root", "state", "Mounts", "WORK")}
+
+    class Fake:
+        done = []
+
+        def mount(self, dev, where, *opts):
+            return h
+
+        def close(self):
+            pass
+    image.need_root = lambda action: None
+    image.state = lambda: ("sig", "a", "b")
+    image.Mounts = Fake
+    image.slots.part = lambda sig, n: f"/dev/fake{n}"
+    try:
+        r0 = image.image_accounts(types.SimpleNamespace(), root=g)
+        check("people-boot-merge-unmarked-nothing", r0.ok and names(g) == ["ana"] and hash_of(g, "ana") == "$6$oldG")
+        image.mark_stale(g, "b")
+        r1 = image.image_accounts(types.SimpleNamespace(), root=g)
+    finally:
+        for n, v in keep.items():
+            setattr(image, n, v)
+    check("people-boot-merge-marked", r1.ok and names(g) == ["ana", "eve"] and hash_of(g, "ana") == "$6$newH"
+          and not os.path.exists(f"{g}{mu.STALE_ACCOUNTS}"), (r1.code, names(g)))
+
+    # a system that cannot open encrypted homes: below 0.60, or without the tool, the module or the kernel options
+    keys = f"{base}/homekeys"
+    check("people-no-keyfiles-none", not image.has_keyfiles(keys))
+    os.makedirs(keys)
+    write(keys, ".lock")
+    check("people-lock-only-is-none", not image.has_keyfiles(keys))
+    write(keys, "0123456789abcdef0123456789abcdef.json", b"{}")
+    check("people-keyfiles-found", image.has_keyfiles(keys))
+    check("people-059-refused", image.homekey_gap("0.59.3") is not None and image.homekey_gap("0.60.0") is None
+          and image.homekey_gap("0.61.2") is None and image.homekey_gap("1.0.0") is None and image.homekey_gap("v1") is not None)
+    ok = f"{base}/new-ok"
+    write(ok, mu.HELPER.lstrip("/"))
+    write(ok, mu.PAM_MODULE.lstrip("/"))
+    check("people-new-root-ok", image.homekey_gap("0.60.0", ok) is None, image.homekey_gap("0.60.0", ok))
+    nohelper = f"{base}/new-nohelper"
+    write(nohelper, mu.PAM_MODULE.lstrip("/"))
+    check("people-no-helper-refused", "osyr-homekey" in (image.homekey_gap("0.60.0", nohelper) or ""))
+    nopam = f"{base}/new-nopam"
+    write(nopam, mu.HELPER.lstrip("/"))
+    check("people-no-pam-refused", "login module" in (image.homekey_gap("0.60.0", nopam) or ""))
+    write(ok, "boot/config", b"CONFIG_FS_ENCRYPTION=y\n")
+    check("people-kernel-options-refused", "FS_ENCRYPTION_ALGS" in (image.homekey_gap("0.60.0", ok) or ""))
+    write(ok, "boot/config", b"CONFIG_FS_ENCRYPTION=y\nCONFIG_FS_ENCRYPTION_ALGS=y\n")
+    check("people-kernel-options-ok", image.homekey_gap("0.60.0", ok) is None)
+
+    # apply refuses an older version when there are key files, before anything is downloaded
+    keep = {n: getattr(image, n) for n in ("need_root", "state", "latest", "installed_image", "is_newer", "plan",
+                                           "files_estimate", "has_keyfiles")}
+    served = {"VERSION": "0.59.0", "COMMIT": "1" * 40, "IMAGE_SIZE": "1"}
+    image.need_root = lambda action: None
+    image.state = lambda: ("sig", "a", "b")
+    image.latest = lambda: served
+    image.installed_image = lambda: None
+    image.is_newer = lambda new, base_: True
+    image.plan = lambda m, check_hash=True: m
+    image.files_estimate = lambda m: None
+    try:
+        image.has_keyfiles = lambda *a: True
+        r = image.image_apply(types.SimpleNamespace(confirm=None, json=True))
+        check("people-apply-old-refused", not r.ok and r.code == "UPDATE_IMAGE_NO_HOMES", (r.code, r.text))
+        image.has_keyfiles = lambda *a: False
+        r = image.image_apply(types.SimpleNamespace(confirm=None, json=True))
+        check("people-apply-old-allowed-without-keys", r.code == "CONFIRM_REQUIRED", r.code)
+        served["VERSION"] = "0.60.0"
+        image.has_keyfiles = lambda *a: True
+        r = image.image_apply(types.SimpleNamespace(confirm=None, json=True))
+        check("people-apply-060-asks", r.code == "CONFIRM_REQUIRED", r.code)
+    finally:
+        for n, v in keep.items():
+            setattr(image, n, v)
+
+    # rollback to a slot that cannot open the homes is refused, with key files; with none it goes on
+    prev = f"{base}/prev"
+    write(prev, "boot/bzImage")
+    write(prev, "etc/osyr/build-info", b"COMMIT=" + b"d" * 40 + b"\nVERSION=0.59.0\n")
+    keep = {n: getattr(image, n) for n in ("need_root", "state", "Mounts", "read_trial", "has_keyfiles", "installed_image")}
+
+    class Prev:
+        done = []
+
+        def mount(self, dev, where, *opts):
+            return prev
+
+        def close(self):
+            pass
+    image.need_root = lambda action: None
+    image.state = lambda: ("sig", "b", "a")
+    image.Mounts = Prev
+    image.read_trial = lambda: None
+    image.slots.part = lambda sig, n: f"/dev/fake{n}"
+    try:
+        image.has_keyfiles = lambda *a: True
+        r = image.image_rollback(types.SimpleNamespace(confirm=None, json=True))
+        check("people-rollback-downgrade-refused", not r.ok and r.code == "UPDATE_IMAGE_NO_HOMES", (r.code, r.text))
+        image.has_keyfiles = lambda *a: False
+        r = image.image_rollback(types.SimpleNamespace(confirm=None, json=True))
+        check("people-rollback-old-ok-without-keys", r.code == "CONFIRM_REQUIRED", r.code)
+    finally:
+        for n, v in keep.items():
+            setattr(image, n, v)
+
+    # the model's saved prompt: nobody's with several people; with one, only that person's (or an older unnamed one)
+    two = system("llama-two", [("ana", 1000), ("ben", 1001)])
+    one = system("llama-one", [("ana", 1000)])
+    slotdir = warmup_dir = image.warmup.SLOTS_DIR
+    for r in (two, one):
+        os.makedirs(f"{r}/{slotdir}", exist_ok=True)
+    for r in (two, one):
+        write(r, f"{slotdir}/prefix-u1000-aaaaaaaaaaaaaaaa.bin", b"x" * 10, mtime=1700000100)
+        write(r, f"{slotdir}/prefix-u1001-bbbbbbbbbbbbbbbb.bin", b"y" * 10, mtime=1700000200)
+    out = io.StringIO()
+    for n in ("a", "b"):
+        os.makedirs(f"{base}/llama-dst-{n}", exist_ok=True)
+    with contextlib.redirect_stdout(out):
+        got2 = image.carry_llama_slot(two, f"{base}/llama-dst-a")
+        got1 = image.carry_llama_slot(one, f"{base}/llama-dst-b")
+    check("people-llama-two-nothing-carried", got2 is None and not os.path.exists(f"{base}/llama-dst-a/{slotdir}"), got2)
+    check("people-llama-one-own-file-only", got1 == "prefix-u1000-aaaaaaaaaaaaaaaa.bin", (got1, out.getvalue()))
+
+
 def log_cases(check, types):
     """Why an update did what it did goes to the update log the report sends (8 Dec 2026: "Updating file by
     file was not possible (...)" was only on the terminal)."""
@@ -1018,6 +1241,7 @@ def main():
 
     file_cases(check)
     login_cases(check)
+    people_cases(check, types)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
