@@ -882,6 +882,32 @@ def merge_subids(src, dst, names):
     return clash
 
 
+def _drop_from(tables, dst, u, keep_group=False):
+    """Takes account `u` out of `tables` (passwd, shadow, group, gshadow of dst, changed in place): its lines, its own
+    group (the one of its primary gid and its name, unless keep_group), its memberships; dst's subid files are
+    rewritten here. True when it was there."""
+    if u not in tables["passwd"]:
+        return False
+    gid = tables["passwd"][u].split(":")[3]
+    del tables["passwd"][u]
+    tables["shadow"].pop(u, None)
+    g = tables["group"].get(u)
+    if not keep_group and g is not None and g.split(":")[2] == gid:
+        del tables["group"][u]
+        tables["gshadow"].pop(u, None)
+    for table in (tables["group"], tables["gshadow"]):
+        for name, line in table.items():
+            f = line.split(":")
+            if len(f) > 3 and u in f[3].split(","):
+                f[3] = ",".join(m for m in f[3].split(",") if m and m != u)
+                table[name] = ":".join(f)
+    for n in ("subuid", "subgid"):
+        rows = _table(f"{dst}/etc/{n}")
+        if rows.pop(u, None) is not None:
+            _write_table(f"{dst}/etc/{n}", rows, 0o644)
+    return True
+
+
 def drop_stick_user(old, new, dst):
     """The image ships the USB stick's person (multiuser.STICK_USER, the factory password, an administrator, uid
     1000). osyr-install takes that account out of an installed system and its first person usually gets uid 1000.
@@ -893,23 +919,22 @@ def drop_stick_user(old, new, dst):
     u = mu.STICK_USER
     if not old["passwd"] or u in old["passwd"] or u not in new["passwd"]:
         return
-    gid = new["passwd"][u].split(":")[3]
-    del new["passwd"][u]
-    new["shadow"].pop(u, None)
-    g = new["group"].get(u)
-    if g is not None and g.split(":")[2] == gid and u not in old["group"]:
-        del new["group"][u]
-        new["gshadow"].pop(u, None)
-    for table, at in ((new["group"], 3), (new["gshadow"], 3)):
-        for name, line in table.items():
-            f = line.split(":")
-            if len(f) > at and u in f[at].split(","):
-                f[at] = ",".join(m for m in f[at].split(",") if m and m != u)
-                table[name] = ":".join(f)
-    for n in ("subuid", "subgid"):
-        rows = _table(f"{dst}/etc/{n}")
-        if rows.pop(u, None) is not None:
-            _write_table(f"{dst}/etc/{n}", rows, 0o644)
+    _drop_from(new, dst, u, keep_group=u in old["group"])
+
+
+def drop_account(root, name):
+    """A person removed on this system (osyr people remove) goes from the other slot's root too: merging never
+    removes anybody, so without this they would come back with an update or a rollback, able to log in there.
+    Only a person (uid in the people's range). True when the account was there and is gone."""
+    tables = {n: _table(f"{root}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
+    line = tables["passwd"].get(name)
+    if line is None or not _people_uid(line):
+        return False
+    _drop_from(tables, root, name)
+    for n, mode in (("passwd", 0o644), ("group", 0o644), ("shadow", 0o600), ("gshadow", 0o600)):
+        if tables[n] or os.path.exists(f"{root}/etc/{n}"):
+            _write_table(f"{root}/etc/{n}", tables[n], mode)
+    return True
 
 
 def merge_accounts(src, dst):

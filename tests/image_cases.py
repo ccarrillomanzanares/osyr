@@ -656,6 +656,17 @@ def people_cases(check, types):
           (users, lines(img, "group"), lines(img, "subuid")))
     check("people-stick-user-uid-free", [l.split(":")[2] for l in lines(img, "passwd")].count("1000") == 1
           and clash == [] and "ana:100000:65536" in lines(img, "subuid"), (lines(img, "passwd"), clash))
+    # A person removed on the running slot is taken out of the other one too (a merge only adds): gone from its account
+    # files, own group, memberships and ranges; the others and the system accounts stay; never a system account
+    oth = system("oth", [("ana", 1000), ("dan", 1001)], shadow={"ana": "$6$a", "dan": "$6$d"})
+    write(oth, "etc/group", (open(f"{oth}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ana,dan")).encode())
+    gone = image.drop_account(oth, "dan")
+    check("people-removed-on-other-slot", gone and names(oth) == ["ana"]
+          and not any(l.startswith("dan:") for f in ("passwd", "shadow", "group", "subuid", "subgid") for l in lines(oth, f))
+          and "wheel:x:10:ana" in lines(oth, "group") and f"{mu.GROUP}:x:{mu.GID}:ana" in lines(oth, "group")
+          and os.stat(f"{oth}/etc/shadow").st_mode & 0o777 == 0o600, (lines(oth, "passwd"), lines(oth, "group")))
+    check("people-drop-never-system-account", not image.drop_account(oth, "nobody") and not image.drop_account(oth, "dan")
+          and any(l.startswith("nobody:") for l in lines(oth, "passwd")))
     # carried by a rollback / keep (migrate, fresh=False): the person added while B ran exists in A, with the files listed
     check("people-copy-list", all(f in image.COPY_FILES for f in ("etc/subuid", "etc/subgid", "etc/login.defs")))
     for rel, src_text in (("etc/fstab", "UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n"),):

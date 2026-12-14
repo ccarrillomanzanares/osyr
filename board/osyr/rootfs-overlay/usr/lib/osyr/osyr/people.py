@@ -355,10 +355,12 @@ def update_admins_record(sys_):
         pass
 
 
-def accounts_changed(install_info=INSTALL_INFO):
+def accounts_changed(install_info=INSTALL_INFO, removed=None):
     """The other system slot's accounts are now older than this one's (A/B, 2.3.5 (d)): its root is mounted and
-    marked (image.mark_stale), so its next start merges this slot's accounts first (a person removed here, too).
-    Only on an installed disk; never fails the change itself (a mark that could not be written is logged)."""
+    marked (image.mark_stale), so its next start merges this slot's accounts first. A merge only adds, so a person
+    `removed` here is taken out of the other slot's account files at once (image.drop_account): otherwise an update
+    or a rollback would bring them back, able to log in. Only on an installed disk; never fails the change itself
+    (a mark or a removal that could not be written is logged)."""
     if not installed(install_info):
         return False
     try:
@@ -367,6 +369,8 @@ def accounts_changed(install_info=INSTALL_INFO):
         mounts = image.Mounts()
         try:
             where = mounts.mount(slots.part(sig, slots.PART[other]), f"{image.WORK}/accounts-mark")
+            if removed:
+                image.drop_account(where, removed)
             image.mark_stale(where, cur)
         finally:
             mounts.close()
@@ -493,7 +497,7 @@ def root_remove(sys_, io, name, keep):
                                       f"{'moved' if keep else 'deleted'}: {e}")
     log(f"remove {name} (uid {uid}): files {'kept in ' + moved if keep else 'deleted'}")
     update_admins_record(sys_)
-    accounts_changed()
+    accounts_changed(removed=name)
     return mu.result("OK", user=name, kept=bool(keep), moved_to=moved)
 
 
