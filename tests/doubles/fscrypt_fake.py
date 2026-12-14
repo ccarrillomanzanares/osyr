@@ -204,6 +204,9 @@ class FakeSystem(homekey.System):
     def log(self, msg):
         self.logs.append(msg)
 
+    def accounts_changed(self):
+        self.logs.append("accounts changed: other slot marked stale")
+
     def kdf(self, secret, salt, t, m, p):
         return fast_kdf(secret, salt, t, m, p) if self.fast else super().kdf(secret, salt, t, m, p)
 

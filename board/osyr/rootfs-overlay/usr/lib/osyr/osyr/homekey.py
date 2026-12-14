@@ -241,6 +241,15 @@ class System:
         except Exception:
             print(msg, file=sys.stderr)
 
+    def accounts_changed(self):
+        """A password changed here: the other system slot's accounts are older now (people.accounts_changed marks it
+        stale, so its next start merges this one's; only on an installed disk). Never fails the change."""
+        try:
+            from . import people
+            people.accounts_changed(install_info=self.path(people.INSTALL_INFO))
+        except Exception as e:  # noqa: BLE001
+            self.log(f"the other system was not marked stale: {type(e).__name__}: {e}")
+
     def kdf(self, secret, salt, t, m, p):
         return ossl.argon2("ARGON2ID", secret, salt, t, m, p, length=mu.WRAP_KEY_BYTES)
 
@@ -769,6 +778,12 @@ class Homekey:
         return "OK"
 
     def cmd_passwd(self, acc, old, new):
+        res = self._passwd(acc, old, new)
+        if res.get("ok"):
+            self.sys.accounts_changed()
+        return res
+
+    def _passwd(self, acc, old, new):
         if acc is None:
             return mu.result("NOT_A_PERSON")
         if not self.tries_allowed(acc.uid, "passwd"):
@@ -854,6 +869,7 @@ class Homekey:
                 code = self.change_password(acc, kf, key, new)
                 if code == "OK":
                     self.sys.log(f"{acc.name}: new password from the recovery phrase")
+                    self.sys.accounts_changed()
                 return mu.result(code)
             finally:
                 ossl.zero(key)
@@ -1010,6 +1026,8 @@ class Homekey:
                 self.sys.log(f"{acc.name}: reset failed: old home and key file put back")
                 raise
             self.sys.log(f"{acc.name}: reset without the phrase: old home and key file moved to {moved}")
+            if code == "OK":
+                self.sys.accounts_changed()
         return mu.result(code, moved_to=moved, **({} if code == "OK" else data))
 
     def cmd_status(self, only=None):

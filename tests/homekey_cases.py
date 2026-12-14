@@ -562,6 +562,20 @@ check("read-lines-zeroes-all", got is None and b"one" in zeroed and b"two\r" in 
       and b"c" in zeroed, zeroed)
 check("reset-not-person", call(m, "reset", ("root",), (PW,))["code"] == "NOT_A_PERSON")
 
+# every password change marks the other system slot stale (its accounts are older now): passwd, recover, reset
+STALE_LOG = "accounts changed: other slot marked stale"
+m = passwd_machine()
+n0 = m.logs.count(STALE_LOG)
+sudo(m, "passwd", 1002, (PW, PW2))
+n1 = m.logs.count(STALE_LOG)
+sudo(m, "passwd", 1002, ("not the old one!!", PW3))
+n2 = m.logs.count(STALE_LOG)
+check("passwd-marks-other-slot", n1 == n0 + 1 and n2 == n1, (n0, n1, n2))
+call(m, "recover", (), ("bo", m.fd3[0], PW3))
+check("recover-marks-other-slot", m.logs.count(STALE_LOG) == n2 + 1, m.logs[-3:])
+call(m, "reset", ("bo",), (PW,))
+check("reset-marks-other-slot", m.logs.count(STALE_LOG) == n2 + 2, m.logs[-3:])
+
 # --- close, lock, sweep, busy -----------------------------------------------------------------------------------
 
 m = passwd_machine()
