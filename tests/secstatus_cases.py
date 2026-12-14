@@ -1551,8 +1551,9 @@ def people_cases():
     # the list reads nothing and says what the new checks expect
     res, _ = cli_json(root, "security", "list")
     ids = {c["id"]: c for c in res["data"]["checks"]}
-    check("list-has-the-people-checks", all(c in ids for c in NEW_CHECKS) and ids["boot.kdf_measured"]["plan"] ==
-          "section 3.2 of OSYR's security plan (not a version number)", "")
+    # (boot.kdf_measured ships since the A8 was measured, 14 Dec 2026: no plan section any more)
+    check("list-has-the-people-checks", all(c in ids for c in NEW_CHECKS) and ids["boot.kdf_measured"]["ships"] is True
+          and not ids["boot.kdf_measured"].get("plan"), str(ids.get("boot.kdf_measured")))
 
 
 

@@ -1816,7 +1816,6 @@ def _aes_ni():
 
 
 @check("boot.kdf_measured", "The password-hashing cost measured on the slowest laptop", "argon2id memory measured, not a placeholder",
-       ships=False, plan="3.2",
        fix="Measure argon2id on the AMD A8 laptop (about 2 seconds) and set the memory and KDF_MEASURED in osyr/multiuser.py.")
 def _kdf_measured():
     multi()

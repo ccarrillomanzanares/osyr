@@ -481,8 +481,8 @@ asterisk per character, the clock, the version and the network's name). Who deci
   and foot (`osyr/login.py restrict_sockets`, seccomp with no_new_privs): only Unix and netlink sockets open, any
   other family fails, and io_uring is refused (tested live). The slice also closes devices (`DevicePolicy=closed`):
   the standard pseudo-devices, terminals, the graphics card's nodes and input only. When a login is accepted,
-  logind ends whatever of that account is left (`logind.conf.d/osyr-greeter.conf`: `KillUserProcesses=yes` for
-  `KillOnlyUsers=osyr-greeter` only). greetd's socket belongs to that account only.
+  logind ends whatever of that account is left (`logind.conf.d/osyr-greeter.conf`: `KillUserProcesses=yes`, since
+  v0.60 for every account, so that a person's home can be locked at logout). greetd's socket belongs to that account only.
 - **It never reads the person's home.** What it needs of the person (look, accent, language, keyboard) is copied by
   the person's own session into `/var/lib/osyr/login-look.conf` through `osyr-settings-root login-look`, four words
   of fixed lists, written whole by root (0644); the screen reads it without following a link, only if it is a
@@ -1354,7 +1354,7 @@ list fails both. `bwrap` is not setuid and must not be.
 ### 15. What holds on this computer: `osyr security status` (13 Dec 2026, released in v0.59.0, [HARDENING-SPEC.md](HARDENING-SPEC.md))
 
 A read-only command, `osyr security status [category] [--all]`, and `osyr security list`. It says, on the running
-computer, which of OSYR's safe values hold: one closed list of 45 checks in seven categories (`osyr/secchecks.py`),
+computer, which of OSYR's safe values hold: one closed list of 62 checks in seven categories (`osyr/secchecks.py`),
 each with an id, a title, the value expected and the value found. The assistant runs it without asking (it is in
 `READ_ONLY` of the chat) and answers "is my laptop safe?" from it.
 
@@ -1401,7 +1401,7 @@ each with an id, a title, the value expected and the value found. The assistant 
 | `boot.cmdline_clean` | No way around the login at boot | no rescue, emergency, single, debug shell, init= or rd.break | yes |
 | `boot.no_disk_swap` | Memory never written to the disk (no swap, no hibernation) | only zram swap without write-back; no resume= on the kernel line | yes |
 | `boot.aes_ni_in_use` | The disk and home encryption use the processor's AES instructions | xts-aes-aesni (or vaes) in /proc/crypto | yes |
-| `boot.kdf_measured` | The password-hashing cost measured on the slowest laptop | argon2id memory measured, not a placeholder | no (plan 3.2) |
+| `boot.kdf_measured` | The password-hashing cost measured on the slowest laptop | argon2id memory measured, not a placeholder | yes |
 | **Kernel** | | | |
 | `kernel.kptr_restrict` | Kernel addresses hidden | >= 1 | yes |
 | `kernel.dmesg_restrict` | Kernel log for administrators only | 1 | yes |
