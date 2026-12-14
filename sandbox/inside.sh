@@ -34,7 +34,9 @@ JSON
     )
 fi
 if [ -S /run/osyr/llama.sock ]; then
-    # The benchmark: the model server itself, where the chat expects the local one
+    # The benchmark: the model server itself, where the chat expects the local one (since v0.60 the chat's default is
+    # the guard's socket: OSYR_LLAMA_PORT points it at this relay)
+    export OSYR_LLAMA_PORT="${OSYR_LLAMA_PORT:-8083}"
     python3 /run/osyr/relay.py 127.0.0.1 "${OSYR_LLAMA_PORT:-8083}" /run/osyr/llama.sock &
 fi
 [ $# -gt 0 ] && exec "$@"

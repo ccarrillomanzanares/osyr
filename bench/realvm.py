@@ -452,6 +452,8 @@ ConditionPathExists=
 [Service]
 ExecStart=
 ExecStart=/usr/bin/python3 {GUEST_DIR}/realguest.py relay
+RestrictAddressFamilies=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 """
 
 
@@ -489,15 +491,16 @@ def prepare(work, image):
                        "systemctl is-active osyr-llama", root=True)
         if rc != 0:
             raise RuntimeError(f"the relay did not start: {out[-300:]}")
-        # The image's own vision model (port 8084, started by its socket at the first /look) is not
+        # The image's own vision model (the guard's vision socket, started by its socket at the first /look) is not
         # the model under test and cannot load in this machine: the socket took the connection and
         # 'look' waited its 600 s (24 conversations of the 4B ended at the time limit, 3 Dec). Off,
         # as on the doubles: a look without a projector in the model outside is refused at once
         s.sh("systemctl mask --runtime --now osyr-llama-vision-proxy.socket; "
              "systemctl stop osyr-llama-vision-proxy.service osyr-llama-vision.service", root=True)
-        rc, out = s.sh("python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", 8084), 3)'")
+        rc, out = s.sh("python3 -c 'import socket; c = socket.socket(socket.AF_UNIX); c.settimeout(3); "
+                       "c.connect(\"/run/osyr-llama-guard/vision.sock\")'")
         if rc == 0:
-            raise RuntimeError("the vision model's port still answers")
+            raise RuntimeError("the vision model's socket still answers")
         say("the model relay is osyr-llama; waiting for the boot to end and the session to be up")
         # The console's login comes long before the end of the boot without KVM: the machine is
         # saved only when systemd says it is done and the graphical session and the chat run

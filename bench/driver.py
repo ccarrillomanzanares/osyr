@@ -307,6 +307,8 @@ def start_vision():
 
     srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("OSYR_VISION_PORT", "8084"))), Eyes)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    # (since v0.60 look.py's default is the model guard's socket: point it at this server)
+    os.environ["OSYR_VISION_PORT"] = str(srv.server_address[1])
     os.environ["OSYR_DOUBLES_VISION"] = "1"
     os.environ["OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK"] = "1"      # no swaylock here to look for
 

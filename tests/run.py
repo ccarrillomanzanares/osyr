@@ -848,13 +848,14 @@ def vm():
                      (rb"Time zone \(number, Enter to keep\): $", ""),
                      # the password step cannot be skipped: Enter, the factory one and a keyboard row are
                      # refused, each time with the reason, and the question comes back
+                     # (v0.60: 12 characters at least, osyr/factorypw.py)
                      (rb"New password: $", ""),
-                     (rb"At least 8 characters\.\r?\nNew password: $", "osyrosyr"),
-                     (rb"Not that one(.|\n)*New password: $", "qwertyuiop"),
-                     (rb"Too easy(.|\n)*New password: $", "new-password1"),
+                     (rb"At least 12 characters\.\r?\nNew password: $", "osyrosyrosyr"),
+                     (rb"Not that one(.|\n)*New password: $", "qwertyuiop12"),
+                     (rb"Too easy(.|\n)*New password: $", FIRSTBOOT_PW),
                      # one * per character: you can see that you are typing
-                     (rb"New password: \*{13}\r?\nRepeat it: $", "new-password1"),
-                     (rb"Repeat it: \*{13}\r?\n", None), (rb"Password changed", None)]
+                     (rb"New password: \*{16}\r?\nRepeat it: $", FIRSTBOOT_PW),
+                     (rb"Repeat it: \*{16}\r?\n", None), (rb"Password changed", None)]
             ok = True
             for pat, ans in steps:
                 if not s.wait(pat, 120):
@@ -871,16 +872,18 @@ def vm():
             report("firstboot-assistant", shown and "Could not check it now" not in s.text(), s.text()[-400:])
             s.wait(rb"\$ $", 120)
             s.buf = b""
-            s.send("echo new-password1 | sudo -S -p '' grep '^root:' /etc/shadow | cut -d: -f2 | cut -c1; echo FB-END")
+            s.send(f"echo {FIRSTBOOT_PW} | sudo -S -p '' grep '^root:' /etc/shadow | cut -d: -f2 | cut -c1; echo FB-END")
             s.wait(rb"\nFB-END\r?\n", 60)
             report("firstboot-root-locked", re.search(r"^!$", s.text(), re.M) is not None, s.text()[-200:])
             # The factory password no longer opens anything; root is locked for passwd too
             s.buf = b""
+            # (v0.60: passwd is OSYR's wrapper and answers only about the caller: root's line read from /etc/shadow)
             s.send("echo osyr | sudo -S -k -p '' true; echo FACTORY-RC=$?; "
-                   "echo new-password1 | sudo -S -p '' passwd -S root; echo FB-END")
+                   f"echo ROOTPW=$(echo {FIRSTBOOT_PW} | sudo -S -p '' sh -c \"grep '^root:' /etc/shadow | cut -d: -f2 | cut -c1\"); "
+                   "echo FB-END")
             s.wait(rb"\nFB-END\r?\n", 60)
             report("firstboot-factory-sudo-refused", re.search(r"FACTORY-RC=[1-9]", s.text()) is not None
-                   and re.search(r"^root L ", s.text(), re.M) is not None, s.text()[-300:])
+                   and re.search(r"^ROOTPW=!", s.text(), re.M) is not None, s.text()[-300:])
             # The warning of `osyr sys status` goes away by itself when the password changes
             # (osyr-factory-check.path watches /etc/shadow)
             time.sleep(5)
@@ -892,7 +895,7 @@ def vm():
             # `osyr security status` now passes the two checks that [secstatus] (run before this, with the factory
             # password) must see fail: no account with the factory password, root locked
             s.buf = b""
-            s.send("echo new-password1 | sudo -S -p '' osyr security status --all --json 2>/dev/null | tail -1 | python3 -c "
+            s.send(f"echo {FIRSTBOOT_PW} | sudo -S -p '' osyr security status --all --json 2>/dev/null | tail -1 | python3 -c "
                    "'import json,sys; d=json.loads(sys.stdin.read()); "
                    "print(\"SS\", *sorted(c[\"id\"]+\"=\"+c[\"state\"] for c in d[\"data\"][\"checks\"] "
                    "if c[\"id\"] in (\"login.no_factory_password\", \"admin.root_login_off\")))'; echo FB-END")
@@ -947,6 +950,20 @@ def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw"):
 # The installer refuses to copy the factory password to a disk, so the tests that install first
 # give the USB system a password of its own (and lock root, as the first start does)
 INSTALL_PW = "install-test-pw1"
+# The stick's password chosen in osyr-firstboot ([firstboot] of the vm phase): passes the v0.60 rule
+FIRSTBOOT_PW = "willow-beacon-27"
+# v0.60: osyr-install makes the disk's first person (an administrator) by name; the USB's osyr is not carried. Its
+# password passes the rule (12 characters, not the name, not mostly easy words), and the recovery phrase is written
+# to a NEW file (--user-phrase-file) instead of being typed back. Not "ana": the M2 block adds an "ana".
+INSTALL_USER = "kim"
+INSTALL_USER_PW = "copper-lantern-fjord-63"
+INSTALL_USER_ARGS = "--user kim --user-password-file /tmp/upw --user-phrase-file"
+
+
+def user_files(s, phrase="/tmp/uph"):
+    """The first person's password file (and the phrase file's name, which must not exist yet)."""
+    serial_run(s, f"umask 077; printf '%s\\n' '{INSTALL_USER_PW}' > /tmp/upw; "
+                  f"echo {INSTALL_PW} | sudo -S -p '' rm -f {phrase}; sudo -k")
 # The /home passphrase of the encrypted install: it must pass the installer's rule (12 characters, not mostly easy
 # words: "test-passphrase" no longer does, it is "test" once "passphrase" is taken out)
 INSTALL_PP = "kettle-river-lamp-7"
@@ -1067,32 +1084,34 @@ def install():
             lst = {d["name"]: d for d in json.loads(m.group(0))} if m else {}
             report("install-list", lst.get("vda", {}).get("usable") is False and lst.get("vdb", {}).get("usable"),
                    out[-300:])
-            # With the factory password it refuses before looking at any disk, and says what to do;
-            # with the osyr one changed but root still on the factory one, the same for root
-            out = serial_run(s, "echo osyr | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
-                                "--no-encrypt; echo RC=$?")
-            report("install-refuses-factory-password", "RC=1" in out and "factory password" in out
-                   and "osyr-firstboot --force" in out and "Installing OSYR" not in out, out[-400:])
+            # With root still on the factory password it refuses before looking at any disk, and says what to do.
+            # (v0.60: only root's counts: the USB's own account, factory password or not, is not copied any more)
             serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd'; sudo -k")
+            user_files(s)
             out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
-                                "--no-encrypt; echo RC=$?")
+                                f"--no-encrypt {INSTALL_USER_ARGS} /tmp/uph; echo RC=$?")
             report("install-refuses-factory-root", "RC=1" in out and "root account" in out
                    and "passwd -l root" in out and "Installing OSYR" not in out, out[-400:])
             serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' passwd -l root; sudo -k")
             out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vda "
-                                "--passphrase-file /dev/null; echo RC=$?")
+                                f"--passphrase-file /dev/null {INSTALL_USER_ARGS} /tmp/uph; echo RC=$?")
             report("install-refuses-mismatch", "RC=1" in out and "Not confirmed" in out, out[-300:])
             # A passphrase the rule refuses, and no file for the recovery key: refused before touching the disk
             out = serial_run(s, f"printf 'osyr-osyr-2026\\n' > /tmp/pp-weak; echo {INSTALL_PW} | sudo -S -p '' "
                                 "osyr-install --disk /dev/vdb --confirm vdb --passphrase-file /tmp/pp-weak "
-                                "--recovery-key-file /tmp/rk-weak; echo RC=$?; ls /tmp/rk-weak 2>&1")
+                                f"--recovery-key-file /tmp/rk-weak {INSTALL_USER_ARGS} /tmp/uph; echo RC=$?; "
+                                "ls /tmp/rk-weak 2>&1")
             report("install-refuses-weak-passphrase", "RC=1" in out and "too easy" in out and "No such file" in out,
                    out[-300:])
             out = serial_run(s, f"printf '{INSTALL_PP}\\n' > /tmp/pp; echo {INSTALL_PW} | sudo -S -p '' "
-                                "osyr-install --disk /dev/vdb --confirm vdb --passphrase-file /tmp/pp; echo RC=$?")
+                                f"osyr-install --disk /dev/vdb --confirm vdb --passphrase-file /tmp/pp {INSTALL_USER_ARGS} "
+                                "/tmp/uph; echo RC=$?")
             report("install-needs-recovery-key-file", "RC=1" in out and "--recovery-key-file" in out, out[-300:])
+            user_files(s)
             out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
-                                "--passphrase-file /tmp/pp --recovery-key-file /tmp/rk; echo RC=$?; "
+                                f"--passphrase-file /tmp/pp --recovery-key-file /tmp/rk {INSTALL_USER_ARGS} /tmp/uph; "
+                                "echo RC=$?; "
+                                f"echo PHRASEMODE=$(echo {INSTALL_PW} | sudo -S -p '' stat -c %a /tmp/uph); "
                                 f"echo RKMODE=$(echo {INSTALL_PW} | sudo -S -p '' stat -c %a /tmp/rk); "
                                 f"echo RK=$(echo {INSTALL_PW} | sudo -S -p '' cat /tmp/rk)", 3600)
             open(f"{RESULTS}/install-run.txt", "w").write(out)
@@ -1100,6 +1119,7 @@ def install():
             m = re.search(r"^RK=([b-x2-9]{5}(?:-[b-x2-9]{5}){5})\s*$", out, re.M)
             recovery_key = m.group(1) if m else None
             report("install-recovery-key-file", recovery_key is not None and "RKMODE=600" in out, out[-300:])
+            report("install-first-person-phrase-file", "PHRASEMODE=600" in out, out[-300:])
             q.kill()
             q.wait()
             if "RC=0" not in out:
@@ -1107,7 +1127,7 @@ def install():
 
             # The disk alone, in BIOS: /home passphrase (one wrong, one right), session and mounts
             q, s = qemu_boot(tmp, [(disk, True)], name="disk-bios")
-            ok, asked = serial_login(s, q, passphrase=INSTALL_PP, password=INSTALL_PW)
+            ok, asked = serial_login(s, q, passphrase=INSTALL_PP, password=INSTALL_USER_PW, user=INSTALL_USER)
             open(f"{RESULTS}/install-serial-bios.txt", "w").write(s.text())
             report("install-boots-bios", ok, s.text()[-300:])
             report("install-asks-again", asked >= 2, f"passphrase asked {asked} times")
@@ -1117,26 +1137,23 @@ def install():
                 open(f"{RESULTS}/install-bios.txt", "w").write(out)
                 report("install-root-on-disk", re.search(r"^/dev/vda2$", out, re.M) is not None, out[-300:])
                 mounts = out   # (the /home checks below read this, not the outputs after it: 8 Dec night test)
-                # Encrypted: tty1 logged in by itself once (the flag is set, and a session is open on tty1,
-                # where nobody typed: agetty --autologin has already handed over to login, so it is no
-                # longer in the process list); after a logout the next getty asks the password
-                # (restarted here: the same thing)
-                out = serial_run(s, "ls /run/osyr/autologin-done; ps -eo args | grep '[a]getty.*tty1'; "
-                                    "loginctl list-sessions --no-legend | grep -c tty1; "
-                                    "/usr/lib/osyr/osyr-getty --decide")
-                report("install-encrypted-autologin-once", "/run/osyr/autologin-done" in out
-                       and (re.search(r"^[1-9]$", out, re.M) is not None or "--autologin osyr" in out)
-                       and re.search(r"^password$", out, re.M) is not None, out[-300:])
-                out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' systemctl restart getty@tty1; sleep 2; "
-                                    "ps -eo args | grep '[a]getty.*tty1'; ls /run/osyr/autologin-done")
-                report("install-encrypted-second-login-asks", re.search(r"agetty.*tty1", out) is not None
-                       and "--autologin" not in out and "/run/osyr/autologin-done" in out, out[-300:])
+                # Encrypted (v0.60): no automatic login, ever. tty1 shows the login screen, which asks (greetd up, the
+                # screen ready, no person's session on tty1, nothing logged in by itself), and --decide says password
+                out = serial_run(s, "for i in $(seq 180); do [ -e /run/osyr-greeter/ready ] && break; sleep 2; done; "
+                                    "ls /run/osyr/autologin-done 2>&1; ps -eo args | grep '[a]getty.*--autologin'; "
+                                    "echo SESSIONS=$(loginctl list-sessions --no-legend | grep tty1 | grep -vc osyr-greeter); "
+                                    "/usr/lib/osyr/osyr-getty --decide; ls /run/osyr-greeter/ready; "
+                                    "pgrep -x greetd >/dev/null && echo GREETD-UP; cat /run/osyr/greeter-failed 2>&1", 400)
+                open(f"{RESULTS}/install-encrypted-login-screen.txt", "w").write(out)
+                report("install-encrypted-no-autologin", "No such file" in out and "--autologin" not in out
+                       and "SESSIONS=0" in out and re.search(r"^password$", out, re.M) is not None
+                       and "GREETD-UP" in out and re.search(r"^/run/osyr-greeter/ready$", out, re.M) is not None,
+                       out[-400:])
                 report("install-home-encrypted", re.search(r"^/dev/mapper/home ext4$", mounts, re.M) is not None,
                        mounts[-300:])
-                report("install-home-copied", re.search(r"^1$", mounts, re.M) is not None, mounts[-300:])
                 # docs/SECURITY-PLAN.md 3.2: the LUKS parameters named, two key slots, no discard, /home nosuid,nodev,
-                # the file system ready for per-person encryption later
-                sudo = f"echo {INSTALL_PW} | sudo -S -p ''"
+                # the file system ready for per-person encryption
+                sudo = f"echo {INSTALL_USER_PW} | sudo -S -p ''"
                 out = serial_run(s, f"{sudo} cryptsetup luksDump /dev/vda4; findmnt -no OPTIONS /home; "
                                     "grep '^home ' /etc/crypttab; grep ' /home ' /etc/fstab; "
                                     f"{sudo} dumpe2fs -h /dev/mapper/home 2>/dev/null | grep -iE '^(Filesystem features|Block size)'")
@@ -1174,16 +1191,21 @@ def install():
                                     "umount /run/rootview'; journalctl --list-boots --no-pager | wc -l")
                 open(f"{RESULTS}/install-private-state.txt", "w").write(out)
                 report("install-private-state-bound", re.search(r"^active$", out, re.M) is not None
-                       and all(re.search(rf"^{re.escape(p)}=/dev/mapper/home$", out, re.M) for p in PRIVATE_PLACES)
+                       # (findmnt names a bind's source with its folder: /dev/mapper/home[/.osyr-state/iwd])
+                       and all(re.search(rf"^{re.escape(p)}=/dev/mapper/home(\[[^]]*\])?$", out, re.M)
+                               for p in PRIVATE_PLACES)
                        and "STORE=root 700" in out and "KEYS=root 700" in out, out[-600:])
                 report("install-private-state-nothing-in-clear", re.search(r"^CLEAR=0$", out, re.M) is not None, out[-300:])
+                # M1: the first person by name, an administrator; osyr people add / list / remove
+                m1_people_checks(s, INSTALL_USER, INSTALL_USER_PW)
             q.kill()
             q.wait()
 
             # UEFI with the USB stick also plugged in: the disk boots, not the stick. Opened with the RECOVERY KEY
             # at the boot prompt this time (as a person who forgot the passphrase would)
             q, s = qemu_boot(tmp, [(disk, True), (IMAGE, True)], uefi=True, name="disk-uefi")
-            ok, _ = serial_login(s, q, passphrase=recovery_key or INSTALL_PP, password=INSTALL_PW)
+            ok, _ = serial_login(s, q, passphrase=recovery_key or INSTALL_PP, password=INSTALL_USER_PW,
+                                 user=INSTALL_USER)
             open(f"{RESULTS}/install-serial-uefi.txt", "w").write(s.text())
             report("install-boots-uefi", ok, s.text()[-300:])
             if recovery_key:
@@ -1210,8 +1232,9 @@ def install():
             report("install-plain-runs", False, s.text()[-300:])
             return
         own_password(s)
+        user_files(s)
         out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
-                            "--no-encrypt; echo RC=$?; ls /run/osyr/no-idle 2>&1", 3600)
+                            f"--no-encrypt {INSTALL_USER_ARGS} /tmp/uph; echo RC=$?; ls /run/osyr/no-idle 2>&1", 3600)
         open(f"{RESULTS}/install-plain-run.txt", "w").write(out)
         report("install-plain-runs", "RC=0" in out and "OSYR is installed" in out, out[-400:])
         report("install-idle-resumed", "No such file" in out, out[-200:])
@@ -1221,7 +1244,7 @@ def install():
             return
         if want("install"):
             q, s = qemu_boot(tmp, [(disk, True)], name="disk-plain")
-            ok, asked = serial_login(s, q, password=INSTALL_PW)
+            ok, asked = serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
             open(f"{RESULTS}/install-serial-plain.txt", "w").write(s.text())
             report("install-plain-boots", ok and asked == 0, f"passphrase asked {asked} times; {s.text()[-300:]}")
             if ok:
@@ -1251,22 +1274,22 @@ def install():
                 # The person types the password at the screen: the desktop starts as after the console's login
                 sendkeys(f"{tmp}/disk-plain-monitor.sock", "wrong-pw\n")
                 time.sleep(8)
-                sendkeys(f"{tmp}/disk-plain-monitor.sock", INSTALL_PW + "\n")
+                sendkeys(f"{tmp}/disk-plain-monitor.sock", INSTALL_USER_PW + "\n")
                 out = serial_run(s, "for i in $(seq 120); do pgrep -x sway >/dev/null && break; sleep 5; done; "
                                     "pgrep -x sway >/dev/null && echo SWAY-UP; "
                                     "loginctl list-sessions --no-legend | grep tty1; "
                                     "journalctl -b -t osyr-greeter --no-pager | tail -5", 700)
                 open(f"{RESULTS}/install-plain-login-screen-session.txt", "w").write(out)
                 report("install-plain-screen-logs-in", "SWAY-UP" in out and "wrong password (try 1" in out
-                       and INSTALL_PW not in out.replace(f"echo {INSTALL_PW}", ""), out[-400:])
+                       and INSTALL_USER_PW not in out.replace(f"echo {INSTALL_USER_PW}", ""), out[-400:])
                 # --- M2 begin ---
                 # Two people on the login screen (docs/MULTIUSER-PLAN.md 2.2, M2): a second person made with the
                 # helper (as osyr people add does), each logs in by the screen in turn, logout brings the screen
                 # back and locks the home again, a wrong password is refused, a home whose key file is gone lands
                 # in the notice from /usr (osyr-session --locked-home), never in the home's shell.
                 mon = f"{tmp}/disk-plain-monitor.sock"
-                sudo = f"echo {INSTALL_PW} | sudo -S -p ''"
-                ana_pw = "ana-long-password-7"
+                sudo = f"echo {INSTALL_USER_PW} | sudo -S -p ''"
+                ana_pw = "quartz-meadow-tilt-93"   # (the rule: 12 characters, not the name, not easy words)
 
                 def keys(*names):      # QEMU key names (arrows, esc), not characters
                     m = socket.socket(socket.AF_UNIX)
@@ -1620,13 +1643,14 @@ def update_image_test(tmp, disk):
     q = None
     try:
         q, s = qemu_boot(tmp, [(disk, False)], name="upd-a")
-        ok, _ = serial_login(s, q, password=INSTALL_PW)
+        # (v0.60: the disk's person is the installer's first one, INSTALL_USER; their password is never changed with
+        # chpasswd here: it also opens their encrypted home, and only osyr-homekey passwd may change it)
+        ok, _ = serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
         report("update-image-boots", ok, s.text()[-300:])
         if not ok:
             return
-        sudo = "echo osyr2 | sudo -S -p ''"
-        setup = (f"echo {INSTALL_PW} | sudo -S -p '' sh -c 'echo osyr:osyr2 | chpasswd'; sudo -k; "
-                 # sh -c and not "... | sudo tee": with "echo osyr2 | sudo" in front, tee would read the password
+        sudo = f"echo {INSTALL_USER_PW} | sudo -S -p ''"
+        setup = (# sh -c and not "... | sudo tee": with "echo PASSWORD | sudo" in front, tee would read the password
                  f"{sudo} sh -c 'echo test@osyr namespaces=\\\"osyr-image\\\" {pub[0]} {pub[1]} >> /etc/osyr/update-signers; "
                  # (a test system: its addresses need not be https, and its signers and update.conf
                  # stay across the image updates below; no published image has this file)
@@ -1662,12 +1686,10 @@ def update_image_test(tmp, disk):
 
         n = [0]
 
-        def tty1_login(password="osyr2"):
-            """The person logs in at tty1 (QEMU monitor); osyr-boot-ok keeps the slot once sway runs."""
-            sendkeys(f"{tmp}/upd-a-monitor.sock", "\n")
-            time.sleep(3)
-            sendkeys(f"{tmp}/upd-a-monitor.sock", "osyr\n")
-            time.sleep(3)
+        def tty1_login(password=INSTALL_USER_PW):
+            """The person logs in at tty1's login screen (QEMU monitor; the first person listed is the one chosen, as
+            in install-plain-screen-logs-in); osyr-boot-ok keeps the slot once sway runs."""
+            serial_run(s, "for i in $(seq 120); do [ -e /run/osyr-greeter/ready ] && break; sleep 2; done", 300)
             sendkeys(f"{tmp}/upd-a-monitor.sock", password + "\n")
             out = serial_run(s, "for i in $(seq 120); do systemctl is-active -q osyr-boot-ok || break; sleep 5; done; "
                                 "systemctl is-active osyr-boot-ok; pgrep -x sway >/dev/null && echo SWAY-UP; "
@@ -1677,11 +1699,11 @@ def update_image_test(tmp, disk):
             report(f"update-image-tty1-login-{n[0]}", "SWAY-UP" in out and '"event": "login"' in out
                    and re.search(r'"command": "update image confirm", "event": "ok"', out) is not None, out[-500:])
 
-        def reboot(password="osyr2"):
+        def reboot(password=INSTALL_USER_PW):
             n[0] += 1
             s.buf = b""
             s.send(f"{sudo} systemctl reboot; echo REBOOT-RC=$?")
-            ok = serial_login(s, q, password=password)[0]
+            ok = serial_login(s, q, password=password, user=INSTALL_USER)[0]
             open(f"{RESULTS}/update-image-reboot{n[0]}.txt", "w").write(s.text())
             return ok
         ok = reboot()

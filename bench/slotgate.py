@@ -24,7 +24,9 @@ import sys
 import threading
 import time
 
-SLOT_PATH = re.compile(rb"^/slots/0(?=[/?]|$)")
+# Any slot number: since v0.60 the image's model guard uses slot 1 for side requests and erases a slot when the user of
+# it changes (/slots/1?action=erase); unmapped, that reached another VM's slot on the shared server
+SLOT_PATH = re.compile(rb"^/slots/[0-9]+(?=[/?]|$)")
 MAX_HEAD = 64 * 1024
 
 

@@ -165,8 +165,6 @@ if [ "$PW" = osyr ]; then
     ! sed -n '/^def set_password/,/^def disclaimer/p' /usr/bin/osyr-firstboot | grep -q 'Y/n' && \
         pass factory-wizard-no-optional-question || fail factory-wizard-no-optional-question "the password step still asks"
 fi
-# --- M6 begin ---
-# --- M6 end ---
 
 # --- M6 begin --- First start split: machine steps once (administrator), personal steps per person (mu-m6)
 # The password rule the helper, the installer and the wizard share (12 characters, common passwords, the name)
@@ -241,16 +239,15 @@ fl=$(S python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr
 grep -q '^deny = 10' /etc/security/faillock.conf && grep -q 'pam_faillock.so preauth' /etc/pam.d/login \
     && grep -q 'pam_faillock.so preauth' /etc/pam.d/greetd && [ -x /usr/lib/osyr/osyr-login-locked ] \
     && pass login-faillock || fail login-faillock "$(grep -c faillock /etc/pam.d/login /etc/pam.d/greetd 2>&1)"
-[ "$(systemd-analyze cat-config systemd/logind.conf 2>/dev/null | sed -n 's/^KillOnlyUsers=//p' | tail -n 1)" = osyr-greeter ] \
-    && pass login-screen-leftovers-ended || fail login-screen-leftovers-ended "KillOnlyUsers not osyr-greeter"
+# (v0.60: every person's programs end at logout, so their home can be locked; was KillOnlyUsers=osyr-greeter)
+[ "$(systemd-analyze cat-config systemd/logind.conf 2>/dev/null | sed -n 's/^KillUserProcesses=//p' | tail -n 1)" = yes ] \
+    && pass login-screen-leftovers-ended || fail login-screen-leftovers-ended "KillUserProcesses is not yes"
 [ "$(grep -v '^#' /etc/pam.d/greetd | grep .)" = "$(grep -v '^#' /etc/pam.d/login | grep .)" ] \
     && pass login-screen-same-pam || fail login-screen-same-pam "differs"
 for i in $(seq 30); do [ -s /var/lib/osyr/login-look.conf ] && break; sleep 1; done
 [ "$(stat -c %U:%a /var/lib/osyr/login-look.conf 2>&1)" = root:644 ] && grep -qx 'THEME=[a-z]*' /var/lib/osyr/login-look.conf \
     && grep -q '"tool": "login-look"' ~/.local/state/osyr/tools.log \
     && pass login-screen-look-copied || fail login-screen-look-copied "$(cat /var/lib/osyr/login-look.conf 2>&1 | tr '\n' ' ')"
-# --- M2 begin ---
-# --- M2 end ---
 
 # --- M2 begin ---
 # Several people (docs/MULTIUSER-PLAN.md 2.2, 2.3.2): the stick still logs in its one person (in osyr-people, its
@@ -861,7 +858,7 @@ crontab -r 2>/dev/null; crontab -l >/dev/null 2>&1 && fail cron-remove "the tabl
 
 # --- [disks] USB and external disks: mounted automatically (osyr-automount), osyr disk ---------
 d=$(osyr disk list --json | wj '[x["path"] for x in d["data"]["disks"] if x["name"]=="OSYRTEST"][0]' 2>/dev/null)
-[ "$d" = /run/media/osyr/OSYRTEST ] && pass disk-automount || fail disk-automount "$(osyr disk list 2>&1 | tail -2); $(systemctl status 'osyr-automount@*' --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$d" = "/run/media/$ME/OSYRTEST" ] && pass disk-automount || fail disk-automount "$(osyr disk list 2>&1 | tail -2); $(systemctl status 'osyr-automount@*' --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 osyr files list "$d" --json | wj 'd["data"]["entries"]' | grep -q hello.txt && pass disk-files || fail disk-files "?"
 echo test > "$d/written.txt" && [ "$(stat -c %U "$d/written.txt")" = "$ME" ] && pass disk-writable || fail disk-writable "?"
 # Encrypted backup to the USB stick (docs/BACKUP-PLAN.md): in the background, everything (keys too), nothing readable
@@ -880,9 +877,9 @@ grep -q OSYR-VM-MARK ~/Documents/bk-test.txt 2>/dev/null && pass backup-restore 
 rm -f ~/.netrc
 # (sudo -k: a password typed a moment ago must not be what lets it through)
 sudo -k
-[ "$(osyr disk eject OSYRTEST --json | jcode)" = OK ] && ! grep -q /run/media/osyr/OSYRTEST /proc/mounts && pass disk-eject || \
+[ "$(osyr disk eject OSYRTEST --json | jcode)" = OK ] && ! grep -q "/run/media/$ME/OSYRTEST" /proc/mounts && pass disk-eject || \
     fail disk-eject "$(osyr disk eject OSYRTEST --json 2>&1 | tail -c 400 | tr '\n' ' '); $(grep OSYRTEST /proc/mounts | tr '\n' ' ')"
-! findmnt -rno TARGET | grep -q '^/run/media/osyr/.*vda' && pass disk-not-system || fail disk-not-system "?"
+! findmnt -rno TARGET | grep -q '^/run/media/[^/]*/.*vda' && pass disk-not-system || fail disk-not-system "?"
 [ "$(systemctl is-active osyr-diskwatch)" = active ] && pass diskwatch-running || fail diskwatch-running "$(systemctl status osyr-diskwatch --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 
 # --- [files] Files and help for the agent (osyr files, osyr doc) -----------------------------------
@@ -1136,8 +1133,6 @@ swaymsg -t get_inputs -r | grep -q '"xkb_active_layout_name": "English (US)"' &&
 osyr ui keyboard es >/dev/null
 osyr ui clock 12 >/dev/null; [ "$(osyr ui clock --json | jval '["hours"]')" = 12 ] && pass clock-12 || fail clock-12 "?"
 osyr ui clock 24 >/dev/null
-# --- M3 begin ---
-# --- M3 end ---
 
 # --- M3 begin ---
 # An ordinary person (in osyr-people, not in wheel) changes the time zone, is refused an administrator's setting, and
@@ -1782,8 +1777,8 @@ for l in es en; do
         fail voice-piper-$l "${s:-no wav}: $(tail -2 /tmp/piper-$l.out | tr '\n' ' ')"
 done
 
-# --- [vision] On-demand vision: the first request to 8084 starts the server with the projector
-if curl -sf -m 300 http://127.0.0.1:8084/health >/dev/null; then pass vision-on-demand
+# --- [vision] On-demand vision: the first request to the guard's vision socket starts the server with the projector
+if curl -sf -m 300 --unix-socket /run/osyr-llama-guard/vision.sock http://vision/health >/dev/null; then pass vision-on-demand
 else fail vision-on-demand "$(systemctl status osyr-llama-vision --no-pager 2>&1 | tail -3 | tr '\n' ' ')"; fi
 pgrep -af llama-server | grep -q -- '--mmproj' && pass vision-server-up || fail vision-server-up "$(pgrep -af llama-server | cut -c1-120)"
 S systemctl stop osyr-llama-vision-proxy.service
@@ -1871,8 +1866,6 @@ if S ln "$SMALL_GGUF" /home/.osyr/models/copy-of-4B.gguf 2>/dev/null || {
 else
     fail model-from-home "less than 4 GB free in /home"
 fi
-# --- M4 begin ---
-# --- M4 end ---
 
 # --- [skel] The shell files: shipped in /usr/share/osyr/skel, copied into the home as the user ---
 # The image starts with them in place, owned by osyr, and the update step has recorded them
@@ -2304,7 +2297,7 @@ S nft list table inet osyr >/dev/null 2>&1 && [ "$(systemctl is-active osyr-fire
     && [ "$(systemctl show -p PrivateTmp --value osyr-automount@vm-check.service)" = no ] && pass automount-no-mount-namespace || fail automount-no-mount-namespace "the automount unit got a mount-namespace directive"
 # the model's units: no network but this computer's own
 bad=""
-for u in osyr-llama osyr-llama-vision osyr-embed; do
+for u in osyr-llama osyr-llama-vision osyr-embed osyr-llama-guard osyr-llama-vision-proxy osyr-embed-proxy; do
     systemctl show -p IPAddressDeny --value $u.service | grep -q . || bad="$bad $u"
 done
 [ -z "$bad" ] && pass model-units-no-network || fail model-units-no-network "no IPAddressDeny:$bad"
@@ -2462,117 +2455,15 @@ ping -6 -c 1 -W 3 ::1 >/dev/null 2>/tmp/ping6.err && pass ping-as-person-ipv6 ||
 # su is BusyBox's and needs the bit it no longer has: it refuses at once, with no prompt, for the person
 timeout 10 su -c true </dev/null >/dev/null 2>/tmp/su.err; rc=$?
 [ "$rc" != 0 ] && [ "$rc" != 124 ] && grep -qi 'suid\|permission\|must be' /tmp/su.err && pass su-refused-for-person || fail su-refused-for-person "rc=$rc $(head -2 /tmp/su.err | tr '\n' ' ')"
-# the ones that keep the bit still do their work as the person: passwd reads /etc/shadow for the person's own line
-# (the status line starts with the account name and a letter), the lock's unix_chkpwd is checked in the [desktop] section (lock-password-ok)
-pw=$(/usr/bin/passwd -S 2>&1)
-echo "$pw" | grep -q "^$(id -un) [PLN] " && pass passwd-works-as-person || fail passwd-works-as-person "$pw"
+# passwd (v0.60) is OSYR's wrapper over osyr-homekey passwd, with no setuid bit: it changes only the caller's own
+# password and refuses any argument (another person's is `osyr people password NAME`); the lock's unix_chkpwd is
+# checked in the [desktop] section (lock-password-ok)
+pw=$(/usr/bin/passwd -S 2>&1 </dev/null); rc=$?
+[ "$rc" = 2 ] && echo "$pw" | grep -q 'only your own password' && [ "$(stat -c '%a %U' /usr/bin/passwd)" = "755 root" ] \
+    && pass passwd-wrapper-own-only || fail passwd-wrapper-own-only "rc=$rc $(stat -c '%a %U' /usr/bin/passwd) $pw"
 [ "$(stat -c '%a %U' /usr/bin/newuidmap /usr/bin/newgidmap /usr/bin/sudo /usr/sbin/unix_chkpwd | tr '\n' ';')" = "4755 root;4755 root;4755 root;4755 root;" ] \
     && pass setuid-kept-where-needed || fail setuid-kept-where-needed "$(stat -c '%n %a' /usr/bin/newuidmap /usr/bin/newgidmap /usr/bin/sudo /usr/sbin/unix_chkpwd | tr '\n' ';')"
 [ ! -u /usr/bin/bwrap ] && pass bwrap-not-setuid || fail bwrap-not-setuid "bwrap is setuid"
-# --- E begin ---
-# --- E end ---
-
-# --- [secstatus] osyr security status on the image's real values (docs/HARDENING-SPEC.md, part A) -------------
-# As the person and with sudo. Asserted: the JSON parses, every check `osyr security list` marks `ships` passes or is
-# not applicable, and with sudo none is unknown. Only reported (INFO, never asserted): the checks that do not ship, so
-# that the log shows what the hardening branch changed.
-# The image as it ships has the factory password (osyr/osyr) on the person and on root, and tests/run.py changes it only
-# after these sections ('firstboot', which also locks root). So with PW=osyr the two checks that look for it must FAIL,
-# saying so (they are what tells the person): login.no_factory_password ("2 account(s) ...") and admin.root_login_off
-# ("root has the factory password"). With another PW (an image whose first start was done) they must pass like the rest.
-ss_list=$(osyr security list --json 2>/dev/null | tail -1)
-ss_user=$(osyr security status --all --json 2>/dev/null | tail -1)
-ss_sudo=$(S osyr security status --all --json 2>/dev/null | tail -1)
-for who in user sudo; do
-    eval "doc=\$ss_$who"
-    echo "$doc" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["ok"] and len(d["data"]["checks"]) >= 42 and d["data"]["made_up"] is False' 2>/dev/null \
-        && pass "secstatus-json-$who" || fail "secstatus-json-$who" "$(echo "$doc" | cut -c1-200)"
-done
-python3 - "$ss_list" "$ss_sudo" "$([ "$PW" = osyr ] && echo factory || echo changed)" <<'PY'
-import json, sys
-try:
-    ships = {c["id"]: c["ships"] for c in json.loads(sys.argv[1])["data"]["checks"]}
-    res = json.loads(sys.argv[2])["data"]["checks"]
-except (ValueError, KeyError, TypeError) as e:   # (a line that is not JSON, or not the shape: say so, never print nothing)
-    print(f"FAIL secstatus-ships-pass: the output is not the expected JSON ({type(e).__name__}): {sys.argv[2][:120]!r}")
-    print("FAIL secstatus-sudo-no-unknown: the output is not the expected JSON")
-    sys.exit(0)
-FACTORY = {"login.no_factory_password": "2 account(s) with the factory password",
-           "admin.root_login_off": "root has the factory password"}
-factory = sys.argv[3] == "factory"
-def wrong(c):
-    if factory and c["id"] in FACTORY:     # (the factory password is still there: these must find it)
-        return not (c["state"] == "fail" and c["found"] == FACTORY[c["id"]])
-    return ships.get(c["id"]) and c["state"] not in ("pass", "na")
-bad = [f'{c["id"]}={c["state"]} ({c["found"]})' for c in res if wrong(c)]
-bad += [f"{i}=missing" for i in FACTORY if factory and i not in {c["id"] for c in res}]
-unk = [f'{c["id"]} ({c["found"]})' for c in res if c["state"] == "unknown"]
-print("PASS secstatus-ships-pass" if not bad else "FAIL secstatus-ships-pass: " + "; ".join(bad))
-print("PASS secstatus-sudo-no-unknown" if not unk else "FAIL secstatus-sudo-no-unknown: " + "; ".join(unk))
-for c in res:
-    if not ships.get(c["id"]):
-        print(f'INFO secstatus {c["id"]} {c["state"]} ({c["found"]}) plan {c["plan"]}')
-d = json.loads(sys.argv[2])["data"]
-print(f'INFO secstatus score {d["score"]} ({d["passed"]} of {d["total"]})')
-PY
-# --- M7 begin ---
-# --- M7 end ---
-
-# --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------
-# NOT part of the USB-stick run: tests/run.py multiuser() installs on a second disk, adds a second person and runs this
-# section over the serial console once as each of them: ROLE=admin (the first person, wheel) and ROLE=other, with
-# TAG=admin-/other- on every check name, PW the person's password, OTHER and OTHER_PW the other person's. Checks that
-# need the machine as a whole (not once per person) test [ "$ROLE" = admin ]. Packages' checks go in the blocks below
-# (named PKG-mu: the plain PKG block is in the section the USB stick runs).
-if [ -z "$ROLE" ]; then
-    echo "INFO multiuser: only on the installed two-person machine (ONLY=multiuser tests/run.py install)"
-else
-# The machine is the installed one: /home encrypted, no automatic login, two people, each home theirs and closed to the other
-r=$(findmnt -no SOURCE,FSTYPE /home)
-[ "$r" = "/dev/mapper/home ext4" ] && grep -qx 'ENCRYPTED=yes' /etc/osyr/install.conf \
-    && pass mu-installed-encrypted || fail mu-installed-encrypted "$r"
-/usr/lib/osyr/osyr-getty --decide | grep -qx password && pass mu-no-autologin || fail mu-no-autologin "$(/usr/lib/osyr/osyr-getty --decide 2>&1)"
-n=$(awk -F: '$3 >= 1000 && $3 < 60000' /etc/passwd | wc -l)
-[ "$n" = 2 ] && pass mu-two-people || fail mu-two-people "$n accounts: $(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' /etc/passwd | tr '\n' ' ')"
-id -Gn | tr ' ' '\n' | grep -qx osyr-people && pass mu-in-people-group || fail mu-in-people-group "$(id -Gn)"
-if [ "$ROLE" = admin ]; then
-    id -Gn | tr ' ' '\n' | grep -qx wheel && pass mu-role-admin || fail mu-role-admin "$(id -Gn)"
-else
-    id -Gn | tr ' ' '\n' | grep -qx wheel && fail mu-role-ordinary "$ME is in wheel: $(id -Gn)" || pass mu-role-ordinary
-fi
-loginctl list-sessions --no-legend | awk '{print $3}' | grep -qx "$ME" && pass mu-session-is-mine || fail mu-session-is-mine "$(loginctl list-sessions --no-legend | tr '\n' ' ')"
-[ "$(stat -c '%U %a' "$HOME")" = "$ME 700" ] && pass mu-home-mine-0700 || fail mu-home-mine-0700 "$(stat -c '%U %a' "$HOME")"
-fscryptctl get_policy "$HOME" >/dev/null 2>/tmp/fscrypt.err && pass mu-home-encrypted-mine || fail mu-home-encrypted-mine "$(head -c 200 /tmp/fscrypt.err)"
-ls "/home/$OTHER" >/dev/null 2>/tmp/other-home.err && fail mu-other-home-closed "listed /home/$OTHER" || pass mu-other-home-closed
-S stat -c '%U:%a' /home/.osyr-state | grep -qx root:700 && pass mu-state-folder-root || fail mu-state-folder-root "$(S stat -c '%U:%a' /home/.osyr-state 2>&1)"
-k=$(S ls /home/.osyr-state/homekeys 2>&1 | grep -c '\.json$')
-[ "$k" = 2 ] && pass mu-key-file-per-person || fail mu-key-file-per-person "$k key files"
-
-# --- E-mu begin ---
-# --- E-mu end ---
-
-# --- M1-mu begin ---
-# --- M1-mu end ---
-
-# --- M2-mu begin ---
-# --- M2-mu end ---
-
-# --- M3-mu begin ---
-# --- M3-mu end ---
-
-# --- M4-mu begin ---
-# --- M4-mu end ---
-
-# --- M5-mu begin ---
-# --- M5-mu end ---
-
-# --- M6-mu begin ---
-# --- M6-mu end ---
-
-# --- M7-mu begin ---
-# --- M7-mu end ---
-fi
-
 # --- E begin ---
 # --- [homekey] Per-person home encryption (package E, docs/MULTIUSER-PLAN.md 2.3): needs an installed disk (/home ext4
 # -O encrypt, /home/.osyr-state). A person "hkt" is made here, logged in through the real PAM stack "login" (a small
@@ -2660,6 +2551,49 @@ S "$HK" lock hkt >/dev/null; S userdel hkt; S rm -rf /home/hkt "/home/.osyr-stat
 fi
 # --- E end ---
 
+# --- [secstatus] osyr security status on the image's real values (docs/HARDENING-SPEC.md, part A) -------------
+# As the person and with sudo. Asserted: the JSON parses, every check `osyr security list` marks `ships` passes or is
+# not applicable, and with sudo none is unknown. Only reported (INFO, never asserted): the checks that do not ship, so
+# that the log shows what the hardening branch changed.
+# The image as it ships has the factory password (osyr/osyr) on the person and on root, and tests/run.py changes it only
+# after these sections ('firstboot', which also locks root). So with PW=osyr the two checks that look for it must FAIL,
+# saying so (they are what tells the person): login.no_factory_password ("2 account(s) ...") and admin.root_login_off
+# ("root has the factory password"). With another PW (an image whose first start was done) they must pass like the rest.
+ss_list=$(osyr security list --json 2>/dev/null | tail -1)
+ss_user=$(osyr security status --all --json 2>/dev/null | tail -1)
+ss_sudo=$(S osyr security status --all --json 2>/dev/null | tail -1)
+for who in user sudo; do
+    eval "doc=\$ss_$who"
+    echo "$doc" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["ok"] and len(d["data"]["checks"]) >= 42 and d["data"]["made_up"] is False' 2>/dev/null \
+        && pass "secstatus-json-$who" || fail "secstatus-json-$who" "$(echo "$doc" | cut -c1-200)"
+done
+python3 - "$ss_list" "$ss_sudo" "$([ "$PW" = osyr ] && echo factory || echo changed)" <<'PY'
+import json, sys
+try:
+    ships = {c["id"]: c["ships"] for c in json.loads(sys.argv[1])["data"]["checks"]}
+    res = json.loads(sys.argv[2])["data"]["checks"]
+except (ValueError, KeyError, TypeError) as e:   # (a line that is not JSON, or not the shape: say so, never print nothing)
+    print(f"FAIL secstatus-ships-pass: the output is not the expected JSON ({type(e).__name__}): {sys.argv[2][:120]!r}")
+    print("FAIL secstatus-sudo-no-unknown: the output is not the expected JSON")
+    sys.exit(0)
+FACTORY = {"login.no_factory_password": "2 account(s) with the factory password",
+           "admin.root_login_off": "root has the factory password"}
+factory = sys.argv[3] == "factory"
+def wrong(c):
+    if factory and c["id"] in FACTORY:     # (the factory password is still there: these must find it)
+        return not (c["state"] == "fail" and c["found"] == FACTORY[c["id"]])
+    return ships.get(c["id"]) and c["state"] not in ("pass", "na")
+bad = [f'{c["id"]}={c["state"]} ({c["found"]})' for c in res if wrong(c)]
+bad += [f"{i}=missing" for i in FACTORY if factory and i not in {c["id"] for c in res}]
+unk = [f'{c["id"]} ({c["found"]})' for c in res if c["state"] == "unknown"]
+print("PASS secstatus-ships-pass" if not bad else "FAIL secstatus-ships-pass: " + "; ".join(bad))
+print("PASS secstatus-sudo-no-unknown" if not unk else "FAIL secstatus-sudo-no-unknown: " + "; ".join(unk))
+for c in res:
+    if not ships.get(c["id"]):
+        print(f'INFO secstatus {c["id"]} {c["state"]} ({c["found"]}) plan {c["plan"]}')
+d = json.loads(sys.argv[2])["data"]
+print(f'INFO secstatus score {d["score"]} ({d["passed"]} of {d["total"]})')
+PY
 # --- M7 begin ---
 # The people's checks (docs/MULTIUSER-PLAN.md 2.7) on an installed, encrypted machine with two people. With sudo: each of
 # them is present and passes (or is `na`: no one is asked on the USB stick). As an ordinary person (not in wheel): no
@@ -2678,7 +2612,7 @@ print("PASS secstatus-people-pass" if not bad else "FAIL secstatus-people-pass: 
 kdf = res.get("boot.kdf_measured")
 print(f'INFO secstatus boot.kdf_measured {kdf and kdf["state"]} ({kdf and kdf["found"]})')
 PY
-ss_names=$(getent group osyr-people | cut -d: -f4 | tr ',' ' ')
+ss_names=$(awk -F: '$1 == "osyr-people" {gsub(",", " ", $4); print $4}' /etc/group)  # (the image has no getent)
 if id -nG | tr ' ' '\n' | grep -qx wheel; then
     echo "INFO secstatus-no-other-names: the person is an administrator, not asserted"
 else
@@ -2692,6 +2626,61 @@ else
     fi
 fi
 # --- M7 end ---
+
+# --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------
+# NOT part of the USB-stick run: tests/run.py multiuser() installs on a second disk, adds a second person and runs this
+# section over the serial console once as each of them: ROLE=admin (the first person, wheel) and ROLE=other, with
+# TAG=admin-/other- on every check name, PW the person's password, OTHER and OTHER_PW the other person's. Checks that
+# need the machine as a whole (not once per person) test [ "$ROLE" = admin ]. Packages' checks go in the blocks below
+# (named PKG-mu: the plain PKG block is in the section the USB stick runs).
+if [ -z "$ROLE" ]; then
+    echo "INFO multiuser: only on the installed two-person machine (ONLY=multiuser tests/run.py install)"
+else
+# The machine is the installed one: /home encrypted, no automatic login, two people, each home theirs and closed to the other
+r=$(findmnt -no SOURCE,FSTYPE /home)
+[ "$r" = "/dev/mapper/home ext4" ] && grep -qx 'ENCRYPTED=yes' /etc/osyr/install.conf \
+    && pass mu-installed-encrypted || fail mu-installed-encrypted "$r"
+/usr/lib/osyr/osyr-getty --decide | grep -qx password && pass mu-no-autologin || fail mu-no-autologin "$(/usr/lib/osyr/osyr-getty --decide 2>&1)"
+n=$(awk -F: '$3 >= 1000 && $3 < 60000' /etc/passwd | wc -l)
+[ "$n" = 2 ] && pass mu-two-people || fail mu-two-people "$n accounts: $(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' /etc/passwd | tr '\n' ' ')"
+id -Gn | tr ' ' '\n' | grep -qx osyr-people && pass mu-in-people-group || fail mu-in-people-group "$(id -Gn)"
+if [ "$ROLE" = admin ]; then
+    id -Gn | tr ' ' '\n' | grep -qx wheel && pass mu-role-admin || fail mu-role-admin "$(id -Gn)"
+else
+    id -Gn | tr ' ' '\n' | grep -qx wheel && fail mu-role-ordinary "$ME is in wheel: $(id -Gn)" || pass mu-role-ordinary
+fi
+loginctl list-sessions --no-legend | awk '{print $3}' | grep -qx "$ME" && pass mu-session-is-mine || fail mu-session-is-mine "$(loginctl list-sessions --no-legend | tr '\n' ' ')"
+[ "$(stat -c '%U %a' "$HOME")" = "$ME 700" ] && pass mu-home-mine-0700 || fail mu-home-mine-0700 "$(stat -c '%U %a' "$HOME")"
+fscryptctl get_policy "$HOME" >/dev/null 2>/tmp/fscrypt.err && pass mu-home-encrypted-mine || fail mu-home-encrypted-mine "$(head -c 200 /tmp/fscrypt.err)"
+ls "/home/$OTHER" >/dev/null 2>/tmp/other-home.err && fail mu-other-home-closed "listed /home/$OTHER" || pass mu-other-home-closed
+S stat -c '%U:%a' /home/.osyr-state | grep -qx root:700 && pass mu-state-folder-root || fail mu-state-folder-root "$(S stat -c '%U:%a' /home/.osyr-state 2>&1)"
+k=$(S ls /home/.osyr-state/homekeys 2>&1 | grep -c '\.json$')
+[ "$k" = 2 ] && pass mu-key-file-per-person || fail mu-key-file-per-person "$k key files"
+
+# --- E-mu begin ---
+# --- E-mu end ---
+
+# --- M1-mu begin ---
+# --- M1-mu end ---
+
+# --- M2-mu begin ---
+# --- M2-mu end ---
+
+# --- M3-mu begin ---
+# --- M3-mu end ---
+
+# --- M4-mu begin ---
+# --- M4-mu end ---
+
+# --- M5-mu begin ---
+# --- M5-mu end ---
+
+# --- M6-mu begin ---
+# --- M6-mu end ---
+
+# --- M7-mu begin ---
+# --- M7-mu end ---
+fi
 
 # --- [end] Always run
 pkill -CONT -x swayidle

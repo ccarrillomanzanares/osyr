@@ -458,9 +458,9 @@ def photo(spec):
 
 # --- relay ------------------------------------------------------------------------------
 
-def relay(conf="/run/osyr-bench/model.addr", port=8083):
-    """127.0.0.1:8083 to the model outside the VM (HOST:PORT read from conf at every
-    connection: the saved machine does not know where the model will be)."""
+def relay(conf="/run/osyr-bench/model.addr", path="/run/osyr-llama/llama.sock"):
+    """llama-server's own socket (behind the image's real model guard, v0.60) to the model outside the VM (HOST:PORT
+    read from conf at every connection: the saved machine does not know where the model will be)."""
     try:
         with open("/proc/self/comm", "w") as f:
             f.write("llama-server")
@@ -494,9 +494,12 @@ def relay(conf="/run/osyr-bench/model.addr", port=8083):
         threading.Thread(target=pipe, args=(c, u), daemon=True).start()
         pipe(u, c)
 
-    srv = socket.socket()
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(("127.0.0.1", port))
+    srv = socket.socket(socket.AF_UNIX)
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    srv.bind(path)
     srv.listen(16)
     print("model loaded (relay to the model outside the VM)", flush=True)
     while True:
