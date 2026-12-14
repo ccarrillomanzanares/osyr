@@ -462,7 +462,14 @@ def inventory_cases():
         check(f"setuid-off-not-in-list {path}", path not in paths, "still in the inventory")
     keep = {"/usr/bin/newgidmap", "/usr/bin/newuidmap", "/usr/bin/passwd", "/usr/bin/sudo",
             "/usr/libexec/dbus-daemon-launch-helper", "/usr/sbin/unix_chkpwd"}
-    check("inventory-is-the-six-kept", paths == keep, f"extra {sorted(paths - keep)} missing {sorted(keep - paths)}")
+    # v0.60 (docs/MULTIUSER-PLAN.md): /usr/bin/passwd is OSYR's wrapper over the home-key helper and has no setuid bit. The
+    # permission table and the inventory say the same thing, whichever side of that change the tree is on
+    passwd_plain = entries.get("/usr/bin/passwd", "").zfill(4) == "0755"
+    check("inventory-and-permissions-agree-on-passwd", passwd_plain == ("/usr/bin/passwd" not in paths),
+          f"permissions.txt {entries.get('/usr/bin/passwd')!r}, in the list: {'/usr/bin/passwd' in paths}")
+    if passwd_plain:
+        keep = keep - {"/usr/bin/passwd"}
+    check("inventory-is-the-kept-ones", paths == keep, f"extra {sorted(paths - keep)} missing {sorted(keep - paths)}")
     # Nothing in the tree runs one of the seven as an ordinary user and relies on the bit
     users = []
     for top in ("board", "scripts", "sandbox"):

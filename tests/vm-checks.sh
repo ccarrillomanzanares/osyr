@@ -2357,6 +2357,39 @@ d = json.loads(sys.argv[2])["data"]
 print(f'INFO secstatus score {d["score"]} ({d["passed"]} of {d["total"]})')
 PY
 
+# --- M7 begin ---
+# The people's checks (docs/MULTIUSER-PLAN.md 2.7) on an installed, encrypted machine with two people. With sudo: each of
+# them is present and passes (or is `na`: no one is asked on the USB stick). As an ordinary person (not in wheel): no
+# other person's name anywhere in the output. An administrator sees every person's row but is never told a name either.
+ss_people_ids="login.people_homes_encrypted login.people_recovery login.people_homes_private login.no_linger login.no_password_ageing login.no_stale_keys login.no_busy_homes login.pam_password_deny login.pam_homekey_placement login.people_device_groups admin.admins_are_people admin.passwd_not_setuid boot.no_disk_swap boot.aes_ni_in_use assistant.model_only_via_guard assistant.slot_cache_empty"
+python3 - "$ss_sudo" "$ss_people_ids" <<'PY'
+import json, sys
+try:
+    res = {c["id"]: c for c in json.loads(sys.argv[1])["data"]["checks"]}
+except Exception as e:
+    print(f"FAIL secstatus-people-pass: not the expected JSON ({type(e).__name__})")
+    sys.exit(0)
+bad = [f'{i} {res[i]["state"]} ({res[i]["found"]})' if i in res else f"{i} missing" for i in sys.argv[2].split()
+       if i not in res or res[i]["state"] not in ("pass", "na")]
+print("PASS secstatus-people-pass" if not bad else "FAIL secstatus-people-pass: " + "; ".join(bad))
+kdf = res.get("boot.kdf_measured")
+print(f'INFO secstatus boot.kdf_measured {kdf and kdf["state"]} ({kdf and kdf["found"]})')
+PY
+ss_names=$(getent group osyr-people | cut -d: -f4 | tr ',' ' ')
+if id -nG | tr ' ' '\n' | grep -qx wheel; then
+    echo "INFO secstatus-no-other-names: the person is an administrator, not asserted"
+else
+    others=$(for n in $ss_names; do [ "$n" != "$(id -un)" ] && echo "$n"; done)
+    if [ -z "$others" ]; then
+        echo "INFO secstatus-no-other-names: no other person on this machine"
+    else
+        leak=""
+        for n in $others; do echo "$ss_user" | grep -q "$n" && leak="$leak $n"; done
+        [ -z "$leak" ] && pass "secstatus-no-other-names" || fail "secstatus-no-other-names" "another person's name in the output"
+    fi
+fi
+# --- M7 end ---
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

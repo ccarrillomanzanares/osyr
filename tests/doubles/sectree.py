@@ -85,7 +85,6 @@ GOOD_SYSCTL = {"kernel.kptr_restrict": 1, "kernel.dmesg_restrict": 1, "kernel.ya
 PRIVILEGED_TEXT = """# (made-up copy of usr/share/osyr/privileged-programs.txt)
 4755 root:root /usr/bin/newgidmap
 4755 root:root /usr/bin/newuidmap
-4755 root:root /usr/bin/passwd
 4755 root:root /usr/bin/sudo
 4750 root:dbus /usr/libexec/dbus-daemon-launch-helper
 4755 root:root /usr/sbin/unix_chkpwd

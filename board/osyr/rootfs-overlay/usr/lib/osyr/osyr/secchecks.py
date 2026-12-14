@@ -14,7 +14,9 @@ never reaches the real machine. A probe answers (state, found), state being:
 
 A probe never raises out of run(): an exception is `unknown`, with the exception's class, and the caller gets
 the list of them for the trace. Nothing personal is ever put in `found`: counts, numbers, fixed words and the
-names of system files and settings only.
+names of system files and settings only. That holds for the people of v0.60 too: a finding about the people says how
+many, never which person. An administrator (the caller in `wheel`, or root itself) is counted over every person; an
+ordinary person over their own row only, so they learn nothing about anyone else.
 """
 import errno
 import glob
@@ -28,6 +30,7 @@ import stat
 import subprocess
 
 from . import diskcrypt, factorypw, net
+from . import multiuser as mu
 
 PASS, FAIL, UNKNOWN, NA = "pass", "fail", "unknown", "na"
 
@@ -1036,21 +1039,28 @@ def _sudo_defaults():
 
 
 # What the image lets run as root without a password (who | as whom | command), from the files of
-# /etc/sudoers.d/zz-osyr-*. tests/secstatus_cases.py compares this with those files, one by one.
-NOPASSWD_SHIPPED = frozenset({
-    "osyr|root|/usr/lib/osyr/osyr-crontab",
-    "osyr|root|/usr/lib/osyr/osyr-automount eject *",
-    "osyr|root|/usr/sbin/nft list ruleset",
-    "osyr|root|/usr/bin/systemctl suspend",
-    "osyr|root|/usr/lib/osyr/osyr-settings-root timezone *",
-    "osyr|root|/usr/lib/osyr/osyr-settings-root lid *",
-    "osyr|root|/usr/lib/osyr/osyr-settings-root power *",
-    "osyr|root|/usr/lib/osyr/osyr-settings-root llama-threads *",
-    "osyr|root|/usr/lib/osyr/osyr-settings-root background *",
-    "osyr|root|/usr/lib/osyr/osyr-settings-root login-look *",
-    "osyr|root|/usr/lib/osyr/osyr-share-port open *",
-    "osyr|root|/usr/lib/osyr/osyr-share-port close *",
-})
+# /etc/sudoers.d/zz-osyr-*. Since v0.60 by group, never by a person's name: `%osyr-people` is every person,
+# `%wheel` the administrators (docs/MULTIUSER-PLAN.md 2.6). tests/secstatus_cases.py compares this with those files.
+PEOPLE_RULES = (
+    "/usr/lib/osyr/osyr-crontab",
+    "/usr/lib/osyr/osyr-automount eject *",
+    "/usr/sbin/nft list ruleset",
+    "/usr/bin/systemctl suspend",
+    "/usr/lib/osyr/osyr-settings-root timezone *",
+    "/usr/lib/osyr/osyr-settings-root lid *",
+    "/usr/lib/osyr/osyr-settings-root power *",
+    "/usr/lib/osyr/osyr-settings-root login-look *",
+    "/usr/lib/osyr/osyr-share-port open *",
+    "/usr/lib/osyr/osyr-share-port close *",
+    "/usr/lib/osyr/osyr-homekey passwd",
+    "/usr/lib/osyr/osyr-homekey status",
+    "/usr/lib/osyr/osyr-homekey recovery",
+)
+WHEEL_RULES = (   # machine resources: administrators only
+    "/usr/lib/osyr/osyr-settings-root llama-threads *",
+    "/usr/lib/osyr/osyr-settings-root background *",
+)
+NOPASSWD_SHIPPED = frozenset({f"%osyr-people|root|{c}" for c in PEOPLE_RULES} | {f"%wheel|root|{c}" for c in WHEEL_RULES})
 
 TAG_NAMES = ("NOPASSWD", "PASSWD", "SETENV", "NOSETENV", "EXEC", "NOEXEC", "LOG_INPUT", "NOLOG_INPUT", "LOG_OUTPUT",
              "NOLOG_OUTPUT", "MAIL", "NOMAIL", "FOLLOW", "NOFOLLOW", "INTERCEPT", "NOINTERCEPT")
@@ -1435,6 +1445,437 @@ def _secret_places():
     return PASS, f"{seen} folder(s), all 0700" if seen else "none exist yet"
 
 
+# --- people (v0.60: several people on one computer) ------------------------------------------------------------------
+# What these read: the account files, the homes' own modes, /proc and /sys, and, for the encrypted homes, one answer of
+# the key helper (osyr-homekey status, root only). An administrator (the caller is in `wheel`, or is root itself) is
+# counted over every person; an ordinary person over their own row only. No finding ever names a person (2.7).
+
+class NotHere(Exception):
+    """The check does not apply to this machine (the text is what `found` says): the answer is `na`."""
+
+
+HELPER = None        # a test gives the stand-in of osyr-homekey (tests/doubles/homekey_fake.py); None: the real one
+HELPER_ENV = None    # and the environment that stand-in needs
+PERSON_UIDS = None   # a test: {name: uid} the files of a made-up tree are owned by (nobody can chown there)
+_ROWS = []           # the answer of the helper, read once in a run
+
+
+def passwd_group():
+    return P("/etc/passwd"), P("/etc/group")
+
+
+def people_table():
+    """[(name, uid)] of every person on the computer, from the account files."""
+    return mu.people(*passwd_group())
+
+
+def caller_name():
+    """The person the run is for: the one who ran sudo, or the one running; None for root itself (and, in a made-up
+    tree, when OSYR_SEC_USER names nobody)."""
+    s = sudo_user()
+    if s:
+        return s.pw_name
+    if root():
+        return os.environ.get("OSYR_SEC_USER") or None
+    if os.geteuid() == 0:
+        return None
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return None
+
+
+def sees_all():
+    """True for an administrator and for root itself: they may be told which person a finding is about."""
+    name = caller_name()
+    return name is None or name in mu.admins(*passwd_group())
+
+
+def multi():
+    """The people this run may see, [(name, uid)]; NotHere when the computer has no people table (not a v0.60 system).
+    An ordinary person gets only themselves."""
+    every = people_table()
+    if not every:
+        raise NotHere("no people on this computer")
+    if sees_all():
+        return every
+    return [p for p in every if p[0] == caller_name()]
+
+
+def homekey_answer():
+    """The answer of `osyr-homekey status`, as the helper's dict. The helper is root's: as an ordinary person it is
+    Unreadable (needs sudo), unless a sudo rule lets the person ask. In a made-up tree the answer is the file
+    <prefix>/homekey-status.json (as commands.json is for the programs), and without one the check does not apply."""
+    if root() and HELPER is None:
+        try:
+            with open(os.path.join(root(), "homekey-status.json")) as f:
+                return json.load(f)
+        except FileNotFoundError:
+            raise NotHere("no home-key answer in a made-up tree")
+        except (OSError, ValueError):
+            raise Unreadable("the home-key answer could not be read")
+    try:
+        res, _ = mu.call_helper("status", helper=HELPER, sudo=not root() and os.geteuid() != 0,
+                                env=HELPER_ENV or {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}, timeout=30)
+    except (OSError, ValueError) as e:
+        raise Unreadable(type(e).__name__)
+    return res
+
+
+def homekey_rows(visible):
+    """{name: row} of the helper's answer for the people in `visible` (the rows of people this run may not see are
+    dropped before any check looks at them)."""
+    if not _ROWS:
+        res = homekey_answer()
+        if not isinstance(res, dict) or not res.get("ok") or not isinstance(res.get("people"), list):
+            code = res.get("code") if isinstance(res, dict) else None
+            raise Unreadable("needs sudo" if code in (None, "IO") else "the home-key helper answered " + str(code))
+        _ROWS.append([r for r in res["people"] if isinstance(r, dict)])
+    mine = {n for n, _ in visible}
+    return {r.get("user"): r for r in _ROWS[0] if r.get("user") in mine}
+
+
+def encrypted_homes():
+    """(visible people, rows) for the checks of the encrypted homes; NotHere on the USB stick (plain home, no key file)."""
+    visible = multi()
+    if install_record() is None:
+        raise NotHere("no install record (running from the USB stick)")
+    return visible, homekey_rows(visible)
+
+
+def logged_in():
+    """The people with a session (osyr-getty's list), or None when the list is not there."""
+    text = slurp(mu.LOGIN_USERS)
+    return None if text is None else set(text.split())
+
+
+def home_owner(name, uid):
+    if PERSON_UIDS and name in PERSON_UIDS:
+        return PERSON_UIDS[name]
+    return os.stat(root()).st_uid if root() else uid
+
+
+@check("login.people_homes_encrypted", "Each person's home folder encrypted with its own key",
+       "every home has an encryption policy that matches its key file",
+       fix="A home is not encrypted, or its policy does not match its key file. That person should not use the computer "
+           "until an administrator has removed the person and added them again in the people settings.")
+def _people_homes_encrypted():
+    visible, rows = encrypted_homes()
+    bad = [n for n, _ in visible if not (rows.get(n) or {}).get("encrypted") or not (rows.get(n) or {}).get("policy_ok")]
+    if bad:
+        return FAIL, f"{len(bad)} of {len(visible)} not encrypted, or with a policy that does not match"
+    return PASS, f"{len(visible)} of {len(visible)}"
+
+
+@check("login.people_recovery", "Each person has a recovery phrase", "a recovery protector in every key file",
+       fix="The person makes a new recovery phrase in their settings (the old one stops working), and keeps it somewhere safe.")
+def _people_recovery():
+    visible, rows = encrypted_homes()
+    bad = [n for n, _ in visible if "recovery" not in ((rows.get(n) or {}).get("protectors") or [])]
+    if bad:
+        return FAIL, f"{len(bad)} of {len(visible)} without a recovery phrase"
+    return PASS, f"{len(visible)} of {len(visible)}"
+
+
+@check("login.people_homes_private", "Every home folder closed to other accounts and owned by its person",
+       "each home mode 0700, its person's",
+       fix="Close each home to other accounts (mode 0700) and give it back to its person; the login does it at each start.")
+def _people_homes_private():
+    visible = multi()
+    bad, gone = 0, 0
+    for name, uid in visible:
+        m = mode_at(P("/home/" + name))
+        if m is None:
+            gone += 1
+        elif m[0] != 0o700 or m[1] != home_owner(name, uid):
+            bad += 1
+    if bad:
+        return FAIL, f"{bad} of {len(visible)} not mode 0700 and their person's"
+    if gone:
+        return UNKNOWN, f"{gone} of {len(visible)} home folder(s) not found"
+    return PASS, f"{len(visible)} of {len(visible)}"
+
+
+@check("login.no_linger", "No person's programs left running after they log out", "no lingering person",
+       fix="Remove the person's file in /var/lib/systemd/linger (the next start does it too).")
+def _no_linger():
+    visible = multi()
+    there = set(listdir(mu.LINGER) or [])
+    bad = [n for n, _ in visible if n in there]
+    return (FAIL, f"{len(bad)} lingering") if bad else (PASS, "none")
+
+
+@check("login.no_password_ageing", "No expiry on the people's passwords or accounts",
+       "no maximum age, no inactivity limit, no account expiry",
+       fix="Clear the password and account expiry of each person: the home key does not change with the password's age.")
+def _no_ageing():
+    visible = multi()
+    text = slurp("/etc/shadow") if os.path.exists(P("/etc/shadow")) else None
+    if text is None:
+        raise Unreadable("needs sudo")
+    mine = {n for n, _ in visible}
+    bad = []
+    for line in text.splitlines():
+        f = line.split(":")
+        if f[0] in mine and len(f) > 7 and (f[4] not in ("", "99999") or f[6] != "" or f[7] != ""):
+            bad.append(f[0])
+    return (FAIL, f"{len(bad)} with ageing") if bad else (PASS, "none")
+
+
+@check("login.no_stale_keys", "No key left loaded for a person who has logged out", "keys loaded only for logged-in people",
+       fix="The key is removed by a timer every few minutes; if it stays, restart the computer.")
+def _no_stale_keys():
+    visible, rows = encrypted_homes()
+    loaded = [n for n, _ in visible if (rows.get(n) or {}).get("key_loaded")]
+    if not loaded:
+        return PASS, "none loaded"
+    now = logged_in()
+    if now is None:
+        return UNKNOWN, "the list of logged-in people is not there"
+    bad = [n for n in loaded if n not in now]
+    return (FAIL, f"{len(bad)} loaded after logout") if bad else (PASS, f"{len(loaded)} loaded, all logged in")
+
+
+@check("login.no_busy_homes", "No home folder held open after its person logged out", "no busy home of a logged-out person",
+       fix="Something still uses a logged-out person's home, so its key stays: restart, or end the program.")
+def _no_busy_homes():
+    visible, rows = encrypted_homes()
+    busy = [n for n, _ in visible if (rows.get(n) or {}).get("busy")]
+    if not busy:
+        return PASS, "none busy"
+    now = logged_in()
+    if now is None:
+        return UNKNOWN, "the list of logged-in people is not there"
+    bad = [n for n in busy if n not in now]
+    return (FAIL, f"{len(bad)} busy after logout") if bad else (PASS, f"{len(busy)} busy, all logged in")
+
+
+def pam_lines(name):
+    """[(type, control, module, args)] of a PAM file, or None if there is none."""
+    text = slurp("/etc/pam.d/" + name)
+    if text is None:
+        return None
+    out = []
+    for line in lines_of(text):
+        m = re.match(r"-?(\w+)\s+(\[[^\]]*\]|\S+)\s+(\S+)\s*(.*)$", line)
+        if m:
+            out.append((m[1], m[2], os.path.basename(m[3]), m[4].split()))
+    return out
+
+
+def password_deny_problem(lines):
+    """None when the file's `password` stack sends every person to pam_deny before pam_unix, else a few words."""
+    pw = [l for l in lines if l[0] == "password"]
+    unix = next((i for i, l in enumerate(pw) if l[2] == "pam_unix.so"), None)
+    if unix is None:
+        return None   # (no password change through this service at all)
+    for i, (_, control, module, args) in enumerate(pw[:unix]):
+        if module == "pam_succeed_if.so" and "ingroup" in args and mu.GROUP in args:
+            flags = control.strip("[]").split()
+            nxt = pw[i + 1] if i + 1 < len(pw) else None
+            if "success=ignore" in flags and "default=1" in flags and nxt and nxt[2] == "pam_deny.so" \
+                    and i + 1 < unix and (nxt[1] in ("required", "requisite") or "die" in nxt[1]):
+                return None
+    return "people may change their password here"
+
+
+@check("login.pam_password_deny", "Nothing but OSYR's own program changes a person's password",
+       "pam_deny for the people in the password stack of login, greetd and passwd",
+       fix="Put the pam_succeed_if (ingroup osyr-people) and pam_deny lines back before pam_unix in the password section "
+           "of /etc/pam.d/login, greetd and passwd.")
+def _pam_password_deny():
+    multi()
+    bad = []
+    for name in ("login", "greetd", "passwd"):
+        lines = pam_lines(name)
+        if lines is None:
+            if name != "passwd":
+                bad.append(name)
+        elif password_deny_problem(lines):
+            bad.append(name)
+    return (FAIL, "not in " + ", ".join(bad)) if bad else (PASS, "login, greetd and passwd")
+
+
+def line_index(lines, kind, module, word=None):
+    for i, (t, _, m, args) in enumerate(lines):
+        if t == kind and m == module and (word is None or word in args):
+            return i
+    return None
+
+
+def homekey_pam_problems(name):
+    lines = pam_lines(name)
+    if lines is None:
+        return [f"{name} missing"]
+    out = []
+    succ = line_index(lines, "auth", "pam_faillock.so", "authsucc")
+    stash = line_index(lines, "auth", "pam_osyr_home.so", "stash")
+    if stash is None or succ is None or stash < succ:
+        out.append(f"{name}: stash not after authsucc")
+    unix = line_index(lines, "account", "pam_unix.so")
+    chk = line_index(lines, "account", "pam_osyr_home.so", "check")
+    if chk is None or unix is None or chk < unix:
+        out.append(f"{name}: check not after pam_unix")
+    sysd = line_index(lines, "session", "pam_systemd.so")
+    opn = line_index(lines, "session", "pam_osyr_home.so", "open")
+    if opn is None or sysd is None or opn < sysd:
+        out.append(f"{name}: open not after pam_systemd")
+    return out
+
+
+@check("login.pam_homekey_placement", "The home-key lines in the login in the right place",
+       "after faillock authsucc, pam_unix and pam_systemd in login and greetd; none in sudo",
+       fix="Restore /etc/pam.d/login and greetd from the system, and take pam_osyr_home out of /etc/pam.d/sudo.")
+def _pam_homekey():
+    multi()
+    bad = homekey_pam_problems("login") + homekey_pam_problems("greetd")
+    sudo = pam_lines("sudo")
+    if sudo and any(m == "pam_osyr_home.so" for _, _, m, _ in sudo):
+        bad.append("sudo has the module")
+    return (FAIL, "; ".join(bad)) if bad else (PASS, "login and greetd in order, none in sudo")
+
+
+@check("login.people_device_groups", "No person in the audio, video or journal groups", "none",
+       fix="Take the people out of those groups: devices go to the person at the screen by logind's uaccess.")
+def _device_groups():
+    visible = multi()
+    mine = {n for n, _ in visible}
+    bad = set()
+    for line in lines_of(slurp("/etc/group")):
+        f = line.split(":")
+        if len(f) > 3 and f[0] in ("audio", "video", "systemd-journal"):
+            bad |= mine & {n for n in f[3].split(",") if n}
+    return (FAIL, f"{len(bad)} in them") if bad else (PASS, "none")
+
+
+@check("admin.admins_are_people", "Administrators are people, and there is at least one",
+       "every member of wheel is a person; at least one person is a member",
+       fix="Make a person an administrator in the people settings, and take any account that is not a person out of wheel.")
+def _admins_are_people():
+    multi()
+    every = {n for n, _ in people_table()}
+    wheel = set()
+    for line in lines_of(slurp("/etc/group")):
+        f = line.split(":")
+        if len(f) > 3 and f[0] == mu.ADMIN_GROUP:
+            wheel |= {n for n in f[3].split(",") if n}
+    outsiders = wheel - every
+    if outsiders:
+        return FAIL, f"{len(outsiders)} member(s) of wheel are not people"
+    if not wheel:
+        return FAIL, "no administrator"
+    return PASS, f"{len(wheel)} administrator(s)"
+
+
+@check("admin.passwd_not_setuid", "The password program has no extra rights", "/usr/bin/passwd without setuid or setgid",
+       fix="Restore /usr/bin/passwd from the system: it is OSYR's program, which asks the home-key helper and has no setuid.")
+def _passwd_plain():
+    multi()
+    m = mode_at(P("/usr/bin/passwd"))
+    if m is None:
+        return UNKNOWN, "no /usr/bin/passwd"
+    return (FAIL, f"mode {m[0]:04o}") if m[0] & 0o6000 else (PASS, f"mode {m[0]:04o}")
+
+
+# --- boot and the model: what could leak a key -----------------------------------------------------------------------
+
+@check("boot.no_disk_swap", "Memory never written to the disk (no swap, no hibernation)",
+       "only zram swap without write-back; no resume= on the kernel line",
+       fix="Remove the swap partition or file and any resume= from the kernel line: memory can hold the home keys.")
+def _no_disk_swap():
+    text = slurp("/proc/swaps")
+    if text is None:
+        return NA, "not present"
+    bad = []
+    for line in text.splitlines()[1:]:
+        f = line.split()
+        if f and not os.path.basename(f[0]).startswith("zram"):
+            bad.append("disk swap")
+    back = slurp("/sys/block/zram0/backing_dev")
+    if back is not None and back.strip() not in ("", "none"):
+        bad.append("zram write-back")
+    cmdline = slurp("/proc/cmdline") or ""
+    if any(w == "resume" or w.startswith("resume=") or w.startswith("resume_offset=") for w in cmdline.split()):
+        bad.append("hibernation (resume=)")
+    return (FAIL, ", ".join(sorted(set(bad)))) if bad else (PASS, "zram only, no hibernation")
+
+
+@check("boot.aes_ni_in_use", "The disk and home encryption use the processor's AES instructions",
+       "xts-aes-aesni (or vaes) in /proc/crypto",
+       fix="The kernel does not use hardware AES: check that the aesni_intel driver is built in. Without it encryption is slow.")
+def _aes_ni():
+    text = slurp("/proc/crypto")
+    if text is None:
+        return NA, "not present"
+    found = re.search(r"^driver\s*:\s*xts-aes-(aesni|vaes)\S*", text, re.M)
+    return (PASS, found[0].split(":")[1].strip()) if found else (FAIL, "no hardware xts-aes driver")
+
+
+@check("boot.kdf_measured", "The password-hashing cost measured on the slowest laptop", "argon2id memory measured, not a placeholder",
+       ships=False, plan="3.2",
+       fix="Measure argon2id on the AMD A8 laptop (about 2 seconds) and set the memory and KDF_MEASURED in osyr/multiuser.py.")
+def _kdf_measured():
+    multi()
+    if mu.KDF_MEASURED:
+        return PASS, f"measured ({mu.KDF_M_KIB // 1024} MiB)"
+    return FAIL, f"a placeholder ({mu.KDF_M_KIB // 1024} MiB), not measured yet"
+
+
+GUARD_PROGRAM = "/usr/lib/osyr/osyr-llama-guard"
+GUARD_PORTS = (8083, 8085, 8086)   # the model's old TCP ports: only a service account may hold them (the guard)
+SLOT_DIRS = ("/var/cache/private/osyr-llama/slots", "/var/cache/osyr-llama/slots")
+
+
+def tcp_owners(ports):
+    """[(port, uid)] of the sockets waiting on any of `ports`, loopback or not."""
+    out = []
+    for name in ("tcp", "tcp6"):
+        text = slurp("/proc/net/" + name)
+        if text is None:
+            raise Unreadable(f"/proc/net/{name} not present")
+        for line in text.splitlines()[1:]:
+            f = line.split()
+            if len(f) > 7 and f[3] == "0A":
+                port = int(f[1].partition(":")[2], 16)
+                if port in ports:
+                    out.append((port, int(f[7])))
+    return out
+
+
+@check("assistant.model_only_via_guard", "The model is reached only through its guard",
+       "the guard's socket in place, the model's own folder closed, no person's program on the model's ports",
+       fix="Restart osyr-llama-guard; the model's folder /run/osyr-llama must be closed to everyone but the guard.")
+def _model_guard():
+    if not os.path.exists(P(GUARD_PROGRAM)):
+        return NA, "no model guard on this system (an older version)"
+    bad = []
+    try:
+        if not stat.S_ISSOCK(os.lstat(P(mu.GUARD_SOCKET)).st_mode):
+            bad.append("the guard's socket is not a socket")
+    except FileNotFoundError:
+        bad.append("the guard's socket is missing")
+    except PermissionError:
+        raise Unreadable("needs sudo")
+    m = mode_at(os.path.dirname(P(mu.LLAMA_SOCKET)))
+    if m is not None and m[0] & 0o007:
+        bad.append("the model's folder is open to others")
+    if any(mu.FIRST_UID <= uid <= mu.LAST_UID for _, uid in tcp_owners(GUARD_PORTS)):
+        bad.append("a person's program listens on a model port")
+    return (FAIL, "; ".join(bad)) if bad else (PASS, "guard in place, model closed")
+
+
+@check("assistant.slot_cache_empty", "No saved model state with more than one person", "no saved slot file when there are 2 or more people",
+       fix="Delete the saved slots (*.bin in the model's cache): with several people they could carry one person's prompt to another.")
+def _slot_cache():
+    n = len(people_table())
+    if n < 2:
+        return NA, "one person or none: saving is allowed"
+    files = []
+    for d in SLOT_DIRS:
+        files += [x for x in listdir(d) or [] if x.endswith(".bin")]
+    return (FAIL, f"{len(files)} saved file(s)") if files else (PASS, "empty")
+
+
 # --- running them ---------------------------------------------------------------------------------------------------
 
 def category_ids():
@@ -1457,6 +1898,7 @@ def run(category=None):
     """([{id, category, title, state, expected, found, plan, fix}], [(id, exception class)]): every check, or
     one category's. A probe that raises is `unknown` with the exception's class name."""
     results, errors = [], []
+    del _ROWS[:]
     for c in CHECKS:
         if category and c.category != category:
             continue
@@ -1466,6 +1908,8 @@ def run(category=None):
                 raise ValueError("bad state")
         except Unreadable as e:
             state, found = UNKNOWN, str(e) or "unreadable"
+        except NotHere as e:
+            state, found = NA, str(e)
         except Exception as e:   # (never raised out: the other checks still run, and the trace says which one)
             state, found = UNKNOWN, f"error: {type(e).__name__}"
             errors.append((c.id, type(e).__name__))
