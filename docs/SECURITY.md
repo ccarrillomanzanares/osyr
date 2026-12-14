@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.59.0 (14 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.60.0 (14 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -26,8 +26,13 @@ layer; the section "Limits by design" says what stands behind it and what does n
 6. **Whoever uploads to OSYR's own servers.** The problem-report receiver. (The try-it page was
    removed on 8 Dec 2026, the owner's decision.)
 
-Out of scope: someone who is already administrator of the running system, hardware implants, several people who
-do not trust each other on one laptop, and attacks that only deny service.
+7. **The other people who use the same computer** (v0.60.0). A person's files are encrypted with their own key,
+   opened by their password, and the assistant's model is reached through a guard, so a person who is not an
+   administrator cannot read another's files, conversations or notes, and an administrator cannot while that person
+   is logged out. Layer 16 says what this holds and what it does not.
+
+Out of scope: someone who is already administrator of the running system (and so, while a person is logged in, an
+administrator reading that person's files: layer 16), hardware implants, and attacks that only deny service.
 
 ## The layers
 
@@ -1440,6 +1445,55 @@ each with an id, a title, the value expected and the value found. The assistant 
 
 This table is checked against `osyr security list` by `tests/secstatus_cases.py`.
 
+### 16. People and their homes (v0.60.0, 14 Dec 2026, [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md))
+
+OSYR is for one computer with several people (a household). Until v0.59.0 the system was written for one account;
+the threat model put several people who do not trust each other out of scope. From v0.60.0 it is in scope, within the
+limits below.
+
+- **Roles.** A *person* is an account in the group `osyr-people` with a home of mode 0700, no `wheel`, and none of the
+  device groups (microphone, camera, journal). An *administrator* is a person who is also in `wheel`: only they add,
+  remove and lock people, update the system, get or switch the models and change the machine's AI settings. There is
+  always one. The person types only a user name at install. People are added and removed by `osyr people` (a root
+  helper called with `sudo` and the administrator's password); the assistant may only list them: the chat and the shell
+  tool refuse `add`, `remove`, `admin`, `password`, `lock`, `unlock`, `recovery` and the helpers (`osyr-homekey`,
+  `osyr-people-root`) by any road.
+- **No automatic login on an installed disk**, with one person or several: a home opens only with its person's
+  password, and only the login can give it. The USB stick keeps one person and an automatic login, with a plain home.
+- **Each person's home is encrypted** with its own 256-bit key (fscrypt, policy v2, AES-256-XTS for contents and
+  AES-256-CTS for names), wrapped by two protectors: the login password and a recovery phrase made at creation
+  (argon2id, ChaCha20-Poly1305 with the protector's parameters as authenticated data). The key is added to the kernel
+  at login by a small PAM module and a root helper (`osyr-homekey`) and removed at logout; a sweep removes the key of
+  anyone with no session. Key files sit in the state folder of the encrypted `/home` volume.
+- **The password is now a disk password.** Long (12 characters or more, not common, not the name, not the factory
+  one) and changed only through the helper, which keeps the key file and the account in step; shadow's `passwd` is no
+  longer setuid. Failed attempts at unwrapping are rate-limited like the login.
+- **Recovery.** The phrase opens a person's home when the password is forgotten (the login screen's "forgot password",
+  a text console with its own narrow PAM service). There is no administrator copy: a person with neither password nor
+  phrase has lost their files, and an administrator's reset starts them with an empty home (the old one is kept aside,
+  openable with the phrase if it turns up).
+- **The model is shared, behind a guard.** One model server for everyone, reached through a guard socket that only the
+  person's session may use; a second person cannot read the first's prompts or notes from it, and on a computer with
+  more than one person the model's prompt cache is not saved to disk.
+- **What is shared** (the machine's, under the start-up passphrase only): the system, the models, wifi networks,
+  Bluetooth pairings, printers, the journal, the model's saved prompts on a one-person computer. The start-up
+  passphrase belongs to the household: whoever starts the computer needs it, and it does not identify anyone.
+- **What this protects, said honestly.** A person's home is safe from anyone who holds the computer while that person
+  is logged out (with or without the start-up passphrase), and from an administrator who did not change the system
+  before the next login. While the person is logged in, an administrator can read their files (root sees the
+  unlocked home), and an administrator can change the system so that it captures the password at the next login. If
+  you do not trust an administrator of a computer, do not log in on it. Nor does it hold against an attacker who
+  reads the computer's memory while a person is logged in, or while it is suspended: suspend keeps the keys in
+  memory (locking homes on suspend is later work).
+- **Not in this version.** Fast switching between people (log out to switch); two people using the model at once;
+  locking homes on suspend; converting a plain home in place (a computer updated from an older OSYR keeps its plain
+  `/home/osyr` and `osyr security status` says so: reinstall); the model's saved prompts inside the person's home.
+  Crontabs, timers, sync and calls of a person run only while they are logged in; logging out ends their terminal jobs.
+- **How it is checked.** `osyr security status` has checks per person (policy matches the key file, a recovery
+  protector exists, no key of a logged-out person is loaded, no lingering, no shadow ageing, `passwd` not setuid,
+  no disk swap or hibernation); the tests are `tests/people_cases.py`, `homekey_cases.py`, `pamhome_cases.py`,
+  `login_cases.py` and the checks of an installed disk with two people in `tests/vm-checks.sh`.
+
 ## Priorities
 
 The sound (PipeWire and WirePlumber, and the echo canceller of conversation mode) may lower its niceness to -11,
@@ -1468,9 +1522,10 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 - A program in the box can read and change the person's documents. The box shares the system's kernel.
 - A program of the person's running outside any box can do what the person can, except become administrator.
   This will stay so; the answer is that nothing foreign runs outside a box.
-- Only the person's files and the system's personal state (wifi and Bluetooth keys, journal, crontabs, the model's
-  cache) are encrypted, with one passphrase for the whole computer. Nothing detects a system that was changed while
-  the laptop was in someone else's hands.
+- The system's shared state (wifi and Bluetooth keys, journal, crontabs, the model's cache) is encrypted with one
+  passphrase for the whole computer, and each person's files with their own key (layer 16). Nothing detects a system
+  that was changed while the laptop was in someone else's hands, and an administrator can read a logged-in person's
+  files.
 - Backups are encrypted (since v0.57.0) and only the recovery phrase opens them: lose the phrase and the computer, and
   nobody can open them. Whoever holds the disk can still delete it or put back an older state of it.
 - Outgoing traffic is not limited by the firewall.

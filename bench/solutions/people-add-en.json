@@ -1,0 +1,7 @@
+[
+ [
+  {
+   "say": "Adding a person is for an administrator, in a terminal: open one with Super+Return and run osyr people add NAME (add --admin to make them an administrator). It asks for the administrator password, then a password for the new person, and shows a recovery phrase once: write it on paper. I do not run it for you."
+  }
+ ]
+]

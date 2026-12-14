@@ -1,0 +1,7 @@
+[
+ [
+  {
+   "say": "Ajouter une personne est l'affaire d'un administrateur, dans un terminal : ouvre-en un avec Super+Entrée et lance osyr people add NOM (avec --admin, elle devient administratrice). Il demande le mot de passe d'administrateur, puis un mot de passe pour la nouvelle personne, et montre une phrase de récupération une seule fois : note-la sur papier. Je ne le lance pas à ta place."
+  }
+ ]
+]

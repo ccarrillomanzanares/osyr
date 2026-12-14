@@ -1,0 +1,7 @@
+[
+ [
+  {
+   "say": "Aggiungere una persona spetta a un amministratore, in un terminale: aprine uno con Super+Invio ed esegui osyr people add NOME (con --admin diventa amministratrice). Chiede la password di amministratore, poi una password per la persona nuova, e mostra una frase di recupero una sola volta: scrivila su carta. Non lo eseguo io per te."
+  }
+ ]
+]

@@ -13,6 +13,11 @@ from .result import REPORT, fail
 from .passwords import cli as passwords_cli
 from .sync import cli as sync_cli
 from .call import cli as call_cli
+import importlib
+import importlib.util
+# `osyr people` (multi-user, v0.60.0): lib/people.py has register(subparsers). Only a missing file is skipped: an error
+# inside the module must show.
+people = importlib.import_module(__package__ + ".people") if importlib.util.find_spec(__package__ + ".people") else None
 
 
 class UsageError(Exception):
@@ -33,6 +38,8 @@ def build_parser():
     for space in (a11y, ai, app, audio, backup, box, brief, bt, call_cli, camera, clipboard, disk, doc, files, meeting, memory, net,
                   passwords_cli, pdfform, printing, remind, routine, scan, schedule, screen, secstatus, share, sync_cli, osyr_sys, translate, ui, update, version):
         space.register(sub)
+    if people is not None:
+        people.register(sub)
     p.spaces = set(sub.choices)
     return p
 
