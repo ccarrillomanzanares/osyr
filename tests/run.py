@@ -124,6 +124,11 @@ def free_port():
         return s.getsockname()[1]
 
 
+# Without KVM, QEMU's default CPU (qemu64) has no AES instructions: the kernel's xts-aes-aesni driver (fscrypt of the
+# people's homes, the LUKS volume) and the checks boot.aes_ni_in_use and homekey-aesni need them. Only AES is added.
+NO_KVM_CPU = ["-cpu", "qemu64,+aes"]
+
+
 def cpu_variant():
     """The ggml variant for the VPS CPU (the image ships all of them)."""
     flags = open("/proc/cpuinfo").read()
@@ -746,7 +751,7 @@ def vm():
                                        "--public-url", f"http://10.0.2.2:{pport}"],
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         ser, mon, wav = f"{tmp}/serial.sock", f"{tmp}/monitor.sock", f"{RESULTS}/vm-audio.wav"
-        kvm = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else []
+        kvm = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else NO_KVM_CPU
         # Without KVM each virtual CPU is a VPS thread: more CPUs, faster test.
         # 12 of 16 by default: the VPS also runs the llama of llama-hardened.
         smp = os.environ.get("OSYR_TEST_SMP", "12")
@@ -934,7 +939,7 @@ def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw"):
         shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", f"{tmp}/{name}-vars.fd")
         fw = ["-drive", f"if=pflash,format=raw,readonly=on,file={code}",
               "-drive", f"if=pflash,format=raw,file={tmp}/{name}-vars.fd"]
-    kvm = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else []
+    kvm = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else NO_KVM_CPU
     disks = []
     for path, snapshot in drives:
         disks += ["-drive", f"file={path},format={fmt},if=virtio" + (",snapshot=on" if snapshot else "")]
