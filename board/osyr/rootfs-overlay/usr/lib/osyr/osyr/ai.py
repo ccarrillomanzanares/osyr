@@ -14,6 +14,7 @@ rejects it as too long, trims and retries.
 """
 import json
 import os
+import secrets
 import ssl
 import sys
 import urllib.error
@@ -43,6 +44,8 @@ def load():
             cfg = json.load(f)
     except (OSError, ValueError):
         cfg = {}
+    if not isinstance(cfg, dict):   # (a file that parses but is not what osyr ai writes: nothing in it is used)
+        cfg = {}
     cfg.setdefault("active", "local")
     cfg.setdefault("providers", {})
     return cfg
@@ -50,11 +53,20 @@ def load():
 
 def save(cfg):
     ownfolders.makedirs(os.path.dirname(CONFIG))
-    tmp = CONFIG + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(cfg, f, indent=1)
-    os.replace(tmp, CONFIG)
+    # (never through a link: a planted CONFIG.tmp is refused, and replacing a link in CONFIG's place replaces the
+    # link itself, not what it points to)
+    tmp = f"{CONFIG}.{secrets.token_hex(6)}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(cfg, f, indent=1)
+        os.replace(tmp, CONFIG)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def provider(name=None):
@@ -93,6 +105,114 @@ def second_cmd(args):
                                            "the assistant asks first." if p else
                                            "No second model: the local model does everything itself. "
                                            "Add one with /pair in the chat."))
+
+
+# --- The temperature of the chat's answers (osyr ai temperature) -----------------------------------------------
+TEMPERATURE_ENV = "OSYR_TEMPERATURE"   # wins over the saved value (the benchmark and the tests set it)
+TEMPERATURE_DEFAULT = 0.0              # the best measured (docs/TRAINING-LOG.md, 12 Dec 2026, section 2)
+TEMPERATURE_MAX = 2.0
+
+
+def parse_temperature(text):
+    """A number from 0 to 2 ('0,3' is 0.3: people type commas), or None. No underscores ('0.0_5' is not a number
+    anyone typed), and -0 is 0."""
+    t = str(text).strip().replace(",", ".")
+    if "_" in t:
+        return None
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return v + 0.0 if 0 <= v <= TEMPERATURE_MAX else None  # (NaN and infinity never pass; -0.0 + 0.0 is 0.0)
+
+
+def _file_config():
+    """(the content of ai.json as a dict, None) or (None, why it cannot be used). Missing is an empty one."""
+    try:
+        with open(CONFIG) as f:
+            cfg = json.load(f)
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError):
+        return None, "ai.json cannot be read"
+    return (cfg, None) if isinstance(cfg, dict) else (None, "ai.json is not what osyr ai writes")
+
+
+def _saved(cfg):
+    """The saved temperature of a config: a float, or None (none saved, or not a number from 0 to 2)."""
+    v = (cfg or {}).get("temperature")
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return parse_temperature(v)
+
+
+def temperature_setting(env=None):
+    """(value, source, problem) for the chat: the environment variable (a bad one raises ValueError, as it always
+    did), then the value saved with 'osyr ai temperature', then 0. A saved value that is not a number from 0 to 2,
+    or an ai.json that cannot be read, is ignored: the default and the problem (a sentence) come back, for the
+    chat to say and trace. Never raises for the file."""
+    env = os.environ if env is None else env
+    if env.get(TEMPERATURE_ENV):
+        return float(env[TEMPERATURE_ENV]), "environment", None
+    cfg, why = _file_config()
+    if cfg is None:
+        return TEMPERATURE_DEFAULT, "default", f"{why}; using the temperature {TEMPERATURE_DEFAULT:g}"
+    if "temperature" not in cfg:
+        return TEMPERATURE_DEFAULT, "default", None
+    v = _saved(cfg)
+    if v is None:
+        return TEMPERATURE_DEFAULT, "default", ("the saved temperature in ai.json is not a number from 0 to 2; "
+                                                f"using {TEMPERATURE_DEFAULT:g} (osyr ai temperature default removes it)")
+    return v, "saved", None
+
+
+def temperature_cmd(args):
+    try:
+        v, source, problem = temperature_setting()
+    except ValueError:
+        return fail("AI_TEMPERATURE_ENV", f"Unset {TEMPERATURE_ENV} or give it a number from 0 to 2",
+                    {"variable": TEMPERATURE_ENV})
+    cfg, why = _file_config()
+    if args.value is not None:
+        if source == "environment":
+            problem = None   # (the variable still wins: the value is saved anyway, and the answer says so below)
+        word = args.value.strip().lower()
+        if word == "default":
+            new = None
+        else:
+            new = parse_temperature(word)
+            if new is None:
+                return fail("AI_TEMPERATURE_RANGE", "Give a number from 0 to 2 (0 = always the same answer; "
+                            "0.7 = more varied), or 'default'", {"value": args.value[:40]})
+        if cfg is None:
+            # (saving would write the file again without what could not be read: the providers and their keys)
+            return fail("AI_CONFIG_UNREADABLE", "Fix or remove ~/.config/osyr/ai.json first", {})
+        cfg = load()
+        if new is None:
+            cfg.pop("temperature", None)
+        else:
+            cfg["temperature"] = new
+        try:
+            save(cfg)
+        except OSError as e:
+            return fail("AI_CONFIG_NOT_SAVED", "Check the free space and the folder ~/.config/osyr", {"error": str(e)})
+        v, source, problem = temperature_setting()
+        later = "It takes effect the next time the chat is opened (/new does not re-read it)."
+        if source == "environment":
+            later = f"Saved, but {TEMPERATURE_ENV} is set and wins: unset it for the saved value to count."
+        what = "Back to the default" if new is None else "Saved"
+        return Result(True, "OK", {"temperature": v, "source": source, "saved": new},
+                      text=f"{what}: temperature {v:g} ({source}). {later}")
+    where = {"environment": f"from {TEMPERATURE_ENV}", "saved": "saved with osyr ai temperature",
+             "default": "the default"}[source]
+    text = f"Temperature {v:g}, {where}. Local model and OpenAI-compatible providers only; Anthropic's are never sent one."
+    saved = _saved(cfg)
+    if source == "environment" and saved is not None:
+        text += f"\nSaved value: {saved:g} (not used while {TEMPERATURE_ENV} is set)."
+    if problem:
+        text += "\n" + problem
+    return Result(True, "OK", {"temperature": v, "source": source, "saved": saved} | ({"warning": problem} if problem else {}),
+                  text=text)
 
 
 # Cloudflare (in front of ccmai.org and many providers) answers 403 to
@@ -541,6 +661,10 @@ def register(sub):
     local_models.register(s)
     from . import usage
     usage.register(s)
+    tp = s.add_parser("temperature", help="how varied the chat's answers are: 0 to 2 (default 0); takes effect "
+                                          "in the next chat; not used with Anthropic")
+    tp.add_argument("value", nargs="?", help="a number from 0 to 2 ('0,3' works), or 'default'; none shows it")
+    tp.set_defaults(func=temperature_cmd)
     sc = s.add_parser("second", help="the provider the local model hands hard tasks to (a name, or 'off')")
     sc.add_argument("name", nargs="?")
     sc.set_defaults(func=second_cmd)

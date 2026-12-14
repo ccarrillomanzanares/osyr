@@ -1,0 +1,21 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "doc temperature"
+    }
+   },
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ai temperature 0.6"
+    }
+   },
+   {
+    "say": "Feito: vou responder com mais variedade (temperatura 0,6). Aplica-se da próxima vez que abrires o chat."
+   }
+  ]
+ ]
+}

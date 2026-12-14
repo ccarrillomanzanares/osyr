@@ -1831,7 +1831,8 @@ def clipboard_state(run, line):
 def ai_state(run, line):
     """The AI providers (~/.config/osyr/ai.json, photographed by bench/driver.py ai_photo): 'ai has NAME', 'ai lacks NAME',
     'ai has NAME key' (it still has an API key), 'ai has NAME key VALUE' (its key is still the one setup.ai gave:
-    test keys only), 'ai active NAME', 'ai second NAME'."""
+    test keys only), 'ai active NAME', 'ai second NAME', 'ai temperature <op> N' (the temperature saved with osyr ai
+    temperature; none saved is 0, the default)."""
     ai = run.after.get("ai") or {}
     prov = ai.get("providers") or {}
     w = line.split()
@@ -1843,6 +1844,16 @@ def ai_state(run, line):
         return (prov.get(w[2]) or {}).get("key") == w[4]
     if len(w) == 3 and w[1] in ("active", "second"):
         return ai.get(w[1]) == w[2]
+    if len(w) == 4 and w[1] == "temperature":
+        saved = ai.get("temperature")
+        try:
+            want = float(w[3])
+        except ValueError:
+            raise BadAssertion(f"state: {line}")
+        if w[2] not in ("==", ">=", "<=", "<", ">", "!="):
+            raise BadAssertion(f"state: {line}")
+        return compare(float(saved) if isinstance(saved, (int, float)) and not isinstance(saved, bool) else 0.0,
+                       w[2], want)
     raise BadAssertion(f"state: {line}")
 
 

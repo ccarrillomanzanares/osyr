@@ -1515,6 +1515,8 @@ def write_ai(spec):
     cfg = {"active": spec.get("active", "local"), "providers": {}}
     if spec.get("second"):
         cfg["second"] = spec["second"]
+    if spec.get("temperature") is not None:   # (osyr ai temperature: the value already saved)
+        cfg["temperature"] = spec["temperature"]
     for p in spec.get("providers", []):
         e = {"url": p["url"], "model": p.get("model", ""), "key_header": "Authorization", "context": p.get("context", 32768)}
         if p.get("key"):
@@ -1526,11 +1528,11 @@ def write_ai(spec):
 
 
 def ai_photo():
-    """The providers as they stand, with no key in it: {active, second, providers: {name: {url, model, key: bool}}}."""
+    """The providers as they stand, with no key in it: {active, second, temperature, providers: {name: {url, model, key: bool}}}."""
     try:
         with open(os.path.join(HOME, ".config", "osyr", "ai.json")) as f:
             cfg = json.load(f)
-        return {"active": cfg.get("active"), "second": cfg.get("second"),
+        return {"active": cfg.get("active"), "second": cfg.get("second"), "temperature": cfg.get("temperature"),
                 "providers": {n: {"url": p.get("url"), "model": p.get("model"), "key": p.get("api_key") or ""}
                               for n, p in cfg.get("providers", {}).items()}}
     except Exception:      # a photograph never fails for this

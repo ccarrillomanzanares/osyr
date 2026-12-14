@@ -2854,3 +2854,28 @@ Since v0.58.0 the chat sends `temperature` to every non-Anthropic provider. Stri
 
 - `agent/core.py`: on a 400 whose body names `temperature` (and not a context length), the request is made again once without it; `sess.no_temperature` keeps the provider so it is not sent again in the conversation; one line on screen ("[this provider does not take a temperature: its own is used]", as the tools notice) and a `temperature_refused` trace. It combines with the tools fallback in either order (one retry each, no loop). Any other 400 is reported as before; Anthropic never had a temperature.
 - `tests/turn_cases.py` (`temperature_refused_cases`): temperature only, tools then temperature, temperature then tools, neither, a context-length 400, another 400, the notice once, and the real `tests/mock_openai.py` unchanged. They fail without the fix.
+## `osyr ai temperature`: how varied the answers are (13 Dec 2026, branch `ai-temperature`, for v0.59.0)
+
+Since v0.58.0 the chat answers at temperature 0 (the best measured). The person can now change it without editing a shell file.
+
+- **Command** (`osyr/ai.py`): `osyr ai temperature` shows the value in use and where it comes from; `osyr ai temperature 0.3` saves a
+  number from 0 to 2 (`0,3` works: people type commas); `osyr ai temperature default` removes it (back to 0). JSON:
+  `{"temperature": 0.3, "source": "saved"|"default"|"environment", "saved": 0.3|null}` (`saved` is always the value in `ai.json`, so a value set under the variable is never confused with the one in use); a bad value fails `AI_TEMPERATURE_RANGE` with the range in the
+  hint. It is one more key, `temperature`, of `~/.config/osyr/ai.json` (0600, where the providers and `second` live). `ai.save()` now
+  writes through a temporary named with the process id opened `O_EXCL|O_NOFOLLOW` (it was a fixed `ai.json.tmp` that followed a link),
+  and the replace never follows a link in `ai.json`'s own place. If `ai.json` cannot be read the command refuses
+  (`AI_CONFIG_UNREADABLE`): writing it again would drop the providers and their keys.
+- **Precedence** (`osyr-chat`, at the top, `aiconf.temperature_setting()`): the environment variable `OSYR_TEMPERATURE` (so the
+  benchmark and the tests behave as before), then the saved value, then 0. A saved value that is not a number from 0 to 2 is
+  ignored (an `ai.json` that parses but is not an object too: the default and the notice, never a crash): the chat prints one line on stderr and writes `temperature_ignored` to `chat.log`. The chat reads it once, when it starts:
+  a change is seen the next time the chat is opened (`/new` and `/clear` keep the process and do not re-read it). The chat then removes `OSYR_TEMPERATURE` from its own environment: it is its sampling knob, not the environment of the commands and shell it runs (the benchmark sets it for the chat, and `osyr ai temperature` inside the chat must report the saved value as on a real image).
+- **Providers**: the local model and OpenAI-compatible providers get it, as before; Anthropic requests never send a temperature
+  (tests/turn_cases.py keeps checking this; `tests/aitemp_cases.py` too).
+- **Asking**: `ai temperature` with no value is a read-only query (the `bare` list of `is_read_only`, which needs the exact words);
+  with a value or `default` the chat asks. Nothing was added to the `osyr` tool's description or the system prompt (the shipped
+  model was trained on them): the assistant finds the command through `osyr doc` (help section "How varied the assistant's answers are (temperature)"; its search words cover the seven languages, and the Weather section got a search line so that "temperatura en Madrid" still finds the weather first; a bare "temperatura" is ambiguous and returns both).
+- **Tests**: `tests/aitemp_cases.py` (the command through the real command line, the real chat's request to a stand-in OpenAI-compatible
+  server and to the Anthropic one, the questions).
+- **Bench**: `ai-temperature-set` and `ai-temperature-show` (es, en trained; fr, ca, de, it, pt measure-only) and `ai-temperature-value` (the person names 0.5: the saved value must be exactly 0.5; `set` keeps the range check for "more creative" wordings), proven without a model
+  (`bench/solvable.py --only ai-temperature`: the solutions look the command up with `osyr doc` first). New state check
+  `ai temperature <op> N` (`verify.py`) and `setup.ai.temperature` (`driver.py`).

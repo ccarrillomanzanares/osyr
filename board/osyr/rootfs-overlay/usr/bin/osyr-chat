@@ -80,8 +80,12 @@ SHELL = os.environ.get("OSYR_SHELL", "1") != "0"  # the shell tool (the benchmar
 WRITE = os.environ.get("OSYR_WRITE", "0") == "1"
 # Temperature 0 by default (13 Dec 2026): at the llama-server default of 0.8 the fine-tuned 4B lost its whole gain
 # over the base (58.7 % at 0 against 42.2 % at 0.8 on the held-out sets; docs/TRAINING-LOG.md, 12 Dec, section 2).
-# The benchmark sets it (and a seed) itself; OSYR_TEMPERATURE still overrides it. Anthropic requests never send it.
-TEMPERATURE = float(os.environ["OSYR_TEMPERATURE"]) if os.environ.get("OSYR_TEMPERATURE") else 0.0
+# The benchmark sets it (and a seed) itself; OSYR_TEMPERATURE still overrides it, then the value saved with
+# 'osyr ai temperature', then 0 (read once, here: a change is seen by the next chat). Anthropic requests never send it.
+TEMPERATURE, TEMPERATURE_SOURCE, TEMPERATURE_PROBLEM = aiconf.temperature_setting()
+# The variable is this chat's own sampling knob, not the environment of the commands it runs: 'osyr ai temperature'
+# in the chat must answer from the saved value, as on a real image (the benchmark sets it for the chat).
+os.environ.pop(aiconf.TEMPERATURE_ENV, None)
 SEED = int(os.environ["OSYR_SEED"]) if os.environ.get("OSYR_SEED") else None
 SANDBOX = os.environ.get("OSYR_SANDBOX") == "1"  # the web sandbox (sandbox/ in the repository): a pretend laptop
 TOOL_OUTPUT = agent.core.TOOL_OUTPUT  # characters of tool output the model sees (~1,000 tokens)
@@ -108,6 +112,11 @@ def dbg(event, **kw):
     # A model's tokens also go to the daily summary next to the log, which the log's
     # rotation does not touch ('osyr ai usage' shows whole months from it)
     usage_sum.record(e, usage_sum.summary_path(LOG))
+
+
+if TEMPERATURE_PROBLEM:  # (an unusable saved value is said once, here, and traced: never swallowed)
+    print(f"osyr-chat: {TEMPERATURE_PROBLEM}", file=sys.stderr)
+    dbg("temperature_ignored", error=TEMPERATURE_PROBLEM)
 
 
 def heat():
@@ -1597,14 +1606,14 @@ def is_read_only(args):
         return call_action(args)[0] in CALL_NO_QUESTION
     if any(tuple(words[:len(r)]) == r for r in READ_ONLY):
         return True
-    # Without a value, volume, the microphone and brightness only query; plain 'sys power' too
+    # Without a value, volume, the microphone and brightness only query; plain 'sys power' too ('ai temperature' as well)
     # (by prefix, 'sys power apply' would pass without asking)
     # ('audio mic check' asks: it opens the microphone.) Exactly these words, with no other argument: a value that
     # starts with a dash ('audio mic level -0') is not dropped here, it makes the command a change
     bare = [a for a in args if a not in ("--json", "--mic")]
     if bare in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "voice"],
                 ["audio", "voice", "engine"], ["ui", "brightness"], ["ui", "lock"], ["sys", "power"], ["sys", "sudo"],
-                ["ui", "screen-off"], ["ui", "keyboard"], ["ui", "clock"], ["sys", "time"], ["sys", "time", "zone"]):
+                ["ui", "screen-off"], ["ui", "keyboard"], ["ai", "temperature"], ["ui", "clock"], ["sys", "time"], ["sys", "time", "zone"]):
         return True
     # (the settings of sleep and the lid, shown for one power source: still only a question)
     return [a for a in bare if a not in ("--battery", "--plugged")] in (["ui", "suspend"], ["ui", "lid"])

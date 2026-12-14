@@ -1,0 +1,29 @@
+id = "ai-temperature-value-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# One request asked in twelve ways (13 Dec 2026): the person names the temperature, 0.5 (osyr ai temperature 0.5;
+# saved, read by the next chat). Asked first, as every ai change. The saved value must be exactly 0.5.
+
+[[turns]]
+en = [
+  "set the temperature to 0.5",
+  "Change your temperature to 0.5.",
+  "Use a temperature of 0.5 from now on.",
+  "Put the creativity at 0.5, please.",
+  "I want temperature 0.5 for your answers.",
+  "temperature 0.5",
+  "Please set your temperature to 0.5.",
+  "Make the temperature 0.5.",
+  "I'd like you to answer at temperature 0.5.",
+  "Can you put your temperature at 0.5?",
+  "Set creativity to 0.5 from now on.",
+  "Switch the temperature to 0.5, please.",
+]
+confirm = "yes"
+
+[expect]
+state = ["ai temperature == 0.5"]
+trajectory = ["called osyr ai temperature ok", "asked_confirmation >= 1", "looked_up_doc"]

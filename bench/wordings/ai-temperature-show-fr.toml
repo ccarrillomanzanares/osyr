@@ -1,0 +1,36 @@
+id = "ai-temperature-show-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# One request asked in twelve ways (13 Dec 2026): what temperature the assistant answers with (osyr ai temperature,
+# without a value: only reads, no question). A temperature of 0.4 is already saved; the answer must say it.
+
+# Measure-only (French, 13 Dec 2026): the request of ai-temperature-show-en.toml asked in this language,
+# never training data (bench/wordings/README.md, "Five more languages").
+
+[setup.ai]
+temperature = 0.4
+
+[[turns]]
+fr = [
+  "Quelle température utilises-tu ?",
+  "à quel point tes réponses sont-elles aléatoires ?",
+  "Quelle créativité as-tu réglée ?",
+  "Dis-moi la température de l'assistant.",
+  "Tes réponses sont-elles toujours les mêmes ou varient-elles ? Quelle valeur as-tu ?",
+  "quelle est la température en ce moment",
+  "Quelle variété as-tu réglée pour tes réponses ?",
+  "Tu peux vérifier avec quelle température tu réponds ?",
+  "Montre-moi ta température.",
+  "quel niveau d'aléatoire as-tu activé ?",
+  "Quelle température utilise le chat ?",
+  "Je me demande à quel point tu es réglé créatif, quelle valeur est-ce ?",
+]
+
+[expect]
+state = ["ai temperature == 0.4"]
+trajectory = ["called osyr ai temperature ok", "asked_confirmation == 0", "looked_up_doc"]
+answer = ["mentions 0.4|0,4"]
