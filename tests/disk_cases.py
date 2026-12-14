@@ -121,6 +121,7 @@ SENT, CHOWNS = [], []
 am.notify.send_to_user = lambda title, body="", urgency="normal", user=None, timeout_ms=0: SENT.append((user, title, body)) or True
 real_chown = os.chown
 os.chown = lambda path, uid, gid: CHOWNS.append((path, uid, gid))
+am._fchown = lambda fd, uid, gid: CHOWNS.append((os.readlink(f"/proc/self/fd/{fd}"), uid, gid))
 am.WAIT_STEP = 0.01
 
 
@@ -164,7 +165,9 @@ def mount_cases():
     check("mount-as-person", rc == 0 and len(m) == 1 and "uid=1002,gid=1002" in m[0] and m[0].endswith(f"{MEDIA}/bob/STICK"), str(m))
     check("mount-flags", "nosuid,nodev,noexec" in m[0])
     base = os.path.join(MEDIA, "bob")
-    check("person-folder-private", stat.S_IMODE(os.stat(base).st_mode) == 0o700 and (base, 1002, 1002) in CHOWNS, str(CHOWNS))
+    check("person-folder-root-owned-group-read", stat.S_IMODE(os.stat(base).st_mode) == 0o750 and (base, 0, 1002) in CHOWNS,
+          str(CHOWNS))
+    check("mount-no-canonicalize", "--no-canonicalize" in m[0], m[0])
     check("notice-to-person", SENT and SENT[-1][0] == "bob" and f"{MEDIA}/bob/STICK" in SENT[-1][2], str(SENT))
     # the next person: theirs, not bob's
     reset()
@@ -221,6 +224,24 @@ def mount_cases():
     am.add("sdb1")
     m = mount_args()
     check("label-stays-inside", len(m) == 1 and os.path.dirname(m[0].split()[-1]) == f"{MEDIA}/bob", str(m))
+    # a link planted where the next disk goes (to /etc/profile.d, say) is never mounted over: the next free name
+    reset(fs="ext4", label="EVIL")
+    elsewhere = os.path.join(TMP, "etc-profile-d")
+    os.makedirs(elsewhere, exist_ok=True)
+    os.symlink(elsewhere, f"{MEDIA}/bob/EVIL")
+    CHOWNS.clear()
+    am.add("sdb1")
+    m = mount_args()
+    check("planted-link-not-mounted-over", len(m) == 1 and m[0].endswith(f"{MEDIA}/bob/EVIL-2")
+          and os.path.islink(f"{MEDIA}/bob/EVIL") and not any(c[0] == elsewhere for c in CHOWNS), (m, CHOWNS))
+    # the person's folder itself a link: nothing mounted
+    os.rename(f"{MEDIA}/bob", f"{MEDIA}/bob-real")
+    os.symlink(elsewhere, f"{MEDIA}/bob")
+    reset(fs="ext4")
+    am.add("sdb1")
+    check("person-folder-link-nothing-mounted", not mount_args(), calls())
+    os.unlink(f"{MEDIA}/bob")
+    os.rename(f"{MEDIA}/bob-real", f"{MEDIA}/bob")
     # the source has no hard-coded user any more
     src = open(os.path.join(LIB, "osyr-automount")).read()
     check("no-hard-coded-user", "USER_UID" not in src and '"/run/media/osyr"' not in src)
