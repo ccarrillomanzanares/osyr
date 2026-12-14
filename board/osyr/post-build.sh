@@ -26,6 +26,15 @@ mkdir -p "$TARGET_DIR/home/osyr"
 for f in "$TARGET_DIR"/usr/share/osyr/skel/.[!.]*; do
     [ -f "$f" ] && install -m 0644 "$f" "$TARGET_DIR/home/osyr/$(basename "$f")"
 done
+# /etc/skel: what every new person's home starts with (osyr-homekey create copies it into the encrypted home;
+# docs/MULTIUSER-PLAN.md 2.1): the same two files, so tty1's login starts the desktop (.bash_profile runs
+# osyr-session) for any person. osyr-skel-sync keeps them up to date afterwards. One source, usr/share/osyr/skel.
+rm -rf "$TARGET_DIR/etc/skel"
+install -d -m 0755 "$TARGET_DIR/etc/skel"
+for f in "$TARGET_DIR"/usr/share/osyr/skel/.[!.]*; do
+    [ -f "$f" ] && install -m 0644 "$f" "$TARGET_DIR/etc/skel/$(basename "$f")"
+done
+[ -f "$TARGET_DIR/etc/skel/.bash_profile" ] || { echo "post-build: ERROR: no /etc/skel/.bash_profile" >&2; exit 1; }
 chmod 0644 "$TARGET_DIR"/usr/lib/osyr/osyr/*.py "$TARGET_DIR"/usr/lib/osyr/osyr/agent/*.py
 # .pyc from the working tree (ignored by git): stale in the image and not part of the commit
 find "$TARGET_DIR"/usr/bin "$TARGET_DIR"/usr/lib/osyr -name __pycache__ -type d -prune -exec rm -rf {} +
@@ -235,6 +244,10 @@ echo "post-build: sound: $(ls "$TARGET_DIR/etc/alsa/conf.d" 2>/dev/null | tr '\n
 WANTS="$TARGET_DIR/etc/systemd/system/multi-user.target.wants"
 mkdir -p "$WANTS"
 ln -sf /etc/systemd/system/osyr-llama.service "$WANTS/osyr-llama.service"
+# No person lingers: their linger files are removed at every start, before logind (osyr/people.py)
+mkdir -p "$TARGET_DIR/etc/systemd/system/sysinit.target.wants"
+ln -sf /etc/systemd/system/osyr-linger-clear.service \
+    "$TARGET_DIR/etc/systemd/system/sysinit.target.wants/osyr-linger-clear.service"
 # cron: BusyBox has crond and crontab; OSYR gives them a service and a folder (30 Nov)
 ln -sf /etc/systemd/system/crond.service "$WANTS/crond.service"
 ln -sf /etc/systemd/system/crond.service "$TARGET_DIR/etc/systemd/system/cron.service"

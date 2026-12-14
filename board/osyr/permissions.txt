@@ -6,23 +6,25 @@
 # screen lock rejected every password (HP 15s, 29 Oct).
 /usr/sbin/unix_chkpwd	f	4755	0	0	-	-	-	-	-
 #
-# osyr-diag upload token: only root and the osyr group (gid 1000). With 0644 any
-# process on the system could read it (DynamicUser services included).
-/etc/osyr/diag.token	f	640	0	1000	-	-	-	-	-
+# osyr-diag upload token: only root and the people (osyr-people, gid 990: any person may send a problem
+# report; docs/MULTIUSER-PLAN.md 2.6). With 0644 any process on the system could read it (DynamicUser services
+# included).
+/etc/osyr/diag.token	f	640	0	990	-	-	-	-	-
 #
 # /etc/network: Buildroot's own table makes the four folders inside it and leaves this one
 # with whatever mode it gets, which came out as 777 (seen in the published list of files).
 /etc/network	d	755	0	0	-	-	-	-	-
 #
-# The person's home: only the person (10 Dec 2026). Before, 0755: any other account of the system (the login
-# screen's osyr-greeter among them) could read what is not private inside it. etc/tmpfiles.d/osyr-greeter.conf
-# sets it again at each start, for installed /home partitions and computers updated from an older image.
+# The USB stick's person's home: only the person (10 Dec 2026). Before, 0755: any other account of the system (the
+# login screen's osyr-greeter among them) could read what is not private inside it. etc/tmpfiles.d/osyr-greeter.conf
+# closes every /home/* again at each start; the homes of the people of an installed disk are made 0700 by
+# osyr-homekey.
 /home/osyr	d	700	1000	1000	-	-	-	-	-
 #
 # Setuid taken off the programs the image has no use for it on (13 Dec 2026, docs/SECURITY-PLAN.md 4.8). The table is
 # applied after the packages' own (shadow's make them 4755, openssh's ssh-keysign is 4711 in the tree), so these lines
 # win. They stay installed, mode 0755, for root's own use. Nothing in OSYR runs them as the person: one account, one
-# shell, no group passwords, no password ageing, SSH off. What keeps the bit: sudo, passwd, unix_chkpwd, newuidmap,
+# shell, no group passwords, no password ageing, SSH off. What keeps the bit: sudo, unix_chkpwd, newuidmap,
 # newgidmap, the D-Bus helper. tests/hardening_cases.py reads this list.
 /usr/bin/chfn	f	755	0	0	-	-	-	-	-
 /usr/bin/chsh	f	755	0	0	-	-	-	-	-
@@ -40,3 +42,8 @@
 # has no extended attributes (so no file capability either): this line wins, as it comes last.
 /bin/busybox	f	755	0	0	-	-	-	-	-
 /bin/ping	f	755	0	0	-	-	-	-	-
+#
+# passwd without the setuid bit (v0.60.0, docs/MULTIUSER-PLAN.md 2.3.3): a person's password is also the key to their
+# home, so only osyr-homekey changes it (through sudo, `osyr-homekey passwd`, which re-wraps the home's key). The
+# passwd a person runs is OSYR's wrapper calling it.
+/usr/bin/passwd	f	755	0	0	-	-	-	-	-

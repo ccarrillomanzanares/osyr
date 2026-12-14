@@ -1,0 +1,44 @@
+#!/usr/bin/python3 -I
+"""OSYR — the root side of `osyr people` (docs/MULTIUSER-PLAN.md 2.1; the steps are in osyr/people.py).
+
+Run with sudo by an administrator (their own password: the %wheel rule; there is no rule without a password for it),
+from `osyr people` in a terminal:
+  osyr-people-root add NAME [--admin] [--phrase-file NEW]    asks the password in the terminal, shows the recovery
+                                                              phrase once and asks two of its groups back
+  osyr-people-root remove NAME --keep|--delete                 the front end asked which, this time
+  osyr-people-root admin NAME on|off                           never the last administrator
+  osyr-people-root password NAME [--phrase-file NEW]           the reset without the phrase (osyr-homekey reset)
+  osyr-people-root linger-clear                                at boot (osyr-linger-clear.service)
+One JSON line on stdout ({"ok": ..., "code": ...}); questions and the phrase on the terminal (stderr). Secrets only
+on the standard input of chpasswd and osyr-homekey, never on a command line, in the environment or in a log.
+"""
+import os
+import resource
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr (or the same folder in the tree)
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-people-root")
+from osyr import people  # noqa: E402
+
+
+def main():
+    if os.geteuid() != 0:
+        print("osyr-people-root runs as root: use osyr people", file=sys.stderr)
+        return 2
+    os.umask(0o077)
+    # It holds a new password and a recovery phrase for a moment: no core file with them in it
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+    return people.root_main(sys.argv[1:])
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print('{"ok": false, "code": "USAGE", "detail": "cancelled"}')
+        sys.exit(1)

@@ -25,6 +25,7 @@ TMP = os.path.realpath(tempfile.mkdtemp(prefix="osyr-install-"))
 os.environ.update(OSYR_UPDATE_ROOT=TMP, OSYR_UPDATE_STATE=TMP, OSYR_UPDATE_SRC=os.path.join(TMP, "src"))
 sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
 from osyr import image, privstate, warmup  # noqa: E402
+from osyr import multiuser as mu  # noqa: E402
 
 FAILED, COUNT = [], [0]
 ME = os.getuid()
@@ -183,6 +184,16 @@ def root_cases():
           and diskcrypt.pbkdf_options()[:2] == ["--pbkdf", "argon2id"] and "diskcrypt.format_options()" in SRC
           and "diskcrypt.pbkdf_options()" in SRC and "argon2id" not in SRC.split("def luks_format")[1].split("def private_places")[0])
     check("admins-default", inst.admins(os.path.join(TMP, "nothing-here")) == ["osyr"])
+    # the first person named at install is the record's administrator; no automatic login is written
+    r = os.path.join(TMP, "root-person")
+    write(r, "etc/fstab", "")
+    write(r, "etc/passwd", "root:x:0:0::/root:/bin/sh\n")
+    write(r, "etc/group", "root:x:0:\n")
+    os.makedirs(os.path.join(r, "etc", "osyr"), exist_ok=True)
+    inst.configure_root(r, 0x1234, "uuid-home", {"model": "M"}, True, "ana")
+    rec = open(os.path.join(r, "etc", "osyr", "install.conf")).read()
+    check("record-admins-person", "ADMINS=ana\n" in rec and "LOGIN_USER" not in rec and "AUTOLOGIN" not in rec.upper(), rec)
+    check("machine-flags-folder", stat.S_IMODE(os.stat(os.path.join(r, "var/lib/osyr")).st_mode) == 0o755)
 
 
 def main_cases():
@@ -193,8 +204,12 @@ def main_cases():
     fake_disk = {"name": "vdb", "path": "/dev/vdb", "size": str(64 * 10 ** 9), "unusable": None, "children": []}
     keep = (inst.disks, inst.install, inst.factory_problem, inst.needed_space, os.geteuid, inst.shutil.which, inst.BOOT)
     installed = []
+    PHRASE = mu.phrase_of(bytes(range(32)))
     inst.disks = lambda: [dict(fake_disk)]
-    inst.install = lambda *a, **k: installed.append((a, k))
+    inst.install = lambda *a, **k: (installed.append((a, k)), PHRASE)[1]
+    upw = write(TMP, "user-pw", "blue garden under snow\n")
+    weak_upw = write(TMP, "user-pw-weak", "short\n")
+    who = ["--user", "ana", "--user-password-file", upw, "--user-phrase-file"]
     inst.factory_problem = lambda: None
     inst.needed_space = lambda d: None
     inst.shutil.which = lambda t: "/bin/" + t
@@ -209,7 +224,19 @@ def main_cases():
                 ("weak", ["--passphrase-file", pp, "--recovery-key-file", os.path.join(TMP, "rk-a")], 1, "too easy"),
                 ("no-key-file", ["--passphrase-file", good], 1, "--recovery-key-file"),
                 ("key-file-exists", ["--passphrase-file", good, "--recovery-key-file", existing], 1, "already exists"),
-                ("ok", ["--passphrase-file", good, "--recovery-key-file", os.path.join(TMP, "rk-b")], 0, "recovery key is in")):
+                ("no-user", ["--passphrase-file", good, "--recovery-key-file", os.path.join(TMP, "rk-c")], 1, "--user NAME"),
+                ("bad-user", ["--passphrase-file", good, "--recovery-key-file", os.path.join(TMP, "rk-d"), "--user", "Ana.B",
+                              "--user-password-file", upw, "--user-phrase-file", os.path.join(TMP, "ph-d")], 1, "not accepted"),
+                ("system-user", ["--passphrase-file", good, "--recovery-key-file", os.path.join(TMP, "rk-d"), "--user", "root",
+                                 "--user-password-file", upw, "--user-phrase-file", os.path.join(TMP, "ph-d")], 1, "system"),
+                ("weak-user-pw", ["--passphrase-file", good, "--recovery-key-file", os.path.join(TMP, "rk-d"), "--user", "ana",
+                                  "--user-password-file", weak_upw, "--user-phrase-file", os.path.join(TMP, "ph-d")], 1, "files"),
+                ("phrase-file-exists", ["--passphrase-file", good, "--recovery-key-file", os.path.join(TMP, "rk-d"), *who,
+                                        existing], 1, "already exists"),
+                ("no-phrase-file", ["--passphrase-file", good, "--recovery-key-file", os.path.join(TMP, "rk-d"), "--user", "ana",
+                                    "--user-password-file", upw], 1, "--user-phrase-file"),
+                ("ok", ["--passphrase-file", good, "--recovery-key-file", os.path.join(TMP, "rk-b"), *who,
+                        os.path.join(TMP, "ph-b")], 0, "recovery key is in")):
             installed.clear()
             sys.argv = ["osyr-install", "--disk", "/dev/vdb", "--confirm", "vdb", *extra]
             out, err = io.StringIO(), io.StringIO()
@@ -220,6 +247,26 @@ def main_cases():
         key = open(os.path.join(TMP, "rk-b")).read().strip()
         check("main-key-given-to-install", installed and installed[0][1].get("recovery") == key, str(installed)[:200])
         check("main-key-not-printed", key not in said)
+        check("main-person-given-to-install", installed and installed[0][1].get("person") == ("ana", "blue garden under snow"),
+              str(installed)[:200])
+        ph = os.path.join(TMP, "ph-b")
+        check("main-phrase-to-new-file", open(ph).read().strip() == PHRASE and stat.S_IMODE(os.stat(ph).st_mode) == 0o600)
+        check("main-phrase-not-printed", PHRASE not in said and "blue garden" not in said)
+        check("main-says-password-at-start", "ana's password" in said, said[-300:])
+        check("main-osyr-name-allowed", inst.name_problem("osyr") is None and inst.name_problem("root") is not None
+              and inst.name_problem("osyr-x") is not None)
+        # interactive: only the user name and the password are asked
+        asked, secrets_asked = [], []
+        real_ask, real_rp = inst.ask, inst.read_password
+        inst.ask = lambda prompt: (asked.append(prompt), "ana")[1]
+        inst.read_password = lambda prompt: (secrets_asked.append(prompt), "blue garden under snow")[1]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                got = inst.ask_person()
+        finally:
+            inst.ask, inst.read_password = real_ask, real_rp
+        check("asks-only-name-and-password", got == ("ana", "blue garden under snow") and len(asked) == 1
+              and len(secrets_asked) == 2 and "user name" in asked[0], (asked, secrets_asked))
     finally:
         inst.disks, inst.install, inst.factory_problem, inst.needed_space, os.geteuid, inst.shutil.which, inst.BOOT = keep
 
@@ -449,6 +496,74 @@ def update_cases():
     check("crypttab-carried-as-is", "etc/crypttab" in image.COPY_FILES)
 
 
+# --- the first person (docs/MULTIUSER-PLAN.md 5, items 3-4) ------------------------------------------------------------
+
+def person_cases():
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import people_cases as pc
+    from osyr import people
+    sys_, acc, hk = pc.machine(people_=(("osyr", 1000, True),))
+    target = sys_.prefix
+    write(target, "var/spool/cron/crontabs/osyr", "* * * * * x\n")
+    write(target, "home/.osyr-state/cron/crontabs/osyr", "* * * * * x\n")
+    phrase = inst.first_person(target, "ana", "blue garden under snow", sys_)
+    check("first-person-stick-account-gone", "osyr:" not in open(sys_.passwd).read()
+          and not os.path.exists(os.path.join(target, "var/spool/cron/crontabs/osyr"))
+          and not os.path.exists(os.path.join(target, "home/.osyr-state/cron/crontabs/osyr")))
+    check("first-person-admin", sys_.admins() == ["ana"] and pc.groups_of(sys_, "ana") == {mu.GROUP, "wheel"},
+          pc.groups_of(sys_, "ana"))
+    check("first-person-useradd-M", any(c[0].endswith("useradd") and "-M" in c for c in acc.calls))
+    check("first-person-encrypted-home", [c["argv"] for c in hk.calls()][:1] == [["create", "ana"]]
+          and phrase == hk.state()["people"]["ana"]["phrase"])
+    check("first-person-no-ageing", people.ageing_fields(pc.shadow_line(sys_, "ana")) == [])
+    check("first-person-password-not-in-argv", "blue garden" not in " ".join(pc.all_argv(acc, hk)))
+    # the name osyr chosen again
+    sys_, acc, hk = pc.machine(people_=(("osyr", 1000, True),))
+    inst.first_person(sys_.prefix, "osyr", "blue garden under snow", sys_)
+    check("first-person-named-osyr", sys_.admins() == ["osyr"] and ["create", "osyr"] in [c["argv"] for c in hk.calls()])
+    # a refusal stops the installation with the reason
+    sys_, acc, hk = pc.machine()
+    sys_.helper_env = hk.env(OSYR_HOMEKEY_FAKE_FORCE="create=IO")
+    try:
+        inst.first_person(sys_.prefix, "ana", "blue garden under snow", sys_)
+        check("first-person-failure-raises", False)
+    except inst.InstallError as e:
+        check("first-person-failure-raises", "ana" in str(e))
+    # the phrase typed back after the install (shown again until it is right)
+    phrase = mu.phrase_of(bytes(range(32)))
+    groups = phrase.split("-")
+
+    class Pick:
+        def sample(self, pop, k):
+            return [0, 5]
+    real = people.confirm_phrase
+
+    def confirm(io_, ph, name, tries=3, rng=None):
+        return real(io_, ph, name, tries, Pick())
+    people.confirm_phrase = confirm
+    lines = iter(["x", "y", groups[0].lower(), groups[5]])
+    real_stdin = sys.stdin
+    sys.stdin = io.StringIO("\n".join(lines) + "\n")
+    try:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok = inst.check_phrase("ana", phrase)
+    finally:
+        sys.stdin = real_stdin
+        people.confirm_phrase = real
+    check("install-phrase-typed-back", ok and out.getvalue().count(phrase) >= 2, out.getvalue()[-300:])
+    sys.stdin = io.StringIO("")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            ok = inst.check_phrase("ana", phrase)
+    finally:
+        sys.stdin = real_stdin
+    check("install-phrase-not-checked-says-recovery", not ok and "osyr people recovery" in out.getvalue())
+    check("home-not-copied", 'copy_tree(f"{src}/home"' not in SRC and "first_person(mnt, *person)" in SRC)
+    check("helper-chrooted", "/usr/sbin/chroot" in SRC and "helper_in(target)" in SRC)
+    check("no-factory-check-for-stick-account", '"osyr" in left' not in SRC)
+
+
 def main():
     passphrase_cases()
     recovery_cases()
@@ -458,6 +573,7 @@ def main():
     privstate_cases()
     unit_cases()
     update_cases()
+    person_cases()
     print(f"{COUNT[0] - len(FAILED)}/{COUNT[0]} cases pass")
     return 1 if FAILED else 0
 

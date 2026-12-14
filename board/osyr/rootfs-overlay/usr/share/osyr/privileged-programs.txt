@@ -7,12 +7,12 @@
 # <mode> <owner>:<group> <path>        (regular files only; the folders with the setgid bit are not programs)
 #
 # (/bin/busybox had the bit for its su, ping and traceroute and lost it on 13 Dec 2026: ping is iputils' now, with no bit.)
-# passwd: the person changes their own password. The id-map helpers are what rootless containers (podman, the boxes)
-# use to get their user namespace's ranges. (chage, chfn, chsh, expiry, gpasswd, newgrp and ssh-keysign had the bit
-# and lost it on 13 Dec 2026: board/osyr/permissions.txt, SECURITY-PLAN 4.8. They stay installed, mode 0755.)
+# The id-map helpers are what rootless containers (podman, the boxes) use to get their user namespace's ranges.
+# (chage, chfn, chsh, expiry, gpasswd, newgrp and ssh-keysign had the bit and lost it on 13 Dec 2026:
+# board/osyr/permissions.txt, SECURITY-PLAN 4.8. They stay installed, mode 0755. passwd lost it in v0.60.0: a person's
+# password is also their home's key, so only osyr-homekey changes it, through sudo; docs/MULTIUSER-PLAN.md 2.3.3.)
 4755 root:root /usr/bin/newgidmap
 4755 root:root /usr/bin/newuidmap
-4755 root:root /usr/bin/passwd
 # sudo: how the person acts as administrator (the assistant asks first)
 4755 root:root /usr/bin/sudo
 # D-Bus activates a system service for a program that is not root; only root and the dbus group may run it

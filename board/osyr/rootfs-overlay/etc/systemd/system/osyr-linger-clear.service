@@ -1,0 +1,18 @@
+[Unit]
+Description=OSYR: no person lingers (their programs end when they log out)
+Documentation=file:/usr/lib/osyr/osyr/people.py
+# docs/MULTIUSER-PLAN.md 2.3.2: a lingering person's user manager would keep their programs running, and their home
+# open, while nobody is logged in. Their linger files (/var/lib/systemd/linger/<name>) are removed at every start,
+# before logind reads them; osyr security status flags one that appears later.
+DefaultDependencies=no
+After=local-fs.target osyr-private-state.service
+Before=systemd-logind.service systemd-user-sessions.service
+ConditionPathIsDirectory=/var/lib/systemd/linger
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-people-root linger-clear
+StandardOutput=null
+
+[Install]
+WantedBy=sysinit.target
