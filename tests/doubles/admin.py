@@ -684,8 +684,15 @@ def sudo(argv):
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if locked:
         subprocess.call(["chmod", "-R", "u+w", "/etc"], **quiet)
+    # as the real sudo: who asked (the helpers take the person from SUDO_UID, never from an argument)
+    import pwd
+    env = dict(os.environ, SUDO_UID=str(os.getuid()), SUDO_GID=str(os.getgid()))
     try:
-        return subprocess.call(command)
+        env["SUDO_USER"] = pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        pass
+    try:
+        return subprocess.call(command, env=env)
     except OSError:
         die(f"sudo: {command[0]}: command not found")
     finally:

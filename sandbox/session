@@ -94,9 +94,12 @@ exec 3<<EOF
 $(grep -v '^osyr:' "$ROOT/etc/passwd")
 osyr:x:1000:1000:OSYR:/home/osyr:/bin/bash
 EOF
+# (osyr is a person, in osyr-people, as in the v0.60 image: the sudo rules and helpers name the group; an older
+# root built before v0.60 has no such line)
 exec 4<<EOF
-$(grep -v '^osyr:' "$ROOT/etc/group")
+$(grep -v -e '^osyr:' -e '^osyr-people:' "$ROOT/etc/group")
 osyr:x:1000:
+osyr-people:x:990:osyr
 EOF
 
 # The pretend laptop's processor and memory, over the host's own in /proc (the benchmark's scenario when
