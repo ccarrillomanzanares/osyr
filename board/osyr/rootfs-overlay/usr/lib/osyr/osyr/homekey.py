@@ -160,6 +160,24 @@ class Kernel:
             os.close(fd)
         return KEY_STATUS.get(int.from_bytes(buf.raw[64:68], "little"), "absent")
 
+    def supports_encryption(self, path):
+        """True when the file system of path can hold encrypted folders (ext4 made with -O encrypt): the policy
+        question answers, with a policy or with none (ENODATA). False when it cannot (EOPNOTSUPP, ENOTTY)."""
+        fd = self._dirfd(path)
+        buf = ctypes.create_string_buffer(32)
+        ctypes.memmove(ctypes.addressof(buf), (24).to_bytes(8, "little"), 8)
+        try:
+            self._ioctl(fd, FS_IOC_GET_ENCRYPTION_POLICY_EX, buf)
+            return True
+        except OSError as e:
+            if e.errno == errno.ENODATA:
+                return True
+            if e.errno in (errno.EOPNOTSUPP, errno.ENOTTY):
+                return False
+            raise
+        finally:
+            os.close(fd)
+
     def get_policy(self, path):
         """{version, contents, filenames, flags, key_id} of an encrypted folder; None for a plain one or none."""
         try:

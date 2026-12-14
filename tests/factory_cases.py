@@ -668,6 +668,9 @@ check("must-change-helper-passwd-called-once", len(passwd_calls_since(n0)) == 1,
 check("must-change-secrets-not-in-argv-log-or-screen", all(sv not in str(HK.calls()) and sv not in out for sv in SECRETS),
       str(HK.calls()[-2:]))
 check("must-change-asked-current-new-repeat", asked() == ["Current password: ", "New password: ", "Repeat it: "], str(asked()))
+# must_change is asked with `status` alone (the sudo rule allows nothing else, and a person gets only their own row)
+st_calls = [c["argv"] for c in HK.calls() if c["argv"][:1] == ["status"]]
+check("must-change-status-asked-without-name", st_calls and all(c == ["status"] for c in st_calls), st_calls)
 # a person with no must_change is not asked for a password at all
 rc, out = as_person("erin")
 check("no-must-change-no-password-question", rc == 0 and asked() == [] and "Current password" not in out

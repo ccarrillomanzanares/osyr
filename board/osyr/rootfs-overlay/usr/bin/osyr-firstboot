@@ -437,7 +437,8 @@ def must_change_pending():
     if os.environ.get("OSYR_MUST_CHANGE") == "1":
         return True
     try:
-        res, _ = mu.call_helper("status", (current_user(),), (), helper=HELPER, env=HELPER_ENV, sudo=HELPER_SUDO)
+        # (no name: the sudo rule allows `status` alone, and the helper answers a person only their own row)
+        res, _ = mu.call_helper("status", (), (), helper=HELPER, env=HELPER_ENV, sudo=HELPER_SUDO)
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
     return any(r.get("must_change") for r in (res.get("people") or []) if r.get("user") == current_user())

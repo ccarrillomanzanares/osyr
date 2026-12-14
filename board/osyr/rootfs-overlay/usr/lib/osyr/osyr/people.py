@@ -137,6 +137,20 @@ class System:
     def people(self):
         return mu.people(self.passwd, self.group)
 
+    def encryption_problem(self):
+        """Why this computer cannot give a new person an encrypted home, or None. A system installed before v0.60
+        has no state folder for the key files, or a /home made without ext4's encrypt feature."""
+        if not os.path.isdir(self.path(mu.STATE)):
+            return "it has no folder for the home keys"
+        if not self.prefix:   # (the tests' pretend computers have no real file system to ask)
+            try:
+                from . import homekey
+                if not homekey.Kernel(self.home).supports_encryption(self.home):
+                    return "its /home was made without encryption support"
+            except OSError as e:
+                return f"its /home could not be checked ({e.strerror})"
+        return None
+
     def admins(self):
         return mu.admins(self.passwd, self.group)
 
@@ -288,6 +302,46 @@ def set_password(sys_, name, password):
     return clear_ageing(sys_, name)
 
 
+LAST_UID = mu.STATE + "/last-uid"   # the highest uid ever given to a person here: never given again
+
+
+def next_uid(sys_):
+    """The uid for a new person: above every person's now and every one given before (a removed person's uid is never
+    reused: files, crontabs or a key file left with it would go to the newcomer). None when the range is full."""
+    used = [u for _n, u in sys_.people()]
+    try:
+        with open(sys_.path(LAST_UID)) as f:
+            used.append(int(f.read().strip()))
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(sys_.passwd) as f:   # (any account in the people's range, in osyr-people or not)
+            used += [int(f[2]) for f in (ln.split(":") for ln in f) if len(f) > 2 and f[2].isdigit()
+                     and mu.FIRST_UID <= int(f[2]) <= mu.LAST_UID]
+    except OSError:
+        pass
+    uid = max([mu.FIRST_UID - 1] + used) + 1
+    return uid if uid <= mu.LAST_UID else None
+
+
+def record_uid(sys_, uid):
+    path = sys_.path(LAST_UID)
+    try:
+        with open(path) as f:
+            if int(f.read().strip()) >= uid:
+                return
+    except (OSError, ValueError):
+        pass
+    try:
+        tmp = path + ".osyr-tmp"
+        with open(tmp, "w") as f:
+            f.write(f"{uid}\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except OSError as e:
+        log(f"could not record uid {uid} as used: {e}")
+
+
 def create_account(sys_, name, password, admin=False):
     """The account and its encrypted home. (result, phrase): result {"ok", "code", ...}; phrase the recovery phrase
     (shown once, then dropped) or None. On any failure nothing is left: the account is removed again."""
@@ -298,14 +352,18 @@ def create_account(sys_, name, password, admin=False):
     if problem:
         return mu.result("WEAK_PASSWORD", detail=problem), None
     groups = ",".join(PERSON_GROUPS + ((mu.ADMIN_GROUP,) if admin else ()))
-    # -M: no home made by useradd (the helper makes it, encrypted while empty); -U: the person's own group
-    rc, out = sys_.run([TOOLS["useradd"], "-M", "-U", "-d", f"/home/{name}", "-s", SHELL, "-G", groups, name])
+    uid = next_uid(sys_)
+    if uid is None:
+        return mu.result("IO", detail="no free user number is left for a person"), None
+    # -M: no home made by useradd (the helper makes it, encrypted while empty); -U: the person's own group (same
+    # number as the uid when free); -u: never a number a removed person had
+    rc, out = sys_.run([TOOLS["useradd"], "-M", "-U", "-u", str(uid), "-d", f"/home/{name}", "-s", SHELL, "-G", groups,
+                        name])
     if rc != 0:
         return mu.result("IO", detail=f"useradd: {out}"), None
-    why = set_password(sys_, name, password)
-    if why:
-        sys_.run([TOOLS["userdel"], name])
-        return mu.result("IO", detail=why), None
+    record_uid(sys_, uid)
+    # The password only once the home exists (useradd leaves the account locked until then): an account that can
+    # log in never exists without its encrypted home
     res, phrase = sys_.helper_call("create", [name], [password])
     if not res.get("ok") or not phrase:
         sys_.run([TOOLS["userdel"], name])
@@ -313,6 +371,12 @@ def create_account(sys_, name, password, admin=False):
             undo_home(sys_, name, res.get("home_id"))
             res = mu.result("IO", detail="the helper gave no recovery phrase")
         return res, None
+    why = set_password(sys_, name, password)
+    if why:
+        sys_.helper_call("lock", [name])
+        sys_.run([TOOLS["userdel"], name])
+        undo_home(sys_, name, res.get("home_id"))
+        return mu.result("IO", detail=why), None
     return res, phrase
 
 
@@ -391,6 +455,12 @@ def _caller(sys_):
 def root_add(sys_, io, name, admin=False, phrase_file=None, password_file=None):
     if not installed(sys_.install_info):
         return mu.result("USAGE", reason="STICK", detail="OSYR runs from the USB stick: install it first (osyr-install)")
+    why = sys_.encryption_problem()
+    if why:
+        return mu.result("USAGE", reason="NO_ENCRYPTION",
+                         detail=f"This computer was installed with a version of OSYR older than v0.60 ({why}), so a "
+                                f"new person cannot get an encrypted home. Several people need OSYR installed again "
+                                f"(osyr-install), after a copy of your files on a USB disk.")
     refusal = mu.name_refusal(name, sys_.passwd, sys_.group)
     if refusal:
         return mu.result("USAGE", reason=refusal, detail=NAME_HELP[refusal])
@@ -438,6 +508,31 @@ def root_add(sys_, io, name, admin=False, phrase_file=None, password_file=None):
     return mu.result("OK", user=name, uid=res.get("uid"), admin=bool(admin))
 
 
+def keyfiles_of(sys_, name, uid, home_id=None):
+    """Every key file of the person: the one the helper names first, then any other whose uid or name is theirs, even
+    one the helper would refuse (damaged, too weak, an older copy): none may stay for the next person."""
+    first = mu.keyfile_path(home_id, sys_.homekeys) if home_id else None
+    out = [first] if first and os.path.exists(first) else []
+    try:
+        names = sorted(os.listdir(sys_.homekeys))
+    except OSError:
+        return out
+    for n in names:
+        p = os.path.join(sys_.homekeys, n)
+        if not n.endswith(".json") or p in out or os.path.islink(p) or not os.path.isfile(p):
+            continue
+        try:
+            with open(p, "rb") as f:
+                d = json.loads(f.read(1 << 20).decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            d = None
+        if isinstance(d, dict) and (d.get("uid") == uid or d.get("name") == name):
+            out.append(p)
+        elif d is None and name.encode() in open(p, "rb").read(1 << 20):
+            out.append(p)   # (unreadable as JSON but naming them: theirs too)
+    return out
+
+
 def root_remove(sys_, io, name, keep):
     """keep True: the home and its key file to REMOVED; False: both deleted. The front end asked which (D6)."""
     if keep is None:
@@ -463,7 +558,7 @@ def root_remove(sys_, io, name, keep):
     if rc != 0:
         return mu.result("IO", detail=f"userdel: {out}")
     home = os.path.join(sys_.home, name)
-    keyfile = mu.keyfile_path(home_id, sys_.homekeys) if home_id else None
+    keyfiles = keyfiles_of(sys_, name, uid, home_id)
     crontab = os.path.join(sys_.crontabs, name)
     try:
         os.unlink(os.path.join(sys_.linger, name))
@@ -481,14 +576,14 @@ def root_remove(sys_, io, name, keep):
                 os.rename(home, moved)
             else:
                 os.makedirs(moved, mode=0o700)
-            if keyfile and os.path.exists(keyfile):
-                os.rename(keyfile, moved + ".json")       # the key file beside its home: together or not at all
+            for i, kf in enumerate(keyfiles):                # the key file beside its home: together or not at all
+                os.rename(kf, moved + (".json" if i == 0 else f".{i}.json"))
             if os.path.isfile(crontab):
                 os.rename(crontab, moved + ".crontab")
         else:
             if os.path.isdir(home) and not os.path.islink(home):
                 shutil.rmtree(home)
-            for f in (keyfile, crontab):
+            for f in (*keyfiles, crontab):
                 if f and os.path.lexists(f):
                     os.unlink(f)
     except OSError as e:

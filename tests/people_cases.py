@@ -10,6 +10,7 @@ encrypted home, logging in) is in M9's QEMU block (tests/vm-checks.sh, "M1").
 import io
 import json
 import os
+import shutil
 import re
 import stat
 import subprocess
@@ -73,7 +74,9 @@ class FakeAccounts:
             pw = self.rows("etc/passwd")
             if any(r[0] == name for r in pw):
                 return 9, "exists"
-            uid = 1000
+            uid = int(argv[argv.index("-u") + 1]) if "-u" in argv else 1000
+            if "-u" in argv and any(r[2] == str(uid) for r in pw):
+                return 4, f"useradd: UID {uid} is not unique"
             while any(r[2] == str(uid) for r in pw):
                 uid += 1
             pw.append([name, "x", str(uid), str(uid), "", argv[argv.index("-d") + 1], argv[argv.index("-s") + 1]])
@@ -310,11 +313,39 @@ def add_cases():
     sys_.helper_env = hk.env(OSYR_HOMEKEY_FAKE_FORCE="create=WEAK_PASSWORD")
     res = people.root_add(sys_, ScriptIO([GOOD, GOOD]), "rita")
     check("helper-refused-account-undone", res.get("code") == "WEAK_PASSWORD" and "rita" not in open(sys_.passwd).read(), res)
-    # chpasswd fails: the account goes again, the helper never runs
+    # the password is set only after the helper made the home (an account that can log in never exists without it);
+    # chpasswd fails: the account and the new home go again
+    sys_, acc, hk = machine()
+    order = []
+    real_run, real_hc = sys_.run, sys_.helper_call
+    sys_.run = lambda argv, input=None: order.append(os.path.basename(argv[0])) or real_run(argv, input)
+    sys_.helper_call = lambda c, a=(), s=(): order.append("helper " + c) or real_hc(c, a, s)
+    people.root_add(sys_, ScriptIO([GOOD, GOOD]), "tom", phrase_file=os.path.join(TMP, "tom.phrase"))
+    check("password-after-home", order.index("helper create") < order.index("chpasswd")
+          and order.index("useradd") < order.index("helper create"), order)
     sys_, acc, hk = machine()
     acc.fail.add("chpasswd")
     res = people.root_add(sys_, ScriptIO([GOOD, GOOD]), "sol")
-    check("chpasswd-failed-undone", res.get("code") == "IO" and "sol" not in open(sys_.passwd).read() and not hk.calls(), res)
+    check("chpasswd-failed-undone", res.get("code") == "IO" and "sol" not in open(sys_.passwd).read()
+          and not os.path.exists(os.path.join(sys_.home, "sol")) and ["lock", "sol"] in [c["argv"] for c in hk.calls()], res)
+    # a removed person's uid is never given again; every key file naming them goes with their home
+    sys_, acc, hk = machine()
+    people.root_add(sys_, ScriptIO([GOOD, GOOD]), "uma", phrase_file=os.path.join(TMP, "uma.phrase"))
+    uma = sys_.uid_of("uma")
+    junk = os.path.join(sys_.homekeys, "0123456789abcdef0123456789abcdef.json")
+    with open(junk, "w") as f:
+        f.write('{"v": 99, "uid": %d, "name": "uma"}' % uma)   # (damaged: the helper would refuse it)
+    people.root_remove(sys_, ScriptIO([]), "uma", False)
+    check("remove-every-keyfile", not os.path.exists(junk), os.listdir(sys_.homekeys))
+    people.root_add(sys_, ScriptIO([GOOD, GOOD]), "val", phrase_file=os.path.join(TMP, "val.phrase"))
+    check("uid-never-reused", sys_.uid_of("val") == uma + 1
+          and any("-u" in c and str(uma + 1) in c for c in acc.calls if c[0].endswith("useradd")), (uma, sys_.uid_of("val")))
+    # a computer installed before v0.60: no state folder, a clear message before anything is made
+    sys_, acc, hk = machine()
+    shutil.rmtree(sys_.path(mu.STATE))
+    res = people.root_add(sys_, ScriptIO([GOOD, GOOD]), "wes")
+    check("add-old-install-clear-message", res.get("reason") == "NO_ENCRYPTION" and "older than v0.60" in res["detail"]
+          and "wes" not in open(sys_.passwd).read() and not hk.calls(), res)
     # scripted: password from a file, phrase to a NEW 0600 file, no typing back
     sys_, acc, hk = machine()
     pwf = os.path.join(TMP, "pw-file")
