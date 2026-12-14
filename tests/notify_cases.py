@@ -102,6 +102,19 @@ def people_cases():
         check("admin-notice-once", notify.send_to_admin("Update", "A new image") is True and len(queued()) == 1)
         check("queue-modes", stat.S_IMODE(os.stat(folder).st_mode) == 0o770
               and stat.S_IMODE(os.stat(os.path.join(folder, queued()[0])).st_mode) == 0o660)
+        # as root: owners set on descriptors only (never os.chown by name in a folder the administrators write)
+        named, real = [], (os.chown, os.fchown, os.geteuid, notify._wheel_gid)
+        os.chown = lambda *a, **k: named.append(a)
+        os.fchown = lambda fd, u, g: None
+        os.geteuid = lambda: 0
+        notify._wheel_gid = lambda: os.getgid()
+        try:
+            kept = notify.queue("As root", "x", folder=folder)
+        finally:
+            os.chown, os.fchown, os.geteuid, notify._wheel_gid = real
+        check("queue-owner-by-descriptor", kept is True and named == [], named)
+        for n in [x for x in queued() if json.load(open(os.path.join(folder, x)))["title"] == "As root"]:
+            os.unlink(os.path.join(folder, n))
         d = json.load(open(os.path.join(folder, queued()[0])))
         check("queued-content", d["title"] == "Update" and d["body"] == "A new image", str(d))
         # pat is an ordinary person: the notice is not shown to them

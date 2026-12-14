@@ -129,20 +129,31 @@ def queue(title, body="", urgency="normal", timeout_ms=10000, folder=None):
     try:
         os.makedirs(folder, mode=0o770, exist_ok=True)
         gid = _wheel_gid()
-        if os.geteuid() == 0 and gid is not None:
-            os.chown(folder, 0, gid)
-            os.chmod(folder, 0o770)
+        as_root = os.geteuid() == 0 and gid is not None
+        # (the folder is the administrators' too: owners and modes are set on descriptors, never by a name that one
+        # of them could have turned into a link meanwhile)
+        dfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            if as_root:
+                os.fchown(dfd, 0, gid)
+                os.fchmod(dfd, 0o770)
+        finally:
+            os.close(dfd)
         if os.path.exists(path):
             return True
         if len([n for n in os.listdir(folder) if n.endswith(".json")]) >= MAX_QUEUED:
             return False
         tmp = os.path.join(folder, "." + key + ".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o660)
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o660)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
+            if as_root:
+                os.fchown(f.fileno(), 0, gid)
+            os.fchmod(f.fileno(), 0o660)
             json.dump({"title": title, "body": body, "urgency": urgency, "timeout_ms": int(timeout_ms)}, f)
-        if os.geteuid() == 0 and gid is not None:
-            os.chown(tmp, 0, gid)
-        os.chmod(tmp, 0o660)
         os.replace(tmp, path)
     except (OSError, ValueError):
         return False

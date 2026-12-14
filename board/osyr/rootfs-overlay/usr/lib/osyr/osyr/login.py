@@ -966,6 +966,22 @@ def recover_account_ok(user, service=None):
     return rc == 0, detail
 
 
+FAILLOCK = "/usr/sbin/faillock"
+
+
+def reset_faillock(name):
+    """The person's failed-login count cleared (pam_faillock) once a recovery gave them a new password: the wrong
+    tries of the forgotten one must not lock the new one out. A failure is logged, never shown."""
+    import subprocess
+    try:
+        p = subprocess.run([FAILLOCK, "--user", name, "--reset"], capture_output=True, text=True, timeout=10,
+                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+        if p.returncode != 0:
+            console_log(f"recovery console: {name}: faillock --reset said {p.returncode}", err=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        console_log(f"recovery console: {name}: faillock --reset failed: {type(e).__name__}", err=True)
+
+
 def recover_console(helper=None, inp=None, out=None, lang=None, timeout=300, tries=3, people=None,
                     account_ok=None):
     """The "Forgot your password?" console (osyr-getty runs it as root on tty1 after the screen asked for it): the
@@ -1009,6 +1025,7 @@ def recover_console(helper=None, inp=None, out=None, lang=None, timeout=300, tri
         code = res.get("code")
         console_log(f"recovery console: {name}: {code}", err=code != "OK")
         if code == "OK":
+            reset_faillock(name)
             c.say(w["rec_done"])
             c.ask(w["back_enter"])
             return 0

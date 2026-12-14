@@ -23,6 +23,20 @@ if __name__ == "__main__":
 from osyr import people  # noqa: E402
 
 
+PR_SET_DUMPABLE = 4
+
+
+def undumpable():
+    """Not dumpable (prctl PR_SET_DUMPABLE 0): no core, and no ptrace or /proc/<pid>/mem by the administrator's other
+    programs while a new password and a recovery phrase are in memory. True when set."""
+    import ctypes
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
+    except (OSError, AttributeError):
+        return False
+
+
 def main():
     if os.geteuid() != 0:
         print("osyr-people-root runs as root: use osyr people", file=sys.stderr)
@@ -33,6 +47,7 @@ def main():
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     except (ValueError, OSError):
         pass
+    undumpable()
     return people.root_main(sys.argv[1:])
 
 

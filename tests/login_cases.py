@@ -1302,11 +1302,17 @@ def consoles():
     text = out.getvalue()
     check("recover-refusals", rc == 1 and all(w[k] in text for k in ("no_person", "typo", "rec_bad", "back_enter")), text)
     out = io.StringIO()
-    rc = login.recover_console(helper=homekey_fake.PATH, out=out, lang="en", people=["ana"], account_ok=yes,
-                               inp=io.StringIO(f"ana\n{phrase.lower().replace('-', ' ')}\nnew long password 4\n"
-                                               "new long password 4\n\n"))
+    resets, real_reset = [], login.reset_faillock
+    login.reset_faillock = resets.append
+    try:
+        rc = login.recover_console(helper=homekey_fake.PATH, out=out, lang="en", people=["ana"], account_ok=yes,
+                                   inp=io.StringIO(f"ana\n{phrase.lower().replace('-', ' ')}\nnew long password 4\n"
+                                                   "new long password 4\n\n"))
+    finally:
+        login.reset_faillock = real_reset
     check("recover-ok", rc == 0 and fake.state()["people"]["ana"]["password"] == "new long password 4"
           and w["rec_done"] in out.getvalue(), out.getvalue())
+    check("recover-resets-faillock", resets == ["ana"], resets)
     # PAM's osyr-recover account stack refuses (locked, faillock): no phrase asked, the helper not called
     n = len(fake.calls())
     out = io.StringIO()

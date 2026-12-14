@@ -516,6 +516,16 @@ def root_main_cases():
     if os.geteuid() != 0:
         p = subprocess.run([sys.executable, "-I", script, "linger-clear"], capture_output=True, text=True)
         check("root-script-refuses-non-root", p.returncode == 2 and "osyr people" in p.stderr, p.stderr)
+    # it makes itself undumpable (no ptrace or core with a new password and a phrase in memory)
+    p = subprocess.run([sys.executable, "-I", "-c",
+                        "import importlib.machinery, importlib.util, sys, ctypes\n"
+                        f"sys.path.insert(0, {os.path.dirname(script)!r})\n"
+                        f"l = importlib.machinery.SourceFileLoader('pr', {script!r})\n"
+                        "m = importlib.util.module_from_spec(importlib.util.spec_from_loader('pr', l)); l.exec_module(m)\n"
+                        "ok = m.undumpable()\n"
+                        "print(ok, ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))"], capture_output=True, text=True)
+    check("root-script-undumpable", p.stdout.split() == ["True", "0"] and "undumpable()" in open(script).read(),
+          (p.stdout, p.stderr[-300:]))
 
 
 # --- osyr people (the person's side) ------------------------------------------------------------------------------------
