@@ -383,6 +383,9 @@ def build_cases():
             p = os.path.join(TARGET, rel)
             if not os.path.exists(p):
                 continue
+            with open(os.path.realpath(p), "rb") as f:
+                if f.read(4) != b"\x7fELF":
+                    continue   # (since v0.60 usr/bin/passwd is OSYR's script, no longer shadow's program)
             h = subprocess.run(["readelf", "-hlWd", os.path.realpath(p)], capture_output=True, text=True).stdout
             check(f"binary-pie {rel}", re.search(r"Type:\s+DYN", h) is not None, "not position independent")
             check(f"binary-relro {rel}", "GNU_RELRO" in h and re.search(r"BIND_NOW|FLAGS.*\bNOW\b", h) is not None,
