@@ -1,30 +1,30 @@
 #!/bin/sh
 # OSYR — starts the login on tty1 (getty@tty1.service.d/autologin.conf).
-# It decides whether the user is logged in without a password:
-#   - running from the USB stick (no installation record, no /home in fstab): automatic
-#     login at every start, as always.
-#   - installed with an encrypted /home: automatic login ONCE per start. The disk
-#     passphrase already stood in front. The flag below lives in /run (gone at each
-#     start): after a logout, or a session that ended, the next login asks the password.
-#   - installed without encryption: never automatic; the person types the password.
-# Anything unclear (unreadable record, flag that cannot be written) ends in the password
-# login, never in a console without one. A person who has forgotten the password
-# starts the USB stick, or the recovery entry of the boot menu.
+# Who logs in, and how (docs/MULTIUSER-PLAN.md 2.2, decision D3 of 14 Dec 2026):
+#   - running from the USB stick (no installation record, no /home in fstab): its one person (osyr) is logged in
+#     automatically at every start, as always (a plain home, nothing to open).
+#   - installed: never automatic, with one person or several. Each person's home is encrypted with a key that only
+#     their password opens, and only the login can give it: the login screen lists the people (members of the group
+#     osyr-people, read from /etc/passwd and /etc/group, never from a home), the person picks their name and types
+#     their password. One person on screen at a time; logging out brings the screen back.
+# Anything unclear ends in the password login, never in a console without one. A person who has forgotten the password
+# picks "Forgot your password?" on the screen (their recovery phrase, on a text console here) or asks an administrator.
 #
-# When a password is needed, the graphical login screen comes first (10 Dec 2026,
-# docs/ARCHITECTURE.md "Login"): greetd, run here as a child, shows /usr/lib/osyr/osyr-greeter
-# (foot in cage, as the user osyr-greeter) and starts the session the way the console does
-# (a login shell on tty1, whose .bash_profile runs osyr-session). The automatic logins stay
-# exactly as before (agetty --autologin). The text login of before is the way out of EVERY
-# failure: a piece missing, no graphics card after the wait, the screen not shown in time,
-# greetd or the screen ending. After one failure the rest of this start uses the text login
+# Before the screen shows, and each time it comes back after a session, the homes of the people who are not logged
+# in are locked again (osyr-homekey sweep; the helper also runs every minute). Nothing here reads inside a home.
+#
+# The graphical login screen (10 Dec 2026, docs/ARCHITECTURE.md "Login"): greetd, run here as a child, shows
+# /usr/lib/osyr/osyr-greeter (foot in cage, as the user osyr-greeter) and starts the session from /usr
+# (osyr-session --login: the notice of a home that could not be opened, or the person's login shell, whose
+# .bash_profile runs osyr-session). The stick's automatic login stays exactly as before (agetty --autologin). The text
+# login of before is the way out of EVERY failure: a piece missing, no graphics card after the wait, the screen not
+# shown in time, greetd or the screen ending. After one failure the rest of this start uses the text login
 # (/run/osyr/greeter-failed says why); "osyr.login=text" on the kernel's line asks for it.
-# Usage: osyr-getty <tty> <term>.  osyr-getty --decide prints "autologin <user>" or
-# "password"; --decide-screen prints "graphical" or "text <why>"; --home prints the home of the person who logs
-# in; none changes anything (tests, osyr-hwtest).
+# Usage: osyr-getty <tty> <term>.  osyr-getty --decide prints "autologin <user>" or "password"; --decide-screen
+# prints "graphical" or "text <why>"; --people prints the names the screen lists, one per line; --home prints their
+# homes; none changes anything (tests, osyr-hwtest).
 INFO=${OSYR_INSTALL_INFO:-/etc/osyr/install.conf}
 FSTAB=${OSYR_FSTAB:-/etc/fstab}
-FLAG=${OSYR_LOGIN_FLAG:-/run/osyr/autologin-done}
 AGETTY=${OSYR_AGETTY:-/sbin/agetty}
 GREETD=${OSYR_GREETD:-/usr/bin/greetd}
 GREETD_CONF=${OSYR_GREETD_CONF:-/etc/greetd/osyr.toml}
@@ -35,16 +35,22 @@ FAILED=${OSYR_GREETER_FAILED:-/run/osyr/greeter-failed}
 ISSUE=${OSYR_LOGIN_ISSUE:-/run/osyr/login-issue}
 READY=${OSYR_GREETER_READY:-/run/osyr-greeter/ready}
 SESSION_MARK=${OSYR_GREETER_SESSION:-/run/osyr-greeter/session}   # written by the screen when a login is accepted
+RECOVER_MARK=${OSYR_GREETER_RECOVER:-/run/osyr-greeter/recover}   # written by the screen: "Forgot your password?"
 STALE=${OSYR_GREETER_STALE:-60}         # seconds without the screen's heartbeat before the text login
 DRM_SYS=${OSYR_DRM_SYS:-/sys/class/drm}
-USER_FILE=${OSYR_LOGIN_USER_FILE:-/run/osyr/login-user}
+USERS_FILE=${OSYR_LOGIN_USERS:-/run/osyr/login-users}               # multiuser.LOGIN_USERS
 PASSWD=${OSYR_PASSWD:-/etc/passwd}
+GROUP=${OSYR_GROUP:-/etc/group}
+HOMES=${OSYR_HOMES:-/home}
+LIB=${OSYR_LIB:-/usr/lib/osyr}
+HOMEKEY=${OSYR_HOMEKEY:-/usr/lib/osyr/osyr-homekey}
 CMDLINE=${OSYR_CMDLINE:-/proc/cmdline}
 DRI=${OSYR_DRI:-/dev/dri}
 GPU_WAIT=${OSYR_GPU_WAIT:-45}
 SHOW_WAIT=${OSYR_GREETER_TIMEOUT:-180}   # seconds for the screen to show (a slow laptop from USB, QEMU without KVM)
+SWEEP_WAIT=${OSYR_SWEEP_TIMEOUT:-30}
 GREETER_USER=${OSYR_GREETER_USER:-osyr-greeter}
-LOGIN_USER=osyr   # the one place that names the user who logs in; install.conf may say LOGIN_USER=
+STICK_USER=osyr   # the USB stick's one person (multiuser.STICK_USER)
 
 # Every step to the journal (tag osyr-login); no password ever passes through here
 log() {
@@ -57,16 +63,54 @@ installed=no
 [ -e "$INFO" ] && installed=yes
 grep -qE '^[^#]*[[:space:]]/home[[:space:]]' "$FSTAB" 2>/dev/null && installed=yes
 
-MODE=autologin
-WHO=$LOGIN_USER
-if [ "$installed" = yes ]; then
-    MODE=password
-    u=$(sed -n 's/^LOGIN_USER=\([a-z_][a-z0-9_-]*\)$/\1/p' "$INFO" 2>/dev/null | tail -n 1)
-    [ -n "$u" ] && WHO=$u
-    # only an explicit "ENCRYPTED=yes" keeps the automatic login
-    if grep -qx 'ENCRYPTED=yes' "$INFO" 2>/dev/null; then
-        [ -e "$FLAG" ] || MODE=autologin
-    fi
+# The people the screen lists: multiuser.people() (members of osyr-people with a person's uid, by uid), from the
+# account files only. When there is none (a machine whose accounts lost the group), the accounts install.conf names
+# (ADMINS=, LOGIN_USER= of older installs) that exist with a person's uid, so the screen still shows a name.
+people() {
+    python3 -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from osyr import multiuser as mu
+for name, _ in mu.people(sys.argv[2], sys.argv[3]):
+    print(name)' "$LIB" "$PASSWD" "$GROUP" 2>/dev/null
+}
+listed() {
+    p=$(people)
+    if [ -n "$p" ]; then printf '%s\n' "$p"; return; fi
+    [ "$installed" = yes ] || return 0
+    for u in $(sed -nE 's/^(ADMINS|LOGIN_USER)=([a-z_][a-z0-9_,-]*)$/\2/p' "$INFO" 2>/dev/null | tr ',' ' '); do
+        awk -F: -v u="$u" '$1 == u && $3 >= 1000 && $3 <= 59999 { print $1; exit }' "$PASSWD" 2>/dev/null
+    done | awk '!seen[$0]++'
+}
+
+MODE=password
+[ "$installed" = yes ] || MODE=autologin
+
+# The home of an account, read from the passwd file: the image has no getent (BusyBox): with getent, the closes
+# below found no home and did nothing on a real start (v0.59.0 on the laptop)
+home_of() {
+    awk -F: -v u="$1" '$1 == u { print $6; exit }' "$PASSWD" 2>/dev/null
+}
+# The homes looked after here: the stick's person, or the people listed; only folders right under /home
+homes() {
+    if [ "$MODE" = autologin ]; then w=$STICK_USER; else w=$(listed); fi
+    for u in $w; do
+        h=$(home_of "$u")
+        case $h in "$HOMES"/?*) case ${h#"$HOMES"/} in */*|.*) ;; *) echo "$h" ;; esac ;; esac
+    done
+}
+
+if [ "$1" = "--home" ]; then
+    homes
+    exit 0
+fi
+if [ "$1" = "--people" ]; then
+    listed
+    exit 0
+fi
+if [ "$1" = "--decide" ]; then
+    [ "$MODE" = autologin ] && echo "autologin $STICK_USER" || echo password
+    exit 0
 fi
 
 # "graphical", or "text <why>": every piece there, nothing failed before at this start, nobody asked for text
@@ -81,31 +125,15 @@ screen_choice() {
     echo graphical
 }
 
-# The home of an account, read from the passwd file: the image has no getent (BusyBox): with getent, the closes
-# below found no home and did nothing on a real start (v0.59.0 on the laptop)
-home_of() {
-    awk -F: -v u="$1" '$1 == u { print $6; exit }' "$PASSWD" 2>/dev/null
-}
-
-if [ "$1" = "--home" ]; then
-    home_of "$WHO"
-    exit 0
-fi
-if [ "$1" = "--decide" ]; then
-    [ "$MODE" = autologin ] && echo "autologin $WHO" || echo password
-    exit 0
-fi
 if [ "$1" = "--decide-screen" ]; then
-    if [ "$MODE" = autologin ]; then echo "text autologin"; else screen_choice; fi
+    if [ "$MODE" = autologin ]; then echo "text autologin"
+    elif [ -z "$(listed)" ]; then echo "text no-people"
+    else screen_choice; fi
     exit 0
 fi
 
-if [ "$MODE" = autologin ] && [ "$installed" = yes ]; then
-    # the flag is written before the login: if it cannot be, ask the password
-    { mkdir -p "$(dirname "$FLAG")" && : > "$FLAG"; } 2>/dev/null || MODE=password
-fi
 if [ "$MODE" = autologin ]; then
-    exec "$AGETTY" --autologin "$WHO" --noclear "$@"
+    exec "$AGETTY" --autologin "$STICK_USER" --noclear "$@"
 fi
 
 # A graphics card udev has finished with (tagged for the seat): on the slow AMD A8 laptop the card
@@ -129,13 +157,10 @@ gpu_ready() {    # gpu_ready real|any
     return 1
 }
 
-# The person's home closed to other users (the screen's user among them), whatever its name (install.conf)
+# A person's home closed to other users (the screen's user among them): the folder itself only (stat, chmod), which
+# works the same on a locked (encrypted) home
 close_home() {
-    if [ -n "$OSYR_LOGIN_HOME" ]; then h=$OSYR_LOGIN_HOME     # tests
-    else
-        h=$(home_of "$WHO")
-        case $h in /home/?*) ;; *) return 0 ;; esac
-    fi
+    h=$1
     [ -d "$h" ] && [ ! -L "$h" ] || return 0
     [ "$(stat -c %a "$h" 2>/dev/null)" = 700 ] && return 0
     if chmod 700 "$h" 2>/dev/null; then log "home $h closed to other users (700)"
@@ -144,18 +169,44 @@ close_home() {
 
 # OSYR's own folders in the home (.config/osyr, .local/share/osyr, .local/state/osyr) closed too, those an older start left
 # open (the home is closed already: this is a second lock). Done from the open folders, by name and with no link
-# followed, so that the person cannot point one at something else for root to change.
+# followed, so that the person cannot point one at something else for root to change. Run after the sweep: in a
+# locked home those names do not exist (the names on disk are encrypted), so nothing there is touched.
 close_own_folders() {
-    if [ -n "$OSYR_LOGIN_HOME" ]; then h=$OSYR_LOGIN_HOME     # tests
-    else
-        h=$(home_of "$WHO")
-        case $h in /home/?*) ;; *) return 0 ;; esac
-    fi
+    h=$1
     [ -d "$h" ] && [ ! -L "$h" ] || return 0
     uid=$(stat -c %u "$h" 2>/dev/null) || return 0
     [ "$uid" -gt 0 ] 2>/dev/null || return 0
     closed=$(python3 -I "${OSYR_OWNFOLDERS:-/usr/lib/osyr/osyr/ownfolders.py}" "$h" "$uid" 2>/dev/null | tr '\n' ' ')
     [ -z "$closed" ] || log "OSYR's folders closed to other users (700): $closed"
+}
+
+close_homes() {
+    for h in $(homes); do
+        close_home "$h"
+        close_own_folders "$h"
+    done
+}
+
+# The homes of the people who are not logged in locked again (their keys removed from the kernel, their leftover
+# processes ended): osyr-homekey sweep, root, no secret. Never stops the login: a failure is logged and the screen
+# still shows (the helper's timer tries again within a minute).
+sweep() {
+    [ -x "$HOMEKEY" ] || { log "no $HOMEKEY: homes not swept ($1)" warning; return 0; }
+    if command -v timeout >/dev/null 2>&1; then
+        out=$(timeout "$SWEEP_WAIT" "$HOMEKEY" sweep </dev/null 2>/dev/null)
+    else
+        out=$("$HOMEKEY" sweep </dev/null 2>/dev/null)
+    fi
+    rc=$?
+    last=$(printf '%s\n' "$out" | tail -n 1)
+    if [ "$rc" -eq 0 ]; then log "homes swept ($1): $last"
+    else log "homes not swept ($1, exit $rc): $last" warning; fi
+}
+
+# The list the screen shows (multiuser.LOGIN_USERS), written whole (the screen reads the account files itself too)
+write_users() {
+    { mkdir -p "$(dirname "$USERS_FILE")" && listed > "$USERS_FILE.tmp" && chmod 644 "$USERS_FILE.tmp" \
+        && mv -f "$USERS_FILE.tmp" "$USERS_FILE"; } 2>/dev/null
 }
 
 # Is the screen still alive? Its ready file is touched every few seconds (osyr-greeter HEARTBEAT).
@@ -196,11 +247,10 @@ graphical() {
         fi
     fi
     [ -n "$OSYR_TEST" ] || udevadm settle --timeout=10 2>/dev/null || log "udev still busy after 10s" warning
-    close_home
-    close_own_folders
-    { mkdir -p "$(dirname "$USER_FILE")" && printf '%s\n' "$WHO" > "$USER_FILE.tmp" && chmod 644 "$USER_FILE.tmp" \
-        && mv -f "$USER_FILE.tmp" "$USER_FILE"; } 2>/dev/null || return 3
-    rm -f "$READY" "$SESSION_MARK"
+    sweep "screen starting"
+    close_homes
+    write_users || return 3
+    rm -f "$READY" "$SESSION_MARK" "$RECOVER_MARK"
     log "starting greetd for the login screen"
     if [ -n "$OSYR_LOGIN_LOG" ]; then "$GREETD" --config "$GREETD_CONF" & else
         systemd-cat -t greetd "$GREETD" --config "$GREETD_CONF" & fi
@@ -225,13 +275,22 @@ graphical() {
     done
     log "login screen shown after ${t}s"
     # watched while greetd lives: a screen that stops answering (its heartbeat stale, no session started) or does
-    # not come back after a session (not shown within SHOW_WAIT) ends in the text login too
+    # not come back after a session (not shown within SHOW_WAIT) ends in the text login too. When the screen comes
+    # back after a session (logout), the homes are swept again.
     t=0
+    in_session=
     while kill -0 "$pid" 2>/dev/null; do
         if [ -e "$SESSION_MARK" ]; then
             t=0
+            in_session=1
         elif [ -e "$READY" ]; then
             t=0
+            if [ -n "$in_session" ]; then
+                in_session=
+                log "the login screen is back after a session"
+                sweep "screen back"
+                write_users
+            fi
             a=$(age_of "$READY")
             if [ "$a" -gt "$STALE" ]; then
                 log "the login screen stopped answering (no sign for ${a}s): stopping greetd (pid $pid)" err
@@ -253,12 +312,42 @@ graphical() {
 }
 
 choice=$(screen_choice)
+[ -n "$(listed)" ] || choice="text no-people"
 if [ "$choice" != graphical ]; then
     log "text login on tty1: ${choice#text }"
+    sweep "text login"
+    close_homes
     exec "$AGETTY" --noclear "$@"
 fi
 graphical
-case $? in
+rc=$?
+trap - TERM HUP INT
+# "Forgot your password?" picked on the screen: it ended on purpose. The recovery console runs here (root, on this
+# tty, the person's recovery phrase through osyr-homekey recover), then this program ends and systemd starts it again:
+# the screen comes back. Nothing is marked as failed.
+if [ "$rc" -eq 4 ] && [ -f "$RECOVER_MARK" ] && [ ! -L "$RECOVER_MARK" ]; then
+    rm -f "$RECOVER_MARK"
+    log "recovery console asked on the login screen"
+    if [ -z "$OSYR_TEST" ]; then
+        loginctl terminate-user "$GREETER_USER" 2>/dev/null
+        t=0
+        while loginctl show-user "$GREETER_USER" >/dev/null 2>&1 && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done
+    fi
+    vt_text
+    tty=/dev/${1:-tty1}
+    out=${OSYR_RECOVER_OUTPUT:-$tty}
+    printf '\033[0m\033[H\033[2J' > "$out" 2>/dev/null
+    python3 -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from osyr import login
+from osyr import multiuser as mu
+sys.exit(login.recover_console(helper=sys.argv[2], people=[n for n, _ in mu.people(sys.argv[3], sys.argv[4])]))' \
+        "$LIB" "$HOMEKEY" "$PASSWD" "$GROUP" < "${OSYR_RECOVER_INPUT:-$tty}" > "$out" 2>&1
+    log "recovery console ended (exit $?)"
+    exit 0
+fi
+case $rc in
     2) why=no-graphics-card ;;
     3) why=cannot-write-run ;;
     4) why="greetd-ended-$GREETD_RC" ;;
@@ -266,7 +355,6 @@ case $? in
     6) why=screen-stopped ;;
     *) why=unknown ;;
 esac
-trap - TERM HUP INT
 # what the screen left running ends with it (its own user's sessions only)
 # (logind resets tty1 when those sessions end: wait for it, up to 10 s, so it does not wipe the message below)
 if [ -z "$OSYR_TEST" ]; then

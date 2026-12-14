@@ -2,6 +2,8 @@
 # empty password: an account whose password was emptied (sudo passwd -d) must not become an
 # administrator with the Enter key.
 # Login and the lock screen already refuse an empty password (system-auth, login).
+# Never pam_osyr_home.so here: typing a password to sudo must not open anybody's home (docs/MULTIUSER-PLAN.md
+# 2.3.2; tests/login_cases.py and osyr security status check it).
 auth        sufficient   pam_rootok.so
 auth        required     pam_wheel.so use_uid
 auth        required     pam_env.so

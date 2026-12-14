@@ -1,8 +1,10 @@
-"""The graphical login screen (docs/ARCHITECTURE.md "Login", docs/LOOK-PLAN.md, docs/SECURITY.md "The login screen").
+"""The graphical login screen (docs/ARCHITECTURE.md "Login", docs/LOOK-PLAN.md, docs/SECURITY.md "The login screen",
+docs/MULTIUSER-PLAN.md 2.2).
 
-When a password is needed at start (installed without encryption, or any login after the first one on an encrypted
-disk), /usr/lib/osyr/osyr-getty runs greetd, which runs /usr/lib/osyr/osyr-greeter as the user osyr-greeter: foot
-inside cage, full screen, in the person's look. Any failure ends in today's text login (osyr-getty).
+On an installed disk every login asks a password (the USB stick logs its one person in by itself):
+/usr/lib/osyr/osyr-getty runs greetd, which runs /usr/lib/osyr/osyr-greeter as the user osyr-greeter: foot inside
+cage, full screen, in the machine's look. It lists the people (members of osyr-people), the person picks their name
+and types their password. Any failure ends in today's text login (osyr-getty).
 
 This module holds what both sides share, standard library only:
 - the mirror: the few settings of the person the screen needs (look, accent, language, keyboard), copied by the
@@ -10,7 +12,12 @@ This module holds what both sides share, standard library only:
   screen never reads the person's home. Written whole (temporary file + rename), read strictly: anything unknown is
   the default;
 - the screen's colours for each look and accent, and its words in seven languages;
-- the client of greetd's socket (a 4-byte length in the machine's order + JSON) and the login conversation.
+- the client of greetd's socket (a 4-byte length in the machine's order + JSON) and the login conversation;
+- who the screen lists (login_users: multiuser.people(), from the account files only);
+- the text consoles around a login, in the screen's language: the notice of a home that could not be opened
+  (osyr-session --locked-home), the forced first password change (osyr-session, through osyr-homekey passwd) and the
+  "Forgot your password?" console (osyr-getty, as root, through osyr-homekey recover). Secrets only go to the helper
+  on its stdin (multiuser.call_helper), never to a log.
 """
 import json
 import os
@@ -211,43 +218,50 @@ def colours(theme_name, accent):
 # --- Words ---------------------------------------------------------------------------------------------
 
 WORDS = {
-    "en": {"password": "Password", "hint": "Type your password and press Enter.",
+    "en": {"choose": "Choose your name and press Enter.", "forgot": "Forgot your password?",
+           "back": "Esc: other choices.", "password": "Password", "hint": "Type your password and press Enter.",
            "wrong": "Wrong password. Try again.", "caps": "Caps Lock is on.", "checking": "Checking…",
            "wait": "Too many tries: wait {n} s.", "starting": "Starting your desktop…",
            "empty": "Type your password first.", "failed": "Could not log in: {why}", "nonet": "Offline",
            "cable": "Cable",
            "locked": "Too many wrong passwords: this account waits 5 minutes. Try again then."},
-    "es": {"password": "Contraseña", "hint": "Escribe tu contraseña y pulsa Intro.",
+    "es": {"choose": "Elige tu nombre y pulsa Intro.", "forgot": "¿Has olvidado tu contraseña?",
+           "back": "Esc: otras opciones.", "password": "Contraseña", "hint": "Escribe tu contraseña y pulsa Intro.",
            "wrong": "Contraseña incorrecta. Inténtalo de nuevo.", "caps": "Bloq Mayús está activado.",
            "checking": "Comprobando…", "wait": "Demasiados intentos: espera {n} s.",
            "starting": "Abriendo tu escritorio…", "empty": "Escribe primero tu contraseña.",
            "failed": "No se pudo entrar: {why}", "nonet": "Sin red", "cable": "Cable",
            "locked": "Demasiadas contraseñas incorrectas: esta cuenta espera 5 minutos. Vuelve a intentarlo después."},
-    "fr": {"password": "Mot de passe", "hint": "Tapez votre mot de passe et appuyez sur Entrée.",
+    "fr": {"choose": "Choisissez votre nom et appuyez sur Entrée.", "forgot": "Mot de passe oublié ?",
+           "back": "Échap : autres choix.", "password": "Mot de passe", "hint": "Tapez votre mot de passe et appuyez sur Entrée.",
            "wrong": "Mot de passe incorrect. Réessayez.", "caps": "Verr. Maj est activé.",
            "checking": "Vérification…", "wait": "Trop d'essais : attendez {n} s.",
            "starting": "Ouverture de votre bureau…", "empty": "Tapez d'abord votre mot de passe.",
            "failed": "Connexion impossible : {why}", "nonet": "Hors ligne", "cable": "Câble",
            "locked": "Trop de mots de passe incorrects : ce compte attend 5 minutes. Réessayez ensuite."},
-    "ca": {"password": "Contrasenya", "hint": "Escriu la contrasenya i prem Retorn.",
+    "ca": {"choose": "Tria el teu nom i prem Retorn.", "forgot": "Has oblidat la contrasenya?",
+           "back": "Esc: altres opcions.", "password": "Contrasenya", "hint": "Escriu la contrasenya i prem Retorn.",
            "wrong": "Contrasenya incorrecta. Torna-ho a provar.", "caps": "Bloq Maj està activat.",
            "checking": "Comprovant…", "wait": "Massa intents: espera {n} s.",
            "starting": "Obrint el teu escriptori…", "empty": "Escriu primer la contrasenya.",
            "failed": "No s'ha pogut entrar: {why}", "nonet": "Sense xarxa", "cable": "Cable",
            "locked": "Massa contrasenyes incorrectes: aquest compte espera 5 minuts. Torna-ho a provar després."},
-    "de": {"password": "Passwort", "hint": "Passwort eingeben und Enter drücken.",
+    "de": {"choose": "Namen wählen und Enter drücken.", "forgot": "Passwort vergessen?",
+           "back": "Esc: weitere Möglichkeiten.", "password": "Passwort", "hint": "Passwort eingeben und Enter drücken.",
            "wrong": "Falsches Passwort. Bitte erneut versuchen.", "caps": "Feststelltaste ist aktiv.",
            "checking": "Wird geprüft…", "wait": "Zu viele Versuche: {n} s warten.",
            "starting": "Dein Desktop wird gestartet…", "empty": "Zuerst das Passwort eingeben.",
            "failed": "Anmeldung nicht möglich: {why}", "nonet": "Offline", "cable": "Kabel",
            "locked": "Zu viele falsche Passwörter: dieses Konto wartet 5 Minuten. Danach erneut versuchen."},
-    "it": {"password": "Password", "hint": "Scrivi la password e premi Invio.",
+    "it": {"choose": "Scegli il tuo nome e premi Invio.", "forgot": "Password dimenticata?",
+           "back": "Esc: altre scelte.", "password": "Password", "hint": "Scrivi la password e premi Invio.",
            "wrong": "Password errata. Riprova.", "caps": "Il Blocco maiuscole è attivo.",
            "checking": "Verifica…", "wait": "Troppi tentativi: attendi {n} s.",
            "starting": "Avvio del desktop…", "empty": "Scrivi prima la password.",
            "failed": "Accesso non riuscito: {why}", "nonet": "Offline", "cable": "Cavo",
            "locked": "Troppe password errate: questo account attende 5 minuti. Riprova dopo."},
-    "pt": {"password": "Palavra-passe", "hint": "Escreve a tua palavra-passe e prime Enter.",
+    "pt": {"choose": "Escolhe o teu nome e prime Enter.", "forgot": "Esqueceste a palavra-passe?",
+           "back": "Esc: outras opções.", "password": "Palavra-passe", "hint": "Escreve a tua palavra-passe e prime Enter.",
            "wrong": "Palavra-passe errada. Tenta de novo.", "caps": "O Caps Lock está ativo.",
            "checking": "A verificar…", "wait": "Demasiadas tentativas: espera {n} s.",
            "starting": "A abrir o teu ambiente de trabalho…", "empty": "Escreve primeiro a palavra-passe.",
@@ -541,20 +555,421 @@ def network_label(lang, ssids=None, cable=None):
 
 
 # --- Who logs in ---------------------------------------------------------------------------------------
-USER_FILE = "/run/osyr/login-user"     # written by osyr-getty (root) before greetd starts: the one user of the screen
+# The people the screen lists: multiuser.people() (members of osyr-people with a person's uid, sorted by uid), read
+# from /etc/passwd and /etc/group (readable by the screen's user), never from a home. Read at each round of the
+# screen, so a person added during a session is there at the next login. When it finds nobody, the list osyr-getty
+# wrote (multiuser.LOGIN_USERS: the same, or the names install.conf gives on a machine whose accounts lost the group).
 USER_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+USERS_MAX = 64
 
 
-def login_user(path=None):
-    path = path or os.environ.get("OSYR_LOGIN_USER_FILE") or USER_FILE
+def login_users(path=None, passwd_file="/etc/passwd", group_file="/etc/group"):
+    from . import multiuser as mu
+    names = [n for n, _ in mu.people(passwd_file, group_file)]
+    if names:
+        return names[:USERS_MAX]
+    path = path or os.environ.get("OSYR_LOGIN_USERS") or mu.LOGIN_USERS
+    out = []
     try:
         with open(path, encoding="ascii") as f:
-            name = f.read(64).strip()
-        if USER_NAME.fullmatch(name):
-            return name
+            for line in f.read(64 * USERS_MAX).splitlines():
+                name = line.strip()
+                if USER_NAME.fullmatch(name) and name not in out:
+                    out.append(name)
     except (OSError, UnicodeDecodeError):
         pass
-    return "osyr"
+    return out[:USERS_MAX]
+
+
+# --- The text consoles around a login --------------------------------------------------------------------
+# In the screen's language (the machine's look: the mirror, else /etc/locale.conf), plain text on tty1.
+
+CONSOLE_WORDS = {
+    "en": {
+        "locked_title": "Your home could not be opened",
+        "locked_body": "Your files stay locked. If you forgot your password, log out and pick \"Forgot your "
+                       "password?\" on the login screen to use your recovery phrase. Otherwise ask an administrator "
+                       "of this computer.",
+        "logout_enter": "Press Enter to log out.",
+        "must_title": "Choose your own password",
+        "must_body": "An administrator set your password. Choose a new one that only you know: it also locks your "
+                     "files. At least 12 characters. Leave it empty to log out.",
+        "current": "Current password: ", "new": "New password: ", "again": "New password again: ",
+        "mismatch": "The two new passwords are not the same.",
+        "weak": "That password is too easy to guess: use at least 12 characters, not a common word or your name.",
+        "bad": "The current password is wrong.", "rate": "Too many tries: wait a minute and try again.",
+        "changed": "Password changed.",
+        "not_changed": "The password could not be changed ({code}). You can change it later with passwd.",
+        "rec_title": "Forgot your password",
+        "rec_body": "You need your recovery phrase: the 14 groups of letters and numbers shown when your account was "
+                    "made. Leave the name empty to go back to the login screen.",
+        "name": "Your user name: ", "phrase": "Recovery phrase: ",
+        "no_person": "There is no person with that name.",
+        "typo": "That is not a whole recovery phrase: check the 14 groups and type it again.",
+        "rec_bad": "That recovery phrase does not open this person's home.",
+        "no_keyfile": "This person's home cannot be recovered here: ask an administrator.",
+        "rec_done": "Your new password is ready.",
+        "failed": "Something went wrong ({code}). Ask an administrator.",
+        "back_enter": "Press Enter to go back to the login screen.",
+    },
+    "es": {
+        "locked_title": "No se pudo abrir tu carpeta personal",
+        "locked_body": "Tus archivos siguen cerrados. Si has olvidado tu contraseña, sal y elige \"¿Has olvidado tu "
+                       "contraseña?\" en la pantalla de entrada para usar tu frase de recuperación. Si no, pide ayuda "
+                       "a un administrador de este ordenador.",
+        "logout_enter": "Pulsa Intro para salir.",
+        "must_title": "Elige tu propia contraseña",
+        "must_body": "Un administrador puso tu contraseña. Elige una nueva que solo tú sepas: también cierra tus "
+                     "archivos. Al menos 12 caracteres. Déjala vacía para salir.",
+        "current": "Contraseña actual: ", "new": "Contraseña nueva: ", "again": "Repite la contraseña nueva: ",
+        "mismatch": "Las dos contraseñas nuevas no son iguales.",
+        "weak": "Esa contraseña es demasiado fácil de adivinar: usa al menos 12 caracteres, que no sea una palabra "
+                "corriente ni tu nombre.",
+        "bad": "La contraseña actual no es correcta.", "rate": "Demasiados intentos: espera un minuto y vuelve a probar.",
+        "changed": "Contraseña cambiada.",
+        "not_changed": "No se pudo cambiar la contraseña ({code}). Puedes cambiarla después con passwd.",
+        "rec_title": "Has olvidado tu contraseña",
+        "rec_body": "Necesitas tu frase de recuperación: los 14 grupos de letras y números que se mostraron al crear "
+                    "tu cuenta. Deja el nombre vacío para volver a la pantalla de entrada.",
+        "name": "Tu nombre de usuario: ", "phrase": "Frase de recuperación: ",
+        "no_person": "No hay ninguna persona con ese nombre.",
+        "typo": "Eso no es una frase de recuperación completa: revisa los 14 grupos y escríbela otra vez.",
+        "rec_bad": "Esa frase de recuperación no abre la carpeta de esta persona.",
+        "no_keyfile": "La carpeta de esta persona no se puede recuperar aquí: pide ayuda a un administrador.",
+        "rec_done": "Tu contraseña nueva está lista.",
+        "failed": "Algo ha fallado ({code}). Pide ayuda a un administrador.",
+        "back_enter": "Pulsa Intro para volver a la pantalla de entrada.",
+    },
+    "fr": {
+        "locked_title": "Votre dossier personnel n'a pas pu être ouvert",
+        "locked_body": "Vos fichiers restent verrouillés. Si vous avez oublié votre mot de passe, déconnectez-vous et "
+                       "choisissez « Mot de passe oublié ? » sur l'écran de connexion pour utiliser votre phrase de "
+                       "récupération. Sinon, demandez à un administrateur de cet ordinateur.",
+        "logout_enter": "Appuyez sur Entrée pour vous déconnecter.",
+        "must_title": "Choisissez votre propre mot de passe",
+        "must_body": "Un administrateur a défini votre mot de passe. Choisissez-en un nouveau que vous seul "
+                     "connaissez : il verrouille aussi vos fichiers. Au moins 12 caractères. Laissez vide pour vous "
+                     "déconnecter.",
+        "current": "Mot de passe actuel : ", "new": "Nouveau mot de passe : ",
+        "again": "Nouveau mot de passe, encore : ",
+        "mismatch": "Les deux nouveaux mots de passe ne sont pas identiques.",
+        "weak": "Ce mot de passe est trop facile à deviner : au moins 12 caractères, ni un mot courant ni votre nom.",
+        "bad": "Le mot de passe actuel est incorrect.", "rate": "Trop d'essais : attendez une minute et réessayez.",
+        "changed": "Mot de passe changé.",
+        "not_changed": "Le mot de passe n'a pas pu être changé ({code}). Vous pourrez le changer plus tard avec passwd.",
+        "rec_title": "Mot de passe oublié",
+        "rec_body": "Il vous faut votre phrase de récupération : les 14 groupes de lettres et de chiffres affichés à la "
+                    "création de votre compte. Laissez le nom vide pour revenir à l'écran de connexion.",
+        "name": "Votre nom d'utilisateur : ", "phrase": "Phrase de récupération : ",
+        "no_person": "Il n'y a personne de ce nom.",
+        "typo": "Ce n'est pas une phrase de récupération complète : vérifiez les 14 groupes et retapez-la.",
+        "rec_bad": "Cette phrase de récupération n'ouvre pas le dossier de cette personne.",
+        "no_keyfile": "Le dossier de cette personne ne peut pas être récupéré ici : demandez à un administrateur.",
+        "rec_done": "Votre nouveau mot de passe est prêt.",
+        "failed": "Un problème est survenu ({code}). Demandez à un administrateur.",
+        "back_enter": "Appuyez sur Entrée pour revenir à l'écran de connexion.",
+    },
+    "ca": {
+        "locked_title": "No s'ha pogut obrir la teva carpeta personal",
+        "locked_body": "Els teus fitxers continuen tancats. Si has oblidat la contrasenya, surt i tria \"Has oblidat "
+                       "la contrasenya?\" a la pantalla d'entrada per fer servir la frase de recuperació. Si no, "
+                       "demana ajuda a un administrador d'aquest ordinador.",
+        "logout_enter": "Prem Retorn per sortir.",
+        "must_title": "Tria la teva pròpia contrasenya",
+        "must_body": "Un administrador ha posat la teva contrasenya. Tria'n una de nova que només sàpigues tu: també "
+                     "tanca els teus fitxers. Com a mínim 12 caràcters. Deixa-la buida per sortir.",
+        "current": "Contrasenya actual: ", "new": "Contrasenya nova: ", "again": "Repeteix la contrasenya nova: ",
+        "mismatch": "Les dues contrasenyes noves no són iguals.",
+        "weak": "Aquesta contrasenya és massa fàcil d'endevinar: fes servir com a mínim 12 caràcters, que no sigui "
+                "una paraula corrent ni el teu nom.",
+        "bad": "La contrasenya actual no és correcta.", "rate": "Massa intents: espera un minut i torna-ho a provar.",
+        "changed": "Contrasenya canviada.",
+        "not_changed": "No s'ha pogut canviar la contrasenya ({code}). La pots canviar després amb passwd.",
+        "rec_title": "Has oblidat la contrasenya",
+        "rec_body": "Necessites la frase de recuperació: els 14 grups de lletres i números que es van mostrar en crear "
+                    "el teu compte. Deixa el nom buit per tornar a la pantalla d'entrada.",
+        "name": "El teu nom d'usuari: ", "phrase": "Frase de recuperació: ",
+        "no_person": "No hi ha cap persona amb aquest nom.",
+        "typo": "Això no és una frase de recuperació completa: revisa els 14 grups i torna-la a escriure.",
+        "rec_bad": "Aquesta frase de recuperació no obre la carpeta d'aquesta persona.",
+        "no_keyfile": "La carpeta d'aquesta persona no es pot recuperar aquí: demana ajuda a un administrador.",
+        "rec_done": "La teva contrasenya nova està a punt.",
+        "failed": "Alguna cosa ha fallat ({code}). Demana ajuda a un administrador.",
+        "back_enter": "Prem Retorn per tornar a la pantalla d'entrada.",
+    },
+    "de": {
+        "locked_title": "Dein persönlicher Ordner konnte nicht geöffnet werden",
+        "locked_body": "Deine Dateien bleiben verschlossen. Wenn du dein Passwort vergessen hast, melde dich ab und "
+                       "wähle auf dem Anmeldebildschirm „Passwort vergessen?“, um deinen Wiederherstellungssatz zu "
+                       "verwenden. Sonst frag eine Administratorin oder einen Administrator dieses Computers.",
+        "logout_enter": "Enter drücken, um dich abzumelden.",
+        "must_title": "Wähle dein eigenes Passwort",
+        "must_body": "Dein Passwort wurde von der Administration gesetzt. Wähle ein neues, das nur du kennst: es "
+                     "verschließt auch deine Dateien. Mindestens 12 Zeichen. Leer lassen, um dich abzumelden.",
+        "current": "Aktuelles Passwort: ", "new": "Neues Passwort: ", "again": "Neues Passwort wiederholen: ",
+        "mismatch": "Die beiden neuen Passwörter sind nicht gleich.",
+        "weak": "Dieses Passwort ist zu leicht zu erraten: mindestens 12 Zeichen, kein gängiges Wort und nicht dein "
+                "Name.",
+        "bad": "Das aktuelle Passwort ist falsch.", "rate": "Zu viele Versuche: eine Minute warten und erneut versuchen.",
+        "changed": "Passwort geändert.",
+        "not_changed": "Das Passwort konnte nicht geändert werden ({code}). Du kannst es später mit passwd ändern.",
+        "rec_title": "Passwort vergessen",
+        "rec_body": "Du brauchst deinen Wiederherstellungssatz: die 14 Gruppen aus Buchstaben und Ziffern, die beim "
+                    "Anlegen deines Kontos gezeigt wurden. Lass den Namen leer, um zum Anmeldebildschirm "
+                    "zurückzukehren.",
+        "name": "Dein Benutzername: ", "phrase": "Wiederherstellungssatz: ",
+        "no_person": "Es gibt keine Person mit diesem Namen.",
+        "typo": "Das ist kein vollständiger Wiederherstellungssatz: prüfe die 14 Gruppen und gib ihn erneut ein.",
+        "rec_bad": "Dieser Wiederherstellungssatz öffnet den Ordner dieser Person nicht.",
+        "no_keyfile": "Der Ordner dieser Person kann hier nicht wiederhergestellt werden: frag die Administration.",
+        "rec_done": "Dein neues Passwort ist bereit.",
+        "failed": "Etwas ist schiefgegangen ({code}). Frag die Administration.",
+        "back_enter": "Enter drücken, um zum Anmeldebildschirm zurückzukehren.",
+    },
+    "it": {
+        "locked_title": "Non è stato possibile aprire la tua cartella personale",
+        "locked_body": "I tuoi file restano chiusi. Se hai dimenticato la password, esci e scegli \"Password "
+                       "dimenticata?\" nella schermata di accesso per usare la tua frase di recupero. Altrimenti "
+                       "chiedi a un amministratore di questo computer.",
+        "logout_enter": "Premi Invio per uscire.",
+        "must_title": "Scegli la tua password",
+        "must_body": "Un amministratore ha impostato la tua password. Scegline una nuova che conosci solo tu: chiude "
+                     "anche i tuoi file. Almeno 12 caratteri. Lasciala vuota per uscire.",
+        "current": "Password attuale: ", "new": "Nuova password: ", "again": "Ripeti la nuova password: ",
+        "mismatch": "Le due nuove password non sono uguali.",
+        "weak": "Questa password è troppo facile da indovinare: almeno 12 caratteri, non una parola comune né il tuo "
+                "nome.",
+        "bad": "La password attuale è errata.", "rate": "Troppi tentativi: attendi un minuto e riprova.",
+        "changed": "Password cambiata.",
+        "not_changed": "Non è stato possibile cambiare la password ({code}). Puoi cambiarla più tardi con passwd.",
+        "rec_title": "Password dimenticata",
+        "rec_body": "Ti serve la frase di recupero: i 14 gruppi di lettere e numeri mostrati quando è stato creato il "
+                    "tuo account. Lascia vuoto il nome per tornare alla schermata di accesso.",
+        "name": "Il tuo nome utente: ", "phrase": "Frase di recupero: ",
+        "no_person": "Non c'è nessuna persona con questo nome.",
+        "typo": "Questa non è una frase di recupero completa: controlla i 14 gruppi e scrivila di nuovo.",
+        "rec_bad": "Questa frase di recupero non apre la cartella di questa persona.",
+        "no_keyfile": "La cartella di questa persona non si può recuperare qui: chiedi a un amministratore.",
+        "rec_done": "La tua nuova password è pronta.",
+        "failed": "Qualcosa non ha funzionato ({code}). Chiedi a un amministratore.",
+        "back_enter": "Premi Invio per tornare alla schermata di accesso.",
+    },
+    "pt": {
+        "locked_title": "Não foi possível abrir a tua pasta pessoal",
+        "locked_body": "Os teus ficheiros continuam fechados. Se esqueceste a palavra-passe, sai e escolhe "
+                       "\"Esqueceste a palavra-passe?\" no ecrã de entrada para usar a tua frase de recuperação. Caso "
+                       "contrário, pede ajuda a um administrador deste computador.",
+        "logout_enter": "Prime Enter para sair.",
+        "must_title": "Escolhe a tua própria palavra-passe",
+        "must_body": "Um administrador definiu a tua palavra-passe. Escolhe uma nova que só tu conheças: também fecha "
+                     "os teus ficheiros. Pelo menos 12 caracteres. Deixa-a vazia para sair.",
+        "current": "Palavra-passe atual: ", "new": "Nova palavra-passe: ", "again": "Repete a nova palavra-passe: ",
+        "mismatch": "As duas novas palavras-passe não são iguais.",
+        "weak": "Essa palavra-passe é demasiado fácil de adivinhar: usa pelo menos 12 caracteres, sem ser uma palavra "
+                "comum nem o teu nome.",
+        "bad": "A palavra-passe atual está errada.", "rate": "Demasiadas tentativas: espera um minuto e tenta de novo.",
+        "changed": "Palavra-passe alterada.",
+        "not_changed": "Não foi possível alterar a palavra-passe ({code}). Podes alterá-la depois com passwd.",
+        "rec_title": "Esqueceste a palavra-passe",
+        "rec_body": "Precisas da tua frase de recuperação: os 14 grupos de letras e números mostrados quando a tua "
+                    "conta foi criada. Deixa o nome vazio para voltar ao ecrã de entrada.",
+        "name": "O teu nome de utilizador: ", "phrase": "Frase de recuperação: ",
+        "no_person": "Não há nenhuma pessoa com esse nome.",
+        "typo": "Isso não é uma frase de recuperação completa: verifica os 14 grupos e escreve-a de novo.",
+        "rec_bad": "Essa frase de recuperação não abre a pasta desta pessoa.",
+        "no_keyfile": "A pasta desta pessoa não pode ser recuperada aqui: pede ajuda a um administrador.",
+        "rec_done": "A tua nova palavra-passe está pronta.",
+        "failed": "Algo correu mal ({code}). Pede ajuda a um administrador.",
+        "back_enter": "Prime Enter para voltar ao ecrã de entrada.",
+    },
+}
+
+
+def console_words(lang=None):
+    if lang is None:
+        try:
+            lang = screen_look()[0]["lang"]
+        except Exception:  # noqa: BLE001 (the words never stop a console)
+            lang = "en"
+    return CONSOLE_WORDS.get(lang, CONSOLE_WORDS["en"])
+
+
+def console_log(msg, err=False):
+    """One line to the journal (tag osyr-login); never a secret."""
+    import syslog
+    try:
+        syslog.openlog("osyr-login", 0, syslog.LOG_AUTH)
+        syslog.syslog(syslog.LOG_ERR if err else syslog.LOG_INFO, msg)
+    except OSError:
+        pass
+
+
+class Console:
+    """A plain text console: questions on `out`, answers from `inp`; secrets typed without echo on a terminal.
+    No answer within `timeout` seconds (0: none), or the end of the input, is None."""
+
+    def __init__(self, inp=None, out=None, timeout=0):
+        import sys
+        self.inp, self.out, self.timeout = inp or sys.stdin, out or sys.stdout, timeout
+
+    def say(self, text=""):
+        self.out.write(text + "\n")
+        self.out.flush()
+
+    def ask(self, prompt, secret=False):
+        import signal
+        self.out.write(prompt)
+        self.out.flush()
+        old_attr = fd = None
+        try:
+            if secret and self.inp.isatty():
+                import termios
+                fd = self.inp.fileno()
+                old_attr = termios.tcgetattr(fd)
+                new = termios.tcgetattr(fd)
+                new[3] &= ~termios.ECHO
+                termios.tcsetattr(fd, termios.TCSAFLUSH, new)
+        except (OSError, ValueError, AttributeError):
+            old_attr = None
+
+        def late(_sig, _frame):
+            raise TimeoutError
+        prev = None
+        if self.timeout:
+            prev = signal.signal(signal.SIGALRM, late)
+            signal.alarm(self.timeout)
+        try:
+            line = self.inp.readline()
+        except (TimeoutError, OSError, KeyboardInterrupt):
+            line = ""
+        finally:
+            if self.timeout:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, prev)
+            if old_attr is not None:
+                import termios
+                termios.tcsetattr(fd, termios.TCSAFLUSH, old_attr)
+                self.out.write("\n")
+                self.out.flush()
+        if not line:
+            return None
+        return line.rstrip("\r\n")
+
+
+def locked_main(inp=None, out=None, lang=None, timeout=600):
+    """osyr-session --locked-home: the person's home did not open (osyr-homekey open refused it, the PAM module set
+    OSYR_HOME_LOCKED=1 and the session opened anyway). Says why and what to do, then logs out. Nothing from the
+    person's home runs."""
+    w = console_words(lang)
+    c = Console(inp, out, timeout)
+    console_log("session with a locked home: the notice shown, nothing run from the home", err=True)
+    c.say("\033[0m\033[H\033[2J")
+    c.say(w["locked_title"])
+    c.say()
+    c.say(w["locked_body"])
+    c.say()
+    c.ask(w["logout_enter"])
+    return 0
+
+
+def _new_password(c, w):
+    """The new password typed twice; None to stop; "" when they differ or it is too short (said)."""
+    from . import multiuser as mu
+    new = c.ask(w["new"], secret=True)
+    if not new:
+        return None
+    if c.ask(w["again"], secret=True) != new:
+        c.say(w["mismatch"])
+        return ""
+    if len(new) < mu.PASSWORD_MIN_LEN:
+        c.say(w["weak"])
+        return ""
+    return new
+
+
+def forced_change_main(helper=None, inp=None, out=None, lang=None, timeout=600, tries=5):
+    """The first login of a person an administrator made or reset (osyr-homekey's must_change: the PAM module says
+    it in OSYR_MUST_CHANGE=1): a new password through `sudo -n osyr-homekey passwd` (old and new on its stdin; it
+    re-wraps the home's key, runs chpasswd and clears the flag). 0: changed, or the change is not possible here (said:
+    the session goes on); 1: the person left it empty or ran out of tries (the session ends)."""
+    from . import multiuser as mu
+    w = console_words(lang)
+    c = Console(inp, out, timeout)
+    c.say(w["must_title"])
+    c.say()
+    c.say(w["must_body"])
+    for _ in range(tries):
+        c.say()
+        old = c.ask(w["current"], secret=True)
+        if not old:
+            console_log("forced password change: left empty, logging out")
+            return 1
+        new = _new_password(c, w)
+        if new is None:
+            console_log("forced password change: left empty, logging out")
+            return 1
+        if not new:
+            continue
+        res, _ = mu.call_helper("passwd", (), [old, new], helper=helper, sudo=True)
+        code = res.get("code")
+        console_log(f"forced password change: {code}", err=code != "OK")
+        if code == "OK":
+            c.say(w["changed"])
+            return 0
+        if code in ("BAD_SECRET", "RATE_LIMITED", "WEAK_PASSWORD"):
+            c.say(w[{"BAD_SECRET": "bad", "RATE_LIMITED": "rate", "WEAK_PASSWORD": "weak"}[code]])
+            continue
+        c.say(w["not_changed"].format(code=code))
+        return 0
+    return 1
+
+
+def recover_console(helper=None, inp=None, out=None, lang=None, timeout=300, tries=3, people=None):
+    """The "Forgot your password?" console (osyr-getty runs it as root on tty1 after the screen asked for it): the
+    person's user name, their recovery phrase and a new password go to `osyr-homekey recover` on its stdin (it is
+    rate-limited per person). Then back to the login screen. Logs the name and the result, never a secret."""
+    from . import multiuser as mu
+    w = console_words(lang)
+    c = Console(inp, out, timeout)
+    names = [n for n, _ in mu.people()] if people is None else list(people)
+    c.say(w["rec_title"])
+    c.say()
+    c.say(w["rec_body"])
+    for _ in range(tries):
+        c.say()
+        name = (c.ask(w["name"]) or "").strip()
+        if not name:
+            return 0
+        if name not in names:
+            c.say(w["no_person"])
+            continue
+        phrase = c.ask(w["phrase"], secret=True)
+        if not phrase:
+            return 0
+        try:
+            mu.secret_of(phrase)
+        except ValueError:
+            c.say(w["typo"])
+            continue
+        new = _new_password(c, w)
+        if new is None:
+            return 0
+        if not new:
+            continue
+        res, _ = mu.call_helper("recover", (), [name, phrase, new], helper=helper)
+        code = res.get("code")
+        console_log(f"recovery console: {name}: {code}", err=code != "OK")
+        if code == "OK":
+            c.say(w["rec_done"])
+            c.ask(w["back_enter"])
+            return 0
+        key = {"BAD_SECRET": "rec_bad", "RATE_LIMITED": "rate", "WEAK_PASSWORD": "weak", "NO_KEYFILE": "no_keyfile",
+               "NOT_A_PERSON": "no_keyfile"}.get(code)
+        c.say(w[key] if key else w["failed"].format(code=code))
+        if code == "RATE_LIMITED":
+            break
+    c.ask(w["back_enter"])
+    return 1
 
 
 SYNC_PROGRAM = "/usr/lib/osyr/osyr-login-sync"

@@ -1,6 +1,8 @@
 # OSYR — greetd's configuration for the graphical login screen (docs/ARCHITECTURE.md "Login").
-# greetd is not a service of its own: /usr/lib/osyr/osyr-getty runs it on tty1 only when a password is
-# needed, and gives the text login if it ends. The automatic logins never reach it.
+# greetd is not a service of its own: /usr/lib/osyr/osyr-getty runs it on tty1 for every login on an installed
+# disk, and gives the text login if it ends. The USB stick's automatic login never reaches it. The screen lists the
+# people and asks greetd to start /usr/bin/osyr-session --login for the one who logged in; when that session ends,
+# greetd shows the screen again (one person on screen at a time).
 [terminal]
 vt = 1
 

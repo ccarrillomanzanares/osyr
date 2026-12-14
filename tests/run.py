@@ -1197,6 +1197,91 @@ def install():
                 open(f"{RESULTS}/install-plain-login-screen-session.txt", "w").write(out)
                 report("install-plain-screen-logs-in", "SWAY-UP" in out and "wrong password (try 1" in out
                        and INSTALL_PW not in out.replace(f"echo {INSTALL_PW}", ""), out[-400:])
+                # --- M2 begin ---
+                # Two people on the login screen (docs/MULTIUSER-PLAN.md 2.2, M2): a second person made with the
+                # helper (as osyr people add does), each logs in by the screen in turn, logout brings the screen
+                # back and locks the home again, a wrong password is refused, a home whose key file is gone lands
+                # in the notice from /usr (osyr-session --locked-home), never in the home's shell.
+                mon = f"{tmp}/disk-plain-monitor.sock"
+                sudo = f"echo {INSTALL_PW} | sudo -S -p ''"
+                ana_pw = "ana-long-password-7"
+
+                def keys(*names):      # QEMU key names (arrows, esc), not characters
+                    m = socket.socket(socket.AF_UNIX)
+                    m.connect(mon)
+                    time.sleep(0.5)
+                    m.recv(4096)
+                    for k in names:
+                        m.send(f"sendkey {k}\n".encode())
+                        time.sleep(0.3)
+                    time.sleep(1)
+                    m.close()
+
+                def screen_back(why):
+                    out = serial_run(s, "for i in $(seq 120); do [ -e /run/osyr-greeter/ready ] && "
+                                        "! pgrep -x sway >/dev/null && break; sleep 2; done; "
+                                        "ls /run/osyr-greeter/ready; pgrep -x sway >/dev/null && echo SWAY-STILL; "
+                                        "journalctl -b -t osyr-login --no-pager | grep -c 'homes swept (screen back)'",
+                                     300)
+                    open(f"{RESULTS}/m2-screen-back-{why}.txt", "w").write(out)
+                    return out
+
+                first = serial_run(s, "/usr/lib/osyr/osyr-getty --people | head -n 1").split("\n")
+                first = next((x.strip() for x in first if re.fullmatch(r"[a-z_][a-z0-9_-]*", x.strip())), "osyr")
+                # sudo primed first (its password on stdin), then -n: the helper's own stdin is the new password
+                out = serial_run(s, f"{sudo} -v && sudo -n useradd -M -G osyr-people -s /bin/bash ana && "
+                                    f"printf '%s\\n' {ana_pw} | sudo -n sh -c '/usr/lib/osyr/osyr-homekey create ana "
+                                    "3>/root/ana-phrase'; echo CREATE=$?; "
+                                    f"echo ana:{ana_pw} | sudo -n chpasswd; /usr/lib/osyr/osyr-getty --people | tr '\\n' ' '",
+                                 300)
+                report("m2-second-person", "CREATE=0" in out and re.search(rf"\b{first} ana\b", out) is not None,
+                       out[-300:])
+                # the first person logs out: the screen comes back, their home is locked again
+                serial_run(s, f"{sudo} loginctl terminate-user {first}", 60)
+                out = screen_back("first")
+                st = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status {first}")
+                report("m2-logout-screen-back", "/run/osyr-greeter/ready" in out and "SWAY-STILL" not in out
+                       and re.search(r"^[1-9]", out.split("ready")[-1].strip(), re.M) is not None
+                       and '"key_loaded": false' in st.replace('"key_loaded":false', '"key_loaded": false'),
+                       out[-300:] + st[-200:])
+                # ana: second in the list; a wrong password first
+                keys("down", "ret")
+                sendkeys(mon, "not-ana-password\n")
+                time.sleep(8)
+                out = serial_run(s, "journalctl -b -t osyr-greeter --no-pager | grep -c 'wrong password'; "
+                                    "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY")
+                report("m2-wrong-password-refused", "ANA-SWAY" not in out
+                       and re.search(r"^[2-9]", out, re.M) is not None, out[-200:])
+                sendkeys(mon, ana_pw + "\n")
+                out = serial_run(s, "for i in $(seq 120); do pgrep -u ana -x sway >/dev/null && break; sleep 5; done; "
+                                    "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
+                                    f"pgrep -u {first} -x sway >/dev/null && echo FIRST-SWAY; "
+                                    "loginctl list-sessions --no-legend | grep tty1", 700)
+                open(f"{RESULTS}/m2-ana-session.txt", "w").write(out)
+                report("m2-second-person-logs-in", "ANA-SWAY" in out and "FIRST-SWAY" not in out, out[-300:])
+                serial_run(s, f"{sudo} loginctl terminate-user ana", 60)
+                out = screen_back("ana")
+                report("m2-second-logout-screen-back", "/run/osyr-greeter/ready" in out and "SWAY-STILL" not in out,
+                       out[-300:])
+                # ana's key file gone: the login lands in the notice, nothing from her home runs
+                hid = re.search(r'"home_id": *"([0-9a-f]{32})"',
+                                serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status ana"))
+                hid = hid.group(1) if hid else "none"
+                out = serial_run(s, f"{sudo} mv /home/.osyr-state/homekeys/{hid}.json /root/ana-key.json && echo MOVED")
+                keys("down", "ret")
+                sendkeys(mon, ana_pw + "\n")
+                out += serial_run(s, "sleep 20; pgrep -u ana -af 'osyr-session --locked-home' >/dev/null && echo NOTICE; "
+                                     "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
+                                     "pgrep -u ana -x bash >/dev/null && echo ANA-BASH; "
+                                     "journalctl -b -t osyr-login --no-pager | grep -c 'locked home'; "
+                                     "journalctl -b -t osyr-greeter --no-pager | tail -3", 300)
+                open(f"{RESULTS}/m2-locked-home.txt", "w").write(out)
+                report("m2-locked-home-notice", "MOVED" in out and "ANA-SWAY" not in out and "ANA-BASH" not in out
+                       and "NOTICE" in out, out[-400:])
+                serial_run(s, f"{sudo} mv /root/ana-key.json /home/.osyr-state/homekeys/{hid}.json; "
+                              f"{sudo} loginctl terminate-user ana", 60)
+                screen_back("locked")
+                # --- M2 end ---
             q.kill()
             q.wait()
         if want("update-image"):
