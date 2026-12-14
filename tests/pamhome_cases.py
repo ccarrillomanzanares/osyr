@@ -252,6 +252,16 @@ cl = lines(CLEANLOG)
 check("login-cleanup-once-zeroed", cl == [f"cleanup zeroed=1 len={len(PW)}"], cl)
 check("login-not-locked", out.get("locked") == "" and out.get("must") == "")
 
+# The login program with stdin and stderr closed: the pipes are moved above 2, the helper still gets the password
+reset()
+p = subprocess.run([HARN, CONF, "login", "ana", PW, "auth", "acct", "open", "close"], stdout=subprocess.PIPE,
+                   text=True, timeout=120, preexec_fn=lambda: (os.close(0), os.close(2)))
+out = dict(line.split("=", 1) if "=" in line else (line, "") for line in p.stdout.splitlines())
+cs = calls()
+check("std-fds-closed-still-works", out.get("open") == "0" and out.get("locked") == ""
+      and [c["stdin"] for c in cs if c["argv"] == ["open"]] == [PW + "\n"], (out, cs))
+check("src-pipes-above-std-and-sigchld", "F_DUPFD_CLOEXEC, 3" in src and "signal(SIGCHLD, SIG_DFL)" in src)
+
 # A password an administrator set (must_change in the open answer): OSYR_MUST_CHANGE=1 for osyr-session
 reset({"open": {"code": "OK", "must_change": True}})
 out, p = harness("login", "auth", "acct", "open", "close")
@@ -282,9 +292,14 @@ check("acctfail-refused", out.get("acct") not in (None, "0") and "open" not in o
 check("acctfail-cleanup", lines(CLEANLOG) == [f"cleanup zeroed=1 len={len(PW)}"], lines(CLEANLOG))
 check("acctfail-no-open", ["open"] not in [c["argv"] for c in calls()], calls())
 
-# The helper refuses check (a damaged key file; a missing one passes check and open marks the session locked):
-# account denied, stash dropped at once
-reset({"check": {"code": "BAD_KEYFILE"}})
+# A damaged or too-weak key file: account passes (nobody is shut out of the computer), open fails closed: locked
+for kind in ("BAD_KEYFILE", "PARAMS_TOO_WEAK"):
+    reset({"check": {"code": kind}, "open": {"code": kind}})
+    out, p = harness("login", "auth", "acct", "open", "close")
+    check(f"check-{kind.lower()}-passes-session-locked", out.get("acct") == "0" and out.get("open") == "0"
+          and out.get("locked") == "1", out)
+# Any other refusal of check: account denied, stash dropped at once
+reset({"check": {"code": "USAGE"}})
 out, p = harness("login", "auth", "acct", "open")
 check("check-refused-denied", out.get("acct") == "6", out)   # PAM_PERM_DENIED
 check("check-refused-stash-dropped", lines(CLEANLOG) == [f"cleanup zeroed=1 len={len(PW)}"] and
@@ -303,7 +318,7 @@ cs = calls()
 check("nostash-open-empty-line", out.get("open") == "0" and [c["stdin"] for c in cs if c["argv"] == ["open"]] ==
       ["\n"], cs)
 
-# The helper cannot be run: account fails closed; open says locked
+# The helper cannot be run: account lets the login through; open fails closed (locked)
 service("missing", ["auth required TOK", "auth optional MOD stash", "account required MOD check",
                     "session required MOD open"])
 MOD_MISSING = os.path.join(T, "pam_missing.so")
@@ -314,7 +329,7 @@ service("missing-open", ["auth required TOK", "auth optional MOD stash", "sessio
         module=MOD_MISSING)
 reset()
 out, p = harness("missing", "auth", "acct")
-check("missing-helper-account-fails", out.get("acct") not in (None, "0"), out)
+check("missing-helper-account-passes", out.get("acct") == "0", out)   # (open then says locked)
 out, p = harness("missing-open", "auth", "open")
 check("missing-helper-open-locked", out.get("open") == "0" and out.get("locked") == "1", out)
 
@@ -328,12 +343,13 @@ MOD_FAST = os.path.join(T, "pam_fast.so")
 src_fast = open(SRC).read().replace("#define OSYR_TIMEOUT_MS 60000", "#define OSYR_TIMEOUT_MS 1500")
 open(os.path.join(T, "fast.c"), "w").write(src_fast)
 ok, err = build(MOD_FAST, [os.path.join(T, "fast.c")], [f'-DOSYR_HOMEKEY="{FAKE_HELPER}"'])
-service("slow", ["account required MOD check"], module=MOD_FAST)
-reset({"check": {"sleep": 30}})
+service("slow", ["session required MOD open"], module=MOD_FAST)
+reset({"open": {"sleep": 30}})
 import time  # noqa: E402
 t0 = time.time()
-out, p = harness("slow", "acct", timeout=60)
-check("timeout-kills-helper", out.get("acct") not in (None, "0") and time.time() - t0 < 10, (out, time.time() - t0))
+out, p = harness("slow", "open", timeout=60)
+check("timeout-kills-helper", out.get("open") == "0" and out.get("locked") == "1" and time.time() - t0 < 10,
+      (out, time.time() - t0))   # (no answer in time: the session opens locked)
 
 # A long password, and one with a line break, are not stashed
 reset()

@@ -638,7 +638,10 @@ other code)
 `check` and `open` answer **ok with `encrypted: false`** when there is nothing to open (a user outside
 `osyr-people`; a plain home with no key file: the USB stick, a machine updated from before 0.60). For an encrypted
 home whose key file is gone, `check` passes too (decided 14 Dec 2026) and `open` answers `NO_KEYFILE`: the session
-starts locked and shows the locked-home notice. A failed `open` still lets the session start, locked (below).
+starts locked and shows the locked-home notice. A failed `open` still lets the session start, locked (below). The
+PAM module's `account` step also lets a damaged key file (`BAD_KEYFILE`), one below the floors (`PARAMS_TOO_WEAK`)
+and a helper that cannot run pass (review of 14 Dec 2026: otherwise everyone, the USB stick's person included, is
+shut out); `open` then fails closed and the session starts locked.
 
 Result codes (`multiuser.CODES`): `OK`, `NO_KEYFILE`, `BAD_SECRET`, `RATE_LIMITED`, `WEAK_PASSWORD`, `ACCOUNT_LOCKED`,
 `NOT_A_PERSON`, `KEY_MISMATCH`, `POLICY_MISMATCH`, `UNKNOWN_VERSION`, `PARAMS_TOO_WEAK`, `BAD_KEYFILE` (malformed key

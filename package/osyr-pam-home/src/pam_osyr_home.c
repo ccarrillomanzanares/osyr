@@ -13,8 +13,11 @@
  *            (explicit_bzero) and frees it, on every path: a failed login (pam_end), a refused account (dropped
  *            here), open_session (dropped right after use), pam_end. Returns PAM_IGNORE (it never decides a login).
  *   account  required  pam_osyr_home.so check   after pam_unix. Runs `osyr-homekey check`: PAM_SUCCESS when the
- *            helper answers ok, PAM_PERM_DENIED when it refuses (a damaged key file: no desktop; the stash is
- *            dropped then; a MISSING key file passes here and open_session marks the session locked), PAM_SYSTEM_ERR when it cannot be run. The helper answers ok
+ *            helper answers ok. A key file that is missing, damaged (BAD_KEYFILE) or too weak to trust
+ *            (PARAMS_TOO_WEAK), or a helper that cannot be run, also passes (logged): open_session then fails closed
+ *            and the session starts locked (OSYR_HOME_LOCKED=1), so nobody (the USB stick's person included) is
+ *            shut out of the computer by a broken key file or helper. Any other refusal: PAM_PERM_DENIED, the stash
+ *            dropped. The helper answers ok
  *            with "encrypted": false when there is nothing to open: a user outside osyr-people, or a plain home
  *            with no key file (the USB stick, a machine updated from before v0.60).
  *   session  required  pam_osyr_home.so open    after pam_systemd. Runs `osyr-homekey open` with the stashed
@@ -143,6 +146,18 @@ static long ms_left(const struct timespec *deadline)
  * something else, -1 when it could not be run or did not answer. code (at least 33 bytes) gets its result code;
  * must_change (may be NULL) is set to 1 when the answer says "must_change": true.
  */
+/* A descriptor above 2 (close-on-exec): when the application runs with 0, 1 or 2 closed, a new pipe can get one of
+ * them, and the child's dup2 onto that same number would leave it close-on-exec (gone at execve). -1 on error. */
+static int above_std(int fd)
+{
+	int moved;
+	if (fd < 0 || fd > 2)
+		return fd;
+	moved = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+	close(fd);
+	return moved;
+}
+
 static int run_helper(pam_handle_t *pamh, const char *user, const char *command, const char *pam_type,
                       const char *secret, size_t secret_len, char *code, int *must_change)
 {
@@ -169,6 +184,20 @@ static int run_helper(pam_handle_t *pamh, const char *user, const char *command,
 		close(in[1]);
 		return -1;
 	}
+	in[0] = above_std(in[0]);
+	in[1] = above_std(in[1]);
+	out[0] = above_std(out[0]);
+	out[1] = above_std(out[1]);
+	if (in[0] < 0 || in[1] < 0 || out[0] < 0 || out[1] < 0) {
+		int i;
+		for (i = 0; i < 2; i++) {
+			if (in[i] >= 0)
+				close(in[i]);
+			if (out[i] >= 0)
+				close(out[i]);
+		}
+		return -1;
+	}
 	pid = fork();
 	if (pid < 0) {
 		close(in[0]);
@@ -185,6 +214,7 @@ static int run_helper(pam_handle_t *pamh, const char *user, const char *command,
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
 		signal(SIGPIPE, SIG_DFL);
+		signal(SIGCHLD, SIG_DFL);   /* an application that ignores SIGCHLD must not make the helper's children vanish */
 		if (devnull < 0 || dup2(in[1], 0) < 0 || dup2(out[1], 1) < 0 || dup2(devnull, 2) < 0)
 			_exit(127);
 		close_from(3);
@@ -344,6 +374,12 @@ PAM_EXTERN int pam_sm_acct_mgmt(pam_handle_t *pamh, int flags, int argc, const c
 	r = run_helper(pamh, user, "check", "account", NULL, 0, code, NULL);
 	if (r == 1)
 		return PAM_SUCCESS;
+	if (r < 0 || strcmp(code, "BAD_KEYFILE") == 0 || strcmp(code, "PARAMS_TOO_WEAK") == 0) {
+		/* open_session fails closed: the session starts locked and says so */
+		pam_syslog(pamh, LOG_NOTICE, "home of %s: check said %s: the session will open locked", user,
+		           code[0] ? code : "no answer");
+		return PAM_SUCCESS;
+	}
 	stash_drop(pamh);
 	pam_syslog(pamh, LOG_NOTICE, "home of %s: check refused (%s)", user, code[0] ? code : "no answer");
 	return r == 0 ? PAM_PERM_DENIED : PAM_SYSTEM_ERR;
