@@ -560,14 +560,9 @@ M2 (PAM) reviewed on their own. Release: MINOR, v0.60.0, "breaking" note.
 - **D16** (coordinator) Model slot saving off on machines with more than one person; the slot cache is outside the
   per-person protection, and the docs say so.
 
-### 4.2 Still open (two, short)
-
-- **D8 · The recovery phrase.** (a, recommended) every person gets one at creation, shown once in a terminal, and must
-  type back two of its 14 groups to finish; (b) offered but can be skipped; (c) none (a forgotten password always
-  loses the home).
-- **D9 · If podman cannot keep its storage on an encrypted home** (E's spike). (a, recommended) package
-  `fuse-overlayfs` for the box; (b) podman's `vfs` driver (no new package, much more disk, slower installs);
-  (c) box storage outside the home (loses the box's privacy).
+- **D8** Every person gets a recovery phrase at creation, shown once in a terminal, and must type back two of its 14
+  groups to finish (mandatory).
+- **D9** If podman cannot keep its storage on an encrypted home (E's spike): package `fuse-overlayfs` for the box.
 
 ## 5. What the installer branch must change now
 
@@ -593,60 +588,129 @@ For ongoing work on main: no new `osyr` user name, uid 1000 or `/home/osyr` path
 logind's active session); new sudoers rules name a group; nothing that runs before login may read a home; new local
 services that keep state between requests need a per-uid key from the start (like 2.5).
 
-## 6. Interface (M0; final values filled in before the packages start)
+## 6. Interface (M0, pinned in code on 14 Dec 2026)
 
-**Paths**
+The interface lives in **`lib/multiuser.py`** (M0's; no package edits it: a change goes through the coordinator
+together with this section). It holds names and rules only, no crypto and nothing that needs root. Tests:
+`tests/multiuser_cases.py`. Stand-ins for the packages' own tests: the `osyr-homekey` stub (final command line,
+every command answers `NOT_IMPLEMENTED`) and `tests/doubles/homekey_fake.py` (the same interface, state in a folder,
+no root). Callers run the helper only through `multiuser.call_helper()` (secrets on stdin, phrase on fd 3, the
+program given as an argument so tests pass the fake; no environment override on purpose).
 
-| What | Path | Owner, mode |
+**Paths and names** (constants of `lib/multiuser.py`)
+
+| What | Value | Owner, mode |
 |---|---|---|
-| State folder (installer) | `/home/.osyr-state` (to confirm with the installer branch) | root 0700 |
-| Key files | `/home/.osyr-state/homekeys/<home_id>.json`, `home_id` = 16 random bytes, hex | root 0600 in root 0700 |
-| Lock for key files | `/home/.osyr-state/homekeys/.lock` (`flock`) | root 0600 |
-| Rate-limit state | `/run/osyr-homekey/tries/<uid>` | root 0600 |
-| Removed homes | `/home/.osyr-removed/<name>-<YYYYmmdd-HHMMSS>/` and its key file beside it, `<home_id>.json` | root 0700 |
-| Helper | `/usr/lib/osyr/osyr-homekey` (`#!/usr/bin/python3 -I`), library `/usr/lib/osyr/osyr/homekey.py` | root 0755 |
-| PAM module | `/usr/lib/security/pam_osyr_home.so` | root 0644 |
-| Model guard socket | `/run/osyr-llama-guard/llama.sock` (0666); llama-server's own: `/run/osyr-llama/llama.sock` (guard only) | |
-| Group | `osyr-people`, gid 990 (fixed in `users.txt`; M1 confirms it is free in the built image) | |
-| Argon2id constant | `lib/homekey.py` `KDF = {"t": 3, "m": <KiB measured>, "p": 1}`; floors `t ≥ 2`, `m ≥ 262144` | |
+| State folder | `STATE` = `/home/.osyr-state` (= `privstate.STORE`, checked by a test) | root 0700 |
+| Key files | `HOMEKEYS/<home_id>.json`, `HOMEKEYS` = `/home/.osyr-state/homekeys`, `home_id` 32 lowercase hex (`keyfile_path()`) | root 0600 in root 0700 |
+| Lock for key files | `KEYFILE_LOCK` = `HOMEKEYS/.lock` (`flock`) | root 0600 |
+| Rate-limit state | `TRIES/<uid>`, `TRIES` = `/run/osyr-homekey/tries`; 5 failures in 900 s, then one a minute | root 0600 |
+| Removed homes | `REMOVED/<name>-<YYYYmmdd-HHMMSS>/` (`removed_name()`), `REMOVED` = `/home/.osyr-removed`, its key file beside it | root 0700 |
+| Helper | `HELPER` = `/usr/lib/osyr/osyr-homekey` (`#!/usr/bin/python3 -I`), library `lib/homekey.py` (E) | root 0755 |
+| PAM module | `PAM_MODULE` = `/usr/lib/security/pam_osyr_home.so`; recovery console's service `osyr-recover` | root 0644 |
+| People's group | `GROUP` = `osyr-people`, `GID` = **990** (free: the v0.59 image's system groups are 100-115, `osyr-greeter` 970; M1 adds it to `users.txt`) | |
+| People's uids | 1000-59999 (`image.merge_accounts`); `people()`, `admins()`, `one_person()` read `/etc/passwd` and `/etc/group` only | |
+| Account names | `name_refusal()`: `[a-z_][a-z0-9_-]{0,31}`, not a system name, not `systemd-*`/`osyr-*` (`osyr` alone allowed), not an existing account or group; codes `BAD_NAME`, `SYSTEM_NAME`, `EXISTS` | |
+| Login list | `LOGIN_USERS` = `/run/osyr/login-users`, one name per line, by uid (M2) | |
+| Others | `NOTICES` = `/var/lib/osyr/notices` (M3), `STALE_ACCOUNTS` = `/var/lib/osyr/accounts-stale` (M5), `LINGER` (M1) | |
+| Argon2id | `KDF` = `{t: 3, m: 786432 KiB, p: 1}`: **m is a PLACEHOLDER** (`KDF_MEASURED = False`) until measured on the A8 (~2 s, target 512 MiB-1 GiB); floors `t ≥ 2`, `m ≥ 262144`, `p = 1`; ceilings `t ≤ 20`, `m ≤ 4 GiB` | E measures, sets `KDF_M_KIB` and `KDF_MEASURED`, and `diskcrypt.PBKDF_MEMORY_KIB` to the same number |
+| fscrypt policy | `POLICY`: v2, AES-256-XTS contents, AES-256-CTS names, padding 32; master key 64 bytes | |
+| Passwords | `PASSWORD_MIN_LEN` = 12 (the rule itself: `factorypw.py`, M6) | |
 
-**Commands** (`osyr-homekey`; root only; every secret on stdin, one per line, UTF-8; JSON result on stdout
-`{"ok": bool, "code": "...", ...}`; exit 0 only on ok)
+**Commands** (`multiuser.COMMANDS`; root only; every secret on stdin, one per line, UTF-8, never in argv or the
+environment; one JSON line on stdout `{"ok": bool, "code": "...", ...}`; exit 0 only on ok, 2 for `USAGE`, 1 for any
+other code)
 
-| Command | Called by | Who | Stdin |
-|---|---|---|---|
-| `create <user>` | `osyr-people-root add`, installer | root | password, then prints the recovery phrase once on fd 3 |
-| `open` | `pam_osyr_home.so` session | root, user from `PAM_USER`, `PAM_TYPE=open_session` | password |
-| `check` | `pam_osyr_home.so` account | same, `PAM_TYPE=account` | none |
-| `close` / `lock <user>` | module `close_session`, `osyr-people-root` | root | none |
-| `sweep` | `osyr-getty`, `osyr-homekey-sweep.timer` (1 min), boot | root | none |
-| `passwd` | `passwd` wrapper, `osyr-firstboot`, `osyr-session` | sudo, user from `SUDO_UID` | old, new |
-| `recover` | `osyr-recover` PAM service console, admin terminal | root | user name, phrase, new password |
-| `recovery <user>` | `osyr people recovery` | sudo, self only | password; new phrase on fd 3 |
-| `reset <user>` | `osyr-people-root password` | root (admin) | new password; moves home and key file aside |
-| `status [<user>]` | `osyr security status` | root | none |
+| Command | Called by | Person from | Stdin | fd 3 | Data on success |
+|---|---|---|---|---|---|
+| `create USER` | `osyr-people-root add`, installer | argument | password | the recovery phrase, once | `user, uid, home_id` |
+| `open` | module `open_session` | `PAM_USER`, `PAM_TYPE=open_session` | password | | `encrypted, must_change` |
+| `check` | module `account` | `PAM_USER`, `PAM_TYPE=account` | | | `encrypted` |
+| `close` | module `close_session` | `PAM_USER`, `PAM_TYPE=close_session` | | | |
+| `lock USER` | `osyr-people-root` | argument | | | |
+| `sweep` | `osyr-getty`, `osyr-homekey-sweep.timer` (1 min), boot | everyone without a logind session | | | `locked, busy` |
+| `passwd` | `passwd` wrapper, `osyr-firstboot`, `osyr-session` | sudo, `SUDO_UID` | old, new | | |
+| `recover` | `osyr-recover` console, admin terminal | stdin | user, phrase, new | | |
+| `recovery` | `osyr people recovery` | sudo, `SUDO_UID` (self only; no argument) | password | the new phrase | |
+| `reset USER` | `osyr-people-root password` | argument (admin) | new password | the new phrase | `moved_to` (`must_change` set) |
+| `status [USER]` | `osyr security status` | argument or everyone | | | `people: [{user, uid, home, home_id, encrypted, key_loaded, policy_ok, protectors, must_change, busy}]` |
 
-Result codes: `OK`, `NO_KEYFILE`, `BAD_SECRET`, `RATE_LIMITED`, `WEAK_PASSWORD`, `ACCOUNT_LOCKED`, `NOT_A_PERSON`,
-`KEY_MISMATCH`, `POLICY_MISMATCH`, `UNKNOWN_VERSION`, `PARAMS_TOO_WEAK`, `EXISTS`, `BUSY`, `IO`.
+`check` and `open` answer **ok with `encrypted: false`** when there is nothing to open (a user outside
+`osyr-people`; a plain home with no key file: the USB stick, a machine updated from before 0.60); `NO_KEYFILE` only
+for an encrypted home whose key file is gone. A failed `open` still lets the session start, locked (below).
 
-**Key file** (UTF-8 JSON, written atomically):
+Result codes (`multiuser.CODES`): `OK`, `NO_KEYFILE`, `BAD_SECRET`, `RATE_LIMITED`, `WEAK_PASSWORD`, `ACCOUNT_LOCKED`,
+`NOT_A_PERSON`, `KEY_MISMATCH`, `POLICY_MISMATCH`, `UNKNOWN_VERSION`, `PARAMS_TOO_WEAK`, `BAD_KEYFILE` (malformed key
+file), `EXISTS`, `BUSY`, `IO`, `USAGE` (bad arguments or called the wrong way), `NOT_IMPLEMENTED` (the M0 stub only).
+
+**Key file** (UTF-8 JSON, written atomically, `dump_keyfile()`; `validate_keyfile()` fails closed on unknown fields,
+an unknown `v` or `alg` → `UNKNOWN_VERSION`, below the floors → `PARAMS_TOO_WEAK`, anything else → `BAD_KEYFILE`;
+1-4 protectors, at least one `password`; two of a kind only between adding a new one and dropping the old):
 
 ```
 {"v": 1, "uid": 1001, "name": "ana", "home": "/home/ana", "home_id": "<32 hex>",
  "key_id": "<32 hex, the kernel's v2 key identifier>", "must_change": false,
  "protectors": [
    {"kind": "password", "kdf": {"alg": "argon2id", "t": 3, "m": 786432, "p": 1, "salt": "<32 hex>"},
-    "nonce": "<24 hex>", "sealed": "<hex of 64-byte key + 16-byte tag>"},
+    "nonce": "<24 hex>", "sealed": "<160 hex: 64-byte key + 16-byte tag>"},
    {"kind": "recovery", "kdf": {...}, "nonce": "...", "sealed": "..."}]}
 ```
 
-AEAD: ChaCha20-Poly1305, key = argon2id(secret, salt, t, m, p, 32 bytes); AAD =
+AEAD: ChaCha20-Poly1305, key = argon2id(secret, salt, t, m, p, 32 bytes); `aad()` =
 `"osyr-homekey|1|<uid>|<name>|<home_id>|<key_id>|<kind>|<t>|<m>|<p>|<salt>"`. After opening: key identifier computed
 and compared with `key_id` and with `GET_ENCRYPTION_POLICY_EX` of `home`.
 
-**PAM module** `pam_osyr_home.so` arguments: `stash` (auth), `check` (account), `open` (session; `close_session` locks).
-It runs the helper with a clean environment (`PATH=/usr/bin:/bin`, `PAM_USER`, `PAM_TYPE`), the password on a pipe,
-and never logs the password; it does nothing for a user without a key file (the USB stick, system accounts).
+**Recovery phrase** (D8): 14 groups of 4, Crockford base32, 32 random bytes + 3 bytes of checksum in its own domain
+(`osyr-homekey phrase`: a backup phrase typed here is refused, and the other way round) — `phrase_of()`,
+`secret_of()` (case, spaces, dashes, O/I/L forgiven). The recovery protector's argon2id input is the 32 bytes, not
+the typed text. Confirmation: `confirm_picks()` chooses 2 distinct groups at random, `confirm_ok()` checks the two
+typed back; creation is not finished until it passes (M1 for `people add`, the installer for the first person).
 
-**Guard**: requests as llama-server's; the guard owns `id_slot`; `GET /slots` → `[{"id": n, "is_processing": b}]`;
-`POST /slots/<n>?action=save|restore` with `{"filename": "u<uid>-<slot_name>"}` only on one-person machines.
+**PAM module** `pam_osyr_home.so` arguments: `stash` (auth), `check` (account), `open` (session; `close_session`
+runs `close`). It runs the helper with a clean environment (`PATH=/usr/bin:/bin`, `PAM_USER`, `PAM_TYPE`), the
+password on a pipe, and never logs it. On a refused `open` it sets the PAM environment `OSYR_HOME_LOCKED=1` and the
+session opens: greetd/getty then start `osyr-session --locked-home` from `/usr` (M2). The contract is written at the
+top of `package/osyr-pam-home/src/pam_osyr_home.c` (skeleton: every entry point returns `PAM_IGNORE`).
+
+**Guard** (M4; client-visible rules in `lib/multiuser.py`): clients connect to `GUARD_SOCKET` =
+`/run/osyr-llama-guard/llama.sock` (0666; vision and embeddings: `vision.sock`, `embed.sock` beside it);
+llama-server's own sockets are in `/run/osyr-llama/` (the guard only); `127.0.0.1:8083` is a guard listener for
+v0.60 only. Paths passed: `GUARD_PATHS`. The client sends `X-OSYR-Slot: chat|side` (no header: side); the guard
+sets `id_slot` itself (`slot_for()`: chat 0, side 1) and drops the client's. `GET /slots` →
+`[{"id": n, "is_processing": b}]` (`slots_answer()`). `POST /slots/<n>?action=save|restore` only when
+`one_person()`, with `{"filename": ...}` matching `SLOT_FILE_RE` = `prefix-u<uid>-<16 hex>.bin` for the caller's
+uid (`slot_file_ok()`; the name `warmup.slot_name` already makes). The slot cache folder stays the model service's
+(DynamicUser) on the state folder (`privstate` place `llama-cache`); `osyr-llama` empties it at start when the
+machine has more than one person.
+
+### 6.1 Who owns which file
+
+Each file has exactly one owner package; only the owner edits it. Another package that needs a line in it sends the
+line to the owner (in its report, or as a patch file `docs/multiuser-lines/<package>-<file>.txt` that the owner
+applies). Every agent works in its own worktree from the same base and `git add`s its own files by name.
+
+| Package | Owns |
+|---|---|
+| M0 | `lib/multiuser.py`, `tests/multiuser_cases.py`, `tests/doubles/homekey_fake.py`, section 6 of this file, the line in the top `Config.in` |
+| E | `package/osyr-pam-home/**`, `usr/lib/osyr/osyr-homekey`, `lib/homekey.py`, `usr/bin/passwd` (wrapper over shadow's), `etc/pam.d/osyr-recover`, `etc/systemd/system/osyr-homekey-sweep.{service,timer}`, `etc/systemd/logind.conf.d/osyr-greeter.conf`, `lib/diskcrypt.py` (only the measured argon2id), `board/osyr/kernel/osyr.fragment`, `configs/osyr_x86_64_defconfig` (only `BR2_PACKAGE_FSCRYPTCTL=y`, `BR2_PACKAGE_OSYR_PAM_HOME=y`), `tests/homekey_cases.py`, `tests/pamhome_cases.py`, `tests/doubles/fscrypt_fake.py` |
+| M1 | `board/osyr/users.txt`, `etc/subuid`, `etc/subgid`, `etc/skel/**`, `etc/login.defs`, `board/osyr/post-build.sh`, `board/osyr/permissions.txt`, `usr/lib/osyr/osyr-people-root`, `lib/people.py`, `etc/tmpfiles.d/osyr-greeter.conf`, `etc/systemd/system/osyr-linger-clear.service`, `usr/bin/osyr-install` (section 5 items 3-4: the first person by name, no autologin, `ADMINS=`), `tests/people_cases.py`, `tests/install_cases.py` |
+| M2 | `usr/lib/osyr/osyr-getty`, `usr/lib/osyr/osyr-greeter`, `lib/login.py`, `etc/greetd/osyr.toml`, `etc/pam.d/greetd`, `etc/pam.d/login`, `etc/pam.d/sudo`, `etc/systemd/system/getty@tty1.service.d/**`, `usr/bin/osyr-session`, `tests/login_cases.py` |
+| M3 | `etc/sudoers.d/zz-osyr-*` (with the new `zz-osyr-homekey`), `usr/lib/osyr/osyr-settings-root`, `usr/lib/osyr/osyr-automount`, `etc/systemd/system/osyr-automount@.service`, `lib/disk.py`, `lib/notify.py`, `usr/lib/osyr/osyr-printer-notice`, `usr/lib/osyr/osyr-diskwatch`, `etc/security/limits.d/osyr-audio.conf`, `etc/systemd/system/user@.service.d/osyr-audio-rt.conf`, `tests/settings_cases.py`, `tests/disk*_cases.py`, `tests/notify_cases.py` |
+| M4 | `usr/bin/osyr-llama`, `etc/systemd/system/osyr-llama*`, `etc/systemd/system/osyr-embed*`, `usr/lib/osyr/osyr-llama-guard` and its units, `lib/warmup.py`, `lib/privstate.py` (only if the cache place changes), in `usr/bin/osyr-chat` only `warm_prefix`/`local_post`/`BASE`, the model URL constants of `lib/docsearch.py`, `lib/ai.py`, `lib/sys.py`, `lib/power.py`, `lib/look.py`, `lib/advise.py`, `lib/brief.py`, `lib/meeting.py`, `usr/bin/osyr-status`, `usr/bin/osyr-diag`, `usr/bin/osyr-hwtest`, `tests/llamaguard_cases.py`, `tests/warmup_cases.py` |
+| M5 | `lib/image.py`, `lib/update.py` (the apply checks; `update.py`'s notices are M3's call sites, sent to M5 as lines), `tests/image_cases.py`, `tests/update_cases.py` |
+| M6 | `usr/bin/osyr-firstboot`, `lib/factorypw.py`, `usr/lib/osyr/osyr-factory-check`, `tests/factory_cases.py` |
+| M7 | `lib/secchecks.py`, `lib/secstatus.py`, `tests/secstatus_cases.py`, `tests/hardening_cases.py` |
+| M8 | `lib/cli.py`, the chat's refused list (`lib/agent/**` lines only for it), `usr/share/osyr/help.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/MILESTONE-0.md`, `README.md`, `web/**` (with `web/changelog.html`), `bench/` families |
+| M9 | `tests/vm-checks.sh`, `tests/run.py`, `tests/doubles/*` except E's and M0's, `sandbox/session`, `scripts/login-preview/**`, the QEMU setup |
+
+Shared files, split:
+- `tests/vm-checks.sh` (M9): each package sends its QEMU checks as one block between `# --- <package> begin ---` and
+  `# --- <package> end ---`; M9 places the blocks.
+- `tests/run.py`, `tests/cases.py`: nothing to add; every `tests/*_cases.py` is found by its name.
+- `lib/cli.py` (M8): `osyr people` lives in `lib/people.py` (M1) with a `register(subparsers)`; M8 adds the one line.
+- `configs/osyr_x86_64_defconfig`: only E's two lines in v0.60; another package that needs one sends it to E.
+- `board/osyr/users.txt`, `permissions.txt` (M1): E sends the modes of `osyr-homekey` (0755) and `passwd` (0755, no
+  setuid); M4 none (DynamicUser).
+- `web/changelog.html`, `docs/SECURITY.md`, `help.md` (M8): each package ends its report with a `Changelog:` and a
+  `Help:` paragraph; M8 writes them in.
+- `docs/MULTIUSER-PLAN.md`: section 6 is M0's; the rest is the coordinator's. Packages report, they do not edit it.

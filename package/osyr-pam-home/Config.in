@@ -1,0 +1,15 @@
+config BR2_PACKAGE_OSYR_PAM_HOME
+	bool "osyr-pam-home"
+	depends on BR2_PACKAGE_LINUX_PAM
+	help
+	  pam_osyr_home.so: opens a person's encrypted home at login
+	  (docs/MULTIUSER-PLAN.md 2.3.2 and section 6). It holds no
+	  crypto: in auth it keeps the typed password (pam_set_data,
+	  zeroed by its cleanup), in account it asks
+	  /usr/lib/osyr/osyr-homekey check, in open_session it hands
+	  the password to osyr-homekey open on a pipe, and in
+	  close_session it runs osyr-homekey close. Nothing for a
+	  user without a key file.
+
+comment "osyr-pam-home needs linux-pam"
+	depends on !BR2_PACKAGE_LINUX_PAM
