@@ -1,14 +1,20 @@
 #!/usr/bin/python3 -I
 """OSYR — the graphical login screen (docs/ARCHITECTURE.md "Login"; osyr/login.py).
 
-greetd runs it as the user osyr-greeter, with $GREETD_SOCK, when osyr-getty asks for a password:
+greetd runs it as the user osyr-greeter, with $GREETD_SOCK, when osyr-getty asks for a password (every login on an
+installed disk):
   osyr-greeter              starts cage (a kiosk compositor) with foot full screen, foot running the screen below;
                             the look and the keyboard come from the system's mirror of the person's settings
                             (/var/lib/osyr/login-look.conf), never from the person's home. If cage cannot start
                             with the graphics card, it tries once more drawing with the CPU (pixman), as osyr-session.
   osyr-greeter --screen     the screen itself, inside foot: the ccmai logo in the accent colour (a sixel picture),
-                            "CCMAI", the user's name, the password field (one asterisk per character), the clock,
-                            the OSYR version and the network; messages in the person's language.
+                            "CCMAI", the people to choose from (arrows or Tab, Enter; with one person, straight to
+                            the password), the person's name, the password field (one asterisk per character), the
+                            clock, the OSYR version and the network; messages in the machine's language. Esc goes
+                            back to the list, whose last choice is "Forgot your password?": the screen then ends on
+                            purpose (its recover file) and osyr-getty runs the recovery console.
+                            The session it asks greetd to start is /usr/bin/osyr-session --login, from /usr: the
+                            notice of a home that could not be opened, or the person's login shell.
   osyr-greeter --preview THEME ACCENT LANG   the screen without greetd (scripts/login-preview.sh)
 Any exit without a session makes greetd stop, and osyr-getty gives the text login: there is always a way in.
 The screen touches its ready file every HEARTBEAT seconds (osyr-getty's watchdog) and writes the session file when a
@@ -33,6 +39,8 @@ UI_FONT = os.environ.get("OSYR_LOCK_UI_FONT", "/usr/share/fonts/inter/InterVaria
 MONO_FONT = os.environ.get("OSYR_GREETER_MONO_FONT", "/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf")
 XKB_SYMBOLS = "/usr/share/X11/xkb/symbols"
 FIELD = 32
+SESSION = ["/usr/bin/osyr-session", "--login"]   # never the person's shell straight from their home
+UP, DOWN = ("\x1b[A", "\x1bOA"), ("\x1b[B", "\x1bOB", "\t")
 
 
 def log(msg, err=False):
@@ -88,8 +96,8 @@ def launch():
     os.makedirs(os.path.join(RUN, "cache"), exist_ok=True)
     env = dict(os.environ, HOME=RUN, XDG_CACHE_HOME=os.path.join(RUN, "cache"), XDG_CONFIG_HOME=os.path.join(RUN, "cfg"),
                WLR_NO_HARDWARE_CURSORS="1", OSYR_GREETER_READY=os.path.join(RUN, "ready"),
-               OSYR_GREETER_SESSION=os.path.join(RUN, "session"))
-    for marker in ("OSYR_GREETER_READY", "OSYR_GREETER_SESSION"):   # a new round: osyr-getty waits for it to show
+               OSYR_GREETER_SESSION=os.path.join(RUN, "session"), OSYR_GREETER_RECOVER=os.path.join(RUN, "recover"))
+    for marker in ("OSYR_GREETER_READY", "OSYR_GREETER_SESSION", "OSYR_GREETER_RECOVER"):   # a new round: osyr-getty waits for it to show
         try:
             os.unlink(env[marker])
         except FileNotFoundError:
@@ -210,8 +218,14 @@ def sgr(hexrgb, bold=False):
 
 
 class Screen:
-    def __init__(self, look, user, ipc_factory, cmd, out=sys.stdout):
-        self.look, self.user, self.ipc_factory, self.cmd, self.out = look, user, ipc_factory, cmd, out
+    """users: the names to choose from (a single name is a list of one). mode "list" (choose) or "password"."""
+
+    def __init__(self, look, users, ipc_factory, cmd, out=sys.stdout):
+        self.users = [users] if isinstance(users, str) else list(users)
+        self.look, self.ipc_factory, self.cmd, self.out = look, ipc_factory, cmd, out
+        self.user = self.users[0] if self.users else ""
+        self.mode = "password" if len(self.users) == 1 else "list"
+        self.choice = 0                              # in the list: 0..len(users), the last one "Forgot your password?"
         self.c = login.colours(look["theme"], look["accent"])
         self.w = login.words(look["lang"])
         self.password = ""
@@ -266,6 +280,13 @@ class Screen:
         except Exception as e:  # noqa: BLE001 (no picture is no reason to lose the login: the word stays)
             log(f"logo not drawn: {type(e).__name__}: {e}", err=True)
             self.centre(L["pic"] + L["pic_rows"] // 2, "C C M A I", self.c["accent"], True)
+        if self.mode == "list":
+            self.draw_list()
+            self.draw_message()
+            self.draw_footer(force=True)
+            self.out.write("\x1b[?25l")
+            self.out.flush()
+            return
         self.centre(L["name"], self.user, self.c["fg"], True)
         left = (cols - FIELD) // 2 + 1
         self.out.write(f"\x1b[{L['label']};1H\x1b[2K")
@@ -276,7 +297,33 @@ class Screen:
         self.draw_footer(force=True)
         self.place_cursor()
 
+    def items(self):
+        return self.users + [self.w["forgot"]]
+
+    def list_rows(self):
+        """(first row, first item shown, how many shown): the list from the name's row down, scrolled to keep the
+        choice in sight, above the message rows."""
+        L = self.layout()
+        room = max(2, L["msg"] - 1 - L["name"])
+        n = len(self.items())
+        first = 0 if n <= room else min(max(0, self.choice - room + 1), n - room)
+        return L["name"], first, min(n, room)
+
+    def draw_list(self):
+        top, first, shown = self.list_rows()
+        items = self.items()
+        for k in range(shown):
+            i = first + k
+            text = items[i]
+            forgot = i == len(self.users)
+            if i == self.choice:
+                self.centre(top + k, f"› {text} ‹", self.c["accent"], True)
+            else:
+                self.centre(top + k, text, self.c["dim"] if forgot else self.c["fg"])
+
     def draw_field(self):
+        if self.mode == "list":
+            return self.draw_list()
         L = self.layout()
         cols = self.size[1]
         left = (cols - FIELD) // 2 + 1
@@ -288,8 +335,12 @@ class Screen:
         caps = caps_lock()
         msg, kind = self.message, self.kind
         self.centre(L["msg"], msg, self.c.get(kind, self.c["dim"]), kind in ("error", "warn"))
+        if self.mode == "list":
+            self.centre(L["hint"], self.w["choose"], self.c["dim"])
+            return
         self.centre(L["hint"], self.w["caps"] if caps else self.w["hint"], self.c["warn"] if caps else self.c["dim"],
                     caps)
+        self.centre(L["hint"] + 1, self.w["back"], self.c["dim"])
 
     def draw_footer(self, force=False):
         rows, cols = self.size[:2]
@@ -308,6 +359,10 @@ class Screen:
         self.put(rows, cols - len(self.net) - 1, self.net, self.c["dim"])
 
     def place_cursor(self):
+        if self.mode == "list":
+            self.out.write("\x1b[?25l")
+            self.out.flush()
+            return
         L = self.layout()
         left = (self.size[1] - FIELD) // 2 + 1
         self.out.write(f"\x1b[{L['field']};{left + len(login.masked(self.password, FIELD))}H\x1b[6 q\x1b[?25h")
@@ -320,7 +375,27 @@ class Screen:
 
     # keys
     def key(self, ch):
-        """One character typed. Returns "submit" for Enter, else None."""
+        """One key typed (a character, or a whole escape sequence). Returns "submit" for Enter on the password,
+        "recover" for Enter on "Forgot your password?", "redraw" when the screen changed (list <-> password), else
+        None."""
+        if self.mode == "list":
+            n = len(self.items())
+            if ch in UP:
+                self.choice = (self.choice - 1) % n
+            elif ch in DOWN:
+                self.choice = (self.choice + 1) % n
+            elif ch in ("\r", "\n"):
+                if self.choice == len(self.users):
+                    return "recover"
+                self.user, self.mode, self.password = self.users[self.choice], "password", ""
+                self.message, self.kind = "", "dim"
+                return "redraw"
+            return None
+        if ch == "\x1b":                             # Esc: back to the list (other people, the recovery)
+            self.mode, self.password = "list", ""
+            self.choice = self.users.index(self.user) if self.user in self.users else 0
+            self.message, self.kind = "", "dim"
+            return "redraw"
         if ch in ("\r", "\n"):
             return "submit"
         if ch in ("\x7f", "\x08"):
@@ -387,7 +462,7 @@ class Screen:
 
 def read_key(fd, timeout):
     """One character, or "" when the time passed. Escape sequences (arrows, function keys) are read whole and
-    dropped."""
+    returned whole ("\x1b[A"); Esc alone is "\x1b"."""
     import select
     r, _, _ = select.select([fd], [], [], timeout)
     if not r:
@@ -396,10 +471,13 @@ def read_key(fd, timeout):
     if not b:
         raise EOFError
     if b == b"\x1b":
-        while select.select([fd], [], [], 0.05)[0]:
-            if os.read(fd, 64) == b"":
+        seq = b
+        while len(seq) < 64 and select.select([fd], [], [], 0.05)[0]:
+            more = os.read(fd, 64)
+            if not more:
                 break
-        return "\x1b"
+            seq += more
+        return seq.decode("utf-8", "replace")
     n = 1 if b[0] < 0xc0 else 2 if b[0] < 0xe0 else 3 if b[0] < 0xf0 else 4
     if n > 1:
         b += os.read(fd, n - 1)
@@ -420,10 +498,10 @@ def mark(path):
 HEARTBEAT = 5    # seconds between touches of the ready file; osyr-getty gives the text login when it goes stale
 
 
-def screen(look, user, ipc_factory, cmd, ready=None, preset=("", "")):
+def screen(look, users, ipc_factory, cmd, ready=None, preset=("", ""), recover=None):
     import termios
     import tty
-    s = Screen(look, user, ipc_factory, cmd)
+    s = Screen(look, users, ipc_factory, cmd)
     s.password = preset[0]                       # previews only (scripts/login-preview.sh)
     if preset[1]:
         s.message, s.kind = s.w[preset[1]], "error"
@@ -434,7 +512,7 @@ def screen(look, user, ipc_factory, cmd, ready=None, preset=("", "")):
         s.draw_all()
         mark(ready)
         beat = time.monotonic()
-        log(f"shown: theme={look['theme']} accent={look['accent']} lang={look['lang']}")
+        log(f"shown: theme={look['theme']} accent={look['accent']} lang={look['lang']} people={len(s.users)}")
         last = 0
         while True:
             ch = read_key(fd, 1.0)
@@ -442,9 +520,18 @@ def screen(look, user, ipc_factory, cmd, ready=None, preset=("", "")):
             if s.geometry() != s.size:
                 s.draw_all()
             if ch:
-                if s.key(ch) == "submit":
+                what = s.key(ch)
+                if what == "submit":
                     if s.submit():
                         return 0
+                elif what == "recover":
+                    # osyr-getty sees this file when greetd ends, and runs the recovery console on this tty
+                    mark(recover)
+                    log("forgot password: ending the screen for the recovery console")
+                    return 0
+                elif what == "redraw":
+                    s.draw_all()
+                    continue
                 s.draw_field()
                 s.draw_message()
                 s.place_cursor()
@@ -464,26 +551,25 @@ def screen(look, user, ipc_factory, cmd, ready=None, preset=("", "")):
 
 
 def main(argv):
-    import pwd
     if argv[:1] == ["--preview"]:
         t, a, lang = (argv[1:4] + ["dark", "blue", "en"][len(argv[1:4]):])
         look = login.parse_mirror(f"THEME={t}\nACCENT={a}\nLANG={lang}\n")
-        user = os.environ.get("OSYR_LOGIN_USER", "osyr")
+        users = [u for u in os.environ.get("OSYR_LOGIN_USER", "osyr").split(",") if u]
         sock = os.environ.get("GREETD_SOCK")
         typed = os.environ.get("OSYR_GREETER_PREVIEW_TYPED", "")
         msg = os.environ.get("OSYR_GREETER_PREVIEW_MESSAGE", "")
-        return screen(look, user, lambda: login.Greetd(sock), ["/bin/true"], os.environ.get("OSYR_GREETER_READY"),
+        return screen(look, users, lambda: login.Greetd(sock), ["/bin/true"], os.environ.get("OSYR_GREETER_READY"),
                       preset=("x" * int(typed) if typed.isdigit() else "", msg if msg in login.WORDS["en"] else ""))
     if argv[:1] == ["--screen"]:
         look, _ = login.screen_look()
-        user = login.login_user()
-        try:
-            shell = pwd.getpwnam(user).pw_shell or "/bin/bash"
-        except KeyError:
-            shell = "/bin/bash"
+        users = login.login_users()
+        if not users:
+            log("nobody to list (no member of osyr-people): ending, osyr-getty gives the text login", err=True)
+            return 1
         sock = os.environ.get("GREETD_SOCK")
         try:
-            return screen(look, user, lambda: login.Greetd(sock), [shell, "-l"], os.environ.get("OSYR_GREETER_READY"))
+            return screen(look, users, lambda: login.Greetd(sock), SESSION, os.environ.get("OSYR_GREETER_READY"),
+                          recover=os.environ.get("OSYR_GREETER_RECOVER"))
         except Exception as e:
             log(f"screen crashed: {type(e).__name__}: {e}", err=True)
             raise

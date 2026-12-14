@@ -4,13 +4,23 @@
 # the seat for sway; LANG from /etc/locale.conf).
 # The lock after 10 wrong passwords (/etc/security/faillock.conf): locked, osyr-login-locked says so in the
 # person's language and the login stops; a wrong password is counted; a right one clears the count.
+# The [success=N] jumps count lines of the same type (tests/login_cases.py recomputes them).
 auth		[success=1 default=ignore]	pam_faillock.so preauth
 auth		[default=die]	pam_exec.so quiet stdout /usr/lib/osyr/osyr-login-locked
 auth		[success=1 default=bad]	pam_unix.so
 auth		[default=die]	pam_faillock.so authfail
 auth		required	pam_faillock.so authsucc
+# The password kept (pam_set_data, zeroed at the end) for the session's open below: only a login that got here,
+# after faillock counted it right (docs/MULTIUSER-PLAN.md 2.3.2)
+auth		optional	pam_osyr_home.so stash
 account		required	pam_faillock.so
 account		required	pam_unix.so
+# Only people get a desktop (a system account never does); a person whose home's key file is gone is refused
+account		required	pam_succeed_if.so quiet user ingroup osyr-people
+account		required	pam_osyr_home.so check
+# A person's password changes only through osyr-homekey (it also re-wraps the key of their home): denied here
+password	[success=ignore default=1]	pam_succeed_if.so quiet user ingroup osyr-people
+password	requisite	pam_deny.so
 password	required	pam_unix.so
 session		required	pam_limits.so
 session		required	pam_env.so
@@ -18,3 +28,7 @@ session		required	pam_env.so envfile=/etc/locale.conf
 session		required	pam_unix.so
 session		optional	pam_loginuid.so
 session		optional	pam_systemd.so
+# After pam_systemd (the logind session exists, so osyr-homekey sweep leaves this home alone): opens the person's
+# encrypted home with the password kept above; if it cannot, the session still opens with OSYR_HOME_LOCKED=1 and
+# osyr-session shows the notice. close_session locks the home again.
+session		required	pam_osyr_home.so open

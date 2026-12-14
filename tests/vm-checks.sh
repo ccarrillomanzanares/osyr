@@ -213,6 +213,22 @@ for i in $(seq 30); do [ -s /var/lib/osyr/login-look.conf ] && break; sleep 1; d
 # --- M2 begin ---
 # --- M2 end ---
 
+# --- M2 begin ---
+# Several people (docs/MULTIUSER-PLAN.md 2.2, 2.3.2): the stick still logs in its one person (in osyr-people, its
+# plain home opened as is); the home module only in the two login stacks, never in sudo; the notice of a locked home
+# comes from /usr and ends by itself
+[ "$(/usr/lib/osyr/osyr-getty --people)" = osyr ] && id -nG osyr | grep -qw osyr-people \
+    && pass login-people-stick || fail login-people-stick "$(/usr/lib/osyr/osyr-getty --people 2>&1 | tr '\n' ' ') / $(id -nG osyr)"
+grep -q '^auth.*pam_osyr_home.so stash' /etc/pam.d/greetd && grep -q '^session.*pam_osyr_home.so open' /etc/pam.d/login \
+    && ! grep -v '^#' /etc/pam.d/sudo | grep -q pam_osyr_home && [ -e /usr/lib/security/pam_osyr_home.so ] \
+    && pass login-pam-home-module || fail login-pam-home-module "$(grep -c pam_osyr_home /etc/pam.d/greetd /etc/pam.d/login /etc/pam.d/sudo 2>&1 | tr '\n' ' ')"
+[ -z "$OSYR_HOME_LOCKED" ] && pass login-stick-home-not-locked || fail login-stick-home-not-locked "OSYR_HOME_LOCKED=$OSYR_HOME_LOCKED"
+out=$(/usr/bin/osyr-session --locked-home </dev/null 2>&1); rc=$?
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -q -e 'could not be opened' -e 'No se pudo abrir' -e "n'a pas pu" -e "No s'ha pogut" \
+    -e 'konnte nicht' -e 'Non è stato' -e 'Não foi possível' \
+    && pass login-locked-notice || fail login-locked-notice "rc=$rc $(printf '%s' "$out" | tail -c 200)"
+# --- M2 end ---
+
 # --- [network] Network ---------------------------------------------------------------------
 check net-status osyr net status
 [ "$(osyr net status --json | jcode)" = OK ] && pass net-json || fail net-json "not OK"

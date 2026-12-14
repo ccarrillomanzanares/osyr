@@ -84,13 +84,31 @@ def fallback_args(d):
     return f"--issue-file {d}/login-issue:/etc/issue:/run/issue.d:/etc/issue.d --noclear tty1 linux"
 
 
-def getty_env(case, installed=None, encrypted=None, flag=False, greetd="ready-then-exit", gpu=True, cmdline="quiet",
-              missing=(), drivers=None):
+sys.path.insert(0, os.path.join(ROOT, "tests", "doubles"))
+import homekey_fake  # noqa: E402
+
+
+def accounts(d, people=("osyr",), others=True, group_people=True):
+    """passwd and group files: the people (uids 1000, 1001...) in osyr-people, homes under d/home; system accounts
+    (and one with a person's uid but not in the group) that must never be listed."""
+    pw = ["root:x:0:0:root:/root:/bin/sh", "osyr-greeter:x:970:970::/run/osyr-greeter:/bin/false"]
+    for i, n in enumerate(people):
+        pw.append(f"{n}:x:{1000 + i}:{1000 + i}::{d}/home/{n}:/bin/bash")
+    if others:
+        pw.append(f"builder:x:1500:1500::{d}/home/builder:/bin/sh")       # a uid like a person's, not in the group
+        pw.append("nobody:x:65534:65534::/:/bin/false")
+    gr = ["root:x:0:", "wheel:x:10:" + (people[0] if people else ""), "audio:x:11:builder"]
+    gr.append("osyr-people:x:990:" + (",".join(people) if group_people else ""))
+    return (write(os.path.join(d, "passwd"), "\n".join(pw) + "\n"), write(os.path.join(d, "group"), "\n".join(gr) + "\n"))
+
+
+def getty_env(case, installed=None, encrypted=None, greetd="ready-then-exit", gpu=True, cmdline="quiet",
+              missing=(), drivers=None, people=("osyr",), group_people=True, info_extra=""):
     d = os.path.join(TMP, "getty", case)
     os.makedirs(d, exist_ok=True)
     info = os.path.join(d, "install.conf")
     if installed:
-        write(info, f"ENCRYPTED={'yes' if encrypted else 'no'}\nLOGIN_USER=osyr\n")
+        write(info, f"ENCRYPTED={'yes' if encrypted else 'no'}\n{info_extra}")
     fstab = write(os.path.join(d, "fstab"), "/dev/root / ext4 rw 0 1\n")
     agetty = write(os.path.join(d, "agetty"), f'#!/bin/sh\necho "$@" > {d}/agetty.args\n', 0o755)
     ready = os.path.join(d, "greeter", "ready")
@@ -101,6 +119,11 @@ def getty_env(case, installed=None, encrypted=None, flag=False, greetd="ready-th
         "ready-then-hang": f"mkdir -p {d}/greeter; echo 1 > {ready}; exec sleep 30",
         "session-then-exit": f"mkdir -p {d}/greeter; echo 1 > {ready}; echo 1 > {d}/greeter/session; "
                              f"touch -d '-300 seconds' {ready}; sleep 6; exit 1",
+        # a login, the session, the logout: the screen shown again (as the greeter's launcher does), then it ends
+        "session-then-back": f"mkdir -p {d}/greeter; echo 1 > {ready}; echo 1 > {d}/greeter/session; sleep 5; "
+                             f"rm -f {d}/greeter/session; echo 1 > {ready}; sleep 5; exit 1",
+        # "Forgot your password?": the screen writes its recover file and ends
+        "recover": f"mkdir -p {d}/greeter; echo 1 > {ready}; sleep 1; echo 1 > {d}/greeter/recover; exit 1",
     }
     gd = write(os.path.join(d, "greetd"), f'#!/bin/sh\necho "$@" > {d}/greetd.args\n{behaviours[greetd]}\n', 0o755)
     exe = write(os.path.join(d, "exe"), "#!/bin/sh\n", 0o755)
@@ -117,21 +140,23 @@ def getty_env(case, installed=None, encrypted=None, flag=False, greetd="ready-th
         link = os.path.join(drm, card, "device", "driver")
         if not os.path.islink(link):
             os.symlink(os.path.join(d, "drivers", drv), link)
-    home = os.path.join(d, "home-osyr")
-    os.makedirs(home, exist_ok=True)
-    os.chmod(home, 0o755)
-    env = dict(os.environ, OSYR_INSTALL_INFO=info, OSYR_FSTAB=fstab, OSYR_LOGIN_FLAG=os.path.join(d, "flag"),
-               OSYR_AGETTY=agetty, OSYR_GREETD=gd, OSYR_GREETD_CONF=conf, OSYR_GREETER=exe, OSYR_CAGE=exe,
+    for n in list(people) + ["builder"]:
+        os.makedirs(os.path.join(d, "home", n), exist_ok=True)
+        os.chmod(os.path.join(d, "home", n), 0o755)
+    passwd, group = accounts(d, people, group_people=group_people)
+    fake = homekey_fake.HomekeyFake(os.path.join(d, "homekey"))
+    env = dict(fake.env(), OSYR_INSTALL_INFO=info, OSYR_FSTAB=fstab, OSYR_AGETTY=agetty, OSYR_GREETD=gd, OSYR_GREETD_CONF=conf, OSYR_GREETER=exe, OSYR_CAGE=exe,
                OSYR_FOOT=exe, OSYR_GREETER_FAILED=os.path.join(d, "greeter-failed"), OSYR_GREETER_READY=ready,
-               OSYR_LOGIN_USER_FILE=os.path.join(d, "login-user"), OSYR_CMDLINE=write(os.path.join(d, "cmdline"), cmdline),
+               OSYR_LOGIN_USERS=os.path.join(d, "login-users"), OSYR_CMDLINE=write(os.path.join(d, "cmdline"), cmdline),
                OSYR_DRI=dri, OSYR_GPU_WAIT="1", OSYR_GREETER_TIMEOUT="3", OSYR_GREETER_USER="root",
                OSYR_LOGIN_LOG=os.path.join(d, "log"), OSYR_LOGIN_ISSUE=os.path.join(d, "login-issue"), OSYR_TEST="1",
-               OSYR_GREETER_SESSION=os.path.join(d, "greeter", "session"), OSYR_DRM_SYS=drm, OSYR_LOGIN_HOME=home,
-               OSYR_GREETER_STALE="2")
+               OSYR_GREETER_SESSION=os.path.join(d, "greeter", "session"), OSYR_DRM_SYS=drm,
+               OSYR_GREETER_STALE="2", OSYR_PASSWD=passwd, OSYR_GROUP=group, OSYR_HOMES=os.path.join(d, "home"),
+               OSYR_LIB=LIB, OSYR_HOMEKEY=homekey_fake.PATH, OSYR_GREETER_RECOVER=os.path.join(d, "greeter", "recover"),
+               OSYR_RECOVER_INPUT=write(os.path.join(d, "recover-input"), "\n"),
+               OSYR_RECOVER_OUTPUT=os.path.join(d, "recover-output"))
     for m in missing:
         env[m] = os.path.join(d, "nothing-here")
-    if flag:
-        write(os.path.join(d, "flag"), "")
     return d, env
 
 
@@ -148,18 +173,42 @@ def read(path):
 
 
 def decisions():
+    # D3: never an automatic login on an installed disk, encrypted /home or not, with 0, 1 or 2 people; the USB stick
+    # keeps its one person (osyr) logged in by itself
+    two = ("ana", "bob")
     table = [
-        # case, installed, encrypted, flag, --decide, --decide-screen
-        ("stick", False, None, False, "autologin osyr", "text autologin"),
-        ("plain", True, False, False, "password", "graphical"),
-        ("plain-flag", True, False, True, "password", "graphical"),
-        ("encrypted-first", True, True, False, "autologin osyr", "text autologin"),
-        ("encrypted-again", True, True, True, "password", "graphical"),
+        # case, installed, encrypted, people, --decide, --decide-screen, --people
+        ("stick-0", False, None, (), "autologin osyr", "text autologin", ""),
+        ("stick-1", False, None, ("osyr",), "autologin osyr", "text autologin", "osyr"),
+        ("stick-2", False, None, two, "autologin osyr", "text autologin", "ana\nbob"),
+        ("plain-0", True, False, (), "password", "text no-people", ""),
+        ("plain-1", True, False, ("osyr",), "password", "graphical", "osyr"),
+        ("plain-2", True, False, two, "password", "graphical", "ana\nbob"),
+        ("encrypted-0", True, True, (), "password", "text no-people", ""),
+        ("encrypted-1", True, True, ("osyr",), "password", "graphical", "osyr"),
+        ("encrypted-2", True, True, two, "password", "graphical", "ana\nbob"),
     ]
-    for case, inst, enc, flag, want, screen in table:
-        _, env = getty_env("d-" + case, inst, enc, flag)
+    for case, inst, enc, people, want, screen, listed in table:
+        d, env = getty_env("d-" + case, inst, enc, people=people)
         check(f"decide-{case}", getty(env, "--decide") == want, getty(env, "--decide"))
         check(f"decide-screen-{case}", getty(env, "--decide-screen") == screen, getty(env, "--decide-screen"))
+        check(f"people-{case}", getty(env, "--people") == listed, getty(env, "--people"))
+        # a second start at the same boot, or after a logout: still never automatic (the old flag is gone)
+        write(os.path.join(d, "autologin-done"), "")
+        check(f"decide-again-{case}", getty(env, "--decide") == want)
+    # the list: people only (not root, not the screen's user, not a uid-1500 account outside osyr-people), by uid
+    d, env = getty_env("d-order", True, False, people=("zoe", "adam", "mia"))
+    check("people-by-uid-only-people", getty(env, "--people") == "zoe\nadam\nmia", getty(env, "--people"))
+    check("homes-of-people", getty(env, "--home").split() == [f"{d}/home/{n}" for n in ("zoe", "adam", "mia")],
+          getty(env, "--home"))
+    # accounts that lost the group (an updated machine): the names install.conf gives, if they exist as people
+    d, env = getty_env("d-fallback", True, False, people=("osyr",), group_people=False,
+                       info_extra="LOGIN_USER=osyr\nADMINS=root,ghost,osyr\n")
+    check("people-fallback-install-conf", getty(env, "--people") == "osyr", getty(env, "--people"))
+    check("decide-screen-fallback", getty(env, "--decide-screen") == "graphical")
+    # the stick's home is osyr's whatever the list says
+    d, env = getty_env("d-stick-home", False, None, people=("osyr", "ana"))
+    check("stick-home", getty(env, "--home") == f"{d}/home/osyr", getty(env, "--home"))
     _, env = getty_env("d-asked", True, False, cmdline="quiet osyr.login=text")
     check("decide-screen-cmdline-text", getty(env, "--decide-screen") == "text asked", getty(env, "--decide-screen"))
     d, env = getty_env("d-failed", True, False)
@@ -178,14 +227,20 @@ def decisions():
 
 def fallbacks():
     # the automatic logins never reach greetd: agetty --autologin as before
-    for case, inst, enc in (("stick", False, None), ("encrypted-first", True, True)):
-        d, env = getty_env("f-" + case, inst, enc)
-        getty(env, "tty1", "linux")
-        check(f"autologin-unchanged-{case}", read(f"{d}/agetty.args") == "--autologin osyr --noclear tty1 linux"
-              and read(f"{d}/greetd.args") is None, (read(f"{d}/agetty.args"), read(f"{d}/greetd.args")))
-    d, env = getty_env("f-encrypted-first-flag", True, True)
+    d, env = getty_env("f-stick", False, None)
     getty(env, "tty1", "linux")
-    check("encrypted-first-sets-flag", os.path.exists(f"{d}/flag"))
+    check("autologin-unchanged-stick", read(f"{d}/agetty.args") == "--autologin osyr --noclear tty1 linux"
+          and read(f"{d}/greetd.args") is None, (read(f"{d}/agetty.args"), read(f"{d}/greetd.args")))
+    # an encrypted install no longer logs in by itself at the first start: the screen
+    d, env = getty_env("f-encrypted-first", True, True)
+    getty(env, "tty1", "linux")
+    check("encrypted-first-asks", read(f"{d}/greetd.args") is not None
+          and "--autologin" not in (read(f"{d}/agetty.args") or ""), (read(f"{d}/agetty.args"), read(f"{d}/greetd.args")))
+    # nobody to list on an installed disk: the text login (with a password), never automatic
+    d, env = getty_env("f-no-people", True, False, people=())
+    getty(env, "tty1", "linux")
+    check("no-people-text-login", read(f"{d}/agetty.args") == "--noclear tty1 linux" and read(f"{d}/greetd.args") is None
+          and "text login on tty1: no-people" in (read(f"{d}/log") or ""), (read(f"{d}/agetty.args"), read(f"{d}/log")))
 
     # shown, then greetd ended (the screen crashed, or greetd did): the text login, with the reason kept
     d, env = getty_env("f-ended", True, False, greetd="ready-then-exit")
@@ -196,7 +251,8 @@ def fallbacks():
     check("ended-message-for-agetty", read(f"{d}/login-issue") == "OSYR: the login screen is not available (greetd-ended-1); log in here.",
           read(f"{d}/login-issue"))
     check("ended-reason-kept", (read(f"{d}/greeter-failed") or "").startswith("greetd-ended-1 "), read(f"{d}/greeter-failed"))
-    check("ended-user-file", read(f"{d}/login-user") == "osyr", read(f"{d}/login-user"))
+    check("ended-users-file", read(f"{d}/login-users") == "osyr"
+          and stat.S_IMODE(os.stat(f"{d}/login-users").st_mode) == 0o644, read(f"{d}/login-users"))
     log = read(f"{d}/log") or ""
     check("ended-traced", "login screen shown" in log and "text login on tty1: greetd-ended-1" in log, log)
     check("ended-quick", time.monotonic() - t0 < 20)
@@ -260,20 +316,26 @@ def watchdog():
     getty(env, "tty1", "linux")
     log = read(f"{d}/log") or ""
     check("real-card-no-wait", "waiting for the graphics card" not in log and read(f"{d}/greetd.args") is not None, log)
-    # the person's home read from the passwd file (the image has no getent)
+    # the people's homes read from the passwd file (the image has no getent); only folders right under /home
     d, env = getty_env("g-home-of", True, False)
     env["OSYR_PASSWD"] = write(os.path.join(d, "passwd"), "root:x:0:0:root:/root:/bin/sh\n"
                                "osyrx:x:1001:1001::/home/osyrx:/bin/sh\nosyr:x:1000:1000::/home/osyr:/bin/sh\n")
+    env["OSYR_HOMES"] = "/home"
     check("home-of-from-passwd", getty(env, "--home") == "/home/osyr", getty(env, "--home"))
-    # the home closed to other users before the screen starts
-    d, env = getty_env("g-home", True, False)
+    env["OSYR_PASSWD"] = write(os.path.join(d, "passwd"), "osyr:x:1000:1000::/home/.osyr-state:/bin/sh\n")
+    check("home-not-a-dot-folder", getty(env, "--home") == "", getty(env, "--home"))
+    env["OSYR_PASSWD"] = write(os.path.join(d, "passwd"), "osyr:x:1000:1000::/home/a/b:/bin/sh\n")
+    check("home-not-deeper", getty(env, "--home") == "", getty(env, "--home"))
+    # every person's home closed to other users before the screen starts (not another account's)
+    d, env = getty_env("g-home", True, False, people=("ana", "bob"))
     getty(env, "tty1", "linux")
-    check("home-closed-700", stat.S_IMODE(os.stat(f"{d}/home-osyr").st_mode) == 0o700
-          and "closed to other users" in (read(f"{d}/log") or ""), oct(os.stat(f"{d}/home-osyr").st_mode))
+    modes = {n: stat.S_IMODE(os.stat(f"{d}/home/{n}").st_mode) for n in ("ana", "bob", "builder")}
+    check("homes-closed-700", modes == {"ana": 0o700, "bob": 0o700, "builder": 0o755}
+          and "closed to other users" in (read(f"{d}/log") or ""), modes)
     # OSYR's own folders in the home closed too (a second lock), by name and with no link followed
     if os.geteuid() != 0:
         d, env = getty_env("g-own-folders", True, False)
-        home = f"{d}/home-osyr"
+        home = f"{d}/home/osyr"
         for rel in (".config/osyr", ".local/share/osyr", ".local/state/osyr"):
             os.makedirs(os.path.join(home, rel))
             os.chmod(os.path.join(home, rel), 0o755)
@@ -358,7 +420,7 @@ def hardening():
         check(f"faillock-{name}", [ln[-1] if ln[-1].startswith("/") else " ".join(ln[next(i for i, w in enumerate(ln) if w.endswith(".so")):])
                                   for ln in auth] == [
             "pam_faillock.so preauth", "/usr/lib/osyr/osyr-login-locked", "pam_unix.so", "pam_faillock.so authfail",
-            "pam_faillock.so authsucc"] and auth[0][1] == "[success=1" and auth[1][1] == "[default=die]"
+            "pam_faillock.so authsucc", "pam_osyr_home.so stash"] and auth[0][1] == "[success=1" and auth[1][1] == "[default=die]"
             and ["account", "required", "pam_faillock.so"] in b, auth)
     conf = dict(ln.split(" = ") for ln in overlay("etc/security/faillock.conf").splitlines() if " = " in ln)
     check("faillock-settings", conf.get("deny") == "10" and conf.get("unlock_time") == "300"
@@ -393,7 +455,8 @@ def hardening():
     sl = overlay("etc/systemd/system/user-970.slice.d/osyr-greeter.conf")
     check("slice-devices", "DevicePolicy=closed" in sl and "DeviceAllow=char-drm rw" in sl and "IPAddressDeny=any" in sl)
     lg = overlay("etc/systemd/logind.conf.d/osyr-greeter.conf")
-    check("leftovers-ended", "KillUserProcesses=yes" in lg and "KillOnlyUsers=osyr-greeter" in lg)
+    # since v0.60 for every person too (E: their homes are locked at logout), root never (logind's default)
+    check("leftovers-ended", "KillUserProcesses=yes" in lg and "KillOnlyUsers" not in lg, lg)
     vm = open(os.path.join(ROOT, "tests", "vm-checks.sh")).read()
     check("vm-no-home-permission-denied", '*"Permission denied"*' in vm)
 
@@ -648,7 +711,7 @@ def screen():
     check("ctrl-u-clears", s.password == "")
     check("masked-counts", [login.masked("x" * n, 32) for n in (0, 1, 5, 32)] == ["", "*", "*****", "*" * 32])
     check("masked-long", login.masked("x" * 40, 32) == "…" + "*" * 31 and len(login.masked("x" * 40, 32)) == 32)
-    check("control-keys-ignored", s.key("\x03") is None and s.key("\x1b") is None and s.password == "")
+    check("control-keys-ignored", s.key("\x03") is None and s.key("\x1b[15~") is None and s.password == "")
     check("enter-submits", s.key("\r") == "submit")
 
     # empty: a message, greetd not asked
@@ -914,6 +977,403 @@ def files():
     check("foot-command-colours", "colors-dark.background=faf9f5" in cmd and cmd[-1] == "--screen", cmd)
 
 
+
+# --- PAM: the order of the lines and every jump, recomputed (docs/MULTIUSER-PLAN.md 2.3.2) -----------------------
+
+def pam_stack(text):
+    """{type: [(control, module, args)]} of a PAM file; control is a dict for the [k=v] form, else the word."""
+    out = {}
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        typ, rest = ln.split(None, 1)
+        if rest.startswith("["):
+            ctl, rest = rest[1:].split("]", 1)
+            control = dict(kv.split("=") for kv in ctl.split())
+        else:
+            control, rest = rest.split(None, 1)
+        words = rest.split()
+        out.setdefault(typ.lstrip("-"), []).append((control, words[0], words[1:]))
+    return out
+
+
+ACTIONS = {"required": {"success": "ok", "default": "bad"}, "requisite": {"success": "ok", "default": "die"},
+           "optional": {"success": "ok", "default": "ignore"}, "sufficient": {"success": "done", "default": "ignore"}}
+
+
+def pam_run(stack, results):
+    """A small Linux-PAM: runs one stack; results(i, module, args) gives each module's answer ("success" or an error
+    name). Returns (outcome, modules run) with outcome "success" or "fail"."""
+    i, ran, failed, ok = 0, [], False, False
+    while i < len(stack):
+        control, module, args = stack[i]
+        r = results(i, module, args)
+        ran.append(" ".join([module] + args))
+        rules = ACTIONS[control] if isinstance(control, str) else control
+        act = rules.get(r, rules.get("default", "bad"))
+        if act.isdigit():
+            if r == "success":
+                ok = True
+            i += 1 + int(act)
+            continue
+        if act == "ok":
+            ok = ok or r == "success"
+            if r != "success":
+                failed = True
+        elif act == "bad":
+            failed = True
+        elif act == "die":
+            return "fail", ran
+        elif act == "done":
+            if not failed:
+                return "success", ran
+        i += 1
+    return ("success" if ok and not failed else "fail"), ran
+
+
+def pam():
+    for name in ("greetd", "login"):
+        st = pam_stack(overlay(f"etc/pam.d/{name}"))
+        # every numeric jump lands inside its stack, on the line it was written for
+        for typ, lines in st.items():
+            for i, (control, module, args) in enumerate(lines):
+                if isinstance(control, dict):
+                    for k, v in control.items():
+                        check(f"pam-{name}-{typ}-{i}-{k}-in-stack", not v.isdigit() or i + 1 + int(v) < len(lines),
+                              (control, module))
+        auth = st["auth"]
+        target = lambda lines, i, k="success": lines[i + 1 + int(lines[i][0][k])]  # noqa: E731
+        mods = [" ".join([m] + a) for _, m, a in auth]
+        check(f"pam-{name}-preauth-jumps-to-unix", target(auth, 0)[1] == "pam_unix.so", target(auth, 0))
+        check(f"pam-{name}-unix-jumps-to-authsucc", " ".join([target(auth, 2)[1]] + target(auth, 2)[2])
+              == "pam_faillock.so authsucc", target(auth, 2))
+        check(f"pam-{name}-stash-after-authsucc", mods.index("pam_osyr_home.so stash") == mods.index("pam_faillock.so authsucc") + 1
+              and mods[-1] == "pam_osyr_home.so stash" and auth[-1][0] == "optional", mods)
+        acct = [" ".join([m] + a) for _, m, a in st["account"]]
+        check(f"pam-{name}-check-after-unix", acct.index("pam_osyr_home.so check") > acct.index("pam_unix.so")
+              and st["account"][acct.index("pam_osyr_home.so check")][0] == "required", acct)
+        check(f"pam-{name}-people-only", "pam_succeed_if.so quiet user ingroup osyr-people" in acct
+              and st["account"][acct.index("pam_succeed_if.so quiet user ingroup osyr-people")][0] == "required", acct)
+        sess = [" ".join([m] + a) for _, m, a in st["session"]]
+        check(f"pam-{name}-open-after-systemd", sess.index("pam_osyr_home.so open") > sess.index("pam_systemd.so")
+              and st["session"][sess.index("pam_osyr_home.so open")][0] == "required", sess)
+        pw = st["password"]
+        check(f"pam-{name}-password-jump", isinstance(pw[0][0], dict) and pw[0][0].get("default", "").isdigit()
+              and target(pw, 0, "default")[1] == "pam_unix.so" and pw[1][1] == "pam_deny.so"
+              and pw[0][0].get("success") == "ignore", pw)
+
+        # run the stacks: the password is stashed only for a login that passed faillock and pam_unix
+        def auth_results(locked=False, right=True):
+            def r(i, module, args):
+                if module == "pam_faillock.so" and args == ["preauth"]:
+                    return "auth_err" if locked else "success"
+                if module == "pam_exec.so":
+                    return "auth_err"                        # osyr-login-locked says so and fails
+                if module == "pam_unix.so":
+                    return "success" if right else "auth_err"
+                if module == "pam_faillock.so" and args == ["authfail"]:
+                    return "auth_err"
+                return "success"
+            return r
+        out, ran = pam_run(auth, auth_results())
+        check(f"pam-{name}-right-password-stashed", out == "success" and "pam_osyr_home.so stash" in ran
+              and "pam_faillock.so authfail" not in ran, ran)
+        out, ran = pam_run(auth, auth_results(right=False))
+        check(f"pam-{name}-wrong-password-not-stashed", out == "fail" and "pam_osyr_home.so stash" not in ran
+              and "pam_faillock.so authfail" in ran, ran)
+        out, ran = pam_run(auth, auth_results(locked=True))
+        check(f"pam-{name}-locked-not-stashed", out == "fail" and "pam_osyr_home.so stash" not in ran
+              and "pam_unix.so" not in ran, ran)
+        # account: a system account, or a person whose key file is gone, is refused
+        def acct_results(person=True, keyfile=True):
+            def r(i, module, args):
+                if module == "pam_succeed_if.so":
+                    return "success" if person else "auth_err"
+                if module == "pam_osyr_home.so":
+                    return "success" if keyfile else "auth_err"
+                return "success"
+            return r
+        check(f"pam-{name}-account-person", pam_run(st["account"], acct_results())[0] == "success")
+        check(f"pam-{name}-account-system-refused", pam_run(st["account"], acct_results(person=False))[0] == "fail")
+        check(f"pam-{name}-account-no-keyfile-refused", pam_run(st["account"], acct_results(keyfile=False))[0] == "fail")
+        # password: denied for people before pam_unix; another account reaches pam_unix
+        def pw_results(person):
+            return lambda i, m, a: ("success" if person else "user_unknown") if m == "pam_succeed_if.so" else \
+                ("auth_err" if m == "pam_deny.so" else "success")
+        out, ran = pam_run(pw, pw_results(True))
+        check(f"pam-{name}-password-denied-for-people", out == "fail" and "pam_unix.so" not in ran, ran)
+        out, ran = pam_run(pw, pw_results(False))
+        check(f"pam-{name}-password-others-unix", out == "success" and "pam_deny.so" not in ran
+              and "pam_unix.so" in ran, ran)
+    # sudo: never the module (typing a password to sudo must not open a home)
+    sudo = pam_stack(overlay("etc/pam.d/sudo"))
+    check("pam-sudo-no-module", not any("pam_osyr_home" in m for lines in sudo.values() for _, m, _ in lines), sudo)
+    check("pam-sudo-wheel", any(m == "pam_wheel.so" for _, m, _ in sudo["auth"]))
+    for f in os.listdir(os.path.join(OVERLAY, "etc", "pam.d")):
+        if f not in ("greetd", "login", "osyr-recover"):
+            check(f"pam-module-only-in-logins-{f}", "pam_osyr_home" not in overlay(f"etc/pam.d/{f}").replace(
+                "Never pam_osyr_home.so here", ""))
+
+
+# --- The people's list on the screen ----------------------------------------------------------------------------
+
+def people_screen():
+    d = os.path.join(TMP, "ps")
+    os.makedirs(d, exist_ok=True)
+    pw, gr = accounts(d, ("ana", "bob"))
+    check("login-users-people-only", login.login_users(os.path.join(d, "none"), pw, gr) == ["ana", "bob"])
+    pw0, gr0 = accounts(os.path.join(d, "z"), ())
+    f = write(os.path.join(d, "login-users"), "osyr\nBad Name\n../x\nosyr\nana\n")
+    check("login-users-file-fallback", login.login_users(f, pw0, gr0) == ["osyr", "ana"], login.login_users(f, pw0, gr0))
+    check("login-users-none", login.login_users(os.path.join(d, "none"), pw0, gr0) == [])
+
+    g = FakeGreetd(password="ana's long password")
+    look = login.parse_mirror("THEME=dark\nACCENT=blue\nLANG=en\n")
+    s = greeter.Screen(look, ["ana", "bob"], lambda: login.Greetd(g.path), greeter.SESSION, out=io.StringIO())
+    s.size = (40, 120, 10, 20)
+    s.geometry = lambda: (40, 120, 10, 20)
+    s.draw_all()
+    out = s.out.getvalue()
+    check("list-first", s.mode == "list" and "› ana ‹" in out and "bob" in out and login.WORDS["en"]["forgot"] in out
+          and login.WORDS["en"]["choose"] in out and login.WORDS["en"]["password"] not in out, out[-300:])
+    check("list-typing-ignored", s.key("x") is None and s.password == "" and s.mode == "list")
+    check("list-down", s.key("\x1b[B") is None and s.choice == 1)
+    check("list-tab", s.key("\t") is None and s.choice == 2)
+    check("list-wraps", s.key("\x1bOB") is None and s.choice == 0 and s.key("\x1b[A") is None and s.choice == 2)
+    check("list-forgot", s.key("\r") == "recover")
+    s.key("\x1b[A")
+    check("list-pick-bob", s.key("\r") == "redraw" and s.mode == "password" and s.user == "bob")
+    s.out = io.StringIO()
+    s.draw_all()
+    check("password-for-bob", "bob" in s.out.getvalue() and login.WORDS["en"]["back"] in s.out.getvalue())
+    for ch in "not bob's password":
+        s.key(ch)
+    check("bob-wrong", s.submit() is False and g.requests[0] == {"type": "create_session", "username": "bob"})
+    check("esc-back-to-list", s.key("\x1b") == "redraw" and s.mode == "list" and s.choice == 1 and s.password == "")
+    s.key("\x1b[A")
+    s.key("\r")
+    for ch in "ana's long password":
+        s.key(ch)
+    check("ana-logs-in", s.submit() is True and g.requests[-1] == {"type": "start_session",
+                                                                     "cmd": ["/usr/bin/osyr-session", "--login"],
+                                                                     "env": []}, g.requests[-1])
+    # one person: straight to the password; Esc reaches the list (and the recovery)
+    s1 = new_screen(FakeGreetd())
+    check("one-person-password", s1.mode == "password" and s1.user == "osyr")
+    check("one-person-esc", s1.key("\x1b") == "redraw" and s1.mode == "list" and s1.items()[-1] == login.WORDS["en"]["forgot"])
+    # many people: the list scrolls to keep the choice in sight
+    many = [f"p{i}" for i in range(20)]
+    sm = greeter.Screen(look, many, lambda: None, greeter.SESSION, out=io.StringIO())
+    sm.size = (40, 120, 10, 20)
+    for _ in range(15):
+        sm.key("\x1b[B")
+    top, first, shown = sm.list_rows()
+    check("list-scrolls", first <= sm.choice < first + shown and first > 0, (first, shown, sm.choice))
+    # the session asked of greetd comes from /usr, never the person's shell from their home
+    src = open(os.path.join(LIB, "osyr-greeter")).read()
+    check("session-from-usr", greeter.SESSION == ["/usr/bin/osyr-session", "--login"] and "pw_shell" not in src)
+    # read_key returns arrows whole
+    r, w = os.pipe()
+    os.write(w, b"\x1b[B")
+    check("read-key-arrow", greeter.read_key(r, 1) == "\x1b[B")
+    os.write(w, b"\x1b")
+    check("read-key-esc", greeter.read_key(r, 1) == "\x1b")
+    os.close(r)
+    os.close(w)
+    for lang in LANGS:
+        w_ = login.words(lang)
+        check(f"words-{lang}-people", all(w_.get(k) for k in ("choose", "forgot", "back")))
+        if lang != "en":
+            check(f"words-{lang}-people-translated", w_["forgot"] != login.WORDS["en"]["forgot"])
+
+
+# --- getty: the sweep, the screen back after a logout, "Forgot your password?" --------------------------------------
+
+def sweeps():
+    d, env = getty_env("s-sweep", True, True, people=("ana", "bob"), greetd="session-then-back")
+    fake = homekey_fake.HomekeyFake(os.path.join(d, "homekey"))
+    fake.set_sessions([])
+    getty(env, "tty1", "linux")
+    sweeps_ = [c for c in fake.calls() if c["argv"] == ["sweep"]]
+    log = read(f"{d}/log") or ""
+    check("sweep-before-screen-and-after-logout", len(sweeps_) == 2 and "homes swept (screen starting)" in log
+          and "homes swept (screen back)" in log and "the login screen is back after a session" in log, (sweeps_, log))
+    check("sweep-no-secret", all(c["stdin_lines"] == 0 and c["PAM_USER"] is None for c in sweeps_), sweeps_)
+    check("sweep-before-greetd", log.index("homes swept (screen starting)") < log.index("starting greetd"), log)
+    # the helper failing: logged, the screen still starts
+    d, env = getty_env("s-sweep-fail", True, True, people=("ana",))
+    env["OSYR_HOMEKEY_FAKE_FORCE"] = "sweep=IO"
+    getty(env, "tty1", "linux")
+    log = read(f"{d}/log") or ""
+    check("sweep-fails-screen-starts", "homes not swept (screen starting, exit 1)" in log
+          and read(f"{d}/greetd.args") is not None, log)
+    # no helper at all (an older image's parts): said, the screen starts
+    d, env = getty_env("s-no-helper", True, True, people=("ana",))
+    env["OSYR_HOMEKEY"] = os.path.join(d, "none")
+    getty(env, "tty1", "linux")
+    check("no-helper-said", "homes not swept" in (read(f"{d}/log") or "") and read(f"{d}/greetd.args") is not None)
+    # the text login on an installed disk sweeps too
+    d, env = getty_env("s-text", True, True, people=("ana",), cmdline="osyr.login=text")
+    getty(env, "tty1", "linux")
+    check("sweep-text-login", "homes swept (text login)" in (read(f"{d}/log") or ""))
+    # the stick: automatic, no sweep
+    d, env = getty_env("s-stick", False, None)
+    getty(env, "tty1", "linux")
+    check("stick-no-sweep", homekey_fake.HomekeyFake(os.path.join(d, "homekey")).calls() == [])
+
+    # "Forgot your password?": the recovery console here, then this program ends (systemd starts it again: the
+    # screen); nothing marked as failed, no text login
+    d, env = getty_env("s-recover", True, True, people=("ana",), greetd="recover")
+    fake = homekey_fake.HomekeyFake(os.path.join(d, "homekey"))
+    phrase = mu.phrase_of(mu.new_phrase_secret())
+    st = {"people": {"ana": {"uid": 1000, "password": "old password 12", "phrase": phrase, "must_change": False,
+                             "open": False, "home_id": mu.new_home_id(), "fails": 0}}}
+    write(os.path.join(d, "homekey", "state.json"), json.dumps(st))
+    write(env["OSYR_RECOVER_INPUT"], f"ana\n{phrase}\nnew long password 1\nnew long password 1\n\n")
+    getty(env, "tty1", "linux")
+    log = read(f"{d}/log") or ""
+    check("recover-console-run", "recovery console asked" in log and "recovery console ended (exit 0)" in log, log)
+    check("recover-not-failed", read(f"{d}/greeter-failed") is None and read(f"{d}/agetty.args") is None
+          and not os.path.exists(f"{d}/greeter/recover"), (read(f"{d}/greeter-failed"), read(f"{d}/agetty.args")))
+    check("recover-changed-password", fake.state()["people"]["ana"]["password"] == "new long password 1")
+    calls = [c for c in fake.calls() if c["argv"] == ["recover"]]
+    check("recover-on-stdin", len(calls) == 1 and calls[0]["stdin_lines"] == 3, calls)
+    check("recover-output-shown", login.CONSOLE_WORDS["en"]["rec_done"] in (read(f"{d}/recover-output") or "")
+          or any(login.CONSOLE_WORDS[x]["rec_done"] in (read(f"{d}/recover-output") or "") for x in LANGS))
+
+
+# --- The consoles: the locked home, the forced change, the recovery --------------------------------------------
+
+from osyr import multiuser as mu  # noqa: E402
+
+
+def consoles():
+    d = os.path.join(TMP, "cons")
+    fake = homekey_fake.HomekeyFake(d)
+    phrase = mu.phrase_of(mu.new_phrase_secret())
+    st = {"people": {"ana": {"uid": os.getuid(), "password": "admin gave this", "phrase": phrase, "must_change": True,
+                             "open": True, "home_id": mu.new_home_id(), "fails": 0}}}
+    write(os.path.join(d, "state.json"), json.dumps(st))
+    os.environ["OSYR_HOMEKEY_FAKE"] = d
+    # a sudo that runs the helper as a test's "root": SUDO_UID set, -n dropped
+    fs = write(os.path.join(TMP, "sudo-run"), '#!/bin/sh\n[ "$1" = -n ] && shift\nSUDO_UID=$(id -u) exec "$@"\n', 0o755)
+    old_sudo = os.environ.get("OSYR_TEST_SUDO")
+    from osyr import security
+    security_sudo = security.SUDO
+    security.SUDO = fs
+    try:
+        out = io.StringIO()
+        inp = io.StringIO("wrong one\nnew long password 1\nnew long password 1\n"
+                          "admin gave this\nshort\nshort\n"
+                          "admin gave this\nnew long password 1\nnew long password 2\n"
+                          "admin gave this\nnew long password 1\nnew long password 1\n")
+        rc = login.forced_change_main(helper=homekey_fake.PATH, inp=inp, out=out, lang="es")
+        text = out.getvalue()
+        w = login.CONSOLE_WORDS["es"]
+        check("forced-change-ok", rc == 0 and fake.state()["people"]["ana"]["password"] == "new long password 1"
+              and fake.state()["people"]["ana"]["must_change"] is False, (rc, text[-300:]))
+        check("forced-change-said", all(w[k] in text for k in ("must_title", "bad", "weak", "mismatch", "changed")), text)
+        calls = [c for c in fake.calls() if c["argv"] == ["passwd"]]
+        check("forced-change-through-helper", len(calls) == 2 and all(c["stdin_lines"] == 2 and c["SUDO_UID"] for c in calls)
+              and not any("long password" in json.dumps(c) for c in fake.calls()), calls)
+        check("forced-change-no-secret-shown", "admin gave this" not in text and "new long password" not in text)
+        rc = login.forced_change_main(helper=homekey_fake.PATH, inp=io.StringIO("\n"), out=io.StringIO(), lang="en")
+        check("forced-change-empty-logs-out", rc == 1)
+        os.environ["OSYR_HOMEKEY_FAKE_FORCE"] = "passwd=IO"
+        out = io.StringIO()
+        rc = login.forced_change_main(helper=homekey_fake.PATH, inp=io.StringIO("a\nnew long password 9\nnew long password 9\n"),
+                                      out=out, lang="en")
+        check("forced-change-helper-broken-goes-on", rc == 0 and "(IO)" in out.getvalue(), out.getvalue())
+        del os.environ["OSYR_HOMEKEY_FAKE_FORCE"]
+    finally:
+        security.SUDO = security_sudo
+        if old_sudo is not None:
+            os.environ["OSYR_TEST_SUDO"] = old_sudo
+
+    # the recovery console: name, phrase, new password twice; a typo, a wrong phrase, nobody of that name
+    other = mu.phrase_of(mu.new_phrase_secret())
+    out = io.StringIO()
+    inp = io.StringIO(f"zed\nana\n{phrase[:-3]}XYZ\nana\n{other}\nnew long password 3\nnew long password 3\n")
+    yes = lambda u: (True, "")  # noqa: E731
+    rc = login.recover_console(helper=homekey_fake.PATH, inp=inp, out=out, lang="en", people=["ana"], tries=3,
+                               account_ok=yes)
+    w = login.CONSOLE_WORDS["en"]
+    text = out.getvalue()
+    check("recover-refusals", rc == 1 and all(w[k] in text for k in ("no_person", "typo", "rec_bad", "back_enter")), text)
+    out = io.StringIO()
+    rc = login.recover_console(helper=homekey_fake.PATH, out=out, lang="en", people=["ana"], account_ok=yes,
+                               inp=io.StringIO(f"ana\n{phrase.lower().replace('-', ' ')}\nnew long password 4\n"
+                                               "new long password 4\n\n"))
+    check("recover-ok", rc == 0 and fake.state()["people"]["ana"]["password"] == "new long password 4"
+          and w["rec_done"] in out.getvalue(), out.getvalue())
+    # PAM's osyr-recover account stack refuses (locked, faillock): no phrase asked, the helper not called
+    n = len(fake.calls())
+    out = io.StringIO()
+    rc = login.recover_console(helper=homekey_fake.PATH, out=out, lang="en", people=["ana"],
+                               account_ok=lambda u: (False, "Authentication failure"),
+                               inp=io.StringIO(f"ana\n{phrase}\nx\nx\n\n\n"))
+    check("recover-account-refused", rc == 1 and len(fake.calls()) == n and "ACCOUNT_LOCKED" in out.getvalue()
+          and login.CONSOLE_WORDS["en"]["phrase"] not in out.getvalue(), out.getvalue())
+    ok, why = login.recover_account_ok("no-such-user-osyr-test", "osyr-recover-test-none")
+    check("recover-pam-real-refuses-unknown", ok is False and isinstance(why, str), (ok, why))
+    src = open(os.path.join(LIB, "osyr", "login.py")).read()
+    check("recover-pam-account-only", "pam_acct_mgmt" in src and "pam_authenticate" not in src
+          and "pam_chauthtok" not in src and "pam_open_session" not in src)
+    check("recover-empty-name-back", login.recover_console(helper=homekey_fake.PATH, inp=io.StringIO("\n"),
+                                                           out=io.StringIO(), lang="en", people=["ana"]) == 0)
+    check("recover-no-secret-in-calls", not any(phrase in json.dumps(c) or "password 4" in json.dumps(c)
+                                                for c in fake.calls()))
+
+    # the locked home's notice
+    out = io.StringIO()
+    check("locked-notice", login.locked_main(inp=io.StringIO("\n"), out=out, lang="de") == 0
+          and login.CONSOLE_WORDS["de"]["locked_title"] in out.getvalue()
+          and login.CONSOLE_WORDS["de"]["logout_enter"] in out.getvalue())
+    for lang in LANGS:
+        cw = login.CONSOLE_WORDS.get(lang, {})
+        check(f"console-words-{lang}", set(cw) == set(login.CONSOLE_WORDS["en"]) and all(v.strip() for v in cw.values())
+              and "{code}" in cw["failed"] and "{code}" in cw["not_changed"], set(cw) ^ set(login.CONSOLE_WORDS["en"]))
+        if lang != "en":
+            check(f"console-words-{lang}-translated", cw["locked_title"] != login.CONSOLE_WORDS["en"]["locked_title"])
+    del os.environ["OSYR_HOMEKEY_FAKE"]
+
+
+# --- osyr-session: what the login screen starts ---------------------------------------------------------------
+
+def session():
+    sess = os.path.join(OVERLAY, "usr", "bin", "osyr-session")
+    d = os.path.join(TMP, "sess")
+    home = os.path.join(d, "home")
+    os.makedirs(home, exist_ok=True)
+    marker = os.path.join(d, "profile-ran")
+    write(os.path.join(home, ".bash_profile"), f"echo ran > {marker}\nexit 0\n")
+    write(os.path.join(home, ".profile"), f"echo ran > {marker}\nexit 0\n")
+    base = {k: v for k, v in os.environ.items() if k not in ("OSYR_HOME_LOCKED", "OSYR_MUST_CHANGE")}
+    base.update(HOME=home, OSYR_LOGIN_MIRROR=os.path.join(d, "none"))
+    # a locked home: the notice from /usr, the home's files never run
+    p = subprocess.run(["sh", sess, "--login"], env=dict(base, OSYR_HOME_LOCKED="1"), input="\n", capture_output=True,
+                       text=True, timeout=60)
+    check("session-locked-notice", p.returncode == 0 and any(login.CONSOLE_WORDS[x]["locked_title"] in p.stdout
+                                                             for x in LANGS) and not os.path.exists(marker),
+          (p.returncode, p.stdout[-200:], p.stderr[-300:]))
+    p = subprocess.run(["sh", sess], env=dict(base, OSYR_HOME_LOCKED="1"), input="\n", capture_output=True, text=True,
+                       timeout=60)
+    check("session-locked-default-mode", p.returncode == 0 and not os.path.exists(marker)
+          and any(login.CONSOLE_WORDS[x]["locked_title"] in p.stdout for x in LANGS), p.stdout[-200:])
+    # an open home: the person's login shell (its .bash_profile runs osyr-session on tty1)
+    p = subprocess.run(["sh", sess, "--login"], env=base, input="", capture_output=True, text=True, timeout=60)
+    check("session-login-shell", read(marker) == "ran", (p.returncode, p.stderr[-300:]))
+    os.unlink(marker)
+    # forced change: left empty, the session ends before any shell
+    p = subprocess.run(["sh", sess, "--login"], env=dict(base, OSYR_MUST_CHANGE="1"), input="\n", capture_output=True,
+                       text=True, timeout=60)
+    check("session-forced-change-first", p.returncode == 0 and not os.path.exists(marker)
+          and any(login.CONSOLE_WORDS[x]["must_title"] in p.stdout for x in LANGS), (p.stdout[-200:], p.stderr[-200:]))
+    src = open(sess).read()
+    check("session-lang-not-sourced", ". \"$HOME/.config/osyr/lang\"" not in src and "source " not in src)
+    check("session-notices", "/usr/lib/osyr/osyr-notices show" in src)
+
 decisions()
 fallbacks()
 watchdog()
@@ -929,5 +1389,10 @@ lock_picture()
 network()
 caps()
 files()
+pam()
+people_screen()
+sweeps()
+consoles()
+session()
 print(f"login: {TOTAL - len(FAILED)}/{TOTAL} passed")
 sys.exit(1 if FAILED else 0)
