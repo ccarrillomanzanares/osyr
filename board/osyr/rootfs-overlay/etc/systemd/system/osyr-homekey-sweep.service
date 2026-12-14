@@ -1,0 +1,17 @@
+[Unit]
+Description=OSYR: lock the homes of people who are not logged in
+Documentation=file:/usr/share/doc/osyr/MULTIUSER-PLAN.md
+# docs/MULTIUSER-PLAN.md 2.3.2: every person with a key file and no logind session has their home's key removed
+# (their leftover processes ended first; a busy home is retried once and then reported). Run by its timer every
+# minute, and by osyr-getty each time the login screen comes back. It needs /home, /proc and the fscrypt ioctls as
+# root: no ProtectHome, no private /proc.
+After=home.mount systemd-logind.service
+ConditionPathIsDirectory=/home/.osyr-state/homekeys
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-homekey sweep
+StandardOutput=journal
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX

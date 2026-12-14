@@ -1,0 +1,13 @@
+#%PAM-1.0
+# OSYR — the "forgot password" text console (docs/MULTIUSER-PLAN.md 2.3.4). Narrow on purpose: nobody
+# authenticates through this service (no pam_unix: the person proves who they are with their recovery phrase, which
+# /usr/lib/osyr/osyr-homekey recover checks, rate-limited per person). The console only asks PAM whether the account
+# may be recovered at all: a person (osyr-people), not locked by faillock, not locked or expired in shadow.
+# No password change through PAM (the helper adds the new protector, runs chpasswd, drops the old one) and no
+# session: after recovery the person logs in at the normal login screen. Never pam_osyr_home.so here.
+auth		required	pam_deny.so
+account		required	pam_succeed_if.so quiet user ingroup osyr-people
+account		required	pam_faillock.so
+account		required	pam_unix.so
+password	required	pam_deny.so
+session		required	pam_deny.so
