@@ -13,6 +13,7 @@ import importlib.machinery
 import importlib.util
 import io
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -517,6 +518,14 @@ def person_cases():
           and phrase == hk.state()["people"]["ana"]["phrase"])
     check("first-person-no-ageing", people.ageing_fields(pc.shadow_line(sys_, "ana")) == [])
     check("first-person-password-not-in-argv", "blue garden" not in " ".join(pc.all_argv(acc, hk)))
+    # --no-encrypt: the volume made nothing in /home, the state folder and homekeys come with the first person
+    sys_, acc, hk = pc.machine(people_=(("osyr", 1000, True),))
+    shutil.rmtree(os.path.join(sys_.prefix, "home/.osyr-state"))
+    phrase = inst.first_person(sys_.prefix, "ana", "blue garden under snow", sys_)
+    keys = os.path.join(sys_.prefix, "home/.osyr-state/homekeys")
+    check("install-no-encrypt-person-store-made", phrase and sys_.admins() == ["ana"] and os.path.isdir(keys)
+          and stat.S_IMODE(os.stat(keys).st_mode) == 0o700
+          and stat.S_IMODE(os.stat(os.path.dirname(keys)).st_mode) == 0o700, sys_.admins())
     # the name osyr chosen again
     sys_, acc, hk = pc.machine(people_=(("osyr", 1000, True),))
     inst.first_person(sys_.prefix, "osyr", "blue garden under snow", sys_)

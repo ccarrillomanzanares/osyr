@@ -423,6 +423,11 @@ def first_person(target, name, password, sys_=None):
                 os.unlink(sys_.path(rel))
             except OSError:
                 pass
+    # The state folder and its homekeys hold the person's key file. Without encryption of the volume (--no-encrypt)
+    # nothing else made them, and the home key could not be written after the disk was erased: made here always.
+    problem = privstate.store_problem(sys_.path(privstate.STORE), owner=os.geteuid())   # (the installer is root)
+    if problem:
+        raise InstallError(f"the new system's state folder ({privstate.STORE}): {problem}")
     res, phrase = people.create_account(sys_, name, password, admin=True)
     if not res.get("ok"):
         raise InstallError(f"making {name}'s account: {res.get('detail') or res.get('code')}")
