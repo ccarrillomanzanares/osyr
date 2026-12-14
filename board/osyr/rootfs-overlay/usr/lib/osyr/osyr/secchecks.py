@@ -1745,9 +1745,12 @@ def _device_groups():
     visible = multi()
     mine = {n for n, _ in visible}
     bad = set()
+    # On the USB stick (no install record) its one person keeps the journal group: nobody else uses that computer,
+    # and osyr-diag and the kernel log's hint read the system journal as that person. Installed: nobody.
+    groups = ("audio", "video") if install_record() is None else ("audio", "video", "systemd-journal")
     for line in lines_of(slurp("/etc/group")):
         f = line.split(":")
-        if len(f) > 3 and f[0] in ("audio", "video", "systemd-journal"):
+        if len(f) > 3 and f[0] in groups:
             bad |= mine & {n for n in f[3].split(",") if n}
     return (FAIL, f"{len(bad)} in them") if bad else (PASS, "none")
 

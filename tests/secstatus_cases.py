@@ -788,6 +788,10 @@ add("login.people_device_groups", "a person in audio", lambda r: edit(r, "/etc/g
     found="1 in them")
 add("login.people_device_groups", "a person in the journal group", lambda r: edit(r, "/etc/group", lambda t: t.replace(
     "systemd-journal:x:190:", f"systemd-journal:x:190:{ADMIN},{DANA}")), found="2 in them")
+add("login.people_device_groups", "the USB stick's one person keeps the journal group", lambda r: (
+    remove(r, "/etc/osyr/install.conf"), edit(r, "/etc/group", lambda t: t.replace("systemd-journal:x:190:",
+                                                                                  f"systemd-journal:x:190:{ADMIN}"))),
+    "pass", "none", also={**NOT_ENCRYPTED, **STICK, "boot.home_encrypted": "na"})
 add("login.people_device_groups", "a system account in video is not a person", lambda r: edit(r, "/etc/group", lambda t: t.replace(
     "video:x:12:", "video:x:12:sddm")), "pass", "none")
 add("admin.admins_are_people", "no administrator", lambda r: edit(r, "/etc/group", lambda t: t.replace(f"wheel:x:10:{ADMIN}", "wheel:x:10:")),
