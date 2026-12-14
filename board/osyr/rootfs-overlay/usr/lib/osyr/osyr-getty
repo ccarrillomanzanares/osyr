@@ -20,8 +20,8 @@
 # greetd or the screen ending. After one failure the rest of this start uses the text login
 # (/run/osyr/greeter-failed says why); "osyr.login=text" on the kernel's line asks for it.
 # Usage: osyr-getty <tty> <term>.  osyr-getty --decide prints "autologin <user>" or
-# "password"; --decide-screen prints "graphical" or "text <why>"; neither changes anything
-# (tests, osyr-hwtest).
+# "password"; --decide-screen prints "graphical" or "text <why>"; --home prints the home of the person who logs
+# in; none changes anything (tests, osyr-hwtest).
 INFO=${OSYR_INSTALL_INFO:-/etc/osyr/install.conf}
 FSTAB=${OSYR_FSTAB:-/etc/fstab}
 FLAG=${OSYR_LOGIN_FLAG:-/run/osyr/autologin-done}
@@ -38,6 +38,7 @@ SESSION_MARK=${OSYR_GREETER_SESSION:-/run/osyr-greeter/session}   # written by t
 STALE=${OSYR_GREETER_STALE:-60}         # seconds without the screen's heartbeat before the text login
 DRM_SYS=${OSYR_DRM_SYS:-/sys/class/drm}
 USER_FILE=${OSYR_LOGIN_USER_FILE:-/run/osyr/login-user}
+PASSWD=${OSYR_PASSWD:-/etc/passwd}
 CMDLINE=${OSYR_CMDLINE:-/proc/cmdline}
 DRI=${OSYR_DRI:-/dev/dri}
 GPU_WAIT=${OSYR_GPU_WAIT:-45}
@@ -80,6 +81,16 @@ screen_choice() {
     echo graphical
 }
 
+# The home of an account, read from the passwd file: the image has no getent (BusyBox): with getent, the closes
+# below found no home and did nothing on a real start (v0.59.0 on the laptop)
+home_of() {
+    awk -F: -v u="$1" '$1 == u { print $6; exit }' "$PASSWD" 2>/dev/null
+}
+
+if [ "$1" = "--home" ]; then
+    home_of "$WHO"
+    exit 0
+fi
 if [ "$1" = "--decide" ]; then
     [ "$MODE" = autologin ] && echo "autologin $WHO" || echo password
     exit 0
@@ -122,7 +133,7 @@ gpu_ready() {    # gpu_ready real|any
 close_home() {
     if [ -n "$OSYR_LOGIN_HOME" ]; then h=$OSYR_LOGIN_HOME     # tests
     else
-        h=$(getent passwd "$WHO" 2>/dev/null | cut -d: -f6)
+        h=$(home_of "$WHO")
         case $h in /home/?*) ;; *) return 0 ;; esac
     fi
     [ -d "$h" ] && [ ! -L "$h" ] || return 0
@@ -137,7 +148,7 @@ close_home() {
 close_own_folders() {
     if [ -n "$OSYR_LOGIN_HOME" ]; then h=$OSYR_LOGIN_HOME     # tests
     else
-        h=$(getent passwd "$WHO" 2>/dev/null | cut -d: -f6)
+        h=$(home_of "$WHO")
         case $h in /home/?*) ;; *) return 0 ;; esac
     fi
     [ -d "$h" ] && [ ! -L "$h" ] || return 0

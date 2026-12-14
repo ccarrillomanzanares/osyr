@@ -2233,6 +2233,11 @@ nl=""
 for f in /etc/pam.d/*; do grep -v '^[[:space:]]*#' "$f" | grep -q nullok && nl="$nl $f"; done
 for f in /usr/lib/pam.d/*; do [ -e "/etc/pam.d/$(basename "$f")" ] || { grep -v '^[[:space:]]*#' "$f" | grep -q nullok && nl="$nl $f"; }; done
 [ -z "$nl" ] && pass pam-no-nullok || fail pam-no-nullok "$nl"
+# The person's home as osyr-getty finds it at each start, to close the home and OSYR's folders: the image has no getent,
+# and with it nothing was found or closed on a real start (v0.59.0 on the laptop: two folders left 0755 from an older
+# version)
+h=$(/usr/lib/osyr/osyr-getty --home 2>&1)
+[ "$h" = /home/osyr ] && pass getty-finds-the-home || fail getty-finds-the-home "got '$h'"
 # 4.8: the privileged programs are the ones in the list, and nothing else
 LIST=/usr/share/osyr/privileged-programs.txt
 # (the image's find is BusyBox's, which has no -printf: the walk is Python's. /usr/sbin is a link to bin (merged /usr),

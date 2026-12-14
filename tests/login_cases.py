@@ -260,6 +260,11 @@ def watchdog():
     getty(env, "tty1", "linux")
     log = read(f"{d}/log") or ""
     check("real-card-no-wait", "waiting for the graphics card" not in log and read(f"{d}/greetd.args") is not None, log)
+    # the person's home read from the passwd file (the image has no getent)
+    d, env = getty_env("g-home-of", True, False)
+    env["OSYR_PASSWD"] = write(os.path.join(d, "passwd"), "root:x:0:0:root:/root:/bin/sh\n"
+                               "osyrx:x:1001:1001::/home/osyrx:/bin/sh\nosyr:x:1000:1000::/home/osyr:/bin/sh\n")
+    check("home-of-from-passwd", getty(env, "--home") == "/home/osyr", getty(env, "--home"))
     # the home closed to other users before the screen starts
     d, env = getty_env("g-home", True, False)
     getty(env, "tty1", "linux")
