@@ -1,0 +1,9 @@
+# OSYR — sound, camera and graphics devices for the person on screen, by logind's "uaccess" (an access list for the
+# user of the active session on seat0, taken away when the session is not the active one), so that people are NOT put
+# in the audio, video or render groups: a person logged out (or locked behind another's session) cannot open the
+# microphone or the camera. Applied by 73-seat-late.rules; this file comes before it. Several of these tags are
+# also in systemd's own 70-uaccess.rules; repeating a tag changes nothing.
+SUBSYSTEM=="sound", KERNEL=="controlC*|pcmC*D*[cp]|timer|seq|midiC*D*|hwC*D*", TAG+="uaccess"
+SUBSYSTEM=="video4linux", TAG+="uaccess"
+SUBSYSTEM=="media", TAG+="uaccess"
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*|renderD[0-9]*", TAG+="uaccess"

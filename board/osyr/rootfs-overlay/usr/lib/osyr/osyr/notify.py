@@ -1,8 +1,14 @@
 """Desktop notifications (mako) over standard D-Bus, without libnotify."""
+import grp
+import hashlib
+import json
 import os
 import pwd
 import re
 import subprocess
+
+from . import multiuser as mu
+from . import seat
 
 URGENCY = {"low": "0", "normal": "1", "critical": "2"}
 # busctl takes options from any place on its line, and the title and the text come from
@@ -67,9 +73,15 @@ def close(tag):
     return p.returncode == 0
 
 
-def send_to_user(title, body="", urgency="normal", user="osyr", timeout_ms=10000):
-    """From a system service (root): to the graphical session of 'user'.
-    If there is no session (no user bus), it does nothing."""
+def send_to_user(title, body="", urgency="normal", user=None, timeout_ms=10000):
+    """From a system service (root): to the graphical session of 'user'; without one, to the person on screen
+    (the active session on seat0). If there is nobody on screen, or the person has no user bus, it does nothing
+    and returns False."""
+    if user is None:
+        who = seat.active_person()
+        if who is None:
+            return False
+        user = who[0]
     try:
         pw = pwd.getpwnam(user)
     except KeyError:
@@ -87,3 +99,93 @@ def send_to_user(title, body="", urgency="normal", user="osyr", timeout_ms=10000
         env={"DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus}", "XDG_RUNTIME_DIR": f"/run/user/{uid}",
              "HOME": pw.pw_dir, "PATH": "/usr/bin:/bin"})
     return p.returncode == 0
+
+
+# --- Notices for administrators (updates, the system's health) --------------------------------------------------
+# Shown to the person on screen if that person is an administrator; otherwise they wait in NOTICES (root:wheel,
+# 0770, one small JSON file per notice, named by a hash so the same notice is kept once) until an administrator
+# logs in and `osyr-notices show` (started by their session) shows and removes them.
+
+NOTICES = mu.NOTICES
+MAX_QUEUED = 50
+MAX_TITLE, MAX_BODY = 200, 2000
+
+
+def _wheel_gid():
+    try:
+        return grp.getgrnam(mu.ADMIN_GROUP).gr_gid
+    except KeyError:
+        return None
+
+
+def queue(title, body="", urgency="normal", timeout_ms=10000, folder=None):
+    """Keeps a notice for the next administrator who logs in. Returns True when it is kept (or already was)."""
+    folder = folder or NOTICES
+    title, body = str(title)[:MAX_TITLE], str(body)[:MAX_BODY]
+    if urgency not in URGENCY:
+        urgency = "normal"
+    key = hashlib.sha256(json.dumps([title, body]).encode()).hexdigest()[:24]
+    path = os.path.join(folder, key + ".json")
+    try:
+        os.makedirs(folder, mode=0o770, exist_ok=True)
+        gid = _wheel_gid()
+        if os.geteuid() == 0 and gid is not None:
+            os.chown(folder, 0, gid)
+            os.chmod(folder, 0o770)
+        if os.path.exists(path):
+            return True
+        if len([n for n in os.listdir(folder) if n.endswith(".json")]) >= MAX_QUEUED:
+            return False
+        tmp = os.path.join(folder, "." + key + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o660)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"title": title, "body": body, "urgency": urgency, "timeout_ms": int(timeout_ms)}, f)
+        if os.geteuid() == 0 and gid is not None:
+            os.chown(tmp, 0, gid)
+        os.chmod(tmp, 0o660)
+        os.replace(tmp, path)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def send_to_admin(title, body="", urgency="normal", timeout_ms=10000):
+    """An update or system-health notice: to the person on screen if an administrator, otherwise kept for the next
+    administrator who logs in. True when it was shown or kept."""
+    who = seat.active_person()
+    if who is not None and seat.is_admin(who[0]) and send_to_user(title, body, urgency, user=who[0], timeout_ms=timeout_ms):
+        return True
+    return queue(title, body, urgency, timeout_ms)
+
+
+def show_pending(folder=None):
+    """In an administrator's own session: shows the notices that waited and removes them. Returns how many were
+    shown. Does nothing for anybody who is not an administrator (they cannot read the folder anyway)."""
+    folder = folder or NOTICES
+    try:
+        name = pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return 0
+    if not seat.is_admin(name):
+        return 0
+    shown = 0
+    try:
+        names = sorted(n for n in os.listdir(folder) if re.fullmatch(r"[0-9a-f]{24}\.json", n))
+    except OSError:
+        return 0
+    for n in names:
+        path = os.path.join(folder, n)
+        try:
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+            ok = send(str(d.get("title", ""))[:MAX_TITLE], str(d.get("body", ""))[:MAX_BODY],
+                      d.get("urgency", "normal"), int(d.get("timeout_ms", 10000)))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        if ok:
+            shown += 1
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return shown

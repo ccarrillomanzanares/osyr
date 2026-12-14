@@ -1,9 +1,13 @@
-# OSYR: the time zone and what closing the lid does, without a password ('osyr sys time zone',
-# 'osyr ui lid'), as on other desktops; and three fixes of 'osyr sys fix' (the power-saving profile, the
-# local model's threads, the daily update check paused). Only these forms; the helper checks every word: a zone
-# of the image's tzdata, one of three fixed words for the lid plugged in (on battery it always suspends),
-# battery|auto, a number of threads or "default", pause|resume; and the login screen's copy of the look
-# (four words of fixed lists, osyr/login.py).
+# OSYR: system settings without an administrator's password, by group (never a user name).
+# People (osyr-people) change the everyday ones, as on other desktops: the time zone and what closing the lid does
+# ('osyr sys time zone', 'osyr ui lid'), the power-saving profile, and the login screen's copy of the look (four
+# words of fixed lists, osyr/login.py; the helper writes it only for an administrator's call and otherwise does
+# nothing and says so).
+# Administrators (wheel) alone change the machine's resources: the local model's threads and the daily update check
+# paused ('osyr sys fix'). The helper checks the caller's group again from SUDO_UID, so a rule here is never the only
+# lock, and checks every word: a zone of the image's tzdata, one of three fixed words for the lid plugged in (on
+# battery it always suspends), battery|auto, a number of threads or "default", pause|resume.
 # The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
 # and wheel's (with a password) would win over this one.
-osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, /usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, /usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root background *, /usr/lib/osyr/osyr-settings-root login-look *
+%osyr-people ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, /usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, /usr/lib/osyr/osyr-settings-root login-look *
+%wheel ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root background *

@@ -96,9 +96,9 @@ def osyr(*words):
     return json.loads(out.getvalue().strip().splitlines()[-1])
 
 
-def helper(*words):
+def helper(*words, **env):
     p = subprocess.run([sys.executable, HELPER, *words], capture_output=True, text=True,
-                       env=dict(os.environ, OSYR_SETTINGS_ETC=ETC))
+                       env=dict(os.environ, OSYR_SETTINGS_ETC=ETC, **env))
     return p.returncode, json.loads(p.stdout.strip().splitlines()[-1])
 
 
@@ -137,11 +137,100 @@ def helper_cases():
     src_reload = src.replace(" ", "")
     check("helper-lid-hup-and-read-back", '"kill","-s","HUP","systemd-logind.service"' in src_reload
           and '"HandleLidSwitchExternalPower"' in src_reload and "busctl" in src, "")
-    check("sudoers-exact", [l.strip() for l in rule if l.strip()] == [
-        "osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, "
-        "/usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, "
-        "/usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root background *, "
-        "/usr/lib/osyr/osyr-settings-root login-look *"], str(rule))
+    rules = sudoers_rules()
+    settings = [r for r in rules if r[0] == "zz-osyr-settings"]
+    people = " ".join(r[3] for r in settings if r[1] == "%osyr-people")
+    wheel = " ".join(r[3] for r in settings if r[1] == "%wheel")
+    H = "/usr/lib/osyr/osyr-settings-root "
+    check("sudoers-settings-people", people == ", ".join(H + w + " *" for w in ("timezone", "lid", "power", "login-look")), people)
+    check("sudoers-settings-wheel", wheel == ", ".join(H + w + " *" for w in ("llama-threads", "background")), wheel)
+    check("sudoers-settings-two-rules", len(settings) == 2, str(settings))
+
+
+def sudoers_rules():
+    """[(file, who, hosts=(runas), tag-and-commands)] of every rule line of the tree's zz-osyr-* files."""
+    out = []
+    folder = os.path.join(OVERLAY, "etc", "sudoers.d")
+    for name in sorted(os.listdir(folder)):
+        if not name.startswith("zz-osyr-"):
+            continue
+        for line in open(os.path.join(folder, name)):
+            line = line.strip()
+            if line and not line.startswith("#"):
+                who, rest = line.split(None, 1)
+                spec, _, cmds = rest.partition(" NOPASSWD: ")
+                out.append((name, who, spec, cmds))
+    return out
+
+
+def sudoers_cases():
+    rules = sudoers_rules()
+    check("sudoers-files", {r[0] for r in rules} == {"zz-osyr-cron", "zz-osyr-disk", "zz-osyr-firewall", "zz-osyr-homekey",
+                                                        "zz-osyr-power", "zz-osyr-settings", "zz-osyr-share"}, str(rules))
+    check("sudoers-groups-only", all(r[1] in ("%osyr-people", "%wheel") for r in rules), str([r[1] for r in rules]))
+    check("sudoers-no-user-name", not any(r[1] == "osyr" or not r[1].startswith("%") for r in rules))
+    check("sudoers-nopasswd-root-only", all(r[2] == "ALL=(root)" and r[3] for r in rules), str(rules))
+    check("sudoers-admin-only-by-wheel", all(r[1] == "%osyr-people" for r in rules if r[0] != "zz-osyr-settings")
+          and not any(w in r[3] for r in rules if r[1] == "%osyr-people" for w in ("llama-threads", "background")))
+    home = [r for r in rules if r[0] == "zz-osyr-homekey"]
+    check("sudoers-homekey-exact", home == [("zz-osyr-homekey", "%osyr-people", "ALL=(root)", "/usr/lib/osyr/osyr-homekey passwd, /usr/lib/osyr/osyr-homekey status")], str(home))
+    # the names in the files are the interface's (M0): a renamed group would silently open nothing
+    from osyr import multiuser as mu
+    check("sudoers-group-is-mu-group", mu.GROUP == "osyr-people" and mu.ADMIN_GROUP == "wheel")
+    helper_src = open(HELPER).read()
+    check("helper-group-names-are-mu", f'PEOPLE_GROUP = "{mu.GROUP}"' in helper_src and f'ADMIN_GROUP = "{mu.ADMIN_GROUP}"' in helper_src)
+    # syntax, when the host has visudo (read-only: -c -f checks the file and writes nothing)
+    visudo = next((os.path.join(d, "visudo") for d in ("/usr/sbin", "/sbin", "/usr/bin") if os.access(os.path.join(d, "visudo"), os.X_OK)), None)
+    if visudo:
+        folder = os.path.join(OVERLAY, "etc", "sudoers.d")
+        for name in sorted(n for n in os.listdir(folder) if n.startswith("zz-osyr-")):   # (00-osyr-defaults has settings the host's sudo may not know)
+            p = subprocess.run([visudo, "-c", "-q", "-f", os.path.join(folder, name)], capture_output=True, text=True)
+            check(f"visudo {name}", p.returncode == 0, p.stderr.strip()[-200:])
+
+
+def who_cases():
+    """Who may change what: the helper reads the caller from SUDO_UID and the account files in /etc, not from words."""
+    with open(os.path.join(ETC, "passwd"), "w") as f:
+        f.write("root:x:0:0::/root:/bin/sh\nalice:x:1001:990::/home/alice:/bin/sh\nbob:x:1002:990::/home/bob:/bin/sh\n"
+                "carl:x:1003:1003::/home/carl:/bin/sh\ndora:x:1004:100::/home/dora:/bin/sh\n")
+    with open(os.path.join(ETC, "group"), "w") as f:
+        f.write("wheel:x:10:bob,dora\nosyr-people:x:990:\ncarl:x:1003:\nusers:x:100:\n")
+    mirror = os.path.join(TMP, "login-look.conf")
+    look = ("login-look", "dark", "blue", "es", "us")
+    threads = os.path.join(ETC, "osyr", "llama-threads.conf")
+    # an ordinary person (primary group osyr-people): the everyday settings, never the others
+    for words in (("timezone", "Europe/Madrid"), ("lid", "lock"), ("power", "auto")):
+        rc, r = helper(*words, SUDO_UID="1001")
+        check(f"person-allowed {words[0]}", rc == 0 and r["ok"], str(r))
+    for words in (("llama-threads", "4"), ("llama-threads", "default"), ("background", "pause"), ("background", "resume")):
+        rc, r = helper(*words, SUDO_UID="1001")
+        check(f"person-refused {words[0]} {words[1]}", rc == 1 and r.get("code") == "ADMIN_ONLY", str(r))
+    check("person-refused-wrote-nothing", not os.path.exists(threads))
+    rc, r = helper(*look, SUDO_UID="1001", OSYR_LOGIN_MIRROR=mirror)
+    check("person-login-look-does-nothing", rc == 0 and r["ok"] and r["changed"] is False and "administrator" in r["skipped"]
+          and not os.path.exists(mirror), str(r))
+    # an administrator (wheel) who is also a person, and one who is in wheel only (not in osyr-people)
+    for uid in ("1002", "1004"):
+        rc, r = helper("llama-threads", "4", SUDO_UID=uid)
+        check(f"admin-threads {uid}", rc == 0 and r["ok"] and "CAP_THREADS=4" in open(threads).read(), str(r))
+        rc, r = helper("background", "resume", SUDO_UID=uid)
+        check(f"admin-background {uid}", rc == 0 and r["ok"], str(r))
+        rc, r = helper("timezone", "Europe/Lisbon", SUDO_UID=uid)
+        check(f"admin-timezone {uid}", rc == 0 and r["ok"], str(r))
+    rc, r = helper(*look, SUDO_UID="1002", OSYR_LOGIN_MIRROR=mirror)
+    check("admin-login-look-written", rc == 0 and r["ok"] and r["changed"] is True and "THEME=dark" in open(mirror).read(), str(r))
+    # not a person at all: an account outside osyr-people and wheel, an unknown uid, a junk SUDO_UID
+    for uid in ("1003", "4242", "abc", "-1", ""):
+        for words in (("timezone", "Europe/Madrid"), ("lid", "lock"), ("llama-threads", "4"), look):
+            rc, r = helper(*words, SUDO_UID=uid, OSYR_LOGIN_MIRROR=mirror)
+            check(f"stranger-refused {uid!r} {words[0]}", rc == 1 and r.get("code") == "NOT_ALLOWED", str(r))
+    # words on the line never name the caller; a wrong word is still refused for an admin
+    rc, r = helper("llama-threads", "999", SUDO_UID="1002")
+    check("admin-bad-word-refused", rc == 1 and r["code"] == "USAGE", str(r))
+    # the root shell (SUDO_UID 0) is an administrator
+    rc, r = helper("background", "resume", SUDO_UID="0")
+    check("root-allowed", rc == 0 and r["ok"], str(r))
+    os.unlink(threads)
 
 
 # --- osyr ui lock | screen-off | suspend | lid --------------------------------------------------------
@@ -602,6 +691,8 @@ def chat_cases():
 
 def main():
     helper_cases()
+    sudoers_cases()
+    who_cases()
     idle_cases()
     time_cases()
     ui_cases()

@@ -2,4 +2,4 @@
 # Only this exact command, which changes nothing: no other nft arguments are allowed.
 # The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
 # and wheel's (with a password) would win over this one.
-osyr ALL=(root) NOPASSWD: /usr/sbin/nft list ruleset
+%osyr-people ALL=(root) NOPASSWD: /usr/sbin/nft list ruleset
