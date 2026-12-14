@@ -2799,7 +2799,7 @@ Downloads folder.
 - **Open**: the browser's cookies are not used (a file behind a sign-in may not come); cog's own downloads (a link the
   person clicks in the window) are not handled; not yet tried on the real image.
 
-## `osyr security status` (13 Dec 2026, branch `hardening-status`, HARDENING-SPEC part A; not in an image)
+## `osyr security status` (13 Dec 2026, branch `hardening-status`, HARDENING-SPEC part A; released in v0.59.0)
 
 - **The command.** `osyr security status [category] [--all]` and `osyr security list` (`osyr/secstatus.py`, the 42 checks and
   probes in `osyr/secchecks.py`): a score by category and in all, `pass`/`fail`/`unknown`/`na`, read-only, nothing personal in
@@ -2854,7 +2854,8 @@ Since v0.58.0 the chat sends `temperature` to every non-Anthropic provider. Stri
 
 - `agent/core.py`: on a 400 whose body names `temperature` (and not a context length), the request is made again once without it; `sess.no_temperature` keeps the provider so it is not sent again in the conversation; one line on screen ("[this provider does not take a temperature: its own is used]", as the tools notice) and a `temperature_refused` trace. It combines with the tools fallback in either order (one retry each, no loop). Any other 400 is reported as before; Anthropic never had a temperature.
 - `tests/turn_cases.py` (`temperature_refused_cases`): temperature only, tools then temperature, temperature then tools, neither, a context-length 400, another 400, the notice once, and the real `tests/mock_openai.py` unchanged. They fail without the fix.
-## `osyr ai temperature`: how varied the answers are (13 Dec 2026, branch `ai-temperature`, for v0.59.0)
+
+## `osyr ai temperature`: how varied the answers are (13 Dec 2026, branch `ai-temperature`, released in v0.59.0)
 
 Since v0.58.0 the chat answers at temperature 0 (the best measured). The person can now change it without editing a shell file.
 
@@ -2879,3 +2880,13 @@ Since v0.58.0 the chat answers at temperature 0 (the best measured). The person 
 - **Bench**: `ai-temperature-set` and `ai-temperature-show` (es, en trained; fr, ca, de, it, pt measure-only) and `ai-temperature-value` (the person names 0.5: the saved value must be exactly 0.5; `set` keeps the range check for "more creative" wordings), proven without a model
   (`bench/solvable.py --only ai-temperature`: the solutions look the command up with `osyr doc` first). New state check
   `ai temperature <op> N` (`verify.py`) and `setup.ai.temperature` (`driver.py`).
+
+## v0.59.0 (14 Dec 2026): host hardening, `osyr security status`, `osyr ai temperature` (branches `hardening` and `ai-temperature`, merged)
+
+A MINOR release (two new commands and visible changes: `su` and `traceroute` of BusyBox gone for the person, ICMP limits); the changelog entry is in `web/changelog.html`, and `board/osyr/rootfs-overlay/usr/share/osyr/changes.md` is generated from it (`scripts/changes-md.py`), which is where the image takes its version number from.
+
+- **Host hardening** ([HARDENING-SPEC.md](HARDENING-SPEC.md) parts A and B, [SECURITY.md](SECURITY.md) layers 14 and 15): the sysctl file `etc/sysctl.d/80-osyr-hardening.conf`, kernel options in `osyr.fragment` (FireWire, `/proc/kcore`, debugfs, list and data-corruption checks, IBT, strict IOMMU), confined root services, typed and rate-limited ICMP in `nftables.conf`, wifi address randomisation, build protections in the defconfig (PIE, full RELRO, SSP strong, `FORTIFY_SOURCE=2`), ping from iputils and BusyBox without the setuid bit, seven more setuid programs without the bit (`board/osyr/permissions.txt`) and the inventory `privileged-programs.txt`, `sshd` PAM without `nullok`, OSYR's own folders 0700.
+- **`osyr security status [category] [--all]` and `osyr security list`**: 42 read-only checks in seven categories; the bench's image tree scores 38 of 42 (the four failures are the known plan items: read-only system, Secure Boot, lockdown, signed modules).
+- **`osyr ai temperature`**: see the section above.
+- **Documentation of the release**: README, ARCHITECTURE (namespace table), SECURITY (as-of line, "released"), help.md (already had "Is this computer safe?" and the temperature section; checked against the code), `web/about.html`, `web/changelog.html`. `web/help.html` is re-rendered at publish time.
+- **What was run.** The test suites on files and made-up trees. A first image of the branch in QEMU, `ONLY=firstboot,system,falken,hardening,secstatus`: 82 of 89, built from a stale Buildroot `.config` (no iputils, FORTIFY 1); the failures were that and bugs of checks, fixed after it (HARDENING-SPEC.md, "The first image of the branch in QEMU"). Not yet run: a build from the final defconfig, and anything on real hardware.

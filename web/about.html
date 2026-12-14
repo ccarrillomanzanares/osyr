@@ -49,7 +49,7 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 
 <h2>The assistant</h2>
 <ul class="what">
-<li>It lives on the laptop: it works without Internet and your conversations stay on it. Its model is the Qwen3.5-4B, fine-tuned on OSYR's own tasks since v0.58.0 (a trial: it scored higher than the base model on held-out tasks and lower on some, such as archives and printing). It speaks English, Spanish, Catalan, French, German, Italian and Portuguese.</li>
+<li>It lives on the laptop: it works without Internet and your conversations stay on it. Its model is the Qwen3.5-4B, fine-tuned on OSYR's own tasks since v0.58.0 (a trial: it scored higher than the base model on held-out tasks and lower on some, such as archives and printing). It answers the same way every time unless you ask for more variety (<code>osyr ai temperature</code>). It speaks English, Spanish, Catalan, French, German, Italian and Portuguese.</li>
 <li>Talk to it: hold Super+Space and speak; it can answer out loud. Dictate into any window with Super+Ctrl+Space.</li>
 <li>It runs the system for you: wifi, sound, screens, Bluetooth, brightness, battery, reminders and updates. It asks before changing anything.</li>
 <li>It can look at your screen (<code>/look</code>) and help with what you copied: summarise it, translate it.</li>
@@ -91,7 +91,7 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 <ul class="what">
 <li>Starts straight into a desktop with a thin bar on top, in a dark look by default; light, high contrast and the classic green WarGames look are one sentence away ("put the light theme"), with an accent colour of your choice. The first start asks for language, keyboard, time zone, your own password (it cannot be skipped) and wifi. Installed on the disk, it asks for that password on a login screen in the same look, with the ccmai logo in your accent colour; the screen lock looks the same.</li>
 <li>Sound for every app, Bluetooth headphones, keyboards and mice, several screens, screen lock and notifications.</li>
-<li>A firewall that blocks incoming connections; nothing is shared unless you ask.</li>
+<li>A firewall that blocks incoming connections; nothing is shared unless you ask. Ask "is my laptop safe?" and the assistant reads 42 safety settings of the system (kernel, network, accounts, updates) and tells you which hold and which do not (<code>osyr security status</code>; it only reads).</li>
 <li>Install it on the disk, with your files encrypted if you choose, and get signed updates with rollback.</li>
 <li><code>osyr sys selftest</code> checks the hardware; <code>osyr-diag</code> sends us the report if something fails: logs and hardware. It shows you the files and asks before sending, and asks again before including your conversations.</li>
 </ul>

@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.58.0 (13 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.59.0 (14 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -1235,12 +1235,13 @@ autofill's JavaScript has not yet been run in a real WebKit (the plan lists what
 program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
 sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
 
-### 14. The running system's settings (13 Dec 2026, branch `hardening`)
+### 14. The running system's settings (13 Dec 2026, released in v0.59.0)
 
 Written from [SECURITY-PLAN.md](SECURITY-PLAN.md) 4.2 to 4.8. These are the cheap settings: no new program, no new
-service, nothing the person sees. They are in the branch, **not proven on a booted image yet**; each has a line in
-`tests/vm-checks.sh` (section `[hardening]`) that reads it back there, and a case in `tests/hardening_cases.py` that
-reads the files. What was left out, and why, is in [HARDENING-PART-B-NOTES.md](HARDENING-PART-B-NOTES.md).
+service, nothing the person sees. They are released in v0.59.0. The first image of the branch was run in QEMU (82 of 89 checks;
+the failures were a stale build configuration and bugs of the checks, fixed after it, see HARDENING-SPEC.md), and the
+final build has **not been run again nor tried on real hardware**; each setting has a line in `tests/vm-checks.sh`
+(section `[hardening]`) that reads it back on a booted image, and a case in `tests/hardening_cases.py` that reads the files. What was left out, and why, is in [HARDENING-PART-B-NOTES.md](HARDENING-PART-B-NOTES.md).
 
 **Kernel settings** (`/etc/sysctl.d/80-osyr-hardening.conf`, read after systemd's own file and before the zram one):
 
@@ -1315,7 +1316,7 @@ allows to every group (`net.ipv4.ping_group_range`, written in the sysctl file a
 with the built image's files and permission table, and the booted image is compared with `find`; anything not on the
 list fails both. `bwrap` is not setuid and must not be.
 
-### 15. What holds on this computer: `osyr security status` (13 Dec 2026, branches `hardening-status` and `hardening`, [HARDENING-SPEC.md](HARDENING-SPEC.md))
+### 15. What holds on this computer: `osyr security status` (13 Dec 2026, released in v0.59.0, [HARDENING-SPEC.md](HARDENING-SPEC.md))
 
 A read-only command, `osyr security status [category] [--all]`, and `osyr security list`. It says, on the running
 computer, which of OSYR's safe values hold: one closed list of 42 checks in seven categories (`osyr/secchecks.py`),

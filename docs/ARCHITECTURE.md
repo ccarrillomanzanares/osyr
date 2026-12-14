@@ -167,11 +167,12 @@ does not have. Image: greetd 1.2 MB, cage 86 KB (about 1.35 MB with the code and
 | --- | --- | --- |
 | `osyr sys` | `status`, `selftest`, `thermal`, `power`, `sudo`, `time`, `diagnose`, `fix` | Warnings, hardware test, temperature, battery, the administrator password's memory, date and time zone; why the laptop is slow and the fixes, each asked first and undone with `fix undo` (v0.51.0, [SLOWPC-PLAN.md](SLOWPC-PLAN.md)) |
 | `osyr net` | `status`, `wifi scan`, `wifi connect` | Wired network and wifi |
+| `osyr security` | `status [category] [--all]`, `list` | Which of OSYR's 42 safe settings hold on this computer, in 7 categories, with a score; read-only, nothing personal in the output; runs without asking in the chat (v0.59.0, [HARDENING-SPEC.md](HARDENING-SPEC.md), [SECURITY.md](SECURITY.md) layer 15) |
 | `osyr app` | `list`, `run <name> [file]`, `stop`, `type <name> <text>`, `key <name> <combos>` | Open and close applications, the base's and the box's; type and press keys in an open one (always asks first: see MILESTONE-0, 4 Dec) |
 | `osyr svc` | `list`, `start`, `stop`, `enable` | systemd services |
 | `osyr box` | `install`, `remove`, `search`, `list`, `run`, `update`, `reset`, `status` | Programs in the user's Debian container (the "package manager") |
 | `osyr update` | `code check/apply/rollback`, `image check/apply/rollback` | Signed code from git; new system in the other A/B slot (GRUB), file by file or the whole image |
-| `osyr ai` | `status`, `list`, `add`, `use`, `rename <old> <new>`, `models`, `model`, `server` | Local model, remote providers (a name is letters, digits, `-` and `_`, at most 24; renaming keeps the key and the active and second roles; `/pair` names a server it does not know from its address), voice |
+| `osyr ai` | `status`, `list`, `add`, `use`, `rename <old> <new>`, `models`, `model`, `server`, `temperature [0-2\|default]` | Local model, remote providers; `temperature` shows or sets how varied the chat's answers are (0 to 2, default 0, saved as one key of `ai.json`, read when the chat starts; `OSYR_TEMPERATURE` wins over it; never sent to Anthropic) (a name is letters, digits, `-` and `_`, at most 24; renaming keeps the key and the active and second roles; `/pair` names a server it does not know from its address), voice |
 | `osyr ui` | `brightness`, `lock`, `screen-off`, `suspend`, `lid`, `keyboard`, `clock`, `display`, `screenshot`, `theme`, `accent` | Brightness, when the screen locks, turns off and the laptop sleeps, the lid, the desktop's keyboard layout, the bar's clock, displays, screenshot, the look and its accent colour |
 | `osyr a11y` | `read [--selection]`, `stop`, `zoom`, `contrast`, `font` | Accessibility: the screen read aloud (its text never reaches the model), zoom, high contrast, font size ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)) |
 | `osyr doc` | `osyr doc wifi` | OSYR documentation as short text, the RAG source |
@@ -237,7 +238,7 @@ also compares what the model is given and scripted turns with `osyr-chat` before
 
 **Tiers:**
 
-- **Local:** Qwen3.5-4B, on the machine itself, without a network. Since v0.58.0 the image ships the 4B fine-tuned in pilot 5 (`Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`, named in `etc/osyr/llama.conf`), as a trial: it did not pass the gate by half a point and is worse than the base at some kinds of task ([TRAINING-LOG.md](TRAINING-LOG.md), 13 Dec 2026). The chat asks it at temperature 0 (`OSYR_TEMPERATURE` overrides). Training is paused, see [TRAINING-PLAN.md](TRAINING-PLAN.md).
+- **Local:** Qwen3.5-4B, on the machine itself, without a network. Since v0.58.0 the image ships the 4B fine-tuned in pilot 5 (`Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`, named in `etc/osyr/llama.conf`), as a trial: it did not pass the gate by half a point and is worse than the base at some kinds of task ([TRAINING-LOG.md](TRAINING-LOG.md), 13 Dec 2026). The chat asks it at temperature 0 (`osyr ai temperature` changes it since v0.59.0; `OSYR_TEMPERATURE` overrides). Training is paused, see [TRAINING-PLAN.md](TRAINING-PLAN.md).
 - **Server:** a 35B model (Qwen4-35B-A3B on the VPS since 5 Dec 2026, untrained; fine-tuning planned) on a VPS or a desktop with ≥ 32 GB. A machine can use it as its main model or only through `ask_server`, which asks the user for permission the first time because it takes data off the machine.
 
 Both models share tokenizer, chat template and tool format: the user sees a single agent.

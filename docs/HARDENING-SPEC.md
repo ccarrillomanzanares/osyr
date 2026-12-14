@@ -1,8 +1,8 @@
 # Hardening branch: specification
 
 13 Dec 2026. Why: [HARDENED-DEFAULTS.md](HARDENED-DEFAULTS.md). Where: the branch `hardening` (pieces in
-`hardening-status` and `hardening-system`), with its own test image; nothing reaches `main` until it has proven
-stable on the owner's laptop. Tasks 4.x are those of [SECURITY-PLAN.md](SECURITY-PLAN.md).
+`hardening-status` and `hardening-system`), with its own test image; it was released as v0.59.0 (14 Dec 2026). Written before
+the release: it says what was meant, and the sections at the end say what was found. Tasks 4.x are those of [SECURITY-PLAN.md](SECURITY-PLAN.md).
 
 Rules for whoever builds this: English everywhere; the owner's name in no file; every piece with its test, seen to
 fail on the code as it was; no secret on a command line; a command writes its trace like every other; nothing here
@@ -175,7 +175,7 @@ solutions, proven with `bench/solvable.py --require-all` on them:
 
 `docs/SECURITY.md` (a section, with the table of checks generated from `osyr security list` or checked against it
 by a test), `docs/MILESTONE-0.md` (the piece and its numbers), `help.md`, `README.md` if it lists commands.
-No changelog entry: the branch is not a release.
+(Released in v0.59.0 with its changelog entry.)
 
 ## Part B — the cheap hardening (branch `hardening-system`)
 

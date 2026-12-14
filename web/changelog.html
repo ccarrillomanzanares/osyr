@@ -57,6 +57,17 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.59.0 — 2026-12-14</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>New: ask "is my laptop safe?" (or run <code>osyr security status</code>) and the assistant reads 42 safety settings of the system, in seven groups (boot and disk, kernel, network, accounts and login, administrator rights, updates, the assistant), and gives a score with what does not hold, what was expected, what was found and what to do. <code>osyr security status kernel</code> shows one group, <code>--all</code> lists what holds too, and <code>osyr security list</code> shows every check. It only reads: it changes nothing and needs no password (<code>sudo osyr security status</code> in a terminal reads a few more places). The score counts settings, it is not a guarantee: four known gaps are counted as they are (the system files are writable, Secure Boot and the kernel lockdown are off, kernel modules are not signed). No name, address or key is in the answer.</li>
+<li>New: <code>osyr ai temperature</code> shows how varied the assistant's answers are, and <code>osyr ai temperature 0.3</code> changes it (a number from 0 to 2; <code>0,3</code> works too; <code>osyr ai temperature default</code> goes back to 0). You can ask in your own words too. It is saved for you and applies the next time you open the chat; <code>OSYR_TEMPERATURE</code> still wins when it is set. At 0 the same question gets the same answer, and that measured best for commands. Claude (Anthropic) is never sent one.</li>
+<li>The system's own settings are tighter, with nothing for you to do: the kernel hides its addresses and its log, one program cannot read another's memory, and no memory dump is left by a program that crashes while it has extra rights; a router cannot redirect this computer's traffic, and the firewall accepts only the kinds of ICMP message a computer needs, with ping slowed to 5 a second; the wifi address changes from one network to the next; FireWire, <code>/proc/kcore</code> and kernel debugging files are off; several background services run with fewer rights; and the programs are built with stack protection, position-independent code, full read-only relocation and fortify level 2.</li>
+<li><code>ping</code> now comes from iputils and needs no special rights, so BusyBox lost its setuid bit, and seven more programs lost theirs (<code>chfn</code>, <code>chsh</code>, <code>chage</code>, <code>expiry</code>, <code>gpasswd</code>, <code>newgrp</code>, <code>ssh-keysign</code>); nothing in OSYR used them as you. The BusyBox <code>su</code> and <code>traceroute</code> no longer work for you (root has no password: <code>sudo</code> is the way). Six setuid programs remain, listed in <code>/usr/share/osyr/privileged-programs.txt</code>.</li>
+<li>If you turn SSH on, an account with an empty password can no longer log in over it, and OSYR's own folders in your home (<code>~/.config/osyr</code>, <code>~/.local/share/osyr</code>, <code>~/.local/state/osyr</code>) are kept private to you.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.58.1 — 2026-12-13</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>fixes</h3>
