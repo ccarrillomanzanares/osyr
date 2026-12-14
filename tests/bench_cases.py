@@ -746,6 +746,8 @@ def real_mode(tmp):
     path, body = slotgate.rewrite(b"/slots/0?action=save", b'{"filename": "prefix-ab.bin"}', 2)
     check("gate-slot-path", path == b"/slots/2?action=save" and json.loads(body) == {"filename": "slot2-prefix-ab.bin"},
           (path, body))
+    # (the image's guard uses slot 1 for side requests and erases it when its user changes: mapped to the VM's too)
+    check("gate-slot-one-mapped", slotgate.rewrite(b"/slots/1?action=erase", b"", 2)[0] == b"/slots/2?action=erase")
     check("gate-other-paths", slotgate.rewrite(b"/slots/01", b"", 2)[0] == b"/slots/01"
           and slotgate.rewrite(b"/props", b"not json", 2) == (b"/props", b"not json"))
     check("gate-servers", realvm.servers_of("127.0.0.1:9001, h:9002", 2)
