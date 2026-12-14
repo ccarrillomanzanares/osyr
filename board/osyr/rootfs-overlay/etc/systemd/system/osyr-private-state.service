@@ -16,6 +16,8 @@ Before=sysinit.target systemd-journal-flush.service systemd-tmpfiles-setup.servi
 Before=iwd.service bluetooth.service crond.service osyr-llama.service
 Conflicts=shutdown.target
 Before=shutdown.target umount.target
+# Stopping it by hand would unbind the wifi keys and the journal under running services
+RefuseManualStop=yes
 
 [Service]
 Type=oneshot

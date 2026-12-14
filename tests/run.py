@@ -1131,11 +1131,12 @@ def install():
                 report("install-uefi-not-usb", re.search(r"^/dev/vda2$", out, re.M) is not None
                        and "a105a105" not in out, out[-300:])
                 # the journal is kept on the encrypted volume: this start sees the one before
-                out = serial_run(s, "journalctl -b -1 --no-pager -n 3 | wc -l; echo PREV-RC=$?; "
-                                    "journalctl --list-boots --no-pager | grep -c .; "
+                out = serial_run(s, "journalctl -b -1 -q -n 1 --no-pager > /tmp/prev-boot; rc=$?; echo PREV=$(wc -l < /tmp/prev-boot) PREV-RC=$rc; "
+                                    "echo BOOTS=$(journalctl --list-boots -q --no-pager | grep -c .); "
                                     "echo J=$(findmnt -no SOURCE /var/log/journal)")
-                report("install-journal-previous-boot", re.search(r"^[1-9][0-9]*$", out, re.M) is not None
-                       and "J=/dev/mapper/home" in out and "-- No entries --" not in out, out[-300:])
+                report("install-journal-previous-boot", re.search(r"^PREV=1 PREV-RC=0$", out, re.M) is not None
+                       and re.search(r"^BOOTS=([2-9]|[1-9][0-9]+)$", out, re.M) is not None
+                       and "J=/dev/mapper/home" in out, out[-300:])
             q.kill()
             q.wait()
 

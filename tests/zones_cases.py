@@ -171,6 +171,13 @@ def main():
         check(f"inside {folder}", (got == real(inside)) if inside else bool(got) == (inside is None), got)
     check("inside /etc as administrator", zones.hidden_inside("/etc", HOME, root=True) == "/etc/shadow")
     check("inside /proc/1", zones.hidden_inside("/proc/1", HOME) == "/proc/1/environ")
+    # the system's state on the encrypted /home (osyr/privstate.py): wifi keys, Bluetooth keys, journal, the model's cache
+    for path in ("/home/.osyr-state", "/home/.osyr-state/iwd/HomeNet.psk", "/home/.osyr-state/journal/abc/system.journal",
+                 "/home/.osyr-state/homekeys"):
+        check(f"state store hidden {path}", zones.hidden(path))
+        check(f"state store named in text {path}", zones.mentions_hidden(f"cat {path}"))
+    check("state store not a person's home", not zones.hidden("/home/osyr/Documents/osyr-state.txt"))
+    check("inside /home as administrator", zones.hidden_inside("/home", HOME, root=True) == "/home/.osyr-state")
     total = COUNT[0]
     print(f"{total - len(FAILED)}/{total} cases pass")
     return 1 if FAILED else 0
