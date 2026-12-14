@@ -2955,3 +2955,13 @@ owner's decisions (D1 to D16) and the interface are in [MULTIUSER-PLAN.md](MULTI
   measure-only; tests `tests/peoplechat_cases.py` and the new lines of `tests/shellguard_cases.py`.
 - **Not done by M8**: the other packages' own sections (each package's report carries a "Changelog:" and a "Help:" paragraph for
   the coordinator to merge), a build and the QEMU checks (the coordinator runs them after the merge).
+- **Integration (14 Dec 2026, branch `v060`)**: the ten packages merged without conflicts (M9's harness first). Cross items
+  applied: argon2id measured on the A8 (t 2, 320 MiB, 2.15 s; `boot.kdf_measured` ships), the recovery phrase through sudo
+  read from the helper's JSON answer, `%osyr-people` may run `osyr-homekey recovery`, the preset enables the sweep timer and
+  the accounts merge, a missing key file opens the session locked (decision of 14 Dec), `OSYR_MUST_CHANGE=1` from the PAM
+  module, update notices to an administrator, the guard's own runtime folders for vision and embeddings, the kernel's
+  options shipped for the update's check. Found at integration and fixed: an update of an installed v0.60 machine brought
+  back the image's `osyr` account (factory password, administrator, uid 1000), and a person removed with `osyr people
+  remove` stayed in the other slot's account files (both now handled in `osyr/image.py`, with tests); the stick's `osyr` in
+  the journal group failed `login.people_device_groups`. Native suite whole; the bench's `people-*` families are proven
+  without a model. Not yet: a build and the QEMU run (`tests/run.py vm`, `ONLY=multiuser tests/run.py install`).
