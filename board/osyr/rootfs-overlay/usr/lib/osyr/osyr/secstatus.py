@@ -15,6 +15,9 @@ from .result import Result, fail
 # (the last words of the output: the text of a person's terminal and the hint of the assistant's result are this one)
 SUDO_HINT = ("{n} check(s) need administrator rights to be read: the user can run 'sudo osyr security status' "
              "in a terminal to include them (do not run it yourself).")
+# (beside the score in the assistant's result: it said "89/100, well protected" from the number alone, 14 Dec 2026)
+SCORE_MEANS = ("score: the percent of the settings read that hold (passed of total); the unknown ones are not "
+               "counted. It counts settings, it is not a grade of how safe the computer is.")
 ORDER = {"fail": 0, "unknown": 1, "na": 2, "pass": 3}
 ANCHORS = ("/etc/passwd", "/proc/cmdline")   # a system has at least one of these
 
@@ -86,7 +89,7 @@ def status(args):
     shown = sorted(results, key=lambda r: ORDER[r["state"]]) if args.all else \
         sorted([r for r in results if r["state"] != "pass"], key=lambda r: ORDER[r["state"]])
     # (the list the model reads is cut at 4,000 characters: what passes is only counted unless --all asks for it)
-    data = {**s, "category": category, "made_up": made_up, "checks": shown}
+    data = {**s, "score_means": SCORE_MEANS, "category": category, "made_up": made_up, "checks": shown}
     r = Result(True, "OK", data, hint=SUDO_HINT.format(n=s["unknown"]) if s["unknown"] and not s["as_root"] else None,
                text=report(s, shown, args.all, category, made_up))
     # the trace: counts and ids only, never a value found

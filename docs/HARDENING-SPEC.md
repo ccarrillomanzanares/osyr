@@ -29,10 +29,10 @@ osyr security list
 ### Output (`--json`, in `data`)
 
 ```
-{"score": 87, "passed": 34, "total": 39, "unknown": 3, "as_root": false,
+{"score": 87, "passed": 34, "total": 39, "unknown": 3, "as_root": false, "score_means": "...",
  "categories": [{"id": "kernel", "title": "Kernel", "passed": 9, "total": 12, "score": 75}, ...],
  "checks": [{"id": "kernel.kptr_restrict", "category": "kernel", "title": "Kernel addresses hidden",
-             "state": "fail", "expected": ">= 1", "found": "0", "plan": "4.2",
+             "state": "fail", "expected": ">= 1", "found": "0", "plan": "section 4.2 of OSYR's security plan (not a version number)",
              "fix": "..."}, ...]}
 ```
 
@@ -40,7 +40,10 @@ osyr security list
   not apply to this machine: no UEFI, SSH off, running from the USB stick).
 - `score` = passed / (passed + failed), whole percent, per category and in all. `unknown` and `na` are counted in
   neither side and are reported apart. No checks counted → `score` is null, never 100.
-- `plan` names the task that will make a known failure pass, or null. A check that is expected to fail on today's
+- `score_means` says in one sentence what the score is (settings that hold, not a grade): the assistant once read
+  89 as "89/100, well protected" from the number alone.
+- `plan` names the section of docs/SECURITY-PLAN.md whose task will make a known failure pass, worded so that it is
+  not read as a version (it was: "planned for version 5.4"), or null. A check that is expected to fail on today's
   image still counts as a failure: the score must be honest.
 - `fix`: one sentence in plain words. No command that the assistant could run to "fix" it by itself in this part.
 - The result is always `ok: true` when the checks ran (a low score is not an error). `text` ends with the hint to

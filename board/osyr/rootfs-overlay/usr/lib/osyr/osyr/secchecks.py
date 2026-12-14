@@ -1344,10 +1344,16 @@ def category_ids():
     return [c for c, _ in CATEGORIES]
 
 
+def plan_label(plan):
+    """A check's plan section as the output says it. A bare "5.4" was read by the assistant as a version ("planned for
+    version 5.4", the laptop on v0.59.0, 14 Dec 2026): it is a section of docs/SECURITY-PLAN.md, and says so."""
+    return None if plan is None else f"section {plan} of OSYR's security plan (not a version number)"
+
+
 def describe(c):
     """A check without anything read: what `osyr security list` shows."""
     return {"id": c.id, "category": c.category, "title": c.title, "expected": c.expected, "ships": c.ships,
-            "plan": c.plan, "fix": c.fix}
+            "plan": plan_label(c.plan), "fix": c.fix}
 
 
 def run(category=None):
@@ -1367,5 +1373,5 @@ def run(category=None):
             state, found = UNKNOWN, f"error: {type(e).__name__}"
             errors.append((c.id, type(e).__name__))
         results.append({"id": c.id, "category": c.category, "title": c.title, "state": state, "expected": c.expected,
-                        "found": found, "plan": c.plan, "fix": c.fix})
+                        "found": found, "plan": plan_label(c.plan), "fix": c.fix})
     return results, errors

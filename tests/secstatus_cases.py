@@ -653,7 +653,7 @@ def shape_cases():
     check("failing-score", d["passed"] == len(secchecks.CHECKS) - 4 and d["total"] == len(secchecks.CHECKS)
           and d["score"] == secstatus.score(len(secchecks.CHECKS) - 4, 4), str(d)[:300])
     check("failing-plan-and-fix", all(c["fix"] for c in d["checks"]) and
-          {c["id"]: c["plan"] for c in d["checks"]}["kernel.modules_signed"] == "5.4"
+          {c["id"]: c["plan"] for c in d["checks"]}["kernel.modules_signed"] == "section 5.4 of OSYR's security plan (not a version number)"
           and {c["id"]: c["plan"] for c in d["checks"]}["kernel.kptr_restrict"] is None)
     p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "security", "status"], capture_output=True, text=True,
                        env=dict(SAVED_ENV, PYTHONPATH=LIB, OSYR_SEC_ROOT=root, HOME=HOME,

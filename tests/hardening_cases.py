@@ -490,7 +490,8 @@ def inventory_cases():
         built = from_tree(TARGET, table, perm)
         check("inventory-matches-build (the build's table, then this tree's permissions.txt)", built == progs, f"in the build, not in the list: {sorted(built - progs)}; "
               f"in the list, not in the build: {sorted(progs - built)}")
-        check("build-table-has-no-capabilities", not re.search(r"\bxattr\b|cap_|capabilit", read(table), re.I))
+        live = "\n".join(ln for ln in read(table).splitlines() if not ln.lstrip().startswith("#"))   # (permissions.txt's comments say "capability")
+        check("build-table-has-no-capabilities", not re.search(r"\bxattr\b|cap_|capabilit", live, re.I))
         # The check fails on something new: a made-up setuid file in a copy of the tree is not in the list
         with tempfile.TemporaryDirectory(prefix="osyr-hardening-") as tmp:
             os.makedirs(os.path.join(tmp, "usr", "bin"))
