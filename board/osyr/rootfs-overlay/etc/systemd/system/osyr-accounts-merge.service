@@ -1,0 +1,16 @@
+[Unit]
+Description=OSYR: merge the other system's accounts into this one (A/B, people added or passwords changed there)
+Documentation=file:/usr/lib/osyr/osyr/image.py
+# Only when `osyr people` marked this system's accounts as older than the other slot's (docs/MULTIUSER-PLAN.md 2.3.5).
+# Before anybody can log in, so a person added or a password changed on the other system is known here.
+ConditionPathExists=/var/lib/osyr/accounts-stale
+ConditionPathExists=/etc/osyr/install.conf
+After=local-fs.target
+Before=systemd-user-sessions.service greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/osyr update image accounts
+
+[Install]
+WantedBy=multi-user.target

@@ -31,6 +31,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -38,6 +39,7 @@ import sys
 import time
 import urllib.parse
 
+from . import multiuser as mu
 from . import privstate
 from . import slots
 from . import warmup
@@ -56,7 +58,8 @@ BLOCK = 4 * 1024 * 1024
 # System state that lives in the root and has to move to the new one
 COPY_FILES = ["etc/locale.conf", "etc/vconsole.conf", "etc/hostname", "etc/machine-id",
               "etc/localtime", "etc/crypttab", "etc/osyr/install.conf",
-              "var/lib/osyr/login-look.conf"]   # the login screen's copy of the look (osyr/login.py)
+              "var/lib/osyr/login-look.conf",   # the login screen's copy of the look (osyr/login.py)
+              "etc/subuid", "etc/subgid", "etc/login.defs"]   # people's subordinate ranges (rootless podman)
 COPY_GLOBS = [("etc/ssh", "ssh_host_")]
 COPY_DIRS = ["var/lib/iwd", "var/lib/bluetooth", "var/lib/systemd/timesync",
              "var/lib/systemd/backlight", "var/lib/systemd/linger", "var/spool/cron/crontabs"]
@@ -822,26 +825,79 @@ def _write_all(fd, b):
         v = v[n:]
 
 
+def _people_uid(line):
+    try:
+        return mu.FIRST_UID <= int(line.split(":")[2]) <= mu.LAST_UID
+    except (IndexError, ValueError):
+        return False
+
+
+def _table(path):
+    rows = {}
+    try:
+        for line in open(path):
+            line = line.rstrip("\n")
+            if line and not line.startswith("#"):
+                rows[line.split(":", 1)[0]] = line
+    except OSError:
+        pass
+    return rows
+
+
+def _write_table(path, rows, mode):
+    st = os.stat(path) if os.path.exists(path) else None
+    with open(path + ".osyr-tmp", "w") as f:
+        f.write("\n".join(rows.values()) + "\n")
+    os.chmod(path + ".osyr-tmp", st.st_mode & 0o7777 if st else mode)
+    os.replace(path + ".osyr-tmp", path)
+
+
+def merge_subids(src, dst, names):
+    """etc/subuid and etc/subgid: the subordinate ranges of `names` (the people) from src go into dst, src's line
+    winning for a name both have. A range that overlaps another name's in dst is not carried (the files of that
+    person's home were made with it, so it cannot be moved): its name is in the list returned."""
+    clash = []
+    for n in ("subuid", "subgid"):
+        old, new = _table(f"{src}/etc/{n}"), _table(f"{dst}/etc/{n}")
+        if not old:
+            continue
+
+        def span(line):
+            f = line.split(":")
+            return int(f[1]), int(f[1]) + int(f[2])
+        for who in sorted(names):
+            if who not in old:
+                continue
+            try:
+                lo, hi = span(old[who])
+                taken = [span(l) for k, l in new.items() if k != who]
+            except (IndexError, ValueError):
+                continue
+            if any(lo < b and a < hi for a, b in taken):
+                if who not in clash:
+                    clash.append(who)
+                continue
+            new[who] = old[who]
+        _write_table(f"{dst}/etc/{n}", new, 0o644)
+    return clash
+
+
 def merge_accounts(src, dst):
     """Accounts from the new root + passwords from the current one; added users (uid >= 1000)
-    and group membership are kept. New system users stay."""
-    def table(path):
-        rows = {}
-        try:
-            for line in open(path):
-                line = line.rstrip("\n")
-                if line and not line.startswith("#"):
-                    rows[line.split(":", 1)[0]] = line
-        except OSError:
-            pass
-        return rows
-
-    old = {n: table(f"{src}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
-    new = {n: table(f"{dst}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
+    and group membership are kept. New system users stay. People (uid FIRST_UID..LAST_UID, docs/MULTIUSER-PLAN.md
+    2.3.5) are merged in whichever direction the roots are given: a person only in src is added to dst, a person in
+    both takes src's passwd and shadow line (a password changed on src wins), the members of osyr-people and of the
+    other groups are united, and their subuid/subgid ranges go too. Returns the names whose range clashed."""
+    old = {n: _table(f"{src}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
+    new = {n: _table(f"{dst}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     added = [u for u, l in old["passwd"].items()
              if u not in new["passwd"] and 1000 <= int(l.split(":")[2]) < 60000]
     for u in added:
         new["passwd"][u] = old["passwd"][u]
+    for u, l in old["passwd"].items():  # a person's own line (shell, name): the current one
+        if u in new["passwd"] and _people_uid(l) and _people_uid(new["passwd"][u]) \
+                and l.split(":")[2] == new["passwd"][u].split(":")[2]:
+            new["passwd"][u] = l
     for u in list(new["shadow"]) + added:  # passwords: the current ones
         if u in old["shadow"]:
             new["shadow"][u] = old["shadow"][u]
@@ -858,14 +914,10 @@ def merge_accounts(src, dst):
             if g in old["gshadow"]:
                 new["gshadow"][g] = old["gshadow"][g]
     for n, mode in (("passwd", 0o644), ("group", 0o644), ("shadow", 0o600), ("gshadow", 0o600)):
-        if not new[n]:
-            continue
-        p = f"{dst}/etc/{n}"
-        st = os.stat(p) if os.path.exists(p) else None
-        with open(p + ".osyr-tmp", "w") as f:
-            f.write("\n".join(new[n].values()) + "\n")
-        os.chmod(p + ".osyr-tmp", st.st_mode & 0o7777 if st else mode)
-        os.replace(p + ".osyr-tmp", p)
+        if new[n]:
+            _write_table(f"{dst}/etc/{n}", new[n], mode)
+    names = {u for u, l in new["passwd"].items() if _people_uid(l)}
+    return merge_subids(src, dst, names)
 
 
 def copy_path(src, dst):
@@ -945,7 +997,17 @@ def merge_osyr_conf(src, dst, base):
 SLOT_ROOM_MARGIN = 512 * 1024 * 1024  # free space left on the new system after the copy, at least
 
 
-def open_newest_slot(src):
+LEGACY_SLOT_RE = re.compile(r"prefix-[0-9a-f]{16}\.bin\Z")   # before v0.60 the name had no uid
+
+
+def slot_file_mine(name, uids):
+    """A saved prompt that may be carried: an older name without a uid, or one named for one of `uids` (any uid when
+    the account files name no person: the machine has at most one, so the files can only be theirs)."""
+    m = mu.SLOT_FILE_RE.match(name)
+    return bool(LEGACY_SLOT_RE.match(name)) or (m is not None and (not uids or int(m.group(1)) in uids))
+
+
+def open_newest_slot(src, uids=None):
     """The newest saved state under src, opened for reading: (fd, name, size) or None. The folder belongs to the
     model's service user (DynamicUser), which could put links there: the folder is opened without following one
     (every part of the path), each file too (O_NOFOLLOW), and only a regular file is taken (fstat on the fd)."""
@@ -957,7 +1019,7 @@ def open_newest_slot(src):
             fd = nxt
         best = None
         for name in os.listdir(fd):
-            if not (name.startswith("prefix-") and name.endswith(".bin")):
+            if not (name.startswith("prefix-") and name.endswith(".bin")) or not slot_file_mine(name, uids or ()):
                 continue
             st = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if stat.S_ISREG(st.st_mode) and (best is None or st.st_mtime > best[1]):
@@ -1000,9 +1062,14 @@ def carry_llama_slot(src, dst):
     (DynamicUser: systemd gives the rest to the service's user when it starts). Only with room to spare (the
     file and SLOT_ROOM_MARGIN); written under a temporary name and renamed, removed on any error. Root copies from
     a folder the service could change: nothing there is followed (open_newest_slot, slot_folder). A failure is
-    told and the update goes on (it is only a cache). Returns the file's name, or None."""
+    told and the update goes on (it is only a cache). With more than one person nothing is carried (D16: the
+    saved prompt holds one person's notes; the model's guard saves none then). With one, only a file that is
+    theirs (named for their uid, or an older unnamed one) goes. Returns the file's name, or None."""
+    who = mu.people(f"{src}/etc/passwd", f"{src}/etc/group")
+    if len(who) > 1:
+        return None
     try:
-        got = open_newest_slot(src)
+        got = open_newest_slot(src, {uid for _, uid in who})
     except FileNotFoundError:
         return None
     except OSError as e:
@@ -1096,7 +1163,18 @@ def private_other_slot(src, dst, target_slot, encrypted, private, mounts):
 
 def migrate(src, dst, target_slot, base, fresh=True):
     """System state from src (the current root) to dst (the new one, mounted)."""
-    merge_accounts(src, dst)
+    stale = f"{src}{mu.STALE_ACCOUNTS}"
+    if os.path.exists(stale):   # this system's accounts are the older ones (its boot merge did not run): the other's first
+        merge_accounts(dst, src)
+        os.unlink(stale)
+    clash = merge_accounts(src, dst)
+    try:
+        os.unlink(f"{dst}{mu.STALE_ACCOUNTS}")   # the new system gets this system's accounts just now
+    except OSError:
+        pass
+    if clash:
+        print("These people's subordinate id ranges overlap another person's on the new system and were not "
+              "carried (rootless containers of theirs may need a reset): " + ", ".join(sorted(clash)), flush=True)
     # update code's git clone (a few MB): the other slot needs it to compare
     # /etc/osyr when going back, and to avoid downloading it all again
     if os.path.isdir(f"{code.SRC}/.git"):
@@ -1192,7 +1270,8 @@ def sync_code(dst):
 
 def enable_units(dst):
     """A/B services enabled in the new root (update code does not create links)."""
-    for unit, target in (("osyr-boot-ok.service", "multi-user.target"),):
+    for unit, target in (("osyr-boot-ok.service", "multi-user.target"),
+                         ("osyr-accounts-merge.service", "multi-user.target")):
         if os.path.exists(f"{dst}/etc/systemd/system/{unit}"):
             wants = f"{dst}/etc/systemd/system/{target}.wants"
             os.makedirs(wants, exist_ok=True)
@@ -1234,6 +1313,90 @@ def set_boot(sig, esp, slot, try_=""):
     run(["sync"])
 
 
+# --- people's homes: what a system must have to open them (docs/MULTIUSER-PLAN.md 2.3.5) ---------------------
+
+HOMEKEY_FLOOR = (0, 60)   # the first version that has osyr-homekey, the PAM module and the kernel's fscrypt options
+KERNEL_OPTIONS = ("CONFIG_FS_ENCRYPTION=y", "CONFIG_FS_ENCRYPTION_ALGS=y")
+KERNEL_CONFIGS = ("boot/config", "usr/share/osyr/kernel.config")   # a copy of the kernel's options, when the image has one
+
+
+def has_keyfiles(homekeys=None):
+    """True when this machine has people's home key files (encrypted homes): from then on a system that cannot open
+    them is no way to go (a person would not get in)."""
+    try:
+        return any(not n.startswith(".") for n in os.listdir(homekeys or mu.HOMEKEYS))
+    except OSError:
+        return False
+
+
+def version_tuple(v):
+    try:
+        return tuple(int(x) for x in str(v).split(".")[:2])
+    except ValueError:
+        return (0, 0)
+
+
+def homekey_gap(version, root=None):
+    """Why a system (its version, and its root when mounted) cannot open encrypted homes, or None. Below 0.60, or without
+    osyr-homekey, the PAM module or, when the image carries a copy of the kernel's options, the fscrypt ones."""
+    if version_tuple(version) < HOMEKEY_FLOOR:
+        return f"OSYR {version} cannot open the people's encrypted homes (0.60 is the first that can)"
+    if root is not None:
+        for need, what in ((mu.HELPER, "the home key tool (osyr-homekey)"), (mu.PAM_MODULE, "the login module for homes")):
+            if not os.path.exists(f"{root}{need}"):
+                return f"that system has no {what}"
+        for rel in KERNEL_CONFIGS:
+            try:
+                have = open(f"{root}/{rel}").read().split()
+            except OSError:
+                continue
+            miss = [o for o in KERNEL_OPTIONS if o not in have]
+            if miss:
+                return "that system's kernel lacks " + ", ".join(miss)
+            break
+    return None
+
+
+# A slot whose accounts are older than the other's carries this mark (written by `osyr people`, M1): the next boot of
+# that slot merges the accounts of the other one first (image_accounts, osyr-accounts-merge.service).
+
+def mark_stale(root, other_slot):
+    """Tells the system at `root` that the slot `other_slot` has newer accounts (passwd, shadow, group, subids)."""
+    path = f"{root}{mu.STALE_ACCOUNTS}"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".osyr-tmp", "w") as f:
+        f.write(other_slot + "\n")
+    os.replace(path + ".osyr-tmp", path)
+
+
+def image_accounts(args, root="/"):
+    """(at boot, before the login) If this system carries the stale-accounts mark, merge the other slot's accounts into
+    it and clear the mark. Nothing marked: nothing done."""
+    path = f"{root}{mu.STALE_ACCOUNTS}"
+    if not os.path.exists(path):
+        return Result(True, "OK", text="accounts are not stale")
+    r = need_root("accounts")
+    if r:
+        return r
+    mounts = Mounts()
+    try:
+        sig, cur, other = state()
+        try:
+            want = open(path).read().strip()
+        except OSError:
+            want = other
+        if want != other:
+            want = other
+        old = mounts.mount(slots.part(sig, slots.PART[want]), f"{WORK}/accounts", "-o", "ro")
+        merge_accounts(old, root)
+        os.unlink(path)
+    except (slots.SlotError, ImageError, OSError, subprocess.SubprocessError) as e:
+        return fail("UPDATE_IMAGE_FAILED", text=f"Could not merge the other system's accounts: {e}")
+    finally:
+        mounts.close()
+    return Result(True, "OK", {"from": want}, text=f"The accounts of system {want.upper()} were merged into this one.")
+
+
 def token_for(m, target):
     return hashlib.sha256(f"{m['COMMIT']}:{target}".encode()).hexdigest()[:8]
 
@@ -1250,6 +1413,10 @@ def image_apply(args):
         m = checked.pop("manifest")  # the manifest image_check() judged, not a second download
     except (slots.SlotError, ImageError, OSError, KeyError) as e:
         return fail("UPDATE_IMAGE_CHECK_FAILED", text=f"Could not check the new version: {e}")
+    gap = homekey_gap(m["VERSION"]) if has_keyfiles() else None
+    if gap:
+        return fail("UPDATE_IMAGE_NO_HOMES", "Nothing was changed.", {"version": m["VERSION"]},
+                    text=f"This version is not installed: {gap}. People's homes are encrypted on this computer.")
     token = token_for(m, target)
     msg = [res.text,
            "It is downloaded to /home, written next to the current system and started on the next restart.",
@@ -1314,6 +1481,9 @@ def image_apply(args):
             if shutil.which("resize2fs"):
                 run(["resize2fs", dev], check=False)
         new = mounts.mount(dev, f"{WORK}/new")
+        gap = homekey_gap(m["VERSION"], new) if has_keyfiles() else None
+        if gap:
+            raise ImageError(f"{gap}; people's homes are encrypted on this computer, so it is not started")
         if d["KIND"] == "update":
             copy_models(d, new)
         print("Moving your settings to the new system...", flush=True)
@@ -1740,6 +1910,10 @@ def image_rollback(args):
         info = code.read_kv(f"{old}/etc/osyr/build-info")
         if not os.path.exists(f"{old}/boot/bzImage") or not info.get("COMMIT"):
             return fail("UPDATE_IMAGE_NO_PREVIOUS", text="There is no previous version to go back to.")
+        gap = homekey_gap(info.get("VERSION") or "0", old) if has_keyfiles() else None
+        if gap:
+            return fail("UPDATE_IMAGE_NO_HOMES", "Stay on this version.", {"slot": prev},
+                        text=f"Going back is not possible: {gap}. People's homes are encrypted on this computer.")
         token = hashlib.sha256(f"rollback:{info['COMMIT']}:{prev}".encode()).hexdigest()[:8]
         question = f"Go back to the previous OSYR (system {prev.upper()}, image {info['COMMIT'][:10]})?"
         if getattr(args, "confirm", None) != token:
@@ -1789,6 +1963,8 @@ def register(s):
     p = a.add_parser("rollback", help="go back to the previous version (asks first)")
     p.add_argument("--confirm", metavar="TOKEN")
     p.set_defaults(func=image_rollback)
+    a.add_parser("accounts", help="(at boot) merge the other system's accounts if this one is marked stale").set_defaults(
+        func=image_accounts)
     a.add_parser("status", help="which system slot is running").set_defaults(func=image_status)
     a.add_parser("confirm", help="(at boot) keep the version that just started, once the desktop starts after "
                  "the login").set_defaults(func=image_confirm)
