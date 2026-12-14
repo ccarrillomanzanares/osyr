@@ -342,8 +342,10 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from osyr import login
 from osyr import multiuser as mu
-sys.exit(login.recover_console(helper=sys.argv[2], people=[n for n, _ in mu.people(sys.argv[3], sys.argv[4])]))' \
-        "$LIB" "$HOMEKEY" "$PASSWD" "$GROUP" < "${OSYR_RECOVER_INPUT:-$tty}" > "$out" 2>&1
+ok = None if sys.argv[5] == "pam" else (lambda u: (True, "test"))
+sys.exit(login.recover_console(helper=sys.argv[2], people=[n for n, _ in mu.people(sys.argv[3], sys.argv[4])],
+                               account_ok=ok))' \
+        "$LIB" "$HOMEKEY" "$PASSWD" "$GROUP" "${OSYR_TEST:+test}${OSYR_TEST:-pam}" < "${OSYR_RECOVER_INPUT:-$tty}" > "$out" 2>&1
     log "recovery console ended (exit $?)"
     exit 0
 fi

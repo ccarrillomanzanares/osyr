@@ -455,7 +455,8 @@ def hardening():
     sl = overlay("etc/systemd/system/user-970.slice.d/osyr-greeter.conf")
     check("slice-devices", "DevicePolicy=closed" in sl and "DeviceAllow=char-drm rw" in sl and "IPAddressDeny=any" in sl)
     lg = overlay("etc/systemd/logind.conf.d/osyr-greeter.conf")
-    check("leftovers-ended", "KillUserProcesses=yes" in lg and "KillOnlyUsers=osyr-greeter" in lg)
+    # since v0.60 for every person too (E: their homes are locked at logout), root never (logind's default)
+    check("leftovers-ended", "KillUserProcesses=yes" in lg and "KillOnlyUsers" not in lg, lg)
     vm = open(os.path.join(ROOT, "tests", "vm-checks.sh")).read()
     check("vm-no-home-permission-denied", '*"Permission denied"*' in vm)
 
@@ -1294,16 +1295,31 @@ def consoles():
     other = mu.phrase_of(mu.new_phrase_secret())
     out = io.StringIO()
     inp = io.StringIO(f"zed\nana\n{phrase[:-3]}XYZ\nana\n{other}\nnew long password 3\nnew long password 3\n")
-    rc = login.recover_console(helper=homekey_fake.PATH, inp=inp, out=out, lang="en", people=["ana"], tries=3)
+    yes = lambda u: (True, "")  # noqa: E731
+    rc = login.recover_console(helper=homekey_fake.PATH, inp=inp, out=out, lang="en", people=["ana"], tries=3,
+                               account_ok=yes)
     w = login.CONSOLE_WORDS["en"]
     text = out.getvalue()
     check("recover-refusals", rc == 1 and all(w[k] in text for k in ("no_person", "typo", "rec_bad", "back_enter")), text)
     out = io.StringIO()
-    rc = login.recover_console(helper=homekey_fake.PATH, out=out, lang="en", people=["ana"],
+    rc = login.recover_console(helper=homekey_fake.PATH, out=out, lang="en", people=["ana"], account_ok=yes,
                                inp=io.StringIO(f"ana\n{phrase.lower().replace('-', ' ')}\nnew long password 4\n"
                                                "new long password 4\n\n"))
     check("recover-ok", rc == 0 and fake.state()["people"]["ana"]["password"] == "new long password 4"
           and w["rec_done"] in out.getvalue(), out.getvalue())
+    # PAM's osyr-recover account stack refuses (locked, faillock): no phrase asked, the helper not called
+    n = len(fake.calls())
+    out = io.StringIO()
+    rc = login.recover_console(helper=homekey_fake.PATH, out=out, lang="en", people=["ana"],
+                               account_ok=lambda u: (False, "Authentication failure"),
+                               inp=io.StringIO(f"ana\n{phrase}\nx\nx\n\n\n"))
+    check("recover-account-refused", rc == 1 and len(fake.calls()) == n and "ACCOUNT_LOCKED" in out.getvalue()
+          and login.CONSOLE_WORDS["en"]["phrase"] not in out.getvalue(), out.getvalue())
+    ok, why = login.recover_account_ok("no-such-user-osyr-test", "osyr-recover-test-none")
+    check("recover-pam-real-refuses-unknown", ok is False and isinstance(why, str), (ok, why))
+    src = open(os.path.join(LIB, "osyr", "login.py")).read()
+    check("recover-pam-account-only", "pam_acct_mgmt" in src and "pam_authenticate" not in src
+          and "pam_chauthtok" not in src and "pam_open_session" not in src)
     check("recover-empty-name-back", login.recover_console(helper=homekey_fake.PATH, inp=io.StringIO("\n"),
                                                            out=io.StringIO(), lang="en", people=["ana"]) == 0)
     check("recover-no-secret-in-calls", not any(phrase in json.dumps(c) or "password 4" in json.dumps(c)

@@ -924,10 +924,54 @@ def forced_change_main(helper=None, inp=None, out=None, lang=None, timeout=600, 
     return 1
 
 
-def recover_console(helper=None, inp=None, out=None, lang=None, timeout=300, tries=3, people=None):
+def recover_account_ok(user, service=None):
+    """(ok, detail): may this account be recovered? PAM's account stack of the narrow service osyr-recover (a person in
+    osyr-people, not locked by faillock, not locked or expired in shadow), asked with pam_acct_mgmt only: nobody
+    authenticates through it, the recovery phrase is checked by osyr-homekey recover. Root only (the console runs
+    as root). Anything that cannot be asked is a refusal."""
+    import ctypes
+    import ctypes.util
+    from . import multiuser as mu
+    service = service or mu.RECOVER_SERVICE
+
+    class Msg(ctypes.Structure):
+        _fields_ = [("msg_style", ctypes.c_int), ("msg", ctypes.c_char_p)]
+
+    class Resp(ctypes.Structure):
+        _fields_ = [("resp", ctypes.c_char_p), ("resp_retcode", ctypes.c_int)]
+    conv_t = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.POINTER(Msg)),
+                              ctypes.POINTER(ctypes.POINTER(Resp)), ctypes.c_void_p)
+
+    class Conv(ctypes.Structure):
+        _fields_ = [("conv", conv_t), ("appdata_ptr", ctypes.c_void_p)]
+    try:
+        pam = ctypes.CDLL(ctypes.util.find_library("pam") or "libpam.so.0")
+    except OSError as e:
+        return False, f"no libpam: {e}"
+    pam.pam_start.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(Conv), ctypes.POINTER(ctypes.c_void_p)]
+    pam.pam_acct_mgmt.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    pam.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    pam.pam_strerror.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    pam.pam_strerror.restype = ctypes.c_char_p
+    conv = Conv(conv_t(lambda n, m, r, d: 19), None)        # PAM_CONV_ERR: this service asks nothing
+    handle = ctypes.c_void_p()
+    rc = pam.pam_start(service.encode(), user.encode(), ctypes.byref(conv), ctypes.byref(handle))
+    if rc != 0:
+        return False, f"pam_start {rc}"
+    try:
+        rc = pam.pam_acct_mgmt(handle, 0)
+        detail = (pam.pam_strerror(handle, rc) or b"").decode(errors="replace")
+    finally:
+        pam.pam_end(handle, rc)
+    return rc == 0, detail
+
+
+def recover_console(helper=None, inp=None, out=None, lang=None, timeout=300, tries=3, people=None,
+                    account_ok=None):
     """The "Forgot your password?" console (osyr-getty runs it as root on tty1 after the screen asked for it): the
     person's user name, their recovery phrase and a new password go to `osyr-homekey recover` on its stdin (it is
-    rate-limited per person). Then back to the login screen. Logs the name and the result, never a secret."""
+    rate-limited per person) once PAM's osyr-recover account stack accepts the account (recover_account_ok; the
+    tests give account_ok). Then back to the login screen. Logs the name and the result, never a secret."""
     from . import multiuser as mu
     w = console_words(lang)
     c = Console(inp, out, timeout)
@@ -942,6 +986,11 @@ def recover_console(helper=None, inp=None, out=None, lang=None, timeout=300, tri
             return 0
         if name not in names:
             c.say(w["no_person"])
+            continue
+        ok, why = (account_ok or recover_account_ok)(name)
+        if not ok:
+            console_log(f"recovery console: {name}: refused by PAM account ({why})", err=True)
+            c.say(w["failed"].format(code="ACCOUNT_LOCKED"))
             continue
         phrase = c.ask(w["phrase"], secret=True)
         if not phrase:
