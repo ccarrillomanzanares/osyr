@@ -613,7 +613,7 @@ program given as an argument so tests pass the fake; no environment override on 
 | Account names | `name_refusal()`: `[a-z_][a-z0-9_-]{0,31}`, not a system name, not `systemd-*`/`osyr-*` (`osyr` alone allowed), not an existing account or group; codes `BAD_NAME`, `SYSTEM_NAME`, `EXISTS` | |
 | Login list | `LOGIN_USERS` = `/run/osyr/login-users`, one name per line, by uid (M2) | |
 | Others | `NOTICES` = `/var/lib/osyr/notices` (M3), `STALE_ACCOUNTS` = `/var/lib/osyr/accounts-stale` (M5), `LINGER` (M1) | |
-| Argon2id | `KDF` = `{t: 3, m: 786432 KiB, p: 1}`: **m is a PLACEHOLDER** (`KDF_MEASURED = False`) until measured on the A8 (~2 s, target 512 MiB-1 GiB); floors `t ≥ 2`, `m ≥ 262144`, `p = 1`; ceilings `t ≤ 20`, `m ≤ 4 GiB` | E measures, sets `KDF_M_KIB` and `KDF_MEASURED`, and `diskcrypt.PBKDF_MEMORY_KIB` to the same number |
+| Argon2id | `KDF` = `{t: 2, m: 327680 KiB, p: 1}` (`KDF_MEASURED = True`: 2.15 s per try on the A8, measured 14 Dec 2026; first pinned as a placeholder of t 3, 768 MiB); floors `t ≥ 2`, `m ≥ 262144`, `p = 1`; ceilings `t ≤ 20`, `m ≤ 4 GiB` | E measured; `diskcrypt.PBKDF_MEMORY_KIB` stays `None` (cryptsetup tunes the volume itself, 4 threads) |
 | fscrypt policy | `POLICY`: v2, AES-256-XTS contents, AES-256-CTS names, padding 32; master key 64 bytes | |
 | Passwords | `PASSWORD_MIN_LEN` = 12 (the rule itself: `factorypw.py`, M6) | |
 
@@ -636,8 +636,9 @@ other code)
 | `status [USER]` | `osyr security status` | argument or everyone | | | `people: [{user, uid, home, home_id, encrypted, key_loaded, policy_ok, protectors, must_change, busy}]` |
 
 `check` and `open` answer **ok with `encrypted: false`** when there is nothing to open (a user outside
-`osyr-people`; a plain home with no key file: the USB stick, a machine updated from before 0.60); `NO_KEYFILE` only
-for an encrypted home whose key file is gone. A failed `open` still lets the session start, locked (below).
+`osyr-people`; a plain home with no key file: the USB stick, a machine updated from before 0.60). For an encrypted
+home whose key file is gone, `check` passes too (decided 14 Dec 2026) and `open` answers `NO_KEYFILE`: the session
+starts locked and shows the locked-home notice. A failed `open` still lets the session start, locked (below).
 
 Result codes (`multiuser.CODES`): `OK`, `NO_KEYFILE`, `BAD_SECRET`, `RATE_LIMITED`, `WEAK_PASSWORD`, `ACCOUNT_LOCKED`,
 `NOT_A_PERSON`, `KEY_MISMATCH`, `POLICY_MISMATCH`, `UNKNOWN_VERSION`, `PARAMS_TOO_WEAK`, `BAD_KEYFILE` (malformed key
@@ -674,14 +675,14 @@ top of `package/osyr-pam-home/src/pam_osyr_home.c` (skeleton: every entry point 
 
 **Guard** (M4; client-visible rules in `lib/multiuser.py`): clients connect to `GUARD_SOCKET` =
 `/run/osyr-llama-guard/llama.sock` (0666; vision and embeddings: `vision.sock`, `embed.sock` beside it);
-llama-server's own sockets are in `/run/osyr-llama/` (the guard only); `127.0.0.1:8083` is a guard listener for
-v0.60 only. Paths passed: `GUARD_PATHS`. The client sends `X-OSYR-Slot: chat|side` (no header: side); the guard
+llama-server's own sockets (the guard only) are `/run/osyr-llama/llama.sock`, `/run/osyr-llama-vision/vision.sock` and `/run/osyr-embed/embed.sock` (each server its own runtime folder); `127.0.0.1:8083` is a guard listener for
+v0.60 only. Paths passed: `GUARD_PATHS` (with `/apply-template`, which the chat's warm prefix uses). The client sends `X-OSYR-Slot: chat|side` (no header: side); the guard
 sets `id_slot` itself (`slot_for()`: chat 0, side 1) and drops the client's. `GET /slots` →
 `[{"id": n, "is_processing": b}]` (`slots_answer()`). `POST /slots/<n>?action=save|restore` only when
 `one_person()`, with `{"filename": ...}` matching `SLOT_FILE_RE` = `prefix-u<uid>-<16 hex>.bin` for the caller's
 uid (`slot_file_ok()`; the name `warmup.slot_name` already makes). The slot cache folder stays the model service's
-(DynamicUser) on the state folder (`privstate` place `llama-cache`); `osyr-llama` empties it at start when the
-machine has more than one person.
+(DynamicUser, `/var/cache/private/osyr-llama`; no `privstate` place was added); `osyr-llama` empties it at start when
+the machine has more than one person.
 
 ### 6.1 Who owns which file
 

@@ -655,7 +655,7 @@ def folders_cases():
     folders_session_cases()
     # the getty calls it at each start, as root, from the open folders
     getty =read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-getty"))
-    check("folders-getty-closes-them-after-the-home", "    close_home\n    close_own_folders\n" in getty
+    check("folders-getty-closes-them-after-the-home", "        close_home \"$h\"\n        close_own_folders \"$h\"\n" in getty
           and "ownfolders.py" in getty and "O_NOFOLLOW" in read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr", "ownfolders.py")))
 
 

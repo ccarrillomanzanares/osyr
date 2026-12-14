@@ -1,5 +1,4 @@
 """Desktop notifications (mako) over standard D-Bus, without libnotify."""
-import grp
 import hashlib
 import json
 import os
@@ -113,8 +112,9 @@ MAX_TITLE, MAX_BODY = 200, 2000
 
 def _wheel_gid():
     try:
+        import grp   # (here: osyr-mobile copies this module and Android's Python has no grp)
         return grp.getgrnam(mu.ADMIN_GROUP).gr_gid
-    except KeyError:
+    except (ImportError, KeyError):
         return None
 
 

@@ -2600,7 +2600,7 @@ def live_cases():
     rt = open(os.path.join(etc, "systemd", "system", "user@.service.d", "osyr-audio-rt.conf")).read()
     lim = open(os.path.join(etc, "security", "limits.d", "osyr-audio.conf")).read()
     check("live-pipewire-nice-not-rt", "LimitNICE=-11" in rt and "LimitRTPRIO" not in rt and "rtprio  " not in lim
-          and "@audio  -  nice    -11" in lim)
+          and "@osyr-people  -  nice    -11" in lim)   # (v0.60: every person; nobody is in audio any more)
 
     # the microphone's level watcher in the mode: fed every frame; the warning only when it could not lower it
     class Watch:

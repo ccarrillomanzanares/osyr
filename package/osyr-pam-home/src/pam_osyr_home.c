@@ -13,14 +13,15 @@
  *            (explicit_bzero) and frees it, on every path: a failed login (pam_end), a refused account (dropped
  *            here), open_session (dropped right after use), pam_end. Returns PAM_IGNORE (it never decides a login).
  *   account  required  pam_osyr_home.so check   after pam_unix. Runs `osyr-homekey check`: PAM_SUCCESS when the
- *            helper answers ok, PAM_PERM_DENIED when it refuses (a person whose key file is missing or damaged gets
- *            no desktop; the stash is dropped then), PAM_SYSTEM_ERR when it cannot be run. The helper answers ok
+ *            helper answers ok, PAM_PERM_DENIED when it refuses (a damaged key file: no desktop; the stash is
+ *            dropped then; a MISSING key file passes here and open_session marks the session locked), PAM_SYSTEM_ERR when it cannot be run. The helper answers ok
  *            with "encrypted": false when there is nothing to open: a user outside osyr-people, or a plain home
  *            with no key file (the USB stick, a machine updated from before v0.60).
  *   session  required  pam_osyr_home.so open    after pam_systemd. Runs `osyr-homekey open` with the stashed
  *            password on its stdin (one line; an empty line when nothing was stashed, e.g. an automatic login),
- *            then drops the stash. On a refusal the session still opens (PAM_SUCCESS) and the PAM environment gets
- *            OSYR_HOME_LOCKED=1, so greetd/getty start `osyr-session --locked-home` from /usr (M2), never the
+ *            then drops the stash. When it opened and the answer says "must_change": true (a password an
+ *            administrator set), the PAM environment gets OSYR_MUST_CHANGE=1 (osyr-session asks for a new one).
+ *            On a refusal the session still opens (PAM_SUCCESS) and the PAM environment gets OSYR_HOME_LOCKED=1, so greetd/getty start `osyr-session --locked-home` from /usr (M2), never the
  *            home's own shell. pam_sm_close_session runs `osyr-homekey close` (PAM_SUCCESS whatever it says; the
  *            sweep catches the rest).
  *   password                                     never: pam_sm_chauthtok ignores (osyr-homekey passwd changes it).
@@ -60,6 +61,7 @@
 #endif
 #define OSYR_STASH_NAME "osyr_home_authtok"
 #define OSYR_LOCKED_ENV "OSYR_HOME_LOCKED"
+#define OSYR_MUST_CHANGE_ENV "OSYR_MUST_CHANGE"
 #define OSYR_TIMEOUT_MS 60000
 #define OSYR_MAX_AUTHTOK 1024
 #define OSYR_OUT_MAX 4096
@@ -138,10 +140,11 @@ static long ms_left(const struct timespec *deadline)
 
 /*
  * Runs the helper. Returns 1 when it answered {"ok": true, "code": "OK"} and exited 0, 0 when it answered
- * something else, -1 when it could not be run or did not answer. code (at least 33 bytes) gets its result code.
+ * something else, -1 when it could not be run or did not answer. code (at least 33 bytes) gets its result code;
+ * must_change (may be NULL) is set to 1 when the answer says "must_change": true.
  */
 static int run_helper(pam_handle_t *pamh, const char *user, const char *command, const char *pam_type,
-                      const char *secret, size_t secret_len, char *code)
+                      const char *secret, size_t secret_len, char *code, int *must_change)
 {
 	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
 	char env_user[300], env_type[64];
@@ -153,6 +156,8 @@ static int run_helper(pam_handle_t *pamh, const char *user, const char *command,
 	const char *p;
 
 	code[0] = '\0';
+	if (must_change)
+		*must_change = 0;
 	if (strlen(user) > 256)
 		return -1;
 	snprintf(env_user, sizeof(env_user), "PAM_USER=%s", user);
@@ -266,6 +271,8 @@ static int run_helper(pam_handle_t *pamh, const char *user, const char *command,
 		}
 		code[i] = '\0';
 	}
+	if (must_change && (strstr(outbuf, "\"must_change\": true") || strstr(outbuf, "\"must_change\":true")))
+		*must_change = 1;
 	if (!code[0])
 		rc = -1;
 	else if ((strstr(outbuf, "\"ok\": true") || strstr(outbuf, "\"ok\":true")) && strcmp(code, "OK") == 0
@@ -334,7 +341,7 @@ PAM_EXTERN int pam_sm_acct_mgmt(pam_handle_t *pamh, int flags, int argc, const c
 		stash_drop(pamh);
 		return PAM_USER_UNKNOWN;
 	}
-	r = run_helper(pamh, user, "check", "account", NULL, 0, code);
+	r = run_helper(pamh, user, "check", "account", NULL, 0, code, NULL);
 	if (r == 1)
 		return PAM_SUCCESS;
 	stash_drop(pamh);
@@ -348,7 +355,7 @@ PAM_EXTERN int pam_sm_open_session(pam_handle_t *pamh, int flags, int argc, cons
 	const void *data = NULL;
 	const struct stash *s = NULL;
 	char code[40];
-	int r;
+	int r, must_change = 0;
 	(void)flags;
 	if (!has_arg(argc, argv, "open"))
 		return PAM_IGNORE;
@@ -359,10 +366,14 @@ PAM_EXTERN int pam_sm_open_session(pam_handle_t *pamh, int flags, int argc, cons
 		stash_drop(pamh);
 		return PAM_SESSION_ERR;
 	}
-	r = run_helper(pamh, user, "open", "open_session", s ? s->buf : NULL, s ? s->len : 0, code);
+	r = run_helper(pamh, user, "open", "open_session", s ? s->buf : NULL, s ? s->len : 0, code, &must_change);
 	stash_drop(pamh);
-	if (r == 1)
+	if (r == 1) {
+		/* a password an administrator set: osyr-session asks for a new one first (M2) */
+		if (must_change && pam_putenv(pamh, OSYR_MUST_CHANGE_ENV "=1") != PAM_SUCCESS)
+			return PAM_SESSION_ERR;
 		return PAM_SUCCESS;
+	}
 	pam_syslog(pamh, LOG_NOTICE, "home of %s stays locked (%s)", user, code[0] ? code : "no answer");
 	if (pam_putenv(pamh, OSYR_LOCKED_ENV "=1") != PAM_SUCCESS)
 		return PAM_SESSION_ERR;   /* never a session into a locked home without the notice */
@@ -380,7 +391,7 @@ PAM_EXTERN int pam_sm_close_session(pam_handle_t *pamh, int flags, int argc, con
 	user = get_user(pamh);
 	if (!user)
 		return PAM_SUCCESS;
-	if (run_helper(pamh, user, "close", "close_session", NULL, 0, code) != 1)
+	if (run_helper(pamh, user, "close", "close_session", NULL, 0, code, NULL) != 1)
 		pam_syslog(pamh, LOG_NOTICE, "home of %s: close said %s (the sweep retries)", user,
 		           code[0] ? code : "nothing");
 	return PAM_SUCCESS;

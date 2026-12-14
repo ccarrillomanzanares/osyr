@@ -611,7 +611,7 @@ def helper_cases():
     helper_open_cases(helper)
     rule = [x.strip() for x in open(os.path.join(OVERLAY, "etc", "sudoers.d", "zz-osyr-share"))
             if x.strip() and not x.startswith("#")]
-    check("sudo-rule-exact", rule == ["osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-share-port open *, "
+    check("sudo-rule-exact", rule == ["%osyr-people ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-share-port open *, "
                                       "/usr/lib/osyr/osyr-share-port close *"], str(rule))
     conf = open(os.path.join(OVERLAY, "etc", "nftables.conf")).read()
     check("nft-set-with-timeout", "set share4" in conf and "flags interval, timeout" in conf

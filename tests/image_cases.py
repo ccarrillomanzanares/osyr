@@ -523,26 +523,16 @@ def login_cases(check):
             write(r, "etc/osyr/install.conf", info.encode())
         return r
     home = "UUID=h /home ext4 defaults 0 2\n"
+    # (v0.60, docs/MULTIUSER-PLAN.md 2.2: the stick logs osyr in at every start; an installed machine never logs
+    # anybody in by itself, encrypted or not. The screen, the text fallbacks and the list: tests/login_cases.py)
     usb = system("usb", None)
-    check("login-usb-automatic", getty(usb, "--decide") == "autologin osyr"
-          and getty(usb, "tty1", "linux") == "AGETTY --autologin osyr --noclear tty1 linux")
-    check("login-usb-every-time", getty(usb, "tty1", "linux").startswith("AGETTY --autologin")
-          and not os.path.exists(f"{usb}/run/osyr/autologin-done"))
+    check("login-usb-automatic", getty(usb, "--decide") == "autologin osyr")
     plain = system("plain", "ENCRYPTED=no\nSLOT=a\n", home)
-    check("login-plain-asks-password", getty(plain, "--decide") == "password"
-          and getty(plain, "tty1", "linux") == "AGETTY --noclear tty1 linux")
-    check("login-plain-no-flag", not os.path.exists(f"{plain}/run/osyr/autologin-done"))
+    check("login-plain-asks-password", getty(plain, "--decide") == "password")
     enc = system("enc", "ENCRYPTED=yes\nSLOT=a\n", home)
-    check("login-encrypted-first-automatic", getty(enc, "--decide") == "autologin osyr"
-          and getty(enc, "tty1", "linux") == "AGETTY --autologin osyr --noclear tty1 linux"
-          and os.path.exists(f"{enc}/run/osyr/autologin-done"))
-    check("login-encrypted-second-asks", getty(enc, "--decide") == "password"
-          and getty(enc, "tty1", "linux") == "AGETTY --noclear tty1 linux")
-    os.unlink(f"{enc}/run/osyr/autologin-done")  # a new start: /run is empty
-    check("login-encrypted-new-start-automatic", getty(enc, "tty1", "linux").startswith("AGETTY --autologin"))
+    check("login-encrypted-asks-password", getty(enc, "--decide") == "password"
+          and getty(enc, "--decide") == "password")
     # Whatever is unclear ends in the password, never in nothing
-    nof = system("noflag", "ENCRYPTED=yes\n", home)
-    check("login-flag-unwritable-asks", getty(nof, "tty1", "linux", flag=False) == "AGETTY --noclear tty1 linux")
     odd = system("odd", "ENCRYPTED=maybe\n", home)
     check("login-unclear-record-asks", getty(odd, "--decide") == "password")
     empty = system("empty", "", home)
@@ -550,16 +540,14 @@ def login_cases(check):
     nofile = system("nofile", None, home)  # installed (/home in fstab) but the record is lost
     check("login-record-lost-asks", getty(nofile, "--decide") == "password")
     named = system("named", "ENCRYPTED=yes\nLOGIN_USER=ana\n", home)
-    check("login-user-from-record", getty(named, "--decide") == "autologin ana")
-    bogus = system("bogus", "ENCRYPTED=yes\nLOGIN_USER=a b;rm\n", home)
-    check("login-user-bad-name-ignored", getty(bogus, "--decide") == "autologin osyr")
+    check("login-older-record-no-autologin", getty(named, "--decide") == "password")
     # The shipped files: the drop-in runs the script, which is executable
     drop = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "systemd", "system",
                              "getty@tty1.service.d", "autologin.conf")).read()
     check("login-dropin-runs-script", "ExecStart=-/usr/lib/osyr/osyr-getty %I $TERM" in drop
           and "--autologin" not in drop and os.access(GETTY, os.X_OK))
     # osyr update image carries the record to the new system: the choice survives
-    for name, mode in (("plain", "password"), ("enc", "autologin osyr")):
+    for name, mode in (("plain", "password"), ("enc", "password")):
         src, dst = f"{TMP}/mig-{name}-src", f"{TMP}/mig-{name}-dst"
         info = open(f"{TMP}/login-{name}/etc/osyr/install.conf").read()
         write(src, "etc/osyr/install.conf", info.encode())
@@ -645,6 +633,29 @@ def people_cases(check, types):
     image.merge_accounts(a, old)
     check("people-merge-old-slot-without-group", "ben" in [l.split(":")[0] for l in lines(old, "passwd")]
           and any(l.startswith("ben:x:1001:") for l in lines(old, "group")), lines(old, "group"))
+    # A machine installed before v0.60 (one person, osyr, no people group) updated to a v0.60 image: osyr stays, with
+    # the machine's password, and ends up in osyr-people (the image's group lists it), or every login is refused
+    pre = system("pre060", [("osyr", 1000)], shadow={"osyr": "$6$mine"})
+    write(pre, "etc/group", b"root:x:0:\nwheel:x:10:osyr\nosyr:x:1000:\n")
+    img = system("img060", [("osyr", 1000)], shadow={"osyr": "$6$factory"})
+    image.merge_accounts(pre, img)
+    check("people-pre060-osyr-in-people", names(img) == ["osyr"] and hash_of(img, "osyr") == "$6$mine"
+          and f"{mu.GROUP}:x:{mu.GID}:osyr" in lines(img, "group") and "wheel:x:10:osyr" in lines(img, "group"),
+          (names(img), lines(img, "group")))
+    # A v0.60 installed machine: the installer took the stick's osyr out and ana got uid 1000. The new image's osyr
+    # (factory password, an administrator, uid 1000 too) must not come back with the update
+    inst = system("inst", [("ana", 1000)], shadow={"ana": "$6$ana"}, subs="ana:100000:65536\n")
+    img = system("img060b", [(mu.STICK_USER, 1000)], shadow={mu.STICK_USER: "$6$factory"},
+                 subs=f"{mu.STICK_USER}:100000:65536\n")
+    clash = image.merge_accounts(inst, img)
+    users = [l.split(":")[0] for l in lines(img, "passwd")]
+    check("people-stick-user-not-back", mu.STICK_USER not in users and "ana" in users
+          and not any(l.startswith(mu.STICK_USER + ":") for l in lines(img, "shadow") + lines(img, "subuid"))
+          and not any(l.startswith(f"{mu.STICK_USER}:x:1000:") for l in lines(img, "group"))
+          and "wheel:x:10:ana" in lines(img, "group") and f"{mu.GROUP}:x:{mu.GID}:ana" in lines(img, "group"),
+          (users, lines(img, "group"), lines(img, "subuid")))
+    check("people-stick-user-uid-free", [l.split(":")[2] for l in lines(img, "passwd")].count("1000") == 1
+          and clash == [] and "ana:100000:65536" in lines(img, "subuid"), (lines(img, "passwd"), clash))
     # carried by a rollback / keep (migrate, fresh=False): the person added while B ran exists in A, with the files listed
     check("people-copy-list", all(f in image.COPY_FILES for f in ("etc/subuid", "etc/subgid", "etc/login.defs")))
     for rel, src_text in (("etc/fstab", "UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n"),):
@@ -941,7 +952,7 @@ def trial_cases(check, types):
     saved = {n: getattr(image, n) for n in ("need_root", "state", "esp_dir", "installed_image", "healthy",
                                             "WORK", "migrate", "set_boot", "run", "mark_reboot")}
     saved_slots = (image.slots.INSTALL_INFO, image.slots.part, image.slots.running)
-    saved_notify = (notify.send_to_user, notify.send)
+    saved_notify = (notify.send_to_admin, notify.send)
     saved_log = image.code.UPDATE_LOG
     sent, shown = [], []
     healthy = image.healthy
@@ -1025,7 +1036,7 @@ def trial_cases(check, types):
             image.slots.write_grubenv(grubenv, slot, try_)
         image.set_boot = set_boot
         image.mark_reboot = lambda: None
-        notify.send_to_user = lambda title, body="", **kw: sent.append((title, body)) or False
+        notify.send_to_admin = lambda title, body="", **kw: sent.append((title, body)) or False
         notify.send = lambda title, body="", **kw: shown.append((title, body)) or True
         os.environ["XDG_STATE_HOME"] = os.path.join(base, "state")
         confirm = image.code.logged("update image confirm", image.image_confirm)
@@ -1165,7 +1176,7 @@ def trial_cases(check, types):
         for n, f in saved.items():
             setattr(image, n, f)
         image.slots.INSTALL_INFO, image.slots.part, image.slots.running = saved_slots
-        notify.send_to_user, notify.send = saved_notify
+        notify.send_to_admin, notify.send = saved_notify
         image.code.UPDATE_LOG = saved_log
         os.environ.pop("OSYR_UPDATE_LOG", None)
         os.environ.pop("XDG_STATE_HOME", None)

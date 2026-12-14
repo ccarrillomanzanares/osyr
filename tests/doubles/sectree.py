@@ -242,7 +242,7 @@ def tree(root, home="/home/osyr"):
     put(root, "/etc/systemd/resolved.conf", "[Resolve]\n#LLMNR=yes\n")
     put(root, "/etc/systemd/resolved.conf.d/10-osyr.conf", RESOLVED_DROPIN)
     put(root, "/proc/net/tcp", net_header() + net_line(LOOP4, 8083, "0A"))
-    put(root, "/proc/net/tcp6", net_header() + net_line(LOOP6, 8086, "0A") + net_line(MAPPED_LOOP6, 8087, "0A"))
+    put(root, "/proc/net/tcp6", net_header() + net_line(LOOP6, 8090, "0A") + net_line(MAPPED_LOOP6, 8087, "0A"))
     put(root, "/proc/net/udp", net_header() + net_line(ANY4, 68, "07") + net_line(ANY4, 5353, "07"))
     put(root, "/proc/net/udp6", net_header() + net_line(ANY6, 546, "07"))
     h = os.path.join(root, home.lstrip("/"))

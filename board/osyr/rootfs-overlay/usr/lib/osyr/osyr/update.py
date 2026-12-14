@@ -501,7 +501,7 @@ def code_notify(args):
 
 
 def notify_once(res, key, title, body):
-    """Notifies on the desktop once per version (key)."""
+    """Notifies an administrator once per version (key)."""
     try:
         with open(NOTIFIED) as f:
             if f.read().strip() == key:
@@ -509,8 +509,9 @@ def notify_once(res, key, title, body):
     except OSError:
         pass
     from . import notify
-    sent = notify.send_to_user(title, body)
-    if sent:  # without a graphical session it does not count as notified: repeat next time
+    # an update is the administrators' business: to the one on screen, otherwise kept for the next one who logs in
+    sent = notify.send_to_admin(title, body)
+    if sent:  # neither shown nor kept: it does not count as notified, repeat next time
         os.makedirs(STATE, exist_ok=True)
         with open(NOTIFIED, "w") as f:
             f.write(key + "\n")

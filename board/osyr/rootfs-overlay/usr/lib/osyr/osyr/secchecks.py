@@ -1390,9 +1390,13 @@ def loopback_host(host):
     return host in ("localhost", "::1") or re.fullmatch(r"127(\.\d{1,3}){3}", host) is not None
 
 
-@check("assistant.model_local_only", "The local model listens on this computer only", "HOST=127.0.0.1, no other --host",
-       fix="Set HOST=127.0.0.1 in /etc/osyr/llama.conf, take any --host out of EXTRA_ARGS, and restart osyr-llama.")
+@check("assistant.model_local_only", "The local model listens on this computer only",
+       "no other address in llama.conf (since v0.60 llama-server listens on its own socket, behind the guard)",
+       fix="Take any --host out of EXTRA_ARGS in /etc/osyr/llama.conf (and any HOST other than 127.0.0.1), and restart osyr-llama.")
 def _model_host():
+    # (since v0.60 the launcher always gives llama-server its unix socket, and the unit allows no other address
+    # family; HOST no longer counts there, but an address in it is still reported: EXTRA_ARGS comes after the socket
+    # and would win. Who reaches the model is assistant.model_only_via_guard.)
     if slurp("/etc/osyr/llama.conf") is None:
         return UNKNOWN, "no llama.conf"
     try:

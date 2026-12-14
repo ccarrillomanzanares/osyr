@@ -367,12 +367,13 @@ def sudoers_cases():
         rules[name] = [x.strip() for x in open(os.path.join(d, name)).read().splitlines()
                        if x.strip() and not x.startswith("#") and not x.startswith("Defaults")]
     cron = rules["zz-osyr-cron"]
-    check("cron-rule-for-osyr", cron == ["osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-crontab"], str(cron))
+    # (v0.60: the everyday rules name the group of people, docs/MULTIUSER-PLAN.md 2.6; machine resources name wheel)
+    check("cron-rule-for-people", cron == ["%osyr-people ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-crontab"], str(cron))
     # 'osyr net firewall': reading the rules, one exact command with no wildcard (nft -f would load others)
     fw = rules.get("zz-osyr-firewall")
-    check("firewall-rule-read-only", fw == ["osyr ALL=(root) NOPASSWD: /usr/sbin/nft list ruleset"], str(fw))
-    check("passwordless-rules-name-the-user", all(r.startswith("osyr ") for n in rules if n.startswith("zz-")
-                                                   for r in rules[n]), str(rules))
+    check("firewall-rule-read-only", fw == ["%osyr-people ALL=(root) NOPASSWD: /usr/sbin/nft list ruleset"], str(fw))
+    check("passwordless-rules-name-a-group", all(r.startswith(("%osyr-people ", "%wheel ")) for n in rules
+                                                 if n.startswith("zz-") for r in rules[n]), str(rules))
     crontab = open(os.path.join(OVERLAY, "usr", "bin", "crontab")).read()
     check("crontab-calls-sudo-by-path", "exec sudo" not in crontab and crontab.count("/usr/bin/sudo -n") == 2)
     # No program of the image starts sudo by its bare name (the PATH is the user's to change):
@@ -419,11 +420,19 @@ def automount_cases():
         check("tools-are-full-paths", all(os.path.isabs(mod.tool(n)) and not mod.tool(n).startswith(planted)
                                           for n in ("findmnt", "umount", "sync", "lsblk", "blkid", "mount", "systemctl")),
               str([mod.tool(n) for n in ("findmnt", "umount", "sync")]))
-        mod.BASE = os.path.join(TMP, "media")
+        mod.BASE = mod.MEDIA = os.path.join(TMP, "media")
         err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            rc = mod.eject("nothing-here")
-            mod.remove("sdz9")
+        old_sudo = os.environ.get("SUDO_UID")
+        os.environ["SUDO_UID"] = str(os.getuid())   # (eject answers only the person who asked through sudo)
+        try:
+            with contextlib.redirect_stderr(err):
+                rc = mod.eject("nothing-here")
+                mod.remove("sdz9")
+        finally:
+            if old_sudo is None:
+                os.environ.pop("SUDO_UID", None)
+            else:
+                os.environ["SUDO_UID"] = old_sudo
         check("eject-used-no-planted-program", rc == 1 and "not connected" in err.getvalue() and not os.path.exists(marker),
               f"{rc} {err.getvalue()} {open(marker).read() if os.path.exists(marker) else ''}")
     finally:
@@ -678,7 +687,8 @@ def rtprio_cases():
     check("no-rtprio-granted", not found, "; ".join(found))
     rt = open(os.path.join(OVERLAY, "etc", "systemd", "system", "user@.service.d", "osyr-audio-rt.conf")).read()
     lim = open(os.path.join(OVERLAY, "etc", "security", "limits.d", "osyr-audio.conf")).read()
-    check("sound-nice-only", "LimitNICE=-11" in rt and re.search(r"^@audio\s+-\s+nice\s+-11\s*$", lim, re.M), rt + lim)
+    check("sound-nice-only", "LimitNICE=-11" in rt and re.search(r"^@osyr-people\s+-\s+nice\s+-11\s*$", lim, re.M)
+          and "rtprio" not in re.sub(r"(?m)^#.*$", "", lim), rt + lim)
 
 
 def main():

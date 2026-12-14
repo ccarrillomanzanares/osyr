@@ -616,8 +616,11 @@ class Homekey:
             return mu.result("OK", encrypted=False)
         _p, kf, code = self.find(acc)
         if code == "NO_KEYFILE":
+            # An encrypted home whose key file is gone: the login is still let through (decided 14 Dec 2026), and
+            # `open` refuses, so the session starts locked and says so (osyr-session --locked-home): the person
+            # learns what happened instead of a login screen that only says no.
             if self.sys.kernel.get_policy(self.sys.path(acc.home)) is not None:
-                return mu.result("NO_KEYFILE")
+                return mu.result("OK", encrypted=True, detail="no key file: the session opens locked")
             return mu.result("OK", encrypted=False)
         if code != "OK":
             return mu.result(code)
@@ -628,7 +631,9 @@ class Homekey:
             return mu.result("OK", encrypted=False)
         p, kf, code = self.find(acc)
         if code == "NO_KEYFILE":
-            return self.cmd_check(acc)
+            if self.sys.kernel.get_policy(self.sys.path(acc.home)) is not None:
+                return mu.result("NO_KEYFILE")
+            return mu.result("OK", encrypted=False)
         refused = self.account_refusal(acc)
         if refused:
             return mu.result(refused)

@@ -1399,6 +1399,9 @@ each with an id, a title, the value expected and the value found. The assistant 
 | `boot.root_readonly` | System files read-only | / mounted read-only | no (plan 4.1) |
 | `boot.lockdown` | Kernel lockdown on | integrity or confidentiality | no (plan 5.4) |
 | `boot.cmdline_clean` | No way around the login at boot | no rescue, emergency, single, debug shell, init= or rd.break | yes |
+| `boot.no_disk_swap` | Memory never written to the disk (no swap, no hibernation) | only zram swap without write-back; no resume= on the kernel line | yes |
+| `boot.aes_ni_in_use` | The disk and home encryption use the processor's AES instructions | xts-aes-aesni (or vaes) in /proc/crypto | yes |
+| `boot.kdf_measured` | The password-hashing cost measured on the slowest laptop | argon2id memory measured, not a placeholder | no (plan 3.2) |
 | **Kernel** | | | |
 | `kernel.kptr_restrict` | Kernel addresses hidden | >= 1 | yes |
 | `kernel.dmesg_restrict` | Kernel log for administrators only | 1 | yes |
@@ -1428,20 +1431,34 @@ each with an id, a title, the value expected and the value found. The assistant 
 | `login.ssh` | SSH off, or only with keys and no root | off; or key login only, no root, no empty passwords | yes |
 | `login.screen_lock` | Screen locks by itself | lock after some minutes | yes |
 | `login.home_private` | Home folder closed to other accounts | mode 0700 | yes |
+| `login.people_homes_encrypted` | Each person's home folder encrypted with its own key | every home has an encryption policy that matches its key file | yes |
+| `login.people_recovery` | Each person has a recovery phrase | a recovery protector in every key file | yes |
+| `login.people_homes_private` | Every home folder closed to other accounts and owned by its person | each home mode 0700, its person's | yes |
+| `login.no_linger` | No person's programs left running after they log out | no lingering person | yes |
+| `login.no_password_ageing` | No expiry on the people's passwords or accounts | no maximum age, no inactivity limit, no account expiry | yes |
+| `login.no_stale_keys` | No key left loaded for a person who has logged out | keys loaded only for logged-in people | yes |
+| `login.no_busy_homes` | No home folder held open after its person logged out | no busy home of a logged-out person | yes |
+| `login.pam_password_deny` | Nothing but OSYR's own program changes a person's password | pam_deny for the people in the password stack of login, greetd and passwd | yes |
+| `login.pam_homekey_placement` | The home-key lines in the login in the right place | after faillock authsucc, pam_unix and pam_systemd in login and greetd; none in sudo | yes |
+| `login.people_device_groups` | No person in the audio, video or journal groups | none | yes |
 | **Administrator rights** | | | |
 | `admin.sudo_defaults` | sudo's own settings fixed | env_reset, use_pty, timestamp_type=tty, secure_path, timeout <= 5 | yes |
 | `admin.passwordless_rules` | Only the shipped commands run as root without a password | exactly the shipped list | yes |
 | `admin.root_login_off` | Root has no password to log in with | root account locked | yes |
 | `admin.privileged_programs` | Only the listed programs run with another account's rights | the setuid and setgid files are the list's (/usr/share/osyr/privileged-programs.txt) | yes |
+| `admin.admins_are_people` | Administrators are people, and there is at least one | every member of wheel is a person; at least one person is a member | yes |
+| `admin.passwd_not_setuid` | The password program has no extra rights | /usr/bin/passwd without setuid or setgid | yes |
 | **Updates** | | | |
 | `updates.signers` | Update signing keys protected | root's, not writable by others, at least one key | yes |
 | `updates.https_only` | Updates only over https | REPO and IMAGE_URL start with https:// | yes |
 | `updates.not_testing` | Not in test mode | no /etc/osyr/testing | yes |
 | `updates.system_files_root` | System files are root's and closed | root's, not writable by group or others | yes |
 | **The assistant** | | | |
-| `assistant.model_local_only` | The local model listens on this computer only | HOST=127.0.0.1, no other --host | yes |
+| `assistant.model_local_only` | The local model listens on this computer only | no other address in llama.conf (since v0.60 llama-server listens on its own socket, behind the guard) | yes |
 | `assistant.permissions_private` | The assistant's saved permissions are private | the person's, mode 0600 in a closed folder | yes |
 | `assistant.secret_places_private` | Folders with keys and OSYR's records are private | each existing one mode 0700 | yes |
+| `assistant.model_only_via_guard` | The model is reached only through its guard | the guard's socket in place, the model's own folder closed, no person's program on the model's ports | yes |
+| `assistant.slot_cache_empty` | No saved model state with more than one person | no saved slot file when there are 2 or more people | yes |
 
 This table is checked against `osyr security list` by `tests/secstatus_cases.py`.
 

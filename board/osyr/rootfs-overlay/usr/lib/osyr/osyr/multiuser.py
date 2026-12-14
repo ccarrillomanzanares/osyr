@@ -6,7 +6,7 @@ plan's coordinator and section 6 together. It holds names and rules only, no cry
 - the people's group, the uid range of people and the account-name rule;
 - the paths of the per-person home encryption (key files in the installer's state folder, removed homes, the helper,
   the PAM module) and of the model guard;
-- the argon2id parameters and their floors (the memory is a PLACEHOLDER until measured on the AMD A8 laptop);
+- the argon2id parameters and their floors (measured on the AMD A8 laptop: about 2 s a try);
 - osyr-homekey's commands (argv, stdin lines, fd 3, who calls), result codes and exit codes;
 - the key-file format: validate_keyfile(), aad(), keyfile_path();
 - the recovery phrase (14 groups of 4, Crockford base32, its own checksum) and the "type two groups back" rule;
@@ -141,10 +141,10 @@ def removed_name(name, when):
 # --- argon2id (one parameter set: the people's protectors; the /home volume when diskcrypt is pinned) --------
 
 KDF_ALG = "argon2id"
-KDF_T = 3
-KDF_M_KIB = 786432        # PLACEHOLDER (768 MiB): measure on the AMD A8 laptop for ~2 s, target 512 MiB-1 GiB
+KDF_T = 2
+KDF_M_KIB = 327680        # 320 MiB: measured on the AMD A8 laptop (t=2, p=1): 2.15 s per try (14 Dec 2026)
 KDF_P = 1
-KDF_MEASURED = False      # True once KDF_M_KIB is the A8's measured value (osyr security status may say so)
+KDF_MEASURED = True       # KDF_M_KIB is the A8's measured value (osyr security status says so)
 KDF = {"t": KDF_T, "m": KDF_M_KIB, "p": KDF_P}
 FLOORS = {"t": 2, "m": 262144, "p": 1}   # a protector below these fails closed (PARAMS_TOO_WEAK); p must be 1
 CEILINGS = {"t": 20, "m": 4194304}       # above these the file is refused as damaged (no memory bomb)
@@ -195,7 +195,8 @@ COMMANDS = {
     "check": Command((), (), caller="pam", pam_type="account",
                      doc="the person's key file exists and is valid (no secret); OK with encrypted=false when there "
                          "is nothing to open (not a person, or a plain home with no key file: the USB stick, an "
-                         "updated pre-0.60 machine); NO_KEYFILE only for an encrypted home without its key file"),
+                         "updated pre-0.60 machine); an encrypted home whose key file is gone also passes (open "
+                         "answers NO_KEYFILE and the session starts locked)"),
     "close": Command((), (), caller="pam", pam_type="close_session",
                      doc="end the person's processes and remove the key"),
     "lock": Command(("user",), (), doc="as close, for a named person (osyr-people-root)"),
@@ -380,10 +381,10 @@ GUARD_SOCKET = "/run/osyr-llama-guard/llama.sock"     # 0666; the guard takes th
 GUARD_VISION_SOCKET = "/run/osyr-llama-guard/vision.sock"
 GUARD_EMBED_SOCKET = "/run/osyr-llama-guard/embed.sock"
 LLAMA_SOCKET = "/run/osyr-llama/llama.sock"            # llama-server's own: the guard only
-LLAMA_VISION_SOCKET = "/run/osyr-llama/vision.sock"
-LLAMA_EMBED_SOCKET = "/run/osyr-llama/embed.sock"
+LLAMA_VISION_SOCKET = "/run/osyr-llama-vision/vision.sock"   # (each server its own runtime folder: systemd removes
+LLAMA_EMBED_SOCKET = "/run/osyr-embed/embed.sock"              # a unit's folder when that unit stops)
 LEGACY_TCP = ("127.0.0.1", 8083)                       # the guard listens here for v0.60 only (uid by /proc/net/tcp)
-GUARD_PATHS = ("/completion", "/v1/chat/completions", "/tokenize", "/props", "/health", "/slots")
+GUARD_PATHS = ("/completion", "/v1/chat/completions", "/tokenize", "/props", "/health", "/slots", "/apply-template")
 SLOT_HEADER = "X-OSYR-Slot"                            # the client says the kind; the guard picks the slot
 SLOTS = {"chat": 0, "side": 1}                         # side: look, diag, advise, brief, meeting, hwtest
 SLOT_DEFAULT = "side"
@@ -466,4 +467,9 @@ def call_helper(command, args=(), secret_lines=(), helper=None, sudo=False, env=
             raise ValueError
     except (ValueError, IndexError):
         res = result("IO", detail=f"no answer (exit {p.returncode})")
+    # sudo closes every descriptor above 2, so a command run through it (recovery) gives the phrase in its JSON answer
+    # instead of fd 3: it is taken out of the result here, so that no caller can log it with the rest
+    phrase = res.pop("phrase", None)
+    if extra is None and spec.fd3 and isinstance(phrase, str):
+        extra = phrase.strip() or None
     return res, extra

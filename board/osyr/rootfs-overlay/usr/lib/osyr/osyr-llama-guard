@@ -13,7 +13,7 @@ listens for it: osyr-llama-guard.socket and the two on-demand ones) and the guar
 
 - learns who is asking from the kernel: SO_PEERCRED on the unix socket; on the old port 127.0.0.1:8083 (kept for
   v0.60 only) from /proc/net/tcp, the owner of the connecting socket (as osyr-share-port does); unknown: refused;
-- passes only the paths OSYR uses (multiuser.GUARD_PATHS and /apply-template; for vision and embeddings their
+- passes only the paths OSYR uses (multiuser.GUARD_PATHS; for vision and embeddings their
   own), anything else is refused;
 - sets id_slot itself on every completion (multiuser.slot_for of the X-OSYR-Slot header: chat 0, anything else
   the side slot 1; the client's id_slot, n and n_cmpl are dropped, so a request cannot reach another slot);
@@ -61,8 +61,7 @@ QUIET = ("/health", "/slots")   # polled often (status bar, power, document sear
 ROLES = {
     "llama": {"upstream": mu.LLAMA_SOCKET, "slots": True,
               "get": ("/health", "/props", "/slots"),
-              "post": tuple(p for p in mu.GUARD_PATHS if p not in ("/health", "/props", "/slots"))
-              + ("/apply-template",)},
+              "post": tuple(p for p in mu.GUARD_PATHS if p not in ("/health", "/props", "/slots"))},
     # One slot (-np 1), no saved states (llama.cpp does not save with the projector loaded)
     "vision": {"upstream": mu.LLAMA_VISION_SOCKET, "slots": False,
                "get": ("/health", "/props"), "post": COMPLETIONS},

@@ -88,7 +88,7 @@ with open({HLOG!r}, "a") as f:
     f.write(json.dumps({{"argv": sys.argv[1:], "env": dict(os.environ), "stdin": data.decode(), "fds": fds}}) + "\\n")
 time.sleep(ans.get("sleep", 0))
 code = ans.get("code", "OK")
-print(json.dumps({{"ok": code == "OK", "code": code, "encrypted": True}}))
+print(json.dumps({{"ok": code == "OK", "code": code, "encrypted": True, "must_change": ans.get("must_change", False)}}))
 sys.exit(0 if code == "OK" else 1)
 """)
 os.chmod(FAKE_HELPER, 0o755)
@@ -149,6 +149,8 @@ int main(int argc, char **argv)
 	}
 	e = pam_getenv(h, "OSYR_HOME_LOCKED");
 	printf("locked=%s\n", e ? e : "");
+	e = pam_getenv(h, "OSYR_MUST_CHANGE");
+	printf("must=%s\n", e ? e : "");
 	fflush(stdout);
 	pam_end(h, rc);
 	printf("ended\n");
@@ -248,7 +250,18 @@ check("login-stash-kept-through-account", "account stash=1" in pr, pr)
 check("login-stash-dropped-after-open", "session stash=0" in pr, pr)
 cl = lines(CLEANLOG)
 check("login-cleanup-once-zeroed", cl == [f"cleanup zeroed=1 len={len(PW)}"], cl)
-check("login-not-locked", out.get("locked") == "")
+check("login-not-locked", out.get("locked") == "" and out.get("must") == "")
+
+# A password an administrator set (must_change in the open answer): OSYR_MUST_CHANGE=1 for osyr-session
+reset({"open": {"code": "OK", "must_change": True}})
+out, p = harness("login", "auth", "acct", "open", "close")
+check("open-must-change-env", out.get("open") == "0" and out.get("must") == "1" and out.get("locked") == "", out)
+
+# The key file is gone: check passes, open refuses (NO_KEYFILE), the session opens locked
+reset({"open": {"code": "NO_KEYFILE"}})
+out, p = harness("login", "auth", "acct", "open", "close")
+check("no-keyfile-session-locked", out.get("acct") == "0" and out.get("open") == "0" and out.get("locked") == "1"
+      and out.get("must") == "", out)
 
 # Auth fails after the stash: pam_end clears it
 reset()
@@ -269,8 +282,9 @@ check("acctfail-refused", out.get("acct") not in (None, "0") and "open" not in o
 check("acctfail-cleanup", lines(CLEANLOG) == [f"cleanup zeroed=1 len={len(PW)}"], lines(CLEANLOG))
 check("acctfail-no-open", ["open"] not in [c["argv"] for c in calls()], calls())
 
-# The helper refuses check: account denied, stash dropped at once
-reset({"check": {"code": "NO_KEYFILE"}})
+# The helper refuses check (a damaged key file; a missing one passes check and open marks the session locked):
+# account denied, stash dropped at once
+reset({"check": {"code": "BAD_KEYFILE"}})
 out, p = harness("login", "auth", "acct", "open")
 check("check-refused-denied", out.get("acct") == "6", out)   # PAM_PERM_DENIED
 check("check-refused-stash-dropped", lines(CLEANLOG) == [f"cleanup zeroed=1 len={len(PW)}"] and

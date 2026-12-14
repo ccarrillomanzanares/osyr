@@ -173,7 +173,7 @@ def sudoers_cases():
     check("sudoers-admin-only-by-wheel", all(r[1] == "%osyr-people" for r in rules if r[0] != "zz-osyr-settings")
           and not any(w in r[3] for r in rules if r[1] == "%osyr-people" for w in ("llama-threads", "background")))
     home = [r for r in rules if r[0] == "zz-osyr-homekey"]
-    check("sudoers-homekey-exact", home == [("zz-osyr-homekey", "%osyr-people", "ALL=(root)", "/usr/lib/osyr/osyr-homekey passwd, /usr/lib/osyr/osyr-homekey status")], str(home))
+    check("sudoers-homekey-exact", home == [("zz-osyr-homekey", "%osyr-people", "ALL=(root)", "/usr/lib/osyr/osyr-homekey passwd, /usr/lib/osyr/osyr-homekey recovery, /usr/lib/osyr/osyr-homekey status")], str(home))
     # the names in the files are the interface's (M0): a renamed group would silently open nothing
     from osyr import multiuser as mu
     check("sudoers-group-is-mu-group", mu.GROUP == "osyr-people" and mu.ADMIN_GROUP == "wheel")

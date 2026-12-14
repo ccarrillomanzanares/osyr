@@ -882,6 +882,36 @@ def merge_subids(src, dst, names):
     return clash
 
 
+def drop_stick_user(old, new, dst):
+    """The image ships the USB stick's person (multiuser.STICK_USER, the factory password, an administrator, uid
+    1000). osyr-install takes that account out of an installed system and its first person usually gets uid 1000.
+    So when the system being merged from (old) has accounts but no STICK_USER, the new image's one goes: its
+    passwd, shadow, own group, memberships and subordinate ranges in dst. Otherwise an update would bring back a
+    factory-password administrator, with the same uid as the machine's first person. A machine that still has
+    the account (the stick, a system installed before v0.60, or a person made later with that name) keeps it.
+    `new` (the tables of dst) is changed in place; the subid files of dst are rewritten here."""
+    u = mu.STICK_USER
+    if not old["passwd"] or u in old["passwd"] or u not in new["passwd"]:
+        return
+    gid = new["passwd"][u].split(":")[3]
+    del new["passwd"][u]
+    new["shadow"].pop(u, None)
+    g = new["group"].get(u)
+    if g is not None and g.split(":")[2] == gid and u not in old["group"]:
+        del new["group"][u]
+        new["gshadow"].pop(u, None)
+    for table, at in ((new["group"], 3), (new["gshadow"], 3)):
+        for name, line in table.items():
+            f = line.split(":")
+            if len(f) > at and u in f[at].split(","):
+                f[at] = ",".join(m for m in f[at].split(",") if m and m != u)
+                table[name] = ":".join(f)
+    for n in ("subuid", "subgid"):
+        rows = _table(f"{dst}/etc/{n}")
+        if rows.pop(u, None) is not None:
+            _write_table(f"{dst}/etc/{n}", rows, 0o644)
+
+
 def merge_accounts(src, dst):
     """Accounts from the new root + passwords from the current one; added users (uid >= 1000)
     and group membership are kept. New system users stay. People (uid FIRST_UID..LAST_UID, docs/MULTIUSER-PLAN.md
@@ -890,6 +920,7 @@ def merge_accounts(src, dst):
     other groups are united, and their subuid/subgid ranges go too. Returns the names whose range clashed."""
     old = {n: _table(f"{src}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     new = {n: _table(f"{dst}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
+    drop_stick_user(old, new, dst)
     added = [u for u, l in old["passwd"].items()
              if u not in new["passwd"] and 1000 <= int(l.split(":")[2]) < 60000]
     for u in added:
@@ -1754,9 +1785,9 @@ def image_confirm(args):
                 rec = {"slot": cur, "image": img, "state": "unkept", "problem": bad}
                 write_trial(rec)
                 title, body = trial_text(rec, cur)
-                try:  # if the session is up (the model failed, not the desktop), it is seen right now
+                try:  # an administrator on screen sees it now (the model failed, not the desktop); else the next one
                     from . import notify
-                    notify.send_to_user(title, body, urgency="critical", timeout_ms=0)
+                    notify.send_to_admin(title, body, urgency="critical", timeout_ms=0)
                 except (OSError, subprocess.SubprocessError):
                     pass
                 return fail("UPDATE_IMAGE_UNHEALTHY", "To keep it all the same: sudo osyr update image keep",

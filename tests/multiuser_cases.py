@@ -4,8 +4,8 @@
 Usage: tests/multiuser_cases.py     prints the cases that fail; exit code 1 if any. No root, no kernel, no model.
 Checks the pinned constants (group and gid free in the image tables, paths agree with the installer's privstate),
 the account-name rule, the key-file validator and AAD, the recovery phrase and its "two groups back" rule, the model
-guard's client rules, the osyr-homekey stub (every command, final argv, NOT_IMPLEMENTED), the fake helper the other
-packages test against (tests/doubles/homekey_fake.py) through call_helper, and the PAM package skeleton.
+guard's client rules, the osyr-homekey command line (every command, final argv, root only), the fake helper the other
+packages test against (tests/doubles/homekey_fake.py) through call_helper, and the PAM package.
 """
 import json
 import os
@@ -52,7 +52,8 @@ check("homekeys-under-store", mu.HOMEKEYS == os.path.join(privstate.STORE, privs
 check("dot-folders", all(os.path.basename(p).startswith(".") for p in (mu.STATE, mu.REMOVED)))
 check("kdf-floors", mu.KDF["p"] == 1 and mu.KDF["t"] >= mu.FLOORS["t"] and mu.KDF["m"] >= mu.FLOORS["m"]
       and mu.FLOORS == {"t": 2, "m": 262144, "p": 1}, mu.KDF)
-check("kdf-placeholder-marked", mu.KDF_MEASURED is False and "PLACEHOLDER" in open(mu.__file__).read())
+check("kdf-measured", mu.KDF_MEASURED is True and mu.KDF == {"t": 2, "m": 327680, "p": 1}
+      and "PLACEHOLDER" not in open(mu.__file__).read(), mu.KDF)
 check("codes-unique", len(set(mu.CODES)) == len(mu.CODES))
 plan_codes = ("OK NO_KEYFILE BAD_SECRET RATE_LIMITED WEAK_PASSWORD ACCOUNT_LOCKED NOT_A_PERSON KEY_MISMATCH "
               "POLICY_MISMATCH UNKNOWN_VERSION PARAMS_TOO_WEAK EXISTS BUSY IO").split()
@@ -211,13 +212,14 @@ for f in ("prefix-u1001-0123.bin", "../prefix-u1001-0123456789abcdef.bin", "u100
     check(f"slot-file-refused-{f!r}", not mu.slot_file_ok(f, 1001))
 check("guard-sockets", all(p.startswith("/run/osyr-llama-guard/") for p in
                            (mu.GUARD_SOCKET, mu.GUARD_VISION_SOCKET, mu.GUARD_EMBED_SOCKET))
-      and all(p.startswith("/run/osyr-llama/") for p in (mu.LLAMA_SOCKET, mu.LLAMA_VISION_SOCKET,
-                                                          mu.LLAMA_EMBED_SOCKET)))
+      and mu.LLAMA_SOCKET.startswith("/run/osyr-llama/") and mu.LLAMA_VISION_SOCKET.startswith("/run/osyr-llama-vision/")
+      and mu.LLAMA_EMBED_SOCKET.startswith("/run/osyr-embed/"))
+check("guard-paths-apply-template", "/apply-template" in mu.GUARD_PATHS)
 
-# --- The stub -----------------------------------------------------------------------------------------------------
+# --- The helper's command line (the real osyr-homekey since E; its work is tests/homekey_cases.py) ------------------
 
 
-def stub(*args, stdin=""):
+def helper(*args, stdin=""):
     p = subprocess.run([sys.executable, "-I", HELPER, *args], input=stdin, capture_output=True, text=True, timeout=30)
     try:
         return p.returncode, json.loads(p.stdout.strip().splitlines()[-1])
@@ -225,19 +227,19 @@ def stub(*args, stdin=""):
         return p.returncode, {"raw": p.stdout + p.stderr}
 
 
-check("stub-executable", os.access(HELPER, os.X_OK) and open(HELPER).readline().strip() == "#!/usr/bin/python3 -I")
-for cmd, spec in mu.COMMANDS.items():
-    args = ["ana"] * len([a for a in spec.args if not a.startswith("[")])
-    rc, res = stub(cmd, *args)
-    check(f"stub-{cmd}", rc == mu.EXIT_REFUSED and res.get("code") == "NOT_IMPLEMENTED" and res.get("ok") is False,
-          (rc, res))
-    rc, res = stub(cmd, *args, "x", "y")
-    check(f"stub-{cmd}-too-many", rc == mu.EXIT_USAGE and res.get("code") == "USAGE", (rc, res))
-for argv in ((), ("nope",), ("create",), ("lock", "--all"), ("status", "-h")):
-    rc, res = stub(*argv)
-    check(f"stub-usage-{'-'.join(argv) or 'none'}", rc == mu.EXIT_USAGE and res.get("code") == "USAGE", (rc, res))
-rc, res = stub("status")
-check("stub-status-no-user", res.get("code") == "NOT_IMPLEMENTED", res)
+check("helper-executable", os.access(HELPER, os.X_OK) and open(HELPER).readline().strip() == "#!/usr/bin/python3 -I")
+if os.geteuid() != 0:   # (as root it would do the real work: never here)
+    for cmd, spec in mu.COMMANDS.items():
+        args = ["ana"] * len([a for a in spec.args if not a.startswith("[")])
+        rc, res = helper(cmd, *args)
+        check(f"helper-{cmd}-root-only", rc == mu.EXIT_USAGE and res.get("code") == "USAGE" and res.get("ok") is False
+              and "root only" in res.get("detail", ""), (rc, res))
+        rc, res = helper(cmd, *args, "x", "y")
+        check(f"helper-{cmd}-too-many", rc == mu.EXIT_USAGE and res.get("code") == "USAGE", (rc, res))
+    for argv in ((), ("nope",), ("create",), ("lock", "--all"), ("status", "-h")):
+        rc, res = helper(*argv)
+        check(f"helper-usage-{'-'.join(argv) or 'none'}", rc == mu.EXIT_USAGE and res.get("code") == "USAGE",
+              (rc, res))
 try:
     mu.result("NOPE")
     check("result-refuses-unknown", False)
@@ -314,8 +316,8 @@ check("pam-helper-path", f'"{mu.HELPER}"' in src)
 check("pam-config-sourced", 'package/osyr-pam-home/Config.in"' in open(os.path.join(ROOT, "Config.in")).read())
 check("pam-installs-pinned-path", mu.PAM_MODULE in open(os.path.join(pkg, "osyr-pam-home.mk")).read().replace(
     "$(TARGET_DIR)", ""))
-check("pam-not-enabled-yet", "BR2_PACKAGE_OSYR_PAM_HOME" not in
-      open(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig")).read())
+check("pam-enabled", "BR2_PACKAGE_OSYR_PAM_HOME=y" in
+      open(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig")).read().splitlines())
 inc = os.path.join(BUILD, "staging", "usr", "include")
 cc = shutil.which("gcc")
 if cc and os.path.isfile(os.path.join(inc, "security", "pam_modules.h")):

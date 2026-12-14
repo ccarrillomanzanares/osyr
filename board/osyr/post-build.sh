@@ -298,6 +298,17 @@ fi
 # search for /boot/grub/grub.cfg (lesson learned).
 rm -f "$TARGET_DIR/boot/grub/grub.cfg"
 
+# --- The kernel's options, for an update or rollback to check (osyr/image.py KERNEL_CONFIGS): a system whose kernel
+# lacks fscrypt cannot open the people's encrypted homes, so it is refused as a way to go (docs/MULTIUSER-PLAN.md 2.3.5)
+KCONF="$(ls -d "$BUILD_DIR"/linux-[0-9]*/ 2>/dev/null | head -1).config"
+if [ -f "$KCONF" ]; then
+    mkdir -p "$TARGET_DIR/usr/share/osyr"
+    grep '^CONFIG_' "$KCONF" > "$TARGET_DIR/usr/share/osyr/kernel.config"
+    chmod 644 "$TARGET_DIR/usr/share/osyr/kernel.config"
+else
+    echo "post-build: no kernel .config found under $BUILD_DIR (usr/share/osyr/kernel.config not shipped)" >&2
+fi
+
 # --- GRUB for the internal disk (osyr-install) --------------------------------
 # Separate cores for the disk: they look for /osyr/grub/grub.cfg instead of the
 # USB's /boot/grub/grub.cfg, so with both plugged in each one boots its own

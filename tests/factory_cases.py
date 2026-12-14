@@ -190,9 +190,9 @@ if factorypw._crypt():
 # --- osyr-install ------------------------------------------------------------------------------
 inst = load("osyr_install", os.path.join(OVERLAY, "usr", "bin", "osyr-install"))
 if factorypw._crypt():
+    # (v0.60: the USB's own account is not copied to the disk any more, so only root's factory password stops it)
     factorypw.SHADOW = shadow(root="!", osyr=hash_of("osyr"))
-    msg = inst.factory_problem()
-    check("install-names-the-way-out", msg and "osyr-firstboot --force" in msg and "again" in msg, str(msg))
+    check("install-stick-person-factory-passes", inst.factory_problem() is None)
     factorypw.SHADOW = shadow(root=hash_of("osyr"), osyr=hash_of("mine-own-pass"))
     msg = inst.factory_problem()
     check("install-root-factory", msg and "sudo passwd -l root" in msg, str(msg))
@@ -204,8 +204,8 @@ if factorypw._crypt():
         unknown = inst.factory_problem()
     check("install-unknown-goes-on-and-says-so", unknown is None and "Could not check" in err.getvalue(), err.getvalue())
 
-    # main(): as root with the factory password it stops before looking at any disk
-    factorypw.SHADOW = shadow(root="!", osyr=hash_of("osyr"))
+    # main(): as root, with root's factory password, it stops before looking at any disk
+    factorypw.SHADOW = shadow(root=hash_of("osyr"), osyr=hash_of("mine-own-pass"))
     inst.disks = lambda: (_ for _ in ()).throw(AssertionError("looked at the disks"))
     inst.install = lambda *a: (_ for _ in ()).throw(AssertionError("installed"))
     real_geteuid, real_argv = os.geteuid, sys.argv
@@ -235,7 +235,7 @@ for enc in (True, False):
                OSYR_FSTAB=os.path.join(r, "etc/fstab"), OSYR_LOGIN_FLAG=os.path.join(r, "flag"))
     out = subprocess.run(["sh", os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-getty"), "--decide"],
                          env=env, capture_output=True, text=True).stdout.strip()
-    check(f"install-login-decision-{enc}", out == ("autologin osyr" if enc else "password"), out)
+    check(f"install-login-decision-{enc}", out == "password", out)   # (v0.60: never an automatic login once installed)
 src = open(os.path.join(OVERLAY, "usr", "bin", "osyr-install")).read()
 check("install-says-password-without-encryption", src.count("You will type your password at every start") >= 2)
 

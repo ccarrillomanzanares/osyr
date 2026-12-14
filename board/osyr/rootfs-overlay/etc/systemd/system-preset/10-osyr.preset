@@ -33,6 +33,11 @@ enable osyr-llama-vision-proxy.socket
 # Document search (osyr files search): the embedding model, started the same way when used
 enable osyr-embed-proxy.socket
 
+# The people (docs/MULTIUSER-PLAN.md): every minute, the encrypted homes of people with no session are locked
+# (their keys leave the kernel); at boot, the accounts made on the other version are merged in (A/B updates)
+enable osyr-homekey-sweep.timer
+enable osyr-accounts-merge.service
+
 # Sound: PipeWire and WirePlumber run as user services of osyr
 # (post-build.sh). The system ones opened the card first and the user one was
 # left without a microphone (HP 15s, 29 Oct).
