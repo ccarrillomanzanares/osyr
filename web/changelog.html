@@ -57,6 +57,20 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.60.0 — 2026-12-14</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>Installing on the disk with encryption is stronger. The disk is encrypted with AES-XTS and a 512-bit key, and the passphrase is turned into the key with Argon2id (named now, not left to the defaults). The passphrase needs at least 12 characters, and too-easy ones are refused (a repeated letter, "osyr", "password", a row of the keyboard); a few ordinary words in a row are a good passphrase. It belongs to the household: everyone who starts the computer needs it. These apply to new installations.</li>
+<li>New: a recovery key, for whoever administers the computer. Before anything is erased, the installer shows a key of six groups of letters and digits; you write it down and type one group back. If you forget the passphrase, you type the key instead when the computer starts. It is shown only once and OSYR keeps no copy. Without questions, <code>osyr-install --passphrase-file F</code> needs <code>--recovery-key-file K</code> (a new file, readable only by its owner).</li>
+<li>On an encrypted installation, the wifi passwords, the Bluetooth pairings, the scheduled tasks, the system's logs and the local AI's saved prompt (which holds what it remembers about you) are now kept on the encrypted part, not on the system part, which is not encrypted. An installation made before this version moves them there by itself at its first start of v0.60.0 (once; it can take a little longer). Nothing changes on the USB stick or on an installation without encryption.</li>
+<li>The home folders' disk no longer runs programs with another account's rights or accepts device files there (<code>nosuid,nodev</code>); an installation made before gets it with this update. The encrypted disk no longer tells which of its parts are empty (no <code>discard</code>) on new installations.</li>
+<li><code>osyr security status</code> has three more checks (45): the home folders' disk options, the personal settings on the encrypted part, and the encryption settings (this one needs <code>sudo</code>). An installation made before this version shows the encryption settings as not strong: only a new installation changes them.</li></ul>
+<h3>fixes</h3>
+<ul><li>On an installed computer, your home folder and OSYR's own folders in it were not closed to other accounts at each start, as v0.59.0 meant to: the login looked your home up with a program the image does not have. It now reads it from the accounts file.</li>
+<li><code>osyr security status</code> said a check was "planned for 5.4", which the assistant read as a version number; it now says it is a section of OSYR's security plan, and it explains what the score means (settings that hold, not a grade), so "89" is no longer read as "89/100, well protected".</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.59.0 — 2026-12-14</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

@@ -70,6 +70,9 @@ task and fail until Part B.
 | id | expected | how | ships |
 |---|---|---|---|
 | `boot.home_encrypted` | `/etc/osyr/install.conf` has `ENCRYPTED=yes`; `na` when there is no install record (USB stick) | file | yes (na or by install) |
+| `boot.home_nosuid` | `/home` mounted `nosuid,nodev` (the last `/home` line of `/proc/mounts`); `na` on the USB stick (no record, no `/home` mount), `unknown` when installed and `/home` is not mounted | `/proc/mounts` | yes (v0.60.0; older installations after their next image update) |
+| `boot.state_encrypted` | each place of `osyr/privstate.py` (`/var/lib/iwd`, `/var/lib/bluetooth`, `/var/spool/cron`, `/var/log/journal`, `/var/cache/private/osyr-llama`) is a mount whose source is `/home`'s device; `na` on the USB stick or when not encrypted | `/proc/mounts` | yes (v0.60.0) |
+| `boot.disk_encryption_strong` | the LUKS2 volume of `/etc/crypttab`'s `home` line: segment cipher `aes-xts-plain64`, every key slot 512 bits and `argon2id`; `na` on the USB stick or when not encrypted; `unknown` ("needs sudo") without root | `cryptsetup luksDump /dev/disk/by-uuid/<uuid>` | yes for installations from v0.60.0; older ones fail (cryptsetup's defaults then) |
 | `boot.secure_boot` | on; `na` without `/sys/firmware/efi` | efivar `SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c`, 5th byte = 1 | no, 5.1 |
 | `boot.root_readonly` | `/` mounted read-only | `/proc/mounts` | no, 4.1 |
 | `boot.lockdown` | `integrity` or `confidentiality` selected | `/sys/kernel/security/lockdown` (the word in brackets) | no, 5.4 |
@@ -299,7 +302,8 @@ replacing the code with its old form; `tests/secstatus_cases.py`):
   from the password database (`pwd`), not `$HOME` (in a made-up tree `$HOME` still names the tree's folder).
 - **Part B's settings now ship.** `kernel.kptr_restrict`, `kernel.kexec_disabled`, `kernel.sysrq`, `kernel.protected_files` and
   `network.redirects_off` pass on the image (`etc/sysctl.d/80-osyr-hardening.conf`), so they have no plan; the made-up tree for
-  "the image" has four failures left (read-only system, Secure Boot, lockdown, signed modules): 38 of 42, 90 %.
+  "the image" has four failures left (read-only system, Secure Boot, lockdown, signed modules): 38 of 42, 90 % (41 of
+  45, 91 %, since the three install checks of v0.60.0).
 - **Two checks added for what Part B did.** `admin.privileged_programs`: the setuid and setgid regular files in the folders of the
   `PATH` (not the person's own), `/usr/lib` and `/usr/libexec` are the ones of `/usr/share/osyr/privileged-programs.txt`, with
   its modes and owners (extra, changed or gone fails; an unreadable folder is `unknown` unless something else already fails).
@@ -317,6 +321,17 @@ replacing the code with its old form; `tests/secstatus_cases.py`):
   would give it the umask's mode, until the next start closes it), the system's own `/var/lib/osyr`, and any place that is not
   in the home. The home itself is 0700, so this is depth, not a hole.
 - **Not done:** `web/help.html` is still not re-rendered (release time); nothing was run on a booted image.
+
+### The installer's checks (v0.60.0, docs/SECURITY-PLAN.md 3.1 and 3.2)
+
+Three checks in **boot**, for what only an installation can have: `boot.home_nosuid`, `boot.state_encrypted` and
+`boot.disk_encryption_strong` (rows in the table above). They are `na` on the USB stick, so `vm-checks.sh [secstatus]`
+still sees no failure there; the QEMU install test (`tests/run.py`, `install`) checks the same facts on an installed disk
+with `findmnt` and `cryptsetup luksDump`. Nothing they print is personal: the names of the places ("wifi keys",
+"journal"), the cipher, the key size, the KDF and the number of key slots. `boot.disk_encryption_strong` runs
+`cryptsetup` by its full path, only as root (`sudo osyr security status`); as the person it is `unknown` without running
+anything. The made-up tree (`tests/doubles/sectree.py`) has the mounts and a `luksDump` answer of an installed,
+encrypted disk; the image tree scores 41 of 45 (91 %), and the benchmark's `security-status-*` families say 91.
 
 ### The first image of the branch in QEMU (13-14 Dec 2026)
 

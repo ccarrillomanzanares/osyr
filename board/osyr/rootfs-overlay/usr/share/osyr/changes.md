@@ -1,6 +1,17 @@
 # OSYR: what each version brought
 
 
+## v0.60.0 — 2026-12-14
+### changes
+- Installing on the disk with encryption is stronger. The disk is encrypted with AES-XTS and a 512-bit key, and the passphrase is turned into the key with Argon2id (named now, not left to the defaults). The passphrase needs at least 12 characters, and too-easy ones are refused (a repeated letter, "osyr", "password", a row of the keyboard); a few ordinary words in a row are a good passphrase. It belongs to the household: everyone who starts the computer needs it. These apply to new installations.
+- New: a recovery key, for whoever administers the computer. Before anything is erased, the installer shows a key of six groups of letters and digits; you write it down and type one group back. If you forget the passphrase, you type the key instead when the computer starts. It is shown only once and OSYR keeps no copy. Without questions, `osyr-install --passphrase-file F` needs `--recovery-key-file K` (a new file, readable only by its owner).
+- On an encrypted installation, the wifi passwords, the Bluetooth pairings, the scheduled tasks, the system's logs and the local AI's saved prompt (which holds what it remembers about you) are now kept on the encrypted part, not on the system part, which is not encrypted. An installation made before this version moves them there by itself at its first start of v0.60.0 (once; it can take a little longer). Nothing changes on the USB stick or on an installation without encryption.
+- The home folders' disk no longer runs programs with another account's rights or accepts device files there (`nosuid,nodev`); an installation made before gets it with this update. The encrypted disk no longer tells which of its parts are empty (no `discard`) on new installations.
+- `osyr security status` has three more checks (45): the home folders' disk options, the personal settings on the encrypted part, and the encryption settings (this one needs `sudo`). An installation made before this version shows the encryption settings as not strong: only a new installation changes them.
+### fixes
+- On an installed computer, your home folder and OSYR's own folders in it were not closed to other accounts at each start, as v0.59.0 meant to: the login looked your home up with a program the image does not have. It now reads it from the accounts file.
+- `osyr security status` said a check was "planned for 5.4", which the assistant read as a version number; it now says it is a section of OSYR's security plan, and it explains what the score means (settings that hold, not a grade), so "89" is no longer read as "89/100, well protected".
+
 ## v0.59.0 — 2026-12-14
 ### changes
 - New: ask "is my laptop safe?" (or run `osyr security status`) and the assistant reads 42 safety settings of the system, in seven groups (boot and disk, kernel, network, accounts and login, administrator rights, updates, the assistant), and gives a score with what does not hold, what was expected, what was found and what to do. `osyr security status kernel` shows one group, `--all` lists what holds too, and `osyr security list` shows every check. It only reads: it changes nothing and needs no password (`sudo osyr security status` in a terminal reads a few more places). The score counts settings, it is not a guarantee: four known gaps are counted as they are (the system files are writable, Secure Boot and the kernel lockdown are off, kernel modules are not signed). No name, address or key is in the answer.
@@ -67,16 +78,3 @@
 - Calls from OSYR work again: in v0.54.0 and v0.55.0 the image build broke the call helper (`osyr-call-rtc`: "Exec format error"), so private and group calls made by OSYR itself could not start. Calls from a browser were not affected.
 - A group call made by OSYR found the forwarder only when started from a test; from `osyr call group` a fifth person ended the call ("no relay").
 - A call invitation by mail that the mail server accepted is never reported as not sent, so the assistant no longer sends it twice; the call stays open while the mail may have gone.
-
-## v0.55.0 — 2026-12-11
-### changes
-- Private group calls: `osyr call group` rings your contacts ("group call with Ann and Luke"), or `osyr call group link` makes a link you share and you let people in one by one (the host says yes or no, can remove someone or lock the call). Everyone sees the same group check code, each voice is sealed on its own computer with the same post-quantum protection as a private call, and the call always goes through ccmai.org's relay, so nobody's address reaches the others. People without OSYR join from the same browser page as a private call. Up to 4 people today: with 5 to 8 the voice has to go through a small forwarder (`osyr-sfu`, in this release's sources) that only passes sealed packets along and cannot hear anything, and ccmai.org does not run it yet. Until it does, a fifth person who opens the link waits and the host cannot let them in, and `osyr call group` rings at most 3 contacts.
-- Asked to run a script at set times, the assistant is pointed to `osyr schedule add` first. The plain cron form that adds one line to your table (`crontab -l | { cat; echo '...'; } | crontab -`) is now read for what it is, and asks one question that shows the line, instead of "cannot be analysed".
-- A new diagram always needs its description: the assistant's tool now requires it and when it is missing the answer is one short line with a tiny example for the kind asked, not the whole grammar. Copying a diagram from `Downloads` is its own command, `osyr diagrams copy` (the copy's title, then the diagram). Any application's tool now ignores an empty argument it does not have, instead of failing. A call repeated unchanged after a wrong call is told what was wrong with it.
-- Breaking (in 0.x): `osyr diagrams new` no longer takes `--from`; use `osyr diagrams copy`.
-- After a command that starts a service (`systemctl start`, `restart`, `service X start`), the assistant is told a moment later whether the service is really running and, if not, the last lines of its log, so it no longer says "it is running" when the program died at once.
-- Asking in other words (a paper, a newspaper, a site, an RSS address, a source, an alert) reaches the News application more often: its description names them, and after two applications find nothing the assistant is told which one the request most likely belongs to.
-- The update log line of a code update says `kind` (`code`) and how many files it touched; an image update's line (`files` or `image`, `copied`, `fetched`, `bytes`) is there since v0.53.0.
-### fixes
-- Document search's embedding server no longer fails again and again when the assistant's model is using the whole processor: it waits up to 5 minutes for the model to load, says in the journal that it is still waiting, and retries after a pause.
-- `hciconfig -a` (reading a Bluetooth adapter) no longer asks a question.

@@ -406,9 +406,31 @@ gives the same hash would close that, and is not done.
 
 ### 7. The encrypted disk and the boot
 
-The installer offers to encrypt the person's files (`/home`, LUKS2) and recommends it; the passphrase, eight
-characters or more, is asked at every start. The system partition is not encrypted, and nothing verifies the
-system when it starts.
+The installer offers to encrypt the person's files (`/home`, LUKS2) and recommends it; the passphrase is asked at
+every start. The system partition is not encrypted, and nothing verifies the system when it starts.
+
+From v0.60.0 (docs/SECURITY-PLAN.md 3.2 and 3.1, the small way):
+- **The volume.** `aes-xts-plain64`, a 512-bit key and `argon2id`, named by the installer (cryptsetup's own memory cap
+  for argon2id, so a 4 GB laptop opens it). No `discard` in `crypttab`: which blocks are empty is not shown to whoever
+  holds the disk (installations from before keep theirs). The file system is made with the `encrypt` feature, so each
+  person's folder can get its own key later (`-O encrypt -b 4096`). The parameters are in one place, `osyr/diskcrypt.py`.
+- **The passphrase.** At least 12 characters, and not mostly a repeated pattern, the system's name, an account's
+  name, a common password word or a keyboard row; there is no rule about kinds of characters. It belongs to the
+  household: everyone who starts the computer needs it.
+- **The recovery key**, for the administrator. 30 characters in six groups (about 139 bits), in a second key slot, shown once before the
+  disk is erased; the person types one group back. It opens the disk at the same prompt as the passphrase. It never
+  passes through a command line or a file: cryptsetup reads it from a pipe. Without questions it goes to a new file
+  named with `--recovery-key-file` (0600). OSYR keeps no copy.
+- **`/home` is mounted `nosuid,nodev`**: nothing in a home folder runs with another account's rights, and no device
+  files there. An older installation gets it at its next `osyr update image`.
+- **The system's personal state is on the encrypted volume.** Wifi passwords (`/var/lib/iwd`), Bluetooth pairing keys
+  (`/var/lib/bluetooth`), the crontabs (`/var/spool/cron`), the journal (`/var/log/journal`) and the local model's
+  cache, which holds the saved prompt with the person's memory notes (`/var/cache/private/osyr-llama`), live in
+  `/home/.osyr-state` (root's, 0700, with an empty `homekeys/` for per-person keys later) and are bind-mounted onto their places at every start by
+  `osyr-private-state.service` (`osyr/privstate.py`), after the passphrase and before the journal leaves memory and the
+  services that use them start. The installer writes them there directly; an older installation moves them in at its
+  first start of v0.60.0. What stays in clear: the system itself (the same public image), `/etc/shadow` (password
+  hashes), `/etc/machine-id`, `/etc/osyr` and a few settings. The whole way is plan 5.1.
 
 Who is logged in at the console (from v0.38.0). On the USB stick the user is logged in by itself at every start,
 as before. On a disk installed without encryption nobody is: the person types their password at every start, and
@@ -1322,7 +1344,7 @@ list fails both. `bwrap` is not setuid and must not be.
 ### 15. What holds on this computer: `osyr security status` (13 Dec 2026, released in v0.59.0, [HARDENING-SPEC.md](HARDENING-SPEC.md))
 
 A read-only command, `osyr security status [category] [--all]`, and `osyr security list`. It says, on the running
-computer, which of OSYR's safe values hold: one closed list of 42 checks in seven categories (`osyr/secchecks.py`),
+computer, which of OSYR's safe values hold: one closed list of 45 checks in seven categories (`osyr/secchecks.py`),
 each with an id, a title, the value expected and the value found. The assistant runs it without asking (it is in
 `READ_ONLY` of the chat) and answers "is my laptop safe?" from it.
 
@@ -1360,6 +1382,9 @@ each with an id, a title, the value expected and the value found. The assistant 
 |---|---|---|---|
 | **Boot and disk** | | | |
 | `boot.home_encrypted` | Home folder encrypted | encrypted at install | yes |
+| `boot.home_nosuid` | No privileged programs or device files from the home folders | the home folders' disk mounted nosuid,nodev | yes |
+| `boot.state_encrypted` | Wifi and Bluetooth keys, crontabs, journal and model cache on the encrypted disk | each bound from the encrypted home disk | yes |
+| `boot.disk_encryption_strong` | Disk encryption settings strong | aes-xts-plain64, 512-bit key, argon2id in every key slot | yes |
 | `boot.secure_boot` | Secure Boot on | on | no (plan 5.1) |
 | `boot.root_readonly` | System files read-only | / mounted read-only | no (plan 4.1) |
 | `boot.lockdown` | Kernel lockdown on | integrity or confidentiality | no (plan 5.4) |
@@ -1438,8 +1463,9 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 - A program in the box can read and change the person's documents. The box shares the system's kernel.
 - A program of the person's running outside any box can do what the person can, except become administrator.
   This will stay so; the answer is that nothing foreign runs outside a box.
-- Only the person's files can be encrypted. Nothing detects a system that was changed while the laptop was in
-  someone else's hands.
+- Only the person's files and the system's personal state (wifi and Bluetooth keys, journal, crontabs, the model's
+  cache) are encrypted, with one passphrase for the whole computer. Nothing detects a system that was changed while
+  the laptop was in someone else's hands.
 - Backups are encrypted (since v0.57.0) and only the recovery phrase opens them: lose the phrase and the computer, and
   nobody can open them. Whoever holds the disk can still delete it or put back an older state of it.
 - Outgoing traffic is not limited by the firewall.

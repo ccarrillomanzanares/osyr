@@ -8,7 +8,19 @@ Resulting disk (MBR, like the USB: boots the same on BIOS and UEFI):
   partition 2   root A (ext4): copy of the system running on the USB
   partition 3   root B (ext4, empty): written by 'osyr update image' (A/B)
   partition 4   /home, encrypted (LUKS2, systemd-cryptsetup asks for the passphrase at boot)
-                or unencrypted if so chosen (--no-encrypt)
+                or unencrypted if so chosen (--no-encrypt); mounted nosuid,nodev
+
+Encryption (docs/SECURITY-PLAN.md 3.2): aes-xts-plain64 with a 512-bit key and argon2id, from osyr/diskcrypt.py (the
+one place for them) so that the build's defaults do not decide; argon2id's memory is cryptsetup's own choice, which it
+caps by the computer's RAM (a 2014 laptop with 4 GB must open it too). No `discard` in crypttab: it would tell anyone holding the disk which
+blocks are empty (privacy before the small speed gain on SSDs). The passphrase needs MIN_PASSPHRASE characters and
+is refused when it is easy to guess (a repeated character, the name of the system, a keyboard row; length counts,
+not rules about kinds of characters). A recovery key (RECOVERY_GROUPS groups of RECOVERY_GROUP letters and digits
+without look-alikes, about 139 bits) goes in a second key slot: shown once before anything is erased, the person
+types one group back; with --passphrase-file it is written to --recovery-key-file (0600, a new file). It never
+passes through a command line or a file on disk: cryptsetup reads it from a pipe.
+With encryption, the system's personal state (wifi and Bluetooth keys, crontabs, journal, the model's saved
+prompt) goes to /home/.osyr-state on the encrypted volume and never to the clear root (osyr/privstate.py).
 
 The root is not encrypted: OSYR boots without an initramfs. The kernel is read
 from /boot/bzImage of the active root, chosen by the grubenv slot variable
@@ -22,7 +34,7 @@ refuses to start while the osyr (or root) account has the factory password.
 
 Usage: sudo osyr-install                 (interactive)
        sudo osyr-install --list          (disks it can be installed on)
-       sudo osyr-install --disk /dev/sdX --confirm sdX --passphrase-file F
+       sudo osyr-install --disk /dev/sdX --confirm sdX --passphrase-file F --recovery-key-file K
        sudo osyr-install --disk /dev/sdX --confirm sdX --no-encrypt
 
 While copying, screen locking and blanking on idle are paused
@@ -34,6 +46,7 @@ import json
 import os
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -45,14 +58,22 @@ INSTALL_INFO = "/etc/osyr/install.conf"
 GiB = 1024 ** 3
 ESP_MIB = 256
 MIN_DISK = 24 * 10 ** 9          # 24 GB: ESP + two 8 GiB roots + /home
-MIN_PASSPHRASE = 8
+MIN_PASSPHRASE = 12
+RECOVERY_ALPHABET = "bcdefghjknprstuvx23456789"   # no 0/o, 1/l/i; no a q w z y m (they move on AZERTY, QWERTZ)
+RECOVERY_GROUPS, RECOVERY_GROUP = 6, 5
+# Words that make a passphrase easy to guess (in the seven languages), and keyboard rows and counting
+EASY_WORDS = ("osyr", "password", "passphrase", "passwort", "contrasena", "contraseña", "contrasenya", "motdepasse",
+              "parola", "senha", "kennwort", "qwerty", "azerty", "qwertz", "letmein", "admin", "root", "welcome")
+EASY_RUNS = ("0123456789", "abcdefghijklmnopqrstuvwxyz", "qwertyuiop", "asdfghjkl", "zxcvbnm", "azertyuiop",
+             "qwertzuiop")
 NO_IDLE = "/run/osyr/no-idle"
+HOME_OPTIONS = "defaults,nosuid,nodev"
 
 sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-install")
-from osyr import factorypw, yesno  # noqa: E402
+from osyr import diskcrypt, factorypw, privstate, yesno  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 from osyr.slots import grub_cfg, grubenv  # noqa: E402  (shared with update image)
 
@@ -264,6 +285,25 @@ def install_grub(path, esp, sig, uuid_a, uuid_b):
     open(f"{esp}/osyr/grub/grubenv", "wb").write(grubenv("a"))
 
 
+def admins(root):
+    """The people's accounts (uid 1000 and up) in the wheel group of the system at root: who may administer it.
+    The install record keeps them (ADMINS=, for the accounts of several people later); LOGIN_USER= stays what the
+    login reads. Without any, the image's own account."""
+    uids, out = {}, []
+    try:
+        for line in open(f"{root}/etc/passwd"):
+            f = line.split(":")
+            if len(f) > 2 and f[2].isdigit():
+                uids[f[0]] = int(f[2])
+        for line in open(f"{root}/etc/group"):
+            f = line.strip().split(":")
+            if len(f) > 3 and f[0] == "wheel":
+                out = [n for n in f[3].split(",") if 1000 <= uids.get(n, 0) < 65534]
+    except OSError:
+        pass
+    return out or ["osyr"]
+
+
 def configure_root(root, sig, home_uuid, disk, encrypted):
     """Root A knows it is on a disk: /home (encrypted or not) and the installation data."""
     # Login: with ENCRYPTED=yes the user is logged in automatically once per start (the disk
@@ -271,16 +311,17 @@ def configure_root(root, sig, home_uuid, disk, encrypted):
     # file, and 'osyr update image' carries it to the new system, so nothing else records the choice.
     if encrypted:
         open(f"{root}/etc/crypttab", "w").write(
-            "# Encrypted /home: systemd-cryptsetup asks for the passphrase on the console at boot.\n"
-            "# tries=0: asks again if it is mistyped (root is locked:\n"
-            "# emergency mode would be of no use).\n"
-            f"home UUID={home_uuid} none luks,discard,tries=0\n")
+            "# Encrypted /home: systemd-cryptsetup asks for the passphrase (or the recovery key)\n"
+            "# on the console at boot. tries=0: asks again if it is mistyped (root is locked:\n"
+            "# emergency mode would be of no use). No discard: it would show which blocks are empty.\n"
+            f"home UUID={home_uuid} none luks,tries=0\n")
+    # nosuid,nodev: nothing in a home folder runs with another account's rights, and no device files there
     with open(f"{root}/etc/fstab", "a") as f:
-        f.write(("/dev/mapper/home" if encrypted else f"UUID={home_uuid}") + " /home ext4 defaults 0 2\n")
+        f.write(("/dev/mapper/home" if encrypted else f"UUID={home_uuid}") + f" /home ext4 {HOME_OPTIONS} 0 2\n")
     with open(f"{root}{INSTALL_INFO}", "w") as f:
         f.write(f"# Written by osyr-install\nDATE={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n"
                 f"DISK_ID=0x{sig:08x}\nSLOT=a\nMODEL={(disk.get('model') or '').strip()}\n"
-                f"ENCRYPTED={'yes' if encrypted else 'no'}\n")
+                f"ENCRYPTED={'yes' if encrypted else 'no'}\nADMINS={','.join(admins(root))}\n")
     # the USB's journal does not belong to this machine
     shutil.rmtree(f"{root}/var/log/journal", ignore_errors=True)
     os.makedirs(f"{root}/var/log/journal", exist_ok=True)
@@ -317,8 +358,36 @@ def needed_space(disk, source="/"):
     return None
 
 
-def install(disk, passphrase, source="/"):
-    """passphrase None: unencrypted /home."""
+def luks_format(p_home, passphrase, recovery):
+    """LUKS2 with named parameters; the passphrase in key slot 0 and the recovery key in slot 1. Both keys go to
+    cryptsetup through its standard input and a pipe: never a command line, never a file."""
+    run(["cryptsetup", "luksFormat", *diskcrypt.format_options(), "--batch-mode", "--label", "osyr-home",
+         "--key-file", "-", p_home], input=passphrase)
+    if recovery:
+        r, w = os.pipe()
+        try:
+            os.write(w, recovery.encode())   # (35 bytes: far less than a pipe holds, so this never blocks)
+            os.close(w)
+            w = None
+            p = subprocess.run(["cryptsetup", "luksAddKey", "--batch-mode", *diskcrypt.pbkdf_options(), "--key-file", "-",
+                                p_home, f"/dev/fd/{r}"], input=passphrase, capture_output=True, text=True,
+                               pass_fds=(r,))
+        finally:
+            os.close(r)
+            if w is not None:
+                os.close(w)
+        if p.returncode != 0:
+            raise InstallError(f"cryptsetup luksAddKey (recovery key): {(p.stderr or p.stdout).strip()[-400:]}")
+
+
+def private_places(root):
+    """The system's personal places that exist under root (privstate.PLACES), as full paths."""
+    return [os.path.join(root, place) for place, _ in privstate.PLACES
+            if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
+
+
+def install(disk, passphrase, source="/", recovery=None):
+    """passphrase None: unencrypted /home. recovery: the recovery key for the second key slot (encrypted only)."""
     global ERASED
     path = disk["path"]
     src, mnt = f"{WORK}/src", f"{WORK}/target"
@@ -340,15 +409,15 @@ def install(disk, passphrase, source="/"):
         run(["mkfs.ext4", "-q", "-F", "-L", "osyr-b", p_b])
 
         if passphrase:
-            step("Encrypting the partition for your files (LUKS2)")
-            run(["cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--label", "osyr-home",
-                 "--key-file", "-", p_home], input=passphrase)
+            step("Encrypting the partition for your files (LUKS2, AES-XTS 512-bit, Argon2id)")
+            luks_format(p_home, passphrase, recovery)
             run(["cryptsetup", "open", "--key-file", "-", p_home, mapper], input=passphrase)
             mounted.append(("crypt", mapper))
             home_dev = f"/dev/mapper/{mapper}"
         else:
             home_dev = p_home
-        run(["mkfs.ext4", "-q", "-F", "-L", "osyr-home", home_dev])
+        # -O encrypt: each person's home can get its own key later (fscrypt) without making the file system again
+        run(["mkfs.ext4", "-q", "-F", "-O", "encrypt", "-b", "4096", "-L", "osyr-home", home_dev])
 
         # A bind mount of / sees the root without what is mounted on top (/proc, /run, /tmp...)
         for dev, where, opts in ((p_a, mnt, []), (source, src, ["--bind"]), (p_esp, esp, []),
@@ -356,13 +425,34 @@ def install(disk, passphrase, source="/"):
             run(["mount", *opts, dev, where])
             mounted.append(("mount", where))
 
+        # Encrypted: the wifi and Bluetooth keys, crontabs, journal and the model's saved prompt never touch the
+        # clear root. Each is hidden from the system copy by an empty tmpfs, and copied to the encrypted volume
+        masks = []
+        if passphrase:
+            for where in private_places(src):
+                run(["mount", "-t", "tmpfs", "-o", "size=1m,mode=0700", "osyr-install-mask", where])
+                mounted.append(("mount", where))
+                masks.append(where)
+
         step("Copying the system (several minutes)")
         entries = sorted(e for e in os.listdir(src) if e not in ("home", "lost+found"))
         copy_tree(src, mnt, entries, "system")
         os.makedirs(f"{mnt}/home", exist_ok=True)
         os.chmod(f"{mnt}/home", 0o755)
+        if passphrase:
+            for where in masks:
+                run(["umount", where])
+                mounted.remove(("mount", where))
+            step("Moving wifi and Bluetooth keys, the journal and the model's cache to the encrypted part")
+            # (the USB's journal is not this computer's: its folder comes, not what is in it)
+            privstate.fill(src, f"{home}{privstate.STORE[len('/home'):]}", names_without_contents=("journal",))
+            for where in private_places(mnt):   # (empty folders, owned and closed as on the USB)
+                real = os.path.join(src, os.path.relpath(where, mnt))
+                st = os.lstat(real)
+                os.chown(where, st.st_uid, st.st_gid)
+                os.chmod(where, stat.S_IMODE(st.st_mode))
         step("Copying your files")
-        homes = sorted(os.listdir(f"{src}/home"))
+        homes = sorted(e for e in os.listdir(f"{src}/home") if e != os.path.basename(privstate.STORE))
         if homes:
             copy_tree(f"{src}/home", home, homes, "home")
 
@@ -415,20 +505,100 @@ def ask_encrypt():
     return not yesno.no(ask("Encrypt them? [Y/n] "))
 
 
+def account_names():
+    """The names of the people's accounts (uid 1000 and up), which a passphrase should not be made of."""
+    names = []
+    try:
+        for line in open("/etc/passwd"):
+            f = line.split(":")
+            if len(f) > 2 and f[2].isdigit() and 1000 <= int(f[2]) < 65534:
+                names.append(f[0].lower())
+    except OSError:
+        pass
+    return names
+
+
+def passphrase_problem(p, names=()):
+    """Why this passphrase is too easy, in plain words, or None. Length is what counts; there is no rule about
+    capitals, digits or symbols. Easy: too short, mostly one character or one short pattern, or little left once
+    the system's name, an account's name, common password words, keyboard rows and counting are taken out."""
+    if len(p) < MIN_PASSPHRASE:
+        return (f"It needs at least {MIN_PASSPHRASE} characters. A few ordinary words in a row "
+                "(for example four) are easy to remember and hard to guess.")
+    low = p.lower()
+    if len(set(low)) <= 3 or any(low == low[:n] * (len(low) // n) + low[:len(low) % n] for n in range(1, 5)):
+        return "It repeats the same few characters: anyone could guess it. Use a few ordinary words instead."
+    rest = low
+    for word in sorted(set(EASY_WORDS) | {n for n in names if len(n) >= 3}, key=len, reverse=True):
+        rest = rest.replace(word, "")
+    for run_ in EASY_RUNS:
+        for size in range(len(run_), 3, -1):
+            for i in range(len(run_) - size + 1):
+                rest = rest.replace(run_[i:i + size], "").replace(run_[i:i + size][::-1], "")
+    if len("".join(ch for ch in rest if ch.isalnum())) < 8:
+        return ("It is too easy to guess: it is mostly the name of the system, a name, a common password word "
+                "or a row of the keyboard. Use a few ordinary words of your own.")
+    return None
+
+
 def ask_passphrase():
-    print("\nChoose a passphrase: it will be asked every time the computer starts.")
-    print("If you forget it, your files cannot be recovered.")
+    print("\nChoose the start-up passphrase: it is asked every time the computer starts, and it belongs to the")
+    print("household: everyone who starts this computer needs it (each person still has their own password).")
+    print(f"At least {MIN_PASSPHRASE} characters: a few ordinary words in a row are easy to remember and hard to guess.")
+    print("If you forget it, only the recovery key (shown next) can open your files.")
+    names = account_names()
     for _ in range(3):
         p1 = read_password("Passphrase: ")
         if not p1:
             return None
-        if len(p1) < MIN_PASSPHRASE:
-            print(f"At least {MIN_PASSPHRASE} characters.")
+        problem = passphrase_problem(p1, names)
+        if problem:
+            print(problem)
             continue
         if read_password("Repeat it: ") == p1:
             return p1
         print("They do not match.")
     return None
+
+
+def new_recovery_key():
+    """RECOVERY_GROUPS groups of RECOVERY_GROUP characters, separated by dashes (typed with them)."""
+    return "-".join("".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(RECOVERY_GROUP))
+                    for _ in range(RECOVERY_GROUPS))
+
+
+def clear_screen():
+    if sys.stdout.isatty():
+        print("\033[H\033[2J\033[3J", end="", flush=True)
+
+
+def show_recovery_key(key):
+    """Shows the key once and asks for one group of it back. False when the person gave up (nothing erased)."""
+    print("\nThe RECOVERY KEY, for the administrator of this computer (you). Write it down on paper now and keep it")
+    print("somewhere safe, away from the computer:")
+    print(f"\n        {key}\n")
+    print("If you forget your passphrase, type this key instead (with the dashes) when the computer starts")
+    print("and asks for the passphrase. It is shown only this once; OSYR does not keep a copy.")
+    groups = key.split("-")
+    for _ in range(3):
+        n = secrets.randbelow(len(groups))
+        ans = ask(f"To check you wrote it down, type group number {n + 1} of {len(groups)} "
+                  "(Enter to see the key again, 'cancel' to stop): ").lower().replace(" ", "")
+        if ans == "cancel":
+            return False
+        if ans == groups[n]:
+            clear_screen()
+            print("Recovery key checked; it is off the screen now.")
+            return True
+        print(f"That is not group {n + 1}." if ans else "", f"The key again:\n\n        {key}\n")
+    return False
+
+
+def write_recovery_key(path, key):
+    """--recovery-key-file: a new file, mode 0600, never an existing one or a link."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(key + "\n")
 
 
 def main():
@@ -438,6 +608,8 @@ def main():
     p.add_argument("--disk", help="disk to install on, e.g. /dev/sda")
     p.add_argument("--confirm", metavar="NAME", help="the disk name again (e.g. sda): confirms erasing it")
     p.add_argument("--passphrase-file", help="file with the passphrase for /home (otherwise it is asked)")
+    p.add_argument("--recovery-key-file", metavar="FILE",
+                   help="with --passphrase-file: a NEW file (written 0600) to write the recovery key to")
     p.add_argument("--no-encrypt", action="store_true", help="do not encrypt /home (the password is asked at every start; no automatic login)")
     args = p.parse_args()
 
@@ -513,8 +685,16 @@ def main():
         print("Your files will NOT be encrypted. You will type your password at every start.")
     elif args.passphrase_file:
         passphrase = open(args.passphrase_file).read().rstrip("\n")
-        if len(passphrase) < MIN_PASSPHRASE:
-            print(f"The passphrase needs at least {MIN_PASSPHRASE} characters.", file=sys.stderr)
+        problem = passphrase_problem(passphrase, account_names())
+        if problem:
+            print(f"The passphrase is not accepted. {problem}", file=sys.stderr)
+            return 1
+        if not args.recovery_key_file:
+            print("With --passphrase-file, say where to write the recovery key: --recovery-key-file FILE "
+                  "(a new file; keep it somewhere safe, away from the computer).", file=sys.stderr)
+            return 1
+        if os.path.lexists(args.recovery_key_file):
+            print(f"{args.recovery_key_file} already exists: the recovery key goes to a new file.", file=sys.stderr)
             return 1
     elif not ask_encrypt():
         passphrase = None
@@ -526,10 +706,27 @@ def main():
             print("No passphrase: nothing was changed.")
             return 1
 
+    recovery = None
+    if passphrase:
+        recovery = new_recovery_key()
+        if args.passphrase_file:
+            try:
+                write_recovery_key(args.recovery_key_file, recovery)
+            except OSError as e:
+                print(f"Could not write the recovery key to {args.recovery_key_file} ({e.strerror}): "
+                      "nothing was changed.", file=sys.stderr)
+                return 1
+            print(f"The recovery key is in {args.recovery_key_file}: keep it somewhere safe, away from the computer.")
+        elif not show_recovery_key(recovery):
+            clear_screen()
+            print("The recovery key was not checked: nothing was changed. Run osyr-install again when you "
+                  "have paper and pen at hand.")
+            return 1
+
     print(f"\nInstalling OSYR on {disk['name']}...")
     t0 = time.time()
     try:
-        install(disk, passphrase)
+        install(disk, passphrase, recovery=recovery)
     except (InstallError, KeyboardInterrupt) as e:
         why = "cancelled" if isinstance(e, KeyboardInterrupt) else f"FAILED: {e}"
         print(f"\nThe installation {why}", file=sys.stderr)

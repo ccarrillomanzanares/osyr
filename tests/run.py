@@ -287,6 +287,8 @@ def native():
         report("image-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/update_cases.py"], capture_output=True, text=True)
         report("update-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/install_cases.py"], capture_output=True, text=True)
+        report("install-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/doc_cases.py"], capture_output=True, text=True)
         report("doc-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/version_cases.py"], capture_output=True, text=True)
@@ -934,6 +936,11 @@ def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw"):
 # The installer refuses to copy the factory password to a disk, so the tests that install first
 # give the USB system a password of its own (and lock root, as the first start does)
 INSTALL_PW = "install-test-pw1"
+# The /home passphrase of the encrypted install: it must pass the installer's rule (12 characters, not mostly easy
+# words: "test-passphrase" no longer does, it is "test" once "passphrase" is taken out)
+INSTALL_PP = "kettle-river-lamp-7"
+# osyr/privstate.py: the system's personal places bound from the encrypted /home
+PRIVATE_PLACES = ("/var/lib/iwd", "/var/lib/bluetooth", "/var/spool/cron", "/var/log/journal", "/var/cache/private/osyr-llama")
 
 
 def own_password(s):
@@ -1013,10 +1020,24 @@ def install():
             out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vda "
                                 "--passphrase-file /dev/null; echo RC=$?")
             report("install-refuses-mismatch", "RC=1" in out and "Not confirmed" in out, out[-300:])
-            out = serial_run(s, f"printf 'test-passphrase\\n' > /tmp/pp; echo {INSTALL_PW} | sudo -S -p '' "
-                                "osyr-install --disk /dev/vdb --confirm vdb --passphrase-file /tmp/pp; echo RC=$?", 3600)
+            # A passphrase the rule refuses, and no file for the recovery key: refused before touching the disk
+            out = serial_run(s, f"printf 'osyr-osyr-2026\\n' > /tmp/pp-weak; echo {INSTALL_PW} | sudo -S -p '' "
+                                "osyr-install --disk /dev/vdb --confirm vdb --passphrase-file /tmp/pp-weak "
+                                "--recovery-key-file /tmp/rk-weak; echo RC=$?; ls /tmp/rk-weak 2>&1")
+            report("install-refuses-weak-passphrase", "RC=1" in out and "too easy" in out and "No such file" in out,
+                   out[-300:])
+            out = serial_run(s, f"printf '{INSTALL_PP}\\n' > /tmp/pp; echo {INSTALL_PW} | sudo -S -p '' "
+                                "osyr-install --disk /dev/vdb --confirm vdb --passphrase-file /tmp/pp; echo RC=$?")
+            report("install-needs-recovery-key-file", "RC=1" in out and "--recovery-key-file" in out, out[-300:])
+            out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
+                                "--passphrase-file /tmp/pp --recovery-key-file /tmp/rk; echo RC=$?; "
+                                f"echo RKMODE=$(echo {INSTALL_PW} | sudo -S -p '' stat -c %a /tmp/rk); "
+                                f"echo RK=$(echo {INSTALL_PW} | sudo -S -p '' cat /tmp/rk)", 3600)
             open(f"{RESULTS}/install-run.txt", "w").write(out)
             report("install-runs", "RC=0" in out and "OSYR is installed" in out, out[-400:])
+            m = re.search(r"^RK=([b-x2-9]{5}(?:-[b-x2-9]{5}){5})\s*$", out, re.M)
+            recovery_key = m.group(1) if m else None
+            report("install-recovery-key-file", recovery_key is not None and "RKMODE=600" in out, out[-300:])
             q.kill()
             q.wait()
             if "RC=0" not in out:
@@ -1024,7 +1045,7 @@ def install():
 
             # The disk alone, in BIOS: /home passphrase (one wrong, one right), session and mounts
             q, s = qemu_boot(tmp, [(disk, True)], name="disk-bios")
-            ok, asked = serial_login(s, q, passphrase="test-passphrase", password=INSTALL_PW)
+            ok, asked = serial_login(s, q, passphrase=INSTALL_PP, password=INSTALL_PW)
             open(f"{RESULTS}/install-serial-bios.txt", "w").write(s.text())
             report("install-boots-bios", ok, s.text()[-300:])
             report("install-asks-again", asked >= 2, f"passphrase asked {asked} times")
@@ -1051,18 +1072,70 @@ def install():
                 report("install-home-encrypted", re.search(r"^/dev/mapper/home ext4$", mounts, re.M) is not None,
                        mounts[-300:])
                 report("install-home-copied", re.search(r"^1$", mounts, re.M) is not None, mounts[-300:])
+                # docs/SECURITY-PLAN.md 3.2: the LUKS parameters named, two key slots, no discard, /home nosuid,nodev,
+                # the file system ready for per-person encryption later
+                sudo = f"echo {INSTALL_PW} | sudo -S -p ''"
+                out = serial_run(s, f"{sudo} cryptsetup luksDump /dev/vda4; findmnt -no OPTIONS /home; "
+                                    "grep '^home ' /etc/crypttab; grep ' /home ' /etc/fstab; "
+                                    f"{sudo} dumpe2fs -h /dev/mapper/home 2>/dev/null | grep -iE '^(Filesystem features|Block size)'")
+                open(f"{RESULTS}/install-luks.txt", "w").write(out)
+                report("install-luks-parameters", re.search(r"^\s+cipher:\s+aes-xts-plain64", out, re.M) is not None
+                       and len(re.findall(r"^\s+Key:\s+512 bits", out, re.M)) == 2
+                       and len(re.findall(r"^\s+PBKDF:\s+argon2id", out, re.M)) == 2
+                       and re.search(r"^\s+1: luks2", out, re.M) is not None, out[-600:])
+                report("install-home-nosuid-nodev", re.search(r"^\S*nosuid\S*$", out, re.M) is not None
+                       and re.search(r"^\S*nodev\S*$", out, re.M) is not None
+                       and "defaults,nosuid,nodev" in out, out[-400:])
+                report("install-no-discard", re.search(r"^home UUID=\S+ none luks,tries=0$", out, re.M) is not None,
+                       out[-300:])
+                report("install-home-fs-encrypt-feature", re.search(r"^Filesystem features:.*\bencrypt\b", out, re.M)
+                       is not None and re.search(r"^Block size:\s+4096$", out, re.M) is not None, out[-300:])
+                # The recovery key opens the volume; a wrong one does not (never on a command line: a file in /run)
+                if recovery_key:
+                    out = serial_run(s, f"umask 077; printf %s '{recovery_key}' > /run/user/$(id -u)/rk; "
+                                        f"{sudo} cryptsetup open --test-passphrase --key-file /run/user/$(id -u)/rk "
+                                        "/dev/vda4; echo RKOPEN=$?; printf %s 'bbbbb-ccccc-ddddd-eeeee-fffff-ggggg' "
+                                        f"> /run/user/$(id -u)/rk; {sudo} cryptsetup open --test-passphrase --key-file "
+                                        "/run/user/$(id -u)/rk /dev/vda4; echo RKBAD=$?; rm -f /run/user/$(id -u)/rk")
+                    report("install-recovery-key-opens", "RKOPEN=0" in out and "RKBAD=0" not in out
+                           and re.search(r"RKBAD=[1-9]", out) is not None, out[-300:])
+                # 3.1, the small way: the personal places are bound from the encrypted volume, the store is root's
+                # 0700, the service ran, and under the binds the clear root holds nothing
+                out = serial_run(s, "systemctl is-active osyr-private-state; "
+                                    + "; ".join(f"echo {p}=$(findmnt -no SOURCE {p})" for p in PRIVATE_PLACES)
+                                    + f"; {sudo} stat -c 'STORE=%U %a' /home/.osyr-state; {sudo} stat -c 'KEYS=%U %a' /home/.osyr-state/homekeys; "
+                                    f"{sudo} ls /home/.osyr-state; "
+                                    f"{sudo} sh -c 'mkdir -p /run/rootview && mount --bind / /run/rootview && "
+                                    "echo CLEAR=$(find /run/rootview/var/lib/iwd /run/rootview/var/lib/bluetooth "
+                                    "/run/rootview/var/spool/cron /run/rootview/var/log/journal "
+                                    "/run/rootview/var/cache/private/osyr-llama -mindepth 1 2>/dev/null | wc -l); "
+                                    "umount /run/rootview'; journalctl --list-boots --no-pager | wc -l")
+                open(f"{RESULTS}/install-private-state.txt", "w").write(out)
+                report("install-private-state-bound", re.search(r"^active$", out, re.M) is not None
+                       and all(re.search(rf"^{re.escape(p)}=/dev/mapper/home$", out, re.M) for p in PRIVATE_PLACES)
+                       and "STORE=root 700" in out and "KEYS=root 700" in out, out[-600:])
+                report("install-private-state-nothing-in-clear", re.search(r"^CLEAR=0$", out, re.M) is not None, out[-300:])
             q.kill()
             q.wait()
 
-            # UEFI with the USB stick also plugged in: the disk boots, not the stick
+            # UEFI with the USB stick also plugged in: the disk boots, not the stick. Opened with the RECOVERY KEY
+            # at the boot prompt this time (as a person who forgot the passphrase would)
             q, s = qemu_boot(tmp, [(disk, True), (IMAGE, True)], uefi=True, name="disk-uefi")
-            ok, _ = serial_login(s, q, passphrase="test-passphrase", password=INSTALL_PW)
+            ok, _ = serial_login(s, q, passphrase=recovery_key or INSTALL_PP, password=INSTALL_PW)
             open(f"{RESULTS}/install-serial-uefi.txt", "w").write(s.text())
             report("install-boots-uefi", ok, s.text()[-300:])
+            if recovery_key:
+                report("install-recovery-key-at-boot", ok, s.text()[-300:])
             if ok:
                 out = serial_run(s, "findmnt -no SOURCE /; cat /proc/cmdline")
                 report("install-uefi-not-usb", re.search(r"^/dev/vda2$", out, re.M) is not None
                        and "a105a105" not in out, out[-300:])
+                # the journal is kept on the encrypted volume: this start sees the one before
+                out = serial_run(s, "journalctl -b -1 --no-pager -n 3 | wc -l; echo PREV-RC=$?; "
+                                    "journalctl --list-boots --no-pager | grep -c .; "
+                                    "echo J=$(findmnt -no SOURCE /var/log/journal)")
+                report("install-journal-previous-boot", re.search(r"^[1-9][0-9]*$", out, re.M) is not None
+                       and "J=/dev/mapper/home" in out and "-- No entries --" not in out, out[-300:])
             q.kill()
             q.wait()
 
@@ -1093,6 +1166,13 @@ def install():
                                     "ls /etc/crypttab 2>&1")
                 report("install-home-plain", re.search(r"^/dev/vda4 ext4$", out, re.M) is not None
                        and "ENCRYPTED=no" in out and "No such file" in out, out[-300:])
+                # unencrypted: /home nosuid,nodev too, and the personal places stay where they are (nothing bound)
+                out = serial_run(s, "findmnt -no OPTIONS /home; systemctl is-active osyr-private-state; "
+                                    "findmnt /var/lib/iwd >/dev/null && echo IWD-BOUND || echo IWD-NOT-BOUND; "
+                                    "ls -d /home/.osyr-state 2>&1")
+                report("install-plain-nosuid-and-no-binds", "nosuid" in out and "nodev" in out
+                       and "IWD-NOT-BOUND" in out and re.search(r"^(inactive|failed)$", out, re.M) is not None
+                       and "No such file" in out, out[-300:])
                 # Unencrypted: tty1 does not log in by itself: no flag, no automatic login, no person's
                 # session on tty1; the graphical login screen asks (greetd, the screen shown, nothing failed)
                 out = serial_run(s, "for i in $(seq 180); do [ -e /run/osyr-greeter/ready ] && break; sleep 2; done; "
@@ -1262,7 +1342,9 @@ def update_image_test(tmp, disk):
                  f"touch /etc/osyr/testing; "
                  f"printf \"REPO={host}/osyr.git\\nIMAGE_URL={host}/osyr.img.xz\\n\" >> /etc/osyr/update.conf; "
                  f"mkdir -p /var/lib/iwd; echo test-psk > /var/lib/iwd/test.psk'; "
-                 f"{sudo} sed -i 's/^CTX=auto/CTX=8192/' /etc/osyr/llama.conf")
+                 f"{sudo} sed -i 's/^CTX=auto/CTX=8192/' /etc/osyr/llama.conf; "
+                 # an installation from before v0.60.0: its /home line without nosuid,nodev (the update adds them)
+                 f"{sudo} sed -i 's/ defaults,nosuid,nodev / defaults /' /etc/fstab")
         serial_run(s, setup, 120)
         out = serial_run(s, f"{sudo} osyr update image check; echo RC=$?", 600)
         report("update-image-check", "v99.0.0-test" in out and "RC=0" in out, out[-400:])
@@ -1327,8 +1409,10 @@ def update_image_test(tmp, disk):
         tty1_login()
         out = serial_run(s, f"findmnt -no SOURCE /; {sudo} cat /var/lib/iwd/test.psk; grep ^CTX /etc/osyr/llama.conf; "
                             f"grep SLOT /etc/osyr/install.conf; {sudo} mount /dev/vda1 /mnt; "
-                            f"head -3 /mnt/osyr/grub/grubenv; {sudo} umount /mnt; findmnt -no SOURCE /home", 120)
+                            f"head -3 /mnt/osyr/grub/grubenv; {sudo} umount /mnt; findmnt -no SOURCE /home; "
+                            "echo HOMEOPTS=$(findmnt -no OPTIONS /home)", 120)
         open(f"{RESULTS}/update-image-b.txt", "w").write(out)
+        report("update-image-home-nosuid-added", re.search(r"^HOMEOPTS=\S*nosuid\S*nodev", out, re.M) is not None, out[-300:])
         report("update-image-root-b", re.search(r"^/dev/vda3$", out, re.M) is not None, out[-300:])
         report("update-image-kept-state", "test-psk" in out and "CTX=8192" in out
                and re.search(r"^/dev/vda4$", out, re.M) is not None, out[-300:])

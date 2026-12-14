@@ -158,7 +158,10 @@ def speed_cases():
 
 def slot_cases():
     a = warmup.slot_name("Qwen3.5-4B-Q4_K_M.gguf", 2740000000, "b8117-35acaa0", "<|im_start|>system\nX")
-    check("slot-name-shape", a.startswith("prefix-") and a.endswith(".bin") and len(a) == 27, a)
+    check("slot-name-shape", a.startswith(f"prefix-u{os.getuid()}-") and a.endswith(".bin")
+          and len(a) == 27 + len(f"u{os.getuid()}-"), a)
+    check("slot-name-per-account", warmup.slot_name("m", 1, "b", "p", uid=1000) != warmup.slot_name("m", 1, "b", "p", uid=1001)
+          and warmup.slot_name("m", 1, "b", "p", uid=1000).startswith("prefix-u1000-"))
     others = [warmup.slot_name("Qwen3.5-4B-Q4_K_M.gguf", 2740000000, "b9000-1", "<|im_start|>system\nX"),
               warmup.slot_name("Qwen3.5-4B-Q4_K_M.gguf", 2740000001, "b8117-35acaa0", "<|im_start|>system\nX"),
               warmup.slot_name("Qwen3.5-4B-Q4_K_M.gguf", 2740000000, "b8117-35acaa0", "<|im_start|>system\nY")]

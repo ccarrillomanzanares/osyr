@@ -38,6 +38,7 @@ import sys
 import time
 import urllib.parse
 
+from . import privstate
 from . import slots
 from . import warmup
 from . import yesno
@@ -1045,6 +1046,25 @@ def carry_llama_slot(src, dst):
                 pass
 
 
+def home_line(line):
+    """This installation's /home line of fstab with nosuid,nodev among its options (docs/SECURITY-PLAN.md 3.2:
+    installations made before v0.60.0 get them at their next update). Idempotent; a line it does not understand
+    (fewer than four fields, a comment) or one that asks for suid or dev by name is given back as it was."""
+    import re
+    body = line.rstrip("\n")
+    lead = body[:len(body) - len(body.lstrip())]
+    parts = re.split(r"(\s+)", body.lstrip())
+    fields = parts[0::2]
+    if body.lstrip().startswith("#") or len(fields) < 4 or fields[1] != "/home" or not fields[3]:
+        return line
+    opts = fields[3].split(",")
+    if "suid" in opts or "dev" in opts:
+        return line
+    opts += [o for o in ("nosuid", "nodev") if o not in opts]
+    parts[6] = ",".join(opts)
+    return lead + "".join(parts) + ("\n" if line.endswith("\n") else "")
+
+
 def migrate(src, dst, target_slot, base, fresh=True):
     """System state from src (the current root) to dst (the new one, mounted)."""
     merge_accounts(src, dst)
@@ -1063,11 +1083,19 @@ def migrate(src, dst, target_slot, base, fresh=True):
             for f in os.listdir(f"{src}/{d}"):
                 if f.startswith(prefix):
                     copy_path(f"{src}/{d}/{f}", f"{dst}/{d}/{f}")
+    # Bound from the encrypted /home (osyr/privstate.py): the new system binds the same store, and a copy on its clear
+    # root is just what that avoids. Not bound now (a start where /home did not open), or a system that does not bind
+    # them (an older one, when going back): copied as before (the new one moves them into the store at its start).
+    private = privstate.encrypted(src) and privstate.has_unit(dst)
+    mounts = privstate.read_mounts() if private else {}   # (the running system's: src is always "/" but in tests)
     for rel in COPY_DIRS:
+        if private and privstate.bound(rel, mounts):
+            continue
         if os.path.isdir(f"{src}/{rel}"):
             os.makedirs(os.path.dirname(f"{dst}/{rel}"), exist_ok=True)
             copy_path(f"{src}/{rel}", f"{dst}/{rel}")
-    carry_llama_slot(src, dst)
+    if not (private and privstate.bound(warmup.SLOTS_DIR, mounts)):
+        carry_llama_slot(src, dst)
     kept = merge_osyr_conf(src, dst, base)
     # The release applied last stays the floor in the new system: an older signed one is not
     # offered again there. And a test system stays a test system
@@ -1083,8 +1111,8 @@ def migrate(src, dst, target_slot, base, fresh=True):
                 if os.path.isfile(s) and not os.path.lexists(d):
                     os.makedirs(os.path.dirname(d), exist_ok=True)
                     copy_path(s, d)
-    # fstab: the new version's + this installation's /home mount
-    home = [l for l in open(f"{src}/etc/fstab") if l.split()[1:2] == ["/home"]]
+    # fstab: the new version's + this installation's /home mount (with nosuid,nodev added: home_line)
+    home = [home_line(l) for l in open(f"{src}/etc/fstab") if l.split()[1:2] == ["/home"]]
     with open(f"{dst}/etc/fstab") as f:
         lines = [l for l in f if l.split()[1:2] != ["/home"]]
     with open(f"{dst}/etc/fstab", "w") as f:

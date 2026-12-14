@@ -140,17 +140,56 @@ def add(id, label, fn, state="fail", found=None, also=None):
     M.append((id, label, fn, state, found, also or {}))
 
 
+NOT_ENCRYPTED = {"boot.state_encrypted": "na", "boot.disk_encryption_strong": "na"}
 add("boot.home_encrypted", "not encrypted", lambda r: edit(r, "/etc/osyr/install.conf", lambda t: t.replace("yes", "no")),
-    found="not encrypted")
-add("boot.home_encrypted", "no install record (USB stick)", lambda r: remove(r, "/etc/osyr/install.conf"), "na")
+    found="not encrypted", also=NOT_ENCRYPTED)
+add("boot.home_encrypted", "no install record (USB stick)", lambda r: remove(r, "/etc/osyr/install.conf"), "na",
+    also=NOT_ENCRYPTED)
+
+
+def mounts_edit(fn):
+    return lambda r: put(r, "/proc/mounts", fn(sectree.MOUNTS))
+
+
+# /home without nosuid,nodev; the USB stick (no record, no /home); a record and no /home: unknown
+add("boot.home_nosuid", "without nosuid and nodev", mounts_edit(lambda t: t.replace("/home ext4 rw,nosuid,nodev,", "/home ext4 rw,")),
+    found="without nosuid and nodev")
+add("boot.home_nosuid", "without nodev", mounts_edit(lambda t: t.replace("/home ext4 rw,nosuid,nodev,", "/home ext4 rw,nosuid,")),
+    found="without nodev")
+add("boot.home_nosuid", "a later /home line wins", mounts_edit(lambda t: t + "/dev/sdb1 /home ext4 rw,relatime 0 0\n"),
+    also={"boot.state_encrypted": "fail"})
+add("boot.home_nosuid", "the USB stick", lambda r: (remove(r, "/etc/osyr/install.conf"), put(r, "/proc/mounts", sectree.ROOT_MOUNT)),
+    "na", also={"boot.home_encrypted": "na", **NOT_ENCRYPTED})
+add("boot.home_nosuid", "installed, /home not mounted", lambda r: put(r, "/proc/mounts", sectree.ROOT_MOUNT), "unknown",
+    also={"boot.state_encrypted": "unknown"})
+# the personal places: one not bound, one bound from another disk, none bound
+add("boot.state_encrypted", "wifi keys in clear", mounts_edit(lambda t: "".join(
+    l for l in t.splitlines(True) if " /var/lib/iwd " not in l)), found="on the clear system disk: wifi keys")
+add("boot.state_encrypted", "journal from another disk", mounts_edit(lambda t: t.replace(
+    "/dev/mapper/home /var/log/journal", "/dev/sda2 /var/log/journal")), found="on the clear system disk: journal")
+add("boot.state_encrypted", "none bound", mounts_edit(lambda t: t.replace(sectree.HOME_MOUNTS, sectree.HOME_MOUNTS.splitlines(True)[0])),
+    found="on the clear system disk: wifi keys, Bluetooth keys, crontabs, journal, model cache")
+# the LUKS settings: weaker ones, an older volume, unreadable
+add("boot.disk_encryption_strong", "256-bit key", cmd(**{sectree.LUKS_DUMP_CMD: {"rc": 0, "out": sectree.LUKS_DUMP.replace(
+    "Key:        512", "Key:        256")}}), found="256-bit key (2 key slots)")
+add("boot.disk_encryption_strong", "pbkdf2 in one slot", cmd(**{sectree.LUKS_DUMP_CMD: {"rc": 0, "out": sectree.LUKS_DUMP.replace(
+    "PBKDF:      argon2id\n\tTime cost", "PBKDF:      pbkdf2\n\tTime cost")}}), found="pbkdf2 (2 key slots)")
+add("boot.disk_encryption_strong", "another cipher", cmd(**{sectree.LUKS_DUMP_CMD: {"rc": 0, "out": sectree.LUKS_DUMP.replace(
+    "\tcipher: aes-xts-plain64", "\tcipher: serpent-xts-plain64")}}), found="serpent-xts-plain64 (2 key slots)")
+add("boot.disk_encryption_strong", "cryptsetup refuses", cmd(**{sectree.LUKS_DUMP_CMD: {"rc": 1, "out": ""}}), "unknown",
+    found="the encrypted volume could not be read")
+add("boot.disk_encryption_strong", "no crypttab line", lambda r: put(r, "/etc/crypttab", "# nothing\n"), "unknown")
+add("boot.disk_encryption_strong", "output it does not know", cmd(**{sectree.LUKS_DUMP_CMD: {"rc": 0, "out": "LUKS header\n"}}),
+    "unknown")
 add("boot.secure_boot", "off", lambda r: put(r, "/sys/firmware/efi/efivars/" + secchecks.SECURE_BOOT_VAR,
                                              b"\x06\x00\x00\x00\x00", binary=True), found="off")
 add("boot.secure_boot", "no variable", lambda r: remove(r, "/sys/firmware/efi/efivars/" + secchecks.SECURE_BOOT_VAR))
 add("boot.secure_boot", "not UEFI", lambda r: remove(r, "/sys/firmware/efi"), "na")
 add("boot.secure_boot", "efivars not there", lambda r: remove(r, "/sys/firmware/efi/efivars"), "unknown")
-add("boot.root_readonly", "writable", lambda r: put(r, "/proc/mounts", "/dev/sda2 / ext4 rw,relatime 0 0\n"), found="writable")
+add("boot.root_readonly", "writable", lambda r: put(r, "/proc/mounts", sectree.MOUNTS.replace(
+    sectree.ROOT_MOUNT, "/dev/sda2 / ext4 rw,relatime 0 0\n")), found="writable")
 add("boot.root_readonly", "the last / wins",
-    lambda r: put(r, "/proc/mounts", "rootfs / rootfs ro 0 0\n/dev/sda2 / ext4 rw,relatime 0 0\n"))
+    lambda r: put(r, "/proc/mounts", "rootfs / rootfs ro 0 0\n/dev/sda2 / ext4 rw,relatime 0 0\n" + sectree.HOME_MOUNTS))
 add("boot.lockdown", "none", lambda r: put(r, "/sys/kernel/security/lockdown", "[none] integrity confidentiality\n"),
     found="none")
 add("boot.lockdown", "unreadable file's content", lambda r: put(r, "/sys/kernel/security/lockdown", "???\n"), "unknown")
@@ -850,7 +889,7 @@ def list_cases():
     check("ids-unique", len(ids) == len(set(ids)), str([i for i in ids if ids.count(i) > 1]))
     check("ids-have-a-known-category", all(i.split(".")[0] in secchecks.category_ids() for i in ids))
     check("every-category-has-a-check", all(any(i.startswith(c + ".") for i in ids) for c in secchecks.category_ids()))
-    check("ids-are-the-closed-list-of-42", len(ids) == 42, str(len(ids)))
+    check("ids-are-the-closed-list-of-45", len(ids) == 45, str(len(ids)))
     plan = open(os.path.join(ROOT, "docs", "SECURITY-PLAN.md")).read()
     for c in secchecks.CHECKS:
         if c.plan:
@@ -876,7 +915,7 @@ def sectree_cases():
     real = open(os.path.join(OVERLAY, "usr", "share", "osyr", "privileged-programs.txt")).read()
     parse = lambda text: sorted(l.split()[:3] for l in (x.split("#", 1)[0].strip() for x in text.split("[capabilities]")[0].splitlines()) if l)
     check("sectree-privileged-list-is-the-overlays", parse(real) == parse(sectree.PRIVILEGED_TEXT), "")
-    check("sectree-image-today-numbers", (s["score"], s["passed"], s["total"]) == (90, 38, 42), str(s))
+    check("sectree-image-today-numbers", (s["score"], s["passed"], s["total"]) == (91, 41, 45), str(s))
     root = sectree.build(os.path.join(TMP, "two"), ["nullok", "port_631_open"], home=HOME)
     got, _ = states(root)
     check("sectree-two-failures", sorted(k for k, v in got.items() if v["state"] != "pass") ==
@@ -885,7 +924,7 @@ def sectree_cases():
           and got["login.no_empty_password"]["found"] == "nullok in sshd")
     for name in ("security-status-en", "security-status-fail-es"):
         text = open(os.path.join(ROOT, "bench", "wordings", name + ".toml")).read()
-        check(f"family-{name}-says-the-trees-numbers", ("mentions 90" in text) == (name == "security-status-en")
+        check(f"family-{name}-says-the-trees-numbers", ("mentions 91" in text) == (name == "security-status-en")
               and ('"port_631_open"' in text) == ("fail" in name), name)
     # the files of the tree are what the overlay has
     for path, text in (("/etc/sudoers.d/00-osyr-defaults", sectree.SUDO_DEFAULTS),

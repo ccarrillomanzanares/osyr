@@ -85,7 +85,7 @@ Night session: first boots on the HP 15s (2019) and on the HP 15-ba (old), fixes
 
 ## Disk installer (30 Oct)
 
-`osyr-install` (Python, in the overlay). It runs from the USB and **wipes the whole disk**. Interactive: lists the disks (never the USB's, nor read-only ones or those under 24 GB), summary of what is there and what gets wiped, confirmation by typing the disk name, and the /home passphrase twice (min. 8). Without questions: `--disk /dev/sdX --confirm sdX --passphrase-file F`; `--list [--json]`. On an already installed OSYR (`/etc/osyr/install.conf`) it refuses.
+`osyr-install` (Python, in the overlay). It runs from the USB and **wipes the whole disk**. Interactive: lists the disks (never the USB's, nor read-only ones or those under 24 GB), summary of what is there and what gets wiped, confirmation by typing the disk name, and the /home passphrase twice (min. 8; 12 and a strength rule, and a recovery key, from v0.60.0: see the v0.60.0 section). Without questions: `--disk /dev/sdX --confirm sdX --passphrase-file F` (plus `--recovery-key-file K` from v0.60.0); `--list [--json]`. On an already installed OSYR (`/etc/osyr/install.conf`) it refuses.
 
 | Partition | Contents |
 |---|---|
@@ -2895,3 +2895,45 @@ A MINOR release (two new commands and visible changes: `su` and `traceroute` of 
   `network.redirects_off`; `idle.parse` reads the file exactly as `osyr-idle` does; `!tty_tickets` weakens `admin.sudo_defaults`;
   `ownfolders` closes Falken's two folders; the shell guard blocks plain `dmesg` with a hint for `journalctl -k`; `relaunch()` keeps
   `OSYR_TEMPERATURE`; `ai.save` removes stale `ai.json.*.tmp`. Details in HARDENING-SPEC.md. Not seen on an image.
+
+## v0.60.0 (14 Dec 2026): the installer's security (branch `installer-sec`; docs/SECURITY-PLAN.md 3.2 and 3.1, the small way)
+
+A MINOR release: new installer options and behaviour (`--recovery-key-file`, a stronger passphrase rule), a new unit, three
+new checks. Everything that can only be applied when installing is in it, for the owner's reinstall.
+
+- **The LUKS volume** (`usr/bin/osyr-install`): `--type luks2 --cipher aes-xts-plain64 --key-size 512 --pbkdf argon2id`,
+  argon2id's memory left to cryptsetup's own cap (by RAM); the one parameter set is `osyr/diskcrypt.py` (to be measured on the A8 laptop before fixing memory or time). No `discard` in the `crypttab` it writes (existing installations keep
+  theirs). `/home` made with `mkfs.ext4 -O encrypt -b 4096` (per-person fscrypt later without a new file system; the kernel has
+  `CONFIG_FS_ENCRYPTION`, e2fsprogs 1.47.4).
+- **Passphrase**: `MIN_PASSPHRASE = 12` and `passphrase_problem()`: length counts, no character-class rules; refused when it
+  repeats a few characters or, once the system's name, account names, common password words (seven languages), keyboard rows
+  and counting are taken out, fewer than 8 letters and digits remain. The prompt says the start-up passphrase belongs to the household and the recovery key to the administrator.
+- **Recovery key**: 6×5 characters from `bcdefghjknprstuvx23456789` (~139 bits), key slot 1 via `luksAddKey` with the passphrase
+  on stdin and the key through a pipe (`/dev/fd/N`). Interactive: shown once before the disk is erased, one random group typed
+  back (three tries), then the screen is cleared; giving up changes nothing. `--passphrase-file` needs `--recovery-key-file K`
+  (a new file, 0600, no links).
+- **`/home` mounted `defaults,nosuid,nodev`** (not `noexec`). `osyr update image` adds `nosuid,nodev` to an older
+  installation's line (`image.home_line`, idempotent; lines it does not understand, or naming `suid`/`dev`, untouched).
+- **Personal state on the encrypted volume** (`osyr/privstate.py`, `/usr/lib/osyr/osyr-private-state`,
+  `osyr-private-state.service`, wanted by `sysinit.target.d/10-osyr-private-state.conf`): with `ENCRYPTED=yes`,
+  `/var/lib/iwd`, `/var/lib/bluetooth`, `/var/spool/cron`, `/var/log/journal` and `/var/cache/private/osyr-llama` are bound
+  from `/home/.osyr-state/<name>` (root's 0700, a dot-folder of the system, with an empty root 0700 `homekeys/` for per-person keys later) after `local-fs.target` and before the journal
+  flush, tmpfiles, `sysinit.target`, iwd, bluetooth, crond and the model. First start of an older installation: moved in once
+  (copy, sync, rename, then emptied on the root). The installer hides those folders behind tmpfs while copying the system and
+  writes them straight to the encrypted volume. `migrate()` does not copy a bound place to a new root that binds them itself.
+- **The model's saved prompts per account**: `warmup.slot_name` puts the uid in the name (`prefix-u<uid>-<hash>.bin`;
+  llama-server takes a bare file name in one folder, so not a folder per uid) and `osyr-llama` keeps the 3 newest of each
+  account.
+- **Install record**: `ADMINS=` (the wheel members with uid >= 1000, or `osyr`), for several people later; `LOGIN_USER=` is
+  still what the login reads.
+- **`osyr security status`**: `boot.home_nosuid`, `boot.state_encrypted`, `boot.disk_encryption_strong` (45 checks; the bench's
+  image tree 41 of 45, 91 %; the `security-status-*` families now expect 91).
+- **Tests**: `tests/install_cases.py` (new; in `tests/run.py`'s native phase), `tests/secstatus_cases.py`,
+  `tests/laptopfix_cases.py`; the QEMU install test checks the LUKS parameters and two key slots, the recovery key opening the
+  volume (and at the UEFI boot prompt), `nosuid,nodev`, no discard, the `encrypt` feature, the binds and nothing left in clear
+  under them, the previous boot's journal, and on the unencrypted install no binds; the image update test checks that an
+  older `/home` line gets `nosuid,nodev`.
+- **Also in this release (fixes on main since v0.59.0)**: `osyr-getty` read the person's home with `getent`, which the image
+  lacks, so the home and OSYR's folders were never closed at start on existing installations (now from `/etc/passwd`);
+  `osyr security status` words a check's plan as a section of the security plan, not a version, and says what the score means.
+- **Not run yet**: a build and the QEMU install test; real hardware (time of the first start's move on the 2014 laptop).
