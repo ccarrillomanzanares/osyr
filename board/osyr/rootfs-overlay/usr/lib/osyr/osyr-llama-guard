@@ -12,7 +12,8 @@ that reaches it. Everyone else connects to the guard's sockets (/run/osyr-llama-
 listens for it: osyr-llama-guard.socket and the two on-demand ones) and the guard:
 
 - learns who is asking from the kernel: SO_PEERCRED on the unix socket; on the old port 127.0.0.1:8083 (kept for
-  v0.60 only) from /proc/net/tcp, the owner of the connecting socket (as osyr-share-port does); unknown: refused;
+  v0.60 only) from /proc/net/tcp, the owner of the connecting socket (as osyr-share-port does), established
+  connections only; unknown, or root over TCP: refused;
 - passes only the paths OSYR uses (multiuser.GUARD_PATHS; for vision and embeddings their
   own), anything else is refused;
 - sets id_slot itself on every completion (multiuser.slot_for of the X-OSYR-Slot header: chat 0, anything else
@@ -50,8 +51,13 @@ from osyr import multiuser as mu  # noqa: E402
 
 MAX_HEAD = 32 * 1024            # request line and headers
 MAX_BODY = 48 * 1024 * 1024     # a screenshot for vision is a few MB in base64; a chat with tools well under 1 MB
-REQUEST_SECONDS = 60            # to send the request itself (the answer may take as long as it takes)
+REQUEST_SECONDS = 60            # to send the whole request (headers and body), counted from the connection
+ANSWER_SECONDS = 3600           # the longest answer passed on (a slow laptop's long answer stays well under)
+SEND_SECONDS = 30               # a client that stops reading the answer for this long is dropped (and the slot freed)
 MAX_CONNECTIONS = 64
+MAX_PER_UID = 16                # one person cannot take every connection (the others' requests still get in)
+SLOT_HOLD_SECONDS = 10          # a slot stays with its last user this long after their request before another
+                                # person's request takes it: tiny requests cannot flip it (and erase it) all the time
 ERASE_SECONDS = 60
 UPSTREAM_CONNECT_SECONDS = 10
 COMPLETIONS = ("/completion", "/v1/chat/completions")
@@ -108,8 +114,9 @@ def peer_uid_tcp(client, server, proc_net_tcp="/proc/net/tcp"):
             next(f, None)
             for line in f:
                 p = line.split()
-                if len(p) > 7 and p[1] == local and p[2] == remote:
-                    return int(p[7])
+                if len(p) > 7 and p[1] == local and p[2] == remote and p[3] == "01":   # 01: ESTABLISHED
+                    uid = int(p[7])
+                    return uid if uid != 0 else None   # (root has the unix socket; over TCP it is not told apart)
     except (OSError, ValueError):
         pass
     return None
@@ -126,7 +133,16 @@ class Guard:
         self.one_person = one_person or mu.one_person
         self.say = log or (lambda line: print(line, file=sys.stderr, flush=True))
         self.owner = {}                 # slot -> uid of its last user (absent: UNKNOWN)
+        self.last_used = {}             # slot -> monotonic time its last request ended
         self._locks, self._mtx = {}, threading.Lock()
+
+    def hold_wait(self, uid, slot, now=None):
+        """Seconds before uid may take slot from its last user (0: now). Under the slot's lock."""
+        prev = self.owner.get(slot, UNKNOWN)
+        if prev is UNKNOWN or prev == uid:
+            return 0
+        now = time.monotonic() if now is None else now
+        return max(0.0, self.last_used.get(slot, 0) + SLOT_HOLD_SECONDS - now)
 
     def lock(self, slot):
         with self._mtx:
@@ -270,12 +286,21 @@ def simple(path, method, target, body=b"", timeout=ERASE_SECONDS):
 
 # --- One connection ----------------------------------------------------------------------------------------------
 
-def read_request(conn):
-    """(method, target, headers, body) or None when the client went away. Raises Refused."""
-    conn.settimeout(REQUEST_SECONDS)
+def read_request(conn, seconds=None):
+    """(method, target, headers, body) or None when the client went away. Raises Refused. The whole request must
+    come within `seconds` (REQUEST_SECONDS): a client sending a byte now and then cannot hold a connection."""
+    deadline = time.monotonic() + (REQUEST_SECONDS if seconds is None else seconds)
+
+    def recv(n):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise socket.timeout("the request took too long")
+        conn.settimeout(left)
+        return conn.recv(n)
+
     buf = bytearray()
     while b"\r\n\r\n" not in buf:
-        chunk = conn.recv(65536)
+        chunk = recv(65536)
         if not chunk:
             return None
         buf += chunk
@@ -308,7 +333,7 @@ def read_request(conn):
         conn.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
     body = bytearray(rest)
     while len(body) < n:
-        chunk = conn.recv(min(1 << 20, n - len(body)))
+        chunk = recv(min(1 << 20, n - len(body)))
         if not chunk:
             return None
         body += chunk
@@ -332,14 +357,19 @@ def send_json(conn, status, obj):
         pass
 
 
-def relay(conn, up):
+def relay(conn, up, seconds=None):
     """The server's answer to the client as it comes (streamed answers too), until the server ends it. If the client
-    goes away first, the connection to the server is closed: llama-server stops the request at its next batch."""
-    conn.settimeout(None)
+    goes away first, stops reading for SEND_SECONDS, or the answer runs past ANSWER_SECONDS, the connection to the
+    server is closed (llama-server stops the request at its next batch) and the slot is free again."""
+    conn.settimeout(SEND_SECONDS)
+    deadline = time.monotonic() + (ANSWER_SECONDS if seconds is None else seconds)
     status = None
     first = True
     while True:
-        r, _, _ = select.select([up, conn], [], [])
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return "answer too long"
+        r, _, _ = select.select([up, conn], [], [], left)
         if conn in r:
             try:
                 data = conn.recv(65536)
@@ -367,6 +397,7 @@ class Server:
         self.active, self.last = 0, time.monotonic()
         self.mtx = threading.Lock()
         self.slots_free = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.per_uid = {}
 
     def uid_of(self, conn, listener):
         if conn.family == socket.AF_UNIX:
@@ -385,8 +416,14 @@ class Server:
     def handle(self, conn, listener):
         g = self.guard
         uid, method, path, result = None, "-", "-", "-"
+        counted = False
         try:
             uid = self.uid_of(conn, listener)
+            with self.mtx:
+                if self.per_uid.get(uid, 0) >= MAX_PER_UID:
+                    raise Refused(503, "too many requests of yours at once")
+                self.per_uid[uid] = self.per_uid.get(uid, 0) + 1
+                counted = True
             req = read_request(conn)
             if req is None:
                 return
@@ -411,6 +448,13 @@ class Server:
             lock = g.lock(plan["slot"]) if plan["slot"] is not None else None
             if lock:
                 lock.acquire()
+                for _ in range(3):   # (another person's slot is left to them a moment: see SLOT_HOLD_SECONDS)
+                    wait = g.hold_wait(uid, plan["slot"])
+                    if not wait:
+                        break
+                    lock.release()
+                    time.sleep(wait)
+                    lock.acquire()
             try:
                 data = g.take(uid, plan, self.erase)
                 try:
@@ -424,6 +468,7 @@ class Server:
                     up.close()
             finally:
                 if lock:
+                    g.last_used[plan["slot"]] = time.monotonic()
                     lock.release()
         except Refused as e:
             result = e.status
@@ -431,6 +476,11 @@ class Server:
         except (OSError, ValueError) as e:
             result = f"error {type(e).__name__}"
         finally:
+            if counted:
+                with self.mtx:
+                    self.per_uid[uid] -= 1
+                    if not self.per_uid[uid]:
+                        del self.per_uid[uid]
             try:
                 conn.close()
             except OSError:

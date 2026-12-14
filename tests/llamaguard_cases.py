@@ -183,6 +183,12 @@ def rules():
         f.write("   2: 0100007F:1F93 0100007F:D431 01 00000000:00000000 00:00000000 00000000 61184 0 3 1\n")
     check("tcp-uid-of-client", G.peer_uid_tcp(("127.0.0.1", 0xD431), ("127.0.0.1", 8083), tcp) == 1001)
     check("tcp-uid-unknown", G.peer_uid_tcp(("127.0.0.1", 0xD432), ("127.0.0.1", 8083), tcp) is None)
+    # only an established connection counts (a closed one's leftover line may name someone else), and never root
+    with open(tcp, "a") as f:
+        f.write("   3: 0100007F:D433 0100007F:1F93 06 00000000:00000000 00:00000000 00000000  1002 0 4 1\n")
+        f.write("   4: 0100007F:D434 0100007F:1F93 01 00000000:00000000 00:00000000 00000000     0 0 5 1\n")
+    check("tcp-only-established", G.peer_uid_tcp(("127.0.0.1", 0xD433), ("127.0.0.1", 8083), tcp) is None)
+    check("tcp-root-unknown", G.peer_uid_tcp(("127.0.0.1", 0xD434), ("127.0.0.1", 8083), tcp) is None)
 
 
 # --- 2. On sockets --------------------------------------------------------------------------------------------
@@ -554,7 +560,93 @@ def image_side():
     check("missing-guard-no-network", how in ("FileNotFoundError", "ConnectionRefusedError", "PermissionError"), how)
 
 
+def limits():
+    """What one person cannot do to the others: hold a connection with a slow request, take every connection, keep the
+    slot by not reading the answer, flip a slot (erasing it) with tiny requests."""
+    # the whole request within the time: a byte now and then does not keep it open
+    a, b = socket.socketpair()
+    stop = threading.Event()
+
+    def drip():
+        for ch in b"GET /health HTTP/1.1\r\nX: y":
+            if stop.wait(0.15):
+                return
+            try:
+                b.send(bytes([ch]))
+            except OSError:
+                return
+    threading.Thread(target=drip, daemon=True).start()
+    t0 = time.time()
+    try:
+        G.read_request(a, seconds=0.6)
+        how = "read"
+    except OSError as e:
+        how = type(e).__name__
+    stop.set()
+    a.close(), b.close()
+    check("request-total-deadline", how in ("timeout", "TimeoutError") and time.time() - t0 < 2, (how, time.time() - t0))
+
+    # an upstream that answers without end, a client that never reads: dropped after SEND_SECONDS, slot lock free
+    up = os.path.join(TMP, "flood.sock")
+    ls = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    ls.bind(up)
+    ls.listen(4)
+
+    def flood():
+        while True:
+            try:
+                c, _ = ls.accept()
+            except OSError:
+                return
+            try:
+                c.recv(65536)
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
+                while True:
+                    c.sendall(b"data: " + b"x" * 65536 + b"\n\n")
+            except OSError:
+                c.close()
+    threading.Thread(target=flood, daemon=True).start()
+    keep = G.SEND_SECONDS
+    G.SEND_SECONDS = 0.5
+    g = G.Guard("llama", upstream=up, log=lambda line: None)
+    srv = G.Server(g)
+    a, b = socket.socketpair()
+    b.sendall(b"POST /completion HTTP/1.1\r\nX-OSYR-Slot: chat\r\nContent-Length: 2\r\n\r\n{}")
+    t = threading.Thread(target=srv.handle, args=(a, None), daemon=True)
+    t0 = time.time()
+    t.start()
+    t.join(15)
+    G.SEND_SECONDS = keep
+    free = g.lock(0).acquire(blocking=False)
+    check("client-not-reading-dropped-slot-free", not t.is_alive() and free and time.time() - t0 < 10,
+          (t.is_alive(), free, time.time() - t0))
+    if free:
+        g.lock(0).release()
+    b.close()
+    ls.close()
+
+    # one person cannot take every connection
+    me = os.getuid()
+    srv.per_uid[me] = G.MAX_PER_UID
+    a, b = socket.socketpair()
+    b.sendall(b"GET /health HTTP/1.1\r\n\r\n")
+    srv.handle(a, None)
+    out = b.recv(4096)
+    b.close()
+    check("per-uid-connection-cap", out.startswith(b"HTTP/1.1 503") and b"too many requests of yours" in out
+          and srv.per_uid.get(me) == G.MAX_PER_UID, out[:120])
+    del srv.per_uid[me]
+
+    # a slot stays with its last user a moment: another person's request waits, the same person's does not
+    g = G.Guard("llama", upstream=up, log=lambda line: None)
+    g.owner[0], g.last_used[0] = 1001, 1000.0
+    check("slot-hold-other-waits", g.hold_wait(1002, 0, now=1003.0) == G.SLOT_HOLD_SECONDS - 3
+          and g.hold_wait(1001, 0, now=1003.0) == 0 and g.hold_wait(1002, 0, now=1000.0 + G.SLOT_HOLD_SECONDS) == 0
+          and g.hold_wait(1002, 1, now=1003.0) == 0)
+
+
 rules()
+limits()
 on_sockets()
 image_side()
 print(f"{len(names) - len(bad)}/{len(names)} cases pass")

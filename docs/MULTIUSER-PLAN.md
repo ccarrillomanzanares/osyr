@@ -364,7 +364,10 @@ A remote provider paired by one person is that person's (keys in their home); th
 - **Guard** `osyr-llama-guard` (new, socket-activated, its own DynamicUser): `llama-server` moves to a unix socket in
   `/run/osyr-llama/` reachable only by the guard; clients connect to `/run/osyr-llama-guard/llama.sock` (0666),
   `SO_PEERCRED` gives the uid. Port 8083 stays one version as a guard listener (uid from `/proc/net/tcp`, as
-  `osyr-share-port` does), then goes. The guard:
+  `osyr-share-port` does; established connections only, root over TCP unknown), then goes. Limits (review of 14 Dec
+  2026): 16 connections per uid of the 64, the whole request in 60 s, a client that stops reading for 30 s is
+  dropped (and the slot freed), an answer at most an hour, and a slot stays with its last user 10 s after their
+  request before another person's takes it (tiny requests cannot keep erasing it). The guard:
   - passes `/completion`, `/v1/chat/completions`, `/tokenize`, `/props`, `/health`, and **sets `id_slot` itself on every
     request** (the chat slot or the look/diag slot, chosen by the guard from the request kind, never by the client);
   - answers `GET /slots` itself with only `{id, is_processing}` (what `lib/docsearch.py:139` needs): llama-server's own
