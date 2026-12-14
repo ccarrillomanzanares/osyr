@@ -137,6 +137,35 @@ task and fail until Part B.
 | `assistant.permissions_private` | the assistant's permissions file and its folder are the person's and not readable or writable by others (find the real path in the code; `na` when the file does not exist yet) | yes |
 | `assistant.secret_places_private` | each folder of the protected-places list that exists (keys, the vault, provider keys: take the list from the code that owns it, do not copy it) is 0700 | yes |
 
+**People** (v0.60.0, several people on one computer; `docs/MULTIUSER-PLAN.md` 2.7). Each check is `na` on a computer with
+no people table (a made-up tree without `/etc/group`), so the benchmark's tree keeps its totals. The checks that need the
+key helper (`osyr-homekey status`, root only) are `unknown` ("needs sudo") for an ordinary person, `na` on the USB stick
+(no install record: plain homes). An administrator is counted over every person, an ordinary person over their own row
+only, and **no finding ever names a person**: it says how many. In a made-up tree the helper's answer is
+`<prefix>/homekey-status.json` (as `commands.json` is for programs). Fixes carry no command (the assistant must not run them).
+| id | expected | ships |
+|---|---|---|
+| `login.people_homes_encrypted` | each person's row of `status` has `encrypted` and `policy_ok` (the home's fscrypt v2 policy matches its key file) | yes |
+| `login.people_recovery` | each row has a `recovery` protector | yes |
+| `login.people_homes_private` | each person's home is mode 0700 and theirs; a home that is not there is `unknown` | yes |
+| `login.no_linger` | no person has a file in `/var/lib/systemd/linger` | yes |
+| `login.no_password_ageing` | in `/etc/shadow` a person has no maximum age (empty or 99999), no inactivity limit, no account expiry; `unknown` without root | yes |
+| `login.no_stale_keys` | no key is loaded (`key_loaded`) for a person who is not in `/run/osyr/login-users` | yes |
+| `login.no_busy_homes` | no home is `busy` for a person who is not logged in | yes |
+| `login.pam_password_deny` | in `login`, `greetd` and `passwd` (if present) the `password` stack has `[success=ignore default=1] pam_succeed_if.so user ingroup osyr-people` and then a `pam_deny.so` before `pam_unix` | yes |
+| `login.pam_homekey_placement` | in `login` and `greetd`: `pam_osyr_home.so stash` after `pam_faillock authsucc`, `check` after the account `pam_unix`, `open` after `pam_systemd`; none in `sudo` | yes |
+| `login.people_device_groups` | no person in `audio`, `video` or `systemd-journal` | yes |
+| `admin.admins_are_people` | every member of `wheel` is a person, and at least one | yes |
+| `admin.passwd_not_setuid` | `/usr/bin/passwd` has no setuid or setgid bit (the privileged list no longer names it) | yes |
+| `boot.no_disk_swap` | `/proc/swaps` lists only zram, `/sys/block/zram0/backing_dev` is `none`, no `resume=` or `resume_offset=` on the kernel line | yes |
+| `boot.aes_ni_in_use` | `/proc/crypto` has a `driver` `xts-aes-aesni*` or `xts-aes-vaes*` | yes |
+| `boot.kdf_measured` | `multiuser.KDF_MEASURED` (the argon2id cost was measured on the AMD A8) | no, 3.2 |
+| `assistant.model_only_via_guard` | the guard's socket exists (when `/usr/lib/osyr/osyr-llama-guard` does), `/run/osyr-llama` has no "other" bits, no socket on 8083, 8085 or 8086 is owned by a person's uid | yes |
+| `assistant.slot_cache_empty` | with 2 or more people, no `*.bin` in the model's slot cache (`na` with one) | yes |
+
+`admin.passwordless_rules` now compares by group: `%osyr-people` (13 commands, `osyr-homekey passwd`, `status` and `recovery` among them) and
+`%wheel` (`llama-threads *`, `background *`): 15 in all, never a user's name (`secchecks.NOPASSWD_SHIPPED`).
+
 Before writing a probe, read how the image really stores the thing (the reader that already exists is the
 authority; reuse it). If a check as written here cannot be read the way the table says, read it the right way and
 note the difference under "Left out or changed".
