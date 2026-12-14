@@ -124,9 +124,10 @@ def free_port():
         return s.getsockname()[1]
 
 
-# Without KVM, QEMU's default CPU (qemu64) has no AES instructions: the kernel's xts-aes-aesni driver (fscrypt of the
-# people's homes, the LUKS volume) and the checks boot.aes_ni_in_use and homekey-aesni need them. Only AES is added.
-NO_KVM_CPU = ["-cpu", "qemu64,+aes"]
+# Without KVM, QEMU's default CPU (qemu64), as before v0.60. "-cpu qemu64,+aes" was tried (14 Dec 2026) so that the
+# kernel's xts-aes-aesni driver would be used: Python services and sudo then died with "Illegal instruction" all over
+# the image. Without KVM the AES checks (homekey-aesni, boot.aes_ni_in_use) only report when the CPU has no AES.
+NO_KVM_CPU = []
 
 
 def cpu_variant():

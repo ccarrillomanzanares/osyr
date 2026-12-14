@@ -2472,7 +2472,11 @@ if ! S test -d /home/.osyr-state; then
     echo "INFO homekey: no state folder (the USB stick): skipped"
 else
 HK=/usr/lib/osyr/osyr-homekey; HP1='hkt first password 1'; HP2='hkt second password 2'
-grep -q 'xts-aes-aesni' /proc/crypto && pass homekey-aesni || fail homekey-aesni "no xts-aes-aesni in /proc/crypto (CPU flag or kernel)"
+if grep -qw aes /proc/cpuinfo; then
+    grep -q 'xts-aes-aesni' /proc/crypto && pass homekey-aesni || fail homekey-aesni "no xts-aes-aesni in /proc/crypto (kernel)"
+else
+    echo "INFO homekey-aesni: this CPU has no AES instructions (QEMU without KVM): not checked"
+fi
 S tee /run/hkt-pam.py >/dev/null <<'PY'
 import ctypes, os, sys, time
 lib = ctypes.CDLL("libpam.so.0")
@@ -2599,6 +2603,7 @@ PY
 # them is present and passes (or is `na`: no one is asked on the USB stick). As an ordinary person (not in wheel): no
 # other person's name anywhere in the output. An administrator sees every person's row but is never told a name either.
 ss_people_ids="login.people_homes_encrypted login.people_recovery login.people_homes_private login.no_linger login.no_password_ageing login.no_stale_keys login.no_busy_homes login.pam_password_deny login.pam_homekey_placement login.people_device_groups admin.admins_are_people admin.passwd_not_setuid boot.no_disk_swap boot.aes_ni_in_use assistant.model_only_via_guard assistant.slot_cache_empty"
+grep -qw aes /proc/cpuinfo || ss_people_ids=$(echo "$ss_people_ids" | sed 's/ boot.aes_ni_in_use//')   # (QEMU without KVM: no AES)
 python3 - "$ss_sudo" "$ss_people_ids" <<'PY'
 import json, sys
 try:
