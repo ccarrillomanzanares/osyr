@@ -391,9 +391,11 @@ run journal-boot.txt journalctl -b --no-pager -o short-monotonic
 run journal-prev-boot.txt journalctl -b -1 --no-pager -o short-monotonic -n 3000
 run journal-errors.txt journalctl -b --no-pager -p warning
 run systemd-failed.txt systemctl --failed --no-pager
-run llama.txt sh -c 'systemctl status osyr-llama --no-pager; echo;
-    journalctl -b -u osyr-llama --no-pager -n 300; echo;
-    curl -s -m 5 http://127.0.0.1:8083/health; echo'
+# The model is reached only through its guard's socket (docs/MULTIUSER-PLAN.md 2.5)
+GUARD=/run/osyr-llama-guard/llama.sock
+run llama.txt sh -c 'systemctl status osyr-llama osyr-llama-guard --no-pager; echo;
+    journalctl -b -u osyr-llama -u osyr-llama-guard --no-pager -n 300; echo;
+    curl -s -m 5 --unix-socket '"$GUARD"' http://llama/health; echo'
 copy /etc/osyr/llama.conf llama.conf
 
 # Model speed on this machine: one short answer; "timings" carries
@@ -408,11 +410,11 @@ bench_prompt() {
     done
     echo "$p Explain in three sentences what an operating system does."
 }
-if [ "$quick" = no ] && curl -s -m 5 http://127.0.0.1:8083/health 2>/dev/null | grep -q '"ok"'; then
+if [ "$quick" = no ] && curl -s -m 5 --unix-socket "$GUARD" http://llama/health 2>/dev/null | grep -q '"ok"'; then
     echo "OSYR diag: measuring model speed (up to 3 min)..."
     RUN_TIMEOUT=200
-    run bench.txt curl -s -m 180 http://127.0.0.1:8083/completion \
-        -H "Content-Type: application/json" \
+    run bench.txt curl -s -m 180 --unix-socket "$GUARD" http://llama/completion \
+        -H "Content-Type: application/json" -H "X-OSYR-Slot: side" \
         -d "{\"prompt\": \"$(bench_prompt)\", \"n_predict\": ${BENCH_TOKENS:-64}, \"cache_prompt\": false, \"id_slot\": 1}"
     RUN_TIMEOUT=20
     speed=$(grep -o '"predicted_per_second":[0-9.]*' "$dir/bench.txt" | cut -d: -f2 | cut -c1-5)

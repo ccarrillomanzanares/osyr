@@ -21,9 +21,8 @@ import json
 import os
 import subprocess
 import urllib.error
-import urllib.request
 
-from . import notify, ui
+from . import llamaclient, notify, ui
 from .result import Result, fail
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -31,7 +30,7 @@ CONF = os.environ.get("OSYR_POWER_CONF", "/etc/osyr/power.conf")
 RUN = os.environ.get("OSYR_POWER_RUN", "/run/osyr")
 STATE = os.path.join(RUN, "power.json")
 LLAMA_OVERRIDE = os.path.join(RUN, "llama-power.conf")  # read by osyr-llama
-LLAMA_PORT = os.environ.get("OSYR_LLAMA_PORT", "8083")
+LLAMA_SLOTS = llamaclient.base("llama") + "/slots"   # the model guard: ids and is_processing only
 EPP = {"battery": "balance_power", "ac": "balance_performance"}
 DEFAULTS = {"ENABLED": "yes", "BATTERY_BRIGHTNESS": "60", "BATTERY_LLAMA_THREADS": "auto"}
 
@@ -154,10 +153,10 @@ def llama_threads(cfg):
 def llama_busy():
     """True if it is answering or unknown; False if idle; None if it is not running."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{LLAMA_PORT}/slots", timeout=3) as r:
+        with llamaclient.urlopen(LLAMA_SLOTS, timeout=3) as r:
             slots = json.load(r)
-    except urllib.error.HTTPError:
-        return True
+    except urllib.error.HTTPError as e:
+        return None if e.code == 502 else True   # (502: the model guard has no server behind it)
     except (OSError, ValueError):
         return None
     return any(s.get("is_processing") for s in slots if isinstance(s, dict))

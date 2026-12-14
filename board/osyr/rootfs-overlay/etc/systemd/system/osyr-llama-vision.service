@@ -6,11 +6,17 @@ StopWhenUnneeded=yes
 [Service]
 Type=simple
 ExecStart=/usr/bin/osyr-llama vision
-# Active only once it answers: the proxy waits for this before passing on the
+# Active only once it answers: the guard (osyr-llama-vision-proxy.service) waits for this before passing on the
 # first request (loading the projector takes a few seconds)
-ExecStartPost=/bin/sh -c 'for i in $(seq 240); do curl -sf -m 2 http://127.0.0.1:8085/health >/dev/null && exit 0; sleep 0.5; done; exit 1'
+ExecStartPost=/bin/sh -c 'for i in $(seq 240); do curl -sf -m 2 --unix-socket /run/osyr-llama-vision/vision.sock http://vision/health >/dev/null && exit 0; sleep 0.5; done; exit 1'
 TimeoutStartSec=180
+# The model's service user (as osyr-llama.service): only the guard (osyr-llama-vision-proxy.service) reaches the
+# socket in its own folder
+User=osyr-llama
 DynamicUser=yes
+RuntimeDirectory=osyr-llama-vision
+RuntimeDirectoryMode=0700
+UMask=0077
 CacheDirectory=osyr-llama-vision
 ProtectSystem=strict
 # /home stays hidden, except the downloaded models (osyr ai local get), read-only
@@ -24,10 +30,10 @@ SupplementaryGroups=render
 # Mesa keeps its compiled shaders here (the service has no home folder)
 Environment=XDG_CACHE_HOME=%C/osyr-llama-vision
 NoNewPrivileges=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-# No network but this computer's own (the clients, the proxy and the health check are all on 127.0.0.1 or a unix
-# socket): what the comment above promised, now enforced by the kernel
+# No network at all: a unix socket only
+RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
+# (and, should an address family come back, still nothing but this computer)
 IPAddressAllow=localhost
 Nice=5
 # Like the agent's: if memory runs short, the kernel should kill this one first

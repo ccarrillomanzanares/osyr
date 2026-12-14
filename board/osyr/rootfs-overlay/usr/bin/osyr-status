@@ -17,17 +17,16 @@ import signal
 import subprocess
 import sys
 import time
-import urllib.request
 
 sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-status")
-from osyr import ai as aiconf, audio, camera, net, notify, security, talk, theme, thermal, ui, voice  # noqa: E402
+from osyr import ai as aiconf, audio, camera, llamaclient, net, notify, security, talk, theme, thermal, ui, voice  # noqa: E402
 from osyr.call import store as calls  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
-LLAMA = "http://127.0.0.1:{}/health".format(os.environ.get("OSYR_LLAMA_PORT", "8083"))
+LLAMA = llamaclient.base("llama") + "/health"   # through the model guard's socket
 
 
 REMOTE = {}  # (name, url) -> (time, answering?)
@@ -84,7 +83,7 @@ def ai_state():
     if not p["local"]:  # make it visible that conversations leave the computer
         return "remote", remote_label(p), remote_up(p)
     try:
-        with urllib.request.urlopen(LLAMA, timeout=1) as r:
+        with llamaclient.urlopen(LLAMA, timeout=1) as r:
             if r.status == 200:
                 return "ready", "", True
     except OSError:

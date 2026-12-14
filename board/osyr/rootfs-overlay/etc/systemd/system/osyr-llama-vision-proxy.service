@@ -1,13 +1,40 @@
 [Unit]
-Description=OSYR vision model (proxy on 8084, stops after 10 min idle)
+Description=OSYR vision model's guard (stops after 10 min idle)
 Requires=osyr-llama-vision.service osyr-llama-vision-proxy.socket
 After=osyr-llama-vision.service
 
 [Service]
-# After 10 min without connections the proxy exits; the server (StopWhenUnneeded)
-# stops with it and frees the memory. Next time, the socket starts it.
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min 127.0.0.1:8085
+# The model guard in its vision role (docs/MULTIUSER-PLAN.md 2.5): who is asking from the kernel, one slot that
+# does not reuse one person's prompt for another, only the paths /look uses. After 10 min without connections it
+# exits; the server (StopWhenUnneeded) stops with it and frees the memory. Next time, the socket starts it.
+ExecStart=/usr/lib/osyr/osyr-llama-guard --role vision --upstream /run/osyr-llama-vision/vision.sock --exit-idle 600
+User=osyr-llama
 DynamicUser=yes
+# The guard reads requests from every local program: as little as possible beyond its sockets
+ProtectSystem=strict
+ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+MemoryMax=512M
+TasksMax=96

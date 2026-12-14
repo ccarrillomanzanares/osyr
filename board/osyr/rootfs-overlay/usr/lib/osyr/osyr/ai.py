@@ -26,13 +26,14 @@ import urllib.request
 
 from osyr import yesno
 
-from . import ownfolders
+from . import llamaclient, ownfolders
+from . import multiuser as mu
 from .result import Result, fail
 
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
                       "osyr", "ai.json")
-LOCAL = {"url": "http://127.0.0.1:{}/v1".format(os.environ.get("OSYR_LLAMA_PORT", "8083")),
-         "model": "local", "context": "auto", "local": True}
+# The local model, through the model guard's socket (osyr/llamaclient.py: importing it lets urllib reach the guard)
+LOCAL = {"url": llamaclient.base("llama") + "/v1", "model": "local", "context": "auto", "local": True}
 # Known contexts (tokens), by model name prefix
 KNOWN_CONTEXT = [
     ("gpt-4.1", 1047576), ("gpt-4o", 128000), ("gpt-5", 400000), ("o3", 200000), ("o4", 200000),
@@ -271,8 +272,12 @@ def messages_api(p):
     return is_anthropic(p) and p.get("api") != "openai"
 
 
-def headers(p):
+def headers(p, kind=None):
+    """The request headers for provider p. kind ("chat" or "side"): which slot of the local model the request is for,
+    told to the model guard (X-OSYR-Slot); only for the local provider, and without it the guard takes "side"."""
     h = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
+    if kind and p.get("local"):
+        h[mu.SLOT_HEADER] = kind if kind in mu.SLOTS else mu.SLOT_DEFAULT
     if is_anthropic(p):
         h["anthropic-version"] = ANTHROPIC_VERSION
         if p.get("api_key"):

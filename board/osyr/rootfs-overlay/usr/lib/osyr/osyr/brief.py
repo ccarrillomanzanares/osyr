@@ -461,7 +461,7 @@ def ask_model(system, user, p):
 
     def post(body):
         req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
-                                     headers=ai.headers(p))
+                                     headers=ai.headers(p, "side"))
         with urllib.request.urlopen(req, timeout=PHRASE_LIMIT, context=ai.ssl_context(p)) as r:
             return json.load(r)
     try:
