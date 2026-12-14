@@ -1218,9 +1218,16 @@ def private_other_slot(src, dst, target_slot, encrypted, private, mounts):
 
 
 def migrate(src, dst, target_slot, base, fresh=True):
-    """System state from src (the current root) to dst (the new one, mounted)."""
+    """System state from src (the current root) to dst (the new one, mounted). fresh: dst was just written from the
+    downloaded image (an update), so its accounts are the image's, not a system's."""
     stale = f"{src}{mu.STALE_ACCOUNTS}"
-    if os.path.exists(stale):   # this system's accounts are the older ones (its boot merge did not run): the other's first
+    if os.path.exists(stale):
+        # This system's accounts are the older ones (its boot merge did not run). A rollback or keep goes to a system
+        # that ran: its accounts first. A fresh image's are the factory's (the stick's osyr, an administrator with
+        # uid 1000): never merged from; image_apply merged the other slot's before writing over it.
+        if fresh:
+            raise ImageError("this system's accounts are older than the other system's and were not merged first: "
+                             "restart and try again")
         merge_accounts(dst, src)
         os.unlink(stale)
     clash = merge_accounts(src, dst)
@@ -1489,6 +1496,13 @@ def image_apply(args):
     dev = slots.part(sig, slots.PART[target])
     if run(["findmnt", "-n", "-S", dev], check=False).stdout.strip():
         return fail("UPDATE_IMAGE_BUSY", text=f"{dev} is mounted: restart and try again.")
+    # This system marked stale (a person added, removed or a password changed on the other one, whose merge at
+    # boot did not run): the other slot's accounts come first, while that slot is still the old system. Writing
+    # over it would lose them.
+    merged = image_accounts(args)
+    if not merged.ok:
+        return fail("UPDATE_IMAGE_FAILED", "Nothing was changed.",
+                    text=f"{merged.text} The update was not started, so that nobody's account is lost.")
     with locked():
         # whatever trial was in that slot is gone from here on: 'keep' must never arm a half-written slot
         clear_trial()

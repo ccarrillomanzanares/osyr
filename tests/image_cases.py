@@ -688,9 +688,22 @@ def people_cases(check, types):
     write(e, "etc/fstab", b"UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n")
     image.mark_stale(e, "b")
     with contextlib.redirect_stdout(io.StringIO()):
-        image.migrate(e, f, "b", None)
+        image.migrate(e, f, "b", None, fresh=False)
     check("people-stale-source-merged-first", hash_of(f, "ana") == "$6$newF" and hash_of(e, "ana") == "$6$newF"
           and not os.path.exists(f"{e}{mu.STALE_ACCOUNTS}"))
+    # ... but never from a freshly written image: its accounts are the factory's (the stick's osyr, uid 1000)
+    e2 = system("e2", [("ana", 1000)], shadow={"ana": "$6$oldE"})
+    f2 = system("f2", [("osyr", 1000)], shadow={"osyr": "$6$factory"})
+    write(e2, "etc/fstab", b"UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n")
+    image.mark_stale(e2, "b")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            image.migrate(e2, f2, "b", None)
+        refused = False
+    except image.ImageError:
+        refused = True
+    check("people-stale-never-merged-from-fresh-image", refused and names(e2) == ["ana"]
+          and os.path.exists(f"{e2}{mu.STALE_ACCOUNTS}"), names(e2))
 
     # the boot merge of a marked slot (osyr update image accounts)
     g = system("g", [("ana", 1000)], shadow={"ana": "$6$oldG"})
@@ -872,7 +885,7 @@ def log_cases(check, types):
     # file by file or whole image, nor how much was reused or downloaded)
     for how in ("files", "image"):
         open(log, "w").close()
-        names2 = names + ("Mounts", "migrate", "sync_code", "enable_units", "esp_dir", "set_boot", "write_trial",
+        names2 = names + ("image_accounts", "files_update", "Mounts", "migrate", "sync_code", "enable_units", "esp_dir", "set_boot", "write_trial",
                           "mark_reboot", "locked", "copy_models", "clear_trial", "write_root")
         keep2 = {n: getattr(image, n) for n in names2}
         keep_rk = image.code.read_kv
@@ -904,15 +917,28 @@ def log_cases(check, types):
         image.mark_reboot = lambda *a, **k: None
         image.copy_models = lambda *a, **k: None
         image.code.read_kv = lambda path: {"COMMIT": "9" * 40}
+        order = []
+        image.image_accounts = lambda a_: order.append("accounts") or image.Result(True, "OK")
+        image.write_root = lambda *a: order.append("write")
+        image.files_update = lambda *a: order.append("write") or {"copied": 17000, "fetched": 97, "bytes": 115600000,
+                                                                  "downloaded": 97}
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 r = image.code.logged("update image apply", image.image_apply)(
                     types.SimpleNamespace(confirm=image.token_for(m, "b"), json=True))
+                if how == "image":   # the other slot's accounts could not be merged: nothing written
+                    order2 = []
+                    image.image_accounts = lambda a_: image.fail("UPDATE_IMAGE_FAILED", text="Could not merge.")
+                    image.write_root = image.files_update = lambda *a: order2.append("write")
+                    r2 = image.image_apply(types.SimpleNamespace(confirm=image.token_for(m, "b"), json=True))
+                    check("apply-refused-when-accounts-not-merged", r2.code == "UPDATE_IMAGE_FAILED" and not order2,
+                          (r2.code, order2))
         finally:
             for n, f in keep2.items():
                 setattr(image, n, f)
             image.slots.part = keep_part
             image.code.read_kv = keep_rk
+        check(f"apply-merges-other-slot-before-writing-{how}", order[:2] == ["accounts", "write"], order)
         lines = [json.loads(x) for x in open(log)]
         ok = [x for x in lines if x["event"] == "ok"]
         want = ({"kind": "files", "copied": 17000, "fetched": 97, "bytes": 115600000} if how == "files"
