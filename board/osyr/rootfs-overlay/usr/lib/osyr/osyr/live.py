@@ -40,6 +40,8 @@ PER_USE_PREFIXES = ("usr/bin/", "usr/lib/osyr/", "usr/share/", "etc/osyr/",
 # Services that keep running with what they loaded: file (or prefix) -> unit
 SERVICE_FILES = {
     "usr/bin/osyr-llama": ["osyr-llama.service", "osyr-llama-vision.service"],
+    "usr/lib/osyr/osyr-llama-guard": ["osyr-llama-guard.service", "osyr-llama-vision-proxy.service",
+                                      "osyr-embed-proxy.service"],
     "etc/osyr/llama.conf": ["osyr-llama.service", "osyr-llama-vision.service"],
     "usr/lib/osyr/osyr-diskwatch": ["osyr-diskwatch.service"],
     "etc/nftables.conf": ["osyr-firewall.service"],

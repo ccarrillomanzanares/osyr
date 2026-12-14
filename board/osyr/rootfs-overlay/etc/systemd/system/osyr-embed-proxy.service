@@ -1,15 +1,41 @@
 [Unit]
-Description=OSYR embedding model (proxy on 8086, stops after 5 min idle)
+Description=OSYR embedding model's guard (stops after 5 min idle)
 Requires=osyr-embed.service osyr-embed-proxy.socket
 After=osyr-embed.service
 
 [Service]
-# After 5 min without connections the proxy exits; the server (StopWhenUnneeded)
-# stops with it and frees its memory (~150 MB). Next time, the socket starts it.
-# It forwards only to the server's unix socket, in a folder only that service can write: a program that took
-# a port first could not stand in for the server
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=5min /run/osyr-embed/embed.sock
+# The model guard in its embedding role: only the embedding paths pass, to the server's unix socket in a folder
+# only the model's service user can open (a program that took a port first could not stand in for the server).
+# After 5 min without connections it exits; the server (StopWhenUnneeded) stops with it and frees its memory
+# (~150 MB). Next time, the socket starts it.
+ExecStart=/usr/lib/osyr/osyr-llama-guard --role embed --upstream /run/osyr-embed/embed.sock --exit-idle 300
+User=osyr-llama
 DynamicUser=yes
+# The guard reads requests from every local program: as little as possible beyond its sockets
+ProtectSystem=strict
+ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+MemoryMax=256M
+TasksMax=96

@@ -4,7 +4,8 @@ with the Qwen3.5 vision projector, no network).
 The capture is scaled down to MAX_WIDTH: fewer image tokens, which is what costs
 on a CPU. Locally, if the agent's server does not have the vision projector
 (VISION=ondemand in /etc/osyr/llama.conf), the vision server is asked instead
-(port 8084): systemd starts it on the first request and it stops by itself. Used
+(through the model guard's vision socket, osyr/llamaclient.py): systemd starts it on
+the first request and it stops by itself. Used
 from the chat (/look and the agent's tool) and from 'osyr ai look'.
 """
 import base64
@@ -17,6 +18,7 @@ import urllib.request
 
 from . import ai as aiconf
 from . import claude
+from . import llamaclient
 from .result import Result, fail
 
 MAX_WIDTH = 1024
@@ -25,7 +27,7 @@ MAX_TOKENS = 600         # a description of a screen; the model does not reason 
 MAX_TOKENS_REASONING = 2048  # a server that may reason before answering (not llama.cpp)
 TOTAL_SECONDS = 90       # the whole answer; Cloudflare's own limit is 100 s without a byte
 READ_SECONDS = 60        # silence from the server (the first piece, while it reads the picture)
-VISION_URL = "http://127.0.0.1:{}/v1".format(os.environ.get("OSYR_VISION_PORT", "8084"))
+VISION_URL = llamaclient.base("vision") + "/v1"   # the guard's vision socket (OSYR_VISION_PORT: tests, benchmark)
 
 
 def wayland_env():
@@ -157,7 +159,7 @@ def projector_present(conf):
 
 
 def vision_server_configured():
-    """Is the image's on-demand vision server (port 8084) set up: its socket enabled (not masked, as
+    """Is the image's on-demand vision server set up: its socket (the guard's vision.sock) enabled (not masked, as
     the bench does) and a projector there for it? Decided from configuration only, never by
     connecting: a connection to the socket starts the server."""
     if unit_state(VISION_SOCKET) not in ("enabled", "enabled-runtime"):
@@ -213,7 +215,7 @@ def describe(question, png, provider=None, usage=None):
     elif p.get("model"):
         body["model"] = p["model"]
     req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
-                                 data=json.dumps(body).encode(), headers=aiconf.headers(p))
+                                 data=json.dumps(body).encode(), headers=aiconf.headers(p, "side"))
     deadline = time.monotonic() + TOTAL_SECONDS
     text, thought = [], False
     with urllib.request.urlopen(req, timeout=READ_SECONDS, context=aiconf.ssl_context(p)) as r:

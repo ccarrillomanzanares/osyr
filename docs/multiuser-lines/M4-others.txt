@@ -1,0 +1,83 @@
+M4 (model guard) — lines for files M4 does not own. Since M4, llama-server listens only on unix sockets that the
+guard alone opens; programs reach the model through /run/osyr-llama-guard/{llama,vision,embed}.sock
+(osyr/llamaclient.py). Ports 8084, 8085 and 8086 are gone; 8083 is the guard's (v0.60 only).
+OSYR_LLAMA_PORT / OSYR_VISION_PORT still point a program at a TCP test server on 127.0.0.1.
+
+=== M0: usr/lib/osyr/osyr/multiuser.py (section 6) ===
+- LLAMA_VISION_SOCKET = "/run/osyr-llama-vision/vision.sock"   (was /run/osyr-llama/vision.sock)
+- LLAMA_EMBED_SOCKET  = "/run/osyr-embed/embed.sock"            (was /run/osyr-llama/embed.sock)
+  Why: each server has its own RuntimeDirectory (systemd removes a unit's runtime folder when that unit stops: the
+  on-demand vision and embedding servers cannot share /run/osyr-llama with the agent's). The units pass these
+  paths with --upstream, so nothing breaks before the change; the guard's defaults follow multiuser.
+- GUARD_PATHS: add "/apply-template" (osyr-chat warm_prefix renders the fixed prompt with it). The guard adds it
+  itself for now (ROLES["llama"]).
+- Section 6 "Guard" text: the slot cache folder stays /var/cache/private/osyr-llama (no privstate place
+  "llama-cache" was added by M4: lib/privstate.py unchanged).
+
+=== M9: tests/vm-checks.sh, [vision] (lines ~1693-1697) ===
+-# --- [vision] On-demand vision: the first request to 8084 starts the server with the projector
+-if curl -sf -m 300 http://127.0.0.1:8084/health >/dev/null; then pass vision-on-demand
++# --- [vision] On-demand vision: the first request to the guard's vision socket starts the server with the projector
++if curl -sf -m 300 --unix-socket /run/osyr-llama-guard/vision.sock http://vision/health >/dev/null; then pass vision-on-demand
+ (the rest unchanged; "S systemctl stop osyr-llama-vision-proxy.service" keeps its name)
+=== M9: tests/vm-checks.sh, [models] (line ~1712) and [hardening] (line ~2155) ===
+ 127.0.0.1:8083 still answers in v0.60 (the guard's old port), so both work as they are. For v0.61 (port gone):
+-    i=0; while [ $i -lt 120 ] && ! curl -sf -m 5 http://127.0.0.1:8083/health >/dev/null; do
++    i=0; while [ $i -lt 120 ] && ! curl -sf -m 5 --unix-socket /run/osyr-llama-guard/llama.sock http://llama/health >/dev/null; do
+=== M9: tests/vm-checks.sh, [hardening] "model-units-no-network" ===
+ Add osyr-llama-guard osyr-llama-vision-proxy osyr-embed-proxy to the loop (all have IPAddressDeny=any).
+
+=== M9: sandbox/inside.sh (line ~36) ===
+ The chat no longer defaults to 127.0.0.1:8083; the sandbox's relay listens there, so tell the chat:
+ if [ -S /run/osyr/llama.sock ]; then
++    export OSYR_LLAMA_PORT="${OSYR_LLAMA_PORT:-8083}"
+     python3 /run/osyr/relay.py 127.0.0.1 "${OSYR_LLAMA_PORT:-8083}" /run/osyr/llama.sock &
+ (the export must be before the chat starts, in the environment it inherits)
+
+=== bench (M8 / coordinator): bench/driver.py, the Eyes server (line ~308) ===
+ look.py no longer defaults to 127.0.0.1:8084: after the server is bound,
++    os.environ["OSYR_VISION_PORT"] = str(srv.server_address[1])
+
+=== bench: bench/realguest.py relay() and bench/realvm.py DROPIN ===
+ The relay is osyr-llama.service's ExecStart (a drop-in). 127.0.0.1:8083 is now the guard's socket unit, and the
+ guard forwards to /run/osyr-llama/llama.sock, so the relay must listen there (behind the real guard):
+ realguest.py:
+-def relay(conf="/run/osyr-bench/model.addr", port=8083):
++def relay(conf="/run/osyr-bench/model.addr", path="/run/osyr-llama/llama.sock"):
+ ...
+-    srv = socket.socket()
+-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+-    srv.bind(("127.0.0.1", port))
++    srv = socket.socket(socket.AF_UNIX)
++    try:
++        os.unlink(path)
++    except FileNotFoundError:
++        pass
++    srv.bind(path)
+ realvm.py DROPIN: osyr-llama.service is now AF_UNIX only (IPAddressDeny=any, IPAddressAllow=localhost as before);
+ the relay needs TCP out to the model's address (loopback, as before):
+ [Service]
+ ExecStart=
+ ExecStart=/usr/bin/python3 {GUEST_DIR}/realguest.py relay
++RestrictAddressFamilies=
++RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ Note: the guard erases a slot when its user changes (POST /slots/N?action=erase). bench/slotgate.py maps only
+ /slots/0 to the VM's slot; an erase of /slots/1 reaches the host server's slot 1 unchanged (harmless for
+ privacy, a re-read for whoever holds slot 1). Map /slots/1 too, or drop erase in the gate.
+ docs/BENCH-TASK-FORMAT.md line 326 ("a relay from 127.0.0.1:8083") then says /run/osyr-llama/llama.sock.
+
+=== M7: lib/secchecks.py ===
+ - "assistant.model_local_only" reads HOST/--host in llama.conf: osyr-llama no longer uses HOST or PORT (always
+   --host /run/osyr-llama/llama.sock; the unit allows AF_UNIX only). The check can become "llama-server listens on
+   its unix socket only, the guard's socket unit is enabled, and nothing but the guard listens on 8083" (plan 2.7);
+   LAUNCHER_WATCHED HOST stays harmless.
+ - "the slot cache is empty on a machine with two people": osyr-llama empties /var/cache/private/osyr-llama/slots
+   at start when multiuser.one_person() is false, and the guard refuses save/restore then.
+ - tests/doubles/sectree.py lists 8086 in /proc/net/tcp6: 8086 is gone.
+
+=== M5: lib/image.py carry_llama_slot ===
+ Saved states are prefix-u<uid>-<16 hex>.bin (warmup.slot_name, unchanged). Carry the newest per uid only when
+ multiuser.one_person() (osyr-llama deletes them at start otherwise, and the guard refuses them).
+
+=== M8: help.md / SECURITY.md ===
+ See the Changelog and Help paragraphs of M4's commit.

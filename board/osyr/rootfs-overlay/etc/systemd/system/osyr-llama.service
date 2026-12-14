@@ -8,9 +8,15 @@ StartLimitBurst=3
 [Service]
 Type=simple
 ExecStart=/usr/bin/osyr-llama
+# The model's service user, shared by the three model servers and the model guard (the same User= name with
+# DynamicUser=yes is one user while any of them runs): only that user reaches the servers' sockets
+User=osyr-llama
 DynamicUser=yes
-# Chat template generated at start (osyr-llama)
+# llama-server's socket (llama.sock, only the guard opens it: docs/MULTIUSER-PLAN.md 2.5) and the chat template
+# generated at start (osyr-llama)
 RuntimeDirectory=osyr-llama
+RuntimeDirectoryMode=0700
+UMask=0077
 # The agent's fixed prompt, already processed (osyr-chat restores it at start)
 CacheDirectory=osyr-llama
 # The model is read from disk: no network, and no writes beyond what is essential.
@@ -26,10 +32,11 @@ SupplementaryGroups=render
 # Mesa keeps its compiled shaders here (the service has no home folder)
 Environment=XDG_CACHE_HOME=%C/osyr-llama
 NoNewPrivileges=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-# No network but this computer's own (the clients, the proxy and the health check are all on 127.0.0.1 or a unix
-# socket): what the comment above promised, now enforced by the kernel
+# No network at all: llama-server listens on its unix socket only (the guard on 127.0.0.1:8083 and its own sockets
+# is another unit), enforced by the kernel
+RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
+# (and, should an address family come back, still nothing but this computer)
 IPAddressAllow=localhost
 # The agent and the interface take priority over inference.
 Nice=5

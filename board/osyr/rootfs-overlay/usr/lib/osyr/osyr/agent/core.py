@@ -1323,7 +1323,7 @@ class Agent:
 
         def ask(body):
             req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
-                                         data=json.dumps(body).encode(), headers=aiconf.headers(p))
+                                         data=json.dumps(body).encode(), headers=aiconf.headers(p, "side"))
             return json.load(urllib.request.urlopen(req, timeout=120, context=aiconf.ssl_context(p)))
         try:
             try:
@@ -1377,8 +1377,9 @@ class Agent:
                 body["seed"] = self.seed
         elif p.get("model"):
             body["model"] = p["model"]
-        req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
-                                     data=json.dumps(body).encode(), headers=aiconf.headers(p))
+        # (the local model's guard picks the slot from the kind: the chat's own, or the side one for another slot)
+        req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
+                                     headers=aiconf.headers(p, "chat" if self.slot == 0 else "side"))
         return urllib.request.urlopen(req, timeout=getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S,
                                       context=aiconf.ssl_context(p))
 

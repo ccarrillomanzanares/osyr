@@ -40,11 +40,11 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-hwtest")
-from osyr import power, remind, sys as osyr_sys, thermal  # noqa: E402
+from osyr import llamaclient, power, remind, sys as osyr_sys, thermal  # noqa: E402
 
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "osyr", "hwtest")
-PORT = os.environ.get("OSYR_LLAMA_PORT", "8083")
+LLAMA = llamaclient.base("llama")   # through the model guard's socket (OSYR_LLAMA_PORT: the tests)
 REMINDER_TEXT = "OSYR hardware test"
 AUTO = False
 results = []
@@ -229,15 +229,15 @@ def t_selftest():
 def chat(messages, n_predict=48):
     body = {"messages": messages, "max_tokens": n_predict, "temperature": 0, "id_slot": 1,
             "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False}}
-    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/v1/chat/completions",
+    req = urllib.request.Request(f"{LLAMA}/v1/chat/completions",
                                  json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=400) as r:
+    with llamaclient.urlopen(req, timeout=400, kind="side") as r:
         return json.load(r)
 
 
 def t_model():
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=3):
+        with llamaclient.urlopen(f"{LLAMA}/health", timeout=3):
             pass
     except OSError:
         record("model", "fail", "local model not answering (systemctl status osyr-llama)")
@@ -695,7 +695,7 @@ def t_vision():
     record("vision-mem", "ok" if mem_available_mib() > 300 else "warn",
            f"vision server {rss} MiB resident; free memory {free0} → {mem_available_mib()} MiB")
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=5):
+        with llamaclient.urlopen(f"{LLAMA}/health", timeout=5):
             record("vision-agent", "ok", "the agent's model still answers")
     except OSError as e:
         record("vision-agent", "fail", f"the agent's model stopped answering: {e}")

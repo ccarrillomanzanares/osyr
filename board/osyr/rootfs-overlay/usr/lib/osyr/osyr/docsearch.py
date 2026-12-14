@@ -7,8 +7,8 @@ Fully local (docs/DOCSEARCH-PLAN.md). One file holds the index, ~/.local/share/o
 - words: SQLite FTS5 (accents folded, so 'factura electrica' finds 'Factura eléctrica');
 - meaning: a small multilingual embedding model (granite-embedding-107m-multilingual, Apache 2.0,
   ~115 MB) served by the image's own llama-server with --embedding (osyr-embed.service on a unix
-  socket, reached through 127.0.0.1:8086, started on first use and stopped after 5 minutes idle, like
-  the vision model); its vectors are kept as 384 signed bytes per passage and compared here in Python;
+  socket, reached through the model guard's embed.sock, started on first use and stopped after 5 minutes
+  idle, like the vision model); its vectors are kept as 384 signed bytes per passage and compared here in Python;
 - ranking: both lists fused by rank (reciprocal rank fusion), a file's word rank weighted by the share
   of the question's words it holds, with a push for a file whose date fits the months, season or year
   the question names as a time, or whose kind it names (PDF, sheet...).
@@ -53,11 +53,11 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from . import files, trace, zones
+from . import files, llamaclient, trace, zones
 from .result import Result, fail
 
 EMBED_URL_ENV = "OSYR_EMBED_URL"
-EMBED_URL = "http://127.0.0.1:8086"
+EMBED_URL = llamaclient.base("embed")   # the model guard's embed.sock (osyr/llamaclient.py)
 MODEL_DIR = "/usr/share/osyr/models/embed"
 FOLDERS_ENV = "OSYR_DOCSEARCH_FOLDERS"   # (the tests: folders to index, separated by ':')
 FOLDERS = ("Documents", "Downloads", "Desktop", "Notes")
@@ -136,7 +136,7 @@ AMBIGUOUS = {"fall", "marco", "estate", "mars", "april", "august", "june", "mai"
 TIME_BEFORE = set("""in en de del dels d a al em no na nel nell im am au this last next past since during until
 este esta aquest aquesta cet cette ce questo questa dieses diesem diesen letzten pasado pasada passat passada dernier
 derniere scorso scorsa passado durante pendant durant wahrend desde depuis seit dal""".split())
-AGENT_SLOTS = "http://127.0.0.1:8083/slots"   # the agent's own model (osyr-llama.service)
+AGENT_SLOTS = llamaclient.base("llama") + "/slots"   # the agent's own model, through the guard (ids, is_processing)
 CHAT_QUIET = 120                              # seconds after the chat's last line before indexing goes on
 
 
@@ -748,7 +748,7 @@ def embed(texts, timeout=180):
     body = json.dumps({"input": texts}).encode()
     req = urllib.request.Request(embed_url() + "/v1/embeddings", body, {"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with llamaclient.urlopen(req, timeout=timeout) as r:
             data = json.load(r)["data"]
     except urllib.error.HTTPError as e:
         raise EmbedUnavailable(f"HTTP_{e.code}")
@@ -811,7 +811,7 @@ def model_busy():
     """Is the agent's own model writing an answer (its llama-server's slots), or was the chat used in the last
     two minutes? A run that took the processor then would slow the person's conversation."""
     try:
-        with urllib.request.urlopen(AGENT_SLOTS, timeout=1) as r:
+        with llamaclient.urlopen(AGENT_SLOTS, timeout=1) as r:
             slots = json.load(r)
         if isinstance(slots, list) and any(isinstance(s, dict) and s.get("is_processing") for s in slots):
             return "model"

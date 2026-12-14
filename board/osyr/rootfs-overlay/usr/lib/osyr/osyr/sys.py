@@ -12,7 +12,6 @@ import struct
 import subprocess
 import tempfile
 import time
-import urllib.request
 import wave
 
 from . import audio, clock, factorypw, power, security, slow, thermal, voice
@@ -189,9 +188,9 @@ def t_sound():
 
 
 def t_model():
-    port = os.environ.get("OSYR_LLAMA_PORT", "8083")
+    from . import llamaclient   # (through the model guard's socket)
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as r:
+        with llamaclient.urlopen(llamaclient.base("llama") + "/health", timeout=3) as r:
             ok = r.status == 200
     except OSError:
         ok = False

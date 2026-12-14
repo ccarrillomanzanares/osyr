@@ -1696,6 +1696,67 @@ else fail vision-on-demand "$(systemctl status osyr-llama-vision --no-pager 2>&1
 pgrep -af llama-server | grep -q -- '--mmproj' && pass vision-server-up || fail vision-server-up "$(pgrep -af llama-server | cut -c1-120)"
 S systemctl stop osyr-llama-vision-proxy.service
 
+# --- M4 begin ---
+# The model guard (docs/MULTIUSER-PLAN.md 2.5): every program reaches the model through it; no other user reaches
+# llama-server, reads the slots' prompt text or restores or saves another's prompt. The "other user" is a
+# DynamicUser service (as the image's own services are), so these hold with one person or two.
+G=/run/osyr-llama-guard/llama.sock
+[ "$(systemctl is-active osyr-llama-guard.socket)" = active ] && pass guard-socket || \
+    fail guard-socket "$(systemctl is-active osyr-llama-guard.socket)"
+[ "$(stat -c %a "$G" 2>/dev/null)" = 666 ] && pass guard-socket-open || fail guard-socket-open "$(stat -c '%a %U' "$G" 2>&1)"
+curl -sf -m 10 --unix-socket "$G" http://llama/health | grep -q '"ok"' && pass guard-health || \
+    fail guard-health "$(curl -s -m 10 --unix-socket "$G" http://llama/health; journalctl -u osyr-llama-guard --no-pager -n 3 | tr '\n' ' ')"
+m4args=$(tr '\0' ' ' < "/proc/$(systemctl show -p MainPID --value osyr-llama)/cmdline" 2>/dev/null)
+echo "$m4args" | grep -q -- '--cache-ram 0' && pass llama-cache-ram-0 || fail llama-cache-ram-0 "$(echo "$m4args" | cut -c1-200)"
+echo "$m4args" | grep -q -- '--host /run/osyr-llama/llama.sock' && ! echo "$m4args" | grep -q -- '--port' \
+    && pass llama-unix-only || fail llama-unix-only "$(echo "$m4args" | cut -c1-200)"
+python3 - <<'PY' && pass old-ports-closed || fail old-ports-closed "something listens on 8084-8086"
+import sys
+rows = [l.split() for f in ("/proc/net/tcp", "/proc/net/tcp6") for l in open(f).readlines()[1:]]
+sys.exit(1 if any(r[3] == "0A" and int(r[1].rsplit(":", 1)[1], 16) in (8084, 8085, 8086) for r in rows) else 0)
+PY
+# The chat's kind gives the chat's slot, whatever the request says
+slot=$(python3 -c 'import json, sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import llamaclient as c
+r = c.urlopen(c.base() + "/completion", data=json.dumps({"prompt": "Hello", "n_predict": 2, "id_slot": 1}).encode(),
+              timeout=300, kind="chat")
+print(json.load(r).get("id_slot"))' 2>&1)
+[ "$slot" = 0 ] && pass guard-chat-slot || fail guard-chat-slot "$slot"
+curl -s -m 10 --unix-socket "$G" http://llama/slots | grep -q '"prompt"' && fail guard-slots-reduced "prompt text in /slots" \
+    || pass guard-slots-reduced
+curl -s -m 10 http://127.0.0.1:8083/slots | grep -q '"is_processing"' && ! curl -s -m 10 http://127.0.0.1:8083/slots | grep -q '"prompt"' \
+    && pass guard-legacy-port || fail guard-legacy-port "$(curl -s -m 10 http://127.0.0.1:8083/slots | cut -c1-200)"
+other() { S systemd-run --quiet --wait --pipe -p DynamicUser=yes -p ProtectHome=yes "$@" 2>&1; }
+got=$(other /usr/bin/python3 -I -c 'import socket
+s = socket.socket(socket.AF_UNIX)
+try:
+    s.connect("/run/osyr-llama/llama.sock"); print("reached")
+except OSError as e:
+    print(type(e).__name__)')
+[ "$got" = PermissionError ] && pass llama-socket-guard-only || fail llama-socket-guard-only "$got"
+got=$(other /usr/bin/curl -s -m 10 --unix-socket "$G" http://llama/slots)
+echo "$got" | grep -q '"is_processing"' && ! echo "$got" | grep -q '"prompt"' && pass other-user-slots-no-text || \
+    fail other-user-slots-no-text "$(echo "$got" | cut -c1-200)"
+mine="prefix-u$(id -u)-0123456789abcdef.bin"
+got=$(other /usr/bin/curl -s -o /dev/null -w '%{http_code}' -m 30 --unix-socket "$G" -H 'X-OSYR-Slot: chat' \
+    -d "{\"filename\": \"$mine\"}" 'http://llama/slots/0?action=restore')
+[ "$got" = 403 ] && pass other-user-restore-refused || fail other-user-restore-refused "HTTP $got"
+got=$(other /bin/sh -c "curl -s -o /dev/null -w '%{http_code}' -m 30 --unix-socket $G -H 'X-OSYR-Slot: chat' \
+    -d \"{\\\"filename\\\": \\\"prefix-u\$(id -u)-0123456789abcdef.bin\\\"}\" 'http://llama/slots/0?action=save'")
+[ "$got" = 403 ] && pass other-user-save-refused || fail other-user-save-refused "HTTP $got"
+journalctl -u osyr-llama-guard --no-pager | grep -q "now uid" && pass guard-hand-over-logged || \
+    fail guard-hand-over-logged "$(journalctl -u osyr-llama-guard --no-pager -n 5 | tr '\n' ' ')"
+journalctl -u osyr-llama-guard --no-pager | grep -q "Hello" && fail guard-log-no-content "prompt text in the journal" \
+    || pass guard-log-no-content
+people=$(python3 -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import multiuser as m; print(len(m.people()))')
+if [ "${people:-0}" -le 1 ]; then
+    echo "$m4args" | grep -q -- '--slot-save-path' && pass slot-saving-one-person || fail slot-saving-one-person "$(echo "$m4args" | cut -c1-200)"
+else
+    got=$(curl -s -o /dev/null -w '%{http_code}' -m 30 --unix-socket "$G" -H 'X-OSYR-Slot: chat' \
+        -d "{\"filename\": \"$mine\"}" 'http://llama/slots/0?action=save')
+    [ "$got" = 403 ] && pass slot-saving-off-two-people || fail slot-saving-off-two-people "HTTP $got"
+fi
+# --- M4 end ---
+
 # --- [models] A downloaded model: it lives in /home/.osyr/models and the service, which sees
 # nothing else of /home, loads it from there. Last, because it reloads the model.
 check ai-local-list osyr ai local list

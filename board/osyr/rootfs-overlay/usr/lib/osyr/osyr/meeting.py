@@ -1504,7 +1504,7 @@ def ask_model(system, user, p):
             body["model"] = p["model"]
     def ask(body):
         req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
-                                     headers=ai.headers(p))
+                                     headers=ai.headers(p, "side"))
         with urllib.request.urlopen(req, timeout=1800, context=ai.ssl_context(p)) as r:
             return json.load(r)
     try:
@@ -1555,8 +1555,9 @@ def chat_busy(p):
     if not p.get("local"):
         return False
     base = re.sub(r"/v1/?$", "", p["url"].rstrip("/"))
+    from . import llamaclient   # (the model guard's socket: it answers /slots with ids and is_processing only)
     try:
-        with urllib.request.urlopen(base + "/slots", timeout=5) as r:
+        with llamaclient.urlopen(base + "/slots", timeout=5) as r:
             slots = json.load(r)
     except (OSError, ValueError, urllib.error.URLError):
         return False

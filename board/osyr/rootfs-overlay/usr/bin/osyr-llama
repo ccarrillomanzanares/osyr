@@ -1,13 +1,22 @@
 #!/bin/sh
 # OSYR — starts llama-server with /etc/osyr/llama.conf.
-#   osyr-llama          the agent's model (osyr-llama.service, port 8083)
-#   osyr-llama embed    document search's embedding model (osyr-embed.service, a unix socket)
+#   osyr-llama          the agent's model (osyr-llama.service, /run/osyr-llama/llama.sock)
+#   osyr-llama embed    document search's embedding model (osyr-embed.service, /run/osyr-embed/embed.sock)
 #   osyr-llama vision   the same model with the vision projector, for /look
-#                       (osyr-llama-vision.service, on 8085; systemd starts it
-#                       on first use through 8084 and stops it after 10 min idle)
+#                       (osyr-llama-vision.service, /run/osyr-llama-vision/vision.sock;
+#                       systemd starts it on first use and stops it after 10 min idle)
 # The model is read with mmap: both processes share its pages in memory and
 # vision only adds the projector (~700 MB) and its cache while in use.
+#
+# Since v0.60 every server listens only on a unix socket in its service's own runtime folder (0700, the model's
+# service user): only the model guard (osyr-llama-guard, the same service user) reaches them, and everyone else
+# goes through the guard's sockets in /run/osyr-llama-guard/ (docs/MULTIUSER-PLAN.md 2.5). HOST and PORT in
+# llama.conf are no longer used. --cache-ram 0 everywhere: llama-server's prompt cache in memory (8 GiB by default
+# in b8117) is shared by every request and outlives a slot's erase, so one person's prompt could be reused for
+# another's request; each slot's own cache stays.
 set -e
+# A socket left by a server that did not end cleanly would make the bind fail
+fresh_socket() { [ -S "$1" ] && rm -f "$1"; return 0; }
 role=${1:-agent}
 # osyr-llama embed: the small embedding model of document search (osyr-embed.service, /run/osyr-embed/embed.sock),
 # models/embed/*.gguf. Two threads (EMBED_THREADS in llama.conf), never the graphics card; passages of
@@ -18,9 +27,11 @@ if [ "$role" = embed ]; then
     [ -n "$model" ] || { echo "osyr-llama embed: no model in /usr/share/osyr/models/embed" >&2; exit 1; }
     echo "osyr-llama embed: $(basename "$model"), ${EMBED_THREADS:-2} threads"
     # A unix socket in the service's own runtime folder, not a port: no other program can take its place
-    # before it starts and receive the passages (the proxy on 8086 forwards only to this path)
+    # before it starts and receive the passages (the guard, osyr-embed-proxy.service, forwards only to this path)
+    sock=${EMBED_SOCKET:-/run/osyr-embed/embed.sock}
+    fresh_socket "$sock"
     exec /usr/bin/llama-server -m "$model" --embedding --device none \
-        --host "${EMBED_SOCKET:-/run/osyr-embed/embed.sock}" \
+        --host "$sock" --cache-ram 0 \
         -t "${EMBED_THREADS:-2}" -c 2048 -np 4 -b 2048 -ub 512
 fi
 CONF=/etc/osyr/llama.conf
@@ -115,9 +126,11 @@ case "${GPU:-off}" in
 esac
 
 if [ "$role" = vision ]; then
+    sock=${VISION_SOCKET:-/run/osyr-llama-vision/vision.sock}
+    fresh_socket "$sock"
     # shellcheck disable=SC2086  # gpu_args is word-split on purpose
     set -- -m "$model" --mmproj "$mmproj" $gpu_args \
-        --host 127.0.0.1 --port "${VISION_PORT:-8085}" \
+        --host "$sock" --cache-ram 0 \
         -c "$ctx" -t "$threads" -tb "$threads_batch" -np 1 --jinja
     echo "osyr-llama vision: $(basename "$model") + $(basename "$mmproj"), ctx $ctx"
     # shellcheck disable=SC2086
@@ -137,9 +150,11 @@ if [ "$ok" != yes ]; then
     echo "osyr-llama: BATCH=$batch in llama.conf is not a number from 32 to 8192; using 512" >&2
     batch=512
 fi
+sock=${LLAMA_SOCKET:-/run/osyr-llama/llama.sock}
+fresh_socket "$sock"
 # shellcheck disable=SC2086  # gpu_args is word-split on purpose
 set -- -m "$model" $gpu_args \
-    --host "${HOST:-127.0.0.1}" --port "${PORT:-8083}" \
+    --host "$sock" --cache-ram 0 \
     -c "$ctx" -t "$threads" -tb "$threads_batch" -np 2 --kv-unified --jinja -b "$batch" -ub "$batch"
 [ "$vision" = always ] || mmproj=
 [ -n "$mmproj" ] && set -- "$@" --mmproj "$mmproj"
@@ -155,12 +170,26 @@ fi
 # osyr-chat restores it and the first message does not wait for it to be processed
 # (~50 s on the HP 15s). See warm_prefix in osyr-chat. The 3 most recent of each account are kept
 # (prefix-u<uid>-<hash>.bin, warmup.slot_name; the older prefix-<hash>.bin count as one more group).
+# Only on a computer with one person (D16): the saved prompt holds that person's memory notes and is kept outside
+# their encrypted home. With more than one person nothing is saved and what was saved before is removed; the first
+# answer after a login then reads the fixed prompt (the guard also refuses save and restore then).
 slots="${CACHE_DIRECTORY:-/var/cache/osyr-llama}/slots"
+one_person() { # (OSYR_LIB, OSYR_PASSWD, OSYR_GROUP: the tests; the unit sets none of them)
+    python3 -I -c 'import os, sys; sys.path.insert(0, os.environ.get("OSYR_LIB") or "/usr/lib/osyr")
+from osyr import multiuser
+sys.exit(0 if multiuser.one_person(os.environ.get("OSYR_PASSWD") or "/etc/passwd",
+                                   os.environ.get("OSYR_GROUP") or "/etc/group") else 1)' 2>/dev/null
+}
 if mkdir -p "$slots" 2>/dev/null; then
-    # shellcheck disable=SC2012  # our own names, no spaces
-    ls -t "$slots"/*.bin 2>/dev/null \
-        | awk -F/ '{ g = $NF; sub(/-[0-9a-f]+\.bin$/, "", g); if (++n[g] > 3) print }' | xargs -r rm -f
-    set -- "$@" --slot-save-path "$slots"
+    if one_person; then
+        # shellcheck disable=SC2012  # our own names, no spaces
+        ls -t "$slots"/*.bin 2>/dev/null \
+            | awk -F/ '{ g = $NF; sub(/-[0-9a-f]+\.bin$/, "", g); if (++n[g] > 3) print }' | xargs -r rm -f
+        set -- "$@" --slot-save-path "$slots"
+    else
+        rm -f "$slots"/*.bin
+        echo "osyr-llama: more than one person on this computer: no saved prompts"
+    fi
 fi
 
 echo "osyr-llama: $(basename "$model")${mmproj:+ + $(basename "$mmproj")}, ctx $ctx, $threads threads ($threads_batch for the prompt), graphics card ${GPU:-off}"

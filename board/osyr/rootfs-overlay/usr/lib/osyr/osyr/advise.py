@@ -111,8 +111,9 @@ def measure(timeout=300):
                        "id_slot": 1}).encode()
     req = urllib.request.Request(root + "/completion", data=body,
                                  headers={"Content-Type": "application/json"})
+    from . import llamaclient   # (the model guard's socket; the side slot, not the chat's)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with llamaclient.urlopen(req, timeout=timeout, kind="side") as r:
             t = json.load(r).get("timings", {})
     except urllib.error.HTTPError as e:
         return None, f"HTTP {e.code}"

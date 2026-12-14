@@ -1,0 +1,43 @@
+[Unit]
+Description=OSYR model guard (in front of the agent's llama-server)
+Requires=osyr-llama-guard.socket
+After=osyr-llama-guard.socket osyr-llama.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/osyr/osyr-llama-guard --role llama --upstream /run/osyr-llama/llama.sock
+# The model's service user (as osyr-llama.service): the only other user that can open llama-server's socket
+User=osyr-llama
+DynamicUser=yes
+# The guard reads requests from every local program: as little as possible beyond its sockets
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+# AF_INET: the old port's connections (it opens none itself); AF_UNIX: its sockets and llama-server's
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=512M
+TasksMax=96
+Restart=on-failure
+RestartSec=2

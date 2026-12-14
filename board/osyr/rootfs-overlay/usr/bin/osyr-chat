@@ -42,6 +42,7 @@ from osyr import clipboard as clipboard_history  # noqa: E402  (the history of c
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import yesno  # noqa: E402  (a yes or a no in the seven languages)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
+from osyr import llamaclient  # noqa: E402  (the local model through its guard's socket)
 from osyr import warmup  # noqa: E402  (the fixed prompt read ahead; the wait for a remote provider at start)
 from osyr import advise  # noqa: E402  (the local model's measured speed, ai-speed.json)
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
@@ -67,9 +68,10 @@ from osyr import talk  # noqa: E402  (hands-free conversation: /talk, Super+Alt+
 from osyr import chatline  # noqa: E402  (typing and the status line while a turn runs)
 from osyr import miclevel  # noqa: E402  (the microphone's hardware level: a recording that clipped lowers it)
 
-PORT = os.environ.get("OSYR_LLAMA_PORT", "8083")
 SLOT = 0  # local model slot for the chat; /look and diag use slot 1 (see osyr-llama)
-BASE = f"http://127.0.0.1:{PORT}"
+# The local model, through the model guard's socket (osyr/llamaclient.py; OSYR_LLAMA_PORT: tests, benchmark). The
+# guard picks the slot from the kind of request ("chat" here) and keeps people's prompts apart.
+BASE = llamaclient.base("llama")
 MAX_REPLY = agent.core.MAX_REPLY          # maximum reply tokens
 HISTORY_SHARE = agent.core.HISTORY_SHARE  # the conversation fits in 75% of the context
 MAX_STEPS = agent.core.MAX_STEPS          # answers of the model within one turn (each may ask for tools)
@@ -684,7 +686,7 @@ class NoEcho:
 
 def server_ready():
     try:
-        with urllib.request.urlopen(BASE + "/health", timeout=2) as r:
+        with llamaclient.urlopen(BASE + "/health", timeout=2) as r:
             return r.status == 200
     except (urllib.error.URLError, OSError):
         return False
@@ -711,10 +713,11 @@ def wait_for_server():
 
 # --- Saved fixed prompt ------------------------------------------------------------
 
-def local_post(path, body, timeout=300):
+def local_post(path, body, timeout=300, kind="chat"):
+    """A request to the local model for the chat's own slot (kind "chat"; the guard sets id_slot itself)."""
     req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with llamaclient.urlopen(req, timeout=timeout, kind=kind) as r:
         return json.load(r)
 
 
@@ -737,7 +740,9 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
 
     Its state is saved to disk (osyr-llama --slot-save-path) and restored in
     milliseconds after a restart, also after an image update (osyr/image.py
-    carries it). The file's name is the model file's, llama.cpp's build and the
+    carries it). Only on a computer with one person: with more, the model guard
+    refuses save and restore (the state holds the memory notes) and the prefix
+    is only read ahead for this session ("read"). The file's name is the model file's, llama.cpp's build and the
     prompt's (warmup.slot_name): another one's is never restored. llama.cpp b8117
     does not save with the vision projector loaded (501 "not supported by
     multimodal"): that is why vision runs in another server (VISION=ondemand).
@@ -754,7 +759,8 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
     t0 = time.time()
     out = {"limit": limit}
     try:
-        props = json.load(urllib.request.urlopen(BASE + "/props", timeout=5))
+        with llamaclient.urlopen(BASE + "/props", timeout=5) as r:
+            props = json.load(r)
         path = props.get("model_path") or ""
         model = os.path.basename(path)
         try:
@@ -790,7 +796,12 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
             return out
         local_post("/completion", {"prompt": prefix, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT},
                    timeout=limit or 4 * 3600)
-        local_post("/slots/0?action=save", {"filename": name}, timeout=60)
+        try:
+            local_post("/slots/0?action=save", {"filename": name}, timeout=60)
+        except urllib.error.HTTPError as e:
+            # (the guard refuses it on a computer with more than one person: read ahead for this session only)
+            out.update(outcome="read", save=f"HTTP {e.code}")
+            return out
         out.update(outcome="saved")
         return out
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:

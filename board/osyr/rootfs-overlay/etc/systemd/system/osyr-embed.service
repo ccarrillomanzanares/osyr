@@ -8,7 +8,7 @@ StartLimitBurst=6
 [Service]
 Type=simple
 ExecStart=/usr/bin/osyr-llama embed
-# Active only once it answers: the proxy waits for this before passing on the first request.
+# Active only once it answers: the guard (osyr-embed-proxy.service) waits for this before passing on the first request.
 # 11 Dec 2026, the owner's laptop (v0.53.0): with the agent's 4B using the whole processor, this server (the lowest
 # priority, below) took longer than the old 60 s to load its model and the unit failed 27 times before it came up.
 # Now the wait is long (5 minutes: it only ends early when the server answers), says in the journal every 30 s that it
@@ -17,22 +17,23 @@ ExecStartPost=/bin/sh -c 'n=0; while [ $n -lt 300 ]; do curl -sf -m 2 --unix-soc
 TimeoutStartSec=330
 Restart=on-failure
 RestartSec=20
+# The model's service user (as osyr-llama.service): the socket's folder, /run/osyr-embed, is that user's alone, and
+# only the guard (osyr-embed-proxy.service, the same user) opens the socket
+User=osyr-llama
 DynamicUser=yes
-# The socket's folder: /run/osyr-embed, writable by this service alone; the socket itself open to the proxy
-# (another dynamic user), as the port 8086 in front of it is open to every local program anyway
 RuntimeDirectory=osyr-embed
-RuntimeDirectoryMode=0755
-UMask=0000
+RuntimeDirectoryMode=0700
+UMask=0077
 ProtectSystem=strict
 # It never sees the person's files: only the passages sent to it over the loopback
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-# No network but this computer's own (the clients, the proxy and the health check are all on 127.0.0.1 or a unix
-# socket): what the comment above promised, now enforced by the kernel
+# No network at all: a unix socket only
+RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
+# (and, should an address family come back, still nothing but this computer)
 IPAddressAllow=localhost
 # The lowest priority: indexing in the background never takes the processor from the person or the
 # agent's model (a search is made while the agent's model waits for its answer, so it is not slowed)

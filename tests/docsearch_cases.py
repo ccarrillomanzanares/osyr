@@ -704,9 +704,10 @@ def notice_cases():
 
 
 def unit_cases():
-    """The embedding server listens on a unix socket only its service can create; the proxy goes nowhere else."""
+    """The embedding server listens on a unix socket only its service can create; the guard in front of it (v0.60:
+    osyr-llama-guard in the embed role, where systemd-socket-proxyd was) goes nowhere else."""
     unit = open(os.path.join(OVERLAY, "etc", "systemd", "system", "osyr-embed-proxy.service")).read()
-    check("proxy-to-socket", "systemd-socket-proxyd --exit-idle-time=5min /run/osyr-embed/embed.sock" in unit)
+    check("proxy-to-socket", "osyr-llama-guard --role embed --upstream /run/osyr-embed/embed.sock --exit-idle 300" in unit)
     srv = open(os.path.join(OVERLAY, "etc", "systemd", "system", "osyr-embed.service")).read()
     check("server-runtime-dir", "RuntimeDirectory=osyr-embed" in srv and "--unix-socket /run/osyr-embed/embed.sock" in srv)
     # a busy processor must not make it fail (11 Dec 2026): a start timeout longer than the readiness wait, the wait says
@@ -717,7 +718,8 @@ def unit_cases():
           and "still loading its model" in srv and "Restart=on-failure" in srv and "RestartSec=" in srv, (t, w))
     check("server-start-limit-set", "StartLimitBurst=" in srv and "StartLimitIntervalSec=" in srv)
     launcher = open(os.path.join(OVERLAY, "usr", "bin", "osyr-llama")).read()
-    check("server-on-socket", '--host "${EMBED_SOCKET:-/run/osyr-embed/embed.sock}"' in launcher and "8087" not in launcher)
+    check("server-on-socket", 'sock=${EMBED_SOCKET:-/run/osyr-embed/embed.sock}' in launcher and '--host "$sock"' in launcher
+          and "8087" not in launcher)
 
 
 def no_fts5_cases():

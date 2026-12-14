@@ -1,0 +1,17 @@
+[Unit]
+Description=OSYR model guard: the only door to the local model
+
+[Socket]
+# Every program reaches the agent's model here (osyr/llamaclient.py); the guard learns who is asking from the
+# kernel and keeps people's prompts apart (docs/MULTIUSER-PLAN.md 2.5). llama-server itself listens only on
+# /run/osyr-llama/llama.sock, which the guard alone can open.
+ListenStream=/run/osyr-llama-guard/llama.sock
+SocketMode=0666
+DirectoryMode=0755
+# The old port, for v0.60 only (programs from before it, a benchmark): the same guard, who is asking read from
+# /proc/net/tcp. It goes in the next version.
+ListenStream=127.0.0.1:8083
+Service=osyr-llama-guard.service
+
+[Install]
+WantedBy=sockets.target
