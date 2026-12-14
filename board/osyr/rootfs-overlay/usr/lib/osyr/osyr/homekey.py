@@ -21,7 +21,9 @@ Rules kept here:
 - Key files are written atomically (temporary file, fsync, rename, fsync of the folder) under flock(KEYFILE_LOCK).
 - A password change adds the new protector, then runs chpasswd, then drops the old one: a crash between any two
   steps leaves a password that opens the home (and the next login with it drops the stale protector).
-- Failed unwraps are counted per uid (TRIES): TRIES_FREE in TRIES_WINDOW, then one a minute.
+- Failed unwraps are counted per uid and command (TRIES: passwd, recover, recovery), TRIES_FREE in TRIES_WINDOW,
+  then one a minute; `open` is not counted (PAM checked the password, and a wrong "forgot password" never
+  keeps a home locked).
 - The journal gets the person's name, the command and the result code; never a secret.
 
 Everything that touches the system goes through System (paths, the kernel, programs, processes, time), so the
@@ -527,27 +529,34 @@ class Homekey:
 
     # --- tries
 
-    def _tries_file(self, uid):
-        os.makedirs(self.tries, mode=0o700, exist_ok=True)
-        return os.path.join(self.tries, str(int(uid)))
+    # Each command has its own count (passwd, recover, recovery): "forgot password" typed wrong at the login screen
+    # by anybody must never stop the person's own password from opening their home. `open` counts nothing: PAM
+    # checked the password first (pam_unix and pam_faillock), and a home that does not open is a locked session.
+    TRIES_KINDS = ("passwd", "recover", "recovery")
 
-    def _tries_read(self, uid):
+    def _tries_file(self, uid, kind):
+        if kind not in self.TRIES_KINDS:
+            raise ValueError(kind)
+        os.makedirs(self.tries, mode=0o700, exist_ok=True)
+        return os.path.join(self.tries, f"{int(uid)}.{kind}")
+
+    def _tries_read(self, uid, kind):
         try:
-            with open(self._tries_file(uid)) as f:
+            with open(self._tries_file(uid, kind)) as f:
                 fails = json.load(f).get("fails", [])
             return [float(x) for x in fails if isinstance(x, (int, float))]
         except (OSError, ValueError, AttributeError):
             return []
 
-    def tries_allowed(self, uid):
+    def tries_allowed(self, uid, kind):
         now = self.sys.now()
-        fails = [t for t in self._tries_read(uid) if now - t < mu.TRIES_WINDOW]
+        fails = [t for t in self._tries_read(uid, kind) if now - t < mu.TRIES_WINDOW]
         return len(fails) < mu.TRIES_FREE or now - max(fails) >= mu.TRIES_SLOW_EVERY
 
-    def tries_record(self, uid, ok):
-        path = self._tries_file(uid)
+    def tries_record(self, uid, ok, kind):
+        path = self._tries_file(uid, kind)
         now = self.sys.now()
-        fails = [] if ok else [t for t in self._tries_read(uid) if now - t < mu.TRIES_WINDOW][-50:] + [now]
+        fails = [] if ok else [t for t in self._tries_read(uid, kind) if now - t < mu.TRIES_WINDOW][-50:] + [now]
         tmp = path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         with os.fdopen(fd, "w") as f:
@@ -577,11 +586,13 @@ class Homekey:
 
     # --- processes and keys
 
-    def kill_uid(self, uid):
-        """Ends every process of uid: logind's terminate-user, then SIGKILL by pid (cron jobs included)."""
+    def kill_uid(self, uid, terminate=True):
+        """Ends every process of uid: logind's terminate-user (not for the sweep), then SIGKILL by pid (cron jobs
+        included)."""
         if uid < mu.FIRST_UID:
             return 0
-        self.sys.run([self.sys.LOGINCTL, "terminate-user", str(uid)])
+        if terminate:
+            self.sys.run([self.sys.LOGINCTL, "terminate-user", str(uid)])
         n = 0
         proc = self.sys.path("/proc")
         try:
@@ -593,14 +604,18 @@ class Homekey:
                 n += 1
         return n
 
-    def lock_key(self, acc, kf):
-        """Removes the home's key (processes of the person killed first); "locked", "absent" or "busy"."""
+    def lock_key(self, acc, kf, sweep=False):
+        """Removes the home's key (processes of the person killed first); "locked", "absent", "busy", or for the
+        sweep "in use" (a session began meanwhile: looked at again right before each kill, and never logind's
+        terminate-user, which would end a session that just started)."""
         ident = bytes.fromhex(kf["key_id"])
         state = self.sys.kernel.key_status(ident)
         if state == "absent":
             return "absent"
         for attempt in range(2):
-            self.kill_uid(acc.uid)
+            if sweep and self.live_sessions(acc.uid):
+                return "in use"
+            self.kill_uid(acc.uid, terminate=not sweep)
             got = self.sys.kernel.remove_key(ident)
             if got in ("removed", "absent"):
                 return "locked"
@@ -639,21 +654,19 @@ class Homekey:
             return mu.result(refused)
         if code != "OK":
             return mu.result(code)
-        if not self.tries_allowed(acc.uid):
-            return mu.result("RATE_LIMITED")
         key, prot = self.unwrap(kf, "password", password) if password else (None, None)
         if key is None:
-            if password:
-                self.tries_record(acc.uid, False)
             return mu.result("BAD_SECRET")
         try:
-            self.tries_record(acc.uid, True)
             code = self.give_key(acc, kf, key)
             if code != "OK":
                 return mu.result(code)
         finally:
             ossl.zero(key)
-        self.heal(acc, prot)
+        try:
+            self.heal(acc, prot)
+        except Exception as e:  # noqa: BLE001  (the home is open: a tidy-up that failed must not lock the session)
+            self.sys.log(f"{acc.name}: stale protectors not dropped: {type(e).__name__}: {e}")
         return mu.result("OK", encrypted=True, must_change=kf["must_change"])
 
     def give_key(self, acc, kf, key):
@@ -724,7 +737,9 @@ class Homekey:
                         continue
                 except OSError:
                     continue
-                got = self.lock_key(acc, kf)
+                got = self.lock_key(acc, kf, sweep=True)
+                if got == "in use":
+                    continue
                 (busy if got == "busy" else locked).append(name)
         for n in locked:
             self.sys.log(f"{n}: no session: home locked by the sweep")
@@ -756,7 +771,7 @@ class Homekey:
     def cmd_passwd(self, acc, old, new):
         if acc is None:
             return mu.result("NOT_A_PERSON")
-        if not self.tries_allowed(acc.uid):
+        if not self.tries_allowed(acc.uid, "passwd"):
             return mu.result("RATE_LIMITED")
         if not os.path.isdir(self.sys.path(mu.STATE)):
             return self.plain_passwd(acc, old, new)
@@ -768,10 +783,10 @@ class Homekey:
                 return mu.result(code)
             key, prot = self.unwrap(kf, "password", old)
             if key is None:
-                self.tries_record(acc.uid, False)
+                self.tries_record(acc.uid, False, "passwd")
                 return mu.result("BAD_SECRET")
             try:
-                self.tries_record(acc.uid, True)
+                self.tries_record(acc.uid, True, "passwd")
                 why = self.weak(new, acc.name)
                 if why:
                     return mu.result("WEAK_PASSWORD", detail=why)
@@ -794,9 +809,9 @@ class Homekey:
         except UnicodeError:
             ok = False
         if not ok:
-            self.tries_record(acc.uid, False)
+            self.tries_record(acc.uid, False, "passwd")
             return mu.result("BAD_SECRET")
-        self.tries_record(acc.uid, True)
+        self.tries_record(acc.uid, True, "passwd")
         why = self.weak(new, acc.name)
         if why:
             return mu.result("WEAK_PASSWORD", detail=why)
@@ -813,7 +828,7 @@ class Homekey:
         refused = self.account_refusal(acc)
         if refused:
             return mu.result(refused)
-        if not self.tries_allowed(acc.uid):
+        if not self.tries_allowed(acc.uid, "recover"):
             return mu.result("RATE_LIMITED")
         with self.keyfile_locked():
             _p, kf, code = self.find(acc)
@@ -822,17 +837,17 @@ class Homekey:
             try:
                 secret = mu.secret_of(bytes(phrase).decode())
             except (ValueError, UnicodeError):
-                self.tries_record(acc.uid, False)
+                self.tries_record(acc.uid, False, "recover")
                 return mu.result("BAD_SECRET")
             try:
                 key, _prot = self.unwrap(kf, "recovery", secret)
             finally:
                 ossl.zero(secret)
             if key is None:
-                self.tries_record(acc.uid, False)
+                self.tries_record(acc.uid, False, "recover")
                 return mu.result("BAD_SECRET")
             try:
-                self.tries_record(acc.uid, True)
+                self.tries_record(acc.uid, True, "recover")
                 why = self.weak(new, acc.name)
                 if why:
                     return mu.result("WEAK_PASSWORD", detail=why)
@@ -848,7 +863,7 @@ class Homekey:
             return mu.result("NOT_A_PERSON")
         if not (self.phrase_in_answer or self.sys.fd3_open()):
             return mu.result("USAGE", detail="fd 3 must be open: the new phrase is written there")
-        if not self.tries_allowed(acc.uid):
+        if not self.tries_allowed(acc.uid, "recovery"):
             return mu.result("RATE_LIMITED")
         with self.keyfile_locked():
             _p, kf, code = self.find(acc)
@@ -856,19 +871,19 @@ class Homekey:
                 return mu.result(code)
             key, _prot = self.unwrap(kf, "password", password)
             if key is None:
-                self.tries_record(acc.uid, False)
+                self.tries_record(acc.uid, False, "recovery")
                 return mu.result("BAD_SECRET")
             secret = mu.new_phrase_secret()
             try:
-                self.tries_record(acc.uid, True)
+                self.tries_record(acc.uid, True, "recovery")
                 prot = self.seal(kf, "recovery", secret, key)
                 phrase = mu.phrase_of(secret)
             finally:
                 ossl.zero(key)
                 ossl.zero(secret)
             kf["protectors"] = [x for x in kf["protectors"] if x["kind"] != "recovery"] + [prot]
+            self.write_keyfile(kf)     # (first: a phrase shown is one that works)
             self.emit_phrase(phrase)
-            self.write_keyfile(kf)
             self.sys.log(f"{acc.name}: new recovery phrase (the old one stops working)")
             return mu.result("OK")
 
@@ -894,11 +909,12 @@ class Homekey:
             kf = {"v": mu.KEYFILE_VERSION, "uid": acc.uid, "name": acc.name, "home": acc.home,
                   "home_id": mu.new_home_id(), "key_id": added.hex(), "must_change": must_change, "protectors": []}
             kf["protectors"] = [self.seal(kf, "password", password, key), self.seal(kf, "recovery", secret, key)]
-            self.emit_phrase(mu.phrase_of(secret))
             written = self.write_keyfile(kf)
             self.sys.step("after-keyfile")
-            self.sys.chown(home, acc.uid, acc.gid)
+            self.emit_phrase(mu.phrase_of(secret))
+            # (the skeleton is copied while the home is still root's: the person gets it whole, then the folder)
             self.copy_skel(home, acc)
+            self.sys.chown(home, acc.uid, acc.gid)
             os.chmod(home, 0o700)
             if not self.chpasswd(acc.name, password):
                 raise OSError(errno.EIO, "chpasswd failed")
@@ -981,8 +997,19 @@ class Homekey:
             os.rename(p, dest + ".json")
             self.sys.step("after-move")
             moved = mu.REMOVED + "/" + os.path.basename(dest)
+            try:
+                code, data = self.make_home(acc, password, must_change=True)
+            except Exception:
+                # The old home and key file go back: else a retry would find no key file and make the home plain
+                with contextlib.suppress(OSError):
+                    if not os.path.lexists(home):
+                        os.rename(dest, home)
+                with contextlib.suppress(OSError):
+                    if not os.path.lexists(p):
+                        os.rename(dest + ".json", p)
+                self.sys.log(f"{acc.name}: reset failed: old home and key file put back")
+                raise
             self.sys.log(f"{acc.name}: reset without the phrase: old home and key file moved to {moved}")
-            code, data = self.make_home(acc, password, must_change=True)
         return mu.result(code, moved_to=moved, **({} if code == "OK" else data))
 
     def cmd_status(self, only=None):
@@ -1057,11 +1084,13 @@ def read_lines(fd, count):
                 start = i + 1
         if start < n:
             lines.append(bytearray(buf[start:n]))
-        for line in lines:
-            if line.endswith(b"\r"):
+        if len(lines) < count or any(line.endswith(b"\r") for line in lines):
+            for line in lines:
                 ossl.zero(line)
-                return None
-        return lines[:count] if len(lines) >= count else None
+            return None
+        for line in lines[count:]:
+            ossl.zero(line)
+        return lines[:count]
     finally:
         view.release()
         ossl.zero(buf)

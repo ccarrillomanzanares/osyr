@@ -108,7 +108,7 @@ def one_person(passwd_file="/etc/passwd", group_file="/etc/group"):
 STATE = "/home/.osyr-state"                   # the installer's state folder (privstate.STORE), root 0700
 HOMEKEYS = STATE + "/homekeys"                # root 0700; key files root 0600
 KEYFILE_LOCK = HOMEKEYS + "/.lock"            # flock while a key file is written
-TRIES = "/run/osyr-homekey/tries"             # per-uid rate-limit state, root 0600: TRIES/<uid>
+TRIES = "/run/osyr-homekey/tries"             # rate-limit state per uid and command, root 0600: TRIES/<uid>.<command>
 REMOVED = "/home/.osyr-removed"               # removed or reset homes: REMOVED/<name>-<YYYYmmdd-HHMMSS>/, root 0700
 REMOVED_STAMP = "%Y%m%d-%H%M%S"
 HELPER = "/usr/lib/osyr/osyr-homekey"          # #!/usr/bin/python3 -I; its library is osyr/homekey.py (E)

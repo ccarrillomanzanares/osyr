@@ -184,7 +184,7 @@ res = pam(s, "open", "ana", ("",))
 check("open-empty-password", res["code"] == "BAD_SECRET" and not loaded(s, "ana"), res)
 res = pam(s, "open", "ana", (PW,))
 check("open-ok", res["ok"] and res["encrypted"] is True and res["must_change"] is False and loaded(s, "ana"), res)
-check("open-clears-tries", homekey.Homekey(s)._tries_read(1001) == [])
+check("open-counts-nothing", not os.path.exists(s.path(mu.TRIES)) or not os.listdir(s.path(mu.TRIES)))
 
 # Account re-checks
 s.set_shadow("ana", "!" + s.shadow_field("ana"))
@@ -239,7 +239,6 @@ def tamper(change):
         f.write(mu.dump_keyfile(d))
     s.kernel.remove_key(bytes.fromhex(d["key_id"]))
     res = pam(s, "open", "ana", (PW,))
-    homekey.Homekey(s).tries_record(1001, True)
     return res
 
 
@@ -339,27 +338,28 @@ except ValueError:
 s6 = machine()
 call(s6, "create", ("bo",), (PW,))
 s6.clock = 1_000_000.0
-codes = [pam(s6, "open", "bo", ("wrong password number",))["code"] for _ in range(mu.TRIES_FREE)]
-check("tries-free-then-limited", codes == ["BAD_SECRET"] * mu.TRIES_FREE, codes)
-check("tries-limited", pam(s6, "open", "bo", (PW,))["code"] == "RATE_LIMITED")
-check("tries-file-0600", os.stat(os.path.join(s6.path(mu.TRIES), "1002")).st_mode & 0o777 == 0o600)
+# the login (open) is never slowed: PAM checked the password first, and anybody typing wrong phrases in "forgot your
+# password?" at the login screen must not keep the person's home locked
+for _ in range(mu.TRIES_FREE + 3):
+    pam(s6, "open", "bo", ("wrong password number",))
+for _ in range(mu.TRIES_FREE + 3):
+    call(s6, "recover", (), ("bo", "AAAA-AAAA", PW3))
+check("tries-recover-limited", call(s6, "recover", (), ("bo", s6.fd3[0], PW3))["code"] == "RATE_LIMITED")
+check("tries-open-never-limited", pam(s6, "open", "bo", (PW,))["ok"])
+check("tries-file-0600", os.stat(os.path.join(s6.path(mu.TRIES), "1002.recover")).st_mode & 0o777 == 0o600)
 check("tries-dir-0700", os.stat(s6.path(mu.TRIES)).st_mode & 0o777 == 0o700)
+check("tries-separate-per-command", homekey.Homekey(s6)._tries_read(1002, "passwd") == []
+      and not os.path.exists(os.path.join(s6.path(mu.TRIES), "1002.passwd")))
 s6.clock += mu.TRIES_SLOW_EVERY
-check("tries-one-a-minute", pam(s6, "open", "bo", ("wrong again password",))["code"] == "BAD_SECRET")
-check("tries-limited-again", sudo(s6, "passwd", 1002, (PW, PW2))["code"] == "RATE_LIMITED")
-s6.clock += mu.TRIES_SLOW_EVERY
-check("tries-right-after-minute", pam(s6, "open", "bo", (PW,))["ok"])
-check("tries-cleared", homekey.Homekey(s6)._tries_read(1002) == [])
+check("tries-one-a-minute", call(s6, "recover", (), ("bo", "AAAA-AAAA", PW3))["code"] == "BAD_SECRET")
+check("tries-limited-again", call(s6, "recover", (), ("bo", s6.fd3[0], PW3))["code"] == "RATE_LIMITED")
 s6.clock += 1
 for _ in range(mu.TRIES_FREE):
     sudo(s6, "passwd", 1002, ("not the old one!!", PW2))
 check("tries-passwd-counts", sudo(s6, "passwd", 1002, (PW, PW2))["code"] == "RATE_LIMITED")
 s6.clock += mu.TRIES_WINDOW + 1
 check("tries-window-passes", sudo(s6, "passwd", 1002, (PW, PW2))["ok"])
-s6.clock += 1
-for _ in range(mu.TRIES_FREE):
-    call(s6, "recover", (), ("bo", "AAAA-AAAA", PW3))
-check("tries-recover-counts", call(s6, "recover", (), ("bo", s6.fd3[0], PW3))["code"] == "RATE_LIMITED")
+check("tries-cleared", homekey.Homekey(s6)._tries_read(1002, "passwd") == [])
 
 # --- passwd: order and crashes ----------------------------------------------------------------------------------
 
@@ -498,6 +498,68 @@ check("reset-old-phrase-opens-old-keyfile", homekey.Homekey(m).unwrap(json.load(
 sudo(m, "passwd", 1002, (PW2, PW3))
 check("passwd-clears-must-change", keyfile(m, "bo")["must_change"] is False)
 check("reset-weak", call(m, "reset", ("bo",), (WEAK,))["code"] == "WEAK_PASSWORD")
+# a reset that fails half way puts the old home and key file back (a retry must never find no key file and make a
+# plain home)
+m = passwd_machine()
+kf_old = keyfile(m, "bo")
+open(os.path.join(m.path("/home/bo"), "note"), "w").write("old")
+m.crash_at = "after-keyfile"
+try:
+    call(m, "reset", ("bo",), (PW2,))
+    check("reset-crash-raised", False)
+except homekey.Crash:
+    pass
+m.crash_at = None
+back = keyfile(m, "bo")
+check("reset-failure-puts-back", back and back["home_id"] == kf_old["home_id"]
+      and open(os.path.join(m.path("/home/bo"), "note")).read() == "old"
+      and not [n for n in os.listdir(m.path(mu.REMOVED)) if n.startswith("bo")], os.listdir(m.path(mu.REMOVED)))
+res = call(m, "reset", ("bo",), (PW2,))
+check("reset-retry-after-failure-encrypted", res["ok"] and keyfile(m, "bo")["home_id"] != kf_old["home_id"]
+      and m.kernel.get_policy(m.path("/home/bo")) is not None, res)
+# the phrase is given only once its key file is written (recovery and a new home)
+m = passwd_machine()
+order = []
+real_w, real_e = homekey.Homekey.write_keyfile, homekey.Homekey.emit_phrase
+homekey.Homekey.write_keyfile = lambda self, kf: order.append("keyfile") or real_w(self, kf)
+homekey.Homekey.emit_phrase = lambda self, t: order.append("phrase") or real_e(self, t)
+try:
+    r1 = sudo(m, "recovery", 1002, (PW,))
+    first = list(order)
+    order.clear()
+    r2 = call(machine(), "create", ("bo",), (PW,))
+finally:
+    homekey.Homekey.write_keyfile, homekey.Homekey.emit_phrase = real_w, real_e
+check("phrase-after-keyfile", r1["ok"] and r2["ok"] and first == ["keyfile", "phrase"]
+      and order[:2] == ["keyfile", "phrase"], (r1, r2, first, order))
+# a tidy-up that fails after the home opened does not turn the login into a locked one
+m = passwd_machine()
+real_h = homekey.Homekey.heal
+homekey.Homekey.heal = lambda self, acc, opened: (_ for _ in ()).throw(OSError(28, "No space left"))
+try:
+    res = pam(m, "open", "bo", (PW,))
+finally:
+    homekey.Homekey.heal = real_h
+check("open-heal-failure-still-open", res["ok"] and loaded(m, "bo"), res)
+# stdin: every line is zeroed when the input is refused, and the extra ones too
+zeroed = []
+real_z = homekey.ossl.zero
+homekey.ossl.zero = lambda b: zeroed.append(bytes(b)) or real_z(b)
+try:
+    r, w = os.pipe()
+    os.write(w, b"one\ntwo\r\n")
+    os.close(w)
+    got = homekey.read_lines(r, 2)
+    os.close(r)
+    r, w = os.pipe()
+    os.write(w, b"a\nb\nc\n")
+    os.close(w)
+    got2 = homekey.read_lines(r, 2)
+    os.close(r)
+finally:
+    homekey.ossl.zero = real_z
+check("read-lines-zeroes-all", got is None and b"one" in zeroed and b"two\r" in zeroed and got2 == [b"a", b"b"]
+      and b"c" in zeroed, zeroed)
 check("reset-not-person", call(m, "reset", ("root",), (PW,))["code"] == "NOT_A_PERSON")
 
 # --- close, lock, sweep, busy -----------------------------------------------------------------------------------
@@ -551,6 +613,30 @@ m.kernel.set_busy(keyfile(m, "bo")["key_id"], 0)
 check("lock-ok", call(m, "lock", ("bo",))["ok"] and not loaded(m, "bo"))
 check("lock-not-person", call(m, "lock", ("root",))["code"] == "NOT_A_PERSON")
 check("kill-never-system-uids", homekey.Homekey(m).kill_uid(0) == 0)
+# the sweep never calls logind's terminate-user, and looks again right before each kill: a session begun meanwhile
+m = passwd_machine()
+pam(m, "open", "bo", (PW,))
+m.process(5100, 1002)
+before = len(m.runs)
+real_live = homekey.Homekey.live_sessions
+seen = []
+
+
+def appears(self, uid):
+    seen.append(uid)
+    return ["c9"] if len(seen) > 1 else []     # none when the sweep lists, one by the time it would kill
+
+
+homekey.Homekey.live_sessions = appears
+try:
+    res = call(m, "sweep")
+finally:
+    homekey.Homekey.live_sessions = real_live
+check("sweep-rechecks-before-kill", res["locked"] == [] and loaded(m, "bo") and not m.kills and len(seen) >= 2,
+      (res, m.kills, seen))
+res = call(m, "sweep")
+check("sweep-no-terminate-user", res["locked"] == ["bo"] and m.kills == [5100]
+      and not any(r["argv"][:2] == [m.LOGINCTL, "terminate-user"] for r in m.runs[before:]), m.runs[before:])
 
 # --- status -----------------------------------------------------------------------------------------------------
 

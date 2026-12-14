@@ -604,7 +604,7 @@ program given as an argument so tests pass the fake; no environment override on 
 | State folder | `STATE` = `/home/.osyr-state` (= `privstate.STORE`, checked by a test) | root 0700 |
 | Key files | `HOMEKEYS/<home_id>.json`, `HOMEKEYS` = `/home/.osyr-state/homekeys`, `home_id` 32 lowercase hex (`keyfile_path()`) | root 0600 in root 0700 |
 | Lock for key files | `KEYFILE_LOCK` = `HOMEKEYS/.lock` (`flock`) | root 0600 |
-| Rate-limit state | `TRIES/<uid>`, `TRIES` = `/run/osyr-homekey/tries`; 5 failures in 900 s, then one a minute | root 0600 |
+| Rate-limit state | `TRIES/<uid>.<command>` (passwd, recover, recovery: each its own; `open` is not limited, PAM checked the password), `TRIES` = `/run/osyr-homekey/tries`; 5 failures in 900 s, then one a minute | root 0600 |
 | Removed homes | `REMOVED/<name>-<YYYYmmdd-HHMMSS>/` (`removed_name()`), `REMOVED` = `/home/.osyr-removed`, its key file beside it | root 0700 |
 | Helper | `HELPER` = `/usr/lib/osyr/osyr-homekey` (`#!/usr/bin/python3 -I`), library `lib/homekey.py` (E) | root 0755 |
 | PAM module | `PAM_MODULE` = `/usr/lib/security/pam_osyr_home.so`; recovery console's service `osyr-recover` | root 0644 |
