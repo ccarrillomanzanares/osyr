@@ -2937,3 +2937,21 @@ new checks. Everything that can only be applied when installing is in it, for th
   lacks, so the home and OSYR's folders were never closed at start on existing installations (now from `/etc/passwd`);
   `osyr security status` words a check's plan as a section of the security plan, not a version, and says what the score means.
 - **Not run yet**: a build and the QEMU install test; real hardware (time of the first start's move on the 2014 laptop).
+
+## Multi-user (14 Dec 2026, branch `v060`, packages E and M0 to M9 of docs/MULTIUSER-PLAN.md; part of v0.60.0)
+
+A MINOR release with a "breaking" note: several people on one computer, each home encrypted with its own key. The plan, the
+owner's decisions (D1 to D16) and the interface are in [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it protects is
+[SECURITY.md](SECURITY.md) layer 16; how it fits is ARCHITECTURE.md ("People, homes and the model").
+
+- **M8 (CLI, chat, help, docs, bench)**: `osyr people` wired into `osyr/cli.py` (`people.register`, only if `lib/people.py`
+  exists); the chat's refused list (`osyr-chat`: every `osyr people` word but `list` is `USER_ONLY`, with the command to tell
+  the person and never a request for a password or phrase in the chat) and the shell classifier's `PEOPLE_OWN` (`osyr
+  people ...`, `osyr-homekey`, `osyr-people-root`, `osyr.people`, by any road, with or without `sudo`); a line in the fixed
+  prompt for `people list`; `help.md` ("People who use this computer", the login screen, the install section, the
+  updates section, the commands table); SECURITY.md (who OSYR defends against, layer 16, limits by design), ARCHITECTURE.md,
+  README, the web pages (about, install, changelog with the breaking note) and `changes.md`; bench families
+  `people-list`, `people-add`, `people-forgot-password` and `people-change-password`, es and en scored, fr, ca, de, it and pt
+  measure-only; tests `tests/peoplechat_cases.py` and the new lines of `tests/shellguard_cases.py`.
+- **Not done by M8**: the other packages' own sections (each package's report carries a "Changelog:" and a "Help:" paragraph for
+  the coordinator to merge), a build and the QEMU checks (the coordinator runs them after the merge).

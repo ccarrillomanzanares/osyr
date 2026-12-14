@@ -1759,6 +1759,11 @@ SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|fro
                       # a glob that may name the unit (osyr-sync*, osyr-sync.t*), and the unit by its systemd path
                       r"|(?<![\w./-])osyr-sync[\w.-]*[*?\[]"
                       r"|\bsystemd/[^\s'\"]*?(?<![\w.-])osyr-sync")
+# People and their home keys (multi-user, v0.60.0): adding, removing, administrators, passwords and recovery phrases
+# are the people's own, in a terminal (osyr people ...; its root helpers and the home-key helper, by any road)
+PEOPLE_OWN = re.compile(r"\bosyr\s+people\s+(?!list\b)\S|\bosyr[./]people\b|from\s+osyr\.people\b"
+                        r"|from\s+osyr\s+import\s+[\w\s,]*\bpeople\b"
+                        r"|(?<![\w./-])osyr-(homekey|people-root)(?![\w-])")
 FALKEN_HOST = re.compile(r"falken[-_.]host|-m\s*falken|\bimport\s+falken|\bfrom\s+falken")
 
 
@@ -2458,6 +2463,11 @@ def classify_simple(c, cwd, home):
                 return block("it opens a root shell; ask for the exact command with sudo instead")
             return block("a shell without a command needs a keyboard", "INTERACTIVE")
         return result(CONFIRM, "it runs a script")
+    if PEOPLE_OWN.search(raw) or prog in ("osyr-homekey", "osyr-people-root"):
+        return block("people, their passwords and their recovery phrases are the users' own and the chat refuses them "
+                     "on purpose: tell the user to open a terminal with Super+Return and run osyr people ... there "
+                     "(a person who forgot their password chooses 'forgot password' on the login screen)",
+                     "USER_ONLY")
     if SYNC_OWN.search(raw):
         # Who is in the person's sync, its keys and its timer are theirs alone (osyr sync, in a terminal)
         return block("syncing devices is the user's own and the chat refuses it on purpose: tell the user to open a "

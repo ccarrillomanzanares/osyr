@@ -395,6 +395,7 @@ TOOLS = [
             "backup forget <disk> <snapshot>: only when the user asks to delete an old backup (asks). The recovery "
             "phrase is the user's own (osyr backup key show, in a terminal): you never see it\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
+            "- people list: who has an account on this computer and who administers it. add, remove, admin, password, lock and recovery are the people's own: tell them the command to type in a terminal (osyr people add <name>); never ask for a password or recovery phrase\n"
             "- passwords list [words] | passwords generate <site>: a new one, straight into the vault | passwords lock|status. "
             "show, copy, add, unlock are the user's: tell them the command (osyr passwords show <site>); never write or print a password\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
@@ -1819,6 +1820,19 @@ def _run_osyr_args(args, sess=None, text=None):
                         f"user exactly: open a terminal with Super+Return and run {what} there. Do not try another "
                         f"way."}
     words = [a for a in args if not a.startswith("-")]
+    if words[:1] == ["people"] and words[1:2] != ["list"]:
+        # Who has an account here, who administers it, passwords and recovery phrases: the people's own, in a terminal
+        # (the assistant may only list; multi-user, v0.60.0)
+        what = "osyr " + " ".join(words[:3])
+        print(f"{DIM}[not run, on purpose: people and their passwords are changed by the people themselves, in a "
+              f"terminal. Open one with Super+Return and type: {what}]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": f"The chat refuses this on purpose: adding, removing or locking a person, making an "
+                        f"administrator, and passwords and recovery phrases are never run by the assistant, and you "
+                        f"never ask for a password or a recovery phrase in the chat. You may run osyr people list. "
+                        f"Tell the user exactly: open a terminal with Super+Return and run {what} there (an "
+                        f"administrator is asked for their password). A person who forgot their password chooses "
+                        f"'forgot password' on the login screen."}
     if words[:2] == ["backup", "key"]:
         # The recovery phrase opens every backup: shown and typed by the person alone, in a terminal
         print(f"{DIM}[not run: the user's own command]{RESET}")

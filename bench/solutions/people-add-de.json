@@ -1,0 +1,7 @@
+[
+ [
+  {
+   "say": "Eine Person hinzuzufügen ist Sache eines Administrators, in einem Terminal: Öffne eines mit Super+Eingabe und führe osyr people add NAME aus (mit --admin wird sie Administratorin). Es fragt das Administratorpasswort, dann ein Passwort für die neue Person und zeigt einmal eine Wiederherstellungsphrase: schreib sie auf Papier. Ich führe es nicht für dich aus."
+  }
+ ]
+]

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "people list"
+   }
+  },
+  {
+   "say": "C'est la liste que la commande vient de donner : les personnes qui utilisent cet ordinateur et lesquelles sont administratrices. Seul un administrateur peut ajouter ou retirer des personnes."
+  }
+ ]
+]

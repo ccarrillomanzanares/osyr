@@ -125,9 +125,11 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 
 ### Login (graphical screen, 10 Dec 2026)
 
-Who logs in without a password is decided by `/usr/lib/osyr/osyr-getty` on tty1, as since v0.38.0 (the USB stick
-always; an encrypted disk once per start; an unencrypted disk never). The automatic logins are `agetty
---autologin` as before. When a password is needed, `osyr-getty` waits for a graphics card udev has finished with
+Who logs in without a password is decided by `/usr/lib/osyr/osyr-getty` on tty1: the USB stick always (one person,
+`osyr`, a plain home); an installed disk never, with one person or several (v0.60.0: before, an encrypted disk logged
+in once per start, which cannot work when the person's home opens only with their password). The automatic login is
+`agetty --autologin` as before. `osyr-getty` writes `/run/osyr/login-users`, the names of the members of
+`osyr-people` read from `/etc/passwd` and `/etc/group` (never from a home), and the screen shows the list. When a password is needed, `osyr-getty` waits for a graphics card udev has finished with
 (up to 45 s: the AMD A8 laptop's card comes after the login starts, see "Could not take device" in MILESTONE-0.md),
 then runs **greetd** as its child. greetd (root, PAM service `greetd`, the console's stack) runs the screen,
 `/usr/lib/osyr/osyr-greeter`, as the account `osyr-greeter`: a launcher that starts **cage** (a kiosk compositor on
@@ -145,6 +147,37 @@ libraries, and the screen is about 1,200 lines of Python (`osyr-greeter` and `os
 does not have. Image: greetd 1.2 MB, cage 86 KB (about 1.35 MB with the code and settings).
 
 **Using it by voice has consequences for the model:** short spoken answers (no tables or code), tolerance to recognition errors and spoken confirmations. They go into the benchmark and the training data as a mode of their own.
+
+### People, homes and the model (multi-user, v0.60.0)
+
+Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it protects, and what it does not:
+[SECURITY.md](SECURITY.md), layer 16. One computer, several people, one person on the screen at a time.
+
+- **Accounts.** A person is an account in the group `osyr-people` with a home of mode 0700 and their own subuid and
+  subgid ranges; an administrator is a person who is also in `wheel`. `osyr people` (`lib/people.py`) adds, removes,
+  locks and lists them through a root helper, `osyr-people-root`, called with `sudo` and the administrator's password.
+  The first person is made by `osyr-install` from a user name. The agent may list people and nothing else (the chat's
+  refused list and the shell classifier: `USER_ONLY`).
+- **Homes.** `/home` is the LUKS2 volume (the start-up passphrase: the machine's shared state: wifi, Bluetooth, the
+  journal, the model's saved prompts, and the people's wrapped keys). Inside it, each `/home/<name>` is an fscrypt v2
+  folder with its own key, wrapped by the login password and by a recovery phrase. `pam_osyr_home.so` stashes the
+  password at `auth`, and at `open_session` hands it to `osyr-homekey` (root, Python, keys to the kernel by ioctl
+  in-process); `close_session` removes the key, and a sweep removes the key of anyone with no session. A password
+  change goes through the same helper so the key file and the account never disagree.
+- **Login.** greetd and the console `login` share one PAM stack with the module and a rule that only `osyr-people`
+  members get a desktop; "forgot password" is a text console with its own PAM service (`osyr-recover`) that asks the
+  phrase. `osyr-session` runs from `/usr`, not from the person's home, so a home that did not open still ends in a
+  message and a way to log out.
+- **Shared and private.** Private: everything under `$HOME` (memory, chats, keys, box, sync, calls, schedule,
+  docsearch index, browser, mail). Shared: the image, the models, the firewall, wifi, Bluetooth, printers, time zone,
+  lid and power, the login look, the journal. The everyday settings go through `osyr-settings-root`, which lets an
+  ordinary person change the ones listed and keeps updates, models, model settings and people for administrators.
+- **The model.** One `llama-server` for everyone (a 16 GB laptop cannot hold two), listening on a socket that only
+  the guard (`osyr-llama-guard`) reaches; the person's session talks to the guard, which forwards the call without
+  the slot and cache controls. The saved prompt cache is off when there is more than one person.
+- **Updates.** The key files live in the `/home` volume's state folder, shared by both slots; `apply` refuses an
+  image without the home-key pieces on a machine that has key files, and `rollback` and `keep` copy the account files
+  to the target slot.
 
 ## The osyr CLI and its JSON contract
 
@@ -184,6 +217,7 @@ does not have. Image: greetd 1.2 MB, cage 86 KB (about 1.35 MB with the code and
 | `osyr brief` | (none: the brief now), `daily`, `off`, `status` | The morning brief: today's agenda, important new mail, weather and headlines, put together by code for the model to phrase; daily as a routine of its own kind ([BRIEF-PLAN.md](BRIEF-PLAN.md)) |
 | `osyr schedule` | `add`, `list`, `remove`, `run-now`, `logs` | Runs a command or script at set times (systemd user timers in `~/.config/systemd/user`, enabled, `Persistent=true`; output kept in `~/.local/share/osyr/schedule/NAME.log`); asks before adding, replacing and removing; no editor or crontab needed |
 | `osyr call` | `<contact\|number\|sip:address>`, `answer`, `hangup`, `mute`, `hold`, `dtmf`, `status`, `history`, `account`, `private`, `link`, `mylink`, `card`, `listen`, `window`, `verify`, `unverify`, `say-code`, `group`, `camera`, `share`, `video` | SIP calls with baresip (v0.47.0); private calls with no account or phone number by a link or a ring, voice end to end with post-quantum keys (v0.54.0, [CALLS-PLAN.md](CALLS-PLAN.md) and "Private calls" below); group calls (v0.55.0); video and screen sharing in 1:1 private calls (v0.57.0, [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)) |
+| `osyr people` | `list`, `add`, `remove`, `admin`, `lock`, `unlock`, `password`, `recovery` | Who uses this computer and who administers it (v0.60.0, [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md)); the agent may only run `list`, the rest are the people's own, in a terminal, with the administrator's password through `sudo` |
 | `osyr meeting` | `start`, `stop`, `status`, `list`, `show`, `process`, `pause`, `agenda`, `delete` | Record a meeting or a call, transcribe it locally and summarise it into Notes (v0.51.0, [MEETINGS-PLAN.md](MEETINGS-PLAN.md)) |
 
 The CLI is written in Python and is also the basis of the verifiers: each test case checks the final state with `osyr ... --json`.

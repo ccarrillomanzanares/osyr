@@ -4,14 +4,14 @@ Open this help at any time with Super+F1, or type `osyr-help` in a terminal. Sup
 
 ## The screen is locked or black
 
-At start, an installed computer may ask your password on a screen with the ccmai logo, in your look and language: type it (one asterisk per character; Backspace removes one) and press Enter. If that screen cannot start or stops answering, the text console asks instead: type your user name (`osyr`), Enter, then your password. Ctrl+Alt+F2 opens another text console at any time (Ctrl+Alt+F1 goes back). To get the text login on purpose for one start: hold Shift while the computer starts, press `e` on "OSYR", add ` osyr.login=text` at the end of the line that starts with `linux`, and press Ctrl+X. After 10 wrong passwords the account waits 5 minutes before it accepts the right one (the screen says so in your language; restarting the computer also ends the wait).
+At start, an installed computer asks for the start-up passphrase if its files are encrypted (see "Installing OSYR"), then shows a screen with the ccmai logo, in the machine's look and language, with the list of the people who use this computer (arrows and Enter; with one person, just that name): choose yours, type your password (one asterisk per character; Backspace removes one) and press Enter. An installed computer never logs in by itself, with one person or several. If that screen cannot start or stops answering, the text console asks instead: type your user name, Enter, then your password. "Forgot password" on that screen is explained in "People who use this computer". Ctrl+Alt+F2 opens another text console at any time (Ctrl+Alt+F1 goes back). To get the text login on purpose for one start: hold Shift while the computer starts, press `e` on "OSYR", add ` osyr.login=text` at the end of the line that starts with `linux`, and press Ctrl+X. After 10 wrong passwords the account waits 5 minutes before it accepts the right one (the screen says so in your language; restarting the computer also ends the wait).
 
 The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and before the laptop sleeps (lid closed). All three are the same lock, which looks like the login screen: the ccmai logo, your user name, a small ring in the middle, "Locked · Type your password and press Enter." and, at the bottom, the version, the time it was locked (that time does not move: it is not a clock) and the network. It never shows notifications, names or windows. 5 minutes after locking the screen also turns off, and after 30 minutes without use the laptop sleeps (see below to change both). Super+R on the locked screen says aloud that it is locked and how to unlock it, nothing else.
 
 - Black screen: press any key or move the mouse.
 - The ring (grey, or green in the classic look): the screen is locked. Type your password (nothing is shown, the ring lights up with each key) and press Enter.
 - Red ring: wrong password. Type it again; check Caps Lock and the keyboard layout.
-- If the password is never accepted or the screen stays black: press Ctrl+Alt+F2, log in as `osyr` with your password, type `pkill swaylock` and press Enter, then press Ctrl+Alt+F1 to go back. Until you lock and unlock once more (Super+Ctrl+L), Super+R keeps saying the screen is locked.
+- If the password is never accepted or the screen stays black: press Ctrl+Alt+F2, log in as yourself with your password, type `pkill swaylock` and press Enter, then press Ctrl+Alt+F1 to go back. Until you lock and unlock once more (Super+Ctrl+L), Super+R keeps saying the screen is locked.
 - If nothing reacts at all, hold the power button for 5 seconds. Then run `osyr-diag` so we can see what happened.
 
 ## The assistant
@@ -555,14 +555,46 @@ From OSYR running on the USB stick, type `/install` in the OSYR chat (or `sudo o
 
 - **Encrypt your files** (recommended on a laptop): then nobody who takes the computer can read them, nor your wifi passwords, Bluetooth pairings, the system's logs or what the assistant keeps of you. You choose a **passphrase**, asked every time the computer starts. It belongs to the household: everyone who starts this computer needs it (each person still has their own password). At least 12 characters; a few ordinary words in a row are easy to remember and hard to guess. Too simple ones (a repeated letter, "osyr", "password", a row of the keyboard) are refused. Prefer letters without accents: at the start-up prompt the keyboard may type ñ, é or ü differently.
 - **The recovery key** is for the administrator (the person installing): before anything is erased, the installer shows a key of six groups of letters and digits. Write it on paper and keep it away from the computer; it asks you to type one group back. If you ever forget the passphrase, type the key instead (lowercase, with the dashes) when the computer asks for the passphrase. It is shown only once and OSYR keeps no copy: without the passphrase and without the key, the files cannot be recovered.
-- Without encryption, nobody is logged in by itself: you type your password at every start.
+- The first person is made by the installer: it asks only for a user name (and then the password and the recovery phrase of that person, see "People who use this computer"). On a computer with several people, every one who starts it needs the passphrase; it protects what the computer shares (wifi, Bluetooth, the system's logs, the assistant's saved prompts), not anyone's files.
+- Nobody is logged in by itself on an installed computer, encrypted or not: you type your password at every start. (The USB stick is the exception: one person and an automatic login.)
+- The files of each person are encrypted on their own, with their own key, opened by their login password: see "People who use this computer".
+
+## People who use this computer
+
+<!-- search: people person user users accounts account who uses this computer add a person add user new user my daughter my son family share computer administrator admin remove delete user lock user switch user log out change password forgot password forgotten password reset recovery phrase login screen passwd another user personas persona usuario usuarios cuenta cuentas quién usa este ordenador añadir añade una persona añadir usuario mi hija mi hijo familia compartir administrador administradora quitar borrar usuario bloquear cambiar de usuario cerrar sesión cambiar contraseña he olvidado mi contraseña olvidé mi contraseña restablecer frase de recuperación pantalla de entrada personnes utilisateur utilisateurs compte qui utilise cet ordinateur ajouter une personne administrateur supprimer mot de passe oublié phrase de récupération persones usuari usuaris compte qui fa servir aquest ordinador afegir administrador contrasenya oblidada frase de recuperació Personen Benutzer Konto wer benutzt diesen Computer hinzufügen Administrator Passwort vergessen Wiederherstellungsphrase persone utente utenti account chi usa questo computer aggiungere amministratore password dimenticata frase di recupero pessoas utilizador utilizadores conta quem usa este computador adicionar administrador palavra-passe esquecida frase de recuperação -->
+
+OSYR can be used by several people on one computer. Each person has their own name, password and files; what is shared is the computer itself. One person is on the screen at a time: to change person, log out (the menu's "Log out" warns about unsaved work) and the login screen comes back.
+
+**Who uses this computer?** Ask the assistant, or run `osyr people list`: the names and who is an administrator (nothing else).
+
+**Two kinds of person.** An *administrator* can add, remove and lock people, make another person an administrator, update the system, download or switch the assistant's models and change its settings, and read the system's logs. The first person, made by the installer, is an administrator, and there is always at least one. Everyone else can do the everyday things: time zone, what the lid does, power and sleep, their own USB disks, wifi.
+
+**Shared and private.**
+
+| Shared (the computer's) | Private (each person's own) |
+|---|---|
+| the system and its updates, the models, the firewall, wifi networks, Bluetooth pairings, printers, time zone, lid and power settings, the login screen's look, the system's logs (administrators only) | notes, chats and what the assistant remembers, documents, pictures, mail, the browser, passwords and keys, the box and its programs, sync and calls, routines and crontab, AI providers paired with `/pair` |
+
+There is one assistant model on the computer for everyone. It is reached through a guard, so one person's conversation is not readable by another person. If the computer has more than one person, the assistant does not save its prompts to disk between conversations (it starts a little slower). On a one-person computer it does save them, under the start-up passphrase only, outside the person's own encryption.
+
+**Add a person** (administrator, in a terminal): `osyr people add NAME` (`--admin` makes them an administrator). It asks for your administrator password, then a password for the new person, and shows the person's **recovery phrase** once: 14 groups of 4 characters. Write it on paper and keep it somewhere safe. To finish, you type back two groups it picks. The assistant never runs this for you: it tells you the command. Other commands, all administrator and all in a terminal: `osyr people remove NAME` (asks every time: keep their files, encrypted, in a folder only administrators can open, or delete them), `osyr people admin NAME on|off`, `osyr people lock NAME` and `unlock NAME`.
+
+**Your password is now also the key to your files.** Each person's folder is encrypted with a key of their own, opened by their login password. So the password must be long: at least 12 characters, not common, not your name. Change it with `passwd` (it asks the old one, then the new one twice). Nobody else can change it for you without losing your files (see below).
+
+**Forgot your password?** Not through the assistant: on the login screen choose "Forgot password", type your user name and your recovery phrase, then choose a new password. An administrator can do the same in a terminal with you present. `osyr people recovery` (logged in, with your password) makes a new phrase and cancels the old one: do it if the paper is lost.
+
+**Lost the password and the phrase?** An administrator can reset the password with `osyr people password NAME`, but then that person's files cannot be opened: the old folder is moved aside (it opens again only with the phrase, if it turns up) and the person starts with an empty one. There is no master key: not even an administrator can read a person's files without the password or the phrase.
+
+**What this protects, honestly.** Your files are safe from anyone who holds the computer while you are logged out, with or without the start-up passphrase, and from an administrator who has not changed the system before your next login. While you are logged in, an administrator can read your files (the system is theirs), and an administrator could change the system so that it captures your password the next time you type it. If you do not trust an administrator of this computer, do not log in on it. The start-up passphrase protects what the computer shares (wifi, Bluetooth, the logs, the assistant's saved prompts) and belongs to the household, not to a person.
+
+**Good to know.** Closing the lid or letting the computer sleep keeps your files open (the lock screen protects them, so lock before you walk away; locking the files themselves on sleep comes later). Logging out ends your running terminal jobs. Your crontab, timers, sync and calls run only while you are logged in. A computer updated from an older OSYR keeps its single plain folder as it was: `osyr security status` says "files not encrypted", and the way to change that is to reinstall.
 
 ## Updates
 
 OSYR checks for updates once a day (and 15 minutes after starting) and tells you with a notice. It never installs anything by itself.
 
 - Only versions signed by the OSYR team are offered, and never an older one.
-- To install: type `/update` in the OSYR chat. It asks for your password, shows what will change and asks before applying it.
+- To install (administrators only): type `/update` in the OSYR chat. It asks for your password, shows what will change and asks before applying it.
 - On a computer where OSYR is installed, a new version arrives whole, without reinstalling: `/update` downloads it (about 4 GB, to your files' disk), writes it next to the current system and starts it on the next restart. Your files, password, wifi and settings stay. The new version is kept once you log in and the desktop starts; it waits for you at the password, however long you take. If the new version does not start (or the computer is restarted before you log in), the computer goes back to the previous one by itself and tells you so with a notice; to try the new one again, type `/update keep` in the OSYR chat. You can also choose the previous version holding Shift at start-up ("OSYR (previous version)").
 - Your own changes to settings files are kept; if one clashes, the new version is saved next to it as `.osyr-new`.
 - Something went wrong? `/update undo` goes back to what you had before the last update.
@@ -1011,6 +1043,8 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 |---|---|
 | `osyr net status` | network and Internet |
 | `osyr net firewall` | the active firewall rules: what may come in (open ports) and go out. OSYR's firewall is nftables (`/etc/nftables.conf`, local rules in `/etc/nftables.d/`), not iptables, ufw or firewalld |
+| `osyr people list` | who uses this computer and who is an administrator |
+| `osyr people add NAME [--admin]`, `remove NAME`, `admin NAME on\|off`, `lock NAME`, `unlock NAME`, `password NAME`, `recovery` | administrators add, remove, lock and reset people; `recovery` makes your own new recovery phrase. All in a terminal (the assistant never runs them: it tells you the command); see People who use this computer |
 | `osyr security status [category] [--all]`, `osyr security list` | which safety settings hold on this computer: a score by category and what fails; it only reads (`sudo` reads a few more places) |
 | `osyr net wifi scan`, `osyr net wifi connect <name>` | wifi networks |
 | `osyr share <files>`, `osyr share receive`, `osyr share stop` | send files to your phone, or receive them from it, over the home wifi with a QR code (asks first; it ends after the download or in 10 minutes) |

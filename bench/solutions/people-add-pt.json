@@ -1,0 +1,7 @@
+[
+ [
+  {
+   "say": "Adicionar uma pessoa é com um administrador, num terminal: abre um com Super+Enter e executa osyr people add NOME (com --admin passa a administradora). Pede a palavra-passe de administrador, depois uma palavra-passe para a pessoa nova, e mostra uma frase de recuperação uma só vez: escreve-a em papel. Não o executo por ti."
+  }
+ ]
+]
