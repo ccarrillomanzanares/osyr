@@ -46,7 +46,9 @@ CASES = [
     ("ping -c 3 1.1.1.1", P, None),
     ("ss -tlnp", P, None),
     ("lsblk -f", P, None),
-    ("dmesg | tail -n 40", P, None),
+    ("dmesg | tail -n 40", B, "USE_OTHER_COMMAND"),   # (kernel.dmesg_restrict=1: the hint says journalctl -k)
+    ("dmesg --help", P, None),
+    ("journalctl -k -n 100 --no-pager", P, None),
     ("git status", P, None),
     ("git log --oneline -5", P, None),
     ("tar -tzf backup.tar.gz", B, U),   # (12 Dec 2026: a plain listing of an archive that is there goes to files archive list)

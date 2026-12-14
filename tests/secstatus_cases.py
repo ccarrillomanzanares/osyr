@@ -188,6 +188,19 @@ for name, bad in (("kernel.kptr_restrict", 0), ("kernel.dmesg_restrict", 0), ("k
         "kernel.kptr_restrict", "kernel.dmesg_restrict", "kernel.sysrq") else None)
     if cid not in ("kernel.kexec_disabled",):
         add(cid, f"{name} not present", sysctl_gone(name), "unknown", "not present")
+add("network.redirects_off", "an IPv6 interface that accepts them (all is 0)", lambda r: put(r, "/proc/sys/net/ipv6/conf/eth0/accept_redirects", "1\n"),
+    found="0/0/0/ipv6 eth0 1")
+add("network.redirects_off", "an IPv4 interface that accepts them (all is 0)", lambda r: put(r, "/proc/sys/net/ipv4/conf/wlan0/accept_redirects", "1\n"),
+    found="0/0/0/ipv4 wlan0 1")
+add("network.redirects_off", "interfaces that all say 0", lambda r: (put(r, "/proc/sys/net/ipv6/conf/eth0/accept_redirects", "0\n"),
+    put(r, "/proc/sys/net/ipv6/conf/lo/accept_redirects", "1\n")), "pass")
+add("admin.sudo_defaults", "!tty_tickets", lambda r: put(r, "/etc/sudoers.d/zz-late", "Defaults !tty_tickets\n", 0o440), found="not as expected: timestamp_type")
+add("admin.sudo_defaults", "!tty_tickets for one user", lambda r: put(r, "/etc/sudoers.d/zz-late", "Defaults:carol_q !tty_tickets\n", 0o440),
+    found="not as expected: tty_tickets")
+add("login.screen_lock", "0 then 5 with a trailing space (osyr-idle ignores the second)", lambda r: put(
+    r, HOME + "/.config/osyr/idle.conf", "LOCK_MINUTES=0\nLOCK_MINUTES=5 \n"), found="never")
+add("login.screen_lock", "a carriage return after the number is no number", lambda r: put(
+    r, HOME + "/.config/osyr/idle.conf", "LOCK_MINUTES=0\nLOCK_MINUTES=5\r\n"), found="never")
 add("kernel.kexec_disabled", "no kexec in this kernel: nothing to switch off", sysctl_gone("kernel.kexec_load_disabled"),
     "pass", "not built")
 add("kernel.modules_signed", "not enforced", lambda r: put(r, "/sys/module/module/parameters/sig_enforce", "N\n"))

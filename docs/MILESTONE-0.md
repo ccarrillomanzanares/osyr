@@ -2890,3 +2890,8 @@ A MINOR release (two new commands and visible changes: `su` and `traceroute` of 
 - **`osyr ai temperature`**: see the section above.
 - **Documentation of the release**: README, ARCHITECTURE (namespace table), SECURITY (as-of line, "released"), help.md (already had "Is this computer safe?" and the temperature section; checked against the code), `web/about.html`, `web/changelog.html`. `web/help.html` is re-rendered at publish time.
 - **What was run.** The test suites on files and made-up trees. A first image of the branch in QEMU, `ONLY=firstboot,system,falken,hardening,secstatus`: 82 of 89, built from a stale Buildroot `.config` (no iputils, FORTIFY 1); the failures were that and bugs of checks, fixed after it (HARDENING-SPEC.md, "The first image of the branch in QEMU"). Not yet run: a build from the final defconfig, and anything on real hardware.
+- **Independent review of the release candidate (14 Dec 2026, branch `hardening`).** Fixed: networkd's `IPv6PrivacyExtensions=yes`
+  in both `.network` files (it wrote `use_tempaddr=0` over the sysctl); per-interface `accept_redirects` in the sysctl file and in
+  `network.redirects_off`; `idle.parse` reads the file exactly as `osyr-idle` does; `!tty_tickets` weakens `admin.sudo_defaults`;
+  `ownfolders` closes Falken's two folders; the shell guard blocks plain `dmesg` with a hint for `journalctl -k`; `relaunch()` keeps
+  `OSYR_TEMPERATURE`; `ai.save` removes stale `ai.json.*.tmp`. Details in HARDENING-SPEC.md. Not seen on an image.

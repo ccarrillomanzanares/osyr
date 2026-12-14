@@ -4,6 +4,8 @@ Type=ether
 
 [Network]
 DHCP=yes
+# networkd writes use_tempaddr=0 on every link it manages unless this says yes, over the sysctl default (2).
+IPv6PrivacyExtensions=yes
 
 [DHCPv4]
 RouteMetric=100

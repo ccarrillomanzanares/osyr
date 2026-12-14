@@ -209,6 +209,29 @@ check("chat-reads-saved", c.TEMPERATURE == 0.35 and c.TEMPERATURE_SOURCE == "sav
 os.environ["OSYR_TEMPERATURE"] = "0.9"
 c, err = load_chat()
 check("chat-environment-wins", c.TEMPERATURE == 0.9 and c.TEMPERATURE_SOURCE == "environment", c.TEMPERATURE)
+# relaunch() (after an in-chat update) execs the new chat: the variable the chat took out of its environment goes back
+# in for the exec, or the benchmark's and the person's value would be lost at the update
+seen = {}
+real_exec, real_out = os.execv, sys.stdout
+os.execv = lambda exe, args: seen.update(env=os.environ.get("OSYR_TEMPERATURE"), args=args)
+try:
+    check("chat-takes-variable-out-of-its-environment", "OSYR_TEMPERATURE" not in os.environ)
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.relaunch()
+finally:
+    os.execv = real_exec
+check("relaunch-carries-the-temperature", seen.get("env") == "0.9" and "-I" in seen.get("args", []), seen)
+os.environ.pop("OSYR_TEMPERATURE", None)
+c, err = load_chat()
+seen.clear()
+os.execv = lambda exe, args: seen.update(env=os.environ.get("OSYR_TEMPERATURE"), args=args)
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.relaunch()
+finally:
+    os.execv = real_exec
+check("relaunch-without-variable-sets-none", seen.get("env") is None and "args" in seen, seen)
+os.environ["OSYR_TEMPERATURE"] = "0.9"
 os.environ["OSYR_TEMPERATURE"] = ""
 c, err = load_chat()
 check("chat-empty-environment-is-unset", c.TEMPERATURE == 0.35, c.TEMPERATURE)
@@ -238,6 +261,24 @@ except OSError as e:
     saved_ok = repr(e)
 check("stray-tmp-with-same-pid-does-not-stop-save", saved_ok is True, saved_ok)
 os.unlink(f"{AIJSON}.{os.getpid()}.tmp")
+
+# A killed save leaves ai.json.<hex>.tmp (0600, API keys inside): the next save removes it, if it is old and ours; a fresh
+# one (another save may be running), a name that is not the pattern and what a link points to are left alone
+stale, fresh = f"{AIJSON}.0123456789ab.tmp", f"{AIJSON}.ba9876543210.tmp"
+other, target, link = f"{AIJSON}.keep.tmp", os.path.join(TMP, "target"), f"{AIJSON}.aaaaaaaaaaaa.tmp"
+for p in (stale, fresh, other, target):
+    open(p, "w").write("secret")
+os.utime(stale, (1, 1))
+os.utime(other, (1, 1))
+os.symlink(target, link)
+os.utime(link, (1, 1), follow_symlinks=False)
+aiconf.save({"active": "local", "providers": {}})
+check("save-removes-a-stale-tmp", not os.path.exists(stale))
+check("save-leaves-a-fresh-tmp", os.path.exists(fresh))
+check("save-leaves-other-names", os.path.exists(other))
+check("save-removes-a-stale-link-not-its-target", not os.path.lexists(link) and os.path.exists(target))
+for p in (fresh, other, target):
+    os.unlink(p)
 
 # The chat's own variable is not the environment of what it runs: with OSYR_TEMPERATURE set (as the benchmark does)
 # and 0.4 saved, the chat samples at the variable and its 'osyr ai temperature' tool says saved 0.4, source saved

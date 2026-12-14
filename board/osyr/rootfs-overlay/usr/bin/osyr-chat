@@ -85,7 +85,7 @@ WRITE = os.environ.get("OSYR_WRITE", "0") == "1"
 TEMPERATURE, TEMPERATURE_SOURCE, TEMPERATURE_PROBLEM = aiconf.temperature_setting()
 # The variable is this chat's own sampling knob, not the environment of the commands it runs: 'osyr ai temperature'
 # in the chat must answer from the saved value, as on a real image (the benchmark sets it for the chat).
-os.environ.pop(aiconf.TEMPERATURE_ENV, None)
+TEMPERATURE_FROM_ENV = os.environ.pop(aiconf.TEMPERATURE_ENV, None)   # (relaunch() gives it back to the chat that replaces this one)
 SEED = int(os.environ["OSYR_SEED"]) if os.environ.get("OSYR_SEED") else None
 SANDBOX = os.environ.get("OSYR_SANDBOX") == "1"  # the web sandbox (sandbox/ in the repository): a pretend laptop
 TOOL_OUTPUT = agent.core.TOOL_OUTPUT  # characters of tool output the model sees (~1,000 tokens)
@@ -2568,6 +2568,8 @@ def relaunch():
     print(f"{DIM}[restarting the chat with the new version...]{RESET}")
     sys.stdout.flush()
     me = os.path.abspath(sys.argv[0])
+    if TEMPERATURE_FROM_ENV:   # the new chat reads the variable again (and takes it out of its commands' environment again)
+        os.environ[aiconf.TEMPERATURE_ENV] = TEMPERATURE_FROM_ENV
     try:
         follows = b"--continue" in open(me, "rb").read()
     except OSError:

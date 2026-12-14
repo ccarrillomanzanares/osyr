@@ -64,6 +64,7 @@ SYSCTL = {
     "fs.protected_regular": "2", "fs.suid_dumpable": "0",
     "net.ipv4.conf.all.accept_redirects": "0", "net.ipv4.conf.default.accept_redirects": "0",
     "net.ipv6.conf.all.accept_redirects": "0", "net.ipv6.conf.default.accept_redirects": "0",
+    "net.ipv4.conf.*.accept_redirects": "0", "net.ipv6.conf.*.accept_redirects": "0",
     "net.ipv4.conf.all.send_redirects": "0", "net.ipv4.conf.default.send_redirects": "0",
     "net.ipv6.conf.all.use_tempaddr": "2", "net.ipv6.conf.default.use_tempaddr": "2",
     "net.ipv4.ping_group_range": "0 2147483647",    # ping without a setuid bit (iputils' datagram sockets), IPv4 and IPv6
@@ -171,7 +172,7 @@ def fragment_cases():
                 except (OSError, UnicodeDecodeError):
                     continue
                 for ln in t.splitlines():
-                    if re.search(r"/sys/kernel/debug|/proc/kcore|debugfs", ln) and "zones.py" not in p:
+                    if re.search(r"/sys/kernel/debug|/proc/kcore|debugfs", ln) and "zones.py" not in p and not p.endswith("changes.md"):  # (the change notes say it is off)
                         hits.append(f"{os.path.relpath(p, OVERLAY)}: {ln.strip()[:80]}")
         check("kernel-nothing-reads-debugfs-or-kcore", not hits, "; ".join(hits[:5]))
 
@@ -304,6 +305,17 @@ def firewall_icmp_cases():
     text = read(os.path.join(OVERLAY, "etc", "nftables.conf"))
     check("firewall-policy-unchanged", "type filter hook input priority filter; policy drop;" in text
           and "type filter hook forward priority filter; policy drop;" in text and "ct state invalid drop" in text)
+
+
+def network_privacy_cases():
+    # systemd-networkd writes use_tempaddr=0 on every link it manages when the .network file leaves IPv6PrivacyExtensions
+    # unset (networkd-sysctl.c, systemd 258), over the sysctl default of 2: each file must say yes itself.
+    d = os.path.join(OVERLAY, "etc", "systemd", "network")
+    for name in sorted(os.listdir(d)):
+        if name.endswith(".network"):
+            sect = re.search(r"^\[Network\]\n(.*?)(?=^\[|\Z)", read(os.path.join(d, name)), re.S | re.M)
+            check(f"networkd-ipv6-privacy-{name}", sect is not None and re.search(r"^IPv6PrivacyExtensions=yes$", sect[1], re.M),
+                  "networkd would set use_tempaddr=0 on the link")
 
 
 def wifi_bluetooth_cases():
@@ -620,6 +632,16 @@ def folders_cases():
             check("folders-close-a-home-that-is-a-link-is-left", ownfolders.close(os.path.join(tmp, "homelink"), os.getuid()) == []
                   and mode(os.path.join(tmp, "elsewhere")) == 0o755)
             check("folders-close-no-home-no-error", ownfolders.close(os.path.join(tmp, "nowhere"), os.getuid()) == [])
+            # Falken's two folders (made by Falken, parents 0755 when it leaves them): closed too, so the shipped check holds
+            from osyr import zones
+            for rel in (".local/share/falken", ".local/state/falken"):
+                os.makedirs(os.path.join(home, rel))
+                os.chmod(os.path.join(home, rel), 0o755)
+            got = ownfolders.close(home, os.getuid())
+            check("folders-close-falkens-two", sorted(r for r in got if "falken" in r) == [".local/share/falken", ".local/state/falken"]
+                  and mode(os.path.join(home, ".local/share/falken")) == 0o700, str(got))
+            check("folders-close-covers-the-checks-own-folders", all(d in ownfolders.FOLDERS for d in zones.OWN_DIRS
+                  if d.startswith((".config/", ".local/share/falken", ".local/state/")) or d == ".local/share/osyr"), str(zones.OWN_DIRS))
     finally:
         os.umask(old)
     folders_session_cases()
@@ -631,6 +653,7 @@ def folders_cases():
 
 def main():
     sysctl_cases()
+    network_privacy_cases()
     fragment_cases()
     unit_cases()
     firewall_icmp_cases()

@@ -557,8 +557,29 @@ def all_zero(names):
 @check("network.redirects_off", "Route redirects ignored and not sent", "accept 0 (IPv4, IPv6), send 0",
        fix="Set accept_redirects (IPv4 and IPv6) and send_redirects to 0 in /etc/sysctl.d.")
 def _redirects():
-    return all_zero(["net.ipv4.conf.all.accept_redirects", "net.ipv6.conf.all.accept_redirects",
-                     "net.ipv4.conf.all.send_redirects"])
+    # IPv6 uses the interface's own value (setting "all" does not change interfaces that already exist), and IPv4
+    # takes the larger of "all" and the interface's: read every interface but lo (by path: a name may hold a dot).
+    state, shown = PASS, []
+    for n in ("net.ipv4.conf.all.accept_redirects", "net.ipv6.conf.all.accept_redirects", "net.ipv4.conf.all.send_redirects"):
+        v = number(n)
+        if v is None:
+            return UNKNOWN, "not present"
+        shown.append(str(v))
+        if v:
+            state = FAIL
+    for proto in ("ipv4", "ipv6"):
+        try:
+            ifaces = sorted(os.listdir(P(f"/proc/sys/net/{proto}/conf")))
+        except OSError:
+            continue
+        for i in ifaces:
+            if i in ("all", "default", "lo"):
+                continue
+            text = slurp(f"/proc/sys/net/{proto}/conf/{i}/accept_redirects")
+            if text is not None and text.strip() != "0":
+                state = FAIL
+                shown.append(f"{proto} {i} {text.strip()}")
+    return state, "/".join(shown)
 
 
 @check("network.source_route_off", "Source-routed packets refused", "0",
@@ -739,7 +760,7 @@ def _ssh():
 def _screen_lock():
     from . import idle
     text = regular_file_text(os.path.join(config_dir(), "osyr", "idle.conf"))
-    minutes = idle.settings(idle.parse(text.splitlines()) if text else {})["lock_minutes"]
+    minutes = idle.settings(idle.parse(text.split("\n")) if text else {})["lock_minutes"]
     return (PASS, f"after {minutes} min") if minutes else (FAIL, "never")
 
 
@@ -868,6 +889,8 @@ def weakens(name, value):
         return value is False
     if name == "timestamp_type":
         return value != "tty"
+    if name == "tty_tickets":   # (the old name: !tty_tickets is timestamp_type=global)
+        return value is False
     if name == "timestamp_timeout":
         try:
             return not 0 <= float(value) <= 5
@@ -901,7 +924,7 @@ def _sudo_defaults():
         bad.append("env_reset")
     if d.get("use_pty") is not True:
         bad.append("use_pty")
-    if d.get("timestamp_type") != "tty":
+    if d.get("timestamp_type") != "tty" or d.get("tty_tickets") is False:   # (!tty_tickets = timestamp_type global)
         bad.append("timestamp_type")
     if not isinstance(d.get("secure_path"), str) or not d.get("secure_path"):
         bad.append("secure_path")

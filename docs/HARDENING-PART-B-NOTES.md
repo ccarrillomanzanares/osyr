@@ -50,8 +50,10 @@ section `[hardening]`.
   choice has three members.
 - **`kernel-hardening-checker`, `checksec`, `systemd-analyze security` ceilings**: not run (not on this machine / not in
   the image). `vm-checks.sh` prints the exposure score when `systemd-analyze` exists in the image (it does not today).
-- **sysctl `net.*.use_tempaddr`**: applies to addresses the kernel makes; `systemd-networkd` does not set its own
-  `IPv6PrivacyExtensions` in the image's network files (read), so no clash.
+- **sysctl `net.*.use_tempaddr`**: there WAS a clash (found by the review of 14 Dec): systemd-networkd 258 writes
+  `use_tempaddr=0` on each link it manages when the `.network` file leaves `IPv6PrivacyExtensions` unset
+  (`link_set_ipv6_privacy_extensions` in `networkd-sysctl.c`), over the sysctl default. The image's two `.network` files now
+  say `IPv6PrivacyExtensions=yes`.
 
 ## Changed from the spec as written
 

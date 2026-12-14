@@ -2765,6 +2765,12 @@ def classify_simple(c, cwd, home):
         if has_flag(opts, "cCDEnwW") or maybe(opts, ("--clear", "--read-clear", "--console-off", "--console-on",
                                                       "--console-level", "--follow", "--follow-new")):
             return result(CONFIRM, "it changes the kernel log or does not finish by itself")
+        if not c.root and not maybe(opts, ("--help", "--version")) and not has_flag(opts, "hV"):
+            # kernel.dmesg_restrict=1 (etc/sysctl.d/80-osyr-hardening.conf): dmesg says "Operation not permitted" to the
+            # person's account, which is in systemd-journal (board/osyr/users.txt) and reads the kernel log from the journal.
+            return block("the kernel log is closed to ordinary accounts here (kernel.dmesg_restrict), so dmesg fails", "USE_OTHER_COMMAND",
+                         hint="Not run: dmesg is not allowed for your account on this system. Read the kernel log with "
+                              "journalctl -k -n 100 --no-pager instead (add -p err for errors only, -b -1 for the last start).")
         return result(PASS)
     if prog == "ip":
         words = [a for a in ops]

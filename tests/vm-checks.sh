@@ -2068,6 +2068,22 @@ for kv in kernel.kptr_restrict=1 kernel.dmesg_restrict=1 kernel.yama.ptrace_scop
     [ "$got" = "$want" ] || bad="$bad $k=$got(want $want)"
 done
 [ -z "$bad" ] && pass sysctl-hardening-values || fail sysctl-hardening-values "$bad"
+# The interface that carries the default route (the real one, not "all"): systemd-networkd sets use_tempaddr per link
+# (IPv6PrivacyExtensions=yes in its .network file, else it writes 0 over the sysctl), and the kernel reads the
+# per-interface value for redirects. Both must be as the sysctl file says on every interface but lo.
+dev=$(ip -o route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
+if [ -n "$dev" ]; then
+    got=$(cat /proc/sys/net/ipv6/conf/$dev/use_tempaddr 2>&1)
+    [ "$got" = 2 ] && pass ipv6-tempaddr-on-real-interface || fail ipv6-tempaddr-on-real-interface "$dev use_tempaddr=$got (want 2)"
+else
+    fail ipv6-tempaddr-on-real-interface "no default route: no real interface to read"
+fi
+bad=""
+for f in /proc/sys/net/ipv6/conf/*/accept_redirects /proc/sys/net/ipv4/conf/*/accept_redirects; do
+    case "$f" in */lo/*) continue ;; esac
+    [ "$(cat "$f" 2>&1)" = 0 ] || bad="$bad $f=$(cat "$f" 2>&1)"
+done
+[ -z "$bad" ] && pass redirects-off-on-every-interface || fail redirects-off-on-every-interface "$bad"
 [ "$(systemctl is-failed systemd-sysctl.service)" != failed ] && pass sysctl-service-ok || \
     fail sysctl-service-ok "$(journalctl -b -u systemd-sysctl --no-pager -o cat 2>&1 | tail -3 | tr '\n' ' ')"
 # user namespaces stay on: a rootless container and the boxes need them

@@ -14,9 +14,12 @@ rejects it as too long, trims and retries.
 """
 import json
 import os
+import re
 import secrets
 import ssl
+import stat
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,8 +54,35 @@ def load():
     return cfg
 
 
+STALE_TMP = re.compile(r"^ai\.json\.[0-9a-f]{12}\.tmp$")
+
+
+def _clean_stale_tmp(older_than=60):
+    """Removes the temporary files an earlier save left behind when it was killed (they hold what ai.json holds,
+    API keys included, 0600). Only a regular file or a link of this account's own, in CONFIG's folder, whose name is
+    exactly the one save() makes, and not touched for a minute (another save may be running). Nothing is opened or
+    followed: lstat and unlink act on the name itself, so a link is removed, never what it points to."""
+    folder, base = os.path.dirname(CONFIG), os.path.basename(CONFIG)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    now = time.time()
+    for name in names:
+        if not (name.startswith(base + ".") and STALE_TMP.match(name)):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            st = os.lstat(path)
+            if st.st_uid == os.geteuid() and not stat.S_ISDIR(st.st_mode) and now - st.st_mtime > older_than:
+                os.unlink(path)
+        except OSError:
+            pass
+
+
 def save(cfg):
     ownfolders.makedirs(os.path.dirname(CONFIG))
+    _clean_stale_tmp()
     # (never through a link: a planted CONFIG.tmp is refused, and replacing a link in CONFIG's place replaces the
     # link itself, not what it points to)
     tmp = f"{CONFIG}.{secrets.token_hex(6)}.tmp"

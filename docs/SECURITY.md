@@ -1258,7 +1258,10 @@ final build has **not been run again nor tried on real hardware**; each setting 
 - Unprivileged eBPF stays off, no other kernel can be loaded after start (`kexec_load_disabled=1`) and the SysRq
   key does nothing (`sysrq=0`).
 - A router cannot redirect this computer's traffic, and this computer sends no redirects (`accept_redirects` and
-  `send_redirects` 0); IPv6 addresses for outgoing connections are temporary (`use_tempaddr=2`).
+  `send_redirects` 0, also set for every interface that exists, because IPv6 reads each interface's own value); IPv6
+  addresses for outgoing connections are temporary (`use_tempaddr=2`, and `IPv6PrivacyExtensions=yes` in the two `.network`
+  files, since systemd-networkd would otherwise write 0 on its links). The kernel log is closed to the person's account:
+  the assistant is told to use `journalctl -k` (the account is in `systemd-journal`).
 - Any group may open an ICMP datagram socket (`ping_group_range`): that is how `ping` works with no setuid bit.
 - User namespaces stay on: podman and the boxes of the assistant need them.
 
@@ -1335,7 +1338,7 @@ each with an id, a title, the value expected and the value found. The assistant 
 - **What it found, and what was done about it (13 Dec 2026).** `nullok` in `/etc/pam.d/sshd` (Buildroot's own file, from
   openssh's `contrib/sshd.pam.generic`: an account with an empty password could log in over ssh): the overlay has its own
   `etc/pam.d/sshd`, the same without `nullok`; the package's `/usr/lib/pam.d/login` also has it but `/etc/pam.d/login`
-  replaces it. OSYR's own folders in the home (`~/.config/osyr`, `~/.local/share/osyr`, `~/.local/state/osyr`) are made 0700
+  replaces it. OSYR's own folders in the home (`~/.config/osyr`, `~/.local/share/osyr`, `~/.local/state/osyr`, and Falken's `~/.local/share/falken` and `~/.local/state/falken`, which are only closed) are made 0700
   by the modules that write there (`osyr/ownfolders.py`) and closed again at each start by `osyr-getty`; the home was
   already 0700, so this is a second lock.
 - **It changes nothing and asks for nothing.** It runs as the person; `sudo osyr security status` reads a few places

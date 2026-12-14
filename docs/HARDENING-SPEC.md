@@ -344,3 +344,33 @@ FORTIFY stayed at 1; `make test-vm ONLY=firstboot,system,falken,hardening,secsta
   leaves them untracked (so `ct state invalid drop` before them does not drop them), and the echo reply is `established`.
   The neighbour entry was learnt (`router STALE`, from the router advertisement). Not yet seen passing on an image.
 
+### Independent review of the release candidate (14 Dec 2026, branch `hardening`)
+
+Eight findings, each fixed at its source with cases that fail without the fix:
+
+- **IPv6 temporary addresses were off on the real links.** systemd-networkd 258 (`networkd-sysctl.c`,
+  `link_set_ipv6_privacy_extensions`) writes `use_tempaddr=0` on every link it manages when the `.network` file leaves
+  `IPv6PrivacyExtensions` unset, over the sysctl default of 2. `20-wired.network` and `25-wireless.network` now say
+  `IPv6PrivacyExtensions=yes`. (Part B's note said "no clash"; it was wrong and is corrected.) `vm-checks.sh` reads
+  `use_tempaddr` of the interface with the default route and wants 2. Not seen on an image yet.
+- **`network.redirects_off` read only `all`.** IPv6 uses the interface's own value and `all` does not change interfaces
+  that exist; the sysctl file now also has `net.ipv4.conf.*.accept_redirects` and `net.ipv6.conf.*.accept_redirects` (glob
+  keys, which systemd-sysctl expands), and the check reads every interface but `lo` (a finding names it, for example
+  `ipv6 eth0 1`). `vm-checks.sh` reads every interface too. Interfaces that appear after boot take `default`.
+- **`login.screen_lock` and `osyr-idle` could disagree.** `idle.parse` stripped lines; `osyr-idle`'s `sed '^KEY=digits$'`
+  does not. `LOCK_MINUTES=0` then `LOCK_MINUTES=5 ` (trailing space) was "5 minutes" to the check and "never" to the lock.
+  The parser now takes lines split on `\n` only (no `\r` translation), no stripping, ASCII digits; `tests/idle_cases.py`
+  runs both on the same files.
+- **`admin.sudo_defaults`:** `Defaults !tty_tickets` (the old name of `timestamp_type=global`) now weakens, everywhere or scoped.
+- **Falken's folders.** The check wants `~/.local/share/falken` and `~/.local/state/falken` 0700; Falken makes parents with
+  `os.makedirs(sub, mode=0o700)` (the leaf only, under the umask). `ownfolders.FOLDERS` (closed by `osyr-getty` at each
+  start) now lists them. Falken's repository is untouched.
+- **`dmesg`.** With `kernel.dmesg_restrict=1` it fails for the person ("Operation not permitted") while the shell guard
+  passed it. The guard now blocks a plain `dmesg` (not `sudo`, not `--help`) with a hint to use `journalctl -k -n 100
+  --no-pager`; the person's account is in `systemd-journal` (`board/osyr/users.txt`), so that works with no password.
+- **`OSYR_TEMPERATURE` lost at an in-chat update.** `osyr-chat` takes the variable out of its environment; `relaunch()`
+  now puts it back for the exec.
+- **`ai.save` temporaries.** A killed save left `ai.json.<hex>.tmp` (0600, API keys). `save()` first removes those of the
+  account's own, older than a minute, matching the exact name pattern, by `lstat` and `unlink` (nothing followed).
+- Also: `tests/hardening_cases.py`'s debugfs/kcore search skips `changes.md`, whose release note says they are off.
+

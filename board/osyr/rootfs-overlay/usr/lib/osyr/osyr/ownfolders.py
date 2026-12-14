@@ -1,10 +1,16 @@
-"""OSYR's own folders in the person's home (~/.config/osyr, ~/.local/share/osyr, ~/.local/state/osyr): made closed to
+"""OSYR's own folders in the person's home (~/.config/osyr, ~/.local/share/osyr, ~/.local/state/osyr) and Falken's
+(~/.local/share/falken, ~/.local/state/falken, closed here, made by Falken): made closed to
 every account but the person's (mode 0700), and closed again at each start when an older one is open.
 
 The home itself is already 0700 (osyr-getty closes it at every start), so another account cannot get to these folders
 anyway: this is a second lock, in depth. `osyr security status` (assistant.secret_places_private) reads their modes.
 """
 import os
+
+# What close() closes. Falken's two are here although OSYR does not make them: Falken makes them with
+# os.makedirs(sub, mode=0o700), which gives 0700 to the leaf only, and the leaf is what the check reads... but a leaf
+# made by an older Falken, or under a umask, can be open, and assistant.secret_places_private wants every one 0700.
+FOLDERS = (".config/osyr", ".local/share/osyr", ".local/state/osyr", ".local/share/falken", ".local/state/falken")
 
 
 def makedirs(path):
@@ -34,7 +40,7 @@ def close(home, uid):
     except OSError:
         return done
     try:
-        for rel in (".config/osyr", ".local/share/osyr", ".local/state/osyr"):
+        for rel in FOLDERS:
             fd = os.dup(top)
             try:
                 for part in rel.split("/"):

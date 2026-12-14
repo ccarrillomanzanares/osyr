@@ -38,11 +38,13 @@ def conf_path():
 
 
 def parse(lines):
-    """{KEY: int} from the lines of idle.conf: only the values written as plain numbers (the last line of each wins)."""
+    """{KEY: int} from the lines of idle.conf: only the values written as plain numbers (the last line of each wins).
+    The same rule as setting() in usr/bin/osyr-idle (sed '^KEY=digits$', no stripping, last match): a line with a space
+    or a carriage return after the number does not count, there or here. Lines are split on "\n" only."""
     out = {}
     for line in lines:
-        k, _, v = line.strip().partition("=")
-        if k in KEYS and v.isdigit() and len(v.lstrip("0") or "0") <= 3:
+        k, _, v = line.rstrip("\n").partition("=")
+        if k in KEYS and v.isascii() and v.isdigit() and len(v.lstrip("0") or "0") <= 3:
             out[k] = int(v)
     return out
 
@@ -50,7 +52,7 @@ def parse(lines):
 def read():
     """{KEY: int} of the person's idle.conf."""
     try:
-        with open(conf_path()) as f:
+        with open(conf_path(), newline="\n") as f:   # (no \r translation: sed does none)
             return parse(f)
     except OSError:
         return {}

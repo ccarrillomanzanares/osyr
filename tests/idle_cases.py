@@ -79,6 +79,8 @@ def main():
         "four digits": "LOCK_MINUTES=1000\n",
         "negative": "LOCK_MINUTES=-5\n",
         "space": "LOCK_MINUTES= 5\n",
+        "trailing space": "LOCK_MINUTES=5 \n",
+        "indented": " LOCK_MINUTES=5\n",
         "another variable": "OTHER=5\n",
     }
     for name, conf in default.items():
@@ -98,6 +100,17 @@ def main():
         args, p = run(conf)
         check(f"hostile, not run: {name}", not os.path.exists(MARKER), "the file was run")
         check(f"hostile, still starts: {name}", minutes(args) == want, f"{args} {p.stderr}")
+
+    # osyr/idle.py (read by 'osyr security status') must read the file exactly as osyr-idle does
+    sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
+    from osyr import idle as idlepy
+    for conf in ("LOCK_MINUTES=7\nLOCK_MINUTES=5 \n", "LOCK_MINUTES=7\nLOCK_MINUTES=5\r\n", "LOCK_MINUTES=7\n LOCK_MINUTES=5\n",
+                 "LOCK_MINUTES=7\nLOCK_MINUTES=0005\n", "LOCK_MINUTES=7\nLOCK_MINUTES=1000\n", "LOCK_MINUTES=7\nLOCK_MINUTES=\u0665\n",
+                 "LOCK_MINUTES=7\nLOCK_MINUTES=5\n\x0b\n", "LOCK_MINUTES=7\nLOCK_MINUTES=5"):
+        args, p = run(conf)
+        with open(CONF, newline="\n") as f:
+            mine = idlepy.settings(idlepy.parse(f))["lock_minutes"]
+        check(f"idle.py agrees with osyr-idle: {conf!r}", minutes(args) == mine, f"osyr-idle {minutes(args)} idle.py {mine}")
 
     print(f"idle cases: {'%d failed' % len(bad) if bad else 'all passed'}")
     return 1 if bad else 0
