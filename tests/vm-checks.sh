@@ -2357,6 +2357,93 @@ d = json.loads(sys.argv[2])["data"]
 print(f'INFO secstatus score {d["score"]} ({d["passed"]} of {d["total"]})')
 PY
 
+# --- E begin ---
+# --- [homekey] Per-person home encryption (package E, docs/MULTIUSER-PLAN.md 2.3): needs an installed disk (/home ext4
+# -O encrypt, /home/.osyr-state). A person "hkt" is made here, logged in through the real PAM stack "login" (a small
+# ctypes PAM client run as root, as greetd does), checked, logged out, and removed again.
+if ! S test -d /home/.osyr-state; then
+    echo "INFO homekey: no state folder (the USB stick): skipped"
+else
+HK=/usr/lib/osyr/osyr-homekey; HP1='hkt first password 1'; HP2='hkt second password 2'
+grep -q 'xts-aes-aesni' /proc/crypto && pass homekey-aesni || fail homekey-aesni "no xts-aes-aesni in /proc/crypto (CPU flag or kernel)"
+S tee /run/hkt-pam.py >/dev/null <<'PY'
+import ctypes, os, sys, time
+lib = ctypes.CDLL("libpam.so.0")
+class Msg(ctypes.Structure): _fields_ = [("style", ctypes.c_int), ("msg", ctypes.c_char_p)]
+class Resp(ctypes.Structure): _fields_ = [("resp", ctypes.c_void_p), ("code", ctypes.c_int)]
+CONV = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.POINTER(Msg)),
+                        ctypes.POINTER(ctypes.POINTER(Resp)), ctypes.c_void_p)
+class Conv(ctypes.Structure): _fields_ = [("conv", CONV), ("data", ctypes.c_void_p)]
+libc = ctypes.CDLL(None); libc.calloc.restype = ctypes.c_void_p; libc.strdup.restype = ctypes.c_void_p
+pw = sys.stdin.readline().rstrip("\n").encode()
+def conv(n, msgs, resp, data):
+    arr = libc.calloc(n, ctypes.sizeof(Resp))
+    for i in range(n):
+        ctypes.cast(arr, ctypes.POINTER(Resp))[i].resp = libc.strdup(pw)
+    resp[0] = ctypes.cast(arr, ctypes.POINTER(Resp)); return 0
+c = Conv(CONV(conv), None); h = ctypes.c_void_p()
+lib.pam_getenv.restype = ctypes.c_char_p
+print("start", lib.pam_start(b"login", sys.argv[1].encode(), ctypes.byref(c), ctypes.byref(h)), flush=True)
+for step in ("pam_authenticate", "pam_acct_mgmt", "pam_open_session"):
+    rc = getattr(lib, step)(h, 0); print(step, rc, flush=True)
+    if rc: lib.pam_end(h, rc); sys.exit(1)
+print("locked", (lib.pam_getenv(h, b"OSYR_HOME_LOCKED") or b"").decode(), flush=True)
+while not os.path.exists(sys.argv[2]): time.sleep(0.2)
+print("close", lib.pam_close_session(h, 0), flush=True); lib.pam_end(h, 0)
+PY
+hkt_login() { # hkt_login PASSWORD OUTFILE STOPFILE: a session in the background, until STOPFILE exists
+    rm -f "$3"; printf '%s\n' "$1" | S python3 /run/hkt-pam.py hkt "$3" > "$2" 2>&1 &
+    i=0; while [ $i -lt 60 ] && ! grep -q '^locked\|_.* [1-9]' "$2" 2>/dev/null; do sleep 1; i=$((i+1)); done
+}
+hkt_logout() { S touch "$1"; sleep 2; S "$HK" sweep >/dev/null; }
+hk_status() { S "$HK" status hkt | wj "d['people'][0]['$1']"; }
+# Create (useradd -M is M1's; the helper makes the home, the key file and the phrase)
+S userdel hkt >/dev/null 2>&1; S useradd -M -G osyr-people hkt
+r=$(printf '%s\n' "$HP1" | S sh -c "$HK create hkt 3>/run/hkt-phrase")
+PH=$(S cat /run/hkt-phrase)
+[ "$(echo "$r" | wj 'd["ok"]')" = True ] && [ -n "$PH" ] && pass homekey-create || fail homekey-create "$r"
+[ "$(S stat -c %a:%U /home/hkt)" = 700:hkt ] && pass homekey-home-0700 || fail homekey-home-0700 "$(S stat -c %a:%U /home/hkt)"
+[ "$(hk_status policy_ok)" = True ] && [ "$(hk_status key_loaded)" = False ] && pass homekey-made-locked || fail homekey-made-locked "$(S $HK status hkt)"
+S ls -A /home/hkt | grep -qx '.bashrc' && fail homekey-names-hidden "root reads the names while logged out" || pass homekey-names-hidden
+# Log in: the home opens; root and hkt read it while the session lasts
+hkt_login "$HP1" /run/hkt-s1 /run/hkt-stop1
+grep -q '^pam_open_session 0' /run/hkt-s1 && grep -qx 'locked ' /run/hkt-s1 && pass homekey-login-opens || fail homekey-login-opens "$(tr '\n' ' ' < /run/hkt-s1)"
+S -u hkt cat /home/hkt/.bashrc >/dev/null 2>&1 && [ "$(hk_status key_loaded)" = True ] && pass homekey-readable || fail homekey-readable "$(S -u hkt ls -A /home/hkt 2>&1 | head -3)"
+# Podman (the box's engine) with its storage on the encrypted home (plan 2.3.5, D9)
+huid=$(id -u hkt)
+S tar -C / -cf /run/hkt-bb.tar bin/busybox && S chmod 644 /run/hkt-bb.tar
+pr=$(S -u hkt env XDG_RUNTIME_DIR=/run/user/$huid HOME=/home/hkt sh -c 'cd && podman import -q /run/hkt-bb.tar localhost/hkt-bb >/dev/null && podman run --rm localhost/hkt-bb /bin/busybox echo box-ok; podman info --format "{{.Store.GraphDriverName}} {{.Store.GraphRoot}}"' 2>&1)
+echo "$pr" | grep -qx box-ok && echo "$pr" | grep -q ' /home/hkt/' && pass homekey-podman-on-fscrypt || fail homekey-podman-on-fscrypt "$(echo "$pr" | tail -3 | tr '\n' ' ' | cut -c1-300)"
+echo "INFO homekey podman: $(echo "$pr" | tail -1)"
+# A cron-like job of hkt left running is ended at logout; the key goes
+S -u hkt sh -c 'cd /home/hkt && exec sleep 600' >/dev/null 2>&1 &
+sleep 1
+hkt_logout /run/hkt-stop1
+[ "$(hk_status key_loaded)" = False ] && [ "$(hk_status busy)" = False ] && pass homekey-logout-locks || fail homekey-logout-locks "$(S $HK status hkt)"
+[ -z "$(pgrep -u hkt)" ] && pass homekey-logout-kills || fail homekey-logout-kills "$(pgrep -u hkt -a | head -3 | tr '\n' ' ')"
+S ls -A /home/hkt | grep -qx '.bashrc' && fail homekey-names-hidden-after "names readable after logout" || pass homekey-names-hidden-after
+S -u hkt cat /home/hkt/.bashrc >/dev/null 2>&1 && fail homekey-sudo-u-enokey "read while locked" || pass homekey-sudo-u-enokey
+# sudo's own stack never opens a home
+grep -q pam_osyr_home /etc/pam.d/sudo && fail homekey-not-in-sudo "pam.d/sudo lists the module" || pass homekey-not-in-sudo
+# A wrong password does not open it
+hkt_login 'not the password at all' /run/hkt-s2 /run/hkt-stop2
+S touch /run/hkt-stop2
+grep -q '^pam_authenticate 0' /run/hkt-s2 && fail homekey-wrong-password "auth accepted" || { [ "$(hk_status key_loaded)" = False ] && pass homekey-wrong-password || fail homekey-wrong-password "key loaded"; }
+S faillock --user hkt --reset >/dev/null 2>&1
+# The recovery phrase gives a new password, which then opens the home
+r=$(printf 'hkt\n%s\n%s\n' "$PH" "$HP2" | S "$HK" recover)
+[ "$(echo "$r" | wj 'd["ok"]')" = True ] && pass homekey-recover || fail homekey-recover "$r"
+hkt_login "$HP2" /run/hkt-s3 /run/hkt-stop3
+grep -q '^pam_open_session 0' /run/hkt-s3 && grep -qx 'locked ' /run/hkt-s3 && pass homekey-recovered-login || fail homekey-recovered-login "$(tr '\n' ' ' < /run/hkt-s3)"
+hkt_logout /run/hkt-stop3
+# The timer is there
+systemctl is-active -q osyr-homekey-sweep.timer && pass homekey-sweep-timer || fail homekey-sweep-timer "$(systemctl is-active osyr-homekey-sweep.timer)"
+# Clean up: the person, the home, the key file
+hid=$(S "$HK" status hkt | wj "d['people'][0]['home_id']")
+S "$HK" lock hkt >/dev/null; S userdel hkt; S rm -rf /home/hkt "/home/.osyr-state/homekeys/$hid.json" /run/hkt-* /run/osyr-homekey/tries/$huid
+fi
+# --- E end ---
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
 """OSYR — the per-person home keys (docs/MULTIUSER-PLAN.md 2.3 and section 6). Root only.
 
-STUB of M0: the command line is final (osyr/multiuser.py COMMANDS), every command answers NOT_IMPLEMENTED. Package
-E replaces the bodies with osyr/homekey.py; the callers (osyr-people-root, pam_osyr_home.so, osyr-getty, the
-passwd wrapper, osyr-firstboot, osyr-session, osyr security status) are written against this interface and tested
-against tests/doubles/homekey_fake.py.
+The work is in osyr/homekey.py; the interface (commands, codes, key-file format) in osyr/multiuser.py. Callers:
+pam_osyr_home.so (check, open, close), osyr-people-root (create, lock, reset), osyr-getty and
+osyr-homekey-sweep.timer (sweep), the passwd wrapper, osyr-firstboot and osyr-session (passwd, status), the
+osyr-recover console (recover), osyr people recovery (recovery), osyr security status (status).
 
     osyr-homekey create USER        stdin: password                 fd 3: the recovery phrase, once
     osyr-homekey open               stdin: password                 PAM_USER, PAM_TYPE=open_session
@@ -16,38 +16,16 @@ against tests/doubles/homekey_fake.py.
     osyr-homekey recover            stdin: user, phrase, new
     osyr-homekey recovery           stdin: password                 through sudo; fd 3: the new phrase
     osyr-homekey reset USER         stdin: new password             fd 3: the new phrase
-    osyr-homekey status [USER]
+    osyr-homekey status [USER]                                      through sudo: only the caller's own row
 
 Secrets only on stdin, one per line (UTF-8); the person never from argv for pam and sudo commands. One JSON line on
 stdout: {"ok": bool, "code": "...", ...}; exit 0 only when ok, 2 for USAGE, 1 otherwise.
 """
-import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
-from osyr import multiuser as mu  # noqa: E402
-
-
-def parse(argv):
-    """(command, args) or a USAGE result."""
-    if not argv or argv[0] not in mu.COMMANDS:
-        return None, mu.result("USAGE", detail="commands: " + " ".join(mu.COMMANDS))
-    cmd, args = argv[0], argv[1:]
-    spec = mu.COMMANDS[cmd]
-    need = [a for a in spec.args if not a.startswith("[")]
-    if not len(need) <= len(args) <= len(spec.args) or any(a.startswith("-") for a in args):
-        return None, mu.result("USAGE", detail=f"{cmd} {' '.join(spec.args)}".strip())
-    return (cmd, args), None
-
-
-def main(argv):
-    parsed, res = parse(argv)
-    if parsed:
-        res = mu.result("NOT_IMPLEMENTED", command=parsed[0])
-    print(json.dumps(res, ensure_ascii=False))
-    return mu.exit_code(res)
-
+from osyr import homekey  # noqa: E402
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(homekey.main(sys.argv[1:]))

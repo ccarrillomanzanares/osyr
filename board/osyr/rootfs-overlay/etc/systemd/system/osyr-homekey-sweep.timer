@@ -1,0 +1,12 @@
+[Unit]
+Description=OSYR: lock the homes of people who are not logged in, every minute
+
+[Timer]
+# Soon after boot, then every minute (docs/MULTIUSER-PLAN.md 2.3.2: a home left open by a session that ended badly
+# is closed within a minute)
+OnBootSec=30s
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

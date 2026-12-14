@@ -44,6 +44,18 @@ CONFIG_SECCOMP_FILTER=y
 CONFIG_DM_CRYPT=y
 CONFIG_CRYPTO_XTS=y
 
+# Per-person home encryption (fscrypt v2, docs/MULTIUSER-PLAN.md 2.3): pinned here so a new base config cannot
+# drop them. AES-NI built in, not a module: without it every login (and every file read in a home) uses the
+# slow generic AES; osyr security status checks /proc/crypto shows xts-aes-aesni.
+CONFIG_FS_ENCRYPTION=y
+CONFIG_FS_ENCRYPTION_ALGS=y
+CONFIG_KEYS=y
+CONFIG_CRYPTO_AES=y
+CONFIG_CRYPTO_AES_NI_INTEL=y
+CONFIG_CRYPTO_CTS=y
+CONFIG_CRYPTO_SHA512=y
+CONFIG_CRYPTO_HMAC=y
+
 # --- Our own boot medium: BIOS and UEFI, no initramfs -----------------------
 CONFIG_DEVTMPFS=y
 CONFIG_DEVTMPFS_MOUNT=y

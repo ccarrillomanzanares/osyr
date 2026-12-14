@@ -76,6 +76,10 @@ BR2_PACKAGE_SYSTEMD_BACKLIGHT=y
 # PAM with pam_systemd: without it login opens no logind session and sway gets
 # no seat (libseat: "Could not get primary session").
 BR2_PACKAGE_LINUX_PAM=y
+# Per-person home encryption (docs/MULTIUSER-PLAN.md 2.3): pam_osyr_home.so (our package) opens a person's
+# home at login; fscryptctl is there for an administrator's diagnosis only (osyr-homekey uses the ioctls itself).
+BR2_PACKAGE_OSYR_PAM_HOME=y
+BR2_PACKAGE_FSCRYPTCTL=y
 BR2_PACKAGE_UTIL_LINUX_LOGIN=y
 BR2_PACKAGE_SYSTEMD_NETWORKD=y
 BR2_PACKAGE_SYSTEMD_RESOLVED=y
