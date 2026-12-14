@@ -110,14 +110,14 @@ def recovery_cases():
     try:
         prompts = []
         inst.ask = lambda prompt: (prompts.append(prompt), answers.pop(0))[1]
-        for given, want in ((["", "nope", groups[2]], True), ([groups[2].upper()], True), (["cancel"], False),
-                            (["x", "y", "z"], False)):
+        for given, want in ((["", "nope", groups[2]], True), ([groups[2].upper(), " " + groups[2], groups[2]], True),
+                            (["cancel"], False), (["x", "y", groups[2].upper()], False)):
             answers[:] = given
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 got = inst.show_recovery_key(k)
-            check(f"key-confirm-{given}", got is want and k in out.getvalue() and "group number 3" in prompts[-1],
-                  out.getvalue()[-200:])
+            check(f"key-confirm-{given}", got is want and k in out.getvalue() and "group number 3" in prompts[-1]
+                  and "lowercase" in prompts[-1] and "lowercase, with the dashes" in out.getvalue(), out.getvalue()[-200:])
     finally:
         inst.ask, inst.secrets.randbelow = real_ask, real_below
 
@@ -251,25 +251,60 @@ def privstate_cases():
           and stat.S_IMODE(os.stat(os.path.join(store, privstate.HOMEKEYS)).st_mode) == 0o700
           and os.listdir(os.path.join(store, privstate.HOMEKEYS)) == [])
     check("moved-into-store", open(os.path.join(store, "iwd", "HomeNet.psk")).read().startswith("[Security]")
-          and open(os.path.join(store, "llama-cache", "slots", "prefix-u1000-aaaa.bin")).read() == "S"
+          and os.listdir(os.path.join(store, "llama-cache", "slots")) == []   # (saved prompts dropped, not moved)
           and os.readlink(os.path.join(store, "journal", "abc", "link")) == "system.journal")
     check("modes-kept", stat.S_IMODE(os.stat(os.path.join(store, "iwd")).st_mode) == 0o700
           and stat.S_IMODE(os.stat(os.path.join(store, "iwd", "HomeNet.psk")).st_mode) == 0o600)
     check("clear-copies-gone", all(os.listdir(os.path.join(r, p)) == [] for p, _ in privstate.PLACES),
           {p: os.listdir(os.path.join(r, p)) for p, _ in privstate.PLACES})
     check("nothing-personal-said", not any("HomeNet" in s or "prefix-u" in s for s in said), said)
-    # a later start: something written in clear while not bound is added, nothing in the store replaced
+    # a later start: something written in clear while not bound is added, nothing in the store replaced; a clear
+    # file that differs from the store's is kept whole beside it, and said
     write(r, "var/lib/iwd/HomeNet.psk", "OLD", 0o600)
     write(r, "var/lib/iwd/Cafe.psk", "new", 0o600)
     bound.clear()
+    said.clear()
     n = privstate.setup(root=r, store=store, owner=ME, mounts={}, do_bind=lambda s, t: bound.append((s, t)), say=said.append)
     check("merge-keeps-store", open(os.path.join(store, "iwd", "HomeNet.psk")).read().startswith("[Security]")
           and open(os.path.join(store, "iwd", "Cafe.psk")).read() == "new" and os.listdir(os.path.join(r, "var/lib/iwd")) == [])
-    # already bound: left alone
+    kept = [n_ for n_ in os.listdir(store) if n_.startswith("iwd.from-clear-")]
+    check("differing-clear-copy-kept", len(kept) == 1 and open(os.path.join(store, kept[0], "HomeNet.psk")).read() == "OLD"
+          and any("differ" in l and "iwd" in l for l in said), (kept, said))
+    # the same again (identical copies): nothing more kept
+    write(r, "var/lib/iwd/Cafe.psk", "new", 0o600)
+    privstate.setup(root=r, store=store, owner=ME, mounts={}, do_bind=lambda s, t: None, say=said.append)
+    check("identical-clear-copy-not-kept", len([n_ for n_ in os.listdir(store) if n_.startswith("iwd.from-clear-")]) == 1)
+    # already bound from /home's device: left alone; something else mounted there: left alone and counted
     bound.clear()
-    privstate.setup(root=r, store=store, owner=ME, mounts={"/" + p: "/dev/mapper/home" for p, _ in privstate.PLACES},
-                    do_bind=lambda s, t: bound.append((s, t)), say=said.append)
-    check("bound-places-left-alone", bound == [])
+    home_dir = os.path.dirname(store)
+    table = {"/" + p: "/dev/mapper/home" for p, _ in privstate.PLACES}
+    table[home_dir] = "/dev/mapper/home"
+    check("bound-places-left-alone", privstate.setup(root=r, store=store, owner=ME, mounts=table,
+                                                     do_bind=lambda s, t: bound.append((s, t)), say=said.append) == 0
+          and bound == [])
+    table["/var/lib/iwd"] = "/dev/sdz1"
+    check("foreign-mount-counted", privstate.setup(root=r, store=store, owner=ME, mounts=table,
+                                                   do_bind=lambda s, t: bound.append((s, t)), say=said.append) == 1
+          and bound == [] and any("something else" in l for l in said))
+    # shutdown: journald lets go before the journal is unbound; a failed unbind is said and counted
+    events, lines = [], []
+
+    class P:
+        def __init__(self, rc):
+            self.returncode, self.stdout, self.stderr = rc, "", "busy" if rc else ""
+    got = privstate.stop(root="/", mounts={"/" + p: "/dev/mapper/home" for p, _ in privstate.PLACES},
+                         journal_step=lambda w: events.append("journal " + w), say=lines.append,
+                         umount=lambda path: (events.append("umount " + path), P(1 if path == "/var/lib/iwd" else 0))[1])
+    check("stop-relinquish-before-journal-umount", events.index("journal relinquish-var") == events.index("umount /var/log/journal") - 1
+          and len([e for e in events if e.startswith("umount")]) == len(privstate.PLACES), events)
+    check("stop-failure-said", got == 1 and any("iwd" in l and "busy" in l for l in lines), lines)
+    # the main entry: setup's failures do not fail the unit (its stop must still run)
+    check("main-setup-exits-0", "setup()\n    return 0" in open(privstate.__file__).read())
+    # the first move on an updated installation notes that the other slot may still hold copies
+    rm = os.path.join(TMP, "ps-mark")
+    write(rm, "etc/osyr/install.conf", "ENCRYPTED=yes\nSLOT=b\n")
+    privstate.mark_other_slot(rm)
+    check("other-slot-marked", open(privstate.other_slot_marker(rm)).read() == "a\n")
     # stopped half way (store folder made, not renamed): done again from the start
     r2 = tree("ps-half")
     store2 = os.path.join(TMP, "ps-home2", ".osyr-state")
@@ -341,6 +376,12 @@ def unit_cases():
                         "privstate.INSTALL_INFO = sys.argv[2]; sys.exit(privstate.main(['--check']))",
                         os.path.join(OVERLAY, "usr/lib/osyr"), os.path.join(TMP, "rec-no/etc/osyr/install.conf")])
     check("check-says-not-encrypted", p.returncode == 1)
+    check("secchecks-same-marker", __import__("osyr.secchecks", fromlist=["x"]).OTHER_SLOT_MARK == privstate.OTHER_SLOT_MARK)
+    unit = open(os.path.join(OVERLAY, "etc/systemd/system/osyr-private-state.service")).read()
+    check("unit-refuses-manual-stop", "RefuseManualStop=yes" in unit)
+    check("install-wraps-fill-errors", "raise InstallError(f\"moving the system's personal settings" in SRC)
+    check("passphrase-file-crlf", 'rstrip("\\r\\n")' in SRC)
+    check("accents-warned", "accented letters" in SRC)
     check("secchecks-same-places", [p for p, _ in __import__("osyr.secchecks", fromlist=["x"]).PRIVATE_PLACES]
           == ["/" + p for p, _ in privstate.PLACES])
 
@@ -366,6 +407,9 @@ def update_cases():
         write(src, "var/lib/systemd/timesync/clock", "t")
         write(src, warmup.SLOTS_DIR + "/prefix-u1000-aaaaaaaaaaaaaaaa.bin", "S")
         write(dst, "etc/fstab", "UUID=n / ext4 defaults 0 1\n")
+        write(dst, "var/lib/iwd/Stale.psk", "older copy", 0o600)   # (what an older version left on that slot)
+        if enc:
+            write(src, privstate.OTHER_SLOT_MARK.lstrip("/"), "b\n")
         if unit:
             write(dst, privstate.UNIT, "[Unit]\n")
         return src, dst
@@ -381,6 +425,16 @@ def update_cases():
                                                                     warmup.SLOTS_DIR + "/prefix-u1000-aaaaaaaaaaaaaaaa.bin")]
             check(f"update-{name}-personal-places-{'copied' if copied else 'not-copied'}", there == [copied] * 3, there)
             check(f"update-{name}-other-state-copied", os.path.exists(os.path.join(dst, "var/lib/systemd/timesync/clock")))
+            stale = os.path.exists(os.path.join(dst, "var/lib/iwd/Stale.psk"))
+            mark = privstate.other_slot_marker(src)
+            mark_text = open(mark).read() if os.path.exists(mark) else None
+            if name == "bound":
+                check("update-bound-stale-copies-emptied", not stale and os.listdir(os.path.join(dst, "var/lib/iwd")) == [])
+                check("update-bound-marker-cleared", mark_text is None, mark_text)
+            elif name == "going-back-to-older":
+                check("update-older-marker-set", mark_text == "b\n", mark_text)
+            else:
+                check("update-plain-no-marker", mark_text is None, mark_text)
             fstab = open(os.path.join(dst, "etc/fstab")).read()
             check(f"update-{name}-home-line-hardened", "/home ext4 defaults,nosuid,nodev 0 2" in fstab
                   and fstab.count(" /home ") == 1, fstab)

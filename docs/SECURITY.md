@@ -429,7 +429,12 @@ From v0.60.0 (docs/SECURITY-PLAN.md 3.2 and 3.1, the small way):
   `/home/.osyr-state` (root's, 0700, with an empty `homekeys/` for per-person keys later) and are bind-mounted onto their places at every start by
   `osyr-private-state.service` (`osyr/privstate.py`), after the passphrase and before the journal leaves memory and the
   services that use them start. The installer writes them there directly; an older installation moves them in at its
-  first start of v0.60.0. What stays in clear: the system itself (the same public image), `/etc/shadow` (password
+  first start of v0.60.0 (the model's saved prompts are deleted then, not moved: they are made again when needed).
+  **Until its next system update, such an installation's other system slot (the version it was updated from) still
+  holds its own copies in clear**: wifi keys, Bluetooth keys, crontabs, journal and saved prompt as they were then.
+  The next `osyr update image` rewrites that slot (and a rollback or keep empties those places on the slot it goes to);
+  `boot.state_encrypted` fails with "older copies still in clear on the other system slot" until then. A new
+  installation never has them. What stays in clear: the system itself (the same public image), `/etc/shadow` (password
   hashes), `/etc/machine-id`, `/etc/osyr` and a few settings. The whole way is plan 5.1.
 
 Who is logged in at the console (from v0.38.0). On the USB stick the user is logged in by itself at every start,

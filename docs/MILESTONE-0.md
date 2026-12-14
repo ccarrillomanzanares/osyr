@@ -2919,7 +2919,7 @@ new checks. Everything that can only be applied when installing is in it, for th
   `/var/lib/iwd`, `/var/lib/bluetooth`, `/var/spool/cron`, `/var/log/journal` and `/var/cache/private/osyr-llama` are bound
   from `/home/.osyr-state/<name>` (root's 0700, a dot-folder of the system, with an empty root 0700 `homekeys/` for per-person keys later) after `local-fs.target` and before the journal
   flush, tmpfiles, `sysinit.target`, iwd, bluetooth, crond and the model. First start of an older installation: moved in once
-  (copy, sync, rename, then emptied on the root). The installer hides those folders behind tmpfs while copying the system and
+  (copy, sync, rename, then emptied on the root; saved prompts deleted, not moved; a differing clear copy kept as `<name>.from-clear-<date>`). The other slot of an updated installation keeps older copies until the next image update: `/var/lib/osyr/private-state-other-slot` and `boot.state_encrypted` say so. Review fixes (14 Dec): exact comparison of the typed recovery key group, `--relinquish-var` and checked unbinds at shutdown, `RefuseManualStop=yes`, `/home/.osyr-state` hidden in `osyr/zones.py`. The installer hides those folders behind tmpfs while copying the system and
   writes them straight to the encrypted volume. `migrate()` does not copy a bound place to a new root that binds them itself.
 - **The model's saved prompts per account**: `warmup.slot_name` puts the uid in the name (`prefix-u<uid>-<hash>.bin`;
   llama-server takes a bare file name in one folder, so not a folder per uid) and `osyr-llama` keeps the 3 newest of each

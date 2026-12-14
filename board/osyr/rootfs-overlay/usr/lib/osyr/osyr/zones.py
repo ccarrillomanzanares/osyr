@@ -41,7 +41,8 @@ BOX_RUNTIME = ("osyr", "falken")
 # that walks /etc as the user is stopped there by the system itself.
 HIDDEN_SYSTEM = ("/proc/1/environ",)
 HIDDEN_SYSTEM_ROOT = ("/etc/shadow", "/etc/gshadow", "/etc/ssh", "/var/lib/iwd",
-                      "/etc/NetworkManager/system-connections")
+                      "/etc/NetworkManager/system-connections",
+                      "/home/.osyr-state")   # the system's state on the encrypted /home: wifi keys, journal (privstate.py)
 
 # Inside a hidden folder, what the assistant may still read: the public half of the keys,
 # and the two things OSYR itself tells it to read (the whole output of a trimmed command
@@ -59,14 +60,14 @@ def _alt(names):
 # paths and in the raw text of a command that cannot be analysed
 SECRET = re.compile(
     r"/etc/g?shadow-?\b|\.ssh/(id_[A-Za-z0-9_]+|[^/\s]*_key)(?!\.pub)\b|\.ssh/identity\b"
-    r"|/var/lib/iwd\b|/etc/NetworkManager/system-connections|wpa_supplicant[^/\s]*\.conf"
+    r"|/var/lib/iwd\b|/home/\.osyr-state\b|/etc/NetworkManager/system-connections|wpa_supplicant[^/\s]*\.conf"
     r"|\.gnupg/(private-keys|secring|openpgp-revocs)|\.config/osyr/(ai|permissions)\.json|\.config/osyr/call/secrets\b|\.git-credentials|\.netrc\b"
     r"|\.mozilla/[^\s]*(logins\.json|key4\.db|cookies\.sqlite)|\.password-store|\.aws/credentials"
     r"|/etc/ssh/ssh_host_[a-z0-9_]+_key(?!\.pub)\b|\.local/share/keyrings|\.kdbx\b"
     r"|/proc/[^/\s]+/environ\b|/proc/kcore\b|/dev/(mem|kmem|port)\b"
     r"|\.(bash|zsh|python|mysql|psql|node_repl)_history\b|\.lesshst\b")
 # Folders whose files are secret unless they are one of the open ones
-SECRET_DIRS = re.compile(r"(^|/)(" + _alt(KEY_DIRS) + r")(/|$)|^/var/lib/iwd(/|$)"
+SECRET_DIRS = re.compile(r"(^|/)(" + _alt(KEY_DIRS) + r")(/|$)|^/var/lib/iwd(/|$)|^/home/\.osyr-state(/|$)"
                          r"|/\.mozilla/firefox/[^/]+(/|$)|^/etc/ssh(/|$)")
 # A folder of keys by its name, wherever it is (a copy of ~/.ssh inside another folder)
 KEY_DIR = re.compile(r"(^|/)(" + _alt(KEY_DIRS) + r")(/|$)")

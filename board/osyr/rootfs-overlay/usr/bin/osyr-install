@@ -445,12 +445,15 @@ def install(disk, passphrase, source="/", recovery=None):
                 mounted.remove(("mount", where))
             step("Moving wifi and Bluetooth keys, the journal and the model's cache to the encrypted part")
             # (the USB's journal is not this computer's: its folder comes, not what is in it)
-            privstate.fill(src, f"{home}{privstate.STORE[len('/home'):]}", names_without_contents=("journal",))
-            for where in private_places(mnt):   # (empty folders, owned and closed as on the USB)
-                real = os.path.join(src, os.path.relpath(where, mnt))
-                st = os.lstat(real)
-                os.chown(where, st.st_uid, st.st_gid)
-                os.chmod(where, stat.S_IMODE(st.st_mode))
+            try:
+                privstate.fill(src, f"{home}{privstate.STORE[len('/home'):]}", names_without_contents=("journal",))
+                for where in private_places(mnt):   # (empty folders, owned and closed as on the USB)
+                    real = os.path.join(src, os.path.relpath(where, mnt))
+                    st = os.lstat(real)
+                    os.chown(where, st.st_uid, st.st_gid)
+                    os.chmod(where, stat.S_IMODE(st.st_mode))
+            except OSError as e:
+                raise InstallError(f"moving the system's personal settings to the encrypted part: {e}")
         step("Copying your files")
         homes = sorted(e for e in os.listdir(f"{src}/home") if e != os.path.basename(privstate.STORE))
         if homes:
@@ -545,6 +548,8 @@ def ask_passphrase():
     print("\nChoose the start-up passphrase: it is asked every time the computer starts, and it belongs to the")
     print("household: everyone who starts this computer needs it (each person still has their own password).")
     print(f"At least {MIN_PASSPHRASE} characters: a few ordinary words in a row are easy to remember and hard to guess.")
+    print("Prefer letters without accents, digits and dashes: at the start-up prompt the keyboard may not")
+    print("type accented letters (ñ, é, ü...) the same way.")
     print("If you forget it, only the recovery key (shown next) can open your files.")
     names = account_names()
     for _ in range(3):
@@ -577,13 +582,13 @@ def show_recovery_key(key):
     print("\nThe RECOVERY KEY, for the administrator of this computer (you). Write it down on paper now and keep it")
     print("somewhere safe, away from the computer:")
     print(f"\n        {key}\n")
-    print("If you forget your passphrase, type this key instead (with the dashes) when the computer starts")
+    print("If you forget your passphrase, type this key instead (lowercase, with the dashes) when the computer starts")
     print("and asks for the passphrase. It is shown only this once; OSYR does not keep a copy.")
     groups = key.split("-")
     for _ in range(3):
         n = secrets.randbelow(len(groups))
         ans = ask(f"To check you wrote it down, type group number {n + 1} of {len(groups)} "
-                  "(Enter to see the key again, 'cancel' to stop): ").lower().replace(" ", "")
+                  "(lowercase, as shown; Enter to see the key again, 'cancel' to stop): ")
         if ans == "cancel":
             return False
         if ans == groups[n]:
@@ -684,7 +689,7 @@ def main():
         passphrase = None
         print("Your files will NOT be encrypted. You will type your password at every start.")
     elif args.passphrase_file:
-        passphrase = open(args.passphrase_file).read().rstrip("\n")
+        passphrase = open(args.passphrase_file).read().rstrip("\r\n")
         problem = passphrase_problem(passphrase, account_names())
         if problem:
             print(f"The passphrase is not accepted. {problem}", file=sys.stderr)

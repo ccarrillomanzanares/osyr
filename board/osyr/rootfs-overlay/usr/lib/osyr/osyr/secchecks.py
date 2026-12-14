@@ -302,6 +302,7 @@ def _home_nosuid():
     return (FAIL, "without " + " and ".join(missing)) if missing else (PASS, "nosuid,nodev")
 
 
+OTHER_SLOT_MARK = "/var/lib/osyr/private-state-other-slot"   # privstate.OTHER_SLOT_MARK (a test compares them)
 # The places osyr/privstate.py binds from the encrypted home disk (the same list; read here without importing it)
 PRIVATE_PLACES = [("/var/lib/iwd", "wifi keys"), ("/var/lib/bluetooth", "Bluetooth keys"), ("/var/spool/cron", "crontabs"),
                   ("/var/log/journal", "journal"), ("/var/cache/private/osyr-llama", "model cache")]
@@ -309,7 +310,8 @@ PRIVATE_PLACES = [("/var/lib/iwd", "wifi keys"), ("/var/lib/bluetooth", "Bluetoo
 
 @check("boot.state_encrypted", "Wifi and Bluetooth keys, crontabs, journal and model cache on the encrypted disk",
        "each bound from the encrypted home disk",
-       fix="Restart: at each start the system moves them to the encrypted home disk (the journal of osyr-private-state says why not).")
+       fix="Restart: at each start the system moves them to the encrypted home disk (the journal of osyr-private-state says why "
+           "not). Older copies left on the other system slot go at the next system update.")
 def _state_encrypted():
     rec = install_record()
     if rec is None:
@@ -323,6 +325,8 @@ def _state_encrypted():
     out = [label for path, label in PRIVATE_PLACES if table.get(path, ("",))[0] != home[0]]
     if out:
         return FAIL, "on the clear system disk: " + ", ".join(out)
+    if slurp(OTHER_SLOT_MARK) is not None:
+        return FAIL, "older copies still in clear on the other system slot (gone at the next system update)"
     return PASS, f"{len(PRIVATE_PLACES)} of {len(PRIVATE_PLACES)} on the encrypted disk"
 
 

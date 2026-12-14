@@ -1065,6 +1065,35 @@ def home_line(line):
     return lead + "".join(parts) + ("\n" if line.endswith("\n") else "")
 
 
+def private_other_slot(src, dst, target_slot, encrypted, private, mounts):
+    """The system's personal places on the slot being written (osyr/privstate.py). When the running system binds them
+    from the encrypted /home and the new one does too, whatever that slot still has of them in clear (an older
+    version's copies, when going back and forth) is emptied, and the note that the other slot may hold them is
+    cleared. When the slot is an older system that does not bind them, they were copied in clear just above: the note
+    says so, for `osyr security status`."""
+    if not encrypted:
+        return
+    mark = privstate.other_slot_marker(src)
+    bound_any = any(privstate.bound(place, mounts) for place, _ in privstate.PLACES)
+    if private:
+        for place, name in privstate.PLACES:
+            path = os.path.join(dst, place)
+            if privstate.bound(place, mounts) and os.path.isdir(path) and not os.path.islink(path):
+                try:
+                    privstate.empty(path)
+                except OSError as e:
+                    print(f"{name}: older copies on the new system's disk could not be removed ({e})", flush=True)
+        try:
+            if open(mark).read().strip() == target_slot:
+                os.unlink(mark)
+        except OSError:
+            pass
+    elif bound_any:
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        with open(mark, "w") as f:
+            f.write(target_slot + "\n")
+
+
 def migrate(src, dst, target_slot, base, fresh=True):
     """System state from src (the current root) to dst (the new one, mounted)."""
     merge_accounts(src, dst)
@@ -1086,8 +1115,9 @@ def migrate(src, dst, target_slot, base, fresh=True):
     # Bound from the encrypted /home (osyr/privstate.py): the new system binds the same store, and a copy on its clear
     # root is just what that avoids. Not bound now (a start where /home did not open), or a system that does not bind
     # them (an older one, when going back): copied as before (the new one moves them into the store at its start).
-    private = privstate.encrypted(src) and privstate.has_unit(dst)
-    mounts = privstate.read_mounts() if private else {}   # (the running system's: src is always "/" but in tests)
+    encrypted = privstate.encrypted(src)
+    private = encrypted and privstate.has_unit(dst)
+    mounts = privstate.read_mounts() if encrypted else {}   # (the running system's: src is always "/" but in tests)
     for rel in COPY_DIRS:
         if private and privstate.bound(rel, mounts):
             continue
@@ -1096,6 +1126,7 @@ def migrate(src, dst, target_slot, base, fresh=True):
             copy_path(f"{src}/{rel}", f"{dst}/{rel}")
     if not (private and privstate.bound(warmup.SLOTS_DIR, mounts)):
         carry_llama_slot(src, dst)
+    private_other_slot(src, dst, target_slot, encrypted, private, mounts)
     kept = merge_osyr_conf(src, dst, base)
     # The release applied last stays the floor in the new system: an older signed one is not
     # offered again there. And a test system stays a test system

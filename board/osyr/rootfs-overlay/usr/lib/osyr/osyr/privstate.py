@@ -31,12 +31,18 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 
 STORE = "/home/.osyr-state"
 HOMEKEYS = "homekeys"   # inside the store: root's 0700, filled by the per-person encryption later
 INSTALL_INFO = "/etc/osyr/install.conf"
 UNIT = "etc/systemd/system/osyr-private-state.service"   # a root that has it binds these places itself
 FLUSHED = "/run/systemd/journal/flushed"                 # journald writes to /var/log/journal once this exists
+# The other system slot may still hold these places in clear (osyr security status reads it; image.py clears it when it
+# rewrites or empties that slot). Its content is the slot's letter: nothing personal.
+OTHER_SLOT_MARK = "/var/lib/osyr/private-state-other-slot"
+# Not moved in at the first start, deleted: the model's saved prompts (hundreds of MB; made again when needed)
+DROP_AT_FIRST_MOVE = {"llama-cache": ("slots",)}
 # (the place on the root, its name in the store)
 PLACES = [("var/lib/iwd", "iwd"), ("var/lib/bluetooth", "bluetooth"), ("var/spool/cron", "cron"),
           ("var/log/journal", "journal"), ("var/cache/private/osyr-llama", "llama-cache")]
@@ -116,13 +122,16 @@ def _same_owner_and_mode(st, path):
         os.chmod(path, stat.S_IMODE(st.st_mode))
 
 
-def merge(src, dst):
+def merge(src, dst, differ=None, skip=(), rel=""):
     """Copies what is under src into dst (an existing folder): folders are entered, a file or link already in dst
-    is kept as it is (never replaced). Owners, modes, times and extended attributes come along; sockets and pipes
-    are not copied. Returns the number of entries copied."""
+    is kept as it is (never replaced); differ, a list, gets the relative path of each such file whose content is
+    not the same. skip: relative folders whose contents are not copied (the folder itself is). Owners, modes, times
+    and extended attributes come along; sockets and pipes are not copied. Returns the number of entries copied."""
+    import filecmp
     n = 0
     for name in sorted(os.listdir(src)):
         s, d = os.path.join(src, name), os.path.join(dst, name)
+        here = os.path.join(rel, name)
         st = os.lstat(s)
         if stat.S_ISDIR(st.st_mode):
             made = not os.path.lexists(d)
@@ -131,11 +140,15 @@ def merge(src, dst):
                 n += 1
             elif os.path.islink(d) or not os.path.isdir(d):
                 continue
-            n += merge(s, d)
+            if here not in skip:
+                n += merge(s, d, differ, skip, here)
             if made:   # (a folder that was already there keeps its own)
                 _same_owner_and_mode(st, d)
                 shutil.copystat(s, d, follow_symlinks=False)
         elif os.path.lexists(d):
+            if differ is not None and stat.S_ISREG(st.st_mode) and (
+                    not os.path.isfile(d) or os.path.islink(d) or not filecmp.cmp(s, d, shallow=False)):
+                differ.append(here)
             continue
         elif stat.S_ISLNK(st.st_mode):
             os.symlink(os.readlink(s), d)
@@ -235,6 +248,26 @@ def bind(src, target):
     run([MOUNT, "-o", BIND_OPTIONS, target])
 
 
+def other_slot_marker(root="/"):
+    return os.path.join(root, OTHER_SLOT_MARK.lstrip("/"))
+
+
+def mark_other_slot(root="/"):
+    """Records that the other system slot may still hold these places in clear (it gave them to this one when it
+    was updated): `osyr security status` says so until an update rewrites that slot (image.py clears it)."""
+    try:
+        with open(os.path.join(root, INSTALL_INFO.lstrip("/"))) as f:
+            slot = next((l.strip()[5:] for l in f if l.startswith("SLOT=")), "")
+    except OSError:
+        slot = ""
+    if slot not in ("a", "b"):
+        return
+    path = other_slot_marker(root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(("b" if slot == "a" else "a") + "\n")
+
+
 def journal(word):
     """journalctl --relinquish-var / --flush: journald lets go of /var/log/journal, or writes there again."""
     try:
@@ -255,23 +288,29 @@ def setup(root="/", store=STORE, owner=0, mounts=None, do_bind=bind, journal_ste
     if problem:
         say(f"{problem}: nothing done")
         return len(PLACES)
-    failed = 0
+    failed, moved_any = 0, False
+    home_dev = table.get(home)
     for place, name in PLACES:
         target = os.path.join(root, place)
         src = os.path.join(store, name)
         if "/" + place in table:
-            say(f"{name}: already on the encrypted disk")
+            if home_dev is not None and table["/" + place] == home_dev:
+                say(f"{name}: already on the encrypted disk")
+            else:
+                failed += 1
+                say(f"{name}: something else is mounted there: left alone")
             continue
         try:
             if not os.path.lexists(target):
                 make_folder(root, place)   # (its closed parents too: /var/cache/private is 0700, as systemd wants)
-            moved = place_one(target, src, name, say)
             relinquished = False
             if name == "journal" and root == "/" and os.path.exists(FLUSHED):
                 journal_step("relinquish-var")   # (started late: journald has the folder open; let it go first)
                 relinquished = True
+            moved = place_one(target, src, name, say)
             if moved:
                 empty(target)
+                moved_any = True
             do_bind(src, target)
             if relinquished:
                 journal_step("flush")
@@ -279,6 +318,11 @@ def setup(root="/", store=STORE, owner=0, mounts=None, do_bind=bind, journal_ste
         except OSError as e:
             failed += 1
             say(f"{name}: not done ({e}); it stays on the system disk this time")
+    if moved_any and root == "/":
+        try:
+            mark_other_slot(root)
+        except OSError as e:
+            say(f"could not note that the other system slot may hold older copies ({e})")
     return failed
 
 
@@ -293,28 +337,48 @@ def place_one(target, src, name, say):
         if os.path.lexists(tmp):
             shutil.rmtree(tmp)
         os.mkdir(tmp, 0o700)
-        n = merge(target, tmp)
+        n = merge(target, tmp, skip=DROP_AT_FIRST_MOVE.get(name, ()))
         _same_owner_and_mode(st, tmp)
         os.sync()
         os.rename(tmp, src)
         os.sync()
-        return n
+        return max(n, 1) if os.listdir(target) else 0
     if os.path.islink(src) or not os.path.isdir(src):
         raise OSError("its folder in the store is a link or not a folder")
     if not os.listdir(target):
         return 0
-    n = merge(target, src)
+    differ = []
+    n = merge(target, src, differ)
+    if differ:
+        # A copy in clear that differs from the store's (going back to an older system, then forward again): never
+        # dropped. All of it is kept beside the store's folder, and said.
+        keep = f"{src}.from-clear-{time.strftime('%Y%m%d-%H%M%S')}"
+        os.mkdir(keep, 0o700)
+        merge(target, keep)
+        _same_owner_and_mode(st, keep)
+        say(f"{name}: {len(differ)} file(s) on the system disk differ from the encrypted copy; kept in "
+            f"{os.path.basename(keep)} beside it")
     os.sync()
     return max(n, 1)   # (what was left in clear is removed even when the store had it all)
 
 
-def stop(root="/", mounts=None):
-    """At shutdown: unbinds the places (the services that use them have stopped), so /home can be closed."""
+def stop(root="/", mounts=None, journal_step=journal, say=print, umount=None):
+    """At shutdown: unbinds the places (the services that use them have stopped, and the unit stops before home.mount:
+    it is ordered after local-fs.target), so /home can be closed. journald lets go of the journal first. Each failure
+    is said; returns how many."""
     table = read_mounts() if mounts is None else mounts
+    umount = umount or (lambda path: subprocess.run([UMOUNT, path], capture_output=True, text=True))
+    failed = 0
     for place, name in reversed(PLACES):
-        if "/" + place in table:
-            subprocess.run([UMOUNT, os.path.join(root, place)], capture_output=True)
-    return 0
+        if "/" + place not in table:
+            continue
+        if name == "journal" and root == "/":
+            journal_step("relinquish-var")
+        p = umount(os.path.join(root, place))
+        if p.returncode != 0:
+            failed += 1
+            say(f"{name}: could not be unbound ({(p.stderr or p.stdout or '').strip()[-200:]})")
+    return failed
 
 
 def main(argv):
@@ -327,5 +391,9 @@ def main(argv):
         print("Not an installation with an encrypted /home: nothing to do.", flush=True)
         return 0
     if argv[:1] == ["--stop"]:
-        return stop()
-    return 1 if setup() else 0
+        stop()
+        return 0
+    # (failures are said in the journal and counted by osyr security status; the unit stays active so that its stop
+    # still unbinds what was bound)
+    setup()
+    return 0

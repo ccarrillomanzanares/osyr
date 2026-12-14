@@ -169,6 +169,8 @@ add("boot.state_encrypted", "journal from another disk", mounts_edit(lambda t: t
     "/dev/mapper/home /var/log/journal", "/dev/sda2 /var/log/journal")), found="on the clear system disk: journal")
 add("boot.state_encrypted", "none bound", mounts_edit(lambda t: t.replace(sectree.HOME_MOUNTS, sectree.HOME_MOUNTS.splitlines(True)[0])),
     found="on the clear system disk: wifi keys, Bluetooth keys, crontabs, journal, model cache")
+add("boot.state_encrypted", "older copies on the other slot", lambda r: put(r, secchecks.OTHER_SLOT_MARK, "a\n"),
+    found="older copies still in clear on the other system slot (gone at the next system update)")
 # the LUKS settings: weaker ones, an older volume, unreadable
 add("boot.disk_encryption_strong", "256-bit key", cmd(**{sectree.LUKS_DUMP_CMD: {"rc": 0, "out": sectree.LUKS_DUMP.replace(
     "Key:        512", "Key:        256")}}), found="256-bit key (2 key slots)")
