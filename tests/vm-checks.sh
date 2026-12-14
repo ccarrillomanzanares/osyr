@@ -1100,6 +1100,29 @@ osyr ui clock 24 >/dev/null
 # --- M3 begin ---
 # --- M3 end ---
 
+# --- M3 begin ---
+# An ordinary person (in osyr-people, not in wheel) changes the time zone, is refused an administrator's setting, and
+# a USB disk plugged in while they are on screen is mounted as them. Needs a second account 'vmperson' made by the
+# test (useradd; removed at the end) and a pretend USB disk (the [disks] section's).
+if id vmperson >/dev/null 2>&1 || useradd -m -G osyr-people vmperson 2>/dev/null; then
+    u=$(id -u vmperson)
+    r=$(sudo -u vmperson sudo -n /usr/lib/osyr/osyr-settings-root timezone Europe/Madrid 2>&1 | tail -1)
+    echo "$r" | grep -q '"ok": true' && pass m3-person-timezone || fail m3-person-timezone "$r"
+    r=$(sudo -u vmperson sudo -n /usr/lib/osyr/osyr-settings-root llama-threads 2 2>&1 | tail -1)
+    echo "$r" | grep -q ADMIN_ONLY || echo "$r" | grep -qi "password is required\|not allowed" && pass m3-person-refused-admin-setting || fail m3-person-refused-admin-setting "$r"
+    [ -e /etc/osyr/llama-threads.conf ] && fail m3-no-threads-file "written" || pass m3-no-threads-file
+    # logind's active session on seat0 is the person's (a login on tty2 started by the test); the disk is theirs
+    if [ -n "$M3_DISK_PART" ] && [ "$(loginctl show-seat seat0 -p ActiveSession --value)" != "" ]; then
+        sleep 5
+        t=$(findmnt -rno TARGET,OPTIONS "$M3_DISK_PART" | head -1)
+        case "$t" in /run/media/"$(loginctl show-session "$(loginctl show-seat seat0 -p ActiveSession --value)" -p Name --value)"/*) pass m3-disk-mounted-as-person;; *) fail m3-disk-mounted-as-person "$t";; esac
+    fi
+    userdel -r vmperson >/dev/null 2>&1
+else
+    fail m3-person "could not create vmperson"
+fi
+# --- M3 end ---
+
 # --- [hwtest] Guided hardware test (osyr-hwtest): no questions, what needs neither the graphical
 # session nor the model; the result is collected by osyr-diag --quick
 HW=$HOME/.local/state/osyr/hwtest

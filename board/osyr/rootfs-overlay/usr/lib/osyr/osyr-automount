@@ -3,12 +3,15 @@
 
 Started by osyr-automount@<partition>.service (rule 90-osyr-automount.rules),
 as root:
-  osyr-automount add sdb1      mounts on /run/media/osyr/<label> and notifies
+  osyr-automount add sdb1      mounts on /run/media/<person>/<label> and notifies, for the person on
+                               screen (the user of the active session on seat0), with that person's uid
+                               and gid; nobody logged in (only the login screen): it waits for a login
+                               and mounts then. /run/media/<person> is 0700, theirs alone.
   osyr-automount remove sdb1   on unplugging (or stopping the service): unmounts
-  osyr-automount eject <name>  unmounts so it can be removed without losing data;
-                               the osyr user can ask for it with sudo without a
-                               password (/etc/sudoers.d/zz-osyr-disk), and only
-                               for what is mounted under /run/media/osyr
+  osyr-automount eject <name>  unmounts so it can be removed without losing data; a person can ask for it
+                               with sudo without a password (/etc/sudoers.d/zz-osyr-disk), and only for a
+                               disk mounted for them: the name is looked up under /run/media/<caller>
+                               (the caller is sudo's SUDO_UID)
 It never touches the disk the system runs from (the OSYR USB stick or the
 installed disk). Encrypted ones (LUKS) are not mounted: a notice is shown.
 """
@@ -16,15 +19,18 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-automount")
-from osyr import notify  # noqa: E402
+from osyr import notify, seat  # noqa: E402
 
-BASE = "/run/media/osyr"
-USER_UID = USER_GID = 1000
+MEDIA = "/run/media"
+MOUNT_RE = re.compile(r"/run/media/[^/]+/[^/]+\Z")   # what this helper mounts: /run/media/<person>/<label>
+WAIT_STEP = 3             # seconds between looks for a login
+WAIT_MAX = 12 * 3600      # then it gives up (the disk stays unmounted until it is plugged in again)
 
 
 def tool(name):
@@ -75,6 +81,30 @@ def mountpoint(dev):
     return out.splitlines()[0] if out else ""
 
 
+def wait_for_person():
+    """(name, uid) of the person on screen; waits for a login while there is nobody (the login screen's session is
+    nobody). None after WAIT_MAX."""
+    waited = 0
+    while True:
+        who = seat.active_person()
+        if who:
+            return who
+        if waited >= WAIT_MAX:
+            return None
+        time.sleep(WAIT_STEP)
+        waited += WAIT_STEP
+
+
+def person_dir(name, uid, gid):
+    """/run/media/<person>: theirs alone (0700), so another person logged in later cannot walk into it."""
+    os.makedirs(MEDIA, mode=0o755, exist_ok=True)
+    base = f"{MEDIA}/{name}"
+    os.makedirs(base, mode=0o700, exist_ok=True)
+    os.chown(base, uid, gid)
+    os.chmod(base, 0o700)
+    return base
+
+
 def add(kname):
     dev = f"/dev/{kname}"
     if parent(dev) in system_disks() or kname in system_disks():
@@ -84,22 +114,26 @@ def add(kname):
     if fs in ("", "swap"):
         return 0
     # Only letters, digits, ".", "-" and "_", not starting with "." or "-" (".." would
-    # escape /run/media/osyr and ".something" would be hidden); if nothing is left, the node name
+    # escape /run/media/<person> and ".something" would be hidden); if nothing is left, the node name
     label = re.sub(r"[^\w.-]", "_", meta.get("LABEL") or "").lstrip(".-")[:40] or kname
+    who = wait_for_person()
+    if who is None or mountpoint(dev):
+        return 0
+    user, uid = who
+    acct = seat.account(uid)
+    gid = acct[2] if acct else uid
     if fs == "crypto_LUKS":
-        notify.send_to_user("Encrypted disk connected", f"{label}: OSYR cannot open encrypted disks yet.")
+        notify.send_to_user("Encrypted disk connected", f"{label}: OSYR cannot open encrypted disks yet.", user=user)
         return 0
-    if mountpoint(dev):
-        return 0
-    os.makedirs(BASE, exist_ok=True)
-    target, i = f"{BASE}/{label}", 1
+    base = person_dir(user, uid, gid)
+    target, i = f"{base}/{label}", 1
     while os.path.exists(target) and os.listdir(target):
         i += 1
-        target = f"{BASE}/{label}-{i}"
+        target = f"{base}/{label}-{i}"
     os.makedirs(target, exist_ok=True)
     opts = "nosuid,nodev,noexec"
     if fs in ("vfat", "exfat", "ntfs", "ntfs3"):
-        opts += f",uid={USER_UID},gid={USER_GID},umask=022"
+        opts += f",uid={uid},gid={gid},umask=022"
         if fs == "vfat":
             opts += ",utf8,flush"
         if fs == "ntfs":
@@ -107,17 +141,17 @@ def add(kname):
     rc, out = sh("mount", "-t", fs, "-o", opts, dev, target)
     if rc != 0:
         os.rmdir(target)
-        notify.send_to_user("Disk connected", f"{label}: could not open it ({fs}).")
+        notify.send_to_user("Disk connected", f"{label}: could not open it ({fs}).", user=user)
         # The user has been told: the service is not left "failed" (a USB stick without
         # a partition table sometimes shows a bogus partition that cannot be mounted)
         print(f"osyr-automount: mount {dev} ({fs}) failed: {out}", file=sys.stderr)
         return 0
-    if fs not in ("vfat", "exfat", "ntfs3"):  # ext4 and the like: the root dir goes to the user if empty
+    if fs not in ("vfat", "exfat", "ntfs3"):  # ext4 and the like: the root dir goes to the person if empty
         st = os.stat(target)
         if st.st_uid == 0 and not os.listdir(target):
-            os.chown(target, USER_UID, USER_GID)
+            os.chown(target, uid, gid)
     name = os.path.basename(target)
-    notify.send_to_user("Disk connected", f"{name} is in {target}. Before unplugging it: osyr disk eject {name}")
+    notify.send_to_user("Disk connected", f"{name} is in {target}. Before unplugging it: osyr disk eject {name}", user=user)
     return 0
 
 
@@ -128,9 +162,9 @@ def remove(kname):
         # the device is gone: look in /proc/mounts for what was mounted from it
         for line in open("/proc/mounts"):
             src, mnt = line.split()[:2]
-            if src == dev and mnt.startswith(BASE + "/"):
+            if src == dev and MOUNT_RE.match(mnt):
                 target = mnt
-    if target and target.startswith(BASE + "/"):
+    if target and MOUNT_RE.match(target):
         sh("umount", "-l", target)
         try:
             os.rmdir(target)
@@ -139,11 +173,22 @@ def remove(kname):
     return 0
 
 
+def caller():
+    """The account that asked through sudo (SUDO_UID), or None (not through sudo, or root itself)."""
+    uid = os.environ.get("SUDO_UID", "")
+    acct = seat.account(int(uid)) if uid.isdigit() else None
+    return acct if acct and acct[1] != 0 and seat.is_person_uid(acct[1]) else None
+
+
 def eject(name):
-    if not re.fullmatch(r"[\w.-]+", name):
+    if not re.fullmatch(r"[\w][\w.-]*", name):
         print("bad name", file=sys.stderr)
         return 2
-    target = f"{BASE}/{name}"
+    who = caller()
+    if who is None:
+        print("osyr-automount eject: run it with sudo as the person who owns the disk", file=sys.stderr)
+        return 2
+    target = f"{MEDIA}/{who[0]}/{name}"
     _, src = sh("findmnt", "-no", "SOURCE", target)
     if not src:
         print(f"{name} is not connected", file=sys.stderr)

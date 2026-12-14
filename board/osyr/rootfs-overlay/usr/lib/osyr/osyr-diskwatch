@@ -3,7 +3,8 @@
 
 On the HP 15-ba the system USB stick vanished for a moment ("Medium not
 present") and nobody noticed. Now there is an on-screen warning, at most once
-every 10 minutes per device, saying what to do. Started by
+every 10 minutes per device, saying what to do: to the person on screen, or, with nobody on screen,
+to the next administrator who logs in. Started by
 osyr-diskwatch.service (root: it reads the kernel log).
 """
 import re
@@ -33,6 +34,8 @@ for line in p.stdout:
     if now - last.get(dev, 0) < QUIET:
         continue
     last[dev] = now
-    notify.send_to_user("Disk problem",
-                        f"{dev} is giving errors. If it is a USB stick, check that it is well plugged in "
-                        "and save your work. If it happens again, run osyr-diag.", "critical")
+    text = (f"{dev} is giving errors. If it is a USB stick, check that it is well plugged in "
+            "and save your work. If it happens again, run osyr-diag.")
+    # To the person on screen; with nobody on screen, it waits for the next administrator who logs in
+    if not notify.send_to_user("Disk problem", text, "critical"):
+        notify.send_to_admin("Disk problem", text, "critical")

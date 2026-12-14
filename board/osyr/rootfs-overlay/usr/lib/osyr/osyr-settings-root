@@ -3,8 +3,13 @@
 closing the lid does, and three fixes of `osyr sys fix` (osyr/slow.py): the power-saving profile, the local
 model's threads and the background jobs paused. For `osyr sys time zone`, `osyr ui lid` and `osyr sys fix`.
 
-Run as root; the osyr user may run it with sudo without a password (/etc/sudoers.d/zz-osyr-settings),
-and only with these arguments, checked here:
+Run as root; people may run it with sudo without a password (/etc/sudoers.d/zz-osyr-settings: the group
+osyr-people for the everyday settings, wheel for the others), and only with these arguments, checked here.
+Who may change what is checked here too, from sudo's SUDO_UID and the account files (never a name given as an
+argument): a person (group osyr-people) or an administrator (wheel) changes timezone, lid and power; only an
+administrator changes llama-threads and background (code ADMIN_ONLY otherwise); login-look is written only for an
+administrator (a person's call changes nothing and says so: {"ok": true, "changed": false, "skipped": ...}), so that
+the login screen follows the administrator's look and not whoever logged in last. Root itself (no SUDO_UID) may do all.
   osyr-settings-root timezone AREA/CITY           /etc/localtime points to that zone of the image's tzdata
   osyr-settings-root lid PLUGGED_IN               what logind does when the lid closes plugged in:
                                                   suspend|lock|ignore; on battery it always suspends
@@ -49,6 +54,38 @@ ETC = (TEST and os.environ.get("OSYR_SETTINGS_ETC")) or "/etc"
 LID_FILE = "systemd/logind.conf.d/50-osyr-lid.conf"
 ZONE = re.compile(r"[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}")
 PLUGGED = ("suspend", "lock", "ignore")
+PEOPLE_GROUP = "osyr-people"      # = multiuser.GROUP, ADMIN_GROUP (tests/settings_cases.py checks both)
+ADMIN_GROUP = "wheel"
+EVERYDAY = ("timezone", "lid", "power", "login-look")     # a person or an administrator (login-look: see above)
+ADMIN_ONLY = ("llama-threads", "background")
+
+
+def table(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return [l.rstrip("\n").split(":") for l in f if l.strip() and not l.startswith("#")]
+    except OSError:
+        return []
+
+
+def caller():
+    """(name, is_person, is_admin) of whoever asked: from SUDO_UID and the account files. Root itself (a root shell,
+    no sudo: sudo always sets SUDO_UID) is an administrator; so is a run with no SUDO_UID that is not root, which can
+    write nothing anyway (the tests'). None when the account is unknown: nothing is allowed."""
+    uid = os.environ.get("SUDO_UID")
+    if uid is None:
+        return ("root", True, True)
+    if not uid.isdigit():
+        return None
+    if int(uid) == 0:
+        return ("root", True, True)
+    acct = next((f for f in table(os.path.join(ETC, "passwd")) if len(f) > 3 and f[2] == uid), None)
+    if acct is None or not acct[3].isdigit():
+        return None
+    name, gid = acct[0], acct[3]
+    member = {g[0] for g in table(os.path.join(ETC, "group")) if len(g) > 3 and (name in g[3].split(",") or g[2] == gid)}
+    admin = ADMIN_GROUP in member
+    return name, PEOPLE_GROUP in member or admin, admin
 
 
 def out(ok, **kw):
@@ -300,7 +337,22 @@ def login_look(words):
     return out(True, changed=True)
 
 
+def allowed(argv):
+    """None when the caller may run this setting, else the refusal's JSON line's keyword arguments."""
+    who = caller()
+    what = argv[0] if argv else ""
+    if who is None or not who[1]:
+        return {"code": "NOT_ALLOWED", "error": "only the people of this computer can change its settings"}
+    if what in ADMIN_ONLY and not who[2]:
+        return {"code": "ADMIN_ONLY", "error": f"{what} is for an administrator"}
+    return None
+
+
 def main(argv):
+    if argv and argv[0] in EVERYDAY + ADMIN_ONLY:
+        refused = allowed(argv)
+        if refused:
+            return out(False, **refused)
     if len(argv) == 2 and argv[0] == "timezone":
         return timezone(argv[1])
     if len(argv) == 2 and argv[0] == "lid":
@@ -312,6 +364,8 @@ def main(argv):
     if len(argv) == 2 and argv[0] == "background":
         return background(argv[1])
     if len(argv) == 5 and argv[0] == "login-look":
+        if not caller()[2]:   # (allowed() has shown there is a caller)
+            return out(True, changed=False, skipped="only an administrator's look is copied to the login screen")
         return login_look(argv[1:])
     return out(False, code="USAGE", error="osyr-settings-root timezone AREA/CITY | lid PLUGGED | power battery|auto | "
                                           "llama-threads N|default | background pause|resume | "

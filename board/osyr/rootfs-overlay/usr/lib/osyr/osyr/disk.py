@@ -1,17 +1,26 @@
 """osyr disk — connected USB sticks, SD cards and external disks (osyr-automount).
 
-They are mounted by themselves on plugging in, at /run/media/osyr/<name>. Before
-removing them, "osyr disk eject <name>" finishes writing and unmounts them (with
-passwordless sudo, only for that: /etc/sudoers.d/zz-osyr-disk).
+They are mounted by themselves on plugging in, for the person on screen, at /run/media/<that person>/<name>.
+Each person lists and ejects only their own. Before removing them, "osyr disk eject <name>" finishes writing and
+unmounts them (with passwordless sudo, only for that: /etc/sudoers.d/zz-osyr-disk; the helper checks the disk is
+under the caller's own folder).
 """
 import os
+import pwd
 import shutil
 import subprocess
 
 from . import security
 from .result import Result, fail
 
-BASE = os.environ.get("OSYR_MEDIA", "/run/media/osyr")
+def _me():
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return str(os.getuid())
+
+
+BASE = os.environ.get("OSYR_MEDIA") or f"/run/media/{_me()}"   # the caller's own folder
 HELPER = "/usr/lib/osyr/osyr-automount"
 FAKE_MOUNTS = os.environ.get("OSYR_MOUNTS")   # a file to read instead of /proc/mounts (tests/doubles/disks.py)
 

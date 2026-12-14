@@ -6,6 +6,8 @@ that speaks IPP over USB (USB class 7/1/4, or HP's own 255/9/1) works with no dr
 shows it to CUPS and the notice says so. Any other printer needs a driver OSYR does not have,
 and the notice says that instead of leaving the person to find out when printing fails.
 
+The notice goes to the person on screen (the active session on seat0); with nobody logged in there is nobody to tell.
+
 The printer's name comes from the device itself: only letters, digits and a few signs are kept.
 Nothing is written to a log here (the journal has the unit's start).
 """

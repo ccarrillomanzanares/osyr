@@ -1,0 +1,26 @@
+#!/usr/bin/python3 -I
+"""OSYR — shows an administrator the system notices that waited for one (updates, the system's health).
+
+`osyr-notices show`, started by the person's session at login (in the background): if the person is an
+administrator, the notices kept in /var/lib/osyr/notices while nobody was logged in (or only an ordinary person
+was) appear on screen once and are removed. Anybody else: nothing. Always exits 0.
+"""
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402
+    procname.own("osyr-notices")
+from osyr import notify  # noqa: E402
+
+
+def main(argv):
+    if argv != ["show"]:
+        print("usage: osyr-notices show", file=sys.stderr)
+        return 2
+    notify.show_pending()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

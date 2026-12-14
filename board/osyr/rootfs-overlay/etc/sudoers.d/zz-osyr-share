@@ -4,4 +4,4 @@
 # when its time is up (/etc/nftables.conf, set share4).
 # The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
 # and wheel's (with a password) would win over this one.
-osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-share-port open *, /usr/lib/osyr/osyr-share-port close *
+%osyr-people ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-share-port open *, /usr/lib/osyr/osyr-share-port close *

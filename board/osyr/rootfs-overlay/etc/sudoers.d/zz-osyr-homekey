@@ -1,0 +1,8 @@
+# OSYR: a person changes their own password without typing it to sudo first: the helper re-wraps their home key
+# (docs/MULTIUSER-PLAN.md 2.3.3) and takes the person from sudo's SUDO_UID, never from an argument; the old and new
+# passwords come on its stdin. And `status` with no argument, so osyr-firstboot can read the caller's must_change:
+# osyr-homekey must answer only about SUDO_UID when it is not run by root (no other person's name, no list).
+# Only these two exact commands (sudo matches the arguments exactly), for the group of people.
+# The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
+# and wheel's (with a password) would win over this one.
+%osyr-people ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-homekey passwd, /usr/lib/osyr/osyr-homekey status

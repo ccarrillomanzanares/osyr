@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""OSYR — USB disks for the person on screen (osyr-automount, osyr/seat.py, osyr/disk.py).
+
+Usage: tests/disk_cases.py     prints the cases that fail; exit code 1 if any. No root, no real disk, no logind.
+A pretend loginctl says who is on screen, pretend blkid/lsblk/findmnt/mount/umount record what they are asked, and
+chown is recorded instead of done. What needs the real thing (udev, a USB stick, logind) is in tests/vm-checks.sh
+(block M3).
+"""
+import importlib.machinery
+import importlib.util
+import os
+import stat
+import sys
+import tempfile
+import threading
+import time
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIB = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")
+TMP = os.path.realpath(tempfile.mkdtemp(prefix="osyr-disk-"))
+BIN, STATE, MEDIA = (os.path.join(TMP, d) for d in ("bin", "state", "media"))
+for d in (BIN, STATE, MEDIA):
+    os.makedirs(d)
+sys.path.insert(0, LIB)
+os.environ["OSYR_TEST_BIN"] = BIN
+os.environ.update(HOME=TMP, XDG_STATE_HOME=os.path.join(TMP, "s"))
+from osyr import disk, multiuser as mu, notify, seat  # noqa: E402
+
+FAILED, COUNT = [], [0]
+
+
+def check(name, ok, detail=""):
+    COUNT[0] += 1
+    if not ok:
+        FAILED.append(name)
+        print(f"FAIL {name}: {detail}")
+
+
+def script(name, body):
+    p = os.path.join(BIN, name)
+    with open(p, "w") as f:
+        f.write("#!/bin/sh\n" + body)
+    os.chmod(p, 0o755)
+    return p
+
+
+LOG = os.path.join(TMP, "calls.log")
+# blkid: the file system of the pretend partition (state/blkid); lsblk: its parent disk (state/parent) or the system's;
+# findmnt: the source of a mount point listed in state/mounts ("target source" lines); mount, umount, sync, systemctl: logged
+script("blkid", f'cat {STATE}/blkid\n')
+script("lsblk", f'case "$*" in *-sno*) echo "sda1 part"; echo "sda disk";; *) cat {STATE}/parent;; esac\n')
+script("findmnt", f'''echo "findmnt $*" >> {LOG}
+case "$*" in
+  *"-no SOURCE /") echo /dev/sda1;;
+  *"-no SOURCE /home") echo /dev/sda1;;
+  *"-no SOURCE "*) t=$(echo "$*" | sed 's/.*-no SOURCE //'); grep "^$t " {STATE}/mounts | cut -d' ' -f2;;
+  *"-no TARGET"*) cat {STATE}/mountpoint 2>/dev/null;;
+esac
+exit 0
+''')
+for name in ("mount", "umount", "sync", "systemctl"):
+    script(name, f'echo "{name} $*" >> {LOG}\nexit 0\n')
+script("loginctl", f'''case "$1" in
+  show-seat) cat {STATE}/seat;;
+  show-session) cat {STATE}/session-"$2" 2>/dev/null || exit 1;;
+esac
+''')
+with open(os.path.join(TMP, "passwd"), "w") as f:
+    f.write("root:x:0:0::/root:/bin/sh\nosyr-greeter:x:970:970::/var/lib/osyr-greeter:/bin/false\n"
+            "alice:x:1001:1001::/home/alice:/bin/sh\nbob:x:1002:1002::/home/bob:/bin/sh\n")
+with open(os.path.join(TMP, "group"), "w") as f:
+    f.write("wheel:x:10:alice\nosyr-people:x:990:alice,bob\n")
+seat.LOGINCTL = os.path.join(BIN, "loginctl")
+seat.PASSWD, seat.GROUP_FILE = os.path.join(TMP, "passwd"), os.path.join(TMP, "group")
+
+
+def screen(uid, session="c1", cls="user", remote="no"):
+    """Who is on screen: seat0's active session, and that session's user. None: the seat has no active session."""
+    with open(os.path.join(STATE, "seat"), "w") as f:
+        f.write(f"ActiveSession={session if uid is not None else ''}\n")
+    if uid is not None:
+        with open(os.path.join(STATE, f"session-{session}"), "w") as f:
+            f.write(f"User={uid}\nClass={cls}\nRemote={remote}\n")
+
+
+def calls():
+    try:
+        return open(LOG).read().splitlines()
+    except OSError:
+        return []
+
+
+def reset(fs="vfat", label="STICK", mounted=""):
+    open(LOG, "w").close()
+    with open(os.path.join(STATE, "blkid"), "w") as f:
+        f.write(f"TYPE={fs}\nLABEL={label}\n")
+    with open(os.path.join(STATE, "parent"), "w") as f:
+        f.write("sdb\n")
+    with open(os.path.join(STATE, "mountpoint"), "w") as f:
+        f.write(mounted + "\n" if mounted else "")
+    open(os.path.join(STATE, "mounts"), "w").close()
+
+
+def load():
+    loader = importlib.machinery.SourceFileLoader("osyr_automount", os.path.join(LIB, "osyr-automount"))
+    spec = importlib.util.spec_from_loader("osyr_automount", loader)
+    m = importlib.util.module_from_spec(spec)
+    loader.exec_module(m)
+    m.MEDIA = MEDIA
+    m.MOUNT_RE = __import__("re").compile(re_escape(MEDIA) + r"/[^/]+/[^/]+\Z")
+    return m
+
+
+def re_escape(s):
+    return __import__("re").escape(s)
+
+
+am = load()
+SENT, CHOWNS = [], []
+am.notify.send_to_user = lambda title, body="", urgency="normal", user=None, timeout_ms=0: SENT.append((user, title, body)) or True
+real_chown = os.chown
+os.chown = lambda path, uid, gid: CHOWNS.append((path, uid, gid))
+am.WAIT_STEP = 0.01
+
+
+def mount_args():
+    return [c for c in calls() if c.startswith("mount ")]
+
+
+def seat_cases():
+    screen(1002)
+    check("seat-person", seat.active_person() == ("bob", 1002), str(seat.active_person()))
+    screen(970, cls="greeter")
+    check("seat-greeter-is-nobody", seat.active_person() is None)
+    screen(970)
+    check("seat-greeter-uid-is-nobody", seat.active_person() is None)
+    screen(None)
+    check("seat-no-session", seat.active_person() is None)
+    screen(1002, remote="yes")
+    check("seat-remote-is-nobody", seat.active_person() is None)
+    screen(1002, session="c1; reboot")
+    check("seat-bad-session-id", seat.active_person() is None)
+    screen(4242)
+    check("seat-unknown-uid", seat.active_person() is None)
+    screen(0)
+    check("seat-root-is-nobody", seat.active_person() is None)
+    check("groups", seat.is_admin("alice") and not seat.is_admin("bob") and seat.is_everyday("bob")
+          and not seat.is_everyday("root"))
+    real, seat.LOGINCTL = seat.LOGINCTL, "/nonexistent/loginctl"
+    try:
+        check("seat-no-loginctl", seat.active_person() is None)
+    finally:
+        seat.LOGINCTL = real
+
+
+def mount_cases():
+    # the person on screen: the disk is mounted as them, in their own folder
+    reset()
+    screen(1002)
+    SENT.clear(), CHOWNS.clear()
+    rc = am.add("sdb1")
+    m = mount_args()
+    check("mount-as-person", rc == 0 and len(m) == 1 and "uid=1002,gid=1002" in m[0] and m[0].endswith(f"{MEDIA}/bob/STICK"), str(m))
+    check("mount-flags", "nosuid,nodev,noexec" in m[0])
+    base = os.path.join(MEDIA, "bob")
+    check("person-folder-private", stat.S_IMODE(os.stat(base).st_mode) == 0o700 and (base, 1002, 1002) in CHOWNS, str(CHOWNS))
+    check("notice-to-person", SENT and SENT[-1][0] == "bob" and f"{MEDIA}/bob/STICK" in SENT[-1][2], str(SENT))
+    # the next person: theirs, not bob's
+    reset()
+    screen(1001, session="c2")
+    SENT.clear(), CHOWNS.clear()
+    am.add("sdb1")
+    m = mount_args()
+    check("mount-as-other-person", len(m) == 1 and "uid=1001,gid=1001" in m[0] and f"{MEDIA}/alice/STICK" in m[0], str(m))
+    check("notice-to-other-person", SENT and SENT[-1][0] == "alice", str(SENT))
+    # ext4: the empty root goes to the person (owner 0 here: the pretend mount changes nothing)
+    reset(fs="ext4")
+    SENT.clear()
+    am.add("sdb1")
+    m = mount_args()
+    check("ext4-no-uid-option", len(m) == 1 and "uid=" not in m[0] and "-t ext4" in m[0], str(m))
+    # not mounted for nobody: no person, nothing is mounted
+    reset()
+    screen(None)
+    am.WAIT_MAX = 0.05
+    SENT.clear()
+    rc = am.add("sdb1")
+    check("nobody-nothing-mounted", rc == 0 and not mount_args() and not SENT, str(calls()))
+    screen(970, cls="greeter")
+    rc = am.add("sdb1")
+    check("login-screen-nothing-mounted", rc == 0 and not mount_args(), str(calls()))
+    # ... and it waits: a login a moment later gets the disk
+    reset()
+    screen(None)
+    am.WAIT_MAX = 5
+    t = threading.Timer(0.3, lambda: screen(1002))
+    t.start()
+    t0 = time.time()
+    rc = am.add("sdb1")
+    t.join()
+    m = mount_args()
+    check("waits-for-login-then-mounts", rc == 0 and len(m) == 1 and "uid=1002" in m[0] and time.time() - t0 >= 0.25, str(m))
+    am.WAIT_MAX = 12 * 3600
+    # the system's own disk, swap and unknown file systems are left alone; encrypted ones only get a notice
+    reset()
+    screen(1002)
+    with open(os.path.join(STATE, "parent"), "w") as f:
+        f.write("sda\n")
+    am.add("sda2")
+    check("system-disk-untouched", not mount_args())
+    reset(fs="swap")
+    am.add("sdb1")
+    check("swap-untouched", not mount_args())
+    reset(fs="crypto_LUKS")
+    SENT.clear()
+    am.add("sdb1")
+    check("luks-notice-to-person", not mount_args() and SENT and SENT[-1][0] == "bob" and "Encrypted" in SENT[-1][1], str(SENT))
+    # a label cannot climb out of the person's folder
+    reset(label="../../etc")
+    am.add("sdb1")
+    m = mount_args()
+    check("label-stays-inside", len(m) == 1 and os.path.dirname(m[0].split()[-1]) == f"{MEDIA}/bob", str(m))
+    # the source has no hard-coded user any more
+    src = open(os.path.join(LIB, "osyr-automount")).read()
+    check("no-hard-coded-user", "USER_UID" not in src and '"/run/media/osyr"' not in src)
+
+
+def eject_cases():
+    # bob has STICK mounted; alice asking for it gets nothing and bob's disk stays
+    mounts = os.path.join(STATE, "mounts")
+    reset()
+    with open(mounts, "w") as f:
+        f.write(f"{MEDIA}/bob/STICK /dev/sdb1\n")
+    os.environ["SUDO_UID"] = "1001"
+    rc = am.eject("STICK")
+    check("eject-not-others-disk", rc == 1 and not [c for c in calls() if c.startswith("umount")], str(calls()))
+    os.environ["SUDO_UID"] = "1002"
+    open(LOG, "w").close()
+    os.makedirs(f"{MEDIA}/bob/STICK", exist_ok=True)
+    rc = am.eject("STICK")
+    um = [c for c in calls() if c.startswith("umount")]
+    check("eject-own-disk", rc == 0 and um == [f"umount {MEDIA}/bob/STICK"], str(calls()))
+    check("eject-stops-unit", "systemctl stop osyr-automount@sdb1.service" in calls())
+    for bad in ("..", ".hidden", "a/b", "", "-x", "STICK;ls"):
+        open(LOG, "w").close()
+        check(f"eject-bad-name {bad!r}", am.eject(bad) == 2 and not [c for c in calls() if c.startswith("umount")])
+    # not through sudo, root, a stranger: refused
+    for uid in (None, "0", "970", "abc", "4242"):
+        if uid is None:
+            os.environ.pop("SUDO_UID", None)
+        else:
+            os.environ["SUDO_UID"] = uid
+        open(LOG, "w").close()
+        check(f"eject-caller {uid!r}", am.eject("STICK") == 2 and not [c for c in calls() if c.startswith("umount")])
+    os.environ.pop("SUDO_UID", None)
+    # remove (unplugging) only touches what this helper mounted: /run/media/<person>/<name>
+    open(os.path.join(STATE, "mountpoint"), "w").write("/home/bob\n")
+    open(LOG, "w").close()
+    am.remove("sdb1")
+    check("remove-not-elsewhere", not [c for c in calls() if c.startswith("umount")], str(calls()))
+    open(os.path.join(STATE, "mountpoint"), "w").write(f"{MEDIA}/bob/STICK\n")
+    os.makedirs(f"{MEDIA}/bob/STICK", exist_ok=True)
+    am.remove("sdb1")
+    check("remove-own-mount", [c for c in calls() if c.startswith("umount")] == [f"umount -l {MEDIA}/bob/STICK"], str(calls()))
+
+
+def listing_cases():
+    # 'osyr disk list' shows the caller's folder only
+    mounts = os.path.join(TMP, "proc-mounts")
+    with open(mounts, "w") as f:
+        f.write(f"/dev/sdb1 {MEDIA}/bob/STICK vfat rw 0 0\n/dev/sdc1 {MEDIA}/alice/CARD vfat rw 0 0\n/dev/sda1 / ext4 rw 0 0\n")
+    for d in ("bob/STICK", "alice/CARD"):
+        os.makedirs(f"{MEDIA}/{d}", exist_ok=True)
+    disk.FAKE_MOUNTS = mounts
+    disk.BASE = f"{MEDIA}/bob"
+    names = [d["name"] for d in disk.mounted()]
+    check("list-own-only", names == ["STICK"], str(names))
+    disk.BASE = f"{MEDIA}/alice"
+    check("list-other-person", [d["name"] for d in disk.mounted()] == ["CARD"])
+    src = open(os.path.join(LIB, "osyr", "disk.py")).read()
+    check("disk-no-hard-coded-user", '"/run/media/osyr"' not in src)
+    # the default folder is the caller's own
+    old = os.environ.pop("OSYR_MEDIA", None)
+    try:
+        spec = importlib.util.spec_from_file_location("osyr.disk_fresh", os.path.join(LIB, "osyr", "disk.py"),
+                                                      submodule_search_locations=None)
+        m = importlib.util.module_from_spec(spec)
+        m.__package__ = "osyr"
+        spec.loader.exec_module(m)
+        import pwd
+        check("disk-base-is-caller", m.BASE == f"/run/media/{pwd.getpwuid(os.getuid()).pw_name}", m.BASE)
+    finally:
+        if old is not None:
+            os.environ["OSYR_MEDIA"] = old
+
+
+def unit_cases():
+    unit = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "systemd", "system", "osyr-automount@.service")).read()
+    check("unit-waits-for-login", "TimeoutStartSec=infinity" in unit and "Type=oneshot" in unit)
+    limits = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "security", "limits.d", "osyr-audio.conf")).read()
+    rules = [l.split() for l in limits.splitlines() if l.strip() and not l.startswith("#")]
+    check("audio-limit-by-people", ["@osyr-people", "-", "nice", "-11"] in rules and not any(r[0] == "@audio" for r in rules), str(rules))
+    check("audio-limit-never-realtime", not any("rtprio" in r for r in rules))
+    udev = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "udev", "rules.d", "71-osyr-uaccess.rules")).read()
+    for subsystem in ("sound", "video4linux", "drm"):
+        check(f"uaccess-{subsystem}", f'SUBSYSTEM=="{subsystem}"' in udev and 'TAG+="uaccess"' in udev)
+    check("uaccess-no-group-grant", "GROUP=" not in udev and "MODE=" not in udev and "OWNER=" not in udev)
+
+
+def main():
+    seat_cases()
+    mount_cases()
+    eject_cases()
+    listing_cases()
+    unit_cases()
+    os.chown = real_chown
+    print(f"disk cases: {COUNT[0] - len(FAILED)}/{COUNT[0]} passed")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
