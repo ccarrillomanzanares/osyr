@@ -188,7 +188,7 @@ argon2id and ChaCha20-Poly1305 through `lib/passwords/ossl.py:186-254` (the vaul
 
 | | **A. fscrypt v2 + `fscryptctl` + own small helper** | B. Google `fscrypt` + `pam_fscrypt` | C. systemd-homed (LUKS per home) |
 |---|---|---|---|
-| New in the image | `fscryptctl` (Buildroot package, one C binary), `usr/lib/osyr/osyr-homekey` (Python, ~400 lines), PAM lines | a Go package (CLI + `pam_fscrypt.so` built with cgo against Linux-PAM): we package it; Go runtime inside `greetd`, `login` and `sudo` processes | `homed`, `userdbd`, `pam_systemd_home`, `homectl`, libfdisk; probably polkit for `homectl` by people |
+| New in the image | `fscryptctl` (Buildroot package, one C binary), `usr/lib/osyr/osyr-homekey` (Python, ~400 lines), `pam_osyr_home.so` (~150 lines of C, our package) | a Go package (CLI + `pam_fscrypt.so` built with cgo against Linux-PAM): we package it; Go runtime inside `greetd`, `login` and `sudo` processes | `homed`, `userdbd`, `pam_systemd_home`, `homectl`, libfdisk; probably polkit for `homectl` by people |
 | Key from the password | argon2id (`ossl.argon2`, the installer's parameters) wraps a random key with ChaCha20-Poly1305 | its own argon2id "login protector" | LUKS2 key slot per home (argon2id) |
 | Password change re-wraps | our helper, with the old and new password (2.3.3) | `pam_fscrypt` in the password stack | `homectl passwd` (built in) |
 | Recovery | a recovery-phrase protector of our own (2.3.4) | its "recovery passphrase" | `homectl --recovery-key=yes` |
@@ -198,90 +198,149 @@ argon2id and ChaCha20-Poly1305 through `lib/passwords/ossl.py:186-254` (the vaul
 | Size | M-L | L (new language toolchain in the build, review of a large external codebase in the login path) | L+ |
 
 **Chosen: A.** It adds one small C tool that Buildroot already packages and a helper written with primitives the image
-already has and tests; accounts stay where all of OSYR reads them; nothing runs in the login path but `pam_exec` and
-our helper. B would bring a Go toolchain and a large module into every PAM process for the same result. C fights the
+already has and tests; accounts stay where all of OSYR reads them; nothing runs in the login path but a small PAM module of ours
+(no crypto in it) and our helper (2.3.2). B would bring a Go toolchain and a large module into every PAM process for the same result. C fights the
 single LUKS volume, the A/B carry and every `/etc/passwd` reader. Rejected also: eCryptfs (deprecated), gocryptfs /
 FUSE (a daemon per person, no package, slower).
 
 #### 2.3.2 How it works
 
-- **Filesystem**: the installer makes `/home`'s ext4 with `-O encrypt` (4 KiB blocks, the default). Policy **v2**
-  (`fscryptctl set_policy`), contents AES-256-XTS, names AES-256-CTS (kernel defaults).
-- **Keys**: `osyr people add` (root helper) makes a random 64-byte key, adds it (`fscryptctl add_key /home` with the
-  key on stdin, never in argv), sets the policy on the new empty `/home/<name>`, copies the skeleton, then removes the
-  key. It writes `<state>/homekeys/<uid>.json`, root 0600, in the installer's root-owned state folder on the `/home`
-  volume (so both A/B slots see it, and it is under the start-up passphrase): the key identifier, and one entry per
-  protector: `{kind: password|recovery, kdf: argon2id, salt, t, m, p, nonce, sealed}`. The key is never written in
-  the clear.
-- **Login** (`pam.d/greetd`, `pam.d/login`): after `pam_unix` succeeds, `auth optional pam_exec.so expose_authtok
-  quiet /usr/lib/osyr/osyr-homekey unlock` (root, password on stdin; the helper reads `PAM_USER` and ignores accounts
-  with no key file, e.g. the USB stick's `osyr` and system accounts). It unwraps the key and adds it to the `/home`
-  filesystem. A wrong unwrap (cannot happen after `pam_unix` unless the two drifted, 2.3.3) is logged and the login
-  goes on with a locked home, which `osyr-session` detects (`~` unreadable: ENOKEY) and shows "your home could not be
-  opened: use your recovery phrase" instead of a broken desktop. An `account` line refuses a desktop to a person whose
-  home stays locked.
-- **Logout**: a drop-in on `user-runtime-dir@.service` (`ExecStop=` the helper `lock <uid>`), which systemd stops when
-  the person's last session ends, removes the key (`fscryptctl remove_key`). logind must end the person's processes
-  first: `KillUserProcesses=yes` for everyone (today only for `osyr-greeter`,
-  `etc/systemd/logind.conf.d/osyr-greeter.conf:5-6`), so the box, PipeWire and timers do not keep files open; a key
-  with files still busy is reported ("incompletely removed") and retried once after 5 s, then logged.
-- **While logged in**: a v2 key is filesystem-wide, so the home is protected by its 0700 mode like today; root (an
-  administrator) can read it then. Suspend keeps the key (the lock screen protects); locking homes on suspend is later.
+**Unlock mechanism: a small PAM module of our own, `pam_osyr_home.so`, plus the helper `osyr-homekey`.** Weighed
+against `pam_exec`:
+
+| | `pam_exec.so expose_authtok` in `auth` | **`pam_osyr_home.so` (chosen)** |
+|---|---|---|
+| When the home opens | during `auth`, **before** `account` (expiry, lock, group) and before any session exists | in `open_session`, after `auth` and `account` passed: only for a login that really starts |
+| Password | only `auth` can see it (`pam_exec` exposes the authtok in `auth` only) | `auth` stashes it with `pam_set_data` (a cleanup function zeroes it), `open_session` hands it to the helper on a pipe and drops it |
+| Close | needs a separate hook | `close_session` asks the helper to lock |
+| What must be repeated | the helper re-does account checks (shadow lock and expiry, `osyr-people`) and a failed `account` after it leaves a home open: a sweep must catch it | nothing for ordering; the helper still re-checks (defence in depth) |
+| Cost | none to build | ~150 lines of C (no crypto: it only stashes and runs the helper), a Buildroot package `package/osyr-pam-home`, the pattern `pam_fscrypt` uses |
+
+Chosen: the module, because the home must never open for a login that `account` refuses, and doing it in the order
+PAM already guarantees is simpler to get right than repairing it afterwards. The crypto stays in one place, the helper
+(Python started as `python3 -I`, tested natively). greetd and `login` keep one PAM handle from `auth` to
+`open_session`, so the stash works (to confirm in E's first QEMU run; if not, fall back to `pam_exec` + checks +
+sweep, which the helper supports anyway).
+
+**PAM lines** (`pam.d/greetd`, `pam.d/login`; `pam.d/sudo` never): in `auth`, `optional pam_osyr_home.so stash`
+**after** `pam_faillock.so authsucc` (so a refused or counted-failed login never reaches it; today's lines
+`greetd:7-11`, the `[success=1 ...]` jump counts must be recounted and tested); in `account`, after `pam_unix`,
+`required pam_osyr_home.so check` (refuses a person whose key file is missing or unreadable, so no desktop on a
+locked home); in `session`, after `pam_systemd`, `required pam_osyr_home.so open` and its `close_session`. In
+`password`: `pam_deny.so` for members of `osyr-people` (`[success=ignore default=1] pam_succeed_if.so user ingroup
+osyr-people` then `pam_deny`), so nothing changes a person's password but the helper (2.3.3).
+
+**The helper** `usr/lib/osyr/osyr-homekey` (root only; `#!/usr/bin/python3 -I`): `PR_SET_DUMPABLE 0`,
+`RLIMIT_CORE 0` at start; secrets only in `bytearray`/ctypes buffers, zeroed after use (`ossl.zero`); the person is
+taken only from `PAM_USER` (with `PAM_TYPE=open_session`) or, through sudo, from `SUDO_UID`; never from argv or the
+environment otherwise. Keys go to the kernel by an **in-process ioctl** (`FS_IOC_ADD_ENCRYPTION_KEY`,
+`FS_IOC_REMOVE_ENCRYPTION_KEY`, `FS_IOC_GET_ENCRYPTION_POLICY_EX`, `FS_IOC_SET_ENCRYPTION_POLICY` through
+`fcntl.ioctl` on a bytearray), so no key ever passes through argv, environment or another process; `fscryptctl` is
+shipped for the administrator's diagnosis and the tests only. Only root adds and removes keys (no user claims).
+
+- **Filesystem**: `/home` ext4 with `-O encrypt`, 4 KiB blocks. Policy **v2**, contents AES-256-XTS, names
+  AES-256-CTS, **padding 32** (file name lengths leak less). The image must have an accelerated AES: `AES_NI_INTEL`
+  is a module (`kernel_base.config:1784`): E makes it built in, and `osyr security status` checks `/proc/crypto` shows
+  `xts-aes-aesni` (otherwise logins and file access are several times slower, and the check says so).
+- **Create** (`osyr-homekey create`, called by `osyr-people-root add` and the installer): `useradd -M` (no home made by
+  useradd); then as root: `mkdir /home/<name>` 0700 root, random 64-byte key, add it, set the policy on the empty folder,
+  `chown` to the person, copy the skeleton **with the key present**, write the key file, remove the key. Refuses if the
+  folder exists, if a key file for that uid or name exists, or if the person is not in `osyr-people`.
+- **Key file** (format and path in section 6): named by a random home id, holding `{v, uid, name, home, key_id,
+  protectors[]}`; root 0600 in `<state>/homekeys/` (root 0700), written atomically (temporary file, fsync, rename)
+  under `flock` on `<state>/homekeys/.lock`. Each protector is `{kind, kdf: {alg: argon2id, t, m, p: 1, salt}, nonce,
+  sealed}`; `sealed` is ChaCha20-Poly1305 with **AAD** = `osyr-homekey|v|uid|name|home_id|key_id|kind|t|m|p|salt`, so a
+  protector moved to another file, person or kind, or with lowered parameters, fails to open. Parameters have floors
+  (`m ≥ 256 MiB`, `t ≥ 2`) and an unknown `v` or `alg` fails closed. After unwrapping, the helper computes the key
+  identifier (HKDF-SHA512 as the kernel does, or the identifier the add ioctl returns) and requires it to equal
+  `key_id` **and** the policy read from the home (`GET_ENCRYPTION_POLICY_EX`); otherwise it refuses and logs.
+- **Unlock** (`open`): re-checks the account (not locked in shadow, not expired, in `osyr-people`), unwraps, verifies,
+  adds the key. A failure leaves the home locked and `osyr-session` is never run from it: greetd/getty start
+  `osyr-session --locked-home` (from `/usr`, not the person's `bash -l`), which shows "your home could not be opened:
+  use your recovery phrase or ask an administrator" and offers to log out.
+- **Lock** (`close` and `lock <uid>`): kills the uid's remaining processes (`loginctl terminate-user`, then SIGKILL of
+  any process with that uid, cron jobs included: they run in `crond.service`, not in the person's session), removes
+  the key, and retries once after 2 s if the kernel says "files busy"; a home still busy is logged and shown by
+  `osyr security status`. `KillUserProcesses=yes` for people (today only for `osyr-greeter`,
+  `etc/systemd/logind.conf.d/osyr-greeter.conf:5-6`): logging out ends the person's terminal jobs too (help.md says so).
+- **Sweep** (`osyr-homekey sweep`): removes the key of every person who has a key file and **no logind session**
+  (killing their leftover processes first). Runs when the login screen (re)appears (`osyr-getty` before starting
+  greetd), on a 1-minute timer, and at boot. Locking never relies on `user-runtime-dir@` (lingering keeps it alive);
+  people's linger is cleared at boot (`/var/lib/systemd/linger/<person>` removed) and `osyr security status` flags any.
 - **Before login nothing reads a home**: checked list: `osyr-getty` only `stat`/`chmod`s the folder itself
-  (`close_home`, `osyr-getty:118-140`; works on an encrypted folder); the screen never reads homes (`lib/login.py`, the look comes
-  from `/var/lib/osyr/login-look.conf`); `tmpfiles` `z` lines touch only the folder's mode; `crond` would run a logged-out
-  person's crontab against a locked home: `osyr-crontab` keeps working but the help says jobs run only while the person
-  is logged in, and the job fails with a clear line in the journal; no linger (1.5). `osyr-factory-check`, `secchecks`
-  (run by root with `sudo` from the person's own session), `osyr-sleep-lock` (only `/run/user`) do not read homes.
-- **sudo/su into a locked home**: `sudo -u B` by an administrator gets encrypted names and ENOKEY: B stays private.
-  The `sudo` PAM stack gets **no** unlock line (typing a password to sudo must never open a home). `su` is not used
-  (root has no password; BusyBox lost its setuid bit, `permissions.txt`).
+  (`close_home`, `osyr-getty:118-140`; works on an encrypted folder); the screen never reads homes (`lib/login.py`,
+  the look comes from `/var/lib/osyr/login-look.conf`); `tmpfiles` `z` lines touch only the folder's mode; `crond`
+  would run a logged-out person's crontab against a locked home: the job fails with a clear journal line, and help.md
+  says jobs run only while the person is logged in. `osyr-factory-check`, `secchecks` (run by root with `sudo` from the
+  person's own session), `osyr-sleep-lock` (only `/run/user`) do not read homes.
+- **sudo/su into a locked home**: `sudo -u B` by an administrator gets encrypted names and ENOKEY. The `sudo` PAM stack
+  gets **no** line of the module (typing a password to sudo must never open a home); a case tests that. `su` is not
+  used (root has no password; BusyBox lost its setuid bit, `permissions.txt`).
+- **Memory hygiene**: zram stays without a backing device (no writeback to disk); no disk swap and no hibernation in
+  OSYR (either would write keys to disk: `osyr security status` flags a swap partition or file).
+- **Suspend** keeps the keys in memory; the lock screen protects (help.md says so). Locking homes on suspend: later.
 
-#### 2.3.3 Password change
+#### 2.3.3 Passwords
 
-The key's password protector must change with the password, so the password changes only through the helper:
-`osyr-homekey passwd` (root, via `sudo` NOPASSWD for `%osyr-people`, the caller from `SUDO_UID`), old and new password
-on stdin: unwrap with the old, verify, wrap with the new (same argon2id), write the key file atomically, then
-`chpasswd` for that one account. `passwd` for people becomes a small wrapper calling it (shadow's `passwd` loses its
-setuid bit in `permissions.txt`, like `chfn`/`chsh` today, and stays for root). `osyr-firstboot` (`:252`, `chpasswd`
-through sudo) and `osyr people password` call the helper. If the two ever drift (an administrator ran `chpasswd`),
-the next login cannot unwrap: the screen says to use the recovery phrase (2.3.4), which also re-wraps with the current
-password.
+- **Strength**: a person's password is now also the key to their files on disk (an offline guess against argon2id).
+  The helper refuses passwords under 12 characters, the factory one, the user name and the 10,000 most common
+  (`lib/factorypw.py` already has the refusal logic: extended there); `osyr people add` and the installer say "this
+  password also locks your files: choose a long one".
+- **Argon2id**: `p = 1`, `t = 3`, `m` measured on the A8 laptop for about 2 s (target 512 MiB-1 GiB), the same set as
+  the installer's volume (one constant, section 6).
+- **Change** (`osyr-homekey passwd`, root via sudo NOPASSWD for `%osyr-people`, the caller from `SUDO_UID`): old and
+  new password on stdin; unwrap with the old (counts as a failed attempt in a per-uid rate limit: 5 per 15 min, then
+  1 per minute, so it is no faster oracle than the login); check strength; **add** the new protector (file written),
+  then `chpasswd` for that account, then **drop** the old protector (file written). A crash between steps leaves both
+  protectors or the old password valid: never a home that no password opens. `passwd` for people is a wrapper calling
+  it; shadow's `passwd` loses its setuid bit and the `password` PAM lines deny people.
+- **Never shadow expiry for people** (`chage -d 0` would make PAM ask for a new password that the helper never sees).
+  A forced change (a person made by an administrator) is a flag in the key file (`must_change`): `osyr-session` and
+  `osyr-firstboot` ask for it through the helper at the first login. `osyr security status` checks no person has
+  shadow ageing fields set.
 
 #### 2.3.4 Recovery
 
 - **The volume**: the installer's recovery key opens the `/home` volume (the machine). It opens no home.
-- **A person's home**: at `osyr people add` (and at the first person's creation in the installer) the helper makes a
-  **recovery phrase** (the same word format as `osyr backup`'s phrase, `lib/backup.py`) and adds a second protector
-  sealed with it. The phrase is shown once, in a terminal only (never in the chat, never sent to a provider), and the
-  person is asked to write it down; the creator can show it again only with the person's password
-  (`osyr people recovery NAME` re-makes it). With the phrase: `osyr-homekey recover` (from the login screen's "forgot
-  password" choice, or an administrator's terminal with the person present) unwraps, sets a new password and re-wraps.
-- **No phrase, forgotten password**: an administrator can reset the password, and the home is **lost** (it cannot be
-  read by anyone): `osyr people password NAME` says so and asks; the old home is moved aside encrypted (the person
-  can still open it if they find the phrase) and a new empty one is made.
-- An administrator escrow (a protector the administrators can open) would defeat the point of D2 against the
-  administrator: not proposed (D8).
+- **A person's recovery phrase**: made at creation (the same format as `osyr backup`'s phrase: 14 groups of 4
+  characters, `lib/backup.py`), sealed as a second protector, shown once in a terminal only (never in the chat, never
+  to a provider). To finish, the person types back two groups chosen at random (D8). `osyr people recovery` (with the
+  person's password) makes a new phrase and **replaces** the old protector (the old phrase stops working).
+- **Using it**: the login screen's "forgot password" choice switches to a text console with its own narrow PAM service
+  `osyr-recover` (no `pam_unix` auth; the helper asks the user name and phrase, rate-limited like `passwd`, then a new
+  strong password; it adds a new password protector, runs `chpasswd`, drops the old password protector). An
+  administrator can run the same in a terminal with the person present.
+- **No phrase, forgotten password**: an administrator resets the password and the home is **lost**: `osyr people
+  password NAME` says so and asks; the old home **and its key file** are moved together to `/home/.osyr-removed/`
+  (still openable with the phrase if it turns up), and a new empty home is created.
+- No administrator escrow (it would defeat D2 against the administrator).
 
 #### 2.3.5 Other parts
 
 - **Box (podman rootless)**: its storage is `~/.local/share/containers` inside the encrypted home. **Risk**: rootless
-  overlay with an upper directory on an fscrypt folder — not yet tried on our kernel. First task of package E is a
-  QEMU spike: `podman run` with storage on an encrypted home. Fallbacks in order: `fuse-overlayfs` (needs packaging;
-  `CONFIG_FUSE_FS=y` is there) or the `vfs` driver (slow, large).
-- **Sync, calls, backups, docsearch, schedule**: run in the person's session, read plain files; nothing changes. A
-  backup restores into the person's own (encrypted) home. Their timers stop at logout (as already said in 1.5).
-- **`osyr update image`**: the key files live in the state folder on the `/home` volume, shared by both slots: nothing to
-  carry. `merge_accounts` already carries `/etc/shadow`. The new image must keep `fscryptctl`, the helper, the PAM lines
-  and the kernel options: a build check (`tests/buildchecks_cases.py`) and a vm check fail the release otherwise. Policy
-  v2 is stable across kernels.
-- **The model's slot cache** (on the state folder): saved prompts hold memory notes (1.4); they are per uid and root's
-  (2.5), outside the person's encrypted home. Acceptable for v0.60 (same exposure as the journal: administrators and
-  the volume passphrase); later they can move into `$XDG_CACHE_HOME` if measured cheap.
-- **The journal**: not per-person encrypted; it already keeps no content (TRACES rule). Administrators only.
-- **Migration**: the owner reinstalls. A machine updated with an existing plain `/home/osyr` keeps it plain and
-  working (the helper skips accounts without a key file; `osyr security status` shows "home not encrypted" with the
-  fix "reinstall, or `osyr people encrypt-home` later"). No in-place conversion in v0.60.
+  overlay with an upper directory on an fscrypt folder is untried on our kernel. E's first task is a QEMU spike;
+  fallbacks in order: `fuse-overlayfs` (to package; `CONFIG_FUSE_FS=y`), then the `vfs` driver (D9).
+- **Sync, calls, backups, docsearch, schedule**: run in the person's session on plain files; nothing changes. A backup
+  restores into the person's own encrypted home. Their timers stop at logout.
+- **`osyr update image` and A/B rollback**: key files live in the state folder on the `/home` volume, shared by both
+  slots. Accounts (`passwd`, `shadow`, `group`, `subuid`, `subgid`) live in each root: a rollback to the previous slot
+  must not lose a person made or a password changed since. So: (a) the key-file format is versioned and v0.60's reader
+  is the floor; (b) `apply` refuses an image older than 0.60 (or without `osyr-homekey`, `pam_osyr_home.so`, the kernel
+  options) on a machine that has key files; (c) `rollback` and `keep` copy the account files and the subordinate ranges
+  from the running slot to the target (`merge_accounts` in that direction too), so both slots agree; (d) `people add`,
+  `remove` and password changes also write the other slot's account files when it is mounted, or mark it stale so the
+  next boot into it merges first.
+- **Migration**: the owner reinstalls. A machine updated with a plain `/home/osyr` keeps it plain and working (no key
+  file: the module does nothing); `osyr security status` says "home not encrypted: reinstall". No in-place conversion.
+
+#### 2.3.6 What this protects, said honestly (SECURITY.md and help.md)
+
+Your home is safe **from anyone who holds the computer while you are logged out** (with or without the start-up
+passphrase), and **from an administrator who did not change the system before your next login**. While you are logged
+in, an administrator can read your files (root sees the unlocked home), and an administrator can change the system so
+that it captures your password at your next login. If you do not trust an administrator of this computer, do not log
+in on it. The start-up passphrase protects the machine's shared state (Wi-Fi, Bluetooth, the journal, the model's
+saved prompts); it is the household's.
 
 ### 2.4 Shared vs private
 
@@ -296,21 +355,29 @@ A remote provider paired by one person is that person's (keys in their home); th
 
 - **One `llama-server` for everyone** (16 GB laptop: the 4B with its context is ~4-5 GB; two copies would not fit
   with a desktop, a box and a browser). One person on screen at a time in v0.60, so there is no contention.
+- **Exposure today, on every machine**: `GET /slots` on `127.0.0.1:8083` returns the slots' prompt text, and
+  save/restore work for any local caller, including the DynamicUser services of the image. M4 fixes this for single-
+  person machines too.
+- **`osyr-llama`**: `--cache-ram 0` (no host-memory prompt cache shared across requests), and `--slot-save-path` only
+  when the machine has one person (D16, decided by the coordinator: slot saving OFF on machines with more than one
+  person; the first answer after a login is then slower).
 - **Guard** `osyr-llama-guard` (new, socket-activated, its own DynamicUser): `llama-server` moves to a unix socket in
-  `/run/osyr-llama/` reachable only by the guard; clients connect to the guard on a unix socket
-  `/run/osyr-llama-guard/llama.sock` (0666) — `SO_PEERCRED` gives the uid. Port 8083 stays as a TCP listener of the
-  guard for compatibility during the change, with the uid found from `/proc/net/tcp` (as `osyr-share-port` does), then
-  goes away once every client uses the socket. The guard:
-  - passes `/completion`, `/v1/chat/completions`, `/tokenize`, `/props`, `/health`;
-  - answers `GET /slots` itself with only `{id, is_processing}` (what `lib/docsearch.py:139` needs);
-  - allows `/slots/N?action=save|restore` only with a file name that starts with the caller's uid
-    (`u1001-<slot_name>`), refuses `erase` and any other name;
-  - when the uid using slot N changes, **erases slot N first**, so cached prompt and KV of A are never reused for B
-    (no timing signal, no continuation of A's text);
+  `/run/osyr-llama/` reachable only by the guard; clients connect to `/run/osyr-llama-guard/llama.sock` (0666),
+  `SO_PEERCRED` gives the uid. Port 8083 stays one version as a guard listener (uid from `/proc/net/tcp`, as
+  `osyr-share-port` does), then goes. The guard:
+  - passes `/completion`, `/v1/chat/completions`, `/tokenize`, `/props`, `/health`, and **sets `id_slot` itself on every
+    request** (the chat slot or the look/diag slot, chosen by the guard from the request kind, never by the client);
+  - answers `GET /slots` itself with only `{id, is_processing}` (what `lib/docsearch.py:139` needs): llama-server's own
+    answer includes prompt text;
+  - when the uid using a slot changes, **erases the slot first** (no reuse of A's cached prompt for B, no timing signal);
+  - `save|restore` (one-person machines only): file names must start with the caller's uid (`u1001-<slot_name>`), and
+    saving a slot last used by another uid is refused; `erase` and other names refused;
   - logs uid, path, result (no content) to the journal.
-- `warmup.slot_name` gets the uid prefix; `osyr-llama:160` keeps the 3 newest **per uid**; `carry_llama_slot` carries
-  the newest per uid (or nothing, once the installer moves the slot cache onto the `/home` volume: then it is shared by
-  both slots and needs no carry; see 5).
+- `warmup.slot_name` gets the uid prefix; `osyr-llama:160` keeps the 3 newest per uid; `carry_llama_slot` carries the
+  newest per uid, or nothing once the cache is on the state folder.
+- **Said plainly** (help.md, SECURITY.md): the model's saved prompts, which include your memory notes, are kept
+  outside your encrypted home, under the start-up passphrase only; on a machine with more than one person they are not
+  saved at all.
 - Vision (8085) and embeddings (8086) behind the same guard rules (vision: erase on uid change; embeddings stateless).
 
 ### 2.6 Privilege: today's NOPASSWD rules
@@ -343,7 +410,8 @@ update signers, boot) once, plus person checks for the caller (home 0700, own fi
 `/home` is 0700 and owned by its person; no account outside `wheel` has NOPASSWD beyond the table above (rewrite
 `EXPECTED_NOPASSWD` `:942-955` to `%osyr-people|...` and `%wheel|...`); no person in `audio`, `video`,
 `systemd-journal`; exactly the members of `wheel` are administrators and at least one exists; the model server is
-reachable only through the guard (nothing but the guard listens on 8083/8085). An ordinary person sees machine
+reachable only through the guard (nothing but the guard listens on 8083/8085); the home-encryption checks of M7
+(policy, recovery protector, linger, ageing, loaded keys, swap, AES-NI). An ordinary person sees machine
 results but not other people's names in the details.
 
 ## 3. Work list
@@ -351,166 +419,234 @@ results but not other people's names in the details.
 Sizes: S ≤ half a day of an agent, M ≈ a day, L several. Each package lists the files it **owns** (no other package
 edits them); shared files have one owner and the others send it their lines. Tests: native cases in `tests/*_cases.py`
 (`tests/run.py`) and QEMU checks in `tests/vm-checks.sh` (owned by M9; each package hands M9 its checks). Every agent
-works in its own worktree from the same base commit; `git add` only its own files.
+works in its own worktree from the same base commit and `git add`s only its own files.
 
 ### 3.1 v0.60.0 — the first complete cut (built in parallel)
 
-**M0 · Interfaces · S (first, ~2 h, the supervisor)** — owns `docs/MULTIUSER-PLAN.md` appendix "Interfaces": the group
-name `osyr-people` and its gid; the helper commands and their stdin formats (`osyr-people-root add|remove|admin|lock|
-password`, `osyr-homekey create|unlock|lock|passwd|recover|status`); the key-file format and path
-(`<state>/homekeys/<uid>.json`, the state folder's path agreed with the installer branch); the guard's socket path.
-Every other package codes against this text, so they can start together.
+**M0 · Interfaces · S (first, ~2 h, the supervisor)** — owns section 6 of this file (the interface below, made final
+with the installer branch's state-folder path and the measured argon2id `m`). Every other package codes against it.
 
-**E · Home encryption · L (new; Opus agent)** — owns `usr/lib/osyr/osyr-homekey` (new), `lib/homekey.py` (new),
-`etc/systemd/system/user-runtime-dir@.service.d/osyr-homekey.conf` (new), `etc/systemd/logind.conf.d/osyr-greeter.conf`
-(`KillUserProcesses` for people), `configs/osyr_x86_64_defconfig` (only `BR2_PACKAGE_FSCRYPTCTL=y`),
-`board/osyr/kernel/osyr.fragment` (fscrypt options pinned), `usr/bin/passwd` wrapper (installed by a line it sends
-M1 for `post-build.sh`), `tests/homekey_cases.py`. Uses `lib/passwords/ossl.py` as it is (argon2id, ChaCha20-Poly1305;
-no edit). First task: the QEMU spike of 2.3.5 (podman storage on an encrypted home), result to the supervisor the
-same day. Native tests: wrap/unwrap, wrong password, recovery phrase, re-wrap keeps the key id, key file written
-atomically and 0600, no secret in argv or environment (the `secretargv` style), unknown user ignored, `lock` of a
-busy key retried; a fake `fscryptctl` in `tests/doubles/`. QEMU: create a person, log in → home readable; log out →
-`fscryptctl key_status` absent and names encrypted for root; `sudo -u` by an admin gets ENOKEY; password change then
-login; recovery phrase login; admin reset without phrase → old home moved aside, new home works.
+**E · Home encryption · L (Opus agent)** — owns `package/osyr-pam-home/` (new: `pam_osyr_home.c`, `.mk`,
+`Config.in`, and its line in `external.mk`/`Config.in`), `usr/lib/osyr/osyr-homekey` (new), `lib/homekey.py` (new),
+`etc/pam.d/osyr-recover` (new), `etc/systemd/system/osyr-homekey-sweep.{service,timer}` (new),
+`etc/systemd/logind.conf.d/osyr-greeter.conf` (`KillUserProcesses` for people), `configs/osyr_x86_64_defconfig`
+(only `BR2_PACKAGE_FSCRYPTCTL=y` and the new package), `board/osyr/kernel/osyr.fragment` (fscrypt options pinned,
+`CRYPTO_AES_NI_INTEL=y`), `usr/bin/passwd` wrapper (installed by a line sent to M1), `tests/homekey_cases.py`,
+`tests/pamhome_cases.py`, `tests/doubles/fscrypt_fake.py`. Uses `lib/passwords/ossl.py` unchanged.
+First task: QEMU spike of the box on an encrypted home and of greetd keeping one PAM handle (result the same day).
+Native tests: wrap/unwrap; AAD binding (a protector moved between files, persons or kinds, or with lowered params, fails);
+floors and unknown `v` fail closed; key id mismatch with stored `key_id` or with the home's policy refused; atomic
+0600 write under flock; create refuses existing folder, uid or name; `passwd` order (crash after each step leaves a
+working password) and its rate limit; recovery replaces the old protector; strength refusals; no secret in argv or
+environment, `PR_SET_DUMPABLE` 0 and `RLIMIT_CORE` 0 checked from `/proc/self`; user taken only from `PAM_USER` with
+`PAM_TYPE`; account re-checks (locked, expired, not in `osyr-people`); sweep removes keys of uids without a session and
+kills their processes; busy key retried and reported. The C module: stash cleared on every path (auth fail, no
+session, `pam_end`), tested with `pamtester` (Buildroot package, test image only) or a native harness. QEMU: create,
+log in → readable; log out → key absent, names encrypted for root; cron job of a logged-out person cannot read the
+home; `sudo -u` by an admin → ENOKEY; password change then login; recovery from the text console; admin reset without
+phrase → old home and key file moved together; `/proc/crypto` shows `xts-aes-aesni`.
 
 **M1 · Accounts core · M** — owns `board/osyr/users.txt`, `etc/subuid`, `etc/subgid`, `etc/skel/` (new),
 `board/osyr/post-build.sh`, `etc/login.defs` (new: `HOME_MODE 0700`, `SUB_UID_*`), `usr/lib/osyr/osyr-people-root`
-(new), `lib/people.py` (new), `etc/tmpfiles.d/osyr-greeter.conf`, `board/osyr/permissions.txt` (with `passwd`'s setuid
-off), `tests/people_cases.py`. `people add` calls `osyr-homekey create` (E) between `useradd` and the skeleton copy, and
-shows the recovery phrase; `remove` asks keep-or-delete each time (D6). Group `osyr-people`; people not in `audio`,
-`video`, `systemd-journal`. Tests: names refused (dots, system names), last administrator, password and phrase never
-in argv, remove keeps or deletes as answered; QEMU: add, log in, home 0700 and encrypted, `podman info`, remove.
-Its lines for `lib/cli.py` and the chat go to M8.
+(new), `lib/people.py` (new), `etc/tmpfiles.d/osyr-greeter.conf`, `board/osyr/permissions.txt` (shadow's `passwd`
+setuid off), `etc/systemd/system/osyr-linger-clear.service` (new: people's linger removed at boot),
+`tests/people_cases.py`. `people add`: `useradd -M -G osyr-people` then `osyr-homekey create` (E) then the recovery
+phrase confirmation (two groups typed back); `remove` asks keep-or-delete each time (D6) and moves the key file with the
+home; `password NAME` is the reset of 2.3.4. People never get shadow ageing fields. Tests: names refused (dots, system
+names, existing), last administrator, no `chage` fields, password and phrase never in argv, remove moves home and key
+file together; QEMU: add, log in, home 0700 and encrypted, `podman info`, remove. Lines for `lib/cli.py` go to M8.
 
 **M2 · Login and screen · M** — owns `usr/lib/osyr/osyr-getty`, `usr/lib/osyr/osyr-greeter`, `lib/login.py`,
-`etc/greetd/osyr.toml`, `etc/pam.d/greetd`, `etc/pam.d/login`, `etc/pam.d/sudo` (to assert it gets no unlock line),
-`etc/systemd/system/getty@tty1.service.d/`, `usr/bin/osyr-session` (locked-home notice), `tests/login_cases.py`.
-Person list; no automatic login on an installed disk (USB stick unchanged); the PAM lines of 2.3.2 (E's helper); a
-"forgot password" choice that runs `osyr-homekey recover` on the screen; machine look written only by an
-administrator. Tests: `--decide` with 0/1/2 people × stick/installed; PAM files' order checked by a case; QEMU: two
-people, each in turn, wrong password, faillock per person, text fallback still unlocks the home.
+`etc/greetd/osyr.toml`, `etc/pam.d/greetd`, `etc/pam.d/login`, `etc/pam.d/sudo`,
+`etc/systemd/system/getty@tty1.service.d/`, `usr/bin/osyr-session` (`--locked-home`, the forced password change via
+the helper), `tests/login_cases.py`. Person list; no automatic login on an installed disk (USB stick unchanged); the
+PAM lines of 2.3.2 in the stated places; `osyr-getty` runs `osyr-homekey sweep` before (re)starting greetd; a locked
+home starts `osyr-session --locked-home` from `/usr`, never the home's `bash -l`; the "forgot password" choice opens
+the `osyr-recover` text console. Tests: a case that parses each PAM file and checks the order (module after
+`pam_faillock authsucc`, `account check` after `pam_unix`, `session open` after `pam_systemd`, `password` deny for
+people) and recomputes every `[success=N]` jump; `pam.d/sudo` has no module line; `--decide` with 0/1/2 people ×
+stick/installed; QEMU: two people in turn, wrong password, faillock per person, a locked home lands in the notice.
 
-**M3 · Privilege and devices · M** — owns `etc/sudoers.d/zz-osyr-*` (plus the new `zz-osyr-homekey`: `%osyr-people`
-NOPASSWD `osyr-homekey passwd`), `usr/lib/osyr/osyr-settings-root`, `usr/lib/osyr/osyr-automount`,
+**M3 · Privilege and devices · M** — owns `etc/sudoers.d/zz-osyr-*` (plus new `zz-osyr-homekey`: `%osyr-people`
+NOPASSWD `/usr/lib/osyr/osyr-homekey passwd`), `usr/lib/osyr/osyr-settings-root`, `usr/lib/osyr/osyr-automount`,
 `etc/systemd/system/osyr-automount@.service`, `lib/disk.py`, `lib/notify.py`, `usr/lib/osyr/osyr-printer-notice`,
 `usr/lib/osyr/osyr-diskwatch`, `etc/security/limits.d/osyr-audio.conf`,
-`etc/systemd/system/user@.service.d/osyr-audio-rt.conf`, `tests/settings_cases.py`, `tests/disk*_cases.py`. Per 2.6
-(D4 answered: everyday settings for everyone). Tests: notify's active-session lookup with a fake logind folder;
-QEMU: B's disk mounted as B; A logged out cannot open the microphone.
+`etc/systemd/system/user@.service.d/osyr-audio-rt.conf`, `tests/settings_cases.py`, `tests/disk*_cases.py`. As before
+(2.6, D4). QEMU: B's disk mounted as B; A logged out cannot open the microphone.
 
-**M4 · Model guard · L (Opus agent)** — as before: owns `usr/bin/osyr-llama`, `etc/systemd/system/osyr-llama*`,
-`usr/lib/osyr/osyr-llama-guard` (new) and units, `lib/warmup.py`, the `warm_prefix`/`local_post`/`BASE` functions of
-`usr/bin/osyr-chat`, the model URL constants in `lib/docsearch.py`, `lib/ai.py`, `lib/sys.py`, `lib/power.py`,
-`usr/bin/osyr-status`, `usr/bin/osyr-diag`, `usr/bin/osyr-hwtest`, `tests/llamaguard_cases.py`,
-`tests/warmup_cases.py`. Per 2.5 (D5). QEMU: two people in turn, B refused A's slot file, slot erased on change.
+**M4 · Model guard · L (Opus agent)** — owns `usr/bin/osyr-llama` (`--cache-ram 0`; slot saving only with one
+person), `etc/systemd/system/osyr-llama*`, `usr/lib/osyr/osyr-llama-guard` (new) and its units, `lib/warmup.py`, the
+`warm_prefix`/`local_post`/`BASE` functions of `usr/bin/osyr-chat`, the model URL constants in `lib/docsearch.py`,
+`lib/ai.py`, `lib/sys.py`, `lib/power.py`, `usr/bin/osyr-status`, `usr/bin/osyr-diag`, `usr/bin/osyr-hwtest`,
+`tests/llamaguard_cases.py`, `tests/warmup_cases.py`. Per 2.5; fixes the `/slots` exposure for every machine. Tests:
+the guard sets `id_slot` whatever the client sends; `GET /slots` reduced (no prompt field); erase on uid change;
+save refused for a slot last used by another uid; save/restore refused on a machine with two people; unknown paths
+refused; `--cache-ram 0` present. QEMU: two people in turn; a DynamicUser service cannot reach llama-server directly.
 
-**M5 · Update carry · S** — owns `lib/image.py`, `tests/image_cases.py`, `tests/update_cases.py`. `COPY_FILES` +=
-`etc/subuid`, `etc/subgid`, `etc/login.defs`; `carry_llama_slot` per uid, or removed once the cache is on the state
-folder; an image without `fscryptctl`/`osyr-homekey` is refused by `apply` on a machine that has key files (a home
-would never open again). Tests: merge with two people keeps accounts, groups, ranges, crontabs; the refusal.
+**M5 · Update and rollback · M** — owns `lib/image.py`, `lib/update.py` (the image-apply checks only),
+`tests/image_cases.py`, `tests/update_cases.py`. `COPY_FILES` += `etc/subuid`, `etc/subgid`, `etc/login.defs`;
+`apply` refuses an image below 0.60 or without `osyr-homekey`, `pam_osyr_home.so` or the kernel options when key files
+exist; `rollback`/`keep` merge accounts and ranges into the target slot; a "stale accounts" mark merged at the next boot
+into a slot (2.3.5); `carry_llama_slot` per uid or removed. Tests: merge with two people both ways; downgrade
+refused; rollback after `people add` keeps the person.
 
 **M6 · First start split · S** — owns `usr/bin/osyr-firstboot`, `lib/factorypw.py`, `tests/factory_cases.py`. Machine
-steps once per machine for an administrator; personal steps per person; password changes through `osyr-homekey
-passwd`; a person added by an administrator must change the password at first login (through the helper, so the key
-is re-wrapped).
+steps once per machine for an administrator; personal steps per person; every password change through `osyr-homekey
+passwd`; the strength rule (12 characters, common-password list, not the name, not the factory one) lives in
+`factorypw.py` and E's helper calls it; the `must_change` flag handled at first login.
 
 **M7 · Security status · S** — owns `lib/secchecks.py`, `lib/secstatus.py`, `tests/secstatus_cases.py`,
-`tests/hardening_cases.py`. Per 2.7, plus: each person's home has an fscrypt v2 policy and a key file with a recovery
-protector ("no recovery phrase" is a finding for that person, with the fix `osyr people recovery`); `passwd` is not
-setuid; `pam.d/sudo` has no unlock line.
+`tests/hardening_cases.py`. Per 2.7, plus: each person's home has a v2 policy matching its key file; a recovery
+protector exists (finding with fix `osyr people recovery`); no person lingers; no person has shadow ageing; no key
+of a logged-out person is loaded (and "busy" homes); `passwd` not setuid; `pam.d/sudo` without the module; no disk
+swap, no hibernation, zram without writeback; `/proc/crypto` has `xts-aes-aesni`; the slot cache is empty on a
+machine with two people.
 
-**M8 · CLI, chat, help, docs · M** — as before (`lib/cli.py`, the chat's refused list, `help.md`,
-`docs/ARCHITECTURE.md`, `docs/SECURITY.md` with the threat model of line 29 changed and a "People and their homes"
-layer, `README.md`, web pages, `docs/MILESTONE-0.md`, `web/changelog.html`, bench families es+en: "who uses this
-computer", "add my daughter as a user", "I forgot my password", "switch to another person"). The recovery phrase
-never in the chat: a family checks the agent sends the person to the terminal.
+**M8 · CLI, chat, help, docs · M** — `lib/cli.py`, the chat's refused list, `help.md`, `docs/ARCHITECTURE.md`,
+`docs/SECURITY.md` (threat model line 29 and a "People and their homes" layer with the honest claim of 2.3.6),
+`README.md`, web pages, `docs/MILESTONE-0.md`, `web/changelog.html`. help.md also says: the password is now a disk
+password; suspend keeps the home open; logging out ends running terminal jobs; crontabs and timers run only while
+logged in; the model's saved prompts are outside the personal encryption. Bench families es+en: "who uses this
+computer", "add my daughter as a user", "I forgot my password" (sends the person to the login screen's choice, never
+asks for the phrase in the chat), "switch to another person".
 
-**M9 · Tests and QEMU · M** — as before (`tests/vm-checks.sh`, `tests/run.py`, `tests/doubles/*` except E's fake,
-`sandbox/session`, `scripts/login-preview/`), plus the QEMU image setup: installed-disk mode with an encrypted
-`/home` (the installer branch's) and two people. Collects every package's checks.
+**M9 · Tests and QEMU · M** — `tests/vm-checks.sh`, `tests/run.py`, `tests/doubles/*` except E's, `sandbox/session`,
+`scripts/login-preview/`, the QEMU setup: installed-disk mode with the encrypted `/home` and two people. Collects every
+package's checks.
 
 **Order and parallelism.** M0 first. Then E, M1, M2, M3, M4, M5, M6, M7 at once (8 worktrees); M8 and M9 alongside.
-Integration order: M0 → E + M1 → M2 → the rest. Dependencies: M1 and M2 call E's helper by the M0 interface (they
-test against E's fake until E lands); M5 depends on the installer branch's state-folder path; M7 last for its lists.
-Then an independent Opus review of the whole diff, with the encryption and PAM part reviewed on its own. Release:
-MINOR, v0.60.0, "breaking" note (groups and rules of the `osyr` account change; new installs only get encrypted homes).
+Integration: M0 → E + M1 → M2 → the rest. M1 and M2 test against E's fake until E lands; M5 needs the installer
+branch's state-folder path (M0); M7 last for its lists. Then an independent Opus review of the whole diff, with E +
+M2 (PAM) reviewed on their own. Release: MINOR, v0.60.0, "breaking" note.
 
-**Risks.** (1) Podman rootless overlay on an fscrypt home (spike first; fallback fuse-overlayfs, packaged by E).
-(2) A home whose key cannot be removed at logout because a process still holds files (KillUserProcesses for people;
-logged and shown in security status). (3) Password and key drifting apart if anything calls `chpasswd` directly
-(only the helper may; M7 checks the PAM and the setuid bits; recovery phrase as the way back). (4) The installer and
-this work landing on different state-folder paths (M0 fixes it with the installer branch). (5) A slow login on the A8
-laptop: argon2id parameters measured there (target < 2 s), like the installer's.
+**Risks.** (1) Podman on an fscrypt home (spike first; D9). (2) greetd not keeping one PAM handle (fallback:
+`pam_exec` + checks + sweep). (3) Busy homes at logout (kill, retry, report). (4) Password and key drifting
+(the helper is the only way; PAM `password` deny; recovery phrase). (5) A/B slots disagreeing on accounts (M5).
+(6) A slow login on the A8 (argon2id measured there; AES-NI built in).
 
 ### 3.2 Not in v0.60 but owed by the release notes
 
-- Reminders, schedules, crontabs, sync and calls of a person who is logged out do not run (their home is locked).
+- Crontabs, timers, sync and calls of a person who is logged out do not run (their home is locked); logging out ends
+  running terminal jobs.
 - Wi-Fi networks and Bluetooth pairings are shared by everyone.
-- The model's saved prompts and the journal are under the start-up passphrase, not a person's key.
+- The journal and, on one-person machines, the model's saved prompts are under the start-up passphrase only.
+- An administrator can read a logged-in person's files (2.3.6).
 - A machine updated (not reinstalled) keeps its plain `/home/osyr`.
 
 ### 3.3 Later versions
 
 | Item | Size | Why later |
 |---|---|---|
-| Fast user switching (second session on another VT, lock A while B works) | M | logind seat switching, `chvt`, two sways; boot-ok and sleep-lock already per uid |
+| Fast user switching (second session on another VT, lock A while B works) | M | logind seat switching, `chvt`, two sways |
 | Two people using the model at once | M | needs fast switching first |
-| Lock homes on suspend (remove keys, ask the password on wake) | M | needs the session frozen first, like homed does |
-| `osyr people encrypt-home` (convert a plain home in place) | M | the owner reinstalls; nobody else has a plain home yet |
+| Lock homes on suspend | M | the session must be frozen first, like homed does |
+| `osyr people encrypt-home` (convert a plain home) | M | the owner reinstalls |
 | The model's saved prompts inside the person's home | S | measure the cost first |
-| Linger per person | S | contradicts a locked home; only for people who choose it |
 | Quotas, guest account, parental limits | M each | not asked yet |
 | Removing TCP port 8083 entirely | S | after one version with every client on the guard socket |
 
 ## 4. Decisions
 
-### 4.1 Answered by the owner (14 Dec 2026)
+### 4.1 Answered (14 Dec 2026)
 
-- **D1** The person types the first account's name at install (only a user name, no other personal data); existing
-  machines keep `osyr`.
-- **D2** Per-person encryption **already in v0.60**: each home opened by its person's password at login; the start-up
-  passphrase stays for the shared system state on the LUKS volume. Mechanism chosen in 2.3.1: fscrypt v2.
-- **D3** Follows from D2, confirmed here: **no automatic login on an installed disk**. The USB stick keeps its
-  automatic login, one person, plain home (it is a try-and-install medium; `osyr people add` refuses there).
+- **D1** The person types the first account's name at install (only a user name); existing machines keep `osyr`.
+- **D2** Per-person encryption in v0.60, opened by the login password; the start-up passphrase stays for the shared
+  state. Mechanism: fscrypt v2, `pam_osyr_home.so` + `osyr-homekey` (2.3).
+- **D3** No automatic login on an installed disk. The USB stick keeps one person, a plain home and automatic login.
 - **D4** Everyday settings for ordinary people (2.6).
 - **D5** One shared model behind the guard (2.5).
-- **D6** Removing a person: ask each time (keep in an administrator-only folder, or delete). A kept home stays
-  encrypted: it can only be opened with that person's password or phrase.
+- **D6** Removing a person: ask each time; a kept home stays encrypted, moved with its key file.
 - **D7** Switching = log out and log in.
+- **D16** (coordinator) Model slot saving off on machines with more than one person; the slot cache is outside the
+  per-person protection, and the docs say so.
 
 ### 4.2 Still open (two, short)
 
 - **D8 · The recovery phrase.** (a, recommended) every person gets one at creation, shown once in a terminal, and must
-  type back two of its words to finish; (b) offered but can be skipped; (c) none (a forgotten password always loses the
-  home).
-- **D9 · If podman cannot keep its storage on an encrypted home** (the spike in E). (a, recommended) package
-  `fuse-overlayfs` and use it for the box; (b) podman's `vfs` driver (no new package, several times the disk and
-  slower installs); (c) box storage outside the home in a per-person plain folder (loses the box's privacy).
+  type back two of its 14 groups to finish; (b) offered but can be skipped; (c) none (a forgotten password always
+  loses the home).
+- **D9 · If podman cannot keep its storage on an encrypted home** (E's spike). (a, recommended) package
+  `fuse-overlayfs` for the box; (b) podman's `vfs` driver (no new package, much more disk, slower installs);
+  (c) box storage outside the home (loses the box's privacy).
 
 ## 5. What the installer branch must change now
 
-1. **`mkfs.ext4 -O encrypt`** for `/home` (`usr/bin/osyr-install:351`), block size 4096 (the default; say it).
-2. **The state folder**: a dot name (e.g. `/home/.osyr-state`, root 0700) and a subfolder `homekeys/` (root 0700)
-   for E's key files; tell M0 the exact path. Code that lists homes (`osyr-install:365` `homes = sorted(...)`) skips
-   dot-folders.
-3. **The first account** (D1): ask a user name (checked like `osyr-people-root` does: `[a-z_][a-z0-9_-]{0,31}`, not a
-   system name, no dot) and its password; create it in the target with the group `osyr-people` and `wheel`, then
-   create its encrypted home **before** copying anything into it: `fscryptctl add_key` on the new `/home`, policy on the
-   empty folder, copy (the USB home's settings, if kept), `remove_key`, key file written (password and recovery
-   protectors, phrase shown once). Until E lands, the installer calls `osyr-homekey create` from the M0 interface; E
-   ships it in the same release. The USB stick's `/home/osyr` is **not** copied as a whole any more (only chosen
-   settings: language, keyboard, Wi-Fi go to the machine state).
-4. **No automatic login**: `install.conf` stops meaning "autologin once" with `ENCRYPTED=yes`; write `ADMINS=<name>`
-   (keep reading `LOGIN_USER=` for older installs).
-5. **Argon2id parameters**: one set, measured on the A8 laptop, shared by the LUKS volume and E's protectors (E reads
-   them from a constant both use, given in M0).
-6. **The llama slot cache** on the state folder: root's, per uid inside (`slots/u<uid>-...`).
-7. **The journal on the state folder**: fine; people are out of `systemd-journal` (M1).
-8. **Wording**: the start-up passphrase is the household's ("everyone who starts this computer needs it"); each person
-   also has a password and a recovery phrase for their own files; the volume's recovery key belongs to the
-   administrator.
-9. **`/home nosuid,nodev`**: good; do **not** add `noexec` (boxes and `~/bin` need it).
+1. **`mkfs.ext4 -O encrypt`** for `/home` (`usr/bin/osyr-install:351`), block size 4096 (say it explicitly).
+2. **The state folder**: a dot name (e.g. `/home/.osyr-state`, root 0700) with `homekeys/` (root 0700); give M0 the
+   exact path. Code that lists homes (`osyr-install:365`) skips dot-folders.
+3. **The first account** (D1): ask a user name (`[a-z_][a-z0-9_-]{0,31}`, not a system name, no dot) and a password
+   with the strength rule of 2.3.3 ("this password also locks your files"); create it with `useradd -M` in
+   `osyr-people` and `wheel`, then `osyr-homekey create` in the target (the home made by the helper, the key present
+   while the skeleton and any chosen settings are copied), then show the recovery phrase and ask two groups back.
+   The USB stick's `/home/osyr` is **not** copied whole any more.
+4. **No automatic login**: drop "autologin once" for `ENCRYPTED=yes`; write `ADMINS=<name>` (keep reading
+   `LOGIN_USER=` from older installs).
+5. **Argon2id**: one parameter set (`p=1`, `t=3`, `m` for ~2 s on the A8), shared by the LUKS volume and the
+   protectors, in the constant named in section 6.
+6. **The llama slot cache** on the state folder: root's, per-uid names; empty when there are two people.
+7. **No swap partition, no hibernation**; zram as today (no writeback).
+8. **Wording**: the start-up passphrase is the household's; each person has a password (a disk password now) and a
+   recovery phrase for their own files; the volume's recovery key belongs to the administrator.
+9. **`/home nosuid,nodev`**: good; do **not** add `noexec`.
 
 For ongoing work on main: no new `osyr` user name, uid 1000 or `/home/osyr` path in code (use `$HOME`, `SUDO_UID`,
 logind's active session); new sudoers rules name a group; nothing that runs before login may read a home; new local
 services that keep state between requests need a per-uid key from the start (like 2.5).
+
+## 6. Interface (M0; final values filled in before the packages start)
+
+**Paths**
+
+| What | Path | Owner, mode |
+|---|---|---|
+| State folder (installer) | `/home/.osyr-state` (to confirm with the installer branch) | root 0700 |
+| Key files | `/home/.osyr-state/homekeys/<home_id>.json`, `home_id` = 16 random bytes, hex | root 0600 in root 0700 |
+| Lock for key files | `/home/.osyr-state/homekeys/.lock` (`flock`) | root 0600 |
+| Rate-limit state | `/run/osyr-homekey/tries/<uid>` | root 0600 |
+| Removed homes | `/home/.osyr-removed/<name>-<YYYYmmdd-HHMMSS>/` and its key file beside it, `<home_id>.json` | root 0700 |
+| Helper | `/usr/lib/osyr/osyr-homekey` (`#!/usr/bin/python3 -I`), library `/usr/lib/osyr/osyr/homekey.py` | root 0755 |
+| PAM module | `/usr/lib/security/pam_osyr_home.so` | root 0644 |
+| Model guard socket | `/run/osyr-llama-guard/llama.sock` (0666); llama-server's own: `/run/osyr-llama/llama.sock` (guard only) | |
+| Group | `osyr-people`, gid 990 (fixed in `users.txt`; M1 confirms it is free in the built image) | |
+| Argon2id constant | `lib/homekey.py` `KDF = {"t": 3, "m": <KiB measured>, "p": 1}`; floors `t ≥ 2`, `m ≥ 262144` | |
+
+**Commands** (`osyr-homekey`; root only; every secret on stdin, one per line, UTF-8; JSON result on stdout
+`{"ok": bool, "code": "...", ...}`; exit 0 only on ok)
+
+| Command | Called by | Who | Stdin |
+|---|---|---|---|
+| `create <user>` | `osyr-people-root add`, installer | root | password, then prints the recovery phrase once on fd 3 |
+| `open` | `pam_osyr_home.so` session | root, user from `PAM_USER`, `PAM_TYPE=open_session` | password |
+| `check` | `pam_osyr_home.so` account | same, `PAM_TYPE=account` | none |
+| `close` / `lock <user>` | module `close_session`, `osyr-people-root` | root | none |
+| `sweep` | `osyr-getty`, `osyr-homekey-sweep.timer` (1 min), boot | root | none |
+| `passwd` | `passwd` wrapper, `osyr-firstboot`, `osyr-session` | sudo, user from `SUDO_UID` | old, new |
+| `recover` | `osyr-recover` PAM service console, admin terminal | root | user name, phrase, new password |
+| `recovery <user>` | `osyr people recovery` | sudo, self only | password; new phrase on fd 3 |
+| `reset <user>` | `osyr-people-root password` | root (admin) | new password; moves home and key file aside |
+| `status [<user>]` | `osyr security status` | root | none |
+
+Result codes: `OK`, `NO_KEYFILE`, `BAD_SECRET`, `RATE_LIMITED`, `WEAK_PASSWORD`, `ACCOUNT_LOCKED`, `NOT_A_PERSON`,
+`KEY_MISMATCH`, `POLICY_MISMATCH`, `UNKNOWN_VERSION`, `PARAMS_TOO_WEAK`, `EXISTS`, `BUSY`, `IO`.
+
+**Key file** (UTF-8 JSON, written atomically):
+
+```
+{"v": 1, "uid": 1001, "name": "ana", "home": "/home/ana", "home_id": "<32 hex>",
+ "key_id": "<32 hex, the kernel's v2 key identifier>", "must_change": false,
+ "protectors": [
+   {"kind": "password", "kdf": {"alg": "argon2id", "t": 3, "m": 786432, "p": 1, "salt": "<32 hex>"},
+    "nonce": "<24 hex>", "sealed": "<hex of 64-byte key + 16-byte tag>"},
+   {"kind": "recovery", "kdf": {...}, "nonce": "...", "sealed": "..."}]}
+```
+
+AEAD: ChaCha20-Poly1305, key = argon2id(secret, salt, t, m, p, 32 bytes); AAD =
+`"osyr-homekey|1|<uid>|<name>|<home_id>|<key_id>|<kind>|<t>|<m>|<p>|<salt>"`. After opening: key identifier computed
+and compared with `key_id` and with `GET_ENCRYPTION_POLICY_EX` of `home`.
+
+**PAM module** `pam_osyr_home.so` arguments: `stash` (auth), `check` (account), `open` (session; `close_session` locks).
+It runs the helper with a clean environment (`PATH=/usr/bin:/bin`, `PAM_USER`, `PAM_TYPE`), the password on a pipe,
+and never logs the password; it does nothing for a user without a key file (the USB stick, system accounts).
+
+**Guard**: requests as llama-server's; the guard owns `id_slot`; `GET /slots` → `[{"id": n, "is_processing": b}]`;
+`POST /slots/<n>?action=save|restore` with `{"filename": "u<uid>-<slot_name>"}` only on one-person machines.
