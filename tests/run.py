@@ -1028,6 +1028,11 @@ def serial_login(s, q, seconds=900, passphrase=None, password="osyr", user="osyr
     return False, asked
 
 
+def said(out, word):
+    """True when the guest printed word on a line of its own (not just the echoed command that would print it)."""
+    return re.search(rf"^{re.escape(word)}\r?$", out, re.M) is not None
+
+
 def serial_run(s, cmd, seconds=120):
     s.buf = b""
     s.send(f"{cmd}; echo RUN-END")
@@ -1181,7 +1186,7 @@ def install():
                 open(f"{RESULTS}/install-encrypted-login-screen.txt", "w").write(out)
                 report("install-encrypted-no-autologin", "No such file" in out and "AUTOLOGIN=0" in out
                        and "SESSIONS=0" in out and re.search(r"^password$", out, re.M) is not None
-                       and "GREETD-UP" in out and re.search(r"^/run/osyr-greeter/ready$", out, re.M) is not None,
+                       and said(out, "GREETD-UP") and re.search(r"^/run/osyr-greeter/ready$", out, re.M) is not None,
                        out[-400:])
                 report("install-home-encrypted", re.search(r"^/dev/mapper/home ext4$", mounts, re.M) is not None,
                        mounts[-300:])
@@ -1308,7 +1313,7 @@ def install():
                 open(f"{RESULTS}/install-plain-login-screen.txt", "w").write(out)
                 report("install-plain-asks-password-on-screen", "No such file" in out
                        and "--autologin" not in out and "SESSIONS=0" in out
-                       and re.search(r"^password$", out, re.M) is not None and "GREETD-UP" in out
+                       and re.search(r"^password$", out, re.M) is not None and said(out, "GREETD-UP")
                        and re.search(r"^/run/osyr-greeter/ready$", out, re.M) is not None, out[-400:])
                 # The person types the password at the screen: the desktop starts as after the console's login
                 # (typed on the screen's layout: the console's keymap)
@@ -1321,7 +1326,7 @@ def install():
                                     "loginctl list-sessions --no-legend | grep tty1; "
                                     f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -5", 700)
                 open(f"{RESULTS}/install-plain-login-screen-session.txt", "w").write(out)
-                report("install-plain-screen-logs-in", "SWAY-UP" in out and "wrong password (try 1" in out
+                report("install-plain-screen-logs-in", said(out, "SWAY-UP") and "wrong password (try 1" in out
                        and INSTALL_USER_PW not in out.replace(f"echo '{INSTALL_USER_PW}'", ""), out[-400:])
                 # --- M2 begin ---
                 # Two people on the login screen (docs/MULTIUSER-PLAN.md 2.2, M2): a second person made with the
@@ -1369,7 +1374,7 @@ def install():
                 out = screen_back("first")
                 # (the first person's home stays open: the test's serial console is still theirs; the home locking
                 # again after the last session is checked with ana below, who has only the screen's session)
-                report("m2-logout-screen-back", "/run/osyr-greeter/ready" in out and "SWAY-STILL" not in out
+                report("m2-logout-screen-back", "/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
                        and re.search(r"^[1-9]", out.split("ready")[-1].strip(), re.M) is not None, out[-300:])
                 # ana: second in the list; a wrong password first
                 keys("down", "ret")
@@ -1377,7 +1382,7 @@ def install():
                 time.sleep(8)
                 out = serial_run(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | grep -c 'wrong password'; "
                                     "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY")
-                report("m2-wrong-password-refused", "ANA-SWAY" not in out
+                report("m2-wrong-password-refused", not said(out, "ANA-SWAY")
                        and re.search(r"^[2-9]", out, re.M) is not None, out[-200:])
                 sendkeys(mon, ana_pw + "\n", kb)
                 out = serial_run(s, "for i in $(seq 120); do pgrep -u ana -x sway >/dev/null && break; sleep 5; done; "
@@ -1385,11 +1390,11 @@ def install():
                                     f"pgrep -u {first} -x sway >/dev/null && echo FIRST-SWAY; "
                                     "loginctl list-sessions --no-legend | grep tty1", 700)
                 open(f"{RESULTS}/m2-ana-session.txt", "w").write(out)
-                report("m2-second-person-logs-in", "ANA-SWAY" in out and "FIRST-SWAY" not in out, out[-300:])
+                report("m2-second-person-logs-in", said(out, "ANA-SWAY") and not said(out, "FIRST-SWAY"), out[-300:])
                 serial_run(s, f"{sudo} loginctl terminate-user ana", 60)
                 out = screen_back("ana")
                 st = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status ana")
-                report("m2-second-logout-screen-back", "/run/osyr-greeter/ready" in out and "SWAY-STILL" not in out
+                report("m2-second-logout-screen-back", "/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
                        and '"key_loaded": false' in st.replace('"key_loaded":false', '"key_loaded": false'),
                        out[-300:] + st[-300:])
                 # ana's key file gone: the login lands in the notice, nothing from her home runs
@@ -1405,8 +1410,8 @@ def install():
                                      f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-login --no-pager | grep -c 'locked home'; "
                                      f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -3", 300)
                 open(f"{RESULTS}/m2-locked-home.txt", "w").write(out)
-                report("m2-locked-home-notice", "MOVED" in out and "ANA-SWAY" not in out and "ANA-BASH" not in out
-                       and "NOTICE" in out, out[-400:])
+                report("m2-locked-home-notice", said(out, "MOVED") and not said(out, "ANA-SWAY") and not said(out, "ANA-BASH")
+                       and said(out, "NOTICE"), out[-400:])
                 serial_run(s, f"{sudo} mv /root/ana-key.json /home/.osyr-state/homekeys/{hid}.json; "
                               f"{sudo} loginctl terminate-user ana", 60)
                 screen_back("locked")
@@ -1741,7 +1746,7 @@ def update_image_test(tmp, disk):
                                 "tail -5 /home/.osyr-update.log", 660)
             open(f"{RESULTS}/update-image-tty1-{n[0]}.txt", "w").write(out)
             # the trial saw the login at tty1 (not the serial one) and then kept the version
-            report(f"update-image-tty1-login-{n[0]}", "SWAY-UP" in out and '"event": "login"' in out
+            report(f"update-image-tty1-login-{n[0]}", said(out, "SWAY-UP") and '"event": "login"' in out
                    and re.search(r'"command": "update image confirm", "event": "ok"', out) is not None, out[-500:])
 
         def reboot(password=INSTALL_USER_PW):
