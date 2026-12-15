@@ -397,7 +397,7 @@ TOOLS = [
             "backup forget <disk> <snapshot>: only when the user asks to delete an old backup (asks). The recovery "
             "phrase is the user's own (osyr backup key show, in a terminal): you never see it\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
-            "- people list: who has an account on this computer and who administers it. add, remove, admin, password, lock and recovery are the people's own: tell them the command to type in a terminal (osyr people add <name>); never ask for a password or recovery phrase\n"
+            "- people list: who has an account on this computer and who administers it. add, remove, admin, password and recovery are the people's own: tell them the command to type in a terminal (osyr people add <name>); never ask for a password or recovery phrase\n"
             "- passwords list [words] | passwords generate <site>: a new one, straight into the vault | passwords lock|status. "
             "show, copy, add, unlock are the user's: tell them the command (osyr passwords show <site>); never write or print a password\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
