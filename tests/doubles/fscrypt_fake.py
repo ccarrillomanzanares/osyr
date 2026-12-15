@@ -204,7 +204,10 @@ class FakeSystem(homekey.System):
     def log(self, msg):
         self.logs.append(msg)
 
-    def accounts_changed(self):
+    def accounts_note(self):
+        self.logs.append("accounts note: written down for the other slot")
+
+    def accounts_carry(self):
         self.logs.append("accounts changed: other slot marked stale")
 
     def kdf(self, secret, salt, t, m, p):

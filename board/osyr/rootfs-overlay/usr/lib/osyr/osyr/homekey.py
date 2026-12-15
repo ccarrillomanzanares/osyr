@@ -259,13 +259,23 @@ class System:
         except Exception:
             print(msg, file=sys.stderr)
 
-    def accounts_changed(self):
-        """A password changed here: the other system slot's accounts are older now (people.accounts_changed marks it
+    def accounts_note(self):
+        """Before chpasswd: the change is written down for the other system slot (people.accounts_note, on /home), so
+        a crash before accounts_carry loses nothing. Never fails the change: None, or what went wrong (logged)."""
+        try:
+            from . import people
+            people.accounts_note(install_info=self.path(people.INSTALL_INFO))
+        except Exception as e:  # noqa: BLE001
+            return f"the change was not written down for the other system: {type(e).__name__}: {e}"
+        return None
+
+    def accounts_carry(self):
+        """A password changed here: the other system slot's accounts are older now (people.accounts_carry marks it
         stale, so its next start merges this one's; only on an installed disk). Never fails the change: None, or
         what went wrong (the caller logs it)."""
         try:
             from . import people
-            people.accounts_changed(install_info=self.path(people.INSTALL_INFO))
+            people.accounts_carry(install_info=self.path(people.INSTALL_INFO))
         except Exception as e:  # noqa: BLE001
             return f"the other system was not marked stale: {type(e).__name__}: {e}"
         return None
@@ -370,24 +380,35 @@ class Homekey:
         # of its own, and never logs it). Set by run().
         self.phrase_in_answer = False
         self.answer_phrase = None
-        self.password_set = False   # chpasswd changed an account's password (then_stale_other)
+        self.password_set = False   # chpasswd changed an account's password
+        self.noted = None           # inside then_stale_other: False, then True once chpasswd wrote the note
 
     def stale_other(self):
-        why = self.sys.accounts_changed()
+        why = self.sys.accounts_carry()
         if why:
             self.sys.log(why)
 
     @contextlib.contextmanager
     def then_stale_other(self):
-        """The commands that change a password (passwd, recover, reset): once the block is over, key-file lock let
-        go, the other slot learns of it (stale_other waits up to image.SLOT_WAIT and mounts that slot: never while
-        other key-file writers wait), also when the command failed after the account's password changed."""
-        self.password_set = False
+        """The commands that change a password (passwd, recover, reset): the change is written down for the other
+        slot before chpasswd runs (chpasswd: note_other), and once the block is over, key-file lock let go, the
+        other slot learns of it (stale_other waits up to image.SLOT_WAIT and mounts that slot: never while other
+        key-file writers wait), also when the command failed or was stopped (Ctrl-C) after the note."""
+        self.password_set, self.noted = False, False
         try:
             yield
         finally:
-            if self.password_set:
+            noted, self.noted = self.noted, None
+            if noted:
                 self.stale_other()
+
+    def note_other(self):
+        """(chpasswd, inside then_stale_other) The note for the other slot, once per command, before the change."""
+        if self.noted is False:
+            why = self.sys.accounts_note()
+            if why:
+                self.sys.log(why)
+            self.noted = True
 
     def emit_phrase(self, text):
         if self.phrase_in_answer:
@@ -624,13 +645,14 @@ class Homekey:
         return factorypw.refusal(text, name)
 
     def chpasswd(self, name, password):
+        self.note_other()   # (written down before the account changes: a crash right after it loses nothing)
         data = bytearray(name.encode() + b":") + password + b"\n"
         try:
             rc, _ = self.sys.run([self.sys.CHPASSWD], data)
         finally:
             ossl.zero(data)
         if rc == 0:
-            self.password_set = True   # (then_stale_other: the account changed, whatever happens next)
+            self.password_set = True   # (the account changed, whatever happens next)
         return rc == 0
 
     # --- processes and keys

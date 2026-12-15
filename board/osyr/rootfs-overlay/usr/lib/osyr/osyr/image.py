@@ -1785,7 +1785,7 @@ def locked():
 # apply holds SLOT_LOCK the whole time it reads or writes the other slot (minutes: mkfs, the copy, migrate), and LOCK
 # only for its short steps; keep and rollback hold SLOT_LOCK too, the whole command (they merge into that slot and arm
 # it in grubenv), and refuse at once when apply has it, so neither can mount a slot being written nor point the start
-# at it. A password changed meanwhile (people.accounts_changed) must not mount that slot either: half written, or being
+# at it. A password changed meanwhile (people.accounts_carry) must not mount that slot either: half written, or being
 # merged into. osyr people and osyr-homekey take both locks (other_slot_free) before they write there; when they
 # cannot, the change waits in ACCOUNTS_PENDING and whoever held the locks carries it once done (accounts_later), so
 # that slot still gets the stale mark (and loses a removed person). confirm takes LOCK only: it never mounts the
@@ -1912,13 +1912,49 @@ def _pending_append(name, dfd, data):
 
 
 def pending_add(slot, removed=None, uid=None):
-    """Writes down an account change made on system `slot` for the other one, before trying to carry it (a removed
-    person's name and uid, or "-" for the stale mark only). On /home, which both slots see, and synced: if the carry
+    """Writes down an account change made on system `slot` for the other one, BEFORE the change is made (a removed
+    person's name and uid, or "-" for the stale mark only; people.accounts_note). On /home, which both slots see, and synced: if the carry
     never happens (update image holds the slot, a power cut, the command killed), whoever takes the slot next, or
     the next start (osyr-accounts-merge), carries it."""
     with _pending_held() as dfd:
         _pending_append(os.path.basename(ACCOUNTS_PENDING), dfd, _pending_line(slot, removed, uid).encode())
         os.fsync(dfd)
+
+
+def pending_withdraw(slot, removed, uid):
+    """A removal written down ahead (pending_add) that did not happen (userdel failed): its line becomes "<slot> -",
+    in the notes or the taken ones, so no carry drops a person who is still here. Already carried (another command
+    took it meanwhile and dropped them on the other slot): a "<slot> -" note, so the other slot merges this one's
+    accounts at its next start and gets the person back."""
+    want = _pending_line(slot, removed, uid).encode()
+    base = os.path.basename(ACCOUNTS_PENDING)
+    with _pending_held() as dfd:
+        for name in (base, base + ".taking"):
+            data = _pending_read(name, dfd)
+            if not data or want not in data.splitlines(keepends=True):
+                continue
+            rows = data.splitlines(keepends=True)
+            i = len(rows) - 1 - rows[::-1].index(want)
+            rows[i] = _pending_line(slot, None, None).encode()
+            _pending_rewrite(name, dfd, b"".join(rows))
+            os.fsync(dfd)
+            return True
+        _pending_append(base, dfd, _pending_line(slot, None, None).encode())
+        os.fsync(dfd)
+        return False
+
+
+def _pending_rewrite(name, dfd, data):
+    """A pending file replaced whole (a new file synced, then renamed over it): never half written."""
+    tmp = name + ".tmp"
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(tmp, dir_fd=dfd)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
 
 
 def _pending_line(slot, name, uid):
@@ -1962,15 +1998,7 @@ def pending_done(rest=()):
     taking = os.path.basename(ACCOUNTS_PENDING) + ".taking"
     with _pending_held() as dfd:
         if rest:
-            tmp = taking + ".tmp"
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(tmp, dir_fd=dfd)
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
-            with os.fdopen(fd, "wb") as f:
-                f.write("".join(_pending_line(*e) for e in rest).encode())
-                f.flush()
-                os.fsync(f.fileno())
-            os.rename(tmp, taking, src_dir_fd=dfd, dst_dir_fd=dfd)
+            _pending_rewrite(taking, dfd, "".join(_pending_line(*e) for e in rest).encode())
         else:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(taking, dir_fd=dfd)
@@ -1988,7 +2016,7 @@ def accounts_later():
         return
     try:
         from . import people
-        people.accounts_changed(note=False)
+        people.accounts_carry()
     except Exception as e:  # noqa: BLE001  (the update itself went well: what is left is in the log)
         print(f"The accounts changed during the update could not be marked on the other system: {e}", flush=True)
 

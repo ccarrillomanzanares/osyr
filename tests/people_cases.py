@@ -50,6 +50,7 @@ class FakeAccounts:
         self.calls = []
         self.inputs = []
         self.fail = set()
+        self.after = {}     # tool -> exception raised once its change is made (a crash, Ctrl-C right after it)
 
     def f(self, rel):
         return os.path.join(self.prefix, rel)
@@ -120,6 +121,8 @@ class FakeAccounts:
                     ms = [m for m in r[3].split(",") if m and m != who]
                     r[3] = ",".join(ms + ([who] if op == "-a" else []))
             self.save("etc/group", gr)
+        if tool in self.after:
+            raise self.after.pop(tool)()
         return 0, ""
 
 
@@ -405,13 +408,15 @@ def remove_cases():
     # delete
     sys_, acc, hk = machine()
     home, kf = person_with_home(sys_, hk, "bea")
-    bea_uid, carried, keep_ac = dict(sys_.people())["bea"], [], people.accounts_changed
-    people.accounts_changed = lambda **kw: carried.append(kw)
+    bea_uid, carried, keep_ac = dict(sys_.people())["bea"], [], (people.accounts_note, people.accounts_carry)
+    people.accounts_note = lambda info=None, removed=None, uid=None: carried.append(
+        ("note", removed, uid, any(c[0].endswith("userdel") for c in acc.calls))) or ("a", removed, uid)
+    people.accounts_carry = lambda info=None, wait=None: carried.append(("carry",))
     try:
         res = people.root_remove(sys_, ScriptIO(), "bea", False)
     finally:
-        people.accounts_changed = keep_ac
-    check("remove-carries-name-and-uid", carried == [{"removed": "bea", "uid": bea_uid}], carried)
+        people.accounts_note, people.accounts_carry = keep_ac
+    check("remove-carries-name-and-uid", carried == [("note", "bea", bea_uid, False), ("carry",)], carried)
     check("remove-delete",res.get("ok") and not os.path.exists(home) and not os.path.exists(kf)
           and not os.path.exists(sys_.removed) and not os.path.exists(os.path.join(sys_.crontabs, "bea")), res)
     # the helper could not stop them: nothing removed
@@ -559,6 +564,127 @@ def other_slot_cases():
          people.log, people.INSTALL_INFO) = keep
 
 
+def writeahead_cases():
+    """Every account change is written down for the other slot BEFORE it is made (people.accounts_note): killed
+    between the change and its carry (SIGKILL, a power cut: no finally runs), the note stays on /home and the next
+    carry takes it there; stopped with Ctrl-C, the carry still runs (a finally). A removal whose userdel fails takes
+    its note back, so nobody is dropped on the other slot while still here."""
+    from osyr import image, slots
+    work = os.path.join(TMP, "wa-work")
+    other = os.path.join(TMP, "wa-other")
+    os.makedirs(work, exist_ok=True)
+    mounted = []
+
+    class FakeMounts:
+        def mount(self, dev, where, *opts):
+            mounted.append(dev)
+            return other
+
+        def close(self):
+            pass
+
+    class Killed(BaseException):
+        """The process killed right after the change: nothing after it runs (a finally neither)."""
+    keep = (image.LOCK, image.SLOT_LOCK, image.ACCOUNTS_PENDING, image.state, image.Mounts, image.WORK, slots.part,
+            people.log, people.INSTALL_INFO, image.SLOT_WAIT, people.accounts_carry)
+    real_carry = people.accounts_carry
+    image.LOCK, image.SLOT_LOCK = os.path.join(work, "u.lock"), os.path.join(work, "s.lock")
+    image.ACCOUNTS_PENDING = os.path.join(work, "home", ".osyr-accounts", "pending")
+    image.state, image.Mounts, image.WORK, image.SLOT_WAIT = (lambda: (0x1234, "a", "b")), FakeMounts, work, 0
+    slots.part = lambda sig, n: f"/dev/fake{n}"
+    wlogs = []
+    people.log = wlogs.append
+    mark = os.path.join(other, mu.STALE_ACCOUNTS.lstrip("/"))
+
+    def setup():
+        people.INSTALL_INFO = keep[8]    # (machine() puts the record under its own folder)
+        sys_, acc, hk = machine(people_=(("osyr", 1000, True), ("dan", 1001, True)))
+        people.INSTALL_INFO = sys_.install_info
+        shutil.rmtree(other, ignore_errors=True)
+        shutil.copytree(os.path.join(sys_.prefix, "etc"), os.path.join(other, "etc"))
+        mounted.clear()
+        return sys_, acc
+
+    def notes():
+        out = ""
+        for p in (image.ACCOUNTS_PENDING, image.ACCOUNTS_PENDING + ".taking"):
+            if os.path.exists(p):
+                out += open(p).read()
+        return out
+
+    def in_other(name):
+        return any(ln.split(":")[0] == name for ln in open(os.path.join(other, "etc/passwd")))
+
+    def go(sys_, what):
+        if what == "remove":
+            return people.root_remove(sys_, ScriptIO(), "dan", False)
+        if what == "admin-off":
+            return people.root_admin(sys_, ScriptIO(), "dan", False)
+        return people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "osyr")
+    tool = {"remove": "userdel", "admin-off": "gpasswd", "password": "chpasswd"}
+    line = {"remove": "a dan 1001\n", "admin-off": "a -\n", "password": "a -\n"}
+    try:
+        for what in ("remove", "admin-off", "password"):
+            # killed right after the change: the note written ahead stays, nothing reached the other slot yet
+            sys_, acc = setup()
+            acc.after[tool[what]] = Killed
+            people.accounts_carry = lambda *a, **k: None    # (a killed process runs no finally)
+            try:
+                go(sys_, what)
+                killed = False
+            except Killed:
+                killed = True
+            people.accounts_carry = real_carry
+            changed = {"remove": lambda: "dan" not in dict(sys_.people()),
+                       "admin-off": lambda: "dan" not in sys_.admins(),
+                       "password": lambda: "$6$hash-of-" in shadow_line(sys_, "osyr")}[what]()
+            check(f"writeahead-{what}-killed-note-stays", killed and changed and notes() == line[what] and not mounted
+                  and not os.path.exists(mark), (killed, changed, notes(), mounted))
+            # ...and the next carry (another change, update image, the next start) takes it to the other slot
+            r = people.accounts_carry(sys_.install_info, wait=0)
+            check(f"writeahead-{what}-killed-carried-next", r is True and os.path.exists(mark) and not notes()
+                  and (what != "remove" or not in_other("dan")), (r, notes()))
+            # Ctrl-C right after the change: the carry runs all the same, and the interrupt goes on
+            sys_, acc = setup()
+            acc.after[tool[what]] = KeyboardInterrupt
+            try:
+                go(sys_, what)
+                stopped = False
+            except KeyboardInterrupt:
+                stopped = True
+            check(f"writeahead-{what}-ctrl-c-carried", stopped and os.path.exists(mark) and not notes()
+                  and mounted == ["/dev/fake3"] and (what != "remove" or not in_other("dan")),
+                  (stopped, notes(), mounted, wlogs[-3:]))
+        # userdel fails: the removal written ahead is taken back (the stale mark stays), dan is not dropped there
+        sys_, acc = setup()
+        acc.fail.add("userdel")
+        people.accounts_carry = lambda *a, **k: None
+        res = people.root_remove(sys_, ScriptIO(), "dan", False)
+        check("writeahead-userdel-failed-note-taken-back", res["code"] == "IO" and notes() == "a -\n", (res, notes()))
+        people.accounts_carry = real_carry
+        people.accounts_carry(sys_.install_info, wait=0)
+        check("writeahead-userdel-failed-not-dropped", in_other("dan") and os.path.exists(mark) and not notes())
+        # taken back from the taken notes too; already carried: a stale mark, so the other slot gets them back
+        image.pending_add("a", "dan", 1001)
+        image.pending_take()
+        image.pending_withdraw("a", "dan", 1001)
+        check("writeahead-withdraw-from-taken", notes() == "a -\n", notes())
+        image.pending_take()
+        image.pending_done()
+        check("writeahead-withdraw-already-carried", image.pending_withdraw("a", "dan", 1001) is False
+              and notes() == "a -\n", notes())
+        image.pending_take()
+        image.pending_done()
+        # a change refused before it is made (the last administrator) writes nothing
+        sys_, acc = setup()
+        people.root_admin(sys_, ScriptIO(), "dan", False)
+        res = people.root_admin(sys_, ScriptIO(), "osyr", False)
+        check("writeahead-refused-nothing-noted", res.get("reason") == "LAST_ADMIN" and not image.pending_waiting(), res)
+    finally:
+        (image.LOCK, image.SLOT_LOCK, image.ACCOUNTS_PENDING, image.state, image.Mounts, image.WORK, slots.part,
+         people.log, people.INSTALL_INFO, image.SLOT_WAIT, people.accounts_carry) = keep
+
+
 # --- admin, password reset, linger ----------------------------------------------------------------------------------
 
 def admin_cases():
@@ -600,15 +726,18 @@ def password_cases():
         del os.environ["SUDO_UID"]
     # a plain home (no key file: from before 0.60): only the account's password, carried to the other slot too (a
     # rollback must not bring back the old one)
-    carried, keep_ac = [], people.accounts_changed
-    people.accounts_changed = lambda **kw: carried.append(kw)
+    carried, keep_ac = [], (people.accounts_note, people.accounts_carry)
+    n_chpasswd = lambda: sum(c[0].endswith("chpasswd") for c in acc.calls)   # noqa: E731
+    before = n_chpasswd()
+    people.accounts_note = lambda info=None, removed=None, uid=None: carried.append(("note", n_chpasswd() - before))
+    people.accounts_carry = lambda info=None, wait=None: carried.append(("carry", n_chpasswd() - before))
     try:
         res = people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "osyr")
     finally:
-        people.accounts_changed = keep_ac
+        people.accounts_note, people.accounts_carry = keep_ac
     check("reset-plain-home", res.get("ok") and res.get("encrypted") is False
           and ["reset", "osyr"] not in [c["argv"] for c in hk.calls()], res)
-    check("reset-plain-home-carried", carried == [{}], carried)
+    check("reset-plain-home-carried", carried == [("note", 0), ("carry", 1)], carried)
 
 
 def linger_cases():
@@ -779,6 +908,7 @@ def main():
     remove_cases()
     damaged_keyfile_cases()
     other_slot_cases()
+    writeahead_cases()
     admin_cases()
     password_cases()
     linger_cases()

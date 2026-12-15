@@ -26,6 +26,7 @@ through multiuser.call_helper): never on a command line, in the environment or i
 done and by whom, never a password or a phrase.
 """
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -420,17 +421,68 @@ def update_admins_record(sys_):
         pass
 
 
+def accounts_note(install_info=None, removed=None, uid=None):
+    """Written down AHEAD of an account change (useradd, userdel, gpasswd, chpasswd): the change is for the other
+    system slot too (image.pending_add, on /home: both slots see it, synced). A power cut, a SIGKILL or Ctrl-C
+    between the change and its carry (accounts_carry) then loses nothing: the next change, update image or the next
+    start (osyr-accounts-merge) carries it. A note for a change that did not happen is harmless (the other slot
+    merges this one's accounts, unchanged). A removal names the person and their uid (accounts_unnote takes it back
+    if userdel fails). Only on an installed disk. Returns the note (slot, removed, uid), or None when nothing was
+    written (the USB stick; a failure, logged: the change goes on and its carry still marks the other slot)."""
+    if not installed(INSTALL_INFO if install_info is None else install_info):
+        return None
+    try:
+        from . import image
+        _sig, cur, _other = image.state()
+        image.pending_add(cur, removed, uid)
+        return (cur, removed, uid)
+    except Exception as e:  # noqa: BLE001
+        log(f"could not write down the account change for the other system: {type(e).__name__}: {e}")
+        return None
+
+
+def accounts_unnote(note):
+    """A removal written down ahead whose userdel failed: the person is still here, so no carry may drop them on
+    the other slot (image.pending_withdraw)."""
+    if not note or not note[1]:
+        return
+    try:
+        from . import image
+        image.pending_withdraw(*note)
+    except Exception as e:  # noqa: BLE001
+        log(f"could not take back the removal of {note[1]} written down for the other system: "
+            f"{type(e).__name__}: {e}")
+
+
+@contextlib.contextmanager
+def accounts_changing(install_info=None, removed=None, uid=None):
+    """Around the commands that change accounts (people add, remove, admin, password): the note is written before
+    the block (accounts_note; yielded), the carry runs after it in a `finally`, so Ctrl-C (KeyboardInterrupt) or an
+    error half way does not skip it. A carry that does not finish leaves the note for the next one."""
+    note = accounts_note(install_info, removed, uid)
+    try:
+        yield note
+    finally:
+        accounts_carry(install_info)
+
+
 def accounts_changed(install_info=None, removed=None, wait=None, uid=None, note=True):
+    """accounts_note (unless note=False) and accounts_carry, one after the other: for a change already made. The
+    commands that change accounts write the note BEFORE the change (accounts_changing)."""
+    if note:
+        accounts_note(install_info, removed, uid)
+    return accounts_carry(install_info, wait)
+
+
+def accounts_carry(install_info=None, wait=None):
     """The other system slot's accounts are now older than this one's (A/B, 2.3.5 (d)): its root is mounted and
     marked (image.mark_stale), so its next start merges this slot's accounts first. A merge only adds people, so a
-    person `removed` here (with their `uid`) is taken out of the other slot's account files at once
+    person removed here (written down with their uid) is taken out of the other slot's account files at once
     (image.drop_account): otherwise an update or a rollback would bring them back, able to log in. Only on an
     installed disk; never fails the change itself (a mark or a removal that could not be written is logged).
-    The change is written down first (image.pending_add, on /home: both slots see it) and the note goes only once it
-    was carried, so a power cut or this command killed half way loses nothing: the next change, update image or the
-    next start (osyr-accounts-merge) carries it. While `osyr update image` uses the other slot (apply writes it for
-    minutes; keep and rollback merge into it) it is not mounted here: the update carries the change once it lets go
-    of the slot (image.accounts_later, which calls this with note=False: nothing new to write down). Whoever gets
+    It carries what was written down (accounts_note) and the notes go only once carried. While `osyr update image`
+    uses the other slot (apply writes it for minutes; keep and rollback merge into it) it is not mounted here: the
+    update carries the change once it lets go of the slot (image.accounts_later, which calls this). Whoever gets
     the slot carries everything written down on this system; what the OTHER system wrote down and never carried
     waits for this system's next start (its merge comes before any login; merged now it would undo the change just
     made here). True when the other slot was marked now."""
@@ -439,12 +491,10 @@ def accounts_changed(install_info=None, removed=None, wait=None, uid=None, note=
     try:
         from . import image, slots
         sig, cur, other = image.state()
-        if note:
-            image.pending_add(cur, removed, uid)
         with image.other_slot_free(image.SLOT_WAIT if wait is None else wait) as free:
             if not free:
-                log("the other system is in use by osyr update image: its accounts are marked stale"
-                    + (f" and {removed} taken out of them" if removed else "") + " once the update lets go of it")
+                log("the other system is in use by osyr update image: its accounts are marked stale (and the people "
+                    "removed here taken out of them) once the update lets go of it")
                 return False
             entries = image.pending_take()
             mine = [(n, u) for s, n, u in entries if s == cur]
@@ -503,6 +553,13 @@ def root_add(sys_, io, name, admin=False, phrase_file=None, password_file=None):
         password = ask_new_password(io, name)
     if not password:
         return mu.result("USAGE", reason="NO_PASSWORD", detail="No password chosen: nobody was added.")
+    # (written down before useradd: a person made here and never carried would be missing on the other system)
+    with accounts_changing():
+        return _add(sys_, io, name, password, admin, phrase_file)
+
+
+def _add(sys_, io, name, password, admin, phrase_file):
+    """root_add once the change is written down for the other slot."""
     res, phrase = create_account(sys_, name, password, admin)
     del password
     if not res.get("ok"):
@@ -529,7 +586,6 @@ def root_add(sys_, io, name, admin=False, phrase_file=None, password_file=None):
                                 "at hand.")
     log(f"add {name} (uid {res.get('uid')}{', administrator' if admin else ''})")
     update_admins_record(sys_)
-    accounts_changed()
     return mu.result("OK", user=name, uid=res.get("uid"), admin=bool(admin))
 
 
@@ -590,9 +646,18 @@ def root_remove(sys_, io, name, keep):
     if not res.get("ok") and res.get("code") != "NO_KEYFILE":
         return res if res.get("code") != "BUSY" else mu.result("BUSY", detail="Some of that person's programs did not "
                                                                                "stop: try again in a minute.")
-    rc, out = sys_.run([TOOLS["userdel"], name])
-    if rc != 0:
-        return mu.result("IO", detail=f"userdel: {out}")
+    # (written down before userdel, with the uid: a removal never carried would let the person back in on the other
+    # system; taken back if userdel fails)
+    with accounts_changing(removed=name, uid=uid) as note:
+        rc, out = sys_.run([TOOLS["userdel"], name])
+        if rc != 0:
+            accounts_unnote(note)
+            return mu.result("IO", detail=f"userdel: {out}")
+        return _remove_files(sys_, name, uid, keep, home_id)
+
+
+def _remove_files(sys_, name, uid, keep, home_id):
+    """root_remove once the account is gone: the home, key files, crontab and linger."""
     home = os.path.join(sys_.home, name)
     keyfiles, damaged = keyfiles_of(sys_, name, uid, home_id)
     crontab = os.path.join(sys_.crontabs, name)
@@ -644,7 +709,6 @@ def root_remove(sys_, io, name, keep):
                                       f"{'moved' if keep else 'deleted'}: {e}")
     log(f"remove {name} (uid {uid}): files {'kept in ' + moved if keep else 'deleted'}")
     update_admins_record(sys_)
-    accounts_changed(removed=name, uid=uid)
     return mu.result("OK", user=name, kept=bool(keep), moved_to=moved)
 
 
@@ -657,13 +721,13 @@ def root_admin(sys_, io, name, on):
     if not on and len(admins) == 1:
         return mu.result("USAGE", reason="LAST_ADMIN",
                          detail=f"{name} is the only administrator: make someone else an administrator first.")
-    rc, out = sys_.run([TOOLS["gpasswd"], "-a" if on else "-d", name, mu.ADMIN_GROUP])
-    if rc != 0:
-        return mu.result("IO", detail=f"gpasswd: {out}")
-    log(f"admin {name} {'on' if on else 'off'}")
-    update_admins_record(sys_)
-    accounts_changed()
-    return mu.result("OK", user=name, admin=bool(on), changed=True)
+    with accounts_changing():   # (written down before gpasswd)
+        rc, out = sys_.run([TOOLS["gpasswd"], "-a" if on else "-d", name, mu.ADMIN_GROUP])
+        if rc != 0:
+            return mu.result("IO", detail=f"gpasswd: {out}")
+        log(f"admin {name} {'on' if on else 'off'}")
+        update_admins_record(sys_)
+        return mu.result("OK", user=name, admin=bool(on), changed=True)
 
 
 def root_password(sys_, io, name, phrase_file=None):
@@ -678,22 +742,23 @@ def root_password(sys_, io, name, phrase_file=None):
     password = ask_new_password(io, name)
     if not password:
         return mu.result("USAGE", reason="NO_PASSWORD", detail="No password chosen: nothing was changed.")
-    if _home_id(sys_, name) is None:
-        # A plain home (from before 0.60): nothing to lose, only the account's password changes
+    # (written down before chpasswd, here or in the helper's reset: the other slot gets the new password too, or a
+    # rollback brings back the old one)
+    with accounts_changing():
+        if _home_id(sys_, name) is None:
+            # A plain home (from before 0.60): nothing to lose, only the account's password changes
+            why = set_password(sys_, name, password)
+            log(f"password {name}: reset (plain home)" + (f", failed: {why}" if why else ""))
+            if why:
+                return mu.result("IO", detail=why)
+            return mu.result("OK", user=name, encrypted=False)
+        res, phrase = sys_.helper_call("reset", [name], [password])
+        if not res.get("ok"):
+            log(f"password {name}: refused ({res.get('code')})")
+            return res
         why = set_password(sys_, name, password)
-        log(f"password {name}: reset (plain home)" + (f", failed: {why}" if why else ""))
-        if why:
-            return mu.result("IO", detail=why)
-        accounts_changed()   # (the other slot gets it too: a rollback must not bring back the old password)
-        return mu.result("OK", user=name, encrypted=False)
-    res, phrase = sys_.helper_call("reset", [name], [password])
-    if not res.get("ok"):
-        log(f"password {name}: refused ({res.get('code')})")
-        return res
-    why = set_password(sys_, name, password)
-    del password
-    log(f"password {name}: reset, old home moved to {res.get('moved_to')}" + (f"; {why}" if why else ""))
-    accounts_changed()
+        del password
+        log(f"password {name}: reset, old home moved to {res.get('moved_to')}" + (f"; {why}" if why else ""))
     if phrase_file:
         try:
             write_new_file(phrase_file, phrase or "")

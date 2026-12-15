@@ -593,7 +593,7 @@ def _lock_free(m=m):
         os.close(fd)
 
 
-m.accounts_changed = _lock_free
+m.accounts_carry = _lock_free
 sudo(m, "passwd", 1002, (PW, PW2))
 call(m, "recover", (), ("bo", m.fd3[0], PW3))
 call(m, "reset", ("bo",), (PW,))
@@ -601,14 +601,56 @@ check("stale-other-after-keyfile-lock", lock_seen == ["free"] * 3, lock_seen)
 # ... and also when the command fails after the account's password changed (the account is newer all the same)
 m = passwd_machine(crash_at="after-chpasswd")
 lock_seen.clear()
-m.accounts_changed = _lock_free
+m.accounts_carry = _lock_free
 try:
     sudo(m, "passwd", 1002, (PW, PW2))
 except homekey.Crash:
     pass
 check("stale-other-after-failure", lock_seen == ["free"] and m.shadow_field("bo") == m.marker("bo", PW2), lock_seen)
+# the note for the other slot is written BEFORE chpasswd (write-ahead): a power cut right after chpasswd leaves it
+for what, run_it in (("passwd", lambda m: sudo(m, "passwd", 1002, (PW, PW2))),
+                     ("recover", lambda m: call(m, "recover", (), ("bo", m.fd3[0], PW2))),
+                     ("reset", lambda m: call(m, "reset", ("bo",), (PW2,)))):
+    m = passwd_machine()
+    seen = []
+    m.accounts_note = lambda m=m, seen=seen: seen.append(("note", m.shadow_field("bo")))
+    m.accounts_carry = lambda m=m, seen=seen: seen.append(("carry", m.shadow_field("bo")))
+    before = m.shadow_field("bo")
+    res = run_it(m)
+    check(f"{what}-note-before-chpasswd", res.get("ok") and seen[:1] == [("note", before)]
+          and seen[-1][0] == "carry" and seen[-1][1] != before and [k for k, _ in seen] == ["note", "carry"],
+          (res, seen))
+# a wrong old password: nothing changes, nothing written down, nothing carried
+m = passwd_machine()
+seen = []
+m.accounts_note = lambda: seen.append("note")
+m.accounts_carry = lambda: seen.append("carry")
+sudo(m, "passwd", 1002, ("not the old one!!", PW2))
+check("passwd-refused-no-note", seen == [], seen)
+# Ctrl-C right after chpasswd: the carry still runs (a finally); killed instead (no carry at all), the note stays
+m = passwd_machine()
+seen = []
+m.accounts_note = lambda: seen.append("note")
+m.accounts_carry = lambda: seen.append("carry")
+_real_step = m.step
 
-# passwd while osyr update image writes the other slot: the real System.accounts_changed (people.accounts_changed)
+
+def _interrupt(name, m=m):
+    if name == "after-chpasswd":
+        raise KeyboardInterrupt
+    return _real_step(name)
+
+
+m.step = _interrupt
+try:
+    sudo(m, "passwd", 1002, (PW, PW2))
+    stopped = False
+except KeyboardInterrupt:
+    stopped = True
+check("passwd-ctrl-c-still-carried", stopped and seen == ["note", "carry"] and m.shadow_field("bo") == m.marker("bo", PW2),
+      seen)
+
+# passwd while osyr update image writes the other slot: the real System.accounts_note and accounts_carry (people's)
 # must not mount that slot; the change is written down and carried once the update lets go of it
 from osyr import image as _image, people as _people, slots as _slots  # noqa: E402
 m = passwd_machine()
@@ -635,7 +677,7 @@ _image.LOCK, _image.SLOT_LOCK = os.path.join(_work, "u.lock"), os.path.join(_wor
 _image.ACCOUNTS_PENDING, _image.SLOT_WAIT = os.path.join(_work, "run", "pending"), 0
 _image.state, _image.Mounts, _image.WORK = (lambda: (1, "a", "b")), _Mounts, _work
 _slots.part, _people.log = (lambda sig, n: f"/dev/fake{n}"), (lambda x: None)
-m.accounts_changed = lambda: homekey.System.accounts_changed(m)
+m.accounts_note, m.accounts_carry = (lambda: homekey.System.accounts_note(m)), (lambda: homekey.System.accounts_carry(m))
 try:
     with _image.slot_locked():
         res = sudo(m, "passwd", 1002, (PW, PW2))
@@ -645,6 +687,27 @@ try:
     _image.accounts_later()
     check("passwd-during-apply-marked-after", _mounted == ["/dev/fake3"] and os.path.exists(
         os.path.join(_work, "other", mu.STALE_ACCOUNTS.lstrip("/"))), _mounted)
+    # killed between chpasswd and the carry (SIGKILL, a power cut: no finally runs): the note written ahead is on
+    # /home, and the next carry (another change, update image, the next start) takes it to the other slot
+    os.unlink(os.path.join(_work, "other", mu.STALE_ACCOUNTS.lstrip("/")))
+    _mounted.clear()
+    m = passwd_machine(crash_at="after-chpasswd")
+    _people.INSTALL_INFO = _keep[8]
+    os.makedirs(m.path("/etc/osyr"), exist_ok=True)
+    with open(m.path(_people.INSTALL_INFO), "w") as f:
+        f.write("ENCRYPTED=yes\n")
+    m.accounts_note = lambda: homekey.System.accounts_note(m)
+    m.accounts_carry = lambda: None       # (never reached)
+    try:
+        sudo(m, "passwd", 1002, (PW, PW2))
+    except homekey.Crash:
+        pass
+    check("passwd-killed-note-stays", m.shadow_field("bo") == m.marker("bo", PW2) and not _mounted
+          and open(_image.ACCOUNTS_PENDING).read() == "a -\n", (_mounted, os.listdir(os.path.dirname(_image.ACCOUNTS_PENDING))))
+    _people.INSTALL_INFO = m.path(_people.INSTALL_INFO)   # (accounts_later reads the machine's own)
+    _image.accounts_later()
+    check("passwd-killed-carried-next", _mounted == ["/dev/fake3"] and not _image.pending_waiting()
+          and os.path.exists(os.path.join(_work, "other", mu.STALE_ACCOUNTS.lstrip("/"))), _mounted)
 finally:
     (_image.LOCK, _image.SLOT_LOCK, _image.ACCOUNTS_PENDING, _image.state, _image.Mounts, _image.WORK, _slots.part,
      _people.log, _people.INSTALL_INFO, _image.SLOT_WAIT) = _keep
