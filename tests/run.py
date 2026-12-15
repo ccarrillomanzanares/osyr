@@ -1367,11 +1367,10 @@ def install():
                 serial_run(s, f"{sudo} loginctl terminate-session $(loginctl list-sessions --no-legend | "
                               f"awk '$3==\"{first}\" && $7==\"tty1\" {{print $1}}')", 60)
                 out = screen_back("first")
-                st = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status {first}")
+                # (the first person's home stays open: the test's serial console is still theirs; the home locking
+                # again after the last session is checked with ana below, who has only the screen's session)
                 report("m2-logout-screen-back", "/run/osyr-greeter/ready" in out and "SWAY-STILL" not in out
-                       and re.search(r"^[1-9]", out.split("ready")[-1].strip(), re.M) is not None
-                       and '"key_loaded": false' in st.replace('"key_loaded":false', '"key_loaded": false'),
-                       out[-300:] + st[-200:])
+                       and re.search(r"^[1-9]", out.split("ready")[-1].strip(), re.M) is not None, out[-300:])
                 # ana: second in the list; a wrong password first
                 keys("down", "ret")
                 sendkeys(mon, "not-ana-password\n", kb)
@@ -1389,8 +1388,10 @@ def install():
                 report("m2-second-person-logs-in", "ANA-SWAY" in out and "FIRST-SWAY" not in out, out[-300:])
                 serial_run(s, f"{sudo} loginctl terminate-user ana", 60)
                 out = screen_back("ana")
-                report("m2-second-logout-screen-back", "/run/osyr-greeter/ready" in out and "SWAY-STILL" not in out,
-                       out[-300:])
+                st = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status ana")
+                report("m2-second-logout-screen-back", "/run/osyr-greeter/ready" in out and "SWAY-STILL" not in out
+                       and '"key_loaded": false' in st.replace('"key_loaded":false', '"key_loaded": false'),
+                       out[-300:] + st[-300:])
                 # ana's key file gone: the login lands in the notice, nothing from her home runs
                 hid = re.search(r'"home_id": *"([0-9a-f]{32})"',
                                 serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status ana"))
