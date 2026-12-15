@@ -952,9 +952,28 @@ def vm():
 
 # --- Install phase: osyr-install from the USB stick to a second disk -----------------
 
-def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw"):
+# Seat devices for a boot that logs people in by the login screen: a sound card (no sound out of it) and a GPU with a
+# render node. A camera is QEMU-less: device_access() loads vivid, the kernel's test camera.
+SEAT_DEVICES = ["-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
+                "-vga", "none", "-device", "virtio-vga"]
+
+
+def device_access(s, sudo):
+    """{device: [user, ...]}: who has logind's access list (uaccess) on the sound card, the render node and a camera.
+    v0.60: people are in none of audio/video/render; only the person of seat0's active session may open them."""
+    out = serial_run(s, f"{sudo} sh -c 'test -e /dev/video0 || modprobe vivid n_devs=1 node_types=0x1; "
+                        "udevadm settle -t 30'; sleep 2; "
+                        "for d in /dev/snd/controlC0 /dev/snd/pcmC0D0p /dev/dri/renderD128 /dev/video0; do "
+                        "echo ACL $d $(getfacl -cp $d 2>&1 | sed -n 's/^user:\\([^:][^:]*\\):.*/\\1/p' | tr '\\n' ,).; done",
+                     120)
+    found = {}
+    for m in re.finditer(r"^ACL (\S+) (\S*)\.$", out, re.M):
+        found[m.group(1)] = [u for u in m.group(2).split(",") if u]
+    return found, out
+
+def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw", devices=()):
     """QEMU with some disks (the first one boots), the serial console on a socket and the
-    monitor on {tmp}/{name}-monitor.sock (sendkeys: typing at tty1)."""
+    monitor on {tmp}/{name}-monitor.sock (sendkeys: typing at tty1). devices: more QEMU arguments."""
     ser = f"{tmp}/{name}.sock"
     fw = []
     if uefi:
@@ -967,7 +986,7 @@ def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw"):
     for path, snapshot in drives:
         disks += ["-drive", f"file={path},format={fmt},if=virtio" + (",snapshot=on" if snapshot else "")]
     q = subprocess.Popen(["qemu-system-x86_64", *kvm, "-m", "6G", "-smp", os.environ.get("OSYR_TEST_SMP", "12"),
-                          *fw, *disks, "-display", "none", "-serial", f"unix:{ser},server,nowait",
+                          *fw, *disks, *devices, "-display", "none", "-serial", f"unix:{ser},server,nowait",
                           "-monitor", f"unix:{tmp}/{name}-monitor.sock,server,nowait",
                           "-nic", "user,model=virtio-net-pci"],
                          stdout=subprocess.DEVNULL, stderr=open(f"{RESULTS}/qemu-{name}.log", "w"))
@@ -1288,7 +1307,8 @@ def install():
         if "RC=0" not in out:
             return
         if want("install"):
-            q, s = qemu_boot(tmp, [(disk, True)], name="disk-plain")
+            # a sound card and a GPU with a render node (virtio-vga): who may open them follows the screen's person
+            q, s = qemu_boot(tmp, [(disk, True)], name="disk-plain", devices=SEAT_DEVICES)
             ok, asked = serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
             open(f"{RESULTS}/install-serial-plain.txt", "w").write(s.text())
             report("install-plain-boots", ok and asked == 0, f"passphrase asked {asked} times; {s.text()[-300:]}")
@@ -1331,6 +1351,12 @@ def install():
                 open(f"{RESULTS}/install-plain-login-screen-session.txt", "w").write(out)
                 report("install-plain-screen-logs-in", said(out, "SWAY-UP") and "wrong password (try 1" in out
                        and INSTALL_USER_PW not in out.replace(f"echo '{INSTALL_USER_PW}'", ""), out[-400:])
+                # The person logged in by the screen reaches the sound card, the GPU and a camera (logind's uaccess;
+                # 15 Dec 2026: systemd without ACL gave nobody any of them), and nobody else does
+                acl, out = device_access(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p ''")
+                open(f"{RESULTS}/install-plain-device-access.txt", "w").write(out)
+                report("install-plain-screen-person-reaches-devices", len(acl) == 4
+                       and all(users == [INSTALL_USER] for users in acl.values()), str(acl) + out[-300:])
                 # --- M2 begin ---
                 # Two people on the login screen (docs/MULTIUSER-PLAN.md 2.2, M2): a second person made with the
                 # helper (as osyr people add does), each logs in by the screen in turn, logout brings the screen
@@ -1394,6 +1420,12 @@ def install():
                                     "loginctl list-sessions --no-legend | grep tty1", 700)
                 open(f"{RESULTS}/m2-ana-session.txt", "w").write(out)
                 report("m2-second-person-logs-in", said(out, "ANA-SWAY") and not said(out, "FIRST-SWAY"), out[-300:])
+                # The devices went with the screen: ana has them, the first person (still logged in on the serial
+                # console, not on the seat) has lost them
+                acl, out = device_access(s, sudo)
+                open(f"{RESULTS}/m2-device-access.txt", "w").write(out)
+                report("m2-devices-follow-the-screen", len(acl) == 4 and all(users == ["ana"] for users in acl.values()),
+                       str(acl) + out[-300:])
                 serial_run(s, f"{sudo} loginctl terminate-user ana", 60)
                 out = screen_back("ana")
                 st = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status ana")
