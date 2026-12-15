@@ -22,6 +22,7 @@ Usage: tests/buildchecks_cases.py     prints the cases that fail; exit code 1 if
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -162,6 +163,58 @@ def per_package_stale_cases():
     check("pp-stale-clean-after-fix", p.returncode == 0 and "no old copies" in p.stdout, (p.returncode, p.stdout))
     p = subprocess.run(tool[:-2] + ["--out", os.path.join(TMP, "no-such-out")], capture_output=True, text=True)
     check("pp-stale-no-per-package-ok", p.returncode == 0, (p.returncode, p.stdout))
+    per_package_fix_cases(put)
+
+
+def per_package_fix_cases(put):
+    """--fix on the awkward cases: the owner's hard links, a folder or a link where the owner has something else, a
+    read-only folder; and no staging/ pass (a per-package folder has none: its sysroot is under host/)."""
+    out = os.path.join(TMP, "pp-out2")
+    pp = os.path.join(out, "per-package")
+    files = ["./usr/bin/tool", "./usr/bin/tool-alias", "./usr/lib/sd-link", "./usr/lib/plugins/p.so",
+             "./usr/share/sd/ro/data", "./usr/lib/other.so"]
+    os.makedirs(os.path.join(out, "build", "sd-2.0"))
+    open(os.path.join(out, "build", "sd-2.0", ".files-list.txt"), "w").write("".join(f"sd,{f}\n" for f in files))
+    open(os.path.join(out, "build", "sd-2.0", ".files-list-staging.txt"), "w").write("sd,./usr/include/sd.h\n")
+    put(f"{pp}/sd/target/usr/bin/tool", "new tool")
+    os.link(f"{pp}/sd/target/usr/bin/tool", f"{pp}/sd/target/usr/bin/tool-alias")   # one program, two names
+    put(f"{pp}/sd/target/usr/lib/sd-link", "", link="other.so")
+    put(f"{pp}/sd/target/usr/lib/plugins/p.so", "new plugin")
+    put(f"{pp}/sd/target/usr/share/sd/ro/data", "new data")
+    put(f"{pp}/sd/target/usr/lib/other.so", "new other")
+    put(f"{pp}/sd/host/x86_64-buildroot-linux-gnu/sysroot/usr/include/sd.h", "new header")
+    # dep: old copies of all; a folder where sd has a link; a link where sd has a folder; a read-only folder
+    put(f"{pp}/dep/target/usr/bin/tool", "old tool")
+    put(f"{pp}/dep/target/usr/bin/tool-alias", "old tool")
+    os.makedirs(f"{pp}/dep/target/usr/lib/sd-link")
+    put(f"{pp}/dep/target/usr/lib/sd-link/inside", "a folder of the old build")
+    put(f"{TMP}/pp-elsewhere/p.so", "outside the per-package folder")
+    os.symlink(f"{TMP}/pp-elsewhere", f"{pp}/dep/target/usr/lib/plugins")
+    put(f"{pp}/dep/target/usr/share/sd/ro/data", "old data")
+    os.chmod(f"{pp}/dep/target/usr/share/sd/ro", 0o555)
+    put(f"{pp}/dep/target/usr/lib/other.so", "old other")
+    put(f"{pp}/dep/host/x86_64-buildroot-linux-gnu/sysroot/usr/include/sd.h", "old header (per-package paths rewritten)")
+    tool = [sys.executable, "-B", os.path.join(ROOT, "scripts", "per-package-stale.py"), "--out", out]
+    try:
+        p = subprocess.run(tool, capture_output=True, text=True)
+        check("pp-kind-found", p.returncode == 1 and "usr/lib/sd-link: a folder there, a link in sd's" in p.stdout
+              and "usr/lib/plugins/p.so: usr/lib/plugins is a link there, a folder in sd's" in p.stdout, p.stdout)
+        check("pp-no-staging-pass", "sd.h" not in p.stdout and "staging" not in p.stdout, p.stdout)
+        p = subprocess.run(tool + ["--fix"], capture_output=True, text=True)
+        check("pp-fix-goes-on-and-fails", p.returncode == 1 and "4 files replaced" in p.stdout
+              and "2 paths left as they are" in p.stdout and "  per-package/dep/target/usr/lib/sd-link: " in p.stdout,
+              (p.returncode, p.stdout))
+        t, a = os.stat(f"{pp}/dep/target/usr/bin/tool"), os.stat(f"{pp}/dep/target/usr/bin/tool-alias")
+        check("pp-fix-hard-links-kept", (t.st_ino == a.st_ino and t.st_nlink == 2
+                                         and t.st_ino != os.stat(f"{pp}/sd/target/usr/bin/tool").st_ino
+                                         and open(f"{pp}/dep/target/usr/bin/tool").read() == "new tool"), (t, a))
+        check("pp-fix-read-only-folder", open(f"{pp}/dep/target/usr/share/sd/ro/data").read() == "new data"
+              and stat.S_IMODE(os.stat(f"{pp}/dep/target/usr/share/sd/ro").st_mode) == 0o555)
+        check("pp-fix-kind-left", os.path.isdir(f"{pp}/dep/target/usr/lib/sd-link")
+              and open(f"{TMP}/pp-elsewhere/p.so").read() == "outside the per-package folder"
+              and open(f"{pp}/dep/target/usr/lib/other.so").read() == "new other")
+    finally:
+        os.chmod(f"{pp}/dep/target/usr/share/sd/ro", 0o755)
 
 
 def font_dates_cases():
