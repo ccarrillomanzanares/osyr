@@ -693,7 +693,9 @@ def root_remove(sys_, io, name, keep):
             return _remove_files(sys_, name, uid, keep, home_id)
     except NoteNotWritten:   # (raised before userdel: nothing changed)
         log(f"remove {name}: refused, the change could not be written down for the other system")
-        return mu.result("IO", reason="NOTE_NOT_WRITTEN", detail=NOTE_REFUSED)
+        # (the lock above had already ended their programs: said, since "nothing was changed" is about the account)
+        return mu.result("IO", reason="NOTE_NOT_WRITTEN",
+                         detail=NOTE_REFUSED + f" (The programs of {name} were closed; they can log in again.)")
 
 
 def _remove_files(sys_, name, uid, keep, home_id):
