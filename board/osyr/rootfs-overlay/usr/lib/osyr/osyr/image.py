@@ -1393,10 +1393,10 @@ def has_keyfiles(homekeys=None):
 
 
 def version_tuple(v):
-    try:
-        return tuple(int(x) for x in str(v).split(".")[:2])
-    except ValueError:
-        return (0, 0)
+    """(major, minor) of "0.60.0", "v0.60.0" (the manifests' form: publish.sh writes the tag) or "v99.0.0-test";
+    (0, 0) when it is not a version."""
+    m = re.match(r"v?(\d+)\.(\d+)(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?$", str(v).strip())
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
 def homekey_gap(version, root=None):

@@ -743,6 +743,10 @@ def people_cases(check, types):
     check("people-keyfiles-found", image.has_keyfiles(keys))
     check("people-059-refused", image.homekey_gap("0.59.3") is not None and image.homekey_gap("0.60.0") is None
           and image.homekey_gap("0.61.2") is None and image.homekey_gap("1.0.0") is None and image.homekey_gap("v1") is not None)
+    # the manifests' form is the tag (publish.sh: VERSION=v0.60.0); a test build adds a suffix
+    check("people-tag-form-read", image.homekey_gap("v0.60.0") is None and image.homekey_gap("v99.0.0-test") is None
+          and image.homekey_gap("v0.59.3") is not None and image.homekey_gap("0.6x") is not None
+          and image.version_tuple("v0.60.1") == (0, 60), image.homekey_gap("v0.60.0"))
     ok = f"{base}/new-ok"
     write(ok, mu.HELPER.lstrip("/"))
     write(ok, mu.PAM_MODULE.lstrip("/"))
