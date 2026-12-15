@@ -731,6 +731,32 @@ def people_cases(check, types):
     image.merge_accounts(lb, la, both_stale=True)
     wheel = next(l for l in lines(la, "group") if l.startswith("wheel:"))
     check("people-both-stale-person-left-no-fallback", wheel == "wheel:x:10:ben", wheel)
+    # passwords when both are stale: the one changed last wins, per person (shadow's last-change day); on the same day
+    # the destination keeps its own; the update log says which side, never the hash
+    pa = system("pw-a", [("ana", 1000), ("ben", 1001), ("cy", 1002)], shadow={"ana": "$6$anaA", "ben": "$6$benA",
+                                                                              "cy": "$6$cyA"})
+    pb = system("pw-b", [("ana", 1000), ("ben", 1001), ("cy", 1002)], shadow={"ana": "$6$anaB", "ben": "$6$benB",
+                                                                              "cy": "$6$cyB"})
+    write(pa, "etc/shadow", open(f"{pa}/etc/shadow").read().replace("ben:$6$benA:1:", "ben:$6$benA:20200:")
+          .encode(), 0o600)
+    write(pb, "etc/shadow", open(f"{pb}/etc/shadow").read().replace("ana:$6$anaB:1:", "ana:$6$anaB:20100:")
+          .encode(), 0o600)
+    plog = os.path.join(base, "pw-update.log")
+    keep_log = image.code.UPDATE_LOG
+    os.environ["OSYR_UPDATE_LOG"], image.code.UPDATE_LOG = plog, plog
+    try:
+        image.merge_accounts(pa, pb, both_stale=True)
+    finally:
+        image.code.UPDATE_LOG = keep_log
+        os.environ.pop("OSYR_UPDATE_LOG", None)
+    check("people-both-stale-newer-password-wins", hash_of(pb, "ana") == "$6$anaB" and hash_of(pb, "ben") == "$6$benA"
+          and hash_of(pb, "cy") == "$6$cyB", lines(pb, "shadow"))
+    told = open(plog).read() if os.path.exists(plog) else ""
+    check("people-both-stale-password-choice-logged", told.count("password-chosen") == 3 and "$6$" not in told
+          and '"user": "ben", "kept": "source"' in told and '"user": "ana", "kept": "destination"' in told, told)
+    image.merge_accounts(pa, pb, both_stale=False)
+    check("people-one-stale-password-from-source", hash_of(pb, "ana") == "$6$anaA" and hash_of(pb, "cy") == "$6$cyA",
+          lines(pb, "shadow"))
     # ...and only then: one side marked, the source's membership is the truth as before
     sb = system("both-b2", [("ana", 1000), ("ben", 1001)])
     write(sb, "etc/group", open(f"{sb}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ana,svc").encode())
@@ -1056,6 +1082,9 @@ def pend_cases(check, types, system, names, hash_of, lines):
         # 6b. both sides changed: B (running) removed dan and never carried it, and A changed something B lacks (B's
         #     mark): the boot merge from A must not bring dan back here; A loses him too, and is marked
         a, b = two("6b")
+        # (both stale: ana's password changed on A later than B's, so A's wins; a tie would keep B's)
+        write(a, "etc/shadow", open(f"{a}/etc/shadow").read().replace("ana:$6$newA:1:", "ana:$6$newA:20100:").encode(),
+              0o600)
         write(b, "etc/passwd", open(f"{b}/etc/passwd").read().replace("dan:x:1001:1001::/home/dan:/bin/bash\n", "")
               .encode())
         write(a, "etc/passwd", (open(f"{a}/etc/passwd").read() + "dan:x:1001:1001::/home/dan:/bin/bash\n").encode())

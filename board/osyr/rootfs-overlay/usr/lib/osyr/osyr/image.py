@@ -957,7 +957,8 @@ def merge_accounts(src, dst, both_stale=None):
     That takes src as the newer side. When BOTH sides changed since they last agreed (both_stale; by default, both
     roots carry the stale-accounts mark), neither is: for a person both have, a managed group keeps them only if both
     sides do (least privilege: an administrator demoted on either side stays demoted; a promotion on one side has to be
-    made again). A merge never leaves wheel without a person (a promotion on one side and a demotion on the other
+    made again), and a person's password is the one changed last (shadow's last-change day; the same day: dst's,
+    _newer_password). A merge never leaves wheel without a person (a promotion on one side and a demotion on the other
     would): then every person either side had as an administrator is one (_admins_left). Returns the names whose
     range clashed."""
     if both_stale is None:
@@ -974,14 +975,18 @@ def merge_accounts(src, dst, both_stale=None):
         if u in new["passwd"] and _people_uid(l) and _people_uid(new["passwd"][u]) \
                 and l.split(":")[2] == new["passwd"][u].split(":")[2]:
             new["passwd"][u] = l
-    for u in list(new["shadow"]) + added:  # passwords: the current ones
-        if u in old["shadow"]:
-            new["shadow"][u] = old["shadow"][u]
     # The people src knows: in the groups OSYR manages for them (wheel, osyr-people) src's membership is the truth for
     # them, so a person made no longer an administrator there (osyr people admin NAME off) is not one here either
     known = {u for u, l in old["passwd"].items() if _people_uid(l)}
     # (both sides newer in something: a person both had before this merge stays in a managed group only if both say so)
     shared = known & {u for u, l in new["passwd"].items() if _people_uid(l) and u not in added}
+    for u in list(new["shadow"]) + added:  # passwords: the current ones
+        if u not in old["shadow"]:
+            continue
+        if both_stale and u in shared and u in new["shadow"]:
+            _newer_password(new["shadow"], old["shadow"], u)
+        else:
+            new["shadow"][u] = old["shadow"][u]
     for g, line in old["group"].items():
         members = set(filter(None, line.split(":")[3].split(",")))
         if g in new["group"]:
@@ -1006,6 +1011,28 @@ def merge_accounts(src, dst, both_stale=None):
             _write_table(f"{dst}/etc/{n}", new[n], mode)
     names = {u for u, l in new["passwd"].items() if _people_uid(l)}
     return merge_subids(src, dst, names)
+
+
+def _lastchg(line):
+    """shadow's last-change field (days since 1970), or -1 when it is empty or not a number."""
+    f = (line or "").split(":")
+    return int(f[2]) if len(f) > 2 and f[2].strip().isdigit() else -1
+
+
+def _newer_password(dst_shadow, src_shadow, u):
+    """(merge_accounts, both sides stale) A person's password changed on either side: the line whose last change is
+    newer wins (chpasswd writes today's day); on the same day the destination's stays. Said in the update log by
+    side and day, never with the hash."""
+    mine, theirs = dst_shadow[u], src_shadow[u]
+    if mine == theirs:
+        return
+    if _lastchg(theirs) > _lastchg(mine):
+        dst_shadow[u] = theirs
+        kept = "source"
+    else:
+        kept = "destination"
+    code.log_event("update image accounts", "password-chosen", user=u, kept=kept,
+                   source_day=_lastchg(theirs), destination_day=_lastchg(mine))
 
 
 def _members(line):
