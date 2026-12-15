@@ -343,7 +343,8 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   Every change is written down BEFORE it is made (`people.accounts_note`, before useradd, userdel, gpasswd and
   chpasswd, in `osyr people` and in `osyr-homekey` passwd, recover and reset (a reset that fails after its chpasswd
   puts the old password back, `chpasswd -e` on stdin, with the old home and key file); a note for a change that then fails is
-  harmless; a removal's note names the uid and is turned into a plain `<slot> -` if userdel fails), in
+  harmless; a removal's note names the uid and is turned into a plain `<slot> -` if userdel fails with the person still in `/etc/passwd`; a userdel that fails after
+  taking them out of it keeps the removal note, so the other slot drops them too, and says `PARTLY_REMOVED`), in
   `/home/.osyr-accounts/pending` (root's folder 0700, file 0600, synced: on the `/home` volume both slots see, as the
   update trial record, and never while `/home` is not mounted; when the note cannot be written there (not mounted, read-only,
   full) `people remove` and `admin off` are refused before they change anything (`NOTE_NOT_WRITTEN`) and the other

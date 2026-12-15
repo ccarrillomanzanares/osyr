@@ -679,8 +679,17 @@ def root_remove(sys_, io, name, keep):
         with accounts_changing(removed=name, uid=uid, reduces=True) as note:
             rc, out = sys_.run([TOOLS["userdel"], name])
             if rc != 0:
-                accounts_unnote(note)
-                return mu.result("IO", detail=f"userdel: {out}")
+                if sys_.uid_of(name) == uid:
+                    accounts_unnote(note)   # (still here: nobody may drop them on the other slot)
+                    return mu.result("IO", detail=f"userdel: {out}")
+                # userdel failed after it had taken the account out of /etc/passwd (a later step: the group, the mail
+                # spool): the removal stays written down, so the other slot drops the person too
+                log(f"remove {name} (uid {uid}): userdel failed after removing the account ({out}); the removal is "
+                    f"carried to the other system, the home and key file stay")
+                return mu.result("IO", reason="PARTLY_REMOVED", user=name,
+                                 detail=f"The account of {name} was removed, but userdel then failed ({out}): their "
+                                        f"home and key file were left where they are (/home/{name}), for an "
+                                        f"administrator to move away by hand.")
             return _remove_files(sys_, name, uid, keep, home_id)
     except NoteNotWritten:   # (raised before userdel: nothing changed)
         log(f"remove {name}: refused, the change could not be written down for the other system")

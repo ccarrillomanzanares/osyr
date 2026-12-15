@@ -667,6 +667,17 @@ def writeahead_cases():
         people.accounts_carry = real_carry
         people.accounts_carry(sys_.install_info, wait=0)
         check("writeahead-userdel-failed-not-dropped", in_other("dan") and os.path.exists(mark) and not notes())
+        # userdel fails AFTER it took the account out of /etc/passwd: the removal stays written down (the other slot
+        # drops dan too) and the partial failure is said
+        sys_, acc = setup()
+        acc.late_fail.add("userdel")
+        people.accounts_carry = lambda *a, **k: None
+        res = people.root_remove(sys_, ScriptIO(), "dan", False)
+        check("writeahead-userdel-partial-note-kept", res["code"] == "IO" and res.get("reason") == "PARTLY_REMOVED"
+              and "dan" not in dict(sys_.people()) and notes() == "a dan 1001\n", (res, notes()))
+        people.accounts_carry = real_carry
+        people.accounts_carry(sys_.install_info, wait=0)
+        check("writeahead-userdel-partial-dropped-there", not in_other("dan") and os.path.exists(mark) and not notes())
         # the note cannot be written (/home not mounted, read-only, full): a change that takes something away is
         # refused before it is made; one that adds goes on and is carried from memory (the mark, a removal dropped)
         keep_add = image.pending_add
