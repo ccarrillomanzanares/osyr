@@ -514,6 +514,29 @@ back = keyfile(m, "bo")
 check("reset-failure-puts-back", back and back["home_id"] == kf_old["home_id"]
       and open(os.path.join(m.path("/home/bo"), "note")).read() == "old"
       and not [n for n in os.listdir(m.path(mu.REMOVED)) if n.startswith("bo")], os.listdir(m.path(mu.REMOVED)))
+# ...also after its chpasswd: the old password goes back with the old key file (it opens only with that one), by
+# chpasswd -e with the hash on stdin, and only then is the other slot told
+m2 = passwd_machine()
+seen = []
+m2.accounts_carry = lambda: seen.append(("carry", m2.shadow_field("bo")))
+before = m2.shadow_field("bo")
+_old_pol = m2.kernel.get_policy(m2.path("/home/bo"))
+m2.crash_at = "after-home-chpasswd"
+try:
+    call(m2, "reset", ("bo",), (PW2,))
+    raised = False
+except homekey.Crash:
+    raised = True
+m2.crash_at = None
+back = keyfile(m2, "bo")
+restore = [r for r in m2.runs if r["argv"] == [m2.CHPASSWD, "-e"]]
+check("reset-failure-after-chpasswd-old-password-back", raised and back and m2.shadow_field("bo") == before
+      and before == m2.marker("bo", PW) and len(restore) == 1 and restore[0]["stdin_bytes"] > 0
+      and seen == [("carry", before)] and any("old password put back" in x for x in m2.logs),
+      (m2.shadow_field("bo"), before, restore, seen, m2.logs[-3:]))
+# (the fake keeps policies by path, a rename does not take one along: the old home's is set back as the inode has it)
+m2.kernel.force_policy(m2.path("/home/bo"), **_old_pol)
+check("reset-failure-old-password-opens", pam(m2, "open", "bo", (PW,))["ok"], m2.logs[-2:])
 res = call(m, "reset", ("bo",), (PW2,))
 check("reset-retry-after-failure-encrypted", res["ok"] and keyfile(m, "bo")["home_id"] != kf_old["home_id"]
       and m.kernel.get_policy(m.path("/home/bo")) is not None, res)

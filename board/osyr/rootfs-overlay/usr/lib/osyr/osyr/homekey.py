@@ -655,6 +655,16 @@ class Homekey:
             self.password_set = True   # (the account changed, whatever happens next)
         return rc == 0
 
+    def restore_hash(self, name, hashed):
+        """An account's password hash as it was (a reset that failed after its chpasswd): `chpasswd -e`, the hash on
+        stdin, never on a command line."""
+        data = bytearray(f"{name}:{hashed}\n".encode())
+        try:
+            rc, _ = self.sys.run([self.sys.CHPASSWD, "-e"], data)
+        finally:
+            ossl.zero(data)
+        return rc == 0
+
     # --- processes and keys
 
     def kill_uid(self, uid, terminate=True):
@@ -997,6 +1007,7 @@ class Homekey:
             os.chmod(home, 0o700)
             if not self.chpasswd(acc.name, password):
                 raise OSError(errno.EIO, "chpasswd failed")
+            self.sys.step("after-home-chpasswd")
             with self.keys_locked():
                 if self.sys.kernel.remove_key(added) == "busy":
                     self.sys.log(f"{acc.name}: new home busy after the skeleton copy")
@@ -1076,6 +1087,10 @@ class Homekey:
             os.rename(p, dest + ".json")
             self.sys.step("after-move")
             moved = mu.REMOVED + "/" + os.path.basename(dest)
+            # (the account's password as it was: the old key file opens with it, so it goes back with that file)
+            old_hash = next((f[1] for f in _table(self.sys.path("/etc/shadow")) if f[0] == acc.name and len(f) > 1),
+                            None)
+            self.password_set = False
             try:
                 code, data = self.make_home(acc, password, must_change=True)
             except Exception:
@@ -1086,6 +1101,13 @@ class Homekey:
                 with contextlib.suppress(OSError):
                     if not os.path.lexists(p):
                         os.rename(dest + ".json", p)
+                # ...and the old password, if chpasswd had already set the new one: the key file put back opens only
+                # with the old one (the other slot is told after this, then_stale_other)
+                if self.password_set:
+                    ok = old_hash is not None and self.restore_hash(acc.name, old_hash)
+                    self.sys.log(f"{acc.name}: reset failed: " + ("old password put back" if ok else
+                                 "the old password could NOT be put back: the new one is set, the old key file needs "
+                                 "the old one (recover with the phrase)"))
                 self.sys.log(f"{acc.name}: reset failed: old home and key file put back")
                 raise
             self.sys.log(f"{acc.name}: reset without the phrase: old home and key file moved to {moved}")

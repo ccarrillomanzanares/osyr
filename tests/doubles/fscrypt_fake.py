@@ -219,6 +219,9 @@ class FakeSystem(homekey.System):
             if self.chpasswd_fails:
                 return 1, ""
             name = bytes(data).split(b":", 1)[0].decode()
+            if argv[1:] == ["-e"]:   # (the hash as given: a password put back)
+                self.set_shadow(name, bytes(data).rstrip(b"\n").split(b":", 1)[1].decode())
+                return 0, ""
             # A marker that changes with the password, never the password itself
             self.set_shadow(name, "$6$" + hashlib.sha256(bytes(data)).hexdigest()[:16])
         return 0, ""
