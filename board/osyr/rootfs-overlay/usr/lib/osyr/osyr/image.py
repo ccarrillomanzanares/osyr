@@ -1659,10 +1659,13 @@ def boot_pending(env, t, cur):
                         {"slot": cur, "state": "unkept"},
                         text="This version was not kept at this start: the next restart goes back to the previous one. "
                              "Restart first (or keep this one with /update keep), then update. Nothing was changed.")
-        return fail("UPDATE_IMAGE_TRIAL", "Try again in a few minutes, after logging in.",
+        return fail("UPDATE_IMAGE_TRIAL", "Log in at the screen and try again in a few minutes, or keep this version "
+                                          "now: sudo osyr update image keep (go back: sudo osyr update image rollback)",
                     {"slot": cur, "state": t.get("state")},
-                    text="The update installed last is still being checked: it is kept once someone logs in and the "
-                         "desktop starts. Try again in a few minutes. Nothing was changed.")
+                    text="The update installed last is still being checked: it is kept once someone logs in at the "
+                         "screen and the desktop starts. Try again in a few minutes after that; where nobody logs in "
+                         "at the screen, keep it now with sudo osyr update image keep (/update keep), or go back with "
+                         "sudo osyr update image rollback. Nothing was changed.")
     if env and (env.get("slot") != cur or env.get("try")):
         going = "go back to the previous version" if env.get("slot") != cur else "start the new version, on trial"
         return fail("UPDATE_IMAGE_RESTART_FIRST", "Restart the computer, then update.",

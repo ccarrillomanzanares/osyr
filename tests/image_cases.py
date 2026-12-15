@@ -1231,6 +1231,9 @@ def log_cases(check, types):
         check(f"apply-refused-{name}", not r.ok and r.code == want and said in r.text and not slot_seen
               and image.read_trial() == rec and open(genv, "rb").read() == grub
               and [(x["event"], x["code"]) for x in ev] == [("later", want)], (r.code, r.text, slot_seen, ev))
+        if name == "running-trial":   # (where nobody logs in at the screen: the way out is named)
+            check("apply-refused-running-trial-names-way-out", "sudo osyr update image keep" in r.text
+                  and "sudo osyr update image rollback" in r.text and "update image keep" in r.hint, (r.text, r.hint))
         check(f"apply-refused-{name}-before-question", asked.code == (want if name.startswith("running") else
                                                                      "CONFIRM_REQUIRED"), asked.code)
     # a record of this system's trial left behind once grubenv already starts it with nothing armed (confirm wrote
@@ -1587,6 +1590,15 @@ def trial_cases(check, types):
         env = image.slots.read_grubenv(grubenv)
         check("trial-keep-running", r.ok and env.get("slot") == "b" and "SLOT=b" in open(info).read()
               and not os.path.exists(image.TRIAL), (r.code, env))
+
+        # 10b. keep by an administrator (sudo over SSH or serial: no login at the screen) on a trial still waiting for
+        #      the login: it stays at once, nothing else needed
+        boot("b", "a")
+        image.write_trial({"slot": "b", "image": C, "state": "waiting"})
+        r = image.image_keep(types.SimpleNamespace())
+        env = image.slots.read_grubenv(grubenv)
+        check("trial-keep-waiting-without-login", r.ok and env.get("slot") == "b" and not os.path.exists(image.TRIAL),
+              (r.code, env))
 
         # 11. while it waits for the login the person goes back (rollback, which leaves grubenv as it
         #     was: slot=a): not undone, and no notice about it later, whether the wait ends well or not
