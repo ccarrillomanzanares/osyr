@@ -29,7 +29,9 @@ piece, ONLY=name,name runs only those parts (make test-vm ONLY=models,firstboot)
 The native phase has no parts and is skipped by 'all' when ONLY is given. Before publishing,
 the whole run.
 """
+import base64
 import glob
+import hashlib
 import json
 import lzma
 import os
@@ -684,6 +686,34 @@ def monitor(path, cmd):
     m.close()
 
 
+def screenshot(mon, dest, tmp):
+    """The VM's screen through the QEMU monitor, saved as PNG at dest (as PPM beside it without PIL). Never fails."""
+    ppm = os.path.join(tmp, f"screendump-{os.getpid()}-{time.time_ns()}.ppm")
+    try:
+        monitor(mon, f"screendump {ppm}")
+        try:
+            from PIL import Image  # only to save the screenshot as PNG
+            Image.open(ppm).save(dest)
+        except Exception:
+            shutil.copy(ppm, os.path.splitext(dest)[0] + ".ppm")
+    except OSError:
+        pass
+
+
+def noboot(s, mon, tmp, name):
+    """A boot that never reached its login prompt: the serial text so far goes to {name}-serial-noboot.txt and the
+    screen to {name}-noboot.png in the results (15 Dec 2026: 'no login prompt' and nothing kept to look at). Returns
+    the serial's last 300 characters, for the failure's detail."""
+    text = s.text()
+    try:
+        with open(f"{RESULTS}/{name}-serial-noboot.txt", "w") as f:
+            f.write(text)
+    except OSError:
+        pass
+    screenshot(mon, f"{RESULTS}/{name}-noboot.png", tmp)
+    return text[-300:]
+
+
 QEMU_KEYS = {"\n": "ret", " ": "spc", "-": "minus", "_": "shift-minus", ".": "dot", ",": "comma", "/": "slash",
              "=": "equal", "+": "shift-equal", ";": "semicolon", ":": "shift-semicolon", "'": "apostrophe",
              '"': "shift-apostrophe", "!": "shift-1", "@": "shift-2", "#": "shift-3", "$": "shift-4",
@@ -823,11 +853,14 @@ def vm():
         procs.append(qemu)
         time.sleep(2)
         s = Serial(ser)
-        end = time.time() + 600
+        # (without KVM 600 s ran out on a loaded VPS, 15 Dec 2026: 900)
+        end = time.time() + (600 if kvm else 900)
         while not s.wait(rb"login: $", 15):
             s.send("")
             if time.time() > end or qemu.poll() is not None:
-                report("vm-boots", False, "no login prompt")
+                tail = noboot(s, mon, tmp, "vm")   # (the screen only while QEMU still runs)
+                report("vm-boots", False, f"no login prompt{' (QEMU ended)' if qemu.poll() is not None else ''}; "
+                                          f"serial's end: {tail}")
                 return
         report("vm-boots", True)
         time.sleep(60)  # graphical session, user services and model
@@ -1136,7 +1169,7 @@ def install():
         if want("install"):
             q, s = qemu_boot(tmp, [(IMAGE, True), (disk, False)], name="usb")
             ok, _ = serial_login(s, q)
-            report("install-usb-boots", ok, s.text()[-300:])
+            report("install-usb-boots", ok, s.text()[-300:] if ok else noboot(s, f"{tmp}/usb-monitor.sock", tmp, "usb"))
             if not ok:
                 return
             out = serial_run(s, "osyr-install --list --json")
@@ -1190,7 +1223,8 @@ def install():
             q, s = qemu_boot(tmp, [(disk, False)], name="disk-bios")
             ok, asked = serial_login(s, q, passphrase=INSTALL_PP, password=INSTALL_USER_PW, user=INSTALL_USER)
             open(f"{RESULTS}/install-serial-bios.txt", "w").write(s.text())
-            report("install-boots-bios", ok, s.text()[-300:])
+            report("install-boots-bios", ok, s.text()[-300:] if ok else
+                   noboot(s, f"{tmp}/disk-bios-monitor.sock", tmp, "disk-bios"))
             report("install-asks-again", asked >= 2, f"passphrase asked {asked} times")
             if ok:
                 out = serial_run(s, "findmnt -no SOURCE /; findmnt -no SOURCE,FSTYPE /home; "
@@ -1269,7 +1303,8 @@ def install():
             ok, _ = serial_login(s, q, passphrase=recovery_key or INSTALL_PP, password=INSTALL_USER_PW,
                                  user=INSTALL_USER)
             open(f"{RESULTS}/install-serial-uefi.txt", "w").write(s.text())
-            report("install-boots-uefi", ok, s.text()[-300:])
+            report("install-boots-uefi", ok, s.text()[-300:] if ok else
+                   noboot(s, f"{tmp}/disk-uefi-monitor.sock", tmp, "disk-uefi"))
             if recovery_key:
                 report("install-recovery-key-at-boot", ok, s.text()[-300:])
             if ok:
@@ -1293,7 +1328,7 @@ def install():
         q, s = qemu_boot(tmp, [(IMAGE, True), (disk, False)], name="usb-plain")
         ok, _ = serial_login(s, q)
         if not ok:
-            report("install-plain-runs", False, s.text()[-300:])
+            report("install-plain-runs", False, noboot(s, f"{tmp}/usb-plain-monitor.sock", tmp, "usb-plain"))
             return
         own_password(s)
         user_files(s)
@@ -1311,7 +1346,8 @@ def install():
             q, s = qemu_boot(tmp, [(disk, True)], name="disk-plain", devices=SEAT_DEVICES)
             ok, asked = serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
             open(f"{RESULTS}/install-serial-plain.txt", "w").write(s.text())
-            report("install-plain-boots", ok and asked == 0, f"passphrase asked {asked} times; {s.text()[-300:]}")
+            report("install-plain-boots", ok and asked == 0, f"passphrase asked {asked} times; "
+                   + (s.text()[-300:] if ok else noboot(s, f"{tmp}/disk-plain-monitor.sock", tmp, "disk-plain")))
             if ok:
                 out = serial_run(s, "findmnt -no SOURCE,FSTYPE /home; grep ENCRYPTED /etc/osyr/install.conf; "
                                     "ls /etc/crypttab 2>&1")
@@ -1558,7 +1594,7 @@ def multiuser():
         # 1. install from the stick: the volume's passphrase and recovery key as before, plus the first person
         q, s = qemu_boot(tmp, [(IMAGE, True), (disk, False)], name="mu-usb")
         ok, _ = serial_login(s, q)
-        report("multiuser-usb-boots", ok, s.text()[-300:])
+        report("multiuser-usb-boots", ok, s.text()[-300:] if ok else noboot(s, f"{tmp}/mu-usb-monitor.sock", tmp, "mu-usb"))
         if not ok:
             return
         own_password(s)
@@ -1581,7 +1617,8 @@ def multiuser():
         q, s = qemu_boot(tmp, [(disk, False)], name="mu-disk")
         ok, _ = mu_login(s, q, first, passphrase=INSTALL_PP)
         open(f"{RESULTS}/multiuser-serial.txt", "w").write(s.text())
-        report("multiuser-first-person-logs-in", ok, s.text()[-300:])
+        report("multiuser-first-person-logs-in", ok, s.text()[-300:] if ok else
+               noboot(s, f"{tmp}/mu-disk-monitor.sock", tmp, "mu-disk"))
         if not ok:
             return
         # 3. the administrator adds the second person (an ordinary one)
@@ -1603,6 +1640,16 @@ def multiuser():
         report("multiuser-second-person-logs-in", ok, s.text()[-300:])
         if ok:
             mu_checks(s, hport, second, first)
+            # The note of account changes not yet carried to the other slot (/home/.osyr-accounts, made when the
+            # second person was added) is root's 0700: an ordinary person can neither list it nor make a folder
+            # beside it in /home (root's, not writable by others)
+            out = serial_run(s, "stat -c 'ACC=%U %a' /home/.osyr-accounts; stat -c 'HOMEDIR=%U %a' /home; "
+                                "ls /home/.osyr-accounts; echo LS-RC=$?; mkdir /home/.osyr-accounts2; echo MKDIR-RC=$?", 60)
+            open(f"{RESULTS}/multiuser-accounts-folder.txt", "w").write(out)
+            report("other-accounts-folder-closed", "ACC=root 700" in out and re.search(r"^HOMEDIR=root ", out, re.M)
+                   and re.search(r"^LS-RC=[1-9]", out, re.M) is not None
+                   and re.search(r"^MKDIR-RC=[1-9]", out, re.M) is not None
+                   and len(re.findall(r"Permission denied", out)) >= 2, out[-400:])
             mu_logout(s)
         # 5. the first person gets in again after a logout
         out = run_as_person(s, q, first, "echo BACK=$(id -un)", 60)
@@ -1689,6 +1736,34 @@ def damage_object(www, sha, csize):
     raise ValueError("no damaged object of the same size was found")
 
 
+# Holds osyr update image's slot lock the way apply does (image.slot_locked: flock on SLOT_LOCK, as root) until killed
+# by the PID it writes; and a probe that says whether the lock is free. Sent to the guest in base64 (no quoting).
+SLOT_LOCK = "/run/osyr-update-slot.lock"
+SLOT_HOLDER_PID = "/run/osyr-qt-slot-holder.pid"
+SLOT_HOLD_PY = f"""import fcntl, os, time
+fd = os.open("{SLOT_LOCK}", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+with open("{SLOT_HOLDER_PID}", "w") as f:
+    f.write(str(os.getpid()))
+time.sleep(1800)
+"""
+SLOT_FREE_PY = f"""import fcntl, os
+fd = os.open("{SLOT_LOCK}", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    print("LOCK-" + "FREE")
+except BlockingIOError:
+    print("LOCK-" + "HELD")
+"""
+# The people of the accounts checks (made with useradd before the first update, so slot B gets them too): REMQ is
+# removed on B and ADMQ demoted there (accounts-removed-does-not-return-on-rollback); GONQ is removed on A while the
+# slot is held (accounts-pending-survives-a-crash); NEWQ is added there by `osyr people add`, and changes its password
+NEWQ_PW, NEWQ_PW2 = "amber-thistle-orbit-36", "harbor-pebble-violet-72"
+# A refusal of apply while the start is armed or on trial (v060-fixes3: apply no longer resets grubenv; the code was
+# not settled when this was written, so a loose pattern)
+APPLY_REFUSED = r'"ok": false, "code": "(UPDATE_IMAGE_(?:TRIAL|ARMED|BUSY|RESTART)\w*)"'
+
+
 def update_image_test(tmp, disk):
     """osyr update image on the installed (unencrypted) disk: a new version in slot B
     with the password, the wifi and a changed setting kept; rolling back; and a broken B
@@ -1700,7 +1775,15 @@ def update_image_test(tmp, disk):
     it): the small estimate, B built from A's files plus the downloaded objects, its boot
     with the state kept. The last update, of the whole image, then starts from B and has
     a damaged object in the way: it must say so and write the whole image all the same.
-    Without sudo that part is skipped and the last update is the one from A, as before."""
+    Without sudo that part is skipped and the last update is the one from A, as before.
+
+    Between the first update and the file-by-file one, the slot lock and the accounts of the two slots: on B's trial
+    start and with a rollback armed, apply refuses (update-image-apply-refused-*); with the slot held, keep and rollback
+    answer UPDATE_IMAGE_BUSY (update-image-busy-refuses-keep-rollback); a person removed and an administrator demoted
+    on B stay so after the rollback to A (accounts-removed-does-not-return-on-rollback); on A, account changes made
+    with the slot held are written down in /home/.osyr-accounts/pending and carried to B at the start after a hard
+    reset (accounts-pending-*: one more start of A, the only boot these checks add); osyr security status does not
+    flag that folder (accounts-folder-not-flagged)."""
     www = f"{tmp}/www"
     os.makedirs(www, exist_ok=True)
     serve_repo(tmp)
@@ -1746,7 +1829,7 @@ def update_image_test(tmp, disk):
         # (v0.60: the disk's person is the installer's first one, INSTALL_USER; their password is never changed with
         # chpasswd here: it also opens their encrypted home, and only osyr-homekey passwd may change it)
         ok, _ = serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
-        report("update-image-boots", ok, s.text()[-300:])
+        report("update-image-boots", ok, s.text()[-300:] if ok else noboot(s, f"{tmp}/upd-a-monitor.sock", tmp, "upd-a"))
         if not ok:
             return
         sudo = f"echo {INSTALL_USER_PW} | sudo -S -p ''"
@@ -1761,6 +1844,49 @@ def update_image_test(tmp, disk):
                  # an installation from before v0.60.0: its /home line without nosuid,nodev (the update adds them)
                  f"{sudo} sed -i 's/ defaults,nosuid,nodev / defaults /' /etc/fstab")
         serial_run(s, setup, 120)
+        mon = f"{tmp}/upd-a-monitor.sock"
+        # the lock holder and probe, in the person's own runtime folder (never a fixed name in /tmp)
+        rt = "/run/user/$(id -u)"
+        serial_run(s, f"echo {base64.b64encode(SLOT_HOLD_PY.encode()).decode()} | base64 -d > {rt}/qt-hold.py; "
+                      f"echo {base64.b64encode(SLOT_FREE_PY.encode()).decode()} | base64 -d > {rt}/qt-free.py", 60)
+
+        def hold_slot():
+            """Holds SLOT_LOCK from a root process of its own (as an apply would); True once it holds it."""
+            out = serial_run(s, f"{sudo} rm -f {SLOT_HOLDER_PID}; ({sudo} python3 -I {rt}/qt-hold.py >/dev/null 2>&1 &); "
+                                f"for i in $(seq 60); do {sudo} test -s {SLOT_HOLDER_PID} && break; sleep 1; done; "
+                                f"{sudo} test -s {SLOT_HOLDER_PID} && echo SLOT''-HELD", 180)
+            return said(out, "SLOT-HELD")
+
+        def release_slot():
+            """Kills the holder by the PID it wrote (only that process); the probe's answer."""
+            return serial_run(s, f"{sudo} sh -c 'kill $(cat {SLOT_HOLDER_PID}); rm -f {SLOT_HOLDER_PID}'; sleep 2; "
+                                 f"{sudo} python3 -I {rt}/qt-free.py", 60)
+
+        def grubenv():
+            """(slot, try) of grubenv on the ESP, as the start would read it."""
+            out = serial_run(s, f"{sudo} mount /dev/vda1 /mnt; head -3 /mnt/osyr/grub/grubenv; {sudo} umount /mnt", 120)
+            sl, tr = re.search(r"^slot=(\w*)$", out, re.M), re.search(r"^try=(\w*)$", out, re.M)
+            return (sl[1] if sl else None, tr[1] if tr else None)
+
+        def apply_refused(name, target):
+            """`osyr update image apply` (confirmed for `target`) that must refuse before it changes anything. The
+            whole image is moved out of the web server's reach meanwhile, so that an apply which did not refuse
+            stops at its download instead of writing the other slot. Returns its output."""
+            manifest(False)
+            os.rename(xz, xz + ".away")
+            try:
+                tok = hashlib.sha256(f"{newer}:{target}".encode()).hexdigest()[:8]
+                out = serial_run(s, f"{sudo} osyr update image apply --confirm {tok} --json; echo RC=$?", 1800)
+            finally:
+                os.rename(xz + ".away", xz)
+                manifest(True)
+            open(f"{RESULTS}/{name}.txt", "w").write(out)
+            return out
+
+        # The people of the accounts checks (NEWQ_PW's comment): on A, carried to B by the first update
+        serial_run(s, f"for n in remq admq gonq; do {sudo} useradd -m -G osyr-people $n; "
+                      f"echo \"$n:$(echo x | openssl passwd -6 -stdin)\" | {sudo} chpasswd -e; done; "
+                      f"{sudo} usermod -aG wheel admq", 120)
         out = serial_run(s, f"{sudo} osyr update image check; echo RC=$?", 600)
         report("update-image-check", "v99.0.0-test" in out and "RC=0" in out, out[-400:])
         # The manifest altered after signing it (the signature is from the good key) is rejected
@@ -1809,6 +1935,8 @@ def update_image_test(tmp, disk):
             s.send(f"{sudo} systemctl reboot; echo REBOOT-RC=$?")
             ok = serial_login(s, q, password=password, user=INSTALL_USER)[0]
             open(f"{RESULTS}/update-image-reboot{n[0]}.txt", "w").write(s.text())
+            if not ok:
+                noboot(s, f"{tmp}/upd-a-monitor.sock", tmp, f"update-image-reboot{n[0]}")
             return ok
         ok = reboot()
         report("update-image-boots-b", ok, s.text()[-300:])
@@ -1823,6 +1951,21 @@ def update_image_test(tmp, disk):
                             "systemctl is-active osyr-boot-ok", 120)
         report("update-image-waits-login", re.search(r"^slot=a$", out, re.M) is not None
                and re.search(r"^active$", out, re.M) is not None, out[-300:])
+        # update-image-apply-refused-on-trial: B started on trial and not confirmed yet (it waits for the login): a
+        # new apply refuses, and neither grubenv nor the trial record changes (an apply here would write over A, the
+        # one version known to start)
+        trial = "cat /home/.osyr-image-trial | sed 's/^/TRIAL /'"
+        before = serial_run(s, trial, 60)
+        env0 = grubenv()
+        out = apply_refused("update-image-apply-refused-on-trial", "a")
+        env1 = grubenv()
+        after = serial_run(s, trial, 60)
+        rec = [re.findall(r"^TRIAL .*$", x, re.M) for x in (before, after)]
+        report("update-image-apply-refused-on-trial", re.search(APPLY_REFUSED, out) is not None
+               and re.search(r"^RC=[1-9]", out, re.M) is not None and "Downloading OSYR" not in out
+               and env0 == env1 == ("a", "") and rec[0] == rec[1] and rec[0]
+               and '"state": "waiting"' in rec[0][0],
+               f"grubenv {env0} -> {env1}; trial {rec[0]} -> {rec[1]}; " + out[-400:])
         tty1_login()
         out = serial_run(s, f"findmnt -no SOURCE /; {sudo} cat /var/lib/iwd/test.psk; grep ^CTX /etc/osyr/llama.conf; "
                             f"grep SLOT /etc/osyr/install.conf; {sudo} mount /dev/vda1 /mnt; "
@@ -1838,10 +1981,54 @@ def update_image_test(tmp, disk):
         report("update-image-confirmed", re.search(r"^slot=b$", out, re.M) is not None
                and re.search(r"^try=$", out, re.M) is not None and "SLOT=b" in out, out[-300:])
 
-        # Without a terminal it asks for the token (like apply); with it, it goes back to the other slot
-        out = serial_run(s, f"tok=$({sudo} osyr update image rollback --json | python3 -c "
-                         f"'import json,sys; print(json.loads(sys.stdin.read().strip().splitlines()[-1]).get(\"confirm\"))'); "
-                         f"{sudo} osyr update image rollback --confirm $tok; echo RC=$?", 600)
+        # On B, kept. A person removed here and an administrator demoted here are carried to A at once (A's accounts
+        # marked stale, the removed person dropped there); the rollback below must not bring either back
+        # (accounts-removed-does-not-return-on-rollback, checked on A after it)
+        out = serial_run(s, f"echo PRE remq=$(grep -c '^remq:' /etc/passwd) admq=$(id -nG admq | tr ' ' '\\n' | grep -c '^wheel$'); "
+                            f"{sudo} /usr/lib/osyr/osyr-people-root remove remq --delete; echo REMQ-RC=$?; "
+                            f"{sudo} /usr/lib/osyr/osyr-people-root admin admq off; echo ADMQ-RC=$?", 300)
+        open(f"{RESULTS}/update-image-accounts-changed-on-b.txt", "w").write(out)
+        changed_on_b = (re.search(r"^PRE remq=1 admq=1$", out, re.M) is not None and "REMQ-RC=0" in out
+                        and "ADMQ-RC=0" in out, out[-400:])
+
+        # The token of the rollback (its question comes before it takes the slot: v060-fixes3)
+        tok = serial_run(s, f"{sudo} osyr update image rollback --json | python3 -c "
+                            f"'import json,sys; print(\"TOK=\" + str(json.loads(sys.stdin.read().strip().splitlines()[-1]).get(\"confirm\")))'",
+                         300)
+        tok = (re.search(r"^TOK=([0-9a-f]{8})$", tok, re.M) or [None, ""])[1]
+        rollback = f"{sudo} osyr update image rollback --confirm {tok}; echo RC=$?"
+
+        # update-image-busy-refuses-keep-rollback: while the other slot is held (as apply holds it the whole time it
+        # writes there), rollback and keep refuse at once with UPDATE_IMAGE_BUSY and change nothing; once it is let go
+        # the lock is free and keep answers again (nothing to keep: B is the confirmed one)
+        env0 = grubenv()
+        held = hold_slot()
+        out = serial_run(s, f"{sudo} osyr update image rollback --confirm {tok} --json; echo RB-RC=$?; "
+                            f"{sudo} osyr update image keep --json; echo KEEP-RC=$?", 600)
+        env1 = grubenv()
+        free = release_slot()
+        later = serial_run(s, f"{sudo} osyr update image keep --json; echo LATER-RC=$?", 300)
+        open(f"{RESULTS}/update-image-busy.txt", "w").write(out + free + later)
+        report("update-image-busy-refuses-keep-rollback", held and tok != "" and "RB-RC=1" in out and "KEEP-RC=1" in out
+               and len(re.findall(r'"ok": false, "code": "UPDATE_IMAGE_BUSY"', out)) == 2
+               and env0 == env1 == ("b", "") and said(free, "LOCK-FREE")
+               and '"ok": true, "code": "UPDATE_IMAGE_NOTHING_TO_KEEP"' in later and "LATER-RC=0" in later,
+               f"held={held} tok={tok!r} grubenv {env0} -> {env1}; " + (out + free + later)[-600:])
+
+        # update-image-apply-refused-while-armed: a rollback armed (slot=a) and not restarted yet: apply refuses
+        # (restart first) and the armed start stays as it is. The rollback below re-arms the same thing.
+        out = serial_run(s, rollback, 600)
+        armed = grubenv()
+        out2 = apply_refused("update-image-apply-refused-while-armed", "a")
+        env1 = grubenv()
+        report("update-image-apply-refused-while-armed", "RC=0" in out and armed == ("a", "")
+               and re.search(APPLY_REFUSED, out2) is not None and re.search(r"^RC=[1-9]", out2, re.M) is not None
+               and "Downloading OSYR" not in out2 and env1 == armed,
+               f"grubenv armed {armed} -> {env1}; " + out[-200:] + out2[-400:])
+
+        # Without a terminal it asks for the token (like apply); with it, it goes back to the other slot. (Already
+        # armed just above, and still so: not asked again, a restart is what it waits for)
+        out = "RC=0" if env1 == ("a", "") else serial_run(s, rollback, 600)
         ok = "RC=0" in out and reboot()
         # 180 s: right after the boot the first command can wait on a busy machine (the night of
         # 4 Dec nothing came back in 60 s on the instance, and the later checks showed slot A running)
@@ -1850,6 +2037,82 @@ def update_image_test(tmp, disk):
                and "test-psk" in out, out[-300:])
         if not ok:
             return
+
+        # accounts-removed-does-not-return-on-rollback: on A, the person removed on B is in none of the account files
+        # nor in `osyr people list`, and the administrator demoted on B is not in wheel here
+        out = serial_run(s, f"echo GONE passwd=$({sudo} grep -c '^remq:' /etc/passwd) shadow=$({sudo} grep -c '^remq:' "
+                            f"/etc/shadow) group=$({sudo} grep -cw remq /etc/group); osyr people list --json; "
+                            "echo WHEEL=$(grep '^wheel:' /etc/group | cut -d: -f4); echo ADMQ-GROUPS=$(id -nG admq)", 120)
+        open(f"{RESULTS}/update-image-accounts-after-rollback.txt", "w").write(out)
+        wheel = (re.search(r"^WHEEL=(.*)$", out, re.M) or [None, "?admq"])[1].split(",")
+        groups = (re.search(r"^ADMQ-GROUPS=(.*)$", out, re.M) or [None, "wheel"])[1].split()
+        report("accounts-removed-does-not-return-on-rollback", changed_on_b[0]
+               and re.search(r"^GONE passwd=0 shadow=0 group=0$", out, re.M) is not None
+               and '"name": "remq"' not in out and re.search(r'"name": "admq", "uid": \d+, "admin": false', out)
+               and "admq" not in wheel and "wheel" not in groups and "osyr-people" in groups,
+               ("on B: " + changed_on_b[1] + " | on A: " + out[-400:]) if not changed_on_b[0] else out[-500:])
+
+        # accounts-pending-survives-a-crash: on A, with B holding the older system, the slot held (as by an apply) so
+        # the carry cannot happen: a person added, a password changed and a person removed are written down in
+        # /home/.osyr-accounts/pending (root's 0700 folder, 0600 file). Then a hard reset, nothing stopped first: at
+        # the start, osyr-accounts-merge carries the note to B (B marked stale by A, the removed person dropped there)
+        # and the note is gone. (B's own account files get the new person and password at B's next start: its merge)
+        pre = serial_run(s, f"{sudo} mount -o ro /dev/vda3 /mnt; echo BGONQ=$({sudo} grep -c '^gonq:' /mnt/etc/passwd); "
+                            f"{sudo} umount /mnt", 120)
+        held = hold_slot()
+        out = serial_run(s, f"umask 077; d=$(mktemp -d); printf '%s\\n' '{NEWQ_PW}' > $d/pw; {sudo} -v; "
+                            f"osyr people add newq --password-file $d/pw --phrase-file $d/ph; echo ADD-RC=$?; rm -rf $d; "
+                            f"{sudo} -v; printf '%s\\n%s\\n' '{NEWQ_PW}' '{NEWQ_PW2}' | sudo -n sudo -u newq sudo -n "
+                            "/usr/lib/osyr/osyr-homekey passwd; echo PASSWD-RC=$?; "
+                            f"{sudo} /usr/lib/osyr/osyr-people-root remove gonq --delete; echo GONQ-RC=$?; "
+                            f"{sudo} stat -c 'DIR=%U %a' /home/.osyr-accounts; "
+                            f"{sudo} stat -c 'NOTE=%U %a' /home/.osyr-accounts/pending; "
+                            f"{sudo} cat /home/.osyr-accounts/pending | sed 's/^/LINE /'; "
+                            f"echo HASH-A=$({sudo} grep '^newq:' /etc/shadow | cut -d: -f2); "
+                            # (A's own account files written out: what is tested is the note on /home, not ext4's commit)
+                            "sync -f /etc/passwd", 1200)
+        open(f"{RESULTS}/accounts-pending-written.txt", "w").write(pre + out)
+        hash_a = (re.search(r"^HASH-A=(\S+)$", out, re.M) or [None, None])[1]
+        report("accounts-pending-written", held and "BGONQ=1" in pre and "ADD-RC=0" in out and "PASSWD-RC=0" in out
+               and "GONQ-RC=0" in out and "DIR=root 700" in out and "NOTE=root 600" in out
+               and re.search(r"^LINE a -$", out, re.M) is not None
+               and re.search(r"^LINE a gonq \d+$", out, re.M) is not None and hash_a is not None,
+               f"held={held} " + pre[-100:] + out[-500:])
+        n[0] += 1
+        s.buf = b""
+        monitor(mon, "system_reset")
+        ok = serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)[0]
+        open(f"{RESULTS}/update-image-reset{n[0]}.txt", "w").write(s.text())
+        if not ok:
+            report("accounts-pending-survives-a-crash", False,
+                   "no login after the reset: " + noboot(s, mon, tmp, f"update-image-reset{n[0]}"))
+            return
+        out = serial_run(s, f"{sudo} test -e /home/.osyr-accounts/pending || echo NOTE''-GONE; "
+                            f"{sudo} test -e /home/.osyr-accounts/pending.taking || echo TAKING''-GONE; "
+                            f"echo HASH-A=$({sudo} grep '^newq:' /etc/shadow | cut -d: -f2); findmnt -no SOURCE /; "
+                            f"{sudo} mount -o ro /dev/vda3 /mnt; echo MARK=$({sudo} cat /mnt/var/lib/osyr/accounts-stale); "
+                            f"for f in passwd shadow group; do echo B-$f=$({sudo} grep -cw gonq /mnt/etc/$f); done; "
+                            f"{sudo} umount /mnt; systemctl show -p Result osyr-accounts-merge; "
+                            f"{sudo} journalctl -b -u osyr-accounts-merge --no-pager | tail -5", 300)
+        open(f"{RESULTS}/accounts-pending-after-reset.txt", "w").write(out)
+        report("accounts-pending-survives-a-crash", said(out, "NOTE-GONE") and said(out, "TAKING-GONE")
+               and re.search(r"^/dev/vda2$", out, re.M) is not None and hash_a is not None
+               and re.search(rf"^HASH-A={re.escape(hash_a)}$", out, re.M) is not None
+               and re.search(r"^MARK=a$", out, re.M) is not None
+               and all(re.search(rf"^B-{f}=0$", out, re.M) for f in ("passwd", "shadow", "group"))
+               and re.search(r"^Result=success$", out, re.M) is not None, out[-600:])
+
+        # accounts-folder-not-flagged: with /home/.osyr-accounts there (root's 0700), no check of osyr security status
+        # fails or cannot tell because of it (no check walks /home's entries today: this keeps it so)
+        out = serial_run(s, f"{sudo} osyr security status --all --json 2>/dev/null | tail -1 | python3 -c "
+                            "'import json,sys; d=json.loads(sys.stdin.read()); cs=d[\"data\"][\"checks\"]; "
+                            "print(\"SS-COUNT\", len(cs)); "
+                            "[print(\"SS-FLAG\", c[\"id\"], c[\"state\"]) for c in cs if \".osyr-accounts\" in json.dumps(c)]'; "
+                            f"{sudo} stat -c 'ACC=%U %a' /home/.osyr-accounts", 900)
+        open(f"{RESULTS}/accounts-folder-secstatus.txt", "w").write(out)
+        flagged = [m.group(0) for m in re.finditer(r"^SS-FLAG (\S+) (\S+)$", out, re.M) if m.group(2) != "pass"]
+        report("accounts-folder-not-flagged", re.search(r"^SS-COUNT [1-9]\d*$", out, re.M) is not None
+               and not flagged and "ACC=root 700" in out, (", ".join(flagged) + " " + out[-400:]).strip())
 
         # The same version published file by file. A runs, B holds the root written above.
         cur = "a"
@@ -1912,10 +2175,11 @@ def update_image_test(tmp, disk):
         # Two people on the running system (M9: make them with `osyr people add`, so each has a key file and an
         # encrypted home; useradd stands in for the accounts here): the update to the other slot must carry both,
         # with their subordinate ranges, and every login file the merge touches must keep its mode.
+        # (ranges far above useradd's own: the people of the accounts checks above took 100000 up to ~460000)
         serial_run(s, f"for n in anaq benq; do {sudo} useradd -m -G osyr-people $n; "
                       f"echo \"$n:$(echo x | openssl passwd -6 -stdin)\" | {sudo} chpasswd -e; done; "
-                      f"{sudo} usermod --add-subuids 300000-365535 --add-subgids 300000-365535 anaq; "
-                      f"{sudo} usermod --add-subuids 400000-465535 --add-subgids 400000-465535 benq", 60)
+                      f"{sudo} usermod --add-subuids 800000-865535 --add-subgids 800000-865535 anaq; "
+                      f"{sudo} usermod --add-subuids 900000-965535 --add-subgids 900000-965535 benq", 60)
         # --- M5 end ---
         out = apply("update-image-apply2")
         report("update-image-full", "RC=0" in out and "Copying" not in out
@@ -1991,7 +2255,8 @@ def boot_check(path, fmt):
             if ok:
                 out = serial_run(s, "cat /etc/osyr/build-info")
                 ok = "COMMIT=" in out
-            report(f"boot-{name}", ok, s.text()[-300:])
+            report(f"boot-{name}", ok, s.text()[-300:] if ok else
+                   noboot(s, f"{tmp}/boot-{name}-monitor.sock", tmp, f"boot-{name}"))
             q.kill()
             q.wait()
     finally:
