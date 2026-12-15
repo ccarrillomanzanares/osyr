@@ -2705,11 +2705,22 @@ else
 fi
 loginctl list-sessions --no-legend | awk '{print $3}' | grep -qx "$ME" && pass mu-session-is-mine || fail mu-session-is-mine "$(loginctl list-sessions --no-legend | tr '\n' ' ')"
 [ "$(stat -c '%U %a' "$HOME")" = "$ME 700" ] && pass mu-home-mine-0700 || fail mu-home-mine-0700 "$(stat -c '%U %a' "$HOME")"
-fscryptctl get_policy "$HOME" >/dev/null 2>/tmp/fscrypt.err && pass mu-home-encrypted-mine || fail mu-home-encrypted-mine "$(head -c 200 /tmp/fscrypt.err)"
-ls "/home/$OTHER" >/dev/null 2>/tmp/other-home.err && fail mu-other-home-closed "listed /home/$OTHER" || pass mu-other-home-closed
-S stat -c '%U:%a' /home/.osyr-state | grep -qx root:700 && pass mu-state-folder-root || fail mu-state-folder-root "$(S stat -c '%U:%a' /home/.osyr-state 2>&1)"
-k=$(S ls /home/.osyr-state/homekeys 2>&1 | grep -c '\.json$')
-[ "$k" = 2 ] && pass mu-key-file-per-person || fail mu-key-file-per-person "$k key files"
+# (temporary files of this run's own: the other person's run left its fixed /tmp names, which protected_regular keeps
+# this person from writing)
+mu_err=$(mktemp /tmp/mu-err-XXXXXX)
+fscryptctl get_policy "$HOME" >/dev/null 2>"$mu_err" && pass mu-home-encrypted-mine || fail mu-home-encrypted-mine "$(head -c 200 "$mu_err")"
+ls "/home/$OTHER" >/dev/null 2>"$mu_err" && fail mu-other-home-closed "listed /home/$OTHER" || pass mu-other-home-closed
+rm -f "$mu_err"
+# (the folder's own owner and mode need no sudo: /home is searchable by everyone)
+stat -c '%U:%a' /home/.osyr-state | grep -qx root:700 && pass mu-state-folder-root || fail mu-state-folder-root "$(stat -c '%U:%a' /home/.osyr-state 2>&1)"
+if [ "$ROLE" = admin ]; then
+    k=$(S ls /home/.osyr-state/homekeys 2>&1 | grep -c '\.json$')
+    [ "$k" = 2 ] && pass mu-key-file-per-person || fail mu-key-file-per-person "$k key files"
+else
+    # an ordinary person has no sudo: the key files are not theirs to see, not even the folder's list
+    ls /home/.osyr-state/homekeys >/dev/null 2>&1 && fail mu-key-files-closed "listed the key files" || pass mu-key-files-closed
+    ls /home/.osyr-state >/dev/null 2>&1 && fail mu-state-folder-closed "listed /home/.osyr-state" || pass mu-state-folder-closed
+fi
 
 # --- E-mu begin ---
 # --- E-mu end ---

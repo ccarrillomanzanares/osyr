@@ -1880,12 +1880,21 @@ def update_image_test(tmp, disk):
         report("update-image-full", "RC=0" in out and "Copying" not in out
                and re.search(r"Downloading OSYR v99.0.0-test \([3-9]\.[0-9] GB", out) is not None, out[-300:])
         # --- M5 begin ---
-        out5 = serial_run(s, f"{sudo} mount -o ro {part[new]} /mnt; grep -c '^anaq:\\|^benq:' /mnt/etc/passwd "
-                             f"/mnt/etc/shadow /mnt/etc/subuid /mnt/etc/subgid; grep osyr-people /mnt/etc/group; "
-                             f"stat -c '%a' /mnt/etc/shadow; {sudo} umount /mnt", 60)
+        # (through sudo: shadow is root's 0600. The ranges are counted on the running system too: useradd gives
+        # each person one of its own before the test adds a second, so the new slot must hold the same lines)
+        out5 = serial_run(s, f"{sudo} mount -o ro {part[new]} /mnt; for f in passwd shadow subuid subgid; do "
+                             f"echo \"COUNT $f $({sudo} grep -c '^anaq:\\|^benq:' /etc/$f) "
+                             f"$({sudo} grep -c '^anaq:\\|^benq:' /mnt/etc/$f)\"; done; "
+                             f"grep osyr-people /mnt/etc/group; stat -c '%a' /mnt/etc/shadow; {sudo} umount /mnt", 60)
         open(f"{RESULTS}/update-image-people.txt", "w").write(out5)
-        report("update-image-people-kept", all(f"/mnt/etc/{f}:2" in out5 for f in ("passwd", "shadow", "subuid", "subgid"))
-               and "anaq" in out5 and "benq" in out5 and re.search(r"^600$", out5, re.M) is not None, out5[-400:])
+        counts = {m.group(1): (int(m.group(2)), int(m.group(3)))
+                  for m in re.finditer(r"^COUNT (\w+) (\d+) (\d+)\r?$", out5, re.M)}
+        report("update-image-people-kept", len(counts) == 4 and all(a == b for a, b in counts.values())
+               and counts["passwd"] == (2, 2) and counts["shadow"] == (2, 2)
+               and counts["subuid"][1] >= 2 and counts["subgid"][1] >= 2
+               and re.search(r"^osyr-people:.*\banaq\b", out5, re.M) is not None
+               and re.search(r"^osyr-people:.*\bbenq\b", out5, re.M) is not None
+               and re.search(r"^600\r?$", out5, re.M) is not None, out5[-400:])
         # --- M5 end ---
         if files:
             # the slot is the whole image's root: without the two files of the list (/boot: root only)
