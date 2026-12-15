@@ -326,6 +326,9 @@ def configure_root(root, sig, home_uuid, disk, encrypted, person=None):
         f.write(f"# Written by osyr-install\nDATE={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n"
                 f"DISK_ID=0x{sig:08x}\nSLOT=a\nMODEL={(disk.get('model') or '').strip()}\n"
                 f"ENCRYPTED={'yes' if encrypted else 'no'}\nADMINS={person or ','.join(admins(root))}\n")
+    # readable by everyone whatever umask the installer was started with (osyr version, osyr-getty --decide and the
+    # login screen read it as the person; names and the disk's id only, no secret): QEMU, 15 Dec 2026, umask 077
+    os.chmod(f"{root}{INSTALL_INFO}", 0o644)
     # the machine's own flags (osyr/factorypw.py, osyr-firstboot) live here: root's, always there
     os.makedirs(f"{root}/var/lib/osyr", mode=0o755, exist_ok=True)
     os.chmod(f"{root}/var/lib/osyr", 0o755)

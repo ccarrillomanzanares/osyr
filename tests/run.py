@@ -1017,6 +1017,13 @@ def serial_run(s, cmd, seconds=120):
     return s.text()
 
 
+def greeter_wait(pw, tries=180):
+    """Shell: waits for the login screen's 'ready' mark. Its folder is the screen's own (0750 osyr-greeter): a person
+    cannot look in it, so through sudo (the person's password once, then -n; each use renews sudo's five minutes)."""
+    return (f"echo '{pw}' | sudo -S -p '' -v; for i in $(seq {tries}); do sudo -n test -e /run/osyr-greeter/ready && "
+            "break; sleep 2; done")
+
+
 # --- M1 begin ---
 def m1_people_checks(s, name, password, second="bob", second_pw="second-person-pw-4"):
     """docs/MULTIUSER-PLAN.md M1, on an installed disk that osyr-install made with `--user NAME
@@ -1062,7 +1069,8 @@ def m1_people_checks(s, name, password, second="bob", second_pw="second-person-p
                         f"{sudo} /usr/lib/osyr/osyr-people-root remove {name} --delete; echo LAST-RC=$?")
     open(f"{RESULTS}/m1-people-remove.txt", "w").write(out)
     report("m1-remove-keep", "RM-RC=0" in out and re.search(rf"/home/.osyr-removed/{second}-\d{{8}}-\d{{6}}$", out, re.M)
-           is not None and re.search(rf"^{second}-\d{{8}}-\d{{6}}\.json$", out, re.M) is not None, out[-400:])
+           is not None and re.search(rf"/home/\.osyr-removed/{second}-\d{{8}}-\d{{6}}\.json$", out, re.M) is not None,
+           out[-400:])   # (the key file beside the home; `ls` on the serial console prints in columns: the full path)
     report("m1-last-admin-or-self-refused", "LAST-RC=1" in out, out[-300:])
 # --- M1 end ---
 
@@ -1146,10 +1154,10 @@ def install():
                 mounts = out   # (the /home checks below read this, not the outputs after it: 8 Dec night test)
                 # Encrypted (v0.60): no automatic login, ever. tty1 shows the login screen, which asks (greetd up, the
                 # screen ready, no person's session on tty1, nothing logged in by itself), and --decide says password
-                out = serial_run(s, "for i in $(seq 180); do [ -e /run/osyr-greeter/ready ] && break; sleep 2; done; "
+                out = serial_run(s, greeter_wait(INSTALL_USER_PW) + "; "
                                     "ls /run/osyr/autologin-done 2>&1; ps -eo args | grep '[a]getty.*--autologin'; "
                                     "echo SESSIONS=$(loginctl list-sessions --no-legend | grep tty1 | grep -vc osyr-greeter); "
-                                    "/usr/lib/osyr/osyr-getty --decide; ls /run/osyr-greeter/ready; "
+                                    "/usr/lib/osyr/osyr-getty --decide; sudo -n ls /run/osyr-greeter/ready; "
                                     "pgrep -x greetd >/dev/null && echo GREETD-UP; cat /run/osyr/greeter-failed 2>&1", 400)
                 open(f"{RESULTS}/install-encrypted-login-screen.txt", "w").write(out)
                 report("install-encrypted-no-autologin", "No such file" in out and "--autologin" not in out
@@ -1162,7 +1170,7 @@ def install():
                 # the file system ready for per-person encryption
                 sudo = f"echo {INSTALL_USER_PW} | sudo -S -p ''"
                 out = serial_run(s, f"{sudo} cryptsetup luksDump /dev/vda4; findmnt -no OPTIONS /home; "
-                                    "grep '^home ' /etc/crypttab; grep ' /home ' /etc/fstab; "
+                                    f"{sudo} grep '^home ' /etc/crypttab; grep ' /home ' /etc/fstab; "
                                     f"{sudo} dumpe2fs -h /dev/mapper/home 2>/dev/null | grep -iE '^(Filesystem features|Block size)'")
                 open(f"{RESULTS}/install-luks.txt", "w").write(out)
                 report("install-luks-parameters", re.search(r"^\s+cipher:\s+aes-xts-plain64", out, re.M) is not None
@@ -1222,8 +1230,10 @@ def install():
                 report("install-uefi-not-usb", re.search(r"^/dev/vda2$", out, re.M) is not None
                        and "a105a105" not in out, out[-300:])
                 # the journal is kept on the encrypted volume: this start sees the one before
-                out = serial_run(s, "journalctl -b -1 -q -n 1 --no-pager > /tmp/prev-boot; rc=$?; echo PREV=$(wc -l < /tmp/prev-boot) PREV-RC=$rc; "
-                                    "echo BOOTS=$(journalctl --list-boots -q --no-pager | grep -c .); "
+                # (v0.60: people are not in systemd-journal, the journal is read through sudo: the person is an administrator)
+                jsudo = f"echo {INSTALL_USER_PW} | sudo -S -p ''"
+                out = serial_run(s, f"{jsudo} journalctl -b -1 -q -n 1 --no-pager > /tmp/prev-boot; rc=$?; echo PREV=$(wc -l < /tmp/prev-boot) PREV-RC=$rc; "
+                                    f"echo BOOTS=$({jsudo} journalctl --list-boots -q --no-pager | grep -c .); "
                                     "echo J=$(findmnt -no SOURCE /var/log/journal)")
                 report("install-journal-previous-boot", re.search(r"^PREV=1 PREV-RC=0$", out, re.M) is not None
                        and re.search(r"^BOOTS=([2-9]|[1-9][0-9]+)$", out, re.M) is not None
@@ -1259,19 +1269,21 @@ def install():
                                     "ls /etc/crypttab 2>&1")
                 report("install-home-plain", re.search(r"^/dev/vda4 ext4$", out, re.M) is not None
                        and "ENCRYPTED=no" in out and "No such file" in out, out[-300:])
-                # unencrypted: /home nosuid,nodev too, and the personal places stay where they are (nothing bound)
+                # unencrypted: /home nosuid,nodev too, and the personal places stay where they are (nothing bound;
+                # v0.60: the state folder exists on every install, for the home keys, but holds no bound places)
                 out = serial_run(s, "findmnt -no OPTIONS /home; systemctl is-active osyr-private-state; "
                                     "findmnt /var/lib/iwd >/dev/null && echo IWD-BOUND || echo IWD-NOT-BOUND; "
-                                    "ls -d /home/.osyr-state 2>&1")
+                                    f"echo '{INSTALL_USER_PW}' | sudo -S -p '' ls /home/.osyr-state 2>&1 | sed 's/^/STATE:/'")
                 report("install-plain-nosuid-and-no-binds", "nosuid" in out and "nodev" in out
                        and "IWD-NOT-BOUND" in out and re.search(r"^(inactive|failed)$", out, re.M) is not None
-                       and "No such file" in out, out[-300:])
+                       and "STATE:homekeys" in out and "STATE:iwd" not in out and "STATE:journal" not in out,
+                       out[-300:])
                 # Unencrypted: tty1 does not log in by itself: no flag, no automatic login, no person's
                 # session on tty1; the graphical login screen asks (greetd, the screen shown, nothing failed)
-                out = serial_run(s, "for i in $(seq 180); do [ -e /run/osyr-greeter/ready ] && break; sleep 2; done; "
+                out = serial_run(s, greeter_wait(INSTALL_USER_PW) + "; "
                                     "ls /run/osyr/autologin-done 2>&1; ps -eo args | grep '[a]getty.*tty1'; "
                                     "echo SESSIONS=$(loginctl list-sessions --no-legend | grep tty1 | grep -vc osyr-greeter); "
-                                    "/usr/lib/osyr/osyr-getty --decide; ls /run/osyr-greeter/ready; "
+                                    "/usr/lib/osyr/osyr-getty --decide; sudo -n ls /run/osyr-greeter/ready; "
                                     "pgrep -x greetd >/dev/null && echo GREETD-UP; cat /run/osyr/greeter-failed 2>&1", 400)
                 open(f"{RESULTS}/install-plain-login-screen.txt", "w").write(out)
                 report("install-plain-asks-password-on-screen", "No such file" in out
@@ -1285,7 +1297,7 @@ def install():
                 out = serial_run(s, "for i in $(seq 120); do pgrep -x sway >/dev/null && break; sleep 5; done; "
                                     "pgrep -x sway >/dev/null && echo SWAY-UP; "
                                     "loginctl list-sessions --no-legend | grep tty1; "
-                                    "journalctl -b -t osyr-greeter --no-pager | tail -5", 700)
+                                    f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -5", 700)
                 open(f"{RESULTS}/install-plain-login-screen-session.txt", "w").write(out)
                 report("install-plain-screen-logs-in", "SWAY-UP" in out and "wrong password (try 1" in out
                        and INSTALL_USER_PW not in out.replace(f"echo {INSTALL_USER_PW}", ""), out[-400:])
@@ -1310,10 +1322,10 @@ def install():
                     m.close()
 
                 def screen_back(why):
-                    out = serial_run(s, "for i in $(seq 120); do [ -e /run/osyr-greeter/ready ] && "
+                    out = serial_run(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p '' -v; for i in $(seq 120); do sudo -n test -e /run/osyr-greeter/ready && "
                                         "! pgrep -x sway >/dev/null && break; sleep 2; done; "
-                                        "ls /run/osyr-greeter/ready; pgrep -x sway >/dev/null && echo SWAY-STILL; "
-                                        "journalctl -b -t osyr-login --no-pager | grep -c 'homes swept (screen back)'",
+                                        "sudo -n ls /run/osyr-greeter/ready; pgrep -x sway >/dev/null && echo SWAY-STILL; "
+                                        f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-login --no-pager | grep -c 'homes swept (screen back)'",
                                      300)
                     open(f"{RESULTS}/m2-screen-back-{why}.txt", "w").write(out)
                     return out
@@ -1340,7 +1352,7 @@ def install():
                 keys("down", "ret")
                 sendkeys(mon, "not-ana-password\n")
                 time.sleep(8)
-                out = serial_run(s, "journalctl -b -t osyr-greeter --no-pager | grep -c 'wrong password'; "
+                out = serial_run(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | grep -c 'wrong password'; "
                                     "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY")
                 report("m2-wrong-password-refused", "ANA-SWAY" not in out
                        and re.search(r"^[2-9]", out, re.M) is not None, out[-200:])
@@ -1365,8 +1377,8 @@ def install():
                 out += serial_run(s, "sleep 20; pgrep -u ana -af 'osyr-session --locked-home' >/dev/null && echo NOTICE; "
                                      "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
                                      "pgrep -u ana -x bash >/dev/null && echo ANA-BASH; "
-                                     "journalctl -b -t osyr-login --no-pager | grep -c 'locked home'; "
-                                     "journalctl -b -t osyr-greeter --no-pager | tail -3", 300)
+                                     f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-login --no-pager | grep -c 'locked home'; "
+                                     f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -3", 300)
                 open(f"{RESULTS}/m2-locked-home.txt", "w").write(out)
                 report("m2-locked-home-notice", "MOVED" in out and "ANA-SWAY" not in out and "ANA-BASH" not in out
                        and "NOTICE" in out, out[-400:])
@@ -1696,7 +1708,7 @@ def update_image_test(tmp, disk):
         def tty1_login(password=INSTALL_USER_PW):
             """The person logs in at tty1's login screen (QEMU monitor; the first person listed is the one chosen, as
             in install-plain-screen-logs-in); osyr-boot-ok keeps the slot once sway runs."""
-            serial_run(s, "for i in $(seq 120); do [ -e /run/osyr-greeter/ready ] && break; sleep 2; done", 300)
+            serial_run(s, greeter_wait(password, 120), 300)
             sendkeys(f"{tmp}/upd-a-monitor.sock", password + "\n")
             out = serial_run(s, "for i in $(seq 120); do systemctl is-active -q osyr-boot-ok || break; sleep 5; done; "
                                 "systemctl is-active osyr-boot-ok; pgrep -x sway >/dev/null && echo SWAY-UP; "

@@ -191,7 +191,12 @@ def root_cases():
     write(r, "etc/passwd", "root:x:0:0::/root:/bin/sh\n")
     write(r, "etc/group", "root:x:0:\n")
     os.makedirs(os.path.join(r, "etc", "osyr"), exist_ok=True)
-    inst.configure_root(r, 0x1234, "uuid-home", {"model": "M"}, True, "ana")
+    um = os.umask(0o077)   # (an installer started from a shell with umask 077: the record must still be readable)
+    try:
+        inst.configure_root(r, 0x1234, "uuid-home", {"model": "M"}, True, "ana")
+    finally:
+        os.umask(um)
+    check("record-readable-by-everyone", stat.S_IMODE(os.stat(os.path.join(r, "etc/osyr/install.conf")).st_mode) == 0o644)
     rec = open(os.path.join(r, "etc", "osyr", "install.conf")).read()
     check("record-admins-person", "ADMINS=ana\n" in rec and "LOGIN_USER" not in rec and "AUTOLOGIN" not in rec.upper(), rec)
     check("machine-flags-folder", stat.S_IMODE(os.stat(os.path.join(r, "var/lib/osyr")).st_mode) == 0o755)
