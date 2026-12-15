@@ -334,7 +334,25 @@ def configure_root(root, sig, home_uuid, disk, encrypted, person=None):
     os.chmod(f"{root}/var/lib/osyr", 0o755)
     # the USB's journal does not belong to this machine
     shutil.rmtree(f"{root}/var/log/journal", ignore_errors=True)
-    os.makedirs(f"{root}/var/log/journal", exist_ok=True)
+    journal_dir(root)
+
+
+def journal_dir(root):
+    """An empty /var/log/journal as systemd's tmpfiles.d/systemd.conf has it (2755 root:systemd-journal), whatever
+    umask the installer was started with (077 made it 0700: people in systemd-journal could not read the journal)."""
+    path = f"{root}/var/log/journal"
+    os.makedirs(path, exist_ok=True)
+    gid = 0
+    try:
+        for line in open(f"{root}/etc/group"):
+            f = line.rstrip("\n").split(":")
+            if len(f) > 2 and f[0] == "systemd-journal" and f[2].isdigit():
+                gid = int(f[2])
+    except OSError:
+        pass
+    if os.geteuid() == 0:    # (always, but in the tests)
+        os.chown(path, 0, gid)
+    os.chmod(path, 0o2755)   # (after chown: chown clears the setgid bit)
 
 
 def idle_pause(on):

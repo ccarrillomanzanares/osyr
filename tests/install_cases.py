@@ -200,6 +200,8 @@ def root_cases():
     rec = open(os.path.join(r, "etc", "osyr", "install.conf")).read()
     check("record-admins-person", "ADMINS=ana\n" in rec and "LOGIN_USER" not in rec and "AUTOLOGIN" not in rec.upper(), rec)
     check("machine-flags-folder", stat.S_IMODE(os.stat(os.path.join(r, "var/lib/osyr")).st_mode) == 0o755)
+    check("journal-folder-as-tmpfiles", stat.S_IMODE(os.stat(os.path.join(r, "var/log/journal")).st_mode) == 0o2755)
+    check("journal-folder-group", "chown(path, 0, gid)" in SRC and 'f[0] == "systemd-journal"' in SRC)
 
 
 def main_cases():
