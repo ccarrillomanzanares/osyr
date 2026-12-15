@@ -13,8 +13,11 @@
 #                             objects of the file-by-file update (see files_build below).
 #   scripts/publish.sh vbox   osyr.img -> osyr.ova (+ .sha256): VirtualBox VM ready to
 #                             import; its disk is booted in QEMU before publishing
+#   scripts/publish.sh hyperv osyr.img -> osyr.vhdx.zip (+ .sha256): Hyper-V disk (Generation 1 and 2), a dynamic
+#                             VHDX in a zip (Windows opens zips natively); EXPERIMENTAL, not tested on Hyper-V
+#                             by the project: its disk is booted in QEMU (BIOS and UEFI) before publishing
 #   scripts/publish.sh web    the website (ccmai.org/osyr) from the web/ templates with
-#                             what is published in releases/; "img" and "vbox" regenerate it at the end
+#                             what is published in releases/; "img", "vbox" and "hyperv" regenerate it at the end
 #   scripts/publish.sh web preview   the same, but only into build/web-preview
 #
 # The two phases are separate: after "img" the user is told (and downloads the
@@ -23,7 +26,7 @@
 # have passed 'make test'. The previously published version is kept in build/.
 # Before publishing, main and the tag are pushed (without the tag on GitHub,
 # 'osyr update code' on installed machines does not see it); if that fails, nothing is published.
-# Needs sudo (releases/ belongs to root) and VirtualBox for "vbox".
+# Needs sudo (releases/ belongs to root), VirtualBox for "vbox" and qemu-img for "hyperv".
 set -e
 ROOT="$(readlink -f "$(dirname "$0")/..")"
 # no private name in a tracked file (list in local/private-names); a match stops the publish
@@ -81,7 +84,7 @@ fi
 FULL=$(sed -n 's/^COMMIT=//p' "$INFO")
 TAG=$(git -C "$ROOT" tag --points-at "$FULL" -l 'v*' --sort=-v:refname | head -1)
 WANT="$2"
-case "$1" in img|vbox)
+case "$1" in img|vbox|hyperv)
     if [ -n "$WANT" ] && [ -n "$TAG" ] && [ "$WANT" != "$TAG" ]; then
         echo "The image ($COMMIT) is already $TAG, not $WANT" >&2; exit 1
     fi
@@ -103,7 +106,7 @@ case "$1" in img|vbox)
         # the version's name inside the signed text (what laptops check, update.py tag_inside)
         git -C "$ROOT" cat-file tag "$TAG" | grep -qx "OSYR $TAG" || \
             { echo "Tag $TAG does not say 'OSYR $TAG' inside" >&2; exit 1; }
-    elif [ "$1" = vbox ]; then
+    elif [ "$1" != img ]; then
         echo "The image ($COMMIT) is not signed yet: '$0 img $WANT' first" >&2; exit 1
     fi
     ;;
@@ -111,7 +114,7 @@ esac
 
 # Push main and the tag. The VPS has no ~/.gitconfig: credentials come from
 # ~/.git-credentials (HTTPS) with credential.helper=store.
-case "$1" in img|vbox)
+case "$1" in img|vbox|hyperv)
     [ "$(git -C "$ROOT" branch --show-current)" = main ] || { echo "Publish from the main branch" >&2; exit 1; }
     git -C "$ROOT" merge-base --is-ancestor "$FULL" main || \
         { echo "The image commit ($COMMIT) is not on main" >&2; exit 1; }
@@ -354,8 +357,50 @@ vbox)
     publish "$out" osyr.ova
     web
     ;;
+hyperv)
+    command -v qemu-img >/dev/null || { echo "qemu-img is missing" >&2; exit 1; }
+    # Same rule as the .ova: from the image of osyr.img.xz (first "img"). Experimental: not tried on Hyper-V.
+    pubc=$(sudo sed -n 's/^COMMIT=//p' "$RELEASES/osyr.img.xz.info" 2>/dev/null || true)
+    [ "$pubc" = "$FULL" ] || \
+        { echo "published osyr.img.xz is ${pubc:-none}, not $COMMIT: publish first with '$0 img'" >&2; exit 1; }
+    out="$ROOT/build/osyr-$COMMIT.vhdx.zip"
+    work="$ROOT/build/hyperv-$COMMIT"
+    # already converted and booted (osyr-COMMIT.vhdx.zip.ok): only publishing is left
+    if [ -f "$out.ok" ] && [ "$out.ok" -nt "$IMG" ]; then
+        publish "$out" osyr.vhdx.zip
+        web
+        exit 0
+    fi
+    rm -f "$out.ok"
+    rm -rf "$work"
+    mkdir -p "$work"
+    # A 32 GiB disk like the .ova's (osyr-growroot grows the root into it at the first start). Made on a raw
+    # copy: qemu cannot resize a VHDX. Dynamic VHDX with 1 MiB blocks (what Hyper-V itself makes for Linux:
+    # the default 32 MiB wastes space with ext4).
+    cp --sparse=always "$IMG" "$work/osyr.raw"
+    qemu-img resize -f raw "$work/osyr.raw" 32G
+    qemu-img convert -f raw -O vhdx -o subformat=dynamic,block_size=1M "$work/osyr.raw" "$work/osyr.vhdx"
+    rm -f "$work/osyr.raw"
+    qemu-img check "$work/osyr.vhdx"
+    # Before publishing: the VHDX boots (QEMU reads it), in BIOS (Generation 1) and in UEFI (Generation 2)
+    python3 "$ROOT/tests/run.py" boot "$work/osyr.vhdx" vhdx
+    # In a zip: a dynamic VHDX is sparse and large when expanded; zip64 for the 4 GB limit. Windows 10 and 11
+    # extract it from the File Explorer; the .vhdx inside is what Hyper-V Manager attaches.
+    rm -f "$out.tmp"
+    python3 - "$work/osyr.vhdx" "$out.tmp" <<'PY'
+import sys
+import zipfile
+with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
+    z.write(sys.argv[1], "osyr.vhdx")
+PY
+    mv "$out.tmp" "$out"
+    rm -rf "$work"
+    touch "$out.ok"
+    publish "$out" osyr.vhdx.zip
+    web
+    ;;
 *)
-    echo "Usage: $0 img [vX.Y.Z] | vbox | web [preview]" >&2
+    echo "Usage: $0 img [vX.Y.Z] | vbox | hyperv | web [preview]" >&2
     exit 2
     ;;
 esac

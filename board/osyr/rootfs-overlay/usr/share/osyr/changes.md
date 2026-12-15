@@ -1,6 +1,10 @@
 # OSYR: what each version brought
 
 
+## v0.61.0 — 2026-12-15
+### changes
+- New, experimental: OSYR can run under Microsoft Hyper-V (Windows 10 and 11 Pro, Enterprise and Server). The kernel now has the Hyper-V drivers (the VMBus bus, the disk, the network, the keyboard and mouse, the video, shutdown and time sync, memory ballooning), and there is a new download, `osyr.vhdx.zip`: a 32 GB disk that takes only what is written, for a Generation 2 (UEFI) virtual machine with Secure Boot turned off, or a Generation 1 one. The steps are on the download page. We have not tested it on Hyper-V yet: the disk boots in QEMU in BIOS and UEFI and the kernel has the drivers, nothing more. If it works for you, or it does not, tell us at contact@ccmai.org. The USB stick and the VirtualBox appliance are unchanged.
+
 ## v0.60.0 — 2026-12-16
 ### changes
 - Breaking (in 0.x): several people can now use one computer, and that changes how an installed computer starts. It needs a new installation to use (a computer updated from before keeps its single account and its plain home folder as they were, `osyr people add` there says that a new installation is needed, and `osyr security status` says its files are not encrypted). On a computer installed with this version: nobody is logged in by itself any more, with one person or several, you type your password at every start; the password is now also the key to your files, so it must be long (12 characters or more, not a common one, not your name) and is changed with `passwd` as before; the first person is no longer always called `osyr`, the installer asks for a name; the installer no longer copies the USB stick's account and files to the disk (the first person starts with an empty home folder: copy what you want to keep to a USB disk first); and the local AI is reached through a guard, so a program that talks to it directly no longer sees other people's conversations. The USB stick is unchanged: one person, `osyr`, automatic login.

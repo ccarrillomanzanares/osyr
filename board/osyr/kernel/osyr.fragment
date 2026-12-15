@@ -105,6 +105,34 @@ CONFIG_VIRTIO_NET=y
 CONFIG_VIRTIO_CONSOLE=y
 CONFIG_HW_RANDOM_VIRTIO=y
 
+# --- Microsoft Hyper-V guest, Generation 1 (BIOS) and Generation 2 (UEFI) ----
+# Not tested by the project yet (v0.61.0 ships it as experimental). Read in the Kconfig of 6.18.10.
+# The base config comes from Ubuntu, where CONFIG_HYPERV was a tristate: its "=m" lines for the Hyper-V drivers
+# were dropped (HYPERV is a bool here), so everything silently went off. HYPERV=y turns the VMBus bus on
+# (HYPERV_VMBUS defaults to it, and HYPERV_TIMER, the Hyper-V clock source, follows).
+CONFIG_HYPERV=y
+CONFIG_HYPERV_VMBUS=y
+# The disk is a synthetic SCSI disk on VMBus and OSYR has no initramfs: hv_storvsc must be built in or there is no
+# root (the same rule as ahci and nvme above). HYPERV_STORAGE depends on "m || SCSI_FC_ATTRS != m", and the base has
+# SCSI_FC_ATTRS=m (some Fibre Channel module selects it), so that one goes built in too: it is a few KB.
+CONFIG_SCSI_FC_ATTRS=y
+CONFIG_HYPERV_STORAGE=y
+# Modules, loaded by udev from the VMBus device ids (the base config already has them as =m; written here so a new
+# base cannot drop them): network, keyboard (a Generation 2 VM has no PS/2 or USB keyboard), mouse, video, shutdown
+# and time sync (hv_utils), memory ballooning, the PCI pass-through frontend and vsock. DRM_HYPERV is the video
+# driver wlroots uses (KMS, no render node: osyr-session falls back to the pixman renderer on its own); on a
+# Generation 2 machine simpledrm (EFI framebuffer, SYSFB) draws until hyperv_drm takes over.
+CONFIG_HYPERV_NET=m
+CONFIG_HYPERV_KEYBOARD=m
+CONFIG_HID_HYPERV_MOUSE=m
+CONFIG_DRM_HYPERV=m
+CONFIG_HYPERV_UTILS=m
+CONFIG_HYPERV_BALLOON=m
+CONFIG_PCI_HYPERV=m
+CONFIG_HYPERV_VSOCKETS=m
+# The deprecated framebuffer driver binds the same VMBus video device as hyperv_drm: only one of them.
+# CONFIG_FB_HYPERV is not set
+
 # --- Ubuntu leftovers that break the build or bloat the kernel -------------
 CONFIG_SYSTEM_TRUSTED_KEYS=""
 CONFIG_SYSTEM_REVOCATION_KEYS=""

@@ -362,7 +362,27 @@ def fontcache_cases():
     check("skel-sync-calls-fontcache", "fontcache.refresh()" in src)
 
 
+def hyperv_cases():
+    """v0.61.0: the kernel fragment keeps the Hyper-V guest drivers (the root disk's built in: no initramfs), and
+    the publishing script has the hyperv part that makes the VHDX."""
+    frag = open(os.path.join(ROOT, "board", "osyr", "kernel", "osyr.fragment")).read()
+    for opt in ("CONFIG_HYPERV=y", "CONFIG_HYPERV_VMBUS=y", "CONFIG_HYPERV_STORAGE=y", "CONFIG_SCSI_FC_ATTRS=y",
+                "CONFIG_HYPERV_NET=m", "CONFIG_HYPERV_KEYBOARD=m", "CONFIG_HID_HYPERV_MOUSE=m",
+                "CONFIG_DRM_HYPERV=m", "CONFIG_HYPERV_UTILS=m", "CONFIG_HYPERV_BALLOON=m"):
+        check(f"hyperv-kernel-{opt}", re.search(rf"^{re.escape(opt)}$", frag, re.M) is not None)
+    check("hyperv-kernel-no-fb", re.search(r"^# CONFIG_FB_HYPERV is not set$", frag, re.M) is not None)
+    pub = open(os.path.join(ROOT, "scripts", "publish.sh")).read()
+    check("hyperv-publish-part", "\nhyperv)\n" in pub and "-O vhdx -o subformat=dynamic" in pub
+          and "osyr.vhdx.zip" in pub and "tests/run.py\" boot" in pub)
+    sh = subprocess.run(["sh", "-n", os.path.join(ROOT, "scripts", "publish.sh")], capture_output=True, text=True)
+    check("hyperv-publish-syntax", sh.returncode == 0, sh.stderr)
+    for page in ("web/index.html", "web/releases/index.html"):
+        check(f"hyperv-web-{page}", "@HV_SIZE@" in open(os.path.join(ROOT, page)).read())
+    check("hyperv-changelog", "<h2>v0.61.0 " in open(os.path.join(ROOT, "web", "changelog.html")).read())
+
+
 def main():
+    hyperv_cases()
     lf_pass_cases()
     fts5_cases()
     uaccess_cases()

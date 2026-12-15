@@ -7,11 +7,11 @@
 #   - build/output/build/<pkg>-<old version>: build dirs of packages that are no longer
 #     in the configuration or changed version (Buildroot never deletes them)
 #   - build/output/per-package/<pkg>: same, for packages no longer in the configuration
-#   - build/osyr-<commit>.*: compressed images and .ova of versions that are neither
+#   - build/osyr-<commit>.*: compressed images, .ova and .vhdx.zip of versions that are neither
 #     the published one nor the one in build/output/images
 #   - build/prev-*: copies of earlier published versions, except the latest one
 #   - build/web-prev-*: copies of earlier web pages, except the 3 latest
-#   - build/vbox-*: work dirs left by an interrupted 'publish.sh vbox'
+#   - build/vbox-*, build/hyperv-*: work dirs left by an interrupted 'publish.sh vbox' or 'hyperv'
 #
 # Then it checks the free space: OSYR_MIN_FREE_GB (default 30 with an existing
 # build/output, 100 for a build from scratch). 'make prune' only frees, no check.
@@ -81,7 +81,7 @@ done
 # 4. Earlier web pages (keep 3) and interrupted VirtualBox conversions
 # shellcheck disable=SC2046
 gone $(ls -dt "$B"/web-prev-* 2>/dev/null | tail -n +4)
-gone "$B"/vbox-*
+gone "$B"/vbox-* "$B"/hyperv-*
 
 echo "disk-guard: freed $((freed / 1024 / 1024)) GB"
 [ "$1" = prune ] && exit 0

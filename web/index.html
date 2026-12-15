@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>OSYR — An operating system with its own AI · CCMAI</title>
 <meta name="description" content="OSYR: an operating system with its own AI assistant that runs on the laptop itself, even without Internet. For ordinary 8 GB laptops.">
-<meta property="og:description" content="Local AI assistant, voice, and an agent that runs the system for you. USB image and VirtualBox appliance, @VERSION@.">
+<meta property="og:description" content="Local AI assistant, voice, and an agent that runs the system for you. USB image, VirtualBox appliance and an experimental Hyper-V disk, @VERSION@.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 116'%3E%3Cpolygon points='50,4 92,30 92,86 50,112 8,86 8,30' fill='%23001100' stroke='%2300ff00' stroke-width='8'/%3E%3Ccircle cx='50' cy='58' r='16' fill='%2300ff00' opacity='0.9'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -132,8 +132,14 @@ h1{color:var(--bright);letter-spacing:.18em;text-shadow:0 0 14px rgba(0,255,0,.4
 .v1 .term-body{overflow-y:auto}  /* very short screens: scroll inside, do not clip */
 .v1 .brand .hex svg{width:70px}
 .v1 h1{margin:.3rem 0 .15rem}
-.dl-col{width:min(370px,100%);margin:0;padding:.8rem 1rem .5rem}
-.dl-col .btn{margin-bottom:.4rem}
+/* three cards in one row (USB, VirtualBox, Hyper-V): the page must stay on one screen without scrolling */
+.downloads{flex-wrap:nowrap;gap:.8rem}
+.dl-col{flex:1 1 0;min-width:0;width:auto;margin:0;padding:.7rem .7rem .5rem}
+.dl-col .btn{margin-bottom:.4rem;padding:.6rem .4rem}
+.dl-col .btn small{font-size:.68rem}
+.dl-head{margin-bottom:.5rem}
+.dl-note{color:#ccff33;font-size:.64rem;line-height:1.35;margin:0 0 .3rem}
+.dl-note a{color:#ccff33}
 .oneliner{color:#22cc22;font-size:.82rem;margin:.75rem auto 0;max-width:640px;line-height:1.5}
 .links{margin-top:.45rem;margin-bottom:.9rem;font-size:.8rem}
 .links a{color:var(--bright);text-decoration:none;margin:0 .6rem}
@@ -152,6 +158,8 @@ h1{color:var(--bright);letter-spacing:.18em;text-shadow:0 0 14px rgba(0,255,0,.4
   .partners img,.v1 .partners img{max-width:100%;height:auto;max-height:30px}
   .partners img.inception,.v1 .partners img.inception{max-height:42px}
   .dl-col{min-width:0}
+  .downloads{flex-wrap:wrap}
+  .dl-col{flex:1 1 100%}
 }
 </style>
 </head>
@@ -173,7 +181,12 @@ h1{color:var(--bright);letter-spacing:.18em;text-shadow:0 0 14px rgba(0,255,0,.4
 </div>
 <div class="dl-col">
 <div class="dl-head">VirtualBox</div>
-<a class="btn" href="releases/osyr.ova">Download the virtual machine<small>osyr.ova · @OVA_SIZE@ · @DATE@</small></a>
+<a class="btn" href="releases/osyr.ova">Download the VM<small>osyr.ova · @OVA_SIZE@ · @DATE@</small></a>
+</div>
+<div class="dl-col">
+<div class="dl-head">Hyper-V · experimental</div>
+<a class="btn" href="releases/osyr.vhdx.zip">Download the disk<small>osyr.vhdx.zip · @HV_SIZE@</small></a>
+<p class="dl-note">Not tested yet &mdash; <a href="mailto:contact@ccmai.org">tell us if it works</a>.</p>
 </div>
 </div>
 <p class="oneliner">Your own AI assistant, running on your laptop &mdash; even without Internet. Talk to it, and it runs the system for you.</p>
