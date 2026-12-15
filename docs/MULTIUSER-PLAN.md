@@ -329,7 +329,10 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   options) on a machine that has key files; (c) `rollback` and `keep` copy the account files and the subordinate ranges
   from the running slot to the target (`merge_accounts` in that direction too), so both slots agree; (d) `people add`,
   `remove` and password changes also write the other slot's account files when it is mounted, or mark it stale so the
-  next boot into it merges first.
+  next boot into it merges first. A merge adds people and unites the members of other groups, but in `wheel` and
+  `osyr-people` the source's membership replaces the target's for every person the source has, so `people admin X
+  off` holds on both slots, in either direction; `remove` takes the person out of the other slot at once
+  (`drop_account`).
 - **Migration**: the owner reinstalls. A machine updated with a plain `/home/osyr` keeps it plain and working (no key
   file: the module does nothing); `osyr security status` says "home not encrypted: reinstall". No in-place conversion.
 

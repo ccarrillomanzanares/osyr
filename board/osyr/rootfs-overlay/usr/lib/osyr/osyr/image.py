@@ -937,12 +937,19 @@ def drop_account(root, name):
     return True
 
 
+# The groups whose membership `osyr people` manages for people (an administrator; a person at all): src decides
+MANAGED_GROUPS = (mu.ADMIN_GROUP, mu.GROUP)
+
+
 def merge_accounts(src, dst):
     """Accounts from the new root + passwords from the current one; added users (uid >= 1000)
     and group membership are kept. New system users stay. People (uid FIRST_UID..LAST_UID, docs/MULTIUSER-PLAN.md
     2.3.5) are merged in whichever direction the roots are given: a person only in src is added to dst, a person in
-    both takes src's passwd and shadow line (a password changed on src wins), the members of osyr-people and of the
-    other groups are united, and their subuid/subgid ranges go too. Returns the names whose range clashed."""
+    both takes src's passwd and shadow line (a password changed on src wins), the members of the other groups are
+    united, and their subuid/subgid ranges go too. In MANAGED_GROUPS (wheel, osyr-people) src's membership replaces
+    dst's for every person src has (a union could never take anybody out: a person made no longer an administrator
+    would be one again after an update or a rollback); system accounts and people src lacks keep dst's. Returns the
+    names whose range clashed."""
     old = {n: _table(f"{src}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     new = {n: _table(f"{dst}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     drop_stick_user(old, new, dst)
@@ -957,12 +964,18 @@ def merge_accounts(src, dst):
     for u in list(new["shadow"]) + added:  # passwords: the current ones
         if u in old["shadow"]:
             new["shadow"][u] = old["shadow"][u]
+    # The people src knows: in the groups OSYR manages for them (wheel, osyr-people) src's membership is the truth for
+    # them, so a person made no longer an administrator there (osyr people admin NAME off) is not one here either
+    known = {u for u, l in old["passwd"].items() if _people_uid(l)}
     for g, line in old["group"].items():
         members = set(filter(None, line.split(":")[3].split(",")))
         if g in new["group"]:
             f = new["group"][g].split(":")
             keep = members & set(new["passwd"])
-            f[3] = ",".join(sorted(set(filter(None, f[3].split(","))) | keep))
+            there = set(filter(None, f[3].split(",")))
+            if g in MANAGED_GROUPS:
+                there -= known
+            f[3] = ",".join(sorted(there | keep))
             new["group"][g] = ":".join(f)
         elif any(int(old["passwd"][u].split(":")[3]) == int(line.split(":")[2])
                  for u in added if u in old["passwd"]):
