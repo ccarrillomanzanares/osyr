@@ -11,6 +11,12 @@ And one of the v0.55.0 test (11 Dec 2026): the post-build pass that removes CR f
 ran on /usr/bin/osyr-call-rtc, an ELF program from its package, and its 0x0d bytes went with it ("Exec format
 error"; broken in v0.54.0 and v0.55.0). The pass now skips ELF files; the cases below run it on a fake target.
 
+And one of the v0.60.0 test image (15 Dec 2026): systemd rebuilt with ACL (uaccess, the only way people reach the
+sound card, camera and GPU since v0.60) stayed in its own per-package folder, and the image got 59 dependents' old
+copies built without it: no sound card for the person on screen. post-build.sh now stops a target whose systemd
+lacks ACL or the uaccess rule, and any per-package folder holding an old copy of a rebuilt package
+(scripts/per-package-stale.py, which --fix replaces); the cases below run both on fake trees.
+
 Usage: tests/buildchecks_cases.py     prints the cases that fail; exit code 1 if any.
 """
 import json
@@ -53,7 +59,7 @@ def run_section(code, target):
 
 
 def fts5_cases():
-    code = section("# --- SQLite with full-text search (FTS5)", "# --- Fonts: their folders")
+    code = section("# --- SQLite with full-text search (FTS5)", "# --- systemd with access lists (uaccess)")
     check("post-build-has-fts5-check", bool(code))
     if not code:
         return
@@ -76,6 +82,86 @@ def fts5_cases():
     if os.path.isdir(os.path.join(real, "usr", "lib")):
         p = run_section(code, real)
         print(f"note: this tree's build/output/target: {'has FTS5' if p.returncode == 0 else 'NO FTS5'}")
+
+
+def uaccess_cases():
+    code = section("# --- systemd with access lists (uaccess)", "# --- Fonts: their folders")
+    check("post-build-has-uaccess-check", bool(code))
+    if not code:
+        return
+    rule = 'TAG=="uaccess", ENV{MAJOR}!="", RUN{builtin}+="uaccess"\n'
+    for name, feats, rules, want, says in (
+            ("with-acl", b"+PAM +SECCOMP +OPENSSL +ACL +BLKID", rule, 0, ""),
+            ("without-acl", b"+PAM +SECCOMP +OPENSSL -ACL +BLKID", rule, 1, "built without ACL"),
+            ("without-uaccess-rule", b"+PAM +OPENSSL +ACL +BLKID", 'ENV{ID_SEAT}!="", TAG+="$env{ID_SEAT}"\n', 1,
+             "uaccess builtin")):
+        t = os.path.join(TMP, "sd-" + name)
+        os.makedirs(os.path.join(t, "usr/lib/systemd"))
+        os.makedirs(os.path.join(t, "usr/lib/udev/rules.d"))
+        with open(os.path.join(t, "usr/lib/systemd/libsystemd-shared-258.so"), "wb") as f:
+            f.write(b"\x7fELF\x00" + feats + b" -UTMP\x00")
+        with open(os.path.join(t, "usr/lib/udev/rules.d/73-seat-late.rules"), "w") as f:
+            f.write(rules)
+        p = run_section(code, t)
+        check(f"post-build-{name}", (p.returncode == 0) == (want == 0), (p.returncode, p.stdout, p.stderr))
+        if says:
+            check(f"post-build-{name}-says-why", says in p.stderr, p.stderr)
+    t = os.path.join(TMP, "sd-none")
+    os.makedirs(os.path.join(t, "usr/lib"))
+    check("post-build-no-systemd-fails", run_section(code, t).returncode != 0)
+    real = os.path.join(ROOT, "build", "output", "target")
+    if os.path.isdir(os.path.join(real, "usr", "lib", "systemd")):
+        p = run_section(code.split("# Any other rebuilt package")[0], real)
+        print(f"note: this tree's build/output/target: {'systemd has ACL' if p.returncode == 0 else 'systemd WITHOUT ACL'}")
+
+
+def per_package_stale_cases():
+    """A fake per-package tree: sd (rebuilt) and two packages that depend on it, one with the old copy."""
+    out = os.path.join(TMP, "pp-out")
+    pp = os.path.join(out, "per-package")
+
+    def put(path, data, link=None):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if link:
+            os.symlink(link, path)
+        else:
+            open(path, "w").write(data)
+
+    for pkg, files in (("sd", ["./usr/lib/libshared.so", "./usr/lib/libshared.so.1", "./usr/lib/rules"]),
+                       ("app", ["./usr/bin/app", "./usr/lib/rules"]), ("other", ["./usr/bin/other"])):
+        os.makedirs(os.path.join(out, "build", pkg + "-1.0"))
+        open(os.path.join(out, "build", pkg + "-1.0", ".files-list.txt"), "w").write(
+            "".join(f"{pkg},{f}\n" for f in files))
+    put(f"{pp}/sd/target/usr/lib/libshared.so", "new +ACL")
+    put(f"{pp}/sd/target/usr/lib/libshared.so.1", "", link="libshared.so")
+    put(f"{pp}/sd/target/usr/lib/rules", "new rule")
+    # app: an old copy of the library and of its link, and its own changed rules (it installed them: not old)
+    put(f"{pp}/app/target/usr/lib/libshared.so", "old -ACL")
+    put(f"{pp}/app/target/usr/lib/libshared.so.1", "", link="libshared.so.0")
+    put(f"{pp}/app/target/usr/lib/rules", "app's own rule")
+    put(f"{pp}/app/target/usr/bin/app", "app")
+    # other: the same file by a hard link, as Buildroot's rsync leaves it
+    os.makedirs(f"{pp}/other/target/usr/lib")
+    os.link(f"{pp}/sd/target/usr/lib/libshared.so", f"{pp}/other/target/usr/lib/libshared.so")
+    put(f"{pp}/other/target/usr/bin/other", "other")
+    tool = [sys.executable, "-B", os.path.join(ROOT, "scripts", "per-package-stale.py"), "--out", out]
+    p = subprocess.run(tool, capture_output=True, text=True)
+    check("pp-stale-found", p.returncode == 1 and "sd's target files are old in 1 packages: app" in p.stdout,
+          (p.returncode, p.stdout))
+    check("pp-stale-names-files", "per-package/app/target/usr/lib/libshared.so" in p.stdout
+          and "per-package/app/target/usr/lib/libshared.so.1" in p.stdout and "other" not in p.stdout
+          and "usr/lib/rules" not in p.stdout, p.stdout)
+    p = subprocess.run(tool + ["--fix"], capture_output=True, text=True)
+    check("pp-stale-fix-runs", p.returncode == 0 and "2 files replaced" in p.stdout, (p.returncode, p.stdout))
+    check("pp-stale-fixed-file", open(f"{pp}/app/target/usr/lib/libshared.so").read() == "new +ACL")
+    check("pp-stale-fixed-link", os.readlink(f"{pp}/app/target/usr/lib/libshared.so.1") == "libshared.so")
+    check("pp-stale-own-file-kept", open(f"{pp}/app/target/usr/lib/rules").read() == "app's own rule")
+    check("pp-stale-hard-link-kept", os.stat(f"{pp}/other/target/usr/lib/libshared.so").st_ino
+          == os.stat(f"{pp}/sd/target/usr/lib/libshared.so").st_ino)
+    p = subprocess.run(tool, capture_output=True, text=True)
+    check("pp-stale-clean-after-fix", p.returncode == 0 and "no old copies" in p.stdout, (p.returncode, p.stdout))
+    p = subprocess.run(tool[:-2] + ["--out", os.path.join(TMP, "no-such-out")], capture_output=True, text=True)
+    check("pp-stale-no-per-package-ok", p.returncode == 0, (p.returncode, p.stdout))
 
 
 def font_dates_cases():
@@ -201,6 +287,8 @@ def fontcache_cases():
 def main():
     lf_pass_cases()
     fts5_cases()
+    uaccess_cases()
+    per_package_stale_cases()
     font_dates_cases()
     fontcache_cases()
     print(f"buildchecks: {TOTAL - len(FAILED)}/{TOTAL} cases pass")

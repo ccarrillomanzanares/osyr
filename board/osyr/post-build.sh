@@ -96,6 +96,30 @@ if ! grep -qaF fts5vocab "$SQLITE_LIB"; then
 fi
 echo "post-build: $(basename "$SQLITE_LIB") has FTS5"
 
+# --- systemd with access lists (uaccess): the person on screen reaches sound, camera and GPU -------------
+# Since v0.60 nobody is in the audio/video/render groups: logind gives the person of the active session on seat0 an
+# access list on those devices, which needs systemd built with ACL (BR2_PACKAGE_ACL; the uaccess rule of
+# 73-seat-late.rules and udev's uaccess builtin exist only then). The v0.60.0 test image of 15 Dec 2026 had systemd
+# rebuilt with ACL in its own per-package folder, but the final target took 59 packages' copies of the old build
+# (-ACL): PipeWire saw only its stand-in sink, no microphone, no camera.
+SD_SHARED=$(find "$TARGET_DIR/usr/lib/systemd" -maxdepth 1 -name 'libsystemd-shared-*.so' -type f 2>/dev/null | head -1)
+if [ -z "$SD_SHARED" ] || ! grep -qaF ' +ACL ' "$SD_SHARED"; then
+    echo "post-build: ERROR: systemd in the target is built without ACL (no uaccess: no sound, camera or GPU for" \
+         "the person on screen). If BR2_PACKAGE_ACL=y, a per-package folder kept an old systemd:" \
+         "scripts/per-package-stale.py --fix, then make again (README.md, build notes)" >&2; exit 1
+fi
+if ! grep -qF 'RUN{builtin}+="uaccess"' "$TARGET_DIR/usr/lib/udev/rules.d/73-seat-late.rules" 2>/dev/null; then
+    echo "post-build: ERROR: 73-seat-late.rules does not run udev's uaccess builtin (an old systemd's file):" \
+         "scripts/per-package-stale.py --fix, then make again" >&2; exit 1
+fi
+echo "post-build: systemd has ACL and the uaccess rule"
+# Any other rebuilt package that its dependents still hold old: what reached the image is not what was built
+if [ -n "$BASE_DIR" ] && [ -d "$BASE_DIR/per-package" ]; then
+    if ! python3 -B "$ROOT_DIR/scripts/per-package-stale.py" --out "$BASE_DIR" --quiet; then
+        echo "post-build: ERROR: old copies of rebuilt packages in per-package folders (above)" >&2; exit 1
+    fi
+fi
+
 # --- Fonts: their folders dated by this build -------------------------------------------------------------
 # fontconfig keeps a user's cache (~/.cache/fontconfig) while the font folders keep their date, and the per-package
 # build's rsync keeps the date of the first build: after an update a new font (Inter, v0.52.0) went unseen. Every

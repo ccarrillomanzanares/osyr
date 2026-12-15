@@ -2187,6 +2187,16 @@ From the test of v0.52.0 on the owner's laptop (log `laptop-v052`, file-by-file 
   person's language (seven), and tell the assistant not to suggest updating or waiting; the timer's run ends with
   exit 0, stops the timer until the next login and traces `no fts5 timer stopped` (it failed every 15 minutes).
   `tests/docsearch_cases.py` `no-fts5-*` (run also where the host SQLite lacks FTS5), `tests/buildchecks_cases.py`.
+- **No sound card for the person on screen** (v0.60.0 test image, 15 Dec 2026): the same per-package trap with
+  systemd. `BR2_PACKAGE_ACL=y` rebuilt systemd with ACL in its own folder (`+ACL`, `HAVE_ACL 1`), but 59 packages
+  that depend on it kept the old build, and the image got theirs: `systemctl --version` said `-ACL`,
+  `73-seat-late.rules` had no `RUN{builtin}+="uaccess"`, `udevadm test-builtin uaccess` said "Unknown command",
+  logind set no access list, and with nobody in the audio group PipeWire saw only `auto_null` (no microphone for
+  Talk, silence in the recording). Seen live in QEMU: the session on tty1 was on seat0, active, class user, the card
+  a seat device with the uaccess tag; an access list set by hand made WirePlumber add the card within seconds, with
+  no restart. Now `scripts/per-package-stale.py` finds (and `--fix` replaces) any rebuilt package's files that a
+  dependent holds old, and `post-build.sh` runs it on every build and stops a target whose systemd lacks ACL or the
+  uaccess rule (`tests/buildchecks_cases.py`, now also in `run.py native`).
 - **Inter unseen after an update**: the user's fontconfig cache stayed valid because `/usr/share/fonts` kept its
   first build's date. `post-build.sh` dates every font folder with each build, and `osyr-skel-sync` (at login) runs
   `fc-cache -f` for the user once per new image (`osyr/fontcache.py`: a hash of `/etc/osyr/build-info` kept in
