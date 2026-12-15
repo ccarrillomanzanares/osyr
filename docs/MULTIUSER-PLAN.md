@@ -337,7 +337,7 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   and `osyr-people` keep them only if both sides do (least privilege: a demotion on either side holds, a promotion
   must be made again), and the people removed on either side stay removed (the merge at a start drops this side's
   own removals that never reached the other slot, as well as the other's). If that would leave `wheel` with no
-  person (a promotion on one side, the only other administrator demoted on the other), every person either side had
+  person (a promotion on one side, the only other administrator demoted on the other; the people the merge drops right after do not count), every person either side had
   as an administrator stays one, and the update log says so. A person's password is the one changed last (shadow's
   last-change day; on the same day the destination's stays), said in the update log by side, never with the hash.
   Every change is written down BEFORE it is made (`people.accounts_note`, before useradd, userdel, gpasswd and

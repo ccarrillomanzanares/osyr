@@ -731,6 +731,18 @@ def people_cases(check, types):
     image.merge_accounts(lb, la, both_stale=True)
     wheel = next(l for l in lines(la, "group") if l.startswith("wheel:"))
     check("people-both-stale-person-left-no-fallback", wheel == "wheel:x:10:ben", wheel)
+    # ...nor when the only administrator left is one being dropped right after the merge: on B ben was made an
+    # administrator and ana removed (the removal note never carried); A still has ana as its only administrator. The
+    # merge into A must not count ana, or dropping her empties wheel
+    da = system("drop-a", [("ana", 1000), ("ben", 1001)])
+    db = system("drop-b", [("ben", 1001)])
+    try:
+        image.merge_accounts(db, da, both_stale=True, dropping=[("ana", 1000)])
+        image.drop_account(da, "ana", 1000)
+        wheel = next(l for l in lines(da, "group") if l.startswith("wheel:"))
+    except TypeError as e:
+        wheel = str(e)
+    check("people-both-stale-dropped-admin-not-counted", wheel == "wheel:x:10:ben", (wheel, lines(db, "group")))
     # passwords when both are stale: the one changed last wins, per person (shadow's last-change day); on the same day
     # the destination keeps its own; the update log says which side, never the hash
     pa = system("pw-a", [("ana", 1000), ("ben", 1001), ("cy", 1002)], shadow={"ana": "$6$anaA", "ben": "$6$benA",

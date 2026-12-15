@@ -946,7 +946,7 @@ def drop_account(root, name, uid=None):
 MANAGED_GROUPS = (mu.ADMIN_GROUP, mu.GROUP)
 
 
-def merge_accounts(src, dst, both_stale=None):
+def merge_accounts(src, dst, both_stale=None, dropping=()):
     """Accounts from the new root + passwords from the current one; added users (uid >= 1000)
     and group membership are kept. New system users stay. People (uid FIRST_UID..LAST_UID, docs/MULTIUSER-PLAN.md
     2.3.5) are merged in whichever direction the roots are given: a person only in src is added to dst, a person in
@@ -959,8 +959,9 @@ def merge_accounts(src, dst, both_stale=None):
     sides do (least privilege: an administrator demoted on either side stays demoted; a promotion on one side has to be
     made again), and a person's password is the one changed last (shadow's last-change day; the same day: dst's,
     _newer_password). A merge never leaves wheel without a person (a promotion on one side and a demotion on the other
-    would): then every person either side had as an administrator is one (_admins_left). Returns the names whose
-    range clashed."""
+    would): then every person either side had as an administrator is one (_admins_left); `dropping`, the (name, uid)
+    the caller takes out with drop_account right after, do not count as left. Returns the names whose range
+    clashed."""
     if both_stale is None:
         both_stale = os.path.exists(f"{src}{mu.STALE_ACCOUNTS}") and os.path.exists(f"{dst}{mu.STALE_ACCOUNTS}")
     old = {n: _table(f"{src}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
@@ -1005,7 +1006,7 @@ def merge_accounts(src, dst, both_stale=None):
             new["group"][g] = line  # an added user's own group
             if g in old["gshadow"]:
                 new["gshadow"][g] = old["gshadow"][g]
-    _admins_left(new, old["group"].get(mu.ADMIN_GROUP), wheel_before)
+    _admins_left(new, old["group"].get(mu.ADMIN_GROUP), wheel_before, dropping)
     for n, mode in (("passwd", 0o644), ("group", 0o644), ("shadow", 0o600), ("gshadow", 0o600)):
         if new[n]:
             _write_table(f"{dst}/etc/{n}", new[n], mode)
@@ -1040,15 +1041,18 @@ def _members(line):
     return set(filter(None, f[3].split(","))) if len(f) > 3 else set()
 
 
-def _admins_left(new, src_wheel, dst_wheel):
+def _admins_left(new, src_wheel, dst_wheel, dropping=()):
     """(merge_accounts) wheel as merged keeps at least one person: when none is left (both sides stale, ben made an
     administrator on one and ana, the only other, taken out of it on the other), every person either side had in
     wheel and the merged accounts still have is one again, and the update log says so. Nobody able to administer
-    the computer would be worse than an administrator too many: one of them can take it back."""
+    the computer would be worse than an administrator too many: one of them can take it back. A person about to be
+    dropped (`dropping`: (name, uid), uid None for any; as drop_account matches them) is not left."""
     line = new["group"].get(mu.ADMIN_GROUP)
     if line is None:
         return
-    people_now = {u for u, l in new["passwd"].items() if _people_uid(l)}
+    gone = {n for n, uid in dropping if n in new["passwd"]
+            and (uid is None or new["passwd"][n].split(":")[2] == str(uid))}
+    people_now = {u for u, l in new["passwd"].items() if _people_uid(l)} - gone
     have = _members(line)
     if have & people_now:
         return
@@ -1537,6 +1541,7 @@ def image_accounts(args, root="/", holding=False):
     except slots.SlotError as e:
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not merge the other system's accounts: {e}")
     if holding:
+        # (apply, keep, rollback: this system is running, so it ran most recently)
         return _accounts_from_other(root, path, sig, cur, other, take=True, carry=False)
     with other_slot_free() as free:
         # (not free: update image holds the slot; the mark alone is merged, the changes written down wait for it)
@@ -1553,14 +1558,15 @@ def _accounts_from_other(root, path, sig, cur, other, take, carry):
         stale = os.path.exists(path) or bool(theirs)
         if stale:
             old = mounts.mount(slots.part(sig, slots.PART[other]), f"{WORK}/accounts", "-o", "ro")
-            # (the other slot marked too: it lacks changes of this one, so neither side is the newer one)
-            merge_accounts(old, root, both_stale=os.path.exists(f"{old}{mu.STALE_ACCOUNTS}"))
-            mounts.close()
             # the people removed on either side stay removed: a merge only adds, and would bring back a person removed
-            # here whose removal never reached the other slot
-            for name, uid in theirs + [(n, u) for _s, n, u in mine]:
-                if name:
-                    drop_account(root, name, uid)
+            # here whose removal never reached the other slot (dropped after the merge, which knows they go: the
+            # last-administrator fallback never counts one of them)
+            drops = [(n, u) for n, u in theirs + [(n, u) for _s, n, u in mine] if n]
+            # (the other slot marked too: it lacks changes of this one, so neither side is the newer one)
+            merge_accounts(old, root, both_stale=os.path.exists(f"{old}{mu.STALE_ACCOUNTS}"), dropping=drops)
+            mounts.close()
+            for name, uid in drops:
+                drop_account(root, name, uid)
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
         if carry and mine:
