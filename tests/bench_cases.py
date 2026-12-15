@@ -1200,6 +1200,24 @@ def exam_host_defects(tmp):
     check("timedatectl-read-leaves-state", kept["system"]["clock"] == {"timezone": "Europe/Madrid"}, kept["system"]["clock"])
     p = subprocess.run([sys.executable, "-c", code, "show", "-p", "NTP"], env=env, capture_output=True, text=True)
     check("timedatectl-read-answers-with-defaults", "NTP=yes" in p.stdout, p.stdout + p.stderr)
+    # 5. the zone the doubles set is the one `osyr sys time` reads (osyr/clock.py takes the link, OSYR_LOCALTIME, before
+    #    timedatectl): the image's helper double (and timedatectl's) move the session's link, whatever the machine's
+    if os.path.isfile("/usr/share/zoneinfo/Europe/Lisbon") and os.path.isfile("/usr/share/zoneinfo/Asia/Tokyo"):
+        link = os.path.join(tmp, "clock-localtime")
+        env_l = dict(env, OSYR_LOCALTIME=link, OSYR_DOUBLE_ROOT="1")
+        helper = ("import sys; sys.path.insert(0, %r); import admin; sys.exit(admin.settings_root(sys.argv[1:]))"
+                  % os.path.join(ROOT, "tests", "doubles"))
+        zone = ("import sys; sys.path.insert(0, %r); from osyr import clock; print(clock.zone_now()[0])"
+                % os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
+        path_env = dict(env_l, PATH=os.path.join(ROOT, "tests", "doubles", "admin") + os.pathsep + os.environ["PATH"])
+        before = subprocess.run([sys.executable, "-c", zone], env=path_env, capture_output=True, text=True).stdout.strip()
+        subprocess.run([sys.executable, "-c", helper, "timezone", "Europe/Lisbon"], env=env_l, capture_output=True)
+        after = subprocess.run([sys.executable, "-c", zone], env=path_env, capture_output=True, text=True).stdout.strip()
+        # (timedatectl set-timezone also writes /etc/localtime when it can: tests/sandbox_cases.py tries it, in a session)
+        subprocess.run([sys.executable, "-c", helper, "timezone", "Asia/Tokyo"], env=env_l, capture_output=True)
+        tokyo = subprocess.run([sys.executable, "-c", zone], env=path_env, capture_output=True, text=True).stdout.strip()
+        check("clock-double-link-follows", (before, after, tokyo) == ("Europe/Madrid", "Europe/Lisbon", "Asia/Tokyo")
+              and os.path.islink(link) and os.readlink(link) == "/usr/share/zoneinfo/Asia/Tokyo", (before, after, tokyo))
 
 
 FAKE_CHAT = r'''#!/usr/bin/env python3

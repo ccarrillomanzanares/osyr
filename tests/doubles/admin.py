@@ -59,6 +59,7 @@ and can be written without it, which a real system would refuse.
 Standard library only.
 """
 import calendar
+import contextlib
 import copy
 import getpass
 import json
@@ -590,6 +591,7 @@ def settings_root(argv):
             if not ok:
                 return out({"ok": False, "code": "TIME_ZONE_UNKNOWN", "error": f"not a time zone: {value[:40]}"})
             clock_of(sysm)["timezone"] = value
+            zone_link(value)
             return out({"ok": True, "zone": value})
         if len(argv) == 2 and argv[0] == "lid" and argv[1] in ("suspend", "lock", "ignore"):
             sysm["lid"] = {"battery": "suspend", "plugged": "nothing" if argv[1] == "ignore" else argv[1]}
@@ -1258,6 +1260,26 @@ def clock_of(sysm, write=True):
     return c
 
 
+def zone_link(value):
+    """The link `osyr sys time` reads the zone from (osyr/clock.py: OSYR_LOCALTIME, which sandbox/session points into
+    the session's own /run/osyr/hw) follows the pretend clock, as /etc/localtime follows timedated on a real system.
+    Without it the session's link was the image's (or the one a test wrote): `osyr sys time` said that zone after
+    the doubles had set another one. Until a zone is set there is no link and clock.py asks timedatectl, so a
+    scenario's own zone shows."""
+    link = os.environ.get("OSYR_LOCALTIME")
+    path = os.path.join(ZONES, value)
+    if not link or not os.path.isfile(path):
+        return
+    tmp = link + ".new"
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        os.symlink(path, tmp)
+        os.replace(tmp, link)
+    except OSError:
+        pass
+
+
 def ntp_active(c, sysm):
     svc = sysm["services"].get(c["service"])
     return bool(c["ntp"]) and (svc is None or svc.get("state") == "active")
@@ -1344,6 +1366,7 @@ def timedatectl(argv):
                 if not ok:
                     die(f"Failed to set time zone: Invalid or not installed time zone '{value}'")
                 c["timezone"] = value
+                zone_link(value)
                 try:        # so that 'date' agrees (a whole system: /etc is open while sudo runs)
                     if os.path.isfile(os.path.join(ZONES, value)):
                         tmp = "/etc/localtime.new"

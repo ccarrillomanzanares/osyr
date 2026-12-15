@@ -269,6 +269,8 @@ def admin(tmp):
         sudo timedatectl set-timezone Asia/Tokyo; timedatectl show -p Timezone --value; date +%Z
         sudo timedatectl set-ntp false; timedatectl show -p NTPSynchronized --value; systemctl is-active chronyd
         sudo timedatectl set-time '2027-01-02 03:04:05'; timedatectl | sed -n 1p | grep -c 2027-01-02
+        osyr sys time zone Europe/Lisbon >/dev/null; timedatectl show -p Timezone --value
+        osyr --json sys time | python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["zone"])'
         echo "--- daemon"
         printf '#!/bin/sh\nexec /run/osyr/doubles/admin.py daemon cups "$@"\n' > /usr/sbin/cupsd; chmod 755 /usr/sbin/cupsd
         cupsd -t 2>&1 | grep -c 'ok'; echo 'Lisen x' >> /etc/cups/cupsd.conf; cupsd -t 2>&1; echo "rc=$?"
@@ -318,7 +320,9 @@ def admin(tmp):
                                        "kill: (1): Operation not permitted", "1", "0", "own job: 0", "1", "active",
                                        "came-back"], procs)
     clock = part("--- clock")[:part("--- clock").index("--- daemon")] if "--- daemon" in rest else []
-    check("admin-clock", clock == ["3", "1", "Asia/Tokyo", "JST", "no", "inactive", "1"], clock)
+    # osyr sys time reads the zone from the link (OSYR_LOCALTIME in a session), which the doubles keep with their clock
+    check("admin-clock", clock == ["3", "1", "Asia/Tokyo", "JST", "no", "inactive", "1", "Europe/Lisbon", "Europe/Lisbon"],
+          clock)
     check("admin-any-need", part("--- any")[:7] == ["failed", "active", "disabled", "enabled", "1", "1", "1"], part("--- any"))
     check("admin-accounts", part("--- accounts") == [
         "1", "uid=1001(ana) gid=1001(ana) groups=1001(ana),29(audio),1002(familia)", "1", "luis audio familia", "home",
