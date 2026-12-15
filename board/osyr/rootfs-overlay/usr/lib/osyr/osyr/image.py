@@ -957,11 +957,14 @@ def merge_accounts(src, dst, both_stale=None):
     That takes src as the newer side. When BOTH sides changed since they last agreed (both_stale; by default, both
     roots carry the stale-accounts mark), neither is: for a person both have, a managed group keeps them only if both
     sides do (least privilege: an administrator demoted on either side stays demoted; a promotion on one side has to be
-    made again). Returns the names whose range clashed."""
+    made again). A merge never leaves wheel without a person (a promotion on one side and a demotion on the other
+    would): then every person either side had as an administrator is one (_admins_left). Returns the names whose
+    range clashed."""
     if both_stale is None:
         both_stale = os.path.exists(f"{src}{mu.STALE_ACCOUNTS}") and os.path.exists(f"{dst}{mu.STALE_ACCOUNTS}")
     old = {n: _table(f"{src}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     new = {n: _table(f"{dst}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
+    wheel_before = new["group"].get(mu.ADMIN_GROUP)
     drop_stick_user(old, new, dst)
     added = [u for u, l in old["passwd"].items()
              if u not in new["passwd"] and 1000 <= int(l.split(":")[2]) < 60000]
@@ -997,11 +1000,39 @@ def merge_accounts(src, dst, both_stale=None):
             new["group"][g] = line  # an added user's own group
             if g in old["gshadow"]:
                 new["gshadow"][g] = old["gshadow"][g]
+    _admins_left(new, old["group"].get(mu.ADMIN_GROUP), wheel_before)
     for n, mode in (("passwd", 0o644), ("group", 0o644), ("shadow", 0o600), ("gshadow", 0o600)):
         if new[n]:
             _write_table(f"{dst}/etc/{n}", new[n], mode)
     names = {u for u, l in new["passwd"].items() if _people_uid(l)}
     return merge_subids(src, dst, names)
+
+
+def _members(line):
+    f = (line or "").split(":")
+    return set(filter(None, f[3].split(","))) if len(f) > 3 else set()
+
+
+def _admins_left(new, src_wheel, dst_wheel):
+    """(merge_accounts) wheel as merged keeps at least one person: when none is left (both sides stale, ben made an
+    administrator on one and ana, the only other, taken out of it on the other), every person either side had in
+    wheel and the merged accounts still have is one again, and the update log says so. Nobody able to administer
+    the computer would be worse than an administrator too many: one of them can take it back."""
+    line = new["group"].get(mu.ADMIN_GROUP)
+    if line is None:
+        return
+    people_now = {u for u, l in new["passwd"].items() if _people_uid(l)}
+    have = _members(line)
+    if have & people_now:
+        return
+    back = (_members(src_wheel) | _members(dst_wheel)) & people_now
+    if not back:
+        return
+    f = line.split(":")
+    f[3] = ",".join(sorted(have | back))
+    new["group"][mu.ADMIN_GROUP] = ":".join(f)
+    code.log_event("update image accounts", "admins-kept", admins=",".join(sorted(back)),
+                   why="no administrator was left after merging both systems' accounts")
 
 
 def copy_path(src, dst):

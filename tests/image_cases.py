@@ -716,6 +716,21 @@ def people_cases(check, types):
     image.merge_accounts(sa, sb)
     wheel = next(l for l in lines(sb, "group") if l.startswith("wheel:"))
     check("people-both-stale-least-privilege", wheel == "wheel:x:10:svc,zoe", wheel)
+    # ...but never nobody: A made ben an administrator and took ana out, B still has ana as its only one. Least
+    # privilege alone leaves wheel with no person (a system account does not count): both sides' administrators stay
+    la = system("last-a", [("ana", 1000), ("ben", 1001)])
+    lb = system("last-b", [("ana", 1000), ("ben", 1001)])
+    write(la, "etc/group", open(f"{la}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ben").encode())
+    write(lb, "etc/group", open(f"{lb}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ana,svc").encode())
+    image.mark_stale(la, "b")
+    image.mark_stale(lb, "a")
+    image.merge_accounts(la, lb)
+    wheel = next(l for l in lines(lb, "group") if l.startswith("wheel:"))
+    check("people-both-stale-last-admin-kept", wheel == "wheel:x:10:ana,ben,svc", wheel)
+    # (merged back into A, which has ben: a person is left, so least privilege holds and nobody is added)
+    image.merge_accounts(lb, la, both_stale=True)
+    wheel = next(l for l in lines(la, "group") if l.startswith("wheel:"))
+    check("people-both-stale-person-left-no-fallback", wheel == "wheel:x:10:ben", wheel)
     # ...and only then: one side marked, the source's membership is the truth as before
     sb = system("both-b2", [("ana", 1000), ("ben", 1001)])
     write(sb, "etc/group", open(f"{sb}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ana,svc").encode())
