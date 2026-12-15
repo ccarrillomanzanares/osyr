@@ -232,10 +232,10 @@ COMES_BACK = "This question comes back at the next start."
 
 def lock_root():
     """Locks root and has the boot-time check look again. True only if root is then known not to
-    have the factory password. The check's answer comes first (passwd's exit status is not relied
+    have the factory password. The check's answer comes first (the lock's exit status is not relied
     on for an account already locked); the command's own success counts only when the check cannot
     say. sudo() asks for the current password once if it needs it: the check does not ask again."""
-    locked, _ = sudo(["passwd", "-l", "root"], SUDO_PASSWORD)
+    locked, _ = sudo(list(factorypw.LOCK_ROOT), SUDO_PASSWORD)
     sudo([CHECK], SUDO_PASSWORD, retry=False)
     safe = factorypw.root_safe()
     return safe is True or (safe is None and locked)

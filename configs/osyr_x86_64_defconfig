@@ -71,6 +71,11 @@ BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XX=y
 
 # --- systemd ----------------------------------------------------------------
 BR2_PACKAGE_SYSTEMD_LOGIND=y
+# Access lists (acl): systemd is built with them only when the package is on, and without them logind's "uaccess"
+# gives nothing (no 70-uaccess.rules, no uaccess builtin). Since v0.60 nobody is in the audio, video or render groups:
+# the sound card, the camera and the render node reach the person on screen only by uaccess
+# (etc/udev/rules.d/71-osyr-uaccess.rules; without it QEMU recorded no sound at all, 15 Dec 2026).
+BR2_PACKAGE_ACL=y
 # Saves the screen brightness at shutdown and restores it at boot
 BR2_PACKAGE_SYSTEMD_BACKLIGHT=y
 # PAM with pam_systemd: without it login opens no logind session and sway gets

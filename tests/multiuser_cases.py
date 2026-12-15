@@ -318,6 +318,14 @@ check("pam-installs-pinned-path", mu.PAM_MODULE in open(os.path.join(pkg, "osyr-
     "$(TARGET_DIR)", ""))
 check("pam-enabled", "BR2_PACKAGE_OSYR_PAM_HOME=y" in
       open(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig")).read().splitlines())
+# People get the sound card, camera and render node only by logind's uaccess (no audio/video/render groups): systemd
+# must be built with access lists (BR2_PACKAGE_ACL), or the tag does nothing (QEMU, 15 Dec 2026: no sound at all)
+defc = open(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig")).read().splitlines()
+check("uaccess-needs-acl", "BR2_PACKAGE_ACL=y" in defc and os.path.isfile(os.path.join(
+    ROOT, "board", "osyr", "rootfs-overlay", "etc", "udev", "rules.d", "71-osyr-uaccess.rules")))
+target_rules = os.path.join(BUILD, "target", "usr", "lib", "udev", "rules.d")
+if os.path.isdir(target_rules):
+    check("uaccess-rules-built", os.path.isfile(os.path.join(target_rules, "70-uaccess.rules")), "systemd without acl")
 inc = os.path.join(BUILD, "staging", "usr", "include")
 cc = shutil.which("gcc")
 if cc and os.path.isfile(os.path.join(inc, "security", "pam_modules.h")):

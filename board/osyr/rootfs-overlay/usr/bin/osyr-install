@@ -109,8 +109,9 @@ def factory_problem():
         return None
     # (the USB's own account is not copied any more: only root's matters)
     if "root" in left:
-        return ("The root account still has the factory password, which everyone knows. Lock it with "
-                "sudo passwd -l root, then run osyr-install again.")
+        return ("The root account still has the factory password, which everyone knows. Lock it: run "
+                f"osyr-firstboot --force (it also sets your own password) or {factorypw.LOCK_ROOT_TEXT}, then run "
+                "osyr-install again.")
     return None
 
 

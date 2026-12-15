@@ -281,6 +281,8 @@ NEWS_DAILY_NOTICE = "osyr-news-daily"  # the daily notice's tag: replaced, never
 NEWS_CHILD = """
 import json, sys
 sys.path.insert(0, sys.argv.pop(1))
+from osyr import procname
+procname.own("osyr-news")   # (not python3 in ps and pgrep: a `pkill python3` must not end it)
 from osyr import remind
 app = remind.news_app()
 if app is None:

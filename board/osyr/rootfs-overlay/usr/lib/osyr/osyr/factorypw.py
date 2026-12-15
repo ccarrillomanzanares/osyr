@@ -15,6 +15,10 @@ SHADOW = os.environ.get("OSYR_SHADOW", "/etc/shadow")
 ACCOUNTS = ("osyr", "root")  # the ones the image ships with the factory password
 FLAG = "/run/osyr/factory-password"  # written at boot by osyr-factory-check: account names, never a secret
 CHECKED = "/run/osyr/factory-checked"  # empty, left beside the flag when the check could be made
+# How root is locked (run as root). Not `passwd -l root`: since v0.60 /usr/bin/passwd is OSYR's wrapper, which changes
+# only the caller's own password and refuses root (docs/MULTIUSER-PLAN.md 2.3.3); shadow's usermod does the lock.
+LOCK_ROOT = ("usermod", "-L", "root")
+LOCK_ROOT_TEXT = "sudo usermod -L root"
 
 # The one rule for a new password. Callers: osyr-firstboot, osyr-install (M1), osyr-people-root (M1) and
 # the helper osyr-homekey (E, which answers WEAK_PASSWORD):
@@ -244,4 +248,4 @@ def warning(flag=None):
     if "osyr" in left:
         return ("This computer still has the factory password (osyr), which everyone knows: "
                 "run osyr-firstboot --force to choose your own.")
-    return "The root account still has the factory password, which everyone knows: run sudo passwd -l root"
+    return f"The root account still has the factory password, which everyone knows: run {LOCK_ROOT_TEXT}"

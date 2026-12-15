@@ -93,7 +93,7 @@ def rules():
     check("body-not-object", refused(lambda: g.route(1000, "POST", "/completion", {}, b"[1]")) == 400)
     check("uid-unknown-refused", refused(lambda: g.route(None, "GET", "/health", {}, b"")) == 403)
 
-    for method, path in (("POST", "/slots/0?action=erase"), ("GET", "/v1/models"), ("POST", "/lora-adapters"),
+    for method, path in (("POST", "/slots/0?action=erase"), ("POST", "/v1/models"), ("POST", "/lora-adapters"),
                          ("POST", "/props"), ("GET", "/metrics"), ("POST", "/infill"), ("POST", "/v1/completions"),
                          ("GET", "/v1/../slots"), ("GET", "/%73lots"), ("PUT", "/completion"),
                          ("DELETE", "/slots/0"), ("POST", "/slots/0"), ("POST", "/slots/0?action=save&x=1"),
@@ -102,6 +102,8 @@ def rules():
         check(f"refused-{method}-{path}", refused(lambda: g.route(1000, method, path, {}, b"{}")) in (403, 404))
     check("get-slots-answered-by-guard", g.route(1000, "GET", "/slots", {}, b"") == {"answer": "slots"})
     check("passes-health", g.route(1000, "GET", "/health", {}, b"")["path"] == "/health")
+    # (osyr ai status / ai use local / the context detection ask the loaded model's name: 15 Dec 2026, QEMU)
+    check("passes-models-get", g.route(1000, "GET", "/v1/models", {}, b"")["path"] == "/v1/models")
     check("passes-apply-template", g.route(1000, "POST", "/apply-template", {}, b'{"x":1}')["body"] == b'{"x":1}')
     check("passes-tokenize-no-slot", g.route(1000, "POST", "/tokenize", {}, b"{}")["slot"] is None)
 
@@ -361,7 +363,7 @@ def on_sockets():
                 code = e.code
             check("erase-refused", code == 403, code)
             try:
-                llamaclient.urlopen(base + "/v1/models", timeout=5)
+                llamaclient.urlopen(base + "/metrics", timeout=5)
                 code = 200
             except urllib.error.HTTPError as e:
                 code = e.code

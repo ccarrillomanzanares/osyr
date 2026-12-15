@@ -682,7 +682,7 @@ top of `package/osyr-pam-home/src/pam_osyr_home.c` (skeleton: every entry point 
 **Guard** (M4; client-visible rules in `lib/multiuser.py`): clients connect to `GUARD_SOCKET` =
 `/run/osyr-llama-guard/llama.sock` (0666; vision and embeddings: `vision.sock`, `embed.sock` beside it);
 llama-server's own sockets (the guard only) are `/run/osyr-llama/llama.sock`, `/run/osyr-llama-vision/vision.sock` and `/run/osyr-embed/embed.sock` (each server its own runtime folder); `127.0.0.1:8083` is a guard listener for
-v0.60 only. Paths passed: `GUARD_PATHS` (with `/apply-template`, which the chat's warm prefix uses). The client sends `X-OSYR-Slot: chat|side` (no header: side); the guard
+v0.60 only. Paths passed: `GUARD_PATHS` (with `/apply-template`, which the chat's warm prefix uses, and `GET /v1/models`, the loaded model's name for `osyr ai status`: added 15 Dec 2026). The client sends `X-OSYR-Slot: chat|side` (no header: side); the guard
 sets `id_slot` itself (`slot_for()`: chat 0, side 1) and drops the client's. `GET /slots` →
 `[{"id": n, "is_processing": b}]` (`slots_answer()`). `POST /slots/<n>?action=save|restore` only when
 `one_person()`, with `{"filename": ...}` matching `SLOT_FILE_RE` = `prefix-u<uid>-<16 hex>.bin` for the caller's

@@ -1766,6 +1766,9 @@ def _admins_are_people():
         f = line.split(":")
         if len(f) > 3 and f[0] == mu.ADMIN_GROUP:
             wheel |= {n for n in f[3].split(",") if n}
+    # (root is in wheel in every image: Buildroot's group file puts it there. It has every right already and is locked:
+    # its membership makes no one an administrator, so it is not counted either way)
+    wheel.discard("root")
     outsiders = wheel - every
     if outsiders:
         return FAIL, f"{len(outsiders)} member(s) of wheel are not people"

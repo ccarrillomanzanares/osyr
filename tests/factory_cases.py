@@ -132,7 +132,7 @@ if factorypw._crypt():
     check("flag-removed-when-changed", not os.path.exists(flag) and factorypw.warning(flag) is None)
     factorypw.update_flag(flag, shadow(root=hash_of("osyr"), osyr=hash_of("x-new-pass-1")))
     line = factorypw.warning(flag)
-    check("warning-root-only", line and "sudo passwd -l root" in line, str(line))
+    check("warning-root-only", line and "sudo usermod -L root" in line, str(line))
     factorypw.update_flag(flag, os.path.join(TMP, "gone"))  # cannot check: the flag is left as it was
     check("flag-kept-when-unknown", os.path.exists(flag))
 
@@ -195,7 +195,9 @@ if factorypw._crypt():
     check("install-stick-person-factory-passes", inst.factory_problem() is None)
     factorypw.SHADOW = shadow(root=hash_of("osyr"), osyr=hash_of("mine-own-pass"))
     msg = inst.factory_problem()
-    check("install-root-factory", msg and "sudo passwd -l root" in msg, str(msg))
+    check("install-root-factory", msg and "sudo usermod -L root" in msg and "osyr-firstboot --force" in msg, str(msg))
+    # (v0.60: /usr/bin/passwd is OSYR's wrapper, which refuses root: the advice and the wizard must not use it)
+    check("lock-root-not-the-wrapper", factorypw.LOCK_ROOT[0] != "passwd" and "passwd" not in msg.replace("password", ""), str(msg))
     factorypw.SHADOW = shadow(root="!", osyr=hash_of("mine-own-pass"))
     check("install-own-password-passes", inst.factory_problem() is None)
     factorypw.SHADOW = os.path.join(TMP, "no-shadow")
@@ -264,9 +266,9 @@ if cmd[:1] == ["chpasswd"]:
         print("chpasswd: no space left", file=sys.stderr)
         sys.exit(1)
     open(st + "/pw", "w").write(sys.stdin.read().strip().split(":", 1)[1])
-elif cmd[:2] == ["passwd", "-l"]:
+elif cmd[:2] == ["usermod", "-L"]:
     if os.path.exists(st + "/lock-fails"):
-        print("passwd: cannot lock", file=sys.stderr)
+        print("usermod: cannot lock", file=sys.stderr)
         sys.exit(1)
     open(st + "/locked", "w").write(cmd[2])
 elif cmd[:1] == ["/usr/lib/osyr/osyr-factory-check"] and os.path.exists(st + "/check-says"):
@@ -360,7 +362,7 @@ res, out = drive(fb.set_password, "", "short1", "osyrosyrosyr", "Marcos123456", 
 check("wizard-completes", res is True, out)
 check("wizard-password-changed", open(STATE + "/pw").read() == "good-pass-99xyz", open(STATE + "/pw").read())
 check("wizard-account-not-from-environment", "someone-else" not in out and calls().count("ok chpasswd") == 1, str(calls()))
-check("wizard-lock-then-check", calls()[-2:] == ["ok passwd -l root", "ok /usr/lib/osyr/osyr-factory-check"], str(calls()))
+check("wizard-lock-then-check", calls()[-2:] == ["ok usermod -L root", "ok /usr/lib/osyr/osyr-factory-check"], str(calls()))
 check("wizard-root-locked", os.path.exists(STATE + "/locked") and open(STATE + "/locked").read() == "root")
 lines = out.splitlines()
 check("wizard-said-why-each-time", lines.count("At least 12 characters.") == 2
@@ -388,13 +390,13 @@ for check_says, name in ((None, "no-check"), ("safe", "check-safe")):
     state("mine-own-pass", check=check_says)
     res, out = drive(fb.set_password, "mine-own-pass")
     check(f"wizard-own-locks-root-{name}", res is True and asked() == ["Your current password: "]
-          and calls()[-2:] == ["ok passwd -l root", "ok /usr/lib/osyr/osyr-factory-check"]
+          and calls()[-2:] == ["ok usermod -L root", "ok /usr/lib/osyr/osyr-factory-check"]
           and open(STATE + "/locked").read() == "root" and "root account" in out and "factory password" in out
           and "is locked" in out and "New password" not in out, f"{res} {asked()} {calls()} {out}")
 # the boot-time check listed root: the same question, even though a check has run
 state("mine-own-pass", before="root", check="safe")
 res, out = drive(fb.set_password, "mine-own-pass")
-check("wizard-own-root-listed-locks", res is True and asked() == ["Your current password: "] and "ok passwd -l root" in calls(), out)
+check("wizard-own-root-listed-locks", res is True and asked() == ["Your current password: "] and "ok usermod -L root" in calls(), out)
 
 # a wrong current password: not done, said plainly, asked once only
 state("mine-own-pass")

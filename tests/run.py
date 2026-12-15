@@ -822,7 +822,8 @@ def vm():
                f"echo CHECKS-END")
         # (\n in front: not the echo of the command. 120 min: without KVM the checks took 46 min
         # before the box ones, which download Debian and install two programs)
-        s.wait(rb"\nCHECKS-END\r?\n", 7200)
+        # (without KVM, v0.60's sections took about three and a half hours on the VPS, 15 Dec 2026: five then)
+        s.wait(rb"\nCHECKS-END\r?\n", 7200 if kvm else 18000)
         out = s.text()
         open(f"{RESULTS}/vm-checks.txt", "w").write(out)
         for m in re.finditer(r"^(PASS|FAIL) (\S+)(?:: (.*))?$", out, re.M):
@@ -978,7 +979,7 @@ PRIVATE_PLACES = ("/var/lib/iwd", "/var/lib/bluetooth", "/var/spool/cron", "/var
 
 
 def own_password(s):
-    serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd; passwd -l root'; sudo -k")
+    serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd; usermod -L root'; sudo -k")
 
 
 def serial_login(s, q, seconds=900, passphrase=None, password="osyr", user="osyr"):
@@ -1097,8 +1098,8 @@ def install():
             out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
                                 f"--no-encrypt {INSTALL_USER_ARGS} /tmp/uph; echo RC=$?")
             report("install-refuses-factory-root", "RC=1" in out and "root account" in out
-                   and "passwd -l root" in out and "Installing OSYR" not in out, out[-400:])
-            serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' passwd -l root; sudo -k")
+                   and "usermod -L root" in out and "Installing OSYR" not in out, out[-400:])
+            serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' usermod -L root; sudo -k")
             out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vda "
                                 f"--passphrase-file /dev/null {INSTALL_USER_ARGS} /tmp/uph; echo RC=$?")
             report("install-refuses-mismatch", "RC=1" in out and "Not confirmed" in out, out[-300:])

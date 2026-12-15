@@ -798,6 +798,10 @@ add("admin.admins_are_people", "no administrator", lambda r: edit(r, "/etc/group
     found="no administrator")
 add("admin.admins_are_people", "an account that is not a person in wheel", lambda r: edit(r, "/etc/group", lambda t: t.replace(
     f"wheel:x:10:{ADMIN}", f"wheel:x:10:{ADMIN},service")), found="1 member(s) of wheel are not people")
+add("admin.admins_are_people", "root in wheel, as every image has it (QEMU, 15 Dec 2026)", lambda r: edit(r, "/etc/group",
+    lambda t: t.replace(f"wheel:x:10:{ADMIN}", f"wheel:x:10:root,{ADMIN}")), "pass", "1 administrator(s)")
+add("admin.admins_are_people", "only root in wheel: no administrator", lambda r: edit(r, "/etc/group", lambda t: t.replace(
+    f"wheel:x:10:{ADMIN}", "wheel:x:10:root")), found="no administrator")
 add("admin.admins_are_people", "two administrators", lambda r: edit(r, "/etc/group", lambda t: t.replace(
     f"wheel:x:10:{ADMIN}", f"wheel:x:10:{ADMIN},{DANA}")), "pass", "2 administrator(s)")
 add("admin.passwd_not_setuid", "setuid", lambda r: chmod(r, "/usr/bin/passwd", 0o4755), found="mode 4755",

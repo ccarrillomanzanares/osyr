@@ -1100,6 +1100,8 @@ def log(event, **kw):
 CHILD = """
 import sys
 sys.path.insert(0, sys.argv[1])
+from osyr import procname
+procname.own("osyr-routine")   # (not python3 in ps and pgrep)
 from osyr import routine
 routine.child_main(sys.argv[2], sys.argv[3] == "1", int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]))
 """

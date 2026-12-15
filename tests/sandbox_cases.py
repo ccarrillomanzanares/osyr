@@ -799,6 +799,16 @@ def own_names(tmp):
     out = subprocess.run(["python3", "-I", "-c", f"import sys; sys.path.insert(0, {lib!r}); from osyr import procname; "
                           f"procname.own('osyr-backup'); {show}", "job"], capture_output=True, text=True).stdout.split("\n")
     check("own-name-dash-c", out[:2] == ["osyr-backup", "osyr-backup\0job"], out)
+    # The other workers started with -c name themselves too (the [names] QEMU check found News' tick as python3,
+    # 15 Dec 2026): News' tick, a routine's run, a document's extraction
+    with open(f"{lib}/osyr/remind.py") as f:
+        src = f.read()
+    check("own-name-news-tick", "procname.own(\"osyr-news\")" in src.split("NEWS_CHILD = ", 1)[1].split('"""', 2)[1])
+    with open(f"{lib}/osyr/routine.py") as f:
+        src = f.read()
+    check("own-name-routine-child", "procname.own(\"osyr-routine\")" in src.split("\nCHILD = ", 1)[1].split('"""', 2)[1])
+    with open(f"{lib}/osyr/docsearch.py") as f:
+        check("own-name-docsearch-child", "procname.own('osyr-docsearch')" in f.read())
     if not os.path.exists(f"{ROOT}/build/output/target/usr/bin/python3"):
         return
     # The real chat in a session, with the image's Python and procps: pgrep -x finds it by its name

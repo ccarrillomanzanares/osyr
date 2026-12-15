@@ -66,8 +66,8 @@ QUIET = ("/health", "/slots")   # polled often (status bar, power, document sear
 
 ROLES = {
     "llama": {"upstream": mu.LLAMA_SOCKET, "slots": True,
-              "get": ("/health", "/props", "/slots"),
-              "post": tuple(p for p in mu.GUARD_PATHS if p not in ("/health", "/props", "/slots"))},
+              "get": mu.GUARD_GET_PATHS,
+              "post": tuple(p for p in mu.GUARD_PATHS if p not in mu.GUARD_GET_PATHS)},
     # One slot (-np 1), no saved states (llama.cpp does not save with the projector loaded)
     "vision": {"upstream": mu.LLAMA_VISION_SOCKET, "slots": False,
                "get": ("/health", "/props"), "post": COMPLETIONS},

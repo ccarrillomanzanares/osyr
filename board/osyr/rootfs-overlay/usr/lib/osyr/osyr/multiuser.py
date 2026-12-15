@@ -384,7 +384,11 @@ LLAMA_SOCKET = "/run/osyr-llama/llama.sock"            # llama-server's own: the
 LLAMA_VISION_SOCKET = "/run/osyr-llama-vision/vision.sock"   # (each server its own runtime folder: systemd removes
 LLAMA_EMBED_SOCKET = "/run/osyr-embed/embed.sock"              # a unit's folder when that unit stops)
 LEGACY_TCP = ("127.0.0.1", 8083)                       # the guard listens here for v0.60 only (uid by /proc/net/tcp)
-GUARD_PATHS = ("/completion", "/v1/chat/completions", "/tokenize", "/props", "/health", "/slots", "/apply-template")
+# (/v1/models: GET only, the loaded model's name and context, nothing of anyone's; `osyr ai status`, `ai use local` and
+# the context detection ask it, and without it the local model looked unreachable: QEMU, 15 Dec 2026)
+GUARD_PATHS = ("/completion", "/v1/chat/completions", "/tokenize", "/props", "/health", "/slots", "/apply-template",
+               "/v1/models")
+GUARD_GET_PATHS = ("/health", "/props", "/slots", "/v1/models")   # the rest of GUARD_PATHS are POST
 SLOT_HEADER = "X-OSYR-Slot"                            # the client says the kind; the guard picks the slot
 SLOTS = {"chat": 0, "side": 1}                         # side: look, diag, advise, brief, meeting, hwtest
 SLOT_DEFAULT = "side"

@@ -547,8 +547,8 @@ def extract_isolated(path, kind, interrupted=lambda: False):
     import tempfile
     fd, out = tempfile.mkstemp(prefix=".extract-", dir=data_dir())
     os.close(fd)
-    code = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from osyr import docsearch; "
-            "docsearch.child_main()")
+    code = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from osyr import procname; "
+            "procname.own('osyr-docsearch'); from osyr import docsearch; docsearch.child_main()")
     try:
         p = subprocess.Popen([sys.executable, "-I", "-c", code, LIB, out, path, kind], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=_limits,
