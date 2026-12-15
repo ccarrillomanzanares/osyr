@@ -1537,6 +1537,41 @@ def trial_cases(check, types):
             pass
         check("rollback-keep-hold-the-slot", rr.ok and rk.ok and seen == [False, False] and free_after,
               (rr.code, rr.text, rk.code, rk.text, seen))
+        # 14. rollback's question in a terminal waits with no lock held (an unanswered prompt blocked every apply);
+        #     once answered it takes the slot again and checks what the question was about: changed meanwhile (an
+        #     update written over the previous system, a new version put on trial there), it refuses
+        keep_stdin = sys.stdin
+        sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+        asked = []
+        try:
+            for case in ("free", "prev-changed", "on-trial"):
+                boot("b", "b")
+                image.clear_trial()
+                root_of("prev", "a" * 40)
+                before = (len(moved), open(grubenv, "rb").read())
+
+                def answer(prompt, case=case):
+                    with image.slot_held() as free:
+                        asked.append(free)
+                    if case == "prev-changed":
+                        root_of("prev", "e" * 40)
+                    elif case == "on-trial":
+                        image.write_trial({"slot": "a", "image": C, "state": "pending"})
+                    return "y"
+                image.input = answer
+                with quiet:
+                    rr = image.image_rollback(types.SimpleNamespace(confirm=None, json=False))
+                after = (len(moved), open(grubenv, "rb").read())
+                if case == "free":
+                    check("rollback-question-holds-no-lock", rr.ok and asked[-1] is True
+                          and image.slots.read_grubenv(grubenv).get("slot") == "a", (rr.code, rr.text, asked))
+                else:
+                    check(f"rollback-question-rechecked-{case}", not rr.ok and rr.code == "UPDATE_IMAGE_FAILED"
+                          and "while the question waited" in rr.text and after == before and asked[-1] is True,
+                          (rr.code, rr.text, after == before))
+        finally:
+            sys.stdin = keep_stdin
+            image.__dict__.pop("input", None)
     finally:
         for n, f in saved.items():
             setattr(image, n, f)

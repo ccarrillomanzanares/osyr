@@ -1783,9 +1783,9 @@ def locked():
 
 
 # apply holds SLOT_LOCK the whole time it reads or writes the other slot (minutes: mkfs, the copy, migrate), and LOCK
-# only for its short steps; keep and rollback hold SLOT_LOCK too, the whole command (they merge into that slot and arm
-# it in grubenv), and refuse at once when apply has it, so neither can mount a slot being written nor point the start
-# at it. A password changed meanwhile (people.accounts_carry) must not mount that slot either: half written, or being
+# only for its short steps; keep and rollback hold SLOT_LOCK too while they read, merge into and arm that slot in
+# grubenv (rollback lets go of it while its question waits, and checks again after), and refuse at once when apply
+# has it, so neither can mount a slot being written nor point the start at it. A password changed meanwhile (people.accounts_carry) must not mount that slot either: half written, or being
 # merged into. osyr people and osyr-homekey take both locks (other_slot_free) before they write there; when they
 # cannot, the change waits in ACCOUNTS_PENDING and whoever held the locks carries it once done (accounts_later), so
 # that slot still gets the stale mark (and loses a removed person). confirm takes LOCK only: it never mounts the
@@ -2380,19 +2380,38 @@ def image_rollback(args):
         with slot_held() as free:
             if not free:
                 return slot_busy("rollback")
-            return _rollback(args, sig, cur, prev)
+            t = read_trial()
+            if t and t["slot"] == prev:
+                # the other slot is not an older version but the new one on trial (or not kept): making it the
+                # good one here would skip its check. It goes the way of 'keep': on trial, checked at its start.
+                code.log_event("update image rollback", "keep", slot=prev, image=t.get("image"))
+                return _keep(args, sig, cur, prev)
+            target = _rollback_target(sig, prev)
+        if isinstance(target, Result):
+            return target
+        dev, info, token, question = target
+        # The question waits with no lock held: an unanswered prompt must not block apply (or another keep or
+        # rollback). What it was about is checked again once the slot is held (_rollback).
+        if getattr(args, "confirm", None) != token:
+            if sys.stdin.isatty() and not args.json and getattr(args, "confirm", None) is None:
+                print(question)
+                if not yesno.yes(input("Your files and password stay. Continue? [y/N] ")):
+                    return Result(True, "UPDATE_CANCELLED", text="Nothing changed.")
+            else:
+                return Result(False, "CONFIRM_REQUIRED", {"slot": prev, "image": info["COMMIT"]},
+                              f"Run: sudo osyr update image rollback --confirm {token}",
+                              confirm=token, text=question)
+        with slot_held() as free:
+            if not free:
+                return slot_busy("rollback")
+            return _rollback(args, sig, cur, prev, dev, info)
     finally:
         accounts_later()   # (the slot let go: a password changed meanwhile marks that slot now)
 
 
-def _rollback(args, sig, cur, prev):
-    """image_rollback holding SLOT_LOCK: apply and keep cannot write the other slot or the trial meanwhile."""
-    t = read_trial()
-    if t and t["slot"] == prev:
-        # the other slot is not an older version but the new one on trial (or not kept): making it the
-        # good one here would skip its check. It goes the way of 'keep': on trial, checked at its start.
-        code.log_event("update image rollback", "keep", slot=prev, image=t.get("image"))
-        return _keep(args, sig, cur, prev)
+def _rollback_target(sig, prev):
+    """(holding SLOT_LOCK) The previous system the question is about: (dev, build-info, token, question), or the
+    Result that says why there is none."""
     mounts = Mounts()
     try:
         dev = slots.part(sig, slots.PART[prev])
@@ -2406,28 +2425,33 @@ def _rollback(args, sig, cur, prev):
                         text=f"Going back is not possible: {gap}. People's homes are encrypted on this computer.")
         token = hashlib.sha256(f"rollback:{info['COMMIT']}:{prev}".encode()).hexdigest()[:8]
         question = f"Go back to the previous OSYR (system {prev.upper()}, image {info['COMMIT'][:10]})?"
+        return dev, info, token, question
+    except (slots.SlotError, ImageError, OSError, subprocess.SubprocessError, RuntimeError) as e:
+        return fail("UPDATE_IMAGE_FAILED", text=f"Could not go back: {e}")
+    finally:
         mounts.close()
-        if getattr(args, "confirm", None) != token:
-            if sys.stdin.isatty() and not args.json and getattr(args, "confirm", None) is None:
-                print(question)
-                if not yesno.yes(input("Your files and password stay. Continue? [y/N] ")):
-                    return Result(True, "UPDATE_CANCELLED", text="Nothing changed.")
-            else:
-                return Result(False, "CONFIRM_REQUIRED", {"slot": prev, "image": info["COMMIT"]},
-                              f"Run: sudo osyr update image rollback --confirm {token}",
-                              confirm=token, text=question)
+
+
+def _rollback(args, sig, cur, prev, dev, info):
+    """image_rollback once asked, holding SLOT_LOCK again: apply and keep cannot write the other slot or the trial
+    meanwhile. Refused when what the question was about changed while it waited (an update written over the
+    previous system, a new version put on trial there)."""
+    mounts = Mounts()
+    try:
         merged = image_accounts(args, holding=True)   # (the other system's account changes first: never lost)
         if not merged.ok:
             return fail("UPDATE_IMAGE_FAILED", text=f"Could not go back: {merged.text}")
         with locked():
-            t = read_trial()   # (again, under LOCK: confirm may have written it while the question waited)
+            t = read_trial()   # (again, under LOCK: apply, keep or confirm may have written it while the question waited)
             if t and t["slot"] == prev:
                 return fail("UPDATE_IMAGE_FAILED", "Run it again.",
-                            text="Could not go back: the other system is on trial now.")
+                            text="Could not go back: the other system is on trial now (it changed while the question "
+                                 "waited). Nothing was changed.")
             old = mounts.mount(dev, f"{WORK}/prev")
             if code.read_kv(f"{old}/etc/osyr/build-info").get("COMMIT") != info["COMMIT"]:
                 return fail("UPDATE_IMAGE_FAILED", "Run it again.",
-                            text="Could not go back: the previous system changed while the question waited.")
+                            text="Could not go back: the previous system changed while the question waited. Nothing "
+                                 "was changed.")
             migrate("/", old, prev, code.installed_commit(), fresh=False)
             mounts.close()
             set_boot(sig, esp_dir(sig, mounts), prev)
