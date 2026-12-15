@@ -12,7 +12,8 @@ camera or GPU for the person on screen).
 A copy is old when a file that exactly one package installed in the target (its .files-list.txt) is, in another
 package's per-package target that did not install it itself, not that package's file (not the same inode, not the
 same bytes, not the same link), or a different kind of thing (a folder where the owner has a link or a file, a link
-where it has a file...). Only the target is checked, because only the target reaches the image. The sysroot
+where it has a file...). A path that goes through a link of the dependent leading out of its per-package folder is
+never compared nor written through: it is listed, and the run ends with exit 1. Only the target is checked, because only the target reaches the image. The sysroot
 ("staging", which in a per-package folder is host/<tuple>/sysroot: there is no staging/ there) is not: Buildroot
 rewrites the per-package paths in the text files of every dependent's host/ folder (ppd-fixup-paths), and an old
 header or library there matters only to the packages built against it later, which no copy can repair (rebuild them:
@@ -68,6 +69,13 @@ def linked_parent(root, path):
         if os.path.islink(sub):
             return os.path.join(*parts[:i])
     return None
+
+
+def escapes(root, path):
+    """The real folder `path` is in, when the links on the way lead out of `root` (a dependent's per-package
+    folder); None when it stays inside."""
+    real, top = os.path.realpath(os.path.dirname(path)), os.path.realpath(root)
+    return None if os.path.commonpath([real, top]) == top else real
 
 
 def compare(a, b):
@@ -169,11 +177,21 @@ def main():
                     continue
                 src = os.path.join(pp, pkg, sub, path)
                 via = linked_parent(os.path.join(pp, dep, sub), path)
-                how = "kind" if via and not linked_parent(os.path.join(pp, pkg, sub), path) else compare(src, copy)
+                shown = f"per-package/{dep}/{sub}/{path[2:] if path.startswith('./') else path}"
+                kind_differs = via and not linked_parent(os.path.join(pp, pkg, sub), path)
+                out_of = escapes(os.path.join(pp, dep), copy) if via and not kind_differs else None
+                if out_of:
+                    # (a link on the way leads out of the dependent's folder: comparing or --fix would read or write
+                    # somewhere else, perhaps another package's folder or the build machine's own files)
+                    stale.setdefault(pkg, set()).add(dep)
+                    left.append(f"{shown}: {via} is a link there that leads out of per-package/{dep} (to {out_of})")
+                    if not a.quiet:
+                        print(f"link out of the package's folder: {left[-1]}")
+                    continue
+                how = "kind" if kind_differs else compare(src, copy)
                 if how is None:
                     continue
                 stale.setdefault(pkg, set()).add(dep)
-                shown = f"per-package/{dep}/{sub}/{path[2:] if path.startswith('./') else path}"
                 if how == "kind":
                     left.append(f"{shown}: {via} is a link there, a folder in {pkg}'s" if via else
                                 f"{shown}: a {kind(os.lstat(copy))} there, a {kind(os.lstat(src))} in {pkg}'s")

@@ -215,6 +215,31 @@ def per_package_fix_cases(put):
               and open(f"{pp}/dep/target/usr/lib/other.so").read() == "new other")
     finally:
         os.chmod(f"{pp}/dep/target/usr/share/sd/ro", 0o755)
+    per_package_escape_cases(put)
+
+
+def per_package_escape_cases(put):
+    """A link on the way that both have, but the dependent's leads out of its per-package folder (an absolute one, or
+    ../.. past it): never compared nor written through, listed, exit 1. One that stays inside is fixed as before."""
+    out = os.path.join(TMP, "pp-out3")
+    pp = os.path.join(out, "per-package")
+    os.makedirs(os.path.join(out, "build", "sd-3.0"))
+    open(os.path.join(out, "build", "sd-3.0", ".files-list.txt"), "w").write(
+        "sd,./usr/lib64/q.so\nsd,./usr/libx/r.so\n")
+    put(f"{pp}/sd/target/usr/lib/q.so", "new q")
+    put(f"{pp}/sd/target/usr/lib64", "", link="lib")
+    put(f"{pp}/sd/target/usr/lib/r.so", "new r")
+    put(f"{pp}/sd/target/usr/libx", "", link="lib")
+    put(f"{TMP}/pp-outside/q.so", "the build machine's own")
+    put(f"{pp}/dep/target/usr/lib64", "", link=f"{TMP}/pp-outside")          # absolute: out of per-package/dep
+    put(f"{pp}/dep/target/usr/lib/r.so", "old r")
+    put(f"{pp}/dep/target/usr/libx", "", link="lib")                          # relative: stays inside
+    tool = [sys.executable, "-B", os.path.join(ROOT, "scripts", "per-package-stale.py"), "--out", out]
+    p = subprocess.run(tool + ["--fix"], capture_output=True, text=True)
+    check("pp-link-out-listed", p.returncode == 1 and "usr/lib64/q.so: usr/lib64 is a link there that leads out of "
+          "per-package/dep" in p.stdout and "1 files replaced" in p.stdout, (p.returncode, p.stdout))
+    check("pp-link-out-untouched", open(f"{TMP}/pp-outside/q.so").read() == "the build machine's own"
+          and open(f"{pp}/dep/target/usr/lib/r.so").read() == "new r", p.stdout)
 
 
 def font_dates_cases():
