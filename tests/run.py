@@ -1363,7 +1363,9 @@ def install():
                 report("m2-second-person", "CREATE=0" in out and re.search(rf"\b{first} ana\b", out) is not None,
                        out[-300:])
                 # the first person logs out: the screen comes back, their home is locked again
-                serial_run(s, f"{sudo} loginctl terminate-user {first}", 60)
+                # (only the screen's session: the test's own serial console is the same person's)
+                serial_run(s, f"{sudo} loginctl terminate-session $(loginctl list-sessions --no-legend | "
+                              f"awk '$3==\"{first}\" && $7==\"tty1\" {{print $1}}')", 60)
                 out = screen_back("first")
                 st = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status {first}")
                 report("m2-logout-screen-back", "/run/osyr-greeter/ready" in out and "SWAY-STILL" not in out
