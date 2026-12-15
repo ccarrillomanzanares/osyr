@@ -366,7 +366,7 @@ echo "hola" | espeak -v es --stdout | pw-play - && pass voice-speaks || fail voi
     fail voice-speakers "$(osyr audio voice status --lang es 2>&1 | head -2)"
 [ "$(osyr --json audio voice status --lang es | wj 'd["data"]["voice"]')" = sharvard ] && pass voice-name || \
     fail voice-name "$(osyr --json audio voice status --lang es | wj 'd["data"]["voice"]')"
-mkdir -p ~/.config/osyr && echo '{"speaker": null}' > ~/.config/osyr/voice.json
+mkdir -p -m 700 ~/.config/osyr && echo '{"speaker": null}' > ~/.config/osyr/voice.json   # (0700, as OSYR makes it: [secstatus])
 python3 -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import voice; assert voice.speaker("es") == 1' 2>/tmp/voice-prefs.err && pass voice-prefs-damaged || \
     fail voice-prefs-damaged "$(tail -1 /tmp/voice-prefs.err)"
 osyr audio voice speaker 2 --lang es --quiet >/dev/null && \
@@ -949,7 +949,8 @@ rm -rf ~/Documents/Bills
 
 # --- [browser] osyr-hwtest of the browser (the Falken browser's own checks are in [falken-browser], below) ----
 # The browser's osyr-hwtest (no questions; the Falken browser): real page, window, cookies, video and sound
-osyr-hwtest --auto --no-send --only web,usb > /tmp/hwtest-web.out 2>&1
+t_hw=$(date +%s); osyr-hwtest --auto --no-send --only web,usb > /tmp/hwtest-web.out 2>&1; t_hw=$(($(date +%s) - t_hw))
+echo "INFO hwtest web,usb took ${t_hw} s; load $(cut -d' ' -f1-3 /proc/loadavg)"
 hw() { python3 -c "import json,sys; r={x['test']:x['state'] for x in json.load(open('$HOME/.local/state/osyr/hwtest/last.json'))['results']}; print(r.get('$1'))"; }
 for t in web-open web-video web-audio diskwatch; do
     [ "$(hw $t)" = ok ] && pass hwtest-$t || fail hwtest-$t "$(grep -m1 " $t " /tmp/hwtest-web.out)"
@@ -1168,7 +1169,7 @@ c4=$(sudo -n /usr/lib/osyr/osyr-settings-root lid suspend ignore 2>/dev/null | j
 zone=$(osyr sys time --json | jval '["zone"]')
 osyr sys time zone lisbon >/dev/null 2>&1
 [ "$(readlink /etc/localtime)" = ../usr/share/zoneinfo/Europe/Lisbon ] && [ "$(osyr sys time zone --json | jval '["zone"]')" = Europe/Lisbon ] \
-    && pass time-zone-set || fail time-zone-set "$(readlink /etc/localtime)"
+    && pass time-zone-set || fail time-zone-set "link $(readlink /etc/localtime); osyr says $(osyr sys time zone --json | jval '["zone"]')"
 osyr sys time zone "$zone" >/dev/null 2>&1
 [ "$(osyr sys time zones australia --json | jval '["zones"][0]["zone"]' | cut -d/ -f1)" != "" ] && pass time-zones || fail time-zones "?"
 osyr sys time --json | grep -q '"automatic": ' && pass time-show || fail time-show "$(osyr sys time 2>&1)"
@@ -1607,7 +1608,9 @@ for name, command, want in [("search-documents", "grep -r keep ~/Documents/guard
     print(("PASS guard-" + name) if ok else f"FAIL guard-{name}: asked={asked} {json.dumps(res)[:160]}")
 # A journal option that writes a file: asked first, and after the "no" the file is as it was
 res, text, asked = drive("journalctl --cursor-file " + doc + "/a.txt -n 1")
-print("PASS guard-journal-cursor-file" if asked == 1 and whole() else f"FAIL guard-journal-cursor-file: asked={asked}")
+print("PASS guard-journal-cursor-file" if asked == 1 and whole() else
+      f"FAIL guard-journal-cursor-file: asked={asked} whole={whole()} {json.dumps(res)[:200]} "
+      f"{text[-200:]!r}")
 # A repository whose settings name a program to watch its files: 'git status' asks first, and
 # the shell tool's own runner does not start that program even when the command is run
 import subprocess
@@ -1676,7 +1679,7 @@ r=$(osyr box run sh -c 'cat ~/.ssh/id_test ~/.config/osyr/* ~/.local/share/osyr/
 # (the layout the image's box.py makes: this said 1 after box.py went to 2, 8 Dec night test)
 lay=$(PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; print(box.LAYOUT)')
 [ -n "$lay" ] && [ "$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.layout"}}' osyr-box)" = "$lay" ] && pass box-layout-label || fail box-layout-label "$(podman inspect --type container --format '{{.Config.Labels}}' osyr-box)"
-mkdir -p ~/.config/osyr ~/.local/share/falken; had_perm=0; [ -f ~/.config/osyr/permissions.json ] && had_perm=1
+mkdir -p -m 700 ~/.config/osyr; mkdir -p ~/.local/share/falken; had_perm=0; [ -f ~/.config/osyr/permissions.json ] && had_perm=1
 [ $had_perm = 1 ] || echo '{"rules": []}' > ~/.config/osyr/permissions.json
 perm_sum=$(sha256sum < ~/.config/osyr/permissions.json); perm_ino=$(stat -c %i ~/.config/osyr/permissions.json)
 r=$(osyr box run sh -c 'for d in .config .local .local/share .local/state; do mv ~/$d ~/$d.old 2>/dev/null; echo "mv $d: $?"; done;
@@ -2618,7 +2621,14 @@ for who in user sudo; do
         && pass "secstatus-json-$who" || fail "secstatus-json-$who" "$(echo "$doc" | cut -c1-200)"
 done
 # (QEMU without KVM has no AES instructions: then boot.aes_ni_in_use cannot pass and is only reported)
-python3 - "$ss_list" "$ss_sudo" "$([ "$PW" = osyr ] && echo factory || echo changed)" "$(grep -qw aes /proc/cpuinfo && echo aes || echo no-aes)" <<'PY'
+# What this run itself left, and the check that must then fail (only with the evidence that it is the run's own):
+# [update]'s test server over http and /etc/osyr/testing; [network]'s test access point, whose DHCP server listens on
+# udp/67 (its .network file in /run). Anything else found by those checks still fails.
+ss_env=""
+[ -e /etc/osyr/testing ] && ss_env="$ss_env testing"
+grep -q "^REPO=http://$HOST:" /etc/osyr/update.conf 2>/dev/null && ss_env="$ss_env http-repo"
+[ -e /run/systemd/network/10-osyr-test-ap.network ] && ss_env="$ss_env test-ap"
+python3 - "$ss_list" "$ss_sudo" "$([ "$PW" = osyr ] && echo factory || echo changed)" "$(grep -qw aes /proc/cpuinfo && echo aes || echo no-aes)" "$ss_env" <<'PY'
 import json, sys
 try:
     ships = {c["id"]: c["ships"] for c in json.loads(sys.argv[1])["data"]["checks"]}
@@ -2634,6 +2644,12 @@ def wrong(c):
     if factory and c["id"] in FACTORY:     # (the factory password is still there: these must find it)
         return not (c["state"] == "fail" and c["found"] == FACTORY[c["id"]])
     if c["id"] == "boot.aes_ni_in_use" and sys.argv[4] == "no-aes":
+        return False
+    env = sys.argv[5].split()
+    if c["state"] == "fail" and (c["id"] == "updates.not_testing" and "testing" in env
+                                 or c["id"] == "updates.https_only" and "http-repo" in env
+                                 or c["id"] == "network.no_open_listeners" and "test-ap" in env and c["found"] == "udp/67"):
+        print(f"INFO secstatus {c['id']}=fail from this run's own test setup ({c['found']})")
         return False
     return ships.get(c["id"]) and c["state"] not in ("pass", "na")
 bad = [f'{c["id"]}={c["state"]} ({c["found"]})' for c in res if wrong(c)]
