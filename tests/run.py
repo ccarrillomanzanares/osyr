@@ -1759,9 +1759,10 @@ except BlockingIOError:
 # removed on B and ADMQ demoted there (accounts-removed-does-not-return-on-rollback); GONQ is removed on A while the
 # slot is held (accounts-pending-survives-a-crash); NEWQ is added there by `osyr people add`, and changes its password
 NEWQ_PW, NEWQ_PW2 = "amber-thistle-orbit-36", "harbor-pebble-violet-72"
-# A refusal of apply while the start is armed or on trial (v060-fixes3: apply no longer resets grubenv; the code was
-# not settled when this was written, so a loose pattern)
-APPLY_REFUSED = r'"ok": false, "code": "(UPDATE_IMAGE_(?:TRIAL|ARMED|BUSY|RESTART)\w*)"'
+# A refusal of apply while this system is on trial (UPDATE_IMAGE_TRIAL) or a keep or rollback is armed and not
+# restarted yet (UPDATE_IMAGE_RESTART_FIRST): apply never resets grubenv
+APPLY_REFUSED_TRIAL = r'"ok": false, "code": "UPDATE_IMAGE_TRIAL"'
+APPLY_REFUSED_ARMED = r'"ok": false, "code": "UPDATE_IMAGE_RESTART_FIRST"'
 
 
 def update_image_test(tmp, disk):
@@ -1961,7 +1962,7 @@ def update_image_test(tmp, disk):
         env1 = grubenv()
         after = serial_run(s, trial, 60)
         rec = [re.findall(r"^TRIAL .*$", x, re.M) for x in (before, after)]
-        report("update-image-apply-refused-on-trial", re.search(APPLY_REFUSED, out) is not None
+        report("update-image-apply-refused-on-trial", re.search(APPLY_REFUSED_TRIAL, out) is not None
                and re.search(r"^RC=[1-9]", out, re.M) is not None and "Downloading OSYR" not in out
                and env0 == env1 == ("a", "") and rec[0] == rec[1] and rec[0]
                and '"state": "waiting"' in rec[0][0],
@@ -2022,7 +2023,7 @@ def update_image_test(tmp, disk):
         out2 = apply_refused("update-image-apply-refused-while-armed", "a")
         env1 = grubenv()
         report("update-image-apply-refused-while-armed", "RC=0" in out and armed == ("a", "")
-               and re.search(APPLY_REFUSED, out2) is not None and re.search(r"^RC=[1-9]", out2, re.M) is not None
+               and re.search(APPLY_REFUSED_ARMED, out2) is not None and re.search(r"^RC=[1-9]", out2, re.M) is not None
                and "Downloading OSYR" not in out2 and env1 == armed,
                f"grubenv armed {armed} -> {env1}; " + out[-200:] + out2[-400:])
 
