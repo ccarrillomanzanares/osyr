@@ -1481,6 +1481,12 @@ def mu_checks(s, hport, person, other, seconds=3600):
     """The [multiuser] section as `person` (already logged in on the serial console): every check name starts
     with the role (admin- or other-), so the two runs report separately."""
     role = MU_ROLE[person]
+    # the shell must be reading the console: right after a first login what is typed can be thrown away (ben's
+    # command arrived without its first 60 characters, 15 Dec 2026); a probe that comes back whole says it is
+    for _ in range(20):
+        if said(serial_run(s, "echo MU''-READY", 30), "MU-READY"):
+            break
+        time.sleep(5)
     s.buf = b""
     # (test passwords of a throwaway machine; the checks script is downloaded to a file, stdin from /dev/null)
     # (a file of the person's own: the other person's /tmp/vm-checks.sh, left from their run, cannot be overwritten)
