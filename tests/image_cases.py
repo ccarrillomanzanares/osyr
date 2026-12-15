@@ -764,6 +764,16 @@ def people_cases(check, types):
     check("people-both-stale-newer-password-wins", hash_of(pb, "ana") == "$6$anaB" and hash_of(pb, "ben") == "$6$benA"
           and hash_of(pb, "cy") == "$6$cyB", lines(pb, "shadow"))
     told = open(plog).read() if os.path.exists(plog) else ""
+    # the same day on both sides: the side that ran most recently wins, as the caller says (at a start the source,
+    # the system that ran last; in apply, keep and rollback the destination, the running one)
+    for recent, want in (("source", "$6$cyA"), ("destination", "$6$cyB")):
+        ta = system(f"tie-a-{recent}", [("cy", 1002)], shadow={"cy": "$6$cyA"})
+        tb = system(f"tie-b-{recent}", [("cy", 1002)], shadow={"cy": "$6$cyB"})
+        try:
+            image.merge_accounts(ta, tb, both_stale=True, recent=recent)
+        except TypeError:
+            pass
+        check(f"people-both-stale-same-day-{recent}-ran-last-wins", hash_of(tb, "cy") == want, lines(tb, "shadow"))
     check("people-both-stale-password-choice-logged", told.count("password-chosen") == 3 and "$6$" not in told
           and '"user": "ben", "kept": "source"' in told and '"user": "ana", "kept": "destination"' in told, told)
     image.merge_accounts(pa, pb, both_stale=False)

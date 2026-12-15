@@ -946,7 +946,7 @@ def drop_account(root, name, uid=None):
 MANAGED_GROUPS = (mu.ADMIN_GROUP, mu.GROUP)
 
 
-def merge_accounts(src, dst, both_stale=None, dropping=()):
+def merge_accounts(src, dst, both_stale=None, dropping=(), recent="destination"):
     """Accounts from the new root + passwords from the current one; added users (uid >= 1000)
     and group membership are kept. New system users stay. People (uid FIRST_UID..LAST_UID, docs/MULTIUSER-PLAN.md
     2.3.5) are merged in whichever direction the roots are given: a person only in src is added to dst, a person in
@@ -957,8 +957,8 @@ def merge_accounts(src, dst, both_stale=None, dropping=()):
     That takes src as the newer side. When BOTH sides changed since they last agreed (both_stale; by default, both
     roots carry the stale-accounts mark), neither is: for a person both have, a managed group keeps them only if both
     sides do (least privilege: an administrator demoted on either side stays demoted; a promotion on one side has to be
-    made again), and a person's password is the one changed last (shadow's last-change day; the same day: dst's,
-    _newer_password). A merge never leaves wheel without a person (a promotion on one side and a demotion on the other
+    made again), and a person's password is the one changed last (shadow's last-change day; on the same day the side
+    that ran most recently, `recent`: "source" or "destination", said by the caller; _newer_password). A merge never leaves wheel without a person (a promotion on one side and a demotion on the other
     would): then every person either side had as an administrator is one (_admins_left); `dropping`, the (name, uid)
     the caller takes out with drop_account right after, do not count as left. Returns the names whose range
     clashed."""
@@ -985,7 +985,7 @@ def merge_accounts(src, dst, both_stale=None, dropping=()):
         if u not in old["shadow"]:
             continue
         if both_stale and u in shared and u in new["shadow"]:
-            _newer_password(new["shadow"], old["shadow"], u)
+            _newer_password(new["shadow"], old["shadow"], u, recent)
         else:
             new["shadow"][u] = old["shadow"][u]
     for g, line in old["group"].items():
@@ -1020,20 +1020,22 @@ def _lastchg(line):
     return int(f[2]) if len(f) > 2 and f[2].strip().isdigit() else -1
 
 
-def _newer_password(dst_shadow, src_shadow, u):
+def _newer_password(dst_shadow, src_shadow, u, recent="destination"):
     """(merge_accounts, both sides stale) A person's password changed on either side: the line whose last change is
-    newer wins (chpasswd writes today's day); on the same day the destination's stays. Said in the update log by
-    side and day, never with the hash."""
+    newer wins (chpasswd writes today's day); on the same day the side that ran most recently (`recent`), whose
+    password is most likely the newest, and the one the key file on /home opens with. Said in the update log by side
+    and day, never with the hash."""
     mine, theirs = dst_shadow[u], src_shadow[u]
     if mine == theirs:
         return
-    if _lastchg(theirs) > _lastchg(mine):
+    a, b = _lastchg(theirs), _lastchg(mine)
+    if a > b or a == b and recent == "source":
         dst_shadow[u] = theirs
         kept = "source"
     else:
         kept = "destination"
     code.log_event("update image accounts", "password-chosen", user=u, kept=kept,
-                   source_day=_lastchg(theirs), destination_day=_lastchg(mine))
+                   source_day=a, destination_day=b, **({"same_day": "ran most recently"} if a == b else {}))
 
 
 def _members(line):
@@ -1318,9 +1320,9 @@ def migrate(src, dst, target_slot, base, fresh=True):
         if fresh:
             raise ImageError("this system's accounts are older than the other system's and were not merged first: "
                              "restart and try again")
-        merge_accounts(dst, src)
+        merge_accounts(dst, src, recent="destination")   # (this system, running, ran most recently)
         os.unlink(stale)
-    clash = merge_accounts(src, dst)
+    clash = merge_accounts(src, dst, recent="source")
     try:
         os.unlink(f"{dst}{mu.STALE_ACCOUNTS}")   # the new system gets this system's accounts just now
     except OSError:
@@ -1542,13 +1544,14 @@ def image_accounts(args, root="/", holding=False):
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not merge the other system's accounts: {e}")
     if holding:
         # (apply, keep, rollback: this system is running, so it ran most recently)
-        return _accounts_from_other(root, path, sig, cur, other, take=True, carry=False)
+        return _accounts_from_other(root, path, sig, cur, other, take=True, carry=False, recent="destination")
     with other_slot_free() as free:
         # (not free: update image holds the slot; the mark alone is merged, the changes written down wait for it)
-        return _accounts_from_other(root, path, sig, cur, other, take=free, carry=free)
+        # (at a start, before any login: the other system is the one that ran last)
+        return _accounts_from_other(root, path, sig, cur, other, take=free, carry=free, recent="source")
 
 
-def _accounts_from_other(root, path, sig, cur, other, take, carry):
+def _accounts_from_other(root, path, sig, cur, other, take, carry, recent="source"):
     mounts = Mounts()
     carried = False
     try:
@@ -1563,7 +1566,8 @@ def _accounts_from_other(root, path, sig, cur, other, take, carry):
             # last-administrator fallback never counts one of them)
             drops = [(n, u) for n, u in theirs + [(n, u) for _s, n, u in mine] if n]
             # (the other slot marked too: it lacks changes of this one, so neither side is the newer one)
-            merge_accounts(old, root, both_stale=os.path.exists(f"{old}{mu.STALE_ACCOUNTS}"), dropping=drops)
+            merge_accounts(old, root, both_stale=os.path.exists(f"{old}{mu.STALE_ACCOUNTS}"), dropping=drops,
+                           recent=recent)
             mounts.close()
             for name, uid in drops:
                 drop_account(root, name, uid)

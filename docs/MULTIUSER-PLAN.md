@@ -339,7 +339,7 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   own removals that never reached the other slot, as well as the other's). If that would leave `wheel` with no
   person (a promotion on one side, the only other administrator demoted on the other; the people the merge drops right after do not count), every person either side had
   as an administrator stays one, and the update log says so. A person's password is the one changed last (shadow's
-  last-change day; on the same day the destination's stays), said in the update log by side, never with the hash.
+  last-change day; on the same day the side that ran most recently wins: at a start the other slot, the one that ran last; in `apply`, `keep` and `rollback` the running one; the key file on `/home` opens with that newest password), said in the update log by side, never with the hash.
   Every change is written down BEFORE it is made (`people.accounts_note`, before useradd, userdel, gpasswd and
   chpasswd, in `osyr people` and in `osyr-homekey` passwd, recover and reset (a reset that fails after its chpasswd
   puts the old password back, `chpasswd -e` on stdin, with the old home and key file); a note for a change that then fails is
