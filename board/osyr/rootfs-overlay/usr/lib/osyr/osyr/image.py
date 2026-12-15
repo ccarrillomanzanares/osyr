@@ -1819,7 +1819,16 @@ def locked():
 SLOT_LOCK = "/run/osyr-update-slot.lock"
 # On the /home volume, which both slots see (as TRIAL): a change written down survives a power cut, a killed command and
 # the start of the other slot. Root's own folder, 0700 (_pending_dir).
-ACCOUNTS_PENDING = os.environ.get("OSYR_ACCOUNTS_PENDING", "/home/.osyr-accounts/pending")
+def _test_path(var, default):
+    """A test's own place for a file only root writes: honoured in a test (OSYR_TEST set) or when not running as root,
+    never for root otherwise (an environment that reached a root command could move its notes)."""
+    v = os.environ.get(var)
+    return v if v and (os.environ.get("OSYR_TEST") or os.geteuid() != 0) else default
+
+
+ACCOUNTS_PENDING = _test_path("OSYR_ACCOUNTS_PENDING", "/home/.osyr-accounts/pending")
+PENDING_VOLUME = "/home"   # the volume both slots share: the notes are written only while it is mounted
+PENDING_MAX = 1 << 20      # bytes a pending file may hold: a larger one is refused, kept as it is
 SLOT_WAIT = 5   # seconds a password change waits for update image before it leaves the mark to it
 
 
@@ -1887,8 +1896,14 @@ def _try_lock(fd):
 
 
 def _pending_dir():
-    """The folder of ACCOUNTS_PENDING, opened: root's own (whoever runs this), 0700, never through a link. Its fd."""
+    """The folder of ACCOUNTS_PENDING, opened: root's own (whoever runs this), 0700, never through a link. Its fd.
+    Never on /home's mount point while /home is not mounted (a note written there would be hidden under the mount,
+    and lost to both slots): refused (OSError), and the caller logs it."""
     d = os.path.dirname(ACCOUNTS_PENDING)
+    vol = PENDING_VOLUME
+    if vol and os.path.commonpath([os.path.abspath(d), vol]) == vol and not os.path.ismount(vol):
+        code.log_event("update image accounts", "pending-not-written", why=f"{vol} is not mounted")
+        raise OSError(errno.ENODEV, f"{vol} is not mounted: account changes are not written down under it")
     os.makedirs(os.path.dirname(d), exist_ok=True)
     try:
         os.mkdir(d, 0o700)
@@ -1925,7 +1940,12 @@ def _pending_read(name, dfd):
     except FileNotFoundError:
         return None
     with os.fdopen(fd, "rb") as f:
-        return f.read(1 << 20)
+        data = f.read(PENDING_MAX + 1)
+    if len(data) > PENDING_MAX:
+        # (never a part of it: the lines past the cap would be lost once the file is taken and done)
+        code.log_event("update image accounts", "pending-too-big", file=name, limit=PENDING_MAX)
+        raise OSError(errno.EFBIG, f"{name} holds more than {PENDING_MAX} bytes: kept as it is, not read")
+    return data
 
 
 def _pending_append(name, dfd, data):
@@ -1989,15 +2009,27 @@ def _pending_line(slot, name, uid):
 
 
 def _pending_parse(data):
-    out = []
+    """The lines as written by _pending_line, and only those: slot a or b, then "-", or a person's name and a uid in
+    the people's range (or "-"). Anything else (another slot, a name the system would not give, a uid outside the
+    range or not plain digits, more fields) is left out and counted in the update log."""
+    out, bad = [], 0
     for ln in (data or b"").decode("utf-8", "replace").splitlines():
-        f = ln.split()
-        if not f or f[0] not in ("a", "b"):
+        f = ln.split(" ")
+        if not ln:
             continue
-        if f[1:] == ["-"]:
+        if f[0] not in ("a", "b") or len(f) not in (2, 3):
+            bad += 1
+        elif len(f) == 2 and f[1] == "-":
             out.append((f[0], None, None))
-        elif len(f) == 3 and mu.NAME_RE.match(f[1]) and (f[2].isdigit() or f[2] == "-"):
-            out.append((f[0], f[1], int(f[2]) if f[2].isdigit() else None))
+        elif len(f) == 3 and mu.NAME_RE.match(f[1]) and f[2] == "-":
+            out.append((f[0], f[1], None))
+        elif len(f) == 3 and mu.NAME_RE.match(f[1]) and re.fullmatch(r"[0-9]{1,9}", f[2]) \
+                and mu.FIRST_UID <= int(f[2]) <= mu.LAST_UID:
+            out.append((f[0], f[1], int(f[2])))
+        else:
+            bad += 1
+    if bad:
+        code.log_event("update image accounts", "pending-lines-ignored", lines=bad)
     return out
 
 

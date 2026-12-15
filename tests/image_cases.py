@@ -1013,6 +1013,68 @@ def pend_cases(check, types, system, names, hash_of, lines):
             refused = True
         check("pend-file-link-refused", refused)
         os.unlink(image.ACCOUNTS_PENDING)
+        # the folder: a wrong mode is closed again; another owner (as when someone else made it) is refused
+        os.chmod(d, 0o755)
+        image.pending_add("a")
+        check("pend-folder-mode-closed", stat.S_IMODE(os.lstat(d).st_mode) == 0o700)
+        keep_euid = image.os.geteuid
+        image.os.geteuid = lambda: keep_euid() + 1
+        try:
+            image.pending_add("a")
+            refused = False
+        except OSError as e:
+            refused = "not root's own folder" in str(e)
+        finally:
+            image.os.geteuid = keep_euid
+        check("pend-folder-other-owner-refused", refused and open(image.ACCOUNTS_PENDING).read() == "a -\n")
+        os.unlink(image.ACCOUNTS_PENDING)
+        # hostile or broken lines are left out (and counted): another slot letter, a name the system would not give,
+        # a uid that is not plain digits or outside the people's range, extra fields, a very long line
+        got = image._pending_parse(b"a -\nc -\nb -\na Dan 1001\na dan 1001\na dan 99\na dan 70000\na dan x1\n"
+                                   b"a dan 1001 extra\na  dan 1001\na dan -1\na ../x 1001\n"
+                                   + "a dan ١٠٠١\n".encode() + b"a " + b"d" * 5000 + b" 1001\n"
+                                   b"b eve -\n\n-\na\n")
+        check("pend-hostile-lines-ignored", got == [("a", None, None), ("b", None, None), ("a", "dan", 1001),
+                                                     ("b", "eve", None)], got)
+        # more than the cap: refused whole, the file kept as it is (never the first MiB taken and the rest lost)
+        with open(image.ACCOUNTS_PENDING, "wb") as f:
+            f.write(b"a -\n" * (image.PENDING_MAX // 4 + 1))
+        try:
+            image.pending_take()
+            refused = False
+        except OSError as e:
+            refused = "kept as it is" in str(e)
+        check("pend-too-big-refused-kept", refused and os.path.getsize(image.ACCOUNTS_PENDING) > image.PENDING_MAX
+              and not os.path.exists(image.ACCOUNTS_PENDING + ".taking"))
+        os.unlink(image.ACCOUNTS_PENDING)
+        # /home not mounted (an installed disk's notes would go under the mount point, hidden once it is mounted):
+        # nothing written, nothing made
+        keep_vol, keep_path = image.PENDING_VOLUME, image.ACCOUNTS_PENDING
+        image.PENDING_VOLUME = os.path.join(work, "home2")
+        image.ACCOUNTS_PENDING = os.path.join(work, "home2", ".osyr-accounts", "pending")
+        try:
+            image.pending_add("a")
+            refused = False
+        except OSError as e:
+            refused = "not mounted" in str(e)
+        finally:
+            image.PENDING_VOLUME, image.ACCOUNTS_PENDING = keep_vol, keep_path
+        check("pend-home-not-mounted-refused", refused and not os.path.exists(os.path.join(work, "home2")))
+        # the place of the notes is a test's own only in a test (OSYR_TEST) or not as root
+        keep_env = {k: os.environ.get(k) for k in ("OSYR_ACCOUNTS_PENDING", "OSYR_TEST")}
+        os.environ["OSYR_ACCOUNTS_PENDING"] = "/tmp/elsewhere"
+        os.environ.pop("OSYR_TEST", None)
+        image.os.geteuid = lambda: 0
+        try:
+            as_root = image._test_path("OSYR_ACCOUNTS_PENDING", "/home/.osyr-accounts/pending")
+            os.environ["OSYR_TEST"] = "1"
+            in_test = image._test_path("OSYR_ACCOUNTS_PENDING", "/home/.osyr-accounts/pending")
+        finally:
+            image.os.geteuid = keep_euid
+            for k, v in keep_env.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        check("pend-override-not-for-root", as_root == "/home/.osyr-accounts/pending" and in_test == "/tmp/elsewhere",
+              (as_root, in_test))
 
         # 1. a change on A, then a crash, then A starts again: the boot merge carries it to B (mark, dan dropped)
         a, b = two("1")
