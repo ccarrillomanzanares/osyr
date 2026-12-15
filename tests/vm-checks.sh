@@ -348,6 +348,17 @@ check audio-volume osyr audio volume 60
 pactl info 2>/dev/null | grep -q "on PipeWire" && pass audio-pulse-apps || fail audio-pulse-apps "pactl does not see PipeWire"
 # The sound card itself, not PipeWire's stand-in (auto_null): since v0.60 the person reaches it only by logind's
 # uaccess (no audio group), which needs systemd built with access lists (15 Dec 2026: everything played into nothing)
+# ...and its cause, each on its own: systemd built with ACL (the 15 Dec image had a dependent's old copy without it)
+# and the person on tty1 (seat0's active session) in the card's access list, as all of the seat's devices
+systemctl --version | grep -q ' +ACL ' && pass audio-systemd-acl || fail audio-systemd-acl "$(systemctl --version | tail -1)"
+grep -qF 'RUN{builtin}+="uaccess"' /usr/lib/udev/rules.d/73-seat-late.rules && pass audio-uaccess-rule || \
+    fail audio-uaccess-rule "73-seat-late.rules without the uaccess builtin"
+noacl=""
+for d in /dev/snd/controlC0 /dev/snd/pcmC0D0p /dev/snd/pcmC0D0c /dev/dri/renderD128; do
+    getfacl -cp "$d" 2>/dev/null | grep -q "^user:$(id -un):rw" || noacl="$noacl $d"
+done
+[ -z "$noacl" ] && pass seat-devices-access-list || \
+    fail seat-devices-access-list "no access list for $(id -un) on:$noacl; $(loginctl list-sessions --no-legend | tr '\n' ';')"
 sinks=$(pactl list sinks short 2>/dev/null | awk '{print $2}' | tr '\n' ' ')
 echo "$sinks" | tr ' ' '\n' | grep -q '^alsa_output' && pass audio-card-reached || \
     fail audio-card-reached "sinks: $sinks; /dev/snd: $(ls -l /dev/snd/pcmC0D0p 2>&1)"
