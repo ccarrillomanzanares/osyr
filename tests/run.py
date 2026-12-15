@@ -688,8 +688,18 @@ QEMU_KEYS = {"\n": "ret", " ": "spc", "-": "minus", "_": "shift-minus", ".": "do
              "?": "shift-slash", "\t": "tab"}
 
 
-def qemu_key(ch):
-    """The QEMU monitor's name of the key (US layout) that types ch."""
+# The keys that type ch on a Spanish layout where it differs from US (the login screen follows the console's
+# keymap, /etc/vconsole.conf: es after the first start's default; QEMU's sendkey names US positions)
+QEMU_KEYS_ES = {"-": "slash", "_": "shift-slash", "\n": "ret", " ": "spc", ".": "dot", ",": "comma"}
+
+
+def qemu_key(ch, layout="us"):
+    """The QEMU monitor's name of the key that types ch on the guest's layout (us or es)."""
+    if layout == "es":
+        if ch in QEMU_KEYS_ES:
+            return QEMU_KEYS_ES[ch]
+        if not (ch.isascii() and ch.isalnum()):
+            raise ValueError(f"no es key for {ch!r}")
     if ch in QEMU_KEYS:
         return QEMU_KEYS[ch]
     if ch.isascii() and ch.isalnum():
@@ -697,17 +707,25 @@ def qemu_key(ch):
     raise ValueError(f"no key for {ch!r}")
 
 
-def sendkeys(path, text):
-    """Types text on the VM's keyboard (tty1) through the QEMU monitor; a newline is Enter."""
+def sendkeys(path, text, layout="us"):
+    """Types text on the VM's keyboard (tty1) through the QEMU monitor; a newline is Enter. layout: the guest's
+    keyboard layout (guest_layout())."""
     m = socket.socket(socket.AF_UNIX)
     m.connect(path)
     time.sleep(0.5)
     m.recv(4096)
     for ch in text:
-        m.send(f"sendkey {qemu_key(ch)}\n".encode())
+        m.send(f"sendkey {qemu_key(ch, layout)}\n".encode())
         time.sleep(0.15)
     time.sleep(1)
     m.close()
+
+
+def guest_layout(s):
+    """The login screen's keyboard layout on the guest: the console's keymap (login.console_keyboard), us or es."""
+    out = serial_run(s, "sed -n 's/^KEYMAP=\"\\{0,1\\}\\([a-z-]*\\).*/LAYOUT=\\1/p' /etc/vconsole.conf")
+    m = re.search(r"^LAYOUT=(\S+)", out, re.M)
+    return "es" if m and m.group(1) == "es" else "us"
 
 
 def serve_repo(tmp):
@@ -1291,9 +1309,11 @@ def install():
                        and re.search(r"^password$", out, re.M) is not None and "GREETD-UP" in out
                        and re.search(r"^/run/osyr-greeter/ready$", out, re.M) is not None, out[-400:])
                 # The person types the password at the screen: the desktop starts as after the console's login
-                sendkeys(f"{tmp}/disk-plain-monitor.sock", "wrong-pw\n")
+                # (typed on the screen's layout: the console's keymap)
+                kb = guest_layout(s)
+                sendkeys(f"{tmp}/disk-plain-monitor.sock", "wrong-pw\n", kb)
                 time.sleep(8)
-                sendkeys(f"{tmp}/disk-plain-monitor.sock", INSTALL_USER_PW + "\n")
+                sendkeys(f"{tmp}/disk-plain-monitor.sock", INSTALL_USER_PW + "\n", kb)
                 out = serial_run(s, "for i in $(seq 120); do pgrep -x sway >/dev/null && break; sleep 5; done; "
                                     "pgrep -x sway >/dev/null && echo SWAY-UP; "
                                     "loginctl list-sessions --no-legend | grep tty1; "
@@ -1350,13 +1370,13 @@ def install():
                        out[-300:] + st[-200:])
                 # ana: second in the list; a wrong password first
                 keys("down", "ret")
-                sendkeys(mon, "not-ana-password\n")
+                sendkeys(mon, "not-ana-password\n", kb)
                 time.sleep(8)
                 out = serial_run(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | grep -c 'wrong password'; "
                                     "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY")
                 report("m2-wrong-password-refused", "ANA-SWAY" not in out
                        and re.search(r"^[2-9]", out, re.M) is not None, out[-200:])
-                sendkeys(mon, ana_pw + "\n")
+                sendkeys(mon, ana_pw + "\n", kb)
                 out = serial_run(s, "for i in $(seq 120); do pgrep -u ana -x sway >/dev/null && break; sleep 5; done; "
                                     "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
                                     f"pgrep -u {first} -x sway >/dev/null && echo FIRST-SWAY; "
@@ -1373,7 +1393,7 @@ def install():
                 hid = hid.group(1) if hid else "none"
                 out = serial_run(s, f"{sudo} mv /home/.osyr-state/homekeys/{hid}.json /root/ana-key.json && echo MOVED")
                 keys("down", "ret")
-                sendkeys(mon, ana_pw + "\n")
+                sendkeys(mon, ana_pw + "\n", kb)
                 out += serial_run(s, "sleep 20; pgrep -u ana -af 'osyr-session --locked-home' >/dev/null && echo NOTICE; "
                                      "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
                                      "pgrep -u ana -x bash >/dev/null && echo ANA-BASH; "
@@ -1709,7 +1729,7 @@ def update_image_test(tmp, disk):
             """The person logs in at tty1's login screen (QEMU monitor; the first person listed is the one chosen, as
             in install-plain-screen-logs-in); osyr-boot-ok keeps the slot once sway runs."""
             serial_run(s, greeter_wait(password, 120), 300)
-            sendkeys(f"{tmp}/upd-a-monitor.sock", password + "\n")
+            sendkeys(f"{tmp}/upd-a-monitor.sock", password + "\n", guest_layout(s))
             out = serial_run(s, "for i in $(seq 120); do systemctl is-active -q osyr-boot-ok || break; sleep 5; done; "
                                 "systemctl is-active osyr-boot-ok; pgrep -x sway >/dev/null && echo SWAY-UP; "
                                 "tail -5 /home/.osyr-update.log", 660)
