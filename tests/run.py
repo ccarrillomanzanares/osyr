@@ -1158,8 +1158,9 @@ def install():
             if "RC=0" not in out:
                 return
 
-            # The disk alone, in BIOS: /home passphrase (one wrong, one right), session and mounts
-            q, s = qemu_boot(tmp, [(disk, True)], name="disk-bios")
+            # The disk alone, in BIOS: /home passphrase (one wrong, one right), session and mounts. Written for real
+            # (no snapshot): the UEFI start below must find this start's journal (install-journal-previous-boot)
+            q, s = qemu_boot(tmp, [(disk, False)], name="disk-bios")
             ok, asked = serial_login(s, q, passphrase=INSTALL_PP, password=INSTALL_USER_PW, user=INSTALL_USER)
             open(f"{RESULTS}/install-serial-bios.txt", "w").write(s.text())
             report("install-boots-bios", ok, s.text()[-300:])
@@ -1231,6 +1232,7 @@ def install():
                 report("install-private-state-nothing-in-clear", re.search(r"^CLEAR=0$", out, re.M) is not None, out[-300:])
                 # M1: the first person by name, an administrator; osyr people add / list / remove
                 m1_people_checks(s, INSTALL_USER, INSTALL_USER_PW)
+                serial_run(s, f"echo {INSTALL_USER_PW} | sudo -S -p '' journalctl --sync; sync", 120)
             q.kill()
             q.wait()
 
