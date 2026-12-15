@@ -1404,11 +1404,14 @@ def install():
                 out = serial_run(s, f"{sudo} mv /home/.osyr-state/homekeys/{hid}.json /root/ana-key.json && echo MOVED")
                 keys("down", "ret")
                 sendkeys(mon, ana_pw + "\n", kb)
-                out += serial_run(s, "sleep 20; pgrep -u ana -af 'osyr-session --locked-home' >/dev/null && echo NOTICE; "
+                out += serial_run(s, "for i in $(seq 60); do pgrep -u ana -f 'osyr-session --locked-home' >/dev/null && break; "
+                                     "pgrep -u ana -x sway >/dev/null && break; pgrep -u ana -x bash >/dev/null && break; "
+                                     "sleep 5; done; sleep 10; "
+                                     "pgrep -u ana -af 'osyr-session --locked-home' >/dev/null && echo NOTICE; "
                                      "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
                                      "pgrep -u ana -x bash >/dev/null && echo ANA-BASH; "
                                      f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-login --no-pager | grep -c 'locked home'; "
-                                     f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -3", 300)
+                                     f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -6", 600)
                 open(f"{RESULTS}/m2-locked-home.txt", "w").write(out)
                 report("m2-locked-home-notice", said(out, "MOVED") and not said(out, "ANA-SWAY") and not said(out, "ANA-BASH")
                        and said(out, "NOTICE"), out[-400:])
