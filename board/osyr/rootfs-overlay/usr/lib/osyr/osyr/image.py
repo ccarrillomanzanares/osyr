@@ -1546,13 +1546,31 @@ def image_apply(args):
         else:
             return Result(False, "CONFIRM_REQUIRED", res.data, f"Run: sudo osyr update image apply --confirm {token}",
                           confirm=token, text="\n".join(msg))
-    # The other slot is this command's until it is done: a password changed meanwhile leaves its stale mark (and a
-    # person removed meanwhile, their account there) to accounts_later, after the lock is let go
+    # The other slot is this command's until it is done (keep and rollback refuse meanwhile; a second apply waits): a
+    # password changed meanwhile leaves its stale mark (and a person removed meanwhile, their account there) to
+    # accounts_later, after the lock is let go
     try:
         with slot_locked():
             return _apply_to_slot(args, m, sig, cur, target)
     finally:
         accounts_later()
+
+
+def start_here(sig, cur, mounts):
+    """(apply, holding both locks, before it writes the other slot) The next start is this system and nothing else:
+    a keep (try=) or a rollback (slot=) done earlier and not yet restarted would otherwise send the start to the slot
+    apply is about to write, half written if the download fails. A trial start not yet confirmed is kept here too, as
+    apply's own set_boot would at its end. True when grubenv changed."""
+    try:
+        path = f"{esp_dir(sig, mounts)}/osyr/grub/grubenv"
+        env = slots.read_grubenv(path)
+        if env and (env.get("slot") != cur or env.get("try")):
+            slots.write_grubenv(path, cur)
+            code.log_event("update image apply", "start-here", slot=cur, was=env.get("slot"), was_try=env.get("try"))
+            return True
+        return False
+    finally:
+        mounts.close()
 
 
 def _apply_to_slot(args, m, sig, cur, target):
@@ -1573,6 +1591,8 @@ def _apply_to_slot(args, m, sig, cur, target):
     mounts = Mounts()
     idle = IDLE
     try:
+        with locked():
+            start_here(sig, cur, mounts)
         os.makedirs(os.path.dirname(idle), exist_ok=True)
         open(idle, "w").close()
         path = None
@@ -1692,10 +1712,13 @@ def locked():
 
 
 # apply holds SLOT_LOCK the whole time it reads or writes the other slot (minutes: mkfs, the copy, migrate), and LOCK
-# only for its short steps, so a password changed meanwhile (people.accounts_changed) must not mount that slot: half
-# written, or being merged into. osyr people and osyr-homekey take both locks (other_slot_free) before they write
-# there; when they cannot, the change waits in ACCOUNTS_PENDING and whoever held the locks carries it once done
-# (accounts_later), so that slot still gets the stale mark (and loses a removed person).
+# only for its short steps; keep and rollback hold SLOT_LOCK too, the whole command (they merge into that slot and arm
+# it in grubenv), and refuse at once when apply has it, so neither can mount a slot being written nor point the start
+# at it. A password changed meanwhile (people.accounts_changed) must not mount that slot either: half written, or being
+# merged into. osyr people and osyr-homekey take both locks (other_slot_free) before they write there; when they
+# cannot, the change waits in ACCOUNTS_PENDING and whoever held the locks carries it once done (accounts_later), so
+# that slot still gets the stale mark (and loses a removed person). confirm takes LOCK only: it never mounts the
+# other slot, and writes grubenv and the trial record only while the record is still its own.
 SLOT_LOCK = "/run/osyr-update-slot.lock"
 # On the /home volume, which both slots see (as TRIAL): a change written down survives a power cut, a killed command and
 # the start of the other slot. Root's own folder, 0700 (_pending_dir).
@@ -1705,7 +1728,7 @@ SLOT_WAIT = 5   # seconds a password change waits for update image before it lea
 
 @contextlib.contextmanager
 def slot_locked():
-    """(apply) Held while the other slot is read, written and merged into."""
+    """(apply) Held while the other slot is read, written and merged into; waits for a keep or rollback to end."""
     fd = os.open(SLOT_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
@@ -1715,8 +1738,26 @@ def slot_locked():
 
 
 @contextlib.contextmanager
+def slot_held():
+    """(keep, rollback) SLOT_LOCK without waiting: yields True holding it, False when apply (or another keep or
+    rollback) holds it. Taken before LOCK, as apply does, so the two never wait for each other in a circle."""
+    fd = os.open(SLOT_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        yield _try_lock(fd)
+    finally:
+        os.close(fd)
+
+
+def slot_busy(action):
+    return fail("UPDATE_IMAGE_BUSY", f"Wait until it has finished, then run: sudo osyr update image {action}",
+                {"action": action},
+                text="An update is being installed on the other system (or another keep or rollback is running): "
+                     "nothing was changed. Try again when it has finished.")
+
+
+@contextlib.contextmanager
 def other_slot_free(wait=SLOT_WAIT, clock=time.monotonic, sleep=time.sleep):
-    """Yields True holding LOCK and SLOT_LOCK (nothing of update image uses the other slot until the block ends), or
+    """Yields True holding LOCK and SLOT_LOCK (apply, keep and rollback cannot use the other slot until the block ends), or
     False when they were not free within `wait` seconds. Never blocks for good: both are tried without waiting, so
     it cannot deadlock with apply, keep or rollback (whatever order they take them in), nor with a caller of its own
     that holds one (the try fails and the change is left pending)."""
@@ -2111,6 +2152,17 @@ def image_keep(args):
         sig, cur, other = state()
     except slots.SlotError as e:
         return fail("UPDATE_IMAGE_NOT_INSTALLED", text=str(e))
+    try:
+        with slot_held() as free:
+            if not free:
+                return slot_busy("keep")
+            return _keep(args, sig, cur, other)
+    finally:
+        accounts_later()   # (the slot let go: a password changed meanwhile marks that slot now)
+
+
+def _keep(args, sig, cur, other):
+    """image_keep holding SLOT_LOCK (rollback comes here too, holding it)."""
     mounts = Mounts()
     try:
         with locked():
@@ -2129,6 +2181,9 @@ def image_keep(args):
                 return Result(True, "UPDATE_IMAGE_NOTHING_TO_KEEP", {"slot": cur},
                               text="There is no new version waiting to be kept: this one is the one that starts.")
             mounts.close()
+            merged = image_accounts(args, holding=True)   # (the other system's account changes first: never lost)
+            if not merged.ok:
+                return fail("UPDATE_IMAGE_FAILED", text=f"Could not keep it: {merged.text}")
             new = mounts.mount(slots.part(sig, slots.PART[other]), f"{WORK}/keep")
             info = code.read_kv(f"{new}/etc/osyr/build-info")
             if not os.path.exists(f"{new}/boot/bzImage") or info.get("COMMIT") != t["image"]:
@@ -2144,7 +2199,6 @@ def image_keep(args):
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not keep it: {e}")
     finally:
         mounts.close()
-        accounts_later()   # (LOCK let go: a password changed meanwhile marks that slot now)
     mark_reboot()
     code.log_event("update image keep", "retry", slot=other, image=t.get("image"))
     return Result(True, "OK", {"slot": other, "trial": True}, "Restart the computer to start it.",
@@ -2223,16 +2277,27 @@ def image_rollback(args):
         sig, cur, prev = state()
     except slots.SlotError as e:
         return fail("UPDATE_IMAGE_NOT_INSTALLED", text=str(e))
+    try:
+        with slot_held() as free:
+            if not free:
+                return slot_busy("rollback")
+            return _rollback(args, sig, cur, prev)
+    finally:
+        accounts_later()   # (the slot let go: a password changed meanwhile marks that slot now)
+
+
+def _rollback(args, sig, cur, prev):
+    """image_rollback holding SLOT_LOCK: apply and keep cannot write the other slot or the trial meanwhile."""
     t = read_trial()
     if t and t["slot"] == prev:
         # the other slot is not an older version but the new one on trial (or not kept): making it the
         # good one here would skip its check. It goes the way of 'keep': on trial, checked at its start.
         code.log_event("update image rollback", "keep", slot=prev, image=t.get("image"))
-        return image_keep(args)
+        return _keep(args, sig, cur, prev)
     mounts = Mounts()
     try:
         dev = slots.part(sig, slots.PART[prev])
-        old = mounts.mount(dev, f"{WORK}/prev")
+        old = mounts.mount(dev, f"{WORK}/prev", "-o", "ro")
         info = code.read_kv(f"{old}/etc/osyr/build-info")
         if not os.path.exists(f"{old}/boot/bzImage") or not info.get("COMMIT"):
             return fail("UPDATE_IMAGE_NO_PREVIOUS", text="There is no previous version to go back to.")
@@ -2242,6 +2307,7 @@ def image_rollback(args):
                         text=f"Going back is not possible: {gap}. People's homes are encrypted on this computer.")
         token = hashlib.sha256(f"rollback:{info['COMMIT']}:{prev}".encode()).hexdigest()[:8]
         question = f"Go back to the previous OSYR (system {prev.upper()}, image {info['COMMIT'][:10]})?"
+        mounts.close()
         if getattr(args, "confirm", None) != token:
             if sys.stdin.isatty() and not args.json and getattr(args, "confirm", None) is None:
                 print(question)
@@ -2251,7 +2317,18 @@ def image_rollback(args):
                 return Result(False, "CONFIRM_REQUIRED", {"slot": prev, "image": info["COMMIT"]},
                               f"Run: sudo osyr update image rollback --confirm {token}",
                               confirm=token, text=question)
+        merged = image_accounts(args, holding=True)   # (the other system's account changes first: never lost)
+        if not merged.ok:
+            return fail("UPDATE_IMAGE_FAILED", text=f"Could not go back: {merged.text}")
         with locked():
+            t = read_trial()   # (again, under LOCK: confirm may have written it while the question waited)
+            if t and t["slot"] == prev:
+                return fail("UPDATE_IMAGE_FAILED", "Run it again.",
+                            text="Could not go back: the other system is on trial now.")
+            old = mounts.mount(dev, f"{WORK}/prev")
+            if code.read_kv(f"{old}/etc/osyr/build-info").get("COMMIT") != info["COMMIT"]:
+                return fail("UPDATE_IMAGE_FAILED", "Run it again.",
+                            text="Could not go back: the previous system changed while the question waited.")
             migrate("/", old, prev, code.installed_commit(), fresh=False)
             mounts.close()
             set_boot(sig, esp_dir(sig, mounts), prev)
@@ -2260,7 +2337,6 @@ def image_rollback(args):
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not go back: {e}")
     finally:
         mounts.close()
-        accounts_later()   # (LOCK let go: a password changed meanwhile marks that slot now)
     mark_reboot()
     return Result(True, "OK", {"slot": prev}, "Restart the computer to finish.",
                   text=f"The previous OSYR (system {prev.upper()}) starts on the next restart.")

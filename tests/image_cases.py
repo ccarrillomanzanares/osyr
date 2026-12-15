@@ -1038,7 +1038,7 @@ def log_cases(check, types):
     image.code.UPDATE_LOG = log
     m = {"VERSION": "v9", "COMMIT": "9" * 40, "IMAGE_SIZE": "1", "FILES": "x"}
     names = ("need_root", "state", "latest", "installed_image", "is_newer", "plan", "files_estimate", "has_files",
-             "files_update", "download", "run", "IDLE")
+             "files_update", "download", "run", "IDLE", "esp_dir")
     keep = {n: getattr(image, n) for n in names}
     keep_part = image.slots.part
 
@@ -1065,6 +1065,11 @@ def log_cases(check, types):
     image.slots.part = lambda sig, n: "/dev/fake2"
     # a version not kept earlier in slot B: once apply starts writing B, 'keep' must not arm it
     image.write_trial({"slot": "b", "image": "e" * 40, "state": "unkept", "problem": "x"})
+    # ...and a rollback to B done before, not yet restarted (slot=b): the start must not stay on the slot apply writes
+    esp = os.path.join(TMP, "apply-esp")
+    os.makedirs(os.path.join(esp, "osyr", "grub"), exist_ok=True)
+    image.slots.write_grubenv(os.path.join(esp, "osyr", "grub", "grubenv"), "b", "")
+    image.esp_dir = lambda sig, mounts: esp
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             r = image.code.logged("update image apply", image.image_apply)(
@@ -1078,6 +1083,8 @@ def log_cases(check, types):
     check("apply-holds-the-other-slot", slot_seen == [False] and free_after is True, (slot_seen, free_after))
     check("apply-forgets-unkept-trial-first", r.code == "UPDATE_IMAGE_FAILED" and image.read_trial() is None,
           image.read_trial())
+    env = image.slots.read_grubenv(os.path.join(esp, "osyr", "grub", "grubenv"))
+    check("apply-starts-here-before-writing", env.get("slot") == "a" and env.get("try") == "", env)
     lines = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
     fb = [x for x in lines if x["event"] == "fallback"]
     fl = [x for x in lines if x["event"] == "fail"]
@@ -1414,6 +1421,46 @@ def trial_cases(check, types):
                   and not image.read_trial() and not sent,
                   (r.code, r.data, env, image.read_trial(), sent, open(info).read()))
         del prev_root
+
+        # 12. while apply holds the other slot (writing it), keep and rollback refuse at once: nothing mounted,
+        #     merged into or armed in grubenv (keep could arm try= on a half-written slot, rollback migrate into it)
+        boot("a", "a")
+        root_of("keep", C)
+        root_of("prev", "a" * 40)
+        image.write_trial({"slot": "b", "image": C, "state": "unkept", "problem": "x"})
+        before = (len(moved), len(booted), open(grubenv, "rb").read())
+        with image.slot_locked():
+            rk = image.image_keep(types.SimpleNamespace())
+            image.clear_trial()
+            rr = image.image_rollback(types.SimpleNamespace(confirm=None, json=True))
+        after = (len(moved), len(booted), open(grubenv, "rb").read())
+        check("keep-refused-while-apply-writes", not rk.ok and rk.code == "UPDATE_IMAGE_BUSY" and after == before,
+              (rk.code, rk.text))
+        check("rollback-refused-while-apply-writes", not rr.ok and rr.code == "UPDATE_IMAGE_BUSY" and after == before,
+              (rr.code, rr.text))
+        # 13. rollback and keep hold the slot themselves while they merge into it: an account change meanwhile
+        #     does not get it (it waits, written down, for accounts_later)
+        seen = []
+
+        def migrate_seen(src, dst, slot, b, fresh=True):
+            with image.other_slot_free(0) as free:
+                seen.append(free)
+            moved.append((dst, slot, fresh))
+        image.migrate = migrate_seen
+        boot("b", "b")
+        root_of("prev", "a" * 40)
+        token = hashlib.sha256(f"rollback:{'a' * 40}:a".encode()).hexdigest()[:8]
+        with quiet:
+            rr = image.image_rollback(types.SimpleNamespace(confirm=token, json=True))
+        boot("a", "a")
+        root_of("keep", C)
+        image.write_trial({"slot": "b", "image": C, "state": "unkept", "problem": "x"})
+        with quiet:
+            rk = image.image_keep(types.SimpleNamespace())
+        with image.other_slot_free(0) as free_after:
+            pass
+        check("rollback-keep-hold-the-slot", rr.ok and rk.ok and seen == [False, False] and free_after,
+              (rr.code, rr.text, rk.code, rk.text, seen))
     finally:
         for n, f in saved.items():
             setattr(image, n, f)

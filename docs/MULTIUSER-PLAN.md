@@ -344,8 +344,12 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   other slot. `apply` does the first before it writes over the other slot. A note of the other system found by a
   later change at run time is left for the next start: merged then, not now, where it would undo the change just
   made. While `update image` uses the other slot (`apply` holds `/run/osyr-update-slot.lock` while it writes and
-  merges into it; `keep` and `rollback` hold `/run/osyr-update.lock`), a change waits at most 5 s and the update
-  carries the note once it lets go of it, so a half-written slot is never mounted. On the USB stick there is one
+  merges into it; `keep` and `rollback` hold it too for the whole command, taken before `/run/osyr-update.lock` as
+  apply does, and refuse at once with `UPDATE_IMAGE_BUSY` while apply has it; `apply` first sets the start back to
+  the running system, so a keep or rollback done earlier and not yet restarted never points it at the slot being
+  written), a change waits at most 5 s and the update carries the note once it lets go of it, so a half-written slot
+  is never mounted. `keep` and `rollback` also bring this system up to the other slot's account changes before they
+  merge into it, as `apply` does. On the USB stick there is one
   slot: nothing is written down.
 - **Migration**: the owner reinstalls. A machine updated with a plain `/home/osyr` keeps it plain and working (no key
   file: the module does nothing); `osyr security status` says "home not encrypted: reinstall". No in-place conversion.

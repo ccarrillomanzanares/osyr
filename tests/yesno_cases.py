@@ -147,7 +147,7 @@ def image_questions():
     open(f"{tmp}/boot/bzImage", "w").close()
 
     class Mounts:
-        def mount(self, dev, where):
+        def mount(self, dev, where, *opts):
             return tmp
 
         def close(self):
@@ -157,7 +157,8 @@ def image_questions():
         raise _Went()
 
     saved = {k: getattr(image, k) for k in ("need_root", "state", "read_trial", "Mounts", "locked", "migrate",
-                                             "image_check", "token_for", "run", "slot_locked", "accounts_later")}
+                                             "image_check", "token_for", "run", "slot_locked", "slot_held", "accounts_later",
+                                             "image_accounts")}
     saved_part, saved_kv = image.slots.part, image.code.read_kv
     try:
         image.need_root = lambda action: None
@@ -165,6 +166,8 @@ def image_questions():
         image.read_trial = lambda: None
         image.Mounts = Mounts
         image.locked = image.slot_locked = contextlib.nullcontext
+        image.slot_held = lambda: contextlib.nullcontext(True)
+        image.image_accounts = lambda a, **k: Result(True, "OK")
         image.accounts_later = lambda: None
         image.migrate = went
         image.slots.part = lambda sig, part: "/dev/null"
