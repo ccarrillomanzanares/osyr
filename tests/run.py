@@ -1173,12 +1173,12 @@ def install():
                 # Encrypted (v0.60): no automatic login, ever. tty1 shows the login screen, which asks (greetd up, the
                 # screen ready, no person's session on tty1, nothing logged in by itself), and --decide says password
                 out = serial_run(s, greeter_wait(INSTALL_USER_PW) + "; "
-                                    "ls /run/osyr/autologin-done 2>&1; ps -eo args | grep '[a]getty.*--autologin'; "
+                                    "ls /run/osyr/autologin-done 2>&1; echo AUTOLOGIN=$(ps -eo args | grep -c '[a]getty.*--autologin'); "
                                     "echo SESSIONS=$(loginctl list-sessions --no-legend | grep tty1 | grep -vc osyr-greeter); "
                                     "/usr/lib/osyr/osyr-getty --decide; sudo -n ls /run/osyr-greeter/ready; "
                                     "pgrep -x greetd >/dev/null && echo GREETD-UP; cat /run/osyr/greeter-failed 2>&1", 400)
                 open(f"{RESULTS}/install-encrypted-login-screen.txt", "w").write(out)
-                report("install-encrypted-no-autologin", "No such file" in out and "--autologin" not in out
+                report("install-encrypted-no-autologin", "No such file" in out and "AUTOLOGIN=0" in out
                        and "SESSIONS=0" in out and re.search(r"^password$", out, re.M) is not None
                        and "GREETD-UP" in out and re.search(r"^/run/osyr-greeter/ready$", out, re.M) is not None,
                        out[-400:])
@@ -1320,7 +1320,7 @@ def install():
                                     f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -5", 700)
                 open(f"{RESULTS}/install-plain-login-screen-session.txt", "w").write(out)
                 report("install-plain-screen-logs-in", "SWAY-UP" in out and "wrong password (try 1" in out
-                       and INSTALL_USER_PW not in out.replace(f"echo {INSTALL_USER_PW}", ""), out[-400:])
+                       and INSTALL_USER_PW not in out.replace(f"echo '{INSTALL_USER_PW}'", ""), out[-400:])
                 # --- M2 begin ---
                 # Two people on the login screen (docs/MULTIUSER-PLAN.md 2.2, M2): a second person made with the
                 # helper (as osyr people add does), each logs in by the screen in turn, logout brings the screen
