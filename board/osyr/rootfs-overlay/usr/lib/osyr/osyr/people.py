@@ -420,25 +420,40 @@ def update_admins_record(sys_):
         pass
 
 
-def accounts_changed(install_info=INSTALL_INFO, removed=None):
+def accounts_changed(install_info=None, removed=None, wait=None):
     """The other system slot's accounts are now older than this one's (A/B, 2.3.5 (d)): its root is mounted and
-    marked (image.mark_stale), so its next start merges this slot's accounts first. A merge only adds, so a person
-    `removed` here is taken out of the other slot's account files at once (image.drop_account): otherwise an update
-    or a rollback would bring them back, able to log in. Only on an installed disk; never fails the change itself
-    (a mark or a removal that could not be written is logged)."""
-    if not installed(install_info):
+    marked (image.mark_stale), so its next start merges this slot's accounts first. A merge only adds people, so a
+    person `removed` here is taken out of the other slot's account files at once (image.drop_account): otherwise an
+    update or a rollback would bring them back, able to log in. Only on an installed disk; never fails the change
+    itself (a mark or a removal that could not be written is logged).
+    While `osyr update image` uses the other slot (apply writes it for minutes; keep and rollback merge into it) it is
+    not mounted here: the change is written down first (image.pending_add) and the update carries it once it lets go
+    of the slot (image.accounts_later). Whoever gets the slot also carries what others wrote down. True when the
+    other slot was marked now."""
+    if not installed(INSTALL_INFO if install_info is None else install_info):
         return False
     try:
         from . import image, slots
-        sig, cur, other = image.state()
-        mounts = image.Mounts()
-        try:
-            where = mounts.mount(slots.part(sig, slots.PART[other]), f"{image.WORK}/accounts-mark")
-            if removed:
-                image.drop_account(where, removed)
-            image.mark_stale(where, cur)
-        finally:
-            mounts.close()
+        image.pending_add(removed)
+        with image.other_slot_free(image.SLOT_WAIT if wait is None else wait) as free:
+            if not free:
+                log("the other system is in use by osyr update image: its accounts are marked stale"
+                    + (f" and {removed} taken out of them" if removed else "") + " once the update lets go of it")
+                return False
+            _, names = image.pending_take()
+            try:
+                sig, cur, other = image.state()
+                mounts = image.Mounts()
+                try:
+                    where = mounts.mount(slots.part(sig, slots.PART[other]), f"{image.WORK}/accounts-mark")
+                    for name in names:
+                        image.drop_account(where, name)
+                    image.mark_stale(where, cur)
+                finally:
+                    mounts.close()
+            except BaseException:
+                image.pending_put_back(names)
+                raise
         return True
     except Exception as e:  # noqa: BLE001
         log(f"could not mark the other system's accounts as stale: {type(e).__name__}: {e}")

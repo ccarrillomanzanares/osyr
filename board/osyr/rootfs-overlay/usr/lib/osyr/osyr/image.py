@@ -1506,6 +1506,17 @@ def image_apply(args):
         else:
             return Result(False, "CONFIRM_REQUIRED", res.data, f"Run: sudo osyr update image apply --confirm {token}",
                           confirm=token, text="\n".join(msg))
+    # The other slot is this command's until it is done: a password changed meanwhile leaves its stale mark (and a
+    # person removed meanwhile, their account there) to accounts_later, after the lock is let go
+    try:
+        with slot_locked():
+            return _apply_to_slot(args, m, sig, cur, target)
+    finally:
+        accounts_later()
+
+
+def _apply_to_slot(args, m, sig, cur, target):
+    """image_apply once confirmed, holding SLOT_LOCK."""
     dev = slots.part(sig, slots.PART[target])
     if run(["findmnt", "-n", "-S", dev], check=False).stdout.strip():
         return fail("UPDATE_IMAGE_BUSY", text=f"{dev} is mounted: restart and try again.")
@@ -1638,6 +1649,105 @@ def locked():
         yield
     finally:
         os.close(fd)
+
+
+# apply holds SLOT_LOCK the whole time it reads or writes the other slot (minutes: mkfs, the copy, migrate), and LOCK
+# only for its short steps, so a password changed meanwhile (people.accounts_changed) must not mount that slot: half
+# written, or being merged into. osyr people and osyr-homekey take both locks (other_slot_free) before they write
+# there; when they cannot, the change waits in ACCOUNTS_PENDING and whoever held the locks carries it once done
+# (accounts_later), so that slot still gets the stale mark (and loses a removed person).
+SLOT_LOCK = "/run/osyr-update-slot.lock"
+ACCOUNTS_PENDING = "/run/osyr/accounts-pending"
+SLOT_WAIT = 5   # seconds a password change waits for update image before it leaves the mark to it
+
+
+@contextlib.contextmanager
+def slot_locked():
+    """(apply) Held while the other slot is read, written and merged into."""
+    fd = os.open(SLOT_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def other_slot_free(wait=SLOT_WAIT, clock=time.monotonic, sleep=time.sleep):
+    """Yields True holding LOCK and SLOT_LOCK (nothing of update image uses the other slot until the block ends), or
+    False when they were not free within `wait` seconds. Never blocks for good: both are tried without waiting, so
+    it cannot deadlock with apply, keep or rollback (whatever order they take them in), nor with a caller of its own
+    that holds one (the try fails and the change is left pending)."""
+    fds = []
+    end = clock() + wait
+    try:
+        got = True
+        for path in (LOCK, SLOT_LOCK):
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            fds.append(fd)
+            while not _try_lock(fd):
+                if clock() >= end:
+                    got = False
+                    break
+                sleep(0.2)
+            if not got:
+                break
+        yield got
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+def _try_lock(fd):
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+
+
+def pending_add(removed=None):
+    """Writes down an account change for the other slot before trying to carry it (a removed person's name, or "-"
+    for the stale mark only): if update image holds the slot, it carries it when done."""
+    os.makedirs(os.path.dirname(ACCOUNTS_PENDING), exist_ok=True)
+    fd = os.open(ACCOUNTS_PENDING, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        os.write(fd, ((removed or "-") + "\n").encode())
+    finally:
+        os.close(fd)
+
+
+def pending_take():
+    """(holding other_slot_free) The changes written down, taken: (anything at all, the removed names)."""
+    taking = ACCOUNTS_PENDING + ".taking"
+    try:
+        os.replace(ACCOUNTS_PENDING, taking)
+    except FileNotFoundError:
+        pass
+    try:
+        with open(taking) as f:
+            lines = [ln.strip() for ln in f if ln.strip()]
+        os.unlink(taking)
+    except FileNotFoundError:
+        return False, []
+    return bool(lines), sorted({ln for ln in lines if ln != "-" and mu.NAME_RE.match(ln)})
+
+
+def pending_put_back(removed):
+    """A carry that failed: its changes written down again (the next change or update image tries again)."""
+    for name in removed or [None]:
+        pending_add(name)
+
+
+def accounts_later():
+    """(apply, keep and rollback, once they let go of the other slot) The account changes made while they held it."""
+    if not os.path.exists(ACCOUNTS_PENDING):
+        return
+    try:
+        from . import people
+        people.accounts_changed()
+    except Exception as e:  # noqa: BLE001  (the update itself went well: what is left is in the log)
+        print(f"The accounts changed during the update could not be marked on the other system: {e}", flush=True)
 
 
 def logged_in(sessions=None):
@@ -1855,6 +1965,7 @@ def image_confirm(args):
         return fail("UPDATE_IMAGE_CONFIRM_FAILED", text=str(e))
     finally:
         mounts.close()
+        accounts_later()
     code.log_event("update image confirm", "ok", slot=cur, image=img, login_seconds=waited.get("login"))
     return Result(True, "OK", {"slot": cur}, text=f"System {cur.upper()} started fine: it stays.")
 
@@ -1902,6 +2013,7 @@ def image_keep(args):
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not keep it: {e}")
     finally:
         mounts.close()
+        accounts_later()   # (LOCK let go: a password changed meanwhile marks that slot now)
     mark_reboot()
     code.log_event("update image keep", "retry", slot=other, image=t.get("image"))
     return Result(True, "OK", {"slot": other, "trial": True}, "Restart the computer to start it.",
@@ -2017,6 +2129,7 @@ def image_rollback(args):
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not go back: {e}")
     finally:
         mounts.close()
+        accounts_later()   # (LOCK let go: a password changed meanwhile marks that slot now)
     mark_reboot()
     return Result(True, "OK", {"slot": prev}, "Restart the computer to finish.",
                   text=f"The previous OSYR (system {prev.upper()}) starts on the next restart.")

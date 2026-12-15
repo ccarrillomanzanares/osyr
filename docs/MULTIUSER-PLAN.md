@@ -332,7 +332,10 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   next boot into it merges first. A merge adds people and unites the members of other groups, but in `wheel` and
   `osyr-people` the source's membership replaces the target's for every person the source has, so `people admin X
   off` holds on both slots, in either direction; `remove` takes the person out of the other slot at once
-  (`drop_account`).
+  (`drop_account`). While `update image` uses the other slot (`apply` holds `/run/osyr-update-slot.lock` while it
+  writes and merges into it; `keep` and `rollback` hold `/run/osyr-update.lock`), a change waits at most 5 s, is
+  written down in `/run/osyr/accounts-pending` and the update marks the slot (and drops a removed person) once it
+  lets go of it, so a half-written slot is never mounted.
 - **Migration**: the owner reinstalls. A machine updated with a plain `/home/osyr` keeps it plain and working (no key
   file: the module does nothing); `osyr security status` says "home not encrypted: reinstall". No in-place conversion.
 

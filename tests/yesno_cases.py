@@ -157,14 +157,15 @@ def image_questions():
         raise _Went()
 
     saved = {k: getattr(image, k) for k in ("need_root", "state", "read_trial", "Mounts", "locked", "migrate",
-                                             "image_check", "token_for", "run")}
+                                             "image_check", "token_for", "run", "slot_locked", "accounts_later")}
     saved_part, saved_kv = image.slots.part, image.code.read_kv
     try:
         image.need_root = lambda action: None
         image.state = lambda: ("sig", "a", "b")
         image.read_trial = lambda: None
         image.Mounts = Mounts
-        image.locked = contextlib.nullcontext
+        image.locked = image.slot_locked = contextlib.nullcontext
+        image.accounts_later = lambda: None
         image.migrate = went
         image.slots.part = lambda sig, part: "/dev/null"
         image.code.read_kv = lambda path: {"COMMIT": "0123456789abcdef"}

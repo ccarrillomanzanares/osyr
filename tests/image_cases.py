@@ -35,6 +35,8 @@ sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", 
 from osyr import image  # noqa: E402
 image.TRIAL = os.path.join(TMP, "osyr-image-trial")  # never the machine's own
 image.LOCK = os.path.join(TMP, "osyr-update.lock")
+image.SLOT_LOCK = os.path.join(TMP, "osyr-update-slot.lock")
+image.ACCOUNTS_PENDING = os.path.join(TMP, "run", "accounts-pending")
 
 SRC = os.environ["OSYR_UPDATE_SRC"]
 image.code.fetch = lambda: None
@@ -876,7 +878,11 @@ def log_cases(check, types):
     keep = {n: getattr(image, n) for n in names}
     keep_part = image.slots.part
 
+    slot_seen = []
+
     def no_files(*a):
+        with image.other_slot_free(0) as free:   # (what a password change meanwhile finds: the slot is apply's)
+            slot_seen.append(free)
         raise image.ImageError("objects/ab/cdef: sha256 mismatch (HTTP 200, 4096 bytes)")
 
     def no_download(*a):
@@ -903,6 +909,9 @@ def log_cases(check, types):
         for n, f in keep.items():
             setattr(image, n, f)
         image.slots.part = keep_part
+    with image.other_slot_free(0) as free_after:
+        pass
+    check("apply-holds-the-other-slot", slot_seen == [False] and free_after is True, (slot_seen, free_after))
     check("apply-forgets-unkept-trial-first", r.code == "UPDATE_IMAGE_FAILED" and image.read_trial() is None,
           image.read_trial())
     lines = [json.loads(x) for x in open(log)] if os.path.exists(log) else []

@@ -466,6 +466,69 @@ def damaged_keyfile_cases():
     check("remove-delete-alba-untouched", "alba" in dict(sys_.people()) and os.path.isdir(os.path.join(sys_.home, "alba")))
 
 
+def other_slot_cases():
+    """While osyr update image holds the other slot (apply writes it; keep, rollback merge into it), an account change
+    does not mount it: it is written down, and carried once the update lets go."""
+    from osyr import image, slots
+    sys_, acc, hk = machine()
+    work = os.path.join(TMP, "slotwork")
+    other = os.path.join(TMP, "other-root")
+    os.makedirs(os.path.join(other, "etc"), exist_ok=True)
+    with open(os.path.join(other, "etc/passwd"), "w") as f:
+        f.write("root:x:0:0::/root:/bin/sh\ndan:x:1001:1001::/home/dan:/bin/bash\n")
+    with open(os.path.join(other, "etc/group"), "w") as f:
+        f.write("root:x:0:\ndan:x:1001:\n")
+    mounted = []
+
+    class FakeMounts:
+        def mount(self, dev, where, *opts):
+            mounted.append(dev)
+            return other
+
+        def close(self):
+            pass
+    keep = (image.LOCK, image.SLOT_LOCK, image.ACCOUNTS_PENDING, image.state, image.Mounts, image.WORK, slots.part,
+            people.log, people.INSTALL_INFO)
+    logs = []
+    people.INSTALL_INFO = sys_.install_info
+    image.LOCK, image.SLOT_LOCK = os.path.join(work, "u.lock"), os.path.join(work, "s.lock")
+    image.ACCOUNTS_PENDING = os.path.join(work, "run", "accounts-pending")
+    os.makedirs(work, exist_ok=True)
+    image.state = lambda: (0x1234, "a", "b")
+    image.Mounts, image.WORK = FakeMounts, work
+    slots.part = lambda sig, n: f"/dev/fake{n}"
+    people.log = logs.append
+    mark = os.path.join(other, mu.STALE_ACCOUNTS.lstrip("/"))
+    try:
+        for held in ("slot", "lock"):
+            mounted.clear()
+            with (image.slot_locked() if held == "slot" else image.locked()):
+                r = people.accounts_changed(sys_.install_info, removed="dan" if held == "slot" else None, wait=0)
+                check(f"other-slot-{held}-held-not-mounted", r is False and not mounted and not os.path.exists(mark),
+                      (r, mounted))
+                check(f"other-slot-{held}-held-written-down", os.path.exists(image.ACCOUNTS_PENDING)
+                      and any("once the update lets go" in x for x in logs), logs)
+            image.accounts_later()      # (what apply, keep and rollback do once they let go)
+            check(f"other-slot-{held}-carried-after", mounted == ["/dev/fake3"] and open(mark).read() == "a\n"
+                  and not os.path.exists(image.ACCOUNTS_PENDING), (mounted, os.listdir(os.path.dirname(mark))))
+            os.unlink(mark)
+        check("other-slot-removed-carried-after", "dan" not in open(os.path.join(other, "etc/passwd")).read())
+        # free: marked at once; a failed mount keeps the change written down for the next try
+        mounted.clear()
+        check("other-slot-free-marked-now", people.accounts_changed(sys_.install_info, wait=0) is True
+              and mounted and os.path.exists(mark))
+
+        class BadMounts(FakeMounts):
+            def mount(self, dev, where, *opts):
+                raise OSError("no such slot")
+        image.Mounts = BadMounts
+        check("other-slot-failed-kept-pending", people.accounts_changed(sys_.install_info, removed="eve", wait=0)
+              is False and "eve" in open(image.ACCOUNTS_PENDING).read())
+    finally:
+        (image.LOCK, image.SLOT_LOCK, image.ACCOUNTS_PENDING, image.state, image.Mounts, image.WORK, slots.part,
+         people.log, people.INSTALL_INFO) = keep
+
+
 # --- admin, password reset, linger ----------------------------------------------------------------------------------
 
 def admin_cases():
@@ -678,6 +741,7 @@ def main():
     add_cases()
     remove_cases()
     damaged_keyfile_cases()
+    other_slot_cases()
     admin_cases()
     password_cases()
     linger_cases()
