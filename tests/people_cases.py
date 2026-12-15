@@ -432,6 +432,40 @@ def remove_cases():
         del os.environ["SUDO_UID"]
 
 
+def damaged_keyfile_cases():
+    """A key file that does not read as JSON is never deleted on a loose match: "al" is in another person's damaged
+    file (her name "alba", base64 text) and that file stays; one that names al exactly is moved away, not deleted."""
+    sys_, acc, hk = machine()
+    person_with_home(sys_, hk, "al")
+    person_with_home(sys_, hk, "alba")
+    hers = os.path.join(sys_.homekeys, "f" * 32 + ".json")
+    with open(hers, "wb") as f:   # truncated: alba's, with "al" in her name and in the base64
+        f.write(b'{"home_id":"' + b"f" * 32 + b'","name":"alba","protectors":[{"wrapped":"qalQ2alxx')
+    other = os.path.join(sys_.homekeys, "e" * 32 + ".json")
+    with open(other, "wb") as f:  # unreadable, no name at all, "al" in it
+        f.write(b'\x00\xffal garbage "name": "al"')
+    his = os.path.join(sys_.homekeys, "d" * 32 + ".json")
+    with open(his, "wb") as f:
+        f.write(b'{"home_id":"' + b"d" * 32 + b'","name":"al","protec')
+    logs, keep_log = [], people.log
+    people.log = logs.append
+    try:
+        theirs, damaged = people.keyfiles_of(sys_, "al", dict(sys_.people())["al"])
+        check("keyfiles-damaged-exact-token-only", damaged == [his] and hers not in theirs and other not in theirs,
+              (theirs, damaged))
+        res = people.root_remove(sys_, ScriptIO(), "al", False)
+    finally:
+        people.log = keep_log
+    check("remove-delete-keeps-others-damaged", res.get("ok") and os.path.exists(hers) and os.path.exists(other), res)
+    moved = [n for n in os.listdir(sys_.removed)] if os.path.isdir(sys_.removed) else []
+    check("remove-delete-damaged-moved-not-deleted", not os.path.exists(his) and len(moved) == 1
+          and re.fullmatch(r"al-\d{8}-\d{6}\.damaged-1\.json", moved[0]) and stat.S_IMODE(
+              os.stat(sys_.removed).st_mode) == 0o700, moved)
+    check("remove-delete-damaged-logged", any("does not read as a key file" in x and "not deleted" in x for x in logs),
+          logs)
+    check("remove-delete-alba-untouched", "alba" in dict(sys_.people()) and os.path.isdir(os.path.join(sys_.home, "alba")))
+
+
 # --- admin, password reset, linger ----------------------------------------------------------------------------------
 
 def admin_cases():
@@ -643,6 +677,7 @@ def main():
     rule_cases()
     add_cases()
     remove_cases()
+    damaged_keyfile_cases()
     admin_cases()
     password_cases()
     linger_cases()

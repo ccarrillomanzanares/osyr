@@ -13,7 +13,8 @@ steps:
   it), then the recovery phrase is shown once and the person types two of its groups back. If that does not happen,
   nothing is kept: the new account, its home and its key file go.
 - remove: asked each time (D6): keep the home, still encrypted, with its key file beside it in
-  /home/.osyr-removed/<name>-<date> (root's, 0700), or delete both. The last administrator and yourself are refused.
+  /home/.osyr-removed/<name>-<date> (root's, 0700), or delete both. A key file that does not read as one but names
+  them exactly is never deleted: it goes to /home/.osyr-removed too. The last administrator and yourself are refused.
 - password: the administrator's reset without the phrase (`osyr-homekey reset`): the old home and its key file are
   moved together to /home/.osyr-removed (still openable with the old phrase), a new empty home is made, and the new
   phrase is shown and confirmed.
@@ -509,28 +510,39 @@ def root_add(sys_, io, name, admin=False, phrase_file=None, password_file=None):
 
 
 def keyfiles_of(sys_, name, uid, home_id=None):
-    """Every key file of the person: the one the helper names first, then any other whose uid or name is theirs, even
-    one the helper would refuse (damaged, too weak, an older copy): none may stay for the next person."""
+    """The person's key files: (theirs, damaged). theirs: the one the helper names first, then any other whose uid or
+    name is theirs, even one the helper would refuse (too weak, an older copy): none may stay for the next person.
+    damaged: files that do not read as a key file but hold their name exactly as the helper writes it
+    ("name":"<name>", mu.dump_keyfile). Those are never deleted, only moved away (root_remove): a damaged file is
+    not surely theirs, and deleting another person's would end any chance to repair her home. A loose match (the
+    name anywhere in the bytes: "al" is in base64 text and in "alba") claims nothing."""
     first = mu.keyfile_path(home_id, sys_.homekeys) if home_id else None
     out = [first] if first and os.path.exists(first) else []
+    damaged = []
     try:
         names = sorted(os.listdir(sys_.homekeys))
     except OSError:
-        return out
+        return out, damaged
+    token = b'"name":' + json.dumps(name).encode()     # (with the closing quote: "al" never matches "alba")
     for n in names:
         p = os.path.join(sys_.homekeys, n)
         if not n.endswith(".json") or p in out or os.path.islink(p) or not os.path.isfile(p):
             continue
         try:
             with open(p, "rb") as f:
-                d = json.loads(f.read(1 << 20).decode("utf-8", "replace"))
-        except (OSError, ValueError):
+                raw = f.read(1 << 20)
+        except OSError:
+            continue
+        try:
+            d = json.loads(raw.decode("utf-8"))
+        except ValueError:
             d = None
-        if isinstance(d, dict) and (d.get("uid") == uid or d.get("name") == name):
-            out.append(p)
-        elif d is None and name.encode() in open(p, "rb").read(1 << 20):
-            out.append(p)   # (unreadable as JSON but naming them: theirs too)
-    return out
+        if isinstance(d, dict):
+            if d.get("uid") == uid or d.get("name") == name:
+                out.append(p)
+        elif token in raw:
+            damaged.append(p)
+    return out, damaged
 
 
 def root_remove(sys_, io, name, keep):
@@ -558,7 +570,7 @@ def root_remove(sys_, io, name, keep):
     if rc != 0:
         return mu.result("IO", detail=f"userdel: {out}")
     home = os.path.join(sys_.home, name)
-    keyfiles = keyfiles_of(sys_, name, uid, home_id)
+    keyfiles, damaged = keyfiles_of(sys_, name, uid, home_id)
     crontab = os.path.join(sys_.crontabs, name)
     try:
         os.unlink(os.path.join(sys_.linger, name))
@@ -578,6 +590,10 @@ def root_remove(sys_, io, name, keep):
                 os.makedirs(moved, mode=0o700)
             for i, kf in enumerate(keyfiles):                # the key file beside its home: together or not at all
                 os.rename(kf, moved + (".json" if i == 0 else f".{i}.json"))
+            for i, kf in enumerate(damaged, 1):
+                os.rename(kf, f"{moved}.damaged-{i}.json")
+                log(f"remove {name}: {os.path.basename(kf)} does not read as a key file but names {name}: moved "
+                    f"with the home to {moved}.damaged-{i}.json")
             if os.path.isfile(crontab):
                 os.rename(crontab, moved + ".crontab")
         else:
@@ -586,6 +602,18 @@ def root_remove(sys_, io, name, keep):
             for f in (*keyfiles, crontab):
                 if f and os.path.lexists(f):
                     os.unlink(f)
+            if damaged:
+                # not surely theirs (2.3.4): kept where removed homes go, root's only, for whoever repairs it
+                os.makedirs(sys_.removed, mode=0o700, exist_ok=True)
+                os.chmod(sys_.removed, 0o700)
+                base = os.path.join(sys_.removed, mu.removed_name(name, time.localtime()))
+                for i, kf in enumerate(damaged, 1):
+                    dest = f"{base}.damaged-{i}.json"
+                    if os.path.lexists(dest):
+                        dest = f"{base}-{os.getpid()}.damaged-{i}.json"
+                    os.rename(kf, dest)
+                    log(f"remove {name}: {os.path.basename(kf)} does not read as a key file but names {name}: not "
+                        f"deleted, moved to {dest}")
     except OSError as e:
         log(f"remove {name}: account removed, files not moved: {e}")
         return mu.result("IO", detail=f"The account was removed, but its files could not be "
