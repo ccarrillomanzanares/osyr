@@ -41,6 +41,20 @@ HEADER = "# osyr-files 1"
 BLOCK = 4 * 1024 * 1024
 MODELS = "usr/share/osyr/models"
 MIN_MODEL = 1024 * 1024  # the same rule as image-manifest.py (MIN_SIZE)
+ROOT_OWNER = (0, 0)  # the root folder's owner and group: a machine's "/" becomes exactly what the list says
+
+
+def check_root(st, owner=None):
+    """The root folder must be root's and writable by root only. One owned by another uid (an
+    overlay's upper folder, a copy made as a user) makes the new slot's "/" that uid's: systemd-tmpfiles
+    then refuses every path under it ("unsafe path transition") and nothing in /run is made, the
+    login screen's folder included (15 Dec 2026)."""
+    owner = owner or ROOT_OWNER
+    if (st.st_uid, st.st_gid) != tuple(owner) or stat.S_IMODE(st.st_mode) & 0o022:
+        raise SystemExit(f"the root folder is {st.st_uid}:{st.st_gid} mode {stat.S_IMODE(st.st_mode):o}, "
+                         f"not {owner[0]}:{owner[1]} and writable by its owner only: not the image's own root")
+
+
 TYPES = {stat.S_IFDIR: "d", stat.S_IFREG: "f", stat.S_IFLNK: "l", stat.S_IFCHR: "c",
          stat.S_IFBLK: "b", stat.S_IFIFO: "p", stat.S_IFSOCK: "s"}
 
@@ -109,9 +123,11 @@ def compress(args):
     return digest, os.path.getsize(dst)
 
 
-def build(root, out, commit, keep=(), have=None, jobs=None):
-    """Writes the list and the objects missing from 'have'. Returns the numbers."""
+def build(root, out, commit, keep=(), have=None, jobs=None, owner=None):
+    """Writes the list and the objects missing from 'have'. Returns the numbers.
+    owner: (uid, gid) the root folder must have, ROOT_OWNER if None (the native tests run as a user)."""
     rows = scan(root)
+    check_root(rows[0][1], owner)
     objects = os.path.join(out, "objects")
     os.makedirs(objects, exist_ok=True)
     first = {}    # (dev, inode) -> path of the first name of a file with several

@@ -1610,6 +1610,12 @@ def files_release(tmp, www, commit):
         subprocess.run(["sudo", "mount", "-o", f"ro,loop,noload,offset={lba * 512},sizelimit={n * 512}",
                         IMAGE, low], check=True, capture_output=True)
         mounted.append(low)
+        # The overlay's "/" takes the owner and mode of its upper folder: made by this user it would be
+        # uid 1001 mode 775, the list would say so and the new slot's "/" would become that. systemd-tmpfiles
+        # then refuses every path under it ("unsafe path transition"): no /run/osyr-greeter, no login
+        # screen (15 Dec 2026). The image's own root is root's, 755: so is the upper folder.
+        subprocess.run(["sudo", "chown", "0:0", up], check=True, capture_output=True)
+        subprocess.run(["sudo", "chmod", "755", up], check=True, capture_output=True)
         subprocess.run(["sudo", "mount", "-t", "overlay", "overlay", "-o",
                         f"lowerdir={low},upperdir={up},workdir={work}", new], check=True, capture_output=True)
         mounted.append(new)

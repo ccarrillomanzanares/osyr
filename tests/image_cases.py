@@ -20,6 +20,7 @@ import io
 import json
 import lzma
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -85,6 +86,7 @@ def tree(root, version):
     blob = bytes(range(256)) * 800  # the same in both: copied, never downloaded
     model = hashlib.sha256(b"model").digest() * 40000  # 1.28 MB: no object of its own
     os.makedirs(root)
+    os.chmod(root, 0o755)  # (a root writable by its group is refused: check_root)
     write(root, "boot/bzImage", b"kernel %d" % version)
     write(root, "usr/bin/tool", b"#!/bin/sh\necho " + b"x" * version + b"\n", 0o755)
     write(root, "usr/bin/sudo", b"setuid", 0o4755)
@@ -134,6 +136,9 @@ def snapshot(root):
 def file_cases(check):
     files = script("image-files")
     manifest_py = script("image-manifest")
+    # The trees here are this user's: their "/" is this user's, not root's as in a real image
+    me = (os.getuid(), os.getgid())
+    files.ROOT_OWNER = image.ROOT_OWNER = me
     v1, v2, www = f"{TMP}/v1", f"{TMP}/v2", f"{TMP}/www"
     tree(v1, 1)
     tree(v2, 2)
@@ -141,6 +146,21 @@ def file_cases(check):
     image.WORK = f"{TMP}/work"
     image.OBJECTS_DIR = f"{TMP}/downloads"
     commit = "c" * 40
+    # A root that is not the image's own (15 Dec 2026: tests/run.py built the list from an overlay whose
+    # upper folder was the user's, so the new slot's "/" was uid 1001 mode 775; systemd-tmpfiles then made
+    # nothing under /run and the login screen had no folder): the list is not made
+    def build_refused(*args, **kw):
+        try:
+            files.build(*args, **kw)
+        except SystemExit as e:
+            return "root folder" in str(e)
+        return False
+    check("files-build-refuses-root-of-another-owner", build_refused(v2, f"{TMP}/www-bad", commit, jobs=1,
+                                                                       owner=(0, 0)))
+    os.chmod(v2, 0o775)
+    check("files-build-refuses-root-writable-by-group", build_refused(v2, f"{TMP}/www-bad", commit, jobs=1))
+    os.chmod(v2, 0o755)
+    os.utime(v2, (1700000500, 1700000500))
     built = files.build(v2, www, commit, jobs=1)
     name = os.path.basename(built["list"])
 
@@ -308,6 +328,9 @@ def file_cases(check):
                       ("hard-link-to-nothing", text + "h\t644\t0\t0\t1\t\t\t\tetc/none\t\tetc/x\n"),
                       ("short-hash", text + row.replace("a" * 64, "a" * 63) + "etc/x\n"),
                       ("mode", text + row.replace("\t644\t", "\t17777\t") + "etc/x\n"),
+                      ("root-of-another-owner", re.sub(r"(?m)^d\t755\t\d+\t\d+\t(.*\t\.)$",
+                                                       rf"d\t755\t{me[0] + 1}\t{me[1]}\t\1", text)),
+                      ("root-writable-by-group", re.sub(r"(?m)^d\t755\t(.*\t\.)$", r"d\t775\t\1", text)),
                       ("empty", "# osyr-files 1\n")):
         check(f"files-list-refuses-{case}", refused(image.parse_list, bad), case)
     check("files-list-accepts-a-good-row", len(image.parse_list(text + row + "etc/x\n")) == len(entries) + 1)
@@ -479,6 +502,7 @@ def file_cases(check):
     for n, c in ((1, "1" * 40), (2, "2" * 40), (3, "3" * 40)):
         src, out = f"{TMP}/pub{n}", f"{TMP}/out{n}"
         os.makedirs(src)
+        os.chmod(src, 0o755)
         write(src, "etc/common", b"in every version\n")
         write(src, f"etc/only-{n}", b"only in version %d\n" % n)
         if n < 3:
