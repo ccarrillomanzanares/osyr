@@ -79,6 +79,11 @@ def log_event(command, event, **kw):
         pass
 
 
+# Refusals that only mean "not now" (a new version still on trial, a keep or rollback waiting for the restart): the
+# update log says "later", not "fail"
+LATER = ("UPDATE_IMAGE_TRIAL", "UPDATE_IMAGE_RESTART_FIRST")
+
+
 def logged(command, func):
     """func(args), with its outcome in the update log: a failed result's code and error, or the crash."""
     def run(args):
@@ -88,7 +93,9 @@ def logged(command, func):
         except Exception as e:
             log_event(command, "crash", error=f"{type(e).__name__}: {e}", seconds=round(time.monotonic() - t0, 1))
             raise
-        if isinstance(res, Result) and not res.ok and res.code not in ("CONFIRM_REQUIRED", "NEEDS_ROOT"):
+        if isinstance(res, Result) and res.code in LATER:
+            log_event(command, "later", code=res.code, seconds=round(time.monotonic() - t0, 1))
+        elif isinstance(res, Result) and not res.ok and res.code not in ("CONFIRM_REQUIRED", "NEEDS_ROOT"):
             log_event(command, "fail", code=res.code, error=(res.data or {}).get("error") or res.text or "",
                       seconds=round(time.monotonic() - t0, 1))
         elif isinstance(res, Result) and res.ok and res.code == "OK" and command.endswith("apply"):

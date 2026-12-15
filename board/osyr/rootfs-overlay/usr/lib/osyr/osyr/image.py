@@ -1604,6 +1604,9 @@ def image_apply(args):
     if gap:
         return fail("UPDATE_IMAGE_NO_HOMES", "Nothing was changed.", {"version": m["VERSION"]},
                     text=f"This version is not installed: {gap}. People's homes are encrypted on this computer.")
+    refused = boot_pending(None, read_trial(), cur)   # (before the question: the trial record alone)
+    if refused:
+        return refused
     token = token_for(m, target)
     msg = [res.text,
            "It is downloaded to /home, written next to the current system and started on the next restart.",
@@ -1627,21 +1630,32 @@ def image_apply(args):
         accounts_later()
 
 
-def start_here(sig, cur, mounts):
-    """(apply, holding both locks, before it writes the other slot) The next start is this system and nothing else:
-    a keep (try=) or a rollback (slot=) done earlier and not yet restarted would otherwise send the start to the slot
-    apply is about to write, half written if the download fails. A trial start not yet confirmed is kept here too, as
-    apply's own set_boot would at its end. True when grubenv changed."""
-    try:
-        path = f"{esp_dir(sig, mounts)}/osyr/grub/grubenv"
-        env = slots.read_grubenv(path)
-        if env and (env.get("slot") != cur or env.get("try")):
-            slots.write_grubenv(path, cur)
-            code.log_event("update image apply", "start-here", slot=cur, was=env.get("slot"), was_try=env.get("try"))
-            return True
-        return False
-    finally:
-        mounts.close()
+def boot_pending(env, t, cur):
+    """Why apply must not start now, as a failed Result, or None. apply never changes what the person or the system
+    set up for the next start, and never writes the slot grubenv will start next:
+    - this system is a new version on trial that confirm has not kept yet (grubenv already names the previous one,
+      the trial record names this one; it is kept once someone logs in and the desktop starts) or was not kept:
+      UPDATE_IMAGE_TRIAL, to be tried again later;
+    - a keep (try=) or a rollback (slot=) was made and the computer not restarted since: UPDATE_IMAGE_RESTART_FIRST.
+    `env` None (not read: the early check before the question) looks at the trial record only; an empty grubenv
+    (none on that disk) is no reason to refuse (apply writes it)."""
+    if t and t.get("slot") == cur and (env is None or env.get("slot") != cur):
+        if t.get("state") == "unkept":
+            return fail("UPDATE_IMAGE_TRIAL", "Restart first, or keep this version: sudo osyr update image keep",
+                        {"slot": cur, "state": "unkept"},
+                        text="This version was not kept at this start: the next restart goes back to the previous one. "
+                             "Restart first (or keep this one with /update keep), then update. Nothing was changed.")
+        return fail("UPDATE_IMAGE_TRIAL", "Try again in a few minutes, after logging in.",
+                    {"slot": cur, "state": t.get("state")},
+                    text="The update installed last is still being checked: it is kept once someone logs in and the "
+                         "desktop starts. Try again in a few minutes. Nothing was changed.")
+    if env and (env.get("slot") != cur or env.get("try")):
+        going = "go back to the previous version" if env.get("slot") != cur else "start the new version, on trial"
+        return fail("UPDATE_IMAGE_RESTART_FIRST", "Restart the computer, then update.",
+                    {"slot": env.get("slot"), "try": env.get("try") or ""},
+                    text=f"The computer is set to {going} at the next restart. Restart first to finish that, then "
+                         f"update. Nothing was changed.")
+    return None
 
 
 def _apply_to_slot(args, m, sig, cur, target):
@@ -1649,6 +1663,20 @@ def _apply_to_slot(args, m, sig, cur, target):
     dev = slots.part(sig, slots.PART[target])
     if run(["findmnt", "-n", "-S", dev], check=False).stdout.strip():
         return fail("UPDATE_IMAGE_BUSY", text=f"{dev} is mounted: restart and try again.")
+    # What the next start will be, read holding the slot (keep and rollback cannot arm it meanwhile; confirm only
+    # ever makes this system the one that starts): a trial not kept yet, or a keep or rollback not restarted, wait
+    mounts = Mounts()
+    try:
+        with locked():
+            env = slots.read_grubenv(f"{esp_dir(sig, mounts)}/osyr/grub/grubenv")
+            refused = boot_pending(env, read_trial(), cur)
+    except (ImageError, slots.SlotError, OSError, subprocess.SubprocessError) as e:
+        return fail("UPDATE_IMAGE_FAILED", "Nothing was changed.", {"error": str(e)},
+                    text=f"Could not read how the computer starts: {e}")
+    finally:
+        mounts.close()
+    if refused:
+        return refused
     # This system marked stale (a person added, removed or a password changed on the other one, whose merge at
     # boot did not run): the other slot's accounts come first, while that slot is still the old system. Writing
     # over it would lose them.
@@ -1662,8 +1690,6 @@ def _apply_to_slot(args, m, sig, cur, target):
     mounts = Mounts()
     idle = IDLE
     try:
-        with locked():
-            start_here(sig, cur, mounts)
         os.makedirs(os.path.dirname(idle), exist_ok=True)
         open(idle, "w").close()
         path = None

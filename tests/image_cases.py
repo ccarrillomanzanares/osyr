@@ -1139,13 +1139,42 @@ def log_cases(check, types):
     image.run = lambda args, check=True, **kw: types.SimpleNamespace(stdout="", returncode=0)
     image.IDLE = os.path.join(TMP, "run", "no-idle")
     image.slots.part = lambda sig, n: "/dev/fake2"
-    # a version not kept earlier in slot B: once apply starts writing B, 'keep' must not arm it
-    image.write_trial({"slot": "b", "image": "e" * 40, "state": "unkept", "problem": "x"})
-    # ...and a rollback to B done before, not yet restarted (slot=b): the start must not stay on the slot apply writes
     esp = os.path.join(TMP, "apply-esp")
     os.makedirs(os.path.join(esp, "osyr", "grub"), exist_ok=True)
-    image.slots.write_grubenv(os.path.join(esp, "osyr", "grub", "grubenv"), "b", "")
+    genv = os.path.join(esp, "osyr", "grub", "grubenv")
     image.esp_dir = lambda sig, mounts: esp
+    # apply never changes what was set up for the next start, nor writes the slot it starts next: a rollback to B or a
+    # keep of B not restarted yet (grubenv slot=b, or try=b) wait for the restart; this system (A) on trial, not kept
+    # yet or not kept at all, waits too. Refused before the question when the trial record says so, and again holding
+    # the slot; the update log says "later", not "fail"; nothing written, the trial record and grubenv untouched
+    for name, env, trial, want, said in (
+            ("rollback-armed", ("b", ""), None, "UPDATE_IMAGE_RESTART_FIRST", "go back"),
+            ("keep-armed", ("a", "b"), {"slot": "b", "image": "e" * 40, "state": "pending"},
+             "UPDATE_IMAGE_RESTART_FIRST", "start the new version"),
+            ("running-trial", ("b", ""), {"slot": "a", "image": "e" * 40, "state": "waiting"}, "UPDATE_IMAGE_TRIAL",
+             "still being checked"),
+            ("running-unkept", ("b", ""), {"slot": "a", "image": "e" * 40, "state": "unkept", "problem": "x"},
+             "UPDATE_IMAGE_TRIAL", "not kept")):
+        image.slots.write_grubenv(genv, *env)
+        image.clear_trial()
+        if trial:
+            image.write_trial(trial)
+        rec, grub = image.read_trial(), open(genv, "rb").read()
+        open(log, "w").close()
+        with contextlib.redirect_stdout(io.StringIO()):
+            asked = image.image_apply(types.SimpleNamespace(confirm=None, json=True))
+            r = image.code.logged("update image apply", image.image_apply)(
+                types.SimpleNamespace(confirm=image.token_for(m, "b"), json=True))
+        ev = [json.loads(x) for x in open(log)]
+        check(f"apply-refused-{name}", not r.ok and r.code == want and said in r.text and not slot_seen
+              and image.read_trial() == rec and open(genv, "rb").read() == grub
+              and [(x["event"], x["code"]) for x in ev] == [("later", want)], (r.code, r.text, slot_seen, ev))
+        check(f"apply-refused-{name}-before-question", asked.code == (want if name.startswith("running") else
+                                                                     "CONFIRM_REQUIRED"), asked.code)
+    open(log, "w").close()
+    # a version not kept earlier in slot B: once apply starts writing B, 'keep' must not arm it
+    image.write_trial({"slot": "b", "image": "e" * 40, "state": "unkept", "problem": "x"})
+    image.slots.write_grubenv(genv, "a", "")
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             r = image.code.logged("update image apply", image.image_apply)(
@@ -1159,8 +1188,8 @@ def log_cases(check, types):
     check("apply-holds-the-other-slot", slot_seen == [False] and free_after is True, (slot_seen, free_after))
     check("apply-forgets-unkept-trial-first", r.code == "UPDATE_IMAGE_FAILED" and image.read_trial() is None,
           image.read_trial())
-    env = image.slots.read_grubenv(os.path.join(esp, "osyr", "grub", "grubenv"))
-    check("apply-starts-here-before-writing", env.get("slot") == "a" and env.get("try") == "", env)
+    env = image.slots.read_grubenv(genv)
+    check("apply-leaves-grubenv-alone-on-failure", env.get("slot") == "a" and env.get("try") == "", env)
     lines = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
     fb = [x for x in lines if x["event"] == "fallback"]
     fl = [x for x in lines if x["event"] == "fail"]
@@ -1572,6 +1601,7 @@ def trial_cases(check, types):
         finally:
             sys.stdin = keep_stdin
             image.__dict__.pop("input", None)
+            image.clear_trial()
     finally:
         for n, f in saved.items():
             setattr(image, n, f)
