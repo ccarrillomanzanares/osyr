@@ -374,7 +374,8 @@ SSH is off by default; when turned on it takes keys only, and never root.
   again; so does a rollback towards it. A system whose desktop does not start, or dies, after the login is never kept
   by itself, and nothing done while the check waits is undone by it. An update is refused while the new version is
   still on trial, and while a keep or a rollback waits for the restart: it never changes what was chosen for the
-  next start, and never writes the system that starts next.
+  next start, and never writes the system that starts next. A trial record left behind by a power cut once the new
+  version was kept is removed at the next start (or by the next update), so it cannot block updates for good.
 - The daily check only tells the person; it never installs.
 - From v0.52.0 an image update also carries the local model's newest saved prompt state (the service's own
   folder, `var/cache/private/osyr-llama/slots`) to the new system, as it carries iwd's and Bluetooth's state. Root

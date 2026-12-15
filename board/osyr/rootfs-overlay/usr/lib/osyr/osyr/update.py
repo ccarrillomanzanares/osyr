@@ -64,7 +64,7 @@ def log_event(command, event, **kw):
     try:
         import syslog
         syslog.openlog("osyr-update")
-        syslog.syslog(syslog.LOG_WARNING if event in ("fail", "fallback", "crash") else syslog.LOG_INFO, line)
+        syslog.syslog(syslog.LOG_WARNING if event in ("fail", "fallback", "crash", "warning") else syslog.LOG_INFO, line)
     except (ImportError, OSError):
         pass
     if os.geteuid() != 0 and not os.environ.get("OSYR_UPDATE_LOG"):

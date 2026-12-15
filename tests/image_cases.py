@@ -1233,6 +1233,27 @@ def log_cases(check, types):
               and [(x["event"], x["code"]) for x in ev] == [("later", want)], (r.code, r.text, slot_seen, ev))
         check(f"apply-refused-{name}-before-question", asked.code == (want if name.startswith("running") else
                                                                      "CONFIRM_REQUIRED"), asked.code)
+    # a record of this system's trial left behind once grubenv already starts it with nothing armed (confirm wrote
+    # grubenv, then the power went before the record was cleared) is not a trial: apply clears it and goes on; a
+    # real one (grubenv still names the other system) refuses as above
+    image.slots.write_grubenv(genv, "a", "")
+    image.write_trial({"slot": "a", "image": "e" * 40, "state": "waiting"})
+    open(log, "w").close()
+    asked = image.image_apply(types.SimpleNamespace(confirm=None, json=True))
+    ev = [json.loads(x) for x in open(log)]
+    check("apply-clears-settled-trial-record", asked.code == "CONFIRM_REQUIRED" and image.read_trial() is None
+          and not slot_seen and [x["event"] for x in ev] == ["trial-record-cleared"], (asked.code, ev))
+    # a trial record that cannot be removed is said, in the update log and to the caller
+    keep_trial = image.TRIAL
+    image.TRIAL = os.path.join(TMP, "trial-dir")
+    os.makedirs(os.path.join(image.TRIAL, "x"), exist_ok=True)
+    open(log, "w").close()
+    err = image.clear_trial()
+    ev = [json.loads(x) for x in open(log)]
+    check("clear-trial-failure-said", err and image.TRIAL in err and [(x["event"], x.get("code")) for x in ev]
+          == [("warning", "UPDATE_IMAGE_TRIAL_NOT_CLEARED")], (err, ev))
+    shutil.rmtree(image.TRIAL)
+    image.TRIAL = keep_trial
     open(log, "w").close()
     # a version not kept earlier in slot B: once apply starts writing B, 'keep' must not arm it
     image.write_trial({"slot": "b", "image": "e" * 40, "state": "unkept", "problem": "x"})
@@ -1664,6 +1685,29 @@ def trial_cases(check, types):
             sys.stdin = keep_stdin
             image.__dict__.pop("input", None)
             image.clear_trial()
+        # 15. confirm kept this start (grubenv slot=b written) and the power went before the trial record was
+        #     cleared: the next start's confirm removes the leftover (else every apply refused for good); the clear
+        #     failing at the end of a confirm is said in its result
+        open(log, "w").close()
+        boot("b", "b")
+        image.write_trial({"slot": "b", "image": C, "state": "waiting"})
+        r = confirm(types.SimpleNamespace())
+        check("trial-leftover-cleared-by-next-confirm", r.ok and image.read_trial() is None
+              and [x["event"] for x in lines()] == ["trial-record-cleared"], (r.code, image.read_trial(), lines()))
+        image.write_trial({"slot": "b", "image": C, "state": "pending"})
+        boot("b", "a")
+        image.healthy = fake(10, 20)[0]
+        keep_clear = image.clear_trial
+        image.clear_trial = lambda: "the trial record x could not be removed (Read-only file system)"
+        try:
+            r = confirm(types.SimpleNamespace())
+        finally:
+            image.clear_trial = keep_clear
+        check("trial-confirm-says-record-not-cleared", r.ok and r.data.get("trial_not_cleared")
+              and "could not be removed" in r.text and image.slots.read_grubenv(grubenv).get("slot") == "b",
+              (r.code, r.text))
+        r = confirm(types.SimpleNamespace())
+        check("trial-confirm-record-gone-next-start", r.ok and image.read_trial() is None, image.read_trial())
     finally:
         for n, f in saved.items():
             setattr(image, n, f)

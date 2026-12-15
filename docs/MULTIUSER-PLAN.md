@@ -362,7 +362,9 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   go of it while its question waits and checks again after; `apply` never changes what was chosen for the next start
   and never writes the slot that starts next: it refuses with `UPDATE_IMAGE_TRIAL` while the running system is a new
   version not kept yet, and with `UPDATE_IMAGE_RESTART_FIRST` while a keep or rollback waits for the restart, both
-  logged as "later"), a change waits at most 5 s and the update carries the note once it lets go of it, so a half-written slot
+  logged as "later"; a trial record of the running system left behind once grubenv already starts it with nothing
+  armed, as when the power goes after confirm wrote grubenv, is no trial: confirm at the next start, or apply, removes
+  it and logs it, and a record that cannot be removed is said in the update log and in the command's result), a change waits at most 5 s and the update carries the note once it lets go of it, so a half-written slot
   is never mounted. `keep` and `rollback` also bring this system up to the other slot's account changes before they
   merge into it, as `apply` does. On the USB stick there is one
   slot: nothing is written down.

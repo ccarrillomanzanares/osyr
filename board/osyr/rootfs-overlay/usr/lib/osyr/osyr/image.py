@@ -1604,7 +1604,21 @@ def image_apply(args):
     if gap:
         return fail("UPDATE_IMAGE_NO_HOMES", "Nothing was changed.", {"version": m["VERSION"]},
                     text=f"This version is not installed: {gap}. People's homes are encrypted on this computer.")
-    refused = boot_pending(None, read_trial(), cur)   # (before the question: the trial record alone)
+    t = read_trial()
+    if t and t.get("slot") == cur:
+        # (before the question: the trial record, and grubenv only when that record names this system) a record of a
+        # trial this system already kept (grubenv settled on it, nothing armed: the power went, or the clear failed,
+        # after confirm or keep wrote grubenv) is not a trial: it would refuse every update for good
+        mounts = Mounts()
+        try:
+            with locked():
+                t = settled_trial(slots.read_grubenv(f"{esp_dir(sig, mounts)}/osyr/grub/grubenv"), read_trial(), cur,
+                                  "update image apply")
+        except (ImageError, slots.SlotError, OSError, subprocess.SubprocessError):
+            pass   # (grubenv not read: the record alone decides, as before; the check holding the slot reads it again)
+        finally:
+            mounts.close()
+    refused = boot_pending(None, t, cur)
     if refused:
         return refused
     token = token_for(m, target)
@@ -1686,7 +1700,9 @@ def _apply_to_slot(args, m, sig, cur, target):
                     text=f"{merged.text} The update was not started, so that nobody's account is lost.")
     with locked():
         # whatever trial was in that slot is gone from here on: 'keep' must never arm a half-written slot
-        clear_trial()
+        err = clear_trial()
+    if err:
+        return fail("UPDATE_IMAGE_FAILED", "Nothing was changed.", {"error": err}, text=f"Could not start: {err}.")
     mounts = Mounts()
     idle = IDLE
     try:
@@ -2191,10 +2207,28 @@ def write_trial(rec):
 
 
 def clear_trial():
+    """Removes the trial record. Returns None, or what went wrong (also in the update log): a record left behind
+    can refuse later updates, so the caller says so."""
     try:
         os.unlink(TRIAL)
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError as e:
+        code.log_event("update image", "warning", code="UPDATE_IMAGE_TRIAL_NOT_CLEARED", error=f"{TRIAL}: {e}")
+        return f"the trial record {TRIAL} could not be removed ({e.strerror or e})"
+    return None
+
+
+def settled_trial(env, t, cur, command):
+    """(holding LOCK) The trial record `t` as it stands once a leftover is gone: a record of this system's trial
+    while grubenv already starts this system and arms nothing (confirm or keep wrote grubenv, then the power went,
+    or set_install_slot or the clear failed) is no trial; it is removed and the update log says so."""
+    if t and t.get("slot") == cur and env.get("slot") == cur and not env.get("try"):
+        err = clear_trial()
+        code.log_event(command, "trial-record-cleared", slot=cur, state=t.get("state"), image=t.get("image"),
+                       cleared=not err)
+        return t if err else None
+    return t
 
 
 def still(rec):
@@ -2247,7 +2281,7 @@ def image_confirm(args):
         if env.get("slot") == cur:
             mounts.close()
             with locked():
-                t = read_trial()
+                t = settled_trial(env, read_trial(), cur, "update image confirm")
                 if t and t["slot"] != cur and not env.get("try") and not t.get("back"):
                     # back on the previous version after a trial that was not kept: once in the log
                     problem = t.get("problem") or (LATE if t.get("state") == "waiting" else NO_START)
@@ -2289,13 +2323,16 @@ def image_confirm(args):
             slots.write_grubenv(path, cur)
             mounts.close()
             set_install_slot(cur)
-            clear_trial()
+            err = clear_trial()
     except (slots.SlotError, ImageError, OSError) as e:
         return fail("UPDATE_IMAGE_CONFIRM_FAILED", text=str(e))
     finally:
         mounts.close()
         accounts_later()
     code.log_event("update image confirm", "ok", slot=cur, image=img, login_seconds=waited.get("login"))
+    if err:   # (kept all the same; the next start removes the record)
+        return Result(True, "OK", {"slot": cur, "trial_not_cleared": err},
+                      text=f"System {cur.upper()} started fine: it stays. But {err}: the next start removes it.")
     return Result(True, "OK", {"slot": cur}, text=f"System {cur.upper()} started fine: it stays.")
 
 
@@ -2330,10 +2367,11 @@ def _keep(args, sig, cur, other):
                 slots.write_grubenv(path, cur)
                 mounts.close()
                 set_install_slot(cur)
-                clear_trial()
+                err = clear_trial()
                 code.log_event("update image keep", "ok", slot=cur, image=installed_image())
-                return Result(True, "OK", {"slot": cur},
-                              text=f"This version (system {cur.upper()}) stays: it is the one that starts from now on.")
+                return Result(True, "OK", {"slot": cur, **({"trial_not_cleared": err} if err else {})},
+                              text=f"This version (system {cur.upper()}) stays: it is the one that starts from now on."
+                                   + (f" But {err}: the next start removes it." if err else ""))
             if not t or t["slot"] != other or not t.get("image"):
                 return Result(True, "UPDATE_IMAGE_NOTHING_TO_KEEP", {"slot": cur},
                               text="There is no new version waiting to be kept: this one is the one that starts.")
@@ -2513,14 +2551,16 @@ def _rollback(args, sig, cur, prev, dev, info):
             migrate("/", old, prev, code.installed_commit(), fresh=False)
             mounts.close()
             set_boot(sig, esp_dir(sig, mounts), prev)
-            clear_trial()  # going back was the person's choice: nothing to tell later (and confirm stops)
+            err = clear_trial()  # going back was the person's choice: nothing to tell later (and confirm stops)
     except (slots.SlotError, ImageError, OSError, subprocess.SubprocessError, RuntimeError) as e:
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not go back: {e}")
     finally:
         mounts.close()
     mark_reboot()
-    return Result(True, "OK", {"slot": prev}, "Restart the computer to finish.",
-                  text=f"The previous OSYR (system {prev.upper()}) starts on the next restart.")
+    return Result(True, "OK", {"slot": prev, **({"trial_not_cleared": err} if err else {})},
+                  "Restart the computer to finish.",
+                  text=f"The previous OSYR (system {prev.upper()}) starts on the next restart."
+                       + (f" But {err}." if err else ""))
 
 
 def image_status(args):
