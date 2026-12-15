@@ -786,6 +786,10 @@ def people_cases(check, types):
     check("people-boot-merge-marked", r1.ok and names(g) == ["ana", "eve"] and hash_of(g, "ana") == "$6$newH"
           and not os.path.exists(f"{g}{mu.STALE_ACCOUNTS}"), (r1.code, names(g)))
 
+    # Account changes written down (image.ACCOUNTS_PENDING, on /home: both slots see it) and never carried: a power cut
+    # or a killed `osyr people` between the change and its carry. The next start carries them, whichever slot it is
+    pend_cases(check, types, system, names, hash_of, lines)
+
     # a system that cannot open encrypted homes: below 0.60, or without the tool, the module or the kernel options
     keys = f"{base}/homekeys"
     check("people-no-keyfiles-none", not image.has_keyfiles(keys))
@@ -890,6 +894,142 @@ def people_cases(check, types):
     check("people-llama-one-own-file-only", got1 == "prefix-u1000-aaaaaaaaaaaaaaaa.bin", (got1, out.getvalue()))
 
 
+def pend_cases(check, types, system, names, hash_of, lines):
+    from osyr import multiuser as mu
+    keep = {n: getattr(image, n) for n in ("need_root", "state", "Mounts", "WORK", "ACCOUNTS_PENDING", "LOCK",
+                                           "SLOT_LOCK")}
+    keep_part = image.slots.part
+    roots, mounted = {}, []
+    work = os.path.join(TMP, "pend")
+    os.makedirs(work, exist_ok=True)
+
+    class Slots:
+        def mount(self, dev, where, *opts):
+            if dev not in roots:
+                raise OSError(f"cannot mount {dev}")
+            mounted.append((dev, "ro" if "ro" in opts else "rw"))
+            return roots[dev]
+
+        def close(self):
+            pass
+    image.need_root = lambda action: None
+    image.Mounts, image.WORK = Slots, work
+    image.slots.part = lambda sig, n: f"/dev/fake{n}"
+    image.ACCOUNTS_PENDING = os.path.join(work, "home", ".osyr-accounts", "pending")
+    image.LOCK, image.SLOT_LOCK = os.path.join(work, "u.lock"), os.path.join(work, "s.lock")
+    taking = image.ACCOUNTS_PENDING + ".taking"
+
+    def two(tag):
+        a = system(f"pa-{tag}", [("ana", 1000)], shadow={"ana": "$6$newA"})        # dan removed, ana's password new
+        b = system(f"pb-{tag}", [("ana", 1000), ("dan", 1001)], shadow={"ana": "$6$oldB", "dan": "$6$d"})
+        roots.clear()
+        roots.update({"/dev/fake2": a, "/dev/fake3": b})
+        mounted.clear()
+        return a, b
+    try:
+        # the file: root's own folder 0700, file 0600, synced lines; a link in its place is refused
+        image.pending_add("a")
+        image.pending_add("a", "dan", 1001)
+        d = os.path.dirname(image.ACCOUNTS_PENDING)
+        check("pend-folder-0700-file-0600", stat.S_IMODE(os.lstat(d).st_mode) == 0o700
+              and stat.S_IMODE(os.lstat(image.ACCOUNTS_PENDING).st_mode) == 0o600
+              and open(image.ACCOUNTS_PENDING).read() == "a -\na dan 1001\n", open(image.ACCOUNTS_PENDING).read())
+        check("pend-waiting", image.pending_waiting())
+        os.unlink(image.ACCOUNTS_PENDING)
+        os.rename(d, d + ".real")
+        os.symlink(d + ".real", d)
+        try:
+            image.pending_add("a")
+            refused = False
+        except OSError:
+            refused = True
+        check("pend-link-refused", refused and not os.path.exists(os.path.join(d + ".real", "pending")))
+        os.unlink(d)
+        os.rename(d + ".real", d)
+        os.symlink("/nonexistent-target", image.ACCOUNTS_PENDING)
+        try:
+            image.pending_add("a")
+            refused = False
+        except OSError:
+            refused = True
+        check("pend-file-link-refused", refused)
+        os.unlink(image.ACCOUNTS_PENDING)
+
+        # 1. a change on A, then a crash, then A starts again: the boot merge carries it to B (mark, dan dropped)
+        a, b = two("1")
+        image.pending_add("a")
+        image.pending_add("a", "dan", 1001)
+        image.state = lambda: ("sig", "a", "b")
+        r = image.image_accounts(types.SimpleNamespace(), root=a)
+        check("pend-crash-boot-same-slot-carried", r.ok and names(b) == ["ana"] and hash_of(a, "ana") == "$6$newA"
+              and open(f"{b}{mu.STALE_ACCOUNTS}").read() == "a\n" and not image.pending_waiting()
+              and mounted == [("/dev/fake3", "rw")], (r.code, r.text, names(b), mounted))
+
+        # 2. a change on A while apply wrote B, then a power cut before apply carried it, then B starts (the trial):
+        #    B merges A's accounts and loses dan; nothing is marked on A
+        a, b = two("2")
+        image.pending_add("a", "dan", 1001)
+        image.pending_add("a")
+        image.state = lambda: ("sig", "b", "a")
+        r = image.image_accounts(types.SimpleNamespace(), root=b)
+        check("pend-crash-boot-other-slot-merged", r.ok and names(b) == ["ana"] and hash_of(b, "ana") == "$6$newA"
+              and not os.path.exists(f"{a}{mu.STALE_ACCOUNTS}") and not os.path.exists(f"{b}{mu.STALE_ACCOUNTS}")
+              and not image.pending_waiting() and mounted == [("/dev/fake2", "ro")],
+              (r.code, r.text, names(b), mounted))
+        # 3. ...and a rollback to A from there (migrate, fresh=False): dan does not come back, A keeps its password
+        write(a, "etc/fstab", b"UUID=n / ext4 defaults 0 1\n")
+        write(b, "etc/fstab", b"UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            image.migrate(b, a, "a", None, fresh=False)
+        check("pend-then-rollback-no-removed-back", names(a) == ["ana"] and hash_of(a, "ana") == "$6$newA", names(a))
+
+        # 4. the uid is the person's: a person made later with the same name (another uid) is never dropped
+        a, b = two("4")
+        image.pending_add("a", "dan", 1999)
+        image.state = lambda: ("sig", "a", "b")
+        r = image.image_accounts(types.SimpleNamespace(), root=a)
+        check("pend-drop-only-that-uid", r.ok and names(b) == ["ana", "dan"]
+              and open(f"{b}{mu.STALE_ACCOUNTS}").read() == "a\n", (r.code, names(b)))
+        os.unlink(f"{b}{mu.STALE_ACCOUNTS}")
+
+        # 5. the carry cut short (the other slot does not mount): everything stays taken, and the next take adds
+        #    what was written down meanwhile
+        a, b = two("5")
+        image.pending_add("a", "dan", 1001)
+        image.state = lambda: ("sig", "a", "b")
+        roots.pop("/dev/fake3")
+        r = image.image_accounts(types.SimpleNamespace(), root=a)
+        check("pend-carry-failed-stays-taken", not r.ok and os.path.exists(taking)
+              and not os.path.exists(image.ACCOUNTS_PENDING) and "a dan 1001" in open(taking).read(), r.code)
+        image.pending_add("a")
+        roots["/dev/fake3"] = b
+        got = image.pending_take()
+        check("pend-leftover-merged-into-next-take", got == [("a", "dan", 1001), ("a", None, None)]
+              and not os.path.exists(image.ACCOUNTS_PENDING), got)
+        r = image.image_accounts(types.SimpleNamespace(), root=a)
+        check("pend-carried-after-retry", r.ok and names(b) == ["ana"] and not image.pending_waiting(), r.text)
+        os.unlink(f"{b}{mu.STALE_ACCOUNTS}")
+
+        # 6. apply (holding the other slot): the other system's changes merged into this one before it is written
+        #    over; this system's own stay written down for accounts_later
+        a, b = two("6")
+        image.pending_add("b")
+        image.pending_add("a", "dan", 1001)
+        image.state = lambda: ("sig", "b", "a")
+        r = image.image_accounts(types.SimpleNamespace(), root=b, holding=True)
+        check("pend-apply-merges-theirs-keeps-mine", r.ok and names(b) == ["ana"] and hash_of(b, "ana") == "$6$newA"
+              and mounted == [("/dev/fake2", "ro")] and image.pending_take() == [("b", None, None)], (r.text, mounted))
+        image.pending_done()
+        # 7. nothing written down, nothing marked: nothing mounted
+        mounted.clear()
+        r = image.image_accounts(types.SimpleNamespace(), root=b)
+        check("pend-nothing-nothing-mounted", r.ok and not mounted, mounted)
+    finally:
+        for n, v in keep.items():
+            setattr(image, n, v)
+        image.slots.part = keep_part
+
+
 def log_cases(check, types):
     """Why an update did what it did goes to the update log the report sends (8 Dec 2026: "Updating file by
     file was not possible (...)" was only on the terminal)."""
@@ -982,7 +1122,7 @@ def log_cases(check, types):
         image.copy_models = lambda *a, **k: None
         image.code.read_kv = lambda path: {"COMMIT": "9" * 40}
         order = []
-        image.image_accounts = lambda a_: order.append("accounts") or image.Result(True, "OK")
+        image.image_accounts = lambda a_, **k: order.append(("accounts", k)) or image.Result(True, "OK")
         image.write_root = lambda *a: order.append("write")
         image.files_update = lambda *a: order.append("write") or {"copied": 17000, "fetched": 97, "bytes": 115600000,
                                                                   "downloaded": 97}
@@ -992,7 +1132,7 @@ def log_cases(check, types):
                     types.SimpleNamespace(confirm=image.token_for(m, "b"), json=True))
                 if how == "image":   # the other slot's accounts could not be merged: nothing written
                     order2 = []
-                    image.image_accounts = lambda a_: image.fail("UPDATE_IMAGE_FAILED", text="Could not merge.")
+                    image.image_accounts = lambda a_, **k: image.fail("UPDATE_IMAGE_FAILED", text="Could not merge.")
                     image.write_root = image.files_update = lambda *a: order2.append("write")
                     r2 = image.image_apply(types.SimpleNamespace(confirm=image.token_for(m, "b"), json=True))
                     check("apply-refused-when-accounts-not-merged", r2.code == "UPDATE_IMAGE_FAILED" and not order2,
@@ -1002,7 +1142,8 @@ def log_cases(check, types):
                 setattr(image, n, f)
             image.slots.part = keep_part
             image.code.read_kv = keep_rk
-        check(f"apply-merges-other-slot-before-writing-{how}", order[:2] == ["accounts", "write"], order)
+        check(f"apply-merges-other-slot-before-writing-{how}", order[:2] == [("accounts", {"holding": True}), "write"],
+              order)
         lines = [json.loads(x) for x in open(log)]
         ok = [x for x in lines if x["event"] == "ok"]
         want = ({"kind": "files", "copied": 17000, "fetched": 97, "bytes": 115600000} if how == "files"

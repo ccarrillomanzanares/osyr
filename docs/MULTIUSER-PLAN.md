@@ -332,10 +332,21 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   next boot into it merges first. A merge adds people and unites the members of other groups, but in `wheel` and
   `osyr-people` the source's membership replaces the target's for every person the source has, so `people admin X
   off` holds on both slots, in either direction; `remove` takes the person out of the other slot at once
-  (`drop_account`). While `update image` uses the other slot (`apply` holds `/run/osyr-update-slot.lock` while it
-  writes and merges into it; `keep` and `rollback` hold `/run/osyr-update.lock`), a change waits at most 5 s, is
-  written down in `/run/osyr/accounts-pending` and the update marks the slot (and drops a removed person) once it
-  lets go of it, so a half-written slot is never mounted.
+  (`drop_account`). Every change is first written down (`/home/.osyr-accounts/pending`, root's folder 0700, file
+  0600, synced: on the `/home` volume both slots see, as the update trial record; one line per change, `<slot> -` or
+  `<slot> <removed name> <uid>`) and the note goes only once the carry is done (taken notes wait in `pending.taking`
+  until then, and the next take adds the new ones to them). So nothing is lost to a power cut, a killed `osyr
+  people` or an update holding the slot: the next account change carries what this system wrote down, and every
+  start runs `osyr update image accounts` (osyr-accounts-merge, before any login) when a note is there. At a start,
+  notes written on the OTHER system (a change on A, apply writes B, the power goes before apply carried it, B starts)
+  mean this system is the older one: the other slot's accounts are merged into it and its removed people dropped
+  (only the account with that uid: a person made later with the same name stays); notes of this system go to the
+  other slot. `apply` does the first before it writes over the other slot. A note of the other system found by a
+  later change at run time is left for the next start: merged then, not now, where it would undo the change just
+  made. While `update image` uses the other slot (`apply` holds `/run/osyr-update-slot.lock` while it writes and
+  merges into it; `keep` and `rollback` hold `/run/osyr-update.lock`), a change waits at most 5 s and the update
+  carries the note once it lets go of it, so a half-written slot is never mounted. On the USB stick there is one
+  slot: nothing is written down.
 - **Migration**: the owner reinstalls. A machine updated with a plain `/home/osyr` keeps it plain and working (no key
   file: the module does nothing); `osyr security status` says "home not encrypted: reinstall". No in-place conversion.
 

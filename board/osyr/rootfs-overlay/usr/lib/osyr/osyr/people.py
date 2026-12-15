@@ -420,41 +420,50 @@ def update_admins_record(sys_):
         pass
 
 
-def accounts_changed(install_info=None, removed=None, wait=None):
+def accounts_changed(install_info=None, removed=None, wait=None, uid=None, note=True):
     """The other system slot's accounts are now older than this one's (A/B, 2.3.5 (d)): its root is mounted and
     marked (image.mark_stale), so its next start merges this slot's accounts first. A merge only adds people, so a
-    person `removed` here is taken out of the other slot's account files at once (image.drop_account): otherwise an
-    update or a rollback would bring them back, able to log in. Only on an installed disk; never fails the change
-    itself (a mark or a removal that could not be written is logged).
-    While `osyr update image` uses the other slot (apply writes it for minutes; keep and rollback merge into it) it is
-    not mounted here: the change is written down first (image.pending_add) and the update carries it once it lets go
-    of the slot (image.accounts_later). Whoever gets the slot also carries what others wrote down. True when the
-    other slot was marked now."""
+    person `removed` here (with their `uid`) is taken out of the other slot's account files at once
+    (image.drop_account): otherwise an update or a rollback would bring them back, able to log in. Only on an
+    installed disk; never fails the change itself (a mark or a removal that could not be written is logged).
+    The change is written down first (image.pending_add, on /home: both slots see it) and the note goes only once it
+    was carried, so a power cut or this command killed half way loses nothing: the next change, update image or the
+    next start (osyr-accounts-merge) carries it. While `osyr update image` uses the other slot (apply writes it for
+    minutes; keep and rollback merge into it) it is not mounted here: the update carries the change once it lets go
+    of the slot (image.accounts_later, which calls this with note=False: nothing new to write down). Whoever gets
+    the slot carries everything written down on this system; what the OTHER system wrote down and never carried
+    waits for this system's next start (its merge comes before any login; merged now it would undo the change just
+    made here). True when the other slot was marked now."""
     if not installed(INSTALL_INFO if install_info is None else install_info):
         return False
     try:
         from . import image, slots
-        image.pending_add(removed)
+        sig, cur, other = image.state()
+        if note:
+            image.pending_add(cur, removed, uid)
         with image.other_slot_free(image.SLOT_WAIT if wait is None else wait) as free:
             if not free:
                 log("the other system is in use by osyr update image: its accounts are marked stale"
                     + (f" and {removed} taken out of them" if removed else "") + " once the update lets go of it")
                 return False
-            _, names = image.pending_take()
-            try:
-                sig, cur, other = image.state()
+            entries = image.pending_take()
+            mine = [(n, u) for s, n, u in entries if s == cur]
+            theirs = [e for e in entries if e[0] != cur]
+            if mine:
                 mounts = image.Mounts()
                 try:
                     where = mounts.mount(slots.part(sig, slots.PART[other]), f"{image.WORK}/accounts-mark")
-                    for name in names:
-                        image.drop_account(where, name)
+                    for name, u in mine:
+                        if name:
+                            image.drop_account(where, name, u)
                     image.mark_stale(where, cur)
                 finally:
                     mounts.close()
-            except BaseException:
-                image.pending_put_back(names)
-                raise
-        return True
+            image.pending_done(theirs)    # (a carry cut short above leaves it all taken, for the next one)
+            if theirs:
+                log(f"account changes made on system {other.upper()} are not on this one yet: they are merged at "
+                    f"this system's next start")
+        return bool(mine)
     except Exception as e:  # noqa: BLE001
         log(f"could not mark the other system's accounts as stale: {type(e).__name__}: {e}")
         return False
@@ -635,7 +644,7 @@ def root_remove(sys_, io, name, keep):
                                       f"{'moved' if keep else 'deleted'}: {e}")
     log(f"remove {name} (uid {uid}): files {'kept in ' + moved if keep else 'deleted'}")
     update_admins_record(sys_)
-    accounts_changed(removed=name)
+    accounts_changed(removed=name, uid=uid)
     return mu.result("OK", user=name, kept=bool(keep), moved_to=moved)
 
 

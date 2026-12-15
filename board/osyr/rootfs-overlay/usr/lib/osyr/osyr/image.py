@@ -26,6 +26,7 @@ import base64
 import calendar
 import collections
 import contextlib
+import errno
 import fcntl
 import glob
 import hashlib
@@ -925,13 +926,14 @@ def drop_stick_user(old, new, dst):
     _drop_from(new, dst, u, keep_group=u in old["group"])
 
 
-def drop_account(root, name):
+def drop_account(root, name, uid=None):
     """A person removed on this system (osyr people remove) goes from the other slot's root too: merging never
     removes anybody, so without this they would come back with an update or a rollback, able to log in there.
-    Only a person (uid in the people's range). True when the account was there and is gone."""
+    Only a person (uid in the people's range), and with `uid` only the account with that uid (a person of the same
+    name made later is somebody else). True when the account was there and is gone."""
     tables = {n: _table(f"{root}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     line = tables["passwd"].get(name)
-    if line is None or not _people_uid(line):
+    if line is None or not _people_uid(line) or uid is not None and line.split(":")[2] != str(uid):
         return False
     _drop_from(tables, root, name)
     for n, mode in (("passwd", 0o644), ("group", 0o644), ("shadow", 0o600), ("gshadow", 0o600)):
@@ -1448,32 +1450,67 @@ def mark_stale(root, other_slot):
     os.replace(path + ".osyr-tmp", path)
 
 
-def image_accounts(args, root="/"):
-    """(at boot, before the login) If this system carries the stale-accounts mark, merge the other slot's accounts into
-    it and clear the mark. Nothing marked: nothing done."""
+def image_accounts(args, root="/", holding=False):
+    """(at boot, before the login: osyr-accounts-merge.service; and apply, keep, rollback before they write the other
+    slot) Brings this system's accounts up to the other slot's. When this system carries the stale-accounts mark, or
+    changes made on the other system were written down (ACCOUNTS_PENDING) and never carried to this one (a power cut
+    or a killed command between the change and its carry), the other slot's accounts are merged into this one and the
+    people removed there are taken out here. Changes written down HERE and never carried go to the other slot now (its
+    stale mark, a removed person dropped) unless `holding`: apply, keep and rollback hold that slot (SLOT_LOCK) and
+    leave them to accounts_later. Nothing marked or written down: nothing done."""
     path = f"{root}{mu.STALE_ACCOUNTS}"
-    if not os.path.exists(path):
+    if not os.path.exists(path) and not pending_waiting():
         return Result(True, "OK", text="accounts are not stale")
     r = need_root("accounts")
     if r:
         return r
-    mounts = Mounts()
     try:
         sig, cur, other = state()
-        try:
-            want = open(path).read().strip()
-        except OSError:
-            want = other
-        if want != other:
-            want = other
-        old = mounts.mount(slots.part(sig, slots.PART[want]), f"{WORK}/accounts", "-o", "ro")
-        merge_accounts(old, root)
-        os.unlink(path)
+    except slots.SlotError as e:
+        return fail("UPDATE_IMAGE_FAILED", text=f"Could not merge the other system's accounts: {e}")
+    if holding:
+        return _accounts_from_other(root, path, sig, cur, other, take=True, carry=False)
+    with other_slot_free() as free:
+        # (not free: update image holds the slot; the mark alone is merged, the changes written down wait for it)
+        return _accounts_from_other(root, path, sig, cur, other, take=free, carry=free)
+
+
+def _accounts_from_other(root, path, sig, cur, other, take, carry):
+    mounts = Mounts()
+    carried = False
+    try:
+        entries = pending_take() if take else []
+        theirs = [(n, u) for s, n, u in entries if s == other]
+        mine = [(s, n, u) for s, n, u in entries if s != other]
+        stale = os.path.exists(path) or bool(theirs)
+        if stale:
+            old = mounts.mount(slots.part(sig, slots.PART[other]), f"{WORK}/accounts", "-o", "ro")
+            merge_accounts(old, root)
+            mounts.close()
+            for name, uid in theirs:
+                if name:
+                    drop_account(root, name, uid)
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+        if carry and mine:
+            where = mounts.mount(slots.part(sig, slots.PART[other]), f"{WORK}/accounts-mark")
+            for _s, name, uid in mine:
+                if name:
+                    drop_account(where, name, uid)
+            mark_stale(where, cur)
+            mounts.close()
+            mine, carried = [], True
+        if take:
+            pending_done(mine)
     except (slots.SlotError, ImageError, OSError, subprocess.SubprocessError) as e:
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not merge the other system's accounts: {e}")
     finally:
         mounts.close()
-    return Result(True, "OK", {"from": want}, text=f"The accounts of system {want.upper()} were merged into this one.")
+    if not stale:
+        return Result(True, "OK", {"carried": carried},
+                      text=f"This system's account changes were carried to system {other.upper()}." if carried else
+                      "accounts are not stale")
+    return Result(True, "OK", {"from": other}, text=f"The accounts of system {other.upper()} were merged into this one.")
 
 
 def token_for(m, target):
@@ -1526,7 +1563,7 @@ def _apply_to_slot(args, m, sig, cur, target):
     # This system marked stale (a person added, removed or a password changed on the other one, whose merge at
     # boot did not run): the other slot's accounts come first, while that slot is still the old system. Writing
     # over it would lose them.
-    merged = image_accounts(args)
+    merged = image_accounts(args, holding=True)
     if not merged.ok:
         return fail("UPDATE_IMAGE_FAILED", "Nothing was changed.",
                     text=f"{merged.text} The update was not started, so that nobody's account is lost.")
@@ -1660,7 +1697,9 @@ def locked():
 # there; when they cannot, the change waits in ACCOUNTS_PENDING and whoever held the locks carries it once done
 # (accounts_later), so that slot still gets the stale mark (and loses a removed person).
 SLOT_LOCK = "/run/osyr-update-slot.lock"
-ACCOUNTS_PENDING = "/run/osyr/accounts-pending"
+# On the /home volume, which both slots see (as TRIAL): a change written down survives a power cut, a killed command and
+# the start of the other slot. Root's own folder, 0700 (_pending_dir).
+ACCOUNTS_PENDING = os.environ.get("OSYR_ACCOUNTS_PENDING", "/home/.osyr-accounts/pending")
 SLOT_WAIT = 5   # seconds a password change waits for update image before it leaves the mark to it
 
 
@@ -1709,46 +1748,135 @@ def _try_lock(fd):
         return False
 
 
-def pending_add(removed=None):
-    """Writes down an account change for the other slot before trying to carry it (a removed person's name, or "-"
-    for the stale mark only): if update image holds the slot, it carries it when done."""
-    os.makedirs(os.path.dirname(ACCOUNTS_PENDING), exist_ok=True)
-    fd = os.open(ACCOUNTS_PENDING, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+def _pending_dir():
+    """The folder of ACCOUNTS_PENDING, opened: root's own (whoever runs this), 0700, never through a link. Its fd."""
+    d = os.path.dirname(ACCOUNTS_PENDING)
+    os.makedirs(os.path.dirname(d), exist_ok=True)
     try:
-        os.write(fd, ((removed or "-") + "\n").encode())
+        os.mkdir(d, 0o700)
+    except FileExistsError:
+        pass
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        st = os.fstat(fd)
+        if st.st_uid != os.geteuid():
+            raise OSError(errno.EPERM, f"{d} is not root's own folder")
+        if stat.S_IMODE(st.st_mode) != 0o700:
+            os.fchmod(fd, 0o700)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+@contextlib.contextmanager
+def _pending_held():
+    """(the folder's fd) One writer of the pending files at a time: a change written down while they are taken is
+    never lost between the read and the unlink."""
+    fd = _pending_dir()
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield fd
     finally:
         os.close(fd)
 
 
+def _pending_read(name, dfd):
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dfd)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        return f.read(1 << 20)
+
+
+def _pending_append(name, dfd, data):
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def pending_add(slot, removed=None, uid=None):
+    """Writes down an account change made on system `slot` for the other one, before trying to carry it (a removed
+    person's name and uid, or "-" for the stale mark only). On /home, which both slots see, and synced: if the carry
+    never happens (update image holds the slot, a power cut, the command killed), whoever takes the slot next, or
+    the next start (osyr-accounts-merge), carries it."""
+    with _pending_held() as dfd:
+        _pending_append(os.path.basename(ACCOUNTS_PENDING), dfd, _pending_line(slot, removed, uid).encode())
+        os.fsync(dfd)
+
+
+def _pending_line(slot, name, uid):
+    """"<slot> -" (the stale mark only) or "<slot> <removed name> <uid or ->"."""
+    return f"{slot} {name} {'-' if uid is None else int(uid)}\n" if name else f"{slot} -\n"
+
+
+def _pending_parse(data):
+    out = []
+    for ln in (data or b"").decode("utf-8", "replace").splitlines():
+        f = ln.split()
+        if not f or f[0] not in ("a", "b"):
+            continue
+        if f[1:] == ["-"]:
+            out.append((f[0], None, None))
+        elif len(f) == 3 and mu.NAME_RE.match(f[1]) and (f[2].isdigit() or f[2] == "-"):
+            out.append((f[0], f[1], int(f[2]) if f[2].isdigit() else None))
+    return out
+
+
 def pending_take():
-    """(holding other_slot_free) The changes written down, taken: (anything at all, the removed names)."""
-    taking = ACCOUNTS_PENDING + ".taking"
-    try:
-        os.replace(ACCOUNTS_PENDING, taking)
-    except FileNotFoundError:
-        pass
-    try:
-        with open(taking) as f:
-            lines = [ln.strip() for ln in f if ln.strip()]
-        os.unlink(taking)
-    except FileNotFoundError:
-        return False, []
-    return bool(lines), sorted({ln for ln in lines if ln != "-" and mu.NAME_RE.match(ln)})
+    """(holding the other slot: other_slot_free, or apply's SLOT_LOCK) The changes written down, as a list of
+    (slot, removed name or None, uid or None). They move to ACCOUNTS_PENDING.taking, which stays until the carry is
+    done (pending_done): a carry cut short is taken again, with whatever was written down since."""
+    base = os.path.basename(ACCOUNTS_PENDING)
+    taking = base + ".taking"
+    with _pending_held() as dfd:
+        new = _pending_read(base, dfd)
+        if new is not None:
+            if _pending_read(taking, dfd) is None:
+                os.rename(base, taking, src_dir_fd=dfd, dst_dir_fd=dfd)
+            else:
+                _pending_append(taking, dfd, new)
+                os.unlink(base, dir_fd=dfd)
+            os.fsync(dfd)
+        return _pending_parse(_pending_read(taking, dfd))
 
 
-def pending_put_back(removed):
-    """A carry that failed: its changes written down again (the next change or update image tries again)."""
-    for name in removed or [None]:
-        pending_add(name)
+def pending_done(rest=()):
+    """The carry of what pending_take gave is done; `rest` (entries it did not carry) stays taken for the next one."""
+    taking = os.path.basename(ACCOUNTS_PENDING) + ".taking"
+    with _pending_held() as dfd:
+        if rest:
+            tmp = taking + ".tmp"
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(tmp, dir_fd=dfd)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+            with os.fdopen(fd, "wb") as f:
+                f.write("".join(_pending_line(*e) for e in rest).encode())
+                f.flush()
+                os.fsync(f.fileno())
+            os.rename(tmp, taking, src_dir_fd=dfd, dst_dir_fd=dfd)
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(taking, dir_fd=dfd)
+        os.fsync(dfd)
+
+
+def pending_waiting():
+    """True when account changes are written down and not carried yet."""
+    return any(os.path.lexists(p) for p in (ACCOUNTS_PENDING, ACCOUNTS_PENDING + ".taking"))
 
 
 def accounts_later():
     """(apply, keep and rollback, once they let go of the other slot) The account changes made while they held it."""
-    if not os.path.exists(ACCOUNTS_PENDING):
+    if not pending_waiting():
         return
     try:
         from . import people
-        people.accounts_changed()
+        people.accounts_changed(note=False)
     except Exception as e:  # noqa: BLE001  (the update itself went well: what is left is in the log)
         print(f"The accounts changed during the update could not be marked on the other system: {e}", flush=True)
 

@@ -405,8 +405,14 @@ def remove_cases():
     # delete
     sys_, acc, hk = machine()
     home, kf = person_with_home(sys_, hk, "bea")
-    res = people.root_remove(sys_, ScriptIO(), "bea", False)
-    check("remove-delete", res.get("ok") and not os.path.exists(home) and not os.path.exists(kf)
+    bea_uid, carried, keep_ac = dict(sys_.people())["bea"], [], people.accounts_changed
+    people.accounts_changed = lambda **kw: carried.append(kw)
+    try:
+        res = people.root_remove(sys_, ScriptIO(), "bea", False)
+    finally:
+        people.accounts_changed = keep_ac
+    check("remove-carries-name-and-uid", carried == [{"removed": "bea", "uid": bea_uid}], carried)
+    check("remove-delete",res.get("ok") and not os.path.exists(home) and not os.path.exists(kf)
           and not os.path.exists(sys_.removed) and not os.path.exists(os.path.join(sys_.crontabs, "bea")), res)
     # the helper could not stop them: nothing removed
     sys_, acc, hk = machine()
@@ -523,7 +529,31 @@ def other_slot_cases():
                 raise OSError("no such slot")
         image.Mounts = BadMounts
         check("other-slot-failed-kept-pending", people.accounts_changed(sys_.install_info, removed="eve", wait=0)
-              is False and "eve" in open(image.ACCOUNTS_PENDING).read())
+              is False and "a eve -" in open(image.ACCOUNTS_PENDING + ".taking").read())
+        # ... and the next change carries it, with its own (a carry cut short is never lost: power cut, SIGKILL)
+        image.Mounts = FakeMounts
+        with open(os.path.join(other, "etc/passwd"), "a") as f:
+            f.write("eve:x:1005:1005::/home/eve:/bin/bash\n")
+        mounted.clear()
+        r = people.accounts_changed(sys_.install_info, wait=0)
+        check("other-slot-leftover-carried-next", r is True and mounted == ["/dev/fake3"]
+              and "eve" not in open(os.path.join(other, "etc/passwd")).read() and not image.pending_waiting(),
+              (r, mounted, logs[-1:]))
+        # what the OTHER system wrote down and never carried waits for this system's next start, untouched
+        image.pending_add("b", "zed", 1009)
+        os.unlink(mark)
+        r = people.accounts_changed(sys_.install_info, wait=0)
+        check("other-slot-theirs-left-for-boot", r is True and os.path.exists(mark)
+              and image.pending_take() == [("b", "zed", 1009)] and any("next start" in x for x in logs), logs[-1:])
+        image.pending_done()
+        # the note is on the shared volume, root's folder: a killed command between the note and the carry leaves it
+        image.Mounts = BadMounts
+        people.accounts_changed(sys_.install_info, wait=0)
+        d = os.path.dirname(image.ACCOUNTS_PENDING)
+        check("other-slot-note-root-folder", stat.S_IMODE(os.stat(d).st_mode) == 0o700
+              and stat.S_IMODE(os.stat(image.ACCOUNTS_PENDING + ".taking").st_mode) == 0o600)
+        image.pending_take()
+        image.pending_done()
     finally:
         (image.LOCK, image.SLOT_LOCK, image.ACCOUNTS_PENDING, image.state, image.Mounts, image.WORK, slots.part,
          people.log, people.INSTALL_INFO) = keep
