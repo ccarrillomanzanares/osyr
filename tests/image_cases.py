@@ -1052,12 +1052,26 @@ def pend_cases(check, types, system, names, hash_of, lines):
         os.unlink(image.ACCOUNTS_PENDING)
         # hostile or broken lines are left out (and counted): another slot letter, a name the system would not give,
         # a uid that is not plain digits or outside the people's range, extra fields, a very long line
-        got = image._pending_parse(b"a -\nc -\nb -\na Dan 1001\na dan 1001\na dan 99\na dan 70000\na dan x1\n"
-                                   b"a dan 1001 extra\na  dan 1001\na dan -1\na ../x 1001\n"
-                                   + "a dan ١٠٠١\n".encode() + b"a " + b"d" * 5000 + b" 1001\n"
-                                   b"b eve -\n\n-\na\n")
+        plog = os.path.join(work, "pend-update.log")
+        keep_ulog = image.code.UPDATE_LOG
+        os.environ["OSYR_UPDATE_LOG"], image.code.UPDATE_LOG = plog, plog
+        try:
+            got = image._pending_parse(b"a -\nc -\nb -\na Dan 1001\na dan 1001\na dan 99\na dan 70000\na dan x1\n"
+                                       b"a dan 1001 extra\na  dan 1001\na dan -1\na ../x 1001\n"
+                                       + "a dan ١٠٠١\n".encode() + b"a " + b"d" * 5000 + b" 1001\n"
+                                       b"b eve -\n\n-\na\n")
+        finally:
+            image.code.UPDATE_LOG = keep_ulog
+            os.environ.pop("OSYR_UPDATE_LOG", None)
         check("pend-hostile-lines-ignored", got == [("a", None, None), ("b", None, None), ("a", "dan", 1001),
                                                      ("b", "eve", None)], got)
+        ev = [json.loads(x) for x in open(plog)] if os.path.exists(plog) else []
+        warned = [x for x in ev if x["event"] == "warning" and x.get("code") == "PENDING_LINE_IGNORED"]
+        # (each bad line by its number, at warning level, at most 40 plain characters of it)
+        check("pend-bad-line-warned-with-number", [x["line"] for x in warned] == [2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+                                                                                  17, 18]
+              and all(len(x["start"]) <= 40 and re.fullmatch(r"[A-Za-z0-9 ._?-]*", x["start"]) for x in warned)
+              and warned[3]["start"] == "a dan 70000", warned)
         # more than the cap: refused whole, the file kept as it is (never the first MiB taken and the rest lost)
         with open(image.ACCOUNTS_PENDING, "wb") as f:
             f.write(b"a -\n" * (image.PENDING_MAX // 4 + 1))
@@ -1065,7 +1079,7 @@ def pend_cases(check, types, system, names, hash_of, lines):
             image.pending_take()
             refused = False
         except OSError as e:
-            refused = "kept as it is" in str(e)
+            refused = "kept as it is" in str(e) and image.ACCOUNTS_PENDING in str(e) and "sudo mv" in str(e)
         check("pend-too-big-refused-kept", refused and os.path.getsize(image.ACCOUNTS_PENDING) > image.PENDING_MAX
               and not os.path.exists(image.ACCOUNTS_PENDING + ".taking"))
         os.unlink(image.ACCOUNTS_PENDING)

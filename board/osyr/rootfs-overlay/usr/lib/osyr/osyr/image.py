@@ -1972,8 +1972,12 @@ def _pending_read(name, dfd):
         data = f.read(PENDING_MAX + 1)
     if len(data) > PENDING_MAX:
         # (never a part of it: the lines past the cap would be lost once the file is taken and done)
-        code.log_event("update image accounts", "pending-too-big", file=name, limit=PENDING_MAX)
-        raise OSError(errno.EFBIG, f"{name} holds more than {PENDING_MAX} bytes: kept as it is, not read")
+        path = os.path.join(os.path.dirname(ACCOUNTS_PENDING), name)
+        code.log_event("update image accounts", "pending-too-big", file=path, limit=PENDING_MAX)
+        raise OSError(errno.EFBIG, f"{path} holds more than {PENDING_MAX} bytes: kept as it is, not read. OSYR never "
+                                   f"writes that much (a few bytes a change): look at it, move it out of that folder "
+                                   f"(sudo mv {path} /root/), then restart: each system merges the other's accounts "
+                                   f"only from notes, so check the people on both (osyr people list) after it")
     return data
 
 
@@ -2042,10 +2046,11 @@ def _pending_parse(data):
     the people's range (or "-"). Anything else (another slot, a name the system would not give, a uid outside the
     range or not plain digits, more fields) is left out and counted in the update log."""
     out, bad = [], 0
-    for ln in (data or b"").decode("utf-8", "replace").splitlines():
+    for n, ln in enumerate((data or b"").decode("utf-8", "replace").splitlines(), 1):
         f = ln.split(" ")
         if not ln:
             continue
+        before = bad
         if f[0] not in ("a", "b") or len(f) not in (2, 3):
             bad += 1
         elif len(f) == 2 and f[1] == "-":
@@ -2057,6 +2062,9 @@ def _pending_parse(data):
             out.append((f[0], f[1], int(f[2])))
         else:
             bad += 1
+        if bad > before and bad <= 20:   # (which line, at warning level; never more than 40 plain characters of it)
+            code.log_event("update image accounts", "warning", code="PENDING_LINE_IGNORED", line=n,
+                           start=re.sub(r"[^A-Za-z0-9 ._-]", "?", ln[:40]))
     if bad:
         code.log_event("update image accounts", "pending-lines-ignored", lines=bad)
     return out

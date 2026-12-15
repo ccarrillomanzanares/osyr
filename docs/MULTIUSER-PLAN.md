@@ -349,7 +349,9 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   update trial record, and never while `/home` is not mounted; when the note cannot be written there (not mounted, read-only,
   full) `people remove` and `admin off` are refused before they change anything (`NOTE_NOT_WRITTEN`) and the other
   changes go on, their note carried from memory: the other slot is marked all the same; one line per change, `<slot> -` or `<slot> <removed
-  name> <uid>`; a line not exactly so is left out, a file over 1 MiB refused whole and kept). The carry runs in a
+  name> <uid>`; a line not exactly so is left out and logged as a warning with its line number and at most 40 plain characters
+  of it; a file over 1 MiB is refused whole and kept, and the error names it and says what to do: look at it, move it
+  out of the folder, restart, and check the people on both systems). The carry runs in a
   `finally` (Ctrl-C does not skip it) and the note goes only once the carry is done (taken notes wait in
   `pending.taking` until then, and the next take adds the new ones to them). So nothing is lost to a power cut, a killed `osyr
   people` or an update holding the slot: the next account change carries what this system wrote down, and every
