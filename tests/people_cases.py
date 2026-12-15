@@ -598,10 +598,17 @@ def password_cases():
         check("reset-self-refused", people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "fer").get("reason") == "SELF")
     finally:
         del os.environ["SUDO_UID"]
-    # a plain home (no key file: from before 0.60): only the account's password
-    res = people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "osyr")
+    # a plain home (no key file: from before 0.60): only the account's password, carried to the other slot too (a
+    # rollback must not bring back the old one)
+    carried, keep_ac = [], people.accounts_changed
+    people.accounts_changed = lambda **kw: carried.append(kw)
+    try:
+        res = people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "osyr")
+    finally:
+        people.accounts_changed = keep_ac
     check("reset-plain-home", res.get("ok") and res.get("encrypted") is False
           and ["reset", "osyr"] not in [c["argv"] for c in hk.calls()], res)
+    check("reset-plain-home-carried", carried == [{}], carried)
 
 
 def linger_cases():

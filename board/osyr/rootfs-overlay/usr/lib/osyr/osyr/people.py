@@ -682,7 +682,10 @@ def root_password(sys_, io, name, phrase_file=None):
         # A plain home (from before 0.60): nothing to lose, only the account's password changes
         why = set_password(sys_, name, password)
         log(f"password {name}: reset (plain home)" + (f", failed: {why}" if why else ""))
-        return mu.result("IO", detail=why) if why else mu.result("OK", user=name, encrypted=False)
+        if why:
+            return mu.result("IO", detail=why)
+        accounts_changed()   # (the other slot gets it too: a rollback must not bring back the old password)
+        return mu.result("OK", user=name, encrypted=False)
     res, phrase = sys_.helper_call("reset", [name], [password])
     if not res.get("ok"):
         log(f"password {name}: refused ({res.get('code')})")
