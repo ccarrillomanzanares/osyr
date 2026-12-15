@@ -155,8 +155,9 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 
 - **Accounts.** A person is an account in the group `osyr-people` with a home of mode 0700 and their own subuid and
   subgid ranges; an administrator is a person who is also in `wheel`. `osyr people` (`lib/people.py`) adds, removes,
-  locks and lists them through a root helper, `osyr-people-root`, called with `sudo` and the administrator's password.
-  The first person is made by `osyr-install` from a user name. The agent may list people and nothing else (the chat's
+  lists them, makes them administrators and resets a forgotten password through a root helper, `osyr-people-root`, called with `sudo` and the administrator's password.
+  The first person is made by `osyr-install` from a user name and a password (the USB stick's account and home are
+  not copied to the disk: the first person starts with an empty home). The agent may list people and nothing else (the chat's
   refused list and the shell classifier: `USER_ONLY`).
 - **Homes.** `/home` is the LUKS2 volume (the start-up passphrase: the machine's shared state: wifi, Bluetooth, the
   journal, the model's saved prompts, and the people's wrapped keys). Inside it, each `/home/<name>` is an fscrypt v2
@@ -200,7 +201,7 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 | --- | --- | --- |
 | `osyr sys` | `status`, `selftest`, `thermal`, `power`, `sudo`, `time`, `diagnose`, `fix` | Warnings, hardware test, temperature, battery, the administrator password's memory, date and time zone; why the laptop is slow and the fixes, each asked first and undone with `fix undo` (v0.51.0, [SLOWPC-PLAN.md](SLOWPC-PLAN.md)) |
 | `osyr net` | `status`, `wifi scan`, `wifi connect` | Wired network and wifi |
-| `osyr security` | `status [category] [--all]`, `list` | Which of OSYR's 42 safe settings hold on this computer, in 7 categories, with a score; read-only, nothing personal in the output; runs without asking in the chat (v0.59.0, [HARDENING-SPEC.md](HARDENING-SPEC.md), [SECURITY.md](SECURITY.md) layer 15) |
+| `osyr security` | `status [category] [--all]`, `list` | Which of OSYR's 62 safe settings hold on this computer (42 in v0.59.0), in 7 categories, with a score; read-only, nothing personal in the output; runs without asking in the chat (v0.59.0, [HARDENING-SPEC.md](HARDENING-SPEC.md), [SECURITY.md](SECURITY.md) layer 15) |
 | `osyr app` | `list`, `run <name> [file]`, `stop`, `type <name> <text>`, `key <name> <combos>` | Open and close applications, the base's and the box's; type and press keys in an open one (always asks first: see MILESTONE-0, 4 Dec) |
 | `osyr svc` | `list`, `start`, `stop`, `enable` | systemd services |
 | `osyr box` | `install`, `remove`, `search`, `list`, `run`, `update`, `reset`, `status` | Programs in the user's Debian container (the "package manager") |
@@ -217,7 +218,7 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 | `osyr brief` | (none: the brief now), `daily`, `off`, `status` | The morning brief: today's agenda, important new mail, weather and headlines, put together by code for the model to phrase; daily as a routine of its own kind ([BRIEF-PLAN.md](BRIEF-PLAN.md)) |
 | `osyr schedule` | `add`, `list`, `remove`, `run-now`, `logs` | Runs a command or script at set times (systemd user timers in `~/.config/systemd/user`, enabled, `Persistent=true`; output kept in `~/.local/share/osyr/schedule/NAME.log`); asks before adding, replacing and removing; no editor or crontab needed |
 | `osyr call` | `<contact\|number\|sip:address>`, `answer`, `hangup`, `mute`, `hold`, `dtmf`, `status`, `history`, `account`, `private`, `link`, `mylink`, `card`, `listen`, `window`, `verify`, `unverify`, `say-code`, `group`, `camera`, `share`, `video` | SIP calls with baresip (v0.47.0); private calls with no account or phone number by a link or a ring, voice end to end with post-quantum keys (v0.54.0, [CALLS-PLAN.md](CALLS-PLAN.md) and "Private calls" below); group calls (v0.55.0); video and screen sharing in 1:1 private calls (v0.57.0, [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)) |
-| `osyr people` | `list`, `add`, `remove`, `admin`, `lock`, `unlock`, `password`, `recovery` | Who uses this computer and who administers it (v0.60.0, [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md)); the agent may only run `list`, the rest are the people's own, in a terminal, with the administrator's password through `sudo` |
+| `osyr people` | `list`, `add`, `remove`, `admin`, `password`, `recovery` | Who uses this computer and who administers it (v0.60.0, [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md)); the agent may only run `list`, the rest are the people's own, in a terminal, with the administrator's password through `sudo` |
 | `osyr meeting` | `start`, `stop`, `status`, `list`, `show`, `process`, `pause`, `agenda`, `delete` | Record a meeting or a call, transcribe it locally and summarise it into Notes (v0.51.0, [MEETINGS-PLAN.md](MEETINGS-PLAN.md)) |
 
 The CLI is written in Python and is also the basis of the verifiers: each test case checks the final state with `osyr ... --json`.
