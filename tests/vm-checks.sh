@@ -960,6 +960,9 @@ rm -rf ~/Documents/Bills
 
 # --- [browser] osyr-hwtest of the browser (the Falken browser's own checks are in [falken-browser], below) ----
 # The browser's osyr-hwtest (no questions; the Falken browser): real page, window, cookies, video and sound
+# (the graphical session's addresses, as the sections before set them: run alone, ONLY=browser, the serial login has
+# none, and the browser answers NO_SCREEN)
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 t_hw=$(date +%s); osyr-hwtest --auto --no-send --only web,usb > /tmp/hwtest-web.out 2>&1; t_hw=$(($(date +%s) - t_hw))
 echo "INFO hwtest web,usb took ${t_hw} s; load $(cut -d' ' -f1-3 /proc/loadavg)"
 hw() { python3 -c "import json,sys; r={x['test']:x['state'] for x in json.load(open('$HOME/.local/state/osyr/hwtest/last.json'))['results']}; print(r.get('$1'))"; }
