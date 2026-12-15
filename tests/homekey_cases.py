@@ -575,6 +575,38 @@ call(m, "recover", (), ("bo", m.fd3[0], PW3))
 check("recover-marks-other-slot", m.logs.count(STALE_LOG) == n2 + 1, m.logs[-3:])
 call(m, "reset", ("bo",), (PW,))
 check("reset-marks-other-slot", m.logs.count(STALE_LOG) == n2 + 2, m.logs[-3:])
+# ... once the key-file lock is let go: the other slot's mark waits up to image.SLOT_WAIT and mounts a partition, and
+# no other key-file writer (a login healing its file, another change) may wait behind that
+import fcntl  # noqa: E402
+m = passwd_machine()
+lock_seen = []
+
+
+def _lock_free(m=m):
+    fd = os.open(m.path(mu.KEYFILE_LOCK), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_seen.append("free")
+    except BlockingIOError:
+        lock_seen.append("held")
+    finally:
+        os.close(fd)
+
+
+m.accounts_changed = _lock_free
+sudo(m, "passwd", 1002, (PW, PW2))
+call(m, "recover", (), ("bo", m.fd3[0], PW3))
+call(m, "reset", ("bo",), (PW,))
+check("stale-other-after-keyfile-lock", lock_seen == ["free"] * 3, lock_seen)
+# ... and also when the command fails after the account's password changed (the account is newer all the same)
+m = passwd_machine(crash_at="after-chpasswd")
+lock_seen.clear()
+m.accounts_changed = _lock_free
+try:
+    sudo(m, "passwd", 1002, (PW, PW2))
+except homekey.Crash:
+    pass
+check("stale-other-after-failure", lock_seen == ["free"] and m.shadow_field("bo") == m.marker("bo", PW2), lock_seen)
 
 # passwd while osyr update image writes the other slot: the real System.accounts_changed (people.accounts_changed)
 # must not mount that slot; the change is written down and carried once the update lets go of it

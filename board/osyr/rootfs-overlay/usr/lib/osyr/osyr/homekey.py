@@ -370,11 +370,24 @@ class Homekey:
         # of its own, and never logs it). Set by run().
         self.phrase_in_answer = False
         self.answer_phrase = None
+        self.password_set = False   # chpasswd changed an account's password (then_stale_other)
 
     def stale_other(self):
         why = self.sys.accounts_changed()
         if why:
             self.sys.log(why)
+
+    @contextlib.contextmanager
+    def then_stale_other(self):
+        """The commands that change a password (passwd, recover, reset): once the block is over, key-file lock let
+        go, the other slot learns of it (stale_other waits up to image.SLOT_WAIT and mounts that slot: never while
+        other key-file writers wait), also when the command failed after the account's password changed."""
+        self.password_set = False
+        try:
+            yield
+        finally:
+            if self.password_set:
+                self.stale_other()
 
     def emit_phrase(self, text):
         if self.phrase_in_answer:
@@ -616,6 +629,8 @@ class Homekey:
             rc, _ = self.sys.run([self.sys.CHPASSWD], data)
         finally:
             ossl.zero(data)
+        if rc == 0:
+            self.password_set = True   # (then_stale_other: the account changed, whatever happens next)
         return rc == 0
 
     # --- processes and keys
@@ -803,10 +818,8 @@ class Homekey:
         return "OK"
 
     def cmd_passwd(self, acc, old, new):
-        res = self._passwd(acc, old, new)
-        if res.get("ok"):
-            self.stale_other()
-        return res
+        with self.then_stale_other():
+            return self._passwd(acc, old, new)
 
     def _passwd(self, acc, old, new):
         if acc is None:
@@ -870,7 +883,7 @@ class Homekey:
             return mu.result(refused)
         if not self.tries_allowed(acc.uid, "recover"):
             return mu.result("RATE_LIMITED")
-        with self.keyfile_locked():
+        with self.then_stale_other(), self.keyfile_locked():
             _p, kf, code = self.find(acc)
             if code != "OK":
                 return mu.result(code)
@@ -894,7 +907,6 @@ class Homekey:
                 code = self.change_password(acc, kf, key, new)
                 if code == "OK":
                     self.sys.log(f"{acc.name}: new password from the recovery phrase")
-                    self.stale_other()
                 return mu.result(code)
             finally:
                 ossl.zero(key)
@@ -1019,7 +1031,7 @@ class Homekey:
             return mu.result("WEAK_PASSWORD", detail=why)
         if self.live_sessions(acc.uid):
             return mu.result("BUSY", detail="logged in")
-        with self.keyfile_locked():
+        with self.then_stale_other(), self.keyfile_locked():
             p, kf, code = self.find(acc)
             if code != "OK":
                 return mu.result(code)
@@ -1055,8 +1067,6 @@ class Homekey:
                 self.sys.log(f"{acc.name}: reset failed: old home and key file put back")
                 raise
             self.sys.log(f"{acc.name}: reset without the phrase: old home and key file moved to {moved}")
-            if code == "OK":
-                self.stale_other()
         return mu.result(code, moved_to=moved, **({} if code == "OK" else data))
 
     def cmd_status(self, only=None):
