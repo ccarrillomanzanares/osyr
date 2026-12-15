@@ -372,7 +372,9 @@ SSH is off by default; when turned on it takes keys only, and never root.
   encryption asks the password there). Otherwise, or if the computer restarts first, the next start goes back to the
   previous one, and the desktop says so; `sudo osyr update image keep` (`/update keep`) starts the new one on trial
   again; so does a rollback towards it. A system whose desktop does not start, or dies, after the login is never kept
-  by itself, and nothing done while the check waits is undone by it.
+  by itself, and nothing done while the check waits is undone by it. An update is refused while the new version is
+  still on trial, and while a keep or a rollback waits for the restart: it never changes what was chosen for the
+  next start, and never writes the system that starts next.
 - The daily check only tells the person; it never installs.
 - From v0.52.0 an image update also carries the local model's newest saved prompt state (the service's own
   folder, `var/cache/private/osyr-llama/slots`) to the new system, as it carries iwd's and Bluetooth's state. Root
@@ -1519,10 +1521,12 @@ limits below.
 - **Both system slots know the same people.** The accounts live in each system slot (A/B), so a person removed, a
   password changed or an administrator demoted on one is carried to the other (the other slot is marked to merge at
   its next start, a removed person is taken out of it at once): a rollback or an update never brings back a removed
-  person or an old password. Each change is written down on the `/home` volume (root's folder, 0700) before it is
-  carried and the note is deleted only once it was, so a power cut or a killed command in between is made good at
-  the next start, before any login. If both slots changed before they could agree, a merge gives a person only the
-  rights both sides give them (an administrator demoted on either stays demoted) (docs/MULTIUSER-PLAN.md 2.3.5).
+  person or an old password. Each change is written down on the `/home` volume (root's folder, 0700) BEFORE it is
+  made (useradd, userdel, gpasswd, chpasswd) and the note is deleted only once it was carried, so a power cut, a
+  killed command or Ctrl-C in between is made good at the next start, before any login (Ctrl-C still carries it at
+  once). If both slots changed before they could agree, a merge gives a person only the rights both sides give them
+  (an administrator demoted on either stays demoted), but never leaves the computer without an administrator (then
+  both sides' administrators stay), and keeps the password changed last (docs/MULTIUSER-PLAN.md 2.3.5).
 - **How it is checked.** `osyr security status` has checks per person (policy matches the key file, a recovery
   protector exists, no key of a logged-out person is loaded, no lingering, no shadow ageing, `passwd` not setuid,
   no disk swap or hibernation); the tests are `tests/people_cases.py`, `homekey_cases.py`, `pamhome_cases.py`,

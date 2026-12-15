@@ -336,11 +336,19 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   carry the stale mark, e.g. a change on each side whose carry failed), neither is: for a person both have, `wheel`
   and `osyr-people` keep them only if both sides do (least privilege: a demotion on either side holds, a promotion
   must be made again), and the people removed on either side stay removed (the merge at a start drops this side's
-  own removals that never reached the other slot, as well as the other's). Passwords still take the source's: a
-  password changed on both sides in that window keeps one of the two. Every change is first written down (`/home/.osyr-accounts/pending`, root's folder 0700, file
-  0600, synced: on the `/home` volume both slots see, as the update trial record; one line per change, `<slot> -` or
-  `<slot> <removed name> <uid>`) and the note goes only once the carry is done (taken notes wait in `pending.taking`
-  until then, and the next take adds the new ones to them). So nothing is lost to a power cut, a killed `osyr
+  own removals that never reached the other slot, as well as the other's). If that would leave `wheel` with no
+  person (a promotion on one side, the only other administrator demoted on the other), every person either side had
+  as an administrator stays one, and the update log says so. A person's password is the one changed last (shadow's
+  last-change day; on the same day the destination's stays), said in the update log by side, never with the hash.
+  Every change is written down BEFORE it is made (`people.accounts_note`, before useradd, userdel, gpasswd and
+  chpasswd, in `osyr people` and in `osyr-homekey` passwd, recover and reset (a reset that fails after its chpasswd
+  puts the old password back, `chpasswd -e` on stdin, with the old home and key file); a note for a change that then fails is
+  harmless; a removal's note names the uid and is turned into a plain `<slot> -` if userdel fails), in
+  `/home/.osyr-accounts/pending` (root's folder 0700, file 0600, synced: on the `/home` volume both slots see, as the
+  update trial record, and never while `/home` is not mounted; one line per change, `<slot> -` or `<slot> <removed
+  name> <uid>`; a line not exactly so is left out, a file over 1 MiB refused whole and kept). The carry runs in a
+  `finally` (Ctrl-C does not skip it) and the note goes only once the carry is done (taken notes wait in
+  `pending.taking` until then, and the next take adds the new ones to them). So nothing is lost to a power cut, a killed `osyr
   people` or an update holding the slot: the next account change carries what this system wrote down, and every
   start runs `osyr update image accounts` (osyr-accounts-merge, before any login) when a note is there. At a start,
   notes written on the OTHER system (a change on A, apply writes B, the power goes before apply carried it, B starts)
@@ -349,10 +357,12 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   other slot. `apply` does the first before it writes over the other slot. A note of the other system found by a
   later change at run time is left for the next start: merged then, not now, where it would undo the change just
   made. While `update image` uses the other slot (`apply` holds `/run/osyr-update-slot.lock` while it writes and
-  merges into it; `keep` and `rollback` hold it too for the whole command, taken before `/run/osyr-update.lock` as
-  apply does, and refuse at once with `UPDATE_IMAGE_BUSY` while apply has it; `apply` first sets the start back to
-  the running system, so a keep or rollback done earlier and not yet restarted never points it at the slot being
-  written), a change waits at most 5 s and the update carries the note once it lets go of it, so a half-written slot
+  merges into it; `keep` and `rollback` hold it too while they read, merge into and arm that slot, taken before
+  `/run/osyr-update.lock` as apply does, and refuse at once with `UPDATE_IMAGE_BUSY` while apply has it; rollback lets
+  go of it while its question waits and checks again after; `apply` never changes what was chosen for the next start
+  and never writes the slot that starts next: it refuses with `UPDATE_IMAGE_TRIAL` while the running system is a new
+  version not kept yet, and with `UPDATE_IMAGE_RESTART_FIRST` while a keep or rollback waits for the restart, both
+  logged as "later"), a change waits at most 5 s and the update carries the note once it lets go of it, so a half-written slot
   is never mounted. `keep` and `rollback` also bring this system up to the other slot's account changes before they
   merge into it, as `apply` does. On the USB stick there is one
   slot: nothing is written down.
