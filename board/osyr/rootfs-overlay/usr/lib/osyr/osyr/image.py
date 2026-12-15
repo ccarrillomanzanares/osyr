@@ -314,6 +314,7 @@ def is_newer(new, base):
 
 OBJECTS_DIR = os.environ.get("OSYR_UPDATE_OBJECTS", "/home/.osyr-update-objects")
 LIST_HEADER = "# osyr-files 1"
+ROOT_OWNER = (0, 0)  # "/" of the new slot: root's, writable by root only (scripts/image-files.py check_root)
 MAX_OBJECTS = 2000  # more changed files than this: the whole image is the better download
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 FILE_TYPES = {"d": stat.S_IFDIR, "f": stat.S_IFREG, "h": stat.S_IFREG, "l": stat.S_IFLNK,
@@ -352,7 +353,9 @@ def parse_list(text):
             if mode > 0o7777 or min(uid, gid) < 0 or "\0" in path or path in kinds:
                 raise ValueError("attributes")
             if path == ".":
-                if out or kind != "d":
+                # a "/" of another owner, or writable by others, would make systemd-tmpfiles refuse every
+                # path under it at boot: no /run/osyr-greeter, no login screen (15 Dec 2026)
+                if out or kind != "d" or (uid, gid) != ROOT_OWNER or mode & 0o022:
                     raise ValueError("root")
             elif not out or any(p in ("", ".", "..") for p in parts) \
                     or kinds.get("/".join(parts[:-1]) or ".") != "d":
