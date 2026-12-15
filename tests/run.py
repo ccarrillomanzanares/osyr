@@ -302,6 +302,9 @@ def native():
         report("box-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/image_cases.py"], capture_output=True, text=True)
         report("image-cases", p.returncode == 0, cases_detail(p))
+        # The build's own guards (post-build.sh's FTS5 and uaccess checks, per-package-stale.py) on fake trees
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/buildchecks_cases.py"], capture_output=True, text=True)
+        report("buildchecks-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/update_cases.py"], capture_output=True, text=True)
         report("update-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/install_cases.py"], capture_output=True, text=True)
