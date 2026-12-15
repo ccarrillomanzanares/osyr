@@ -2924,8 +2924,9 @@ new checks. Everything that can only be applied when installing is in it, for th
 - **The model's saved prompts per account**: `warmup.slot_name` puts the uid in the name (`prefix-u<uid>-<hash>.bin`;
   llama-server takes a bare file name in one folder, so not a folder per uid) and `osyr-llama` keeps the 3 newest of each
   account.
-- **Install record**: `ADMINS=` (the wheel members with uid >= 1000, or `osyr`), for several people later; `LOGIN_USER=` is
-  still what the login reads.
+- **Install record**: `ADMINS=` (the wheel members with uid >= 1000, or `osyr`), for several people later; `LOGIN_USER=` was
+  still what the login read on this branch (the multi-user part below replaced it: the login lists the members of
+  `osyr-people`).
 - **`osyr security status`**: `boot.home_nosuid`, `boot.state_encrypted`, `boot.disk_encryption_strong` (45 checks; the bench's
   image tree 41 of 45, 91 %; the `security-status-*` families now expect 91).
 - **Tests**: `tests/install_cases.py` (new; in `tests/run.py`'s native phase), `tests/secstatus_cases.py`,
@@ -2965,3 +2966,15 @@ owner's decisions (D1 to D16) and the interface are in [MULTIUSER-PLAN.md](MULTI
   remove` stayed in the other slot's account files (both now handled in `osyr/image.py`, with tests); the stick's `osyr` in
   the journal group failed `login.people_device_groups`. Native suite whole; the bench's `people-*` families are proven
   without a model. Not yet: a build and the QEMU run (`tests/run.py vm`, `ONLY=multiuser tests/run.py install`).
+- **Integration, QEMU (15 Dec 2026)**: the two-person installed-disk run found and fixed, among others: `install.conf`
+  unreadable by people (0600 under umask 077), root locked with `usermod` (since `passwd` is OSYR's wrapper), systemd
+  built with ACLs (needed by `uaccess`), the guard passing `GET /v1/models`, and `osyr update image` reading the
+  manifest's `VERSION=v0.60.0` as 0.0 (every update refused once a person had an encrypted home). Still running when
+  the docs were reviewed.
+- **Docs review before the build (15 Dec 2026)**: help, README, the web pages, ARCHITECTURE, SECURITY and SECURITY-PLAN
+  checked against the code. Fixed: `osyr people lock` and `unlock` were documented but do not exist (the CLI has
+  `list`, `add`, `remove`, `admin`, `password`, `recovery`); the installer no longer copies the USB stick's account and
+  files (was "copies the system and your files"); the order of the installer's steps on the download page; update
+  notices go to an administrator; SECURITY.md still described the once-per-start automatic login of an encrypted
+  disk, the `osyr` account as the camera's only user, `passwd` as setuid, 8-character passwords and the NOPASSWD
+  helpers of one account; the home key is 64 bytes, not 256 bits; ARCHITECTURE said 42 checks (62).

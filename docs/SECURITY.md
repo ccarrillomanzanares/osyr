@@ -310,17 +310,22 @@ From v0.37.0:
   that run as administrator start with a fixed interpreter path and isolated Python.
 - `sudo` refuses an empty password, like the login and the lock screen.
 
-Five small helpers need no password: the person's own crontab, ejecting a disk OSYR mounted, suspending,
-reading the active firewall rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026), and
-the time zone and what closing the lid does (`/usr/lib/osyr/osyr-settings-root timezone AREA/CITY | lid PLUGGED`, `/etc/sudoers.d/zz-osyr-settings`, 9 Dec 2026: a zone must be a compiled zone file of the image's tzdata,
-no `..` or link out; the lid's word is for plugged in only, on battery it always suspends). Each accepts a closed set of arguments.
-Since 10 Dec 2026 (`osyr sys fix`, docs/SLOWPC-PLAN.md) the settings helper has three more words, which any program
-of the person's can use, so each is limited and written to the system journal (`logger -t osyr-settings-root`):
-`power battery|auto` (the power profile, as `osyr sys power apply`; nothing else), `llama-threads N|default` (a cap
-on the local model's threads in `/etc/osyr/llama-threads.conf`, N in ASCII digits 1-256; the model reloads when
-idle, one reload a minute at most however often it is asked) and `background pause|resume` (the daily update
-check stopped for 24 hours at most, after which a timer of its own starts it again; a download already running is
-not touched).
+Some small helpers need no password, for the group of the people (`osyr-people`; until v0.59.0, for the one
+account): the person's own crontab, ejecting a disk OSYR mounted for them, suspending, reading the active firewall
+rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026), opening and closing the port of
+`osyr share`, and the time zone and what closing the lid does (`/usr/lib/osyr/osyr-settings-root timezone AREA/CITY |
+lid PLUGGED`, `/etc/sudoers.d/zz-osyr-settings`, 9 Dec 2026: a zone must be a compiled zone file of the image's
+tzdata, no `..` or link out; the lid's word is for plugged in only, on battery it always suspends). Each accepts a
+closed set of arguments. Since 10 Dec 2026 (`osyr sys fix`, docs/SLOWPC-PLAN.md) the settings helper has three more
+words, each limited and written to the system journal (`logger -t osyr-settings-root`): `power battery|auto` (the
+power profile, as `osyr sys power apply`; nothing else; any person), and, from v0.60.0 for administrators only (the
+group `wheel`; the helper checks the caller again), `llama-threads N|default` (a cap on the local model's threads in
+`/etc/osyr/llama-threads.conf`, N in ASCII digits 1-256; the model reloads when idle, one reload a minute at most
+however often it is asked) and `background pause|resume` (the daily update check stopped for 24 hours at most, after
+which a timer of its own starts it again; a download already running is not touched). From v0.60.0 a person also runs
+three commands of the home-key helper without a password, about themselves only (`osyr-homekey passwd`, `recovery`
+and `status`, `/etc/sudoers.d/zz-osyr-homekey`; the helper takes the person from sudo, never from an argument, and
+checks their current password itself): layer 16.
 
 ### 4. The box for programs that do not come with OSYR
 
@@ -345,11 +350,13 @@ The box keeps the system clean. It was not built to distrust the programs in it:
 ### 5. The first start and the passwords
 
 The image ships with a known password. From v0.37.0 the first start does not finish without a password of the
-person's own: at least eight characters, and not the factory one, the user name or a row of the keyboard. The root
+person's own: at least twelve characters from v0.60.0 (eight before), and not the factory one, a common one, the user
+name or a row of the keyboard. The root
 account is locked in the same step, whichever way the first start goes, and the first start counts as done only
 when the system has checked that root is off the factory password. That check runs at every start of the system;
 while an account still has a factory password, `osyr sys status` and the chat say so. The installer refuses to
-copy a factory password to a disk. An empty password is accepted nowhere.
+start while root still has the factory password, and from v0.60.0 it does not copy the stick's account at all: it
+makes the first person on the disk with a password of their own. An empty password is accepted nowhere.
 
 The trial system on the USB stick has the known password until the first start is done.
 
@@ -417,8 +424,8 @@ every start. The system partition is not encrypted, and nothing verifies the sys
 From v0.60.0 (docs/SECURITY-PLAN.md 3.2 and 3.1, the small way):
 - **The volume.** `aes-xts-plain64`, a 512-bit key and `argon2id`, named by the installer (cryptsetup's own memory cap
   for argon2id, so a 4 GB laptop opens it). No `discard` in `crypttab`: which blocks are empty is not shown to whoever
-  holds the disk (installations from before keep theirs). The file system is made with the `encrypt` feature, so each
-  person's folder can get its own key later (`-O encrypt -b 4096`). The parameters are in one place, `osyr/diskcrypt.py`.
+  holds the disk (installations from before keep theirs). The file system is made with the `encrypt` feature (`-O encrypt -b 4096`), so
+  each person's folder gets its own key on top (layer 16). The parameters are in one place, `osyr/diskcrypt.py`.
 - **The passphrase.** At least 12 characters, and not mostly a repeated pattern, the system's name, an account's
   name, a common password word or a keyboard row; there is no rule about kinds of characters. It belongs to the
   household: everyone who starts the computer needs it.
@@ -431,7 +438,7 @@ From v0.60.0 (docs/SECURITY-PLAN.md 3.2 and 3.1, the small way):
 - **The system's personal state is on the encrypted volume.** Wifi passwords (`/var/lib/iwd`), Bluetooth pairing keys
   (`/var/lib/bluetooth`), the crontabs (`/var/spool/cron`), the journal (`/var/log/journal`) and the local model's
   cache, which holds the saved prompt with the person's memory notes (`/var/cache/private/osyr-llama`), live in
-  `/home/.osyr-state` (root's, 0700, with an empty `homekeys/` for per-person keys later) and are bind-mounted onto their places at every start by
+  `/home/.osyr-state` (root's, 0700, with `homekeys/`, the people's key files, layer 16) and are bind-mounted onto their places at every start by
   `osyr-private-state.service` (`osyr/privstate.py`), after the passphrase and before the journal leaves memory and the
   services that use them start. The installer writes them there directly; an older installation moves them in at its
   first start of v0.60.0 (the model's saved prompts are deleted then, not moved: they are made again when needed).
@@ -442,22 +449,20 @@ From v0.60.0 (docs/SECURITY-PLAN.md 3.2 and 3.1, the small way):
   installation never has them. What stays in clear: the system itself (the same public image), `/etc/shadow` (password
   hashes), `/etc/machine-id`, `/etc/osyr` and a few settings. The whole way is plan 5.1.
 
-Who is logged in at the console (from v0.38.0). On the USB stick the user is logged in by itself at every start,
-as before. On a disk installed without encryption nobody is: the person types their password at every start, and
-the installer says so before it begins. On an encrypted disk the first login after the disk passphrase is
-automatic, and only that one: the flag `/run/osyr/autologin-done` is made then and goes away at the next start,
-so after a logout, or a session that ended, the console asks for the password. The choice is `ENCRYPTED=` in
-`/etc/osyr/install.conf`, which `osyr update image` carries to the new system and `osyr update code` never
-touches; `/usr/lib/osyr/osyr-getty` reads it. Anything unclear (a lost record, a flag that cannot be written)
-ends in the password prompt. The installer refuses the factory password, so the password asked is the one the
-person chose at the first start. Forgotten, it is not recoverable from the console; the person starts the USB
-stick and takes the files from the disk (unencrypted) or reinstalls. The lock screen and `sudo` are unchanged.
-Later, several users: the login user is one variable in that script, `LOGIN_USER=` in the record can override it.
+Who is logged in at the console (from v0.38.0; changed in v0.60.0). On the USB stick its one person, `osyr`, is
+logged in by itself at every start, as before. On an installed disk nobody is, encrypted or not, with one person or
+several: each person's home opens only with their own password, so the login screen always asks (until v0.59.0 an
+encrypted disk logged its one account in once per start, after the disk passphrase). `/usr/lib/osyr/osyr-getty`
+decides from `/etc/osyr/install.conf` and `/etc/fstab`; anything unclear ends in the password prompt. The installer
+refuses to start while root still has the factory password, and makes the first person on the disk itself (the
+USB's account is not copied). A forgotten password is reset with the person's recovery phrase ("Forgot your
+password?" on the login screen, layer 16), or by an administrator, and then the person's files are lost to them.
+The lock screen and `sudo` are unchanged.
 
 **The login screen** (10 Dec 2026). When a password is asked at start, a graphical screen asks it in place of the
-console's `osyr login:` (the ccmai logo in the person's accent, the user's name, the password field showing one
-asterisk per character, the clock, the version and the network's name). Who decides is unchanged: the same
-`osyr-getty`, the same three cases; the automatic logins never reach the screen. How it is kept safe:
+console's login prompt (the ccmai logo in the machine's accent, the list of the people and then the chosen name,
+the password field showing one asterisk per character, the clock, the version and the network's name). Who decides
+is unchanged: the same `osyr-getty`; the stick's automatic login never reaches the screen. How it is kept safe:
 
 - **The password is checked by the same PAM stack as the console.** `greetd` (root, run by `osyr-getty` only when a
   password is needed) does PAM with `/etc/pam.d/greetd`, line for line `/etc/pam.d/login` (a test checks it): the
@@ -483,13 +488,14 @@ asterisk per character, the clock, the version and the network's name). Who deci
   the standard pseudo-devices, terminals, the graphics card's nodes and input only. When a login is accepted,
   logind ends whatever of that account is left (`logind.conf.d/osyr-greeter.conf`: `KillUserProcesses=yes`, since
   v0.60 for every account, so that a person's home can be locked at logout). greetd's socket belongs to that account only.
-- **It never reads the person's home.** What it needs of the person (look, accent, language, keyboard) is copied by
-  the person's own session into `/var/lib/osyr/login-look.conf` through `osyr-settings-root login-look`, four words
-  of fixed lists, written whole by root (0644); the screen reads it without following a link, only if it is a
+- **It never reads anyone's home.** What it needs (look, accent, language, keyboard) is copied by an
+  administrator's own session into `/var/lib/osyr/login-look.conf` through `osyr-settings-root login-look` (from
+  v0.60.0 a person who is not an administrator changes nothing there, so the screen keeps the administrator's look),
+  four words of fixed lists, written whole by root (0644); the screen reads it without following a link, only if it is a
   regular file owned by root and not writable by others, at most 4 KB, and takes only known values (anything else:
-  the default look in English). And the person's home is now `0700` (`permissions.txt`, `tmpfiles.d` at every start
-  for `/home/osyr`, and `osyr-getty` before the screen starts for the login user named in `install.conf`, whatever
-  its name): before, it was `0755`, readable by every account of the system.
+  the default look in English). And every person's home is `0700` (`permissions.txt` for the stick's `/home/osyr`, `tmpfiles.d` at every start
+  for every `/home/*`, `osyr-homekey` when it makes a home, and `osyr-getty` before the screen starts for each person
+  it lists): before 10 Dec 2026 it was `0755`, readable by every account of the system.
 - **No new setuid program**, no new service listening. greetd and cage are the only new programs (Buildroot's cage;
   greetd 0.10.3 packaged in `package/greetd`).
 - **There is always a way in.** Anything that goes wrong (a piece missing, no graphics card after 45 s, the screen
@@ -1010,12 +1016,14 @@ the plain microphone (`node.dont-reconnect`), and a mode that starts without the
 ### 11b. The camera (8 Dec 2026, [CAMERA-PLAN.md](CAMERA-PLAN.md))
 
 **Who can open `/dev/video*`.** The kernel's UVC driver makes the nodes; systemd's `50-udev-default.rules` gives
-them to root and the `video` group (`SUBSYSTEM=="video4linux", GROUP="video"`, so mode `0660`). The image installs
-no rule that tags cameras for `uaccess`, so no per-seat ACL is added. Who that leaves:
+them to root and the `video` group (`SUBSYSTEM=="video4linux", GROUP="video"`, so mode `0660`). From v0.60.0 the
+image also tags cameras for `uaccess` (`etc/udev/rules.d/71-osyr-uaccess.rules`, with the sound and graphics devices),
+so logind gives the person whose session is on the screen an access list on them, and takes it away when that
+session is no longer the active one; nobody is put in the `video` group. Who that leaves:
 
 - **root**, and so every system service running as root.
-- **The `osyr` account**, the only member of `video` (`board/osyr/users.txt`), and so every process the person
-  runs: the chat and the assistant's commands, the browser's process (cog), any program started from the
+- **The person on the screen** (until v0.59.0, the `osyr` account, then the only member of `video`), and so every
+  process that person runs: the chat and the assistant's commands, the browser's process (cog), any program started from the
   desktop or a terminal, and a box's processes if they could see the node.
 - **Not the boxes**: podman gives them only `/dev/dri` (`osyr/box.py`), and PipeWire is built without its v4l2
   plugin and without libcamera, so the session's PipeWire socket, which the boxes share, offers no camera.
@@ -1293,7 +1301,8 @@ final build has **not been run again nor tried on real hardware**; each setting 
   `send_redirects` 0, also set for every interface that exists, because IPv6 reads each interface's own value); IPv6
   addresses for outgoing connections are temporary (`use_tempaddr=2`, and `IPv6PrivacyExtensions=yes` in the two `.network`
   files, since systemd-networkd would otherwise write 0 on its links). The kernel log is closed to the person's account:
-  the assistant is told to use `journalctl -k` (the account is in `systemd-journal`).
+  the assistant is told to use `journalctl -k` (the stick's `osyr` is in `systemd-journal`; from v0.60.0 the people of
+  an installed disk are not, and an administrator reads the journal with `sudo`).
 - Any group may open an ICMP datagram socket (`ping_group_range`): that is how `ping` works with no setuid bit.
 - User namespaces stay on: podman and the boxes of the assistant need them.
 
@@ -1339,11 +1348,12 @@ few of the image's own programs, and the booted image's, for PIE and full RELRO.
 **Privileged programs.** `usr/share/osyr/privileged-programs.txt` lists the setuid and setgid programs the image has
 and says there are no file capabilities. The build's tools made 14 programs setuid; seven of them had no use for the
 bit and lost it (`board/osyr/permissions.txt`, applied after the packages' own): `chfn`, `chsh`, `chage`, `expiry`,
-`gpasswd`, `newgrp` and `ssh-keysign`. They stay installed, mode 0755, for root's own use. OSYR has one account, one
-shell, no group passwords, no password ageing and SSH off, so nothing runs them as the person (searched in the tree
-and in the tests). Six remain: `sudo`, `passwd` (the person changes their own password), `unix_chkpwd` (the screen
-lock checks the password with it), `newuidmap` and `newgidmap` (rootless containers and the boxes), the D-Bus launch
-helper. `busybox` lost the bit too (decided 13 Dec 2026): it had it only for its `su`, `ping` and `traceroute`. `ping` is now
+`gpasswd`, `newgrp` and `ssh-keysign`. They stay installed, mode 0755, for root's own use. OSYR's people have one
+shell, no group passwords, no password ageing and SSH off, so nothing runs them as a person (searched in the tree
+and in the tests; `gpasswd` and `chage` are run by root's own `osyr people` helper). Five remain: `sudo`,
+`unix_chkpwd` (the screen lock checks the password with it), `newuidmap` and `newgidmap` (rootless containers and the boxes), the D-Bus launch
+helper. `passwd` lost the bit in v0.60.0: it is OSYR's own program now, which changes a person's password through the
+home-key helper (layer 16). `busybox` lost the bit too (decided 13 Dec 2026): it had it only for its `su`, `ping` and `traceroute`. `ping` is now
 iputils' (the only iputils program in the image): without privilege it opens an ICMP datagram socket, which the kernel
 allows to every group (`net.ipv4.ping_group_range`, written in the sysctl file above, for IPv4 and IPv6). `su` and
 `traceroute` stop working for the person; nothing used them (root has no password, `sudo` is the way). BusyBox keeps
@@ -1469,15 +1479,15 @@ the threat model put several people who do not trust each other out of scope. Fr
 limits below.
 
 - **Roles.** A *person* is an account in the group `osyr-people` with a home of mode 0700, no `wheel`, and none of the
-  device groups (microphone, camera, journal). An *administrator* is a person who is also in `wheel`: only they add,
-  remove and lock people, update the system, get or switch the models and change the machine's AI settings. There is
+  device groups (microphone, camera, journal). An *administrator* is a person who is also in `wheel`: only they add
+  and remove people, update the system, get or switch the models and change the machine's AI settings. There is
   always one. The person types only a user name at install. People are added and removed by `osyr people` (a root
   helper called with `sudo` and the administrator's password); the assistant may only list them: the chat and the shell
-  tool refuse `add`, `remove`, `admin`, `password`, `lock`, `unlock`, `recovery` and the helpers (`osyr-homekey`,
+  tool refuse every `osyr people` command but `list` (`add`, `remove`, `admin`, `password`, `recovery`) and the helpers (`osyr-homekey`,
   `osyr-people-root`) by any road.
 - **No automatic login on an installed disk**, with one person or several: a home opens only with its person's
   password, and only the login can give it. The USB stick keeps one person and an automatic login, with a plain home.
-- **Each person's home is encrypted** with its own 256-bit key (fscrypt, policy v2, AES-256-XTS for contents and
+- **Each person's home is encrypted** with its own random 64-byte key (fscrypt, policy v2, AES-256-XTS for contents and
   AES-256-CTS for names), wrapped by two protectors: the login password and a recovery phrase made at creation
   (argon2id, ChaCha20-Poly1305 with the protector's parameters as authenticated data). The key is added to the kernel
   at login by a small PAM module and a root helper (`osyr-homekey`) and removed at logout; a sweep removes the key of

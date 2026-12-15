@@ -132,8 +132,8 @@ one file per user, fine.
   (`osyr people remove` and `admin off` refuse the last one).
 - **The first person** is made by `osyr-install` and is an administrator; the person types the user name (D1).
 - New command **`osyr people`**: `list` (everyone may list names and roles, no more), `add NAME [--admin]`,
-  `remove NAME` (asks each time: keep the encrypted home in `/home/.osyr-removed/`, or delete; D6), `admin NAME on|off`, `lock|unlock NAME`, `password NAME` (admin resets; the person
-  changes their own with `passwd`). Every change asks (`confirm`) and runs through a root helper
+  `remove NAME` (asks each time: keep the encrypted home in `/home/.osyr-removed/`, or delete; D6), `admin NAME on|off`, `lock|unlock NAME` (**not built in v0.60.0**: see the status in 3.1), `password NAME` (admin
+  resets; the person changes their own with `passwd`), and `recovery` (a new phrase for yourself, 2.3.4). Every change asks (`confirm`) and runs through a root helper
   `usr/lib/osyr/osyr-people-root` called with `sudo` **with password** (no NOPASSWD rule: these are administrator
   actions; `password` is the reset of 2.3.4). The helper checks the name (`[a-z_][a-z0-9_-]{0,31}`, not a system name, not starting with a dot so it can
   never meet the installer's root-owned state folder on `/home`), runs `useradd -m -G osyr-people -K HOME_MODE=0700`,
@@ -171,7 +171,7 @@ Two layers:
    the installer's root-owned state folder: Wi-Fi (`var/lib/iwd`), Bluetooth, the journal, the model's slot cache,
    **and the people's wrapped home keys (below)**. Everyone who starts the computer needs this passphrase: it is the
    household's, not a person's identity.
-2. **Each person's home** (`/home/<name>`): encrypted with its own 256-bit key. Without the person's password (or
+2. **Each person's home** (`/home/<name>`): encrypted with its own random key (64 bytes: fscrypt's AES-256-XTS). Without the person's password (or
    their recovery phrase) its files and file names cannot be read, by another person, by an administrator while the
    person is logged out, or by someone who knows the start-up passphrase and boots the USB stick.
 
@@ -425,6 +425,11 @@ edits them); shared files have one owner and the others send it their lines. Tes
 works in its own worktree from the same base commit and `git add`s only its own files.
 
 ### 3.1 v0.60.0 — the first complete cut (built in parallel)
+
+**Status, 15 Dec 2026.** All packages (M0 to M9 and E) are built, merged on branch `v060` and pass the native suites;
+the QEMU run of an installed disk with two people was under way. Not built, although 2.1 lists them: `osyr people
+lock` and `unlock` (the CLI has `list`, `add`, `remove`, `admin`, `password`, `recovery`; `osyr-homekey lock` only
+ends a person's programs and removes their key, inside `remove` and `add`'s undo). The user documentation does not offer them.
 
 **M0 · Interfaces · S (first, ~2 h, the supervisor)** — owns section 6 of this file (the interface below, made final
 with the installer branch's state-folder path and the measured argon2id `m`). Every other package codes against it.

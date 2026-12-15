@@ -46,10 +46,10 @@ settings and not the verified base.
 
 | Their default | OSYR today | Gap |
 |---|---|---|
-| Strong passwords | First start refuses a password under 8 characters, the factory one, the user name or a keyboard row; an empty password is accepted nowhere | The rule is in the first start only: PAM has no password-quality module, so a later `passwd` is held to `pam_unix`'s own minimum |
+| Strong passwords | First start refuses a password under 8 characters, the factory one, the user name or a keyboard row; an empty password is accepted nowhere | The rule is in the first start only: PAM has no password-quality module, so a later `passwd` is held to `pam_unix`'s own minimum. (From v0.60.0: at least 12 characters and not a common one, and `passwd` is OSYR's own program, which applies the same rule through the home-key helper.) |
 | Account lock-out | `pam_faillock` on both logins: 10 wrong in 15 minutes lock for 5; root never locked | The lock screen and `sudo` have their own PAM services and are outside it |
 | Credentials protected from other processes | The vault's process cannot be dumped or read; keys and passwords are places the assistant and the box never see; no secret on a command line (a test reads the whole tree) | `kernel.yama.ptrace_scope` is not set, so one program of the person can read another's memory (plan 4.2) |
-| No guest, no consumer accounts | One person, root locked at the first start, no cloud account of any kind | None |
+| No guest, no consumer accounts | One person, root locked at the first start, no cloud account of any kind (from v0.60.0: the people of one household, each with their own encrypted home; still no guest account) | None |
 | Password hashing | `pam_unix` with sha512 | Not yescrypt; `login.defs` says SHA256 for the tools that read it. Small, and in no plan |
 
 ### Network exposure
