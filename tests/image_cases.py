@@ -704,6 +704,24 @@ def people_cases(check, types):
     image.merge_accounts(sa, sb)
     check("people-group-membership-from-source", f"{mu.GROUP}:x:{mu.GID}:ana,zoe" in lines(sb, "group"),
           lines(sb, "group"))
+    # both sides changed since they last agreed (both carry the stale mark): neither is the newer one, so in the managed
+    # groups a person both have stays only where both say so (a demotion on either side holds); a person added on
+    # one side keeps that side's; a system account keeps the destination's
+    sa = system("both-a", [("ana", 1000), ("ben", 1001), ("zoe", 1002)])
+    sb = system("both-b", [("ana", 1000), ("ben", 1001)])
+    write(sa, "etc/group", open(f"{sa}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ben,zoe").encode())
+    write(sb, "etc/group", open(f"{sb}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ana,svc").encode())
+    image.mark_stale(sa, "b")
+    image.mark_stale(sb, "a")
+    image.merge_accounts(sa, sb)
+    wheel = next(l for l in lines(sb, "group") if l.startswith("wheel:"))
+    check("people-both-stale-least-privilege", wheel == "wheel:x:10:svc,zoe", wheel)
+    # ...and only then: one side marked, the source's membership is the truth as before
+    sb = system("both-b2", [("ana", 1000), ("ben", 1001)])
+    write(sb, "etc/group", open(f"{sb}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ana,svc").encode())
+    image.merge_accounts(sa, sb, both_stale=False)
+    wheel = next(l for l in lines(sb, "group") if l.startswith("wheel:"))
+    check("people-one-stale-source-wins", wheel == "wheel:x:10:ben,svc,zoe", wheel)
     # other groups still unite (a membership OSYR does not manage is never taken away)
     sa = system("oth-a", [("ana", 1000)], groups_extra="render:x:105:\n")
     sb = system("oth-b", [("ana", 1000)], groups_extra="render:x:105:ana\n")
@@ -1020,6 +1038,20 @@ def pend_cases(check, types, system, names, hash_of, lines):
         check("pend-apply-merges-theirs-keeps-mine", r.ok and names(b) == ["ana"] and hash_of(b, "ana") == "$6$newA"
               and mounted == [("/dev/fake2", "ro")] and image.pending_take() == [("b", None, None)], (r.text, mounted))
         image.pending_done()
+        # 6b. both sides changed: B (running) removed dan and never carried it, and A changed something B lacks (B's
+        #     mark): the boot merge from A must not bring dan back here; A loses him too, and is marked
+        a, b = two("6b")
+        write(b, "etc/passwd", open(f"{b}/etc/passwd").read().replace("dan:x:1001:1001::/home/dan:/bin/bash\n", "")
+              .encode())
+        write(a, "etc/passwd", (open(f"{a}/etc/passwd").read() + "dan:x:1001:1001::/home/dan:/bin/bash\n").encode())
+        image.pending_add("b", "dan", 1001)
+        image.mark_stale(b, "a")
+        image.mark_stale(a, "b")
+        image.state = lambda: ("sig", "b", "a")
+        r = image.image_accounts(types.SimpleNamespace(), root=b)
+        check("pend-both-sides-removed-stays-removed", r.ok and names(b) == ["ana"] and names(a) == ["ana"]
+              and hash_of(b, "ana") == "$6$newA" and open(f"{a}{mu.STALE_ACCOUNTS}").read() == "b\n"
+              and not image.pending_waiting(), (r.text, names(a), names(b)))
         # 7. nothing written down, nothing marked: nothing mounted
         mounted.clear()
         r = image.image_accounts(types.SimpleNamespace(), root=b)

@@ -1521,7 +1521,8 @@ limits below.
   its next start, a removed person is taken out of it at once): a rollback or an update never brings back a removed
   person or an old password. Each change is written down on the `/home` volume (root's folder, 0700) before it is
   carried and the note is deleted only once it was, so a power cut or a killed command in between is made good at
-  the next start, before any login (docs/MULTIUSER-PLAN.md 2.3.5).
+  the next start, before any login. If both slots changed before they could agree, a merge gives a person only the
+  rights both sides give them (an administrator demoted on either stays demoted) (docs/MULTIUSER-PLAN.md 2.3.5).
 - **How it is checked.** `osyr security status` has checks per person (policy matches the key file, a recovery
   protector exists, no key of a logged-out person is loaded, no lingering, no shadow ageing, `passwd` not setuid,
   no disk swap or hibernation); the tests are `tests/people_cases.py`, `homekey_cases.py`, `pamhome_cases.py`,

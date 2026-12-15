@@ -332,7 +332,12 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   next boot into it merges first. A merge adds people and unites the members of other groups, but in `wheel` and
   `osyr-people` the source's membership replaces the target's for every person the source has, so `people admin X
   off` holds on both slots, in either direction; `remove` takes the person out of the other slot at once
-  (`drop_account`). Every change is first written down (`/home/.osyr-accounts/pending`, root's folder 0700, file
+  (`drop_account`). That takes the source as the newer side. When both slots changed since they last agreed (both
+  carry the stale mark, e.g. a change on each side whose carry failed), neither is: for a person both have, `wheel`
+  and `osyr-people` keep them only if both sides do (least privilege: a demotion on either side holds, a promotion
+  must be made again), and the people removed on either side stay removed (the merge at a start drops this side's
+  own removals that never reached the other slot, as well as the other's). Passwords still take the source's: a
+  password changed on both sides in that window keeps one of the two. Every change is first written down (`/home/.osyr-accounts/pending`, root's folder 0700, file
   0600, synced: on the `/home` volume both slots see, as the update trial record; one line per change, `<slot> -` or
   `<slot> <removed name> <uid>`) and the note goes only once the carry is done (taken notes wait in `pending.taking`
   until then, and the next take adds the new ones to them). So nothing is lost to a power cut, a killed `osyr

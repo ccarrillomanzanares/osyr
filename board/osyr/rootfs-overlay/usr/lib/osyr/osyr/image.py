@@ -946,15 +946,20 @@ def drop_account(root, name, uid=None):
 MANAGED_GROUPS = (mu.ADMIN_GROUP, mu.GROUP)
 
 
-def merge_accounts(src, dst):
+def merge_accounts(src, dst, both_stale=None):
     """Accounts from the new root + passwords from the current one; added users (uid >= 1000)
     and group membership are kept. New system users stay. People (uid FIRST_UID..LAST_UID, docs/MULTIUSER-PLAN.md
     2.3.5) are merged in whichever direction the roots are given: a person only in src is added to dst, a person in
     both takes src's passwd and shadow line (a password changed on src wins), the members of the other groups are
     united, and their subuid/subgid ranges go too. In MANAGED_GROUPS (wheel, osyr-people) src's membership replaces
     dst's for every person src has (a union could never take anybody out: a person made no longer an administrator
-    would be one again after an update or a rollback); system accounts and people src lacks keep dst's. Returns the
-    names whose range clashed."""
+    would be one again after an update or a rollback); system accounts and people src lacks keep dst's.
+    That takes src as the newer side. When BOTH sides changed since they last agreed (both_stale; by default, both
+    roots carry the stale-accounts mark), neither is: for a person both have, a managed group keeps them only if both
+    sides do (least privilege: an administrator demoted on either side stays demoted; a promotion on one side has to be
+    made again). Returns the names whose range clashed."""
+    if both_stale is None:
+        both_stale = os.path.exists(f"{src}{mu.STALE_ACCOUNTS}") and os.path.exists(f"{dst}{mu.STALE_ACCOUNTS}")
     old = {n: _table(f"{src}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     new = {n: _table(f"{dst}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     drop_stick_user(old, new, dst)
@@ -972,13 +977,18 @@ def merge_accounts(src, dst):
     # The people src knows: in the groups OSYR manages for them (wheel, osyr-people) src's membership is the truth for
     # them, so a person made no longer an administrator there (osyr people admin NAME off) is not one here either
     known = {u for u, l in old["passwd"].items() if _people_uid(l)}
+    # (both sides newer in something: a person both had before this merge stays in a managed group only if both say so)
+    shared = known & {u for u, l in new["passwd"].items() if _people_uid(l) and u not in added}
     for g, line in old["group"].items():
         members = set(filter(None, line.split(":")[3].split(",")))
         if g in new["group"]:
             f = new["group"][g].split(":")
             keep = members & set(new["passwd"])
             there = set(filter(None, f[3].split(",")))
-            if g in MANAGED_GROUPS:
+            if g in MANAGED_GROUPS and both_stale:
+                keep = (keep - shared) | (keep & there & shared)
+                there -= known
+            elif g in MANAGED_GROUPS:
                 there -= known
             f[3] = ",".join(sorted(there | keep))
             new["group"][g] = ":".join(f)
@@ -1485,9 +1495,12 @@ def _accounts_from_other(root, path, sig, cur, other, take, carry):
         stale = os.path.exists(path) or bool(theirs)
         if stale:
             old = mounts.mount(slots.part(sig, slots.PART[other]), f"{WORK}/accounts", "-o", "ro")
-            merge_accounts(old, root)
+            # (the other slot marked too: it lacks changes of this one, so neither side is the newer one)
+            merge_accounts(old, root, both_stale=os.path.exists(f"{old}{mu.STALE_ACCOUNTS}"))
             mounts.close()
-            for name, uid in theirs:
+            # the people removed on either side stay removed: a merge only adds, and would bring back a person removed
+            # here whose removal never reached the other slot
+            for name, uid in theirs + [(n, u) for _s, n, u in mine]:
                 if name:
                     drop_account(root, name, uid)
             with contextlib.suppress(FileNotFoundError):
