@@ -13,7 +13,8 @@ steps:
   it), then the recovery phrase is shown once and the person types two of its groups back. If that does not happen,
   nothing is kept: the new account, its home and its key file go.
 - remove: asked each time (D6): keep the home, still encrypted, with its key file beside it in
-  /home/.osyr-removed/<name>-<date> (root's, 0700), or delete both. The last administrator and yourself are refused.
+  /home/.osyr-removed/<name>-<date> (root's, 0700), or delete both. A key file that does not read as one but names
+  them exactly is never deleted: it goes to /home/.osyr-removed too. The last administrator and yourself are refused.
 - password: the administrator's reset without the phrase (`osyr-homekey reset`): the old home and its key file are
   moved together to /home/.osyr-removed (still openable with the old phrase), a new empty home is made, and the new
   phrase is shown and confirmed.
@@ -419,25 +420,40 @@ def update_admins_record(sys_):
         pass
 
 
-def accounts_changed(install_info=INSTALL_INFO, removed=None):
+def accounts_changed(install_info=None, removed=None, wait=None):
     """The other system slot's accounts are now older than this one's (A/B, 2.3.5 (d)): its root is mounted and
-    marked (image.mark_stale), so its next start merges this slot's accounts first. A merge only adds, so a person
-    `removed` here is taken out of the other slot's account files at once (image.drop_account): otherwise an update
-    or a rollback would bring them back, able to log in. Only on an installed disk; never fails the change itself
-    (a mark or a removal that could not be written is logged)."""
-    if not installed(install_info):
+    marked (image.mark_stale), so its next start merges this slot's accounts first. A merge only adds people, so a
+    person `removed` here is taken out of the other slot's account files at once (image.drop_account): otherwise an
+    update or a rollback would bring them back, able to log in. Only on an installed disk; never fails the change
+    itself (a mark or a removal that could not be written is logged).
+    While `osyr update image` uses the other slot (apply writes it for minutes; keep and rollback merge into it) it is
+    not mounted here: the change is written down first (image.pending_add) and the update carries it once it lets go
+    of the slot (image.accounts_later). Whoever gets the slot also carries what others wrote down. True when the
+    other slot was marked now."""
+    if not installed(INSTALL_INFO if install_info is None else install_info):
         return False
     try:
         from . import image, slots
-        sig, cur, other = image.state()
-        mounts = image.Mounts()
-        try:
-            where = mounts.mount(slots.part(sig, slots.PART[other]), f"{image.WORK}/accounts-mark")
-            if removed:
-                image.drop_account(where, removed)
-            image.mark_stale(where, cur)
-        finally:
-            mounts.close()
+        image.pending_add(removed)
+        with image.other_slot_free(image.SLOT_WAIT if wait is None else wait) as free:
+            if not free:
+                log("the other system is in use by osyr update image: its accounts are marked stale"
+                    + (f" and {removed} taken out of them" if removed else "") + " once the update lets go of it")
+                return False
+            _, names = image.pending_take()
+            try:
+                sig, cur, other = image.state()
+                mounts = image.Mounts()
+                try:
+                    where = mounts.mount(slots.part(sig, slots.PART[other]), f"{image.WORK}/accounts-mark")
+                    for name in names:
+                        image.drop_account(where, name)
+                    image.mark_stale(where, cur)
+                finally:
+                    mounts.close()
+            except BaseException:
+                image.pending_put_back(names)
+                raise
         return True
     except Exception as e:  # noqa: BLE001
         log(f"could not mark the other system's accounts as stale: {type(e).__name__}: {e}")
@@ -509,28 +525,39 @@ def root_add(sys_, io, name, admin=False, phrase_file=None, password_file=None):
 
 
 def keyfiles_of(sys_, name, uid, home_id=None):
-    """Every key file of the person: the one the helper names first, then any other whose uid or name is theirs, even
-    one the helper would refuse (damaged, too weak, an older copy): none may stay for the next person."""
+    """The person's key files: (theirs, damaged). theirs: the one the helper names first, then any other whose uid or
+    name is theirs, even one the helper would refuse (too weak, an older copy): none may stay for the next person.
+    damaged: files that do not read as a key file but hold their name exactly as the helper writes it
+    ("name":"<name>", mu.dump_keyfile). Those are never deleted, only moved away (root_remove): a damaged file is
+    not surely theirs, and deleting another person's would end any chance to repair her home. A loose match (the
+    name anywhere in the bytes: "al" is in base64 text and in "alba") claims nothing."""
     first = mu.keyfile_path(home_id, sys_.homekeys) if home_id else None
     out = [first] if first and os.path.exists(first) else []
+    damaged = []
     try:
         names = sorted(os.listdir(sys_.homekeys))
     except OSError:
-        return out
+        return out, damaged
+    token = b'"name":' + json.dumps(name).encode()     # (with the closing quote: "al" never matches "alba")
     for n in names:
         p = os.path.join(sys_.homekeys, n)
         if not n.endswith(".json") or p in out or os.path.islink(p) or not os.path.isfile(p):
             continue
         try:
             with open(p, "rb") as f:
-                d = json.loads(f.read(1 << 20).decode("utf-8", "replace"))
-        except (OSError, ValueError):
+                raw = f.read(1 << 20)
+        except OSError:
+            continue
+        try:
+            d = json.loads(raw.decode("utf-8"))
+        except ValueError:
             d = None
-        if isinstance(d, dict) and (d.get("uid") == uid or d.get("name") == name):
-            out.append(p)
-        elif d is None and name.encode() in open(p, "rb").read(1 << 20):
-            out.append(p)   # (unreadable as JSON but naming them: theirs too)
-    return out
+        if isinstance(d, dict):
+            if d.get("uid") == uid or d.get("name") == name:
+                out.append(p)
+        elif token in raw:
+            damaged.append(p)
+    return out, damaged
 
 
 def root_remove(sys_, io, name, keep):
@@ -558,7 +585,7 @@ def root_remove(sys_, io, name, keep):
     if rc != 0:
         return mu.result("IO", detail=f"userdel: {out}")
     home = os.path.join(sys_.home, name)
-    keyfiles = keyfiles_of(sys_, name, uid, home_id)
+    keyfiles, damaged = keyfiles_of(sys_, name, uid, home_id)
     crontab = os.path.join(sys_.crontabs, name)
     try:
         os.unlink(os.path.join(sys_.linger, name))
@@ -578,6 +605,10 @@ def root_remove(sys_, io, name, keep):
                 os.makedirs(moved, mode=0o700)
             for i, kf in enumerate(keyfiles):                # the key file beside its home: together or not at all
                 os.rename(kf, moved + (".json" if i == 0 else f".{i}.json"))
+            for i, kf in enumerate(damaged, 1):
+                os.rename(kf, f"{moved}.damaged-{i}.json")
+                log(f"remove {name}: {os.path.basename(kf)} does not read as a key file but names {name}: moved "
+                    f"with the home to {moved}.damaged-{i}.json")
             if os.path.isfile(crontab):
                 os.rename(crontab, moved + ".crontab")
         else:
@@ -586,6 +617,18 @@ def root_remove(sys_, io, name, keep):
             for f in (*keyfiles, crontab):
                 if f and os.path.lexists(f):
                     os.unlink(f)
+            if damaged:
+                # not surely theirs (2.3.4): kept where removed homes go, root's only, for whoever repairs it
+                os.makedirs(sys_.removed, mode=0o700, exist_ok=True)
+                os.chmod(sys_.removed, 0o700)
+                base = os.path.join(sys_.removed, mu.removed_name(name, time.localtime()))
+                for i, kf in enumerate(damaged, 1):
+                    dest = f"{base}.damaged-{i}.json"
+                    if os.path.lexists(dest):
+                        dest = f"{base}-{os.getpid()}.damaged-{i}.json"
+                    os.rename(kf, dest)
+                    log(f"remove {name}: {os.path.basename(kf)} does not read as a key file but names {name}: not "
+                        f"deleted, moved to {dest}")
     except OSError as e:
         log(f"remove {name}: account removed, files not moved: {e}")
         return mu.result("IO", detail=f"The account was removed, but its files could not be "

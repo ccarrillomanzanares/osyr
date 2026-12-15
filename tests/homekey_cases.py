@@ -576,6 +576,47 @@ check("recover-marks-other-slot", m.logs.count(STALE_LOG) == n2 + 1, m.logs[-3:]
 call(m, "reset", ("bo",), (PW,))
 check("reset-marks-other-slot", m.logs.count(STALE_LOG) == n2 + 2, m.logs[-3:])
 
+# passwd while osyr update image writes the other slot: the real System.accounts_changed (people.accounts_changed)
+# must not mount that slot; the change is written down and carried once the update lets go of it
+from osyr import image as _image, people as _people, slots as _slots  # noqa: E402
+m = passwd_machine()
+os.makedirs(m.path("/etc/osyr"), exist_ok=True)
+with open(m.path(_people.INSTALL_INFO), "w") as f:
+    f.write("ENCRYPTED=yes\n")
+_work = tempfile.mkdtemp(prefix="osyr-homekey-slot-")
+_mounted = []
+
+
+class _Mounts:
+    def mount(self, dev, where, *opts):
+        _mounted.append(dev)
+        os.makedirs(os.path.join(_work, "other"), exist_ok=True)
+        return os.path.join(_work, "other")
+
+    def close(self):
+        pass
+
+
+_keep = (_image.LOCK, _image.SLOT_LOCK, _image.ACCOUNTS_PENDING, _image.state, _image.Mounts, _image.WORK, _slots.part,
+         _people.log, _people.INSTALL_INFO, _image.SLOT_WAIT)
+_image.LOCK, _image.SLOT_LOCK = os.path.join(_work, "u.lock"), os.path.join(_work, "s.lock")
+_image.ACCOUNTS_PENDING, _image.SLOT_WAIT = os.path.join(_work, "run", "pending"), 0
+_image.state, _image.Mounts, _image.WORK = (lambda: (1, "a", "b")), _Mounts, _work
+_slots.part, _people.log = (lambda sig, n: f"/dev/fake{n}"), (lambda x: None)
+m.accounts_changed = lambda: homekey.System.accounts_changed(m)
+try:
+    with _image.slot_locked():
+        res = sudo(m, "passwd", 1002, (PW, PW2))
+        check("passwd-during-apply-no-mount", res["ok"] and not _mounted and os.path.exists(_image.ACCOUNTS_PENDING),
+              (res, _mounted))
+    _people.INSTALL_INFO = m.path(_people.INSTALL_INFO)   # (accounts_later reads the machine's own)
+    _image.accounts_later()
+    check("passwd-during-apply-marked-after", _mounted == ["/dev/fake3"] and os.path.exists(
+        os.path.join(_work, "other", mu.STALE_ACCOUNTS.lstrip("/"))), _mounted)
+finally:
+    (_image.LOCK, _image.SLOT_LOCK, _image.ACCOUNTS_PENDING, _image.state, _image.Mounts, _image.WORK, _slots.part,
+     _people.log, _people.INSTALL_INFO, _image.SLOT_WAIT) = _keep
+
 # --- close, lock, sweep, busy -----------------------------------------------------------------------------------
 
 m = passwd_machine()

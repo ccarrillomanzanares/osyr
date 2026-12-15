@@ -35,6 +35,8 @@ sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", 
 from osyr import image  # noqa: E402
 image.TRIAL = os.path.join(TMP, "osyr-image-trial")  # never the machine's own
 image.LOCK = os.path.join(TMP, "osyr-update.lock")
+image.SLOT_LOCK = os.path.join(TMP, "osyr-update-slot.lock")
+image.ACCOUNTS_PENDING = os.path.join(TMP, "run", "accounts-pending")
 
 SRC = os.environ["OSYR_UPDATE_SRC"]
 image.code.fetch = lambda: None
@@ -656,6 +658,33 @@ def people_cases(check, types):
           (users, lines(img, "group"), lines(img, "subuid")))
     check("people-stick-user-uid-free", [l.split(":")[2] for l in lines(img, "passwd")].count("1000") == 1
           and clash == [] and "ana:100000:65536" in lines(img, "subuid"), (lines(img, "passwd"), clash))
+    # wheel and osyr-people: the source's membership is the truth for the people it has. A person made no longer an
+    # administrator on A stays so in B after a merge (a rollback, an update), and the other way; a promotion carries
+    # too; a system account in wheel and a person the source lacks keep the destination's membership
+    sa = system("adm-a", [("ana", 1000), ("ben", 1001)])
+    sb = system("adm-b", [("ana", 1000), ("ben", 1001), ("zoe", 1002)])
+    write(sb, "etc/group", open(f"{sb}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ana,ben,svc,zoe")
+          .encode())
+    image.merge_accounts(sa, sb)
+    wheel = next(l for l in lines(sb, "group") if l.startswith("wheel:"))
+    check("people-demote-carries-a-to-b", wheel == "wheel:x:10:ana,svc,zoe", wheel)
+    # now B runs (a rollback): ana made no longer an administrator there, ben one again; merged back into A
+    write(sb, "etc/group", open(f"{sb}/etc/group").read().replace("wheel:x:10:ana,svc,zoe", "wheel:x:10:ben,svc,zoe")
+          .encode())
+    write(sa, "etc/group", open(f"{sa}/etc/group").read().replace("wheel:x:10:ana", "wheel:x:10:ana,svc").encode())
+    image.merge_accounts(sb, sa)
+    wheel = next(l for l in lines(sa, "group") if l.startswith("wheel:"))
+    check("people-demote-carries-b-to-a", wheel == "wheel:x:10:ben,svc,zoe", wheel)
+    # out of osyr-people on the source (no login there): out of it on the destination too
+    write(sa, "etc/group", open(f"{sa}/etc/group").read().replace(f"{mu.GID}:ana,ben,zoe", f"{mu.GID}:ana,zoe").encode())
+    image.merge_accounts(sa, sb)
+    check("people-group-membership-from-source", f"{mu.GROUP}:x:{mu.GID}:ana,zoe" in lines(sb, "group"),
+          lines(sb, "group"))
+    # other groups still unite (a membership OSYR does not manage is never taken away)
+    sa = system("oth-a", [("ana", 1000)], groups_extra="render:x:105:\n")
+    sb = system("oth-b", [("ana", 1000)], groups_extra="render:x:105:ana\n")
+    image.merge_accounts(sa, sb)
+    check("people-other-groups-unite", "render:x:105:ana" in lines(sb, "group"), lines(sb, "group"))
     # A person removed on the running slot is taken out of the other one too (a merge only adds): gone from its account
     # files, own group, memberships and ranges; the others and the system accounts stay; never a system account
     oth = system("oth", [("ana", 1000), ("dan", 1001)], shadow={"ana": "$6$a", "dan": "$6$d"})
@@ -849,7 +878,11 @@ def log_cases(check, types):
     keep = {n: getattr(image, n) for n in names}
     keep_part = image.slots.part
 
+    slot_seen = []
+
     def no_files(*a):
+        with image.other_slot_free(0) as free:   # (what a password change meanwhile finds: the slot is apply's)
+            slot_seen.append(free)
         raise image.ImageError("objects/ab/cdef: sha256 mismatch (HTTP 200, 4096 bytes)")
 
     def no_download(*a):
@@ -876,6 +909,9 @@ def log_cases(check, types):
         for n, f in keep.items():
             setattr(image, n, f)
         image.slots.part = keep_part
+    with image.other_slot_free(0) as free_after:
+        pass
+    check("apply-holds-the-other-slot", slot_seen == [False] and free_after is True, (slot_seen, free_after))
     check("apply-forgets-unkept-trial-first", r.code == "UPDATE_IMAGE_FAILED" and image.read_trial() is None,
           image.read_trial())
     lines = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
