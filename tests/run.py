@@ -1474,9 +1474,10 @@ def mu_checks(s, hport, person, other, seconds=3600):
     role = MU_ROLE[person]
     s.buf = b""
     # (test passwords of a throwaway machine; the checks script is downloaded to a file, stdin from /dev/null)
-    s.send(f"curl -s -o /tmp/vm-checks.sh http://10.0.2.2:{hport}/vm-checks.sh && HOST=10.0.2.2 PW={MU_PW[person]} "
-           f"TAG={role}- ROLE={role} OTHER={other} OTHER_PW={MU_PW[other]} sh /tmp/vm-checks.sh </dev/null 2>&1; "
-           f"echo CHECKS-END")
+    # (a file of the person's own: the other person's /tmp/vm-checks.sh, left from their run, cannot be overwritten)
+    s.send(f"f=$(mktemp /tmp/vm-checks-XXXXXX.sh) && curl -sS -m 300 -o $f http://10.0.2.2:{hport}/vm-checks.sh && "
+           f"HOST=10.0.2.2 PW={MU_PW[person]} TAG={role}- ROLE={role} OTHER={other} OTHER_PW={MU_PW[other]} "
+           f"sh $f </dev/null 2>&1; echo CHECKS-END")
     s.wait(rb"\nCHECKS-END\r?\n", seconds)
     out = s.text()
     open(f"{RESULTS}/multiuser-{role}.txt", "w").write(out)
