@@ -924,8 +924,12 @@ class Homekey:
                 ossl.zero(secret)
             kf["protectors"] = [x for x in kf["protectors"] if x["kind"] != "recovery"] + [prot]
             self.write_keyfile(kf)     # (first: a phrase shown is one that works)
+            # Said before the phrase is handed over: if the caller dies first, the log still tells why the old
+            # phrase stopped working (and that a new one must be made: osyr people recovery)
+            self.sys.log(f"{acc.name}: recovery phrase replaced in the key file (the old one stops working); "
+                         f"giving the new one to the caller")
             self.emit_phrase(phrase)
-            self.sys.log(f"{acc.name}: new recovery phrase (the old one stops working)")
+            self.sys.log(f"{acc.name}: new recovery phrase given to the caller")
             return mu.result("OK")
 
     def make_home(self, acc, password, must_change=False):
