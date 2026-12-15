@@ -1742,7 +1742,11 @@ def update_image_test(tmp, disk):
         def tty1_login(password=INSTALL_USER_PW):
             """The person logs in at tty1's login screen (QEMU monitor; the first person listed is the one chosen, as
             in install-plain-screen-logs-in); osyr-boot-ok keeps the slot once sway runs."""
-            serial_run(s, greeter_wait(password, 120), 300)
+            # (up to 120 tries of sudo + 2 s: the serial wait must outlast it, or the next command's output shifts)
+            ready = serial_run(s, greeter_wait(password, 120) + "; sudo -n ls /run/osyr-greeter/ready 2>&1; "
+                               "cat /run/osyr/greeter-failed 2>&1; sudo -n journalctl -b --no-pager -t osyr-getty "
+                               "-t osyr-greeter | tail -15", 900)
+            open(f"{RESULTS}/update-image-tty1-ready-{n[0]}.txt", "w").write(ready)
             sendkeys(f"{tmp}/upd-a-monitor.sock", password + "\n", guest_layout(s))
             out = serial_run(s, "for i in $(seq 120); do systemctl is-active -q osyr-boot-ok || break; sleep 5; done; "
                                 "systemctl is-active osyr-boot-ok; pgrep -x sway >/dev/null && echo SWAY-UP; "
