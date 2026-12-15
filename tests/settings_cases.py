@@ -325,6 +325,45 @@ def time_cases():
     check("zone-unknown", r["code"] == "TIME_ZONE_UNKNOWN", str(r))
     r = osyr("sys", "time", "zone")
     check("zone-show", r["data"]["zone"] == "America/Mexico_City", str(r))
+    # the link is the truth: a timedated that is already running answers with the zone it read at its start
+    stale = os.path.join(BIN, "timedatectl")
+    with open(stale, "w") as f:
+        f.write("#!/bin/sh\necho Timezone=Asia/Tokyo; echo NTP=yes; echo NTPSynchronized=yes\n")
+    link = os.path.join(ETC, "localtime")
+
+    def point(target):
+        if os.path.lexists(link):
+            os.unlink(link)
+        if target is not None:
+            os.symlink(target, link)
+    try:
+        point(os.path.join(ZONES, "Europe/Lisbon"))
+        check("zone-link-beats-stale-timedated", clock.zone_now()[0] == "Europe/Lisbon", str(clock.zone_now()))
+        check("zone-show-ignores-stale", osyr("sys", "time", "zone")["data"]["zone"] == "Europe/Lisbon")
+        check("time-show-ignores-stale", osyr("sys", "time")["data"]["zone"] == "Europe/Lisbon")
+        check("zone-link-ntp-still-asked", clock.zone_now()[1:] == (True, True), str(clock.zone_now()))
+        point(os.path.relpath(os.path.join(ZONES, "Europe/Madrid"), ETC))
+        check("zone-link-relative", clock.zone_now()[0] == "Europe/Madrid", str(clock.zone_now()))
+        point(os.path.join("..", os.path.relpath(ZONES, os.path.dirname(ETC)), "Atlantic", "..", "Atlantic/Canary"))
+        check("zone-link-dotdot-normalised", clock.zone_now()[0] == "Atlantic/Canary", str(clock.zone_now()))
+        point("/etc/passwd")
+        check("zone-link-outside-not-trusted", clock.zone_now()[0] == "Asia/Tokyo", str(clock.zone_now()))
+        point(os.path.join(ZONES, "Europe/Nowhere"))
+        check("zone-link-unknown-not-trusted", clock.zone_now()[0] == "Asia/Tokyo", str(clock.zone_now()))
+        point(None)
+        check("zone-link-missing-falls-back", clock.zone_now()[0] == "Asia/Tokyo", str(clock.zone_now()))
+        with open(link, "w") as f:
+            f.write("TZif2 pretend")
+        check("zone-regular-file-falls-back", clock.zone_now()[0] == "Asia/Tokyo", str(clock.zone_now()))
+        with open(stale, "w") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        check("zone-regular-file-utc", clock.zone_now()[0] == "UTC", str(clock.zone_now()))
+        point(os.path.join(ZONES, "Europe/Out"))
+        check("zone-link-via-outside-link-utc", clock.zone_now()[0] == "UTC", str(clock.zone_now()))
+    finally:
+        with open(stale, "w") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        point(os.path.join(ZONES, "America/Mexico_City"))
 
 
 # --- keyboard, clock, lock screen --------------------------------------------------------------------

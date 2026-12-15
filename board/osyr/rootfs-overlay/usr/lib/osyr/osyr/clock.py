@@ -6,7 +6,8 @@ osyr sys time zone [name]     show it, or set it: Area/City, or a city alone whe
 
 Setting it needs root: the helper /usr/lib/osyr/osyr-settings-root, with sudo and no password, for this
 form alone (/etc/sudoers.d/zz-osyr-settings). The image has no timedated: when timedatectl answers (the bench's
-pretend system) it is asked first; otherwise /etc/localtime and systemd-timesyncd are read directly.
+pretend system) it is asked for the clock's sync; the zone is always the /etc/localtime link when it is a zone of
+the tzdata (timedated keeps the zone it read at its start); without timedated, systemd-timesyncd is read directly.
 """
 import os
 import re
@@ -57,17 +58,36 @@ def zones():
     return sorted(set(out)) + [("UTC", "")]
 
 
+def link_zone():
+    """The zone /etc/localtime points to (Area/City), or None: not a link, or it leaves the tzdata, or no such zone.
+    The link is what the root helper writes and so the truth; timedated keeps the zone it read at its start."""
+    try:
+        target = os.readlink(LOCALTIME)
+    except OSError:
+        return None
+    path = os.path.normpath(os.path.join(os.path.dirname(LOCALTIME), target))
+    for base in {os.path.normpath(ZONEINFO), os.path.realpath(ZONEINFO)}:
+        if path.startswith(base + os.sep):
+            zone = path[len(base) + 1:]
+            real = os.path.realpath(os.path.join(base, zone))   # (a link inside the tree that leaves it is no zone)
+            if os.path.isfile(real) and real.startswith(os.path.realpath(base) + os.sep):
+                return zone
+    return None
+
+
 def zone_now():
+    zone = link_zone()
     rc, out = run("timedatectl", "show", "-p", "Timezone", "-p", "NTP", "-p", "NTPSynchronized")
     if rc == 0 and "Timezone=" in out:
         p = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
-        return p.get("Timezone") or "UTC", p.get("NTP") == "yes", p.get("NTPSynchronized") == "yes"
-    try:
-        real = os.path.realpath(LOCALTIME)
-        base = os.path.realpath(ZONEINFO)
-        zone = os.path.relpath(real, base) if real.startswith(base + os.sep) else "UTC"
-    except OSError:
-        zone = "UTC"
+        return zone or p.get("Timezone") or "UTC", p.get("NTP") == "yes", p.get("NTPSynchronized") == "yes"
+    if zone is None:
+        try:
+            real = os.path.realpath(LOCALTIME)
+            base = os.path.realpath(ZONEINFO)
+            zone = os.path.relpath(real, base) if real.startswith(base + os.sep) else "UTC"
+        except OSError:
+            zone = "UTC"
     on = run("systemctl", "is-active", "systemd-timesyncd.service")[1] == "active"
     return zone, on, on and os.path.exists(SYNCED)
 
