@@ -261,10 +261,17 @@ class System:
 
     def accounts_note(self):
         """Before chpasswd: the change is written down for the other system slot (people.accounts_note, on /home), so
-        a crash before accounts_carry loses nothing. Never fails the change: None, or what went wrong (logged)."""
+        a crash before accounts_carry loses nothing. Never fails the change: None, or what went wrong (logged). A
+        note that could not be written on an installed disk is kept in memory for accounts_carry (as
+        people.accounts_changing does), so the other slot is still marked."""
+        self.unwritten = None
         try:
             from . import people
-            people.accounts_note(install_info=self.path(people.INSTALL_INFO))
+            info = self.path(people.INSTALL_INFO)
+            if people.accounts_note(install_info=info) is None and people.installed(info):
+                from . import image
+                self.unwritten = (image.state()[1], None, None)
+                return "the change was not written down for the other system: it is carried from memory"
         except Exception as e:  # noqa: BLE001
             return f"the change was not written down for the other system: {type(e).__name__}: {e}"
         return None
@@ -275,7 +282,8 @@ class System:
         what went wrong (the caller logs it)."""
         try:
             from . import people
-            people.accounts_carry(install_info=self.path(people.INSTALL_INFO))
+            u, self.unwritten = getattr(self, "unwritten", None), None
+            people.accounts_carry(install_info=self.path(people.INSTALL_INFO), **({"unwritten": u} if u else {}))
         except Exception as e:  # noqa: BLE001
             return f"the other system was not marked stale: {type(e).__name__}: {e}"
         return None

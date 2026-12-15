@@ -731,6 +731,28 @@ try:
     _image.accounts_later()
     check("passwd-killed-carried-next", _mounted == ["/dev/fake3"] and not _image.pending_waiting()
           and os.path.exists(os.path.join(_work, "other", mu.STALE_ACCOUNTS.lstrip("/"))), _mounted)
+    # the note cannot be written (/home read-only or full): the password changes all the same, and the other slot is
+    # still marked, from memory (nothing on disk to carry)
+    os.unlink(os.path.join(_work, "other", mu.STALE_ACCOUNTS.lstrip("/")))
+    _mounted.clear()
+    m = passwd_machine()
+    _people.INSTALL_INFO = _keep[8]
+    os.makedirs(m.path("/etc/osyr"), exist_ok=True)
+    with open(m.path(_people.INSTALL_INFO), "w") as f:
+        f.write("ENCRYPTED=yes\n")
+    m.accounts_note, m.accounts_carry = (lambda: homekey.System.accounts_note(m)), (lambda: homekey.System.accounts_carry(m))
+    _keep_add = _image.pending_add
+
+    def _no_note(*a, **k):
+        raise OSError(30, "Read-only file system")
+    _image.pending_add = _no_note
+    try:
+        res = sudo(m, "passwd", 1002, (PW, PW2))
+    finally:
+        _image.pending_add = _keep_add
+    check("passwd-note-not-written-carried-from-memory", res["ok"] and _mounted == ["/dev/fake3"]
+          and not _image.pending_waiting()
+          and os.path.exists(os.path.join(_work, "other", mu.STALE_ACCOUNTS.lstrip("/"))), (res, _mounted))
 finally:
     (_image.LOCK, _image.SLOT_LOCK, _image.ACCOUNTS_PENDING, _image.state, _image.Mounts, _image.WORK, _slots.part,
      _people.log, _people.INSTALL_INFO, _image.SLOT_WAIT) = _keep

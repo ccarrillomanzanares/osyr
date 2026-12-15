@@ -345,7 +345,9 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   puts the old password back, `chpasswd -e` on stdin, with the old home and key file); a note for a change that then fails is
   harmless; a removal's note names the uid and is turned into a plain `<slot> -` if userdel fails), in
   `/home/.osyr-accounts/pending` (root's folder 0700, file 0600, synced: on the `/home` volume both slots see, as the
-  update trial record, and never while `/home` is not mounted; one line per change, `<slot> -` or `<slot> <removed
+  update trial record, and never while `/home` is not mounted; when the note cannot be written there (not mounted, read-only,
+  full) `people remove` and `admin off` are refused before they change anything (`NOTE_NOT_WRITTEN`) and the other
+  changes go on, their note carried from memory: the other slot is marked all the same; one line per change, `<slot> -` or `<slot> <removed
   name> <uid>`; a line not exactly so is left out, a file over 1 MiB refused whole and kept). The carry runs in a
   `finally` (Ctrl-C does not skip it) and the note goes only once the carry is done (taken notes wait in
   `pending.taking` until then, and the next take adds the new ones to them). So nothing is lost to a power cut, a killed `osyr

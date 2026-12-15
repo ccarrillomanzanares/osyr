@@ -51,6 +51,7 @@ class FakeAccounts:
         self.inputs = []
         self.fail = set()
         self.after = {}     # tool -> exception raised once its change is made (a crash, Ctrl-C right after it)
+        self.late_fail = set()   # tools that fail (exit 12) once their change is made (userdel after /etc/passwd)
 
     def f(self, rel):
         return os.path.join(self.prefix, rel)
@@ -123,6 +124,8 @@ class FakeAccounts:
             self.save("etc/group", gr)
         if tool in self.after:
             raise self.after.pop(tool)()
+        if tool in self.late_fail:
+            return 12, f"{tool} failed after the change"
         return 0, ""
 
 
@@ -664,6 +667,40 @@ def writeahead_cases():
         people.accounts_carry = real_carry
         people.accounts_carry(sys_.install_info, wait=0)
         check("writeahead-userdel-failed-not-dropped", in_other("dan") and os.path.exists(mark) and not notes())
+        # the note cannot be written (/home not mounted, read-only, full): a change that takes something away is
+        # refused before it is made; one that adds goes on and is carried from memory (the mark, a removal dropped)
+        keep_add = image.pending_add
+
+        def no_note(*a, **k):
+            raise OSError(30, "Read-only file system")
+        image.pending_add = no_note
+        try:
+            for what in ("remove", "admin-off"):
+                sys_, acc = setup()
+                res = go(sys_, what)
+                check(f"note-not-written-{what}-refused", not res.get("ok") and res.get("reason") == "NOTE_NOT_WRITTEN"
+                      and "dan" in dict(sys_.people()) and "dan" in sys_.admins()
+                      and not any(c[0].endswith(tool[what]) for c in acc.calls) and not mounted, (res, acc.calls))
+            for what in ("admin-on", "password"):
+                sys_, acc = setup()
+                if what == "admin-on":   # (dan no longer an administrator first, written straight to the file)
+                    gr = acc.rows("etc/group")
+                    for r in gr:
+                        if r[0] == mu.ADMIN_GROUP:
+                            r[3] = "osyr"
+                    acc.save("etc/group", gr)
+                    res = people.root_admin(sys_, ScriptIO(), "dan", True)
+                else:
+                    res = go(sys_, what)
+                check(f"note-not-written-{what}-carried-from-memory", res.get("ok") and os.path.exists(mark)
+                      and mounted == ["/dev/fake3"] and not notes()
+                      and any("from memory" in x for x in wlogs), (res, mounted, wlogs[-3:]))
+            sys_, acc = setup()
+            r = people.accounts_carry(sys_.install_info, wait=0, unwritten=("a", "dan", 1001))
+            check("note-not-written-removal-dropped-from-memory", r is True and not in_other("dan")
+                  and os.path.exists(mark))
+        finally:
+            image.pending_add = keep_add
         # taken back from the taken notes too; already carried: a stale mark, so the other slot gets them back
         image.pending_add("a", "dan", 1001)
         image.pending_take()

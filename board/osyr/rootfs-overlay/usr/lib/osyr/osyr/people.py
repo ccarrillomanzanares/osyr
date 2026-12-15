@@ -454,16 +454,42 @@ def accounts_unnote(note):
             f"{type(e).__name__}: {e}")
 
 
+class NoteNotWritten(Exception):
+    """accounts_changing(reduces=True): the note for the other slot could not be written, so the change is refused."""
+
+
 @contextlib.contextmanager
-def accounts_changing(install_info=None, removed=None, uid=None):
+def accounts_changing(install_info=None, removed=None, uid=None, reduces=False):
     """Around the commands that change accounts (people add, remove, admin, password): the note is written before
     the block (accounts_note; yielded), the carry runs after it in a `finally`, so Ctrl-C (KeyboardInterrupt) or an
-    error half way does not skip it. A carry that does not finish leaves the note for the next one."""
+    error half way does not skip it. A carry that does not finish leaves the note for the next one.
+    On an installed disk whose note could not be written (/home not mounted in a rescue start, read-only, full):
+    a change that takes something away (`reduces`: people remove, admin off) raises NoteNotWritten before the block,
+    nothing changed (fail closed: nothing could bring it to the other slot after a crash, where the person would keep
+    their account or wheel); any other change goes on and the carry gets the note from memory (it marks the other
+    slot and drops the removal although nothing is on disk)."""
     note = accounts_note(install_info, removed, uid)
+    unwritten = None
+    if note is None and installed(INSTALL_INFO if install_info is None else install_info):
+        if reduces:
+            raise NoteNotWritten()
+        try:
+            from . import image
+            unwritten = (image.state()[1], removed, uid)
+        except Exception as e:  # noqa: BLE001  (nor can the carry find the other slot then; it logs that)
+            log(f"could not tell which system this is: {type(e).__name__}: {e}")
+        log("the account change was not written down: it is carried to the other system from memory now")
     try:
         yield note
     finally:
-        accounts_carry(install_info)
+        if unwritten:
+            accounts_carry(install_info, unwritten=unwritten)
+        else:
+            accounts_carry(install_info)
+
+
+NOTE_REFUSED = ("This change could not be written down for the other system (is /home mounted and writable?), so "
+                "it was not made: the other system would keep the old access after a restart. Nothing was changed.")
 
 
 def accounts_changed(install_info=None, removed=None, wait=None, uid=None, note=True):
@@ -474,7 +500,7 @@ def accounts_changed(install_info=None, removed=None, wait=None, uid=None, note=
     return accounts_carry(install_info, wait)
 
 
-def accounts_carry(install_info=None, wait=None):
+def accounts_carry(install_info=None, wait=None, unwritten=None):
     """The other system slot's accounts are now older than this one's (A/B, 2.3.5 (d)): its root is mounted and
     marked (image.mark_stale), so its next start merges this slot's accounts first. A merge only adds people, so a
     person removed here (written down with their uid) is taken out of the other slot's account files at once
@@ -485,7 +511,8 @@ def accounts_carry(install_info=None, wait=None):
     update carries the change once it lets go of the slot (image.accounts_later, which calls this). Whoever gets
     the slot carries everything written down on this system; what the OTHER system wrote down and never carried
     waits for this system's next start (its merge comes before any login; merged now it would undo the change just
-    made here). True when the other slot was marked now."""
+    made here). `unwritten`: the (slot, removed, uid) of a change accounts_changing could not write down, carried as
+    if it had been. True when the other slot was marked now."""
     if not installed(INSTALL_INFO if install_info is None else install_info):
         return False
     try:
@@ -497,7 +524,7 @@ def accounts_carry(install_info=None, wait=None):
                     "removed here taken out of them) once the update lets go of it")
                 return False
             entries = image.pending_take()
-            mine = [(n, u) for s, n, u in entries if s == cur]
+            mine = [(n, u) for s, n, u in entries + ([unwritten] if unwritten else []) if s == cur]
             theirs = [e for e in entries if e[0] != cur]
             if mine:
                 mounts = image.Mounts()
@@ -648,12 +675,16 @@ def root_remove(sys_, io, name, keep):
                                                                                "stop: try again in a minute.")
     # (written down before userdel, with the uid: a removal never carried would let the person back in on the other
     # system; taken back if userdel fails)
-    with accounts_changing(removed=name, uid=uid) as note:
-        rc, out = sys_.run([TOOLS["userdel"], name])
-        if rc != 0:
-            accounts_unnote(note)
-            return mu.result("IO", detail=f"userdel: {out}")
-        return _remove_files(sys_, name, uid, keep, home_id)
+    try:
+        with accounts_changing(removed=name, uid=uid, reduces=True) as note:
+            rc, out = sys_.run([TOOLS["userdel"], name])
+            if rc != 0:
+                accounts_unnote(note)
+                return mu.result("IO", detail=f"userdel: {out}")
+            return _remove_files(sys_, name, uid, keep, home_id)
+    except NoteNotWritten:   # (raised before userdel: nothing changed)
+        log(f"remove {name}: refused, the change could not be written down for the other system")
+        return mu.result("IO", reason="NOTE_NOT_WRITTEN", detail=NOTE_REFUSED)
 
 
 def _remove_files(sys_, name, uid, keep, home_id):
@@ -721,13 +752,17 @@ def root_admin(sys_, io, name, on):
     if not on and len(admins) == 1:
         return mu.result("USAGE", reason="LAST_ADMIN",
                          detail=f"{name} is the only administrator: make someone else an administrator first.")
-    with accounts_changing():   # (written down before gpasswd)
-        rc, out = sys_.run([TOOLS["gpasswd"], "-a" if on else "-d", name, mu.ADMIN_GROUP])
-        if rc != 0:
-            return mu.result("IO", detail=f"gpasswd: {out}")
-        log(f"admin {name} {'on' if on else 'off'}")
-        update_admins_record(sys_)
-        return mu.result("OK", user=name, admin=bool(on), changed=True)
+    try:
+        with accounts_changing(reduces=not on):   # (written down before gpasswd)
+            rc, out = sys_.run([TOOLS["gpasswd"], "-a" if on else "-d", name, mu.ADMIN_GROUP])
+            if rc != 0:
+                return mu.result("IO", detail=f"gpasswd: {out}")
+            log(f"admin {name} {'on' if on else 'off'}")
+            update_admins_record(sys_)
+            return mu.result("OK", user=name, admin=bool(on), changed=True)
+    except NoteNotWritten:   # (raised before gpasswd: nothing changed)
+        log(f"admin {name} off: refused, the change could not be written down for the other system")
+        return mu.result("IO", reason="NOTE_NOT_WRITTEN", detail=NOTE_REFUSED)
 
 
 def root_password(sys_, io, name, phrase_file=None):

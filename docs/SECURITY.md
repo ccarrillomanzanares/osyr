@@ -1525,7 +1525,8 @@ limits below.
   person or an old password. Each change is written down on the `/home` volume (root's folder, 0700) BEFORE it is
   made (useradd, userdel, gpasswd, chpasswd) and the note is deleted only once it was carried, so a power cut, a
   killed command or Ctrl-C in between is made good at the next start, before any login (Ctrl-C still carries it at
-  once). If both slots changed before they could agree, a merge gives a person only the rights both sides give them
+  once). If the note cannot be written (`/home` not mounted, read-only or full), removing a person and taking
+  away administration are refused; adding and password changes go on and are carried at once from memory. If both slots changed before they could agree, a merge gives a person only the rights both sides give them
   (an administrator demoted on either stays demoted), but never leaves the computer without an administrator (then
   both sides' administrators stay), and keeps the password changed last (docs/MULTIUSER-PLAN.md 2.3.5).
 - **How it is checked.** `osyr security status` has checks per person (policy matches the key file, a recovery
