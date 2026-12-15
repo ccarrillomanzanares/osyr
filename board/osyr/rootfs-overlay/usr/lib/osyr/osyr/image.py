@@ -1811,8 +1811,8 @@ def locked():
 # apply holds SLOT_LOCK the whole time it reads or writes the other slot (minutes: mkfs, the copy, migrate), and LOCK
 # only for its short steps; keep and rollback hold SLOT_LOCK too while they read, merge into and arm that slot in
 # grubenv (rollback lets go of it while its question waits, and checks again after), and refuse at once when apply
-# has it, so neither can mount a slot being written nor point the start at it. A password changed meanwhile (people.accounts_carry) must not mount that slot either: half written, or being
-# merged into. osyr people and osyr-homekey take both locks (other_slot_free) before they write there; when they
+# has it, so neither can mount a slot being written nor point the start at it. A password changed meanwhile
+# (people.accounts_carry) must not mount that slot either: half written, or being merged into. osyr people and osyr-homekey take both locks (other_slot_free) before they write there; when they
 # cannot, the change waits in ACCOUNTS_PENDING and whoever held the locks carries it once done (accounts_later), so
 # that slot still gets the stale mark (and loses a removed person). confirm takes LOCK only: it never mounts the
 # other slot, and writes grubenv and the trial record only while the record is still its own.
@@ -1959,9 +1959,9 @@ def _pending_append(name, dfd, data):
 
 def pending_add(slot, removed=None, uid=None):
     """Writes down an account change made on system `slot` for the other one, BEFORE the change is made (a removed
-    person's name and uid, or "-" for the stale mark only; people.accounts_note). On /home, which both slots see, and synced: if the carry
-    never happens (update image holds the slot, a power cut, the command killed), whoever takes the slot next, or
-    the next start (osyr-accounts-merge), carries it."""
+    person's name and uid, or "-" for the stale mark only; people.accounts_note). On /home, which both slots see,
+    and synced: if the carry never happens (update image holds the slot, a power cut, the command killed), whoever
+    takes the slot next, or the next start (osyr-accounts-merge), carries it."""
     with _pending_held() as dfd:
         _pending_append(os.path.basename(ACCOUNTS_PENDING), dfd, _pending_line(slot, removed, uid).encode())
         os.fsync(dfd)

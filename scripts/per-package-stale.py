@@ -10,15 +10,16 @@ with ACL support, but the image got 59 packages' copies of the build without it:
 camera or GPU for the person on screen).
 
 A copy is old when a file that exactly one package installed in the target (its .files-list.txt) is, in another
-package's per-package target that did not install it itself, not that package's file (not the same inode, not the
-same bytes, not the same link), or a different kind of thing (a folder where the owner has a link or a file, a link
-where it has a file...). A path that goes through a link of the dependent leading out of its per-package folder is
-never compared nor written through: it is listed, and the run ends with exit 1. Only the target is checked, because only the target reaches the image. The sysroot
-("staging", which in a per-package folder is host/<tuple>/sysroot: there is no staging/ there) is not: Buildroot
-rewrites the per-package paths in the text files of every dependent's host/ folder (ppd-fixup-paths), and an old
-header or library there matters only to the packages built against it later, which no copy can repair (rebuild them:
-<package>-dirclean). A check of the sysroot stopped every build of a tree whose target had been fixed (15 Dec 2026:
-590 old systemd files in four packages' sysroots of the main build tree, none of them in the image).
+package's per-package target that did not install it itself, not that package's file (not the same inode, not the same
+bytes, not the same link), or a different kind of thing (a folder where the owner has a link or a file, a link where
+it has a file...). A path that goes through a link of the dependent leading out of its per-package folder is never
+compared nor written through: it is listed, and the run ends with exit 1. Only the target is checked, because only the
+target reaches the image. The sysroot ("staging", which in a per-package folder is host/<tuple>/sysroot: there is no
+staging/ there) is not: Buildroot rewrites the per-package paths in the text files of every dependent's host/ folder
+(ppd-fixup-paths), and an old header or library there matters only to the packages built against it later, which no
+copy can repair (rebuild them: <package>-dirclean). A check of the sysroot stopped every build of a tree whose target
+had been fixed (15 Dec 2026: 590 old systemd files in four packages' sysroots of the main build tree, none of them in
+the image).
 
 --fix puts the owner's file in its place (a new file: the per-package folders share files by hard links, and writing
 through one would change the others too; the owner's files that are hard links of each other stay so in each
