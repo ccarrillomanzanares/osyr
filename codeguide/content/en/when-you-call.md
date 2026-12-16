@@ -38,7 +38,7 @@ the order things happen; the names in bold are the programs at work. The assista
 7. **Your side (a)**, in `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), is long-polling `room.recv`. It answers **hello** with a fresh X-Wing public key. Ana encapsulates and sends **reveal** and **confirm**; you check the commit, decapsulate and send your **confirm**
    (`Caller` and `Guest` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Both sides derive the same keys. The first event is `code`: **four pictures** are chosen from a hash of the room, your public key and her nonce. `Session.tell_code()` shows them in a notice and says them aloud on your
-   computer. If you called a card with a proven key, the pictures wait for the **identity proof** (`id` and `idok`, 15 s at most); a contact you verified before gets "verified contact" instead. You and Ana say the pictures to each other.
+   computer (unless you turned that off with `osyr call say-code off`). If you called a card with a proven key, the pictures wait for the **identity proof** (`id` and `idok`, 15 s at most); a contact you verified before gets "verified contact" instead. You and Ana say the pictures to each other.
 
 ## Making the sound {#sound}
 
@@ -46,10 +46,11 @@ the order things happen; the names in bold are the programs at work. The assista
    (`offer` for you). The helper never sees the secret.
 10. The helper makes the WebRTC offer; Python **seals** it with the signalling key and posts it as a blob (`room.send`). Ana's side answers the same way. Network candidates follow, also sealed. The server sees only blobs.
 11. WebRTC (**libdatachannel**) finds a path: directly if it can, through the relay if it must. When it is up, the helper says `connected`.
-12. **The guard.** The helper keeps your microphone silent until it has sealed and sent frames and received one of Ana's. If this does not happen within 3 seconds, the call stops with `no_frames`. Then the first real voice frames go out, each sealed
+12. **The guard.** The helper keeps your microphone silent until it has sealed and sent frames and received one of Ana's. If this does not happen within 3 seconds of `connected`, the call stops with `no_frames` (the code you see is
+    `NOT_PRIVATE`). Then the first real voice frames go out, each sealed
     under the media key and padded to a fixed size. The `guard` event tells Python, which traces it. A network change makes both sides try new connections for up to 45 seconds before the call ends.
 
 ## Hanging up {#end}
 
-13. `osyr call hangup` (or Ana's side) ends it: `Session.finish` sends a sealed `bye`, stops the helper, calls `room.end` (the server forgets the room 10 s later and the link is spent), and the history gets one line (`store.add_history`).
-    The trace in `tools.log` has the reason code (`ended`, `ended_other`, `NOT_SECURE`, `NO_FRAMES`...), never a name or a link.
+13. `osyr call hangup` (or Ana's side) ends it: `Session.finish` asks the `Peer` to hang up, which sends a sealed `bye`, stops the helper and calls `room.end` (the server forgets the room 10 s later and the link is spent); then the history gets one line (`store.add_history`).
+    The trace in `tools.log` has the reason code (`ENDED`, `ENDED_OTHER`, `NOT_SECURE`, `NOT_PRIVATE`...), never a name or a link.
