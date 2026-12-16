@@ -79,8 +79,7 @@ a single thing the person typed.
 ## The system commands: `osyr sys` {#sys}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/sys.py}} owns the `osyr sys` command and builds its sub-commands in `register`; the
-heavier ones live in the files below it. (Two more sub-commands, `sys security` and `sys sudo`, belong to
-[[security-hardening]] and [[guards]].)
+heavier ones live in the files below it. (One more sub-command, `sys sudo`, belongs to [[guards]].)
 
 | Command | File | What it does |
 | --- | --- | --- |
@@ -95,7 +94,7 @@ heavier ones live in the files below it. (Two more sub-commands, `sys security` 
 
 `selftest` in `sys.py` runs the list `TESTS`: `cpu`, `gpu`, `displays`, `backlight`, `battery`, `thermal`, `wifi`,
 `bluetooth`, `sound`, `model` and `voice`. Each test is a small function that returns a state (`ok`, `warn` or
-`fail`) and one line of detail. A test that raises an error becomes a `fail` with the error's class, so one broken
+`fail`) and one line of detail. A test that raises an error becomes a `fail` with the error's class and message, so one broken
 test never stops the others. The command succeeds when no test failed; with failures it answers
 `SELFTEST_FAILED` and its hint tells the reader to send a report (`REPORT`).
 
@@ -111,8 +110,8 @@ The local model keeps the processor busy for minutes, and a thin laptop then hea
 (*throttling*), so answers get slow for no visible reason. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/thermal.py}} reads the
 numbers from `/sys`: the temperature (`cpu_temp`, from the CPU's own sensor, else the package zone, else the hottest
 zone), how many times Intel's counters say the CPU was throttled since boot (`throttle_count`), and the average
-speed as a share of the maximum (`freq_percent`). From `HOT = 90` degrees it warns. The bar, the self-test and the
-assistant all use `status()`.
+speed as a share of the maximum (`freq_percent`). From `HOT = 90` degrees it warns. `osyr sys thermal`, the bar, the
+self-test (`selftest_check`) and the slow-laptop diagnosis all read these same functions.
 
 ### The power profile {#power}
 
@@ -151,8 +150,9 @@ A few small files in the image exist because of real laptops:
   HP laptops of 2014-2017): waking its radio locked a CPU for minutes and froze the machine, and the link's own
   power saving made it drop the access point. Its comment says where this was measured.
 - {{file:board/osyr/rootfs-overlay/usr/lib/systemd/system-sleep/osyr-resumed}} runs after every resume and writes the uptime into
-  `/run/osyr/resumed`. The assistant reads it (`since_resume` in `warmup.py`) so it does not wait for a remote model
-  while the network is still coming back, and does not believe a speed measured right after waking.
+  `/run/osyr/resumed`. The assistant reads it (`since_resume` in `warmup.py`): right after waking it waits a while for
+  a remote model the network cannot reach yet, instead of falling back at once, and it does not believe a speed
+  measured right after waking.
 - {{dir:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/}} holds a drop-in that makes `sleep.target` pull in the unit that
   locks the screen before sleep. The lock itself is explained in [[login-and-session]].
 
@@ -189,8 +189,8 @@ an action.
 | `undo` | takes back the last fix that can be taken back |
 
 Every fix first asks the person: it answers `CONFIRM_REQUIRED` with the question in the person's language (`ask`),
-and the chat shows it. The token that confirms it is made by `token` and is passed with `--confirm`, a flag only the
-chat's own yes can supply, never the model. What was done is saved in `~/.local/state/osyr/fixes.json` so `undo`
+and the chat shows it. The token that confirms it is made by `token` and is passed with `--confirm`, a flag hidden from
+the help that, as its comment says, carries the chat's yes, never the model's. What was done is saved in `~/.local/state/osyr/fixes.json` so `undo`
 can reverse it (`save_fix`, `f_undo`).
 
 :::why
