@@ -1042,7 +1042,10 @@ class Homekey:
             for n in dirs + files:
                 self.sys.chown(os.path.join(top, n), acc.uid, acc.gid)
 
-    def cmd_create(self, name, password):
+    def cmd_create(self, name, password, must_change=False):
+        """A new person's encrypted home. must_change: an administrator chose this password (osyr people add), so
+        the key file asks the person for their own at their first login (2.3.3); False for a password the person
+        typed themself (the installer's first person)."""
         acc = self.account(name=name)
         if acc is None:
             return mu.result("NOT_A_PERSON")
@@ -1057,9 +1060,10 @@ class Homekey:
             if os.path.lexists(self.sys.path(acc.home)) or \
                     any(d.get("uid") == acc.uid or d.get("name") == acc.name for _p, d in self.keyfiles()):
                 return mu.result("EXISTS")
-            code, data = self.make_home(acc, password)
+            code, data = self.make_home(acc, password, must_change=must_change)
         if code == "OK":
-            self.sys.log(f"{acc.name}: encrypted home made")
+            self.sys.log(f"{acc.name}: encrypted home made" + (" (a new password at the first login)" if must_change
+                                                                else ""))
         return mu.result(code, user=acc.name, uid=acc.uid, **data)
 
     def cmd_reset(self, acc, password):
@@ -1156,16 +1160,19 @@ class Homekey:
 # --- The command line ----------------------------------------------------------------------------------------
 
 def parse(argv):
-    """(command, args) or (None, a USAGE result)."""
+    """(command, args, options) or (None, a USAGE result). An option is one of the command's fixed words (spec.flags,
+    e.g. create --must-change), at most once; anything else that starts with "-" is refused."""
     if not argv or argv[0] not in mu.COMMANDS:
         return None, mu.result("USAGE", detail="commands: " + " ".join(mu.COMMANDS))
-    cmd, args = argv[0], argv[1:]
+    cmd = argv[0]
     spec = mu.COMMANDS[cmd]
+    flags, args = mu.split_flags(spec, argv[1:])
     need = [a for a in spec.args if not a.startswith("[")]
     if not len(need) <= len(args) <= len(spec.args) or any(a.startswith("-") for a in args) \
-            or any(not mu.NAME_RE.match(a) for a in args):
-        return None, mu.result("USAGE", detail=f"{cmd} {' '.join(spec.args)}".strip())
-    return (cmd, args), None
+            or any(not mu.NAME_RE.match(a) for a in args) or len(flags) != len(argv) - 1 - len(args):
+        usage = " ".join([*(f"[{f}]" for f in spec.flags), *spec.args])
+        return None, mu.result("USAGE", detail=f"{cmd} {usage}".strip())
+    return (cmd, args, flags), None
 
 
 MAX_STDIN = 64 * 1024
@@ -1210,7 +1217,7 @@ def run(argv, env, system=None, stdin_fd=0):
     parsed, res = parse(argv)
     if not parsed:
         return res
-    cmd, args = parsed
+    cmd, args, flags = parsed
     spec = mu.COMMANDS[cmd]
     hk = Homekey(system)
     if hk.sys.euid() != 0:
@@ -1235,7 +1242,7 @@ def run(argv, env, system=None, stdin_fd=0):
         return mu.result("USAGE", detail="stdin: " + ", ".join(spec.stdin))
     try:
         if cmd == "create":
-            return hk.cmd_create(args[0], lines[0])
+            return hk.cmd_create(args[0], lines[0], must_change="--must-change" in flags)
         if cmd == "open":
             return hk.cmd_open(acc, lines[0])
         if cmd == "check":

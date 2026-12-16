@@ -178,18 +178,28 @@ EXIT_USAGE = 2            # bad arguments, or called the wrong way (no PAM_USER,
 
 class Command:
     """One osyr-homekey command: its positional arguments, the secrets it reads from stdin (one per line, in order),
-    whether it writes the recovery phrase on fd 3, how the person is known, and the PAM_TYPE it requires."""
+    whether it writes the recovery phrase on fd 3, how the person is known, the PAM_TYPE it requires and the
+    options it takes (fixed words such as --must-change, never a value: no secret on a command line)."""
 
-    def __init__(self, args=(), stdin=(), fd3=False, caller="root", pam_type=None, doc=""):
-        self.args, self.stdin, self.fd3, self.caller, self.pam_type, self.doc = \
-            tuple(args), tuple(stdin), fd3, caller, pam_type, doc
+    def __init__(self, args=(), stdin=(), fd3=False, caller="root", pam_type=None, doc="", flags=()):
+        self.args, self.stdin, self.fd3, self.caller, self.pam_type, self.doc, self.flags = \
+            tuple(args), tuple(stdin), fd3, caller, pam_type, doc, tuple(flags)
+
+
+def split_flags(spec, args):
+    """(the command's options given, the positional arguments): an option is one of spec.flags, written as is."""
+    return {a for a in args if a in spec.flags}, [a for a in args if a not in spec.flags]
 
 
 # caller: "root" (the user is an argument, or none is needed), "pam" (the user from PAM_USER, PAM_TYPE checked),
 # "sudo" (the user from SUDO_UID: only the caller's own account)
 COMMANDS = {
-    "create": Command(("user",), ("password",), fd3=True, doc="make the encrypted home of a new person (useradd -M "
-                      "done, in osyr-people); the recovery phrase once on fd 3; data: user, uid, home_id"),
+    "create": Command(("user",), ("password",), fd3=True, flags=("--must-change",),
+                      doc="make the encrypted home of a new person (useradd -M done, in osyr-people); the recovery "
+                          "phrase once on fd 3; data: user, uid, home_id. --must-change: an administrator chose the "
+                          "password (osyr people add), so the person must choose their own at their first login (the "
+                          "key file's must_change); without it (the installer's first person, who typed their own) "
+                          "the flag is false"),
     "open": Command((), ("password",), caller="pam", pam_type="open_session",
                     doc="re-check the account, unwrap, verify, add the key; data: encrypted, must_change"),
     "check": Command((), (), caller="pam", pam_type="account",
@@ -423,7 +433,7 @@ def call_helper(command, args=(), secret_lines=(), helper=None, sudo=False, env=
     if spec is None:
         raise ValueError(f"unknown osyr-homekey command {command}")
     need = [a for a in spec.args if not a.startswith("[")]
-    if not len(need) <= len(args) <= len(spec.args):
+    if not len(need) <= len(split_flags(spec, args)[1]) <= len(spec.args):
         raise ValueError(f"{command}: arguments {spec.args}")
     if len(secret_lines) != len(spec.stdin):
         raise ValueError(f"{command}: stdin lines {spec.stdin}")

@@ -262,8 +262,10 @@ def add_cases():
     check("no-ageing-fields", people.ageing_fields(shadow_line(sys_, "ana")) == [], shadow_line(sys_, "ana"))
     check("password-on-stdin-only", f"ana:{GOOD}\n" in acc.inputs and GOOD not in " ".join(all_argv(acc, hk)))
     calls = hk.calls()
-    check("helper-create-after-account", [c["argv"] for c in calls][:1] == [["create", "ana"]]
+    check("helper-create-after-account", [c["argv"] for c in calls][:1] == [["create", "ana", "--must-change"]]
           and calls[0]["stdin_lines"] == 1, calls)
+    # (the administrator typed the password: the person chooses their own at their first login, 2.3.3)
+    check("add-must-change", hk.state()["people"]["ana"]["must_change"] is True, hk.state()["people"]["ana"])
     check("helper-env-has-no-secret", not any(k.startswith(("PASSWORD", "PHRASE")) for c in calls for k in c["env_keys"]))
     phrase = hk.state()["people"]["ana"]["phrase"]
     check("phrase-shown-once-in-the-terminal", sum(phrase in t for t in io_.text) == 1, io_.text)

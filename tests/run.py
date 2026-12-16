@@ -1408,7 +1408,8 @@ def install():
                        and all(users == [INSTALL_USER] for users in acl.values()), str(acl) + out[-300:])
                 # --- M2 begin ---
                 # Two people on the login screen (docs/MULTIUSER-PLAN.md 2.2, M2): a second person made with the
-                # helper (as osyr people add does), each logs in by the screen in turn, logout brings the screen
+                # helper (as osyr people add does, but without --must-change: no forced new password at ana's first
+                # login, which these screen steps do not answer), each logs in by the screen in turn, logout brings the screen
                 # back and locks the home again, a wrong password is refused, a home whose key file is gone lands
                 # in the notice from /usr (osyr-session --locked-home), never in the home's shell.
                 mon = f"{tmp}/disk-plain-monitor.sock"

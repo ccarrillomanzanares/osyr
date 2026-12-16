@@ -115,6 +115,20 @@ phrase_ana = s.fd3[0]
 check("create-phrase-opens-recovery", homekey.Homekey(s).unwrap(kf, "recovery", mu.secret_of(phrase_ana))[0]
       is not None)
 check("create-password-opens", homekey.Homekey(s).unwrap(kf, "password", bytearray(PW.encode()))[0] is not None)
+check("create-own-password-no-must-change", kf["must_change"] is False)   # the installer's first person
+# (osyr people add: an administrator chose the password, so the person chooses their own at their first login)
+sm = machine()
+res = call(sm, "create", ("bo", "--must-change"), (PW,))
+kf_bo = keyfile(sm, "bo")
+check("create-must-change-flag", res["ok"] and kf_bo and kf_bo["must_change"] is True
+      and mu.validate_keyfile(kf_bo) == ("OK", ""), (res, kf_bo))
+res = pam(sm, "open", "bo", (PW,))
+check("create-must-change-login-says", res["ok"] and res["must_change"] is True, res)
+res = sudo(sm, "passwd", 1002, (PW, PW2))
+check("create-must-change-passwd-clears", res["ok"] and keyfile(sm, "bo")["must_change"] is False, res)
+pam(sm, "close", "bo")
+res = pam(sm, "open", "bo", (PW2,))
+check("create-must-change-cleared-at-login", res["ok"] and res["must_change"] is False, res)
 
 check("create-refuses-existing-home", call(s, "create", ("ana",), (PW,))["code"] == "EXISTS")
 os.rename(s.path("/home/ana"), s.path("/home/ana-x"))
@@ -859,6 +873,12 @@ check("usage-unknown", homekey.parse(["nope"])[1]["code"] == "USAGE")
 check("usage-dash-arg", homekey.parse(["lock", "--all"])[1]["code"] == "USAGE")
 check("usage-bad-name", homekey.parse(["lock", "../x"])[1]["code"] == "USAGE")
 check("usage-too-many", homekey.parse(["sweep", "x"])[1]["code"] == "USAGE")
+check("usage-create-must-change", homekey.parse(["create", "ana", "--must-change"]) ==
+      (("create", ["ana"], {"--must-change"}), None))
+check("usage-create-flag-twice", homekey.parse(["create", "ana", "--must-change", "--must-change"])[1]["code"] == "USAGE")
+check("usage-create-other-flag", homekey.parse(["create", "ana", "--force"])[1]["code"] == "USAGE")
+check("usage-flag-of-another-command", homekey.parse(["lock", "ana", "--must-change"])[1]["code"] == "USAGE")
+check("usage-create-flag-no-user", homekey.parse(["create", "--must-change"])[1]["code"] == "USAGE")
 check("usage-missing-stdin", call(m, "passwd", (), (PW,), {"SUDO_UID": "1002"})["code"] == "USAGE")
 
 

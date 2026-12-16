@@ -344,9 +344,11 @@ def record_uid(sys_, uid):
         log(f"could not record uid {uid} as used: {e}")
 
 
-def create_account(sys_, name, password, admin=False):
+def create_account(sys_, name, password, admin=False, must_change=False):
     """The account and its encrypted home. (result, phrase): result {"ok", "code", ...}; phrase the recovery phrase
-    (shown once, then dropped) or None. On any failure nothing is left: the account is removed again."""
+    (shown once, then dropped) or None. On any failure nothing is left: the account is removed again.
+    must_change: the password is an administrator's choice (osyr people add), so the person chooses their own at
+    their first login (the key file's must_change, 2.3.3); False when the person typed it (the installer)."""
     refusal = mu.name_refusal(name, sys_.passwd, sys_.group)
     if refusal:
         return mu.result("USAGE", reason=refusal, detail=NAME_HELP[refusal]), None
@@ -366,7 +368,7 @@ def create_account(sys_, name, password, admin=False):
     record_uid(sys_, uid)
     # The password only once the home exists (useradd leaves the account locked until then): an account that can
     # log in never exists without its encrypted home
-    res, phrase = sys_.helper_call("create", [name], [password])
+    res, phrase = sys_.helper_call("create", [name, *(("--must-change",) if must_change else ())], [password])
     if not res.get("ok") or not phrase:
         sys_.run([TOOLS["userdel"], name])
         if res.get("ok"):
@@ -587,7 +589,8 @@ def root_add(sys_, io, name, admin=False, phrase_file=None, password_file=None):
 
 def _add(sys_, io, name, password, admin, phrase_file):
     """root_add once the change is written down for the other slot."""
-    res, phrase = create_account(sys_, name, password, admin)
+    # (an administrator typed this password: the person chooses their own at their first login)
+    res, phrase = create_account(sys_, name, password, admin, must_change=True)
     del password
     if not res.get("ok"):
         log(f"add {name}: refused ({res.get('code')})")

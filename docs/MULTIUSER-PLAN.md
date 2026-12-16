@@ -245,7 +245,9 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
 - **Create** (`osyr-homekey create`, called by `osyr-people-root add` and the installer): `useradd -M` (no home made by
   useradd); then as root: `mkdir /home/<name>` 0700 root, random 64-byte key, add it, set the policy on the empty folder,
   `chown` to the person, copy the skeleton **with the key present**, write the key file, remove the key. Refuses if the
-  folder exists, if a key file for that uid or name exists, or if the person is not in `osyr-people`.
+  folder exists, if a key file for that uid or name exists, or if the person is not in `osyr-people`. `osyr people add`
+  passes `--must-change` (the administrator typed the password: the key file's `must_change` is set, 2.3.3); the
+  installer does not (its first person typed their own).
 - **Key file** (format and path in section 6): named by a random home id, holding `{v, uid, name, home, key_id,
   protectors[]}`; root 0600 in `<state>/homekeys/` (root 0700), written atomically (temporary file, fsync, rename)
   under `flock` on `<state>/homekeys/.lock`. Each protector is `{kind, kdf: {alg: argon2id, t, m, p: 1, salt}, nonce,
@@ -295,9 +297,9 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   protectors or the old password valid: never a home that no password opens. `passwd` for people is a wrapper calling
   it; shadow's `passwd` loses its setuid bit and the `password` PAM lines deny people.
 - **Never shadow expiry for people** (`chage -d 0` would make PAM ask for a new password that the helper never sees).
-  A forced change (a person made by an administrator) is a flag in the key file (`must_change`): `osyr-session` and
-  `osyr-firstboot` ask for it through the helper at the first login. `osyr security status` checks no person has
-  shadow ageing fields set.
+  A forced change (a person made by an administrator, `create --must-change`, or reset by one) is a flag in the key
+  file (`must_change`): `osyr-session` and `osyr-firstboot` ask for it through the helper at the first login.
+  `osyr security status` checks no person has shadow ageing fields set.
 
 #### 2.3.4 Recovery
 
@@ -676,7 +678,7 @@ other code)
 
 | Command | Called by | Person from | Stdin | fd 3 | Data on success |
 |---|---|---|---|---|---|
-| `create USER` | `osyr-people-root add`, installer | argument | password | the recovery phrase, once | `user, uid, home_id` |
+| `create USER [--must-change]` | `osyr-people-root add` (with `--must-change`: `must_change` set), installer (without) | argument | password | the recovery phrase, once | `user, uid, home_id` |
 | `open` | module `open_session` | `PAM_USER`, `PAM_TYPE=open_session` | password | | `encrypted, must_change` |
 | `check` | module `account` | `PAM_USER`, `PAM_TYPE=account` | | | `encrypted` |
 | `close` | module `close_session` | `PAM_USER`, `PAM_TYPE=close_session` | | | |

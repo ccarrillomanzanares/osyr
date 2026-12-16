@@ -6,7 +6,9 @@ pam_osyr_home.so (check, open, close), osyr-people-root (create, lock, reset), o
 osyr-homekey-sweep.timer (sweep), the passwd wrapper, osyr-firstboot and osyr-session (passwd, status), the
 osyr-recover console (recover), osyr people recovery (recovery), osyr security status (status).
 
-    osyr-homekey create USER        stdin: password                 fd 3: the recovery phrase, once
+    osyr-homekey create USER [--must-change]                        fd 3: the recovery phrase, once
+                                    stdin: password                 --must-change: an administrator chose it
+                                                                    (osyr people add): a new one at the first login
     osyr-homekey open               stdin: password                 PAM_USER, PAM_TYPE=open_session
     osyr-homekey check                                              PAM_USER, PAM_TYPE=account
     osyr-homekey close                                              PAM_USER, PAM_TYPE=close_session

@@ -631,11 +631,12 @@ for n in ("ana", "bob", "carol", "erin", "osyr"):
     os.makedirs(os.path.join(MU, "home", n), exist_ok=True)
 os.system = lambda c: 0
 fb.ask = lambda *a, **k: ""
-# three people with a password an administrator chose; bob's must be changed
+# ana, carol and erin with passwords of their own (create without --must-change: the installer's first person, or
+# people who already changed theirs); bob just added by an administrator (osyr people add: create --must-change),
+# never logged in: his first start must ask for his own
 for n in ("ana", "bob", "carol", "erin"):
-    res, _ = HK.call("create", (n,), ("temp-pass-1234",))
+    res, _ = HK.call("create", (n, "--must-change") if n == "bob" else (n,), ("temp-pass-1234",))
     check(f"mu-fake-creates-{n}", res["ok"], str(res))
-HK.call("reset", ("bob",), ("temp-pass-1234",))
 check("mu-bob-must-change", HK.state()["people"]["bob"]["must_change"] and not HK.state()["people"]["ana"]["must_change"])
 
 PERSONAL = ["set_own_language", "set_keyboard", "set_look", "own_assistant"]
