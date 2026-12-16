@@ -168,7 +168,9 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 - **Login.** greetd and the console `login` share one PAM stack with the module and a rule that only `osyr-people`
   members get a desktop; "forgot password" is a text console with its own PAM service (`osyr-recover`) that asks the
   phrase. `osyr-session` runs from `/usr`, not from the person's home, so a home that did not open still ends in a
-  message and a way to log out.
+  message and a way to log out. Logging out (`osyr-logout`, Super+Shift+E) asks, marks it in `$XDG_RUNTIME_DIR` and
+  ends sway; `osyr-session` then ends the session (the home locks, the screen comes back). Only a desktop that failed to
+  start or crashed leaves a shell on tty1, with the log's path.
 - **Shared and private.** Private: everything under `$HOME` (memory, chats, keys, box, sync, calls, schedule,
   docsearch index, browser, mail). Shared: the image, the models, the firewall, wifi, Bluetooth, printers, time zone,
   lid and power, the login look, the journal. The everyday settings go through `osyr-settings-root`, which lets an

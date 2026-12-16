@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""OSYR — log out of the desktop: asks (the open windows lose their unsaved work), then ends the session and the
+login screen comes back (osyr/logout.py). Super+Shift+E, or "osyr-logout" in the launcher (Super+D)."""
+import os
+import sys
+
+# /usr/lib/osyr, or the tree's own when the tests run it
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib", "osyr"))
+try:
+    from osyr import procname  # noqa: E402
+    procname.own("osyr-logout")
+except Exception:  # noqa: BLE001 (a name that cannot be set changes nothing)
+    pass
+from osyr import logout  # noqa: E402
+
+sys.exit(logout.main())

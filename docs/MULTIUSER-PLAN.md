@@ -156,8 +156,13 @@ one file per user, fine.
 - The screen's look: the **machine's** look, written only by an administrator's session (`login-look` stays NOPASSWD
   but the helper accepts it only from a `wheel` member) — or language picked on the screen. Per-person look applies
   after login. (No per-person look on the screen: it would tell who uses the machine.)
-- **Switching** (v0.60): log out, the screen comes back (greetd stays on tty1). The menu's "Log out" warns about
-  unsaved work. Fast switching (a second session on another VT, `chvt`) is later (3.3).
+- **Switching** (v0.60): log out, the screen comes back (greetd stays on tty1). Logging out is `osyr-logout`
+  (Super+Shift+E, or by name in the launcher): it lists the open windows (their unsaved work is lost), "Cancel" first,
+  then writes `$XDG_RUNTIME_DIR/osyr/logout` and runs `swaymsg exit`. `osyr-session` sees the marker (or a desktop
+  that ran at least 10 s and closed with 0) and ends, so the login ends: PAM's close runs `osyr-homekey close` (the
+  person's programs end, logind's `KillUserProcesses=yes` too, and the key is removed) and greetd shows the screen;
+  `osyr-getty` sweeps. Only a desktop that failed (non-zero exit, or ended within 10 s) leaves the shell with the
+  log's path on tty1 (16 Dec 2026: before, every end of sway left the person's shell there, home open). Fast switching (a second session on another VT, `chvt`) is later (3.3).
 - Lock: unchanged (swaylock as the person; `osyr-sleep-lock` already covers every desktop).
 - `pam.d/greetd` and `login`: add `account required pam_succeed_if.so quiet user ingroup osyr-people` for the
   graphical path, so a system account can never get a desktop; root keeps the console only via the recovery entry.

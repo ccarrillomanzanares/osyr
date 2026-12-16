@@ -1502,6 +1502,160 @@ def session():
     check("session-lang-not-sourced", ". \"$HOME/.config/osyr/lang\"" not in src and "source " not in src)
     check("session-notices", "/usr/lib/osyr/osyr-notices show" in src)
 
+
+# --- The end of the desktop: a log out ends the session, only a failed desktop leaves a shell (16 Dec 2026) ----------
+
+def session_end():
+    """osyr-session after sway: osyr-logout's marker (or a desktop that ran and closed with 0) ends the session, so
+    the login ends and the login screen comes back with the home locked; a crash, a failure or a desktop that ends
+    within seconds leaves the shell with the log's path (the way to repair). sway, bash, udevadm and the GPU probe are
+    small recorders here."""
+    sess = os.path.join(OVERLAY, "usr", "bin", "osyr-session")
+    d = os.path.join(TMP, "sessend")
+    home = os.path.join(d, "home")
+    run = os.path.join(d, "run")
+    fake = os.path.join(d, "bin")
+    shell_mark = os.path.join(d, "shell-ran")
+    sway_runs = os.path.join(d, "sway-runs")
+    os.makedirs(home, exist_ok=True)
+    os.makedirs(run, mode=0o700, exist_ok=True)
+    # FAKE_SWAY: logout (osyr-logout's marker, then 0), zero (0), crash (139), fail (1), egl (fails to make its
+    # renderer the first time, then logs out)
+    write(os.path.join(fake, "sway"), f"""#!/bin/sh
+echo run >> {sway_runs}
+[ -n "$FAKE_SWAY_SLEEP" ] && sleep "$FAKE_SWAY_SLEEP"
+case $FAKE_SWAY in
+    logout) mkdir -p "$XDG_RUNTIME_DIR/osyr" && : > "$XDG_RUNTIME_DIR/osyr/logout"; exit 0 ;;
+    zero) exit 0 ;;
+    crash) exit 139 ;;
+    egl) if [ "$WLR_RENDERER" = pixman ]; then mkdir -p "$XDG_RUNTIME_DIR/osyr" && : > "$XDG_RUNTIME_DIR/osyr/logout"; exit 0; fi
+         echo "Failed to create renderer"; exit 1 ;;
+    *) exit 1 ;;
+esac
+""", 0o755)
+    write(os.path.join(fake, "bash"), f"#!/bin/sh\necho shell > {shell_mark}\nexit 0\n", 0o755)
+    write(os.path.join(fake, "udevadm"), "#!/bin/sh\nexit 0\n", 0o755)
+    write(os.path.join(fake, "osyr-gpu-probe"), "#!/bin/sh\necho test-gpu\nexit 0\n", 0o755)
+    base = {k: v for k, v in os.environ.items() if k not in ("OSYR_HOME_LOCKED", "OSYR_MUST_CHANGE", "WLR_RENDERER",
+                                                            "OSYR_SESSION_RETRY")}
+    base.update(HOME=home, XDG_RUNTIME_DIR=run, PATH=fake + ":" + os.environ.get("PATH", "/usr/bin:/bin"))
+
+    def end(how, quick="0", sleep="", stale_marker=False):
+        for f in (shell_mark, sway_runs):
+            if os.path.exists(f):
+                os.unlink(f)
+        if stale_marker:
+            write(os.path.join(run, "osyr", "logout"), "")
+        p = subprocess.run(["sh", sess], env=dict(base, FAKE_SWAY=how, OSYR_SESSION_QUICK=quick, FAKE_SWAY_SLEEP=sleep),
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        runs = len(read(sway_runs).split()) if os.path.exists(sway_runs) else 0
+        return p, os.path.exists(shell_mark), runs
+
+    # a log out (osyr-logout's marker) ends the session at once, even a quick one; the marker is gone after
+    p, shell, runs = end("logout", quick="3600")
+    check("session-logout-ends", p.returncode == 0 and not shell and runs == 1
+          and "sway exited" not in p.stdout and not os.path.exists(os.path.join(run, "osyr", "logout")),
+          (p.returncode, shell, runs, p.stdout[-200:]))
+    # a desktop that ran for a while and closed with 0 (swaymsg exit typed by hand, logind ending it): ended too
+    p, shell, runs = end("zero", quick="0")
+    check("session-zero-after-a-while-ends", p.returncode == 0 and not shell, (p.returncode, shell, p.stdout[-200:]))
+    # closed with 0 within seconds of starting, without the marker: a desktop that did not start, the shell
+    p, shell, runs = end("zero", quick="3600")
+    check("session-quick-zero-shell", shell and "sway exited (code 0)" in p.stdout, (shell, p.stdout[-200:]))
+    # a marker left by an earlier desktop does not count: removed before sway starts
+    p, shell, runs = end("zero", quick="3600", stale_marker=True)
+    check("session-stale-marker-ignored", shell, (shell, p.stdout[-200:]))
+    # a crash or a failure: the shell with the log's path, as before
+    for how, code in (("crash", 139), ("fail", 1)):
+        p, shell, runs = end(how, quick="0")
+        check(f"session-{how}-shell", shell and f"sway exited (code {code})" in p.stdout
+              and "sway.log" in p.stdout and "exec osyr-session" in p.stdout, (shell, p.stdout[-200:]))
+    # the pixman retry is still there: EGL fails, pixman starts, then the person logs out
+    p, shell, runs = end("egl", quick="3600")
+    check("session-egl-retry-then-logout", runs == 2 and not shell and p.returncode == 0, (runs, shell, p.stdout[-200:]))
+    # a marker that is a link is not the logout's (made by osyr-logout as a plain file): a failure stays a failure
+    src = open(sess).read()
+    check("session-marker-not-a-link", '[ ! -L "$LOGOUT_MARK" ]' in src and 'rm -f "$LOGOUT_MARK"' in src)
+    check("session-shell-only-for-failures", src.rstrip().endswith("exec bash") and "logged_out" in src)
+    # the logout path writes its trace before the session ends
+    check("session-logout-traced", '"$TRACE" session logout OK' in src)
+
+    # osyr-logout: one command for Super+Shift+E and the launcher
+    sway = overlay("etc/sway/config")
+    check("logout-key", "bindsym $mod+Shift+e exec osyr-logout" in sway and "swaymsg exit" not in
+          "\n".join(x for x in sway.splitlines() if x.startswith("bindsym")), "")
+    binp = os.path.join(OVERLAY, "usr", "bin", "osyr-logout")
+    check("logout-command", os.access(binp, os.X_OK) and "from osyr import logout" in open(binp).read())
+    from osyr import logout
+    for lang in LANGS:
+        w = logout.WORDS.get(lang)
+        check(f"logout-words-{lang}", w is not None and len(w) == 5 and all(x.strip() for x in w) and "{n}" in w[3]
+              and lang in logout.NO_WINDOWS and w[1] != w[2], w)
+        if lang != "en":
+            check(f"logout-words-{lang}-translated", w[2] != logout.WORDS["en"][2] and w[0] != logout.WORDS["en"][0])
+    tree = {"type": "root", "nodes": [{"type": "output", "nodes": [{"type": "workspace", "nodes": [
+        {"type": "con", "pid": 10, "name": "OSYR   assistant", "nodes": []},
+        {"type": "con", "nodes": [{"type": "con", "pid": 11, "name": None, "app_id": "falken-notes", "nodes": []}]}],
+        "floating_nodes": [{"type": "floating_con", "pid": 12, "name": "x" * 80, "nodes": []}]}]}]}
+    wins = logout.windows(tree)
+    check("logout-windows", wins[:2] == ["OSYR assistant", "falken-notes"] and len(wins) == 3 and len(wins[2]) == 60,
+          wins)
+    check("logout-windows-no-sway", logout.windows({}) == [])
+    # the question: wmenu (a recorder here) with Cancel first, then Log out, then the windows
+    menu_in = os.path.join(d, "menu-in")
+    menu_args = os.path.join(d, "menu-args")
+    write(os.path.join(fake, "menu"), f'#!/bin/sh\nprintf "%s\\n" "$@" > {menu_args}\ncat > {menu_in}\n'
+          '[ -n "$PICK" ] || exit 1\nprintf "%s\\n" "$PICK"\n', 0o755)
+    logout.MENU = os.path.join(fake, "menu")
+    en = logout.WORDS["en"]
+    os.environ["PICK"] = en[2]
+    ok = logout.ask(["a", "b"], "en")
+    lines = read(menu_in).splitlines()
+    check("logout-ask-yes", ok and lines[:2] == ["Cancel", "Log out"] and "  · a" in lines
+          and en[0] in read(menu_args), (ok, lines))
+    os.environ["PICK"] = en[1]
+    check("logout-ask-cancel", not logout.ask(["a"], "en"))
+    os.environ["PICK"] = ""
+    check("logout-ask-escape", not logout.ask([], "en") and logout.NO_WINDOWS["en"] in read(menu_args))
+    os.environ["PICK"] = "  · " + en[2]
+    check("logout-ask-window-line-is-no", not logout.ask([en[2]], "en"))
+    os.environ["PICK"] = en[2]
+    many = [str(i) for i in range(20)]
+    logout.ask(many, "en")
+    check("logout-ask-many", "  · and 12 more" in read(menu_in).splitlines(), read(menu_in)[-80:])
+    del os.environ["PICK"]
+    # leaving: the marker first, then swaymsg exit; when sway cannot be told, no marker is left
+    sm_log = os.path.join(d, "swaymsg-log")
+    write(os.path.join(fake, "swaymsg"), f'#!/bin/sh\n[ -e "$XDG_RUNTIME_DIR/osyr/logout" ] && echo marked >> {sm_log}\n'
+          f'echo "$@" >> {sm_log}\nexit ${{FAKE_SWAYMSG_RC:-0}}\n', 0o755)
+    logout.SWAYMSG = os.path.join(fake, "swaymsg")
+    old_env = {k: os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "SWAYSOCK", "WAYLAND_DISPLAY", "PATH")}
+    os.environ["XDG_RUNTIME_DIR"] = run
+    try:
+        mark = os.path.join(run, "osyr", "logout")
+        os.environ.pop("SWAYSOCK", None)
+        os.environ.pop("WAYLAND_DISPLAY", None)
+        check("logout-not-in-desktop", logout.main(["--now"]) == 2 and not os.path.exists(mark))
+        os.environ["SWAYSOCK"] = os.path.join(run, "sway.sock")
+        check("logout-now", logout.main(["--now"]) == 0 and read(sm_log).split("\n")[:2] == ["marked", "exit"]
+              and os.path.exists(mark), read(sm_log))
+        os.unlink(mark)
+        os.environ["FAKE_SWAYMSG_RC"] = "1"
+        check("logout-sway-not-told", logout.main(["--now"]) == 1 and not os.path.exists(mark))
+        del os.environ["FAKE_SWAYMSG_RC"]
+        os.unlink(sm_log)
+        os.environ["PICK"] = ""
+        os.environ["PATH"] = fake + ":" + os.environ["PATH"]   # (the windows' swaymsg -t get_tree: the recorder)
+        check("logout-cancelled-nothing-done", logout.main([]) == 0 and not os.path.exists(mark)
+              and "exit" not in read(sm_log).split("\n"), read(sm_log))
+        del os.environ["PICK"]
+    finally:
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
 decisions()
 fallbacks()
 watchdog()
@@ -1522,5 +1676,6 @@ people_screen()
 sweeps()
 consoles()
 session()
+session_end()
 print(f"login: {TOTAL - len(FAILED)}/{TOTAL} passed")
 sys.exit(1 if FAILED else 0)

@@ -1494,7 +1494,8 @@ limits below.
   AES-256-CTS for names), wrapped by two protectors: the login password and a recovery phrase made at creation
   (argon2id, ChaCha20-Poly1305 with the protector's parameters as authenticated data). The key is added to the kernel
   at login by a small PAM module and a root helper (`osyr-homekey`) and removed at logout; a sweep removes the key of
-  anyone with no session. Key files sit in the state folder of the encrypted `/home` volume.
+  anyone with no session. Logging out (Super+Shift+E, `osyr-logout`) really ends the session: only a desktop that failed
+  to start or crashed leaves its person's shell on tty1 (with the home open, for repair). Key files sit in the state folder of the encrypted `/home` volume.
 - **The password is now a disk password.** Long (12 characters or more, not common, not the name, not the factory
   one) and changed only through the helper, which keeps the key file and the account in step; shadow's `passwd` is no
   longer setuid. Failed attempts at unwrapping are rate-limited like the login.

@@ -3110,6 +3110,7 @@ UNITS = {
 }
 POWER_OFF = "This turns the computer off: anything not saved is lost"
 POWER_RESTART = "This restarts the computer: anything not saved is lost"
+LOG_OUT = "This logs you out: every window closes and anything not saved is lost"
 
 
 def short(path, home):
@@ -3229,6 +3230,8 @@ def effect(command, cwd=None, home=None):
                 line = POWER_OFF
             elif prog == "reboot":
                 line = POWER_RESTART
+            elif prog == "osyr-logout" or (prog == "swaymsg" and ops[:1] == ["exit"]):
+                line = LOG_OUT
             elif prog == "shutdown" and not has_flag(opts, "ck", ("--help", "--show")):
                 line = POWER_RESTART if has_flag(opts, "r", ("--reboot",)) else POWER_OFF
             if line:

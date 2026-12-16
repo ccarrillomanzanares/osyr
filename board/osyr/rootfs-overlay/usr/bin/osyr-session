@@ -95,7 +95,14 @@ fi
 echo "osyr-session: gpu probe: ${gpu:-none}, renderer: ${WLR_RENDERER:-auto}" > "$LOG_DIR/gpu.log"
 export WLR_NO_HARDWARE_CURSORS=1
 
+# The log-out marker (osyr-logout writes it just before `swaymsg exit`): one left from an earlier desktop goes
+LOGOUT_MARK="$XDG_RUNTIME_DIR/osyr/logout"
+rm -f "$LOGOUT_MARK"
+# A desktop that ends within QUICK seconds of starting failed to start, whatever its exit code
+QUICK=${OSYR_SESSION_QUICK:-10}
+
 [ -f "$LOG_DIR/sway.log" ] && mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway.log.old"
+started=$(date +%s)
 sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
 rc=$?
 
@@ -115,14 +122,31 @@ if [ $rc -ne 0 ] && [ -z "$WLR_RENDERER" ] &&
    grep -q "Failed to create renderer" "$LOG_DIR/sway.log"; then
     mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway-egl.log"
     export WLR_RENDERER=pixman
+    started=$(date +%s)
     sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
     rc=$?
 fi
+ran=$(( $(date +%s) - started ))
+
+# The person logged out (the marker of osyr-logout: Super+Shift+E, the launcher), or the desktop ran for a while and
+# closed with 0 (`swaymsg exit` typed by hand, logind ending the session): the session ends here. The login ends with
+# it, PAM closes the session (osyr-homekey close: the person's programs end, the home's key is removed) and the login
+# screen comes back; on the USB stick the automatic login starts the desktop again. Never a shell left behind on tty1
+# for the next person (16 Dec 2026).
+logged_out=
+if [ -f "$LOGOUT_MARK" ] && [ ! -L "$LOGOUT_MARK" ]; then logged_out=asked
+elif [ $rc -eq 0 ] && [ "$ran" -ge "$QUICK" ]; then logged_out=ended; fi
+rm -f "$LOGOUT_MARK"
+if [ -n "$logged_out" ]; then
+    "$TRACE" session logout OK "$ran" "$logged_out, exit $rc"
+    exit 0
+fi
 
 # How the session ended, for the report (sway.log has the why)
-if [ $rc -eq 0 ]; then "$TRACE" session ok OK; else "$TRACE" session fail "EXIT_$rc" "" "renderer ${WLR_RENDERER:-auto}"; fi
+if [ $rc -eq 0 ]; then "$TRACE" session ok OK "$ran" "quick"; else "$TRACE" session fail "EXIT_$rc" "$ran" "renderer ${WLR_RENDERER:-auto}"; fi
 
-# If sway does not start, leave a shell on tty1 instead of an autologin loop.
+# sway did not start, crashed or ended within seconds: a shell on tty1 with the log's path (the only way to repair),
+# never an autologin loop. Leaving it (exit) ends the session too.
 echo ""
 echo "OSYR: sway exited (code $rc). Log: $LOG_DIR/sway.log"
 echo "Type 'exec osyr-session' to retry."
