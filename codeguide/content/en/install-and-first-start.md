@@ -81,8 +81,8 @@ They all use `factorypw.py`, which holds three things:
 ### The questions {#questions}
 
 In order: which disk; a summary of what is on it and the new layout; the disk name to confirm; **encrypt `/home`?** (Y by default);
-if yes, the **start-up passphrase** (`passphrase_problem()`: at least `MIN_PASSPHRASE = 12` characters, no repeated
-character, nothing made mostly of "osyr", a user name, common password words or keyboard rows; length counts, not kinds of
+if yes, the **start-up passphrase** (`passphrase_problem()`: at least `MIN_PASSPHRASE = 12` characters, not the same few
+characters over and over, nothing made mostly of "osyr", a user name, common password words, keyboard rows or counting; length counts, not kinds of
 characters); the **first person's** user name and password; and, if encrypted, the **recovery key**. The person has to
 type back one group of the key, chosen at random (`show_recovery_key()`), before anything is erased. With
 `--passphrase-file` the key is written to a new file instead (`--recovery-key-file`, mode 0600). The passphrase is for the household:
@@ -218,7 +218,7 @@ copied last time (*base*, kept in `~/.local/state/osyr/skel-base`), and the pers
 | the person's file equals the base (never changed) | `installed`: the new one is written |
 | only the person changed it | `kept` |
 | both changed, or the base is unknown | `conflict`: the person's is kept, and the new one is saved as `<file>.osyr-new` |
-| the person deleted it | `kept`: it is not brought back |
+| the person deleted it | `kept`: not brought back, as long as the shipped file has not changed since; if it has, the new one is written (`installed`) |
 | the file is a link, or something that is not a file | `skipped` (a link is the person's own arrangement, for example a dotfiles tool) |
 
 `osyr-skel-sync` also rebuilds the person's font cache once per image (`osyr/fontcache.py`), and it never stops the
