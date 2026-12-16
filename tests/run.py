@@ -1663,11 +1663,14 @@ def install():
                 # that comes back after ana lists her (made while a screen is shown, she is not on it, and the keys
                 # below would pick "Forgot your password?")
                 cara_tmp, cara_pw = "lantern-pebble-quiet-27", "harvest-violin-stone-84"
+                # cara's recovery protectors, from her own key file only (16 Dec 2026: read from every key file, the
+                # "before" missed ana's, moved away above, so "after" had two new ones and the check failed)
+                cara_rec = ("h=$(sudo -n /usr/lib/osyr/osyr-homekey status cara | grep -o '\"home_id\": *\"[0-9a-f]*\"' "
+                            "| grep -o '[0-9a-f]\\{32\\}'); sudo -n cat \"/home/.osyr-state/homekeys/$h.json\" | "
+                            "grep -o '\"kind\":\"recovery\",\"nonce\":\"[0-9a-f]*\"' | sed 's/^/REC /'; ")
                 out = serial_run(s, f"{sudo} -v && sudo -n useradd -M -G osyr-people -s /bin/bash cara && "
                                     f"printf '%s\\n' {cara_tmp} | sudo -n sh -c '/usr/lib/osyr/osyr-homekey create cara "
-                                    "--must-change 3>/root/cara-phrase'; echo CREATE=$?; "
-                                    "sudo -n sh -c 'cat /home/.osyr-state/homekeys/*.json' | "
-                                    "grep -o '\"kind\":\"recovery\",\"nonce\":\"[0-9a-f]*\"' | sed 's/^/REC /'; "
+                                    "--must-change 3>/root/cara-phrase'; echo CREATE=$?; " + cara_rec +
                                     "/usr/lib/osyr/osyr-getty --people | tr '\\n' ' '; echo", 300)
                 rec_before = set(re.findall(r"^REC (.*)$", out, re.M))
                 order = next((ln.split() for ln in out.splitlines()
@@ -1710,16 +1713,24 @@ def install():
                         diag("cara", "cara-questions")
                     out = serial_run(s, f"{sudo} -v; for i in $(seq 120); do sudo -n journalctl -b -t osyr-login "
                                         "--no-pager | grep -q 'forced password change: OK' && break; sleep 5; done; "
-                                        "sleep 20", 700)
+                                        "sleep 20; sudo -n stty -F /dev/tty1 -a | head -n 4; echo '--- tty1'; "
+                                        "sudo -n cat /dev/vcs1 | fold -w 160 | grep -v '^ *$' | tail -n 12; "
+                                        "date +CTRLD=%s", 700)
+                    # (what tty1 showed and its modes when Ctrl+D was pressed: 16 Dec 2026, the step ended only at
+                    # its 600 s timeout, 10 min after the change, not at the Ctrl+D)
+                    open(f"{RESULTS}/m2-first-login-before-ctrl-d.txt", "w").write(out)
+                    m = re.search(r"^CTRLD=(\d+)$", out, re.M)
+                    ctrl_d_at = int(m.group(1)) if m else None
                     keys("ctrl-d")       # leaves the phrase's typing back
                     out = serial_run(s, "for i in $(seq 120); do pgrep -u cara -x sway >/dev/null && break; sleep 5; done; "
                                         "pgrep -u cara -x sway >/dev/null && echo CARA-SWAY; "
                                         f"{sudo} -v; sudo -n journalctl -b -t osyr-login --no-pager | grep -E "
                                         "'forced password change|own recovery phrase' | sed 's/^/J /'; "
+                                        "sudo -n journalctl -b -t osyr-login --no-pager -o short-unix | "
+                                        "grep 'own recovery phrase' | tail -n 1 | sed 's/^\\([0-9]*\\).*/PHRASE-END=\\1/'; "
                                         "sudo -n /usr/lib/osyr/osyr-homekey status cara; "
                                         "sudo -n test -e /home/cara/.local/state/osyr/phrase-due && echo PHRASE''-OWED; "
-                                        "sudo -n sh -c 'cat /home/.osyr-state/homekeys/*.json' | "
-                                        "grep -o '\"kind\":\"recovery\",\"nonce\":\"[0-9a-f]*\"' | sed 's/^/REC /'; "
+                                        + cara_rec +
                                         "sudo -n sh -c 'printf \"cara\\n%s\\nsome-other-pass-55\\n\" \"$(cat /root/cara-phrase)\" | "
                                         "/usr/lib/osyr/osyr-homekey recover'", 900)
                     open(f"{RESULTS}/m2-first-login-own-password.txt", "w").write(out)
@@ -1729,7 +1740,13 @@ def install():
                            and '"must_change": false' in out, out[-600:])
                     if not said(out, "CARA-SWAY"):
                         diag("cara", "cara-session")
-                    report("m2-first-login-new-phrase", len(rec_after - rec_before) == 1 and len(rec_before - rec_after) == 1
+                    m = re.search(r"^PHRASE-END=(\d+)$", out, re.M)
+                    report("m2-first-login-ctrl-d-ends-phrase", ctrl_d_at is not None and m is not None
+                           and 0 <= int(m.group(1)) - ctrl_d_at < 300,
+                           f"Ctrl+D at {ctrl_d_at}, phrase step ended at {m.group(1) if m else None}")
+                    # her one recovery protector replaced: the administrator's gone, a new one in its place
+                    report("m2-first-login-new-phrase", len(rec_before) == 1 and len(rec_after) == 1
+                           and rec_after != rec_before
                            and re.search(r"^J .*own recovery phrase: PHRASE_NOT_CONFIRMED", out, re.M) is not None
                            and said(out, "PHRASE-OWED") and '"code": "BAD_SECRET"' in out, out[-600:])
                     serial_run(s, f"{sudo} loginctl terminate-user cara", 60)
