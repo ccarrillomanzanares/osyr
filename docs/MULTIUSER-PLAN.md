@@ -328,8 +328,8 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   is the floor; (b) `apply` refuses an image older than 0.60 (or without `osyr-homekey`, `pam_osyr_home.so`, the kernel
   options) on a machine that has key files; (c) `rollback` and `keep` copy the account files and the subordinate ranges
   from the running slot to the target (`merge_accounts` in that direction too), so both slots agree; (d) `people add`,
-  `remove` and password changes also write the other slot's account files when it is mounted, or mark it stale so the
-  next boot into it merges first. A merge adds people and unites the members of other groups, but in `wheel` and
+  `remove`, `admin` and password changes mount the other slot and mark it stale, so the next boot into it merges
+  first (a removal also takes the person out of its account files at once; see below). A merge adds people and unites the members of other groups, but in `wheel` and
   `osyr-people` the source's membership replaces the target's for every person the source has, so `people admin X
   off` holds on both slots, in either direction; `remove` takes the person out of the other slot at once
   (`drop_account`). That takes the source as the newer side. When both slots changed since they last agreed (both
@@ -469,8 +469,10 @@ works in its own worktree from the same base commit and `git add`s only its own 
 
 ### 3.1 v0.60.0 — the first complete cut (built in parallel)
 
-**Status, 15 Dec 2026.** All packages (M0 to M9 and E) are built, merged on branch `v060` and pass the native suites;
-the QEMU run of an installed disk with two people was under way. Not built, although 2.1 lists them: `osyr people
+**Status, 16 Dec 2026.** All packages (M0 to M9 and E) are built, merged on branch `v060` and pass the native suites.
+QEMU (15-16 Dec): the full run of the USB system passed except `talk-barge-in-cuts` (speech starts too slowly without
+KVM), and the installed disk with two people, its updates, rollbacks and account carry passed (`ONLY=update-image`
+38 of 38 after the test's own faults were fixed); see MILESTONE-0.md. Not tried on real hardware yet. Not built, although 2.1 lists them: `osyr people
 lock` and `unlock` (the CLI has `list`, `add`, `remove`, `admin`, `password`, `recovery`; `osyr-homekey lock` only
 ends a person's programs and removes their key, inside `remove` and `add`'s undo). The user documentation does not offer them.
 

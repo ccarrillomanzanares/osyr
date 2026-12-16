@@ -2988,3 +2988,23 @@ owner's decisions (D1 to D16) and the interface are in [MULTIUSER-PLAN.md](MULTI
   notices go to an administrator; SECURITY.md still described the once-per-start automatic login of an encrypted
   disk, the `osyr` account as the camera's only user, `passwd` as setuid, 8-character passwords and the NOPASSWD
   helpers of one account; the home key is 64 bytes, not 256 bits; ARCHITECTURE said 42 checks (62).
+- **QEMU phase and release candidate (15-16 Dec 2026)**: what failed and why. (1) No sound card for the person on
+  screen: not code, a stale per-package build tree (systemd rebuilt with ACL, 59 dependents kept the old copy; see the
+  entry under the per-package trap; `scripts/per-package-stale.py` and a `post-build.sh` guard now catch it). (2) The
+  slot B made file by file started without a login screen: the test's own release had a `/` owned by the test's user,
+  mode 775, so systemd-tmpfiles refused every path under it; real releases were not affected, and now `image-files.py
+  build` refuses such a root and the laptop refuses a list that has one (it takes the whole image). (3) `osyr sys time`
+  showed the old zone after a change (it read timedated, which keeps the zone of its start; now the `/etc/localtime`
+  link). (4) `osyr-hwtest`'s web test failed when the browser's first start took more than 20 s; it now reads again
+  up to 150 s after `PAGE_NOT_READY`. (5) Four review rounds of the accounts carry between the two system slots: each
+  change written down in `/home/.osyr-accounts` before it is made and carried at the next start after a power cut;
+  `people remove` and `admin off` refused with `NOTE_NOT_WRITTEN` when the note cannot be written, `PARTLY_REMOVED`
+  when userdel fails half way; the merge when both slots changed (least privilege, never zero administrators, the
+  newest password); `update image apply` refused while on trial (`UPDATE_IMAGE_TRIAL`) or while a keep or rollback
+  waits for the restart (`UPDATE_IMAGE_RESTART_FIRST`), `keep` and `rollback` refused while apply writes the other
+  slot (`UPDATE_IMAGE_BUSY`); a trial record left behind by a power cut no longer blocks updates. Results: full `vm`
+  540 pass, 5 fail, all explained (`talk-barge-in-cuts`, the known voice slowness without KVM; `a11y-foot-signal`, the
+  test's own timing, fixed; `hwtest-web-open`, `-video`, `-audio`, item 4); full `install` with the new `accounts-*`,
+  `update-image-apply-refused-*` and `update-image-busy-*` checks 111 pass, its failures all in the test (the screen
+  login of a list of several people, the slot-lock holder after a restart), fixed; then `ONLY=update-image` 38 of 38.
+  `osyr people lock` and `unlock` stay out of v0.60.0 (decided 15 Dec). Not yet: real hardware.
