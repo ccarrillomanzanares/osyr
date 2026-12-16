@@ -145,8 +145,25 @@ fi
 # How the session ended, for the report (sway.log has the why)
 if [ $rc -eq 0 ]; then "$TRACE" session ok OK "$ran" "quick"; else "$TRACE" session fail "EXIT_$rc" "$ran" "renderer ${WLR_RENDERER:-auto}"; fi
 
-# sway did not start, crashed or ended within seconds: a shell on tty1 with the log's path (the only way to repair),
-# never an autologin loop. Leaving it (exit) ends the session too.
+# An installed computer whose desktop ran and then crashed (QUICK seconds or more, exit not 0): the session ends,
+# so the home locks and the login screen comes back. A shell left on tty1 with the home open would be a way around
+# the lock screen (a sway that crashes under swaylock), 16 Dec 2026. The log stays for the next login; a desktop that
+# never came up still gets the shell below (the only way to repair from the screen; no loop: the login screen asks a
+# password again, and tty2's text login and the "Forgot your password?" console stay there). On the USB stick
+# (no install record) the shell stays for every failure: its automatic login would start a crashing desktop again
+# and again.
+INSTALL_INFO=${OSYR_INSTALL_INFO:-/etc/osyr/install.conf}
+if [ -f "$INSTALL_INFO" ] && [ "$ran" -ge "$QUICK" ]; then
+    "$TRACE" session crash-end "EXIT_$rc" "$ran" "the session ended; log $LOG_DIR/sway.log"
+    echo ""
+    echo "OSYR: the desktop stopped (code $rc). The session ends; log in again."
+    echo "Log: $LOG_DIR/sway.log ('osyr-diag' uploads it for support)."
+    sleep 5
+    exit 1
+fi
+
+# sway did not start or ended within seconds (or any failure on the USB stick): a shell on tty1 with the log's path
+# (the only way to repair), never an autologin loop. Leaving it (exit) ends the session too.
 echo ""
 echo "OSYR: sway exited (code $rc). Log: $LOG_DIR/sway.log"
 echo "Type 'exec osyr-session' to retry."
