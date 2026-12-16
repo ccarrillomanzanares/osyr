@@ -457,6 +457,7 @@ def image():
     check("osyr-hwtest opens its pages in new tabs and closes only its own", hw.count('"--new-tab"') >= 4
           and "def falken_tabs(keep)" in hw and "falken_tabs()" not in hw)
     check("osyr-hwtest's cookie has a name of its own at every run", "osyr_hwtest_{os.getpid()}" in hw)
+    hwtest_first_start()
     from osyr import drive
     check("osyr app type refuses the browser's windows", drive.__dict__.get("TERMINAL") is not None and
           "falken-" in open(drive.__file__).read())
@@ -475,6 +476,60 @@ def image():
                            shell=True, cwd=t, capture_output=True, text=True, timeout=180,
                            env=dict(os.environ, UBSAN_OPTIONS="halt_on_error=1"))
         check("the extension's refusals under ASan and UBSan", p.returncode == 0, p.stdout[-800:] + p.stderr[-800:])
+
+
+def hwtest_first_start():
+    """osyr-hwtest's web-open after the open said PAGE_NOT_READY (the engine's first start took longer than the open's
+    20 s: QEMU without KVM, 15 and 16 Dec 2026): it reads again, as the answer says, and only a page still coming is
+    waited for."""
+    loader = importlib.machinery.SourceFileLoader("osyr_hwtest_t", os.path.join(OVERLAY, "bin", "osyr-hwtest"))
+    hw = types.ModuleType(loader.name)
+    loader.exec_module(hw)
+    hw.READ_EVERY = 0
+
+    class Past(Exception):
+        pass
+
+    def past():
+        raise Past()
+
+    def run(answers, ready_wait=30):
+        calls = []
+
+        def osyr_json(*args, timeout=60):
+            calls.append(args[:2])
+            return answers.pop(0)
+        hw.results.clear()
+        hw.READY_WAIT = ready_wait
+        hw.osyr_json, hw.tab_count, hw.falken_tabs, hw.sway_windows = osyr_json, lambda: 0, lambda keep: None, past
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                hw.t_web()
+        except Past:
+            pass
+        got = [r for r in hw.results if r["test"] == "web-open"]
+        return (got[0]["state"], got[0]["detail"]) if got else (None, ""), calls
+
+    page = {"ok": True, "code": "OK", "data": {"text": "OSYR, an operating system"}}
+    late = {"ok": False, "code": "PAGE_NOT_READY", "data": {}}
+    (state, detail), calls = run([late, late, page])
+    check("hwtest web-open: a first start slower than the open's wait reads again until the page comes, and says so",
+          state == "ok" and "PAGE_NOT_READY after" in detail
+          and calls == [("browser", "open"), ("browser", "read"), ("browser", "read")], (state, detail, calls))
+    (state, detail), calls = run([page])
+    check("hwtest web-open: a page that comes in the open is not read again",
+          state == "ok" and "PAGE_NOT_READY" not in detail and calls == [("browser", "open")], (state, detail, calls))
+    gone = {"ok": False, "code": "BROWSER_NOT_OPEN", "data": {}}
+    (state, detail), calls = run([late, gone, page])
+    check("hwtest web-open: an engine that ended fails at once (not waited for)",
+          state == "fail" and "BROWSER_NOT_OPEN" in detail and len(calls) == 2, (state, detail, calls))
+    error_page = {"ok": True, "code": "OK", "data": {"text": "Could not connect: the network is unreachable"}}
+    (state, detail), calls = run([late, error_page], ready_wait=0)
+    check("hwtest web-open: an error page after the wait still fails, with its words",
+          state == "fail" and "network is unreachable" in detail, (state, detail, calls))
+    (state, detail), calls = run([late, late], ready_wait=0)
+    check("hwtest web-open: a page that never comes fails, with the time it was given",
+          state == "fail" and "PAGE_NOT_READY" in detail and "PAGE_NOT_READY after" in detail, (state, detail, calls))
 
 
 def main():

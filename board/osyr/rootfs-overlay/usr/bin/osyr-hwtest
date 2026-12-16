@@ -437,6 +437,10 @@ def t_bluetooth_scan():
 # --- browser: real page, window in its place, cookies, video and sound --------------
 
 WEB_URL = os.environ.get("OSYR_HWTEST_URL", "https://ccmai.org/osyr/")
+# seconds web-open goes on reading after the open said PAGE_NOT_READY: the open waits 20 s for the page, and the
+# engine's first start after boot can take longer on a slow machine (and does in QEMU without KVM: 15 and 16 Dec 2026)
+READY_WAIT = 150
+READ_EVERY = 5
 
 
 def gui_env():
@@ -491,20 +495,40 @@ def page_text(r):
     return ((r.get("data") or {}).get("title") or "") + " " + ((r.get("data") or {}).get("text") or "")
 
 
+def read_until(want, deadline):
+    """The page on show, read again until it says `want` (or until the deadline: the last answer). Only a page still
+    coming is waited for: any other refusal (BROWSER_NOT_OPEN: the engine ended) is the answer at once."""
+    while True:
+        time.sleep(READ_EVERY)
+        r = osyr_json("browser", "read", timeout=60)
+        text = (r.get("data") or {}).get("text") or ""
+        if (r.get("ok") and text and want in text) or (not r.get("ok") and r.get("code") != "PAGE_NOT_READY") \
+                or time.time() >= deadline:
+            return r
+
+
 def t_web():
     keep = tab_count()      # the person's own tabs: never taken over, never closed
-    t0 = time.time()
-    r = osyr_json("browser", "open", WEB_URL, "--new-tab", timeout=180)
-    dt = time.time() - t0
-    text = (r.get("data") or {}).get("text") or ""
     # Having text is not enough: the browser's error page (no TLS, no network) has
     # text too. The OSYR page says "OSYR"; another URL (OSYR_HWTEST_URL) passes with any text.
     want = "OSYR" if "ccmai.org/osyr" in WEB_URL else ""
+    t0 = time.time()
+    r = osyr_json("browser", "open", WEB_URL, "--new-tab", timeout=180)
+    first = ""
+    if r.get("code") == "PAGE_NOT_READY":
+        # The window stays and its page still comes: the browser's answer says to read again in a moment, and this does
+        # what a person or the assistant would. A page that never comes, an engine that ended (BROWSER_NOT_OPEN) or an
+        # error page still fail, with the last answer.
+        first = f"; the open said PAGE_NOT_READY after {time.time() - t0:.0f} s, the browser's first start"
+        r = read_until(want, time.time() + READY_WAIT)
+    dt = time.time() - t0
+    text = (r.get("data") or {}).get("text") or ""
     if not r.get("ok") or not text or want not in text:
-        record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {text[:160] or str(r.get("data"))[:160]}')
+        record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {text[:160] or str(r.get("data"))[:160]} '
+                                   f'({dt:.0f} s{first})')
         falken_tabs(keep)
         return
-    record("web-open", "ok", f"{WEB_URL} opened and read in {dt:.0f} s ({len(text)} characters)")
+    record("web-open", "ok", f"{WEB_URL} opened and read in {dt:.0f} s ({len(text)} characters{first})")
 
     time.sleep(1)
     # The Falken browser: one cog window per tab, app id falken-browser.t<N>, on workspace 2 in tabs
