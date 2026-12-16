@@ -175,8 +175,9 @@ allows their home to be locked at logout.
 sockets, and `io_uring` is refused. Netlink is how the screen reads the Wi-Fi name from the kernel without any IP
 network (`wifi_ssids`). It then reads the look, picks the keyboard layout, asks `osyr-gpu-probe` whether the graphics
 card works (if not, `WLR_RENDERER=pixman`, drawing with the processor), and starts
-`cage -d -s -- foot -c /etc/osyr/greeter/foot.ini ... osyr-greeter --screen`. If cage fails because the graphics card
-went away, it tries once more. The foot options carry the person's colours; the file
+`cage -d -s -- foot -c /etc/osyr/greeter/foot.ini ... osyr-greeter --screen`. If cage fails, it tries once more,
+drawing with the processor (pixman): when it failed before the screen showed, or when the graphics card went away
+under a screen that had shown. The foot options carry the person's colours; the file
 {{file:board/osyr/rootfs-overlay/etc/osyr/greeter/foot.ini}} has the font, full-screen mode and a dark fallback.
 
 **The screen** (`--screen`, class `Screen`). It reads the people with `login.login_users()`, shows the logo as a
@@ -193,7 +194,7 @@ part of the image).
 ### What the screen shares with the rest: login.py {#login-py}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/login.py}} holds what both the screen and the text consoles need.
-It uses only the standard library.
+Apart from the logo picture, drawn with Pillow, it uses only the standard library and OSYR's own modules.
 
 - **The mirror.** The screen must look like the person's desktop (theme, accent, language, keyboard), but it must
   never read a person's home. So the person's own session copies four settings into a system file,
@@ -284,7 +285,7 @@ The same look is used again when the screen locks. Locking happens in three situ
 | When | Who asks | File |
 | --- | --- | --- |
 | idle time (20 minutes by default) | `swayidle`, started by `osyr-idle` | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-idle}} ([[desktop]]) |
-| a key or the lid | `osyr-idle lock-now` (Super+Ctrl+L) or logind's lock | same |
+| a key, or logind's lock (the lid, `loginctl lock-session`) | `osyr-idle lock-now` (Super+Ctrl+L), `osyr-idle lock-fast` | same |
 | before every sleep | `osyr-sleep-lock`, run by systemd | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-sleep-lock}} |
 
 All three end in the same way: `osyr-idle` runs `osyr-lockimage`, then `swaylock` with the person's look
