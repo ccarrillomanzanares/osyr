@@ -754,6 +754,19 @@ def sendkeys(path, text, layout="us"):
     m.close()
 
 
+def monitor_keys(path, *names):
+    """Presses keys by their QEMU names (arrows, ret, esc) on the VM's keyboard through the monitor."""
+    m = socket.socket(socket.AF_UNIX)
+    m.connect(path)
+    time.sleep(0.5)
+    m.recv(4096)
+    for k in names:
+        m.send(f"sendkey {k}\n".encode())
+        time.sleep(0.3)
+    time.sleep(1)
+    m.close()
+
+
 def guest_layout(s):
     """The login screen's keyboard layout on the guest: the console's keymap (login.console_keyboard), us or es."""
     out = serial_run(s, "sed -n 's/^KEYMAP=\"\\{0,1\\}\\([a-z-]*\\).*/LAYOUT=\\1/p' /etc/vconsole.conf")
@@ -1846,21 +1859,23 @@ def update_image_test(tmp, disk):
                  f"{sudo} sed -i 's/ defaults,nosuid,nodev / defaults /' /etc/fstab")
         serial_run(s, setup, 120)
         mon = f"{tmp}/upd-a-monitor.sock"
-        # the lock holder and probe, in the person's own runtime folder (never a fixed name in /tmp)
+        # the lock holder and probe, in the person's own runtime folder (never a fixed name in /tmp). Written again
+        # before each use: /run/user is a tmpfs, empty after every restart (16 Dec 2026: written once on A, gone on B,
+        # and the busy checks ran with nothing holding the lock)
         rt = "/run/user/$(id -u)"
-        serial_run(s, f"echo {base64.b64encode(SLOT_HOLD_PY.encode()).decode()} | base64 -d > {rt}/qt-hold.py; "
-                      f"echo {base64.b64encode(SLOT_FREE_PY.encode()).decode()} | base64 -d > {rt}/qt-free.py", 60)
+        scripts = (f"echo {base64.b64encode(SLOT_HOLD_PY.encode()).decode()} | base64 -d > {rt}/qt-hold.py; "
+                   f"echo {base64.b64encode(SLOT_FREE_PY.encode()).decode()} | base64 -d > {rt}/qt-free.py")
 
         def hold_slot():
             """Holds SLOT_LOCK from a root process of its own (as an apply would); True once it holds it."""
-            out = serial_run(s, f"{sudo} rm -f {SLOT_HOLDER_PID}; ({sudo} python3 -I {rt}/qt-hold.py >/dev/null 2>&1 &); "
+            out = serial_run(s, f"{scripts}; {sudo} rm -f {SLOT_HOLDER_PID}; ({sudo} python3 -I {rt}/qt-hold.py >/dev/null 2>&1 &); "
                                 f"for i in $(seq 60); do {sudo} test -s {SLOT_HOLDER_PID} && break; sleep 1; done; "
                                 f"{sudo} test -s {SLOT_HOLDER_PID} && echo SLOT''-HELD", 180)
             return said(out, "SLOT-HELD")
 
         def release_slot():
             """Kills the holder by the PID it wrote (only that process); the probe's answer."""
-            return serial_run(s, f"{sudo} sh -c 'kill $(cat {SLOT_HOLDER_PID}); rm -f {SLOT_HOLDER_PID}'; sleep 2; "
+            return serial_run(s, f"{scripts}; {sudo} sh -c 'kill $(cat {SLOT_HOLDER_PID}); rm -f {SLOT_HOLDER_PID}'; sleep 2; "
                                  f"{sudo} python3 -I {rt}/qt-free.py", 60)
 
         def grubenv():
@@ -1914,13 +1929,21 @@ def update_image_test(tmp, disk):
         n = [0]
 
         def tty1_login(password=INSTALL_USER_PW):
-            """The person logs in at tty1's login screen (QEMU monitor; the first person listed is the one chosen, as
-            in install-plain-screen-logs-in); osyr-boot-ok keeps the slot once sway runs."""
+            """The person logs in at tty1's login screen (QEMU monitor); osyr-boot-ok keeps the slot once sway runs.
+            With one person the screen asks the password at once; with more it shows the list first (osyr-greeter's
+            Screen: "list" mode, the first name chosen): the disk's person is picked in it by position (16 Dec 2026:
+            with the accounts checks' people the password was typed into the list, and no trial was ever kept)."""
             # (up to 120 tries of sudo + 2 s: the serial wait must outlast it, or the next command's output shifts)
             ready = serial_run(s, greeter_wait(password, 120) + "; sudo -n ls /run/osyr-greeter/ready 2>&1; "
                                "cat /run/osyr/greeter-failed 2>&1; sudo -n journalctl -b --no-pager -t osyr-getty "
                                "-t osyr-greeter | tail -15", 900)
-            open(f"{RESULTS}/update-image-tty1-ready-{n[0]}.txt", "w").write(ready)
+            listed = serial_run(s, "/usr/lib/osyr/osyr-getty --people | sed 's/^/PERSON /'", 60)
+            people = re.findall(r"^PERSON ([a-z_][a-z0-9_-]*)\s*$", listed, re.M)
+            open(f"{RESULTS}/update-image-tty1-ready-{n[0]}.txt", "w").write(ready + listed)
+            if len(people) > 1:
+                monitor_keys(f"{tmp}/upd-a-monitor.sock",
+                             *(["down"] * (people.index(INSTALL_USER) if INSTALL_USER in people else 0)), "ret")
+                time.sleep(3)
             sendkeys(f"{tmp}/upd-a-monitor.sock", password + "\n", guest_layout(s))
             out = serial_run(s, "for i in $(seq 120); do systemctl is-active -q osyr-boot-ok || break; sleep 5; done; "
                                 "systemctl is-active osyr-boot-ok; pgrep -x sway >/dev/null && echo SWAY-UP; "
