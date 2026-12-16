@@ -85,7 +85,8 @@ A new device needs `K`, and it must get it in a way the server cannot tamper wit
    key pair made for this pairing alone, and the new device posts its keys. Committing first stops the server from choosing keys to match.
 4. Both screens show **6 digits** computed over both keys and both ids (`check_digits`). The person says yes on the first device only if
    the second shows the same digits.
-5. The first device seals `K` for the new one (`wrap_for_pairing`) with a key from the **X-Wing** exchange plus the device's own X25519 key, so a
+5. The first device seals `K` for the new one (`wrap_for_pairing`) with a key made from both an **X-Wing** exchange to the new device's X-Wing key and an
+   X25519 exchange between the pairing key and the new device's X25519 key, so a
    server that stores the wrap today cannot open it even with a quantum computer later. It then confirms the device and adds it to the sealed
    `devices` list.
 
@@ -113,8 +114,9 @@ memory notes keep both. An edit always beats a deletion, and deletions travel as
 
 ### Forgetting a device {#forget}
 
-`osyr sync forget <name>` is for a lost or given-away device. The server refuses it from then on, and the others **rotate the key**: a new `K` at epoch+1 is wrapped for each
-remaining device, and items are sealed again, so the forgotten device cannot read what is written afterwards (`wrap_rotation`, `reseal`). Data it already had is, of course, still on it.
+`osyr sync forget <name>` is for a lost or given-away device. The server refuses it from then on, and the device where it is run **rotates the key**: a new `K` at
+epoch+1 is wrapped for each remaining device (`wrap_rotation`), and the items are sealed again with it (`start_reseal`), so the forgotten device cannot read what is
+written afterwards. The other devices take the new key at their next sync. Data it already had is, of course, still on it.
 
 ### Who may run it {#only-person}
 
@@ -184,5 +186,5 @@ The firewall normally refuses everything coming in ([[security-hardening]]). A s
 
 - Sync hides **content**, not **that you sync**: the server sees how many items there are, their sizes, when they change and from which address. Names of items are hidden.
 - A device that was synced and then forgotten keeps what it already had.
-- A share uses plain HTTP on the home network: someone on the same wifi who can watch traffic could see the file during the download. The token, the single use and the short time limit what they could do.
+- A share uses plain HTTP on the home network: someone on the same wifi who can watch traffic could see the file during the download. The token, the single download and the short time limit what they could do.
 - OSYR does not know which wifi is yours: it asks every time.

@@ -25,8 +25,9 @@ A **container** is a set of processes that see their own copy of the system's fi
 kernel. The program that runs it is **podman**, which works as the person, without root.
 
 There is one box per person. It is made the first time something is installed. It lives in the person's own folder
-(`~/.local/share/containers`), so a system update does not touch it, and it is encrypted with the rest of the home
-([[people-and-homes]]).
+(`~/.local/share/containers`), so a system update does not touch it. `box.py` does nothing about encryption itself:
+on an installed disk the box is simply inside the person's encrypted home ([[people-and-homes]]); on the USB stick,
+whose home is not encrypted, neither is the box.
 
 :::why
 The box keeps the system clean; it does not distrust the programs. A program in the box runs as the person, sees the
@@ -77,16 +78,17 @@ so that a window opens on the same desktop. It is the user's identity inside (`-
 ### The layout number {#layout}
 
 What the box hides can change between OSYR versions. The box carries a label, `osyr.box.layout`, and `box.py` has
-`LAYOUT` (now 2). A mount cannot be added to a box that exists, so when the label is lower than `LAYOUT`
-(or the box lacks the X11 folder), the next command that uses the box makes it again with
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, keeping its programs.
+`LAYOUT` (now 2). A mount cannot be added to a box that exists, so when the label is lower than `LAYOUT`, the next
+command that uses the box makes it again with {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
+keeping its programs (`ensure`). A box that only lacks the X11 folder is not made again by itself: `osyr box status`
+and `osyr app run` point to `osyr box upgrade`, which remakes it by hand.
 
 ## Making the box again, safely {#remake}
 
 `remake` is the careful part of `box.py`:
 
-1. It looks at everything that can refuse first (the folders, and the free room, about the box's size plus
-   `MIN_FREE_MB`) so nothing is stopped for a remake that cannot end well.
+1. It looks at everything that can refuse first (a leftover old box, `BOX_UPGRADE_LEFTOVER`; the folders; the free
+   room, about the box's size plus `MIN_FREE_MB`) so nothing is stopped for a remake that cannot end well.
 2. It stops the box and saves it as an image (`podman commit`, name `KEEP_IMAGE`).
 3. It builds the new box from that image under another name (`NEW`, `osyr-box-new`) and starts it.
 4. Only then do the names change: the old box becomes `OLD`, the new one takes the name, the old one is deleted.
@@ -118,7 +120,8 @@ Some details worth knowing:
 
 - **Names are arguments, never shell text.** A program name must fully match `PACKAGE` (lowercase letters, digits,
   `+`, `.`, `-`) and a search word `SEARCH_WORD`; `check_names` refuses others with `BOX_BAD_NAME`. They are handed one
-  by one to `apt-get` through `root(...)`. The only shell line left is a fixed loop with no outside word in it.
+  by one to `apt-get` through `root(...)`. Inside the box, the only shell line left is a fixed loop with no outside
+  word in it (`refresh_apps`).
 - **"root" in the box is not root of the computer.** `root()` runs `podman exec --user 0`, an administrator inside the
   container only.
 - **Package lists** are downloaded again when older than a day (`LISTS_MAX_AGE`); nothing is installed below
@@ -195,7 +198,7 @@ keys only from the allowed set (`parse_keys`): letters, digits, F1 to F12 and th
 never Super and never ctrl+alt together (those act on the session).
 
 :::note
-The result text says typing is **not** saving: saving is another key press. The assistant cannot see the window, so it
+The answer's hint says typing is **not** saving: saving is another key press. The assistant cannot see the window, so it
 is told to ask the person what is on screen. How the assistant uses these tools is in [[assistant]].
 :::
 

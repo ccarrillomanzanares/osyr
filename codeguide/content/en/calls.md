@@ -77,20 +77,23 @@ The program {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-calld}} runs `dae
   `package/baresip/0001-ctrl_tcp-listen-on-a-unix-socket.patch` adds the Unix socket. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ctrl.py}} speaks to it in
   JSON inside netstrings.
 - baresip uses only the modules listed in `BARESIP_MODULES` of `baresip.mk` (account, menu, ctrl_tcp, uuid, g711, opus,
-  srtp, stun, ice, turn, pipewire, auconv, auresamp). It registers with TLS and checks the provider's certificate
-  (`sip_verify_server yes`).
-- When a call is dialled or answered, the daemon starts an echo canceller for the call (`mic_on`), using
+  srtp, stun, ice, turn, pipewire, auconv, auresamp). By default an account uses TLS and the provider's certificate
+  is checked (`sip_verify_server yes`); an account added with `--plain` uses plain UDP, and the command warns about
+  it.
+- When a SIP call is dialled or answered, the daemon starts an echo canceller for the call (`mic_on`), using
   {{file:board/osyr/rootfs-overlay/usr/share/osyr/pipewire/call-echo-cancel.conf}}: the same file as the one of
   conversation mode ([[voice]]) with other node names (`osyr-call-source`, `osyr-call-sink`). If the canceller is
-  missing, the call goes on with the default microphone and loudspeaker (headphones then avoid echo).
+  missing, the call goes on with the default microphone and loudspeaker (headphones then avoid echo). Private calls
+  do not start this canceller: the media helper records and plays through the default microphone and loudspeaker.
 - An incoming call shows a notice and a ring tone the daemon makes itself; **Super+Alt+A** answers and
   **Super+Alt+H** hangs up. In conversation mode, saying "answer" also works, but only when nothing else is playing
   (`other_audio_playing` in `cli.py`), so a video that says the word cannot answer.
 - While a call uses the microphone, conversation mode lets it go and comes back afterwards
   (`store.mic_busy`, `pause_talk`; see [[voice]]).
 
-**Who is asked.** Dialling is never silent. A phone number costs money, so it is risk `spend`; a `sip:` address is risk
-`send`. Both ask every time. `op_dial` checks again that the request carries the token that only a yes in the chat or
+**Who is asked.** Dialling is never silent. A phone number costs money, so it is risk `spend`. A `sip:` address is
+`spend` too when it may reach the phone network (a number as its user, the account's own server, an address given by
+number); only a non-number user at another domain is `send` (`classify` in `store.py`). Both ask every time. `op_dial` checks again that the request carries the token that only a yes in the chat or
 at the terminal produces (`store.token`); without it the answer is `CALL_NOT_CONFIRMED`. An account's password
 is typed at a terminal prompt and never goes through an argument or the chat. See [[guards]] for the general idea of who is
 asked, and {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/contacts.py}} for how "Ana" becomes a number or address (the Contacts application, or vCard
@@ -105,7 +108,8 @@ durations, never a number or a name.
 `osyr call private <contact>` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#private_call}}) does this, in order:
 
 1. It finds the contact (it must be exactly one) and chooses the way (`route`): a **ring** if the contact has an OSYR
-   call card, else a **link by mail** to one of their addresses (`--ring` and `--mail` force one).
+   call card, else a **link by mail** to their address (`--ring` and `--mail` force one; with several addresses the
+   answer is `CALL_AMBIGUOUS` and `--email` picks one).
 2. It asks the person (risk `send`), naming the contact and the address. The link is never in the question. At a
    terminal the command asks itself; in the chat, the chat asks and returns a token.
 3. It makes a **room** on the call server (`make_room` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/private.py#make_room}}). The room's secret `s` is 32
@@ -121,7 +125,8 @@ real guest from a guesser), and a pre-shared key (`psk`) that goes into the key 
 `DEFAULT_TTL` (3600 s); once joined, 4 hours at most; and a used link cannot be used again (the server keeps a mark, a hash).
 
 Creating a room costs the caller a small **proof of work**: the server gives a challenge and the caller finds a number
-whose SHA-256 starts with `POW_BITS` (16) zero bits (`solve_pow`). It slows down floods; the server's limits are the real defence.
+value such that the SHA-256 of a fixed prefix, the challenge, the room id and that value starts with `POW_BITS` (16)
+zero bits (`solve_pow`). It slows down floods; the server's limits are the real defence.
 
 ## Private calls: the key agreement {#handshake}
 
@@ -164,8 +169,8 @@ same size on the wire. The key is ratcheted every `FRAME_RATCHET` (2^20) frames,
 (`REPLAY_WINDOW`, 128). A frame that cannot be sealed is not sent.
 
 The **guard**: the helper replaces the microphone with silence until it has sealed and sent some frames and has received at least one
-sealed frame of the other side; if that has not happened 3 seconds after "connected", the call stops with `no_frames`.
-Python checks it again (`GUARD_S`, 5 s). In this way a build where sealing silently does nothing cannot make an unprotected call.
+sealed frame of the other side; if that has not happened 3 seconds after "connected" (`GUARD_MS` in `main.cpp`), the
+call stops with `no_frames`. Python checks it again (`GUARD_S`, 5 s). The person sees the code `NOT_PRIVATE`. In this way a build where sealing silently does nothing cannot make an unprotected call.
 
 If the network path breaks (for example the wifi changes), both sides try to make a new connection (a **leg**) for up to `RECONNECT_S`
 (45 s), with the same keys and counters, before the call ends with `CONNECTION_LOST`.
@@ -224,8 +229,9 @@ cryptography libraries vendored in `vendor/` (their hashes in `vendor/HASHES`). 
 read from the address fragment only. WebKit's own audio transform could not be relied upon on OSYR's desktop (the header of `rtc.py` says WPE WebKit has no working Encoded
 Transform), which is why OSYR uses the helper instead of the page for its own calls.
 
-{{file:scripts/call-page-pin.py}} pins the page: it writes into `call.html` an import map with the SHA-384 of every JavaScript file, and writes
-`csp.txt`, the Content-Security-Policy header with the hash of that inline map and no other inline script allowed. A test runs it with `--check`.
+{{file:scripts/call-page-pin.py}} pins the page: it writes into `call.html` an import map with the SHA-384 of every JavaScript module the
+page imports (module workers have no import map, so `transform-worker.js` and what it imports are not covered), and writes `csp.txt`, the
+Content-Security-Policy header with the SHA-256 of that inline map and no other inline script allowed. The page test runs it with `--check`.
 
 ## Video and screen sharing {#video}
 
@@ -241,7 +247,9 @@ The commands are `osyr call camera on|off` and `osyr call share` ({{file:board/o
 A private group call has up to 8 people. `osyr call group` (in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/groupcli.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/group.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/grouppeer.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/groupcrypto.py}})
 makes a group room; contacts are rung with a one-time ticket, and anyone else with the group link **knocks** and waits in a lobby until the host admits them (`admit`, `deny`, `remove`, `lock`).
 Each pair of members does the handshake above; the voice is sealed with **sender keys** that change (epochs) when someone joins or leaves.
-Without a forwarder the members connect to each other directly (a "mesh") and at most `MAX` = 4 fit; with the forwarder, `SFU_MAX` = 8.
+When the call server has a forwarder, every group uses it from the start and never goes back; up to `SFU_MAX` = 8 people. Without one, each
+pair of members has its own connection (a "mesh"), always through the TURN relay, never a direct path (no relay means `no_relay`), and at
+most `MAX` = 4 fit.
 
 The forwarder, **osyr-sfu** ({{dir:sfu/}}, written in Go with the Pion WebRTC library), receives each member's sealed frames and sends them on to the others. It holds no key and opens nothing; it
 does not decode, mix, or choose speakers. Each member has one connection to it. The call server gives an admitted member a 60-second ticket (`group.sfu`) and tells the forwarder when

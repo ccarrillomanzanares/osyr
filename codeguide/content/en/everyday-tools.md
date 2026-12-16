@@ -208,8 +208,8 @@ let it ask, or `--password-stdin`. The firewall is nftables; `net firewall` only
 `sudo` command. The files that set this up:
 
 - {{file:board/osyr/rootfs-overlay/etc/iwd/main.conf}}: iwd only associates (`EnableNetworkConfiguration=false`); `AddressRandomization=network`
-  gives a different hardware address on each network but the same one every time on the same network; scans repeat
-  at most every 30 s.
+  gives a different hardware address on each network but the same one every time on the same network; the wait
+  between background scans grows to at most 30 s (`MaximumPeriodicScanInterval`).
 - {{file:board/osyr/rootfs-overlay/etc/systemd/network/20-wired.network|the two .network files}} and `25-wireless.network`: DHCP, with wired
   preferred (route metric 100 against 600).
 - {{file:board/osyr/rootfs-overlay/etc/systemd/resolved.conf.d/10-osyr.conf}}: LLMNR, multicast DNS and DNSSEC off.
@@ -258,8 +258,9 @@ a name that exists gets " (2)", so it needs no question. `scan add` appends a sh
 program, and with a remote provider the chat asks before the page leaves the computer.
 
 **The camera** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/camera.py}}) has `status` and `photo`. A photo asks **every time**, with a one-use ticket and
-never "always". It is taken only in the graphical session, after the status bar has shown that a camera is on (the
-kernel's own notice of every open of `/dev/video*`). Photos go to `~/Pictures/Camera`.
+never "always". It is taken only in the graphical session, and only after the status bar has said it is showing
+`● CAM` for this photo (within `SHOWN_WAIT`, 3 s; otherwise there is no photo). The bar also shows `● CAM` for any
+open of `/dev/video*`, by any program, from the kernel's own notice (inotify). Photos go to `~/Pictures/Camera`.
 
 ## Meetings {#meeting}
 

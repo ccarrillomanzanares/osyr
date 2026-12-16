@@ -189,10 +189,12 @@ does. It never grants realtime priority.
 A microphone set too loud makes **clipped** sound (peaks cut flat), and whisper reads that as nothing. The report that led to
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} was a laptop whose microphone boost and capture gain
 were at the maximum: 12-16 % of the frames clipped. The module reads and changes the sound card's own gain through
-`amixer`, or the PipeWire source's volume. When two seconds of speech have more than `CLIP_HIGH` (2 %) of their frames
-clipped, it lowers the gain one step and measures again, never below a floor. After a push-to-talk recording
-`review_wav()` does the same, at most one step, and the person is told once. A level the person chose
-(`osyr audio mic level`) is kept in `~/.local/state/osyr/mic-level.json` and put back at each session.
+`amixer`, or the PipeWire source's volume. In conversation mode, when two seconds of speech have more than
+`CLIP_HIGH` (2 %) of their frames clipped, it lowers the gain one step and measures again, never below a floor; the
+person is told once. After a push-to-talk recording `review_wav()` does the same, at most one step per recording, and a
+notice says so. Levels are kept per microphone in `~/.local/state/osyr/mic-level.json`; only a level the person chose
+(`osyr audio mic level`) is put back at the session's start (a line of the sway config) and when conversation mode
+starts.
 A source with no ALSA card under it (Bluetooth, virtual) is left alone.
 
 ## The `osyr audio` command {#audio}
@@ -204,7 +206,7 @@ A source with no ALSA card under it (Bluetooth, virtual) is left alone.
 | --- | --- |
 | `osyr audio status` | the output and microphone in use and their volume |
 | `osyr audio volume [up\|down\|0-100] [--mic]` | show or set the volume (steps of 5) |
-| `osyr audio mute [on\|off\|toggle]` | mute the output |
+| `osyr audio mute [on\|off\|toggle] [--mic]` | mute the output (or the microphone) |
 | `osyr audio mic [mute\|unmute\|level\|check]` | the microphone: mute it, set the card's gain (`low`, `medium`, `high`, a percentage, `auto`), or record a few seconds and judge the sound |
 | `osyr audio test [text]` | say a test sentence with espeak |
 | `osyr audio voice status` | voice, speaker, listening mode, engine in use |
