@@ -314,6 +314,53 @@ def stale_ignores_guide_content():
             and real is not None and not any(p.startswith("codeguide/content/") for p in real)), real
 
 
+def translation_staleness():
+    """The translation check sees a change of the English chapter file itself (codeguide/content/ is not filtered
+    there), the English chapter's own file list still ignores the guide's chapters."""
+    import subprocess
+    import types
+    rel = "codeguide/content/en/x.md"
+    with tempfile.TemporaryDirectory() as d:
+        def git(*a):
+            return subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+
+        def commit(text, name=rel):
+            os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+            with open(os.path.join(d, name), "w") as f:
+                f.write(text)
+            git("add", name)
+            git("commit", "-q", "-m", "c")
+            return git("rev-parse", "--short=8", "HEAD")
+
+        git("init", "-q")
+        code = commit("code\n", "src.py")             # a code commit, before the English file exists
+        first = commit("one\n")                       # the English text, first version
+        git_ = cg.Git(d)
+        guide = types.SimpleNamespace(git=git_)
+
+        def stale(tr_commit, en_commit):
+            ch = types.SimpleNamespace(meta={"commit": tr_commit})
+            src = types.SimpleNamespace(meta={"commit": en_commit}, path=os.path.join(cg.ROOT, rel))
+            return cg.Guide.translation_stale(guide, ch, src)
+
+        current = stale(first, first) is False            # translation made against the current English file
+        before_file = stale(code, code) is False          # code commit older than the file, English checked there
+        second = commit("two\n")                         # English text edited afterwards
+        git_ = guide.git = cg.Git(d)
+        older = stale(first, second) is True              # translation older than the English edit: warning
+        new_again = stale(second, second) is False        # translation updated: none
+        # the English chapter's own "files changed since" ignores codeguide/content/, with the filter off it shows
+        ignored = git_.changed_since(first, [rel]) == []
+        shown = git_.changed_since(first, [rel], with_guide=True) == [rel]
+        src2 = commit("x = 2\n", "src.py")
+        git_ = cg.Git(d)
+        mixed = git_.changed_since(first, ["src.py", rel]) == ["src.py"]
+    res = dict(current=current, before_file=before_file, older=older, new_again=new_again, ignored=ignored,
+               shown=shown, mixed=mixed)
+    return all(res.values()), res
+
+
 CASES = [
     ("the-real-guide-checks", the_real_guide_checks),
     ("inline-subset", inline_subset),
@@ -334,6 +381,7 @@ CASES = [
     ("symbols-by-language", symbols_by_language),
     ("shown-paths", shown_paths),
     ("stale-ignores-guide-content", stale_ignores_guide_content),
+    ("translation-staleness", translation_staleness),
 ]
 
 if __name__ == "__main__":

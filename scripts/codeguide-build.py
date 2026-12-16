@@ -106,14 +106,34 @@ class Git:
             self._dates[commit] = out.strip() if out else None
         return self._dates[commit]
 
-    def changed_since(self, commit, paths):
+    def changed_since(self, commit, paths, with_guide=False):
         """The paths (of these) that differ between commit and the working tree, or None. The guide's own chapters
-        (GUIDE_CONTENT) never count: a chapter that lists codeguide/ explains the builder, not the text, and would
-        otherwise be warned about at every edit of any chapter."""
+        (GUIDE_CONTENT) do not count unless with_guide: a chapter that lists codeguide/ explains the builder, not
+        the text, and would otherwise be warned about at every edit of any chapter. The translation check asks for
+        them (with_guide=True): the English chapter file is exactly what it compares against."""
         if not self.ok or not paths:
             return None
         out = self._run("diff", "--name-only", commit, "--", *paths)
-        return not_guide_content(out.splitlines()) if out is not None else None
+        if out is None:
+            return None
+        return [p for p in out.splitlines() if p] if with_guide else not_guide_content(out.splitlines())
+
+    def has_file(self, commit, rel):
+        """True when the commit holds this file (None when git cannot say)."""
+        if not self.ok:
+            return None
+        return self._run("cat-file", "-e", f"{commit}:{rel}") is not None
+
+    def is_ancestor(self, older, newer):
+        """True when older is newer or one of its ancestors (None when git cannot say)."""
+        if not self.ok:
+            return None
+        try:
+            p = subprocess.run(["git", "-C", self.root, "merge-base", "--is-ancestor", older, newer],
+                               capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return p.returncode == 0 if p.returncode in (0, 1) else None
 
 
 # The chapters themselves: left out of "files changed since" (Git.changed_since)
@@ -642,12 +662,21 @@ class Guide:
                                         + (f"; missing {{#{'}, {#'.join(gone)}}}" if gone else "")
                                         + (f"; not in English {{#{'}, {#'.join(extra)}}}" if extra else ""))
                 if self.check_commit(ch) and src.meta.get("commit") and self.git.ok:
-                    rel = os.path.relpath(src.path, ROOT)
-                    changed = self.git.changed_since(ch.meta["commit"], [rel])
-                    if changed:
+                    if self.translation_stale(ch, src):
                         p.warn(ch.path, ch.line("commit"), f"the English text changed since {ch.meta['commit']}: "
                                                            "the translation may be out of date")
         self.check_map()
+
+    def translation_stale(self, ch, src):
+        """True when the English text changed after the translation's `commit`. If that commit already holds the
+        English file, the file is compared with the working tree (guide chapters not filtered). Usually it is the
+        code commit the English text was checked against, before the file existed: then the translation is current
+        when the English chapter's own `commit` is that commit or one of its ancestors."""
+        tc, rel = ch.meta["commit"], os.path.relpath(src.path, ROOT)
+        if self.git.has_file(tc, rel):
+            return bool(self.git.changed_since(tc, [rel], with_guide=True))
+        ec = src.meta["commit"]
+        return COMMIT_RE.match(str(ec)) is not None and self.git.is_ancestor(ec, tc) is False
 
     def check_text_fields(self, ch):
         m = ch.meta
