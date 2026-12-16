@@ -64,8 +64,9 @@ dictionary. Its `class` is one of three words:
 | `block` | never run | does not run it; tells the model why |
 
 A block also has a `code`, so the model knows what to do next: `BLOCKED` (dangerous), `INTERACTIVE` (needs a
-keyboard), `USE_OSYR_TOOL` (use the `osyr` tool instead of the shell), `USER_ONLY` (only the person may do it) and
-`TOO_WIDE` (it would read a whole folder with a hidden place inside). The dictionary also lists the files whose
+keyboard), `USE_OSYR_TOOL` (use the `osyr` tool instead of the shell), `USER_ONLY` (only the person may do it),
+`TOO_WIDE` (it would read a whole folder with a hidden place inside) and `USE_OTHER_COMMAND` (`dmesg`, which is closed
+to ordinary accounts here: the hint names `journalctl -k`). The dictionary also lists the files whose
 content would reach the model (`reads`), whether `sudo` is used (`root`), login files it would write (`login`) and
 names it would send to the network that the person did not type (`sends`).
 
@@ -81,23 +82,29 @@ names it would send to the network that the person did not type (`sends`).
 3. **Lexing** (`lex`, `scan`): the text is cut into simple commands the way bash would cut it, with its quotes,
    backslashes, `&&`, `|` and redirections. Brace words like `a{b,c}` are opened (`braces`). Substitutions
    (`` ` ``, `$(`), here-documents and loops make the command **opaque**: it cannot be read, so it asks. If an opaque
-   command also names a hidden place, or looks like a disk format or `rm -rf /`, it is blocked instead.
+   command also names a hidden place, or looks like a disk format, a root shell or `rm -rf /`, it is blocked instead.
 4. **Each simple command** (`classify_simple`): leading `sudo`, `env`, `nice`, `timeout` and variable assignments are
-   peeled off (`strip_wrappers`; `sudo` sets `root`). Then a long chain of checks, among them: editors and other
-   programs that need a keyboard; shells with `-c` (the inner command is classified); people and sync commands
-   (`USER_ONLY`); package managers (OSYR has no `apt`; the hint says to use `/update` and the box, [[the-box]]);
-   the clipboard, the camera and the screen (each has its own tool); disks, boot and `cryptsetup`; `kill`;
-   `systemctl`; setuid bits; archives, printing, scanning and PDF forms (redirected to the `osyr` tools).
+   peeled off (`strip_wrappers`; `sudo` sets `root`; an assignment other than a language or terminal setting makes the
+   command ask). Then a long chain of checks, among them: editors and other
+   programs that need a keyboard; shells with `-c` (the inner command is classified); people and sync
+   commands, `osyr-diag`, and the call's camera and screen share (`USER_ONLY`); `osyr` itself (it goes through the
+   `osyr` tool); package managers (OSYR has no `apt`; the hint says to use `/update` and the box, [[the-box]]); the
+   clipboard and the screen (each has its own tool); disks, boot and `cryptsetup`; `kill`; `systemctl`; setuid bits;
+   archives, printing, scanning, PDF forms and opening a file (redirected to the `osyr` tools).
 5. **Writes** go through `check_write` (next section).
-6. **Reads.** Only a command on a list of known readers (`READERS`, with the exact options that are safe in
-   `OPTIONS`) can `pass`. An unknown option, a pager with options, `find -exec`, `sed` or `awk` with a script that
-   could write or run something, a read of a device: all become `confirm`.
+6. **Reads.** Only a command known to read can `pass`: one on the list of readers (`READERS`, with the exact options
+   that are safe in `OPTIONS`), or one of the programs checked one by one (`find`, `sed`, `awk`, `journalctl`, `git`,
+   `systemctl status`, `ip`, a `tar` listing...). An unknown option, a pager with options, `find -exec`, `sed` or `awk`
+   with a script that could write or run something, a read of a device: all become `confirm`, and so does any program
+   not known to be read-only.
 7. **The whole line.** The worst verdict of the simple commands wins. A background `&`, several lines, a program
    started from a path (`./ls`), or an unknown variable also lower `pass` to `confirm`.
 
 Some checks are tuned to real failures. `git` is read-only only if the repository's own settings cannot make git run a
-program (`git_repo_runs`). A name sent to the network that the person never typed (`ping`, `dig`, a URL) is listed in
-`sends`, because a model that has read a secret could hide it in a host name.
+program (`git_repo_runs`). A name that a lookup or a ping (`ping`, `dig`, `host`, `nslookup`, `getent`, `resolvectl`) would send to the
+network, and that the person never typed, makes the command ask and is listed in `sends` (`lookup`, `sent`), because
+a model that has read a secret could hide it in a host name. Number addresses of this computer or the home network do
+not count.
 
 ### The plain line {#effect}
 
@@ -126,8 +133,10 @@ name a narrower folder.
 
 The classifier also sorts any path into a **zone** (`zone()` in `shellguard.py`):
 
-- `user`: the home folder and removable media (`/tmp`, `/var/tmp`, `/run/media`, `/mnt`, `/media`). Changes ask.
-- `config`: `/etc`, `/var`, `/proc`, `/sys`, `/run`, `/srv`, `/home`. One file asks; whole trees are blocked.
+- `user`: the home folder, the temporary folders and removable media (`/tmp`, `/var/tmp`, `/run/media`, `/mnt`,
+  `/media`). Changes ask.
+- `config`: `/etc`, `/var`, `/proc`, `/sys`, `/run`, `/srv`, `/home`. One file asks; these folders themselves, and
+  a recursive change or delete near their top, are blocked.
 - `base`: everything else, the system itself. Changes are blocked, because the system is replaced whole by updates.
 - `dev`: `/dev`. Writing a disk device is blocked.
 
@@ -187,8 +196,8 @@ A change goes in three steps, so the person sees it before it happens:
    `os.replace`. The last 20 changes are kept (`KEEP`).
 
 `osyr files undo` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py#undo}}) puts the last saved version back, or deletes a file that was new. It is
-asked every time, never "always", and tells the person which file and which change it takes back. A file outside the
-user's folders is written and restored with `sudo dd ... oflag=nofollow` after the password check.
+asked every time, never "always", and tells the person which file and which change it takes back. A file the person's
+account cannot write is written and restored with `sudo dd ... oflag=nofollow` after the password check.
 
 ## Administrator commands: `osyr sys sudo` {#sudo}
 
@@ -204,7 +213,7 @@ remembers it* is a setting, handled by {{file:board/osyr/rootfs-overlay/usr/lib/
 
 The value is in `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). A missing file gives the default; an unreadable or
 mistyped value gives the **strictest** one, `always` (`parse`). The chat calls `verify()` before an administrator
-command, `after_command()` after each tool call and `turn_ended()` when the next message starts.
+command, `after_command()` after each tool call and `turn_ended()` when the turn ends.
 
 Two points keep this honest. First, a command that was *not* approved as administrator runs in a new session with no
 terminal (`run` in `shell.py`, `admin=False`), so it cannot use the password sudo remembers. Second, changing the
