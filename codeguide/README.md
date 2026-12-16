@@ -120,7 +120,7 @@ The file starts with `---`, a few `key: value` lines, and `---`. Lists are eithe
 | `files` | required for pieces and journeys | omit (or equal) | repo-relative paths of **tracked** files or folders the chapter explains (a folder ends with `/`); the "Files explained here" box |
 | `commands` | optional | omit (or equal) | the `osyr` commands this chapter explains, as written after `osyr` (`people`, `ai local`); the command index links to the most specific match |
 | `pieces` | journeys only | omit (or equal) | piece ids this journey passes through (highlighted on its map) |
-| `commit` | required | required | the commit (7-40 hex) the text was checked against. English: the code commit you read. Translation: the commit of the English text you translated (the builder warns when the English file changed since) |
+| `commit` | required | required | the commit (7-40 hex) the text was checked against. English: the code commit you read. Translation: a commit that holds the English text you translated (the English chapter's own `commit` is fine). The builder warns when the English file changed since it, or, if that commit predates the file, when the English chapter's `commit` is not that commit or an ancestor of it |
 
 ### 2.2 The Markdown subset
 
