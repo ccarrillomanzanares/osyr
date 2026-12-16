@@ -634,7 +634,10 @@ export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) W
 # foot 1.26 takes the options osyr-term adds (otherwise osyr-term leaves them out)
 foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light -o "font=JetBrains Mono:size=14,DejaVu Sans Mono:size=14" >/dev/null 2>&1 \
     && pass a11y-foot-options || fail a11y-foot-options "$(foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light 2>&1 | head -2)"
-foot -c /etc/xdg/foot/foot.ini --app-id osyr-a11y-test sh -c 'echo "a11y visible check 4521"; sleep 120' >/dev/null 2>&1 &
+# (its shell outlives the section, ended at its end: foot closes when its shell ends, and on 16 Dec 2026 the section took
+# 152 s without KVM, so the old `sleep 120` ended this foot before a11y-foot-signal looked, which said "died on SIGUSR2")
+foot -c /etc/xdg/foot/foot.ini --app-id osyr-a11y-test sh -c 'echo "a11y visible check 4521"; sleep 1800' >/dev/null 2>&1 &
+A11Y_FOOT=$! A11Y_FOOT_T0=$(date +%s)
 sleep 4
 con=$(swaymsg -t get_tree | python3 -c 'import json,sys
 def walk(n):
@@ -662,15 +665,19 @@ osyr a11y zoom 1.5 >/dev/null; s1=$(scale)
 osyr a11y zoom reset >/dev/null; s2=$(scale)
 python3 -c "import sys; a, b, c = map(float, sys.argv[1:]); sys.exit(0 if abs(b - 1.5 * a) < 0.01 and abs(c - a) < 0.01 else 1)" \
     "$s0" "$s1" "$s2" && pass a11y-zoom || fail a11y-zoom "$s0 -> $s1 -> $s2"
+kill -0 "$A11Y_FOOT" 2>/dev/null && a11y_foot_before=alive || a11y_foot_before=gone
 check a11y-contrast-on osyr a11y contrast on
 sleep 2
 bars=$(swaymsg -r -t get_bar_config | tr -d '[]" \n')
 # (osyr-rec: the screen recorder's own bar, 60-osyr-screenrec.conf, 9 Dec 2026: each bar once, none added)
 { [ "$bars" = osyr ] || [ "$bars" = osyr,osyr-rec ]; } && swaymsg -t get_version >/dev/null && pass a11y-contrast-reload || fail a11y-contrast-reload "bars: $bars"
-kill -0 "$(pgrep -f 'app-id osyr-a11y-test' | head -1)" 2>/dev/null && pass a11y-foot-signal || fail a11y-foot-signal "foot died on SIGUSR2"
+# (the foot this section started, by its PID: alive before the contrast's SIGUSR2 and still alive after it)
+if [ "$a11y_foot_before" = alive ] && kill -0 "$A11Y_FOOT" 2>/dev/null; then pass a11y-foot-signal
+elif [ "$a11y_foot_before" = alive ]; then fail a11y-foot-signal "foot died on SIGUSR2 (it was alive just before; $(($(date +%s) - A11Y_FOOT_T0)) s old)"
+else fail a11y-foot-signal "the test's foot had already ended before the contrast was switched on ($(($(date +%s) - A11Y_FOOT_T0)) s old)"; fi
 check a11y-contrast-off osyr a11y contrast off
 [ ! -e ~/.config/sway/config.d/40-osyr-a11y.conf ] && pass a11y-file-gone || fail a11y-file-gone "still there"
-pkill -f 'app-id osyr-a11y-test'; rm -f ~/.config/osyr/a11y.json; swaymsg workspace number 1 >/dev/null
+kill "$A11Y_FOOT" 2>/dev/null; rm -f ~/.config/osyr/a11y.json; swaymsg workspace number 1 >/dev/null
 
 # --- [look] The look (osyr ui theme / accent, 10 Dec; docs/LOOK-PLAN.md): Inter, foot's options, the bar ------------
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
@@ -970,7 +977,8 @@ for t in web-open web-video web-audio diskwatch; do
     [ "$(hw $t)" = ok ] && pass hwtest-$t || fail hwtest-$t "$(grep -m1 " $t " /tmp/hwtest-web.out)"
 done
 # in QEMU these are only reported (they are what has to be checked on the laptop)
-for t in web-window web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t " /tmp/hwtest-web.out)"; done
+# (web-open's line too: how long the page took, and whether the open's first wait ran out on the browser's first start)
+for t in web-open web-window web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t " /tmp/hwtest-web.out)"; done
 
 # --- [falken-browser] The Falken browser: cog without automation, its web extension, apps/browser (7 Dec) ----
 # A real cog per tab with the extension in the sandboxed web process (cog --sandbox-ro-path), over HTTP on
