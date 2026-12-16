@@ -381,6 +381,10 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   person (a promotion on one side, the only other administrator demoted on the other; the people the merge drops right after do not count), every person either side had
   as an administrator stays one, and the update log says so. A person's password is the one changed last (shadow's
   last-change day; on the same day the side that ran most recently wins: at a start the other slot, the one that ran last; in `apply`, `keep` and `rollback` the running one; the key file on `/home` opens with that newest password), said in the update log by side, never with the hash.
+  A merge or a removal cut by a power cut is simply run again at the next start: each account file is replaced whole
+  and flushed to the disk, `passwd` last (shadow, gshadow, group first), so until `passwd` changes the slot is as
+  before; a person in `passwd` with no `shadow` line there (a cut run's) counts as added: the source's password, own
+  group and memberships.
   Every change is written down BEFORE it is made (`people.accounts_note`, before useradd, userdel, gpasswd and
   chpasswd, in `osyr people` and in `osyr-homekey` passwd, recover and reset (a reset that fails after its chpasswd
   puts the old password back, `chpasswd -e` on stdin, with the old home and key file); a note for a change that then fails is
@@ -578,7 +582,8 @@ save refused for a slot last used by another uid; save/restore refused on a mach
 refused; `--cache-ram 0` present. QEMU: two people in turn; a DynamicUser service cannot reach llama-server directly.
 
 **M5 · Update and rollback · M** — owns `lib/image.py`, `lib/update.py` (the image-apply checks only),
-`tests/image_cases.py`, `tests/update_cases.py`. `COPY_FILES` += `etc/subuid`, `etc/subgid`, `etc/login.defs`;
+`tests/image_cases.py`, `tests/update_cases.py`. The people's ranges go by `merge_subids` (not in `COPY_FILES`: a copy over the merge would carry a range it refused;
+`etc/login.defs` is always the new image's: OSYR never writes it at run time);
 `apply` refuses an image below 0.60 or without `osyr-homekey`, `pam_osyr_home.so` or the kernel options when key files
 exist; `rollback`/`keep` merge accounts and ranges into the target slot; a "stale accounts" mark merged at the next boot
 into a slot (2.3.5); `carry_llama_slot` per uid or removed. Tests: merge with two people both ways; downgrade
