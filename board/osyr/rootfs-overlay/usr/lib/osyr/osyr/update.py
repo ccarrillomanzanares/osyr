@@ -289,6 +289,22 @@ def verified_tag():
     raise NoRelease(f"none of {len(tags)} tag(s) is signed by a key in {SIGNERS}")
 
 
+def write_current(commit):
+    """CURRENT (the commit the code is at) replaced whole: a new file flushed to the disk, renamed over the old one,
+    the folder flushed. A power cut leaves the old commit or the new one, never an empty or half file."""
+    tmp = CURRENT + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(commit + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, CURRENT)
+    fd = os.open(os.path.dirname(CURRENT) or ".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def record_release():
     """After a release was applied: its name and date become the floor for the next ones."""
     if verified.get("tag"):
@@ -586,8 +602,7 @@ def code_apply(args):
         write_file(s["path"] + ".osyr-new", blob(new, f"{OVERLAY}/{s['path']}"), s["mode"])
     for s in steps["remove"]:
         os.unlink(os.path.join(ROOT, s["path"]))
-    with open(CURRENT, "w") as f:
-        f.write(new + "\n")
+    write_current(new)
     record_release()
     version_error = sync_version()
 
@@ -673,8 +688,7 @@ def code_rollback(args):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         restore_file(os.path.join(bdir, "files", s["path"]), dest, s)
     if m.get("from"):
-        with open(CURRENT, "w") as f:
-            f.write(m["from"] + "\n")
+        write_current(m["from"])
     else:
         try:
             os.unlink(CURRENT)

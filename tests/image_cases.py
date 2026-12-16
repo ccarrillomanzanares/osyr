@@ -589,6 +589,143 @@ def login_cases(check):
     check("login-record-in-copy-list", "etc/osyr/install.conf" in image.COPY_FILES)
 
 
+def merge_cut_cases(check):
+    """Power cut in the middle of merge_accounts or drop_account: the account files are written one after another,
+    and the merge (or the removal) is repeated at the next start. The repeat must end where an uninterrupted run
+    ends, from any state the cut can leave: a person added by the cut run in dst's passwd but without a shadow line
+    or an own group (as the order passwd, group, shadow, gshadow could leave) gets them, and keeps the source's
+    memberships (they were never dst's to change); both when only the source is newer and when both are stale."""
+    from osyr import multiuser as mu
+    base = f"{TMP}/cut"
+    files = ("passwd", "group", "shadow", "gshadow", "subuid", "subgid")
+    ENV = "root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534::/:/bin/false\n"
+
+    def system(name, people, wheel, shadow):
+        r = f"{base}/{name}"
+        shutil.rmtree(r, ignore_errors=True)
+        write(r, "etc/passwd", (ENV + "".join(f"{n}:x:{u}:{u}::/home/{n}:/bin/bash\n" for n, u in people)).encode())
+        write(r, "etc/group", (f"root:x:0:\nwheel:x:10:{wheel}\n{mu.GROUP}:x:{mu.GID}:" + ",".join(n for n, _ in people)
+                               + "\n" + "".join(f"{n}:x:{u}:\n" for n, u in people)).encode())
+        write(r, "etc/shadow", ("root:!:1::::::\n" + "".join(f"{n}:{shadow[n]}::::::\n" for n, _ in people)).encode(),
+              0o600)
+        write(r, "etc/gshadow", ("root:::\n" + "".join(f"{n}:!::\n" for n, _ in people)).encode(), 0o600)
+        subs = "".join(f"{n}:{100000 + 65536 * i}:65536\n" for i, (n, _) in enumerate(people))
+        write(r, "etc/subuid", subs.encode())
+        write(r, "etc/subgid", subs.encode())
+        return r
+
+    def state(r):
+        return {f: sorted(open(f"{r}/etc/{f}").read().splitlines()) for f in files} \
+            | {"shadow-mode": os.stat(f"{r}/etc/shadow").st_mode & 0o777}
+
+    def copy(r, name):
+        to = f"{base}/{name}"
+        shutil.rmtree(to, ignore_errors=True)
+        shutil.copytree(r, to)
+        return to
+
+    # The source (running) added cat, an administrator, and changed ben's password; the destination has ana and ben,
+    # ben's password changed there later (it wins when both are stale), ana its only administrator
+    src = system("src", [("ana", 1000), ("ben", 1001), ("cat", 1002)], "ben,cat",
+                 {"ana": "$6$anaS:20000", "ben": "$6$benS:20100", "cat": "$6$catS:20200"})
+    dst = system("dst", [("ana", 1000), ("ben", 1001)], "ana",
+                 {"ana": "$6$anaD:19000", "ben": "$6$benD:20300"})
+    plog = os.path.join(base, "cut-update.log")
+    keep_log, image.code.UPDATE_LOG = image.code.UPDATE_LOG, plog
+    real = image._write_table
+    try:
+        for both in (False, True):
+            kind = "both-stale" if both else "normal"
+            ref = copy(dst, f"ref-{kind}")
+            image.merge_accounts(src, ref, both_stale=both)
+            want = state(ref)
+            # the states the former order (passwd, group, shadow, gshadow; then subuid, subgid) leaves
+            for cut, done in (("passwd", ("passwd",)), ("group", ("passwd", "group")),
+                              ("shadow", ("passwd", "group", "shadow"))):
+                half = copy(dst, f"half-{kind}-{cut}")
+                for f in done:
+                    shutil.copy2(f"{ref}/etc/{f}", f"{half}/etc/{f}")
+                image.merge_accounts(src, half, both_stale=both)
+                got = state(half)
+                check(f"merge-cut-after-{cut}-{kind}-converges", got == want,
+                      {f: (got[f], want[f]) for f in want if got[f] != want[f]})
+            # a cut at every write of today's order, then the merge again
+            calls = []
+
+            def counting(*a, **k):
+                calls.append(a[0])
+                return real(*a, **k)
+            image._write_table = counting
+            image.merge_accounts(src, copy(dst, "count"), both_stale=both)
+            image._write_table = real
+            for k in range(len(calls)):
+                half = copy(dst, f"inj-{kind}-{k}")
+                n = [0]
+
+                def cutting(*a, **kw):
+                    if n[0] == k:
+                        raise OSError("power cut")
+                    n[0] += 1
+                    return real(*a, **kw)
+                image._write_table = cutting
+                try:
+                    image.merge_accounts(src, half, both_stale=both)
+                except OSError:
+                    pass
+                image._write_table = real
+                image.merge_accounts(src, half, both_stale=both)
+                got = state(half)
+                check(f"merge-cut-at-write-{k}-{kind}-converges", got == want,
+                      (os.path.basename(calls[k]), {f: (got[f], want[f]) for f in want if got[f] != want[f]}))
+        # drop_account cut at every write, then repeated (as the pending removal is): it ends removed, not half
+        ref = copy(src, "drop-ref")
+        image.drop_account(ref, "cat", 1002)
+        want = state(ref)
+        calls = []
+
+        def counting2(*a, **k):
+            calls.append(a[0])
+            return real(*a, **k)
+        image._write_table = counting2
+        image.drop_account(copy(src, "drop-count"), "cat", 1002)
+        image._write_table = real
+        for k in range(len(calls)):
+            half = copy(src, f"drop-inj-{k}")
+            n = [0]
+
+            def cutting2(*a, **kw):
+                if n[0] == k:
+                    raise OSError("power cut")
+                n[0] += 1
+                return real(*a, **kw)
+            image._write_table = cutting2
+            try:
+                image.drop_account(half, "cat", 1002)
+            except OSError:
+                pass
+            image._write_table = real
+            image.drop_account(half, "cat", 1002)
+            got = state(half)
+            check(f"drop-cut-at-write-{k}-converges", got == want,
+                  (os.path.basename(calls[k]), {f: (got[f], want[f]) for f in want if got[f] != want[f]}))
+    finally:
+        image._write_table = real
+        image.code.UPDATE_LOG = keep_log
+    # the account files are flushed to the disk before they take the old one's place, and nothing is left behind
+    t = f"{base}/w"
+    write(t, "etc/shadow", b"root:!:1::::::\n", 0o600)
+    synced = []
+    real_fsync = os.fsync
+    os.fsync = lambda fd: synced.append(fd) or real_fsync(fd)
+    try:
+        image._write_table(f"{t}/etc/shadow", {"root": "root:!:2::::::"}, 0o600)
+    finally:
+        os.fsync = real_fsync
+    check("write-table-durable", len(synced) >= 2 and open(f"{t}/etc/shadow").read() == "root:!:2::::::\n"
+          and os.stat(f"{t}/etc/shadow").st_mode & 0o777 == 0o600 and os.listdir(f"{t}/etc") == ["shadow"],
+          (synced, os.listdir(f"{t}/etc")))
+
+
 def people_cases(check, types):
     """Several people (docs/MULTIUSER-PLAN.md 2.3.5): both slots keep every account, whichever way an update, a keep or
     a rollback goes; a system that cannot open the encrypted homes is never the way to go."""
@@ -1837,6 +1974,7 @@ def main():
     file_cases(check)
     login_cases(check)
     people_cases(check, types)
+    merge_cut_cases(check)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
