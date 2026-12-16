@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persone, cartelle personali cifrate e recupero
 short: Persone e cartelle
 summary: Come un solo computer serve più persone: account e amministratori, una cartella personale cifrata con la chiave di ciascuna persona, come l'accesso la apre, la frase di recupero, e come i due slot del sistema conservano le stesse persone.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -252,10 +252,11 @@ persona, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), e l
 digitata di nuovo (`phrase_done`). Se la frase non è mai stata vista (un'interruzione di corrente, Ctrl+D), il prossimo
 accesso trova il promemoria e ne crea un'altra con `osyr-homekey recovery` (`phrase_due_main` in `login.py`); questo
 non termina mai la sessione. Il promemoria è solo un promemoria, non un blocco: la frase dell'amministratore aveva già
-smesso di funzionare al passo 3.
+smesso di funzionare al passo 3. Ciò che cambia sono i protettori che avvolgono la chiave della cartella personale, non la
+chiave stessa (vedi [[people-and-homes#limits]]).
 
 Lo stesso primo cambio può avvenire anche in `passwd` (chiede a `osyr-homekey status` se `must_change` è impostato,
-`first_change`) e in `osyr-firstboot` ([[install-and-first-start]]). La prima persona dell'installer ha scelto la
+`first_change`; conta solo la riga della persona che chiama, perché lo `status` di un amministratore elenca tutti) e in `osyr-firstboot` ([[install-and-first-start]]). La prima persona dell'installer ha scelto la
 propria password, quindi non gli viene chiesto di nuovo.
 
 ## Recupero {#recovery}
@@ -300,7 +301,11 @@ l'accesso**, con o senza la passphrase di avvio. **Non** sono al sicuro da un am
 effettuato l'accesso (root può leggere una cartella personale aperta), né da un amministratore che cambia il sistema
 per catturare la password al prossimo accesso. La sospensione mantiene le chiavi in memoria. Finché una persona
 aggiunta o reimpostata da un amministratore non ha effettuato l'accesso una volta, la password e la frase che
-l'amministratore ha visto aprono ancora quella cartella personale. Un accesso via SSH non ha alcun passo per la
+l'amministratore ha visto aprono ancora quella cartella personale. Il primo cambio sostituisce la password e la frase che
+sbloccano la chiave della cartella personale, non la chiave stessa: un amministratore che ha copiato il file della chiave
+(o la chiave sbloccata: conosceva la password ed è root) prima di quel primo accesso può ancora aprire la cartella
+personale dopo, senza cambiare il sistema. Una nuova chiave al primo cambio è lavoro previsto (`docs/MULTIUSER-PLAN.md`,
+3.3). Un accesso via SSH non ha alcun passo per la
 cartella personale (`/etc/pam.d/sshd` non ha `pam_osyr_home.so`), quindi non apre la cartella personale né chiede il
 cambio del primo accesso. L'elenco completo e onesto è in `docs/SECURITY.md`, livello 16.
 

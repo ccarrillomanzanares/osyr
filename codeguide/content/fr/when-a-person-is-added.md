@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: Ce qui se passe quand un administrateur ajoute une personne
 summary: De osyr people add dans le terminal à la première connexion de la nouvelle personne : sudo, le compte, le dossier personnel chiffré, la phrase de récupération et l'autre emplacement.
-commit: d7fdc456
+commit: 454272b3
 ---
 
 Ce parcours suit une commande, `osyr people add ana`, tapée par un administrateur sur un OSYR **installé**, jusqu'à ce que
@@ -94,7 +94,7 @@ Pour les installations par script, il existe une seconde voie : `--password-file
     nouveau mot de passe, et en une dernière écriture du fichier de clé retire le mot de passe de l'administrateur, remplace le protecteur de récupération
     par un protecteur d'une **nouvelle phrase** et efface la marque ([[people-and-homes#must-change]]). La nouvelle phrase revient dans
     la réponse de l'assistant ; Ana la voit une fois et retape deux groupes (`own_phrase_step`), et le rappel disparaît. Dès
-    lors, ni le mot de passe ni la phrase que l'administrateur a vus n'ouvrent son dossier personnel. Si elle laisse le mot de passe
+    lors, ni le mot de passe ni la phrase que l'administrateur a vus n'ouvrent son dossier personnel (la clé du dossier personnel reste la même : [[people-and-homes#limits]]). Si elle laisse le mot de passe
     vide, la session se termine et la question revient à la connexion suivante ; si elle s'arrête avant de retaper la phrase,
     sa connexion suivante lui en fait une autre (`phrase_due_main`). Sur une console texte, les mêmes étapes s'exécutent depuis
     `/etc/profile.d/osyr-home.sh` ([[login-and-session#session]]). Une réinitialisation faite par un administrateur

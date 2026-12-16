@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, tancar la sessió i la pantalla de bloqueig.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -232,7 +232,9 @@ i surt sempre amb 1.
 - **`osyr-session --first-login`**: només els passos del primer inici de sessió, per a un inici de sessió en una **consola de text** (tty2, la línia
   sèrie, l'inici de sessió de text de tty1). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, que `/etc/profile` llegeix
   abans dels fitxers propis de la persona, l'executa quan el mòdul PAM ha posat `OSYR_MUST_CHANGE=1` o el recordatori `phrase-due` hi
-  és; deixar la contrasenya buida tanca la sessió, com a la pantalla. Quan el mòdul PAM ha posat `OSYR_HOME_LOCKED=1`, el mateix
+  és; deixar la contrasenya buida (o Ctrl+D) tanca la sessió, com a la pantalla. Ctrl+C i Ctrl+\ s'ignoren durant
+  aquests passos (el fitxer inicia l'ajudant des d'un subshell que els ignora, i després `exec`): un shell d'inici de sessió el fill del qual
+  hagués mort per Ctrl+C deixaria de llegir `/etc/profile` i donaria un shell, que ometria el canvi. Quan el mòdul PAM ha posat `OSYR_HOME_LOCKED=1`, el mateix
   fitxer imprimeix l'avís «home could not be opened», va a `/` i deixa la consola oberta, perquè
   un administrador la pot necessitar per fer reparacions. No fa res en un terminal gràfic (`WAYLAND_DISPLAY` posat), en un shell
   que no és interactiu, o un cop `OSYR_MUST_CHANGE=done`.
@@ -260,17 +262,23 @@ de temps ha estat en marxa sway:
 | --- | --- |
 | la marca hi és (un fitxer real, no un enllaç) | la persona ha tancat la sessió: surt |
 | codi de sortida 0 després d'almenys `QUICK` = 10 segons (`OSYR_SESSION_QUICK`): `swaymsg exit` escrit a mà, logind acabant la sessió | el mateix: surt |
-| sway no ha pogut arrencar, s'ha estavellat, o ha acabat en menys de 10 segons | un shell a tty1 amb el camí del registre i «Type 'exec osyr-session' to retry» (escriu «exec osyr-session» per tornar-ho a provar), l'única manera de reparar, mai un bucle d'inici de sessió |
+| en un ordinador instal·lat (hi és `/etc/osyr/install.conf`): sway ha funcionat almenys 10 segons i després ha fallat (una caiguda) | diu «the desktop stopped» (l'escriptori s'ha aturat) amb el camí del registre, escriu un rastre (`session crash-end`), espera 5 segons i surt: la sessió acaba, la carpeta personal es bloqueja i torna la pantalla d'inici de sessió |
+| sway no ha pogut arrencar o ha acabat en menys de 10 segons, o qualsevol fallada al llapis USB | un shell a tty1 amb el camí del registre i «Type 'exec osyr-session' to retry» (escriu «exec osyr-session» per tornar-ho a provar), l'única manera de reparar, mai un bucle d'inici de sessió |
 
 Com que `~/.bash_profile` va arrencar `osyr-session` amb `exec`, la seva sortida acaba l'inici de sessió: PAM tanca la sessió
 (`osyr-homekey close` acaba els programes de la persona i treu la clau de la carpeta personal, [[people-and-homes#sweep]]) i greetd
-mostra de nou la pantalla d'inici de sessió, que `osyr-getty` veu com el fitxer de preparat que torna (vegeu «Vigilar la pantalla»). Al llapis USB l'inici de sessió automàtic arrenca de nou l'escriptori. Abans de
+mostra de nou la pantalla d'inici de sessió, que `osyr-getty` veu com el fitxer de preparat que torna (vegeu «Vigilar la pantalla»). Al llapis USB l'inici de sessió automàtic arrenca de nou l'escriptori.
+
+Una caiguda en un ordinador instal·lat acaba la sessió perquè un shell deixat a tty1 amb la carpeta personal oberta seria una manera
+de saltar-se la pantalla de bloqueig (un sway que cau sota swaylock). Un escriptori que mai no ha arrencat sí que rep el shell, ja que
+s'hi pot reparar des de la pantalla; no és un bucle, perquè la pantalla d'inici de sessió torna a demanar una contrasenya. Al
+llapis USB totes les fallades reben el shell: el seu inici de sessió automàtic arrencaria un escriptori que cau una vegada i una altra. Abans de
 la v0.60.0, Súper+Maj+E executava `swaymsg exit` i deixava sempre un shell a tty1, amb la sessió iniciada, per a qui vingués després.
 
 ## Quan alguna cosa va malament amb la carpeta personal o la contrasenya {#consoles}
 
 Quatre pantalles de text petites viuen a `login.py`, a la llengua de la pantalla, com a programes de terminal senzills (`Console` llegeix
-una resposta amb un temps límit i sense eco per als secrets):
+una resposta amb un temps límit i sense eco per als secrets; l'eco s'apaga abans de mostrar la pregunta, de manera que el que s'escriu després que aparegui ni es veu ni es perd):
 
 | Pantalla | Arrencada per | Quan | Què fa |
 | --- | --- | --- | --- |

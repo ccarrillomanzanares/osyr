@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Porque existe esta peça {#why}
@@ -187,7 +187,9 @@ Cada passo é uma função. O que fazem:
   nova, da própria pessoa, e pede dois grupos de volta (`people.own_phrase_step`; veja
   [[people-and-homes#must-change]]). Quando não há mudança de palavra-passe a fazer mas ainda se deve uma frase (o
   lembrete `phrase-due` de um primeiro início de sessão interrompido), `owed_phrase_step` pede a palavra-passe e faz
-  uma frase nova; se for deixado vazio, volta mais tarde e nunca bloqueia o primeiro arranque.
+  uma frase nova; se for deixado vazio, volta mais tarde e nunca bloqueia o primeiro arranque. É pedida uma vez por início de sessão:
+  o `osyr-session` pede-a antes do ambiente de trabalho e exporta `OSYR_MUST_CHANGE=done`, que este passo herda, por
+  isso uma frase saltada ali espera pelo início de sessão seguinte.
 - **Rede:** mostra as redes wifi (`osyr net wifi scan`), pede uma e liga-se. A palavra-passe vai com
   `--password-stdin`.
 - **Aspeto:** escuro, claro ou clássico, com `osyr ui theme`.

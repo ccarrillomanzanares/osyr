@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Was passiert, wenn man auf dem Anmeldebildschirm sein Passwort tippt
 summary: Schritt für Schritt von der Liste der Namen bis zum Desktop: osyr-getty, greetd, der in einem Terminal gezeichnete Bildschirm, die PAM-Prüfungen, der Schlüssel des Homes auf dem Weg zum Kernel und osyr-session, das sway startet.
-commit: d7fdc456
+commit: 454272b3
 ---
 
 Dieser Ablauf ist die alltägliche Anmeldung auf einem **installierten** OSYR: Der Computer ist gestartet, das verschlüsselte `/home`-Volume
@@ -83,7 +83,7 @@ greetd gibt das Passwort an [[glossary#pam|PAM]] weiter, die Linux-Bibliothek, d
     opened“ (das Home konnte nicht geöffnet werden), wartet auf Enter und beendet die Sitzung. Hat ein Administrator das Passwort gesetzt (`OSYR_MUST_CHANGE=1`), fragt es
     zuerst nach einem neuen, nicht demselben wie zuvor, und zeigt dann den neuen eigenen [[glossary#recovery-phrase|Wiederherstellungssatz]] der Person, den sie teilweise zurücktippen muss
     (`forced_change_main`, [[people-and-homes#must-change]]); von da an öffnen das Passwort und der Satz
-    des Administrators das Home nicht mehr. Ist noch ein Satz aus einer solchen abgebrochenen ersten Anmeldung offen, fragt es nur
+    des Administrators das Home nicht mehr (der eigene Schlüssel des Homes bleibt derselbe: [[people-and-homes#limits]]). Ist noch ein Satz aus einer solchen abgebrochenen ersten Anmeldung offen, fragt es nur
     danach. Dann startet es die Login-Shell.
 15. Die Shell liest `~/.bash_profile` (ausgeliefert in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     das auf tty1 `osyr-session` erneut startet, diesmal für den Desktop. Es liest die Sprache, aktualisiert die Shell-
@@ -99,7 +99,8 @@ greetd gibt das Passwort an [[glossary#pam|PAM]] weiter, die Linux-Bibliothek, d
     geht verloren, mit „Cancel“ zuerst. Wählt man „Log out“, schreibt es eine Markierung nach `$XDG_RUNTIME_DIR/osyr/` und sagt sway,
     es solle sich beenden.
 18. sway endet. **osyr-session** findet die Markierung und beendet sich, statt eine Shell auf tty1 zu hinterlassen (eine Shell bleibt nur dann,
-    wenn sway nicht starten konnte oder abstürzte). Es wurde mit `exec` gestartet, sodass die Anmeldung mit ihm endet. Dann
+    wenn sway nicht starten konnte, oder nach jedem Fehler auf dem USB-Stick; auf einem installierten Computer beendet ein
+    abstürzender Desktop die Sitzung genauso). Es wurde mit `exec` gestartet, sodass die Anmeldung mit ihm endet. Dann
     führt `pam_osyr_home.so` **osyr-homekey close** aus, das die übrigen Programme der Person beendet und ihren Schlüssel aus dem
     Kernel entfernt. greetd zeigt wieder den Anmeldebildschirm, und osyr-getty führt den Aufräumlauf noch einmal aus, falls etwas übrig geblieben ist.
     Siehe [[login-and-session#logout]].

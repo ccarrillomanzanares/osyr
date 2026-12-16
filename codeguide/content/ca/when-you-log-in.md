@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Què passa quan escrius la contrasenya a la pantalla d'inici de sessió
 summary: Pas a pas de la llista de noms al teu escriptori: osyr-getty, greetd, la pantalla dibuixada en un terminal, les comprovacions de PAM, la clau de la teva carpeta personal que va al kernel, i osyr-session que inicia sway.
-commit: 14afd744
+commit: 454272b3
 ---
 
 Aquest recorregut és l'inici de sessió de cada dia en un OSYR **instal·lat**: l'ordinador ha arrencat, el volum `/home` xifrat
@@ -83,7 +83,7 @@ greetd passa la contrasenya a [[glossary#pam|PAM]], la biblioteca de Linux que e
     opened» (la teva carpeta personal no s'ha pogut obrir), espera Intro i acaba la sessió. Si un administrador ha fixat la teva contrasenya (`OSYR_MUST_CHANGE=1`), primer
     et demana una de nova, no la mateixa, i després et mostra la teva pròpia [[glossary#recovery-phrase|frase de recuperació]] nova, que escrius de nou
     en part (`forced_change_main`, [[people-and-homes#must-change]]); a partir d'aleshores la contrasenya i la
-    frase de l'administrador ja no obren la teva carpeta personal. Si encara s'ha de fer una frase d'un primer inici de sessió tallat, només demana
+    frase de l'administrador ja no obren la teva carpeta personal (la clau mateixa de la carpeta personal continua sent la mateixa: [[people-and-homes#limits]]). Si encara s'ha de fer una frase d'un primer inici de sessió tallat, només demana
     això. Després inicia el teu shell d'inici de sessió.
 15. El teu shell llegeix `~/.bash_profile` (inclòs a {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     que, a tty1, torna a iniciar `osyr-session`, aquesta vegada per a l'escriptori. Llegeix la teva llengua, actualitza els teus fitxers
@@ -99,7 +99,8 @@ greetd passa la contrasenya a [[glossary#pam|PAM]], la biblioteca de Linux que e
     es perd, amb «Cancel» primer. Quan tries «Log out», escriu una marca a `$XDG_RUNTIME_DIR/osyr/` i diu a sway
     que surti.
 18. sway acaba. **osyr-session** troba la marca i surt en lloc de deixar un shell a tty1 (només es deixa un shell
-    quan sway no ha pogut iniciar-se o ha caigut). Es va iniciar amb `exec`, de manera que el teu inici de sessió acaba amb ell. Després
+    quan sway no ha pogut iniciar-se, o després de qualsevol fallada al llapis USB; en un ordinador instal·lat un escriptori que
+    cau acaba la sessió de la mateixa manera). Es va iniciar amb `exec`, de manera que el teu inici de sessió acaba amb ell. Després
     `pam_osyr_home.so` executa **osyr-homekey close**, que acaba els teus programes restants i treu la teva clau del
     kernel. greetd torna a mostrar la pantalla d'inici de sessió, i osyr-getty torna a executar la neteja, per si hi havia quedat res.
     Vegeu [[login-and-session#logout]].

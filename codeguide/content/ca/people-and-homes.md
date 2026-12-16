@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persones, carpetes personals xifrades i recuperació
 short: Persones i carpetes
 summary: Com un ordinador serveix diverses persones: comptes i administradors, una carpeta personal xifrada amb la clau pròpia de cada persona, com l'inici de sessió l'obre, la frase de recuperació i com les dues ranures del sistema coneixen les mateixes persones.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -231,10 +231,10 @@ Després qui l'ha cridat mostra la frase i en demana dos grups (`own_phrase_step
 de la persona, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), i només el treu quan la frase s'ha
 tornat a escriure (`phrase_done`). Si la frase no s'ha vist mai (un tall de corrent, Ctrl+D), el proper inici de sessió troba el recordatori i
 en fa una altra amb `osyr-homekey recovery` (`phrase_due_main` a `login.py`); això mai no acaba la sessió. El
-recordatori és només un recordatori, no un bloqueig: la frase de l'administrador ja va deixar de funcionar al pas 3.
+recordatori és només un recordatori, no un bloqueig: la frase de l'administrador ja va deixar de funcionar al pas 3. El que canvia són els protectors que embolcallen la clau de la carpeta personal, no la clau mateixa (vegeu [[people-and-homes#limits]]).
 
 El mateix primer canvi també pot passar a `passwd` (pregunta a `osyr-homekey status` si `must_change` està posat,
-`first_change`) i a `osyr-firstboot` ([[install-and-first-start]]). La primera persona de l'instal·lador va triar la seva pròpia
+`first_change`; només compta la fila de qui crida, perquè l'`status` d'un administrador llista tothom) i a `osyr-firstboot` ([[install-and-first-start]]). La primera persona de l'instal·lador va triar la seva pròpia
 contrasenya, de manera que no se li torna a demanar.
 
 ## Recuperació {#recovery}
@@ -275,7 +275,10 @@ Els fitxers d'una persona són segurs davant de qualsevol que tingui l'ordinador
 contrasenya d'arrencada. **No** són segurs davant d'un administrador mentre la persona té la sessió iniciada (root pot llegir una
 carpeta personal oberta), ni davant d'un administrador que canviï el sistema per capturar la contrasenya al proper inici de sessió. Suspendre conserva
 les claus a la memòria. Fins que una persona afegida o reiniciada per un administrador no hagi iniciat sessió una vegada, la contrasenya i la
-frase que ha vist l'administrador continuen obrint aquella carpeta personal. Un inici de sessió per SSH no té cap pas de carpeta personal (`/etc/pam.d/sshd` no té
+frase que ha vist l'administrador continuen obrint aquella carpeta personal. El primer canvi substitueix la contrasenya i la frase que desembolcallen la clau de la
+carpeta personal, no la clau mateixa: un administrador que hagi copiat el fitxer de clau (o la clau desembolcallada: coneixia la contrasenya
+i és root) abans d'aquell primer inici de sessió pot obrir la carpeta personal després, sense canviar el sistema. Una clau nova en el primer
+canvi és feina planificada (`docs/MULTIUSER-PLAN.md`, 3.3). Un inici de sessió per SSH no té cap pas de carpeta personal (`/etc/pam.d/sshd` no té
 `pam_osyr_home.so`), de manera que ni obre la carpeta personal ni demana el canvi del primer inici de sessió. La llista completa i honesta és a
 `docs/SECURITY.md`, capa 16.
 

@@ -3,7 +3,7 @@ id: people-and-homes
 title: Personen, verschlüsselte Homes und Wiederherstellung
 short: Personen & Homes
 summary: Wie ein Computer mehreren Personen dient: Konten und Administratoren, ein mit dem eigenen Schlüssel jeder Person verschlüsselter Home-Ordner, wie die Anmeldung ihn öffnet, der Wiederherstellungssatz und wie beide System-Slots dieselben Personen kennen.
-commit: d7fdc456
+commit: 454272b3
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -137,9 +137,9 @@ Wählt ein Administrator das Passwort einer Person, trägt die Schlüsseldatei `
 3. ruft `change_password` mit diesem Geheimnis auf: Sein letztes Schreiben der Schlüsseldatei lässt den alten Passwortschutz fallen, setzt den neuen Wiederherstellungsschutz an die Stelle des alten **und** löscht `must_change`, alles in einem atomaren Schreiben. So gibt es nie ein gelöschtes Flag bei weiter geltendem Satz des Administrators;
 4. gibt den neuen Satz einmal aus: auf dem Dateideskriptor 3 oder, über `sudo` (das den Deskriptor 3 schließt), als `"phrase"` in seiner JSON-Antwort.
 
-Der Aufrufer zeigt dann den Satz und fragt zwei Gruppen zurück (`own_phrase_step` in `people.py`, mit `show_new_phrase`: bis zu fünf Runden). Vor dem Aufruf des Helfers schreibt der Aufrufer eine Erinnerungsdatei in das eigene Home der Person, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), und entfernt sie erst, wenn der Satz zurückgetippt wurde (`phrase_done`). Wurde der Satz nie gesehen (ein Stromausfall, Strg+D), findet die nächste Anmeldung die Erinnerung und erzeugt mit `osyr-homekey recovery` einen weiteren (`phrase_due_main` in `login.py`); das beendet die Sitzung nie. Die Erinnerung ist nur eine Erinnerung, keine Sperre: Der Satz des Administrators hat in Schritt 3 schon aufgehört zu funktionieren.
+Der Aufrufer zeigt dann den Satz und fragt zwei Gruppen zurück (`own_phrase_step` in `people.py`, mit `show_new_phrase`: bis zu fünf Runden). Vor dem Aufruf des Helfers schreibt der Aufrufer eine Erinnerungsdatei in das eigene Home der Person, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), und entfernt sie erst, wenn der Satz zurückgetippt wurde (`phrase_done`). Wurde der Satz nie gesehen (ein Stromausfall, Strg+D), findet die nächste Anmeldung die Erinnerung und erzeugt mit `osyr-homekey recovery` einen weiteren (`phrase_due_main` in `login.py`); das beendet die Sitzung nie. Die Erinnerung ist nur eine Erinnerung, keine Sperre: Der Satz des Administrators hat in Schritt 3 schon aufgehört zu funktionieren. Was sich ändert, sind die Schlüsselschutz-Einträge, die den Schlüssel des Homes umhüllen, nicht der Schlüssel selbst (siehe [[people-and-homes#limits]]).
 
-Dieselbe erste Änderung kann auch in `passwd` geschehen (es fragt `osyr-homekey status`, ob `must_change` gesetzt ist, `first_change`) und in `osyr-firstboot` ([[install-and-first-start]]). Die erste Person des Installers hat ihr eigenes Passwort gewählt, sie wird also nicht erneut gefragt.
+Dieselbe erste Änderung kann auch in `passwd` geschehen (es fragt `osyr-homekey status`, ob `must_change` gesetzt ist, `first_change`; nur die eigene Zeile des Aufrufers zählt, weil der `status` eines Administrators alle auflistet) und in `osyr-firstboot` ([[install-and-first-start]]). Die erste Person des Installers hat ihr eigenes Passwort gewählt, sie wird also nicht erneut gefragt.
 
 ## Wiederherstellung {#recovery}
 
@@ -157,7 +157,7 @@ Also wird jede Kontoänderung **aufgeschrieben, bevor sie gemacht wird** (`accou
 
 ## Was das schützt und was nicht {#limits}
 
-Die Dateien einer Person sind sicher vor jedem, der den Computer in der Hand hat, während diese Person **abgemeldet** ist, mit oder ohne Startpassphrase. Sie sind **nicht** sicher vor einem Administrator, während die Person angemeldet ist (root kann ein offenes Home lesen), noch vor einem Administrator, der das System ändert, um das Passwort bei der nächsten Anmeldung abzufangen. Der Ruhezustand (Suspend) behält die Schlüssel im Speicher. Bis sich eine von einem Administrator hinzugefügte oder zurückgesetzte Person einmal angemeldet hat, öffnen das Passwort und der Satz, die der Administrator gesehen hat, dieses Home noch. Eine Anmeldung über SSH hat keinen Home-Schritt (`/etc/pam.d/sshd` hat kein `pam_osyr_home.so`), sie öffnet also weder das Home noch fragt sie die Änderung bei der ersten Anmeldung. Die vollständige, ehrliche Liste steht in `docs/SECURITY.md`, Schicht 16.
+Die Dateien einer Person sind sicher vor jedem, der den Computer in der Hand hat, während diese Person **abgemeldet** ist, mit oder ohne Startpassphrase. Sie sind **nicht** sicher vor einem Administrator, während die Person angemeldet ist (root kann ein offenes Home lesen), noch vor einem Administrator, der das System ändert, um das Passwort bei der nächsten Anmeldung abzufangen. Der Ruhezustand (Suspend) behält die Schlüssel im Speicher. Bis sich eine von einem Administrator hinzugefügte oder zurückgesetzte Person einmal angemeldet hat, öffnen das Passwort und der Satz, die der Administrator gesehen hat, dieses Home noch. Die erste Änderung ersetzt das Passwort und den Satz, die den Schlüssel des Homes entpacken, nicht den Schlüssel selbst: Ein Administrator, der die Schlüsseldatei (oder den entpackten Schlüssel: er kannte das Passwort und ist root) vor dieser ersten Anmeldung kopiert hat, kann das Home danach weiterhin öffnen, ohne das System zu ändern. Ein neuer Schlüssel bei der ersten Änderung ist geplante Arbeit (`docs/MULTIUSER-PLAN.md`, 3.3). Eine Anmeldung über SSH hat keinen Home-Schritt (`/etc/pam.d/sshd` hat kein `pam_osyr_home.so`), sie öffnet also weder das Home noch fragt sie die Änderung bei der ersten Anmeldung. Die vollständige, ehrliche Liste steht in `docs/SECURITY.md`, Schicht 16.
 
 ## Wo man als Nächstes schaut
 

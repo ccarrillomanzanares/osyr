@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, la disconnessione e la schermata di blocco.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -254,8 +254,10 @@ accesso.
 - **`osyr-session --first-login`**: solo i passi del primo accesso, per un accesso su una **console di testo** (tty2,
   la linea seriale, l'accesso in modalità testo di tty1). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}},
   che `/etc/profile` legge prima dei file propri della persona, lo esegue quando il modulo PAM ha impostato
-  `OSYR_MUST_CHANGE=1` o c'è il promemoria `phrase-due`; lasciare vuota la password fa disconnettere, come sulla
-  schermata. Quando il modulo PAM ha impostato `OSYR_HOME_LOCKED=1`, lo stesso file stampa invece l'avviso "home could
+  `OSYR_MUST_CHANGE=1` o c'è il promemoria `phrase-due`; lasciare vuota la password (o Ctrl+D) fa disconnettere, come sulla
+  schermata. Ctrl+C e Ctrl+\ vengono ignorati durante questi passi (il file avvia l'helper da una subshell che li
+  ignora, poi `exec`): una shell di accesso il cui figlio fosse morto per Ctrl+C smetterebbe di leggere `/etc/profile` e
+  darebbe una shell, che salterebbe il cambio. Quando il modulo PAM ha impostato `OSYR_HOME_LOCKED=1`, lo stesso file stampa invece l'avviso "home could
   not be opened", va in `/` e lascia la console aperta, perché un amministratore potrebbe averne bisogno per le
   riparazioni. Non fa nulla in un terminale grafico (`WAYLAND_DISPLAY` impostato), in una shell non interattiva, o una
   volta che `OSYR_MUST_CHANGE=done`.
@@ -283,19 +285,27 @@ misura per quanto tempo sway è rimasto in esecuzione:
 | --- | --- |
 | il segno c'è (un file vero, non un link) | la persona si è disconnessa: esce |
 | codice di uscita 0 dopo almeno `QUICK` = 10 secondi (`OSYR_SESSION_QUICK`): `swaymsg exit` digitato a mano, logind che termina la sessione | lo stesso: esce |
-| sway non è riuscito ad avviarsi, è andato in crash, o è terminato entro 10 secondi | una shell su tty1 con il percorso del log e "Type 'exec osyr-session' to retry" (digita 'exec osyr-session' per riprovare), l'unico modo per riparare, mai un ciclo di accessi |
+| su un computer installato (`/etc/osyr/install.conf` c'è): sway è rimasto in esecuzione almeno 10 secondi e poi è fallito (un crash) | dice "the desktop stopped" con il percorso del log, scrive una traccia (`session crash-end`), aspetta 5 secondi ed esce: la sessione termina, la cartella personale si blocca e torna la schermata di accesso |
+| sway non è riuscito ad avviarsi o è terminato entro 10 secondi, o qualsiasi fallimento sulla chiavetta USB | una shell su tty1 con il percorso del log e "Type 'exec osyr-session' to retry" (digita 'exec osyr-session' per riprovare), l'unico modo per riparare, mai un ciclo di accessi |
 
 Poiché `~/.bash_profile` ha avviato `osyr-session` con `exec`, la sua uscita termina l'accesso: PAM chiude la sessione
 (`osyr-homekey close` termina i programmi della persona e rimuove la chiave della cartella personale,
 [[people-and-homes#sweep]]) e greetd mostra di nuovo la schermata di accesso, cosa che `osyr-getty` vede come il
 ritorno del file di pronto (vedi "Sorvegliare la schermata"). Sulla chiavetta USB l'accesso automatico avvia di nuovo
-il desktop. Prima della v0.60.0, Super+Shift+E eseguiva `swaymsg exit` e lasciava sempre una shell su tty1, con
+il desktop.
+
+Un crash su un computer installato termina la sessione perché una shell lasciata su tty1 con la cartella personale
+aperta sarebbe un modo per aggirare la schermata di blocco (uno sway che va in crash sotto swaylock). Un desktop che
+non è mai partito riceve invece la shell, perché è l'unico modo per riparare dalla schermata; non è un ciclo, perché la
+schermata di accesso chiede di nuovo la password. Sulla chiavetta USB ogni fallimento ottiene la shell: il suo accesso
+automatico avvierebbe di continuo un desktop che va in crash. Prima della v0.60.0, Super+Shift+E eseguiva `swaymsg exit` e lasciava sempre una shell su tty1, con
 l'accesso già effettuato, per chi veniva dopo.
 
 ## Quando c'è un problema con la cartella personale o con la password {#consoles}
 
 In `login.py` vivono quattro piccole schermate di testo, nella lingua della schermata, come semplici programmi da
-terminale (`Console` legge una risposta con un timeout e senza eco per i segreti):
+terminale (`Console` legge una risposta con un timeout e senza eco per i segreti; l'eco viene disattivato prima che la domanda sia mostrata, quindi ciò che si digita dopo la
+comparsa non viene né mostrato né perso):
 
 | Schermata | Avviata da | Quando | Cosa fa |
 | --- | --- | --- | --- |

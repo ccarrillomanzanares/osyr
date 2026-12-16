@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instal·lar al disc i la primera arrencada
 short: Instal·lació i 1a arrencada
 summary: osyr-install esborra un disc i hi prepara les dues ranures del sistema i un /home xifrat; osyr-firstboot pregunta després, a la primera arrencada, la llengua, el teclat, el fus horari, la contrasenya, la xarxa i l'assistent.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -96,8 +96,8 @@ en comparteixin mai):
 5. **Amagar els llocs privats.** Si és xifrat, les carpetes del wifi, Bluetooth, crontab, diari i memòria cau del model es cobreixen amb un
    `tmpfs` buit mentre es copia el sistema, i després s'omplen a `/home/.osyr-state` al volum xifrat amb
    `privstate.fill()`. Així mai no toquen el disc en clar ([[boot-and-slots#privstate]]).
-6. **Copiar el sistema** amb `cp -a`, amb un percentatge. El `/home` del USB no es copia. Les xarxes wifi del USB sí.
-7. **Fer la primera persona** dins del sistema nou (`first_person()`, amb `chroot`): treu el compte `osyr` del USB,
+6. **Copiar el sistema** amb `cp -a`, amb un percentatge. El `/home` del llapis USB no es copia. Les xarxes wifi del llapis USB sí.
+7. **Fer la primera persona** dins del sistema nou (`first_person()`, amb `chroot`): treu el compte `osyr` del llapis USB,
    fa la carpeta d'estat i crida `people.create_account()` amb `admin=True`. Això fa el compte, la carpeta personal xifrada i
    la [[glossary#recovery-phrase|frase de recuperació]]. La persona ha escrit aquesta contrasenya ella mateixa, de manera que el `must_change` del fitxer de clau queda apagat (a diferència de
    `osyr people add`). La persona és administradora ([[people-and-homes]]).
@@ -170,7 +170,9 @@ Cada pas és una funció. Què fan:
   substitueix la frase de recuperació que ha vist l'administrador, i el pas mostra la nova frase pròpia de la persona i en demana dos grups
   (`people.own_phrase_step`; vegeu [[people-and-homes#must-change]]). Quan no toca cap canvi de contrasenya però encara
   es deu una frase (el recordatori `phrase-due` d'un primer inici de sessió interromput), `owed_phrase_step` demana la contrasenya i fa
-  una frase nova; si es deixa buit, torna més tard i mai no bloqueja la primera arrencada.
+  una frase nova; si es deixa buit, torna més tard i mai no bloqueja la primera arrencada. Només es demana una vegada per inici de sessió:
+  `osyr-session` la demana abans de l'escriptori i exporta `OSYR_MUST_CHANGE=done`, que aquest pas hereta, de manera que una frase
+  omesa allà espera fins al proper inici de sessió.
 - **Xarxa:** mostra les xarxes wifi (`osyr net wifi scan`), en demana una i connecta. La contrasenya va amb
   `--password-stdin`.
 - **Aspecte:** fosc, clar o clàssic, amb `osyr ui theme`.

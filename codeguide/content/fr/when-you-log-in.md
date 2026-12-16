@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Ce qui se passe quand vous tapez votre mot de passe sur l'écran de connexion
 summary: Pas à pas, de la liste des noms à votre bureau : osyr-getty, greetd, l'écran dessiné dans un terminal, les contrôles PAM, la clé de votre dossier personnel qui part vers le noyau, et osyr-session qui démarre sway.
-commit: d7fdc456
+commit: 454272b3
 ---
 
 Ce parcours est la connexion de tous les jours sur un OSYR **installé** : l'ordinateur a démarré, le volume chiffré `/home`
@@ -83,7 +83,7 @@ greetd remet le mot de passe à [[glossary#pam|PAM]], la bibliothèque Linux qui
     opened » (votre dossier personnel n'a pas pu être ouvert), attend Entrée et termine la session. Si un administrateur a réglé votre mot de passe (`OSYR_MUST_CHANGE=1`), il
     vous en demande d'abord un nouveau, pas le même, puis vous montre votre propre nouvelle [[glossary#recovery-phrase|phrase de récupération]], que vous retapez
     en partie (`forced_change_main`, [[people-and-homes#must-change]]) ; dès lors, le mot de passe et la phrase de l'administrateur
-    n'ouvrent plus votre dossier personnel. Si une phrase est encore due après une première connexion interrompue, il ne demande que
+    n'ouvrent plus votre dossier personnel (la clé du dossier personnel reste la même : [[people-and-homes#limits]]). Si une phrase est encore due après une première connexion interrompue, il ne demande que
     celle-là. Puis il démarre votre shell de connexion.
 15. Votre shell lit `~/.bash_profile` (livré dans {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     qui, sur tty1, démarre `osyr-session` de nouveau, cette fois pour le bureau. Il lit votre langue, met à jour vos fichiers
@@ -99,7 +99,7 @@ greetd remet le mot de passe à [[glossary#pam|PAM]], la bibliothèque Linux qui
     est perdu, avec « Cancel » (Annuler) en premier. Quand vous choisissez « Log out » (Se déconnecter), il écrit un repère dans `$XDG_RUNTIME_DIR/osyr/` et dit à sway
     de quitter.
 18. sway se termine. **osyr-session** trouve le repère et quitte au lieu de laisser un shell sur tty1 (un shell n'est laissé que
-    quand sway n'a pas pu démarrer ou a planté). Il a été lancé avec `exec`, donc votre connexion se termine avec lui. Puis
+    quand sway n'a pas pu démarrer, ou après tout échec sur la clé USB ; sur un ordinateur installé, un bureau qui plante termine la session de la même façon). Il a été lancé avec `exec`, donc votre connexion se termine avec lui. Puis
     `pam_osyr_home.so` lance **osyr-homekey close**, qui termine vos programmes restants et retire votre clé du
     noyau. greetd réaffiche l'écran de connexion, et osyr-getty refait le balayage une fois de plus, au cas où quelque chose serait resté.
     Voir [[login-and-session#logout]].

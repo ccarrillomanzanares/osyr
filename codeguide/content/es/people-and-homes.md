@@ -3,7 +3,7 @@ id: people-and-homes
 title: Personas, carpetas personales cifradas y recuperación
 short: Personas y carpetas
 summary: Cómo un solo ordenador sirve a varias personas: cuentas y administradores, una carpeta personal cifrada con la clave propia de cada persona, cómo la abre el inicio de sesión, la frase de recuperación y cómo las dos ranuras del sistema conocen a las mismas personas.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -137,9 +137,9 @@ Cuando un administrador elige la contraseña de una persona, el archivo de clave
 3. llama a `change_password` con ese secreto: su última escritura del archivo de clave quita el protector de contraseña viejo, pone el protector de recuperación nuevo en lugar del viejo **y** borra `must_change`, todo en una sola escritura atómica. Así nunca hay una marca borrada con la frase del administrador aún vigente;
 4. da la frase nueva una vez: por el descriptor de archivo 3 o, mediante `sudo` (que cierra el descriptor 3), como `"phrase"` en su respuesta JSON.
 
-Quien llama muestra entonces la frase y pide dos grupos de vuelta (`own_phrase_step` en `people.py`, con `show_new_phrase`: hasta cinco rondas). Antes de llamar al ayudante, quien llama escribe un archivo de recordatorio en la carpeta personal de la propia persona, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), y solo lo quita cuando la frase se ha vuelto a escribir (`phrase_done`). Si la frase nunca se vio (un corte de luz, Ctrl+D), el inicio de sesión siguiente encuentra el recordatorio y crea otra con `osyr-homekey recovery` (`phrase_due_main` en `login.py`); esto nunca termina la sesión. El recordatorio es solo un recordatorio, no un bloqueo: la frase del administrador ya dejó de funcionar en el paso 3.
+Quien llama muestra entonces la frase y pide dos grupos de vuelta (`own_phrase_step` en `people.py`, con `show_new_phrase`: hasta cinco rondas). Antes de llamar al ayudante, quien llama escribe un archivo de recordatorio en la carpeta personal de la propia persona, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), y solo lo quita cuando la frase se ha vuelto a escribir (`phrase_done`). Si la frase nunca se vio (un corte de luz, Ctrl+D), el inicio de sesión siguiente encuentra el recordatorio y crea otra con `osyr-homekey recovery` (`phrase_due_main` en `login.py`); esto nunca termina la sesión. El recordatorio es solo un recordatorio, no un bloqueo: la frase del administrador ya dejó de funcionar en el paso 3. Lo que cambia son los protectores que envuelven la clave de la carpeta personal, no la clave en sí (mira [[people-and-homes#limits]]).
 
-El mismo primer cambio puede ocurrir también en `passwd` (pregunta a `osyr-homekey status` si `must_change` está fijado, `first_change`) y en `osyr-firstboot` ([[install-and-first-start]]). La primera persona del instalador eligió su propia contraseña, así que no se le pide otra vez.
+El mismo primer cambio puede ocurrir también en `passwd` (pregunta a `osyr-homekey status` si `must_change` está fijado, `first_change`; solo cuenta la fila de quien llama, porque el `status` de un administrador lista a todos) y en `osyr-firstboot` ([[install-and-first-start]]). La primera persona del instalador eligió su propia contraseña, así que no se le pide otra vez.
 
 ## Recuperación {#recovery}
 
@@ -157,7 +157,7 @@ Por eso todo cambio de cuenta se **anota antes de hacerse** (`accounts_changing`
 
 ## Qué protege esto y qué no {#limits}
 
-Los archivos de una persona están a salvo de cualquiera que tenga el ordenador mientras esa persona **no ha iniciado sesión**, con o sin la frase de arranque. **No** están a salvo de un administrador mientras la persona ha iniciado sesión (root puede leer una carpeta personal abierta), ni de un administrador que cambie el sistema para capturar la contraseña en el inicio de sesión siguiente. La suspensión mantiene las claves en memoria. Hasta que una persona añadida o restablecida por un administrador ha iniciado sesión una vez, la contraseña y la frase que vio el administrador siguen abriendo esa carpeta personal. Un inicio de sesión por SSH no tiene paso de carpeta personal (`/etc/pam.d/sshd` no tiene `pam_osyr_home.so`), así que ni abre la carpeta personal ni pide el cambio del primer inicio de sesión. La lista completa y sincera está en `docs/SECURITY.md`, capa 16.
+Los archivos de una persona están a salvo de cualquiera que tenga el ordenador mientras esa persona **no ha iniciado sesión**, con o sin la frase de arranque. **No** están a salvo de un administrador mientras la persona ha iniciado sesión (root puede leer una carpeta personal abierta), ni de un administrador que cambie el sistema para capturar la contraseña en el inicio de sesión siguiente. La suspensión mantiene las claves en memoria. Hasta que una persona añadida o restablecida por un administrador ha iniciado sesión una vez, la contraseña y la frase que vio el administrador siguen abriendo esa carpeta personal. El primer cambio sustituye la contraseña y la frase que desenvuelven la clave de la carpeta personal, no la clave en sí: un administrador que copió el archivo de clave (o la clave desenvuelta: conocía la contraseña y es root) antes de ese primer inicio de sesión aún puede abrir la carpeta personal después, sin cambiar el sistema. Una clave nueva en el primer cambio es trabajo planeado (`docs/MULTIUSER-PLAN.md`, 3.3). Un inicio de sesión por SSH no tiene paso de carpeta personal (`/etc/pam.d/sshd` no tiene `pam_osyr_home.so`), así que ni abre la carpeta personal ni pide el cambio del primer inicio de sesión. La lista completa y sincera está en `docs/SECURITY.md`, capa 16.
 
 ## Dónde mirar después
 

@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: Qué ocurre cuando olvidas tu contraseña
 summary: El «Forgot your password?» de la pantalla de entrada, la frase de recuperación en una consola de texto, y lo que un administrador puede y no puede hacer sin la frase.
-commit: 14afd744
+commit: 454272b3
 ---
 
 Este recorrido empieza en la pantalla de entrada de un OSYR **instalado**, cuando una persona no recuerda su contraseña. Hay

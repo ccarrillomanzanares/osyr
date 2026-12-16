@@ -195,7 +195,7 @@ Quan s'ha mogut alguna cosa, `mark_other_slot()` escriu la lletra de l'altra ran
 `/var/lib/osyr/private-state-other-slot`, de manera que `osyr security status` pugui dir que l'altra ranura encara pot tenir còpies
 en clar ([[security-hardening]]). Els errors es diuen al diari, es compten i mai no aturen l'arrencada.
 
-L'instal·lador fa servir `fill()` per fer el magatzem a partir del sistema del USB abans de la primera arrencada, de manera que res de sensible no
+L'instal·lador fa servir `fill()` per fer el magatzem a partir del sistema del llapis USB abans de la primera arrencada, de manera que res de sensible no
 toqui mai el disc en clar ([[install-and-first-start]]).
 
 ## zram: memòria comprimida {#zram}
@@ -233,7 +233,7 @@ d'arrencar en un sistema ja instal·lat es demana mitjançant un fitxer petit en
 | `emergency.service.d/osyr-fallback.conf` | el recurs de seguretat descrit a «Les ranures» |
 
 **El preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} diu a systemd quins serveis
-són activats per defecte. Desactiva `sshd` (la persona del USB té una contrasenya coneguda per tothom), els serveis de sistema de [[glossary#pipewire|PipeWire]] (en canvi
+són activats per defecte. Desactiva `sshd` (la persona del llapis USB té una contrasenya coneguda per tothom), els serveis de sistema de [[glossary#pipewire|PipeWire]] (en canvi
 s'executen per persona) i el servei propi de CUPS (arrenca des del seu sòcol quan un programa ho demana). Activa el
 tallafocs, el perfil d'energia, la sincronització de versió, la comprovació diària d'actualitzacions, `osyr-boot-ok`, la comprovació de la contrasenya de fàbrica,
 [[glossary#zram|zram]], la vigilància d'errors de disc (`osyr-diskwatch`), la guarda del model i els dos sòcols intermediaris que arrenquen els servidors de visió i d'[[glossary#embedding|embedding]] quan es fan servir

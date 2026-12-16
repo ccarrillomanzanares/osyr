@@ -3,7 +3,7 @@ id: people-and-homes
 title: Pessoas, pastas pessoais cifradas e recuperação
 short: Pessoas e pastas pessoais
 summary: Como um computador serve várias pessoas: contas e administradores, uma pasta pessoal cifrada com a chave de cada pessoa, como o início de sessão a abre, a frase de recuperação e como as duas ranhuras do sistema guardam as mesmas pessoas.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Porque existe esta peça {#why}
@@ -247,10 +247,11 @@ pasta pessoal da pessoa, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_p
 frase foi escrita de volta (`phrase_done`). Se a frase nunca foi vista (um corte de energia, Ctrl+D), o início de
 sessão seguinte encontra o lembrete e faz outra com `osyr-homekey recovery` (`phrase_due_main` em `login.py`); isto
 nunca termina a sessão. O lembrete é só um lembrete, não um bloqueio: a frase do administrador já deixou de funcionar no
-passo 3.
+passo 3. O que muda são os protetores que envolvem a chave do home, não a própria chave (veja
+[[people-and-homes#limits]]).
 
 A mesma primeira mudança também pode acontecer em `passwd` (pergunta ao `osyr-homekey status` se `must_change` está
-definido, `first_change`) e no `osyr-firstboot` ([[install-and-first-start]]). A primeira pessoa do instalador
+definido, `first_change`; só conta a linha da própria pessoa que chama, porque o `status` de um administrador lista toda a gente) e no `osyr-firstboot` ([[install-and-first-start]]). A primeira pessoa do instalador
 escolheu a sua própria palavra-passe, por isso não lhe é pedido outra vez.
 
 ## Recuperação {#recovery}
@@ -295,7 +296,10 @@ com ou sem a frase-chave de arranque. **Não** estão a salvo de um administrado
 (o root pode ler uma pasta pessoal aberta), nem de um administrador que altere o sistema para capturar a palavra-passe
 no início de sessão seguinte. A suspensão mantém as chaves na memória. Até uma pessoa acrescentada ou reposta por um
 administrador ter iniciado sessão uma vez, a palavra-passe e a frase que o administrador viu ainda abrem essa pasta
-pessoal. Um início de sessão por SSH não tem passo de pasta pessoal (`/etc/pam.d/sshd` não tem `pam_osyr_home.so`),
+pessoal. A primeira mudança substitui a palavra-passe e a frase que desembrulham a chave do home, não a própria chave: um
+administrador que tenha copiado o ficheiro de chave (ou a chave desembrulhada: sabia a palavra-passe e é root) antes
+desse primeiro início de sessão ainda pode abrir o home depois, sem alterar o sistema. Uma chave nova na primeira
+mudança é trabalho planeado (`docs/MULTIUSER-PLAN.md`, 3.3). Um início de sessão por SSH não tem passo de pasta pessoal (`/etc/pam.d/sshd` não tem `pam_osyr_home.so`),
 por isso nem abre a pasta pessoal nem pede a mudança do primeiro início de sessão. A lista completa e honesta está em
 `docs/SECURITY.md`, camada 16.
 

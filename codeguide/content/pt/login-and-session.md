@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, terminar a sessão e o ecrã de bloqueio.
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Porque existe esta peça {#why}
@@ -246,7 +246,10 @@ sessão.
   de texto** (tty2, a linha série, o início de sessão em texto do tty1).
   {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, que o `/etc/profile` lê antes dos ficheiros próprios
   da pessoa, executa-o quando o módulo PAM definiu `OSYR_MUST_CHANGE=1` ou o lembrete `phrase-due` existe; deixar a
-  palavra-passe vazia termina a sessão, como no ecrã. Quando o módulo PAM definiu `OSYR_HOME_LOCKED=1`, o mesmo
+  palavra-passe vazia (ou Ctrl+D) termina a sessão, como no ecrã. Ctrl+C e Ctrl+\ são ignorados durante estes passos (o
+  ficheiro arranca o auxiliar a partir de uma subshell que os ignora, e depois faz `exec`): uma shell de início de
+  sessão cujo filho morresse com Ctrl+C deixaria de ler `/etc/profile` e daria uma shell, o que saltaria a mudança.
+  Quando o módulo PAM definiu `OSYR_HOME_LOCKED=1`, o mesmo
   ficheiro escreve em vez disso o aviso "home could not be opened", vai para `/` e deixa a consola aberta, porque um
   administrador pode precisar dela para reparações. Não faz nada num terminal gráfico (`WAYLAND_DISPLAY` definido),
   numa shell que não é interativa, ou depois de `OSYR_MUST_CHANGE=done`.
@@ -274,19 +277,27 @@ mede quanto tempo o sway correu:
 | --- | --- |
 | a marca existe (um ficheiro verdadeiro, não uma ligação) | a pessoa terminou a sessão: sai |
 | código de saída 0 depois de pelo menos `QUICK` = 10 segundos (`OSYR_SESSION_QUICK`): `swaymsg exit` escrito à mão, o logind a terminar a sessão | o mesmo: sai |
-| o sway falhou ao arrancar, bloqueou, ou terminou em menos de 10 segundos | uma shell no tty1 com o caminho do registo e "Type 'exec osyr-session' to retry" (escreva 'exec osyr-session' para tentar de novo), a única forma de reparar, nunca um ciclo de início de sessão |
+| num computador instalado (`/etc/osyr/install.conf` existe): o sway correu pelo menos 10 segundos e depois falhou (um erro) | diz "the desktop stopped" (o ambiente de trabalho parou) com o caminho do registo, escreve um rasto (`session crash-end`), espera 5 segundos e sai: a sessão termina, o home fecha-se e o ecrã de início de sessão volta |
+| o sway falhou ao arrancar ou terminou em menos de 10 segundos, ou qualquer falha na pen USB | uma shell no tty1 com o caminho do registo e "Type 'exec osyr-session' to retry" (escreva 'exec osyr-session' para tentar de novo), a única forma de reparar, nunca um ciclo de início de sessão |
 
 Como o `~/.bash_profile` arrancou o `osyr-session` com `exec`, a sua saída termina o início de sessão: o PAM fecha a
 sessão (`osyr-homekey close` termina os programas da pessoa e retira a chave do home, [[people-and-homes#sweep]]) e o
 greetd mostra de novo o ecrã de início de sessão, que o `osyr-getty` vê como o ficheiro de pronto a voltar (veja
-"Vigiar o ecrã"). Na pen USB, o início de sessão automático arranca o ambiente de trabalho outra vez. Antes da v0.60.0,
+"Vigiar o ecrã"). Na pen USB, o início de sessão automático arranca o ambiente de trabalho outra vez.
+
+Um erro num computador instalado termina a sessão, porque uma shell deixada no tty1 com o home aberto seria uma forma
+de contornar o ecrã de bloqueio (um sway que falha debaixo do swaylock). Um ambiente de trabalho que nunca chegou a
+arrancar continua a receber a shell, pois é a única forma de reparar a partir do ecrã; não há ciclo, porque o ecrã de
+início de sessão volta a pedir a palavra-passe. Na pen USB toda a falha recebe a shell: o seu início de sessão
+automático arrancaria outra vez e outra vez um ambiente de trabalho que falha. Antes da v0.60.0,
 Super+Shift+E executava `swaymsg exit` e deixava sempre uma shell no tty1, com a sessão iniciada, para quem viesse a
 seguir.
 
 ## Quando algo está mal com o home ou com a palavra-passe {#consoles}
 
 Quatro pequenos ecrãs de texto vivem em `login.py`, na língua do ecrã, como programas de terminal simples (`Console`
-lê uma resposta com um limite de tempo e sem eco para os segredos):
+lê uma resposta com um limite de tempo e sem eco para os segredos; o eco é desligado antes de a pergunta ser mostrada, por isso o que se escreve depois de ela
+aparecer não é mostrado nem perdido):
 
 | Ecrã | Arrancado por | Quando | O que faz |
 | --- | --- | --- | --- |

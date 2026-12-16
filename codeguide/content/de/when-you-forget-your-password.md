@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: Was passiert, wenn man sein Passwort vergisst
 summary: Das „Forgot your password?“ des Anmeldebildschirms, der Wiederherstellungssatz auf einer Textkonsole und was ein Administrator ohne den Satz tun kann und was nicht.
-commit: d7fdc456
+commit: 454272b3
 ---
 
 Dieser Ablauf beginnt auf dem Anmeldebildschirm eines **installierten** OSYR, wenn eine Person ihr Passwort nicht mehr weiß. Es gibt

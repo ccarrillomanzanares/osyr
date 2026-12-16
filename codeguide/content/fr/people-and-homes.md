@@ -3,7 +3,7 @@ id: people-and-homes
 title: Les personnes, les dossiers personnels chiffrés et la récupération
 short: Personnes et dossiers
 summary: Comment un ordinateur sert plusieurs personnes : comptes et administrateurs, un dossier personnel chiffré avec la clé propre de chacune, comment la connexion l'ouvre, la phrase de récupération, et comment les deux emplacements système connaissent les mêmes personnes.
-commit: d7fdc456
+commit: 454272b3
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -137,9 +137,9 @@ Quand un administrateur choisit le mot de passe d'une personne, le fichier de cl
 3. appelle `change_password` avec ce secret : sa dernière écriture du fichier de clé abandonne l'ancien protecteur de mot de passe, met le nouveau protecteur de récupération à la place de l'ancien **et** efface `must_change`, en une seule écriture atomique. Il n'y a donc jamais un drapeau effacé avec la phrase de l'administrateur encore en vigueur ;
 4. donne la nouvelle phrase une fois : sur le descripteur de fichier 3, ou, par `sudo` (qui ferme le descripteur 3), sous la forme `"phrase"` dans sa réponse JSON.
 
-L'appelant montre ensuite la phrase et fait retaper deux groupes (`own_phrase_step` dans `people.py`, avec `show_new_phrase` : jusqu'à cinq tours). Avant d'appeler l'aide, l'appelant écrit un fichier de rappel dans le propre dossier personnel de la personne, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), et ne le retire qu'une fois la phrase retapée (`phrase_done`). Si la phrase n'a jamais été vue (une coupure de courant, Ctrl+D), la connexion suivante trouve le rappel et en fabrique une autre avec `osyr-homekey recovery` (`phrase_due_main` dans `login.py`) ; cela ne termine jamais la session. Le rappel n'est qu'un rappel, pas un verrou : la phrase de l'administrateur a déjà cessé de fonctionner à l'étape 3.
+L'appelant montre ensuite la phrase et fait retaper deux groupes (`own_phrase_step` dans `people.py`, avec `show_new_phrase` : jusqu'à cinq tours). Avant d'appeler l'aide, l'appelant écrit un fichier de rappel dans le propre dossier personnel de la personne, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), et ne le retire qu'une fois la phrase retapée (`phrase_done`). Si la phrase n'a jamais été vue (une coupure de courant, Ctrl+D), la connexion suivante trouve le rappel et en fabrique une autre avec `osyr-homekey recovery` (`phrase_due_main` dans `login.py`) ; cela ne termine jamais la session. Le rappel n'est qu'un rappel, pas un verrou : la phrase de l'administrateur a déjà cessé de fonctionner à l'étape 3. Ce qui change, ce sont les protecteurs qui enveloppent la clé du dossier personnel, pas la clé elle-même (voir [[people-and-homes#limits]]).
 
-Le même premier changement peut aussi avoir lieu dans `passwd` (il demande à `osyr-homekey status` si `must_change` est fixé, `first_change`) et dans `osyr-firstboot` ([[install-and-first-start]]). La première personne de l'installateur a choisi son propre mot de passe, donc on ne le lui redemande pas.
+Le même premier changement peut aussi avoir lieu dans `passwd` (il demande à `osyr-homekey status` si `must_change` est fixé, `first_change` ; seule la ligne de l'appelant compte, car le `status` d'un administrateur liste tout le monde) et dans `osyr-firstboot` ([[install-and-first-start]]). La première personne de l'installateur a choisi son propre mot de passe, donc on ne le lui redemande pas.
 
 ## La récupération {#recovery}
 
@@ -157,7 +157,7 @@ Donc chaque changement de compte est **noté avant d'être fait** (`accounts_cha
 
 ## Ce que cela protège, et ce que cela ne protège pas {#limits}
 
-Les fichiers d'une personne sont à l'abri de quiconque détient l'ordinateur pendant que cette personne est **déconnectée**, avec ou sans la phrase secrète de démarrage. Ils ne sont **pas** à l'abri d'un administrateur pendant que la personne est connectée (root peut lire un dossier personnel ouvert), ni d'un administrateur qui modifie le système pour capter le mot de passe à la connexion suivante. La mise en veille garde les clés en mémoire. Tant qu'une personne ajoutée ou réinitialisée par un administrateur ne s'est pas connectée une fois, le mot de passe et la phrase que l'administrateur a vus ouvrent encore ce dossier personnel. Une connexion par SSH n'a pas d'étape de dossier personnel (`/etc/pam.d/sshd` n'a pas `pam_osyr_home.so`), donc elle n'ouvre pas le dossier personnel et ne demande pas non plus le changement de première connexion. La liste complète et honnête est dans `docs/SECURITY.md`, couche 16.
+Les fichiers d'une personne sont à l'abri de quiconque détient l'ordinateur pendant que cette personne est **déconnectée**, avec ou sans la phrase secrète de démarrage. Ils ne sont **pas** à l'abri d'un administrateur pendant que la personne est connectée (root peut lire un dossier personnel ouvert), ni d'un administrateur qui modifie le système pour capter le mot de passe à la connexion suivante. La mise en veille garde les clés en mémoire. Tant qu'une personne ajoutée ou réinitialisée par un administrateur ne s'est pas connectée une fois, le mot de passe et la phrase que l'administrateur a vus ouvrent encore ce dossier personnel. Le premier changement remplace le mot de passe et la phrase qui déverrouillent la clé du dossier personnel, pas la clé elle-même : un administrateur qui a copié le fichier de clé (ou la clé déverrouillée : il connaissait le mot de passe et est root) avant cette première connexion peut encore ouvrir le dossier personnel ensuite, sans modifier le système. Une nouvelle clé au premier changement est un travail prévu (`docs/MULTIUSER-PLAN.md`, 3.3). Une connexion par SSH n'a pas d'étape de dossier personnel (`/etc/pam.d/sshd` n'a pas `pam_osyr_home.so`), donc elle n'ouvre pas le dossier personnel et ne demande pas non plus le changement de première connexion. La liste complète et honnête est dans `docs/SECURITY.md`, couche 16.
 
 ## Où regarder ensuite
 

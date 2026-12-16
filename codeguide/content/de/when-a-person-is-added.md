@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: Was passiert, wenn ein Administrator eine Person hinzufügt
 summary: osyr people add im Terminal bis zur ersten Anmeldung der neuen Person: sudo, das Konto, das verschlüsselte Home, der Wiederherstellungssatz und der andere Slot.
-commit: d7fdc456
+commit: 454272b3
 ---
 
 Dieser Ablauf folgt einem Befehl, `osyr people add ana`, den ein Administrator auf einem **installierten** OSYR tippt, bis
@@ -93,7 +93,7 @@ in eine neue Datei mit Modus 0600 geschrieben (`write_new_file`), statt angezeig
     neue Passwort hinzu und streicht in einem letzten Schreiben der Schlüsseldatei das Passwort des Administrators, ersetzt den Wiederherstellungs-Schützer
     durch einen mit einem **neuen Satz** und löscht die Markierung ([[people-and-homes#must-change]]). Der neue Satz kommt in
     der Antwort des Helfers zurück; Ana sieht ihn einmal und tippt zwei Gruppen zurück (`own_phrase_step`), und die Erinnerung verschwindet. Ab
-    jetzt öffnen weder das Passwort noch der Satz, die der Administrator gesehen hat, ihr Home. Lässt sie das Passwort
+    jetzt öffnen weder das Passwort noch der Satz, die der Administrator gesehen hat, ihr Home (der eigene Schlüssel des Homes bleibt derselbe: [[people-and-homes#limits]]). Lässt sie das Passwort
     leer, endet die Sitzung, und die Frage kommt bei der nächsten Anmeldung wieder; hört sie auf, bevor sie den Satz zurückgetippt hat,
     lässt ihre nächste Anmeldung sie einen weiteren anlegen (`phrase_due_main`). Auf einer Textkonsole laufen dieselben Schritte aus
     `/etc/profile.d/osyr-home.sh` ([[login-and-session#session]]). Ein von einem Administrator veranlasstes Zurücksetzen
