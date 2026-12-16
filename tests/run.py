@@ -1476,11 +1476,50 @@ def install():
                     time.sleep(1)
                     m.close()
 
+                def swept():
+                    """How many times osyr-getty swept the homes on the screen's return (its journal line)."""
+                    out = serial_run(s, f"{sudo} journalctl -b -t osyr-login --no-pager | grep -c 'homes swept (screen back)' "
+                                        "| sed 's/^/SWEPT=/'", 60)
+                    m = re.search(r"^SWEPT=(\d+)", out, re.M)
+                    return int(m.group(1)) if m else 0
+
+                def diag(person, why):
+                    """What was on and around the screen, saved when a step fails (16 Dec 2026: the evidence did not
+                    say where the keys went): the greeter's marks, tty1's sessions, the person's traces and sway.log,
+                    the login journal, sway's focused window, tty1's text (/dev/vcs1)."""
+                    home = f"/home/{person}/.local/state/osyr"
+                    out = serial_run(s, f"{sudo} -v; date +T=%T; sudo -n ls -l --time-style=+%T /run/osyr-greeter/; "
+                                        "loginctl list-sessions --no-legend; "
+                                        "for i in $(loginctl list-sessions --no-legend | awk '$7==\"tty1\" {print $1}'); do "
+                                        "loginctl session-status $i --no-pager 2>&1 | head -n 25; done; "
+                                        f"echo '--- tools.log'; sudo -n tail -n 8 {home}/tools.log; "
+                                        f"echo '--- sway.log'; sudo -n tail -n 15 {home}/sway.log; "
+                                        f"echo '--- focus'; sudo -n sh -c 'for k in /run/user/$(id -u {person})/sway-ipc.*.sock; do "
+                                        "SWAYSOCK=$k swaymsg -r -t get_tree; done' 2>&1 | python3 -c \"import json,sys; "
+                                        "f=lambda n: [print('FOCUS', n.get('type'), n.get('app_id'), n.get('name')) "
+                                        "if n.get('focused') else 0] + [f(k) for k in (n.get('nodes') or []) + "
+                                        "(n.get('floating_nodes') or [])]; f(json.load(sys.stdin))\" 2>&1 | tail -n 3; "
+                                        "echo '--- journal'; sudo -n journalctl -b -t osyr-login -t osyr-greeter -t greetd "
+                                        "--no-pager -o short-precise | tail -n 30; "
+                                        "echo '--- tty1'; sudo -n sh -c 'stty -F /dev/tty1 -a | head -n 4; "
+                                        "fold -w $(stty -F /dev/tty1 size | cut -d\" \" -f2) /dev/vcs1' | sed 's/ *$//' | grep .",
+                                     180)
+                    open(f"{RESULTS}/m2-diag-{why}.txt", "w").write(out)
+                    return out
+
                 def log_out_by_keys(person, why):
                     """The real log out: Super+Shift+E, then "Log out" (the second line of the question, below
                     "Cancel", in every language). The screen must come back and nothing of the person stay on tty1
                     (16 Dec 2026: before, sway's end left the person's shell there). If it does not, logind ends the
-                    session so the rest of M2 can go on."""
+                    session so the rest of M2 can go on. Only meaningful with the person's desktop on the screen and
+                    the question shown: without either the keys go to the login screen (16 Dec 2026: ana's log out
+                    "passed" with no session of hers, and its Enter was a wrong try on the screen)."""
+                    before = swept()
+                    up = serial_run(s, f"pgrep -u {person} -x sway >/dev/null && echo DESKTOP''-UP", 60)
+                    if not said(up, "DESKTOP-UP"):
+                        diag(person, f"{why}-no-desktop")
+                        report(f"m2-logout-by-keys-{why}", False, f"no desktop of {person} on the screen: " + up[-200:])
+                        return screen_back(f"{why}-keys")
                     keys("meta_l-shift-e")
                     # osyr-logout reads the windows (swaymsg -t get_tree), then osyr-menu starts wmenu: two Python
                     # start-ups on TCG, so wait for the menu's own process (up to 90 s), then a moment for it to
@@ -1489,32 +1528,49 @@ def install():
                                          f"sleep 1; done; pgrep -u {person} -x wmenu >/dev/null && echo MENU''-UP", 150)
                     time.sleep(3)
                     keys("down", "ret")
-                    out = menu + screen_back(f"{why}-keys")
-                    left = serial_run(s, f"pgrep -u {person} -t tty1 -a; "
+                    out = menu + screen_back(f"{why}-keys", before)
+                    # logind keeps a session "closing" while its processes end (KillUserProcesses=yes): up to 30 s
+                    left = serial_run(s, f"for i in $(seq 15); do loginctl list-sessions --no-legend | "
+                                         f"awk '$3==\"{person}\" && $7==\"tty1\"' | grep -q . || break; sleep 2; done; "
+                                         f"pgrep -u {person} -t tty1 -a; "
                                          f"loginctl list-sessions --no-legend | awk '$3==\"{person}\" && $7==\"tty1\"' "
                                          "| grep -q . && echo TTY1-SESSION-LEFT; echo LEFT-END; "
                                          # (the traces, for the record: readable while the home is still open,
                                          # i.e. for the first person, whose serial console keeps it open)
                                          f"{sudo} grep -h logout /home/{person}/.local/state/osyr/tools.log "
-                                         "2>/dev/null | tail -n 2", 60)
+                                         "2>/dev/null | tail -n 2", 90)
                     open(f"{RESULTS}/m2-logout-keys-{why}.txt", "w").write(out + left)
-                    ok = ("/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
+                    ok = (said(menu, "MENU-UP") and "/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
+                          and not said(out, "SCREEN-NOT-BACK")
                           and not said(left, "TTY1-SESSION-LEFT")
                           and not re.search(rf"^\d+ ", left.split("LEFT-END")[0], re.M))
                     report(f"m2-logout-by-keys-{why}", ok, (out[-200:] + left[-300:]))
                     if not ok:
+                        diag(person, f"{why}-keys")
+                        before = swept()
                         serial_run(s, f"{sudo} loginctl terminate-session $(loginctl list-sessions --no-legend | "
                                       f"awk '$3==\"{person}\" && $7==\"tty1\" {{print $1}}')", 60)
-                        out = screen_back(f"{why}-forced")
+                        out = screen_back(f"{why}-forced", before)
                     return out
 
-                def screen_back(why):
-                    out = serial_run(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p '' -v; for i in $(seq 120); do sudo -n test -e /run/osyr-greeter/ready && "
-                                        "! pgrep -x sway >/dev/null && break; sleep 2; done; "
+                def screen_back(why, swept_before=None):
+                    """Waits for the login screen of a new round: its ready mark there and the session mark gone (the
+                    screen removes both when it starts again and writes only ready when shown: a ready mark alone is
+                    the one of the round before, still there while the person's session ends — 16 Dec 2026: the
+                    keys for ana were typed before the screen came back, and lost), no sway, and, given the count
+                    before, osyr-getty's sweep on the screen's return logged. SCREEN-NOT-BACK when it did not."""
+                    cond = ("sudo -n test -e /run/osyr-greeter/ready && ! sudo -n test -e /run/osyr-greeter/session && "
+                            "! pgrep -x sway >/dev/null")
+                    count = ("sudo -n journalctl -b -t osyr-login --no-pager | grep -c 'homes swept (screen back)'")
+                    if swept_before is not None:
+                        cond += f" && [ $({count}) -gt {swept_before} ]"
+                    out = serial_run(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p '' -v; for i in $(seq 150); do "
+                                        f"{cond} && break; sleep 2; done; "
+                                        f"{cond} || echo SCREEN''-NOT-BACK; "
                                         "sudo -n ls /run/osyr-greeter/ready; pgrep -x sway >/dev/null && echo SWAY-STILL; "
-                                        f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-login --no-pager | grep -c 'homes swept (screen back)'",
-                                     300)
+                                        f"{count}", 400)
                     open(f"{RESULTS}/m2-screen-back-{why}.txt", "w").write(out)
+                    time.sleep(3)     # (a margin: the screen reads keys from just before it writes ready)
                     return out
 
                 first = serial_run(s, "/usr/lib/osyr/osyr-getty --people | head -n 1").split("\n")
@@ -1534,15 +1590,24 @@ def install():
                 # (the first person's home stays open: the test's serial console is still theirs; the home locking
                 # again after the last session is checked with ana below, who has only the screen's session)
                 report("m2-logout-screen-back", "/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
+                       and not said(out, "SCREEN-NOT-BACK")
                        and re.search(r"^[1-9]", out.split("ready")[-1].strip(), re.M) is not None, out[-300:])
-                # ana: second in the list; a wrong password first
+                # ana: second in the list; a wrong password first (counted against the wrong tries before: the
+                # install step's own one is in the same journal)
+
+                def wrong(o):
+                    m = re.search(r"^WRONG=(\d+)", o, re.M)
+                    return int(m.group(1)) if m else -1
+
+                wrong_cmd = (f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | "
+                             "grep -c 'wrong password' | sed 's/^/WRONG=/'")
+                wrong_before = wrong(serial_run(s, wrong_cmd))
                 keys("down", "ret")
                 sendkeys(mon, "not-ana-password\n", kb)
                 time.sleep(8)
-                out = serial_run(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | grep -c 'wrong password'; "
-                                    "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY")
-                report("m2-wrong-password-refused", not said(out, "ANA-SWAY")
-                       and re.search(r"^[2-9]", out, re.M) is not None, out[-200:])
+                out = serial_run(s, f"{wrong_cmd}; pgrep -u ana -x sway >/dev/null && echo ANA-SWAY")
+                report("m2-wrong-password-refused", not said(out, "ANA-SWAY") and wrong(out) == wrong_before + 1,
+                       f"wrong tries before {wrong_before}: " + out[-200:])
                 sendkeys(mon, ana_pw + "\n", kb)
                 out = serial_run(s, "for i in $(seq 120); do pgrep -u ana -x sway >/dev/null && break; sleep 5; done; "
                                     "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
@@ -1550,6 +1615,8 @@ def install():
                                     "loginctl list-sessions --no-legend | grep tty1", 700)
                 open(f"{RESULTS}/m2-ana-session.txt", "w").write(out)
                 report("m2-second-person-logs-in", said(out, "ANA-SWAY") and not said(out, "FIRST-SWAY"), out[-300:])
+                if not said(out, "ANA-SWAY"):
+                    diag("ana", "ana-login")
                 # The devices went with the screen: ana has them, the first person (still logged in on the serial
                 # console, not on the seat) has lost them
                 acl, out = device_access(s, sudo)
@@ -1561,6 +1628,7 @@ def install():
                 time.sleep(3)
                 st = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status ana")
                 report("m2-second-logout-screen-back", "/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
+                       and not said(out, "SCREEN-NOT-BACK")
                        and '"key_loaded": false' in st.replace('"key_loaded":false', '"key_loaded": false'),
                        out[-300:] + st[-300:])
                 # ana's key file gone: the login lands in the notice, nothing from her home runs
@@ -1581,13 +1649,15 @@ def install():
                 open(f"{RESULTS}/m2-locked-home.txt", "w").write(out)
                 report("m2-locked-home-notice", said(out, "MOVED") and not said(out, "ANA-SWAY") and not said(out, "ANA-BASH")
                        and said(out, "NOTICE"), out[-400:])
-                serial_run(s, f"{sudo} mv /root/ana-key.json /home/.osyr-state/homekeys/{hid}.json; "
-                              f"{sudo} loginctl terminate-user ana", 60)
-                screen_back("locked")
+                if not said(out, "NOTICE"):
+                    diag("ana", "locked-home")
                 # cara, made as `osyr people add` does (create --must-change): her first login by the screen asks for a
                 # password of her own (the same one again is refused) and gives her a recovery phrase of her own;
                 # here she leaves the phrase's typing back (Ctrl+D): the session goes on, the phrase stays owed for
-                # her next login, and the phrase the administrator saw already opens nothing
+                # her next login, and the phrase the administrator saw already opens nothing.
+                # Made BEFORE ana's notice ends: the screen reads its list of people when it starts, so the round
+                # that comes back after ana lists her (made while a screen is shown, she is not on it, and the keys
+                # below would pick "Forgot your password?")
                 cara_tmp, cara_pw = "lantern-pebble-quiet-27", "harvest-violin-stone-84"
                 out = serial_run(s, f"{sudo} -v && sudo -n useradd -M -G osyr-people -s /bin/bash cara && "
                                     f"printf '%s\\n' {cara_tmp} | sudo -n sh -c '/usr/lib/osyr/osyr-homekey create cara "
@@ -1600,6 +1670,12 @@ def install():
                               if re.fullmatch(r"[a-z_][a-z0-9_-]*( [a-z_][a-z0-9_-]*)*", ln.strip())
                               and "cara" in ln.split()), [])
                 report("m2-third-person-must-change", "CREATE=0" in out and "cara" in order, out[-300:])
+                before = swept()
+                serial_run(s, f"{sudo} mv /root/ana-key.json /home/.osyr-state/homekeys/{hid}.json; "
+                              f"{sudo} loginctl terminate-user ana", 60)
+                back = screen_back("locked", before)
+                if said(back, "SCREEN-NOT-BACK"):
+                    diag("ana", "locked-screen-back")
                 if "cara" in order:
                     keys(*(["down"] * order.index("cara")), "ret")
                     sendkeys(mon, cara_tmp + "\n", kb)
@@ -1626,6 +1702,8 @@ def install():
                         last = m.group(1)
                         sendkeys(mon, typed_ + "\n", kb)
                     report("m2-first-login-questions-waited", asked_ and typed_ok, w[-300:])
+                    if not (asked_ and typed_ok):
+                        diag("cara", "cara-questions")
                     out = serial_run(s, f"{sudo} -v; for i in $(seq 120); do sudo -n journalctl -b -t osyr-login "
                                         "--no-pager | grep -q 'forced password change: OK' && break; sleep 5; done; "
                                         "sleep 20", 700)
@@ -1645,6 +1723,8 @@ def install():
                     report("m2-first-login-asks-own-password", asked_ and said(out, "CARA-SWAY")
                            and re.search(r"^J .*forced password change: OK", out, re.M) is not None
                            and '"must_change": false' in out, out[-600:])
+                    if not said(out, "CARA-SWAY"):
+                        diag("cara", "cara-session")
                     report("m2-first-login-new-phrase", len(rec_after - rec_before) == 1 and len(rec_before - rec_after) == 1
                            and re.search(r"^J .*own recovery phrase: PHRASE_NOT_CONFIRMED", out, re.M) is not None
                            and said(out, "PHRASE-OWED") and '"code": "BAD_SECRET"' in out, out[-600:])
