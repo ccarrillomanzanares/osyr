@@ -790,6 +790,24 @@ def people_cases(check, types):
     d = system("d", [("ana", 1000), ("dan", 1003)], subs="ana:100000:65536\ndan:100000:65536\n")
     clash = image.merge_accounts(d, c)
     check("people-subid-clash-told", clash == ["dan"] and "dan:100000:65536" not in lines(c, "subuid"), (clash, lines(c, "subuid")))
+    # a person with two ranges (usermod --add-subuids) keeps both, another name's second range in the target stays,
+    # and a repeat changes nothing (found in QEMU, 16 Dec 2026: one line per name was kept)
+    e = system("e", [("ana", 1000), ("eve", 1004)], subs="ana:100000:65536\neve:165536:65536\neve:800000:65536\n")
+    g = system("g", [("ana", 1000)], subs="ana:100000:65536\nbox:400000:65536\nbox:500000:65536\n")
+    clash = image.merge_accounts(e, g)
+    two = [l for l in lines(g, "subuid") if l.startswith("eve:")]
+    check("people-subid-two-ranges-kept", clash == [] and two == ["eve:165536:65536", "eve:800000:65536"]
+          and two == [l for l in lines(g, "subgid") if l.startswith("eve:")]
+          and [l for l in lines(g, "subuid") if l.startswith("box:")] == ["box:400000:65536", "box:500000:65536"]
+          and lines(g, "subuid").count("ana:100000:65536") == 1, (clash, lines(g, "subuid")))
+    before = lines(g, "subuid")
+    image.merge_accounts(e, g)
+    check("people-subid-two-ranges-repeat", sorted(lines(g, "subuid")) == sorted(before), lines(g, "subuid"))
+    # one of two ranges overlaps somebody else's: that one is told and left, the other is carried
+    h = system("h", [("ana", 1000)], subs="ana:100000:65536\nbox:800000:65536\n")
+    clash = image.merge_accounts(e, h)
+    check("people-subid-one-of-two-clashes", clash == ["eve"] and [l for l in lines(h, "subuid") if l.startswith("eve:")]
+          == ["eve:165536:65536"] and "box:800000:65536" in lines(h, "subuid"), (clash, lines(h, "subuid")))
     # an old slot without the people group: the person still arrives, with their own group
     old = system("old", [("ana", 1000)])
     write(old, "etc/group", b"root:x:0:\nana:x:1000:\n")
