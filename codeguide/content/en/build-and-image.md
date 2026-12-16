@@ -57,11 +57,11 @@ The {{file:Makefile}} is a thin layer of shortcuts over Buildroot. The ones that
 | Command | What it does |
 | --- | --- |
 | `make` | Runs `scripts/disk-guard.sh`, then Buildroot with `-j` set to the number of cores (`JOBS`). The first time, it also configures. |
-| `make model` | Runs {{file:scripts/download-model.sh}}: downloads the models into `models/` (see [Models](#models)). |
+| `make model` | Runs {{file:scripts/download-model.sh}}: downloads the models into `models/` (see [[build-and-image#models|Models]]). |
 | `make menuconfig`, `savedefconfig`, `linux-menuconfig` | Buildroot's own menus, to change the configuration. |
 | `make qemu`, `make qemu-uefi` | Boots `osyr.img` in QEMU (a virtual computer), BIOS or UEFI. |
 | `make test`, `test-native`, `test-vm`, `test-install` | Run `tests/run.py`: see [[tests-and-bench]]. |
-| `make prune` | Only frees disk (see [Free disk space](#guard)). |
+| `make prune` | Only frees disk (see [[build-and-image#guard|Free disk space]]). |
 | `make clean` | Deletes `build/output`, not the downloaded Buildroot. |
 
 The build reads the file `build/output/.config`. That file is made from the defconfig, and the Makefile makes it
@@ -74,14 +74,14 @@ A **defconfig** is the short form of a Buildroot configuration: only the options
 {{file:configs/osyr_x86_64_defconfig}} is read top to bottom as the list of decisions. The main ones:
 
 - **Baseline x86-64.** The system is compiled for the plainest 64-bit PC, so it starts on any 64-bit laptop. The
-  speed of the AI comes from another place: see llama.cpp in [external.mk](#externalmk).
+  speed of the AI comes from another place: see llama.cpp in [[build-and-image#externalmk|external.mk]].
 - **systemd** as the init system (`BR2_INIT_SYSTEMD`), the program that starts every service.
 - **Hardening of the build:** position-independent programs, full RELRO, strong stack protector and fortify level 2
   (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Buildroot's defaults already gave most
   of them; they are written down so that a new default cannot remove one without a visible change.
 - **One folder per package** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot builds several packages at the same time,
   each in its own copy of its dependencies. This is fast and it causes the one problem that the build has to guard
-  against: see [Stale copies](#stale).
+  against: see [[build-and-image#stale|Stale copies]].
 - **Kernel 6.18.10**, with our configuration (next section), **GRUB** for BIOS and UEFI, and the **ext4 root** of
   7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) labelled `osyr-root`.
 - **Where our own files come in:** `BR2_ROOTFS_OVERLAY` (the overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}),
@@ -185,7 +185,7 @@ caught a real image that was built wrong. Roughly in the order of the script:
    [[install-and-first-start]].
 3. **llama.cpp's CPU variants** are moved into `/usr/lib/ggml`, where the program looks for them. If none is found it
    warns that `external.mk` should be checked.
-4. **The models** (see [Models](#models)).
+4. **The models** (see [[build-and-image#models|Models]]).
 5. **SQLite has FTS5.** If the library has no `fts5vocab`, the build stops.
 6. **systemd was built with ACL.** The check looks for ` +ACL ` in systemd's library and for the `uaccess` rule in
    `73-seat-late.rules`. Without them nobody has sound, camera or GPU. The build stops otherwise.
