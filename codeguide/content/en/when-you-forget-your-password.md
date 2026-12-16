@@ -31,7 +31,7 @@ all is explained in [[people-and-homes]].
    screen's own user session, switches the first console to text, clears it, and runs the recovery console as root,
    reading and writing that same console.
 4. The console is `recover_console` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/login.py#recover_console}}. It prints a title and
-   a short explanation in the machine's language (the seven languages of OSYR are in `console_words`) and asks the
+   a short explanation in the login screen's language (the seven languages of OSYR are in `console_words`) and asks the
    **user name**. An empty answer ends it; a name that is not in the list of people is refused (`no_person`).
 5. Before it asks for the phrase, the console asks PAM whether this account may be recovered at all
    (`recover_account_ok`). The PAM service used is {{file:board/osyr/rootfs-overlay/etc/pam.d/osyr-recover}}, narrow on purpose:
@@ -62,8 +62,9 @@ all is explained in [[people-and-homes]].
      sealed with the new password, runs `chpasswd`, and only then drops the old password protector. A power cut in
      between always leaves one password that opens the home.
 9. The home's own key never changes, so **nothing in the home is re-encrypted** and no file is lost. The old password
-   simply stops opening it. As for every password change, the other system slot is told first, so it does not keep
-   accepting the old password after a restart (`then_stale_other`; see [[updates]]).
+   simply stops opening it. As for every password change, the change is written down for the other system slot
+   before `chpasswd` runs, and carried to that slot afterwards, so it does not keep accepting the old password after a
+   restart (`then_stale_other`; see [[updates]]).
 10. On success the console clears the person's failed-login count (`reset_faillock`: `faillock --user NAME --reset`).
     Without that, the wrong tries made with the forgotten password could lock the new one out. It says "Your new
     password is ready" and waits for Enter.
@@ -95,10 +96,11 @@ can do is start the person again.
    and asks the new password twice.
 3. Inside the change that is written down for the other slot (`accounts_changing`), the helper
    **osyr-homekey reset** (`Homekey.cmd_reset`) refuses while the person is logged in (`BUSY`), removes the key from the
-   kernel, and moves the old home **and its key file together** to `/home/.osyr-removed/NAME-DATE`. If the phrase
+   kernel, and moves the old home **and its key file together** to `/home/.osyr-removed/NAME-DATE-TIME`. If the phrase
    turns up later, that folder can still be opened with it.
 4. `cmd_reset` then calls `make_home` as for a new person: a new, empty, encrypted home, a new key file with a new
-   recovery phrase, and, different from adding a person, `must_change=True`.
+   recovery phrase, and `must_change=True`, as for a person an administrator adds: the password was chosen by an
+   administrator, not by the person.
 5. The new phrase is shown and two groups of it are checked (`confirm_phrase`), as in [[when-a-person-is-added]].
 6. The person logs in with the password the administrator chose. **osyr-homekey open** reports `must_change`, so
    **osyr-session** starts `forced_change_main` before the desktop: the person must choose a password of their own
