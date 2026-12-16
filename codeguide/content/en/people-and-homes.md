@@ -76,7 +76,7 @@ steps.
 
 :::why
 A root helper called with `sudo` keeps the dangerous part small and checked: it is the only code that runs
-`useradd`, `userdel` and `chpasswd`, it checks every name with
+`useradd` and `userdel`, it checks every name with
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#name_refusal}} (lowercase, not a system name, not
 starting with a dot), and secrets reach other programs only on their standard input, never on a command line where
 other programs could see them. The helper also makes itself "not dumpable" (`undumpable` in `osyr-people-root`), so
@@ -156,11 +156,15 @@ programs with stand-ins (`tests/doubles/fscrypt_fake.py`) and run all of it with
 characters, not the user name, not a common or factory password, the rule in
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/factorypw.py}}). Then `create_account`:
 
-1. runs `useradd -M` (no home yet) with the groups `osyr-people` and, for an administrator, `wheel`;
+1. runs `useradd -M` (no home yet) with a user number never given before (`next_uid`) and the groups
+   `osyr-people` and, for an administrator, `wheel`. The account cannot log in yet;
 2. calls `osyr-homekey create`, whose `make_home` makes the empty folder, creates a random key, adds it to the
    kernel, sets the encryption policy on the empty folder, writes the key file with both protectors, copies
-   `/etc/skel` into the home **while the key is loaded**, gives the folder to the person and removes the key again;
-3. sets the password with `chpasswd` (the password on its standard input).
+   `/etc/skel` into the home **while the key is loaded**, gives the folder to the person, sets the password with
+   `chpasswd` (on its standard input) and removes the key again. For a person added with `osyr people add`, the key
+   file is marked `must_change` (see "Passwords" below);
+3. sets the password once more through `chpasswd` and clears every password-ageing field with `chage`, because a
+   forced change in OSYR is only ever the key file's `must_change`, never the shadow file's expiry.
 
 The recovery phrase is shown once in the terminal (14 groups of 4 characters, `phrase_of` in `multiuser.py`), and
 the administrator must type two of its groups back (`confirm_phrase`). If that fails, everything is undone
@@ -176,7 +180,7 @@ cryptography: it only keeps the password for a moment and runs `osyr-homekey`.
 | PAM step | Line | What happens |
 | --- | --- | --- |
 | `auth` | `pam_osyr_home.so stash` | after the password was accepted, a copy is kept in memory (`pam_sm_authenticate`) |
-| `account` | `pam_osyr_home.so check` | `osyr-homekey check`: is there a usable key file? |
+| `account` | `pam_osyr_home.so check` | `osyr-homekey check`: is the key file there and valid? A missing, damaged or too weak key file still lets the login through: the session then opens locked and says so |
 | `session` | `pam_osyr_home.so open` | `osyr-homekey open` gets the password on its standard input; the copy is wiped |
 | end of session | (the same line) | `osyr-homekey close` ends the person's programs and removes the key |
 
@@ -212,15 +216,19 @@ the key file and the account in step:
 
 - `passwd` is OSYR's own small program ({{file:board/osyr/rootfs-overlay/usr/bin/passwd}}), not the usual setuid one.
   It calls `sudo osyr-homekey passwd`; the rule in {{file:board/osyr/rootfs-overlay/etc/sudoers.d/zz-osyr-homekey}}
-  lets every person run exactly that without a password, and the helper checks the old password itself.
+  lets every person run exactly that without a password (and `recovery` and `status`, also only for themselves), and
+  the helper checks the old password itself.
 - The PAM stacks deny every other way to change a person's password (`pam_deny.so` for members of `osyr-people`).
 - `change_password` adds the new protector first, then runs `chpasswd`, then drops the old protector. A crash between
   any two steps leaves a password that still opens the home; the next login tidies up (`heal`).
 - Wrong old passwords are counted per person and per command (`tries_allowed`): 5 in 15 minutes, then one try a
   minute (`TRIES_FREE`, `TRIES_WINDOW`, `TRIES_SLOW_EVERY` in `multiuser.py`).
 
-When an administrator sets a password (a new person, a reset), the key file carries `must_change`; the person is
-asked for a new one at the first login.
+When an administrator chooses a person's password, the key file carries `must_change`: for a person added with
+`osyr people add`, and after a reset with `osyr people password`. That person must choose their own password at the
+next login, before the desktop starts (`forced_change_main` in `login.py`, through `osyr-homekey passwd`); a
+successful change clears the mark. The installer's first person chose their own password, so they are not asked
+again.
 
 ## Recovery {#recovery}
 
@@ -233,7 +241,7 @@ asked for a new one at the first login.
 - **A new phrase.** `osyr people recovery` asks your password and replaces your recovery protector (`cmd_recovery`):
   the old phrase stops working.
 - **Neither password nor phrase.** An administrator runs `osyr people password NAME`. `cmd_reset` moves the old home
-  **and its key file together** to `/home/.osyr-removed/<name>-<date>` (still openable if the phrase turns up) and
+  **and its key file together** to `/home/.osyr-removed/<name>-<date>-<time>` (still openable if the phrase turns up) and
   makes a new, empty home. There is no administrator copy of anyone's key: that would defeat the point.
 
 `osyr people remove` asks each time whether to keep the home: kept homes go to the same `/home/.osyr-removed/`
