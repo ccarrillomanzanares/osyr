@@ -454,7 +454,8 @@ def image():
     check("vm-checks check that WPEWebDriver is absent from the image",
           "/usr/bin/WPEWebDriver ]" in open(os.path.join(ROOT, "tests", "vm-checks.sh")).read())
     hw = open(os.path.join(OVERLAY, "bin", "osyr-hwtest")).read()
-    check("osyr-hwtest opens its pages in new tabs and closes only its own", hw.count('"--new-tab"') >= 4
+    check("osyr-hwtest opens its pages in new tabs (all through open_page) and closes only its own",
+          hw.count('"--new-tab"') == 1 and hw.count('"browser", "open"') == 1 and hw.count("open_page(") >= 4
           and "def falken_tabs(keep)" in hw and "falken_tabs()" not in hw)
     check("osyr-hwtest's cookie has a name of its own at every run", "osyr_hwtest_{os.getpid()}" in hw)
     hwtest_first_start()
@@ -479,13 +480,15 @@ def image():
 
 
 def hwtest_first_start():
-    """osyr-hwtest's web-open after the open said PAGE_NOT_READY (the engine's first start took longer than the open's
-    20 s: QEMU without KVM, 15 and 16 Dec 2026): it reads again, as the answer says, and only a page still coming is
-    waited for."""
+    """osyr-hwtest's pages after the open said PAGE_NOT_READY (each new tab's engine took longer than the open's 20 s
+    to start: QEMU without KVM, 15 and 16 Dec 2026): they are read again, as the answer says, and only a page still
+    coming is waited for. web-open, the cookie page and the media page."""
     loader = importlib.machinery.SourceFileLoader("osyr_hwtest_t", os.path.join(OVERLAY, "bin", "osyr-hwtest"))
     hw = types.ModuleType(loader.name)
     loader.exec_module(hw)
     hw.READ_EVERY = 0
+    hw.AUTO = True
+    hw.time = types.SimpleNamespace(time=__import__("time").time, sleep=lambda secs: None)  # (its own waits: none here)
 
     class Past(Exception):
         pass
@@ -493,7 +496,7 @@ def hwtest_first_start():
     def past():
         raise Past()
 
-    def run(answers, ready_wait=30):
+    def run(answers, ready_wait=30, step=None, test="web-open"):
         calls = []
 
         def osyr_json(*args, timeout=60):
@@ -504,10 +507,10 @@ def hwtest_first_start():
         hw.osyr_json, hw.tab_count, hw.falken_tabs, hw.sway_windows = osyr_json, lambda: 0, lambda keep: None, past
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                hw.t_web()
+                (step or hw.t_web)()
         except Past:
             pass
-        got = [r for r in hw.results if r["test"] == "web-open"]
+        got = [r for r in hw.results if r["test"] == test]
         return (got[0]["state"], got[0]["detail"]) if got else (None, ""), calls
 
     page = {"ok": True, "code": "OK", "data": {"text": "OSYR, an operating system"}}
@@ -530,6 +533,28 @@ def hwtest_first_start():
     (state, detail), calls = run([late, late], ready_wait=0)
     check("hwtest web-open: a page that never comes fails, with the time it was given",
           state == "fail" and "PAGE_NOT_READY" in detail and "PAGE_NOT_READY after" in detail, (state, detail, calls))
+
+    def said(text, items=()):
+        return {"ok": True, "code": "OK", "data": {"text": text, "items": list(items)}}
+    cookie = lambda: hw.t_web_cookie("http://127.0.0.1:1/cookie.html", 0)  # noqa: E731
+    (state, detail), calls = run([late, late, said("COOKIE-SET"), late, said("COOKIE-KEPT")], step=cookie,
+                                 test="web-cookie")
+    check("hwtest web-cookie: both openings of the test page are read again until its script has run",
+          state == "ok" and [c[1] for c in calls] == ["open", "read", "read", "open", "read"], (state, detail, calls))
+    (state, detail), calls = run([late, late], ready_wait=0, step=cookie, test="web-cookie")
+    check("hwtest web-cookie: a test page that never comes is said, with its answer and the time",
+          state == "warn" and "did not run: PAGE_NOT_READY" in detail and "s;" in detail, (state, detail, calls))
+    media = lambda: hw.t_web_media_page("http://127.0.0.1:1/media.html")  # noqa: E731
+    playing = said('CODECS {"h264": "probably", "aac": "probably"} VIDEO t=3.0 w=640 audio not played',
+                   ["3 button: Play sound"])
+    (state, detail), calls = run([late, said("video ..."), playing, playing, {"ok": True, "code": "OK"},
+                                  said("AUDIO t=1.2")], step=media, test="web-video")
+    check("hwtest web-video: the media page is read again until its script has run, then the video and the sound",
+          state == "ok" and "page " in detail and [r["state"] for r in hw.results if r["test"] == "web-audio"] == ["ok"]
+          and [c[1] for c in calls] == ["open", "read", "read", "read", "press", "read"], (state, detail, calls))
+    (state, detail), calls = run([late, gone], step=media, test="web-video")
+    check("hwtest web-video: an engine that ended while the media page came fails at once",
+          state == "fail" and "BROWSER_NOT_OPEN" in detail and len(calls) == 2, (state, detail, calls))
 
 
 def main():
