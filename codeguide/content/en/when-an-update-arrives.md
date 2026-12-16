@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 This journey follows a new **system image** (not just new code) on an OSYR installed on a disk, from the day the

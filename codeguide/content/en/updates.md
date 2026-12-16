@@ -24,7 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
 commands: [update]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 ## Why this piece exists {#why}
@@ -137,7 +137,9 @@ and **current** (the file on disk):
 
 Before touching anything, the old files are copied to `/var/lib/osyr/updates/<date>/` with a `manifest.json`;
 `code_rollback` puts them back as they were (owner, mode, links). Files are written to a temporary name and moved into
-place (`write_file`), so a script is never half written. Nothing under `home/` is read or written: root never works in
+place (`write_file`), so a script is never half written. The commit the code is at, `/var/lib/osyr/code-commit`
+(`CURRENT`), is replaced the same way by `write_current`, flushed to the disk with its folder, so a power cut leaves
+the old commit or the new one, never an empty file. Nothing under `home/` is read or written: root never works in
 a person's folder (`USER_AREA`). Changes that need a new image (kernel, `package/`, the defconfig) are only listed
 (`IMAGE_PATHS`).
 
@@ -200,7 +202,8 @@ GRUB finds the root by UUID, and the stick has the same one) and `resize2fs`.
 
 The new root is a clean image. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#migrate}} copies into it
 what makes this computer *this* computer: language, hostname, machine id, time zone, SSH host keys, wifi and Bluetooth
-data, crontabs and a few more (`COPY_FILES`, `COPY_DIRS`), the clone of the code repository, the person's changed files
+data, crontabs and a few more (`COPY_FILES`, `COPY_DIRS`; not `/etc/subuid` and `/etc/subgid`, which the account
+merge carries, and not `/etc/login.defs`, where the new image's own copy is the right one), the clone of the code repository, the person's changed files
 in `/etc/osyr` (`merge_osyr_conf`, a three-way merge as above), the floor of `/var/lib/osyr/release`, and the `/home`
 line of `fstab`, with `nosuid,nodev` added (`home_line`). The model's saved prompt is carried only when there is at
 most one person (`carry_llama_slot`). Places that live on the encrypted home disk are not copied in clear
@@ -291,12 +294,19 @@ is deleted only when the carry is done (`pending_take`, `pending_done`). At each
 (`image_accounts`) before any login. `apply`, `keep` and `rollback` do the same merge first, before they write the other
 slot.
 
+**Writing the files.** Each account file is replaced whole by `_write_table`: a new file (never through a link),
+written and flushed to the disk (`fsync`), renamed over the old one, then the folder flushed. The files are written
+in a fixed order, `ACCOUNT_FILES`: the subordinate ranges first (`merge_subids`), then `shadow`, `gshadow`, `group`,
+and `passwd` **last**. A name exists for the login only through its `passwd` line, so a cut anywhere before the last
+rename leaves the system as it was for logging in, plus at most lines nobody can use; and a repeated merge still sees
+the destination's `passwd` as it was and decides the same. `drop_account` uses the same order. The stale mark and the
+notes are removed only after the merge, so a merge cut short by the power runs again at the next start.
+
 :::note
-Each account file is replaced whole (written to a temporary name, then renamed, `_write_table`), one after the other,
-without a sync. The stale mark and the notes are removed only after the merge, so a merge cut short by the power runs
-again at the next start. One gap remains in v0.60: a cut exactly between the renames of `passwd` and `shadow` can leave
-a person just added without a password line (and without their own group), and the repeated merge does not add them,
-because by then `passwd` already has the person, so the merge no longer sees them as new.
+Before v0.60.0's fix the order was `passwd` first, without `fsync`, and a cut could leave a person just added in
+`passwd` but not in `shadow`. `merge_accounts` repairs that too: a person that both sides have with the same uid and
+group, missing from the destination's `shadow` but in the source's (`half`), is treated as added (the source's
+password, own group and memberships), and a person's own group found without its `gshadow` line gets it back.
 :::
 
 ## Publishing: how a version is made {#publishing}

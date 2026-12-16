@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slots.py
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 A laptop's battery can run out, or someone can pull the plug, at any second of an image update. This journey walks
@@ -23,9 +23,9 @@ what the next start does. The names in bold are the programs that act. The piece
   ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slots.py#grubenv}}): `slot` (the good system) and `try` (boot this
   other one once). The update changes it **last**, and the new system changes `slot` only after it has proved it works.
   Until then the default is the old system.
-- **Things that have to survive are written ahead and replaced whole.** Notes and records are written to a temporary
-  file and renamed (`os.replace`), or appended and synced (`fsync`), so a cut leaves the old one or the new one, not
-  half. The one exception is `grubenv`, written in place on purpose: GRUB itself writes over the file's own blocks.
+- **Things that have to survive are written ahead and replaced whole.** Notes, records and account files are written
+  to a temporary file and renamed (`os.replace`), or appended and synced (`fsync`), so a cut leaves the old one or the
+  new one, not half. The one exception is `grubenv`, written in place on purpose: GRUB itself writes over the file's own blocks.
 
 ## Stage by stage {#stages}
 
@@ -33,14 +33,20 @@ what the next start does. The names in bold are the programs that act. The piece
    `/run` (empty after a restart) and fetch the code repository into its clone, `/var/lib/osyr/src`, to compare
    versions. *Cut here:* nothing happened.
 2. **Merging account changes into the running system.** If this system is marked stale, or the other system wrote down
-   changes never carried here, **image_accounts** merges the other slot's accounts into this system's `/etc/passwd`,
-   `/etc/group`, `/etc/shadow` and `/etc/gshadow`, in that order, each written to a temporary name and renamed (no
-   sync). The stale mark (`/var/lib/osyr/accounts-stale`) and the notes are removed only after the merge. *Cut here:*
-   they are still there, so at the next start **osyr-accounts-merge.service** runs the merge again before any login
-   ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service}}). Repeating it is harmless with
-   one exception, read from the code and not tested: a cut between the renames of `passwd` and `shadow` can leave a
-   person just added without a password line, and the repeated merge does not add it, because the person is already in
-   `passwd` and so no longer counts as new ([[updates#accounts-merge]]).
+   changes never carried here, **image_accounts** merges the other slot's accounts into this system (`merge_accounts`
+   in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#merge_accounts}}). It writes `/etc/subuid` and
+   `/etc/subgid`, then `/etc/shadow`, `/etc/gshadow`, `/etc/group` and `/etc/passwd` **last** (`ACCOUNT_FILES`), each
+   to a new temporary file that is flushed to the disk (`fsync`), renamed over the old one, and its folder flushed
+   (`_write_table`). The stale mark (`/var/lib/osyr/accounts-stale`) and the notes are removed only after the merge.
+   *Cut here:* each file is the old one or the new one, whole. Until `passwd` is replaced, nobody new can log in and
+   nobody is missing, so the system is as it was for the login; the files written before the cut hold at most lines
+   nobody can use yet (a password, a group or a range for a name `passwd` does not have). The mark and notes are still
+   there, so at the next start **osyr-accounts-merge.service** runs the merge again before any login
+   ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service}}); it still sees the old `passwd`,
+   so it decides the same and finishes the job. A merge cut by an older version, which wrote `passwd` first, can have
+   left a person in `passwd` without a `shadow` line; the repeated merge finds such a person (same uid and group on
+   both sides, no `shadow` line here) and gives them their password, own group and memberships, as for a person just
+   added ([[updates#accounts-merge]]). This repair is tested in `tests/image_cases.py`, not on a real power cut.
 3. **Clearing the trial record.** `clear_trial` removes `/home/.osyr-image-trial` under the lock. It happens *before* the
    other slot is touched, so `keep` can never arm a half-written slot. *Cut here:* no effect on how the computer starts.
 4. **Writing the other slot.** `mkfs.ext4`, then the files copied and downloaded (`fill_tree`), or the whole image
@@ -106,7 +112,8 @@ slot must learn it ([[people-and-homes#both-slots]]). The code makes that safe b
    memory.
 
 A *code* update (`osyr update code apply`) is simpler: it saves the old files, writes each new file to a temporary name
-and renames it, and writes the new commit last. After a cut the same command, run again, finishes the files that are
+and renames it, and writes the new commit last (`write_current`: a temporary file flushed to the disk and renamed, so
+the commit file is never empty). After a cut the same command, run again, finishes the files that are
 still old.
 
 :::why
