@@ -4,7 +4,6 @@ title: What happens when an update arrives
 summary: The daily check, the notice, the signature and the copy into the other slot, the trial start and keeping the new version or going back.
 order: 340
 kind: journey
-status: stub
 files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py
@@ -14,7 +13,73 @@ pieces: [updates, boot-and-slots, people-and-homes]
 commit: 1bdfbf54
 ---
 
-:::note
-This chapter is not written yet. Its scope is the list of files above and its entry in
-codeguide/README.md.
+This journey follows a new **system image** (not just new code) on an OSYR installed on a disk, from the day the
+project publishes it until the computer has kept it. The names in bold are the programs that act at each step. The
+pieces are explained in [[updates]]; what happens if the power goes in the middle is in
+[[when-power-fails-during-update]].
+
+## The computer finds out {#finds-out}
+
+1. **systemd** starts {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} 15 minutes after
+   boot and then once a day. If the laptop was off at that time, the check runs when it is switched on.
+2. The timer starts `osyr-update-check.service`, which runs `osyr update code notify` as root: `code_notify` in
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py#code_notify}}. It stops at once if `AUTO_CHECK` in
+   `/etc/osyr/update.conf` is not `yes`.
+3. On an installed disk it calls `image_check` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#image_check}}).
+   It downloads `osyr.img.xz.manifest` and its `.sig` from `IMAGE_URL`, checks the signature against the keys in
+   `/etc/osyr/update-signers` (`verify`), refuses a manifest past its `EXPIRES` date, and asks git whether the commit
+   it names is newer than the installed one (`is_newer`). Without a network it says so and tries again tomorrow.
+4. If there is a newer version, **notify_once** tells an administrator once per version: a desktop notice
+   "New OSYR version available ... type /update in the OSYR chat". If an administrator is on screen they see it now;
+   otherwise it waits for the next administrator who logs in. Nothing has been installed.
+
+## The person says yes {#apply}
+
+5. In the chat, an administrator types `/update`. This runs `osyr update apply` (`update_apply`), which checks again
+   and calls **image_apply**. The command first refuses if a previous update is still on trial
+   (`UPDATE_IMAGE_TRIAL`) or waits for a restart (`UPDATE_IMAGE_RESTART_FIRST`), and says how much will be
+   downloaded. It then asks "Update now?". Nothing has been changed yet.
+6. After the yes, `image_apply` takes the slot lock, merges into this system any account changes the other slot
+   made that this one has not seen (`image_accounts`), and removes the old trial record. From here on, the other slot
+   is being rewritten.
+7. It builds the new system in the other slot. Normally **file by file** (`files_update`): a fresh file system, every
+   file copied from the running system when its hash matches the signed list, only the changed files downloaded, and
+   then everything read back and checked against the list. If that fails it downloads and writes the whole image
+   instead.
+8. It moves this computer's state into the new system (`migrate`): language, time zone, wifi and Bluetooth, the
+   accounts (people, passwords, administrators), the person's changed settings in `/etc/osyr`. `sync_code` then brings the new system's code up to the
+   latest signed release.
+9. Last, `set_boot` writes GRUB's files: `slot=` stays the **old** system, `try=` names the **new** one. `write_trial`
+   records "new system on trial" in `/home/.osyr-image-trial`. The command ends with "Restart the computer to start
+   it."
+
+## The trial start {#trial}
+
+10. The person restarts. **GRUB** reads `grubenv` ([[boot-and-slots]]): `try` is set, so it boots the new system
+    **once** and clears `try` before it does.
+11. If this system's accounts are marked stale, or notes of account changes wait, **osyr-accounts-merge.service**
+    merges them before anyone can log in ([[people-and-homes#both-slots]]).
+12. **osyr-boot-ok.service** ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service}}) runs
+    `osyr update image confirm`, `image_confirm`. It sees that the running slot is not the one `grubenv` calls good, so
+    this is a trial: it writes the record as `waiting` and starts watching.
+13. The person logs in ([[when-you-log-in]]). Confirm notes the time of the login and checks every few seconds that
+    sway answers and the model has not failed.
+
+## Kept, or back {#kept}
+
+14. When both have held for 45 seconds (confirm gives up if they have not come up within 5 minutes of the login), it writes `slot=` as this system into
+    `grubenv`, updates `SLOT=` in `/etc/osyr/install.conf` and removes the trial record. From now on this is the good
+    system, and the old one in the other slot is the previous version `osyr update image rollback` goes back to.
+15. If the desktop or the model does not come up in time, confirm writes `unkept` with the reason, shows a critical
+    notice to the administrator and does **not** change `grubenv`. The next restart goes back to the old system.
+16. If the new system never reaches confirm at all (the kernel does not load, a panic, emergency mode, the computer
+    restarted before the login), the next start is the old system anyway, because `grubenv` never changed. Emergency mode
+    on a trial start reboots by itself after 10 seconds (`osyr update image fallback`). The old system's own confirm then marks the trial
+    `unkept`, and at the desktop start `osyr update image notice` says "The new OSYR version was not kept", with how to
+    try again (`osyr update image keep`).
+
+:::why
+Everything before step 9 can fail without hurting: the running system is never written to. Everything after it
+is decided by one small file that GRUB reads, and the default of that file is the old system. A new version is
+kept only when the person has really been able to use it.
 :::
