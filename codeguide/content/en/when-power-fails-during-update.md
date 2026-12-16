@@ -29,14 +29,18 @@ what the next start does. The names in bold are the programs that act. The piece
 
 ## Stage by stage {#stages}
 
-1. **The question.** `image_check` and the question write nothing on the disk (only a signature file in `/run`, which
-   is empty after a restart). *Cut here:* nothing happened.
-2. **Merging account changes into the running system.** If the other slot has newer account changes, **image_accounts**
-   merges them into this system's `/etc/passwd`, `/etc/shadow` and `/etc/group`, each file written to a temporary name
-   and renamed. The stale mark (`/var/lib/osyr/accounts-stale`) is removed only after the merge. *Cut here:* the mark is
-   still there, so at the next start **osyr-accounts-merge.service** runs the merge again before any login
-   ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service}}). I did not verify that a cut between
-   the renames of the four account files is harmless; the merge is simply repeated.
+1. **The question.** `image_check` and the question change nothing in the system: they write a signature file in
+   `/run` (empty after a restart) and fetch the code repository into its clone, `/var/lib/osyr/src`, to compare
+   versions. *Cut here:* nothing happened.
+2. **Merging account changes into the running system.** If this system is marked stale, or the other system wrote down
+   changes never carried here, **image_accounts** merges the other slot's accounts into this system's `/etc/passwd`,
+   `/etc/group`, `/etc/shadow` and `/etc/gshadow`, in that order, each written to a temporary name and renamed (no
+   sync). The stale mark (`/var/lib/osyr/accounts-stale`) and the notes are removed only after the merge. *Cut here:*
+   they are still there, so at the next start **osyr-accounts-merge.service** runs the merge again before any login
+   ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service}}). Repeating it is harmless with
+   one exception, read from the code and not tested: a cut between the renames of `passwd` and `shadow` can leave a
+   person just added without a password line, and the repeated merge does not add it, because the person is already in
+   `passwd` and so no longer counts as new ([[updates#accounts-merge]]).
 3. **Clearing the trial record.** `clear_trial` removes `/home/.osyr-image-trial` under the lock. It happens *before* the
    other slot is touched, so `keep` can never arm a half-written slot. *Cut here:* no effect on how the computer starts.
 4. **Writing the other slot.** `mkfs.ext4`, then the files copied and downloaded (`fill_tree`), or the whole image
@@ -51,8 +55,11 @@ what the next start does. The names in bold are the programs that act. The piece
 5. **Writing GRUB's files.** `set_boot` writes `grub.cfg` to a temporary name and renames it, then writes `grubenv`
    in place (the same 1,024 bytes, `write_grubenv`, with `fsync`) and runs `sync`. *Cut before the `grubenv` write:* as in
    stage 4. *Cut after it:* `slot` is the old system and `try` is the new one, which is exactly the finished state; the
-   trial record is missing, but the new system's confirm makes its own (stage 9). I could not determine from the code
-   what GRUB does with a `grubenv` cut in the middle of its one write; `grub.cfg` sets `slot=a` before it loads the file.
+   trial record is missing, but the new system's confirm makes its own (stage 9). *Cut in the middle of that one
+   write:* the `slot=` and `try=` lines are in the file's first 40 bytes, inside its first disk sector; what a disk keeps
+   of a sector cut while being written is up to the disk, and OSYR's code does not check it. `grub.cfg` sets `slot=a`
+   and an empty `try` before `load_env`, so if GRUB cannot read the file at all those values stay (GRUB's behaviour,
+   not tested on OSYR): system A starts, which may be the old system or the new one.
 6. **The trial record.** `write_trial` writes `/home/.osyr-image-trial` (temporary file, rename) with state `pending`.
    *Cut here:* the same as stage 5.
 7. **Waiting for the restart.** Nothing changes on the disk. *Cut here:* the next start is the trial start, which is
