@@ -437,8 +437,9 @@ def t_bluetooth_scan():
 # --- browser: real page, window in its place, cookies, video and sound --------------
 
 WEB_URL = os.environ.get("OSYR_HWTEST_URL", "https://ccmai.org/osyr/")
-# seconds web-open goes on reading after the open said PAGE_NOT_READY: the open waits 20 s for the page, and the
-# engine's first start after boot can take longer on a slow machine (and does in QEMU without KVM: 15 and 16 Dec 2026)
+# seconds a page of the web test goes on being read after the open said PAGE_NOT_READY: the open waits 20 s for the
+# page, and each new tab starts an engine of its own (cog), which can take longer on a slow machine, the first after
+# boot most of all (QEMU without KVM, 15 and 16 Dec 2026: 32 s for the first, and the next tabs too)
 READY_WAIT = 150
 READ_EVERY = 5
 
@@ -507,28 +508,34 @@ def read_until(want, deadline):
             return r
 
 
+def open_page(url, want, timeout=120):
+    """Opens a page of the web test in a new tab: (the last answer, whether it says `want`, how it went in words).
+    When the open says PAGE_NOT_READY (the tab's engine still starting), the window stays and its page still comes:
+    the answer says to read again in a moment, and this does what a person or the assistant would, for READY_WAIT
+    seconds at most. A page that never comes, an engine that ended (BROWSER_NOT_OPEN) or an error page still fail,
+    with the last answer."""
+    t0 = time.time()
+    r = osyr_json("browser", "open", url, "--new-tab", timeout=timeout)
+    first = ""
+    if r.get("code") == "PAGE_NOT_READY":
+        first = f"; the open said PAGE_NOT_READY after {time.time() - t0:.0f} s, the tab's engine still starting"
+        r = read_until(want, time.time() + READY_WAIT)
+    text = (r.get("data") or {}).get("text") or ""
+    return r, bool(r.get("ok") and text and want in text), f"{time.time() - t0:.0f} s{first}"
+
+
 def t_web():
     keep = tab_count()      # the person's own tabs: never taken over, never closed
     # Having text is not enough: the browser's error page (no TLS, no network) has
     # text too. The OSYR page says "OSYR"; another URL (OSYR_HWTEST_URL) passes with any text.
     want = "OSYR" if "ccmai.org/osyr" in WEB_URL else ""
-    t0 = time.time()
-    r = osyr_json("browser", "open", WEB_URL, "--new-tab", timeout=180)
-    first = ""
-    if r.get("code") == "PAGE_NOT_READY":
-        # The window stays and its page still comes: the browser's answer says to read again in a moment, and this does
-        # what a person or the assistant would. A page that never comes, an engine that ended (BROWSER_NOT_OPEN) or an
-        # error page still fail, with the last answer.
-        first = f"; the open said PAGE_NOT_READY after {time.time() - t0:.0f} s, the browser's first start"
-        r = read_until(want, time.time() + READY_WAIT)
-    dt = time.time() - t0
+    r, came, took = open_page(WEB_URL, want, timeout=180)
     text = (r.get("data") or {}).get("text") or ""
-    if not r.get("ok") or not text or want not in text:
-        record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {text[:160] or str(r.get("data"))[:160]} '
-                                   f'({dt:.0f} s{first})')
+    if not came:
+        record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {text[:160] or str(r.get("data"))[:160]} ({took})')
         falken_tabs(keep)
         return
-    record("web-open", "ok", f"{WEB_URL} opened and read in {dt:.0f} s ({len(text)} characters{first})")
+    record("web-open", "ok", f"{WEB_URL} opened and read in {took} ({len(text)} characters)")
 
     time.sleep(1)
     # The Falken browser: one cog window per tab, app id falken-browser.t<N>, on workspace 2 in tabs
@@ -606,17 +613,19 @@ def t_web_cookie(url, keep):
     (in the query string), so a second run within the hour does not find the first one's."""
     url += f"?c=osyr_hwtest_{os.getpid()}_{int(time.time())}"
     try:
-        r = osyr_json("browser", "open", url, "--new-tab", timeout=120)
+        # (the page's script writes COOKIE-SET or COOKIE-KEPT: either says it ran)
+        r, came, took = open_page(url, "COOKIE-")
         if "COOKIE-SET" not in page_text(r):
-            record("web-cookie", "warn", f"the test page did not run: {page_text(r)[:120]}")
+            record("web-cookie", "warn", f"the test page did not run: {r.get('code')} {page_text(r)[:120]} ({took})")
             return
         falken_tabs(keep)
         time.sleep(2)
-        r = osyr_json("browser", "open", url, "--new-tab", timeout=120)
+        r, came, took2 = open_page(url, "COOKIE-")
         kept = "COOKIE-KEPT" in page_text(r)
         record("web-cookie", "ok" if kept else "warn",
-               "cookies last after closing the browser" if kept
-               else "cookies are lost when the browser closes: sign-ins will not last")
+               (f"cookies last after closing the browser ({took}; {took2})" if kept
+                else "cookies are lost when the browser closes: sign-ins will not last"
+                + ("" if came else f" (or the page did not come again: {r.get('code')}, {took2})")))
     except (OSError, ValueError, KeyError) as e:
         record("web-cookie", "fail", f"{type(e).__name__}: {e}")
 
@@ -627,9 +636,10 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 
 def t_web_media_page(url):
-    r = osyr_json("browser", "open", url, "--new-tab", timeout=120)
-    if not r.get("ok"):
-        record("web-video", "fail", f'{r.get("code")} {str(r.get("data"))[:160]}')
+    # (the page's script writes CODECS at once: the page has come and runs)
+    r, came, took = open_page(url, "CODECS ")
+    if not came:
+        record("web-video", "fail", f'{r.get("code")} {page_text(r)[:120] or str(r.get("data"))[:160]} ({took})')
         return
     try:
         time.sleep(4)
@@ -643,7 +653,8 @@ def t_web_media_page(url):
         t, w = (float(m.group(1)), int(m.group(2))) if m else (0.0, 0)
         good = t > 1 and w > 0
         record("web-video", "ok" if good else "fail",
-               f"video playing ({w} px wide, {t:.1f} s in)" if good else f"video not playing: {text[:160]}")
+               f"video playing ({w} px wide, {t:.1f} s in; page {took})" if good
+               else f"video not playing: {text[:160]} (page {took})")
         if good:
             human("web-video-seen", "Do you see moving colour test bars in the browser window (Super+2)?",
                   "the user saw the video", "the user did NOT see the video")
