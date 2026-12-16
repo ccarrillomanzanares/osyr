@@ -76,7 +76,8 @@ What it decides, in order:
 7. **Saved fixed prompt.** The fixed part of the chat's prompt (instructions and tools) can be saved to disk and
    restored, so the first message does not wait for it to be read. The script allows this only when the computer has
    one person (`one_person`): the saved prompt holds that person's memory notes and lives outside their encrypted
-   home. With more people it deletes the saved files and the guard refuses saving.
+   home. With more people it deletes the saved files, does not give the server a save folder, and the guard refuses both
+   saving and restoring.
 
 Every server gets `--host <socket path>` (a unix socket, not a port) and `--cache-ram 0`. The second one turns off the
 server's in-memory prompt cache, which is shared by all requests and would let one person's prompt be reused for
@@ -108,7 +109,7 @@ standard library. Nobody else can reach llama-server, so every program (the chat
 indexer) connects to the guard's sockets in `/run/osyr-llama-guard/`. Those sockets are mode `0666`: anyone may
 connect, the guard decides what they may do. Systemd creates and listens on them
 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-guard.socket}}) and starts the guard on the first
-connection, so there is no moment when a socket exists with nobody behind it.
+connection; a program that connects before the guard runs simply waits for it.
 
 The guard has its own sandbox ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-guard.service}}): same
 account, no system calls beyond ordinary ones, `MemoryMax=512M`, no capabilities. It reads requests from every local
@@ -140,6 +141,7 @@ What it does for each request (`Guard.route` and `Guard.take`, and `Server.handl
    stops reading for `SEND_SECONDS` (30) is dropped; the connection to llama-server is closed, which stops the work at
    its next batch.
 8. **Writes one line to the journal** per request: the user number, method, path and result. Never the content.
+   Successful `/health` and `/slots` requests, which programs ask often, are not written (`QUIET`).
 
 :::why
 The guard exists because the weak point is not the model but the web server that comes with it, which was not made to
@@ -224,8 +226,8 @@ nothing is changed, the person chooses. The measured speed is saved in the perso
 read-ahead ([[assistant]]) uses it.
 
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe}} is a different thing: it asks whether the **display** has a
-real 3D driver (the desktop calls it at start, see [[desktop]]), so that sway does not end up drawing on the processor
-the model needs. It does not touch the model server.
+real 3D driver (`osyr-session` calls it before starting sway, see [[login-and-session]]), so that sway does not end
+up drawing on the processor the model needs. It does not touch the model server.
 
 ## What this protects, and what it does not {#limits}
 
