@@ -57,11 +57,11 @@ The {{file:Makefile}} is a thin layer of shortcuts over Buildroot. The ones that
 | Command | What it does |
 | --- | --- |
 | `make` | Runs `scripts/disk-guard.sh`, then Buildroot with `-j` set to the number of cores (`JOBS`). The first time, it also configures. |
-| `make model` | Runs {{file:scripts/download-model.sh}}: downloads the models into `models/` (see [[build-and-image#models|Models]]). |
+| `make model` | Runs {{file:scripts/download-model.sh}}: downloads the models into `models/` (see the section "Models" below). |
 | `make menuconfig`, `savedefconfig`, `linux-menuconfig` | Buildroot's own menus, to change the configuration. |
 | `make qemu`, `make qemu-uefi` | Boots `osyr.img` in QEMU (a virtual computer), BIOS or UEFI. |
 | `make test`, `test-native`, `test-vm`, `test-install` | Run `tests/run.py`: see [[tests-and-bench]]. |
-| `make prune` | Only frees disk (see [[build-and-image#guard|Free disk space]]). |
+| `make prune` | Only frees disk (see "Free disk space" below). |
 | `make clean` | Deletes `build/output`, not the downloaded Buildroot. |
 
 The build reads the file `build/output/.config`. That file is made from the defconfig, and the Makefile makes it
