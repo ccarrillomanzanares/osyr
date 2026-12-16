@@ -70,8 +70,9 @@ greetd hands the password to PAM, the Linux library that runs the checks listed 
    - `pam_osyr_home.so stash` keeps a copy of the password in PAM's memory for step 13
      (`pam_sm_authenticate` in {{file:package/osyr-pam-home/src/pam_osyr_home.c}}). The copy is wiped on every path.
 10. **account**: the account is not locked or expired; you are a member of `osyr-people` (a system account never gets
-    a desktop); and `pam_osyr_home.so check` runs `osyr-homekey check`, which finds your key file
-    ([[people-and-homes#key-file]]).
+    a desktop); and `pam_osyr_home.so check` runs `osyr-homekey check`, which looks at your key file
+    ([[people-and-homes#key-file]]). A missing or damaged key file does not stop the login here: your session will
+    open locked, and say so (step 13).
 11. The screen asks greetd to `start_session` with the command `/usr/bin/osyr-session --login`, writes its "session"
     file (so osyr-getty stops watching it), says it is starting and ends.
 
@@ -105,9 +106,10 @@ greetd hands the password to PAM, the Linux library that runs the checks listed 
 
 ## When you log out {#logout}
 
-17. When sway ends, the session closes. `pam_osyr_home.so` runs **osyr-homekey close**, which ends your remaining
-    programs and removes your key from the kernel. greetd shows the login screen again, and osyr-getty runs the sweep
-    once more, in case anything was left.
+17. When you leave the desktop (Super+Shift+E), sway ends and `osyr-session` leaves a text shell on tty1, saying how
+    to start the desktop again (`exec osyr-session`). The session ends when that shell ends (`exit`). Then
+    `pam_osyr_home.so` runs **osyr-homekey close**, which ends your remaining programs and removes your key from the
+    kernel. greetd shows the login screen again, and osyr-getty runs the sweep once more, in case anything was left.
 
 :::why
 Each program here does one small job and holds as little as it can. The screen has no privilege and never sees your
