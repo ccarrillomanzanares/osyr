@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 ## Why this piece exists {#why}
@@ -116,7 +116,8 @@ share one):
 6. **Copy the system** with `cp -a`, with a percentage. The USB's `/home` is not copied. The USB's wifi networks are.
 7. **Make the first person** inside the new system (`first_person()`, with `chroot`): it removes the USB's `osyr` account,
    makes the state folder, and calls `people.create_account()` with `admin=True`. That makes the account, the encrypted home and
-   the recovery phrase. The person is an administrator ([[people-and-homes]]).
+   the recovery phrase. The person typed this password themself, so the key file's `must_change` stays off (unlike
+   `osyr people add`). The person is an administrator ([[people-and-homes]]).
 8. **Configure the root** (`configure_root()`): `/etc/crypttab`, a line in `/etc/fstab`, and `/etc/osyr/install.conf`
    (see below).
 9. **Install GRUB** (`install_grub()`): the first 440 bytes of `boot.img` into the first sector (the partition table is left
@@ -182,7 +183,11 @@ Each step is a function. What they do:
 - **Password** (`personal_password`, person): only when an administrator made this person's first password
   (`must_change_pending()` through `osyr-homekey status`). It runs `osyr-homekey passwd` with the old and the new
   password on standard input, because the password also locks the person's files and its key must be re-wrapped
-  ([[people-and-homes]]). Never `chpasswd`.
+  ([[people-and-homes]]). Never `chpasswd`. The same password again is refused (`SAME_PASSWORD`). The helper also
+  replaces the recovery phrase the administrator saw, and the step shows the person's own new one and asks two groups
+  back (`people.own_phrase_step`; see [[people-and-homes#must-change]]). When no password change is due but a phrase
+  is still owed (the `phrase-due` reminder of a first login cut short), `owed_phrase_step` asks the password and makes
+  a new phrase; left empty, it comes back later and never blocks the first start.
 - **Network:** shows the wifi networks (`osyr net wifi scan`), asks for one, and connects. The password goes with
   `--password-stdin`.
 - **Look:** dark, light or classic, with `osyr ui theme`.

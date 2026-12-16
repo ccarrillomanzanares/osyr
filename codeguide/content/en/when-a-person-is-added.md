@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py
 pieces: [people-and-homes, osyr-cli, updates]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 This journey follows one command, `osyr people add ana`, typed by an administrator on an **installed** OSYR, until
@@ -55,8 +55,8 @@ bold are the programs that act at each step. What the pieces are, and why a home
    it makes the empty `/home/ana`, draws a random key, gives the key to the kernel, sets the encryption policy on the
    empty folder, writes the key file with two protectors (one sealed by the password, one by the recovery phrase),
    copies `/etc/skel` into the home while the key is loaded, gives the folder to Ana, sets her password with
-   `chpasswd` and removes the key again. Because an administrator chose this password, the key file is marked
-   `must_change`. Then `people.py` sets the password once more and removes any password ageing (`set_password`).
+   `chpasswd` and removes the key again. Because an administrator chose this password, `create_account` calls it as
+   `osyr-homekey create ana --must-change`, and the key file is marked `must_change`. Then `people.py` sets the password once more and removes any password ageing (`set_password`).
 9. If anything in steps 7 or 8 fails, the account is removed again (`userdel`) and the new home and key file are
    deleted: no account that could log in is left without an encrypted home.
 
@@ -65,7 +65,8 @@ bold are the programs that act at each step. What the pieces are, and why a home
 10. **osyr-people-root** shows the phrase once, on the terminal: 14 groups of 4 characters (`phrase_of`). The
     administrator is asked to write it on paper and then to type back **two** groups chosen at random
     (`confirm_phrase`, `CONFIRM_GROUPS = 2`; Enter shows the phrase again, three wrong tries stop it). When it is right
-    the screen is cleared.
+    the screen is cleared. The text says the phrase is **temporary** (`temporary=True`): the administrator gives it
+    to Ana with the password, and it opens her files only until her first login (step 16).
 11. If the phrase is not confirmed, or the administrator types `cancel`, `undo_create` removes the account and the
     home again, and the result is `PHRASE_NOT_CONFIRMED`: nobody is added. OSYR keeps no copy of the phrase and no
     administrator can open Ana's files without it, so a phrase nobody wrote down would be worse than no account.
@@ -82,8 +83,9 @@ written to a new file with mode 0600 (`write_new_file`) instead of being shown.
     login (`osyr update image accounts`, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service}}). A person in
     one slot and not the other is the exact problem this solves; the rules are in [[updates]]. If the note could not
     be written, an addition still goes on (a removal would be refused).
-14. **osyr-people-root** prints one JSON line (`{"ok": true, ...}`); **osyr** turns it into "ana was added" and the
-    administrator's part is over.
+14. **osyr-people-root** prints one JSON line (`{"ok": true, ...}`); **osyr** turns it into "ana was added. ana logs
+    in with that password on the login screen, and there chooses a password of their own and gets a recovery phrase
+    of their own: yours then stop opening ana's files." The administrator's part is over.
 
 ## Ana's first login {#first-login}
 
@@ -93,9 +95,16 @@ written to a new file with mode 0600 (`write_new_file`) instead of being shown.
 16. The administrator chose Ana's first password, so her key file carries `must_change`. When `osyr-homekey open`
     unseals her home it says so, and the PAM module puts `OSYR_MUST_CHANGE=1` in her session. **osyr-session --login**
     then asks her, before her desktop starts, for her current password and a new one of her own
-    (`forced_change_main` in `login.py`, through `osyr-homekey passwd`, which re-wraps the key and clears the mark).
-    If she leaves it empty, the session ends and the question comes back at the next login. A reset made by an
-    administrator (`osyr people password`) ends the same way; see [[when-you-forget-your-password]].
+    (`forced_change_main` in `login.py`). The same password again is refused (`SAME_PASSWORD`). First it writes the
+    reminder `~/.local/state/osyr/phrase-due` in her home (`mark_phrase_due`); then **osyr-homekey passwd** adds the
+    new password, and in one last key-file write drops the administrator's password, replaces the recovery protector
+    with one of a **new phrase** and clears the mark ([[people-and-homes#must-change]]). The new phrase comes back in
+    the helper's answer; Ana sees it once and types two groups back (`own_phrase_step`), and the reminder goes. From
+    now on neither the password nor the phrase the administrator saw opens her home. If she leaves the password
+    empty, the session ends and the question comes back at the next login; if she stops before typing the phrase
+    back, her next login makes her another one (`phrase_due_main`). On a text console the same steps run from
+    `/etc/profile.d/osyr-home.sh` ([[login-and-session#session]]). A reset made by an administrator
+    (`osyr people password`) ends the same way; see [[when-you-forget-your-password]].
 17. Ana's home has no `firstboot-done` file yet, so **osyr-firstboot** runs once for Ana: the personal questions
     (language, keyboard, look, and an optional assistant of her own). Its password question is skipped, because the
     mark was cleared in step 16. The questions about the machine itself are
@@ -118,6 +127,7 @@ account is never left half made: every step that can fail is followed by its und
 | the phrase was not typed back right | `PHRASE_NOT_CONFIRMED` |
 | an old installation without home keys | `NO_ENCRYPTION` |
 | running from the USB stick | `STICK` |
+| at the first login, the administrator's password typed again as the new one | `SAME_PASSWORD` |
 
 The people's commands are tested without root by `tests/people_cases.py`, with the doubles of
 [[tests-and-bench]] standing in for the kernel.

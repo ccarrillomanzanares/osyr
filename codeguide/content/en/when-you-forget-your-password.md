@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py
   - board/osyr/rootfs-overlay/etc/pam.d/osyr-recover
 pieces: [login-and-session, people-and-homes]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 This journey starts on the login screen of an **installed** OSYR, when a person cannot remember their password. There
@@ -60,7 +60,9 @@ all is explained in [[people-and-homes]].
      about 2 seconds on purpose). A wrong phrase is `BAD_SECRET` and is counted;
    - checks the new password is strong enough, then calls `Homekey.change_password`: it adds a new password protector
      sealed with the new password, runs `chpasswd`, and only then drops the old password protector. A power cut in
-     between always leaves one password that opens the home.
+     between always leaves one password that opens the home. It keeps the key file's `must_change` as it was
+     (`clear=False`): the phrase used may be the one an administrator saw, so a person who still had to choose their
+     own password and phrase is asked at the next login as before ([[people-and-homes#must-change]]).
 9. The home's own key never changes, so **nothing in the home is re-encrypted** and no file is lost. The old password
    simply stops opening it. As for every password change, the change is written down for the other system slot
    before `chpasswd` runs, and carried to that slot afterwards, so it does not keep accepting the old password after a
@@ -101,11 +103,14 @@ can do is start the person again.
 4. `cmd_reset` then calls `make_home` as for a new person: a new, empty, encrypted home, a new key file with a new
    recovery phrase, and `must_change=True`, as for a person an administrator adds: the password was chosen by an
    administrator, not by the person.
-5. The new phrase is shown and two groups of it are checked (`confirm_phrase`), as in [[when-a-person-is-added]].
+5. The new phrase is shown and two groups of it are checked (`confirm_phrase`, with `temporary=True`), as in
+   [[when-a-person-is-added]]: it is temporary, and **osyr** says so: "At the next login NAME chooses a password of
+   their own and gets a recovery phrase of their own: the ones shown here then stop working."
 6. The person logs in with the password the administrator chose. **osyr-homekey open** reports `must_change`, so
-   **osyr-session** starts `forced_change_main` before the desktop: the person must choose a password of their own
-   (through `osyr-homekey passwd`, which also clears the flag). If they leave it empty or fail five times, the
-   session ends.
+   **osyr-session** starts `forced_change_main` before the desktop: the person must choose a password of their own,
+   not the same one again (`SAME_PASSWORD`). `osyr-homekey passwd` then replaces the recovery phrase too and clears
+   the flag in the same write, and the person sees their own new phrase once and types two groups back. If they leave
+   the password empty or fail five times, the session ends.
 
 A person whose home was made before v0.60 (a plain home, no key file) is simpler: only the account's password
 changes, nothing is moved, and `osyr people password` says so in its result.

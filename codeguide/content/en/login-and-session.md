@@ -2,7 +2,7 @@
 id: login-and-session
 title: The login screen, the session and the lock screen
 short: Login & session
-summary: Who logs in and how: osyr-getty on tty1, the greetd login screen drawn in a terminal, the PAM stacks, osyr-session starting sway, and the lock screen.
+summary: Who logs in and how: osyr-getty on tty1, the greetd login screen drawn in a terminal, the PAM stacks, osyr-session starting sway, logging out, and the lock screen.
 order: 40
 kind: piece
 files:
@@ -19,6 +19,9 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-login-sync
   - board/osyr/rootfs-overlay/usr/bin/osyr-session
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console
+  - board/osyr/rootfs-overlay/usr/bin/osyr-logout
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
+  - board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh
   - board/osyr/rootfs-overlay/etc/osyr/greeter/
   - board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/
   - board/osyr/rootfs-overlay/etc/systemd/system/user-970.slice.d/
@@ -34,7 +37,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 ## Why this piece exists {#why}
@@ -229,8 +232,9 @@ Two logins using one stack means they always check the same way. In `greetd` and
    stops; then `pam_unix` checks the password; a wrong one is counted (`authfail`), a right one clears the count
    (`authsucc`); then `pam_osyr_home stash` keeps the password in memory for the session step. The `[success=1 ...]`
    jumps count lines of one type; the tests recompute them (`tests/login_cases.py`).
-2. **account**: not locked or expired; the person is in the group `osyr-people`; and `pam_osyr_home check` finds
-   their key file.
+2. **account**: not locked or expired; the person is in the group `osyr-people`; and `pam_osyr_home check` looks at
+   their key file. A missing one does not refuse the login: `check` passes, `open` below cannot open the home, and the
+   session opens locked (`osyr-session --locked-home` says so).
 3. **password**: for a person, a password change through PAM is denied (`pam_deny`), because changing it must also
    re-wrap the home's key: that is done only by `osyr-homekey`.
 4. **session**: limits, environment (including the language from `/etc/locale.conf`), `pam_systemd` (registers the
@@ -249,28 +253,65 @@ log, and always exits 1.
 
 - **`osyr-session --login`**: what greetd starts. It lives in `/usr`, not in the person's home, so it can run even
   when the home did not open. If `OSYR_HOME_LOCKED=1` (set by the PAM module), it shows the "your home could not be
-  opened" notice and ends. If `OSYR_MUST_CHANGE=1` (an administrator made or reset the password), it first asks for a
-  new password (`forced_change_main`). Then it starts the person's login shell.
+  opened" notice and ends. Then its function `forced_change` runs the first-login steps: if `OSYR_MUST_CHANGE=1` (an
+  administrator made or reset the password), a password of the person's own and a recovery phrase of their own
+  (`forced_change_main`; leaving it empty or running out of tries ends the session); otherwise, if the reminder file
+  `~/.local/state/osyr/phrase-due` is there, only the phrase still owed (`phrase_due_main`, which never ends the
+  session). It then exports `OSYR_MUST_CHANGE=done`, so nothing runs twice, and starts the person's login shell.
 - **`osyr-session`** (from `~/.bash_profile` on tty1): reads the person's language, creates `~/.local/state/osyr`
   with mode 0700, updates the shell files (`osyr-skel-sync`), starts `osyr-login-sync` and `osyr-notices show` in the
   background, waits for the graphics card, runs `osyr-gpu-probe` (without a usable 3D driver it sets
   `WLR_RENDERER=pixman`, because the processor's threads are needed by the model), and starts
   `sway -c /etc/sway/config`. If sway fails with "Found 0 GPUs" or "Failed to create renderer", it retries once. The
-  log is `~/.local/state/osyr/sway.log`. If sway ends, the person gets a shell with a hint rather than a login loop.
+  log is `~/.local/state/osyr/sway.log`. How it ends is in "Logging out" below.
+- **`osyr-session --first-login`**: only the first-login steps, for a login on a **text console** (tty2, the serial
+  line, tty1's text login). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, which `/etc/profile` reads
+  before the person's own files, runs it when the PAM module set `OSYR_MUST_CHANGE=1` or the `phrase-due` reminder is
+  there; leaving the password empty logs out, as on the screen. When the PAM module set `OSYR_HOME_LOCKED=1`, the same
+  file prints the "home could not be opened" notice instead, goes to `/`, and leaves the console open, because an
+  administrator may need it for repairs. It does nothing in a graphical terminal (`WAYLAND_DISPLAY` set), in a shell
+  that is not interactive, or once `OSYR_MUST_CHANGE=done`.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} is what sway runs in its first window ([[desktop]]): it
 starts `osyr-firstboot`, and if that finished, the assistant `osyr-chat` ([[assistant]]) in a loop. Leaving the
 assistant offers Enter to open it again, or `shell` to stay in a terminal.
 
+### Logging out {#logout}
+
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (code in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) is what Super+Shift+E runs ([[desktop]]), and it can
+also be typed in the launcher (Super+D). It asks first, in the person's language, with the launcher's menu
+(`osyr-menu`): "Cancel" is the first line, then "Log out", then the titles of the open windows (`windows()` reads
+sway's tree; at most `MAX_LISTED` = 8, then "and N more"), because their unsaved work is lost. Escape or "Cancel"
+changes nothing. On "Log out", `leave()` writes a marker file, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, never
+through a link), and runs `swaymsg exit`; if sway does not take it, the marker is removed again and a notice says the
+session is still open. `osyr-logout --now` skips the question. Outside the desktop it refuses (exit 2,
+`NOT_IN_DESKTOP`).
+
+When sway ends, `osyr-session` decides what happened. It removes any old marker before sway starts and times how
+long sway ran:
+
+| How sway ended | What `osyr-session` does |
+| --- | --- |
+| the marker is there (a real file, not a link) | the person logged out: it exits |
+| exit code 0 after at least `QUICK` = 10 seconds (`OSYR_SESSION_QUICK`): `swaymsg exit` typed by hand, logind ending the session | the same: it exits |
+| sway failed to start, crashed, or ended within 10 seconds | a shell on tty1 with the log's path and "Type 'exec osyr-session' to retry", the only way to repair, never a login loop |
+
+Since `~/.bash_profile` started `osyr-session` with `exec`, its exit ends the login: PAM closes the session
+(`osyr-homekey close` ends the person's programs and removes the home's key, [[people-and-homes#sweep]]) and greetd
+shows the login screen again, which `osyr-getty` sees as the ready file coming back (see "Watching the screen"). On the USB stick the automatic login starts the desktop again. Before
+v0.60.0, Super+Shift+E ran `swaymsg exit` and always left a shell on tty1, logged in, for whoever came next.
+
 ## When something is wrong with the home or the password {#consoles}
 
-Three small text screens live in `login.py`, in the screen's language, as plain terminal programs (`Console` reads an
+Four small text screens live in `login.py`, in the screen's language, as plain terminal programs (`Console` reads an
 answer with a timeout and without echo for secrets):
 
 | Screen | Started by | When | What it does |
 | --- | --- | --- | --- |
 | `locked_main` | `osyr-session --locked-home` | the home did not open | says so, and waits for Enter; the session ends |
-| `forced_change_main` | `osyr-session` | the password was set by an administrator | asks the current and new password (twice), then calls `osyr-homekey passwd`; 5 tries |
+| `forced_change_main` | `osyr-session` | the password was set by an administrator (`OSYR_MUST_CHANGE=1`) | asks the current and new password (twice; the same one again is refused, `SAME_PASSWORD`), then calls `osyr-homekey passwd`, then shows the person's own new recovery phrase and asks two groups back (`own_phrase_step`, [[people-and-homes#must-change]]); 5 tries |
+| `phrase_due_main` | `osyr-session` | a recovery phrase still owed (`phrase-due`) | asks the password, `osyr-homekey recovery` makes a new phrase, shown and typed back; left empty, it comes back at the next login; 3 tries; never ends the session |
 | `recover_console` | `osyr-getty`, as root | "Forgot your password?" | asks the name, the recovery phrase and a new password and calls `osyr-homekey recover`; 3 tries |
 
 Before it recovers anyone, `recover_account_ok` asks PAM's `osyr-recover` account stack ({{file:board/osyr/rootfs-overlay/etc/pam.d/osyr-recover}},

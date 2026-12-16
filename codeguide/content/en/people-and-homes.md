@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/subgid
   - board/osyr/users.txt
 commands: [people]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 ## Why this piece exists {#why}
@@ -161,14 +161,19 @@ characters, not the user name, not a common or factory password, the rule in
 2. calls `osyr-homekey create`, whose `make_home` makes the empty folder, creates a random key, adds it to the
    kernel, sets the encryption policy on the empty folder, writes the key file with both protectors, copies
    `/etc/skel` into the home **while the key is loaded**, gives the folder to the person, sets the password with
-   `chpasswd` (on its standard input) and removes the key again. For a person added with `osyr people add`, the key
-   file is marked `must_change` (see "Passwords" below);
+   `chpasswd` (on its standard input) and removes the key again. `osyr people add` calls it as
+   `osyr-homekey create NAME --must-change` (`create_account(..., must_change=True)` in `_add`), so the key file is
+   marked `must_change`: the password is the administrator's, not the person's (see "Passwords" below). The
+   installer's first person typed their own password, so the installer leaves the flag off;
 3. sets the password once more through `chpasswd` and clears every password-ageing field with `chage`, because a
    forced change in OSYR is only ever the key file's `must_change`, never the shadow file's expiry.
 
 The recovery phrase is shown once in the terminal (14 groups of 4 characters, `phrase_of` in `multiuser.py`), and
 the administrator must type two of its groups back (`confirm_phrase`). If that fails, everything is undone
-(`undo_create`): no account without a working home and a written-down phrase is ever left behind.
+(`undo_create`): no account without a working home and a written-down phrase is ever left behind. For `add` and for
+a reset, `confirm_phrase(..., temporary=True)` says the phrase is **temporary**: the administrator gives it to the
+person with the password, and both stop opening the home at the person's first login, which makes a phrase of their
+own (see "Passwords" below).
 
 ## Opening the home at login {#login-open}
 
@@ -224,22 +229,45 @@ the key file and the account in step:
 - Wrong old passwords are counted per person and per command (`tries_allowed`): 5 in 15 minutes, then one try a
   minute (`TRIES_FREE`, `TRIES_WINDOW`, `TRIES_SLOW_EVERY` in `multiuser.py`).
 
+### The first login after an administrator chose the password {#must-change}
+
 When an administrator chooses a person's password, the key file carries `must_change`: for a person added with
-`osyr people add`, and after a reset with `osyr people password`. That person must choose their own password at the
-next login, before the desktop starts (`forced_change_main` in `login.py`, through `osyr-homekey passwd`); a
-successful change clears the mark. The installer's first person chose their own password, so they are not asked
-again.
+`osyr people add`, and after a reset with `osyr people password` (`cmd_reset` makes the new home with
+`must_change=True`). The administrator has then seen both the password and the recovery phrase, so at the next login
+the person gets both of their own, before the desktop starts (`forced_change_main` in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/login.py}}; on a text console the same steps, see
+[[login-and-session]]). `cmd_passwd` in `homekey.py`, while `must_change` is set:
+
+1. refuses the same password again (`SAME_PASSWORD`, compared with `hmac.compare_digest`; nothing changes);
+2. makes a new recovery secret (`new_phrase_secret`) and seals it **before** anything is written;
+3. calls `change_password` with that secret: its last key-file write drops the old password protector, puts the new
+   recovery protector in place of the old one **and** clears `must_change`, all in one atomic write. So there is never
+   a cleared flag with the administrator's phrase still in force;
+4. gives the new phrase once: on file descriptor 3, or, through `sudo` (which closes descriptor 3), as `"phrase"` in
+   its JSON answer.
+
+The caller then shows the phrase and asks two groups back (`own_phrase_step` in `people.py`, with
+`show_new_phrase`: up to five rounds). Before calling the helper, the caller writes a reminder file in the person's
+own home, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), and removes it only once the phrase was
+typed back (`phrase_done`). If the phrase was never seen (a power cut, Ctrl+D), the next login finds the reminder and
+makes another one with `osyr-homekey recovery` (`phrase_due_main` in `login.py`); this never ends the session. The
+reminder is only a reminder, not a lock: the administrator's phrase already stopped working in step 3.
+
+The same first change can also happen in `passwd` (it asks `osyr-homekey status` whether `must_change` is set,
+`first_change`) and in `osyr-firstboot` ([[install-and-first-start]]). The installer's first person chose their own
+password, so they are not asked again.
 
 ## Recovery {#recovery}
 
 - **Forgotten password, phrase at hand.** The login screen's last choice, "Forgot your password?", ends the screen
   and `osyr-getty` runs a text console (`recover_console` in `login.py`). It asks the name, the phrase and a new
   password, and `osyr-homekey recover` (`cmd_recover`) unseals the key with the phrase and changes the password as
-  above. Its PAM service, {{file:board/osyr/rootfs-overlay/etc/pam.d/osyr-recover}}, is narrow on purpose: it
+  above, but it keeps `must_change` as it was (`clear=False`): the phrase used may be the one an administrator saw, so
+  the first-login change still comes. Its PAM service, {{file:board/osyr/rootfs-overlay/etc/pam.d/osyr-recover}}, is narrow on purpose: it
   authenticates nobody and only asks whether the account may be recovered. See
   [[when-you-forget-your-password]].
 - **A new phrase.** `osyr people recovery` asks your password and replaces your recovery protector (`cmd_recovery`):
-  the old phrase stops working.
+  the old phrase stops working. Once it is typed back it also removes a `phrase-due` reminder.
 - **Neither password nor phrase.** An administrator runs `osyr people password NAME`. `cmd_reset` moves the old home
   **and its key file together** to `/home/.osyr-removed/<name>-<date>-<time>` (still openable if the phrase turns up) and
   makes a new, empty home. There is no administrator copy of anyone's key: that would defeat the point.
@@ -266,7 +294,10 @@ sides changed, which password wins) are long and precise; they are in `docs/MULT
 A person's files are safe from anyone who holds the computer while that person is **logged out**, with or without the
 start-up passphrase. They are **not** safe from an administrator while the person is logged in (root can read an
 open home), nor from an administrator who changes the system to capture the password at the next login. Suspend keeps
-the keys in memory. The full, honest list is in `docs/SECURITY.md`, layer 16.
+the keys in memory. Until a person added or reset by an administrator has logged in once, the password and the
+phrase the administrator saw still open that home. A login by SSH has no home step (`/etc/pam.d/sshd` has no
+`pam_osyr_home.so`), so it neither opens the home nor asks the first-login change. The full, honest list is in
+`docs/SECURITY.md`, layer 16.
 
 ## Where to look next
 

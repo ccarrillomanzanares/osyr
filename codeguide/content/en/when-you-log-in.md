@@ -16,8 +16,9 @@ files:
   - board/osyr/rootfs-overlay/usr/bin/osyr-session
   - board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile
   - board/osyr/rootfs-overlay/etc/sway/config
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume
@@ -95,8 +96,11 @@ greetd hands the password to PAM, the Linux library that runs the checks listed 
 
 14. **osyr-session --login** runs from `/usr`, not from your home
     ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-session}}). With a locked home it shows "your home could not be
-    opened" and offers to log out. If an administrator set your password, it first asks you for a new one. Then it
-    starts your login shell.
+    opened", waits for Enter and ends the session. If an administrator set your password (`OSYR_MUST_CHANGE=1`), it
+    first asks you for a new one, not the same again, and then shows your own new recovery phrase, which you type back
+    in part (`forced_change_main`, [[people-and-homes#must-change]]); from then on the administrator's password and
+    phrase no longer open your home. If a phrase is still owed from such a first login cut short, it asks for that
+    only. Then it starts your login shell.
 15. Your shell reads `~/.bash_profile` (shipped in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     which, on tty1, starts `osyr-session` again, this time for the desktop. It reads your language, updates your shell
     files (`osyr-skel-sync`), copies your look to the login screen in the background (`osyr-login-sync`), waits for the
@@ -106,10 +110,15 @@ greetd hands the password to PAM, the Linux library that runs the checks listed 
 
 ## When you log out {#logout}
 
-17. When you leave the desktop (Super+Shift+E), sway ends and `osyr-session` leaves a text shell on tty1, saying how
-    to start the desktop again (`exec osyr-session`). The session ends when that shell ends (`exit`). Then
+17. You press Super+Shift+E (or type `osyr-logout` in the launcher). **osyr-logout**
+    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) lists your open windows, since their unsaved work
+    is lost, with "Cancel" first. When you pick "Log out", it writes a marker in `$XDG_RUNTIME_DIR/osyr/` and tells sway
+    to exit.
+18. sway ends. **osyr-session** finds the marker and exits instead of leaving a shell on tty1 (a shell is left only
+    when sway failed to start or crashed). It was started with `exec`, so your login ends with it. Then
     `pam_osyr_home.so` runs **osyr-homekey close**, which ends your remaining programs and removes your key from the
     kernel. greetd shows the login screen again, and osyr-getty runs the sweep once more, in case anything was left.
+    See [[login-and-session#logout]].
 
 :::why
 Each program here does one small job and holds as little as it can. The screen has no privilege and never sees your

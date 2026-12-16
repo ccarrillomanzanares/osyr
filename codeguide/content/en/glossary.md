@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: e9224659
+commit: 14afd744
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
@@ -304,6 +304,12 @@ Italian and Portuguese ones). It is always held out. See [[tests-and-bench#famil
 `osyr-call-rtc`, the C++ program that carries a private call's voice and video with WebRTC and seals every frame.
 See [[calls#helper]].
 
+### must_change {#must-change}
+
+A flag in a person's key file, set when an administrator chose the password (`osyr people add`, `osyr people
+password`). At the next login the person must choose a different password and gets a new recovery phrase; the same
+write clears the flag. See [[people-and-homes#must-change]].
+
 ### nftables {#nftables}
 
 Linux's packet filter. OSYR's firewall is an nftables rule set that lets out everything and in only replies. See
@@ -380,7 +386,9 @@ start-up passphrase is lost. Not the same as a person's recovery phrase. See [[i
 ### Recovery phrase {#recovery-phrase}
 
 Fourteen groups of four characters, shown once when a person is made, that open the person's home when the password
-is forgotten. See [[people-and-homes#recovery]].
+is forgotten. The phrase an administrator sees when adding or resetting a person is temporary: at the person's first
+login it is replaced by a new phrase of their own and stops working. See [[people-and-homes#recovery]] and
+[[people-and-homes#must-change]].
 
 ### Result code {#result-code}
 
