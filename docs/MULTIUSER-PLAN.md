@@ -642,6 +642,7 @@ M2 (PAM) reviewed on their own. Release: MINOR, v0.60.0, "breaking" note.
 | `osyr people encrypt-home` (convert a plain home) | M | the owner reinstalls |
 | The model's saved prompts inside the person's home | S | measure the cost first |
 | Quotas, guest account, parental limits | M each | not asked yet |
+| A new key for the home at the first password change of a person an administrator added or reset (today only the wraps change: an administrator who copied the key file, or the unwrapped key, before that first login keeps access) | M | re-encrypting a home is a long copy; found by the v0.60.0 review, 16 Dec 2026 |
 | Removing TCP port 8083 entirely | S | after one version with every client on the guard socket |
 
 ## 4. Decisions

@@ -1032,10 +1032,14 @@ def passwd_wrapper_cases(home, due):
         getpass.getpass = lambda prompt="": "new long password 1" if "New" in prompt or "again" in prompt else "old one"
         with contextlib.suppress(FileNotFoundError):
             os.unlink(due)
+        me = os.getuid()
+        # (an administrator's `status` lists everybody: only the caller's own row counts, 16 Dec 2026)
+        others = [{"user": "newbie", "uid": me + 1, "must_change": True}]
         for must, code, ph in ((True, "OK", phrase), (False, "OK", None), (True, "SAME_PASSWORD", None)):
             seen.clear()
             ios.clear()
-            answers.update(status=(mu.result("OK", people=[{"user": "ana", "must_change": must}]), None),
+            answers.update(status=(mu.result("OK", people=[{"user": "ana", "uid": me, "must_change": must}] + others),
+                                   None),
                            passwd=(mu.result(code), ph))
             sys.stdout = io.StringIO()
             err = io.StringIO()
@@ -1051,8 +1055,9 @@ def passwd_wrapper_cases(home, due):
             elif code == "OK":
                 check("passwd-voluntary-no-reminder-no-phrase", rc == 0 and ("passwd", False) in seen and not ios
                       and not people.phrase_is_due(), (seen, out))
+                check("passwd-others-must-change-not-mine", pw.first_change() is False, seen)
             else:
-                check("passwd-same-said", rc == 1 and "administrator chose" in out, out)
+                check("passwd-same-said", rc == 1 and "your current password" in out, out)
     finally:
         mu.call_helper, getpass.getpass, people.TermIO, sys.stdout = keep
         with contextlib.suppress(FileNotFoundError):

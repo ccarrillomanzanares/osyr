@@ -599,7 +599,7 @@ CONSOLE_WORDS = {
         "weak": "That password is too easy to guess: use at least 12 characters, not a common word or your name.",
         "bad": "The current password is wrong.", "rate": "Too many tries: wait a minute and try again.",
         "changed": "Password changed.",
-        "same": 'That is the password the administrator chose: choose a new one that only you know.',
+        "same": "That is your current password: choose a different one, one that only you know.",
         "phrase_due": 'Your recovery phrase is not finished: type your password to make your own new one (the old '
                       'one stops working). Leave it empty to do it at your next login.',
         "your_password": 'Your password: ',
@@ -631,7 +631,7 @@ CONSOLE_WORDS = {
                 "corriente ni tu nombre.",
         "bad": "La contraseña actual no es correcta.", "rate": "Demasiados intentos: espera un minuto y vuelve a probar.",
         "changed": "Contraseña cambiada.",
-        "same": 'Esa es la contraseña que eligió el administrador: elige una nueva que solo tú sepas.',
+        "same": "Esa es tu contraseña actual: elige otra distinta que solo tú sepas.",
         "phrase_due": 'Tu frase de recuperación no está terminada: escribe tu contraseña para hacer una nueva tuya '
                       '(la anterior deja de funcionar). Déjala vacía para hacerlo en tu próxima entrada.',
         "your_password": 'Tu contraseña: ',
@@ -664,8 +664,7 @@ CONSOLE_WORDS = {
         "weak": "Ce mot de passe est trop facile à deviner : au moins 12 caractères, ni un mot courant ni votre nom.",
         "bad": "Le mot de passe actuel est incorrect.", "rate": "Trop d'essais : attendez une minute et réessayez.",
         "changed": "Mot de passe changé.",
-        "same": "C'est le mot de passe choisi par l'administrateur : choisissez-en un nouveau que vous seul "
-                'connaissez.',
+        "same": "C'est votre mot de passe actuel : choisissez-en un autre que vous seul connaissez.",
         "phrase_due": "Votre phrase de récupération n'est pas terminée : tapez votre mot de passe pour en créer une "
                       "nouvelle à vous (l'ancienne ne marche plus). Laissez-le vide pour le faire à votre prochaine "
                       'connexion.',
@@ -698,7 +697,7 @@ CONSOLE_WORDS = {
                 "una paraula corrent ni el teu nom.",
         "bad": "La contrasenya actual no és correcta.", "rate": "Massa intents: espera un minut i torna-ho a provar.",
         "changed": "Contrasenya canviada.",
-        "same": "Aquesta és la contrasenya que va triar l'administrador: tria'n una de nova que només sàpigues tu.",
+        "same": "Aquesta és la teva contrasenya actual: tria'n una altra que només sàpigues tu.",
         "phrase_due": 'La teva frase de recuperació no està acabada: escriu la teva contrasenya per fer-ne una de '
                       "nova teva (l'anterior deixa de funcionar). Deixa-la buida per fer-ho a la propera entrada.",
         "your_password": 'La teva contrasenya: ',
@@ -730,7 +729,7 @@ CONSOLE_WORDS = {
                 "Name.",
         "bad": "Das aktuelle Passwort ist falsch.", "rate": "Zu viele Versuche: eine Minute warten und erneut versuchen.",
         "changed": "Passwort geändert.",
-        "same": 'Das ist das Passwort, das die Administration gewählt hat: wähle ein neues, das nur du kennst.',
+        "same": "Das ist dein aktuelles Passwort: wähle ein anderes, das nur du kennst.",
         "phrase_due": 'Dein Wiederherstellungssatz ist nicht fertig: gib dein Passwort ein, um einen neuen eigenen '
                       'zu erstellen (der alte gilt dann nicht mehr). Leer lassen, um es bei der nächsten Anmeldung '
                       'zu tun.',
@@ -764,7 +763,7 @@ CONSOLE_WORDS = {
                 "nome.",
         "bad": "La password attuale è errata.", "rate": "Troppi tentativi: attendi un minuto e riprova.",
         "changed": "Password cambiata.",
-        "same": "Questa è la password scelta dall'amministratore: scegline una nuova che conosci solo tu.",
+        "same": "Questa è la tua password attuale: scegline un'altra che conosci solo tu.",
         "phrase_due": 'La tua frase di recupero non è finita: scrivi la tua password per crearne una nuova tua (la '
                       'vecchia smette di funzionare). Lasciala vuota per farlo al prossimo accesso.',
         "your_password": 'La tua password: ',
@@ -796,7 +795,7 @@ CONSOLE_WORDS = {
                 "comum nem o teu nome.",
         "bad": "A palavra-passe atual está errada.", "rate": "Demasiadas tentativas: espera um minuto e tenta de novo.",
         "changed": "Palavra-passe alterada.",
-        "same": 'Essa é a palavra-passe que o administrador escolheu: escolhe uma nova que só tu conheças.',
+        "same": "Essa é a tua palavra-passe atual: escolhe outra diferente que só tu conheças.",
         "phrase_due": 'A tua frase de recuperação não está terminada: escreve a tua palavra-passe para criar uma '
                       'nova tua (a antiga deixa de funcionar). Deixa-a vazia para o fazer na próxima entrada.',
         "your_password": 'A tua palavra-passe: ',
@@ -849,8 +848,10 @@ class Console:
 
     def ask(self, prompt, secret=False):
         import signal
-        self.out.write(prompt)
-        self.out.flush()
+        # Echo off BEFORE the prompt is shown, as getpass does: anything typed once the prompt is on the screen is
+        # neither shown nor lost (16 Dec 2026: the prompt first and then TCSAFLUSH dropped what a fast typist or a test
+        # typed in between). What was typed before the prompt appeared is discarded (TCSAFLUSH), so it never becomes
+        # the password unseen.
         old_attr = fd = None
         try:
             if secret and self.inp.isatty():
@@ -862,6 +863,8 @@ class Console:
                 termios.tcsetattr(fd, termios.TCSAFLUSH, new)
         except (OSError, ValueError, AttributeError):
             old_attr = None
+        self.out.write(prompt)
+        self.out.flush()
 
         def late(_sig, _frame):
             raise TimeoutError

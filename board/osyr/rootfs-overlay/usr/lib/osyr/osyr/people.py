@@ -69,7 +69,7 @@ CODE_TEXT = {
     "NOT_A_PERSON": "That account is not one of the people of this computer.",
     "NO_KEYFILE": "That person's home has no key file.",
     "RATE_LIMITED": "Too many tries: wait a minute and try again.",
-    "SAME_PASSWORD": "That is the password the administrator chose: choose a new one that only you know.",
+    "SAME_PASSWORD": "That is your current password: choose a different one, one that only you know.",
 }
 # A recovery phrase still owed to the person (in their own home, theirs to see): written before the first change of an
 # administrator's password, removed once the new phrase was typed back. Left there (a power cut, Ctrl+D, a phrase

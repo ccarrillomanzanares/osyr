@@ -898,8 +898,9 @@ class Homekey:
                 self.tries_record(acc.uid, True, "passwd")
                 first = kf["must_change"]
                 if first and hmac.compare_digest(bytes(old), bytes(new)):
-                    # An administrator chose it: the same one again would leave it theirs (2.3.3)
-                    return mu.result("SAME_PASSWORD", detail="choose a password the administrator does not know")
+                    # An administrator chose it: the same one again would leave it theirs (2.3.3). (After a cut between
+                    # chpasswd and the last write it may be the person's own first choice: refused too, said neutrally)
+                    return mu.result("SAME_PASSWORD", detail="choose a password different from the current one")
                 why = self.weak(new, acc.name)
                 if why:
                     return mu.result("WEAK_PASSWORD", detail=why)

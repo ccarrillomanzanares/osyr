@@ -169,8 +169,10 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
   members get a desktop; "forgot password" is a text console with its own PAM service (`osyr-recover`) that asks the
   phrase. `osyr-session` runs from `/usr`, not from the person's home, so a home that did not open still ends in a
   message and a way to log out. Logging out (`osyr-logout`, Super+Shift+E) asks, marks it in `$XDG_RUNTIME_DIR` and
-  ends sway; `osyr-session` then ends the session (the home locks, the screen comes back). Only a desktop that failed to
-  start or crashed leaves a shell on tty1, with the log's path.
+  ends sway; `osyr-session` then ends the session (the home locks, the screen comes back). On an installed computer a
+  desktop that ran and then crashed ends the session too (the log's path is said, the log stays in the home); only a
+  desktop that never came up (ended within 10 s) leaves a shell on tty1 with the log's path, the way to repair. On the
+  USB stick, whose automatic login would start a crashing desktop again and again, every failure leaves that shell.
 - **Shared and private.** Private: everything under `$HOME` (memory, chats, keys, box, sync, calls, schedule,
   docsearch index, browser, mail). Shared: the image, the models, the firewall, wifi, Bluetooth, printers, time zone,
   lid and power, the login look, the journal. The everyday settings go through `osyr-settings-root`, which lets an

@@ -1425,6 +1425,102 @@ def consoles():
     del os.environ["OSYR_HOMEKEY_FAKE"]
 
 
+# --- A real terminal (a pty): what a person at the keyboard does, Ctrl+C included ------------------------------------
+
+def in_pty(argv, env, steps, seconds=60, cwd=None):
+    """Runs argv on a new terminal, as a login does (its own session, the terminal its controlling one). steps: in
+    order, (regex bytes to wait for in what was printed since the last step, bytes to type) or (seconds to wait, bytes
+    to type). Returns (what was printed, the exit status or None when it had to be stopped: our own child only)."""
+    import pty
+    import select
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            if cwd:
+                os.chdir(cwd)
+            os.execvpe(argv[0], argv, env)
+        finally:
+            os._exit(127)
+    out, pos, steps = b"", 0, list(steps)
+    since = time.time()
+    end = time.time() + seconds
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try:
+                d = os.read(fd, 4096)
+            except OSError:
+                d = b""
+            if not d:
+                break
+            out += d
+        if steps:
+            when, data = steps[0]
+            m = re.search(when, out[pos:]) if isinstance(when, bytes) else None
+            if m or (not isinstance(when, bytes) and time.time() - since >= when):
+                pos = pos + m.end() if m else len(out)
+                steps.pop(0)
+                since = time.time()
+                try:
+                    os.write(fd, data)
+                except OSError:
+                    pass
+    status = None
+    for _ in range(50):
+        done, st = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = os.waitstatus_to_exitcode(st)
+            break
+        time.sleep(0.1)
+    if status is None:
+        os.kill(pid, 9)
+        os.waitpid(pid, 0)
+    os.close(fd)
+    return out.decode(errors="replace"), status
+
+
+def console_secret_order():
+    """login.Console.ask on a real terminal: echo is already off when the prompt shows (16 Dec 2026: the prompt
+    first, then TCSAFLUSH, lost what was typed in between), what is typed right after the prompt is kept and never
+    shown, and what was typed before the prompt appeared is discarded (it never becomes the password unseen)."""
+    import termios
+    code = ("import sys, time; sys.path.insert(0, sys.argv[1]); from osyr import login; time.sleep(1.5); "
+            "a = login.Console().ask('Secret: ', secret=True); print('GOT=' + repr(a))")
+    pid_env = dict(os.environ)
+    import pty
+    import select
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            os.execvpe(sys.executable, [sys.executable, "-I", "-c", code, LIB], pid_env)
+        finally:
+            os._exit(127)
+    os.write(fd, b"early-typed\n")      # before the prompt: discarded
+    out, echo_at_prompt, end = b"", None, time.time() + 30
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.05)
+        if r:
+            try:
+                d = os.read(fd, 4096)
+            except OSError:
+                break
+            if not d:
+                break
+            out += d
+            if echo_at_prompt is None and b"Secret: " in out:
+                echo_at_prompt = bool(termios.tcgetattr(fd)[3] & termios.ECHO)
+                os.write(fd, b"typed-fast\n")   # at once, as a script or the QEMU tests type
+    if not os.waitpid(pid, os.WNOHANG)[0]:
+        os.kill(pid, 9)    # (lost input: it still waits; our own child only)
+        os.waitpid(pid, 0)
+    os.close(fd)
+    text = out.decode(errors="replace")
+    check("console-echo-off-before-prompt", echo_at_prompt is False, (echo_at_prompt, text))
+    check("console-typed-fast-kept-unseen", "GOT='typed-fast'" in text and "typed-fast\r\nGOT" not in text
+          and text.count("typed-fast") == 1, text)
+    check("console-typed-before-prompt-discarded", "early-typed" not in text.split("Secret: ")[-1], text)
+
+
 # --- osyr-session: what the login screen starts ---------------------------------------------------------------
 
 def session():
@@ -1498,18 +1594,48 @@ def session():
     p = subprocess.run(["sh", "-c", f". {prof}; echo REACHED"], env=dict(base), capture_output=True, text=True,
                        timeout=60)
     check("profile-posix-sh-ok", p.returncode == 0 and "REACHED" in p.stdout, (p.stdout, p.stderr))
+    # Ctrl+C on a text console's first login (16 Dec 2026): a login bash whose child dies of SIGINT abandons
+    # /etc/profile and gives a shell, which skipped the forced change. Now Ctrl+C is ignored there: the step goes on,
+    # Ctrl+D still leaves (the login ends), and the shell is reached only when the step says so. A recorder in place
+    # of osyr-session first (says READY, waits, says SURVIVED, exits FAKE_RC), then the real one.
+    fake_sess = write(os.path.join(d, "fake-session"), "#!/bin/sh\necho READY\nsleep 2\necho SURVIVED\n"
+                      "exit ${FAKE_RC:-1}\n", 0o755)
+    rc_fake = write(os.path.join(d, "rc-fake"), f". {write(os.path.join(d, 'osyr-home-fake.sh'), prof_src.replace('/usr/bin/osyr-session', fake_sess))}\n"
+                    "echo REACHED-$((40+2)) MC=$OSYR_MUST_CHANGE\n")
+    rc_real = write(os.path.join(d, "rc-real"), f". {prof}\necho REACHED-$((40+2)) MC=$OSYR_MUST_CHANGE\n")
+    tenv = dict(base, OSYR_MUST_CHANGE="1", PS1="PROMPT$ ", TERM="dumb")
+    shell_cmd = b"echo SHELL-$((40+2))\n"
+    for rc_, want in (("1", "logs-out"), ("0", "goes-on")):
+        text, st = in_pty(["bash", "--noprofile", "--rcfile", rc_fake, "-i"], dict(tenv, FAKE_RC=rc_),
+                          [(rb"READY", b"\x03"), (4.0, shell_cmd), (1.0, b"exit\n")], seconds=30, cwd=home)
+        if want == "logs-out":
+            check("profile-ctrl-c-ignored-left-logs-out", "SURVIVED" in text and "REACHED-42" not in text
+                  and "SHELL-42" not in text, (st, text[-400:]))
+        else:
+            check("profile-ctrl-c-ignored-done-goes-on", "SURVIVED" in text and "REACHED-42 MC=done" in text
+                  and "SHELL-42" in text, (st, text[-400:]))
+    current = b"|".join(re.escape(login.CONSOLE_WORDS[x]["current"].encode()) for x in LANGS)
+    text, st = in_pty(["bash", "--noprofile", "--rcfile", rc_real, "-i"], tenv,
+                      [(current, b"\x03"), (1.5, b"\x03"), (1.5, b"\x04"), (4.0, shell_cmd), (1.0, b"exit\n")],
+                      seconds=60, cwd=home)
+    check("profile-real-ctrl-c-then-ctrl-d-logs-out", "REACHED-42" not in text and "SHELL-42" not in text
+          and "Traceback" not in text and "KeyboardInterrupt" not in text, (st, text[-500:]))
+    # the screen's path (osyr-session --login under greetd): Ctrl+C at the step ends the session, never the shell
+    text, st = in_pty(["sh", sess, "--login"], tenv, [(current, b"\x03"), (3.0, b"\n")], seconds=30, cwd=home)
+    check("session-login-ctrl-c-ends", st is not None and not os.path.exists(marker), (st, text[-300:]))
     src = open(sess).read()
     check("session-lang-not-sourced", ". \"$HOME/.config/osyr/lang\"" not in src and "source " not in src)
     check("session-notices", "/usr/lib/osyr/osyr-notices show" in src)
 
 
-# --- The end of the desktop: a log out ends the session, only a failed desktop leaves a shell (16 Dec 2026) ----------
+# --- The end of the desktop: a log out or a crash ends the session, only a failed start leaves a shell (16 Dec 2026)
 
 def session_end():
     """osyr-session after sway: osyr-logout's marker (or a desktop that ran and closed with 0) ends the session, so
-    the login ends and the login screen comes back with the home locked; a crash, a failure or a desktop that ends
-    within seconds leaves the shell with the log's path (the way to repair). sway, bash, udevadm and the GPU probe are
-    small recorders here."""
+    the login ends and the login screen comes back with the home locked; on an installed computer a desktop that ran
+    and then crashed ends the session too; a desktop that ends within seconds (and any failure on the USB stick)
+    leaves the shell with the log's path (the way to repair). sway, bash, udevadm and the GPU probe are small
+    recorders here."""
     sess = os.path.join(OVERLAY, "usr", "bin", "osyr-session")
     d = os.path.join(TMP, "sessend")
     home = os.path.join(d, "home")
@@ -1538,16 +1664,21 @@ esac
     write(os.path.join(fake, "osyr-gpu-probe"), "#!/bin/sh\necho test-gpu\nexit 0\n", 0o755)
     base = {k: v for k, v in os.environ.items() if k not in ("OSYR_HOME_LOCKED", "OSYR_MUST_CHANGE", "WLR_RENDERER",
                                                             "OSYR_SESSION_RETRY")}
-    base.update(HOME=home, XDG_RUNTIME_DIR=run, PATH=fake + ":" + os.environ.get("PATH", "/usr/bin:/bin"))
+    # (the USB stick by default: no install record; installed=True gives it one)
+    install_info = write(os.path.join(d, "install.conf"), "ENCRYPTED=yes\n")
+    base.update(HOME=home, XDG_RUNTIME_DIR=run, PATH=fake + ":" + os.environ.get("PATH", "/usr/bin:/bin"),
+                OSYR_INSTALL_INFO=os.path.join(d, "no-install.conf"))
 
-    def end(how, quick="0", sleep="", stale_marker=False):
+    def end(how, quick="0", sleep="", stale_marker=False, installed=False):
         for f in (shell_mark, sway_runs):
             if os.path.exists(f):
                 os.unlink(f)
         if stale_marker:
             write(os.path.join(run, "osyr", "logout"), "")
-        p = subprocess.run(["sh", sess], env=dict(base, FAKE_SWAY=how, OSYR_SESSION_QUICK=quick, FAKE_SWAY_SLEEP=sleep),
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        env = dict(base, FAKE_SWAY=how, OSYR_SESSION_QUICK=quick, FAKE_SWAY_SLEEP=sleep)
+        if installed:
+            env["OSYR_INSTALL_INFO"] = install_info
+        p = subprocess.run(["sh", sess], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         runs = len(read(sway_runs).split()) if os.path.exists(sway_runs) else 0
         return p, os.path.exists(shell_mark), runs
 
@@ -1565,11 +1696,26 @@ esac
     # a marker left by an earlier desktop does not count: removed before sway starts
     p, shell, runs = end("zero", quick="3600", stale_marker=True)
     check("session-stale-marker-ignored", shell, (shell, p.stdout[-200:]))
-    # a crash or a failure: the shell with the log's path, as before
+    # the USB stick: a crash or a failure leaves the shell with the log's path, as before (its automatic login
+    # would start a crashing desktop again and again)
     for how, code in (("crash", 139), ("fail", 1)):
         p, shell, runs = end(how, quick="0")
         check(f"session-{how}-shell", shell and f"sway exited (code {code})" in p.stdout
               and "sway.log" in p.stdout and "exec osyr-session" in p.stdout, (shell, p.stdout[-200:]))
+    # an installed computer: a desktop that ran and then crashed ends the session (the home locks, the login screen
+    # comes back): never the person's shell left open on tty1, a way around the lock screen (16 Dec 2026)
+    for how, code in (("crash", 139), ("fail", 1)):
+        p, shell, runs = end(how, quick="0", installed=True)
+        check(f"session-installed-{how}-ends", not shell and p.returncode != 0 and f"(code {code})" in p.stdout
+              and "sway.log" in p.stdout and "exec osyr-session" not in p.stdout,
+              (p.returncode, shell, p.stdout[-200:]))
+    # ...but a desktop that never came up (ended within seconds) still gets the repair shell there
+    p, shell, runs = end("crash", quick="3600", installed=True)
+    check("session-installed-quick-failure-shell", shell and "sway exited (code 139)" in p.stdout, (shell, p.stdout[-200:]))
+    # and a log out on an installed computer ends it as on the stick
+    p, shell, runs = end("logout", quick="0", installed=True)
+    check("session-installed-logout-ends", p.returncode == 0 and not shell and "stopped" not in p.stdout,
+          (p.returncode, shell, p.stdout[-200:]))
     # the pixman retry is still there: EGL fails, pixman starts, then the person logs out
     p, shell, runs = end("egl", quick="3600")
     check("session-egl-retry-then-logout", runs == 2 and not shell and p.returncode == 0, (runs, shell, p.stdout[-200:]))
@@ -1579,6 +1725,7 @@ esac
     check("session-shell-only-for-failures", src.rstrip().endswith("exec bash") and "logged_out" in src)
     # the logout path writes its trace before the session ends
     check("session-logout-traced", '"$TRACE" session logout OK' in src)
+    check("session-crash-end-traced", '"$TRACE" session crash-end' in src and "/etc/osyr/install.conf" in src)
 
     # osyr-logout: one command for Super+Shift+E and the launcher
     sway = overlay("etc/sway/config")
@@ -1675,6 +1822,7 @@ pam()
 people_screen()
 sweeps()
 consoles()
+console_secret_order()
 session()
 session_end()
 print(f"login: {TOTAL - len(FAILED)}/{TOTAL} passed")
