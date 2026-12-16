@@ -62,7 +62,9 @@ for_window [app_id="^osyr-meeting-ask$"] floating enable, sticky enable, focus
 bindsym $mod+p exec osyr passwords fill --window
 bindsym $mod+Shift+q kill
 bindsym $mod+Shift+c reload
-bindsym $mod+Shift+e exec swaymsg exit
+# Log out: asks first (the open windows lose their unsaved work), then the session ends and the login screen comes
+# back (osyr-logout; the same as "osyr-logout" in the launcher, Super+D)
+bindsym $mod+Shift+e exec osyr-logout
 
 bindsym $mod+h focus left
 bindsym $mod+j focus down

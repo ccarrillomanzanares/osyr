@@ -563,7 +563,9 @@ From OSYR running on the USB stick, type `/install` in the OSYR chat (or `sudo o
 
 <!-- search: people person user users accounts account who uses this computer add a person add user new user my daughter my son family share computer administrator admin remove delete user lock user switch user log out change password forgot password forgotten password reset recovery phrase login screen passwd another user personas persona usuario usuarios cuenta cuentas quién usa este ordenador añadir añade una persona añadir usuario mi hija mi hijo familia compartir administrador administradora quitar borrar usuario bloquear cambiar de usuario cerrar sesión cambiar contraseña he olvidado mi contraseña olvidé mi contraseña restablecer frase de recuperación pantalla de entrada personnes utilisateur utilisateurs compte qui utilise cet ordinateur ajouter une personne administrateur supprimer mot de passe oublié phrase de récupération persones usuari usuaris compte qui fa servir aquest ordinador afegir administrador contrasenya oblidada frase de recuperació Personen Benutzer Konto wer benutzt diesen Computer hinzufügen Administrator Passwort vergessen Wiederherstellungsphrase persone utente utenti account chi usa questo computer aggiungere amministratore password dimenticata frase di recupero pessoas utilizador utilizadores conta quem usa este computador adicionar administrador palavra-passe esquecida frase de recuperação -->
 
-OSYR can be used by several people on one computer. Each person has their own name, password and files; what is shared is the computer itself. One person is on the screen at a time: to change person, log out (the menu's "Log out" warns about unsaved work) and the login screen comes back.
+OSYR can be used by several people on one computer. Each person has their own name, password and files; what is shared is the computer itself. One person is on the screen at a time: to change person, log out and the login screen comes back.
+
+**Log out** with Super+Shift+E, or type `osyr-logout` in the launcher (Super+D). It first lists your open windows, because what is not saved in them is lost: "Cancel" is the first choice, pick "Log out" to go on. Then all your programs end, your files are locked again (unless you are still logged in somewhere else, such as another console) and the login screen comes back for the next person. On the USB stick, which logs its one person in by itself, the desktop simply starts again.
 
 **Who uses this computer?** Ask the assistant, or run `osyr people list`: the names and who is an administrator (nothing else).
 
@@ -1039,7 +1041,7 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+W, Super+S, Super+E | tabs, stacked, side by side |
 | Super+Shift+Space | floating window on or off |
 | Super+Shift+C | reload the desktop settings |
-| Super+Shift+E | leave the desktop (type `exec osyr-session` to start it again) |
+| Super+Shift+E | log out (asks first, listing the open windows; the login screen comes back) |
 | Brightness, volume and mute keys | work as usual, also on the lock screen |
 
 ## Useful commands

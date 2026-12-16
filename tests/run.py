@@ -1426,6 +1426,33 @@ def install():
                     time.sleep(1)
                     m.close()
 
+                def log_out_by_keys(person, why):
+                    """The real log out: Super+Shift+E, then "Log out" (the second line of the question, below
+                    "Cancel", in every language). The screen must come back and nothing of the person stay on tty1
+                    (16 Dec 2026: before, sway's end left the person's shell there). If it does not, logind ends the
+                    session so the rest of M2 can go on."""
+                    keys("meta_l-shift-e")
+                    time.sleep(6)       # (osyr-logout reads the windows, then wmenu shows)
+                    keys("down", "ret")
+                    out = screen_back(f"{why}-keys")
+                    left = serial_run(s, f"pgrep -u {person} -t tty1 -a; "
+                                         f"loginctl list-sessions --no-legend | awk '$3==\"{person}\" && $7==\"tty1\"' "
+                                         "| grep -q . && echo TTY1-SESSION-LEFT; echo LEFT-END; "
+                                         # (the traces, for the record: readable while the home is still open,
+                                         # i.e. for the first person, whose serial console keeps it open)
+                                         f"{sudo} grep -h logout /home/{person}/.local/state/osyr/tools.log "
+                                         "2>/dev/null | tail -n 2", 60)
+                    open(f"{RESULTS}/m2-logout-keys-{why}.txt", "w").write(out + left)
+                    ok = ("/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
+                          and not said(left, "TTY1-SESSION-LEFT")
+                          and not re.search(rf"^\d+ ", left.split("LEFT-END")[0], re.M))
+                    report(f"m2-logout-by-keys-{why}", ok, (out[-200:] + left[-300:]))
+                    if not ok:
+                        serial_run(s, f"{sudo} loginctl terminate-session $(loginctl list-sessions --no-legend | "
+                                      f"awk '$3==\"{person}\" && $7==\"tty1\" {{print $1}}')", 60)
+                        out = screen_back(f"{why}-forced")
+                    return out
+
                 def screen_back(why):
                     out = serial_run(s, f"echo '{INSTALL_USER_PW}' | sudo -S -p '' -v; for i in $(seq 120); do sudo -n test -e /run/osyr-greeter/ready && "
                                         "! pgrep -x sway >/dev/null && break; sleep 2; done; "
@@ -1445,11 +1472,10 @@ def install():
                                  300)
                 report("m2-second-person", "CREATE=0" in out and re.search(rf"\b{first} ana\b", out) is not None,
                        out[-300:])
-                # the first person logs out: the screen comes back, their home is locked again
-                # (only the screen's session: the test's own serial console is the same person's)
-                serial_run(s, f"{sudo} loginctl terminate-session $(loginctl list-sessions --no-legend | "
-                              f"awk '$3==\"{first}\" && $7==\"tty1\" {{print $1}}')", 60)
-                out = screen_back("first")
+                # the first person logs out the real way (Super+Shift+E, "Log out"): the screen comes back and
+                # nothing of theirs stays on tty1 (only the screen's session ends: the test's own serial console is
+                # the same person's)
+                out = log_out_by_keys(first, "first")
                 # (the first person's home stays open: the test's serial console is still theirs; the home locking
                 # again after the last session is checked with ana below, who has only the screen's session)
                 report("m2-logout-screen-back", "/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
@@ -1475,8 +1501,9 @@ def install():
                 open(f"{RESULTS}/m2-device-access.txt", "w").write(out)
                 report("m2-devices-follow-the-screen", len(acl) == 4 and all(users == ["ana"] for users in acl.values()),
                        str(acl) + out[-300:])
-                serial_run(s, f"{sudo} loginctl terminate-user ana", 60)
-                out = screen_back("ana")
+                # ana logs out the real way too: she has only the screen's session, so her home locks (key gone)
+                out = log_out_by_keys("ana", "ana")
+                time.sleep(3)
                 st = serial_run(s, f"{sudo} /usr/lib/osyr/osyr-homekey status ana")
                 report("m2-second-logout-screen-back", "/run/osyr-greeter/ready" in out and not said(out, "SWAY-STILL")
                        and '"key_loaded": false' in st.replace('"key_loaded":false', '"key_loaded": false'),
