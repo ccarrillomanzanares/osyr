@@ -170,7 +170,7 @@ TRIES_SLOW_EVERY = 60     # then one try a minute
 
 CODES = ("OK", "NO_KEYFILE", "BAD_SECRET", "RATE_LIMITED", "WEAK_PASSWORD", "ACCOUNT_LOCKED", "NOT_A_PERSON",
          "KEY_MISMATCH", "POLICY_MISMATCH", "UNKNOWN_VERSION", "PARAMS_TOO_WEAK", "BAD_KEYFILE", "EXISTS", "BUSY",
-         "IO", "USAGE", "NOT_IMPLEMENTED")
+         "IO", "USAGE", "NOT_IMPLEMENTED", "SAME_PASSWORD")
 EXIT_OK = 0               # only with {"ok": true}
 EXIT_REFUSED = 1          # any other code but USAGE
 EXIT_USAGE = 2            # bad arguments, or called the wrong way (no PAM_USER, no SUDO_UID, not root)
@@ -211,10 +211,17 @@ COMMANDS = {
                      doc="end the person's processes and remove the key"),
     "lock": Command(("user",), (), doc="as close, for a named person (osyr-people-root)"),
     "sweep": Command((), (), doc="remove the key of every person with no logind session; data: locked, busy"),
-    "passwd": Command((), ("old", "new"), caller="sudo",
-                      doc="add the new password protector, chpasswd, drop the old one"),
+    "passwd": Command((), ("old", "new"), fd3=True, caller="sudo",
+                      doc="add the new password protector, chpasswd, drop the old one. While the key file's "
+                          "must_change is set (an administrator chose the password): the same password again is "
+                          "refused (SAME_PASSWORD, nothing changes), and the last write, the one that clears the "
+                          "flag, also replaces the recovery protector: the new phrase once on fd 3 (through sudo, "
+                          "which closes fd 3: \"phrase\" in the answer), the one the administrator saw stops "
+                          "working"),
     "recover": Command((), ("user", "phrase", "new"),
-                       doc="a new password from the recovery phrase (the osyr-recover console)"),
+                       doc="a new password from the recovery phrase (the osyr-recover console); must_change stays "
+                           "as it was (the phrase may be the one an administrator saw: the first-login change, a "
+                           "new password and a new phrase, still comes)"),
     "recovery": Command((), ("password",), fd3=True, caller="sudo",
                         doc="a new recovery phrase on fd 3; the old one stops working"),
     "reset": Command(("user",), ("password",),

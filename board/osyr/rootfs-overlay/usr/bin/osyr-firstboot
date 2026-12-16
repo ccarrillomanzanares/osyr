@@ -5,7 +5,7 @@
                  network, and how the local model runs (osyr ai advise). Their flag: MACHINE_FLAG (root's).
                  A person who is not an administrator never sees them.
   personal steps once per person, at their first login: the password (only when an administrator made it for
-                 them: the key file's must_change), language, keyboard, look and their own assistant (a remote
+                 them: the key file's must_change; then also a recovery phrase of their own), language, keyboard, look and their own assistant (a remote
                  provider, optional). Their flag: ~/.local/state/osyr/firstboot-done (in their own home).
 
 On the USB stick (no /etc/osyr/install.conf: one person, `osyr`) nothing changes: one run, the steps as before,
@@ -25,7 +25,7 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-firstboot")
-from osyr import factorypw, security, yesno  # noqa: E402  (security.SUDO: sudo by its full path)
+from osyr import factorypw, people, security, yesno  # noqa: E402  (security.SUDO: sudo by its full path)
 from osyr import multiuser as mu  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 
@@ -458,10 +458,13 @@ def personal_password():
 def personal_password_step():
     global SUDO_PASSWORD
     if not must_change_pending():
+        if people.phrase_is_due():
+            owed_phrase_step()
         return True
     user = current_user()
     heading("PASSWORD")
-    print("An administrator chose your first password. Choose your own now: it also locks your files.\n"
+    print("An administrator chose your first password. Choose your own now: it also locks your files. Then you get\n"
+          "a recovery phrase of your own (the administrator's stops working).\n"
           f"At least {factorypw.MIN_LEN} characters, and a long phrase is better than a short odd word.\n"
           "(To leave without one, press Ctrl+D: this question comes back.)")
     old, failures = None, 0
@@ -477,22 +480,33 @@ def personal_password_step():
             if new != read_password("Repeat it: "):
                 print("They do not match. Try again.")
                 continue
+            if new == old:
+                print(people.CODE_TEXT["SAME_PASSWORD"])
+                continue
         except KeyboardInterrupt:
             print("\nThis step cannot be skipped. To leave without a password, press Ctrl+D.")
             continue
         except EOFError:
             print(f"\nLeft without a password of your own. {COMES_BACK}")
             return False
-        res, _ = homekey("passwd", (old, new))
+        # (before the helper: a phrase it makes that nobody sees is made again at the next login)
+        people.mark_phrase_due()
+        res, phrase = homekey("passwd", (old, new))
         code = res.get("code")
         if code == "OK":
             SUDO_PASSWORD = new
             print("Password changed. Use the new one from now on.")
+            # The helper replaced the phrase the administrator saw: the person's own, shown once and typed back
+            people.own_phrase_step(phrase_io(), user, phrase=phrase, password=new,
+                                   call=lambda pw: homekey("recovery", (pw,)))
+            phrase = None
             return True
         failures += 1
         if code == "BAD_SECRET":
             print("That is not your current password.")
             old = None
+        elif code == "SAME_PASSWORD":
+            print(people.CODE_TEXT["SAME_PASSWORD"])
         elif code == "WEAK_PASSWORD":
             print(factorypw.refusal(new, user) or "Too easy to guess.")
         elif code == "RATE_LIMITED":
@@ -502,6 +516,35 @@ def personal_password_step():
             print(f"Could not change it ({code}).")
         if failures >= 3:
             print("If this keeps failing, press Ctrl+D and try again at the next start.")
+
+
+def phrase_io():
+    """Where the recovery phrase is shown and typed back (people.confirm_phrase): this terminal."""
+    return people.TermIO(out=sys.stdout)
+
+
+def owed_phrase_step(tries=3):
+    """A recovery phrase still owed from a first login cut short (people.PHRASE_DUE): the password, then a new phrase
+    (osyr-homekey recovery), shown once and typed back. Never blocks the first start: left empty, it comes back."""
+    print("\nYour recovery phrase is not finished: type your password to make your own new one (the old one stops "
+          "working). Leave it empty to do it later.")
+    for _ in range(tries):
+        try:
+            pw = read_password("Your password: ")
+        except (EOFError, KeyboardInterrupt):
+            pw = ""
+        if not pw:
+            return False
+        step = people.own_phrase_step(phrase_io(), current_user(), password=pw,
+                                      call=lambda p: homekey("recovery", (p,)))
+        pw = None
+        if step == "BAD_SECRET":
+            print("That is not your password.")
+            continue
+        if step not in ("OK", "PHRASE_NOT_CONFIRMED"):
+            print(f"The phrase could not be made ({step}): run osyr people recovery later.")
+        return step == "OK"
+    return False
 
 
 def machine_done():

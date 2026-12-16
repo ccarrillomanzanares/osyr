@@ -56,7 +56,7 @@ check("kdf-measured", mu.KDF_MEASURED is True and mu.KDF == {"t": 2, "m": 327680
       and "PLACEHOLDER" not in open(mu.__file__).read(), mu.KDF)
 check("codes-unique", len(set(mu.CODES)) == len(mu.CODES))
 plan_codes = ("OK NO_KEYFILE BAD_SECRET RATE_LIMITED WEAK_PASSWORD ACCOUNT_LOCKED NOT_A_PERSON KEY_MISMATCH "
-              "POLICY_MISMATCH UNKNOWN_VERSION PARAMS_TOO_WEAK EXISTS BUSY IO").split()
+              "POLICY_MISMATCH UNKNOWN_VERSION PARAMS_TOO_WEAK EXISTS BUSY IO SAME_PASSWORD").split()
 check("codes-cover-plan", set(plan_codes) <= set(mu.CODES))
 check("commands-plan", set(mu.COMMANDS) == {"create", "open", "check", "close", "lock", "sweep", "passwd", "recover",
                                             "recovery", "reset", "status"})

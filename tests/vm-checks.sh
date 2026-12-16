@@ -2618,6 +2618,29 @@ r=$(printf 'hkt\n%s\n%s\n' "$PH" "$HP2" | S "$HK" recover)
 hkt_login "$HP2" /run/hkt-s3 /run/hkt-stop3
 grep -q '^pam_open_session 0' /run/hkt-s3 && grep -qx 'locked ' /run/hkt-s3 && pass homekey-recovered-login || fail homekey-recovered-login "$(tr '\n' ' ' < /run/hkt-s3)"
 hkt_logout /run/hkt-stop3
+# The first change of a password an administrator chose (create --must-change, as osyr people add): the same one again
+# is refused and the flag stays; a new one clears it and replaces the recovery phrase (through sudo the new phrase is in
+# the answer): the phrase the administrator saw no longer opens the home, the new one does
+HM1='hkm first password 1'; HM2='hkm second password 2'; HM3='hkm third password 3'
+S userdel hkm >/dev/null 2>&1; S useradd -M -G osyr-people hkm
+S -v; r=$(printf '%s\n' "$HM1" | sudo -n sh -c "$HK create hkm --must-change 3>/run/hkm-phrase"); PHM=$(S cat /run/hkm-phrase)
+r1=$(printf '%s\n%s\n' "$HM1" "$HM1" | sudo -n sudo -u hkm sudo -n "$HK" passwd)
+hkm_must() { S "$HK" status hkm | wj "d['people'][0]['must_change']"; }
+[ "$(echo "$r1" | jcode)" = SAME_PASSWORD ] && [ "$(hkm_must)" = True ] && pass homekey-first-same-refused \
+    || fail homekey-first-same-refused "$r $r1"
+S -v; r2=$(printf '%s\n%s\n' "$HM1" "$HM2" | sudo -n sudo -u hkm sudo -n "$HK" passwd)
+NPH=$(echo "$r2" | wj 'd.get("phrase", "")')
+[ "$(echo "$r2" | jcode)" = OK ] && [ -n "$NPH" ] && [ "$NPH" != "$PHM" ] && [ "$(hkm_must)" = False ] \
+    && pass homekey-first-new-phrase || fail homekey-first-new-phrase "$(echo "$r2" | jcode) must=$(hkm_must)"
+S -v; r3=$(printf 'hkm\n%s\n%s\n' "$PHM" "$HM3" | sudo -n "$HK" recover)
+[ "$(echo "$r3" | jcode)" = BAD_SECRET ] && pass homekey-first-admin-phrase-stops || fail homekey-first-admin-phrase-stops "$r3"
+S -v; r4=$(printf 'hkm\n%s\n%s\n' "$NPH" "$HM3" | sudo -n "$HK" recover)
+[ "$(echo "$r4" | jcode)" = OK ] && pass homekey-first-new-phrase-opens || fail homekey-first-new-phrase-opens "$r4"
+hidm=$(S "$HK" status hkm | wj "d['people'][0]['home_id']"); humid=$(id -u hkm)
+S "$HK" lock hkm >/dev/null; S userdel hkm
+S rm -rf /home/hkm "/home/.osyr-state/homekeys/$hidm.json" /run/hkm-phrase
+S sh -c "rm -f /run/osyr-homekey/tries/$humid.*"     # (root's folder: the glob expanded as root)
+unset NPH PHM
 # The timer is there
 systemctl is-active -q osyr-homekey-sweep.timer && pass homekey-sweep-timer || fail homekey-sweep-timer "$(systemctl is-active osyr-homekey-sweep.timer)"
 # Clean up: the person, the home, the key file

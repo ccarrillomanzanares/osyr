@@ -300,6 +300,38 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   A forced change (a person made by an administrator, `create --must-change`, or reset by one) is a flag in the key
   file (`must_change`): `osyr-session` and `osyr-firstboot` ask for it through the helper at the first login.
   `osyr security status` checks no person has shadow ageing fields set.
+- **The first change gives the person their own phrase too** (16 Dec 2026). The administrator knew the first password
+  and saw the first recovery phrase (`add` and `reset` show it to them), so changing only the password would leave
+  the home open to that phrase. While `must_change` is set, `osyr-homekey passwd` (the authority, as root; every
+  front end goes through it): refuses a new password equal to the current one (`SAME_PASSWORD`, nothing changes, the
+  flag stays; not counted as a failed try); and its last write, the one that drops the administrator's password
+  protector and clears the flag, also puts a recovery protector of a **new** phrase in place of the old one. One
+  atomic write: there is never a cleared flag with the administrator's phrase still in force. The new phrase is
+  given once on fd 3 (through sudo, which closes fd 3, in the JSON answer, taken out of the result by
+  `call_helper`), only after that write (a phrase shown is one that works). The front ends (`osyr-session`'s forced
+  change on the screen or a text console, `osyr-firstboot`, the `passwd` wrapper) show it once and ask two groups
+  back, the same step as `add` and `osyr people recovery` (`people.confirm_phrase`, through `people.own_phrase_step`).
+  Crash order: before the last write, the flag is still set and the administrator's password or the new one opens
+  (as for any change), with the administrator's phrase: the next login asks again (a password different from the
+  current one). After it, the person's new password opens the home in every case. If the new phrase is never typed
+  back (Ctrl+D, a power cut, the helper's answer lost), a reminder in the person's own home
+  (`~/.local/state/osyr/phrase-due`, written by the front end **before** the helper, removed once the phrase is
+  typed back) makes the next login ask the password and make another phrase (`osyr-homekey recovery`); left empty,
+  it never ends the session. A second key-file flag was not chosen: key files live on `/home`, shared by both
+  slots, and the other slot's helper refuses unknown fields (it would stop opening every home after a rollback);
+  the reminder is the person's own convenience, not a lock (the helper already took the administrator's phrase
+  away). A voluntary change (flag not set) is as before: no new phrase. `recover` (the forgotten-password console)
+  keeps `must_change` as it was: the phrase used may be the administrator's, so the first-login change still
+  comes.
+- **Every login asks it, not only the screen** (16 Dec 2026): a text-console login (tty2, the serial line, tty1's
+  text login) reads `/etc/profile.d/osyr-home.sh` from `/etc/profile`, before the person's own files: with
+  `OSYR_MUST_CHANGE=1` (from the PAM module, `login`'s stack) or a phrase still owed it runs
+  `osyr-session --first-login` (the same steps; leaving the password empty logs out, as on the screen); with
+  `OSYR_HOME_LOCKED=1` it shows the locked-home notice and the console **stays open** (an administrator may need it
+  to repair things: never a lock-out). The screen's path sets `OSYR_MUST_CHANGE=done` before the login shell, so
+  nothing runs twice. Limits that remain: SSH (`sshd`'s PAM stack has no `pam_osyr_home`, so no flag; off by
+  default) and a person who edits nothing but skips their own first login keep the administrator's password and
+  phrase in force until that first login; an administrator who changes the system (root) is outside this promise.
 
 #### 2.3.4 Recovery
 
@@ -307,7 +339,9 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
 - **A person's recovery phrase**: made at creation (the same format as `osyr backup`'s phrase: 14 groups of 4
   characters, `lib/backup.py`), sealed as a second protector, shown once in a terminal only (never in the chat, never
   to a provider). To finish, the person types back two groups chosen at random (D8). `osyr people recovery` (with the
-  person's password) makes a new phrase and **replaces** the old protector (the old phrase stops working).
+  person's password) makes a new phrase and **replaces** the old protector (the old phrase stops working). The phrase
+  `osyr people add` and `osyr people password` show the administrator is **temporary**: the person's first
+  password change replaces it (2.3.3), and both commands say so.
 - **Using it**: the login screen's "forgot password" choice switches to a text console with its own narrow PAM service
   `osyr-recover` (no `pam_unix` auth; the helper asks the user name and phrase, rate-limited like `passwd`, then a new
   strong password; it adds a new password protector, runs `chpasswd`, drops the old password protector). An
@@ -678,14 +712,14 @@ other code)
 
 | Command | Called by | Person from | Stdin | fd 3 | Data on success |
 |---|---|---|---|---|---|
-| `create USER [--must-change]` | `osyr-people-root add` (with `--must-change`: `must_change` set), installer (without) | argument | password | the recovery phrase, once | `user, uid, home_id` |
+| `create USER [--must-change]` | `osyr-people-root add` (with `--must-change`: `must_change` set; the phrase is temporary), installer (without) | argument | password | the recovery phrase, once | `user, uid, home_id` |
 | `open` | module `open_session` | `PAM_USER`, `PAM_TYPE=open_session` | password | | `encrypted, must_change` |
 | `check` | module `account` | `PAM_USER`, `PAM_TYPE=account` | | | `encrypted` |
 | `close` | module `close_session` | `PAM_USER`, `PAM_TYPE=close_session` | | | |
 | `lock USER` | `osyr-people-root` | argument | | | |
 | `sweep` | `osyr-getty`, `osyr-homekey-sweep.timer` (1 min), boot | everyone without a logind session | | | `locked, busy` |
-| `passwd` | `passwd` wrapper, `osyr-firstboot`, `osyr-session` | sudo, `SUDO_UID` | old, new | | |
-| `recover` | `osyr-recover` console, admin terminal | stdin | user, phrase, new | | |
+| `passwd` | `passwd` wrapper, `osyr-firstboot`, `osyr-session` | sudo, `SUDO_UID` | old, new | while `must_change`: the new phrase (through sudo: `phrase` in the answer) | while `must_change`: `SAME_PASSWORD` for the same one; the phrase replaced and the flag cleared in one write (2.3.3) |
+| `recover` | `osyr-recover` console, admin terminal | stdin | user, phrase, new | | (`must_change` kept as it was) |
 | `recovery` | `osyr people recovery` | sudo, `SUDO_UID` (self only; no argument) | password | the new phrase | |
 | `reset USER` | `osyr-people-root password` | argument (admin) | new password | the new phrase | `moved_to` (`must_change` set) |
 | `status [USER]` | `osyr security status` | argument or everyone | | | `people: [{user, uid, home, home_id, encrypted, key_loaded, policy_ok, protectors, must_change, busy}]` |
@@ -700,7 +734,8 @@ shut out); `open` then fails closed and the session starts locked.
 
 Result codes (`multiuser.CODES`): `OK`, `NO_KEYFILE`, `BAD_SECRET`, `RATE_LIMITED`, `WEAK_PASSWORD`, `ACCOUNT_LOCKED`,
 `NOT_A_PERSON`, `KEY_MISMATCH`, `POLICY_MISMATCH`, `UNKNOWN_VERSION`, `PARAMS_TOO_WEAK`, `BAD_KEYFILE` (malformed key
-file), `EXISTS`, `BUSY`, `IO`, `USAGE` (bad arguments or called the wrong way), `NOT_IMPLEMENTED` (the M0 stub only).
+file), `EXISTS`, `BUSY`, `IO`, `USAGE` (bad arguments or called the wrong way), `NOT_IMPLEMENTED` (the M0 stub only),
+`SAME_PASSWORD` (`passwd` while `must_change`: the administrator's password again).
 
 **Key file** (UTF-8 JSON, written atomically, `dump_keyfile()`; `validate_keyfile()` fails closed on unknown fields,
 an unknown `v` or `alg` → `UNKNOWN_VERSION`, below the floors → `PARAMS_TOO_WEAK`, anything else → `BAD_KEYFILE`;

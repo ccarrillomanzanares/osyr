@@ -14,7 +14,9 @@ osyr-recover console (recover), osyr people recovery (recovery), osyr security s
     osyr-homekey close                                              PAM_USER, PAM_TYPE=close_session
     osyr-homekey lock USER
     osyr-homekey sweep
-    osyr-homekey passwd             stdin: old, new                 through sudo: the person from SUDO_UID
+    osyr-homekey passwd             stdin: old, new                 through sudo: the person from SUDO_UID; while
+                                                                    must_change: not the same one (SAME_PASSWORD),
+                                                                    and a new phrase (fd 3, or "phrase" in the answer)
     osyr-homekey recover            stdin: user, phrase, new
     osyr-homekey recovery           stdin: password                 through sudo; fd 3: the new phrase
     osyr-homekey reset USER         stdin: new password             fd 3: the new phrase

@@ -213,8 +213,14 @@ def run(argv, lines, folder):
         if bad:
             _save(folder, st)
             return bad
+        if p["must_change"] and lines[1] == lines[0]:
+            return mu.result("SAME_PASSWORD")
         if _weak(lines[1], name):
             return mu.result("WEAK_PASSWORD")
+        if p["must_change"]:
+            # the first change of an administrator's password: a new phrase too, in the same step (the real
+            # helper's one write), on fd 3
+            p["phrase"] = _phrase()
         p.update(password=lines[1], must_change=False)
         _save(folder, st)
         return mu.result("OK")
@@ -233,7 +239,7 @@ def run(argv, lines, folder):
             return bad
         if _weak(new, user):
             return mu.result("WEAK_PASSWORD")
-        p.update(password=new, must_change=False)
+        p.update(password=new)      # (must_change stays as it was, as in the real helper)
         _save(folder, st)
         return mu.result("OK")
     if cmd == "recovery":

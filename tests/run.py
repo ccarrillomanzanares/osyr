@@ -1068,9 +1068,10 @@ def own_password(s):
     serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd; usermod -L root'; sudo -k")
 
 
-def serial_login(s, q, seconds=900, passphrase=None, password="osyr", user="osyr"):
+def serial_login(s, q, seconds=900, passphrase=None, password="osyr", user="osyr", new_password=None):
     """Waits for the login (first answering the /home passphrase if asked) and logs in as `user`
-    (the USB stick and the older installs: osyr)."""
+    (the USB stick and the older installs: osyr). new_password: the person's first login after an administrator
+    chose `password` (osyr people add): the first-login steps are answered (first_login_change)."""
     end = time.time() + seconds
     asked = 0
     while time.time() < end and q.poll() is None:
@@ -1088,12 +1089,46 @@ def serial_login(s, q, seconds=900, passphrase=None, password="osyr", user="osyr
         if s.wait(rb"login: $", 10):
             s.send(user)
             s.wait(rb"Password: ", 30)
+            if new_password:
+                s.buf = b""        # (the login's own "Password: " is not the first step's question)
+                s.send(password)
+                return first_login_change(s, password, new_password), asked
             s.send(password)
             # osyr's prompt is coloured: "$\e[0m ". Up to 5 min: without KVM the login
             # coincides with the start of the tty1 session (user services, model)
             return s.wait(rb"\$(\x1b\[[0-9;]*m)* ", 300), asked
         s.send("")
     return False, asked
+
+
+PHRASE_RE = r"(?:[0-9A-Z]{4}-){13}[0-9A-Z]{4}"
+
+
+def first_login_change(s, old, new, seconds=900):
+    """The first login on a text console of a person an administrator made (/etc/profile.d/osyr-home.sh runs
+    osyr-session --first-login): the current password, the new one twice (each a prompt ending in ": ", in the
+    screen's language), then the person's own new recovery phrase shown once and two of its groups typed back (read
+    from the console). True at the shell's prompt, with the phrase step done ("Recovery phrase checked")."""
+    for secret in (old, new, new):
+        if not s.wait(rb": $", seconds):
+            return False
+        s.buf = b""
+        s.send(secret)
+    phrase = None
+    end = time.time() + seconds
+    while time.time() < end:
+        if not s.wait(rb"(group number \d+ of \d+ [^\n]*: $)|(\$(\x1b\[[0-9;]*m)* $)", max(1, end - time.time())):
+            return False
+        t = s.text()
+        phrase = (re.findall(PHRASE_RE, t) or [phrase])[-1]
+        m = re.search(r"group number (\d+) of \d+ [^\n]*: $", t)
+        if not m:
+            return "Recovery phrase checked" in t
+        if not phrase:
+            return False
+        s.buf = b""
+        s.send(phrase.split("-")[int(m.group(1)) - 1])
+    return False
 
 
 def said(out, word):
@@ -1503,6 +1538,56 @@ def install():
                 serial_run(s, f"{sudo} mv /root/ana-key.json /home/.osyr-state/homekeys/{hid}.json; "
                               f"{sudo} loginctl terminate-user ana", 60)
                 screen_back("locked")
+                # cara, made as `osyr people add` does (create --must-change): her first login by the screen asks for a
+                # password of her own (the same one again is refused) and gives her a recovery phrase of her own;
+                # here she leaves the phrase's typing back (Ctrl+D): the session goes on, the phrase stays owed for
+                # her next login, and the phrase the administrator saw already opens nothing
+                cara_tmp, cara_pw = "lantern-pebble-quiet-27", "harvest-violin-stone-84"
+                out = serial_run(s, f"{sudo} -v && sudo -n useradd -M -G osyr-people -s /bin/bash cara && "
+                                    f"printf '%s\\n' {cara_tmp} | sudo -n sh -c '/usr/lib/osyr/osyr-homekey create cara "
+                                    "--must-change 3>/root/cara-phrase'; echo CREATE=$?; "
+                                    "sudo -n sh -c 'cat /home/.osyr-state/homekeys/*.json' | "
+                                    "grep -o '\"kind\":\"recovery\",\"nonce\":\"[0-9a-f]*\"' | sed 's/^/REC /'; "
+                                    "/usr/lib/osyr/osyr-getty --people | tr '\\n' ' '; echo", 300)
+                rec_before = set(re.findall(r"^REC (.*)$", out, re.M))
+                order = next((ln.split() for ln in out.splitlines()
+                              if re.fullmatch(r"[a-z_][a-z0-9_-]*( [a-z_][a-z0-9_-]*)*", ln.strip())
+                              and "cara" in ln.split()), [])
+                report("m2-third-person-must-change", "CREATE=0" in out and "cara" in order, out[-300:])
+                if "cara" in order:
+                    keys(*(["down"] * order.index("cara")), "ret")
+                    sendkeys(mon, cara_tmp + "\n", kb)
+                    out = serial_run(s, "for i in $(seq 120); do pgrep -u cara -f forced_change_main >/dev/null && break; "
+                                        "sleep 5; done; pgrep -u cara -f forced_change_main >/dev/null && echo ASKED", 700)
+                    asked_ = said(out, "ASKED")
+                    # the same password again (refused by the screen's step), then her own one
+                    for typed_ in (cara_tmp, cara_tmp, cara_tmp, cara_tmp, cara_pw, cara_pw):
+                        sendkeys(mon, typed_ + "\n", kb)
+                        time.sleep(3)
+                    out = serial_run(s, f"{sudo} -v; for i in $(seq 120); do sudo -n journalctl -b -t osyr-login "
+                                        "--no-pager | grep -q 'forced password change: OK' && break; sleep 5; done; "
+                                        "sleep 20", 700)
+                    keys("ctrl-d")       # leaves the phrase's typing back
+                    out = serial_run(s, "for i in $(seq 120); do pgrep -u cara -x sway >/dev/null && break; sleep 5; done; "
+                                        "pgrep -u cara -x sway >/dev/null && echo CARA-SWAY; "
+                                        f"{sudo} -v; sudo -n journalctl -b -t osyr-login --no-pager | grep -E "
+                                        "'forced password change|own recovery phrase' | sed 's/^/J /'; "
+                                        "sudo -n /usr/lib/osyr/osyr-homekey status cara; "
+                                        "sudo -n test -e /home/cara/.local/state/osyr/phrase-due && echo PHRASE''-OWED; "
+                                        "sudo -n sh -c 'cat /home/.osyr-state/homekeys/*.json' | "
+                                        "grep -o '\"kind\":\"recovery\",\"nonce\":\"[0-9a-f]*\"' | sed 's/^/REC /'; "
+                                        "sudo -n sh -c 'printf \"cara\\n%s\\nsome-other-pass-55\\n\" \"$(cat /root/cara-phrase)\" | "
+                                        "/usr/lib/osyr/osyr-homekey recover'", 900)
+                    open(f"{RESULTS}/m2-first-login-own-password.txt", "w").write(out)
+                    rec_after = set(re.findall(r"^REC (.*)$", out, re.M))
+                    report("m2-first-login-asks-own-password", asked_ and said(out, "CARA-SWAY")
+                           and re.search(r"^J .*forced password change: OK", out, re.M) is not None
+                           and '"must_change": false' in out, out[-600:])
+                    report("m2-first-login-new-phrase", len(rec_after - rec_before) == 1 and len(rec_before - rec_after) == 1
+                           and re.search(r"^J .*own recovery phrase: PHRASE_NOT_CONFIRMED", out, re.M) is not None
+                           and said(out, "PHRASE-OWED") and '"code": "BAD_SECRET"' in out, out[-600:])
+                    serial_run(s, f"{sudo} loginctl terminate-user cara", 60)
+                    screen_back("cara")
                 # --- M2 end ---
             q.kill()
             q.wait()
@@ -1530,6 +1615,9 @@ MU_FIRST, MU_SECOND = "ana", "ben"
 # (12 or more characters, not mostly easy words: the installer's and passwd's rule)
 MU_PW = {MU_FIRST: "marble-otter-sprint-41", MU_SECOND: "violet-canyon-drift-58"}
 MU_ROLE = {MU_FIRST: "admin", MU_SECOND: "other"}
+# The password the administrator gives the second person with `osyr people add`: at the second person's first login
+# (the serial console: /etc/profile.d/osyr-home.sh) they choose MU_PW and get a recovery phrase of their own
+MU_ADD_PW = {MU_SECOND: "copper-meadow-lantern-63"}
 
 
 def mu_logout(s, seconds=180):
@@ -1539,8 +1627,11 @@ def mu_logout(s, seconds=180):
     return s.wait(rb"login: $", seconds)
 
 
-def mu_login(s, q, person, passphrase=None, seconds=900):
-    """Logs in as one of the two people on the serial console (the start-up /home passphrase first, if asked)."""
+def mu_login(s, q, person, passphrase=None, seconds=900, first=False):
+    """Logs in as one of the two people on the serial console (the start-up /home passphrase first, if asked).
+    first: the second person's first login, with the administrator's password (MU_ADD_PW) changed to MU_PW."""
+    if first:
+        return serial_login(s, q, seconds, passphrase, MU_ADD_PW[person], person, new_password=MU_PW[person])
     return serial_login(s, q, seconds, passphrase, MU_PW[person], person)
 
 
@@ -1638,7 +1729,7 @@ def multiuser():
         # 3. the administrator adds the second person (an ordinary one)
         second = MU_SECOND
         pw = MU_PW[first]
-        out = serial_run(s, f"umask 077; d=$(mktemp -d); printf '{MU_PW[second]}\\n' > $d/pw; "
+        out = serial_run(s, f"umask 077; d=$(mktemp -d); printf '{MU_ADD_PW[second]}\\n' > $d/pw; "
                             f"echo {pw} | sudo -S -p '' osyr people add {second} --password-file $d/pw "
                             f"--phrase-file $d/ph; echo RC=$?; rm -rf $d; osyr people list", 600)
         open(f"{RESULTS}/multiuser-people-add.txt", "w").write(out)
@@ -1650,8 +1741,15 @@ def multiuser():
         # closed when their session ends)
         mu_checks(s, hport, first, second)
         report("multiuser-first-person-logs-out", mu_logout(s), s.text()[-200:])
-        ok, _ = mu_login(s, q, second)
+        # (his first login: the administrator's password, then his own and his own recovery phrase, typed back)
+        ok, _ = mu_login(s, q, second, first=True)
         report("multiuser-second-person-logs-in", ok, s.text()[-300:])
+        if ok:
+            st = serial_run(s, "sudo -n /usr/lib/osyr/osyr-homekey status; "
+                               "test -e ~/.local/state/osyr/phrase-due && echo PHRASE''-OWED", 120)
+            open(f"{RESULTS}/multiuser-first-login.txt", "w").write(s.text()[-3000:] + st)
+            report("multiuser-second-first-login-own-password-and-phrase", '"must_change": false' in st
+                   and not said(st, "PHRASE-OWED"), st[-400:])
         if ok:
             mu_checks(s, hport, second, first)
             # The note of account changes not yet carried to the other slot (/home/.osyr-accounts, made when the
@@ -2088,7 +2186,8 @@ def update_image_test(tmp, disk):
         out = serial_run(s, f"umask 077; d=$(mktemp -d); printf '%s\\n' '{NEWQ_PW}' > $d/pw; {sudo} -v; "
                             f"osyr people add newq --password-file $d/pw --phrase-file $d/ph; echo ADD-RC=$?; rm -rf $d; "
                             f"{sudo} -v; printf '%s\\n%s\\n' '{NEWQ_PW}' '{NEWQ_PW2}' | sudo -n sudo -u newq sudo -n "
-                            "/usr/lib/osyr/osyr-homekey passwd; echo PASSWD-RC=$?; "
+                            # (newq's first change: the helper also makes a new phrase, in its answer: not kept)
+                            "/usr/lib/osyr/osyr-homekey passwd >/dev/null; echo PASSWD-RC=$?; "
                             f"{sudo} /usr/lib/osyr/osyr-people-root remove gonq --delete; echo GONQ-RC=$?; "
                             f"{sudo} stat -c 'DIR=%U %a' /home/.osyr-accounts; "
                             f"{sudo} stat -c 'NOTE=%U %a' /home/.osyr-accounts/pending; "

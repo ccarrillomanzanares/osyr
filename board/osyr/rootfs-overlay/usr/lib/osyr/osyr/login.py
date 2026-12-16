@@ -599,6 +599,10 @@ CONSOLE_WORDS = {
         "weak": "That password is too easy to guess: use at least 12 characters, not a common word or your name.",
         "bad": "The current password is wrong.", "rate": "Too many tries: wait a minute and try again.",
         "changed": "Password changed.",
+        "same": 'That is the password the administrator chose: choose a new one that only you know.',
+        "phrase_due": 'Your recovery phrase is not finished: type your password to make your own new one (the old '
+                      'one stops working). Leave it empty to do it at your next login.',
+        "your_password": 'Your password: ',
         "not_changed": "The password could not be changed ({code}). You can change it later with passwd.",
         "rec_title": "Forgot your password",
         "rec_body": "You need your recovery phrase: the 14 groups of letters and numbers shown when your account was "
@@ -627,6 +631,10 @@ CONSOLE_WORDS = {
                 "corriente ni tu nombre.",
         "bad": "La contraseña actual no es correcta.", "rate": "Demasiados intentos: espera un minuto y vuelve a probar.",
         "changed": "Contraseña cambiada.",
+        "same": 'Esa es la contraseña que eligió el administrador: elige una nueva que solo tú sepas.',
+        "phrase_due": 'Tu frase de recuperación no está terminada: escribe tu contraseña para hacer una nueva tuya '
+                      '(la anterior deja de funcionar). Déjala vacía para hacerlo en tu próxima entrada.',
+        "your_password": 'Tu contraseña: ',
         "not_changed": "No se pudo cambiar la contraseña ({code}). Puedes cambiarla después con passwd.",
         "rec_title": "Has olvidado tu contraseña",
         "rec_body": "Necesitas tu frase de recuperación: los 14 grupos de letras y números que se mostraron al crear "
@@ -656,6 +664,12 @@ CONSOLE_WORDS = {
         "weak": "Ce mot de passe est trop facile à deviner : au moins 12 caractères, ni un mot courant ni votre nom.",
         "bad": "Le mot de passe actuel est incorrect.", "rate": "Trop d'essais : attendez une minute et réessayez.",
         "changed": "Mot de passe changé.",
+        "same": "C'est le mot de passe choisi par l'administrateur : choisissez-en un nouveau que vous seul "
+                'connaissez.',
+        "phrase_due": "Votre phrase de récupération n'est pas terminée : tapez votre mot de passe pour en créer une "
+                      "nouvelle à vous (l'ancienne ne marche plus). Laissez-le vide pour le faire à votre prochaine "
+                      'connexion.',
+        "your_password": 'Votre mot de passe : ',
         "not_changed": "Le mot de passe n'a pas pu être changé ({code}). Vous pourrez le changer plus tard avec passwd.",
         "rec_title": "Mot de passe oublié",
         "rec_body": "Il vous faut votre phrase de récupération : les 14 groupes de lettres et de chiffres affichés à la "
@@ -684,6 +698,10 @@ CONSOLE_WORDS = {
                 "una paraula corrent ni el teu nom.",
         "bad": "La contrasenya actual no és correcta.", "rate": "Massa intents: espera un minut i torna-ho a provar.",
         "changed": "Contrasenya canviada.",
+        "same": "Aquesta és la contrasenya que va triar l'administrador: tria'n una de nova que només sàpigues tu.",
+        "phrase_due": 'La teva frase de recuperació no està acabada: escriu la teva contrasenya per fer-ne una de '
+                      "nova teva (l'anterior deixa de funcionar). Deixa-la buida per fer-ho a la propera entrada.",
+        "your_password": 'La teva contrasenya: ',
         "not_changed": "No s'ha pogut canviar la contrasenya ({code}). La pots canviar després amb passwd.",
         "rec_title": "Has oblidat la contrasenya",
         "rec_body": "Necessites la frase de recuperació: els 14 grups de lletres i números que es van mostrar en crear "
@@ -712,6 +730,11 @@ CONSOLE_WORDS = {
                 "Name.",
         "bad": "Das aktuelle Passwort ist falsch.", "rate": "Zu viele Versuche: eine Minute warten und erneut versuchen.",
         "changed": "Passwort geändert.",
+        "same": 'Das ist das Passwort, das die Administration gewählt hat: wähle ein neues, das nur du kennst.',
+        "phrase_due": 'Dein Wiederherstellungssatz ist nicht fertig: gib dein Passwort ein, um einen neuen eigenen '
+                      'zu erstellen (der alte gilt dann nicht mehr). Leer lassen, um es bei der nächsten Anmeldung '
+                      'zu tun.',
+        "your_password": 'Dein Passwort: ',
         "not_changed": "Das Passwort konnte nicht geändert werden ({code}). Du kannst es später mit passwd ändern.",
         "rec_title": "Passwort vergessen",
         "rec_body": "Du brauchst deinen Wiederherstellungssatz: die 14 Gruppen aus Buchstaben und Ziffern, die beim "
@@ -741,6 +764,10 @@ CONSOLE_WORDS = {
                 "nome.",
         "bad": "La password attuale è errata.", "rate": "Troppi tentativi: attendi un minuto e riprova.",
         "changed": "Password cambiata.",
+        "same": "Questa è la password scelta dall'amministratore: scegline una nuova che conosci solo tu.",
+        "phrase_due": 'La tua frase di recupero non è finita: scrivi la tua password per crearne una nuova tua (la '
+                      'vecchia smette di funzionare). Lasciala vuota per farlo al prossimo accesso.',
+        "your_password": 'La tua password: ',
         "not_changed": "Non è stato possibile cambiare la password ({code}). Puoi cambiarla più tardi con passwd.",
         "rec_title": "Password dimenticata",
         "rec_body": "Ti serve la frase di recupero: i 14 gruppi di lettere e numeri mostrati quando è stato creato il "
@@ -769,6 +796,10 @@ CONSOLE_WORDS = {
                 "comum nem o teu nome.",
         "bad": "A palavra-passe atual está errada.", "rate": "Demasiadas tentativas: espera um minuto e tenta de novo.",
         "changed": "Palavra-passe alterada.",
+        "same": 'Essa é a palavra-passe que o administrador escolheu: escolhe uma nova que só tu conheças.',
+        "phrase_due": 'A tua frase de recuperação não está terminada: escreve a tua palavra-passe para criar uma '
+                      'nova tua (a antiga deixa de funcionar). Deixa-a vazia para o fazer na próxima entrada.',
+        "your_password": 'A tua palavra-passe: ',
         "not_changed": "Não foi possível alterar a palavra-passe ({code}). Podes alterá-la depois com passwd.",
         "rec_title": "Esqueceste a palavra-passe",
         "rec_body": "Precisas da tua frase de recuperação: os 14 grupos de letras e números mostrados quando a tua "
@@ -887,12 +918,35 @@ def _new_password(c, w):
     return new
 
 
+class PhraseIO:
+    """people.confirm_phrase's questions on a login Console (its timeout kept): no answer is the end of the input."""
+
+    def __init__(self, c):
+        self.c = c
+
+    def say(self, text=""):
+        self.c.say(text)
+
+    def ask(self, prompt):
+        line = self.c.ask(prompt)
+        if line is None:
+            raise EOFError
+        return line
+
+    def clear(self):
+        self.c.out.write("\033[H\033[2J\033[3J")
+        self.c.out.flush()
+
+
 def forced_change_main(helper=None, inp=None, out=None, lang=None, timeout=600, tries=5):
     """The first login of a person an administrator made or reset (osyr-homekey's must_change: the PAM module says
     it in OSYR_MUST_CHANGE=1): a new password through `sudo -n osyr-homekey passwd` (old and new on its stdin; it
-    re-wraps the home's key, runs chpasswd and clears the flag). 0: changed, or the change is not possible here (said:
-    the session goes on); 1: the person left it empty or ran out of tries (the session ends)."""
+    re-wraps the home's key, runs chpasswd, replaces the recovery phrase the administrator saw and clears the flag,
+    all in one write; the same password again is refused), then the person's own new phrase, shown once and two
+    groups typed back (people.own_phrase_step). 0: changed, or the change is not possible here (said: the session
+    goes on); 1: the person left it empty or ran out of tries (the session ends)."""
     from . import multiuser as mu
+    from . import people
     w = console_words(lang)
     c = Console(inp, out, timeout)
     c.say(w["must_title"])
@@ -910,18 +964,65 @@ def forced_change_main(helper=None, inp=None, out=None, lang=None, timeout=600, 
             return 1
         if not new:
             continue
-        res, _ = mu.call_helper("passwd", (), [old, new], helper=helper, sudo=True)
+        if new == old:
+            c.say(w["same"])
+            continue
+        # (before the helper: a phrase it makes that nobody sees, a power cut or Ctrl+D, is made again next login)
+        people.mark_phrase_due()
+        res, phrase = mu.call_helper("passwd", (), [old, new], helper=helper, sudo=True)
         code = res.get("code")
         console_log(f"forced password change: {code}", err=code != "OK")
         if code == "OK":
             c.say(w["changed"])
+            step = people.own_phrase_step(PhraseIO(c), _me(), phrase=phrase, password=new,
+                                          call=lambda pw: mu.call_helper("recovery", (), (pw,), helper=helper,
+                                                                         sudo=True))
+            phrase = None
+            console_log(f"own recovery phrase: {step}", err=step != "OK")
             return 0
-        if code in ("BAD_SECRET", "RATE_LIMITED", "WEAK_PASSWORD"):
-            c.say(w[{"BAD_SECRET": "bad", "RATE_LIMITED": "rate", "WEAK_PASSWORD": "weak"}[code]])
+        if code in ("BAD_SECRET", "RATE_LIMITED", "WEAK_PASSWORD", "SAME_PASSWORD"):
+            c.say(w[{"BAD_SECRET": "bad", "RATE_LIMITED": "rate", "WEAK_PASSWORD": "weak",
+                     "SAME_PASSWORD": "same"}[code]])
             continue
         c.say(w["not_changed"].format(code=code))
         return 0
     return 1
+
+
+def _me():
+    import pwd
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return os.environ.get("USER") or "your"
+
+
+def phrase_due_main(helper=None, inp=None, out=None, lang=None, timeout=600, tries=3):
+    """A recovery phrase still owed (people.PHRASE_DUE: a first password change whose new phrase was not typed back,
+    a power cut, Ctrl+D): the password, then `osyr-homekey recovery` makes a new one, shown once and two groups typed
+    back. Never ends the session: left empty, it is asked again at the next login. Always 0."""
+    from . import multiuser as mu
+    from . import people
+    w = console_words(lang)
+    c = Console(inp, out, timeout)
+    c.say()
+    c.say(w["phrase_due"])
+    for _ in range(tries):
+        pw = c.ask(w["your_password"], secret=True)
+        if not pw:
+            console_log("recovery phrase still owed: left for the next login")
+            return 0
+        step = people.own_phrase_step(PhraseIO(c), _me(), password=pw,
+                                      call=lambda p: mu.call_helper("recovery", (), (p,), helper=helper, sudo=True))
+        pw = None
+        console_log(f"recovery phrase still owed: {step}", err=step != "OK")
+        if step in ("BAD_SECRET", "RATE_LIMITED"):
+            c.say(w["bad" if step == "BAD_SECRET" else "rate"])
+            continue
+        if step not in ("OK", "PHRASE_NOT_CONFIRMED"):
+            c.say(w["failed"].format(code=step))
+        return 0
+    return 0
 
 
 def recover_account_ok(user, service=None):

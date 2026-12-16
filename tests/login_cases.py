@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import socket
 import stat
 import struct
@@ -1248,9 +1249,35 @@ def sweeps():
 from osyr import multiuser as mu  # noqa: E402
 
 
+class Typing(io.StringIO):
+    """A console's input: the lines given, then the groups of the person's current phrase when asked (the prompt is
+    read back from `out`), or the end of the input when type_back is False."""
+
+    def __init__(self, fake, name, lines, out, type_back=True):
+        super().__init__()
+        self.fake, self.name, self.lines, self.out, self.type_back = fake, name, list(lines), out, type_back
+
+    def readline(self, *a):
+        if self.lines:
+            return self.lines.pop(0) + "\n"
+        tail = self.out.getvalue().rsplit("group number ", 1)
+        m = re.match(r"(\d+) of \d+ [^\n]*: $", tail[-1]) if len(tail) == 2 else None
+        if not m or not self.type_back:
+            return ""
+        return self.fake.state()["people"][self.name]["phrase"].split("-")[int(m.group(1)) - 1] + "\n"
+
+
+def phrase_due_file(home):
+    return os.path.join(home, ".local", "state", "osyr", "phrase-due")
+
+
 def consoles():
     d = os.path.join(TMP, "cons")
     fake = homekey_fake.HomekeyFake(d)
+    chome = os.path.join(TMP, "cons-home")       # (the person's home: the phrase reminder is written there)
+    os.makedirs(chome, exist_ok=True)
+    old_home = os.environ.get("HOME")
+    os.environ["HOME"] = chome
     phrase = mu.phrase_of(mu.new_phrase_secret())
     st = {"people": {"ana": {"uid": os.getuid(), "password": "admin gave this", "phrase": phrase, "must_change": True,
                              "open": True, "home_id": mu.new_home_id(), "fails": 0}}}
@@ -1278,6 +1305,58 @@ def consoles():
         check("forced-change-through-helper", len(calls) == 2 and all(c["stdin_lines"] == 2 and c["SUDO_UID"] for c in calls)
               and not any("long password" in json.dumps(c) for c in fake.calls()), calls)
         check("forced-change-no-secret-shown", "admin gave this" not in text and "new long password" not in text)
+        # ...the helper replaced the phrase the administrator saw: the new one shown (here not typed back: the input
+        # ended), so it is still owed (the reminder stays for the next login)
+        new_phrase = fake.state()["people"]["ana"]["phrase"]
+        check("forced-change-new-phrase-shown", new_phrase != phrase and new_phrase in text
+              and "RECOVERY PHRASE" in text and os.path.exists(phrase_due_file(chome)), text[-400:])
+        phrase = new_phrase
+        # the next login (flag cleared): the phrase still owed is made from the password, shown and typed back
+        out = io.StringIO()
+        rc = login.phrase_due_main(helper=homekey_fake.PATH, inp=Typing(fake, "ana", ["new long password 1"], out),
+                                   out=out, lang="en")
+        st = fake.state()["people"]["ana"]
+        check("phrase-due-made-and-typed-back", rc == 0 and st["phrase"] != phrase and not os.path.exists(
+              phrase_due_file(chome)) and "checked" in out.getvalue()
+              and login.CONSOLE_WORDS["en"]["phrase_due"] in out.getvalue(), out.getvalue()[-400:])
+        phrase = st["phrase"]
+        # left empty: the session goes on (never a lock-out), the reminder stays
+        open(phrase_due_file(chome), "w").close()
+        rc = login.phrase_due_main(helper=homekey_fake.PATH, inp=io.StringIO("\n"), out=io.StringIO(), lang="en")
+        check("phrase-due-empty-goes-on", rc == 0 and os.path.exists(phrase_due_file(chome))
+              and fake.state()["people"]["ana"]["phrase"] == phrase)
+        # a wrong password: said, asked again
+        out = io.StringIO()
+        rc = login.phrase_due_main(helper=homekey_fake.PATH, inp=io.StringIO("not it at all\n\n"), out=out, lang="en")
+        check("phrase-due-wrong-password", rc == 0 and login.CONSOLE_WORDS["en"]["bad"] in out.getvalue()
+              and os.path.exists(phrase_due_file(chome)), out.getvalue())
+        os.unlink(phrase_due_file(chome))
+        # an administrator's password again (a reset): the same one refused (said, nothing sent), then a new one and
+        # its phrase typed back: the flag cleared, the reminder gone
+        st = fake.state()
+        st["people"]["ana"].update(password="admin gave this", must_change=True)
+        write(os.path.join(d, "state.json"), json.dumps(st))
+        n = len(fake.calls())
+        out = io.StringIO()
+        rc = login.forced_change_main(helper=homekey_fake.PATH, out=out, lang="en", inp=Typing(fake, "ana", [
+            "admin gave this", "admin gave this", "admin gave this",
+            "admin gave this", "new long password 5", "new long password 5"], out))
+        st = fake.state()["people"]["ana"]
+        check("forced-change-same-refused", rc == 0 and login.CONSOLE_WORDS["en"]["same"] in out.getvalue()
+              and len([c for c in fake.calls()[n:] if c["argv"] == ["passwd"]]) == 1, out.getvalue()[-500:])
+        check("forced-change-phrase-typed-back", st["must_change"] is False and st["phrase"] != phrase
+              and not os.path.exists(phrase_due_file(chome)) and "checked" in out.getvalue(), out.getvalue()[-300:])
+        phrase = st["phrase"]
+        # the helper's own refusal of the same password is said too
+        os.environ["OSYR_HOMEKEY_FAKE_FORCE"] = "passwd=SAME_PASSWORD"
+        out = io.StringIO()
+        login.forced_change_main(helper=homekey_fake.PATH, inp=io.StringIO("a\nnew long password 9\nnew long password 9\n"),
+                                 out=out, lang="es")
+        check("forced-change-helper-same-said", login.CONSOLE_WORDS["es"]["same"] in out.getvalue(), out.getvalue())
+        del os.environ["OSYR_HOMEKEY_FAKE_FORCE"]
+        st = fake.state()
+        st["people"]["ana"].update(password="new long password 1")
+        write(os.path.join(d, "state.json"), json.dumps(st))
         rc = login.forced_change_main(helper=homekey_fake.PATH, inp=io.StringIO("\n"), out=io.StringIO(), lang="en")
         check("forced-change-empty-logs-out", rc == 1)
         os.environ["OSYR_HOMEKEY_FAKE_FORCE"] = "passwd=IO"
@@ -1290,6 +1369,7 @@ def consoles():
         security.SUDO = security_sudo
         if old_sudo is not None:
             os.environ["OSYR_TEST_SUDO"] = old_sudo
+        os.environ["HOME"] = old_home
 
     # the recovery console: name, phrase, new password twice; a typo, a wrong phrase, nobody of that name
     other = mu.phrase_of(mu.new_phrase_secret())
@@ -1376,6 +1456,48 @@ def session():
                        text=True, timeout=60)
     check("session-forced-change-first", p.returncode == 0 and not os.path.exists(marker)
           and any(login.CONSOLE_WORDS[x]["must_title"] in p.stdout for x in LANGS), (p.stdout[-200:], p.stderr[-200:]))
+    # the first-login steps alone (a text console: /etc/profile.d/osyr-home.sh): left empty, exit 1 (logged out)
+    p = subprocess.run(["sh", sess, "--first-login"], env=dict(base, OSYR_MUST_CHANGE="1"), input="\n",
+                       capture_output=True, text=True, timeout=60)
+    check("session-first-login-left-exits-1", p.returncode == 1 and not os.path.exists(marker)
+          and any(login.CONSOLE_WORDS[x]["must_title"] in p.stdout for x in LANGS), (p.returncode, p.stdout[-200:]))
+    p = subprocess.run(["sh", sess, "--first-login"], env=base, input="", capture_output=True, text=True, timeout=60)
+    check("session-first-login-nothing-owed", p.returncode == 0 and p.stdout == "", (p.returncode, p.stdout[-200:]))
+    due = os.path.join(home, ".local", "state", "osyr", "phrase-due")
+    os.makedirs(os.path.dirname(due), exist_ok=True)
+    open(due, "w").close()
+    p = subprocess.run(["sh", sess, "--first-login"], env=base, input="\n", capture_output=True, text=True, timeout=60)
+    check("session-first-login-phrase-owed", p.returncode == 0 and os.path.exists(due)
+          and any(login.CONSOLE_WORDS[x]["phrase_due"][:30] in p.stdout for x in LANGS), (p.returncode, p.stdout[-300:]))
+    p = subprocess.run(["sh", sess, "--first-login"], env=dict(base, OSYR_MUST_CHANGE="done"), input="\n",
+                       capture_output=True, text=True, timeout=60)
+    check("session-first-login-once-per-login", p.returncode == 0 and p.stdout == "", p.stdout[-200:])
+    os.unlink(due)
+    # /etc/profile.d/osyr-home.sh: what a text-console login runs before the person's own files
+    prof_src = open(os.path.join(OVERLAY, "etc", "profile.d", "osyr-home.sh")).read()
+    check("profile-calls-session", prof_src.count("/usr/bin/osyr-session --first-login") == 1)
+    prof = write(os.path.join(d, "osyr-home.sh"), prof_src.replace("/usr/bin/osyr-session", sess))
+
+    def login_shell(env, interactive=True, stdin="\n"):
+        argv = ["bash", "--norc", "--noprofile"] + (["-i"] if interactive else []) + \
+            ["-c", f". {prof}; echo REACHED; pwd; echo MC=$OSYR_MUST_CHANGE"]
+        return subprocess.run(argv, env=dict(base, **env), input=stdin, capture_output=True, text=True, timeout=60,
+                              cwd=home)
+    p = login_shell({"OSYR_HOME_LOCKED": "1"})
+    check("profile-locked-notice-console-stays", "could not be opened" in p.stdout and "REACHED\n/\nMC=done" in p.stdout,
+          (p.stdout[-300:], p.stderr[-200:]))
+    p = login_shell({"OSYR_MUST_CHANGE": "1"})
+    check("profile-must-change-left-logs-out", "REACHED" not in p.stdout
+          and any(login.CONSOLE_WORDS[x]["must_title"] in p.stdout for x in LANGS), (p.stdout[-300:], p.stderr[-200:]))
+    p = login_shell({"OSYR_MUST_CHANGE": "done"})
+    check("profile-done-nothing-twice", p.stdout.startswith("REACHED") and "MC=done" in p.stdout, p.stdout[-200:])
+    p = login_shell({"OSYR_MUST_CHANGE": "1", "WAYLAND_DISPLAY": "wayland-1"})
+    check("profile-graphical-terminal-left-alone", p.stdout.startswith("REACHED"), p.stdout[-200:])
+    p = login_shell({"OSYR_MUST_CHANGE": "1"}, interactive=False)
+    check("profile-not-interactive-left-alone", p.stdout.startswith("REACHED"), p.stdout[-200:])
+    p = subprocess.run(["sh", "-c", f". {prof}; echo REACHED"], env=dict(base), capture_output=True, text=True,
+                       timeout=60)
+    check("profile-posix-sh-ok", p.returncode == 0 and "REACHED" in p.stdout, (p.stdout, p.stderr))
     src = open(sess).read()
     check("session-lang-not-sourced", ". \"$HOME/.config/osyr/lang\"" not in src and "source " not in src)
     check("session-notices", "/usr/lib/osyr/osyr-notices show" in src)
