@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sway/config
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: 14afd744
+commit: 454272b3
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume
@@ -99,7 +99,7 @@ greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs t
     opened", waits for Enter and ends the session. If an administrator set your password (`OSYR_MUST_CHANGE=1`), it
     first asks you for a new one, not the same again, and then shows your own new [[glossary#recovery-phrase|recovery phrase]], which you type back
     in part (`forced_change_main`, [[people-and-homes#must-change]]); from then on the administrator's password and
-    phrase no longer open your home. If a phrase is still owed from such a first login cut short, it asks for that
+    phrase no longer open your home (the home's own key stays the same: [[people-and-homes#limits]]). If a phrase is still owed from such a first login cut short, it asks for that
     only. Then it starts your login shell.
 15. Your shell reads `~/.bash_profile` (shipped in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     which, on tty1, starts `osyr-session` again, this time for the desktop. It reads your language, updates your shell
@@ -115,7 +115,8 @@ greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs t
     is lost, with "Cancel" first. When you pick "Log out", it writes a marker in `$XDG_RUNTIME_DIR/osyr/` and tells sway
     to exit.
 18. sway ends. **osyr-session** finds the marker and exits instead of leaving a shell on tty1 (a shell is left only
-    when sway failed to start or crashed). It was started with `exec`, so your login ends with it. Then
+    when sway failed to start, or after any failure on the USB stick; on an installed computer a desktop that
+    crashes ends the session the same way). It was started with `exec`, so your login ends with it. Then
     `pam_osyr_home.so` runs **osyr-homekey close**, which ends your remaining programs and removes your key from the
     kernel. greetd shows the login screen again, and osyr-getty runs the sweep once more, in case anything was left.
     See [[login-and-session#logout]].

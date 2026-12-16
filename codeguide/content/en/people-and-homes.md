@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/subgid
   - board/osyr/users.txt
 commands: [people]
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Why this piece exists {#why}
@@ -251,10 +251,11 @@ The caller then shows the phrase and asks two groups back (`own_phrase_step` in 
 own home, `~/.local/state/osyr/phrase-due` (`PHRASE_DUE`, `mark_phrase_due`), and removes it only once the phrase was
 typed back (`phrase_done`). If the phrase was never seen (a power cut, Ctrl+D), the next login finds the reminder and
 makes another one with `osyr-homekey recovery` (`phrase_due_main` in `login.py`); this never ends the session. The
-reminder is only a reminder, not a lock: the administrator's phrase already stopped working in step 3.
+reminder is only a reminder, not a lock: the administrator's phrase already stopped working in step 3. What changes
+are the protectors that wrap the home's key, not the key itself (see [[people-and-homes#limits]]).
 
 The same first change can also happen in `passwd` (it asks `osyr-homekey status` whether `must_change` is set,
-`first_change`) and in `osyr-firstboot` ([[install-and-first-start]]). The installer's first person chose their own
+`first_change`; only the caller's own row counts, because an administrator's `status` lists everybody) and in `osyr-firstboot` ([[install-and-first-start]]). The installer's first person chose their own
 password, so they are not asked again.
 
 ## Recovery {#recovery}
@@ -295,7 +296,10 @@ A person's files are safe from anyone who holds the computer while that person i
 start-up passphrase. They are **not** safe from an administrator while the person is logged in (root can read an
 open home), nor from an administrator who changes the system to capture the password at the next login. Suspend keeps
 the keys in memory. Until a person added or reset by an administrator has logged in once, the password and the
-phrase the administrator saw still open that home. A login by SSH has no home step (`/etc/pam.d/sshd` has no
+phrase the administrator saw still open that home. The first change replaces the password and phrase that unwrap the
+home's key, not the key itself: an administrator who copied the key file (or the unwrapped key: they knew the password
+and are root) before that first login can still open the home afterwards, without changing the system. A new key at
+the first change is planned work (`docs/MULTIUSER-PLAN.md`, 3.3). A login by SSH has no home step (`/etc/pam.d/sshd` has no
 `pam_osyr_home.so`), so it neither opens the home nor asks the first-login change. The full, honest list is in
 `docs/SECURITY.md`, layer 16.
 

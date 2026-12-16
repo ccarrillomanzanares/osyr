@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Why this piece exists {#why}
@@ -187,7 +187,9 @@ Each step is a function. What they do:
   replaces the recovery phrase the administrator saw, and the step shows the person's own new one and asks two groups
   back (`people.own_phrase_step`; see [[people-and-homes#must-change]]). When no password change is due but a phrase
   is still owed (the `phrase-due` reminder of a first login cut short), `owed_phrase_step` asks the password and makes
-  a new phrase; left empty, it comes back later and never blocks the first start.
+  a new phrase; left empty, it comes back later and never blocks the first start. It is asked once per login:
+  `osyr-session` asks it before the desktop and exports `OSYR_MUST_CHANGE=done`, which this step inherits, so a phrase
+  skipped there waits for the next login.
 - **Network:** shows the wifi networks (`osyr net wifi scan`), asks for one, and connects. The password goes with
   `--password-stdin`.
 - **Look:** dark, light or classic, with `osyr ui theme`.

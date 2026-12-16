@@ -37,7 +37,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
-commit: 14afd744
+commit: 454272b3
 ---
 
 ## Why this piece exists {#why}
@@ -267,7 +267,9 @@ log, and always exits 1.
 - **`osyr-session --first-login`**: only the first-login steps, for a login on a **text console** (tty2, the serial
   line, tty1's text login). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, which `/etc/profile` reads
   before the person's own files, runs it when the PAM module set `OSYR_MUST_CHANGE=1` or the `phrase-due` reminder is
-  there; leaving the password empty logs out, as on the screen. When the PAM module set `OSYR_HOME_LOCKED=1`, the same
+  there; leaving the password empty (or Ctrl+D) logs out, as on the screen. Ctrl+C and Ctrl+\ are ignored during
+  these steps (the file starts the helper from a subshell that ignores them, then `exec`): a login shell whose child
+  died of Ctrl+C would stop reading `/etc/profile` and give a shell, which would skip the change. When the PAM module set `OSYR_HOME_LOCKED=1`, the same
   file prints the "home could not be opened" notice instead, goes to `/`, and leaves the console open, because an
   administrator may need it for repairs. It does nothing in a graphical terminal (`WAYLAND_DISPLAY` set), in a shell
   that is not interactive, or once `OSYR_MUST_CHANGE=done`.
@@ -295,17 +297,24 @@ long sway ran:
 | --- | --- |
 | the marker is there (a real file, not a link) | the person logged out: it exits |
 | exit code 0 after at least `QUICK` = 10 seconds (`OSYR_SESSION_QUICK`): `swaymsg exit` typed by hand, logind ending the session | the same: it exits |
-| sway failed to start, crashed, or ended within 10 seconds | a shell on tty1 with the log's path and "Type 'exec osyr-session' to retry", the only way to repair, never a login loop |
+| on an installed computer (`/etc/osyr/install.conf` is there): sway ran at least 10 seconds and then failed (a crash) | it says "the desktop stopped" with the log's path, writes a trace (`session crash-end`), waits 5 seconds and exits: the session ends, the home locks and the login screen comes back |
+| sway failed to start or ended within 10 seconds, or any failure on the USB stick | a shell on tty1 with the log's path and "Type 'exec osyr-session' to retry", the only way to repair, never a login loop |
 
 Since `~/.bash_profile` started `osyr-session` with `exec`, its exit ends the login: PAM closes the session
 (`osyr-homekey close` ends the person's programs and removes the home's key, [[people-and-homes#sweep]]) and greetd
-shows the login screen again, which `osyr-getty` sees as the ready file coming back (see "Watching the screen"). On the USB stick the automatic login starts the desktop again. Before
+shows the login screen again, which `osyr-getty` sees as the ready file coming back (see "Watching the screen"). On the USB stick the automatic login starts the desktop again.
+
+A crash on an installed computer ends the session because a shell left on tty1 with the home open would be a way
+around the lock screen (a sway that crashes under swaylock). A desktop that never came up still gets the shell, since
+it is the only way to repair from the screen; it is no loop, because the login screen asks a password again. On the
+USB stick every failure gets the shell: its automatic login would start a crashing desktop again and again. Before
 v0.60.0, Super+Shift+E ran `swaymsg exit` and always left a shell on tty1, logged in, for whoever came next.
 
 ## When something is wrong with the home or the password {#consoles}
 
 Four small text screens live in `login.py`, in the screen's language, as plain terminal programs (`Console` reads an
-answer with a timeout and without echo for secrets):
+answer with a timeout and without echo for secrets; echo is turned off before the question is shown, so what is
+typed after it appears is neither shown nor lost):
 
 | Screen | Started by | When | What it does |
 | --- | --- | --- | --- |

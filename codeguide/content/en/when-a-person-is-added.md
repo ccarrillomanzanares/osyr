@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py
 pieces: [people-and-homes, osyr-cli, updates]
-commit: 14afd744
+commit: 454272b3
 ---
 
 This journey follows one command, `osyr people add ana`, typed by an administrator on an **installed** OSYR, until
@@ -100,7 +100,8 @@ written to a new file with mode 0600 (`write_new_file`) instead of being shown.
     new password, and in one last key-file write drops the administrator's password, replaces the recovery protector
     with one of a **new phrase** and clears the mark ([[people-and-homes#must-change]]). The new phrase comes back in
     the helper's answer; Ana sees it once and types two groups back (`own_phrase_step`), and the reminder goes. From
-    now on neither the password nor the phrase the administrator saw opens her home. If she leaves the password
+    now on neither the password nor the phrase the administrator saw opens her home (the home's own key stays the same:
+    [[people-and-homes#limits]]). If she leaves the password
     empty, the session ends and the question comes back at the next login; if she stops before typing the phrase
     back, her next login makes her another one (`phrase_due_main`). On a text console the same steps run from
     `/etc/profile.d/osyr-home.sh` ([[login-and-session#session]]). A reset made by an administrator
