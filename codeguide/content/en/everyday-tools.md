@@ -68,7 +68,7 @@ quick to read:
   (paper and ink, a recording, a download) or changes something important answers `CONFIRM_REQUIRED` with a one-use
   token that stands for exactly what will happen; the chat repeats the command with `--confirm TOKEN` only after the
   person's yes. [[guards]] and [[assistant]] explain the other side of this.
-- **The assistant never sees a secret.** Passwords, backup keys and recovery phrases are typed by the person in their
+- **The assistant never sees a secret.** Passwords, backup keys and [[glossary#recovery-phrase|recovery phrases]] are typed by the person in their
   own terminal. Commands run by the assistant have no terminal, so such commands answer `USER_ONLY`.
 - **Traces are counts, never contents.** Each command writes a line in `tools.log` with its words and result code,
   and sometimes counts (pages, files, characters). Never a file name, a word searched or a passage ([[diagnostics]]).
@@ -106,7 +106,7 @@ inside OSYR's own folder, which the assistant never reads and the box never show
 searches:
 
 - **words**: SQLite FTS5 (a full-text index), with accents folded, so `factura electrica` finds `Factura eléctrica`;
-- **meaning**: a small multilingual embedding model (`granite-embedding-107m-multilingual`, `DIM` = 384 numbers per
+- **meaning**: a small multilingual [[glossary#embedding|embedding]] model (`granite-embedding-107m-multilingual`, `DIM` = 384 numbers per
   passage), served by the image's own `llama-server`. An **embedding** is a list of numbers that places a text by
   meaning, so similar texts are close.
 
@@ -186,7 +186,7 @@ may still show the password.
 (a rar cannot be made). An archive is untrusted input, and the file's header lists what it guards against:
 
 - Everything is **checked before a byte is written**: no absolute path or `..`, links that stay inside, no device
-  files, fifos or setuid bits, at most `MAX_ENTRIES` (50,000) entries and a size cap (`RATIO` 10 times the archive,
+  files, fifos or [[glossary#setuid|setuid]] bits, at most `MAX_ENTRIES` (50,000) entries and a size cap (`RATIO` 10 times the archive,
   at least `FLOOR`, and always leaving `MARGIN` of free space).
 - It extracts into a **new folder** beside the archive, first into a hidden working folder, and moves it into place
   only after a second check. It never writes over an existing file without a yes.
@@ -205,7 +205,7 @@ result is made in a private folder, read back and compared with what was asked, 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py}} is `osyr net status|firewall|wifi scan|wifi connect|wifi disconnect`. Wifi is handled by **iwd**: state
 is read over D-Bus with `busctl` (JSON, no text parsing). Connecting uses `iwctl`, driven so the password never
 appears in a process list. `--password` exists but its help says another program can see it; the better ways are to
-let it ask, or `--password-stdin`. The firewall is nftables; `net firewall` only **reads** it, through one passwordless
+let it ask, or `--password-stdin`. The firewall is [[glossary#nftables|nftables]]; `net firewall` only **reads** it, through one passwordless
 `sudo` command. The files that set this up:
 
 - {{file:board/osyr/rootfs-overlay/etc/iwd/main.conf}}: iwd only associates (`EnableNetworkConfiguration=false`); `AddressRandomization=network`
@@ -228,7 +228,7 @@ a keyboard is not trusted and only its sound connects.
 {{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-automount.rules}} sees a USB or SD-card filesystem. It mounts the disk for the **person
 on screen** (the active session on seat0) at `/run/media/<person>/<name>` with that person's user and group; with
 nobody logged in it waits for a login. `/run/media/<person>` is root's, so the person cannot plant a link in it. It
-never touches the disk the system runs from. Encrypted (LUKS) disks are not mounted; a notice says so. `eject` unmounts
+never touches the disk the system runs from. Encrypted ([[glossary#luks|LUKS]]) disks are not mounted; a notice says so. `eject` unmounts
 through one passwordless `sudo` rule, and the helper checks the disk is under the caller's own folder, so each person
 ejects only their own.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (service {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) reads the kernel
@@ -245,7 +245,7 @@ answers `CONFIRM_REQUIRED` listing printer, file, pages, copies and sheets, and 
 the file's size and time, so a yes for one thing does not print another. It prints PDF, pictures and plain text;
 office files are made into a PDF first by their application.
 
-**USB printers and scanners** go through `ipp-usb` ({{dir:package/ipp-usb/}}, a Go program built by Buildroot).
+**USB printers and scanners** go through `ipp-usb` ({{dir:package/ipp-usb/}}, a Go program built by [[glossary#buildroot|Buildroot]]).
 The udev rule {{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-printers.rules}} starts
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/ipp-usb.service}} when a printer with the USB class for IPP is plugged in. It runs as root
 inside a tight sandbox, and its config {{file:board/osyr/rootfs-overlay/etc/ipp-usb/ipp-usb.conf}} publishes the printer **only on the loopback**

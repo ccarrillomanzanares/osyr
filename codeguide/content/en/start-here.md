@@ -45,7 +45,7 @@ In words, from the bottom:
 
 - **The image** is built on a build server from this repository ([[build-and-image]]) and checked by tests and a
   benchmark ([[tests-and-bench]]).
-- **The disk** has two copies of the system, slot A and slot B, and a separate `/home`. GRUB starts one slot; a new
+- **The disk** has two copies of the system, slot A and slot B, and a separate `/home`. [[glossary#grub|GRUB]] starts one slot; a new
   version goes into the other, so a bad update can always be undone ([[boot-and-slots]], [[updates]]). Installing
   to disk and the first start are in [[install-and-first-start]].
 - **People** log in on a login screen; each person's home folder is encrypted with their own key
@@ -55,7 +55,7 @@ In words, from the bottom:
 - **The assistant** is a loop around a language model: it reads your words, the model chooses a tool, fixed code
   decides whether that may run or must ask you first, and the result goes back to the model ([[assistant]],
   [[guards]]). The model itself runs in a separate server behind a guard ([[model-server]]).
-- **What you use** sits on top: the sway desktop, the Falken applications (Notes, Agenda, Mail, the browser...), voice,
+- **What you use** sits on top: the [[glossary#sway|sway]] desktop, the Falken applications (Notes, Agenda, Mail, the browser...), voice,
   calls, sync, and the many everyday commands. Programs that OSYR does not include go into a container, the box
   ([[the-box]]).
 
@@ -73,7 +73,7 @@ These come from `docs/ARCHITECTURE.md`. When some code looks odd, one of them is
    asked of the model politely.
 5. **Everything is verifiable.** Every feature comes with test cases and a check of the final state. Those are also
    the benchmark and the training data.
-6. **One image, everywhere.** The laptop, QEMU and the training machines run the very same image.
+6. **One image, everywhere.** The laptop, [[glossary#qemu|QEMU]] and the training machines run the very same image.
 
 ## Where things are in the repository {#layout}
 

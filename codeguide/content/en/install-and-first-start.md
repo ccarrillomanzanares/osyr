@@ -32,20 +32,20 @@ computer's own disk, with its own accounts and with the person's files encrypted
 - **`osyr-install`** runs once, from the stick. It erases a disk of the computer and copies the system there.
 - **`osyr-firstboot`** is the first-start questions. It runs the first time each person logs in.
 
-The rest of this chapter follows them, and then the small files that go with them: the factory password check, the
+The rest of this chapter follows them, and then the small files that go with them: the [[glossary#factory-password|factory password]] check, the
 shell files of every person (`skel`), and a few defaults in `/etc`.
 
 ## The factory password {#factory}
 
 The image ships with a known password: the account `osyr` and the account `root` both have the password `osyr`
 (`FACTORY` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/factorypw.py}}; it is set in
-{{file:board/osyr/users.txt}} and in the defconfig, see [[build-and-image]]). A known password is a hole, so three
+{{file:board/osyr/users.txt}} and in the [[glossary#defconfig|defconfig]], see [[build-and-image]]). A known password is a hole, so three
 places care whether it is still in force: the first-start questions, the installer, and `osyr sys status`.
 They all use `factorypw.py`, which holds three things:
 
 1. **The test.** `still_factory()` reads `/etc/shadow` (so it must be root) and checks the hash of each account in `ACCOUNTS`
    against the word `osyr`. Python 3.13 has no `crypt` module, so `matches()` calls the C library `libcrypt`, the one
-   that PAM itself uses, through `ctypes`. It answers true, false, or `None` when it cannot know.
+   that [[glossary#pam|PAM]] itself uses, through `ctypes`. It answers true, false, or `None` when it cannot know.
 2. **The rule for a new password.** `refusal(password, user)` returns `None` if the password is accepted, or one
    plain sentence. `refusal_code()` gives a code too (`CODES`: `LENGTH`, `FACTORY`, `NAME`, `KEYBOARD`, `REPEATED`,
    `COMMON`). The minimum is `MIN_LEN = 12` characters; the factory word, the user's own name, keyboard rows, one or two
@@ -72,7 +72,7 @@ They all use `factorypw.py`, which holds three things:
 - If `/etc/osyr/install.conf` already exists, this is an installed system, and it stops.
 - If `root` still has the factory password (`factory_problem()`), it stops, because the system, including root's account,
   is copied to the disk. It tells the person to run `osyr-firstboot --force` or `sudo usermod -L root`.
-- If a needed tool is missing (`sfdisk`, `mkfs.vfat`, `mkfs.ext4`, `cryptsetup`...) or the GRUB files of the disk are not in
+- If a needed tool is missing (`sfdisk`, `mkfs.vfat`, `mkfs.ext4`, `cryptsetup`...) or the [[glossary#grub|GRUB]] files of the disk are not in
   `/usr/lib/osyr/boot`.
 - The source disk, a read-only disk, or one under 24 GB (`MIN_DISK`) is marked unusable by `disks()` and cannot be
   chosen. `needed_space()` also refuses a disk where the system does not fit a slot or where less than 2 GiB would be left for files.
@@ -106,17 +106,17 @@ share one):
    From this point `ERASED` is true, so a failure message can say that the disk no longer starts.
 2. **Partition** and make the file systems.
 3. **Encrypt `/home`** if asked: `luks_format()` runs `cryptsetup luksFormat` with the options from
-   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} (see below), the passphrase in key slot 0 and the recovery key in slot 1, both
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} (see below), the passphrase in key slot 0 and the [[glossary#recovery-key|recovery key]] in slot 1, both
    through a pipe, never a command line or a file. The home volume is then made with `mkfs.ext4 -O encrypt`, so that
    each person's folder can get its own key later ([[people-and-homes]]).
-4. **Mount** the new root, the running system (a bind mount sees the root without what is mounted on top of it), the ESP and the home.
+4. **Mount** the new root, the running system (a [[glossary#bind-mount|bind mount]] sees the root without what is mounted on top of it), the [[glossary#esp|ESP]] and the home.
 5. **Hide the private places.** If encrypted, the wifi, Bluetooth, crontab, journal and model-cache folders are covered by an empty
    `tmpfs` while the system is copied, and then filled into `/home/.osyr-state` on the encrypted volume with
    `privstate.fill()`. So they never touch the clear disk ([[boot-and-slots#privstate]]).
 6. **Copy the system** with `cp -a`, with a percentage. The USB's `/home` is not copied. The USB's wifi networks are.
 7. **Make the first person** inside the new system (`first_person()`, with `chroot`): it removes the USB's `osyr` account,
    makes the state folder, and calls `people.create_account()` with `admin=True`. That makes the account, the encrypted home and
-   the recovery phrase. The person typed this password themself, so the key file's `must_change` stays off (unlike
+   the [[glossary#recovery-phrase|recovery phrase]]. The person typed this password themself, so the key file's `must_change` stays off (unlike
    `osyr people add`). The person is an administrator ([[people-and-homes]]).
 8. **Configure the root** (`configure_root()`): `/etc/crypttab`, a line in `/etc/fstab`, and `/etc/osyr/install.conf`
    (see below).

@@ -144,7 +144,7 @@ built by `command_words`, which keeps only names of sub-commands, never an argum
 One file holds the user documentation, {{file:board/osyr/rootfs-overlay/usr/share/osyr/help.md}}. It is Markdown: each
 `##` section is a topic. Three programs read it:
 
-- {{file:board/osyr/rootfs-overlay/usr/bin/osyr-help}} (Super+F1 in sway) shows it in a terminal, in colour, through
+- {{file:board/osyr/rootfs-overlay/usr/bin/osyr-help}} (Super+F1 in [[glossary#sway|sway]]) shows it in a terminal, in colour, through
   `less`; with `--plain` it prints it plain.
 - The website's help page is made from it by `scripts/render-web.py`.
 - `osyr doc` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/doc.py}}) searches it, for the assistant and the

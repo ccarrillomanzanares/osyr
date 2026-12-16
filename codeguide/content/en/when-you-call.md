@@ -12,7 +12,7 @@ pieces: [calls, assistant, everyday-tools]
 commit: 1bdfbf54
 ---
 
-This journey is a **private 1:1 call** started with `osyr call private`, the way the assistant does it when you say "call Ana". A phone (SIP) call is a different path ([[calls]]). The numbers below are in
+This journey is a **private 1:1 call** started with `osyr call private`, the way the assistant does it when you say "call Ana". A phone ([[glossary#sip|SIP]]) call is a different path ([[calls]]). The numbers below are in
 the order things happen; the names in bold are the programs at work. The assistant starts the command, but it never sees the link, the keys or the check code.
 
 ## Asking and setting up the room {#setup}
@@ -35,7 +35,7 @@ the order things happen; the names in bold are the programs at work. The assista
 ## Making the keys {#keys}
 
 6. Ana opens the link (the page, in her browser, or her OSYR after a ring). **Her side (b)** calls `room.join` with the join secret and sends the **commit** to the key it will reveal ([[calls#handshake]]).
-7. **Your side (a)**, in `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), is long-polling `room.recv`. It answers **hello** with a fresh X-Wing public key. Ana encapsulates and sends **reveal** and **confirm**; you check the commit, decapsulate and send your **confirm**
+7. **Your side (a)**, in `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), is long-polling `room.recv`. It answers **hello** with a fresh [[glossary#x-wing|X-Wing]] public key. Ana encapsulates and sends **reveal** and **confirm**; you check the commit, decapsulate and send your **confirm**
    (`Caller` and `Guest` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Both sides derive the same keys. The first event is `code`: **four pictures** are chosen from a hash of the room, your public key and her nonce. `Session.tell_code()` shows them in a notice and says them aloud on your
    computer (unless you turned that off with `osyr call say-code off`). If you called a card with a proven key, the pictures wait for the **identity proof** (`id` and `idok`, 15 s at most); a contact you verified before gets "verified contact" instead. You and Ana say the pictures to each other.
@@ -44,7 +44,7 @@ the order things happen; the names in bold are the programs at work. The assista
 
 9. After the keys, `_start_media()` asks the server for short-lived **TURN** credentials (`turn.cred`) and starts **osyr-call-rtc**. It gives the helper the two media keys through its standard input (`give_keys`), then sends `start` with the role
    (`offer` for you). The helper never sees the secret.
-10. The helper makes the WebRTC offer; Python **seals** it with the signalling key and posts it as a blob (`room.send`). Ana's side answers the same way. Network candidates follow, also sealed. The server sees only blobs.
+10. The helper makes the [[glossary#webrtc|WebRTC]] offer; Python **seals** it with the signalling key and posts it as a blob (`room.send`). Ana's side answers the same way. Network candidates follow, also sealed. The server sees only blobs.
 11. WebRTC (**libdatachannel**) finds a path: directly if it can, through the relay if it must. When it is up, the helper says `connected`.
 12. **The guard.** The helper keeps your microphone silent until it has sealed and sent frames and received one of Ana's. If this does not happen within 3 seconds of `connected`, the call stops with `no_frames` (the code you see is
     `NOT_PRIVATE`). Then the first real voice frames go out, each sealed

@@ -85,7 +85,7 @@ A new device needs `K`, and it must get it in a way the server cannot tamper wit
    key pair made for this pairing alone, and the new device posts its keys. Committing first stops the server from choosing keys to match.
 4. Both screens show **6 digits** computed over both keys and both ids (`check_digits`). The person says yes on the first device only if
    the second shows the same digits.
-5. The first device seals `K` for the new one (`wrap_for_pairing`) with a key made from both an **X-Wing** exchange to the new device's X-Wing key and an
+5. The first device seals `K` for the new one (`wrap_for_pairing`) with a key made from both an **X-Wing** exchange to the new device's [[glossary#x-wing|X-Wing]] key and an
    X25519 exchange between the pairing key and the new device's X25519 key, so a
    server that stores the wrap today cannot open it even with a quantum computer later. It then confirms the device and adds it to the sealed
    `devices` list.
@@ -179,7 +179,7 @@ The firewall normally refuses everything coming in ([[security-hardening]]). A s
 - {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-share-port}} runs as root and checks everything itself: the port is 1024-65535, the minutes 1-60; it works out the subnet itself (never taken from the caller);
   it opens a port only if an `osyr share` process of the person who ran sudo (`SUDO_UID`) is **listening on it right then** on the home address (it reads `/proc/net/tcp` and then which process holds that socket);
   and never more than `MAX_OPEN` (2) ports at once. So no other program can use it to open the firewall.
-- The port goes into the nftables set `share4` of the table `inet osyr` **with a timeout** (the minutes plus one). If `osyr share` is killed, the kernel closes the port when the time is up. Reloading the firewall empties the set.
+- The port goes into the [[glossary#nftables|nftables]] set `share4` of the table `inet osyr` **with a timeout** (the minutes plus one). If `osyr share` is killed, the kernel closes the port when the time is up. Reloading the firewall empties the set.
   Closing needs no checks, since it only takes access away.
 
 ## What this does not do {#limits}

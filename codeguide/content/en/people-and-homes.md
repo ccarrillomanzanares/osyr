@@ -91,13 +91,13 @@ model to give the person the command to type instead. See [[guards]] for the gen
 
 An installed disk with encryption has two locks, one inside the other:
 
-1. **The `/home` volume** (LUKS2, made by `osyr-install`). Everyone who starts the computer types its start-up
+1. **The `/home` volume** ([[glossary#luks|LUKS2]], made by `osyr-install`). Everyone who starts the computer types its start-up
    passphrase. It protects what belongs to the machine: wifi keys, Bluetooth pairings, the system journal, the
    model's saved prompts, and the people's sealed keys. It is the household's lock, not a person's.
-2. **Each person's home**, `/home/<name>`. It is a folder encrypted by the Linux kernel itself (*fscrypt*, policy
+2. **Each person's home**, `/home/<name>`. It is a folder encrypted by the Linux kernel itself (*[[glossary#fscrypt|fscrypt]]*, policy
    version 2: AES-256-XTS for the contents, AES-256-CTS for file names) with its own random 64-byte key. Without
    that key, the files and even their names are unreadable, to another person, to an administrator while the person
-   is logged out, or to someone who has the start-up passphrase and boots another system.
+   is logged out, or to someone who has the [[glossary#start-up-passphrase|start-up passphrase]] and boots another system.
 
 This chapter is about the second layer. The first is in [[install-and-first-start]].
 
@@ -105,14 +105,14 @@ This chapter is about the second layer. The first is in [[install-and-first-star
 
 The home's key is never stored as it is. It is kept in a **key file**, one per person, in
 `/home/.osyr-state/homekeys/` (folder of root, mode 0700; files 0600). That folder is on the encrypted `/home`
-volume, so both system slots see the same key files ([[boot-and-slots]]).
+volume, so both system slots see the same [[glossary#key-file|key files]] ([[boot-and-slots]]).
 
 A key file is a small JSON document (`validate_keyfile` in `multiuser.py` checks its exact shape). It holds the
 person's uid, name and home, a random home id (which is also the file's name), the kernel's identifier of the key
-(`key_id`), and a list of **protectors**. A protector is the home's key sealed with one secret:
+(`key_id`), and a list of **protectors**. A [[glossary#protector|protector]] is the home's key sealed with one secret:
 
 - a `password` protector, sealed with the login password;
-- a `recovery` protector, sealed with the person's recovery phrase.
+- a `recovery` protector, sealed with the person's [[glossary#recovery-phrase|recovery phrase]].
 
 To seal, the helper turns the secret into a 32-byte wrapping key with **argon2id** (a deliberately slow function,
 so that guessing passwords offline costs time and memory), then encrypts the home key with **ChaCha20-Poly1305**.
@@ -121,7 +121,7 @@ measured at about 2 seconds per try on the slowest test laptop. A key file below
 too weak (`PARAMS_TOO_WEAK`).
 
 Every seal also authenticates a label, built by {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#aad}}
-from the version, uid, name, home id, key id, kind and argon2id parameters. A protector copied into another person's
+from the version, uid, name, home id, key id, kind and [[glossary#argon2id|argon2id]] parameters. A protector copied into another person's
 file, turned into another kind, or given weaker parameters therefore fails to open.
 
 :::note
@@ -143,7 +143,7 @@ Its rules, from the top of `homekey.py`:
   they are kept in `bytearray` buffers and wiped after use;
 - the key goes to the kernel by an `ioctl` call from this very process (`Kernel.add_key`), so no other program ever
   sees it;
-- the person it works for comes from the PAM environment (`PAM_USER`) or, through `sudo`, from `SUDO_UID`, never from
+- the person it works for comes from the [[glossary#pam|PAM]] environment (`PAM_USER`) or, through `sudo`, from `SUDO_UID`, never from
   a name on the command line for those commands;
 - it answers with one JSON line, `{"ok": ..., "code": ...}`, like the `osyr` command does ([[osyr-cli]]).
 

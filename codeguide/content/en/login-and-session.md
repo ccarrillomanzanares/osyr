@@ -77,12 +77,12 @@ by step, is told in [[when-you-log-in]]; this chapter explains each piece of the
   local socket, to log someone in.
 - **PAM** is the Linux library that runs the checks of a login: a list of modules in a file under `/etc/pam.d/`.
 - **cage** is a minimal graphical display that shows one program full screen. **foot** is a terminal. The login
-  screen is a text program drawn inside foot inside cage.
+  screen is a text program drawn inside [[glossary#foot|foot]] inside [[glossary#cage|cage]].
 - **sway** is the desktop ([[desktop]]); **swaylock** is the program that locks it.
 
 ## Deciding how to log in: osyr-getty {#getty}
 
-On a normal Linux, a program called `agetty` shows "login:" on tty1. OSYR changes that with a systemd drop-in,
+On a normal Linux, a program called `agetty` shows "login:" on [[glossary#tty1|tty1]]. OSYR changes that with a systemd drop-in,
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/autologin.conf}}: it runs `osyr-getty` in
 place of `agetty`, with `Restart=always` and `RestartSec=0`, so when it ends systemd starts it again at once. This is
 how the login screen comes back after a person logs out.
@@ -95,7 +95,7 @@ how the login screen comes back after a person logs out.
 
 For an installed disk it then chooses the screen (`screen_choice`): graphical, or the text login with a reason. The
 text login is chosen when the kernel line has `osyr.login=text`, when a graphical failure already happened at this
-start (`/run/osyr/greeter-failed`), when greetd, the greeter, cage, foot or the config are missing, when the
+start (`/run/osyr/greeter-failed`), when [[glossary#greetd|greetd]], the greeter, cage, foot or the config are missing, when the
 `osyr-greeter` account does not exist, or when nobody is listed. The same decisions can be printed without changing
 anything: `osyr-getty --decide`, `--decide-screen`, `--people` and `--home` (the tests and `osyr-hwtest` use them).
 
@@ -146,9 +146,9 @@ back.
 
 ## greetd and its configuration {#greetd}
 
-greetd is built by Buildroot from {{file:package/greetd/greetd.mk}} (version 0.10.3, only the daemon, written in
+greetd is built by [[glossary#buildroot|Buildroot]] from {{file:package/greetd/greetd.mk}} (version 0.10.3, only the daemon, written in
 Rust). Its configuration, {{file:board/osyr/rootfs-overlay/etc/greetd/osyr.toml}}, says these things: use virtual
-terminal 1; use the PAM service `greetd` for the person's session; run `/usr/lib/osyr/osyr-greeter` as the user
+terminal 1; use the [[glossary#pam|PAM]] service `greetd` for the person's session; run `/usr/lib/osyr/osyr-greeter` as the user
 `osyr-greeter` with the PAM service `greetd-greeter`. greetd is not a systemd service of its own:
 `osyr-getty` starts it as a child.
 
@@ -233,12 +233,12 @@ Two logins using one stack means they always check the same way. In `greetd` and
    (`authsucc`); then `pam_osyr_home stash` keeps the password in memory for the session step. The `[success=1 ...]`
    jumps count lines of one type; the tests recompute them (`tests/login_cases.py`).
 2. **account**: not locked or expired; the person is in the group `osyr-people`; and `pam_osyr_home check` looks at
-   their key file. A missing one does not refuse the login: `check` passes, `open` below cannot open the home, and the
+   their [[glossary#key-file|key file]]. A missing one does not refuse the login: `check` passes, `open` below cannot open the home, and the
    session opens locked (`osyr-session --locked-home` says so).
 3. **password**: for a person, a password change through PAM is denied (`pam_deny`), because changing it must also
    re-wrap the home's key: that is done only by `osyr-homekey`.
 4. **session**: limits, environment (including the language from `/etc/locale.conf`), `pam_systemd` (registers the
-   session with logind and makes `/run/user/<uid>`), and last `pam_osyr_home open`, which unlocks the home. The
+   session with [[glossary#logind|logind]] and makes `/run/user/<uid>`), and last `pam_osyr_home open`, which unlocks the home. The
    module is explained in [[people-and-homes]].
 
 {{file:board/osyr/rootfs-overlay/etc/security/faillock.conf}} sets the lock: `deny = 10` wrong passwords within

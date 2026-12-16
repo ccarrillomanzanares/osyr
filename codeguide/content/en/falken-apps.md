@@ -55,8 +55,8 @@ Everything in the Falken library uses only Python's standard library, so it fits
 ## An application is an MCP server {#mcp}
 
 **MCP** (Model Context Protocol) is a standard way for a program to offer "tools" to an assistant. A Falken
-application is an MCP server over its standard input and output: one JSON message per line.
-{{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/mcp.py}} is the least of it, written by hand because Buildroot has no MCP library. It
+application is an [[glossary#mcp|MCP]] server over its standard input and output: one JSON message per line.
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/mcp.py}} is the least of it, written by hand because [[glossary#buildroot|Buildroot]] has no MCP library. It
 holds the `Client` the host uses to start an application as a child process and talk to it, with a time limit
 (`timeout`, 30 s) for each answer.
 

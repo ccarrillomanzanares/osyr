@@ -23,7 +23,7 @@ OSYR is a whole operating system plus an assistant that changes the system on re
 a person out, lose files or let the assistant do harm. Three different questions need three different kinds of check:
 
 1. **Does the code do what it was written to do?** Fast tests that need no model, no root and no virtual machine.
-2. **Does the finished image work as an operating system?** The image started in QEMU (a program that pretends to be
+2. **Does the finished image work as an operating system?** The image started in [[glossary#qemu|QEMU]] (a program that pretends to be
    a computer), with real services, a real disk and a real login.
 3. **Does the assistant do the right thing when a person asks?** A benchmark of everyday requests, judged by what
    really changed on the machine, not by what the assistant said.
@@ -96,7 +96,7 @@ folders removed, even when the test is interrupted.
 `run.py` cuts it at those headers, so `make test-vm ONLY=models,firstboot` runs only the sections named (with the
 script's opening part). Every check prints `PASS name` or `FAIL name: detail`.
 
-Two honest limits, both written in the files. The QEMU of the build machine has no KVM (hardware acceleration), so a
+Two honest limits, both written in the files. The QEMU of the build machine has no [[glossary#kvm|KVM]] (hardware acceleration), so a
 full run takes about two hours, and voice checks time out there; they are tested on a real laptop. And the project
 decided (30 November 2026) that the **full test comes after publishing, not before**: before publishing an image
 it only has to boot ([[build-and-image]], [[updates]]).
@@ -198,7 +198,7 @@ A benchmark that cannot be passed, or that passes for the wrong reason, measures
 ### From the benchmark to training {#training}
 
 The remaining files in `bench/` prepare training data from benchmark runs: {{file:bench/sft_data.py}} turns passed
-conversations into training examples exactly as the model read them, and refuses any held-out or measure-only family;
+conversations into training examples exactly as the model read them, and refuses any [[glossary#held-out|held-out]] or [[glossary#measure-only|measure-only]] family;
 the `pilot*.py` scripts draw splits and filter conversations for each training pilot; `make_*_families.py` write
 families from tables. How training works and why it is paused is in `docs/TRAINING-PLAN.md`, not here.
 

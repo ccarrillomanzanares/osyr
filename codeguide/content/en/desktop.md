@@ -52,15 +52,15 @@ commit: 14afd744
 
 After the login ([[login-and-session]]) the person needs a screen they can work on: windows, a bar with the time and
 the battery, notifications, a clipboard, a way to change the screen's size or lock it, and, for people who cannot
-read a screen or see it well, ways to make it speak or bigger. OSYR builds all of this from small standard Wayland
+read a screen or see it well, ways to make it speak or bigger. OSYR builds all of this from small standard [[glossary#wayland|Wayland]]
 programs, and glues them together with a few OSYR programs. Two rules shape the glue:
 
 - **Fixed text only.** When a command changes the look, the keyboard or the zoom, it writes a configuration file from
-  tables inside the code. Nothing the person (or the assistant) types is copied into a file that sway or foot reads.
+  tables inside the code. Nothing the person (or the assistant) types is copied into a file that [[glossary#sway|sway]] or [[glossary#foot|foot]] reads.
 - **The system's file wins.** Each program is started with the system's own settings file (for example `osyr-term`
   starts foot with `/etc/xdg/foot/foot.ini`), so a file left in the home folder cannot replace it whole.
 
-Words used here: **Wayland** is the protocol between programs and the screen; **sway** is a Wayland *compositor* (the
+Words used here: **Wayland** is the protocol between programs and the screen; **sway** is a Wayland *[[glossary#compositor|compositor]]* (the
 program that places windows and draws the screen) and the desktop of OSYR; **foot** is the terminal; **mako** shows
 notifications; **swayidle** runs commands after the computer has been idle. The lock screen itself is in
 [[login-and-session]].
@@ -108,7 +108,7 @@ includes the look, binds the keys, and starts the session's helpers:
   `50-osyr-displays.conf`). Files are read in that order, so a later one overrides an earlier one: high contrast
   (40) always wins over the look (30).
 
-`osyr-session` starts sway ([[login-and-session]]). The packages come from Buildroot's own sway, cage, foot and
+`osyr-session` starts sway ([[login-and-session]]). The packages come from [[glossary#buildroot|Buildroot]]'s own sway, [[glossary#cage|cage]], foot and
 wlroots (see `configs/osyr_x86_64_defconfig`) and OSYR's small ones in `package/` (below).
 
 ## The bar: osyr-status {#bar}
@@ -142,7 +142,7 @@ a test checks that the file equals what the function writes. When the look chang
 3. reloads sway (bar included) when a file changed, and updates the gaps and borders of windows already open;
 4. unless high contrast is on, recolours the open terminals with the standard colour escape sequences (OSC 4, 10, 11, 12) written to their own
    terminals (`recolour_terminals`);
-5. tells mako which mode to use (`makoctl mode`, `mako_mode`).
+5. tells [[glossary#mako|mako]] which mode to use (`makoctl mode`, `mako_mode`).
 
 New terminals get their colours from `osyr-term`, which gives foot the palette as `-o` options. The lock screen reads
 the same file ([[login-and-session]]). After each change `login.sync_later` copies the look to the login screen's
@@ -204,7 +204,7 @@ through the chat's clipboard tool with short previews, and the `osyr clipboard` 
 displays. It reads sway's outputs (`swaymsg -t get_outputs`) and applies each change at once; it also remembers it per
 monitor model (make, model and serial) in `~/.config/sway/config.d/50-osyr-displays.conf`, so a monitor plugged in
 again comes back as it was. sway cannot mirror, so `mirror` runs **wl-mirror**, a full-screen window on the target
-display that copies the source. `osyr ui brightness` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py}}) asks logind to set the backlight (never below
+display that copies the source. `osyr ui brightness` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py}}) asks [[glossary#logind|logind]] to set the backlight (never below
 5 %: a black screen with no easy way back). `osyr ui keyboard` writes the keyboard file and tells sway at once; the
 text console keeps the layout chosen at first start on purpose, because a passphrase typed with one layout cannot be
 typed with another. `osyr ui clock` chooses a 12- or 24-hour clock for the bar and the lock screen.

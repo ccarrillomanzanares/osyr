@@ -45,7 +45,7 @@ There are three ways to talk, and one way to listen to the answer.
 | (the chat's `/voice`) | type `/voice`, speak, press Enter | like push to talk, but it records until Enter |
 
 The three keys are set in {{file:board/osyr/rootfs-overlay/etc/sway/config}} and all call the program
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} (see [[desktop]] for how sway binds keys).
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} (see [[desktop]] for how [[glossary#sway|sway]] binds keys).
 
 ## The pieces {#pieces}
 
@@ -120,8 +120,8 @@ Any part of OSYR that needs to say something calls `speak()` in
 It never blocks. What it does:
 
 - **Skips** if push to talk is recording (`VOICE_MIC_OPEN`): the microphone must not hear OSYR.
-- **Picks the engine** with `tts_engine()`: Piper if the language has a voice in `/usr/share/osyr/models/piper/<lang>`
-  and the person's choice (`osyr audio voice engine auto|natural|fast`) allows it; in `auto`, espeak is used when
+- **Picks the engine** with `tts_engine()`: [[glossary#piper|Piper]] if the language has a voice in `/usr/share/osyr/models/piper/<lang>`
+  and the person's choice (`osyr audio voice engine auto|natural|fast`) allows it; in `auto`, [[glossary#espeak|espeak]] is used when
   conversation mode measured Piper as too slow here (`TTS_SLOW_S`, `TTS_SLOW_RTF` in `talk.py`).
 - **Starts one voice process group** and records it in `.../osyr/speaking`. A new voice cuts the older ones
   (`stop_speaking`), except a notice (`wait=True`), which waits up to `WAIT_MAX` (30 s) for the current voice.
@@ -150,7 +150,7 @@ off only by the person. `Talk._start()` does this, in order:
 4. It starts its own `whisper-server` (class `Stt`) on a socket with mode 0600.
 5. It chooses whether to use the echo canceller (`choose_echo`): on, unless you set it off or the computer was
    measured slow; then it talks without the canceller and does not listen while it speaks ("light" mode).
-6. It starts the **echo canceller** (class `EchoCancel`): `pipewire -c talk-echo-cancel.conf`, a PipeWire client of its
+6. It starts the **echo canceller** (class `EchoCancel`): `pipewire -c talk-echo-cancel.conf`, a [[glossary#pipewire|PipeWire]] client of its
    own, at nice -11 (see below). The chat then records from `osyr-talk-source` and plays its voice to `osyr-talk-sink`,
    so the canceller can remove the voice from the microphone and you can talk over the assistant.
 7. It opens the microphone: `pw-record --raw` into a pipe (no file), and starts two threads: the listener and a

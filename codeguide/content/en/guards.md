@@ -89,7 +89,7 @@ names it would send to the network that the person did not type (`sends`).
    programs that need a keyboard; shells with `-c` (the inner command is classified); people and sync
    commands, `osyr-diag`, and the call's camera and screen share (`USER_ONLY`); `osyr` itself (it goes through the
    `osyr` tool); package managers (OSYR has no `apt`; the hint says to use `/update` and the box, [[the-box]]); the
-   clipboard and the screen (each has its own tool); disks, boot and `cryptsetup`; `kill`; `systemctl`; setuid bits;
+   clipboard and the screen (each has its own tool); disks, boot and `cryptsetup`; `kill`; `systemctl`; [[glossary#setuid|setuid]] bits;
    archives, printing, scanning, PDF forms and opening a file (redirected to the `osyr` tools).
 5. **Writes** go through `check_write` (next section).
 6. **Reads.** Only a command known to read can `pass`: one on the list of readers (`READERS`, with the exact options

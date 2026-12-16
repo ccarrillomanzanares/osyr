@@ -50,7 +50,7 @@ pieces are explained in [[updates]]; what happens if the power goes in the middl
 8. It moves this computer's state into the new system (`migrate`): language, time zone, wifi and Bluetooth, the
    accounts (people, passwords, administrators), the person's changed settings in `/etc/osyr`. `sync_code` then brings the new system's code up to the
    latest signed release.
-9. Last, `set_boot` writes GRUB's files: `slot=` stays the **old** system, `try=` names the **new** one. `write_trial`
+9. Last, `set_boot` writes [[glossary#grub|GRUB]]'s files: `slot=` stays the **old** system, `try=` names the **new** one. `write_trial`
    records "new system on trial" in `/home/.osyr-image-trial`. The command ends with "Restart the computer to start
    it."
 
@@ -64,7 +64,7 @@ pieces are explained in [[updates]]; what happens if the power goes in the middl
     `osyr update image confirm`, `image_confirm`. It sees that the running slot is not the one `grubenv` calls good, so
     this is a trial: it writes the record as `waiting` and starts watching.
 13. The person logs in ([[when-you-log-in]]). Confirm notes the time of the login and checks every few seconds that
-    sway answers and the model has not failed.
+    [[glossary#sway|sway]] answers and the model has not failed.
 
 ## Kept, or back {#kept}
 

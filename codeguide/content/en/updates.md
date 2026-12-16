@@ -140,7 +140,7 @@ Before touching anything, the old files are copied to `/var/lib/osyr/updates/<da
 place (`write_file`), so a script is never half written. The commit the code is at, `/var/lib/osyr/code-commit`
 (`CURRENT`), is replaced the same way by `write_current`, flushed to the disk with its folder, so a power cut leaves
 the old commit or the new one, never an empty file. Nothing under `home/` is read or written: root never works in
-a person's folder (`USER_AREA`). Changes that need a new image (kernel, `package/`, the defconfig) are only listed
+a person's folder (`USER_AREA`). Changes that need a new image (kernel, `package/`, the [[glossary#defconfig|defconfig]]) are only listed
 (`IMAGE_PATHS`).
 
 Then `go_live` asks {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.py#plan}} what must happen so that no
@@ -148,7 +148,7 @@ restart is needed:
 
 - most commands, libraries and settings are read at each use: nothing to do;
 - some services are restarted (`SERVICE_FILES`: the model, the firewall, the power service...);
-- parts of the session (sway, the bar, the idle lock, notifications, the chat) are written to `/run/osyr/session-reload`,
+- parts of the session ([[glossary#sway|sway]], the bar, the idle lock, notifications, the chat) are written to `/run/osyr/session-reload`,
   and the chat relaunches them when it returns from `/update` (`SESSION_FILES`);
 - anything read at boot (`REBOOT_PREFIXES`) **and any file it does not know** asks for a restart, the safe default.
 
@@ -159,14 +159,14 @@ the power can go ([[when-power-fails-during-update]]). In short:
 
 1. `image_check`: download and verify the manifest, compare versions, say how much would be downloaded.
 2. On a machine with encrypted homes, refuse a version below 0.60, which cannot open them (`homekey_gap`). After the
-   slot is written, the same check looks inside it for `osyr-homekey`, the PAM module and the kernel's fscrypt options.
+   slot is written, the same check looks inside it for `osyr-homekey`, the [[glossary#pam|PAM]] module and the kernel's [[glossary#fscrypt|fscrypt]] options.
 3. Refuse when a trial is not finished (`boot_pending`, see [[updates#refusals]]).
 4. Ask the person. Then take the slot lock and, in `_apply_to_slot`, merge the other slot's account changes into this
    system ([[updates#accounts-merge]]) and **clear the trial record**.
 5. Build the new system in the other slot, file by file or from the whole image (below).
 6. Move the system's state into it (`migrate`), bring its code up to the latest signed release (`sync_code`), enable
    the A/B services (`enable_units`).
-7. Last, `set_boot` writes GRUB's files and `write_trial` records that the new system is on trial.
+7. Last, `set_boot` writes [[glossary#grub|GRUB]]'s files and `write_trial` records that the new system is on trial.
 
 While it runs, the file `/run/osyr/no-idle` exists, so the computer does not suspend.
 
@@ -204,7 +204,7 @@ The new root is a clean image. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osy
 what makes this computer *this* computer: language, hostname, machine id, time zone, SSH host keys, wifi and Bluetooth
 data, crontabs and a few more (`COPY_FILES`, `COPY_DIRS`; not `/etc/subuid` and `/etc/subgid`, which the account
 merge carries, and not `/etc/login.defs`, where the new image's own copy is the right one), the clone of the code repository, the person's changed files
-in `/etc/osyr` (`merge_osyr_conf`, a three-way merge as above), the floor of `/var/lib/osyr/release`, and the `/home`
+in `/etc/osyr` (`merge_osyr_conf`, a [[glossary#three-way-merge|three-way merge]] as above), the floor of `/var/lib/osyr/release`, and the `/home`
 line of `fstab`, with `nosuid,nodev` added (`home_line`). The model's saved prompt is carried only when there is at
 most one person (`carry_llama_slot`). Places that live on the encrypted home disk are not copied in clear
 (`privstate`, see [[people-and-homes]]). The accounts are merged too (below).
@@ -222,8 +222,8 @@ anything goes wrong, the next start is the old one, without anyone doing anythin
 
 **Confirm.** {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service}} runs
 `osyr update image confirm` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#image_confirm}}) on every
-start of an installed system. On a trial start it writes `slot=<this one>` into grubenv, but only after `healthy` says
-so: someone has logged in on tty1, sway answers on its socket and the model service has not failed, both for 45 seconds
+start of an installed system. On a trial start it writes `slot=<this one>` into [[glossary#grubenv|grubenv]], but only after `healthy` says
+so: someone has logged in on [[glossary#tty1|tty1]], sway answers on its socket and the model service has not failed, both for 45 seconds
 in a row (`STABLE`), within 300 seconds (`HEALTH_WAIT`) of the login. Until the login it waits as long as it takes,
 because a disk without encryption asks for the password at tty1. Reaching the multi-user target is not enough: with a
 broken graphics stack it is reached anyway, at a text console. If the new system is not healthy, confirm records

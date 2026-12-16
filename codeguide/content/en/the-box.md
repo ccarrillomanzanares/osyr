@@ -16,7 +16,7 @@ commit: 0c957ebb
 ## Why this piece exists {#why}
 
 OSYR's system is **replaced as a whole** by an update ([[updates]]): the files of the running system are an image, not
-something a person edits one package at a time. So OSYR has no package manager (no `apt`, no `dnf`). Buildroot, the
+something a person edits one package at a time. So OSYR has no package manager (no `apt`, no `dnf`). [[glossary#buildroot|Buildroot]], the
 tool that builds the image ([[build-and-image]]), does not make binary packages at all.
 
 People still want more programs: a video player, a drawing tool, a Python module for a script. OSYR's answer is
@@ -49,7 +49,7 @@ All three are commands of the one `osyr` program ([[osyr-cli]]) and answer in th
 Mounted in it:
 
 - the person's home folder, at the same path (`-v $HOME:$HOME`);
-- the session's runtime folder (`$XDG_RUNTIME_DIR`), which holds the Wayland screen, the sound and the session bus;
+- the session's runtime folder (`$XDG_RUNTIME_DIR`), which holds the [[glossary#wayland|Wayland]] screen, the sound and the session bus;
 - `/etc/localtime`, read only; `/dev/dri` (graphics) if it exists; and the folder of the X11 sockets (`X11_DIR`,
   `/tmp/.X11-unix`) so that programs that only speak X11 can reach the session's Xwayland.
 
@@ -131,7 +131,7 @@ Some details worth knowing:
 - **Errors carry a hint for the model**: `install` of an unknown name returns `BOX_NO_SUCH_PROGRAM` with
   "osyr box search"; a missing Python module in `run` suggests `python3-<name>` (there is no `pip` in this path).
 - **`box run` and windows.** It runs the command with files for output, not pipes, and while it runs it watches the
-  sway windows ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). If a window of the box
+  [[glossary#sway|sway]] windows ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). If a window of the box
   appears, the command is left running on a workspace of its own and the result says `running`; otherwise it waits
   for the end. Output given to the model is cut to `OUT_MAX`.
 - **Reading commands never create the box.** `search` with no box says `BOX_NOT_CREATED` and tells how to install.

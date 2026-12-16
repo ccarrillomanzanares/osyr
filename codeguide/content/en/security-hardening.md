@@ -110,7 +110,7 @@ On OSYR a person who is an administrator is a member of the group `wheel`. The f
 | `zz-osyr-homekey` | everyone | `osyr-homekey passwd`, `recovery`, `status`: the person's own password and phrase ([[people-and-homes]]) |
 | `zz-osyr-settings` | everyone, and `wheel` | `osyr-settings-root` with a fixed first word (below) |
 
-{{file:board/osyr/rootfs-overlay/etc/pam.d/sudo}} is OSYR's own copy of sudo's PAM file, without the option that
+{{file:board/osyr/rootfs-overlay/etc/pam.d/sudo}} is OSYR's own copy of sudo's [[glossary#pam|PAM]] file, without the option that
 accepts an empty password, and with no home-key line: typing a password to `sudo` must never open anybody's home. Its
 `pam_wheel.so use_uid` line means only a member of `wheel` (or root) can pass `sudo`'s password check; the
 passwordless rules above skip that check.
@@ -146,7 +146,7 @@ limit ([[guards]]).
 A program with a **setuid** or **setgid** bit runs with its owner's rights, whoever starts it. That is how `sudo` works,
 and also how many attacks work. So the list is closed:
 {{file:board/osyr/rootfs-overlay/usr/share/osyr/privileged-programs.txt}} names the few the image has:
-`newuidmap` and `newgidmap` (for rootless containers), `sudo`, D-Bus's launch helper and PAM's `unix_chkpwd`. The file
+`newuidmap` and `newgidmap` (for [[glossary#rootless|rootless]] containers), `sudo`, D-Bus's launch helper and PAM's `unix_chkpwd`. The file
 says which ones lost the bit and when (`passwd`, for example, in v0.60.0: a person's password is also their home's key,
 so only `osyr-homekey` changes it). A new line needs a written reason. Three things compare the list with reality: a
 test of the built image, a test on the booted image, and the check `admin.privileged_programs` on the running
@@ -155,10 +155,10 @@ computer.
 ## Devices and small files {#devices}
 
 - {{file:board/osyr/rootfs-overlay/etc/udev/rules.d/71-osyr-uaccess.rules}} tags sound, camera and graphics devices
-  `uaccess`: logind gives access to the person whose session is active on the screen and takes it away when that
+  `uaccess`: [[glossary#logind|logind]] gives access to the person whose session is active on the screen and takes it away when that
   session is not the active one. So people are **not** put in the `audio`, `video` or `render` groups, and a person who
   is logged out, or locked behind another's session, cannot open the microphone or the camera.
-- {{file:board/osyr/rootfs-overlay/etc/pam.d/sshd}} is Buildroot's SSH file with one change: no `nullok`, so an account
+- {{file:board/osyr/rootfs-overlay/etc/pam.d/sshd}} is [[glossary#buildroot|Buildroot]]'s SSH file with one change: no `nullok`, so an account
   with an empty password cannot log in over SSH.
 - {{file:board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-avahi.conf}} lets anyone *look for* printers and scanners
   through Avahi, but only root may *publish* a service: a program of the person cannot announce anything on the local

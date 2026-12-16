@@ -27,7 +27,7 @@ person is logged in automatically, step 1 below.) The names in bold are the prog
 
 ## Before you touch a key {#before}
 
-1. **osyr-getty** runs on the first console, tty1, in place of the usual `agetty`
+1. **osyr-getty** runs on the first console, [[glossary#tty1|tty1]], in place of the usual `agetty`
    (`getty@tty1.service.d/autologin.conf` starts it). It decides how people log in: on the USB stick, an automatic
    login as `osyr`; on an installed disk, always a password. See {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}.
 2. It waits for a real graphics card, up to 45 seconds (`gpu_ready`): on a slow laptop the card can appear after the
@@ -36,7 +36,7 @@ person is logged in automatically, step 1 below.) The names in bold are the prog
    makes sure every home folder is mode 0700 (`close_home`). Nothing here reads inside a home.
 4. It writes the list of people to `/run/osyr/login-users`, read from `/etc/passwd` and `/etc/group` only, and starts
    **greetd** with {{file:board/osyr/rootfs-overlay/etc/greetd/osyr.toml}}.
-5. greetd starts the screen, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter}}, as the account
+5. [[glossary#greetd|greetd]] starts the screen, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter}}, as the account
    `osyr-greeter`: an account with no password, no home and no network access. The screen first puts a filter on its
    own system calls (`restrict_sockets` in `login.py`), then starts **cage** (a one-window graphical display) with the
    **foot** terminal full screen, and draws the login screen inside it: the logo, the clock, the list of names. Its
@@ -56,7 +56,7 @@ person is logged in automatically, step 1 below.) The names in bold are the prog
 
 ## The checks: PAM {#pam}
 
-greetd hands the password to PAM, the Linux library that runs the checks listed in
+greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs the checks listed in
 {{file:board/osyr/rootfs-overlay/etc/pam.d/greetd}}. The console's `login` uses the same list.
 
 9. **auth**, in order:
@@ -71,7 +71,7 @@ greetd hands the password to PAM, the Linux library that runs the checks listed 
    - `pam_osyr_home.so stash` keeps a copy of the password in PAM's memory for step 13
      (`pam_sm_authenticate` in {{file:package/osyr-pam-home/src/pam_osyr_home.c}}). The copy is wiped on every path.
 10. **account**: the account is not locked or expired; you are a member of `osyr-people` (a system account never gets
-    a desktop); and `pam_osyr_home.so check` runs `osyr-homekey check`, which looks at your key file
+    a desktop); and `pam_osyr_home.so check` runs `osyr-homekey check`, which looks at your [[glossary#key-file|key file]]
     ([[people-and-homes#key-file]]). A missing or damaged key file does not stop the login here: your session will
     open locked, and say so (step 13).
 11. The screen asks greetd to `start_session` with the command `/usr/bin/osyr-session --login`, writes its "session"
@@ -80,12 +80,12 @@ greetd hands the password to PAM, the Linux library that runs the checks listed 
 ## Your home opens {#open}
 
 12. greetd now opens the session. PAM's **session** steps run: limits, environment, your language from
-    `/etc/locale.conf`, then `pam_systemd.so`, which registers the session with logind (the part of systemd that
+    `/etc/locale.conf`, then `pam_systemd.so`, which registers the session with [[glossary#logind|logind]] (the part of systemd that
     knows who is logged in where) and makes your runtime folder `/run/user/<uid>`.
 13. Last, `pam_osyr_home.so open` runs **osyr-homekey open** and writes the kept password to its standard input. In
     `cmd_open` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.cmd_open}}) the helper:
     - checks the account again;
-    - unseals your home's key with the password (argon2id, then ChaCha20-Poly1305: about 2 seconds on purpose);
+    - unseals your home's key with the password ([[glossary#argon2id|argon2id]], then ChaCha20-Poly1305: about 2 seconds on purpose);
     - checks that the key's identifier matches your key file and your home's own encryption policy (`give_key`);
     - adds the key to the kernel. From this moment the files in `/home/<you>` can be read.
 
@@ -97,7 +97,7 @@ greetd hands the password to PAM, the Linux library that runs the checks listed 
 14. **osyr-session --login** runs from `/usr`, not from your home
     ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-session}}). With a locked home it shows "your home could not be
     opened", waits for Enter and ends the session. If an administrator set your password (`OSYR_MUST_CHANGE=1`), it
-    first asks you for a new one, not the same again, and then shows your own new recovery phrase, which you type back
+    first asks you for a new one, not the same again, and then shows your own new [[glossary#recovery-phrase|recovery phrase]], which you type back
     in part (`forced_change_main`, [[people-and-homes#must-change]]); from then on the administrator's password and
     phrase no longer open your home. If a phrase is still owed from such a first login cut short, it asks for that
     only. Then it starts your login shell.
@@ -105,7 +105,7 @@ greetd hands the password to PAM, the Linux library that runs the checks listed 
     which, on tty1, starts `osyr-session` again, this time for the desktop. It reads your language, updates your shell
     files (`osyr-skel-sync`), copies your look to the login screen in the background (`osyr-login-sync`), waits for the
     graphics card, picks a renderer, and starts **sway** with {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
-16. sway starts the bar, notifications and the clipboard watcher, and opens `osyr-console` on the first workspace:
+16. [[glossary#sway|sway]] starts the bar, notifications and the clipboard watcher, and opens `osyr-console` on the first workspace:
     the first-start questions if this is your first login, then the assistant ([[desktop]], [[assistant]]).
 
 ## When you log out {#logout}

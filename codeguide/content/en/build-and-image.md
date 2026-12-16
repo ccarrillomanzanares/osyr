@@ -35,7 +35,7 @@ builds it, so that "the image of version 0.60.0" means one exact thing.
 
 OSYR does not do this from scratch. It uses **Buildroot**, an existing tool that builds a small Linux system from
 source code: it downloads each program, compiles it with one shared compiler, and puts the results in a folder that
-becomes the root of the new system. This repository is Buildroot's **external tree** (`BR2_EXTERNAL`): a folder of
+becomes the root of the new system. This repository is [[glossary#buildroot|Buildroot]]'s **external tree** (`BR2_EXTERNAL`): a folder of
 our own additions that sits beside Buildroot and does not change it. Buildroot itself is not stored here. The
 Makefile downloads one fixed version of it (`BR_VERSION`, 2026.08.1) into `build/buildroot` the first time.
 
@@ -64,7 +64,7 @@ The {{file:Makefile}} is a thin layer of shortcuts over Buildroot. The ones that
 | `make prune` | Only frees disk (see "Free disk space" below). |
 | `make clean` | Deletes `build/output`, not the downloaded Buildroot. |
 
-The build reads the file `build/output/.config`. That file is made from the defconfig, and the Makefile makes it
+The build reads the file `build/output/.config`. That file is made from the [[glossary#defconfig|defconfig]], and the Makefile makes it
 again whenever {{file:configs/osyr_x86_64_defconfig}} is newer. A comment in the Makefile says why: a package enabled
 in the defconfig once did not reach the image because the old `.config` was kept.
 
@@ -76,7 +76,7 @@ A **defconfig** is the short form of a Buildroot configuration: only the options
 - **Baseline x86-64.** The system is compiled for the plainest 64-bit PC, so it starts on any 64-bit laptop. The
   speed of the AI comes from another place: see llama.cpp in [[build-and-image#externalmk|external.mk]].
 - **systemd** as the init system (`BR2_INIT_SYSTEMD`), the program that starts every service.
-- **Hardening of the build:** position-independent programs, full RELRO, strong stack protector and fortify level 2
+- **Hardening of the build:** position-independent programs, full RELRO, strong stack [[glossary#protector|protector]] and fortify level 2
   (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Buildroot's defaults already gave most
   of them; they are written down so that a new default cannot remove one without a visible change.
 - **One folder per package** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot builds several packages at the same time,
@@ -104,13 +104,13 @@ The fragment's rule is written at its top: drivers are not listed there, except 
 whatever finds the disk must be part of the kernel itself: SATA, NVMe, USB storage, the USB controllers, ext4 and
 VFAT. The comments record the failures that taught this ("a root on a USB stick never shows up" without `xhci-pci`).
 The rest of the fragment is of three kinds: speed settings for the local AI (voluntary preemption, 1000 Hz,
-huge pages on request), the pieces the security of the system relies on (fscrypt for the encrypted homes, dm-crypt,
-seccomp), and "hardening that costs nothing" (no FireWire, no `/proc/kcore`, strict DMA, no debugfs).
+huge pages on request), the pieces the security of the system relies on ([[glossary#fscrypt|fscrypt]] for the encrypted homes, dm-crypt,
+[[glossary#seccomp|seccomp]]), and "hardening that costs nothing" (no FireWire, no `/proc/kcore`, strict DMA, no debugfs).
 
 ## Our own packages {#packages}
 
 Buildroot knows hundreds of programs. The ones it does not have, or has in another shape, are in {{dir:package/}}:
-one folder per program, about thirty of them (greetd, whisper-cpp, sherpa-onnx, swaylock, baresip and more). This
+one folder per program, about thirty of them ([[glossary#greetd|greetd]], whisper-cpp, sherpa-onnx, [[glossary#swaylock|swaylock]], [[glossary#baresip|baresip]] and more). This
 chapter explains how a package is made; what each one is for is explained by the chapter that lists it.
 
 A package is a small folder, for example {{dir:package/greetd/}}:

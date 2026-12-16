@@ -21,7 +21,7 @@ Each step names the program in bold. The pieces are explained in [[boot-and-slot
 ## Firmware and GRUB {#grub}
 
 1. The **firmware** (BIOS or UEFI) looks for something to start. On a BIOS computer it reads the first sector of the disk,
-   which holds the start of GRUB (`boot.img`), and that loads GRUB's core from the gap just before partition 1. On a UEFI
+   which holds the start of [[glossary#grub|GRUB]] (`boot.img`), and that loads GRUB's core from the gap just before partition 1. On a UEFI
    computer it starts `EFI/BOOT/BOOTX64.EFI` from the FAT partition. The image has both, so the same stick works on either
    ([[build-and-image#image]]).
 2. **GRUB**, the boot loader, finds its own files with the text built into it. The stick's GRUB searches for
@@ -36,7 +36,7 @@ Each step names the program in bold. The pieces are explained in [[boot-and-slot
 
 ## The kernel {#kernel}
 
-5. The **Linux kernel** starts. OSYR has no initramfs, so the drivers needed to find the disk (SATA, NVMe, USB, ext4) are
+5. The **Linux kernel** starts. OSYR has no [[glossary#initramfs|initramfs]], so the drivers needed to find the disk (SATA, NVMe, USB, ext4) are
    built into the kernel itself ([[build-and-image#kernel]]). It waits for the device named by `root=` (`rootwait`), mounts it
    read-write, and starts **systemd** as the first program.
 
@@ -45,7 +45,7 @@ Each step names the program in bold. The pieces are explained in [[boot-and-slot
 6. **systemd** reads the unit files and the preset {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}}.
    Most of what follows starts in parallel; only the ordering written in the units is fixed.
 7. **On an encrypted installed disk**, systemd's `cryptsetup` reads `/etc/crypttab`. It **asks for the start-up passphrase** on the
-   console (or the recovery key), asks again if it is mistyped, and opens the LUKS volume as `/dev/mapper/home`. Then `/home`
+   console (or the [[glossary#recovery-key|recovery key]]), asks again if it is mistyped, and opens the [[glossary#luks|LUKS]] volume as `/dev/mapper/home`. Then `/home`
    is mounted (`nosuid,nodev`). Nothing else waits for a person here: this is the household's passphrase, not a login.
 8. **osyr-zram** makes compressed swap in RAM, half of the memory up to 8 GiB, before the model service starts.
 9. **osyr-growroot**, on the **stick** only: if the device is larger than the image, the second partition and its ext4 grow to
@@ -73,7 +73,7 @@ Each step names the program in bold. The pieces are explained in [[boot-and-slot
     first decides how to log in. If there is **no `install.conf` and no `/home` in fstab** (the stick), it starts `agetty` with an
     automatic login of the person `osyr`, and the desktop follows at once ([[login-and-session]]). On an **installed disk**
     it never logs in by itself: it sweeps the homes, writes the list of people and starts **greetd** with the graphical login
-    screen. If that fails in any way, it falls back to a text login on tty1.
+    screen. If that fails in any way, it falls back to a text login on [[glossary#tty1|tty1]].
 15. On a first start, the person's first login runs `osyr-firstboot` in the first window ([[install-and-first-start]]). The
     rest of the story, from your password to your desktop, is [[when-you-log-in]].
 

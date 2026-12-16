@@ -34,7 +34,7 @@ commit: 1bdfbf54
 
 OSYR can make two kinds of call, and they have almost nothing in common inside.
 
-- **SIP calls** are ordinary phone calls. SIP is the standard protocol of Internet phone providers. You add an
+- **SIP calls** are ordinary phone calls. [[glossary#sip|SIP]] is the standard protocol of Internet phone providers. You add an
   account from your provider, and OSYR can call phone numbers and `sip:` addresses and receive calls. The work is done by
   **baresip**, a small SIP program.
 - **Private calls** need no phone number and no account. You call a person (or a group of up to eight) by a link or a
@@ -60,7 +60,7 @@ web browser.
 
 **WebRTC** is the standard way browsers send voice and video directly between two computers. **ICE** finds a path
 between them; **STUN** helps a computer learn its public address; **TURN** is a relay of last resort when no direct path
-works. {{dir:package/libdatachannel/}} builds the WebRTC library (version v0.23.2, from git).
+works. {{dir:package/libdatachannel/}} builds the [[glossary#webrtc|WebRTC]] library (version v0.23.2, from git).
 
 ## SIP calls: `osyr-calld` {#sip}
 
@@ -69,7 +69,7 @@ The program {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-calld}} runs `dae
 ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-call.service}}) that starts only if
 `~/.config/osyr/call/accounts.json` exists (`ConditionPathExists`), so a person with no account runs nothing.
 
-- It writes baresip's configuration into the runtime folder (`baresip_config`): in memory, mode 0700, **with no
+- It writes [[glossary#baresip|baresip]]'s configuration into the runtime folder (`baresip_config`): in memory, mode 0700, **with no
   account in it**. Each account is given to baresip over its control socket with the command `uanew`, password
   included, so the password is never written outside `~/.config/osyr/call/secrets/`. baresip's own output is thrown away because it
   can print numbers and addresses.
@@ -137,7 +137,7 @@ The messages travel through the server as opaque blobs, in this order:
 
 1. **b** sends a **commit**: the SHA-256 of a random 32-byte number `nB` (`commit_of`). It does not show `nB` yet.
 2. **a** answers **hello**: a fresh **X-Wing** public key and its capabilities string (`CAPS` is only `codec=opus`, so nothing
-   tells OSYR from a browser). X-Wing is a key exchange that combines X25519 with ML-KEM-768, a post-quantum scheme, so recorded calls stay safe
+   tells OSYR from a browser). [[glossary#x-wing|X-Wing]] is a key exchange that combines X25519 with ML-KEM-768, a post-quantum scheme, so recorded calls stay safe
    even if quantum computers arrive.
 3. **b** encapsulates a secret to that key and sends **reveal**: `nB` and the ciphertext. It also sends its **confirm**.
 4. **a** checks that `nB` matches the commit, decapsulates, and sends its **confirm**.
@@ -178,7 +178,7 @@ If the network path breaks (for example the wifi changes), both sides try to mak
 ## TURN {#turn}
 
 A direct path does not always exist. After the keys are agreed, `Peer._start_media` asks the server for short-lived credentials
-(`turn.cred`) and gives the helper the relay's address too. The relay only passes sealed frames. The default STUN server is
+(`turn.cred`) and gives the helper the relay's address too. The relay only passes sealed frames. The default [[glossary#stun|STUN]] server is
 `stun:stun.cloudflare.com:3478` (`DEFAULT_STUN`); the person can change it in `~/.config/osyr/call/private.json` (`settings`).
 
 ## Rings, cards and identity {#rings}
@@ -248,7 +248,7 @@ A private group call has up to 8 people. `osyr call group` (in {{file:board/osyr
 makes a group room; contacts are rung with a one-time ticket, and anyone else with the group link **knocks** and waits in a lobby until the host admits them (`admit`, `deny`, `remove`, `lock`).
 Each pair of members does the handshake above; the voice is sealed with **sender keys** that change (epochs) when someone joins or leaves.
 When the call server has a forwarder, every group uses it from the start and never goes back; up to `SFU_MAX` = 8 people. Without one, each
-pair of members has its own connection (a "mesh"), always through the TURN relay, never a direct path (no relay means `no_relay`), and at
+pair of members has its own connection (a "mesh"), always through the [[glossary#turn-relay|TURN]] relay, never a direct path (no relay means `no_relay`), and at
 most `MAX` = 4 fit.
 
 The forwarder, **osyr-sfu** ({{dir:sfu/}}, written in Go with the Pion WebRTC library), receives each member's sealed frames and sends them on to the others. It holds no key and opens nothing; it

@@ -32,7 +32,7 @@ The assistant ([[assistant]]) needs a language model, and OSYR runs one on the l
 nothing you write leaves the computer. The model is run by **llama-server**, a program from the llama.cpp project.
 It loads a model file (a `.gguf` file) and answers over HTTP.
 
-llama-server was built to be run by one person on their own machine. As shipped, it answers anyone who connects, and
+[[glossary#llama-server|llama-server]] was built to be run by one person on their own machine. As shipped, it answers anyone who connects, and
 it keeps what it has read in **slots** (a slot is one conversation it remembers, so that it need not read the same
 text again). Its `/slots` page returns the text of those conversations, and other pages save or load them. On a
 computer with several people ([[people-and-homes]]) that is a leak: one person's chat, with their memory notes in it,
@@ -40,7 +40,7 @@ could be read by another.
 
 So OSYR does two things. It runs llama-server under an account of its own, with no network and no view of anyone's
 home, listening on a private unix socket. And it puts a small program in front, **osyr-llama-guard**, that is the only
-door to it. The rest of this chapter shows both, then the two smaller servers (vision and embeddings), then how a
+door to it. The rest of this chapter shows both, then the two smaller servers (vision and [[glossary#embedding|embeddings]]), then how a
 model is chosen, downloaded and measured.
 
 ## Starting the server: osyr-llama {#start}
@@ -226,7 +226,7 @@ nothing is changed, the person chooses. The measured speed is saved in the perso
 read-ahead ([[assistant]]) uses it.
 
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe}} is a different thing: it asks whether the **display** has a
-real 3D driver (`osyr-session` calls it before starting sway, see [[login-and-session]]), so that sway does not end
+real 3D driver (`osyr-session` calls it before starting [[glossary#sway|sway]], see [[login-and-session]]), so that sway does not end
 up drawing on the processor the model needs. It does not touch the model server.
 
 ## What this protects, and what it does not {#limits}

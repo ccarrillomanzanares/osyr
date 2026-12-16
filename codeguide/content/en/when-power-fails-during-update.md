@@ -19,7 +19,7 @@ what the next start does. The names in bold are the programs that act. The piece
 ## Three rules that make it safe {#rules}
 
 - **The running system is never written.** An update only writes the *other* slot (A or B, [[boot-and-slots]]).
-- **One small file decides the next start.** GRUB reads `/osyr/grub/grubenv` on the boot partition
+- **One small file decides the next start.** [[glossary#grub|GRUB]] reads `/osyr/grub/grubenv` on the boot partition
   ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slots.py#grubenv}}): `slot` (the good system) and `try` (boot this
   other one once). The update changes it **last**, and the new system changes `slot` only after it has proved it works.
   Until then the default is the old system.
@@ -37,7 +37,7 @@ what the next start does. The names in bold are the programs that act. The piece
    in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#merge_accounts}}). It writes `/etc/subuid` and
    `/etc/subgid`, then `/etc/shadow`, `/etc/gshadow`, `/etc/group` and `/etc/passwd` **last** (`ACCOUNT_FILES`), each
    to a new temporary file that is flushed to the disk (`fsync`), renamed over the old one, and its folder flushed
-   (`_write_table`). The stale mark (`/var/lib/osyr/accounts-stale`) and the notes are removed only after the merge.
+   (`_write_table`). The [[glossary#stale-mark|stale mark]] (`/var/lib/osyr/accounts-stale`) and the notes are removed only after the merge.
    *Cut here:* each file is the old one or the new one, whole. Until `passwd` is replaced, nobody new can log in and
    nobody is missing, so the system is as it was for the login; the files written before the cut hold at most lines
    nobody can use yet (a password, a group or a range for a name `passwd` does not have). The mark and notes are still

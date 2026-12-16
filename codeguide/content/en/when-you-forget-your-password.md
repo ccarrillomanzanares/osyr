@@ -26,14 +26,14 @@ all is explained in [[people-and-homes]].
    to it and presses Enter.
 2. **osyr-greeter** writes a small marker file (`recover`) and ends. That ends **greetd**, and so ends the graphical
    screen on purpose.
-3. **osyr-getty** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}) sees that greetd ended and that the marker exists. This is not
+3. **osyr-getty** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}) sees that [[glossary#greetd|greetd]] ended and that the marker exists. This is not
    a failure, so it does not fall back to the text login with its "screen not available" message. It stops the
    screen's own user session, switches the first console to text, clears it, and runs the recovery console as root,
    reading and writing that same console.
 4. The console is `recover_console` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/login.py#recover_console}}. It prints a title and
    a short explanation in the login screen's language (the seven languages of OSYR are in `console_words`) and asks the
    **user name**. An empty answer ends it; a name that is not in the list of people is refused (`no_person`).
-5. Before it asks for the phrase, the console asks PAM whether this account may be recovered at all
+5. Before it asks for the phrase, the console asks [[glossary#pam|PAM]] whether this account may be recovered at all
    (`recover_account_ok`). The PAM service used is {{file:board/osyr/rootfs-overlay/etc/pam.d/osyr-recover}}, narrow on purpose:
    - `auth` is `pam_deny.so`: **nobody authenticates through it**, the phrase is the proof;
    - `account` asks only that the person is in `osyr-people`, is not locked by `pam_faillock.so`, and is not locked or
@@ -56,9 +56,9 @@ all is explained in [[people-and-homes]].
    - checks the name is a person and the account is not locked (`account_refusal`) once more;
    - applies the rate limit for this person and this kind of try (`tries_allowed`): 5 wrong tries in 15 minutes, then
      one a minute. Past that the answer is `RATE_LIMITED` and the console stops asking;
-   - unseals the **recovery protector** of the key file with the phrase (`unwrap`, argon2id and ChaCha20-Poly1305,
+   - unseals the **recovery protector** of the [[glossary#key-file|key file]] with the phrase (`unwrap`, [[glossary#argon2id|argon2id]] and ChaCha20-Poly1305,
      about 2 seconds on purpose). A wrong phrase is `BAD_SECRET` and is counted;
-   - checks the new password is strong enough, then calls `Homekey.change_password`: it adds a new password protector
+   - checks the new password is strong enough, then calls `Homekey.change_password`: it adds a new password [[glossary#protector|protector]]
      sealed with the new password, runs `chpasswd`, and only then drops the old password protector. A power cut in
      between always leaves one password that opens the home. It keeps the key file's `must_change` as it was
      (`clear=False`): the phrase used may be the one an administrator saw, so a person who still had to choose their
@@ -79,7 +79,7 @@ that the old phrase stops working).
 :::why
 The recovery runs in a text console, as root, started by `osyr-getty`, and not inside the graphical screen. The
 screen has no privilege on purpose: it is an account with no password, no home and no network. A step that needs
-root and handles a recovery phrase does not belong in it. The cost is that the screen ends for a moment; the gain is
+root and handles a [[glossary#recovery-phrase|recovery phrase]] does not belong in it. The cost is that the screen ends for a moment; the gain is
 that the code on the screen never sees a phrase.
 :::
 

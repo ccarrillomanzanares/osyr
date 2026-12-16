@@ -30,13 +30,13 @@ commit: 1bdfbf54
 ## Why this piece exists {#why}
 
 Between the power button and the login screen, a computer goes through several programs, each one starting the next:
-the firmware, a **boot loader** (GRUB), the Linux kernel, and **systemd**, the program that starts every service. OSYR
+the firmware, a **boot loader** ([[glossary#grub|GRUB]]), the Linux kernel, and **systemd**, the program that starts every service. OSYR
 changes three things in this chain, and each one has its own code:
 
 - **Two copies of the system.** An update must never leave the computer unable to start. So an installed disk holds two
   complete systems, **slot A** and **slot B**. One is "good" and the other receives the update. GRUB chooses which one
   to start, and a new version is tried **once** before it is trusted.
-- **No initramfs.** Many Linux systems start a small first system (an *initramfs*) that finds the disk and unlocks it.
+- **No initramfs.** Many Linux systems start a small first system (an *[[glossary#initramfs|initramfs]]*) that finds the disk and unlocks it.
   OSYR has none: the kernel itself mounts the root. So the root cannot be encrypted, and whatever has to be private
   (wifi keys, the journal) is moved to the encrypted `/home` after boot.
 - **One image for every stick and disk.** The same files are used on the USB stick and on an installed disk. The stick
@@ -85,7 +85,7 @@ serial port and the screen), and "OSYR (recovery)", which starts `systemd.unit=r
 On the installed disk the menu is not a fixed file. It is **written by code**: the function
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slots.py#grub_cfg}} in
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slots.py}} returns the text, and both `osyr-install` (first time)
-and `osyr update image` (later) put it in `osyr/grub/grub.cfg` on the ESP. It is given the disk's signature and the
+and `osyr update image` (later) put it in `osyr/grub/grub.cfg` on the [[glossary#esp|ESP]]. It is given the disk's signature and the
 two roots' UUIDs.
 
 The state that GRUB keeps between starts is in a small file next to it, `grubenv` (1024 bytes, the GRUB "environment
@@ -171,7 +171,7 @@ some personal things under `/var`: the wifi passwords (`iwd`), Bluetooth pairing
 local model's saved prompt, which holds the person's memory notes. Left in place they would sit in clear on the root.
 
 The design: each of those folders lives in a **store**, `STORE = /home/.osyr-state`, a folder of root's (mode 0700) on the
-encrypted volume. At every start the service **bind-mounts** each one onto its usual place (a *bind mount* makes the
+encrypted volume. At every start the service **bind-mounts** each one onto its usual place (a *[[glossary#bind-mount|bind mount]]* makes the
 same folder appear at a second path). The programs do not notice. `PLACES` lists them:
 
 | Place | Name in the store |
@@ -254,10 +254,10 @@ to start on an already-installed system is wanted through a small file in a `*.t
 | `emergency.service.d/osyr-fallback.conf` | the fallback described under "The slots" |
 
 **The preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} tells systemd which services
-are on by default. It disables `sshd` (the USB's person has a well-known password), PipeWire's system services (they
+are on by default. It disables `sshd` (the USB's person has a well-known password), [[glossary#pipewire|PipeWire]]'s system services (they
 run per person instead), and CUPS' own service (it starts from its socket when a program asks). It enables the
 firewall, the power profile, the version sync, the daily update check, `osyr-boot-ok`, the factory-password check,
-zram, the watch for disk errors (`osyr-diskwatch`), the model guard and the two proxy sockets that start the vision and embedding servers when used
+[[glossary#zram|zram]], the watch for disk errors (`osyr-diskwatch`), the model guard and the two proxy sockets that start the vision and [[glossary#embedding|embedding]] servers when used
 ([[model-server]]), the homekey sweep timer and the accounts merge ([[people-and-homes]]), Avahi and the CUPS socket.
 
 ## What is not done {#limits}
