@@ -21,6 +21,11 @@ Rules kept here:
 - Key files are written atomically (temporary file, fsync, rename, fsync of the folder) under flock(KEYFILE_LOCK).
 - A password change adds the new protector, then runs chpasswd, then drops the old one: a crash between any two
   steps leaves a password that opens the home (and the next login with it drops the stale protector).
+- The first change of a password an administrator chose (must_change; 2.3.3): the same password again is refused
+  (SAME_PASSWORD), and the write that clears the flag also replaces the recovery protector with one of a new phrase,
+  given once on fd 3 (or in the answer, through sudo): neither the administrator's password nor the phrase they saw
+  opens the home after it. The flag and the old phrase go in the same atomic write, so there is never a cleared
+  flag with the administrator's phrase still in force.
 - Failed unwraps are counted per uid and command (TRIES: passwd, recover, recovery), TRIES_FREE in TRIES_WINDOW,
   then one a minute; `open` is not counted (PAM checked the password, and a wrong "forgot password" never
   keeps a home locked).
@@ -34,6 +39,7 @@ import ctypes
 import ctypes.util
 import errno
 import fcntl
+import hmac
 import json
 import os
 import re
@@ -834,15 +840,19 @@ class Homekey:
             self.sys.log(f"{n}: no session: home locked by the sweep")
         return mu.result("OK", locked=locked, busy=busy)
 
-    def change_password(self, acc, kf, key, new, keep=None):
+    def change_password(self, acc, kf, key, new, keep=None, phrase_secret=None, clear=True):
         """Adds the new password protector, chpasswd, drops every other password protector. Locked by the caller.
-        `keep`: nothing else to keep (the recovery protectors always stay)."""
+        `keep`: nothing else to keep (the recovery protectors always stay, unless `phrase_secret` is given: then the
+        last write puts a recovery protector of that secret in their place). `clear`: the last write clears
+        must_change (recover keeps it as it was)."""
         old = [x for x in kf["protectors"] if x["kind"] == "password"]
         if len(kf["protectors"]) >= mu.MAX_PROTECTORS:
             # (leftovers of a change stopped half way: keep the one that opened, if any)
             kf["protectors"] = [x for x in kf["protectors"] if x["kind"] != "password" or x is keep] or \
                 kf["protectors"][:1]
         fresh = self.seal(kf, "password", new, key)
+        # (sealed before anything is written: the last write below is then only a write)
+        phrase_prot = self.seal(kf, "recovery", phrase_secret, key) if phrase_secret is not None else None
         kf["protectors"].append(fresh)
         self.write_keyfile(kf)
         self.sys.step("after-add")
@@ -852,9 +862,14 @@ class Homekey:
             return "IO"
         self.sys.step("after-chpasswd")
         kf["protectors"] = [x for x in kf["protectors"] if x["kind"] != "password" or x is fresh]
-        kf["must_change"] = False
+        if phrase_prot is not None:
+            # One write: the flag, the administrator's password and the phrase they saw go together
+            kf["protectors"] = [x for x in kf["protectors"] if x["kind"] != "recovery"] + [phrase_prot]
+        if clear:
+            kf["must_change"] = False
         self.write_keyfile(kf)
-        self.sys.log(f"{acc.name}: password changed ({len(old)} old protector(s) dropped)")
+        self.sys.log(f"{acc.name}: password changed ({len(old)} old protector(s) dropped)"
+                     + ("; recovery phrase replaced (the old one stops working)" if phrase_prot is not None else ""))
         return "OK"
 
     def cmd_passwd(self, acc, old, new):
@@ -878,14 +893,33 @@ class Homekey:
             if key is None:
                 self.tries_record(acc.uid, False, "passwd")
                 return mu.result("BAD_SECRET")
+            secret = None
             try:
                 self.tries_record(acc.uid, True, "passwd")
+                first = kf["must_change"]
+                if first and hmac.compare_digest(bytes(old), bytes(new)):
+                    # An administrator chose it: the same one again would leave it theirs (2.3.3)
+                    return mu.result("SAME_PASSWORD", detail="choose a password the administrator does not know")
                 why = self.weak(new, acc.name)
                 if why:
                     return mu.result("WEAK_PASSWORD", detail=why)
-                return mu.result(self.change_password(acc, kf, key, new, keep=prot))
+                if first:
+                    if not (self.phrase_in_answer or self.sys.fd3_open()):
+                        return mu.result("USAGE", detail="fd 3 must be open: the first change makes a new recovery "
+                                                         "phrase and writes it there")
+                    secret = mu.new_phrase_secret()
+                code = self.change_password(acc, kf, key, new, keep=prot, phrase_secret=secret)
+                if code == "OK" and secret is not None:
+                    # Said before the phrase is handed over: if the caller dies first, the log still tells why the
+                    # old phrase stopped working (the person's next login makes another: people.PHRASE_DUE)
+                    self.sys.log(f"{acc.name}: first password of their own; giving the new recovery phrase to the "
+                                 f"caller")
+                    self.emit_phrase(mu.phrase_of(secret))
+                return mu.result(code)
             finally:
                 ossl.zero(key)
+                if secret is not None:
+                    ossl.zero(secret)
 
     def plain_passwd(self, acc, old, new):
         """A person whose home is not encrypted (the USB stick, a machine updated from before 0.60): the old
@@ -944,7 +978,9 @@ class Homekey:
                 why = self.weak(new, acc.name)
                 if why:
                     return mu.result("WEAK_PASSWORD", detail=why)
-                code = self.change_password(acc, kf, key, new)
+                # (must_change stays: the phrase may be the one the administrator saw, so the first-login change,
+                # a new password and a new phrase, still comes)
+                code = self.change_password(acc, kf, key, new, clear=False)
                 if code == "OK":
                     self.sys.log(f"{acc.name}: new password from the recovery phrase")
                 return mu.result(code)
@@ -1042,7 +1078,10 @@ class Homekey:
             for n in dirs + files:
                 self.sys.chown(os.path.join(top, n), acc.uid, acc.gid)
 
-    def cmd_create(self, name, password):
+    def cmd_create(self, name, password, must_change=False):
+        """A new person's encrypted home. must_change: an administrator chose this password (osyr people add), so
+        the key file asks the person for their own at their first login (2.3.3); False for a password the person
+        typed themself (the installer's first person)."""
         acc = self.account(name=name)
         if acc is None:
             return mu.result("NOT_A_PERSON")
@@ -1057,9 +1096,10 @@ class Homekey:
             if os.path.lexists(self.sys.path(acc.home)) or \
                     any(d.get("uid") == acc.uid or d.get("name") == acc.name for _p, d in self.keyfiles()):
                 return mu.result("EXISTS")
-            code, data = self.make_home(acc, password)
+            code, data = self.make_home(acc, password, must_change=must_change)
         if code == "OK":
-            self.sys.log(f"{acc.name}: encrypted home made")
+            self.sys.log(f"{acc.name}: encrypted home made" + (" (a new password at the first login)" if must_change
+                                                                else ""))
         return mu.result(code, user=acc.name, uid=acc.uid, **data)
 
     def cmd_reset(self, acc, password):
@@ -1156,16 +1196,19 @@ class Homekey:
 # --- The command line ----------------------------------------------------------------------------------------
 
 def parse(argv):
-    """(command, args) or (None, a USAGE result)."""
+    """(command, args, options) or (None, a USAGE result). An option is one of the command's fixed words (spec.flags,
+    e.g. create --must-change), at most once; anything else that starts with "-" is refused."""
     if not argv or argv[0] not in mu.COMMANDS:
         return None, mu.result("USAGE", detail="commands: " + " ".join(mu.COMMANDS))
-    cmd, args = argv[0], argv[1:]
+    cmd = argv[0]
     spec = mu.COMMANDS[cmd]
+    flags, args = mu.split_flags(spec, argv[1:])
     need = [a for a in spec.args if not a.startswith("[")]
     if not len(need) <= len(args) <= len(spec.args) or any(a.startswith("-") for a in args) \
-            or any(not mu.NAME_RE.match(a) for a in args):
-        return None, mu.result("USAGE", detail=f"{cmd} {' '.join(spec.args)}".strip())
-    return (cmd, args), None
+            or any(not mu.NAME_RE.match(a) for a in args) or len(flags) != len(argv) - 1 - len(args):
+        usage = " ".join([*(f"[{f}]" for f in spec.flags), *spec.args])
+        return None, mu.result("USAGE", detail=f"{cmd} {usage}".strip())
+    return (cmd, args, flags), None
 
 
 MAX_STDIN = 64 * 1024
@@ -1210,7 +1253,7 @@ def run(argv, env, system=None, stdin_fd=0):
     parsed, res = parse(argv)
     if not parsed:
         return res
-    cmd, args = parsed
+    cmd, args, flags = parsed
     spec = mu.COMMANDS[cmd]
     hk = Homekey(system)
     if hk.sys.euid() != 0:
@@ -1235,7 +1278,7 @@ def run(argv, env, system=None, stdin_fd=0):
         return mu.result("USAGE", detail="stdin: " + ", ".join(spec.stdin))
     try:
         if cmd == "create":
-            return hk.cmd_create(args[0], lines[0])
+            return hk.cmd_create(args[0], lines[0], must_change="--must-change" in flags)
         if cmd == "open":
             return hk.cmd_open(acc, lines[0])
         if cmd == "check":
@@ -1247,7 +1290,10 @@ def run(argv, env, system=None, stdin_fd=0):
         if cmd == "sweep":
             return hk.cmd_sweep()
         if cmd == "passwd":
-            return hk.cmd_passwd(acc, lines[0], lines[1])
+            res = hk.cmd_passwd(acc, lines[0], lines[1])
+            if res.get("ok") and hk.answer_phrase:
+                res["phrase"] = hk.answer_phrase
+            return res
         if cmd == "recover":
             return hk.cmd_recover(lines[0], lines[1], lines[2])
         if cmd == "recovery":

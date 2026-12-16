@@ -11,13 +11,15 @@ steps:
 - add: `useradd -M` in osyr-people (and wheel for an administrator), the password set with chpasswd from stdin, no
   password ageing, then `osyr-homekey create` (the home is made encrypted while empty and the skeleton copied into
   it), then the recovery phrase is shown once and the person types two of its groups back. If that does not happen,
-  nothing is kept: the new account, its home and its key file go.
+  nothing is kept: the new account, its home and its key file go. That password and that phrase are the
+  administrator's: they work only until the person's first login, which asks for a password of their own and gives
+  them a new phrase of their own (osyr-homekey passwd while must_change is set; the step is own_phrase_step here).
 - remove: asked each time (D6): keep the home, still encrypted, with its key file beside it in
   /home/.osyr-removed/<name>-<date> (root's, 0700), or delete both. A key file that does not read as one but names
   them exactly is never deleted: it goes to /home/.osyr-removed too. The last administrator and yourself are refused.
 - password: the administrator's reset without the phrase (`osyr-homekey reset`): the old home and its key file are
   moved together to /home/.osyr-removed (still openable with the old phrase), a new empty home is made, and the new
-  phrase is shown and confirmed.
+  phrase is shown and confirmed (temporary too, as for add).
 - linger-clear (at boot, osyr-linger-clear.service): no person lingers (a lingering person's user manager would keep
   their home's programs running while nobody is logged in).
 
@@ -67,7 +69,13 @@ CODE_TEXT = {
     "NOT_A_PERSON": "That account is not one of the people of this computer.",
     "NO_KEYFILE": "That person's home has no key file.",
     "RATE_LIMITED": "Too many tries: wait a minute and try again.",
+    "SAME_PASSWORD": "That is the password the administrator chose: choose a new one that only you know.",
 }
+# A recovery phrase still owed to the person (in their own home, theirs to see): written before the first change of an
+# administrator's password, removed once the new phrase was typed back. Left there (a power cut, Ctrl+D, a phrase
+# never shown), the next login makes another one (osyr-session, the passwd wrapper, osyr-firstboot). It is the
+# person's reminder, not a lock: the helper already took the administrator's phrase away in the change itself.
+PHRASE_DUE = ".local/state/osyr/phrase-due"
 
 
 def password_problem(password, name=""):
@@ -239,15 +247,22 @@ def ask_new_password(io, name, tries=3):
     return None
 
 
-def confirm_phrase(io, phrase, name, tries=CONFIRM_TRIES, rng=None):
+def confirm_phrase(io, phrase, name, tries=CONFIRM_TRIES, rng=None, temporary=False):
     """Shows the recovery phrase and asks two of its groups back (D8). True once they are right; Enter shows it
-    again; 'cancel' or too many wrong answers: False."""
+    again; 'cancel' or too many wrong answers: False; the end of the input (Ctrl+D): None. temporary: an
+    administrator's (add, reset), which works only until the person's first login."""
     groups = phrase.split("-")
 
     def show():
         io.say(f"\n{name}'s RECOVERY PHRASE. Write it down on paper now and keep it somewhere safe, away from the "
                "computer:")
         io.say(f"\n        {phrase}\n")
+        if temporary:
+            io.say(f"It is TEMPORARY: it opens {name}'s files (the login screen's \"forgot password\") only until "
+                   f"{name}'s first login, where {name} chooses a password of their own and gets a new phrase of "
+                   "their own; this one then stops working. Give it to them with the password. It is shown only "
+                   "this once: OSYR keeps no copy.")
+            return
         io.say(f"If {name} forgets the password, this phrase opens {name}'s files again (the login screen's \"forgot "
                "password\"). It is shown only this once: OSYR keeps no copy, and an administrator cannot open the "
                "files without it.")
@@ -265,7 +280,7 @@ def confirm_phrase(io, phrase, name, tries=CONFIRM_TRIES, rng=None):
                     break
                 answers.append(a)
         except EOFError:
-            return False
+            return None
         if len(answers) == len(picks) and mu.confirm_ok(phrase, picks, answers):
             io.clear()
             io.say("Recovery phrase checked; it is off the screen now.")
@@ -274,6 +289,74 @@ def confirm_phrase(io, phrase, name, tries=CONFIRM_TRIES, rng=None):
             io.say("That is not right.")
         show()
     return False
+
+
+def show_new_phrase(io, phrase, name, rounds=5):
+    """A person's own new phrase (the old one no longer works): confirm_phrase, shown again until two groups are
+    typed back, up to `rounds` times; Ctrl+D stops. True when checked."""
+    for _ in range(rounds):
+        ok = confirm_phrase(io, phrase, name)
+        if ok:
+            return True
+        if ok is None:
+            return False
+        io.say("The old phrase no longer works: write this one down. It is shown again.")
+    return False
+
+
+def phrase_due_path(home=None):
+    return os.path.join(home or os.path.expanduser("~"), PHRASE_DUE)
+
+
+def phrase_is_due(home=None):
+    return os.path.isfile(phrase_due_path(home))
+
+
+def mark_phrase_due(home=None):
+    """(as the person) Written before the first change of an administrator's password: True when it is there."""
+    from . import ownfolders
+    path = phrase_due_path(home)
+    try:
+        ownfolders.makedirs(os.path.dirname(path))
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        os.close(fd)
+        return True
+    except OSError:
+        return False
+
+
+def phrase_done(home=None):
+    with contextlib.suppress(FileNotFoundError, IsADirectoryError):
+        os.unlink(phrase_due_path(home))
+
+
+def own_phrase_step(io, name, phrase=None, password=None, call=None):
+    """The person's own recovery phrase, at the end of their first password change (2.3.3): `phrase` is the one
+    osyr-homekey passwd just made (the administrator's stopped working with it); without one (a phrase still owed
+    from a change that was cut short) a new one is made now from `password` (`call`, default call_recovery: the
+    old one stops working). Shown once, two groups typed back (show_new_phrase); the reminder (PHRASE_DUE) goes only
+    then. Returns OK, PHRASE_NOT_CONFIRMED, or the helper's code (BAD_SECRET...)."""
+    if phrase is None:
+        if not password:
+            return "USAGE"
+        res, phrase = (call or call_recovery)(password)
+        code = res.get("code")
+        if code == "NO_KEYFILE":     # a home with no key file (not encrypted): no phrase to make
+            phrase_done()
+            return "OK"
+        if not res.get("ok"):
+            return code or "IO"
+        if not phrase:
+            return "IO"
+    io.say("Now your own RECOVERY PHRASE: the one the administrator saw no longer opens your files.")
+    ok = show_new_phrase(io, phrase, name)
+    phrase = None
+    if ok:
+        phrase_done()
+        return "OK"
+    io.say("Your new phrase is in force but was not checked: at your next login a new one is made and shown "
+           "again (or run: osyr people recovery).")
+    return "PHRASE_NOT_CONFIRMED"
 
 
 def write_new_file(path, text):
@@ -344,9 +427,11 @@ def record_uid(sys_, uid):
         log(f"could not record uid {uid} as used: {e}")
 
 
-def create_account(sys_, name, password, admin=False):
+def create_account(sys_, name, password, admin=False, must_change=False):
     """The account and its encrypted home. (result, phrase): result {"ok", "code", ...}; phrase the recovery phrase
-    (shown once, then dropped) or None. On any failure nothing is left: the account is removed again."""
+    (shown once, then dropped) or None. On any failure nothing is left: the account is removed again.
+    must_change: the password is an administrator's choice (osyr people add), so the person chooses their own at
+    their first login (the key file's must_change, 2.3.3); False when the person typed it (the installer)."""
     refusal = mu.name_refusal(name, sys_.passwd, sys_.group)
     if refusal:
         return mu.result("USAGE", reason=refusal, detail=NAME_HELP[refusal]), None
@@ -366,7 +451,7 @@ def create_account(sys_, name, password, admin=False):
     record_uid(sys_, uid)
     # The password only once the home exists (useradd leaves the account locked until then): an account that can
     # log in never exists without its encrypted home
-    res, phrase = sys_.helper_call("create", [name], [password])
+    res, phrase = sys_.helper_call("create", [name, *(("--must-change",) if must_change else ())], [password])
     if not res.get("ok") or not phrase:
         sys_.run([TOOLS["userdel"], name])
         if res.get("ok"):
@@ -587,7 +672,8 @@ def root_add(sys_, io, name, admin=False, phrase_file=None, password_file=None):
 
 def _add(sys_, io, name, password, admin, phrase_file):
     """root_add once the change is written down for the other slot."""
-    res, phrase = create_account(sys_, name, password, admin)
+    # (an administrator typed this password: the person chooses their own at their first login)
+    res, phrase = create_account(sys_, name, password, admin, must_change=True)
     del password
     if not res.get("ok"):
         log(f"add {name}: refused ({res.get('code')})")
@@ -601,7 +687,7 @@ def _add(sys_, io, name, password, admin, phrase_file):
             ok = False
     else:
         try:
-            ok = confirm_phrase(io, phrase, name)
+            ok = confirm_phrase(io, phrase, name, temporary=True)
         except KeyboardInterrupt:   # (stopped half way: nothing may stay)
             ok = False
     phrase = None
@@ -812,7 +898,7 @@ def root_password(sys_, io, name, phrase_file=None):
         except OSError:
             confirmed = False
     else:
-        confirmed = bool(phrase) and confirm_phrase(io, phrase, name)
+        confirmed = bool(phrase) and bool(confirm_phrase(io, phrase, name, temporary=True))
     phrase = None
     out = mu.result("OK", user=name, moved_to=res.get("moved_to"), phrase_confirmed=confirmed)
     if why:
@@ -960,7 +1046,9 @@ def add(args):
     rc, res = run_root(["add", args.name] + (["--admin"] if args.admin else []) + files)
     return _from_root(rc, res, lambda r: f"{args.name} was added"
                       + (" as an administrator" if args.admin else "")
-                      + f". {args.name} logs in with that password on the login screen.")
+                      + f". {args.name} logs in with that password on the login screen, and there chooses a password "
+                        f"of their own and gets a recovery phrase of their own: yours then stop opening "
+                        f"{args.name}'s files.")
 
 
 def remove(args):
@@ -1006,7 +1094,9 @@ def password(args):
         return fail("CANCELLED", None, text="Nothing was changed.")
     rc, res = run_root(["password", args.name])
     return _from_root(rc, res, lambda r: f"{args.name}'s password was reset"
-                      + (f"; the old files are in {r['moved_to']}" if r.get("moved_to") else "") + ".")
+                      + (f"; the old files are in {r['moved_to']}" if r.get("moved_to") else "")
+                      + f". At the next login {args.name} chooses a password of their own and gets a recovery phrase "
+                        "of their own: the ones shown here then stop working.")
 
 
 def recovery(args):
@@ -1031,14 +1121,10 @@ def recovery(args):
     if not phrase:
         return fail("IO", None, text="The new phrase did not come back: run osyr people recovery again.")
     me = os.environ.get("USER") or "your"
-    io = TermIO(out=sys.stdout)
-    ok = False
-    for _ in range(5):
-        if confirm_phrase(io, phrase, me):
-            ok = True
-            break
-        io.say("The old phrase no longer works: write this one down. It is shown again.")
+    ok = show_new_phrase(TermIO(out=sys.stdout), phrase, me)
     phrase = None
+    if ok:
+        phrase_done()      # (a phrase still owed from a first login is given now)
     if not ok:
         return fail("PHRASE_NOT_CONFIRMED", None, text="The new phrase was not checked. Run osyr people recovery "
                                                        "again when you have paper and pen at hand.")

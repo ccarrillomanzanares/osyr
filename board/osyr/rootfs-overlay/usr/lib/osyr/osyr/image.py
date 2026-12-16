@@ -59,8 +59,10 @@ BLOCK = 4 * 1024 * 1024
 # System state that lives in the root and has to move to the new one
 COPY_FILES = ["etc/locale.conf", "etc/vconsole.conf", "etc/hostname", "etc/machine-id",
               "etc/localtime", "etc/crypttab", "etc/osyr/install.conf",
-              "var/lib/osyr/login-look.conf",   # the login screen's copy of the look (osyr/login.py)
-              "etc/subuid", "etc/subgid", "etc/login.defs"]   # people's subordinate ranges (rootless podman)
+              "var/lib/osyr/login-look.conf"]   # the login screen's copy of the look (osyr/login.py)
+# Not etc/subuid and etc/subgid: merge_accounts carries the people's ranges (merge_subids), and a copy over its result
+# would carry a range it refused (an overlap). Nor etc/login.defs: the new image's is the one (HOME_MODE, the uid and
+# subordinate ranges); OSYR never writes it at run time, so a copy would only keep an older image's on every update.
 COPY_GLOBS = [("etc/ssh", "ssh_host_")]
 COPY_DIRS = ["var/lib/iwd", "var/lib/bluetooth", "var/lib/systemd/timesync",
              "var/lib/systemd/backlight", "var/lib/systemd/linger", "var/spool/cron/crontabs"]
@@ -848,12 +850,37 @@ def _table(path):
     return rows
 
 
+def _fsync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+# The order the account files are written in (merge_accounts, drop_account): passwd last. A name exists only through
+# its passwd line, so until passwd is replaced the system is as before for login, and a cut anywhere before leaves at
+# most lines nobody can use (a shadow line, a group, a range for a name passwd does not have yet, or no longer
+# grants anything to); a repeated merge or removal still sees dst's passwd as it was and decides the same
+ACCOUNT_FILES = (("shadow", 0o600), ("gshadow", 0o600), ("group", 0o644), ("passwd", 0o644))
+
+
 def _write_table(path, rows, mode):
+    """Replaces an account file whole: a new file (made 0600, then given the old file's mode, or `mode`), written and
+    flushed to the disk, renamed over the old one, and the folder flushed, so a power cut leaves either file, whole,
+    and the files are on the disk in the order they were written."""
     st = os.stat(path) if os.path.exists(path) else None
-    with open(path + ".osyr-tmp", "w") as f:
+    tmp = path + ".osyr-tmp"
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(tmp)  # left by a cut: never written through (it could be a link)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        os.fchmod(f.fileno(), st.st_mode & 0o7777 if st else mode)
         f.write("\n".join(rows.values()) + "\n")
-    os.chmod(path + ".osyr-tmp", st.st_mode & 0o7777 if st else mode)
-    os.replace(path + ".osyr-tmp", path)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    _fsync_dir(os.path.dirname(path) or ".")
 
 
 def merge_subids(src, dst, names):
@@ -936,7 +963,7 @@ def drop_account(root, name, uid=None):
     if line is None or not _people_uid(line) or uid is not None and line.split(":")[2] != str(uid):
         return False
     _drop_from(tables, root, name)
-    for n, mode in (("passwd", 0o644), ("group", 0o644), ("shadow", 0o600), ("gshadow", 0o600)):
+    for n, mode in ACCOUNT_FILES:  # passwd last: until it goes, a repeated removal finds the person and ends it
         if tables[n] or os.path.exists(f"{root}/etc/{n}"):
             _write_table(f"{root}/etc/{n}", tables[n], mode)
     return True
@@ -968,10 +995,25 @@ def merge_accounts(src, dst, both_stale=None, dropping=(), recent="destination")
     new = {n: _table(f"{dst}/etc/{n}") for n in ("passwd", "shadow", "group", "gshadow")}
     wheel_before = new["group"].get(mu.ADMIN_GROUP)
     drop_stick_user(old, new, dst)
-    added = [u for u, l in old["passwd"].items()
-             if u not in new["passwd"] and 1000 <= int(l.split(":")[2]) < 60000]
+    def user(line):
+        try:
+            return 1000 <= int(line.split(":")[2]) < 60000
+        except (IndexError, ValueError):
+            return False
+
+    def same(u):
+        return u in old["passwd"] and u in new["passwd"] \
+            and old["passwd"][u].split(":")[2:4] == new["passwd"][u].split(":")[2:4]
+    added = [u for u, l in old["passwd"].items() if u not in new["passwd"] and user(l)]
+    # An added user dst's passwd has but its shadow lacks: a merge cut short by a power cut (the files are written one
+    # by one; in the order passwd first, before v0.60.0's fix, passwd could be in and the rest not). dst never had them
+    # as its own, so they are taken as added: src's password, own group and memberships (not as shared, where least
+    # privilege would take src's memberships away for a group line not written yet)
+    half = [u for u, l in new["passwd"].items() if user(l) and same(u) and u not in new["shadow"]
+            and u in old["shadow"]]
     for u in added:
         new["passwd"][u] = old["passwd"][u]
+    fresh = added + half
     for u, l in old["passwd"].items():  # a person's own line (shell, name): the current one
         if u in new["passwd"] and _people_uid(l) and _people_uid(new["passwd"][u]) \
                 and l.split(":")[2] == new["passwd"][u].split(":")[2]:
@@ -980,14 +1022,22 @@ def merge_accounts(src, dst, both_stale=None, dropping=(), recent="destination")
     # them, so a person made no longer an administrator there (osyr people admin NAME off) is not one here either
     known = {u for u, l in old["passwd"].items() if _people_uid(l)}
     # (both sides newer in something: a person both had before this merge stays in a managed group only if both say so)
-    shared = known & {u for u, l in new["passwd"].items() if _people_uid(l) and u not in added}
-    for u in list(new["shadow"]) + added:  # passwords: the current ones
+    shared = known & {u for u, l in new["passwd"].items() if _people_uid(l) and u not in fresh}
+    for u in list(new["shadow"]) + fresh:  # passwords: the current ones
         if u not in old["shadow"]:
             continue
         if both_stale and u in shared and u in new["shadow"]:
             _newer_password(new["shadow"], old["shadow"], u, recent)
         else:
             new["shadow"][u] = old["shadow"][u]
+    gids = {l.split(":")[2] for l in new["group"].values() if len(l.split(":")) > 2}
+
+    def own_group(line):
+        """src's group `line` is the primary group of a user this merge gives everything (fresh), or of a user both
+        have, the same, whose primary group dst lacks (a cut short merge's)."""
+        gid = line.split(":")[2]
+        return any(old["passwd"][u].split(":")[3] == gid and (u in fresh or same(u) and gid not in gids)
+                   for u, l in new["passwd"].items() if user(l) and u in old["passwd"])
     for g, line in old["group"].items():
         members = set(filter(None, line.split(":")[3].split(",")))
         if g in new["group"]:
@@ -1001,17 +1051,23 @@ def merge_accounts(src, dst, both_stale=None, dropping=(), recent="destination")
                 there -= known
             f[3] = ",".join(sorted(there | keep))
             new["group"][g] = ":".join(f)
-        elif any(int(old["passwd"][u].split(":")[3]) == int(line.split(":")[2])
-                 for u in added if u in old["passwd"]):
+        elif own_group(line):
             new["group"][g] = line  # an added user's own group
             if g in old["gshadow"]:
                 new["gshadow"][g] = old["gshadow"][g]
+    for g, line in old["group"].items():  # a user's own group dst has without its gshadow line (a cut short merge's)
+        gid = line.split(":")[2]
+        if g in new["group"] and g not in new["gshadow"] and g in old["gshadow"] \
+                and new["group"][g].split(":")[2] == gid \
+                and any(same(u) and old["passwd"][u].split(":")[3] == gid for u in new["passwd"]):
+            new["gshadow"][g] = old["gshadow"][g]
     _admins_left(new, old["group"].get(mu.ADMIN_GROUP), wheel_before, dropping)
-    for n, mode in (("passwd", 0o644), ("group", 0o644), ("shadow", 0o600), ("gshadow", 0o600)):
+    names = {u for u, l in new["passwd"].items() if _people_uid(l)}
+    clash = merge_subids(src, dst, names)  # ranges, shadow, gshadow and group before passwd (ACCOUNT_FILES)
+    for n, mode in ACCOUNT_FILES:
         if new[n]:
             _write_table(f"{dst}/etc/{n}", new[n], mode)
-    names = {u for u, l in new["passwd"].items() if _people_uid(l)}
-    return merge_subids(src, dst, names)
+    return clash
 
 
 def _lastchg(line):

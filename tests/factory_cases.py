@@ -609,13 +609,42 @@ def as_person(name, *answers, argv=(), force=None, env_must=False, sudo_pw="mine
         os.environ["OSYR_MUST_CHANGE"] = "1"
     sys.argv = ["osyr-firstboot", *argv]
     state(sudo_pw)  # the pretend sudo: a clean list of calls
+    old_home = os.environ.get("HOME")
+    os.environ["HOME"] = os.path.join(MU, "home", name)   # (the phrase reminder is in the person's own home)
     try:
         return drive(fb.main, *answers)
     except EOFError:
         return "the end of input got out", ""
     finally:
         os.environ.pop("OSYR_MUST_CHANGE", None)
+        os.environ["HOME"] = old_home
         sys.argv = ["osyr-firstboot"]
+
+
+class TypeBack:
+    """people.confirm_phrase's questions answered: the asked groups of the phrase the fake helper keeps for `name`
+    (right), or EOF after `stop_after` questions (the person left: Ctrl+D)."""
+
+    def __init__(self, name, right=True, stop_after=None):
+        self.name, self.right, self.stop_after, self.asked, self.said = name, right, stop_after, 0, []
+
+    def say(self, text=""):
+        self.said.append(text)
+
+    def ask(self, prompt):
+        import re as _re
+        self.asked += 1
+        if self.stop_after is not None and self.asked > self.stop_after:
+            raise EOFError
+        i = int(_re.search(r"group number (\d+)", prompt).group(1)) - 1
+        return HK.state()["people"][self.name]["phrase"].split("-")[i] if self.right else "XXXX"
+
+    def clear(self):
+        self.said.append("<clear>")
+
+
+def phrase_due(name):
+    return os.path.exists(os.path.join(MU, "home", name, ".local", "state", "osyr", "phrase-due"))
 
 
 def must_change_again(name="bob"):
@@ -631,11 +660,12 @@ for n in ("ana", "bob", "carol", "erin", "osyr"):
     os.makedirs(os.path.join(MU, "home", n), exist_ok=True)
 os.system = lambda c: 0
 fb.ask = lambda *a, **k: ""
-# three people with a password an administrator chose; bob's must be changed
+# ana, carol and erin with passwords of their own (create without --must-change: the installer's first person, or
+# people who already changed theirs); bob just added by an administrator (osyr people add: create --must-change),
+# never logged in: his first start must ask for his own
 for n in ("ana", "bob", "carol", "erin"):
-    res, _ = HK.call("create", (n,), ("temp-pass-1234",))
+    res, _ = HK.call("create", (n, "--must-change") if n == "bob" else (n,), ("temp-pass-1234",))
     check(f"mu-fake-creates-{n}", res["ok"], str(res))
-HK.call("reset", ("bob",), ("temp-pass-1234",))
 check("mu-bob-must-change", HK.state()["people"]["bob"]["must_change"] and not HK.state()["people"]["ana"]["must_change"])
 
 PERSONAL = ["set_own_language", "set_keyboard", "set_look", "own_assistant"]
@@ -656,6 +686,7 @@ reset_flags("osyr")
 
 # a person who is not an administrator, before the machine was set up: personal steps only, the machine flag stays away
 n0 = len(HK.calls())
+BOB_PHRASE_BEFORE = HK.state()["people"]["bob"]["phrase"]
 rc, out = as_person("bob", "temp-pass-1234", "good-new-pass-9", "good-new-pass-9")
 check("mode-person-on-installed-disk", fb.mode() == "person")
 check("person-not-admin-no-machine-steps", rc == 0 and ORDER == ["personal_password"] + PERSONAL
@@ -673,6 +704,35 @@ check("must-change-asked-current-new-repeat", asked() == ["Current password: ", 
 # must_change is asked with `status` alone (the sudo rule allows nothing else, and a person gets only their own row)
 st_calls = [c["argv"] for c in HK.calls() if c["argv"][:1] == ["status"]]
 check("must-change-status-asked-without-name", st_calls and all(c == ["status"] for c in st_calls), st_calls)
+# ...and his own recovery phrase: the one the administrator saw was replaced by the helper in the same change, shown
+# (here nobody types it back: stdin is empty), so the reminder stays for his next login
+check("must-change-new-phrase-made", HK.state()["people"]["bob"]["phrase"] != BOB_PHRASE_BEFORE)
+check("must-change-phrase-owed-when-not-typed-back", phrase_due("bob") and "RECOVERY PHRASE" in out
+      and HK.state()["people"]["bob"]["phrase"] in out, out[-400:])
+# the next first start (flag gone, must_change cleared): the phrase still owed is made again from his password, shown
+# once and typed back; the reminder goes
+reset_flags("bob")
+before = HK.state()["people"]["bob"]["phrase"]
+real_io = fb.phrase_io
+fb.phrase_io = lambda: TypeBack("bob")
+try:
+    rc, out = as_person("bob", "good-new-pass-9")
+finally:
+    fb.phrase_io = real_io
+check("owed-phrase-made-next-start", rc == 0 and asked() == ["Your password: "] and not phrase_due("bob")
+      and HK.state()["people"]["bob"]["phrase"] != before
+      and [c["argv"] for c in HK.calls()[-3:]].count(["recovery"]) == 1, f"{rc} {asked()} {out[-300:]}")
+# left empty: never blocks the first start, the reminder stays
+fb.phrase_io = real_io
+open(os.path.join(MU, "home", "bob", ".local", "state", "osyr", "phrase-due"), "w").close()
+reset_flags("bob")
+rc, out = as_person("bob", "")
+check("owed-phrase-left-empty-goes-on", rc == 0 and phrase_due("bob") and ORDER == ["personal_password"] + PERSONAL,
+      f"{rc} {ORDER} {out[-200:]}")
+os.remove(os.path.join(MU, "home", "bob", ".local", "state", "osyr", "phrase-due"))
+reset_flags("bob")
+os.remove(home_flag("bob")) if os.path.exists(home_flag("bob")) else None
+open(home_flag("bob"), "w").close()   # (bob's first start is done again, as before these cases)
 # a person with no must_change is not asked for a password at all
 rc, out = as_person("erin")
 check("no-must-change-no-password-question", rc == 0 and asked() == [] and "Current password" not in out
@@ -724,6 +784,22 @@ st = HK.state()["people"]["bob"]
 check("must-change-wrong-current-then-done", rc == 0 and st["password"] == "good-new-pass-9" and st["must_change"] is False
       and "not your current password" in out and "Too easy" in out and "do not match" in out, f"{rc} {out}")
 check("must-change-weak-never-reaches-the-helper", len(passwd_calls_since(n0)) == 2, str(passwd_calls_since(n0)))
+# the same password again: refused before the helper and by the helper (SAME_PASSWORD), the flag kept; then a new one,
+# and the new phrase typed back: the reminder goes
+must_change_again()
+n0 = len(HK.calls())
+fb.phrase_io = lambda: TypeBack("bob")
+try:
+    rc, out = as_person("bob", "temp-pass-1234", "temp-pass-1234", "temp-pass-1234", "good-new-pass-9", "good-new-pass-9")
+finally:
+    fb.phrase_io = real_io
+st = HK.state()["people"]["bob"]
+check("must-change-same-refused-then-done", rc == 0 and "administrator chose" in out and st["must_change"] is False
+      and st["password"] == "good-new-pass-9" and len(passwd_calls_since(n0)) == 1 and not phrase_due("bob"),
+      f"{rc} {out[-300:]}")
+must_change_again()
+rc, out = as_person("bob", "temp-pass-1234", "good-new-pass-9", "good-new-pass-9", force="passwd=SAME_PASSWORD")
+check("must-change-helper-same-said", "administrator chose" in out and HK.state()["people"]["bob"]["must_change"], out[-300:])
 # Ctrl+D leaves: flag unwritten, still must_change, exit 1, the way back said, no other step ran
 must_change_again()
 rc, out = as_person("bob", "temp-pass-1234", EOFError())

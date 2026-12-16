@@ -156,10 +156,12 @@ def _try(person, ok):
 def run(argv, lines, folder):
     if not argv or argv[0] not in mu.COMMANDS:
         return mu.result("USAGE")
-    cmd, args = argv[0], argv[1:]
+    cmd = argv[0]
     spec = mu.COMMANDS[cmd]
+    flags, args = mu.split_flags(spec, argv[1:])
     need = [a for a in spec.args if not a.startswith("[")]
-    if not len(need) <= len(args) <= len(spec.args) or len(lines) < len(spec.stdin):
+    if not len(need) <= len(args) <= len(spec.args) or len(lines) < len(spec.stdin) \
+            or any(a.startswith("-") for a in args):
         return mu.result("USAGE")
     forced = dict(x.split("=", 1) for x in os.environ.get("OSYR_HOMEKEY_FAKE_FORCE", "").split(",") if "=" in x)
     if cmd in forced:
@@ -177,7 +179,8 @@ def run(argv, lines, folder):
             return mu.result("NOT_A_PERSON")
         if _weak(password, user):
             return mu.result("WEAK_PASSWORD")
-        people[user] = {"uid": _uid_for(folder, user, st), "password": password, "must_change": False,
+        people[user] = {"uid": _uid_for(folder, user, st), "password": password,
+                        "must_change": "--must-change" in flags,
                         "open": False, "home_id": mu.new_home_id(), "fails": 0, "phrase": _phrase()}
         _save(folder, st)
         return mu.result("OK", user=user, uid=people[user]["uid"], home_id=people[user]["home_id"])
@@ -210,8 +213,14 @@ def run(argv, lines, folder):
         if bad:
             _save(folder, st)
             return bad
+        if p["must_change"] and lines[1] == lines[0]:
+            return mu.result("SAME_PASSWORD")
         if _weak(lines[1], name):
             return mu.result("WEAK_PASSWORD")
+        if p["must_change"]:
+            # the first change of an administrator's password: a new phrase too, in the same step (the real
+            # helper's one write), on fd 3
+            p["phrase"] = _phrase()
         p.update(password=lines[1], must_change=False)
         _save(folder, st)
         return mu.result("OK")
@@ -230,7 +239,7 @@ def run(argv, lines, folder):
             return bad
         if _weak(new, user):
             return mu.result("WEAK_PASSWORD")
-        p.update(password=new, must_change=False)
+        p.update(password=new)      # (must_change stays as it was, as in the real helper)
         _save(folder, st)
         return mu.result("OK")
     if cmd == "recovery":

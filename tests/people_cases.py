@@ -7,6 +7,7 @@ No root: the account tools are a pretend runner that edits passwd/group/shadow f
 records what it was given; osyr-homekey is tests/doubles/homekey_fake.py. What needs the real thing (useradd, the
 encrypted home, logging in) is in M9's QEMU block (tests/vm-checks.sh, "M1").
 """
+import contextlib
 import io
 import json
 import os
@@ -262,13 +263,17 @@ def add_cases():
     check("no-ageing-fields", people.ageing_fields(shadow_line(sys_, "ana")) == [], shadow_line(sys_, "ana"))
     check("password-on-stdin-only", f"ana:{GOOD}\n" in acc.inputs and GOOD not in " ".join(all_argv(acc, hk)))
     calls = hk.calls()
-    check("helper-create-after-account", [c["argv"] for c in calls][:1] == [["create", "ana"]]
+    check("helper-create-after-account", [c["argv"] for c in calls][:1] == [["create", "ana", "--must-change"]]
           and calls[0]["stdin_lines"] == 1, calls)
+    # (the administrator typed the password: the person chooses their own at their first login, 2.3.3)
+    check("add-must-change", hk.state()["people"]["ana"]["must_change"] is True, hk.state()["people"]["ana"])
     check("helper-env-has-no-secret", not any(k.startswith(("PASSWORD", "PHRASE")) for c in calls for k in c["env_keys"]))
     phrase = hk.state()["people"]["ana"]["phrase"]
     check("phrase-shown-once-in-the-terminal", sum(phrase in t for t in io_.text) == 1, io_.text)
     check("phrase-two-groups-asked", sum("group number" in a for a in io_.asked) == 2, io_.asked)
     check("phrase-off-screen-after", "<clear>" in io_.text)
+    # (the administrator's phrase: it works only until the person's first login, which makes them their own)
+    check("add-phrase-said-temporary", any("TEMPORARY" in t and "first login" in t for t in io_.text), io_.text)
     check("phrase-not-in-result", phrase not in json.dumps(res))
     check("phrase-never-in-argv", phrase not in " ".join(all_argv(acc, hk)))
     check("admins-record-follows", "ADMINS=osyr\n" in open(sys_.install_info).read())
@@ -763,6 +768,7 @@ def password_cases():
     check("reset-password-not-in-argv", GOOD2 not in " ".join(all_argv(acc, hk)) and f"fer:{GOOD2}\n" in acc.inputs)
     check("reset-no-ageing", people.ageing_fields(shadow_line(sys_, "fer")) == [])
     check("reset-new-phrase-shown", io_.shown() == st["phrase"])
+    check("reset-phrase-said-temporary", any("TEMPORARY" in t for t in io_.text), io_.text)
     sys_.helper_env = hk.env(OSYR_HOMEKEY_FAKE_FORCE="reset=BUSY")
     res = people.root_password(sys_, ScriptIO([GOOD2, GOOD2]), "fer")
     check("reset-logged-in-refused", res["code"] == "BUSY", res)
@@ -950,8 +956,112 @@ def files_cases():
     check("accounts-changed-not-on-stick", people.accounts_changed(os.path.join(TMP, "no-record")) is False)
 
 
+def own_phrase_cases():
+    """The person's own phrase at the end of a first password change (people.own_phrase_step) and its reminder."""
+    home = os.path.join(TMP, "own-home")
+    os.makedirs(home, exist_ok=True)
+    old_home = os.environ.get("HOME")
+    os.environ["HOME"] = home
+    try:
+        due = os.path.join(home, people.PHRASE_DUE)
+        check("due-marked", people.mark_phrase_due() and people.phrase_is_due()
+              and stat.S_IMODE(os.stat(due).st_mode) == 0o600
+              and stat.S_IMODE(os.stat(os.path.dirname(due)).st_mode) == 0o700)
+        phrase = mu.phrase_of(mu.new_phrase_secret())
+        io_ = ScriptIO()
+        io_.say(phrase)     # (ScriptIO answers from the last phrase shown)
+        check("own-phrase-given-typed-back", people.own_phrase_step(io_, "ana", phrase=phrase) == "OK"
+              and not people.phrase_is_due() and "<clear>" in io_.text, io_.text)
+        check("own-phrase-not-temporary-text", not any("TEMPORARY" in t for t in io_.text))
+        people.mark_phrase_due()
+        io_ = ScriptIO(answers=[])
+        check("own-phrase-ctrl-d-stays-owed", people.own_phrase_step(io_, "ana", phrase=phrase) == "PHRASE_NOT_CONFIRMED"
+              and people.phrase_is_due() and sum(phrase in t for t in io_.text) == 1, io_.text)
+        check("confirm-phrase-eof-is-none", people.confirm_phrase(ScriptIO(answers=[]), phrase, "ana") is None)
+        made = []
+
+        def call(pw):
+            made.append(pw)
+            return mu.result("OK"), phrase
+        io_ = ScriptIO()
+        check("own-phrase-owed-made-from-password", people.own_phrase_step(io_, "ana", password="pw here 123456",
+                                                                           call=call) == "OK"
+              and made == ["pw here 123456"] and not people.phrase_is_due())
+        people.mark_phrase_due()
+        check("own-phrase-bad-password", people.own_phrase_step(ScriptIO(), "ana", password="x",
+                                                                call=lambda pw: (mu.result("BAD_SECRET"), None))
+              == "BAD_SECRET" and people.phrase_is_due())
+        check("own-phrase-plain-home-nothing-owed", people.own_phrase_step(
+            ScriptIO(), "ana", password="x", call=lambda pw: (mu.result("NO_KEYFILE"), None)) == "OK"
+            and not people.phrase_is_due())
+        check("own-phrase-no-password-no-call", people.own_phrase_step(ScriptIO(), "ana") == "USAGE")
+        # the person's own `osyr people recovery` pays a phrase still owed too
+        check("recovery-clears-owed", "phrase_done()" in open(people.__file__).read().split("def recovery(")[1]
+              .split("def call_recovery(")[0])
+        passwd_wrapper_cases(home, due)
+    finally:
+        os.environ["HOME"] = old_home
+
+
+def passwd_wrapper_cases(home, due):
+    """/usr/bin/passwd (the person's own change): a first change of an administrator's password shows the new phrase
+    the helper made; the reminder is written before the helper only then; SAME_PASSWORD said."""
+    import getpass
+    import importlib.machinery
+    import importlib.util
+    path = os.path.join(OVERLAY, "usr/bin/passwd")
+    loader = importlib.machinery.SourceFileLoader("osyr_passwd_wrapper", path)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    pw = importlib.util.module_from_spec(spec)
+    loader.exec_module(pw)
+    phrase = mu.phrase_of(mu.new_phrase_secret())
+    seen = []
+    answers = {}
+
+    def fake_call(command, args=(), lines=(), **kw):
+        seen.append((command, people.phrase_is_due()))
+        return answers[command]
+    keep = (mu.call_helper, getpass.getpass, people.TermIO, sys.stdout)
+    ios = []
+
+    def term(out=None):
+        ios.append(ScriptIO())
+        return ios[-1]
+    try:
+        mu.call_helper, people.TermIO = fake_call, term
+        getpass.getpass = lambda prompt="": "new long password 1" if "New" in prompt or "again" in prompt else "old one"
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(due)
+        for must, code, ph in ((True, "OK", phrase), (False, "OK", None), (True, "SAME_PASSWORD", None)):
+            seen.clear()
+            ios.clear()
+            answers.update(status=(mu.result("OK", people=[{"user": "ana", "must_change": must}]), None),
+                           passwd=(mu.result(code), ph))
+            sys.stdout = io.StringIO()
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = pw.main([])
+            out = sys.stdout.getvalue() + err.getvalue()
+            sys.stdout = keep[3]
+            if must and code == "OK":
+                # ScriptIO answers from what was shown: typed back right, the reminder gone again
+                check("passwd-first-marks-before-helper", ("passwd", True) in seen, seen)
+                check("passwd-first-shows-phrase", rc == 0 and ios and any(phrase in t for t in ios[0].text)
+                      and not people.phrase_is_due(), (rc, out))
+            elif code == "OK":
+                check("passwd-voluntary-no-reminder-no-phrase", rc == 0 and ("passwd", False) in seen and not ios
+                      and not people.phrase_is_due(), (seen, out))
+            else:
+                check("passwd-same-said", rc == 1 and "administrator chose" in out, out)
+    finally:
+        mu.call_helper, getpass.getpass, people.TermIO, sys.stdout = keep
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(due)
+
+
 def main():
     rule_cases()
+    own_phrase_cases()
     add_cases()
     remove_cases()
     damaged_keyfile_cases()

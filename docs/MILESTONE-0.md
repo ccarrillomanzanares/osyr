@@ -3008,3 +3008,11 @@ owner's decisions (D1 to D16) and the interface are in [MULTIUSER-PLAN.md](MULTI
   `update-image-apply-refused-*` and `update-image-busy-*` checks 111 pass, its failures all in the test (the screen
   login of a list of several people, the slot-lock holder after a restart), fixed; then `ONLY=update-image` 38 of 38.
   `osyr people lock` and `unlock` stay out of v0.60.0 (decided 15 Dec). Not yet: real hardware.
+- **The first login takes the administrator's keys away (16 Dec 2026, branches `mustchange` and `firstlogin`)**:
+  `osyr people add` sets `must_change` too (until then only a reset did); while it is set, `osyr-homekey passwd`
+  refuses the same password (`SAME_PASSWORD`) and replaces the recovery phrase in the write that clears the flag; the
+  front ends show the person's own phrase and ask two groups back (a reminder in the home makes the next login finish
+  it); a text-console login runs the same step (`/etc/profile.d/osyr-home.sh`, which also shows the locked-home
+  notice there and keeps the console open). Native suites pass; QEMU still to run: `ONLY=multiuser` (the second
+  person's first serial login: `multiuser-second-first-login-own-password-and-phrase`), the M2 screen step
+  (`m2-first-login-*`), `[homekey]`'s `homekey-first-*` and `ONLY=update-image` (`accounts-pending-written`).

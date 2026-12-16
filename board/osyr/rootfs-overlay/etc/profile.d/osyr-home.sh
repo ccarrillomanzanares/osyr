@@ -1,0 +1,23 @@
+# OSYR: a login on a text console (tty2, the serial line, tty1's text login) reads this from /etc/profile before the
+# person's own files (docs/MULTIUSER-PLAN.md 2.3.2-2.3.3). The PAM module says what the screen's osyr-session --login
+# would have handled: OSYR_HOME_LOCKED=1 (the home did not open, so ~/.bash_profile cannot even be read) and
+# OSYR_MUST_CHANGE=1 (an administrator chose the password); a recovery phrase still owed is the person's own file.
+#  - locked home: the notice, and the console stays open (an administrator may need it to repair things: never a
+#    lock-out here);
+#  - an administrator's password: the same first-login steps as on the screen (osyr-session --first-login: a password
+#    and a recovery phrase of their own); leaving the password empty logs out, as on the screen.
+# The screen's path sets OSYR_MUST_CHANGE=done before the login shell starts, so nothing runs twice; a graphical
+# terminal (WAYLAND_DISPLAY) and a shell that is not interactive are left alone.
+case $- in *i*) ;; *) return 0 ;; esac
+if [ -z "$WAYLAND_DISPLAY" ] && [ "$OSYR_MUST_CHANGE" != done ]; then
+    if [ "$OSYR_HOME_LOCKED" = 1 ]; then
+        echo "OSYR: your home could not be opened, so your files stay locked. If you forgot your password, use"
+        echo "\"Forgot your password?\" on the login screen (your recovery phrase); otherwise ask an administrator."
+        echo "This text console stays open for repairs."
+        cd / 2>/dev/null
+        export OSYR_MUST_CHANGE=done
+    elif [ "$OSYR_MUST_CHANGE" = 1 ] || [ -f "$HOME/.local/state/osyr/phrase-due" ]; then
+        /usr/bin/osyr-session --first-login || exit
+        export OSYR_MUST_CHANGE=done
+    fi
+fi

@@ -170,7 +170,7 @@ TRIES_SLOW_EVERY = 60     # then one try a minute
 
 CODES = ("OK", "NO_KEYFILE", "BAD_SECRET", "RATE_LIMITED", "WEAK_PASSWORD", "ACCOUNT_LOCKED", "NOT_A_PERSON",
          "KEY_MISMATCH", "POLICY_MISMATCH", "UNKNOWN_VERSION", "PARAMS_TOO_WEAK", "BAD_KEYFILE", "EXISTS", "BUSY",
-         "IO", "USAGE", "NOT_IMPLEMENTED")
+         "IO", "USAGE", "NOT_IMPLEMENTED", "SAME_PASSWORD")
 EXIT_OK = 0               # only with {"ok": true}
 EXIT_REFUSED = 1          # any other code but USAGE
 EXIT_USAGE = 2            # bad arguments, or called the wrong way (no PAM_USER, no SUDO_UID, not root)
@@ -178,18 +178,28 @@ EXIT_USAGE = 2            # bad arguments, or called the wrong way (no PAM_USER,
 
 class Command:
     """One osyr-homekey command: its positional arguments, the secrets it reads from stdin (one per line, in order),
-    whether it writes the recovery phrase on fd 3, how the person is known, and the PAM_TYPE it requires."""
+    whether it writes the recovery phrase on fd 3, how the person is known, the PAM_TYPE it requires and the
+    options it takes (fixed words such as --must-change, never a value: no secret on a command line)."""
 
-    def __init__(self, args=(), stdin=(), fd3=False, caller="root", pam_type=None, doc=""):
-        self.args, self.stdin, self.fd3, self.caller, self.pam_type, self.doc = \
-            tuple(args), tuple(stdin), fd3, caller, pam_type, doc
+    def __init__(self, args=(), stdin=(), fd3=False, caller="root", pam_type=None, doc="", flags=()):
+        self.args, self.stdin, self.fd3, self.caller, self.pam_type, self.doc, self.flags = \
+            tuple(args), tuple(stdin), fd3, caller, pam_type, doc, tuple(flags)
+
+
+def split_flags(spec, args):
+    """(the command's options given, the positional arguments): an option is one of spec.flags, written as is."""
+    return {a for a in args if a in spec.flags}, [a for a in args if a not in spec.flags]
 
 
 # caller: "root" (the user is an argument, or none is needed), "pam" (the user from PAM_USER, PAM_TYPE checked),
 # "sudo" (the user from SUDO_UID: only the caller's own account)
 COMMANDS = {
-    "create": Command(("user",), ("password",), fd3=True, doc="make the encrypted home of a new person (useradd -M "
-                      "done, in osyr-people); the recovery phrase once on fd 3; data: user, uid, home_id"),
+    "create": Command(("user",), ("password",), fd3=True, flags=("--must-change",),
+                      doc="make the encrypted home of a new person (useradd -M done, in osyr-people); the recovery "
+                          "phrase once on fd 3; data: user, uid, home_id. --must-change: an administrator chose the "
+                          "password (osyr people add), so the person must choose their own at their first login (the "
+                          "key file's must_change); without it (the installer's first person, who typed their own) "
+                          "the flag is false"),
     "open": Command((), ("password",), caller="pam", pam_type="open_session",
                     doc="re-check the account, unwrap, verify, add the key; data: encrypted, must_change"),
     "check": Command((), (), caller="pam", pam_type="account",
@@ -201,10 +211,17 @@ COMMANDS = {
                      doc="end the person's processes and remove the key"),
     "lock": Command(("user",), (), doc="as close, for a named person (osyr-people-root)"),
     "sweep": Command((), (), doc="remove the key of every person with no logind session; data: locked, busy"),
-    "passwd": Command((), ("old", "new"), caller="sudo",
-                      doc="add the new password protector, chpasswd, drop the old one"),
+    "passwd": Command((), ("old", "new"), fd3=True, caller="sudo",
+                      doc="add the new password protector, chpasswd, drop the old one. While the key file's "
+                          "must_change is set (an administrator chose the password): the same password again is "
+                          "refused (SAME_PASSWORD, nothing changes), and the last write, the one that clears the "
+                          "flag, also replaces the recovery protector: the new phrase once on fd 3 (through sudo, "
+                          "which closes fd 3: \"phrase\" in the answer), the one the administrator saw stops "
+                          "working"),
     "recover": Command((), ("user", "phrase", "new"),
-                       doc="a new password from the recovery phrase (the osyr-recover console)"),
+                       doc="a new password from the recovery phrase (the osyr-recover console); must_change stays "
+                           "as it was (the phrase may be the one an administrator saw: the first-login change, a "
+                           "new password and a new phrase, still comes)"),
     "recovery": Command((), ("password",), fd3=True, caller="sudo",
                         doc="a new recovery phrase on fd 3; the old one stops working"),
     "reset": Command(("user",), ("password",),
@@ -423,7 +440,7 @@ def call_helper(command, args=(), secret_lines=(), helper=None, sudo=False, env=
     if spec is None:
         raise ValueError(f"unknown osyr-homekey command {command}")
     need = [a for a in spec.args if not a.startswith("[")]
-    if not len(need) <= len(args) <= len(spec.args):
+    if not len(need) <= len(split_flags(spec, args)[1]) <= len(spec.args):
         raise ValueError(f"{command}: arguments {spec.args}")
     if len(secret_lines) != len(spec.stdin):
         raise ValueError(f"{command}: stdin lines {spec.stdin}")

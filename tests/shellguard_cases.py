@@ -1676,6 +1676,9 @@ EFFECTS = [
     ("sudo reboot", "~", "This restarts the computer: anything not saved is lost"),
     ("sudo shutdown -r now", "~", "This restarts the computer: anything not saved is lost"),
     ("shutdown -c", "~", None),
+    ("osyr-logout", "~", "This logs you out: every window closes and anything not saved is lost"),
+    ("swaymsg exit", "~", "This logs you out: every window closes and anything not saved is lost"),
+    ("swaymsg -t get_tree", "~", None),
 ]
 
 

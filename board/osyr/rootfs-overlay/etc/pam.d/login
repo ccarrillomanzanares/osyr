@@ -15,7 +15,8 @@ auth		required	pam_faillock.so authsucc
 auth		optional	pam_osyr_home.so stash
 account		required	pam_faillock.so
 account		required	pam_unix.so
-# Only people get a desktop (a system account never does); a person whose home's key file is gone is refused
+# Only people get a desktop (a system account never does). A person whose home's key file is gone is let in: `check`
+# passes, `open` below cannot open the home and the session opens locked (osyr-session --locked-home says so)
 account		required	pam_succeed_if.so quiet user ingroup osyr-people
 account		required	pam_osyr_home.so check
 # A person's password changes only through osyr-homekey (it also re-wraps the key of their home): denied here

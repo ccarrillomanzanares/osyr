@@ -156,8 +156,13 @@ one file per user, fine.
 - The screen's look: the **machine's** look, written only by an administrator's session (`login-look` stays NOPASSWD
   but the helper accepts it only from a `wheel` member) — or language picked on the screen. Per-person look applies
   after login. (No per-person look on the screen: it would tell who uses the machine.)
-- **Switching** (v0.60): log out, the screen comes back (greetd stays on tty1). The menu's "Log out" warns about
-  unsaved work. Fast switching (a second session on another VT, `chvt`) is later (3.3).
+- **Switching** (v0.60): log out, the screen comes back (greetd stays on tty1). Logging out is `osyr-logout`
+  (Super+Shift+E, or by name in the launcher): it lists the open windows (their unsaved work is lost), "Cancel" first,
+  then writes `$XDG_RUNTIME_DIR/osyr/logout` and runs `swaymsg exit`. `osyr-session` sees the marker (or a desktop
+  that ran at least 10 s and closed with 0) and ends, so the login ends: PAM's close runs `osyr-homekey close` (the
+  person's programs end, logind's `KillUserProcesses=yes` too, and the key is removed) and greetd shows the screen;
+  `osyr-getty` sweeps. Only a desktop that failed (non-zero exit, or ended within 10 s) leaves the shell with the
+  log's path on tty1 (16 Dec 2026: before, every end of sway left the person's shell there, home open). Fast switching (a second session on another VT, `chvt`) is later (3.3).
 - Lock: unchanged (swaylock as the person; `osyr-sleep-lock` already covers every desktop).
 - `pam.d/greetd` and `login`: add `account required pam_succeed_if.so quiet user ingroup osyr-people` for the
   graphical path, so a system account can never get a desktop; root keeps the console only via the recovery entry.
@@ -245,7 +250,9 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
 - **Create** (`osyr-homekey create`, called by `osyr-people-root add` and the installer): `useradd -M` (no home made by
   useradd); then as root: `mkdir /home/<name>` 0700 root, random 64-byte key, add it, set the policy on the empty folder,
   `chown` to the person, copy the skeleton **with the key present**, write the key file, remove the key. Refuses if the
-  folder exists, if a key file for that uid or name exists, or if the person is not in `osyr-people`.
+  folder exists, if a key file for that uid or name exists, or if the person is not in `osyr-people`. `osyr people add`
+  passes `--must-change` (the administrator typed the password: the key file's `must_change` is set, 2.3.3); the
+  installer does not (its first person typed their own).
 - **Key file** (format and path in section 6): named by a random home id, holding `{v, uid, name, home, key_id,
   protectors[]}`; root 0600 in `<state>/homekeys/` (root 0700), written atomically (temporary file, fsync, rename)
   under `flock` on `<state>/homekeys/.lock`. Each protector is `{kind, kdf: {alg: argon2id, t, m, p: 1, salt}, nonce,
@@ -295,9 +302,41 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   protectors or the old password valid: never a home that no password opens. `passwd` for people is a wrapper calling
   it; shadow's `passwd` loses its setuid bit and the `password` PAM lines deny people.
 - **Never shadow expiry for people** (`chage -d 0` would make PAM ask for a new password that the helper never sees).
-  A forced change (a person made by an administrator) is a flag in the key file (`must_change`): `osyr-session` and
-  `osyr-firstboot` ask for it through the helper at the first login. `osyr security status` checks no person has
-  shadow ageing fields set.
+  A forced change (a person made by an administrator, `create --must-change`, or reset by one) is a flag in the key
+  file (`must_change`): `osyr-session` and `osyr-firstboot` ask for it through the helper at the first login.
+  `osyr security status` checks no person has shadow ageing fields set.
+- **The first change gives the person their own phrase too** (16 Dec 2026). The administrator knew the first password
+  and saw the first recovery phrase (`add` and `reset` show it to them), so changing only the password would leave
+  the home open to that phrase. While `must_change` is set, `osyr-homekey passwd` (the authority, as root; every
+  front end goes through it): refuses a new password equal to the current one (`SAME_PASSWORD`, nothing changes, the
+  flag stays; not counted as a failed try); and its last write, the one that drops the administrator's password
+  protector and clears the flag, also puts a recovery protector of a **new** phrase in place of the old one. One
+  atomic write: there is never a cleared flag with the administrator's phrase still in force. The new phrase is
+  given once on fd 3 (through sudo, which closes fd 3, in the JSON answer, taken out of the result by
+  `call_helper`), only after that write (a phrase shown is one that works). The front ends (`osyr-session`'s forced
+  change on the screen or a text console, `osyr-firstboot`, the `passwd` wrapper) show it once and ask two groups
+  back, the same step as `add` and `osyr people recovery` (`people.confirm_phrase`, through `people.own_phrase_step`).
+  Crash order: before the last write, the flag is still set and the administrator's password or the new one opens
+  (as for any change), with the administrator's phrase: the next login asks again (a password different from the
+  current one). After it, the person's new password opens the home in every case. If the new phrase is never typed
+  back (Ctrl+D, a power cut, the helper's answer lost), a reminder in the person's own home
+  (`~/.local/state/osyr/phrase-due`, written by the front end **before** the helper, removed once the phrase is
+  typed back) makes the next login ask the password and make another phrase (`osyr-homekey recovery`); left empty,
+  it never ends the session. A second key-file flag was not chosen: key files live on `/home`, shared by both
+  slots, and the other slot's helper refuses unknown fields (it would stop opening every home after a rollback);
+  the reminder is the person's own convenience, not a lock (the helper already took the administrator's phrase
+  away). A voluntary change (flag not set) is as before: no new phrase. `recover` (the forgotten-password console)
+  keeps `must_change` as it was: the phrase used may be the administrator's, so the first-login change still
+  comes.
+- **Every login asks it, not only the screen** (16 Dec 2026): a text-console login (tty2, the serial line, tty1's
+  text login) reads `/etc/profile.d/osyr-home.sh` from `/etc/profile`, before the person's own files: with
+  `OSYR_MUST_CHANGE=1` (from the PAM module, `login`'s stack) or a phrase still owed it runs
+  `osyr-session --first-login` (the same steps; leaving the password empty logs out, as on the screen); with
+  `OSYR_HOME_LOCKED=1` it shows the locked-home notice and the console **stays open** (an administrator may need it
+  to repair things: never a lock-out). The screen's path sets `OSYR_MUST_CHANGE=done` before the login shell, so
+  nothing runs twice. Limits that remain: SSH (`sshd`'s PAM stack has no `pam_osyr_home`, so no flag; off by
+  default) and a person who edits nothing but skips their own first login keep the administrator's password and
+  phrase in force until that first login; an administrator who changes the system (root) is outside this promise.
 
 #### 2.3.4 Recovery
 
@@ -305,7 +344,9 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
 - **A person's recovery phrase**: made at creation (the same format as `osyr backup`'s phrase: 14 groups of 4
   characters, `lib/backup.py`), sealed as a second protector, shown once in a terminal only (never in the chat, never
   to a provider). To finish, the person types back two groups chosen at random (D8). `osyr people recovery` (with the
-  person's password) makes a new phrase and **replaces** the old protector (the old phrase stops working).
+  person's password) makes a new phrase and **replaces** the old protector (the old phrase stops working). The phrase
+  `osyr people add` and `osyr people password` show the administrator is **temporary**: the person's first
+  password change replaces it (2.3.3), and both commands say so.
 - **Using it**: the login screen's "forgot password" choice switches to a text console with its own narrow PAM service
   `osyr-recover` (no `pam_unix` auth; the helper asks the user name and phrase, rate-limited like `passwd`, then a new
   strong password; it adds a new password protector, runs `chpasswd`, drops the old password protector). An
@@ -340,6 +381,10 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   person (a promotion on one side, the only other administrator demoted on the other; the people the merge drops right after do not count), every person either side had
   as an administrator stays one, and the update log says so. A person's password is the one changed last (shadow's
   last-change day; on the same day the side that ran most recently wins: at a start the other slot, the one that ran last; in `apply`, `keep` and `rollback` the running one; the key file on `/home` opens with that newest password), said in the update log by side, never with the hash.
+  A merge or a removal cut by a power cut is simply run again at the next start: each account file is replaced whole
+  and flushed to the disk, `passwd` last (shadow, gshadow, group first), so until `passwd` changes the slot is as
+  before; a person in `passwd` with no `shadow` line there (a cut run's) counts as added: the source's password, own
+  group and memberships.
   Every change is written down BEFORE it is made (`people.accounts_note`, before useradd, userdel, gpasswd and
   chpasswd, in `osyr people` and in `osyr-homekey` passwd, recover and reset (a reset that fails after its chpasswd
   puts the old password back, `chpasswd -e` on stdin, with the old home and key file); a note for a change that then fails is
@@ -537,7 +582,8 @@ save refused for a slot last used by another uid; save/restore refused on a mach
 refused; `--cache-ram 0` present. QEMU: two people in turn; a DynamicUser service cannot reach llama-server directly.
 
 **M5 · Update and rollback · M** — owns `lib/image.py`, `lib/update.py` (the image-apply checks only),
-`tests/image_cases.py`, `tests/update_cases.py`. `COPY_FILES` += `etc/subuid`, `etc/subgid`, `etc/login.defs`;
+`tests/image_cases.py`, `tests/update_cases.py`. The people's ranges go by `merge_subids` (not in `COPY_FILES`: a copy over the merge would carry a range it refused;
+`etc/login.defs` is always the new image's: OSYR never writes it at run time);
 `apply` refuses an image below 0.60 or without `osyr-homekey`, `pam_osyr_home.so` or the kernel options when key files
 exist; `rollback`/`keep` merge accounts and ranges into the target slot; a "stale accounts" mark merged at the next boot
 into a slot (2.3.5); `carry_llama_slot` per uid or removed. Tests: merge with two people both ways; downgrade
@@ -676,14 +722,14 @@ other code)
 
 | Command | Called by | Person from | Stdin | fd 3 | Data on success |
 |---|---|---|---|---|---|
-| `create USER` | `osyr-people-root add`, installer | argument | password | the recovery phrase, once | `user, uid, home_id` |
+| `create USER [--must-change]` | `osyr-people-root add` (with `--must-change`: `must_change` set; the phrase is temporary), installer (without) | argument | password | the recovery phrase, once | `user, uid, home_id` |
 | `open` | module `open_session` | `PAM_USER`, `PAM_TYPE=open_session` | password | | `encrypted, must_change` |
 | `check` | module `account` | `PAM_USER`, `PAM_TYPE=account` | | | `encrypted` |
 | `close` | module `close_session` | `PAM_USER`, `PAM_TYPE=close_session` | | | |
 | `lock USER` | `osyr-people-root` | argument | | | |
 | `sweep` | `osyr-getty`, `osyr-homekey-sweep.timer` (1 min), boot | everyone without a logind session | | | `locked, busy` |
-| `passwd` | `passwd` wrapper, `osyr-firstboot`, `osyr-session` | sudo, `SUDO_UID` | old, new | | |
-| `recover` | `osyr-recover` console, admin terminal | stdin | user, phrase, new | | |
+| `passwd` | `passwd` wrapper, `osyr-firstboot`, `osyr-session` | sudo, `SUDO_UID` | old, new | while `must_change`: the new phrase (through sudo: `phrase` in the answer) | while `must_change`: `SAME_PASSWORD` for the same one; the phrase replaced and the flag cleared in one write (2.3.3) |
+| `recover` | `osyr-recover` console, admin terminal | stdin | user, phrase, new | | (`must_change` kept as it was) |
 | `recovery` | `osyr people recovery` | sudo, `SUDO_UID` (self only; no argument) | password | the new phrase | |
 | `reset USER` | `osyr-people-root password` | argument (admin) | new password | the new phrase | `moved_to` (`must_change` set) |
 | `status [USER]` | `osyr security status` | argument or everyone | | | `people: [{user, uid, home, home_id, encrypted, key_loaded, policy_ok, protectors, must_change, busy}]` |
@@ -698,7 +744,8 @@ shut out); `open` then fails closed and the session starts locked.
 
 Result codes (`multiuser.CODES`): `OK`, `NO_KEYFILE`, `BAD_SECRET`, `RATE_LIMITED`, `WEAK_PASSWORD`, `ACCOUNT_LOCKED`,
 `NOT_A_PERSON`, `KEY_MISMATCH`, `POLICY_MISMATCH`, `UNKNOWN_VERSION`, `PARAMS_TOO_WEAK`, `BAD_KEYFILE` (malformed key
-file), `EXISTS`, `BUSY`, `IO`, `USAGE` (bad arguments or called the wrong way), `NOT_IMPLEMENTED` (the M0 stub only).
+file), `EXISTS`, `BUSY`, `IO`, `USAGE` (bad arguments or called the wrong way), `NOT_IMPLEMENTED` (the M0 stub only),
+`SAME_PASSWORD` (`passwd` while `must_change`: the administrator's password again).
 
 **Key file** (UTF-8 JSON, written atomically, `dump_keyfile()`; `validate_keyfile()` fails closed on unknown fields,
 an unknown `v` or `alg` → `UNKNOWN_VERSION`, below the floors → `PARAMS_TOO_WEAK`, anything else → `BAD_KEYFILE`;

@@ -115,6 +115,20 @@ phrase_ana = s.fd3[0]
 check("create-phrase-opens-recovery", homekey.Homekey(s).unwrap(kf, "recovery", mu.secret_of(phrase_ana))[0]
       is not None)
 check("create-password-opens", homekey.Homekey(s).unwrap(kf, "password", bytearray(PW.encode()))[0] is not None)
+check("create-own-password-no-must-change", kf["must_change"] is False)   # the installer's first person
+# (osyr people add: an administrator chose the password, so the person chooses their own at their first login)
+sm = machine()
+res = call(sm, "create", ("bo", "--must-change"), (PW,))
+kf_bo = keyfile(sm, "bo")
+check("create-must-change-flag", res["ok"] and kf_bo and kf_bo["must_change"] is True
+      and mu.validate_keyfile(kf_bo) == ("OK", ""), (res, kf_bo))
+res = pam(sm, "open", "bo", (PW,))
+check("create-must-change-login-says", res["ok"] and res["must_change"] is True, res)
+res = sudo(sm, "passwd", 1002, (PW, PW2))
+check("create-must-change-passwd-clears", res["ok"] and keyfile(sm, "bo")["must_change"] is False, res)
+pam(sm, "close", "bo")
+res = pam(sm, "open", "bo", (PW2,))
+check("create-must-change-cleared-at-login", res["ok"] and res["must_change"] is False, res)
 
 check("create-refuses-existing-home", call(s, "create", ("ana",), (PW,))["code"] == "EXISTS")
 os.rename(s.path("/home/ana"), s.path("/home/ana-x"))
@@ -406,6 +420,135 @@ for step in ("after-add", "after-chpasswd"):
     kfb = keyfile(m, "bo")
     check(f"passwd-crash-{step}-healed", [p["kind"] for p in kfb["protectors"]].count("password") == 1 and
           homekey.Homekey(m).unwrap(kfb, "password", bytearray(in_shadow.encode()))[0] is not None, kfb)
+# --- the first change of an administrator's password (must_change): not the same one, and a new phrase ---------
+
+
+def first_machine(crash_at=None):
+    """bo made by an administrator (create --must-change): his phrase is the one the administrator saw (m.fd3[0])."""
+    m = machine()
+    call(m, "create", ("bo", "--must-change"), (PW,))
+    m.crash_at = crash_at
+    return m
+
+
+def opens(m, kind, secret):
+    sec = mu.secret_of(secret) if kind == "recovery" else bytearray(secret.encode())
+    return homekey.Homekey(m).unwrap(keyfile(m, "bo"), kind, sec)[0] is not None
+
+
+m = first_machine()
+admin_phrase = m.fd3[0]
+before = keyfile(m, "bo")
+res = sudo(m, "passwd", 1002, (PW, PW))
+check("first-same-refused", res["code"] == "SAME_PASSWORD" and not res["ok"], res)
+check("first-same-changes-nothing", keyfile(m, "bo") == before and m.shadow_field("bo") == m.marker("bo", PW)
+      and len(m.fd3) == 1)
+check("first-same-not-a-failed-try", homekey.Homekey(m)._tries_read(1002, "passwd") == [])
+# the helper writes the phrase on fd 3 (or in the answer, run() decides): with neither, it refuses before changing
+# anything
+m.fd3_closed = True
+hk = homekey.Homekey(m)
+res = hk.cmd_passwd(hk.account(name="bo"), bytearray(PW.encode()), bytearray(PW2.encode()))
+check("first-needs-fd3", res["code"] == "USAGE" and keyfile(m, "bo") == before
+      and m.shadow_field("bo") == m.marker("bo", PW), res)
+m.fd3_closed = False
+res = sudo(m, "passwd", 1002, (PW, PW2))
+kfb = keyfile(m, "bo")
+check("first-ok-flag-cleared", res["ok"] and kfb["must_change"] is False
+      and sorted(p["kind"] for p in kfb["protectors"]) == ["password", "recovery"], (res, kfb))
+check("first-new-phrase-on-fd3", len(m.fd3) == 2 and m.fd3[1] != admin_phrase, m.fd3)
+check("first-admin-phrase-stops", not opens(m, "recovery", admin_phrase))
+check("first-new-phrase-opens", opens(m, "recovery", m.fd3[1]))
+check("first-admin-password-stops", not opens(m, "password", PW) and opens(m, "password", PW2))
+check("first-phrase-not-in-answer", "phrase" not in res and admin_phrase not in json.dumps(res))
+check("first-phrase-never-logged", not any(m.fd3[1] in line or admin_phrase in line for line in m.logs), m.logs[-3:])
+# the old phrase no longer recovers anything; the new one does
+check("first-admin-phrase-recover-refused", call(m, "recover", (), ("bo", admin_phrase, PW3))["code"] == "BAD_SECRET")
+check("first-new-phrase-recovers", call(m, "recover", (), ("bo", m.fd3[1], PW3))["ok"])
+# the next change is an ordinary one: the same password again is the person's own business (as before), no new phrase
+n_fd3 = len(m.fd3)
+res = sudo(m, "passwd", 1002, (PW3, PW3))
+check("voluntary-same-allowed-as-before", res["ok"] and len(m.fd3) == n_fd3, res)
+res = sudo(m, "passwd", 1002, (PW3, PW2))
+check("voluntary-keeps-phrase", res["ok"] and len(m.fd3) == n_fd3 and opens(m, "recovery", m.fd3[1]), res)
+# the installer's first person (no --must-change): passwd never touches the phrase
+m = passwd_machine()
+res = sudo(m, "passwd", 1002, (PW, PW2))
+check("own-first-person-phrase-unchanged", res["ok"] and len(m.fd3) == 1 and opens(m, "recovery", m.fd3[0]), res)
+# through sudo (fd 3 closed by sudo): the phrase in the JSON answer (call_helper takes it out of the result)
+m = first_machine()
+m.fd3_closed = True
+res = call(m, "passwd", (), (PW, PW2), {"SUDO_UID": "1002"})
+check("first-through-sudo-phrase-in-answer", res["ok"] and re.fullmatch(r"([0-9A-Z]{4}-){13}[0-9A-Z]{4}",
+      res.get("phrase") or "") and opens(m, "recovery", res["phrase"]) and len(m.fd3) == 1, res)
+# a reset person too (reset sets must_change)
+m = passwd_machine()
+call(m, "reset", ("bo",), (PW2,))
+res = sudo(m, "passwd", 1002, (PW2, PW2))
+check("reset-first-same-refused", res["code"] == "SAME_PASSWORD" and keyfile(m, "bo")["must_change"] is True, res)
+res = sudo(m, "passwd", 1002, (PW2, PW3))
+check("reset-first-new-phrase", res["ok"] and len(m.fd3) == 3 and not opens(m, "recovery", m.fd3[1])
+      and opens(m, "recovery", m.fd3[2]), (res, m.fd3))
+# crashes: before the last write the administrator's password or the new one opens (as for any change), the flag is
+# still set and the administrator's phrase still opens (the next login asks again); never a home nobody can open
+for step in ("after-add", "after-chpasswd"):
+    m = first_machine(step)
+    admin_phrase = m.fd3[0]
+    try:
+        sudo(m, "passwd", 1002, (PW, PW2))
+        check(f"first-crash-{step}-raised", False)
+    except homekey.Crash:
+        pass
+    m.crash_at = None
+    in_shadow = PW if step == "after-add" else PW2
+    kfb = keyfile(m, "bo")
+    check(f"first-crash-{step}-flag-kept", kfb["must_change"] is True and len(m.fd3) == 1, kfb)
+    check(f"first-crash-{step}-opens", opens(m, "password", in_shadow) and opens(m, "recovery", admin_phrase))
+    res = pam(m, "open", "bo", (in_shadow,))
+    check(f"first-crash-{step}-login-asks-again", res["ok"] and res["must_change"] is True, res)
+    pam(m, "close", "bo")
+    other = PW3 if in_shadow == PW2 else PW2
+    res = sudo(m, "passwd", 1002, (in_shadow, other))
+    check(f"first-crash-{step}-completes", res["ok"] and len(m.fd3) == 2 and not opens(m, "recovery", admin_phrase)
+          and opens(m, "recovery", m.fd3[1]) and keyfile(m, "bo")["must_change"] is False, res)
+# a crash during the last write itself (before its rename): the file is the one before, whole
+m = first_machine()
+admin_phrase = m.fd3[0]
+seen_steps = []
+real_step = m.step
+
+
+def crash_last(name, m=m):
+    seen_steps.append(name)
+    if name == "keyfile-before-rename" and "after-chpasswd" in seen_steps:
+        raise homekey.Crash(name)
+    return real_step(name)
+
+
+m.step = crash_last
+try:
+    sudo(m, "passwd", 1002, (PW, PW2))
+except homekey.Crash:
+    pass
+m.step = real_step
+kfb = keyfile(m, "bo")
+check("first-crash-last-write-old-file", kfb["must_change"] is True and opens(m, "recovery", admin_phrase)
+      and opens(m, "password", PW2) and len(m.fd3) == 1, kfb)
+# the "forgot password" console with the administrator's phrase: a new password, but must_change stays (the first-login
+# change, with a new phrase, still comes)
+m = first_machine()
+admin_phrase = m.fd3[0]
+res = call(m, "recover", (), ("bo", admin_phrase, PW2))
+check("recover-keeps-must-change", res["ok"] and keyfile(m, "bo")["must_change"] is True
+      and opens(m, "recovery", admin_phrase), res)
+res = sudo(m, "passwd", 1002, (PW2, PW3))
+check("recover-then-first-change-renews", res["ok"] and not opens(m, "recovery", admin_phrase)
+      and keyfile(m, "bo")["must_change"] is False, res)
+# an ordinary person's recover leaves must_change false
+m = passwd_machine()
+res = call(m, "recover", (), ("bo", m.fd3[0], PW2))
+check("recover-own-flag-stays-false", res["ok"] and keyfile(m, "bo")["must_change"] is False, res)
+
 m = passwd_machine()
 m.chpasswd_fails = True
 res = sudo(m, "passwd", 1002, (PW, PW2))
@@ -859,6 +1002,12 @@ check("usage-unknown", homekey.parse(["nope"])[1]["code"] == "USAGE")
 check("usage-dash-arg", homekey.parse(["lock", "--all"])[1]["code"] == "USAGE")
 check("usage-bad-name", homekey.parse(["lock", "../x"])[1]["code"] == "USAGE")
 check("usage-too-many", homekey.parse(["sweep", "x"])[1]["code"] == "USAGE")
+check("usage-create-must-change", homekey.parse(["create", "ana", "--must-change"]) ==
+      (("create", ["ana"], {"--must-change"}), None))
+check("usage-create-flag-twice", homekey.parse(["create", "ana", "--must-change", "--must-change"])[1]["code"] == "USAGE")
+check("usage-create-other-flag", homekey.parse(["create", "ana", "--force"])[1]["code"] == "USAGE")
+check("usage-flag-of-another-command", homekey.parse(["lock", "ana", "--must-change"])[1]["code"] == "USAGE")
+check("usage-create-flag-no-user", homekey.parse(["create", "--must-change"])[1]["code"] == "USAGE")
 check("usage-missing-stdin", call(m, "passwd", (), (PW,), {"SUDO_UID": "1002"})["code"] == "USAGE")
 
 

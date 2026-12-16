@@ -8,29 +8,42 @@
 #                               osyr-session on tty1 (docs/MULTIUSER-PLAN.md 2.3.2-2.3.3).
 #   osyr-session --locked-home  the notice: "your home could not be opened", then the session ends (back to the
 #                               login screen).
+#   osyr-session --first-login  only the first-login steps below, for a login on a text console (tty2, the serial
+#                               line, tty1's text login: /etc/profile.d/osyr-home.sh runs it); exit 1 when the
+#                               person left the password change.
 LIB=$(dirname "$0")/../lib/osyr       # /usr/lib/osyr (the tree's own when the tests run it)
 login_py() {
     python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from osyr import login; sys.exit(getattr(login, sys.argv[2])())' \
         "$LIB" "$1"
 }
+# The first login of a person an administrator made or reset: a password of their own and a recovery phrase of their
+# own (OSYR_MUST_CHANGE=1, from the PAM module); or only the phrase, still owed from a first login cut short (the
+# person's own reminder file, osyr/people.py PHRASE_DUE: never ends the session). Once per login: "done" after.
+# Returns 1 when the person left the password change (the session ends).
 forced_change() {
-    [ "$OSYR_MUST_CHANGE" = 1 ] || return 0
-    login_py forced_change_main || exit 0      # left empty or too many tries: the session ends
+    if [ "$OSYR_MUST_CHANGE" = 1 ]; then
+        login_py forced_change_main || return 1
+    elif [ "$OSYR_MUST_CHANGE" != done ] && [ -f "$HOME/.local/state/osyr/phrase-due" ]; then
+        login_py phrase_due_main
+    fi
     export OSYR_MUST_CHANGE=done
 }
 case $1 in
     --locked-home)
         login_py locked_main
         exit 0 ;;
+    --first-login)
+        forced_change || exit 1
+        exit 0 ;;
     --login)
         [ "$OSYR_HOME_LOCKED" = 1 ] && exec "$0" --locked-home
-        forced_change
+        forced_change || exit 0     # left empty or too many tries: the session ends
         shell=$(awk -F: -v u="$(id -un)" '$1 == u { print $7; exit }' /etc/passwd 2>/dev/null)
         case $shell in ""|*/false|*/nologin) echo "OSYR: this account has no login shell."; exit 1 ;; esac
         exec "$shell" -l ;;
 esac
 [ "$OSYR_HOME_LOCKED" = 1 ] && exec "$0" --locked-home
-forced_change
+forced_change || exit 0
 # The person's own language (osyr-firstboot writes ~/.config/osyr/lang: LANG=xx_YY), read as data, never sourced
 lang=$(sed -nE 's/^LANG="?([a-z]{2}_[A-Z]{2}(\.UTF-8)?)"?$/\1/p' "$HOME/.config/osyr/lang" 2>/dev/null | tail -n 1)
 [ -n "$lang" ] && export LANG="$lang"
@@ -82,7 +95,14 @@ fi
 echo "osyr-session: gpu probe: ${gpu:-none}, renderer: ${WLR_RENDERER:-auto}" > "$LOG_DIR/gpu.log"
 export WLR_NO_HARDWARE_CURSORS=1
 
+# The log-out marker (osyr-logout writes it just before `swaymsg exit`): one left from an earlier desktop goes
+LOGOUT_MARK="$XDG_RUNTIME_DIR/osyr/logout"
+rm -f "$LOGOUT_MARK"
+# A desktop that ends within QUICK seconds of starting failed to start, whatever its exit code
+QUICK=${OSYR_SESSION_QUICK:-10}
+
 [ -f "$LOG_DIR/sway.log" ] && mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway.log.old"
+started=$(date +%s)
 sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
 rc=$?
 
@@ -102,14 +122,31 @@ if [ $rc -ne 0 ] && [ -z "$WLR_RENDERER" ] &&
    grep -q "Failed to create renderer" "$LOG_DIR/sway.log"; then
     mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway-egl.log"
     export WLR_RENDERER=pixman
+    started=$(date +%s)
     sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
     rc=$?
 fi
+ran=$(( $(date +%s) - started ))
+
+# The person logged out (the marker of osyr-logout: Super+Shift+E, the launcher), or the desktop ran for a while and
+# closed with 0 (`swaymsg exit` typed by hand, logind ending the session): the session ends here. The login ends with
+# it, PAM closes the session (osyr-homekey close: the person's programs end, the home's key is removed) and the login
+# screen comes back; on the USB stick the automatic login starts the desktop again. Never a shell left behind on tty1
+# for the next person (16 Dec 2026).
+logged_out=
+if [ -f "$LOGOUT_MARK" ] && [ ! -L "$LOGOUT_MARK" ]; then logged_out=asked
+elif [ $rc -eq 0 ] && [ "$ran" -ge "$QUICK" ]; then logged_out=ended; fi
+rm -f "$LOGOUT_MARK"
+if [ -n "$logged_out" ]; then
+    "$TRACE" session logout OK "$ran" "$logged_out, exit $rc"
+    exit 0
+fi
 
 # How the session ended, for the report (sway.log has the why)
-if [ $rc -eq 0 ]; then "$TRACE" session ok OK; else "$TRACE" session fail "EXIT_$rc" "" "renderer ${WLR_RENDERER:-auto}"; fi
+if [ $rc -eq 0 ]; then "$TRACE" session ok OK "$ran" "quick"; else "$TRACE" session fail "EXIT_$rc" "$ran" "renderer ${WLR_RENDERER:-auto}"; fi
 
-# If sway does not start, leave a shell on tty1 instead of an autologin loop.
+# sway did not start, crashed or ended within seconds: a shell on tty1 with the log's path (the only way to repair),
+# never an autologin loop. Leaving it (exit) ends the session too.
 echo ""
 echo "OSYR: sway exited (code $rc). Log: $LOG_DIR/sway.log"
 echo "Type 'exec osyr-session' to retry."

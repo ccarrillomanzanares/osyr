@@ -1494,7 +1494,8 @@ limits below.
   AES-256-CTS for names), wrapped by two protectors: the login password and a recovery phrase made at creation
   (argon2id, ChaCha20-Poly1305 with the protector's parameters as authenticated data). The key is added to the kernel
   at login by a small PAM module and a root helper (`osyr-homekey`) and removed at logout; a sweep removes the key of
-  anyone with no session. Key files sit in the state folder of the encrypted `/home` volume.
+  anyone with no session. Logging out (Super+Shift+E, `osyr-logout`) really ends the session: only a desktop that failed
+  to start or crashed leaves its person's shell on tty1 (with the home open, for repair). Key files sit in the state folder of the encrypted `/home` volume.
 - **The password is now a disk password.** Long (12 characters or more, not common, not the name, not the factory
   one) and changed only through the helper, which keeps the key file and the account in step; shadow's `passwd` is no
   longer setuid. Failed attempts at unwrapping are rate-limited like the login.
@@ -1502,6 +1503,12 @@ limits below.
   a text console with its own narrow PAM service). There is no administrator copy: a person with neither password nor
   phrase has lost their files, and an administrator's reset starts them with an empty home (the old one is kept aside,
   openable with the phrase if it turns up).
+- **The first login takes the administrator's keys away** (16 Dec 2026). A person added (`osyr people add`) or reset
+  (`osyr people password`) by an administrator starts with a password and a recovery phrase the administrator saw.
+  At their first login (the screen, or a text console: tty2, the serial line) they must choose a password of their
+  own (the same one again is refused) and get a new recovery phrase of their own, shown once and two of its groups
+  typed back; in the same atomic write that clears the flag, the helper drops the administrator's password and phrase.
+  If the new phrase is not typed back (Ctrl+D, a power cut), it is already in force and the next login makes another.
 - **The model is shared, behind a guard.** One model server for everyone, reached through a guard socket that only the
   person's session may use; a second person cannot read the first's prompts or notes from it, and on a computer with
   more than one person the model's prompt cache is not saved to disk.
@@ -1510,7 +1517,9 @@ limits below.
   passphrase belongs to the household: whoever starts the computer needs it, and it does not identify anyone.
 - **What this protects, said honestly.** A person's home is safe from anyone who holds the computer while that person
   is logged out (with or without the start-up passphrase), and from an administrator who did not change the system
-  before the next login. While the person is logged in, an administrator can read their files (root sees the
+  before the next login. Until a person added or reset by an administrator has logged in once, the administrator's
+  password and phrase still open that home (by SSH, whose login has no home-key step, the first-login change is not
+  asked: it is off by default). While the person is logged in, an administrator can read their files (root sees the
   unlocked home), and an administrator can change the system so that it captures the password at the next login. If
   you do not trust an administrator of a computer, do not log in on it. Nor does it hold against an attacker who
   reads the computer's memory while a person is logged in, or while it is suspended: suspend keeps the keys in
