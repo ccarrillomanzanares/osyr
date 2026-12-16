@@ -2,10 +2,9 @@
 id: build-and-image
 title: The build: from this repository to an image
 short: Build & image
-summary: How Buildroot, the defconfig, our packages and the post-build scripts turn this repository into osyr.img and the VirtualBox appliance.
+summary: How Buildroot, the defconfig, our packages and the post-build scripts turn this repository into osyr.img, and which checks stop a bad build.
 order: 10
 kind: piece
-status: stub
 files:
   - Makefile
   - Config.in
@@ -27,7 +26,257 @@ files:
 commit: 1bdfbf54
 ---
 
-:::note
-This chapter is not written yet. Its scope is the list of files above and its entry in
-codeguide/README.md.
+## Why this piece exists {#why}
+
+OSYR is not a program that you install on another Linux. It is a whole operating system: a kernel, a few hundred
+programs, the files in `/etc`, and the model that answers you. All of that has to end up in one disk image, `osyr.img`,
+that you can copy to a USB stick or write to a disk. And it has to end up the same every time, on any machine that
+builds it, so that "the image of version 0.60.0" means one exact thing.
+
+OSYR does not do this from scratch. It uses **Buildroot**, an existing tool that builds a small Linux system from
+source code: it downloads each program, compiles it with one shared compiler, and puts the results in a folder that
+becomes the root of the new system. This repository is Buildroot's **external tree** (`BR2_EXTERNAL`): a folder of
+our own additions that sits beside Buildroot and does not change it. Buildroot itself is not stored here. The
+Makefile downloads one fixed version of it (`BR_VERSION`, 2026.08.1) into `build/buildroot` the first time.
+
+Everything the build produces goes to `build/output`, which is not part of git. What the repository holds is the
+recipe, in these pieces:
+
+| Piece | What it says | Where |
+| --- | --- | --- |
+| The chosen options | which architecture, kernel, packages and image layout | {{file:configs/osyr_x86_64_defconfig}} |
+| Our own packages | programs Buildroot does not have, or has in another form | {{dir:package/}}, {{file:Config.in}}, {{file:external.mk}} |
+| Our files | everything that lands in the system as it is: configs, scripts, units | `board/osyr/rootfs-overlay/` (the overlay) |
+| Our checks and fixes | what runs on the finished root, before it is packed | {{file:board/osyr/post-build.sh}} |
+| The disk layout | how the root and the boot partition become one image | {{file:board/osyr/genimage.cfg}}, {{file:board/osyr/post-image.sh}} |
+
+## Starting a build: the Makefile {#makefile}
+
+The {{file:Makefile}} is a thin layer of shortcuts over Buildroot. The ones that matter here:
+
+| Command | What it does |
+| --- | --- |
+| `make` | Runs `scripts/disk-guard.sh`, then Buildroot with `-j` set to the number of cores (`JOBS`). The first time, it also configures. |
+| `make model` | Runs {{file:scripts/download-model.sh}}: downloads the models into `models/` (see [Models](#models)). |
+| `make menuconfig`, `savedefconfig`, `linux-menuconfig` | Buildroot's own menus, to change the configuration. |
+| `make qemu`, `make qemu-uefi` | Boots `osyr.img` in QEMU (a virtual computer), BIOS or UEFI. |
+| `make test`, `test-native`, `test-vm`, `test-install` | Run `tests/run.py`: see [[tests-and-bench]]. |
+| `make prune` | Only frees disk (see [Free disk space](#guard)). |
+| `make clean` | Deletes `build/output`, not the downloaded Buildroot. |
+
+The build reads the file `build/output/.config`. That file is made from the defconfig, and the Makefile makes it
+again whenever {{file:configs/osyr_x86_64_defconfig}} is newer. A comment in the Makefile says why: a package enabled
+in the defconfig once did not reach the image because the old `.config` was kept.
+
+## The defconfig: the choices {#defconfig}
+
+A **defconfig** is the short form of a Buildroot configuration: only the options that differ from the defaults.
+{{file:configs/osyr_x86_64_defconfig}} is read top to bottom as the list of decisions. The main ones:
+
+- **Baseline x86-64.** The system is compiled for the plainest 64-bit PC, so it starts on any 64-bit laptop. The
+  speed of the AI comes from another place: see llama.cpp in [external.mk](#externalmk).
+- **systemd** as the init system (`BR2_INIT_SYSTEMD`), the program that starts every service.
+- **Hardening of the build:** position-independent programs, full RELRO, strong stack protector and fortify level 2
+  (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Buildroot's defaults already gave most
+  of them; they are written down so that a new default cannot remove one without a visible change.
+- **One folder per package** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot builds several packages at the same time,
+  each in its own copy of its dependencies. This is fast and it causes the one problem that the build has to guard
+  against: see [Stale copies](#stale).
+- **Kernel 6.18.10**, with our configuration (next section), **GRUB** for BIOS and UEFI, and the **ext4 root** of
+  7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) labelled `osyr-root`.
+- **Where our own files come in:** `BR2_ROOTFS_OVERLAY` (the overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}),
+  `BR2_ROOTFS_DEVICE_TABLE` (Buildroot's table and {{file:board/osyr/permissions.txt}}), and the two scripts
+  `BR2_ROOTFS_POST_BUILD_SCRIPT` and `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
+- **Locales:** seven languages are generated (`BR2_GENERATE_LOCALE`), the same seven as the rest of OSYR.
+
+## The kernel configuration {#kernel}
+
+The Linux kernel has thousands of options. {{dir:board/osyr/kernel/}} holds two files:
+
+- `kernel_base.config`: a complete configuration (about 10,000 lines) that was proven on real laptops. Almost every
+  driver in it is a **module**, a driver file that the kernel loads when it sees the hardware.
+- {{file:board/osyr/kernel/osyr.fragment}}: only what OSYR changes on top, with the reason beside each line.
+  Buildroot merges the fragment over the base (`BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES`).
+
+The fragment's rule is written at its top: drivers are not listed there, except what is needed to mount the root
+**without an initramfs** (the small first system that other Linux versions use to find the disk). OSYR has none, so
+whatever finds the disk must be part of the kernel itself: SATA, NVMe, USB storage, the USB controllers, ext4 and
+VFAT. The comments record the failures that taught this ("a root on a USB stick never shows up" without `xhci-pci`).
+The rest of the fragment is of three kinds: speed settings for the local AI (voluntary preemption, 1000 Hz,
+huge pages on request), the pieces the security of the system relies on (fscrypt for the encrypted homes, dm-crypt,
+seccomp), and "hardening that costs nothing" (no FireWire, no `/proc/kcore`, strict DMA, no debugfs).
+
+## Our own packages {#packages}
+
+Buildroot knows hundreds of programs. The ones it does not have, or has in another shape, are in {{dir:package/}}:
+one folder per program, about thirty of them (greetd, whisper-cpp, sherpa-onnx, swaylock, baresip and more). This
+chapter explains how a package is made; what each one is for is explained by the chapter that lists it.
+
+A package is a small folder, for example {{dir:package/greetd/}}:
+
+- `Config.in`: the menu entry (`BR2_PACKAGE_GREETD`), its help text and what it needs (`depends on`, `select`).
+- `greetd.mk`: the recipe. It names the version, where to get the source (`GREETD_SITE`), the licence, the
+  dependencies, and ends with a line that says what kind of package it is (`generic-package`, `cargo-package`...).
+  The recipe may add steps, as `osyr-pam-home.mk` does with `OSYR_PAM_HOME_BUILD_CMDS`.
+- `greetd.hash`: the checksum of the downloaded source. Buildroot refuses a download that does not match.
+- Sometimes patches: `whisper-cpp` carries `0001-server-listen-on-a-unix-socket.patch`.
+
+A package whose source is in this repository uses `SITE_METHOD = local`: {{dir:package/osyr-pam-home/}} builds the C
+file in its own `src/` folder.
+
+Two files make Buildroot see the folders. {{file:Config.in}} lists every package's `Config.in` in one `source` line each,
+and it must be edited by hand when a package is added (its first comment says so). {{file:external.desc}} gives the
+tree its name, `OSYR`, which is what the variable `BR2_EXTERNAL_OSYR_PATH` is made from. A package is then turned on by
+one `BR2_PACKAGE_..=y` line in the defconfig.
+
+## external.mk: changing Buildroot's own packages {#externalmk}
+
+{{file:external.mk}} is read by Buildroot after all package recipes. It first includes every `package/*/*.mk` of ours,
+and then adds options to packages that Buildroot already has, without copying them. Its changes:
+
+- **llama.cpp** (the program that runs the model) is built with `GGML_CPU_ALL_VARIANTS` and `GGML_BACKEND_DL`: instead
+  of one program, it ships a family of small libraries, one for each CPU generation (AVX1 on an old AMD, AVX-512 on a
+  new Intel). At start, the program picks the fastest that the CPU can run. This is how a baseline build is still fast.
+  The Vulkan (graphics card) backend needs the shader compiler `host-shaderc`, which `external.mk` also orders.
+  [[model-server]] explains how the model then runs.
+- **SQLite** with full-text search (`-DSQLITE_ENABLE_FTS5`), which document search needs and Buildroot does not offer.
+- **CUPS and SANE** (printing and scanning) are cut down after install: web pages, backends and the network scanner
+  daemon are deleted, leaving only driverless printing and scanning.
+- **The Falken browser:** a patch of the `cog` browser is applied when `falken-browser-ext` is enabled.
+- **Firmware** for one wifi chip is added to Buildroot's list.
+
+## The overlay and the two tables {#overlay}
+
+The **overlay** is a folder, `board/osyr/rootfs-overlay/`, copied over the root of the new system after all packages
+are installed. A file at `rootfs-overlay/etc/foo` becomes `/etc/foo`. Almost every OSYR program, unit, setting and
+page is in the overlay. For this reason the other chapters of this guide show those files as they are on a running
+system.
+
+Two tables handle what a file copy cannot say:
+
+- {{file:board/osyr/users.txt}} lists the accounts and groups of the image, one line each: name, uid, group, gid,
+  password, home, shell, extra groups. It makes the USB stick's one person, `osyr`, with fixed number 1000 (a number
+  below 1000 would make logind treat it as a system account); the group `osyr-people`, number 990, which every
+  person of the computer joins ([[people-and-homes]]); and the screen's account `osyr-greeter`, with no password, no
+  home and no shell ([[login-and-session]]). Nobody is in the `audio`, `video` or `render` groups: the person on
+  screen gets the sound card, camera and GPU from logind.
+- {{file:board/osyr/permissions.txt}} sets owners and modes. The build runs without root, so it cannot `chown`; the
+  table is applied when the image is packed. It makes `unix_chkpwd` setuid (the screen lock needs it), keeps the
+  diagnostic token readable by the people only (group 990), makes the USB person's home 0700, and **removes setuid** from
+  programs that do not need it (`chfn`, `chage`, `newgrp`, BusyBox itself, `passwd`...). Each line carries its reason.
+  `tests/hardening_cases.py` reads the list.
+
+{{file:board/osyr/busybox.fragment}} is the same idea for BusyBox, the small set of basic commands: it turns on
+`chpasswd` (the first-start program sets a password without putting it on a command line) and `tar` with
+`-z`, `-j` and `-J`, because people and models type `tar -czf` first.
+
+## post-build.sh: the checks on the finished root {#postbuild}
+
+Buildroot runs {{file:board/osyr/post-build.sh}} once the root folder is complete and before it is packed. It does two
+jobs: it finishes the system, and it **stops the build when something is wrong**. The checks exist because each one
+caught a real image that was built wrong. Roughly in the order of the script:
+
+1. **Line ends and modes.** Scripts edited on Windows can arrive with CRLF line ends, and their first line then fails.
+   The script removes `\r` from the text files of the overlay, and only then sets the executable bit (it skips real
+   programs: removing 0x0d bytes broke a compiled program in versions 0.54 and 0.55). Stale `__pycache__` folders are
+   deleted.
+2. **The shell files of every person.** It copies `usr/share/osyr/skel/` to `/home/osyr` (the USB person) and to
+   `/etc/skel` (what each new person's home starts with). It stops if `/etc/skel/.bash_profile` is missing. See
+   [[install-and-first-start]].
+3. **llama.cpp's CPU variants** are moved into `/usr/lib/ggml`, where the program looks for them. If none is found it
+   warns that `external.mk` should be checked.
+4. **The models** (see [Models](#models)).
+5. **SQLite has FTS5.** If the library has no `fts5vocab`, the build stops.
+6. **systemd was built with ACL.** The check looks for ` +ACL ` in systemd's library and for the `uaccess` rule in
+   `73-seat-late.rules`. Without them nobody has sound, camera or GPU. The build stops otherwise.
+7. **No stale copies** of any rebuilt package: it runs `scripts/per-package-stale.py` and stops if it fails.
+8. **Font folders are dated now**, so that the font cache of each person is read again after an update.
+9. **The version.** It reads the newest entry of `web/changelog.html` (for example `v0.60.0`). If the commit carries a
+   `v*` tag that is a different number, the build stops: there is one source of truth. It writes the version,
+   the commit, the date and whether the tree was clean (`DIRTY=`) into `/etc/osyr/build-info`, and puts
+   OSYR's name and version into `os-release`. The code updater starts from that commit ([[updates]]).
+10. **The diagnostic token.** If `local/diag.token` exists (it is not in git) it is installed; if not, an empty file is
+    made and the script warns that reports cannot be uploaded.
+11. **Sound.** Links that start PipeWire (the sound server) with each person's session, and the old PulseAudio daemon
+    switched off.
+12. **Services and safety.** It enables the model service, the cleaning of linger files, `cron`, the network and
+    Bluetooth services; masks the printing socket (found open in a test); makes `/etc/resolv.conf` point at
+    systemd-resolved; writes a firewall rule so that only Avahi may send mDNS; and turns SSH to keys-only.
+13. **GRUB.** It deletes Buildroot's generic `grub.cfg`, which confused the search for ours.
+14. **The kernel's options.** It copies the `CONFIG_` lines of the built kernel to `/usr/share/osyr/kernel.config`, so
+    an update or rollback can refuse a system whose kernel cannot open the encrypted homes ([[updates]]).
+15. **GRUB for the internal disk.** With `grub-mkimage` it builds a second GRUB, for BIOS and for UEFI, that looks for
+    `/osyr/grub/grub.cfg` instead of the USB stick's `/boot/grub/grub.cfg`. They end up in `/usr/lib/osyr/boot`, and
+    `osyr-install` copies them to the disk. With both a stick and an installed disk plugged in, each boots its own
+    system. See [[boot-and-slots]] and [[install-and-first-start]].
+
+## Models downloaded at build {#models}
+
+A computer with no network must still have an assistant, so the models are **inside the image**. They are too large
+for git (`.gitignore` leaves them out), so they live in the folder {{dir:models/}}, where only a `.gitkeep` is tracked.
+
+{{file:scripts/download-model.sh}} (`make model`) fills it:
+
+- the language model, Qwen3.5-4B in Q4_K_M, and its vision file `mmproj-F16.gguf`, from Hugging Face;
+- the speech recognition model for whisper.cpp (`whisper/ggml-small-q5_1.bin`);
+- the embedding model for document search (`embed/granite-embedding-107m-multilingual-Q8_0.gguf`);
+- one Piper voice for each of the seven languages, in `piper/<language>/`, chosen with licences that allow any use.
+
+Its function `get` skips a file that is already there, resumes with `curl -C -`, and when it has a checksum
+(`sha256`) deletes the download if it does not match. The Piper voices carry their checksums in the list `PIPER_VOICES`.
+
+The image ships **one** agent model: the one `etc/osyr/llama.conf` names in `MODEL=` and `MMPROJ=`. At this commit it is
+the fine-tuned `Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`, which `make model` does not download (it comes from the training
+runs). If the named model is not in `models/`, `post-build.sh` copies whatever `.gguf` files it finds and prints a
+warning, and the model service picks one by itself. The agent model is the largest part of the image. See
+[[model-server]].
+
+## Stale copies in per-package folders {#stale}
+
+With one folder per package, each package builds in a copy of its dependencies. When Buildroot rebuilds a library, it
+renews the library's own folder, but every package that depends on it keeps the **old** copy. At the end Buildroot
+merges all folders into the final root, in alphabetical order, so the last package's old copy can win. This happened:
+SQLite without FTS5 shipped in two versions, and a systemd rebuilt with ACL support reached the image from 59
+packages' older copies, so the test image had no microphone and no camera.
+
+{{file:scripts/per-package-stale.py}} finds this. It reads each package's list of installed files, and for every
+file that exactly one package installed, compares it with the copy in each other package's folder. A different file,
+or a different kind of thing, is old. It prints each one and exits with 1. With `--fix` it replaces the old file with
+the owner's file (as a new file: the folders share files by hard links, and writing through one would change the
+others). It never writes through a link that leads out of the folder. It checks only the target, because only the
+target reaches the image. After `--fix`, run `make` again.
+
+## Free disk space {#guard}
+
+A full build uses about 80 GB, and the disk once filled in the middle of a build. {{file:scripts/disk-guard.sh}} runs
+before every `make`:
+
+1. It deletes what can be made again and is no longer used: build folders of packages that are gone or changed
+   version (found with Buildroot's `show-info`), older images in `build/` that are neither the published one nor the
+   current one, copies of previous releases except the last, old web copies except the last three, and the work
+   folders of an interrupted VirtualBox conversion.
+2. It requires free space: `OSYR_MIN_FREE_GB`, 30 GB when `build/output/build` exists, 100 GB for a build from scratch.
+   If there is less, the build does not start and the script lists the largest items.
+
+`make prune` runs only step 1.
+
+## post-image.sh and genimage: the image {#image}
+
+At the end, Buildroot has the ext4 root file (`rootfs.ext4`) and runs {{file:board/osyr/post-image.sh}}. It prepares the
+boot partition, then calls Buildroot's `genimage` tool with {{file:board/osyr/genimage.cfg}}:
+
+- The boot partition holds Buildroot's GRUB for UEFI, the kernel `bzImage`, and OSYR's `grub.cfg` with `@ROOT@`
+  replaced by `PARTUUID=a105a105-02` (the disk signature plus partition 2). The `grub.cfg` is written to **two
+  places**, `/boot/grub/` for BIOS and `/EFI/BOOT/` for UEFI: with only Buildroot's, UEFI gave a black screen.
+- `genimage.cfg` makes one disk image that starts on both BIOS and UEFI (hybrid): GRUB's first sector (446 bytes, so the
+  partition table is not touched), then GRUB's core in the gap before the first partition, a 64 MB FAT partition `OSYR_EFI`
+  (type 0xEF) at 1 MB, and the ext4 root as partition 2.
+
+The result is `build/output/images/osyr.img`. What `grub.cfg` does at start is in [[boot-and-slots]]. Publishing the
+image and signing it is another job ([[updates]]); so is the VirtualBox appliance, which `scripts/publish.sh` makes.
+
+:::why
+Everything that can be checked while building is checked there, and the build stops. An image that is wrong in a
+quiet way (no full-text search, no sound, an old copy of a library) is far more expensive to find on a laptop than to
+reject here. Most checks in `post-build.sh` carry a comment with the failure that caused them.
 :::
