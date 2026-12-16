@@ -304,6 +304,16 @@ def shown_paths():
             and cg.shown_path("board/osyr/rootfs-overlay/usr/lib/falken/") == "/usr/lib/falken/")
 
 
+def stale_ignores_guide_content():
+    """A chapter that lists codeguide/ (tests-and-bench) is not warned about for edits of the chapters themselves."""
+    pure = cg.not_guide_content(["codeguide/content/en/updates.md", "codeguide/site/page.html", "",
+                                 "scripts/codeguide-build.py", "codeguide/content/es/glossary.md"])
+    git = cg.Git(ROOT)
+    real = git.changed_since(COMMIT, ["codeguide"]) if git.ok else []
+    return (pure == ["codeguide/site/page.html", "scripts/codeguide-build.py"]
+            and real is not None and not any(p.startswith("codeguide/content/") for p in real)), real
+
+
 CASES = [
     ("the-real-guide-checks", the_real_guide_checks),
     ("inline-subset", inline_subset),
@@ -323,6 +333,7 @@ CASES = [
     ("check-writes-nothing", check_writes_nothing),
     ("symbols-by-language", symbols_by_language),
     ("shown-paths", shown_paths),
+    ("stale-ignores-guide-content", stale_ignores_guide_content),
 ]
 
 if __name__ == "__main__":

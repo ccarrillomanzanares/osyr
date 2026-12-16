@@ -107,11 +107,22 @@ class Git:
         return self._dates[commit]
 
     def changed_since(self, commit, paths):
-        """The paths (of these) that differ between commit and the working tree, or None."""
+        """The paths (of these) that differ between commit and the working tree, or None. The guide's own chapters
+        (GUIDE_CONTENT) never count: a chapter that lists codeguide/ explains the builder, not the text, and would
+        otherwise be warned about at every edit of any chapter."""
         if not self.ok or not paths:
             return None
         out = self._run("diff", "--name-only", commit, "--", *paths)
-        return [l for l in out.splitlines() if l] if out is not None else None
+        return not_guide_content(out.splitlines()) if out is not None else None
+
+
+# The chapters themselves: left out of "files changed since" (Git.changed_since)
+GUIDE_CONTENT = "codeguide/content/"
+
+
+def not_guide_content(paths):
+    """The paths that are not the guide's own chapters (GUIDE_CONTENT), empty lines dropped."""
+    return [p for p in paths if p and not p.startswith(GUIDE_CONTENT)]
 
 
 def path_kind(git, rel):
