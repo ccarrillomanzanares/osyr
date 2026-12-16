@@ -52,6 +52,7 @@ files:
   - board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-automount.rules
   - board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-printers.rules
   - package/bergamot-translator/
+  - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
 commit: b7dfc3ee
