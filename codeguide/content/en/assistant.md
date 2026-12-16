@@ -78,10 +78,11 @@ The code treats the kinds differently on purpose:
   llama.cpp server is told not to reason (`enable_thinking: False`), because on a CPU every token counts.
 - The temperature is 0 unless `OSYR_TEMPERATURE` or `osyr ai temperature` says otherwise (`temperature_setting()`).
   A provider that refuses the parameter is not sent it again in that conversation.
-- The context size of a provider is found once (`context_of()`: the server's own `/props`, then `/models`, then a table
-  of known models; if all fail, 16,384 tokens).
+- The context size of a provider is found once (`context_of()`): a size saved with the provider is used, unless the
+  server's own `/props` says another; otherwise `/props`, then `/models`, then Ollama's `/api/show`, then a table of known
+  models; if all fail, 16,384 tokens.
 
-`osyr ai second` names a **second model**. The local model then gets an extra tool, `ask_server`, that hands the whole
+`osyr ai second` names a **second model** (with no choice made, the only remote provider, if there is just one). The local model then gets an extra tool, `ask_server`, that hands the whole
 task to it. That moves the conversation off the computer, so `run_ask_server()` asks you first.
 
 ## One turn, step by step {#turn}
@@ -100,8 +101,9 @@ A turn starts when you press Enter. `main()` in `osyr-chat` first handles the sl
 4. **Ask the model.** Up to `MAX_STEPS` (12) times in a turn, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.complete}} sends a request
    and reads the answer as a stream, showing text as it comes. `Agent.outgoing` builds exactly what the provider sees
    (see [[assistant#reads]]).
-5. **Wait politely.** If no first word comes within 8 seconds, `Agent.wait_notice` tells you, once, that the model is
-   reading and about how long it will take. If nothing arrives for too long (`silent_limit()`: at least 300 seconds
+5. **Wait politely.** If no first word comes within 8 seconds (`FIRST_NOTICE_S`), `Agent.wait_notice` tells you, once a
+   turn, that the model is reading and about how long it will take (only when at least 15 seconds of reading are left,
+   or the time cannot be estimated on the first request). If nothing arrives for too long (`silent_limit()`: at least 300 seconds
    before the answer starts, or 600 when the speed is not known; 120 seconds once it flows), the turn ends with a message in your language (`ServerSilent`).
 6. **Tool calls.** The model may answer with calls instead of words. For each, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}
    runs it and appends the result as a `tool` message. A "no" from you is remembered for the rest of the turn; the same
@@ -138,7 +140,7 @@ The model can only act through tools. The list is built in `osyr-chat` and offer
 | `write`, `edit` | create or change a text file, with undo ([[guards]]) | only with `OSYR_WRITE=1` (off by default: the small model misused them) |
 | `clipboard` | read, set and search the history of copies | always |
 | `remember` | save a note ("remember that my sister is called Ana") | always |
-| `look` | take a picture of the screen and ask about it | for the local model only if the vision server can answer (`look_possible()`) |
+| `look` | take a picture of the screen and ask about it | always for a remote provider; for the local model unless its server says it has no vision and the on-demand vision server is not set up (`look_possible()`) |
 | `files_find`, `files_list`, `files_read` | the files commands as tools of their own | only when applications exist |
 | `use_<app>`, `app_call`, `<app>_<capability>` | the applications' tools | see below |
 | `ask_server` | hand the task to the second model | only for the local model, and only when a second model is set |
@@ -204,13 +206,14 @@ The model can be slow, so three pieces keep you informed and busy.
 
 - **Read-ahead** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py}}). While you type, the chat reads the fixed prompt (system text and tools, the
   same in every chat) into the model, so your first question reads only itself. For the local model, `warm_prefix()` in
-  `osyr-chat` saves that state to disk and restores it in milliseconds next time, under a name made from the model,
+  `osyr-chat` saves that state to disk and restores it in milliseconds next time, under a name made from the account's user id and a hash of the model,
   llama.cpp's build and the prompt (`slot_name()`). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py#plan}} skips the read when the measured speed
-  says it cannot finish within 300 seconds (`WARM_LIMIT`). On a computer with more than one person the guard refuses
+  says it cannot finish within 300 seconds (`WARM_LIMIT`, with a 25 % margin). On a computer with more than one person the guard refuses
   save and restore, so the prompt is only read for this session. For a remote llama.cpp server,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} does the same and measures its reading speed.
-- **A remote provider at start.** If it cannot be reached just after boot or login, `wait_remote()` asks again for up
-  to 120 seconds (`REMOTE_WAIT`) before falling back to the local model.
+- **A remote provider at start.** If it cannot be reached over the network within 10 minutes of boot, resume or login,
+  `wait_remote()` asks again every 5 seconds for up to 120 seconds (`REMOTE_WAIT`) before falling back to the local
+  model. A server that answers with a refusal is not waited for.
 - **Typing during a turn** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` reads the keyboard while the model works, `Queue`
   holds what you typed or said and answers it right after, and `StatusLine` draws one line saying what is happening
   ("Reading the instructions 47 %", "Using Notes...").
@@ -219,7 +222,7 @@ The model can be slow, so three pieces keep you informed and busy.
 
 The `look` tool and `/look` call {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py#describe}}. It takes a picture with `grim`, shrinks it to 1,024
 pixels on the long side and asks a vision model. A local model without vision uses a separate vision server that
-starts on demand ([[model-server]]). First, `guard()` refuses if a password may be on the screen. A remote provider gets
+starts on demand ([[model-server]]). First, `guard()` refuses if a password may be on the screen, or while a call shows video or shares a screen. A remote provider gets
 the picture only after a question, every time. The assistant looks at most once per turn.
 
 ## Slash commands {#slash}
@@ -241,10 +244,10 @@ Typing a 100-character key on a laptop is painful, so `/pair` runs `osyr ai pair
    encrypts it in the browser with the laptop's public key (RSA-OAEP, SHA-256).
 4. The laptop polls every two seconds (up to 600), downloads the encrypted key, decrypts it with the private key and
    deletes the folder.
-5. It shows what arrived, lets you name the provider and choose a model, checks the server answers, saves it
+5. It shows what arrived, lets you name the provider, checks the server answers, lets you choose a model, saves it
    (`ai.add`) and offers to switch to it.
 
-The server only ever holds ciphertext, for a few minutes. It is {{file:scripts/diag-server.py}}, on the OSYR web server,
+The server only ever holds ciphertext, for at most ten minutes (`PAIR_TTL`), and deletes it once delivered. It is {{file:scripts/diag-server.py}}, on the OSYR web server,
 at `https://ccmai.org/osyr-diag/pair` unless `OSYR_PAIR_SERVER` is set ([[diagnostics]] covers the rest of that
 program).
 
@@ -253,7 +256,7 @@ program).
 Providers charge by the token, and an ordinary key cannot show you its use. So `dbg()` in `osyr-chat` writes every model
 answer to `~/.local/state/osyr/chat.log` (provider, model, token counts, timings; never the conversation or the command
 arguments; the log rotates at 512 KB). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/usage.py#record}} also adds each answer to a daily summary,
-`usage.json`, kept for about three years. `osyr ai usage` reads both and shows 1, 7 and 30 days. It counts only what
+`usage.json`, kept for about three years. `osyr ai usage` reads both and shows the last 1, 7 and 30 days, this month and the last one. It counts only what
 this computer sent through the assistant, and it gives no prices.
 
 ## The commands of this chapter {#commands}

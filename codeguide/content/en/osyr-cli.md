@@ -54,7 +54,7 @@ registers `brightness`, `keyboard`, `clock` and `screenshot` itself, and asks `i
 theirs ([[desktop]]).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_parser}} is the one place where the list of spaces
-exists. It imports every module and calls its `register`, in alphabetical order; `people` ([[people-and-homes]]) is
+exists. It imports every module and calls its `register`, in one fixed list (nearly alphabetical); `people` ([[people-and-homes]]) is
 loaded separately, and only when its file exists (an error inside it is not hidden). The parser is **argparse** from
 Python's standard library, wrapped in a small class, `Parser`, whose `error()` raises `UsageError` instead of printing
 and exiting. That is how the assistant's chat can ask "is this command valid?" without the parser writing to the
@@ -152,7 +152,8 @@ One file holds the user documentation, {{file:board/osyr/rootfs-overlay/usr/shar
 
 `osyr doc` with no words lists the topics. With words, `doc` scores each section (`score`): words that are in the
 title count three times, words in the body once, and a hidden line `<!-- search: ... -->` at the end of a section
-adds more words (other ways to say it, and Spanish ones) that are never shown. It returns the best two sections,
+adds more words (other ways to say it, and Spanish ones) that are never shown; the whole question found as a phrase in
+those words adds two more. It returns the best two sections,
 cut to `MAX_CHARS` = 3000 characters in all. When nothing matches, the code is `DOC_NOT_FOUND` and the hint says to
 say so and not to invent steps.
 

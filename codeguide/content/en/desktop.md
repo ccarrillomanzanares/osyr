@@ -92,14 +92,15 @@ includes the look, binds the keys, and starts the session's helpers:
 - **Keys.** Super+Enter opens a terminal; Super+C the assistant; Super+D a launcher (`osyr-menu`); Super+O the
   browser; Super+V the clipboard history; Super+F1 the help; Print Screen a screenshot; Super+Space (held) speaks to
   the assistant; Super+Ctrl+L locks the screen; the volume and brightness keys call `osyr audio` and `osyr ui`. Keys
-  marked `--locked` also work on the locked screen: brightness, volume, answering a call and reading the screen
-  aloud (which, there, says only that the screen is locked).
-- **Rules for windows.** Browser windows go to workspace 2 in tabs; the windows of Falken applications open without
-  taking the keyboard, so the person can go on talking ([[falken-apps]]); the password vault's window floats on
-  top.
+  marked `--locked` also work on the locked screen: brightness, volume and mute, answering or hanging up a call,
+  stopping a screen or meeting recording, and reading the screen aloud (which, there, says only that the screen is
+  locked).
+- **Rules for windows.** Browser windows go to workspace 2 in tabs; the windows of Falken applications (foot windows
+  named `falken-view`) open without taking the keyboard, so the person can go on talking ([[falken-apps]]); the
+  password vault's window and the meeting's question window float on top of every workspace.
 - **Start-up** (`exec` lines): `osyr clipboard watch`, `osyr a11y apply` (`exec_always`: at every start and reload),
   `osyr-idle`, `mako`, the restore of reminders and routines, the microphone level, the notice of an unkept update,
-  and last the console window, `osyr-console`, on workspace 1.
+  and last the console window, `osyr-console`, in a terminal titled "OSYR".
 - **Extra files.** The config ends by including `/etc/sway/config.d/*` (the system's: only
   {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}}) and `~/.config/sway/config.d/*` (the person's, and the files
   OSYR's commands write there: `10-osyr-keyboard.conf`, `30-osyr-theme.conf`, `40-osyr-a11y.conf`,
@@ -137,8 +138,8 @@ a test checks that the file equals what the function writes. When the look chang
 1. writes `~/.config/sway/config.d/30-osyr-theme.conf` (`write_sway`, through `atomic_write`: a temporary file then a
    rename, so a half-written file never exists; `changing()` takes a lock so two changes at once both stay);
 2. rewrites the accessibility file, whose bar font follows the look;
-3. reloads sway (bar included) and updates the gaps and borders of windows already open;
-4. recolours the open terminals with the standard colour escape sequences (OSC 4, 10, 11, 12) written to their own
+3. reloads sway (bar included) when a file changed, and updates the gaps and borders of windows already open;
+4. unless high contrast is on, recolours the open terminals with the standard colour escape sequences (OSC 4, 10, 11, 12) written to their own
    terminals (`recolour_terminals`);
 5. tells mako which mode to use (`makoctl mode`, `mako_mode`).
 
@@ -172,8 +173,9 @@ characters a font lacks. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/font
 ## Notifications {#notify}
 
 **mako** shows notifications; its settings are {{file:board/osyr/rootfs-overlay/etc/xdg/mako/config}}: the dark look by default, and the other
-looks as *modes* (`theme-light`, `theme-classic`, and `a11y-contrast`, which is last so it wins). Critical notices
-stay until closed. The camera's and the recording's notices go on the overlay layer, above full-screen windows.
+looks as *modes* (`theme-light`, `theme-classic`, and `a11y-contrast`, which comes after them so it wins). Critical
+notices stay until closed. The camera's and the recording's notices go on the overlay layer, above full-screen
+windows. One more mode, `call-share`, hides every other notice while a private call shares the whole screen.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/notify.py}} sends them without libnotify: `send()` calls `org.freedesktop.Notifications.Notify` through
 `busctl`; a `replace` tag lets a new notice take the place of the old one. For several people on one computer it adds
@@ -186,7 +188,8 @@ them when an administrator logs in; for anyone else it does nothing.
 
 `osyr clipboard watch` (started by sway) runs `wl-paste --watch osyr clipboard record`. Every text copy goes through
 `record` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clipboard.py#record}}, which keeps the newest 30 (`MAX_ENTRIES`) in
-`$XDG_RUNTIME_DIR/osyr/clipboard-history.json`, mode 0600, lost at logout unless `osyr clipboard history keep on`.
+`$XDG_RUNTIME_DIR/osyr/clipboard-history.json`, mode 0600, lost at logout unless `osyr clipboard history keep on`
+(then `~/.local/share/osyr/clipboard-history.json`).
 It never keeps a copy that looks like a password: one the source marks (types with "password", "sensitive" or
 "secret" in the name), one made while a password manager's window has the focus (`MANAGERS`), or a single word shaped
 like a key (`looks_secret`; it may skip an innocent word, which is the cheaper mistake). Texts over 100,000
@@ -214,7 +217,7 @@ typed with another. `osyr ui clock` chooses a 12- or 24-hour clock for the bar a
 | `osyr ui lock [minutes\|off]` | `LOCK_MINUTES` (1-240) | 20 |
 | `osyr ui screen-off [minutes\|off]` | `SCREEN_OFF_MINUTES` (1-240) | 5 minutes after the lock |
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 each |
-| `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | logind's, in `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, written by a root helper | suspend |
+| `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | logind's, in `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, written by a root helper; on battery the lid always suspends, only `--plugged` may lock or do nothing | suspend |
 
 The file holds plain numbers only. `osyr-idle` reads it with `sed` (it never runs it), builds a **swayidle**
 command line from it and `exec`s it; when a time changes, `idle.relaunch` starts swayidle again. Turning the lock
