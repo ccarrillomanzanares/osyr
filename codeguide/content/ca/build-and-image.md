@@ -1,0 +1,268 @@
+---
+id: build-and-image
+title: La compilació: d'aquest repositori a una imatge
+short: Compilació i imatge
+summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
+commit: 1bdfbf54
+---
+
+## Per què existeix aquesta peça {#why}
+
+OSYR no és un programa que s'instal·la sobre un altre Linux. És un sistema operatiu sencer: un kernel, unes quantes
+centenes de programes, els fitxers de `/etc` i el model que et respon. Tot això ha d'acabar en una sola imatge de
+disc, `osyr.img`, que pots copiar en un llapis USB o gravar en un disc. I ha d'acabar igual cada vegada, en qualsevol
+màquina que la compili, perquè «la imatge de la versió 0.60.0» vulgui dir una cosa exacta.
+
+OSYR no ho fa partint de zero. Fa servir **Buildroot**, una eina que ja existeix i que construeix un sistema Linux
+petit a partir del codi font: baixa cada programa, el compila amb un únic compilador compartit i posa els resultats en
+una carpeta que esdevé l'arrel del sistema nou. Aquest repositori és l'**arbre extern** (`BR2_EXTERNAL`) de [[glossary#buildroot|Buildroot]]: una carpeta
+amb les nostres addicions que viu al costat de Buildroot i no el modifica. Buildroot mateix no és aquí. El Makefile en
+baixa una versió fixa (`BR_VERSION`, 2026.08.1) a `build/buildroot` la primera vegada.
+
+Tot el que produeix la compilació va a `build/output`, que no forma part de git. El que guarda el repositori és la
+recepta, en aquestes peces:
+
+| Peça | Què diu | On |
+| --- | --- | --- |
+| Les opcions triades | quina arquitectura, quin kernel, quins paquets i quina disposició de la imatge | {{file:configs/osyr_x86_64_defconfig}} |
+| Els nostres paquets | programes que Buildroot no té, o que té amb una altra forma | {{dir:package/}}, {{file:Config.in}}, {{file:external.mk}} |
+| Els nostres fitxers | tot el que entra al sistema tal qual: configuracions, scripts, unitats | `board/osyr/rootfs-overlay/` (la superposició, l'*overlay*) |
+| Les nostres comprovacions i correccions | el que s'executa sobre l'arrel acabada, abans d'empaquetar-la | {{file:board/osyr/post-build.sh}} |
+| La disposició del disc | com l'arrel i la partició d'arrencada es converteixen en una sola imatge | {{file:board/osyr/genimage.cfg}}, {{file:board/osyr/post-image.sh}} |
+
+## Començar una compilació: el Makefile {#makefile}
+
+El {{file:Makefile}} és una capa fina de dreceres sobre Buildroot. Les que importen aquí:
+
+| Ordre | Què fa |
+| --- | --- |
+| `make` | Executa `scripts/disk-guard.sh` i després Buildroot amb `-j` igual al nombre de nuclis (`JOBS`). La primera vegada també configura. |
+| `make model` | Executa {{file:scripts/download-model.sh}}: baixa els models a `models/` (vegeu la secció «Models baixats en compilar», més avall). |
+| `make menuconfig`, `savedefconfig`, `linux-menuconfig` | Els menús propis de Buildroot, per canviar la configuració. |
+| `make qemu`, `make qemu-uefi` | Arrenca `osyr.img` a QEMU (un ordinador virtual), en BIOS o en UEFI. |
+| `make test`, `test-native`, `test-vm`, `test-install` | Executen `tests/run.py`: vegeu [[tests-and-bench]]. |
+| `make prune` | Només allibera disc (vegeu «Espai lliure al disc», més avall). |
+| `make clean` | Esborra `build/output`, però no el Buildroot baixat. |
+
+La compilació llegeix el fitxer `build/output/.config`. Aquest fitxer es fa a partir del [[glossary#defconfig|defconfig]], i el Makefile
+el torna a fer cada vegada que {{file:configs/osyr_x86_64_defconfig}} és més nou. Un comentari del Makefile n'explica
+el motiu: un paquet activat al defconfig una vegada no va arribar a la imatge perquè es va conservar el `.config` antic.
+
+## El defconfig: les decisions {#defconfig}
+
+Un **defconfig** és la forma curta d'una configuració de Buildroot: només les opcions que difereixen de les per
+defecte. {{file:configs/osyr_x86_64_defconfig}} es llegeix de dalt a baix com la llista de decisions. Les principals:
+
+- **Base x86-64.** El sistema es compila per al PC de 64 bits més senzill, de manera que arrenca en qualsevol portàtil
+  de 64 bits. La velocitat de la IA ve d'un altre lloc: vegeu llama.cpp a [[build-and-image#externalmk|external.mk]].
+- **systemd** com a sistema d'inici (`BR2_INIT_SYSTEMD`), el programa que arrenca cada servei.
+- **Enduriment de la compilació:** programes independents de la posició, RELRO complet, [[glossary#protector|protector]] de pila fort i fortify de nivell 2
+  (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Els valors per defecte de Buildroot ja en
+  donaven la majoria; s'escriuen perquè un valor per defecte nou no en pugui treure cap sense un canvi visible.
+- **Una carpeta per paquet** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot compila diversos paquets alhora, cadascun amb
+  la seva còpia de les dependències. És ràpid i causa l'únic problema del qual la compilació s'ha de guardar: vegeu
+  [[build-and-image#stale|Còpies velles]].
+- **Kernel 6.18.10**, amb la nostra configuració (secció següent), **GRUB** per a BIOS i UEFI, i l'**arrel ext4** de
+  7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) amb l'etiqueta `osyr-root`.
+- **Per on entren els nostres fitxers:** `BR2_ROOTFS_OVERLAY` (la superposició), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}),
+  `BR2_ROOTFS_DEVICE_TABLE` (la taula de Buildroot i {{file:board/osyr/permissions.txt}}), i els dos scripts
+  `BR2_ROOTFS_POST_BUILD_SCRIPT` i `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
+- **Locales:** es generen set llengües (`BR2_GENERATE_LOCALE`), les mateixes set que la resta d'OSYR.
+
+## La configuració del kernel {#kernel}
+
+El kernel de Linux té milers d'opcions. {{dir:board/osyr/kernel/}} conté dos fitxers:
+
+- `kernel_base.config`: una configuració completa (unes 10.000 línies), la configuració pròpia d'Ubuntu per a PC de 64
+  bits (kernel 6.11), generada a partir dels fitxers d'Ubuntu i no editada a mà. Els seus controladors són
+  **mòduls**, fitxers de controlador que el kernel carrega quan veu el maquinari.
+- {{file:board/osyr/kernel/osyr.fragment}}: només el que OSYR canvia a sobre, amb el motiu al costat de cada línia.
+  Buildroot fusiona el fragment sobre la base (`BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES`).
+
+La regla del fragment és escrita al principi: no s'hi llisten controladors, excepte els necessaris per muntar l'arrel
+**sense initramfs** (el petit primer sistema que altres Linux fan servir per trobar el disc). OSYR no en té, de manera
+que tot el que troba el disc ha de ser part del kernel mateix: SATA, NVMe, emmagatzematge USB, els controladors USB,
+ext4 i VFAT. Els comentaris recullen les fallades que ho van ensenyar («una arrel en un llapis USB no apareix mai» sense
+`xhci-pci`). La resta del fragment és de tres menes: ajustos de velocitat per a la IA local (preempció voluntària, 1000 Hz,
+pàgines enormes a petició), les peces en què es basa la seguretat del sistema ([[glossary#fscrypt|fscrypt]] per a les carpetes personals xifrades, dm-crypt,
+[[glossary#seccomp|seccomp]]) i «enduriment que no costa res» (sense FireWire, sense `/proc/kcore`, DMA estricte, sense debugfs).
+
+## Els nostres paquets {#packages}
+
+Buildroot coneix centenars de programes. Els que no té, o que té amb una altra forma, són a {{dir:package/}}:
+una carpeta per programa, unes trenta ([[glossary#greetd|greetd]], whisper-cpp, sherpa-onnx, [[glossary#swaylock|swaylock]], [[glossary#baresip|baresip]] i més). Aquest
+capítol explica com es fa un paquet; per a què serveix cadascun ho explica el capítol que el llista.
+
+Un paquet és una carpeta petita, per exemple {{dir:package/greetd/}}:
+
+- `Config.in`: l'entrada de menú (`BR2_PACKAGE_GREETD`), el seu text d'ajuda i el que necessita (`depends on`, `select`).
+- `greetd.mk`: la recepta. Dona la versió, d'on s'obté el codi font (`GREETD_SITE`), la llicència, les
+  dependències, i acaba amb una línia que diu quin tipus de paquet és (`generic-package`, `cargo-package`...).
+  La recepta pot afegir passos, com fa `osyr-pam-home.mk` amb `OSYR_PAM_HOME_BUILD_CMDS`.
+- `greetd.hash`: la suma de verificació del codi font baixat. Buildroot rebutja una baixada que no hi coincideix.
+- De vegades, pedaços: `whisper-cpp` porta `0001-server-listen-on-a-unix-socket.patch`.
+
+Un paquet el codi font del qual és en aquest repositori fa servir `SITE_METHOD = local`: {{dir:package/osyr-pam-home/}}
+compila el fitxer C de la seva pròpia carpeta `src/`.
+
+Dos fitxers fan que Buildroot vegi les carpetes. {{file:Config.in}} llista el `Config.in` de cada paquet, amb una línia
+`source` cadascun, i s'ha d'editar a mà quan s'afegeix un paquet (el seu primer comentari ho diu). {{file:external.desc}} dona
+nom a l'arbre, `OSYR`, que és del que es fa la variable `BR2_EXTERNAL_OSYR_PATH`. Després un paquet s'activa amb una
+línia `BR2_PACKAGE_..=y` al defconfig.
+
+## external.mk: canviar els paquets propis de Buildroot {#externalmk}
+
+Buildroot llegeix {{file:external.mk}} després de totes les receptes de paquets. Primer inclou tots els nostres
+`package/*/*.mk`, i després afegeix opcions a paquets que Buildroot ja té, sense copiar-los. Els seus canvis:
+
+- **llama.cpp** (el programa que executa el model) es compila amb `GGML_CPU_ALL_VARIANTS` i `GGML_BACKEND_DL`: en lloc
+  d'un sol programa, porta una família de biblioteques petites, una per a cada generació de CPU (AVX1 en un AMD antic,
+  AVX-512 en un Intel nou). A l'arrencada, el programa tria la més ràpida que la CPU pot executar. Així una compilació
+  de base continua sent ràpida. El backend Vulkan (targeta gràfica) necessita el compilador de shaders `host-shaderc`,
+  que `external.mk` també demana. [[model-server]] explica com s'executa després el model.
+- **SQLite** amb cerca de text complet (`-DSQLITE_ENABLE_FTS5`), que la cerca de documents necessita i Buildroot no ofereix.
+- **CUPS i SANE** (impressió i escaneig) es redueixen després d'instal·lar-los: s'esborren les pàgines web, els
+  backends i el dimoni d'escàner de xarxa, i només queden la impressió i l'escaneig sense controlador.
+- **El navegador Falken:** s'aplica un pedaç del navegador `cog` quan `falken-browser-ext` està activat.
+- **Microprogramari** (*firmware*) d'un xip wifi s'afegeix a la llista de Buildroot.
+
+## La superposició i les dues taules {#overlay}
+
+La **superposició** (*overlay*) és una carpeta, `board/osyr/rootfs-overlay/`, que es copia sobre l'arrel del sistema nou després
+d'instal·lar tots els paquets. Un fitxer a `rootfs-overlay/etc/foo` esdevé `/etc/foo`. Gairebé tots els programes,
+unitats, ajustos i pàgines d'OSYR són a la superposició. Per això els altres capítols d'aquesta guia mostren aquests
+fitxers tal com són en un sistema en marxa.
+
+Dues taules gestionen el que una còpia de fitxers no pot dir:
+
+- {{file:board/osyr/users.txt}} llista els comptes i grups de la imatge, una línia cadascun: nom, uid, grup, gid,
+  contrasenya, carpeta personal, shell, grups addicionals. Fa l'única persona del llapis USB, `osyr`, amb el número fix 1000 (un número
+  inferior a 1000 faria que logind la tractés com un compte del sistema); el grup `osyr-people`, número 990, al qual s'afegeix cada
+  persona de l'ordinador ([[people-and-homes]]); i el compte de la pantalla `osyr-greeter`, sense contrasenya, sense
+  carpeta personal i sense shell ([[login-and-session]]). Ningú és als grups `audio`, `video` o `render`: la persona
+  que és davant la pantalla rep la targeta de so, la càmera i la GPU de logind.
+- {{file:board/osyr/permissions.txt}} fixa propietaris i modes. La compilació s'executa sense root, de manera que no pot fer `chown`; la
+  taula s'aplica quan s'empaqueta la imatge. Fa `unix_chkpwd` setuid (el bloqueig de pantalla el necessita), manté el
+  testimoni de diagnòstic llegible només per les persones (grup 990), posa la carpeta personal de la persona del llapis USB en 0700, i **treu el setuid** dels
+  programes que no el necessiten (`chfn`, `chage`, `newgrp`, el mateix BusyBox, `passwd`...). Cada línia porta el seu motiu.
+  `tests/hardening_cases.py` llegeix la llista.
+
+{{file:board/osyr/busybox.fragment}} és la mateixa idea per a BusyBox, el petit conjunt d'ordres bàsiques: activa
+`chpasswd` (el programa del primer arrencament posa una contrasenya sense posar-la en una línia d'ordres) i `tar` amb
+`-z`, `-j` i `-J`, perquè les persones i els models escriuen primer `tar -czf`.
+
+## post-build.sh: les comprovacions sobre l'arrel acabada {#postbuild}
+
+Buildroot executa {{file:board/osyr/post-build.sh}} quan la carpeta arrel és completa i abans d'empaquetar-la. Fa dues
+feines: acaba el sistema i **atura la compilació quan alguna cosa va malament**. Les comprovacions existeixen perquè
+cadascuna va enxampar una imatge real feta malament. Aproximadament en l'ordre de l'script:
+
+1. **Finals de línia i modes.** Els scripts editats a Windows poden arribar amb finals de línia CRLF, i llavors la seva
+   primera línia falla. L'script treu `\r` dels programes `osyr`, dels fitxers Python del paquet `osyr` i del perfil
+   del shell, i només després posa el bit d'executable. Els programes compilats s'ometen en aquest pas: treure bytes 0x0d en va
+   trencar un a les versions 0.54 i 0.55. Les carpetes `__pycache__` velles s'esborren.
+2. **Els fitxers de shell de cada persona.** Copia `usr/share/osyr/skel/` a `/home/osyr` (la persona del llapis USB) i a
+   `/etc/skel` (amb el que comença la carpeta personal de cada persona nova). S'atura si falta `/etc/skel/.bash_profile`. Vegeu
+   [[install-and-first-start]].
+3. **Les variants de CPU de llama.cpp** es mouen a `/usr/lib/ggml`, on les busca el programa. Si no en troba cap,
+   avisa que s'ha de revisar `external.mk`.
+4. **Els models** (vegeu [[build-and-image#models|Models]]).
+5. **SQLite té FTS5.** Si la biblioteca no té `fts5vocab`, la compilació s'atura.
+6. **systemd s'ha compilat amb ACL.** La comprovació busca ` +ACL ` a la biblioteca de systemd i la regla `uaccess` a
+   `73-seat-late.rules`. Sense elles ningú té so, càmera ni GPU. En cas contrari la compilació s'atura.
+7. **Cap còpia vella** de cap paquet recompilat: executa `scripts/per-package-stale.py` i s'atura si falla.
+8. **Les carpetes de tipus de lletra es daten ara**, perquè la memòria cau de tipus de lletra de cada persona es
+   torni a llegir després d'una actualització.
+9. **La versió.** Llegeix l'entrada més nova de `web/changelog.html` (per exemple `v0.60.0`). Si el commit porta una
+   etiqueta `v*` amb un altre número, la compilació s'atura: hi ha una sola font de veritat. Escriu la versió,
+   el commit, la data i si l'arbre era net (`DIRTY=`) a `/etc/osyr/build-info`, i posa el nom i la versió d'OSYR a
+   `os-release`. L'actualitzador de codi parteix d'aquest commit ([[updates]]).
+10. **El testimoni de diagnòstic.** Si existeix `local/diag.token` (no és a git) s'instal·la; si no, es fa un fitxer
+    buit i l'script avisa que no es poden pujar informes.
+11. **So.** Enllaços que arrenquen PipeWire (el servidor de so) amb la sessió de cada persona, i el dimoni antic de
+    PulseAudio desactivat.
+12. **Serveis i seguretat.** Activa el servei del model, la neteja dels fitxers de *linger*, `cron`, els serveis de xarxa i
+    Bluetooth; emmascara el sòcol d'impressió (trobat obert en una prova); fa que `/etc/resolv.conf` apunti a
+    systemd-resolved; escriu una regla de tallafocs perquè només Avahi pugui enviar mDNS; fa SSH només amb claus i sense
+    inici de sessió de root, per si mai s'activés (està desactivat); i s'assegura que `sudo` llegeixi `/etc/sudoers.d`.
+13. **GRUB.** Esborra el `grub.cfg` genèric de Buildroot, que confonia la cerca del nostre.
+14. **Les opcions del kernel.** Copia les línies `CONFIG_` del kernel compilat a `/usr/share/osyr/kernel.config`, de
+    manera que una actualització o una tornada enrere pugui rebutjar un sistema el kernel del qual no pot obrir les
+    carpetes personals xifrades ([[updates]]).
+15. **GRUB per al disc intern.** Amb `grub-mkimage` construeix un segon GRUB, per a BIOS i per a UEFI, que busca
+    `/osyr/grub/grub.cfg` en lloc del `/boot/grub/grub.cfg` del llapis USB. Acaben a `/usr/lib/osyr/boot`, i
+    `osyr-install` els copia al disc. Amb un llapis i un disc instal·lat connectats alhora, cadascun arrenca el seu
+    propi sistema. Vegeu [[boot-and-slots]] i [[install-and-first-start]].
+
+## Models baixats en compilar {#models}
+
+Un ordinador sense xarxa ha de tenir igualment un assistent, de manera que els models són **dins la imatge**. Són massa
+grans per a git (`.gitignore` els deixa fora), de manera que viuen a la carpeta {{dir:models/}}, on només es fa el seguiment d'un `.gitkeep`.
+
+{{file:scripts/download-model.sh}} (`make model`) l'omple:
+
+- el model de llenguatge, Qwen3.5-4B en Q4_K_M, i el seu fitxer de visió, desat com a `Qwen3.5-4B-mmproj-F16.gguf`, des de
+  Hugging Face;
+- el model de reconeixement de veu per a whisper.cpp (`whisper/ggml-small-q5_1.bin`);
+- el model d'*embedding* per a la cerca de documents (`embed/granite-embedding-107m-multilingual-Q8_0.gguf`);
+- una veu Piper per a cadascuna de les set llengües, a `piper/<llengua>/`, triada amb llicències que permeten qualsevol ús.
+
+La seva funció `get` omet un fitxer que ja hi és, reprèn amb `curl -C -` i, quan té una suma de verificació
+(`sha256`), esborra la baixada si no coincideix. Les veus Piper porten les seves sumes a la llista `PIPER_VOICES`.
+
+La imatge porta **un** model d'agent: el que `etc/osyr/llama.conf` anomena a `MODEL=` i `MMPROJ=`. En aquest commit és
+el `Qwen3.5-4B-osyr-p5-Q4_K_M.gguf` afinat, que `make model` no baixa (ve de les execucions d'entrenament).
+Si el model anomenat no és a `models/`, `post-build.sh` copia els fitxers `.gguf` que troba i mostra un
+avís, i el servei del model en tria un per si mateix. El model de l'agent és la part més gran de la imatge. Vegeu
+[[model-server]].
+
+## Còpies velles a les carpetes per paquet {#stale}
+
+Amb una carpeta per paquet, cada paquet es compila en una còpia de les seves dependències. Quan Buildroot recompila una
+biblioteca, renova la carpeta d'aquesta biblioteca, però tots els paquets que en depenen conserven la còpia **vella**. Al
+final Buildroot fusiona totes les carpetes a l'arrel final, per ordre alfabètic, de manera que la còpia vella de l'últim
+paquet pot guanyar. Això va passar: SQLite sense FTS5 va arribar en dues versions; i systemd es va recompilar amb suport d'ACL, però la imatge va
+agafar la còpia vella que 59 altres paquets encara tenien, de manera que la imatge de prova no tenia ni micròfon ni
+càmera.
+
+{{file:scripts/per-package-stale.py}} ho troba. Llegeix la llista de fitxers instal·lats de cada paquet, i per a cada
+fitxer que ha instal·lat exactament un paquet, el compara amb la còpia de la carpeta de cadascun dels altres paquets. Un fitxer diferent,
+o una cosa d'un altre tipus, és vell. Mostra cada cas i surt amb 1. Amb `--fix` substitueix el fitxer vell pel
+fitxer del propietari (com a fitxer nou: les carpetes comparteixen fitxers amb enllaços durs, i escriure a través d'un
+canviaria els altres). Mai no escriu a través d'un enllaç que surt de la carpeta. Només comprova la destinació (*target*), perquè només la
+destinació arriba a la imatge. Després de `--fix`, executa `make` una altra vegada.
+
+## Espai lliure al disc {#guard}
+
+Una compilació completa fa servir uns 80 GB, i el disc es va omplir una vegada enmig d'una compilació. {{file:scripts/disk-guard.sh}} s'executa
+abans de cada `make`:
+
+1. Esborra el que es pot tornar a fer i ja no es fa servir: carpetes de compilació de paquets que ja no hi són o que han canviat de
+   versió (trobades amb el `show-info` de Buildroot), imatges velles a `build/` que no són ni la publicada ni
+   l'actual, còpies de versions anteriors excepte l'última, còpies web velles excepte les tres últimes, i les
+   carpetes de treball d'una conversió de VirtualBox interrompuda.
+2. Exigeix espai lliure: `OSYR_MIN_FREE_GB`, 30 GB quan existeix `build/output/build`, 100 GB per a una compilació des de zero.
+   Si n'hi ha menys, la compilació no comença i l'script llista els elements més grans.
+
+`make prune` només executa el pas 1.
+
+## post-image.sh i genimage: la imatge {#image}
+
+Al final, Buildroot té el fitxer d'arrel ext4 (`rootfs.ext4`) i executa {{file:board/osyr/post-image.sh}}. Prepara la
+partició d'arrencada i després crida l'eina `genimage` de Buildroot amb {{file:board/osyr/genimage.cfg}}:
+
+- La partició d'arrencada conté el GRUB de Buildroot per a UEFI, el kernel `bzImage` i el `grub.cfg` d'OSYR amb `@ROOT@`
+  substituït per `PARTUUID=a105a105-02` (la signatura del disc més la partició 2). El `grub.cfg` s'escriu a **dos
+  llocs**, `/boot/grub/` per a BIOS i `/EFI/BOOT/` per a UEFI: només amb el de Buildroot, UEFI donava una pantalla negra.
+- `genimage.cfg` fa una sola imatge de disc que arrenca tant en BIOS com en UEFI (híbrida): el primer sector de GRUB (només els seus primers 440
+  bytes, de manera que no es toquen la signatura del disc ni la taula de particions), després el nucli de GRUB al buit anterior a la primera partició, una partició FAT de 64 MB `OSYR_EFI`
+  (tipus 0xEF) a 1 MB, i l'arrel ext4 com a partició 2.
+
+El resultat és `build/output/images/osyr.img`. El que fa `grub.cfg` a l'arrencada és a [[boot-and-slots]]. Publicar la
+imatge i signar-la és una altra feina ([[updates]]); també ho és l'aplicació virtual de VirtualBox, que fa `scripts/publish.sh`.
+
+:::why
+Tot el que es pot comprovar mentre es compila es comprova allà, i la compilació s'atura. Una imatge que és errònia d'una
+manera silenciosa (sense cerca de text complet, sense so, una còpia vella d'una biblioteca) és molt més cara de trobar en un portàtil que de
+rebutjar aquí. La majoria de comprovacions de `post-build.sh` porten un comentari amb la fallada que les va causar.
+:::

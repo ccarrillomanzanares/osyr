@@ -1,0 +1,225 @@
+---
+id: falken-apps
+title: Les aplicacions Falken
+short: Aplicacions Falken
+summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
+commit: 5e352ae6
+---
+
+## Per què existeix aquesta peça {#why}
+
+OSYR ve amb quinze aplicacions petites: Notes, Agenda, Contacts, Mail, el navegador, Documents, Sheets, Slides,
+Diagrams, Photos, Music, Videos, News, Weather i Maps. S'anomenen **aplicacions Falken**. Falken és un projecte
+obert separat (un «agent-native application profile», un perfil d'aplicació pensat per a agents); OSYR en porta una còpia. La còpia és a
+{{dir:board/osyr/rootfs-overlay/usr/lib/falken/}}, i {{file:board/osyr/rootfs-overlay/usr/lib/falken/VERSION}} registra de quin commit del repositori de Falken
+ve.
+
+El problema que Falken resol: una aplicació escrita per a una persona té botons i diàlegs, i un assistent no pot fer servir
+això de manera segura. Una aplicació Falken **no té pantalla ni fa preguntes**. Només diu què pot fer (les seves
+**capacitats**: «afegir una nota», «moure una cita», «enviar un correu») i quant de risc té cadascuna. El sistema operatiu,
+que Falken anomena l'**amfitrió** (*host*), fa tot el que hi ha al voltant:
+
+- decideix si la persona ha de dir que sí primer;
+- comprova després que la cosa hagi passat de debò;
+- escriu una línia en un registre;
+- mostra els resultats en una finestra;
+- desfà l'últim canvi quan se li demana.
+
+Així quinze aplicacions es comporten de la mateixa manera, i cap no es pot oblidar de preguntar. El model rep ordres curtes i regulars,
+i la seguretat viu en codi que no es pot saltar.
+
+## Les parts {#parts}
+
+| Part | On | Feina |
+| --- | --- | --- |
+| l'ajudant per escriure una aplicació | {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}} | un servidor MCP en poques línies: declarar capacitats amb `@app.capability(...)` |
+| l'amfitrió | {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py}} | arrenca aplicacions, pregunta, comprova, registra, desfà, obre vistes |
+| la finestra de vista | {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/view.py}} | dibuixa un resultat en una finestra de terminal |
+| la línia d'ordres d'OSYR per a elles | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py}} | converteix capacitats en `osyr notes add ...` |
+| les aplicacions | {{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/}} | un manifest `<nom>.json` i una carpeta cadascuna |
+| el dibuix propi de l'ofimàtica | `falken/draw.py`, `pdf.py`, `ttf.py`, `picture.py` | gràfics, diapositives i PDF fets només amb la biblioteca estàndard |
+
+Tot a la biblioteca de Falken fa servir només la biblioteca estàndard de Python, de manera que càpiga a la imatge.
+
+## Una aplicació és un servidor MCP {#mcp}
+
+**MCP** (Model Context Protocol) és una manera estàndard que un programa ofereixi «eines» a un assistent. Una aplicació
+Falken és un servidor [[glossary#mcp|MCP]] per la seva entrada i sortida estàndard: un missatge JSON per línia.
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/mcp.py}} és el mínim, escrit a mà perquè [[glossary#buildroot|Buildroot]] no té cap biblioteca MCP. Conté
+el `Client` que l'amfitrió fa servir per arrencar una aplicació com a procés fill i parlar-hi, amb un límit de temps
+(`timeout`, 30 s) per a cada resposta.
+
+Una aplicació s'instal·la amb un **manifest**, per exemple {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/notes.json}}:
+un `name`, una `description` (és el que l'assistent llegeix per decidir *quan* fer servir l'aplicació) i un `command`.
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#load_manifests}} llegeix els fitxers `.json` de tres llocs, per ordre: la
+carpeta `apps` al costat de la biblioteca (a OSYR és `/usr/lib/falken/apps`), `/usr/lib/falken/apps`, i el
+`~/.local/share/falken/apps` de la persona; guanya el primer amb un nom donat, de manera que un fitxer d'una persona no pugui mai substituir una
+aplicació del sistema.
+
+### Declarar una capacitat {#capabilities}
+
+A {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}} una capacitat és una funció Python amb un decorador. El decorador pren:
+
+- `risk`: un de `read`, `create`, `modify`, `delete`, `send`, `spend` (`RISKS` a `falken/__init__.py`);
+- `params` i `required`: els arguments, com un esquema JSON;
+- `postcondition`: com comprovar després que ha funcionat;
+- `preview`: una funció que diu què *faria*, sense fer-ho;
+- `undo`, `view`, `confirm`, `listed`, `network`, `secrets` i alguns més.
+
+Això esdevé les pistes estàndard de l'eina MCP (`readOnlyHint`, `destructiveHint`; la taula `ANNOTATIONS`) i els camps propis de Falken
+a `_meta` (claus com `falken/risk`, anomenades `META_RISK`... a `falken/__init__.py`). L'aplicació
+mai no pregunta res a la persona i mai no escriu el registre: el fitxer ho diu a la capçalera. Quan l'amfitrió passa
+`falken/dry_run`, l'aplicació només respon amb la seva vista prèvia.
+
+Mirar {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/notes/notes_app.py}} mostra el patró: `list` i `find` són `read`; afegir una
+nota és `create`; canviar-ne una part és `modify`; moure una nota a la paperera és `delete`. No es destrueix res: cada canvi
+guarda la versió anterior a `~/Notes/.versions`, i esborrar mou la nota a `~/Notes/.trash`. Les notes
+mateixes són fitxers Markdown normals a `~/Notes`, que qualsevol altre programa pot llegir; les altres aplicacions guarden les seves
+dades de la mateixa manera, en formats normals (un calendari `.ics`, una llibreta d'adreces `.vcf`, `.odt`, `.ods`, `.odp`, `.drawio`,
+Maildir).
+
+## El que fa l'amfitrió per a cada crida {#host}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#call}} i el `_call` de dins fan això, per ordre:
+
+1. **Arrencar** l'aplicació i llegir les seves capacitats.
+2. **Mirar el risc.** Es pregunta primer a l'usuari quan el risc és a `CONFIRM_RISKS` (`delete`, `send`, `spend`), quan
+   la capacitat no declara cap risc (`unknown`), o quan porta `falken/confirm`. Encara no s'executa res. L'amfitrió
+   demana a l'aplicació la seva **vista prèvia**, fa un **testimoni** aleatori d'un sol ús, en desa *només un hash*
+   (`_key`) a `pending.json` a la carpeta d'estat, i respon `CONFIRM_REQUIRED` amb el testimoni. El testimoni és vàlid
+   durant `TOKEN_TTL` (300 s).
+3. La crida es **repeteix amb `--confirm TESTIMONI`**. El testimoni ha de ser el mateix, no caducat i per als mateixos
+   arguments, o la resposta és `CONFIRM_INVALID`. L'assistent només pot passar el testimoni després del sí de la persona
+   (com pregunta el xat és a [[assistant]]).
+4. **Executar-la.**
+5. **Comprovar-la**: si la capacitat té una `postcondition`, l'amfitrió crida una capacitat de *lectura* i compara
+   (`verify`, `matches`); només una capacitat `read` pot fer la comprovació. Si la comprovació falla, la resposta passa a ser
+   `NOT_VERIFIED`. Si la comprovació ni tan sols s'ha pogut executar, l'
+   acció s'informa com a feta però «not confirmed» (no confirmada), i la pista diu que *no es repeteixi* (un correu que probablement s'ha enviat
+   no s'ha d'enviar mai dues vegades).
+6. **Registrar-la**, al registre d'auditoria de la persona `~/.local/share/falken/audit.jsonl` (`audit`). Els arguments secrets se substitueixen per
+   `[secret]`, i el text lliure de la capacitat (el paràmetre marcat `contentMediaType`) només conserva els seus primers 60
+   caràcters i la seva longitud (`redact`, `LOG_TEXT`). Una petició que espera un sí, i un testimoni que es rebutja, es
+   registren també.
+7. **Mostrar** una vista si la resposta en té una (secció següent).
+
+Val la pena conèixer dos casos especials. Una capacitat marcada `risk_by_preview` (el «prémer un botó» del navegador) té el
+risc que informa la seva vista prèvia: un botó simple modifica, un formulari que envia dades és `send`, un pagament és `spend`; la
+vista prèvia es demana primer a cada crida que no porti testimoni, i pot pujar el risc però mai baixar-lo. I cada crida
+que arriba al navegador mitjançant el `call` de l'amfitrió (també una que una altra aplicació fa dins de la seva pròpia crida, com fa News
+per obrir una notícia) afegeix un byte a un fitxer de la sessió (`note_browser_reached`). El xat compara la seva mida abans i
+després d'una crida, de manera que sap quan un resultat pot portar el text d'una pàgina web.
+
+:::why
+El testimoni es desa en hash perquè `pending.json` és a la carpeta de la persona, que un programa de l'assistent pot
+arribar a llegir. El que hi ha al disc no serveix per repetir una crida; el testimoni real només viatja a qui pregunta a la persona.
+:::
+
+## Vistes: el que mira la persona {#views}
+
+Una capacitat de lectura pot respondre amb una **vista**: un document o una llista pensats per als ulls de la persona. L'aplicació
+no dibuixa res. L'amfitrió escriu un petit fitxer de petició a la carpeta de la sessió
+(`view-<app>.json`: quina capacitat i quins arguments), obre una finestra amb
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#open_view}}, i la finestra ({{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/view.py}}) torna a cridar aquella
+capacitat cada 0,3 segons (`POLL`), de manera que sempre mostra la feina tal com és ara. La finestra és el terminal d'OSYR,
+`foot`, que executa `falken.view`; dibuixa només amb el negreta, tènue, cursiva i invers del propi terminal, i mostra imatges
+com a sixel (un format d'imatge per a terminals) quan pot. Una vista que és oberta té un bloqueig (`view_alive`), de manera que cap número de procés
+vell pugui ser erroni. L'assistent només rep el `data` curt de la resposta, no la vista.
+
+`osyr <app> hide` tanca la finestra. Una finestra que es bloqueja deixa el seu traceback a `~/.local/state/falken/views.err`
+(`error_file`); passats 64 KB (`ERR_MAX`) el fitxer es mou a part a `views.err.old` i se'n comença un de nou.
+
+## Desfer {#undo}
+
+Cada resposta reeixida pot portar un `undo`: la crida que desfà l'acció. L'amfitrió el conserva a l'entrada del registre.
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#undo}} troba l'última acció que ha anat bé, té un `undo`, i no s'ha
+desfet ja (`last_undoable`), i executa aquella crida **per la mateixa porta que qualsevol crida**: si el desfer és en si mateix un
+esborrat, es pregunta a la persona. Tornar-ho a demanar desfà l'anterior. Quan la crida ve del xat, `OSYR_CHAT_SESSION`
+manté les converses separades: «desfes això» en un xat mai no desfà el canvi d'un altre xat. Des d'un terminal no hi ha cap
+sessió, i el desfer agafa l'últim canvi.
+
+## De les capacitats a les ordres `osyr` {#commands}
+
+L'assistent i la persona fan servir les aplicacions com a ordres `osyr` normals: `osyr notes add ...`, `osyr agenda list`.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py}} ho fa. Les ordres **no** són a l'analitzador d'[[osyr-cli]]; el
+distribuïdor de `cli.py` veu que la primera paraula és una aplicació instal·lada (`names()`) i crida
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}.
+
+Res a `falkencli.py` coneix cap aplicació. A partir de l'esquema de cada capacitat construeix:
+
+- la **línia d'ús** (`usage`): els arguments obligatoris per ordre, els opcionals com a `--nom valor`;
+- el text que llegeix el model (`command_lines`), amb les `instructions` pròpies de l'aplicació;
+- dues ordres que cada aplicació rep de l'amfitrió: `undo` i (si té una vista) `hide`.
+
+Un text lliure (el paràmetre l'esquema del qual té `contentMediaType`) va l'últim, entre cometes, o a part a `--text` per a text llarg
+amb cometes o línies. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#parse}} llegeix el que escriu un model petit de manera imprecisa: una
+frase entre cometes és un sol argument, les paraules sense cometes s'uneixen en una, un número va on es vol un número, una llista
+s'accepta com a JSON o com a una paraula. Quan les paraules es poden llegir de **dues** maneres, ho rebutja i diu com escriure-les
+(`readings`); mai no endevina.
+
+Tres ordres són només per a la persona: `osyr mail account` (demana una contrasenya sense eco, i ho rebutja amb
+`USER_ONLY` quan no hi ha terminal o es fa servir `--json`) i les `history_clear` i `history_pause` del navegador
+(`PERSON_ONLY`). L'assistent no ha de demanar mai la contrasenya del correu al xat.
+
+Com aquestes capacitats esdevenen les eines de l'assistent en un torn de xat és a [[assistant]]; què fa el sí/no de la finestra és
+allà també. Aquest capítol s'atura a la resposta de l'amfitrió.
+
+## El navegador {#browser}
+
+El navegador ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) és l'aplicació més delicada. El motor és `cog`
+(WPE WebKit), arrencat sense automatització perquè no es digui als llocs que és dirigit. Cada pestanya és una finestra a l'àrea de treball 2. L'
+assistent llegeix i actua mitjançant una **extensió web** que s'executa dins de cada pàgina, el paquet
+{{dir:package/falken-browser-ext/}} (codi C; `policy.c` es prova a part amb `test_policy.c`). Les regles del codi:
+
+- El procés de la pàgina es connecta a un sòcol de la carpeta de la sessió, i l'enllaç
+  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py}}) coneix cada pàgina per la paraula del propi kernel per al seu procés
+  (`SO_PEERCRED`), lligada a la seva pestanya, de manera que una pàgina només pugui parlar per si mateixa.
+- L'extensió **rebutja** els camps de contrasenya, de codi d'un sol ús i de targeta (`falken_sensitive`, `falken_card` a
+  `policy.h`): mai no en retorna els valors, i omplir-los es rebutja. La persona els escriu a la finestra, o la
+  caixa de contrasenyes els omple ([[everyday-tools]]) després de la clau de la persona, a l'origen exacte, només al marc principal.
+- Obrir una adreça fa servir la vista prèvia de la capacitat (`falken/address`), de manera que el sistema pugui preguntar per una adreça que la
+  persona no ha escrit abans que res no surti.
+- Escriure en un camp compta com a `send` (l'script de la pàgina el llegeix a l'instant), tret que siguin paraules que la persona ha escrit en
+  aquesta conversa.
+- Una baixada va a `~/Downloads` amb regles a `browser_download.py`: només http(s), un límit de mida, un nom nou, mai un
+  fitxer executable.
+
+`osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) és la tecla Súper+O: un menú petit on la persona escriu una adreça
+o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent.
+
+## L'editor de diagrames {#drawio}
+
+Diagrams guarda cada diagrama com a fitxer `.drawio`. Per a «obre'l perquè el pugui editar» OSYR porta l'editor draw.io,
+fora de línia: {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} baixa els fitxers web de la versió (amb hash comprovat) i
+**esborra** el que no hi ha de ser: servlets, serveis remots (OneDrive, connectors, PlantUML, pàgines d'exportació), plantilles i
+totes les llengües excepte les set d'OSYR. `PreConfig.js` i `PostConfig.js` desactiven tots els serveis remots. L'editor es serveix
+a 127.0.0.1 per l'ajudant de l'aplicació Diagrams, amb una Content-Security-Policy que no el deixa carregar res més.
+
+## Mantenir la còpia al dia {#sync}
+
+Falken es desenvolupa al seu propi repositori. {{file:scripts/falken-sync.sh}} copia la biblioteca, l'amfitrió i les quinze
+aplicacions que OSYR porta a `usr/lib/falken`, rebutja una còpia de treball amb canvis sense desar, i escriu `VERSION`
+(commit i data). L'script diu que es facin commit dels dos junts. Així les proves, el benchmark i l'actualització fitxer a fitxer
+fan servir aquest arbre tal com és, no una baixada.
+
+## Com es comprova quan alguna cosa va malament {#diag}
+
+Quan una persona envia un informe de problema ([[diagnostics]]), {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}} diu com
+treballen les aplicacions **sense dir mai què contenen**. Té dues meitats:
+
+- `record` escriu una línia a `~/.local/state/osyr/apps.log` per cada crida que fa l'assistent: hora, aplicació,
+  capacitat, codi de resultat, segons, i, si l'aplicació s'ha bloquejat, els noms de fitxer, les línies i el tipus d'error. Mai els
+  arguments, el text ni el missatge d'error, que poden contenir un títol o un nom de fitxer.
+- `collect` (executat mitjançant {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diag-apps}}) escriu la secció `apps/` de l'informe: per a cada
+  aplicació instal·lada, si arrenca i quantes capacitats té; recomptes (notes, esdeveniments, cançons, fotos...);
+  i unes quantes comprovacions de sí/no (un compte de correu configurat, LibreOffice present). Mai un nom, un títol, una adreça ni un correu.
+  El propi registre de l'amfitrió té les paraules de la persona, de manera que només se'n llegeixen els camps fixos.
+
+## El que això no fa {#limits}
+
+- La confirmació de l'amfitrió protegeix contra l'*assistent* que actua per si mateix. L'ordre pròpia d'una persona en un terminal
+  passa per el mateix amfitrió i rep la mateixa resposta `CONFIRM_REQUIRED`, però `falkencli.py` no hi fa cap pregunta de sí/no:
+  la resposta en text pla mostra què passaria, i el testimoni només és al camp `confirm` de la resposta
+  `--json`.
+- Una aplicació és codi de confiança de la imatge. L'amfitrió no la tanca en un sandbox; la regla és que fa el que declara.
+- El risc el declara cada aplicació; l'amfitrió se'n fia (excepte per a `risk_by_preview`, on decideix la vista prèvia).

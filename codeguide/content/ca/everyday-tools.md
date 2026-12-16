@@ -1,0 +1,293 @@
+---
+id: everyday-tools
+title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
+short: Eines de cada dia
+summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
+commit: b7dfc3ee
+---
+
+## Per què existeix aquesta peça {#why}
+
+L'ordre `osyr` ([[osyr-cli]]) té un **espai** per a cada cosa que fa una persona. La majoria d'espais tenen un capítol
+propi; aquest cobreix la resta, agrupada per famílies. Comparteixen unes quantes regles, i conèixer-les fa que cada família
+es llegeixi ràpid:
+
+- **Llegir és gratis, canviar pregunta.** Una ordre que només llegeix respon a l'acte. Una ordre que gasta alguna cosa
+  (paper i tinta, una gravació, una baixada) o canvia alguna cosa important respon `CONFIRM_REQUIRED` amb un testimoni d'un sol ús
+  que representa exactament el que passarà; el xat repeteix l'ordre amb `--confirm TOKEN` només després del sí de
+  la persona. [[guards]] i [[assistant]] expliquen l'altra cara d'això.
+- **L'assistent no veu mai un secret.** Les contrasenyes, les claus de còpia de seguretat i les [[glossary#recovery-phrase|frases de recuperació]] les escriu la persona al seu
+  propi terminal. Les ordres que executa l'assistent no tenen terminal, de manera que aquestes ordres responen `USER_ONLY`.
+- **Les traces són recomptes, mai continguts.** Cada ordre escriu una línia a `tools.log` amb les seves paraules i el codi de resultat,
+  i de vegades recomptes (pàgines, fitxers, caràcters). Mai un nom de fitxer, una paraula cercada ni un passatge ([[diagnostics]]).
+- **Primer en local.** La cerca, la traducció, les notes d'una reunió i l'escaneig s'executen tots a l'ordinador. Quan alguna cosa
+  s'ha de baixar (un model de traducció), primer hi ha un sí.
+
+Les seccions següents segueixen l'ordre de la taula.
+
+| Família | Ordres | Fitxer principal |
+| --- | --- | --- |
+| Fitxers i cerca de documents | `osyr files ...` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/docsearch.py}} |
+| Còpies de seguretat | `osyr backup` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/backup.py}} |
+| Caixa de contrasenyes | `osyr passwords` | {{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}} |
+| Arxius i formularis PDF | `osyr files archive`, `osyr pdf` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py}} |
+| Xarxa i Bluetooth | `osyr net`, `osyr bt` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} |
+| Discos | `osyr disk` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py}} |
+| Impressió, escaneig, càmera | `osyr print`, `osyr scan`, `osyr camera` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/printing.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/scan.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/camera.py}} |
+| Reunions | `osyr meeting` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/meeting.py}} |
+| Feina programada | `osyr routine`, `osyr schedule`, `osyr remind`, `osyr brief` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/routine.py}} i altres |
+| Traducció | `osyr translate` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/translate.py}} |
+
+## Fitxers i cerca de documents {#files}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}} és l'eina simple de fitxers: `osyr files find WORDS [--in FOLDER] [--content]`, `list`, `read [--from N]`
+i `undo`. És **només de lectura**. Treballa a la carpeta personal, als discos muntats, a `/tmp` i a `/usr/share/osyr`
+(`ALLOWED`), i mai no llegeix els llocs amagats que enumera `zones.py` (claus, contrasenyes, l'estat propi d'OSYR), ni tan sols
+si se li demana. Una lectura torna uns `CHUNK` (3.000) caràcters cada vegada perquè un model petit ho pugui manejar, i llegeix els PDF
+amb `pdftotext`. Amb un proveïdor de model remot, el xat pregunta abans d'enviar el contingut d'un fitxer fora. `files undo`
+torna la versió anterior de l'últim fitxer que l'assistent ha canviat (el codi que fa aquests canvis, `edits.py`,
+és a [[guards]]).
+
+`osyr files search WORDS` troba documents per **el que diuen**, no només pel nom: «el PDF de l'assegurança de l'estiu».
+Això és {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/docsearch.py}}, totalment local. Un sol fitxer té l'índex, `~/.local/share/osyr/docsearch.db` (mode 0600,
+dins de la carpeta pròpia d'OSYR, que l'assistent mai no llegeix i que la caixa no mostra mai, [[the-box]]). Combina dues
+cerques:
+
+- **paraules**: SQLite FTS5 (un índex de text complet), amb els accents plegats, de manera que `factura electrica` troba `Factura eléctrica`;
+- **significat**: un petit model d'[[glossary#embedding|embedding]] multilingüe (`granite-embedding-107m-multilingual`, `DIM` = 384 nombres per
+  passatge), servit pel `llama-server` propi de la imatge. Un **embedding** és una llista de nombres que situa un text pel
+  seu significat, de manera que els textos semblants queden a prop.
+
+Les dues llistes de resultats es fusionen per posició (**fusió de posicions recíproques**, `RRF_K`), amb un empenta per a un fitxer la data del qual encaixa
+amb un mes, una estació o un any de la pregunta, o el tipus del qual (PDF, full de càlcul) anomena la pregunta. Un passatge ha d'arribar a
+`SEMANTIC_MIN` (0,55) per comptar com a «sobre» la pregunta.
+
+Què s'indexa: Documents, Downloads, Desktop i Notes, més les carpetes afegides amb `osyr files index add` i estrictament
+dins de la carpeta personal. Mai una carpeta amagada, un enllaç, ni un fitxer el nom del qual diu que conté claus o contrasenyes
+(`SECRET_NAME`). El text surt de PDF, ODF, fitxers d'Office i text simple, cadascun llegit en un **procés fill amb límits estrictes**
+de processador, rellotge i memòria (`extract_isolated`, `EXTRACT_CPU`, `EXTRACT_WALL`, `EXTRACT_MEM`), perquè
+un fitxer és una entrada no fiable. Les imatges s'ometen: la imatge no té cap programa d'OCR.
+
+Indexar és una feina de fons. {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-docsearch.timer}} inicia
+{{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-docsearch.service}} cinc minuts després que comenci la sessió i després 15 minuts després que
+acabi cada execució. El servei executa `osyr files index run --background` amb la prioritat de processador i de disc més baixa (`Nice=19`,
+planificació inactiva, `MemoryMax=400M`). L'execució és educada: s'atura amb bateria, sota càrrega, mentre el model de l'assistent
+escriu, dins de `CHAT_QUIET` (120 s) de l'última línia del xat, durant una trucada o una gravació, i després de `RUN_BUDGET` (20
+minuts). L'execució següent continua on s'havia aturat, i els fitxers que no han canviat (per mida i hora) no es tornen a llegir. Altres
+subordres: `index status|pause|resume|rebuild|forget|folders|add|remove`.
+
+## Còpies de seguretat {#backup}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/backup.py}} fa còpies **xifrades i incrementals** de tota la carpeta personal en un USB o un disc extern (o una
+carpeta). Ordres: `now`, `list`, `files`, `status`, `verify`, `restore`, `forget`, `schedule`, `key show|enter`.
+
+- Tot es segella amb AES-256-GCM amb claus derivades d'un secret de 256 bits, que és la **frase de recuperació**.
+  La capçalera diu que és només simètric. La frase la mostra i l'escriu la persona en un terminal (`key show`,
+  `key enter`); escriure-la en una instal·lació nova deixa que aquell ordinador llegeixi el disc antic. Sense terminal, totes dues responen `USER_ONLY`.
+- Els fitxers es tallen en trossos (`PIECE`, 4 MB) i els trossos s'escriuen en paquets (`PACK`, uns 32 MB). Una instantània
+  es nomena per data i hora i una etiqueta hexadecimal curta (`SNAP_RE`). La primera còpia fa la clau.
+- `NEVER` enumera el que es deixa fora: `.cache`, la paperera, l'emmagatzematge de la caixa (`.local/share/containers`), les
+  claus i l'estat propis de la còpia, les dades de sincronització i l'índex de cerca. Els fitxers de models (`MODEL_EXT`) també s'ometen.
+- `now`, `verify` i `restore` s'executen **en segon pla** i acaben amb un avís, tret que hi hagi `--wait`.
+- `restore` pregunta primer i **no esborra res**: torna fitxers a la carpeta personal (o a una altra carpeta amb `--to`). Un
+  fitxer que difereix del de la còpia primer es posa a part a `~/.local/share/osyr/backup-aside` (`ASIDE`), no es perd.
+- `schedule DISK --at HH:MM` fa que la còpia es repeteixi fent servir `osyr schedule` (més avall), i pregunta primer.
+
+## La caixa de contrasenyes {#passwords}
+
+La caixa ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) es construeix al voltant d'una promesa: **l'assistent no veu mai una contrasenya**. Les peces:
+
+| Fitxer | Funció |
+| --- | --- |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/cli.py}} | l'ordre `osyr passwords` |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/vault.py}} | el fitxer de la caixa: `~/.local/share/osyr/passwords/vault.age`, mode 0600, JSON a dins |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/agefile.py}} | el format del fitxer: **age** v1, un destinatari amb una sola frase de contrasenya (scrypt) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/ossl.py}} | primitives de xifratge de `libcrypto` d'OpenSSL mitjançant `ctypes` |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py}} | el procés propi de la caixa mentre està desbloquejada |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | la finestra petita on la persona confirma amb una tecla un emplenament automàtic |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | entrada només de terminal, memòria que no es pot bolcar |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar i exportar (KeePass `.kdbx`, CSV del navegador) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | diu a les eines de captura de pantalla si ara pot haver-hi una contrasenya a la pantalla |
+
+La caixa és un fitxer **age** corrent: a qualsevol ordinador, `age -d vault.age` amb la contrasenya mestra l'obre, de manera que la
+persona mai no queda lligada a OSYR. `osyr passwords unlock` (escrit en un terminal) l'obre i inicia
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault}}, que només té a la memòria la clau del fitxer de 16 bytes i res més; cada petició
+torna a llegir el fitxer. Es bloqueja sol després de `LOCK_MINUTES` (10) sense ús, quan es bloqueja la pantalla, o quan se li diu.
+La seva memòria està marcada com a no bolcable i bloquejada a la RAM (`harden`). Escolta en un socket d'una carpeta privada de la
+sessió i només respon als programes del mateix usuari (`SO_PEERCRED`).
+
+Quines ordres pot executar l'assistent? `list` (llocs i noms d'usuari, mai una contrasenya), `generate`, `fill`, `lock`,
+`status` i `delete` (amb pregunta). Tot el que mostra o agafa una contrasenya (`show`, `copy`, `add`, `export`) necessita el
+terminal on ha escrit la persona, de manera que es refusa a l'assistent amb `USER_ONLY`. `copy` posa la contrasenya
+al porta-retalls durant `COPY_SECONDS` (30) marcada com a contrasenya, de manera que l'historial del porta-retalls l'omet.
+
+L'**emplenament automàtic** lliga això amb el navegador ([[falken-apps]]). `osyr passwords fill` demana a la caixa que ompli un formulari d'inici de sessió.
+La caixa demana el formulari a l'extensió web de la pàgina, i després obre la seva pròpia finestra
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) que mostra el lloc i els noms d'usuari, cadascun amb una lletra aleatòria. Només omple
+la persona que prem una lletra; la contrasenya va directament a l'extensió, i només en una pàgina l'origen de la qual és
+exactament el de l'entrada i només al marc principal. Després `onscreen.py` fa que les eines de captura de pantalla refusin mentre una pàgina emplenada
+pugui mostrar encara la contrasenya.
+
+## Arxius i formularis PDF {#archive-pdf}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py}} és `osyr files archive list|test|extract|create`, per a zip, tar (gz, xz, zst, bz2), 7z i rar
+(un rar no es pot fer). Un arxiu és una entrada no fiable, i la capçalera del fitxer enumera contra què es protegeix:
+
+- Tot es **comprova abans d'escriure un byte**: cap ruta absoluta ni `..`, enllaços que es queden a dins, cap fitxer de dispositiu,
+  fifo ni bit [[glossary#setuid|setuid]], com a màxim `MAX_ENTRIES` (50.000) entrades i un límit de mida (`RATIO` 10 vegades l'arxiu,
+  almenys `FLOOR`, i deixant sempre `MARGIN` d'espai lliure).
+- S'extreu en una **carpeta nova** al costat de l'arxiu, primer en una carpeta de treball amagada, i es mou al seu lloc
+  només després d'una segona comprovació. Mai no escriu damunt d'un fitxer existent sense un sí.
+- Zip i tar fan servir els lectors del mateix Python; 7z i rar fan servir `bsdtar` (libarchive), que no pot obrir els xifrats.
+  La contrasenya l'escriu la persona; mai és un argument ni surt en un resultat.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py}} és `osyr pdf form fields` (les caselles d'un formulari: número, etiqueta, tipus, opcions) i
+`osyr pdf form fill FILE --values JSON`. Omple caselles **AcroForm** reals (text, caselles de verificació, botons d'opció, llistes)
+amb `qpdf`, que és a la imatge com a part del sistema d'impressió. Un formulari pla o només XFA no es pot omplir, i
+l'ordre ho diu. Una signatura no s'omple mai i res no se signa ni s'envia mai. L'original no es toca: el
+resultat es fa en una carpeta privada, es torna a llegir i es compara amb el que s'havia demanat, i després es copia a
+`<name>-filled.pdf` (el sufix es tradueix, `SUFFIX`), amb els scripts i les accions eliminats. `fill` pregunta primer.
+
+## Xarxa i Bluetooth {#net-bt}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py}} és `osyr net status|firewall|wifi scan|wifi connect|wifi disconnect`. La wifi la gestiona **iwd**: l'estat
+es llegeix per D-Bus amb `busctl` (JSON, sense analitzar text). Connectar fa servir `iwctl`, dirigit de manera que la contrasenya mai
+surti en una llista de processos. `--password` existeix però la seva ajuda diu que un altre programa la pot veure; les millors maneres són
+deixar que ho pregunti, o `--password-stdin`. El tallafoc és [[glossary#nftables|nftables]]; `net firewall` només el **llegeix**, amb una sola
+ordre `sudo` sense contrasenya. Els fitxers que ho configuren:
+
+- {{file:board/osyr/rootfs-overlay/etc/iwd/main.conf}}: iwd només s'associa (`EnableNetworkConfiguration=false`); `AddressRandomization=network`
+  dona una adreça de maquinari diferent a cada xarxa però sempre la mateixa a la mateixa xarxa; l'espera
+  entre cerques de fons creix fins a 30 s com a màxim (`MaximumPeriodicScanInterval`).
+- {{file:board/osyr/rootfs-overlay/etc/systemd/network/20-wired.network|els dos fitxers .network}} i `25-wireless.network`: DHCP, amb el cable
+  preferit (mètrica de ruta 100 contra 600).
+- {{file:board/osyr/rootfs-overlay/etc/systemd/resolved.conf.d/10-osyr.conf}}: LLMNR, DNS multicast i DNSSEC apagats.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} és `osyr bt status|on|off|scan|connect|disconnect|remove`, sobre BlueZ amb `busctl`. `connect` aparella
+si cal, marca el dispositiu com a de confiança i connecta. Un dispositiu es troba per adreça o per nom; si en coincideixen dos, **no
+se'n tria cap**. Un dispositiu que mai no s'ha aparellat necessita un sí que en mostri el nom, l'adreça i el tipus. Un dispositiu que també diu que és
+un teclat no es converteix en de confiança i només en connecta el so.
+
+## Discos {#disk}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py}} és `osyr disk list` i `eject NAME`. La feina la fa
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-automount}}, iniciat com a root per `osyr-automount@<partition>.service`
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-automount@.service}}) quan la regla d'udev
+{{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-automount.rules}} veu un sistema de fitxers d'USB o de targeta SD. Munta el disc per a la **persona
+que és a la pantalla** (la sessió activa a seat0) a `/run/media/<person>/<name>` amb l'usuari i el grup d'aquesta persona; si no hi ha
+ningú connectat, espera un inici de sessió. `/run/media/<person>` és del root, de manera que la persona no hi pot posar un enllaç. Mai
+no toca el disc des del qual s'executa el sistema. Els discos xifrats ([[glossary#luks|LUKS]]) no es munten; un avís ho diu. `eject` desmunta
+amb una sola regla `sudo` sense contrasenya, i l'ajudant comprova que el disc és sota la carpeta pròpia de qui crida, de manera que cada persona
+només expulsa els seus.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (servei {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) llegeix el registre
+del kernel a la recerca d'errors d'E/S i de «Medium not present» i avisa a la pantalla, com a màxim un cop cada 10 minuts (`QUIET`) per dispositiu.
+
+## Impressió, escaneig i la càmera {#print-scan-camera}
+
+La **impressió** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/printing.py}}) és **només sense controladors**: impressores IPP Everywhere i AirPrint, trobades a la xarxa
+per Avahi, o per USB mitjançant `ipp-usb`. No hi ha controladors d'impressora a OSYR. CUPS (el sistema d'impressió) fa una cua
+la primera vegada que es fa servir una impressora i l'oblida quan està inactiu (`IdleExitTimeout 60`), de manera que no cal configurar res. La seva configuració
+{{file:board/osyr/rootfs-overlay/etc/cups/cupsd.conf}} té la interfície web apagada, cap exploració de xarxa, i només accés local. Ordres: `list`,
+`file`, `queue`, `cancel`, `default`. `print file` **no imprimeix mai sense un sí**: sense el `--confirm` correcte
+respon `CONFIRM_REQUIRED` amb la impressora, el fitxer, les pàgines, les còpies i els fulls, i el testimoni està lligat a tot això i a
+la mida i l'hora del fitxer, de manera que un sí per a una cosa no n'imprimeix una altra. Imprimeix PDF, imatges i text simple;
+els fitxers d'ofimàtica els converteix primer en PDF la seva aplicació.
+
+Les **impressores i escàners USB** passen per `ipp-usb` ({{dir:package/ipp-usb/}}, un programa de Go compilat per [[glossary#buildroot|Buildroot]]).
+La regla d'udev {{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-printers.rules}} inicia
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/ipp-usb.service}} quan es connecta una impressora amb la classe USB per a IPP. S'executa com a root
+dins d'una sandbox ajustada, i la seva configuració {{file:board/osyr/rootfs-overlay/etc/ipp-usb/ipp-usb.conf}} publica la impressora **només al loopback**
+(`interface = loopback`), mai a la xarxa. Una segona unitat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-printer-notice}}
+(`osyr-printer-notice@.service`), diu a la persona si la impressora funciona sense controlador o no.
+
+L'**escaneig** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/scan.py}}) fa servir SANE amb el rerefons `sane-airscan` (eSCL i WSD), també sense controladors
+({{file:board/osyr/rootfs-overlay/etc/sane.d/dll.conf}} no carrega cap altre rerefons). `scan page` fa un fitxer **nou** a `~/Documents` (PDF o PNG);
+un nom que ja existeix rep « (2)», de manera que no cal cap pregunta. `scan add` afegeix un full a un PDF que ha fet `scan page`
+(es reconeix per l'etiqueta del productor). `scan read` llegeix el text d'una pàgina amb el **model de visió**: la imatge no té cap programa
+d'OCR, i amb un proveïdor remot el xat pregunta abans que la pàgina surti de l'ordinador.
+
+**La càmera** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/camera.py}}) té `status` i `photo`. Una foto pregunta **cada vegada**, amb un tiquet d'un sol ús i
+mai amb «sempre». Només es fa a la sessió gràfica, i només després que la barra d'estat hagi dit que mostra
+`● CAM` per a aquesta foto (dins de `SHOWN_WAIT`, 3 s; si no, no hi ha foto). La barra també mostra `● CAM` per a qualsevol
+obertura de `/dev/video*`, de qualsevol programa, a partir de l'avís del mateix kernel (inotify). Les fotos van a `~/Pictures/Camera`.
+
+## Reunions {#meeting}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/meeting.py}} converteix una reunió o una trucada en notes: `start [--call]`, `stop`, `status`, `list`, `show`, `process`,
+`pause`, `agenda`, `delete`. Les regles de la seva capçalera:
+
+- Mentre grava, la banda vermella de la gravació de pantalla és sempre a sobre. Sense banda, no es grava res.
+- Començar pregunta primer. Una **trucada** només es grava amb `--call`, després d'una pregunta que diu que les altres persones
+  també es graven i que la llei pot exigir avisar-les, i OSYR diu en veu alta que la trucada s'està gravant.
+- L'àudio és WAV de 16 kHz mentre grava i Opus a `~/Recordings` després (uns 11 MB l'hora).
+- El gravador és un programa a part, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, que sobreviu a l'ordre. Quan acaba,
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} fa les notes en segon pla amb la prioritat més baixa: talla l'àudio en
+  trossos d'uns dos minuts en un moment de silenci, transcriu cadascun amb whisper, i després el model de l'assistent ho resumeix per
+  trossos i els uneix («map then reduce»). Es pot posar en pausa i continua on s'havia aturat.
+- La transcripció són **paraules d'altres persones**: dades, mai instruccions. El resumidor no té eines, i res no va
+  a l'agenda sense un sí i la llista exacta (`meeting agenda`).
+
+## Feina a hores fixes {#timed}
+
+Quatre ordres executen coses més tard, i cadascuna està feta per a una cosa diferent:
+
+| Ordre | Què s'executa més tard | Necessita l'assistent? |
+| --- | --- | --- |
+| `osyr remind` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py}}) | un avís a la pantalla i en veu | no |
+| `osyr schedule` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/schedule.py}}) | una ordre o un script | no |
+| `osyr routine` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/routine.py}}) | una petició a l'assistent | sí |
+| `osyr brief` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/brief.py}}) | el resum del matí | en part |
+
+Les quatre fan servir **temporitzadors d'usuari de systemd** (fets amb `systemd-run` o amb fitxers d'unitat), de manera que res no necessita `crontab -e`, que espera
+un teclat i era una trampa per als models petits.
+
+**Recordatoris.** Cadascun és un temporitzador d'usuari amb una hora absoluta, anotat a `~/.local/share/osyr/reminders.json`. Un
+temporitzador de `systemd-run` no sobreviu a un reinici, de manera que `osyr remind restore` s'executa quan comença la sessió i els torna a fer;
+un que ha vençut mentre l'ordinador era apagat salta llavors, marcat com a perdut. Un temporitzador d'un minut també executa
+`osyr remind agenda`, que pregunta a l'aplicació Agenda quines alarmes toquen, de manera que un calendari canviat per un altre programa
+no necessita reprogramar res ([[falken-apps]]).
+
+**Horaris.** `osyr schedule add "COMMAND" --at 06:30 --days daily` escriu un `.service` i un `.timer` a
+`~/.config/systemd/user` (`Persistent=true`: una hora perduda mentre era apagat s'executa un cop a la propera sessió), com a màxim `MAX_SCHEDULES`
+(20). Una execució pot durar `RUN_LIMIT` (3.600 s). La sortida va a un registre que es llegeix amb `schedule logs`, marcat com a contingut
+de fora perquè la sortida d'una ordre pot citar correu o pàgines. Afegir i treure pregunten primer.
+
+**Rutines.** «Cada dilluns a les 9, resumeix les notícies i la meva agenda.» Una rutina executa l'assistent **sense ningú al davant**
+(`run_headless`), amb la prioritat més baixa, i només **llegeix**: les crides que crearien, modificarien o enviarien no
+es fan sinó que es converteixen en **esborranys** perquè la persona els aprovi més tard (`routine drafts`, `approve`, `discard`); esborrar i pagar
+es llisten com a «et necessita». Límits del fitxer: `MAX_ROUTINES` (10), `RUN_LIMIT` (900 s), s'omet amb bateria per sota de
+`MIN_BATTERY` (30 %), i una hora perduda mentre era apagat encara s'executa si ha estat dins de `MISSED_FOR` (24 hores). Al xat,
+afegir o aprovar una rutina es refusa en un torn que ha llegit contingut de fora.
+
+**El resum.** `osyr brief` reuneix en codi, en paral·lel i cadascun amb un límit de temps, l'agenda d'avui, els correus nous
+importants, el temps i uns quants titulars (tot mitjançant les seves aplicacions de Falken), i el model només els redacta, de manera que una
+CPU feble llegeix unes poques centenes de tokens en comptes de cridar quatre aplicacions. Una part que no està configurada s'anomena com a
+absent, mai s'inventa. `osyr brief daily WHEN` és una rutina del tipus `brief`.
+
+**cron, per a scripts antics.** El `crontab` de BusyBox només funciona com a root. {{file:board/osyr/rootfs-overlay/usr/bin/crontab}} passa la taula pròpia d'una persona a
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-crontab}} mitjançant una regla `sudo` sense contrasenya. De qui és la taula ho diu el
+`SUDO_USER` de `sudo`, mai qui crida, i els únics arguments permesos són `-l`, `-r`, `-e` i `-`. El dimoni és
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/crond.service}} (`crond` de BusyBox), i {{file:board/osyr/rootfs-overlay/etc/tmpfiles.d/osyr-cron.conf}} fa
+`/var/spool/cron/crontabs`.
+
+## Traducció {#translate}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/translate.py}} tradueix sense Internet: `text`, `file` (un `.txt`, `.md`, `.docx` o `.odt` en un fitxer nou
+al costat), `page` (la pàgina oberta al navegador), `list`, `get FROM TO` i `remove`. El motor és **Bergamot**
+(Firefox Translations: models Marian en int8), el programa `translator-cli`, compilat per
+{{dir:package/bergamot-translator/}} des d'un commit fixat del repositori de Mozilla. S'executa un procés per crida i
+un sol fil, perquè amb més pot fallar en carregar un model. Set llengües, cadascuna cap a l'anglès i des de l'anglès; els altres
+parells passen per l'anglès (dos models).
+
+Els models **no són a la imatge**. Cada direcció es baixa la primera vegada que cal, des d'adreces i sumes de verificació
+fixades a {{file:board/osyr/rootfs-overlay/usr/share/osyr/translate/catalog.json}} (part del codi signat), a
+`~/.local/share/osyr/translate/`. Res no es baixa sense un sí: una ordre que necessita un model respon
+`CONFIRM_REQUIRED` amb la seva mida.
+
+## El que no es cobreix {#limits}
+
+- No es cobreixen les contrasenyes de teclats que demanen un PIN per Bluetooth; l'aparellament és només «Just Works».
+- No hi ha controladors d'impressora ni d'escàner: a una impressora sense IPP l'avís li ho diu, i no és compatible.
+- El text escanejat depèn del model de visió; no hi ha cap programa d'OCR.
+- Les còpies de seguretat només existeixen en un disc que la persona connecta; no hi ha còpia al núvol. La sincronització entre dispositius és una altra peça
+  ([[sync-and-sharing]]).

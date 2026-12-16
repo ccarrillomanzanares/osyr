@@ -1,0 +1,52 @@
+---
+id: when-you-speak
+title: Cosa succede quando tieni premuto Super+Spazio e parli
+summary: Dalla pressione del tasto alla risposta parlata: registrazione, whisper.cpp, il turno della chat e la voce di Piper.
+commit: 14afd744
+---
+
+Questo percorso è il **push to talk** (premi per parlare): tieni premuto **Super+Spazio**, parli, rilasci, e l'assistente risponde sullo schermo e a voce. (La dettatura, **Super+Ctrl+Spazio**, condivide
+i passi da 1 a 8 e poi scrive il testo invece; la conversazione a mani libere è un altro ciclo, descritto in [[voice]].) Deve essere aperta una finestra della chat, perché il testo viene
+consegnato a essa. I nomi in grassetto sono i programmi che agiscono a ogni passo.
+
+## Mentre tieni premuto il tasto {#hold}
+
+1. **sway** vede il tasto. In {{file:board/osyr/rootfs-overlay/etc/sway/config}}, `bindsym --no-repeat $mod+space exec osyr-voice start` viene eseguito quando il tasto va giù, e
+   `bindsym --release $mod+space exec osyr-voice stop` quando risale (`--no-repeat` perché tenere premuto il tasto non avvii molti registratori). Vedi [[desktop]].
+2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) chiama `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Ammette una sola registrazione alla volta. Se una registrazione più vecchia è stata avviata da un tasto più di
+   `LOST_S` (120 s) fa, il suo rilascio è andato perso, e viene scartata.
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) avvia **pw-record** (16 kHz, mono, 16 bit) che scrive un WAV in `/run/user/<uid>`, e scrive il suo numero di processo in un file pid.
+   Solo dopo di ciò zittisce la voce stessa di OSYR (`stop_speaking`), così il microfono non può sentire l'assistente, e chiede alla barra di mostrare il segno di registrazione.
+4. `ptt.ensure_server()` avvia **osyr-voice serve** in secondo piano se non c'è nessun whisper caricato. Quel processo esegue **whisper-server** su un socket nella cartella di runtime, così il modello si carica mentre parli.
+   Se la modalità conversazione ne ha già uno, si usa quello. Il server resta per 300 secondi dopo l'ultima pressione (`IDLE_S`).
+
+## Quando rilasci {#release}
+
+5. **osyr-voice stop** esegue `ptt.stop()`, che ferma il registratore con SIGINT (così il WAV viene chiuso correttamente). Una registrazione più breve di 0,6 s (`MIN_SECONDS`) viene scartata e non succede nulla.
+   Se il rilascio è stato così rapido che la pressione non aveva ancora avviato il registratore, lascia un file marcatore e la pressione rinuncia (`RELEASED_FIRST`).
+6. Una registrazione tagliata abbassa di un gradino il guadagno della scheda (`mic_review`, da {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}}), con un avviso.
+7. **La coda.** `voice.transcribe()` prende un biglietto (`ptt.queue`): una sola trascrizione alla volta, nell'ordine richiesto. Se una è già in corso, un avviso dice "Still understanding what you said before" (Sto ancora capendo ciò che hai detto prima).
+8. **whisper** legge il suono ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#whisper}}): attraverso il server caricato se è pronto (aspetta fino a `LOAD_WAIT`, 60 s, un server ancora in caricamento), oppure `whisper-cli`. La lingua viene dalla tua impostazione
+   (`osyr audio voice language`), o dall'ultima lingua di cui whisper era sicuro, o da quella del sistema; una clip lunga viene riconosciuta ([[voice]] ha le regole). Il risultato è il testo e la lingua.
+
+## Alla chat e ritorno {#chat}
+
+9. **osyr-voice** chiama `voice.deliver()`, che scrive `{"text", "lang"}` in `osyr-chat.inbox` nella cartella di runtime e invia il segnale SIGUSR1 a **osyr-chat** (il suo pid è in `osyr-chat.pid`).
+   Le parole già in attesa nella casella vengono conservate: le nuove vanno dopo. Senza una chat aperta senti solo "No chat window is open." (Nessuna finestra di chat è aperta.) e il passo finisce.
+10. **osyr-chat** si sveglia, legge la casella (`read_inbox`) e prende le parole come tuo messaggio successivo. Avvia un turno con la lingua parlata, come se avessi digitato la riga ([[assistant]] descrive un turno:
+    il modello, gli strumenti, le guardie).
+11. Quando la risposta è finita, `answered()` in `osyr-chat` vede che il tuo messaggio era parlato (è impostata una lingua parlata) e chiama `voice.speak()` con la risposta. (Nella modalità conversazione la risposta era già stata detta a pezzi.)
+
+## La risposta parlata {#answer}
+
+12. `voice.speak()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}) per prima cosa controlla che il push to talk non stia registrando di nuovo (se lo fa, salta e il testo resta sullo schermo). Toglie i segni di markdown, sceglie il motore con `tts_engine`
+    (**Piper** se la lingua ha una voce e né tu né la misura della velocità avete scelto **espeak**), e avvia una voce nel proprio gruppo di processi.
+13. Con [[glossary#piper|Piper]], **osyr-say-piper** legge la risposta frase per frase: **sherpa-onnx** scrive ogni frase come WAV mentre **pw-play** riproduce quella precedente, così la voce parte entro un paio di secondi.
+14. Quando la voce finisce, **osyr-speak-done** scrive una riga nel log degli strumenti (motore, lingua, tempo e codice di uscita, mai le parole). Se la voce è fallita, la chat te lo dice una volta.
+
+Se premi di nuovo **Super+Spazio** mentre parla, il passo 3 la interrompe subito.
+
+## Dove guardare dopo {#next}
+
+- [[voice]] spiega ogni pezzo in modo più approfondito: la coda, i modelli, i motori, il livello del microfono.
+- [[calls]] copre cosa succede quando il microfono serve invece per una chiamata.

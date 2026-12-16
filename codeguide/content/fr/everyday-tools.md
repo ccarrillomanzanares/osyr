@@ -1,0 +1,292 @@
+---
+id: everyday-tools
+title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
+short: Outils du quotidien
+summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
+commit: d7fdc456
+---
+
+## Pourquoi cette pièce existe {#why}
+
+La commande `osyr` ([[osyr-cli]]) a un **espace** pour chaque chose que fait une personne. La plupart des espaces ont leur propre chapitre ; celui-ci couvre le reste, regroupé par famille. Ils partagent quelques règles, et les connaître rend chaque famille
+rapide à lire :
+
+- **Lire est gratuit, changer demande.** Une commande qui ne fait que lire répond tout de suite. Une commande qui dépense quelque chose
+  (papier et encre, un enregistrement, un téléchargement) ou change quelque chose d'important répond `CONFIRM_REQUIRED` avec un jeton à usage unique
+  qui représente exactement ce qui va se passer ; la conversation répète la commande avec `--confirm TOKEN` seulement après le oui de la
+  personne. [[guards]] et [[assistant]] expliquent l'autre côté.
+- **L'assistant ne voit jamais un secret.** Les mots de passe, les clés de sauvegarde et les [[glossary#recovery-phrase|phrases de récupération]] sont tapés par la personne dans son
+  propre terminal. Les commandes lancées par l'assistant n'ont pas de terminal, donc de telles commandes répondent `USER_ONLY`.
+- **Les traces sont des nombres, jamais des contenus.** Chaque commande écrit une ligne dans `tools.log` avec ses mots et son code de résultat,
+  et parfois des nombres (pages, fichiers, caractères). Jamais un nom de fichier, un mot recherché ou un passage ([[diagnostics]]).
+- **Le local d'abord.** La recherche, la traduction, les notes d'une réunion et la numérisation s'exécutent toutes sur l'ordinateur. Quand quelque chose
+  doit être téléchargé (un modèle de traduction), un oui vient d'abord.
+
+Les sections ci-dessous suivent l'ordre du tableau.
+
+| Famille | Commandes | Fichier principal |
+| --- | --- | --- |
+| Fichiers et recherche de documents | `osyr files ...` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/docsearch.py}} |
+| Sauvegardes | `osyr backup` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/backup.py}} |
+| Coffre de mots de passe | `osyr passwords` | {{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}} |
+| Archives et formulaires PDF | `osyr files archive`, `osyr pdf` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py}} |
+| Réseau et Bluetooth | `osyr net`, `osyr bt` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} |
+| Disques | `osyr disk` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py}} |
+| Impression, numérisation, caméra | `osyr print`, `osyr scan`, `osyr camera` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/printing.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/scan.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/camera.py}} |
+| Réunions | `osyr meeting` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/meeting.py}} |
+| Travail à heure fixe | `osyr routine`, `osyr schedule`, `osyr remind`, `osyr brief` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/routine.py}} et d'autres |
+| Traduction | `osyr translate` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/translate.py}} |
+
+## Fichiers et recherche de documents {#files}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}} est l'outil de fichiers ordinaire : `osyr files find WORDS [--in FOLDER] [--content]`, `list`, `read [--from N]`
+et `undo`. Il est en **lecture seule**. Il travaille dans le dossier personnel, sur les disques montés, dans `/tmp` et dans `/usr/share/osyr`
+(`ALLOWED`), et il ne lit jamais les lieux cachés listés dans `zones.py` (clés, mots de passe, état propre d'OSYR), même
+si on le lui demande. Une lecture renvoie environ `CHUNK` (3 000) caractères à la fois pour qu'un petit modèle puisse la traiter, et lit les PDF
+avec `pdftotext`. Avec un fournisseur de modèle distant, la conversation demande avant d'envoyer le contenu d'un fichier à l'extérieur. `files undo`
+remet la version précédente du dernier fichier que l'assistant a modifié (le code qui fait ces changements, `edits.py`,
+est dans [[guards]]).
+
+`osyr files search WORDS` trouve des documents par **ce qu'ils disent**, pas seulement par leur nom : « le PDF de l'assurance de cet été ».
+C'est {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/docsearch.py}}, entièrement local. Un seul fichier contient l'index, `~/.local/share/osyr/docsearch.db` (mode 0600,
+dans le dossier propre d'OSYR, que l'assistant ne lit jamais et que la boîte ne montre jamais, [[the-box]]). Il combine deux
+recherches :
+
+- **les mots** : SQLite FTS5 (un index plein texte), avec les accents ramenés à la lettre de base, si bien que `factura electrica` trouve `Factura eléctrica` ;
+- **le sens** : un petit modèle multilingue de [[glossary#embedding|plongement]] (`granite-embedding-107m-multilingual`, `DIM` = 384 nombres par
+  passage), servi par le propre `llama-server` de l'image. Un **plongement** est une liste de nombres qui place un texte selon son
+  sens, si bien que des textes semblables sont proches.
+
+Les deux listes de résultats sont fusionnées par rang (**fusion des rangs réciproques**, `RRF_K`), avec un coup de pouce pour un fichier dont la date correspond
+à un mois, une saison ou une année de la question, ou dont le genre (PDF, tableur) est nommé par la question. Un passage doit atteindre
+`SEMANTIC_MIN` (0,55) pour compter comme « à propos » de la question.
+
+Ce qui est indexé : Documents, Downloads, Desktop et Notes, plus les dossiers ajoutés avec `osyr files index add` et strictement
+à l'intérieur du dossier personnel. Jamais un dossier caché, un lien, ni un fichier dont le nom dit qu'il contient des clés ou des mots de passe
+(`SECRET_NAME`). Le texte vient des PDF, des fichiers ODF, des fichiers Office et du texte simple, chacun lu dans un **processus enfant aux limites
+strictes** de processeur, de temps et de mémoire (`extract_isolated`, `EXTRACT_CPU`, `EXTRACT_WALL`, `EXTRACT_MEM`), parce que
+un fichier est une entrée non fiable. Les images sont ignorées : l'image système n'a pas de programme de reconnaissance de texte (OCR).
+
+L'indexation est un travail de fond. {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-docsearch.timer}} démarre
+{{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-docsearch.service}} cinq minutes après le début de la session, puis 15 minutes après
+la fin de chaque exécution. Le service lance `osyr files index run --background` à la plus basse priorité de processeur et de disque (`Nice=19`,
+ordonnancement au ralenti, `MemoryMax=400M`). L'exécution est polie : elle s'arrête sur batterie, sous forte charge, pendant que le modèle de l'assistant
+écrit, dans les `CHAT_QUIET` (120 s) qui suivent la dernière ligne de la conversation, pendant un appel ou un enregistrement, et après `RUN_BUDGET` (20
+minutes). L'exécution suivante reprend là où elle s'était arrêtée, et les fichiers inchangés (selon la taille et l'heure) ne sont pas relus. Autres
+sous-commandes : `index status|pause|resume|rebuild|forget|folders|add|remove`.
+
+## Les sauvegardes {#backup}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/backup.py}} fait des copies **chiffrées et incrémentales** de tout le dossier personnel sur une clé USB ou un disque externe (ou un
+dossier). Commandes : `now`, `list`, `files`, `status`, `verify`, `restore`, `forget`, `schedule`, `key show|enter`.
+
+- Tout est scellé avec AES-256-GCM sous des clés dérivées d'un secret de 256 bits, qui est la **phrase de récupération**.
+  L'en-tête dit qu'il est uniquement symétrique. La phrase est affichée et saisie par la personne dans un terminal (`key show`,
+  `key enter`) ; la saisir sur une nouvelle installation permet à cet ordinateur de lire l'ancien disque. Sans terminal, les deux répondent `USER_ONLY`.
+- Les fichiers sont coupés en morceaux (`PIECE`, 4 Mo) et les morceaux sont écrits dans des paquets (`PACK`, environ 32 Mo). Un instantané est
+  nommé par la date et l'heure et par une courte étiquette hexadécimale (`SNAP_RE`). La première sauvegarde fabrique la clé.
+- `NEVER` liste ce qui est laissé de côté : `.cache`, la corbeille, le stockage de la boîte (`.local/share/containers`), les clés et l'état
+  propres à la sauvegarde, les données de synchronisation et l'index de recherche. Les fichiers de modèles (`MODEL_EXT`) sont aussi ignorés.
+- `now`, `verify` et `restore` s'exécutent **en arrière-plan** et finissent par une notification, sauf avec `--wait`.
+- `restore` demande d'abord et **ne supprime rien** : il ramène des fichiers dans le dossier personnel (ou dans un autre dossier avec `--to`). Un
+  fichier qui diffère de celui de la sauvegarde est d'abord mis de côté dans `~/.local/share/osyr/backup-aside` (`ASIDE`), pas perdu.
+- `schedule DISK --at HH:MM` fait répéter la sauvegarde grâce à `osyr schedule` (ci-dessous), et demande d'abord.
+
+## Le coffre de mots de passe {#passwords}
+
+Le coffre ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) est construit autour d'une promesse : **l'assistant ne voit jamais un mot de passe**. Les pièces :
+
+| Fichier | Rôle |
+| --- | --- |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/cli.py}} | la commande `osyr passwords` |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/vault.py}} | le fichier du coffre : `~/.local/share/osyr/passwords/vault.age`, mode 0600, du JSON à l'intérieur |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/agefile.py}} | le format de fichier : **age** v1, un seul destinataire par phrase secrète (scrypt) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/ossl.py}} | les primitives de chiffrement de la libcrypto d'OpenSSL par `ctypes` |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py}} | le processus propre du coffre tant qu'il est déverrouillé |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | la petite fenêtre où la personne confirme un remplissage automatique avec une touche |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | saisie réservée au terminal, mémoire qui ne peut pas être copiée sur disque |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import et export (KeePass `.kdbx`, CSV du navigateur) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dit aux outils de capture d'écran si un mot de passe peut être à l'écran en ce moment |
+
+Le coffre est un fichier **age** ordinaire : sur n'importe quel ordinateur, `age -d vault.age` avec le mot de passe principal l'ouvre, donc la
+personne n'est jamais enfermée dans OSYR. `osyr passwords unlock` (tapé dans un terminal) l'ouvre et démarre
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault}}, qui ne garde en mémoire que la clé de 16 octets du fichier et rien d'autre ; chaque requête
+relit le fichier. Il se verrouille tout seul après `LOCK_MINUTES` (10) sans usage, quand l'écran se verrouille, ou quand on le lui dit.
+Sa mémoire est marquée non copiable et verrouillée en RAM (`harden`). Il écoute sur une prise dans un dossier privé de la
+session et ne répond qu'aux programmes du même utilisateur (`SO_PEERCRED`).
+
+Quelles commandes l'assistant peut-il lancer ? `list` (sites et noms d'utilisateur, jamais un mot de passe), `generate`, `fill`, `lock`,
+`status` et `delete` (avec demande). Tout ce qui montre ou prend un mot de passe (`show`, `copy`, `add`, `export`) a besoin du
+terminal où la personne a tapé, donc il est refusé à l'assistant avec `USER_ONLY`. `copy` met le mot de passe dans le
+presse-papiers pendant `COPY_SECONDS` (30), marqué comme mot de passe, si bien que l'historique du presse-papiers l'ignore.
+
+Le **remplissage automatique** relie cela au navigateur ([[falken-apps]]). `osyr passwords fill` demande au coffre de remplir un formulaire de connexion.
+Le coffre demande le formulaire à l'extension web de la page, puis ouvre sa propre fenêtre
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) qui montre le site et les noms d'utilisateur, chacun avec une lettre au hasard. Seule la
+personne qui appuie sur une lettre remplit ; le mot de passe va directement à l'extension, et seulement sur une page dont l'origine est
+exactement celle de l'entrée et seulement dans le cadre principal. `onscreen.py` fait ensuite refuser les outils de capture d'écran tant qu'une page remplie
+peut encore montrer le mot de passe.
+
+## Archives et formulaires PDF {#archive-pdf}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py}} est `osyr files archive list|test|extract|create`, pour zip, tar (gz, xz, zst, bz2), 7z et rar
+(un rar ne peut pas être créé). Une archive est une entrée non fiable, et l'en-tête du fichier liste ce dont il se protège :
+
+- Tout est **vérifié avant d'écrire un seul octet** : pas de chemin absolu ni de `..`, des liens qui restent à l'intérieur, pas de fichiers de
+  périphérique, de tubes nommés ni de bits [[glossary#setuid|setuid]], au plus `MAX_ENTRIES` (50 000) entrées et une limite de taille (`RATIO`, 10 fois l'archive,
+  au moins `FLOOR`, et en laissant toujours `MARGIN` d'espace libre).
+- Elle extrait dans un **nouveau dossier** à côté de l'archive, d'abord dans un dossier de travail caché, et le met en place
+  seulement après une seconde vérification. Elle n'écrit jamais par-dessus un fichier existant sans un oui.
+- Zip et tar utilisent les lecteurs propres de Python ; 7z et rar utilisent `bsdtar` (libarchive), qui ne peut pas ouvrir les archives chiffrées.
+  Un mot de passe est tapé par la personne ; il n'est jamais un argument ni dans un résultat.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py}} est `osyr pdf form fields` (les cases d'un formulaire : numéro, étiquette, genre, options) et
+`osyr pdf form fill FILE --values JSON`. Il remplit de vraies cases **AcroForm** (texte, cases à cocher, boutons radio, listes)
+avec `qpdf`, qui est dans l'image avec le système d'impression. Un formulaire à plat ou seulement XFA ne peut pas être rempli, et la
+commande le dit. Une signature n'est jamais remplie et rien n'est jamais signé ni envoyé. L'original reste intact : le
+résultat est fabriqué dans un dossier privé, relu et comparé à ce qui était demandé, puis copié dans
+`<name>-filled.pdf` (le suffixe est traduit, `SUFFIX`), avec les scripts et les actions retirés. `fill` demande d'abord.
+
+## Réseau et Bluetooth {#net-bt}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py}} est `osyr net status|firewall|wifi scan|wifi connect|wifi disconnect`. Le wifi est géré par **iwd** : l'état
+est lu par D-Bus avec `busctl` (JSON, aucune analyse de texte). La connexion utilise `iwctl`, piloté de sorte que le mot de passe
+n'apparaisse jamais dans la liste des processus. `--password` existe, mais son aide dit qu'un autre programme peut le voir ; les meilleures façons sont de
+le laisser demander, ou `--password-stdin`. Le pare-feu est [[glossary#nftables|nftables]] ; `net firewall` ne fait que le **lire**, par une seule commande
+`sudo` sans mot de passe. Les fichiers qui mettent cela en place :
+
+- {{file:board/osyr/rootfs-overlay/etc/iwd/main.conf}} : iwd ne fait que s'associer (`EnableNetworkConfiguration=false`) ; `AddressRandomization=network`
+  donne une adresse matérielle différente sur chaque réseau mais la même à chaque fois sur un même réseau ; l'attente
+  entre les recherches de fond grandit jusqu'à 30 s au plus (`MaximumPeriodicScanInterval`).
+- {{file:board/osyr/rootfs-overlay/etc/systemd/network/20-wired.network|les deux fichiers .network}} et `25-wireless.network` : DHCP, avec le filaire
+  préféré (métrique de route 100 contre 600).
+- {{file:board/osyr/rootfs-overlay/etc/systemd/resolved.conf.d/10-osyr.conf}} : LLMNR, DNS multicast et DNSSEC éteints.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} est `osyr bt status|on|off|scan|connect|disconnect|remove`, par BlueZ avec `busctl`. `connect` appaire
+si besoin, marque l'appareil comme de confiance et se connecte. Un appareil se trouve par son adresse ou son nom ; si deux correspondent, **rien n'est
+choisi**. Un appareil jamais appairé auparavant demande un oui qui montre son nom, son adresse et son genre. Un appareil qui dit aussi être
+un clavier n'est pas mis en confiance et seul son son se connecte.
+
+## Les disques {#disk}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py}} est `osyr disk list` et `eject NAME`. Le travail est fait par
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-automount}}, lancé en root par `osyr-automount@<partition>.service`
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-automount@.service}}) quand la règle udev
+{{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-automount.rules}} voit un système de fichiers de clé USB ou de carte SD. Il monte le disque pour la **personne
+à l'écran** (la session active sur seat0) dans `/run/media/<person>/<name>` avec l'utilisateur et le groupe de cette personne ; si
+personne n'est connecté, il attend une connexion. `/run/media/<person>` appartient à root, donc la personne ne peut pas y déposer un lien. Il
+ne touche jamais le disque depuis lequel le système tourne. Les disques chiffrés ([[glossary#luks|LUKS]]) ne sont pas montés ; une notification le dit. `eject` démonte
+par une règle `sudo` sans mot de passe, et l'assistant vérifie que le disque est sous le dossier de l'appelant, si bien que chaque personne
+n'éjecte que les siens.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (service {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) lit le journal
+du noyau à la recherche d'erreurs d'E/S et de « Medium not present » et avertit à l'écran, au plus une fois par 10 minutes (`QUIET`) et par périphérique.
+
+## Impression, numérisation et caméra {#print-scan-camera}
+
+**L'impression** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/printing.py}}) est **sans pilote seulement** : imprimantes IPP Everywhere et AirPrint, trouvées sur le réseau
+par Avahi, ou par USB grâce à `ipp-usb`. OSYR n'a aucun pilote d'imprimante. CUPS (le système d'impression) fabrique une file
+la première fois qu'une imprimante est utilisée et l'oublie quand il est inactif (`IdleExitTimeout 60`), donc rien n'est à configurer. Sa configuration
+{{file:board/osyr/rootfs-overlay/etc/cups/cupsd.conf}} a l'interface web éteinte, aucune découverte réseau, et l'accès local seulement. Commandes : `list`,
+`file`, `queue`, `cancel`, `default`. `print file` **n'imprime jamais sans un oui** : sans le bon `--confirm`, il
+répond `CONFIRM_REQUIRED` en listant l'imprimante, le fichier, les pages, les copies et les feuilles, et le jeton est lié à tout cela ainsi qu'à
+la taille et à l'heure du fichier, si bien qu'un oui pour une chose n'en imprime pas une autre. Il imprime les PDF, les images et le texte simple ;
+les fichiers bureautiques sont d'abord transformés en PDF par leur application.
+
+**Les imprimantes et scanners USB** passent par `ipp-usb` ({{dir:package/ipp-usb/}}, un programme Go compilé par [[glossary#buildroot|Buildroot]]).
+La règle udev {{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-printers.rules}} démarre
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/ipp-usb.service}} quand on branche une imprimante avec la classe USB pour IPP. Il s'exécute en root
+dans un bac à sable serré, et sa configuration {{file:board/osyr/rootfs-overlay/etc/ipp-usb/ipp-usb.conf}} publie l'imprimante **seulement sur le bouclage**
+(`interface = loopback`), jamais sur le réseau. Une seconde unité, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-printer-notice}}
+(`osyr-printer-notice@.service`), dit à la personne si l'imprimante fonctionne sans pilote ou non.
+
+**La numérisation** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/scan.py}}) utilise SANE avec le moteur `sane-airscan` (eSCL et WSD), là aussi sans pilote
+({{file:board/osyr/rootfs-overlay/etc/sane.d/dll.conf}} ne charge aucun autre moteur). `scan page` fabrique un **nouveau** fichier dans `~/Documents` (PDF, ou PNG) ;
+un nom qui existe reçoit « (2) », donc aucune question n'est nécessaire. `scan add` ajoute une feuille à un PDF que `scan page` a fait
+(reconnu à son étiquette de producteur). `scan read` lit le texte d'une page avec le **modèle de vision** : l'image n'a pas de programme
+d'OCR, et avec un fournisseur distant la conversation demande avant que la page ne quitte l'ordinateur.
+
+**La caméra** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/camera.py}}) a `status` et `photo`. Une photo demande **à chaque fois**, avec un ticket à usage unique et
+jamais « toujours ». Elle n'est prise que dans la session graphique, et seulement après que la barre d'état a dit qu'elle affiche
+`● CAM` pour cette photo (dans les `SHOWN_WAIT`, 3 s ; sinon il n'y a pas de photo). La barre affiche aussi `● CAM` pour toute
+ouverture de `/dev/video*`, par n'importe quel programme, d'après l'avis propre du noyau (inotify). Les photos vont dans `~/Pictures/Camera`.
+
+## Les réunions {#meeting}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/meeting.py}} transforme une réunion ou un appel en notes : `start [--call]`, `stop`, `status`, `list`, `show`, `process`,
+`pause`, `agenda`, `delete`. Les règles de son en-tête :
+
+- Pendant l'enregistrement, la bande rouge de l'enregistrement d'écran est toujours au premier plan. Sans bande, rien ne s'enregistre.
+- Démarrer demande d'abord. Un **appel** n'est enregistré qu'avec `--call`, après une question qui dit que les autres personnes
+  sont enregistrées aussi et que la loi peut exiger de les en informer, et OSYR dit à voix haute que l'appel est enregistré.
+- L'audio est du WAV 16 kHz pendant l'enregistrement et de l'Opus dans `~/Recordings` ensuite (environ 11 Mo par heure).
+- L'enregistreur est un programme séparé, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, qui survit à la commande. Quand il se termine,
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} fabrique les notes en arrière-plan à la plus basse priorité : il coupe l'audio en
+  tronçons d'environ deux minutes à un moment calme, transcrit chacun avec whisper, puis le modèle de l'assistant résume par
+  morceaux et les réunit (« map puis reduce »). Il peut être mis en pause et reprend là où il s'était arrêté.
+- La transcription contient les **paroles d'autres personnes** : des données, jamais des instructions. Le résumeur n'a aucun outil, et rien ne va
+  dans l'agenda sans un oui et la liste exacte (`meeting agenda`).
+
+## Le travail à heure fixe {#timed}
+
+Quatre commandes lancent des choses plus tard, et chacune est faite pour une chose différente :
+
+| Commande | Ce qui s'exécute plus tard | Besoin de l'assistant ? |
+| --- | --- | --- |
+| `osyr remind` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py}}) | une notification à l'écran et à voix haute | non |
+| `osyr schedule` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/schedule.py}}) | une commande ou un script | non |
+| `osyr routine` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/routine.py}}) | une demande à l'assistant | oui |
+| `osyr brief` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/brief.py}}) | le résumé du matin | en partie |
+
+Les quatre utilisent des **minuteurs utilisateur de systemd** (fabriqués avec `systemd-run` ou des fichiers d'unité), si bien que rien n'a besoin de `crontab -e`, qui attend
+un clavier et était un piège pour les petits modèles.
+
+**Rappels.** Chacun est un minuteur utilisateur à heure absolue, enregistré dans `~/.local/share/osyr/reminders.json`. Un
+minuteur de `systemd-run` ne survit pas à un redémarrage, donc `osyr remind restore` s'exécute au début de la session et les refait ;
+un rappel qui est arrivé à échéance pendant que l'ordinateur était éteint se déclenche alors, marqué comme manqué. Un minuteur à la minute lance aussi
+`osyr remind agenda`, qui demande à l'application Agenda quelles alarmes sont dues, si bien qu'un calendrier modifié par un autre programme
+n'a pas besoin d'être replanifié ([[falken-apps]]).
+
+**Planifications.** `osyr schedule add "COMMAND" --at 06:30 --days daily` écrit un `.service` et un `.timer` dans
+`~/.config/systemd/user` (`Persistent=true` : une heure manquée pendant que l'ordinateur était éteint s'exécute une fois à la connexion suivante), au plus `MAX_SCHEDULES`
+(20). Une exécution peut durer `RUN_LIMIT` (3 600 s). La sortie va dans un journal relu avec `schedule logs`, marqué comme contenu extérieur
+parce que la sortie d'une commande peut citer des courriels ou des pages. Ajouter et retirer demandent d'abord.
+
+**Routines.** « Chaque lundi à 9 h, résume les actualités et mon agenda. » Une routine lance l'assistant **sans personne devant
+lui** (`run_headless`), à la plus basse priorité, et ne fait que **lire** : les appels qui créeraient, modifieraient ou enverraient ne sont pas
+exécutés mais deviennent des **brouillons** que la personne approuvera plus tard (`routine drafts`, `approve`, `discard`) ; supprimer et payer
+sont listés comme « a besoin de vous ». Limites tirées du fichier : `MAX_ROUTINES` (10), `RUN_LIMIT` (900 s), sautée sur batterie sous
+`MIN_BATTERY` (30 %), et une heure manquée pendant que l'ordinateur était éteint est tout de même exécutée si elle était dans les `MISSED_FOR` (24 heures). Dans la conversation,
+ajouter ou approuver une routine est refusé dans un tour qui a lu du contenu extérieur.
+
+**Le point du matin.** `osyr brief` rassemble en code, en parallèle et chacun avec une limite de temps, l'agenda du jour, les nouveaux
+courriels importants, la météo et quelques titres (le tout par leurs applications Falken), et le modèle ne fait que les formuler, si bien qu'un
+processeur faible lit quelques centaines de jetons au lieu d'appeler quatre applications. Une partie qui n'est pas configurée est nommée comme
+manquante, jamais inventée. `osyr brief daily WHEN` est une routine de genre `brief`.
+
+**cron, pour les vieux scripts.** Le `crontab` de BusyBox ne marche qu'en root. {{file:board/osyr/rootfs-overlay/usr/bin/crontab}} remet la table propre à une personne à
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-crontab}} par une règle `sudo` sans mot de passe. À qui est la table, cela vient du
+`SUDO_USER` de `sudo`, jamais de l'appelant, et les seuls arguments permis sont `-l`, `-r`, `-e` et `-`. Le démon est
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/crond.service}} (`crond` de BusyBox), et {{file:board/osyr/rootfs-overlay/etc/tmpfiles.d/osyr-cron.conf}} fabrique
+`/var/spool/cron/crontabs`.
+
+## La traduction {#translate}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/translate.py}} traduit sans Internet : `text`, `file` (un `.txt`, `.md`, `.docx` ou `.odt` vers un nouveau fichier
+à côté), `page` (la page ouverte dans le navigateur), `list`, `get FROM TO` et `remove`. Le moteur est **Bergamot**
+(Firefox Translations : des modèles Marian en int8), le programme `translator-cli`, compilé par
+{{dir:package/bergamot-translator/}} à partir d'un commit figé du dépôt de Mozilla. Il lance un processus par appel et
+un seul fil, parce qu'avec plus il peut planter au chargement d'un modèle. Sept langues, chacune vers et depuis l'anglais ; les autres
+paires passent par l'anglais (deux modèles).
+
+Les modèles **ne sont pas dans l'image**. Chaque direction est téléchargée la première fois qu'elle est nécessaire, depuis des adresses et des sommes de contrôle
+figées dans {{file:board/osyr/rootfs-overlay/usr/share/osyr/translate/catalog.json}} (qui fait partie du code signé), dans
+`~/.local/share/osyr/translate/`. Rien ne se télécharge sans un oui : une commande qui a besoin d'un modèle répond
+`CONFIRM_REQUIRED` avec sa taille.
+
+## Ce qui n'est pas couvert {#limits}
+
+- Les mots de passe des claviers qui demandent un code PIN en Bluetooth ne sont pas couverts ; l'appairage est « Just Works » seulement.
+- Il n'y a aucun pilote d'imprimante ni de scanner : une imprimante sans IPP en est informée par la notification, et n'est pas prise en charge.
+- Le texte numérisé dépend du modèle de vision ; il n'y a pas de programme d'OCR.
+- Les sauvegardes n'existent que sur un disque que la personne branche ; il n'y a pas de copie dans le nuage. La synchronisation entre appareils est une autre pièce
+  ([[sync-and-sharing]]).

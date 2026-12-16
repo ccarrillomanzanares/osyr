@@ -1,0 +1,243 @@
+---
+id: desktop
+title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
+short: Escriptori i aspecte
+summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
+commit: 14afd744
+---
+
+## Per què existeix aquesta peça {#why}
+
+Després de l'inici de sessió ([[login-and-session]]) la persona necessita una pantalla on treballar: finestres, una barra amb l'hora i
+la bateria, notificacions, un porta-retalls, una manera de canviar la mida de la pantalla o bloquejar-la, i, per a les persones que no poden
+llegir una pantalla o no la veuen bé, maneres de fer-la parlar o més gran. OSYR construeix tot això amb programes petits i estàndard de [[glossary#wayland|Wayland]],
+i els enganxa amb uns quants programes d'OSYR. Dues regles donen forma a l'enganxament:
+
+- **Només text fix.** Quan una ordre canvia l'aspecte, el teclat o el zoom, escriu un fitxer de configuració a partir de
+  taules dins del codi. Res del que escriu la persona (o l'assistent) es copia en un fitxer que llegeixen [[glossary#sway|sway]] o [[glossary#foot|foot]].
+- **El fitxer del sistema guanya.** Cada programa s'arrenca amb el fitxer d'ajustos propi del sistema (per exemple `osyr-term`
+  arrenca foot amb `/etc/xdg/foot/foot.ini`), de manera que un fitxer deixat a la carpeta personal no el pugui substituir sencer.
+
+Paraules que es fan servir aquí: **Wayland** és el protocol entre els programes i la pantalla; **sway** és un *[[glossary#compositor|compositor]]* de Wayland (el
+programa que col·loca les finestres i dibuixa la pantalla) i l'escriptori d'OSYR; **foot** és el terminal; **mako** mostra
+les notificacions; **swayidle** executa ordres quan l'ordinador ha estat inactiu. La pantalla de bloqueig mateixa és a
+[[login-and-session]].
+
+## El mapa d'aquesta peça {#map}
+
+| Feina | Programa | La part d'OSYR |
+| --- | --- | --- |
+| finestres, tecles, àrees de treball | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
+| la barra | la barra de sway | `osyr-status` |
+| l'aspecte | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
+| notificacions | mako | `notify.py` |
+| historial del porta-retalls | wl-clipboard | `clipboard.py` |
+| pantalles | sortides de sway, wl-mirror | `display.py` |
+| inactivitat, bloqueig, son | swayidle, swaylock | `idle.py`, `osyr-idle` |
+| gravació de pantalla | wf-recorder | `screen.py` |
+| accessibilitat | sway, foot, mako | `a11y.py` |
+
+:::map
+:::
+
+## sway i la seva configuració {#sway}
+
+{{file:board/osyr/rootfs-overlay/etc/sway/config}} és el fitxer principal de sway, amb la sintaxi del gestor de finestres i3. Fixa la tecla Súper com a
+modificador (`$mod`, Mod4), el terminal (`$term` és `osyr-term`), el teclat (`xkb_layout es` i la repetició de tecles), el
+touchpad, i Xwayland (un ajudant que deixa executar programes vells només per a X11; només arrenca quan algun el demana). Després
+inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
+
+- **Tecles.** Súper+Intro obre un terminal; Súper+C l'assistent; Súper+D un llançador (`osyr-menu`); Súper+O el
+  navegador; Súper+V l'historial del porta-retalls; Súper+F1 l'ajuda; Impr Pant una captura; Súper+Espai (mantinguda) parla amb
+  l'assistent; Súper+Ctrl+L bloqueja la pantalla; Súper+Maj+E tanca la sessió (`osyr-logout`, que pregunta primer i llista
+  les finestres obertes, [[login-and-session#logout]]); les tecles de volum i de brillantor criden `osyr audio` i `osyr ui`. Les tecles
+  marcades amb `--locked` també funcionen a la pantalla bloquejada: brillantor, volum i silenci, respondre o penjar una trucada,
+  aturar una gravació de pantalla o de reunió, i llegir la pantalla en veu alta (que, allà, només diu que la pantalla és
+  bloquejada).
+- **Regles per a les finestres.** Les finestres del navegador van a l'àrea de treball 2 en pestanyes; les finestres de les aplicacions Falken (finestres foot
+  anomenades `falken-view`) s'obren sense agafar el teclat, de manera que la persona pugui continuar parlant ([[falken-apps]]); la
+  finestra de la caixa de contrasenyes i la finestra de preguntes de la reunió suren damunt de totes les àrees de treball.
+- **Arrencada** (línies `exec`): `osyr clipboard watch`, `osyr a11y apply` (`exec_always`: a cada arrencada i recàrrega),
+  `osyr-idle`, `mako`, la restauració de recordatoris i rutines, el nivell del micròfon, l'avís d'una actualització no conservada,
+  i per últim la finestra de la consola, `osyr-console`, en un terminal titulat «OSYR».
+- **Fitxers addicionals.** La configuració acaba incloent `/etc/sway/config.d/*` (els del sistema: només
+  {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}}) i `~/.config/sway/config.d/*` (els de la persona, i els fitxers que
+  hi escriuen les ordres d'OSYR: `10-osyr-keyboard.conf`, `30-osyr-theme.conf`, `40-osyr-a11y.conf`,
+  `50-osyr-displays.conf`). Els fitxers es llegeixen en aquest ordre, de manera que un de posterior anul·la un d'anterior: l'alt contrast
+  (40) guanya sempre sobre l'aspecte (30).
+
+`osyr-session` arrenca sway ([[login-and-session]]). Els paquets venen del propi sway de [[glossary#buildroot|Buildroot]], de [[glossary#cage|cage]], foot i
+wlroots (vegeu `configs/osyr_x86_64_defconfig`) i dels petits d'OSYR a `package/` (més avall).
+
+## La barra: osyr-status {#bar}
+
+sway executa una barra d'estat. A `/etc/osyr/theme/sway.conf` el `status_command` de la barra és
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, un únic procés Python de llarga durada que imprimeix una línia cada 5 segons (o de seguida
+quan rep el senyal SIGUSR1, que envien les ordres de veu i de tecles). En els aspectes fosc i clar parla el protocol JSON de
+swaybar, amb colors i blocs; a l'aspecte clàssic imprimeix l'estat senzill d'una línia d'abans.
+Mostra, quan escau: la càmera i el micròfon en ús, l'assistent (quin model, local o remot), com de ple és el context del
+xat, la xarxa, el volum, la bateria, la temperatura, la memòria lliure i l'hora. La xarxa fa servir
+`osyr.net`, el mateix codi que `osyr net status`. Les paraules vénen a la llengua del sistema (`theme.bar_words`).
+
+## L'aspecte: temes i accent {#look}
+
+Hi ha quatre aspectes: `dark` (el valor per defecte), `light`, `contrast` (alt contrast) i `classic` (l'antic fòsfor verd,
+barra a baix). Hi ha vuit colors d'accent (`blue`, `green`, `teal`, `orange`, `pink`, `purple`, `amber`,
+`phosphor`). L'elecció de la persona viu a `~/.config/osyr/theme.conf` (`THEME=`, `ACCENT=`), escrit per
+`osyr ui theme` i `osyr ui accent` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#theme_cmd}} i
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}). `contrast` no es desa a `theme.conf`: és l'interruptor d'accessibilitat
+(`osyr a11y contrast`) damunt d'un dels altres aspectes, i `theme.effective()` els combina.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py}} conté les taules: `PALETTES` (colors de fosc i clar), `ACCENTS` (un color per a fosc i un
+per a clar), `ANSI` (els 16 colors dels terminals), tipus de lletra (`UI_FONT` Inter, `TERM_FONT` JetBrains Mono, `MONO_FONT`
+DejaVu Sans Mono) i els valors clàssics. D'aquí una funció, `sway_text`, produeix el text de la secció d'aspecte de sway;
+el text de l'aspecte per defecte és el fitxer {{file:board/osyr/rootfs-overlay/etc/osyr/theme/sway.conf}}, entre marques «generated», i
+una prova comprova que el fitxer sigui igual al que escriu la funció. Quan l'aspecte canvia, `apply_session`:
+
+1. escriu `~/.config/sway/config.d/30-osyr-theme.conf` (`write_sway`, mitjançant `atomic_write`: un fitxer temporal i després un
+   canvi de nom, de manera que mai no existeix un fitxer escrit a mitges; `changing()` pren un bloqueig perquè dos canvis alhora es conservin tots dos);
+2. reescriu el fitxer d'accessibilitat, el tipus de lletra de la barra del qual segueix l'aspecte;
+3. recarrega sway (barra inclosa) quan un fitxer ha canviat, i actualitza els espais i les vores de les finestres ja obertes;
+4. si l'alt contrast no és activat, torna a acolorir els terminals oberts amb les seqüències d'escapament de color estàndard (OSC 4, 10, 11, 12) escrites als seus propis
+   terminals (`recolour_terminals`);
+5. diu a [[glossary#mako|mako]] quin mode ha de fer servir (`makoctl mode`, `mako_mode`).
+
+Els terminals nous reben els colors d'`osyr-term`, que dona a foot la paleta com a opcions `-o`. La pantalla de bloqueig llegeix
+el mateix fitxer ([[login-and-session]]). Després de cada canvi `login.sync_later` copia l'aspecte al mirall de la
+pantalla d'inici de sessió ([[login-and-session#login-py]]). Fora d'una sessió gràfica el canvi es desa i l'ordre diu «(from
+the next login)» (des del proper inici de sessió).
+
+### Tipus de lletra {#fonts}
+
+Inter (interfície) i JetBrains Mono (terminals) són fitxers de tipus de lletra variable únics obtinguts per paquets de Buildroot
+({{file:package/inter-font/inter-font.mk}}, {{file:package/jetbrains-mono-font/jetbrains-mono-font.mk}}); Noto Color
+Emoji ve de {{file:package/noto-emoji/noto-emoji.mk}}. {{file:board/osyr/rootfs-overlay/etc/fonts/local.conf}} diu a fontconfig que el
+nom «Inter» vol dir «Inter Variable», i que DejaVu Sans Mono i després el tipus de lletra d'emojis en color són els recursos per als
+caràcters que un tipus de lletra no té. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fontcache.py#refresh}} executa `fc-cache` una vegada després de cada imatge nova (a l'inici de sessió, des
+d'`osyr-skel-sync`), perquè els tipus de lletra nous d'una imatge actualitzada no es veien darrere d'una memòria cau vella.
+
+## Terminal, llançador i programes petits {#small}
+
+| Programa | Què fa |
+| --- | --- |
+| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arrenca foot amb `/etc/xdg/foot/foot.ini` i el contrast i la mida de lletra de la persona (`a11y.foot_command`); si alguna cosa falla, igualment obre foot normal |
+| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | els ajustos de foot: tipus de lletra, farciment, historial de 5000 línies, la paleta fosca; `pipe-visible` enllaçat a una tecla que cap teclat no té (per llegir en veu alta) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` amb `--run`) amb els colors i el tipus de lletra de l'aspecte de `theme.menu_args`; si falla, els colors clàssics |
+| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` a `~/Pictures/Screenshots`, conserva les 50 més noves, deixa traça del resultat |
+| {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | les tecles de l'editor de línia de l'assistent, llegit en lloc de `~/.inputrc` perquè un fitxer a la carpeta personal no pugui canviar el que escriu una tecla |
+| `usr/share/X11/locale/` | la taula Compose de libX11 (llicència MIT), sense la qual les tecles mortes (accents) no funcionen amb la disposició castellana |
+
+`osyr ui screenshot` demana a `osyr-screenshot`, però ho rebutja mentre pot haver-hi una contrasenya a la pantalla o una trucada mostra vídeo.
+
+## Notificacions {#notify}
+
+**mako** mostra les notificacions; els seus ajustos són {{file:board/osyr/rootfs-overlay/etc/xdg/mako/config}}: l'aspecte fosc per defecte, i els altres
+aspectes com a *modes* (`theme-light`, `theme-classic`, i `a11y-contrast`, que ve després d'ells perquè guanyi). Els avisos crítics
+es queden fins que es tanquen. Els avisos de la càmera i de la gravació van a la capa de superposició, damunt de les finestres a
+pantalla completa. Un mode més, `call-share`, amaga tots els altres avisos mentre una trucada privada comparteix tota la pantalla.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/notify.py}} els envia sense libnotify: `send()` crida `org.freedesktop.Notifications.Notify` mitjançant
+`busctl`; una etiqueta `replace` deixa que un avís nou prengui el lloc de l'antic. Per a diverses persones en un ordinador afegeix
+`send_to_user` i la **cua dels administradors**: `send_to_admin` mostra un avís d'actualització o de salut a la persona de
+la pantalla si és administradora; si no, `queue()` el guarda com a fitxer petit a `/var/lib/osyr/notices`
+(com a màxim 50). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-notices}} (`osyr-notices show`, arrencat per `osyr-session`) els mostra i els treu
+quan un administrador inicia la sessió; per a qualsevol altre no fa res.
+
+## Historial del porta-retalls {#clipboard}
+
+`osyr clipboard watch` (arrencat per sway) executa `wl-paste --watch osyr clipboard record`. Cada còpia de text passa per
+`record` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clipboard.py#record}}, que en conserva les 30 més noves (`MAX_ENTRIES`) a
+`$XDG_RUNTIME_DIR/osyr/clipboard-history.json`, mode 0600, perdut en tancar la sessió tret que `osyr clipboard history keep on`
+(llavors `~/.local/share/osyr/clipboard-history.json`).
+Mai no conserva una còpia que sembli una contrasenya: una que l'origen marca (tipus amb «password», «sensitive» o
+«secret» al nom), una feta mentre la finestra d'un gestor de contrasenyes té el focus (`MANAGERS`), o una sola paraula amb forma
+de clau (`looks_secret`; pot ometre una paraula innocent, que és l'error més barat). Els textos de més de 100.000
+caràcters i les imatges no es conserven. Súper+V executa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-clipboard-pick}}: llista l'historial al
+llançador i torna a posar l'elecció al porta-retalls; llavors prems Ctrl+V. L'assistent mai no rep l'historial excepte
+mitjançant l'eina de porta-retalls del xat amb vistes prèvies curtes, i les ordres `osyr clipboard` li són rebutjades.
+
+## Pantalles {#screens}
+
+`osyr ui display` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py}}) llista, encén i apaga, fixa la resolució o l'escala, estén o fa mirall de
+les pantalles. Llegeix les sortides de sway (`swaymsg -t get_outputs`) i aplica cada canvi a l'instant; també el recorda per
+model de monitor (marca, model i número de sèrie) a `~/.config/sway/config.d/50-osyr-displays.conf`, de manera que un monitor tornat a endollar
+torni com estava. sway no pot fer mirall, de manera que `mirror` executa **wl-mirror**, una finestra a pantalla completa a la pantalla de destinació
+que copia l'origen. `osyr ui brightness` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py}}) demana a [[glossary#logind|logind]] que posi la llum de fons (mai per sota del
+5 %: una pantalla negra sense una manera fàcil de tornar). `osyr ui keyboard` escriu el fitxer del teclat i ho diu a sway a l'instant; la
+consola de text conserva a propòsit la disposició triada a la primera arrencada, perquè una contrasenya escrita amb una disposició no es pot
+escriure amb una altra. `osyr ui clock` tria un rellotge de 12 o 24 hores per a la barra i la pantalla de bloqueig.
+
+## Inactivitat, bloqueig i son {#idle}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py}} conté els ajustos, i {{file:board/osyr/rootfs-overlay/usr/bin/osyr-idle}} fa la feina:
+
+| Ordre | Ajust (a `~/.config/osyr/idle.conf`) | Per defecte |
+| --- | --- | --- |
+| `osyr ui lock [minuts\|off]` | `LOCK_MINUTES` (1-240) | 20 |
+| `osyr ui screen-off [minuts\|off]` | `SCREEN_OFF_MINUTES` (1-240) | 5 minuts després del bloqueig |
+| `osyr ui suspend [minuts\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 cadascun |
+| `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | el de logind, a `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, escrit per un ajudant de root; amb bateria la tapa sempre suspèn, només `--plugged` pot bloquejar o no fer res | suspendre |
+
+El fitxer només conté números simples. `osyr-idle` el llegeix amb `sed` (mai l'executa), en construeix una línia d'ordres de **swayidle**
+i la fa amb `exec`; quan canvia un temps, `idle.relaunch` torna a arrencar swayidle. Desactivar el bloqueig
+necessita la contrasenya de l'administrador. swayidle el compila {{file:package/swayidle/swayidle.mk}}.
+Abans de suspendre automàticament, `osyr-idle suspend` pregunta a `osyr ui idle-busy`, que ho rebutja mentre hi ha una trucada, una gravació de pantalla o de
+reunió, una gravació de veu, una actualització que s'està escrivint, o un inhibidor de son d'un programa actiu
+(`idle.busy`). Una màquina virtual mai no dorm per si sola. Com passa llavors el bloqueig s'explica a
+[[login-and-session#lock]].
+
+## Gravació de pantalla {#recording}
+
+`osyr screen record start|stop|status` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screen.py}}) grava amb **wf-recorder**
+({{file:package/wf-recorder/wf-recorder.mk}}); `--area` fa servir **slurp** ({{file:package/slurp/slurp.mk}}) per triar una
+regió. Les regles, del mòdul mateix: una banda vermella ha de ser a la pantalla tot el temps (una segona barra de sway,
+`osyr-rec`, definida a {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}} i mantinguda correcta per
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-recbar}}); si no es pot mostrar, no es grava res; i si deixa de mostrar-se, la
+gravació s'atura al cap d'uns segons. El límit és de 30 minuts per defecte i 240 com a màxim, i s'atura quan queda menys d'1 GiB
+lliure. El vídeo és un `.webm` a `~/Videos` (VP8 i Opus: sense H.264, per motius de llicència); la taxa de fotogrames depèn
+del processador. El gravador és un programa propi, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-screenrec}}, que sobreviu a l'ordre.
+La mateixa banda també es mostra durant les reunions gravades i les trucades privades amb càmera o pantalla compartida.
+
+## Accessibilitat {#a11y}
+
+`osyr a11y` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/a11y.py}}) té `read`, `stop`, `zoom`, `contrast`, `font`, `apply` i `status`. Els ajustos són a
+`~/.config/osyr/a11y.json` (`zoom`, `contrast`, `font`).
+
+- **Zoom** (d'1,0 a 3,0) multiplica l'escala de cada pantalla; l'escala base es recorda per sessió.
+- **Contrast** escriu `~/.config/sway/config.d/40-osyr-a11y.conf` (text i números fixos), recarrega sway, fa un senyal als
+  terminals oberts perquè canviïn de paleta, i posa el mode `a11y-contrast` de mako.
+- **Font** (tipus de lletra, de 8 a 32, de 2 en 2) canvia els terminals i la barra.
+- **Read** (llegir) parla la finestra amb el focus o, amb `--selection`, el text seleccionat. L'origen depèn de la finestra
+  (`kind`): un terminal lliura el seu text visible mitjançant la tecla `pipe-visible` de foot, que `a11y` prem amb `wtype`; un
+  fitxer de nonce assegura que no es prengui una resposta tardana d'una lectura anterior
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take}}); el navegador Falken dona el text de la seva pàgina; qualsevol altra finestra s'escriu
+  en segon pla pel model de visió local. Es diuen com a màxim 8.000 caràcters.
+
+:::why
+El que es llegeix en veu alta va de la pantalla a la veu i mai al model: l'ordre només respon amb recomptes, i
+la seva traça conté els mateixos recomptes. A la pantalla bloquejada `read` només diu que és bloquejada
+(`lockscreen.is_locked`, `lockscreen.spoken`), mai el que hi ha darrere.
+:::
+
+## Els paquets ajudants de Wayland {#packages}
+
+Programes petits compilats a partir de `package/` per Buildroot (com es compila un paquet: [[build-and-image]]): {{file:package/mako/mako.mk}}
+(notificacions), {{file:package/swayidle/swayidle.mk}} (inactivitat), {{file:package/grim/grim.mk}} (captures),
+{{file:package/slurp/slurp.mk}} (triar una regió), {{file:package/wtype/wtype.mk}} (escriure i prémer tecles mitjançant un
+teclat virtual; el lector i `osyr app type` el fan servir), {{file:package/wl-clipboard/wl-clipboard.mk}} (`wl-copy`,
+`wl-paste`), {{file:package/wl-mirror/wl-mirror.mk}} (fer mirall d'una pantalla), {{file:package/wf-recorder/wf-recorder.mk}}
+(gravar), i els tres paquets de tipus de lletra anteriors.
+
+## Previsualitzar l'aspecte {#preview}
+
+{{file:scripts/look-preview.sh}} (amb {{dir:scripts/look-preview/}}) construeix imatges PNG de cada aspecte a partir dels fitxers de
+configuració reals, en un contenidor Docker amb sway en marxa sense pantalla. Necessita Docker i no forma part de la imatge ni de les
+proves; les imatges són per a la documentació.
+
+## El que això no fa {#limits}
+
+- L'aspecte només canvia valors fixos i llistats; no hi ha cap color ni tipus de lletra personalitzat.
+- El zoom i el contrast s'apliquen a la sessió en marxa; fora d'una tenen efecte al proper inici de sessió.
+- El porta-retalls només conserva text, i pot descartar una sola paraula innocent que sembli una clau.
+- Llegir en veu alta funciona per als terminals, el navegador d'OSYR i, lentament, altres finestres mitjançant el model de visió; no llegeix
+  el que hi ha darrere d'un bloqueig.
