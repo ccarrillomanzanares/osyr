@@ -1773,8 +1773,10 @@ esac
     del os.environ["PICK"]
     # leaving: the marker first, then swaymsg exit; when sway cannot be told, no marker is left
     sm_log = os.path.join(d, "swaymsg-log")
+    # (FAKE_SWAYMSG_RC: the answer to `exit`; FAKE_SWAYMSG_GONE=1: sway no longer answers anything after it)
     write(os.path.join(fake, "swaymsg"), f'#!/bin/sh\n[ -e "$XDG_RUNTIME_DIR/osyr/logout" ] && echo marked >> {sm_log}\n'
-          f'echo "$@" >> {sm_log}\nexit ${{FAKE_SWAYMSG_RC:-0}}\n', 0o755)
+          f'echo "$@" >> {sm_log}\n[ "$1" = exit ] && exit ${{FAKE_SWAYMSG_RC:-0}}\n'
+          '[ -n "$FAKE_SWAYMSG_GONE" ] && exit 1\nexit 0\n', 0o755)
     logout.SWAYMSG = os.path.join(fake, "swaymsg")
     old_env = {k: os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "SWAYSOCK", "WAYLAND_DISPLAY", "PATH")}
     os.environ["XDG_RUNTIME_DIR"] = run
@@ -1788,7 +1790,14 @@ esac
               and os.path.exists(mark), read(sm_log))
         os.unlink(mark)
         os.environ["FAKE_SWAYMSG_RC"] = "1"
-        check("logout-sway-not-told", logout.main(["--now"]) == 1 and not os.path.exists(mark))
+        check("logout-sway-not-told", logout.main(["--now"]) == 1 and not os.path.exists(mark)
+              and "-t get_version" in read(sm_log), read(sm_log))
+        # sway ended before answering `exit` (16 Dec 2026, QEMU): swaymsg fails, sway no longer answers: told,
+        # the marker stays for osyr-session
+        os.environ["FAKE_SWAYMSG_GONE"] = "1"
+        check("logout-sway-gone-before-answer", logout.main(["--now"]) == 0 and os.path.exists(mark), read(sm_log))
+        os.unlink(mark)
+        del os.environ["FAKE_SWAYMSG_GONE"]
         del os.environ["FAKE_SWAYMSG_RC"]
         os.unlink(sm_log)
         os.environ["PICK"] = ""
