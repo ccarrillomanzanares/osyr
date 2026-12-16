@@ -1093,6 +1093,10 @@ def serial_login(s, q, seconds=900, passphrase=None, password="osyr", user="osyr
                 s.buf = b""        # (the login's own "Password: " is not the first step's question)
                 s.send(password)
                 return first_login_change(s, password, new_password), asked
+            # (the prompt waited for below must be the new shell's: the one of the shell before, printed after the
+            # logout cleared the buffer, matched at once, and the next command was typed while login was still
+            # checking the password: its first characters were lost, 16 Dec 2026 "ana@osyr:~$ o RUN-END")
+            s.buf = b""
             s.send(password)
             # osyr's prompt is coloured: "$\e[0m ". Up to 5 min: without KVM the login
             # coincides with the start of the tty1 session (user services, model)
