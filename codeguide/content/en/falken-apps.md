@@ -63,8 +63,9 @@ holds the `Client` the host uses to start an application as a child process and 
 An application is installed by a **manifest**, for example {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/notes.json}}:
 a `name`, a `description` (it is what the assistant reads to decide *when* to use the application) and a `command`.
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#load_manifests}} reads the `.json` files from three places, in order: the
-image's, `/usr/lib/falken/apps`, and the person's `~/.local/share/falken/apps`; the first with a given name wins, so a
-person's file can never replace a system application.
+`apps` folder beside the library (on OSYR that is `/usr/lib/falken/apps`), `/usr/lib/falken/apps`, and the person's
+`~/.local/share/falken/apps`; the first with a given name wins, so a person's file can never replace a system
+application.
 
 ### Declaring a capability {#capabilities}
 
@@ -103,17 +104,22 @@ Maildir).
    (how the chat asks is in [[assistant]]).
 4. **Run** it.
 5. **Check** it: if the capability has a `postcondition`, the host calls a *read* capability and compares
-   (`verify`, `matches`). If the check fails the answer becomes `NOT_VERIFIED`. If the check could not even run, the
+   (`verify`, `matches`); only a `read` capability may do the check. If the check fails the answer becomes
+   `NOT_VERIFIED`. If the check could not even run, the
    action is reported done but "not confirmed", and the hint says *not to repeat it* (a mail that was probably sent
    must never be sent twice).
 6. **Log** it, in the person's audit log `~/.local/share/falken/audit.jsonl` (`audit`). Secret arguments are replaced by
-   `[secret]`, and a long text keeps only its first 60 characters (`redact`).
+   `[secret]`, and the capability's free text (the parameter marked `contentMediaType`) keeps only its first 60
+   characters and its length (`redact`, `LOG_TEXT`). A request that waits for a yes, and a token that is refused, are
+   logged too.
 7. **Show** a view if the answer has one (next section).
 
 Two special cases are worth knowing. A capability marked `risk_by_preview` (the browser's "press a button") has the
 risk its preview reports: a plain button modifies, a form that sends data is `send`, a payment is `spend`; the
-preview is asked first on every call and may raise the risk but never lower it. And a call to the browser also adds a
-byte to a file of the session (`note_browser_reached`), so OSYR can tell that a result may carry a web page's text.
+preview is asked first on every call that carries no token, and may raise the risk but never lower it. And every call
+that reaches the browser through the host's `call` (also one another application makes inside its own call, as News
+does to open a story) adds a byte to a file of the session (`note_browser_reached`). The chat compares its size before
+and after a call, so it knows when a result may carry a web page's text.
 
 :::why
 The token is stored hashed because `pending.json` is in the person's folder, which a program of the assistant may
@@ -132,7 +138,7 @@ as sixel (a terminal image format) when it can. A view that is up holds a lock (
 number can be wrong. The assistant gets only the short `data` of the answer, not the view.
 
 `osyr <app> hide` closes the window. A window that crashes leaves its traceback in `~/.local/state/falken/views.err`
-(`error_file`), capped at 64 KB.
+(`error_file`); past 64 KB (`ERR_MAX`) the file is moved aside to `views.err.old` and a new one is started.
 
 ## Undo {#undo}
 
@@ -222,7 +228,9 @@ applications work **without ever saying what they hold**. It has two halves:
 
 ## What this does not do {#limits}
 
-- The host's confirmation protects against the *assistant* acting by itself; the person's own commands in a terminal
-  go through the same host and are asked in the same way.
+- The host's confirmation protects against the *assistant* acting by itself. A person's own command in a terminal
+  goes through the same host and gets the same `CONFIRM_REQUIRED` answer, but `falkencli.py` asks no yes/no question
+  there: the plain-text answer shows what would happen, and the token is only in the `confirm` field of the `--json`
+  answer.
 - An application is trusted code of the image. The host does not sandbox it; the rule is that it does what it declares.
 - Risk is declared by each application; the host believes it (except for `risk_by_preview`, where the preview decides).
