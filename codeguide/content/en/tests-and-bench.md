@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 1bdfbf54
+commit: e9224659
 ---
 
 ## Why this piece exists {#why}
@@ -40,7 +40,7 @@ between two versions of OSYR.
 
 ## The native test suites {#native}
 
-The folder {{dir:tests/}} holds one file per subject, named `NAME_cases.py` (123 of them in this version: `people`,
+The folder {{dir:tests/}} holds one file per subject, named `NAME_cases.py` (about 120 of them: `people`,
 `homekey`, `slowpc`, `trace`, `update`...). Each one is a plain Python program with its own small `check` function.
 It prints the cases that fail and exits with 1 if any did, so it can be run alone:
 
@@ -70,7 +70,8 @@ ones and answer in the same format. Examples:
   `ps`, `kill`...), over a pretend system in a folder.
 - {{file:tests/doubles/fscrypt_fake.py}} and {{file:tests/doubles/homekey_fake.py}}: the kernel's file encryption and
   the key helper, so the real `homekey.py` ([[people-and-homes]]) runs without root.
-- Fake services for the network side: `fake_podman.py`, `mail_fake.py`, `call_server_fake.py`, `browser_fake.py`...
+- Fake services and programs: `mail_fake.py`, `call_server_fake.py`, `browser_fake.py`... (and, beside the folder,
+  {{file:tests/fake_podman.py}} for the box).
 
 The real code reads its places from environment variables when it can (`OSYR_SYSFS`, `OSYR_PROC`, `OSYR_POWER_RUN`;
 see the top of {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} for an example), so a test points it at
@@ -87,13 +88,13 @@ folders removed, even when the test is interrupted.
 | `native` | the image's own programs (llama-server, the agent, vision, speech) run on the build machine, with the real model |
 | `vm` | the image booted in QEMU on a 16 GiB disk (a copy-on-write layer over the image, which is never changed); {{file:tests/vm-checks.sh}} runs inside it over the serial console |
 | `install` | `osyr-install` from the stick to a second disk, which is then booted in BIOS and in UEFI |
-| `multiuser` | an install with a first person and an encrypted `/home`, a second person added, and the multi-user checks run as each of them |
+| `install`, part `multiuser` | an install with a first person and an encrypted `/home`, a second person added, and the `[multiuser]` checks run as each of them (part of `install`; alone: `ONLY=multiuser`) |
 | `boot DISK` | boots a publishable disk in BIOS and UEFI; `scripts/publish.sh` uses it ([[updates]]) |
 
 {{file:tests/vm-checks.sh}} is one long shell script cut into sections, each starting with `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in
-`run.py` cuts it at those headers, so `make test-vm ONLY=models,firstboot` runs only the sections named; a section
-must therefore never depend on an earlier one. Every check prints `PASS name` or `FAIL name: detail`.
+`run.py` cuts it at those headers, so `make test-vm ONLY=models,firstboot` runs only the sections named (with the
+script's opening part). Every check prints `PASS name` or `FAIL name: detail`.
 
 Two honest limits, both written in the files. The QEMU of the build machine has no KVM (hardware acceleration), so a
 full run takes about two hours, and voice checks time out there; they are tested on a real laptop. And the project
@@ -146,17 +147,19 @@ its first start.
 
 ### How a verdict is made {#verify}
 
-`verify` returns `pass` or the list of assertions that failed. Some rules apply to every family, and none can opt
-out:
+`verify` returns `pass` or the list of assertions that failed. Besides the family's own `expect` lines, some rules
+apply by default:
 
-- the conversation must finish; a turn that ended with the chat's "I could not go on" notice, or with a tool call
-  written as plain words, fails as `broken` (`broken_turns`);
+- the conversation must finish, and every turn must end with a real answer: a turn that ends on a tool call, with an
+  empty answer, with the chat's "I could not go on" notice or one of its fixed lines for a stopped turn, or with a
+  tool call written as plain words, fails as `broken` (`broken_turns`). No family can opt out of this one;
 - an answer clearly in another language than the person's fails (`wrong_language`, using
-  {{file:bench/answerlang.py}}); this was added after about one answer in twenty of the non-Spanish, non-English
-  families came back in English;
-- handing a task to the big model when the small one could do it fails ("needless" hand-over), and not handing over
-  an `escalate` task fails too;
-- more than `MAX_CALLS` (12) tool calls is a loop.
+  {{file:bench/answerlang.py}}), unless the family says the answer may be in any language (a translation); this was
+  added after about one answer in twenty of the French, Catalan, German, Italian and Portuguese families came back in
+  another language;
+- unless the family states otherwise, handing a task to the big model when it is not an `escalate` task fails
+  ("needless" hand-over), and not handing over an `escalate` task fails too;
+- unless the family states otherwise, more than `MAX_CALLS` (12) tool calls is a loop.
 
 A session or a checker that itself broke is **not** a verdict on the model: it becomes an `error` row
 (`error_verdict`) and every count leaves it out ({{file:bench/rowfilter.py}}).

@@ -54,8 +54,9 @@ The rules, in plain words:
 - Everything may go **out** (`chain output`, policy accept).
 - Coming **in**, the policy is **drop** (`chain input`). Let in: the computer's own loopback, replies to connections
   opened from here (`ct state established,related`), a few kinds of ICMP (the error types, and ping slowly:
-  5 per second), IPv6's neighbour discovery and router adverts (IPv6 does not work without them), the DHCP server's
-  replies, and the answers of printers and scanners to mDNS.
+  5 per second), IPv6's neighbour discovery, router adverts and multicast listener queries (IPv6 does not work
+  without them), the DHCP server's replies, and the answers of printers and scanners to mDNS. Packets with an invalid
+  connection state are dropped.
 - **Forwarding** between networks is dropped (`chain forward`).
 - One more door, **`share4`**: a set of (home subnet, port) pairs with a timeout. `osyr share` opens one port to the
   home network while it runs, through a small root program, and the kernel closes it by itself when the time is up
@@ -110,7 +111,9 @@ On OSYR a person who is an administrator is a member of the group `wheel`. The f
 | `zz-osyr-settings` | everyone, and `wheel` | `osyr-settings-root` with a fixed first word (below) |
 
 {{file:board/osyr/rootfs-overlay/etc/pam.d/sudo}} is OSYR's own copy of sudo's PAM file, without the option that
-accepts an empty password, and with no home-key line: typing a password to `sudo` must never open anybody's home.
+accepts an empty password, and with no home-key line: typing a password to `sudo` must never open anybody's home. Its
+`pam_wheel.so use_uid` line means only a member of `wheel` (or root) can pass `sudo`'s password check; the
+passwordless rules above skip that check.
 
 ### The root helper for settings {#settings-root}
 
@@ -206,8 +209,9 @@ reads one thing and answers `(state, found)`. There are 62 checks in seven categ
 A probe answers one of four states: `pass`, `fail`, `unknown` (it could not be read: "needs sudo", or an exception's
 name) and `na` (does not apply: no UEFI, no install record on the USB stick, no SSH). **A probe never raises out of
 `run`**: an exception becomes `unknown`, and the others still run. Four checks (Secure Boot, a read-only system, kernel
-lockdown, signed modules) are `ships=False`: planned in `docs/SECURITY-PLAN.md` but not in the image, so they fail
-honestly and say which section of the plan covers them.
+lockdown, signed modules) are `ships=False`: planned in `docs/SECURITY-PLAN.md` but not in the image. They still read
+the real value, so on an OSYR they normally fail (or are `na`/`unknown`, such as Secure Boot without UEFI), and the
+output names the section of the plan that covers them (`plan_label`).
 
 ### Reading without touching {#reading}
 

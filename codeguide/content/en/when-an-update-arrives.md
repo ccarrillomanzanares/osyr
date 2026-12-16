@@ -36,12 +36,13 @@ pieces are explained in [[updates]]; what happens if the power goes in the middl
 ## The person says yes {#apply}
 
 5. In the chat, an administrator types `/update`. This runs `osyr update apply` (`update_apply`), which checks again
-   and calls **image_apply**. The command first refuses if a previous update is still on trial
-   (`UPDATE_IMAGE_TRIAL`) or waits for a restart (`UPDATE_IMAGE_RESTART_FIRST`), and says how much will be
-   downloaded. It then asks "Update now?". Nothing has been changed yet.
-6. After the yes, `image_apply` takes the slot lock, merges into this system any account changes the other slot
-   made that this one has not seen (`image_accounts`), and removes the old trial record. From here on, the other slot
-   is being rewritten.
+   and calls **image_apply**. The command first refuses a version that cannot open encrypted homes
+   (`UPDATE_IMAGE_NO_HOMES`) and, from the trial record, a previous update still on trial (`UPDATE_IMAGE_TRIAL`). It
+   says how much will be downloaded and asks "Update now?". Nothing has been changed yet.
+6. After the yes, `image_apply` takes the slot lock and, in `_apply_to_slot`, reads `grubenv`: a keep or rollback
+   still waiting for a restart is refused here (`UPDATE_IMAGE_RESTART_FIRST`). Then it merges into this system any
+   account changes the other slot made that this one has not seen (`image_accounts`), and removes the old trial
+   record. From here on, the other slot is being rewritten.
 7. It builds the new system in the other slot. Normally **file by file** (`files_update`): a fresh file system, every
    file copied from the running system when its hash matches the signed list, only the changed files downloaded, and
    then everything read back and checked against the list. If that fails it downloads and writes the whole image
