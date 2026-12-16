@@ -62,8 +62,9 @@ Each step names the program in bold. The pieces are explained in [[boot-and-slot
 12. **osyr-llama** starts the local model server ([[model-server]]) with no network, listening only on a private socket. Other
     programs reach it through the guard, whose socket systemd also listens on from this point. The model loads in the background:
     the login does not wait for it.
-13. On an installed disk, **osyr-boot-ok** starts and **waits**. It will mark the new slot as good only after a person has logged in
-    and the desktop has started ([[updates]]). If this start is a trial of a new version and the system drops into emergency mode, that mode first runs
+13. On an installed disk, **osyr-boot-ok** starts (`osyr update image confirm`). On an ordinary start it sees that the
+    running slot is already the good one and ends at once. On the trial start of a new version it **waits** for a person
+    to log in, and marks the new slot as good only if the desktop and the model then work ([[updates]]). If this start is a trial of a new version and the system drops into emergency mode, that mode first runs
     `osyr update image fallback`, which restarts into the previous version ([[when-power-fails-during-update]]).
 
 ## The login on tty1 {#login}
