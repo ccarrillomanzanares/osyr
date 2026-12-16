@@ -5,7 +5,9 @@
 #  - locked home: the notice, and the console stays open (an administrator may need it to repair things: never a
 #    lock-out here);
 #  - an administrator's password: the same first-login steps as on the screen (osyr-session --first-login: a password
-#    and a recovery phrase of their own); leaving the password empty logs out, as on the screen.
+#    and a recovery phrase of their own); leaving the password empty (or Ctrl+D) logs out, as on the screen. Ctrl+C
+#    and Ctrl+\ are ignored there (a subshell that ignores them, then exec: Python, sudo and the helper inherit it):
+#    a login bash whose child dies of SIGINT abandons /etc/profile and gives a shell, which would skip the change.
 # The screen's path sets OSYR_MUST_CHANGE=done before the login shell starts, so nothing runs twice; a graphical
 # terminal (WAYLAND_DISPLAY) and a shell that is not interactive are left alone.
 case $- in *i*) ;; *) return 0 ;; esac
@@ -17,7 +19,7 @@ if [ -z "$WAYLAND_DISPLAY" ] && [ "$OSYR_MUST_CHANGE" != done ]; then
         cd / 2>/dev/null
         export OSYR_MUST_CHANGE=done
     elif [ "$OSYR_MUST_CHANGE" = 1 ] || [ -f "$HOME/.local/state/osyr/phrase-due" ]; then
-        /usr/bin/osyr-session --first-login || exit
+        ( trap '' INT QUIT; exec /usr/bin/osyr-session --first-login ) || exit
         export OSYR_MUST_CHANGE=done
     fi
 fi
