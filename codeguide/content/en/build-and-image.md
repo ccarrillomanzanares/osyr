@@ -93,8 +93,9 @@ A **defconfig** is the short form of a Buildroot configuration: only the options
 
 The Linux kernel has thousands of options. {{dir:board/osyr/kernel/}} holds two files:
 
-- `kernel_base.config`: a complete configuration (about 10,000 lines) that was proven on real laptops. Almost every
-  driver in it is a **module**, a driver file that the kernel loads when it sees the hardware.
+- `kernel_base.config`: a complete configuration (about 10,000 lines), Ubuntu's own configuration for 64-bit PCs
+  (kernel 6.11), generated from Ubuntu's files and not edited by hand. Its drivers are **modules**, driver files that
+  the kernel loads when it sees the hardware.
 - {{file:board/osyr/kernel/osyr.fragment}}: only what OSYR changes on top, with the reason beside each line.
   Buildroot merges the fragment over the base (`BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES`).
 
@@ -177,9 +178,9 @@ jobs: it finishes the system, and it **stops the build when something is wrong**
 caught a real image that was built wrong. Roughly in the order of the script:
 
 1. **Line ends and modes.** Scripts edited on Windows can arrive with CRLF line ends, and their first line then fails.
-   The script removes `\r` from the text files of the overlay, and only then sets the executable bit (it skips real
-   programs: removing 0x0d bytes broke a compiled program in versions 0.54 and 0.55). Stale `__pycache__` folders are
-   deleted.
+   The script removes `\r` from the `osyr` programs, the Python files of the `osyr` package and the shell profile, and
+   only then sets the executable bit. Compiled programs are skipped in this pass: removing 0x0d bytes broke one in
+   versions 0.54 and 0.55. Stale `__pycache__` folders are deleted.
 2. **The shell files of every person.** It copies `usr/share/osyr/skel/` to `/home/osyr` (the USB person) and to
    `/etc/skel` (what each new person's home starts with). It stops if `/etc/skel/.bash_profile` is missing. See
    [[install-and-first-start]].
@@ -201,7 +202,8 @@ caught a real image that was built wrong. Roughly in the order of the script:
     switched off.
 12. **Services and safety.** It enables the model service, the cleaning of linger files, `cron`, the network and
     Bluetooth services; masks the printing socket (found open in a test); makes `/etc/resolv.conf` point at
-    systemd-resolved; writes a firewall rule so that only Avahi may send mDNS; and turns SSH to keys-only.
+    systemd-resolved; writes a firewall rule so that only Avahi may send mDNS; makes SSH keys-only and without root
+   login, should it ever be turned on (it is off); and makes sure `sudo` reads `/etc/sudoers.d`.
 13. **GRUB.** It deletes Buildroot's generic `grub.cfg`, which confused the search for ours.
 14. **The kernel's options.** It copies the `CONFIG_` lines of the built kernel to `/usr/share/osyr/kernel.config`, so
     an update or rollback can refuse a system whose kernel cannot open the encrypted homes ([[updates]]).
@@ -217,7 +219,8 @@ for git (`.gitignore` leaves them out), so they live in the folder {{dir:models/
 
 {{file:scripts/download-model.sh}} (`make model`) fills it:
 
-- the language model, Qwen3.5-4B in Q4_K_M, and its vision file `mmproj-F16.gguf`, from Hugging Face;
+- the language model, Qwen3.5-4B in Q4_K_M, and its vision file, saved as `Qwen3.5-4B-mmproj-F16.gguf`, from
+  Hugging Face;
 - the speech recognition model for whisper.cpp (`whisper/ggml-small-q5_1.bin`);
 - the embedding model for document search (`embed/granite-embedding-107m-multilingual-Q8_0.gguf`);
 - one Piper voice for each of the seven languages, in `piper/<language>/`, chosen with licences that allow any use.
@@ -236,8 +239,8 @@ warning, and the model service picks one by itself. The agent model is the large
 With one folder per package, each package builds in a copy of its dependencies. When Buildroot rebuilds a library, it
 renews the library's own folder, but every package that depends on it keeps the **old** copy. At the end Buildroot
 merges all folders into the final root, in alphabetical order, so the last package's old copy can win. This happened:
-SQLite without FTS5 shipped in two versions, and a systemd rebuilt with ACL support reached the image from 59
-packages' older copies, so the test image had no microphone and no camera.
+SQLite without FTS5 shipped in two versions; and systemd was rebuilt with ACL support, but the image took the old
+copy that 59 other packages still held, so the test image had no microphone and no camera.
 
 {{file:scripts/per-package-stale.py}} finds this. It reads each package's list of installed files, and for every
 file that exactly one package installed, compares it with the copy in each other package's folder. A different file,
@@ -268,8 +271,8 @@ boot partition, then calls Buildroot's `genimage` tool with {{file:board/osyr/ge
 - The boot partition holds Buildroot's GRUB for UEFI, the kernel `bzImage`, and OSYR's `grub.cfg` with `@ROOT@`
   replaced by `PARTUUID=a105a105-02` (the disk signature plus partition 2). The `grub.cfg` is written to **two
   places**, `/boot/grub/` for BIOS and `/EFI/BOOT/` for UEFI: with only Buildroot's, UEFI gave a black screen.
-- `genimage.cfg` makes one disk image that starts on both BIOS and UEFI (hybrid): GRUB's first sector (446 bytes, so the
-  partition table is not touched), then GRUB's core in the gap before the first partition, a 64 MB FAT partition `OSYR_EFI`
+- `genimage.cfg` makes one disk image that starts on both BIOS and UEFI (hybrid): GRUB's first sector (its first 440
+  bytes only, so the disk signature and the partition table are not touched), then GRUB's core in the gap before the first partition, a 64 MB FAT partition `OSYR_EFI`
   (type 0xEF) at 1 MB, and the ext4 root as partition 2.
 
 The result is `build/output/images/osyr.img`. What `grub.cfg` does at start is in [[boot-and-slots]]. Publishing the
