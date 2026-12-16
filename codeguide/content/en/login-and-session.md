@@ -5,7 +5,6 @@ short: Login & session
 summary: Who logs in and how: osyr-getty on tty1, the greetd login screen drawn in a terminal, the PAM stacks, osyr-session starting sway, and the lock screen.
 order: 40
 kind: piece
-status: stub
 files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter
@@ -32,12 +31,302 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-lockimage
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-sleep-lock
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-sleep-lock.service
+  - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
 commit: 1bdfbf54
 ---
 
-:::note
-This chapter is not written yet. Its scope is the list of files above and its entry in
-codeguide/README.md.
+## Why this piece exists {#why}
+
+After the computer starts, someone has to decide who is allowed to use it, and then start that person's desktop. On
+OSYR this has to work in three different situations:
+
+- on the **USB stick**, where there is one person, `osyr`, and no password: the desktop should simply appear;
+- on an **installed disk**, where every person has a password and an encrypted home ([[people-and-homes]]): a login
+  screen must list the people, check the password and hand it on to the program that opens the home;
+- when something **breaks** (no graphics card, the graphical screen crashes): there must still be a way in.
+
+A second job sits next to the first: when a person leaves the desk, or the laptop sleeps, the screen must lock, and
+the locked screen must say what to do.
+
+The design is a chain of small programs, each doing one job and trusting as little as it can. The whole event, step
+by step, is told in [[when-you-log-in]]; this chapter explains each piece of the chain and where it lives.
+
+## The chain at a glance {#chain}
+
+| Piece | File | Runs as | Job |
+| --- | --- | --- | --- |
+| `osyr-getty` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}} | root | decides how people log in on tty1, starts greetd, watches it, falls back to the text login |
+| greetd | {{file:package/greetd/greetd.mk}} | root, then the person | the login daemon: talks to PAM and starts the session |
+| `osyr-greeter` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter}} | `osyr-greeter` | the screen itself: cage and foot, the list of names, the password field |
+| `login.py` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/login.py}} | both sides | what the screen and the consoles share: the look, the words, the greetd client |
+| PAM stacks | {{file:board/osyr/rootfs-overlay/etc/pam.d/greetd}} and others | inside greetd | check the password, count failures, open the session |
+| `osyr-session` | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-session}} | the person | the first program of the session: notices, then sway |
+| `osyr-console` | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} | the person | the window sway opens first: first-start questions, then the assistant |
+| the lock screen | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/lockscreen.py}}, swaylock | the person | the screen when idle or asleep |
+
+### Words used here {#terms}
+
+- **tty1** is the first text console. On OSYR it is where the login is shown, even when the picture on it is
+  graphical.
+- **greetd** is a small login daemon. It does not draw anything: a separate program (the "greeter") asks it, over a
+  local socket, to log someone in.
+- **PAM** is the Linux library that runs the checks of a login: a list of modules in a file under `/etc/pam.d/`.
+- **cage** is a minimal graphical display that shows one program full screen. **foot** is a terminal. The login
+  screen is a text program drawn inside foot inside cage.
+- **sway** is the desktop ([[desktop]]); **swaylock** is the program that locks it.
+
+## Deciding how to log in: osyr-getty {#getty}
+
+On a normal Linux, a program called `agetty` shows "login:" on tty1. OSYR changes that with a systemd drop-in,
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/autologin.conf}}: it runs `osyr-getty` in
+place of `agetty`, with `Restart=always` and `RestartSec=0`, so when it ends systemd starts it again at once. This is
+how the login screen comes back after a person logs out.
+
+`osyr-getty` is a shell script. Its first decision is **installed or not**: the disk counts as installed when
+`/etc/osyr/install.conf` exists or `/etc/fstab` mounts `/home`.
+
+- Not installed (the USB stick): it runs `agetty --autologin osyr`. This is the old behaviour, unchanged.
+- Installed: always a password, with one person or several.
+
+For an installed disk it then chooses the screen (`screen_choice`): graphical, or the text login with a reason. The
+text login is chosen when the kernel line has `osyr.login=text`, when a graphical failure already happened at this
+start (`/run/osyr/greeter-failed`), when greetd, the greeter, cage, foot or the config are missing, when the
+`osyr-greeter` account does not exist, or when nobody is listed. The same decisions can be printed without changing
+anything: `osyr-getty --decide`, `--decide-screen`, `--people` and `--home` (the tests and `osyr-hwtest` use them).
+
+Who is listed comes from `listed`, which calls `multiuser.people()` ([[people-and-homes#roles]]). It reads only
+`/etc/passwd` and `/etc/group`, never the inside of a home. If it finds nobody (a machine whose accounts lost the
+group), it falls back to the names that `install.conf` gives in `ADMINS=` and `LOGIN_USER=`.
+
+:::why
+Every failure ends in the plain text login, never in a console without a password and never in a locked-out
+computer. That is why `osyr-getty` is a shell script with few dependencies: it is the last line of defence, so it must
+work when Python programs, graphics or greetd do not.
 :::
+
+### Before the screen appears {#getty-before}
+
+For the graphical path, `graphical()` does these steps in order:
+
+1. Waits for a real graphics card, up to `GPU_WAIT` = 45 seconds (`gpu_ready`). It skips the firmware's simple
+   framebuffer (`simpledrm`, `efifb`...) because on some laptops the real driver replaces it a few seconds later, and
+   a screen drawn on the old one dies. If nothing else comes, it uses the simple framebuffer; if there is no card at
+   all, it gives up (code 2).
+2. Runs `sweep`: `osyr-homekey sweep` (limited to `SWEEP_WAIT` = 30 seconds) removes the keys of everyone who is not
+   logged in ([[people-and-homes]]).
+3. Runs `close_homes`: each home folder is made mode 0700, and OSYR's own folders inside it are closed too
+   (`ownfolders.py`). Nothing is read inside a home.
+4. Writes the list of names to `/run/osyr/login-users` (`write_users`).
+5. Removes the old ready, session and recover marks, and starts greetd with
+   {{file:board/osyr/rootfs-overlay/etc/greetd/osyr.toml}}.
+
+### Watching the screen {#getty-watch}
+
+Then `osyr-getty` stays and watches greetd. It waits for the screen's **ready file**; if the screen has not shown in
+`SHOW_WAIT` = 180 seconds, it stops greetd. After that, every 2 seconds it checks that the ready file was touched
+within `STALE` = 60 seconds (the screen touches it every 5 seconds, `HEARTBEAT` in `osyr-greeter`). A stale file
+means the screen froze: greetd is stopped. While a person is logged in, the screen's **session file** exists and
+the watch pauses. When the ready file comes back after a session, the people's homes are swept again and the list is
+rewritten.
+
+If greetd ends or is stopped, `osyr-getty` records why (`no-graphics-card`, `cannot-write-run`,
+`greetd-ended-N`, `screen-not-shown`, `screen-stopped`) in `/run/osyr/greeter-failed`, ends the screen's leftover
+processes (`loginctl terminate-user osyr-greeter`), puts tty1 back in text mode, prints "the login screen is not
+available (why); log in here." and runs `agetty`.
+
+There is one case that is not a failure: **"Forgot your password?"**. When the person picks it, the screen writes its
+recover file and ends. `osyr-getty` sees it, and runs the recovery console on this very tty, as root
+(`recover_console` in `login.py`, see below). Afterwards it exits, and systemd starts it again, so the screen comes
+back.
+
+## greetd and its configuration {#greetd}
+
+greetd is built by Buildroot from {{file:package/greetd/greetd.mk}} (version 0.10.3, only the daemon, written in
+Rust). Its configuration, {{file:board/osyr/rootfs-overlay/etc/greetd/osyr.toml}}, says these things: use virtual
+terminal 1; use the PAM service `greetd` for the person's session; run `/usr/lib/osyr/osyr-greeter` as the user
+`osyr-greeter` with the PAM service `greetd-greeter`. greetd is not a systemd service of its own:
+`osyr-getty` starts it as a child.
+
+### The screen's own account {#greeter-account}
+
+The login screen runs as `osyr-greeter` (uid 970, `board/osyr/users.txt`): no password, no home, shell `/bin/false`.
+Three more files limit it:
+
+- {{file:board/osyr/rootfs-overlay/etc/pam.d/greetd-greeter}}: greetd opens this account's session without asking
+  anything, but still calls PAM's credential step. The stack succeeds only for `osyr-greeter`
+  (`pam_succeed_if.so user = osyr-greeter`), so no other account can be logged in this way.
+- {{file:board/osyr/rootfs-overlay/etc/systemd/system/user-970.slice.d/osyr-greeter.conf}}: no IP network
+  (`IPAddressDeny=any`), at most 400 MB of memory and 128 tasks, and only terminals, graphics and input devices.
+- {{file:board/osyr/rootfs-overlay/etc/tmpfiles.d/osyr-greeter.conf}}: creates `/run/osyr-greeter` (mode 0750), the
+  screen's working folder, and sets every home in `/home` to mode 0700.
+
+{{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} sets `KillUserProcesses=yes`: when a
+session ends, nothing of that user is left running. For the screen's user this cleans up; for the people it is what
+allows their home to be locked at logout.
+
+## The screen: osyr-greeter {#greeter}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter}} is one Python file with three modes.
+
+**The launcher** (no argument, `launch`). It first applies a filter on its own system calls
+(`restrict_sockets` in `login.py`): from then on, it and everything it starts can create only Unix and netlink
+sockets, and `io_uring` is refused. Netlink is how the screen reads the Wi-Fi name from the kernel without any IP
+network (`wifi_ssids`). It then reads the look, picks the keyboard layout, asks `osyr-gpu-probe` whether the graphics
+card works (if not, `WLR_RENDERER=pixman`, drawing with the processor), and starts
+`cage -d -s -- foot -c /etc/osyr/greeter/foot.ini ... osyr-greeter --screen`. If cage fails because the graphics card
+went away, it tries once more. The foot options carry the person's colours; the file
+{{file:board/osyr/rootfs-overlay/etc/osyr/greeter/foot.ini}} has the font, full-screen mode and a dark fallback.
+
+**The screen** (`--screen`, class `Screen`). It reads the people with `login.login_users()`, shows the logo as a
+sixel picture (a way to draw an image in a terminal), the names, the password field, the clock, the version and the
+network name. Arrow keys or Tab choose a name; Enter on the last item, "Forgot your password?", ends the screen on
+purpose. In the field each character shows as an asterisk, and Esc goes back to the list. On Enter, `Screen.submit`
+calls `login.login()` and, after the third wrong password, waits (`login.backoff`: 5, 10, 15 ... at most 30
+seconds, on top of PAM's own delay). Every step goes to the journal (tag `osyr-greeter`), never the password.
+
+**The preview** (`--preview THEME ACCENT LANG`): the same screen without greetd. {{file:scripts/login-preview.sh}} runs it
+in a container to make the pictures of the login and lock screens for the documentation (it needs Docker and is not
+part of the image).
+
+### What the screen shares with the rest: login.py {#login-py}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/login.py}} holds what both the screen and the text consoles need.
+It uses only the standard library.
+
+- **The mirror.** The screen must look like the person's desktop (theme, accent, language, keyboard), but it must
+  never read a person's home. So the person's own session copies four settings into a system file,
+  `/var/lib/osyr/login-look.conf` (`MIRROR`). The program {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-login-sync}}
+  does it at each login (`osyr-session` runs it in the background), and the look's commands call
+  `login.sync_later` after each change. `sync` writes through the root helper `osyr-settings-root login-look`, and
+  `mirror_text` refuses anything outside the fixed lists, so nothing a person types reaches the file. `read_mirror`
+  reads it strictly: anything unknown becomes the default. Before the first login, `screen_look` takes the language
+  from `/etc/locale.conf` and the keyboard from the console's keymap.
+- **The words.** `WORDS` holds the screen's messages in seven languages; `colours` holds the palette of each look
+  ([[desktop]]).
+- **The greetd client.** `Greetd` speaks to greetd's socket (`$GREETD_SOCK`): a 4-byte length in the machine's byte
+  order, then JSON. `login()` runs one try: `create_session`, then `post_auth_message_response` with the password,
+  then `start_session` with the command `/usr/bin/osyr-session --login`. It returns `ok`, `wrong` or `error`. A
+  question that this screen cannot answer (a visible prompt, a second secret) cancels the session.
+- **The text consoles around a login** (see "When something is wrong with the home or the password" below).
+
+## The checks: the PAM stacks {#pam}
+
+PAM stacks are lists of lines; each line names a module and says what to do with its answer. OSYR ships these:
+
+| File | Used by | Note |
+| --- | --- | --- |
+| {{file:board/osyr/rootfs-overlay/etc/pam.d/greetd}} | the person's session through the login screen | the full check, below |
+| {{file:board/osyr/rootfs-overlay/etc/pam.d/login}} | the text console and the stick's autologin | the same stack as `greetd` |
+| {{file:board/osyr/rootfs-overlay/etc/pam.d/greetd-greeter}} | the screen's own session | succeeds for `osyr-greeter` only |
+| {{file:board/osyr/rootfs-overlay/etc/pam.d/system-auth}} | `passwd`, `chpasswd` and the shadow tools | plain `pam_unix` |
+
+Two logins using one stack means they always check the same way. In `greetd` and `login` the order is:
+
+1. **auth**: `pam_faillock preauth` (is the account locked?); if so `pam_exec` runs `osyr-login-locked` and the login
+   stops; then `pam_unix` checks the password; a wrong one is counted (`authfail`), a right one clears the count
+   (`authsucc`); then `pam_osyr_home stash` keeps the password in memory for the session step. The `[success=1 ...]`
+   jumps count lines of one type; the tests recompute them (`tests/login_cases.py`).
+2. **account**: not locked or expired; the person is in the group `osyr-people`; and `pam_osyr_home check` finds
+   their key file.
+3. **password**: for a person, a password change through PAM is denied (`pam_deny`), because changing it must also
+   re-wrap the home's key: that is done only by `osyr-homekey`.
+4. **session**: limits, environment (including the language from `/etc/locale.conf`), `pam_systemd` (registers the
+   session with logind and makes `/run/user/<uid>`), and last `pam_osyr_home open`, which unlocks the home. The
+   module is explained in [[people-and-homes]].
+
+{{file:board/osyr/rootfs-overlay/etc/security/faillock.conf}} sets the lock: `deny = 10` wrong passwords within
+`fail_interval = 900` seconds lock the account for `unlock_time = 300` seconds. Root is never locked. The tally is in
+`/run/faillock`, so a restart clears it. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-login-locked}} prints the
+"locked" message in the person's language (read from the mirror, never from the home), writes a line to the system
+log, and always exits 1.
+
+## The session: osyr-session and osyr-console {#session}
+
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-session}} is a shell script that runs twice in a login.
+
+- **`osyr-session --login`**: what greetd starts. It lives in `/usr`, not in the person's home, so it can run even
+  when the home did not open. If `OSYR_HOME_LOCKED=1` (set by the PAM module), it shows the "your home could not be
+  opened" notice and ends. If `OSYR_MUST_CHANGE=1` (an administrator made or reset the password), it first asks for a
+  new password (`forced_change_main`). Then it starts the person's login shell.
+- **`osyr-session`** (from `~/.bash_profile` on tty1): reads the person's language, creates `~/.local/state/osyr`
+  with mode 0700, updates the shell files (`osyr-skel-sync`), starts `osyr-login-sync` and `osyr-notices show` in the
+  background, waits for the graphics card, runs `osyr-gpu-probe` (without a usable 3D driver it sets
+  `WLR_RENDERER=pixman`, because the processor's threads are needed by the model), and starts
+  `sway -c /etc/sway/config`. If sway fails with "Found 0 GPUs" or "Failed to create renderer", it retries once. The
+  log is `~/.local/state/osyr/sway.log`. If sway ends, the person gets a shell with a hint rather than a login loop.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} is what sway runs in its first window ([[desktop]]): it
+starts `osyr-firstboot`, and if that finished, the assistant `osyr-chat` ([[assistant]]) in a loop. Leaving the
+assistant offers Enter to open it again, or `shell` to stay in a terminal.
+
+## When something is wrong with the home or the password {#consoles}
+
+Three small text screens live in `login.py`, in the screen's language, as plain terminal programs (`Console` reads an
+answer with a timeout and without echo for secrets):
+
+| Screen | Started by | When | What it does |
+| --- | --- | --- | --- |
+| `locked_main` | `osyr-session --locked-home` | the home did not open | says so, and waits for Enter; the session ends |
+| `forced_change_main` | `osyr-session` | the password was set by an administrator | asks the current and new password (twice), then calls `osyr-homekey passwd`; 5 tries |
+| `recover_console` | `osyr-getty`, as root | "Forgot your password?" | asks the name, the recovery phrase and a new password and calls `osyr-homekey recover`; 3 tries |
+
+Before it recovers anyone, `recover_account_ok` asks PAM's `osyr-recover` account stack ({{file:board/osyr/rootfs-overlay/etc/pam.d/osyr-recover}},
+[[people-and-homes]]) whether the account may be recovered at all, through the C library with `ctypes`. After a
+successful recovery `reset_faillock` clears the failure count, so the wrong tries of the forgotten password do not
+lock out the new one. Secrets go only to the helper's standard input and are never logged.
+
+## The lock screen {#lock}
+
+The same look is used again when the screen locks. Locking happens in three situations:
+
+| When | Who asks | File |
+| --- | --- | --- |
+| idle time (20 minutes by default) | `swayidle`, started by `osyr-idle` | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-idle}} ([[desktop]]) |
+| a key or the lid | `osyr-idle lock-now` (Super+Ctrl+L) or logind's lock | same |
+| before every sleep | `osyr-sleep-lock`, run by systemd | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-sleep-lock}} |
+
+All three end in the same way: `osyr-idle` runs `osyr-lockimage`, then `swaylock` with the person's look
+({{file:board/osyr/rootfs-overlay/etc/swaylock/config}} for the default dark look; other looks have their file in
+`/etc/osyr/theme/`). `swaylock` is built from {{file:package/swaylock/swaylock.mk}} (version 1.8.6, PAM enabled).
+
+**The picture.** swaylock draws a ring but no text. To tell the person what to do, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-lockimage}}
+calls `lockscreen.render` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/lockscreen.py#render}}), which draws a
+picture with Pillow in the layout of the login screen: the logo, the person's name, the ring's place, "Locked · Type
+your password and press Enter.", and a bottom line with the version, the lock time and the network. The text is in
+seven languages (`WORDS`). It shows nothing private. The time is the moment of locking, not a live clock, and it says
+so ("Locked at 14:32"). If drawing fails, `osyr-idle` locks without the picture: a lock never waits on a picture.
+
+:::why
+One could patch swaylock to draw a clock and text. The module's own explanation for not doing it: swaylock is the
+program that guards the session, so a patch in it (C code) risks leaving the person in front of a screen with no way in. A
+separate picture, made by a small Python program and shown by an unmodified swaylock, keeps the guard small. The
+price is that the clock is not live.
+:::
+
+**Is it locked?** `lockscreen.is_locked` fails closed: it says "locked" if the marker file
+`$XDG_RUNTIME_DIR/osyr/locked` exists, if a swaylock of this person is running, or if it cannot tell. The screen
+reader ([[desktop]]) uses it so that it never reads out what is behind the lock.
+
+**Locking before sleep.** swayidle's own "before sleep" hook cannot work here: without polkit, logind does not give
+the person a sleep inhibitor, so the lock used to come after waking up. Instead, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-sleep-lock.service}}
+runs as root before `sleep.target` (pulled in by
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf}}). The program finds every
+sway of a person (uid 1000 or more), asks each, as that person, to run `osyr-idle sleep-lock`, and waits until
+swaylock writes its ready file with a swaylock of that desktop running (`Desktop.locked`). If sway cannot be asked, it
+uses `loginctl lock-sessions`. It waits at most `WAIT` = 8 seconds (`OSYR_SLEEP_LOCK_WAIT`); then the computer
+sleeps anyway, and the journal says "screen NOT locked": a laptop at 3 % must not die awake.
+
+## What this protects, and what it does not {#limits}
+
+- The login screen cannot read a home and has no IP network; its look comes from a system copy of four settings.
+- Wrong passwords are limited by faillock (10 in 15 minutes, 5 minutes' wait) and by the screen's own waits.
+- A failure of the graphical login always ends in a text login with a password, never in an open console.
+- The USB stick has **no password**: its one person is logged in automatically. That is deliberate (see
+  [[people-and-homes]]).
+- The faillock tally is kept in `/run`, so restarting the computer clears it.
+- The lock before sleeping waits at most 8 seconds. If sway does not answer in time, the computer sleeps unlocked, and
+  only the journal records it.
+
+The whole path in one story: [[when-you-log-in]]. The desktop that starts at the end: [[desktop]].
