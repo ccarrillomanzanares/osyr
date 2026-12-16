@@ -458,7 +458,9 @@ def personal_password():
 def personal_password_step():
     global SUDO_PASSWORD
     if not must_change_pending():
-        if people.phrase_is_due():
+        # A phrase still owed is asked once per login: osyr-session asks it before the desktop and then says "done"
+        # (OSYR_MUST_CHANGE=done, inherited here); a skipped one waits for the next login, not for this step
+        if people.phrase_is_due() and os.environ.get("OSYR_MUST_CHANGE") != "done":
             owed_phrase_step()
         return True
     user = current_user()

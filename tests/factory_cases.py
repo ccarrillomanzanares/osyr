@@ -729,6 +729,15 @@ reset_flags("bob")
 rc, out = as_person("bob", "")
 check("owed-phrase-left-empty-goes-on", rc == 0 and phrase_due("bob") and ORDER == ["personal_password"] + PERSONAL,
       f"{rc} {ORDER} {out[-200:]}")
+# the session already asked it in this login (osyr-session says OSYR_MUST_CHANGE=done): asked once per login, not
+# again here; the reminder stays for the next login
+reset_flags("bob")
+os.environ["OSYR_MUST_CHANGE"] = "done"
+try:
+    rc, out = as_person("bob", "good-new-pass-9")
+finally:
+    os.environ.pop("OSYR_MUST_CHANGE", None)   # (as_person drops it already)
+check("owed-phrase-once-per-login", rc == 0 and asked() == [] and phrase_due("bob"), f"{rc} {asked()} {out[-200:]}")
 os.remove(os.path.join(MU, "home", "bob", ".local", "state", "osyr", "phrase-due"))
 reset_flags("bob")
 os.remove(home_flag("bob")) if os.path.exists(home_flag("bob")) else None
@@ -794,12 +803,12 @@ try:
 finally:
     fb.phrase_io = real_io
 st = HK.state()["people"]["bob"]
-check("must-change-same-refused-then-done", rc == 0 and "administrator chose" in out and st["must_change"] is False
+check("must-change-same-refused-then-done", rc == 0 and "your current password" in out and st["must_change"] is False
       and st["password"] == "good-new-pass-9" and len(passwd_calls_since(n0)) == 1 and not phrase_due("bob"),
       f"{rc} {out[-300:]}")
 must_change_again()
 rc, out = as_person("bob", "temp-pass-1234", "good-new-pass-9", "good-new-pass-9", force="passwd=SAME_PASSWORD")
-check("must-change-helper-same-said", "administrator chose" in out and HK.state()["people"]["bob"]["must_change"], out[-300:])
+check("must-change-helper-same-said", "your current password" in out and HK.state()["people"]["bob"]["must_change"], out[-300:])
 # Ctrl+D leaves: flag unwritten, still must_change, exit 1, the way back said, no other step ran
 must_change_again()
 rc, out = as_person("bob", "temp-pass-1234", EOFError())

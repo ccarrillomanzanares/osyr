@@ -293,7 +293,12 @@ def write_current(commit):
     """CURRENT (the commit the code is at) replaced whole: a new file flushed to the disk, renamed over the old one,
     the folder flushed. A power cut leaves the old commit or the new one, never an empty or half file."""
     tmp = CURRENT + ".tmp"
-    with open(tmp, "w") as f:
+    try:
+        os.unlink(tmp)  # left by a cut: never written through (it could be a link)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    with os.fdopen(fd, "w") as f:
         f.write(commit + "\n")
         f.flush()
         os.fsync(f.fileno())
