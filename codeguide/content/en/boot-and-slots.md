@@ -257,7 +257,7 @@ to start on an already-installed system is wanted through a small file in a `*.t
 are on by default. It disables `sshd` (the USB's person has a well-known password), PipeWire's system services (they
 run per person instead), and CUPS' own service (it starts from its socket when a program asks). It enables the
 firewall, the power profile, the version sync, the daily update check, `osyr-boot-ok`, the factory-password check,
-zram, the disk-space watch (`osyr-diskwatch`), the model guard and the two proxy sockets that start the vision and embedding servers when used
+zram, the watch for disk errors (`osyr-diskwatch`), the model guard and the two proxy sockets that start the vision and embedding servers when used
 ([[model-server]]), the homekey sweep timer and the accounts merge ([[people-and-homes]]), Avahi and the CUPS socket.
 
 ## What is not done {#limits}
