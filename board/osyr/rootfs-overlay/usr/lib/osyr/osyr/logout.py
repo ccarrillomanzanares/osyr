@@ -102,8 +102,26 @@ def ask(wins, code):
     return p.returncode == 0 and p.stdout.strip() == leave
 
 
+def sway_answers(tries=3, pause=1.0):
+    """True while sway still answers on its socket (swaymsg -t get_version), asked up to `tries` times."""
+    import time
+    for i in range(tries):
+        try:
+            if subprocess.run([SWAYMSG, "-t", "get_version"], capture_output=True, timeout=5).returncode != 0:
+                return False
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if i + 1 < tries:
+            time.sleep(pause)
+    return True
+
+
 def leave():
-    """The marker, then `swaymsg exit`. True when sway took it."""
+    """The marker, then `swaymsg exit`. True when sway took it.
+
+    sway often ends before it sends the answer to `exit` (it stops its loop with the reply still queued), so swaymsg
+    fails although sway is going (16 Dec 2026, QEMU: SWAY_NOT_TOLD traced, the session ended 3 s later and the marker
+    was gone). A failed `exit` counts as told when sway no longer answers right after it."""
     m = marker()
     try:
         os.makedirs(os.path.dirname(m), mode=0o700, exist_ok=True)
@@ -115,6 +133,8 @@ def leave():
         ok = subprocess.run([SWAYMSG, "exit"], capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         ok = False
+    if not ok and not sway_answers():
+        ok = True
     if not ok:
         try:
             os.unlink(m)
