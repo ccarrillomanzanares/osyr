@@ -1102,26 +1102,40 @@ def serial_login(s, q, seconds=900, passphrase=None, password="osyr", user="osyr
 
 
 PHRASE_RE = r"(?:[0-9A-Z]{4}-){13}[0-9A-Z]{4}"
+# people.confirm_phrase's question (English on every console)
+TYPE_BACK_RE = rb"type group number (\d+) of (\d+) \(Enter to see the phrase again, 'cancel' to stop\): $"
+
+
+def console_prompt(key):
+    """A regex for the text console's prompt `key` of the first-login steps (osyr/login.py CONSOLE_WORDS: current,
+    new, again), exactly, at the end of what the console printed: the VM's language (the login mirror, else
+    /etc/locale.conf, es_ES on the image) decides which of the seven shows, so any of them counts."""
+    sys.path.insert(0, LIB)
+    from osyr import login  # (standard library only)
+    words = sorted({w[key] for w in login.CONSOLE_WORDS.values()}, key=len, reverse=True)
+    return b"(?:^|\n)(?:" + b"|".join(re.escape(w.encode()) for w in words) + b")$"
 
 
 def first_login_change(s, old, new, seconds=900):
     """The first login on a text console of a person an administrator made (/etc/profile.d/osyr-home.sh runs
-    osyr-session --first-login): the current password, the new one twice (each a prompt ending in ": ", in the
-    screen's language), then the person's own new recovery phrase shown once and two of its groups typed back (read
-    from the console). True at the shell's prompt, with the phrase step done ("Recovery phrase checked")."""
-    for secret in (old, new, new):
-        if not s.wait(rb": $", seconds):
+    osyr-session --first-login): the current password, the new one and the new one again (login.CONSOLE_WORDS'
+    exact prompts, each waited for: a serial read can end anywhere, after "Last login: " too; echo is already off
+    when a prompt shows, so what is typed then is kept), then the person's own new recovery phrase shown once and two
+    of its groups typed back (read from the console). True at the shell's prompt, with the phrase step done
+    ("Recovery phrase checked")."""
+    for key, secret in (("current", old), ("new", new), ("again", new)):
+        if not s.wait(console_prompt(key), seconds):
             return False
         s.buf = b""
         s.send(secret)
     phrase = None
     end = time.time() + seconds
     while time.time() < end:
-        if not s.wait(rb"(group number \d+ of \d+ [^\n]*: $)|(\$(\x1b\[[0-9;]*m)* $)", max(1, end - time.time())):
+        if not s.wait(TYPE_BACK_RE + rb"|(\$(\x1b\[[0-9;]*m)* $)", max(1, end - time.time())):
             return False
         t = s.text()
         phrase = (re.findall(PHRASE_RE, t) or [phrase])[-1]
-        m = re.search(r"group number (\d+) of \d+ [^\n]*: $", t)
+        m = re.search(TYPE_BACK_RE.decode(), t)
         if not m:
             return "Recovery phrase checked" in t
         if not phrase:
@@ -1468,9 +1482,14 @@ def install():
                     (16 Dec 2026: before, sway's end left the person's shell there). If it does not, logind ends the
                     session so the rest of M2 can go on."""
                     keys("meta_l-shift-e")
-                    time.sleep(6)       # (osyr-logout reads the windows, then wmenu shows)
+                    # osyr-logout reads the windows (swaymsg -t get_tree), then osyr-menu starts wmenu: two Python
+                    # start-ups on TCG, so wait for the menu's own process (up to 90 s), then a moment for it to
+                    # show and take the keyboard
+                    menu = serial_run(s, f"for i in $(seq 90); do pgrep -u {person} -x wmenu >/dev/null && break; "
+                                         f"sleep 1; done; pgrep -u {person} -x wmenu >/dev/null && echo MENU''-UP", 150)
+                    time.sleep(3)
                     keys("down", "ret")
-                    out = screen_back(f"{why}-keys")
+                    out = menu + screen_back(f"{why}-keys")
                     left = serial_run(s, f"pgrep -u {person} -t tty1 -a; "
                                          f"loginctl list-sessions --no-legend | awk '$3==\"{person}\" && $7==\"tty1\"' "
                                          "| grep -q . && echo TTY1-SESSION-LEFT; echo LEFT-END; "
@@ -1587,10 +1606,26 @@ def install():
                     out = serial_run(s, "for i in $(seq 120); do pgrep -u cara -f forced_change_main >/dev/null && break; "
                                         "sleep 5; done; pgrep -u cara -f forced_change_main >/dev/null && echo ASKED", 700)
                     asked_ = said(out, "ASKED")
-                    # the same password again (refused by the screen's step), then her own one
+                    # the same password again (refused by the screen's step: current, new, again, then "same" and the
+                    # three questions once more), then her own one. Each one typed only once its question waits on
+                    # tty1: echo off (login.Console.ask turns it off before showing the question, so what is typed
+                    # from then on is kept) and the screen changed since the last one was typed (the question before
+                    # also had echo off). Read as root over the serial console, up to 120 s each (TCG is slow).
+                    last, typed_ok = "", True
                     for typed_ in (cara_tmp, cara_tmp, cara_tmp, cara_tmp, cara_pw, cara_pw):
+                        w = serial_run(s, f"{sudo} -v; for i in $(seq 120); do "
+                                          "st=$(sudo -n md5sum /dev/vcsa1 | cut -c1-32); "
+                                          "sudo -n stty -F /dev/tty1 -a 2>/dev/null | grep -qw -- -echo && "
+                                          f"[ \"$st\" != '{last}' ] && break; sleep 1; done; "
+                                          "sudo -n stty -F /dev/tty1 -a 2>/dev/null | grep -qw -- -echo && echo ECHO''-OFF; "
+                                          "echo \"SCREEN=$st\"", 200)
+                        m = re.search(r"^SCREEN=([0-9a-f]{32})$", w, re.M)
+                        if not (said(w, "ECHO-OFF") and m and m.group(1) != last):
+                            typed_ok = False
+                            break
+                        last = m.group(1)
                         sendkeys(mon, typed_ + "\n", kb)
-                        time.sleep(3)
+                    report("m2-first-login-questions-waited", asked_ and typed_ok, w[-300:])
                     out = serial_run(s, f"{sudo} -v; for i in $(seq 120); do sudo -n journalctl -b -t osyr-login "
                                         "--no-pager | grep -q 'forced password change: OK' && break; sleep 5; done; "
                                         "sleep 20", 700)
