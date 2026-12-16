@@ -541,7 +541,8 @@ save refused for a slot last used by another uid; save/restore refused on a mach
 refused; `--cache-ram 0` present. QEMU: two people in turn; a DynamicUser service cannot reach llama-server directly.
 
 **M5 · Update and rollback · M** — owns `lib/image.py`, `lib/update.py` (the image-apply checks only),
-`tests/image_cases.py`, `tests/update_cases.py`. `COPY_FILES` += `etc/subuid`, `etc/subgid`, `etc/login.defs`;
+`tests/image_cases.py`, `tests/update_cases.py`. The people's ranges go by `merge_subids` (not in `COPY_FILES`: a copy over the merge would carry a range it refused;
+`etc/login.defs` is always the new image's: OSYR never writes it at run time);
 `apply` refuses an image below 0.60 or without `osyr-homekey`, `pam_osyr_home.so` or the kernel options when key files
 exist; `rollback`/`keep` merge accounts and ranges into the target slot; a "stale accounts" mark merged at the next boot
 into a slot (2.3.5); `carry_llama_slot` per uid or removed. Tests: merge with two people both ways; downgrade

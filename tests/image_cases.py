@@ -939,19 +939,59 @@ def people_cases(check, types):
     check("people-drop-never-system-account", not image.drop_account(oth, "nobody") and not image.drop_account(oth, "dan")
           and any(l.startswith("nobody:") for l in lines(oth, "passwd")))
     # carried by a rollback / keep (migrate, fresh=False): the person added while B ran exists in A, with the files listed
-    check("people-copy-list", all(f in image.COPY_FILES for f in ("etc/subuid", "etc/subgid", "etc/login.defs")))
+    # (the ranges go by merge_subids, never by a copy over its result; login.defs is always the new image's)
+    check("people-copy-list", not {"etc/subuid", "etc/subgid", "etc/login.defs"} & set(image.COPY_FILES))
     for rel, src_text in (("etc/fstab", "UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n"),):
         write(b, rel, src_text.encode())
         write(a, rel, b"UUID=n / ext4 defaults 0 1\n")
     write(b, "etc/login.defs", b"SUB_UID_MIN 100000\n")
+    write(a, "etc/login.defs", b"HOME_MODE 0700\n")
     mark = f"{a}{mu.STALE_ACCOUNTS}"
     image.mark_stale(a, "b")
     check("people-stale-mark-written", open(mark).read() == "b\n")
     with contextlib.redirect_stdout(io.StringIO()):
         image.migrate(b, a, "a", None, fresh=False)
     check("people-rollback-keeps-added-person", names(a) == ["ana", "ben", "cat"] and hash_of(a, "ben") == "$6$benB", names(a))
-    check("people-rollback-copies-login-defs", open(f"{a}/etc/login.defs").read() == "SUB_UID_MIN 100000\n")
+    check("people-rollback-keeps-target-login-defs", open(f"{a}/etc/login.defs").read() == "HOME_MODE 0700\n")
     check("people-migrate-clears-target-mark", not os.path.exists(mark))
+    # an update (migrate, fresh): the new image's login.defs stays, whatever the running system has (a stock one
+    # before v0.60); the running system's ranges go by merge_subids: an ordinary one is carried, one that overlaps
+    # another person's on the new system is refused and stays refused (no copy of the whole file after the merge)
+    fst = (b"UUID=r / ext4 defaults 0 1\nUUID=h /home ext4 defaults 0 2\n", b"UUID=n / ext4 defaults 0 1\n")
+    run_src = system("upd-src", [("ana", 1000), ("ben", 1001), ("dan", 1003)],
+                     subs="ana:100000:65536\nben:300000:65536\ndan:100000:65536\n")
+    new_img = system("upd-img", [("ana", 1000)], subs="ana:100000:65536\n")
+    write(run_src, "etc/fstab", fst[0])
+    write(new_img, "etc/fstab", fst[1])
+    write(run_src, "etc/login.defs", b"UID_MAX 60000\n")
+    write(new_img, "etc/login.defs", b"HOME_MODE 0700\nUID_MAX 59999\n")
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        image.migrate(run_src, new_img, "b", None, fresh=True)
+    check("people-update-keeps-new-login-defs", open(f"{new_img}/etc/login.defs").read()
+          == "HOME_MODE 0700\nUID_MAX 59999\n", open(f"{new_img}/etc/login.defs").read())
+    check("people-update-overlap-stays-refused", not any(l.startswith("dan:") for l in lines(new_img, "subuid")
+                                                         + lines(new_img, "subgid")) and "dan" in said.getvalue(),
+          (lines(new_img, "subuid"), said.getvalue()))
+    check("people-update-ranges-carried", "ben:300000:65536" in lines(new_img, "subuid")
+          and "ben:300000:65536" in lines(new_img, "subgid") and "ana:100000:65536" in lines(new_img, "subuid"),
+          lines(new_img, "subuid"))
+    # a machine from before v0.60 (one person, osyr, the range its image shipped) updated: osyr keeps a range, so its
+    # box (rootless podman) still works; also when that machine had no subuid file at all
+    for kind, subs in (("with", "osyr:100000:65536\n"), ("without", None)):
+        pre = system(f"pre-{kind}", [("osyr", 1000)], shadow={"osyr": "$6$mine"})
+        if subs is None:
+            os.unlink(f"{pre}/etc/subuid")
+            os.unlink(f"{pre}/etc/subgid")
+        img = system(f"img-{kind}", [("osyr", 1000)], shadow={"osyr": "$6$factory"})
+        write(pre, "etc/group", b"root:x:0:\nwheel:x:10:osyr\nosyr:x:1000:\n")
+        write(pre, "etc/fstab", fst[0])
+        write(img, "etc/fstab", fst[1])
+        with contextlib.redirect_stdout(io.StringIO()):
+            image.migrate(pre, img, "b", None, fresh=True)
+        check(f"people-pre060-{kind}-subids-osyr-range", "osyr:100000:65536" in lines(img, "subuid")
+              and "osyr:100000:65536" in lines(img, "subgid") and hash_of(img, "osyr") == "$6$mine",
+              (lines(img, "subuid"), lines(img, "subgid")))
     # a running system that is itself marked stale takes the other's accounts first, so no newer password is lost
     e = system("e", [("ana", 1000)], shadow={"ana": "$6$oldE"})
     f = system("f", [("ana", 1000)], shadow={"ana": "$6$newF"})

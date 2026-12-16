@@ -59,8 +59,10 @@ BLOCK = 4 * 1024 * 1024
 # System state that lives in the root and has to move to the new one
 COPY_FILES = ["etc/locale.conf", "etc/vconsole.conf", "etc/hostname", "etc/machine-id",
               "etc/localtime", "etc/crypttab", "etc/osyr/install.conf",
-              "var/lib/osyr/login-look.conf",   # the login screen's copy of the look (osyr/login.py)
-              "etc/subuid", "etc/subgid", "etc/login.defs"]   # people's subordinate ranges (rootless podman)
+              "var/lib/osyr/login-look.conf"]   # the login screen's copy of the look (osyr/login.py)
+# Not etc/subuid and etc/subgid: merge_accounts carries the people's ranges (merge_subids), and a copy over its result
+# would carry a range it refused (an overlap). Nor etc/login.defs: the new image's is the one (HOME_MODE, the uid and
+# subordinate ranges); OSYR never writes it at run time, so a copy would only keep an older image's on every update.
 COPY_GLOBS = [("etc/ssh", "ssh_host_")]
 COPY_DIRS = ["var/lib/iwd", "var/lib/bluetooth", "var/lib/systemd/timesync",
              "var/lib/systemd/backlight", "var/lib/systemd/linger", "var/spool/cron/crontabs"]
