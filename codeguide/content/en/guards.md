@@ -13,7 +13,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/security.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 ## Why this piece exists {#why}
@@ -110,7 +110,8 @@ not count.
 
 For heavy commands, `effect()` writes one plain sentence that is shown above the question and is computed from the
 real files, never by the model: for example "This deletes 214 files (1.2 GB) in ~/Downloads", "This restarts the wifi:
-it is off for a moment", "This turns the computer off". It stops counting after 200,000 files or 2 seconds
+it is off for a moment", "This turns the computer off", or, for `osyr-logout` and `swaymsg exit`, "This logs you out:
+every window closes and anything not saved is lost" (`LOG_OUT`). It stops counting after 200,000 files or 2 seconds
 (`COUNT_LIMIT`, `COUNT_SECONDS`).
 
 ## Zones and protected places {#zones}

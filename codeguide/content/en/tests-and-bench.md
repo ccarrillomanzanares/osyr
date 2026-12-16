@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: e9224659
+commit: f73d658c
 ---
 
 ## Why this piece exists {#why}
@@ -88,7 +88,7 @@ folders removed, even when the test is interrupted.
 | `native` | the image's own programs (llama-server, the agent, vision, speech) run on the build machine, with the real model |
 | `vm` | the image booted in QEMU on a 16 GiB disk (a copy-on-write layer over the image, which is never changed); {{file:tests/vm-checks.sh}} runs inside it over the serial console |
 | `install` | `osyr-install` from the stick to a second disk, which is then booted in BIOS and in UEFI |
-| `install`, part `multiuser` | an install with a first person and an encrypted `/home`, a second person added, and the `[multiuser]` checks run as each of them (part of `install`; alone: `ONLY=multiuser`) |
+| `install`, part `multiuser` | an install with a first person and an encrypted `/home`, a second person added with `osyr people add` (whose first login, on the serial console, answers the first-login steps: a password and a recovery phrase of their own, `first_login_change`), and the `[multiuser]` checks run as each of them (part of `install`; alone: `ONLY=multiuser`) |
 | `boot DISK` | boots a publishable disk in BIOS and UEFI; `scripts/publish.sh` uses it ([[updates]]) |
 
 {{file:tests/vm-checks.sh}} is one long shell script cut into sections, each starting with `# --- [name]`
@@ -211,7 +211,9 @@ families from tables. How training works and why it is paused is in `docs/TRAINI
   {{dir:codeguide/}}, checks the front matter, the Markdown subset, every `[[chapter]]` link and every
   `{{file:...}}` link (the path must be tracked in git, and a `#symbol` must be defined in that file: `path_kind`,
   `symbol_defined`), and writes the static site. Its cases are in `tests/codeguide_cases.py`. `--check` fails on
-  any error, and `--strict` makes warnings errors; the second is used before publishing.
+  any error, and `--strict` makes warnings errors; the second is used before publishing. Its "files changed since"
+  warning ignores the chapters themselves (`GUIDE_CONTENT`, `codeguide/content/`), so this chapter, which lists
+  `codeguide/`, is not warned about at every edit of the text.
 
 ## What this does not cover {#limits}
 

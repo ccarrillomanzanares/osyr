@@ -45,7 +45,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 1bdfbf54
+commit: 14afd744
 ---
 
 ## Why this piece exists {#why}
@@ -91,7 +91,8 @@ includes the look, binds the keys, and starts the session's helpers:
 
 - **Keys.** Super+Enter opens a terminal; Super+C the assistant; Super+D a launcher (`osyr-menu`); Super+O the
   browser; Super+V the clipboard history; Super+F1 the help; Print Screen a screenshot; Super+Space (held) speaks to
-  the assistant; Super+Ctrl+L locks the screen; the volume and brightness keys call `osyr audio` and `osyr ui`. Keys
+  the assistant; Super+Ctrl+L locks the screen; Super+Shift+E logs out (`osyr-logout`, which asks first and lists
+  the open windows, [[login-and-session#logout]]); the volume and brightness keys call `osyr audio` and `osyr ui`. Keys
   marked `--locked` also work on the locked screen: brightness, volume and mute, answering or hanging up a call,
   stopping a screen or meeting recording, and reading the screen aloud (which, there, says only that the screen is
   locked).
