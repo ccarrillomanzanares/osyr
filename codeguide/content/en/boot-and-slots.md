@@ -123,7 +123,7 @@ The other functions of `slots.py` are the small tools the update uses:
 
 | Function | What it does |
 | --- | --- |
-| `grubenv(slot, try_)` and `read_grubenv` | make and read the 1024-byte block (`#` padding after the two lines) |
+| `grubenv(slot, try_)` and `read_grubenv` | make and read the 1024-byte block (a header line, the two variables, then `#` padding) |
 | `write_grubenv` | writes **in place**, over the same blocks of the file, because GRUB's own `save_env` writes over the file's blocks (the docstring: "same blocks") |
 | `running()` | tells which slot is running now: reads `root=PARTUUID=<signature>-02` or `-03` from `/proc/cmdline`. It raises `SlotError` on the stick, or if the disk is not the one that was installed (`DISK_ID` in `install.conf`) |
 | `part(sig, n)` | the device of partition *n* of that disk, by PARTUUID. If udev's links are missing (emergency mode), it reads the disk signature, 4 bytes at offset 440 of each disk |
@@ -132,8 +132,8 @@ The other functions of `slots.py` are the small tools the update uses:
 :::why
 `grubenv` is one small file of fixed size, 1024 bytes, that GRUB reads and that GRUB itself rewrites (`save_env`, to clear
 `try`). A slot change is therefore just two variables, and a half-written update cannot make a half-written system
-the good one: `slot=` is changed only after a real login (`osyr-boot-ok`) or by an explicit rollback, never by the
-copying of files.
+the good one: `slot=` is changed only after a real login (`osyr-boot-ok`) or by an explicit `keep` or rollback, never
+by the copying of files.
 :::
 
 ## growroot: the stick takes the whole device {#growroot}
@@ -205,10 +205,12 @@ What `setup()` does for each place:
    or after going back to an older system), `place_one()` copies them **into** the store first: into a new folder,
    written to disk (`os.sync()`), renamed into place, and only then is the clear copy emptied. If it stops half way, the
    next start does the rest.
-4. If the store already has the folder but the root holds extra files, the missing ones are added, nothing in the store
-   is replaced, and files that differ are kept beside it as `<name>.from-clear-<date>`.
-5. It bind-mounts, then remounts with `nosuid,nodev,noexec` (`BIND_OPTIONS`). For the journal it first asks journald to let
-   go of the old folder (`journalctl --relinquish-var`) and to flush afterwards.
+4. If the store already has the folder but the root also holds files, what the store lacks is added and nothing in
+   the store is replaced. If any file differs, the whole clear copy is also kept beside the store's folder, as
+   `<name>.from-clear-<date>-<time>`. Then the clear copy is removed from the root.
+5. It bind-mounts, then remounts with `nosuid,nodev,noexec` (`BIND_OPTIONS`). If journald already writes to
+   `/var/log/journal` (the service started late), it first asks journald to let go of that folder
+   (`journalctl --relinquish-var`) and to flush again afterwards.
 
 When something was moved, `mark_other_slot()` writes the letter of the other slot to
 `/var/lib/osyr/private-state-other-slot`, so `osyr security status` can say that the other slot may still hold clear
@@ -255,7 +257,7 @@ to start on an already-installed system is wanted through a small file in a `*.t
 are on by default. It disables `sshd` (the USB's person has a well-known password), PipeWire's system services (they
 run per person instead), and CUPS' own service (it starts from its socket when a program asks). It enables the
 firewall, the power profile, the version sync, the daily update check, `osyr-boot-ok`, the factory-password check,
-zram, the model guard and the two proxy sockets that start the vision and embedding servers when used
+zram, the disk-space watch (`osyr-diskwatch`), the model guard and the two proxy sockets that start the vision and embedding servers when used
 ([[model-server]]), the homekey sweep timer and the accounts merge ([[people-and-homes]]), Avahi and the CUPS socket.
 
 ## What is not done {#limits}
