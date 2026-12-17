@@ -319,21 +319,29 @@ if pid == 0:
     os.execvp("python3", ["python3", "-c", "import importlib.machinery as M, importlib.util as U, json\n"
         "l=M.SourceFileLoader('c','/usr/bin/osyr-chat'); m=U.module_from_spec(U.spec_from_loader('c',l)); l.exec_module(m)\n"
         "print('RESULT', json.dumps(m.run_osyr('net wifi connect \"osyr test\" --password frommodel')))"])
+import select
 out = b""
-def wait(pat, t=180):
+def wait(pat, t=300):
+    # (select: a read that never comes must end the wait; on 17 Dec 2026 a blocking read held the whole run for hours)
     global out
-    end = time.time() + t
+    end, start = time.time() + t, len(out)
     while time.time() < end:
-        try:
-            out += os.read(fd, 4096)
-        except OSError:
-            break
-        if re.search(pat, out):
-            return
+        if select.select([fd], [], [], 5)[0]:
+            try:
+                out += os.read(fd, 4096)
+            except OSError:
+                break
+        m = re.search(pat, out[start:])
+        if m:
+            return m
     print("TIMEOUT", pat, out.decode(errors="replace")[-300:]); sys.exit(1)
 wait(rb'Password for wifi "OSYR-TEST"'); os.write(fd, b"wrongpass1\n")
 wait(rb'Wrong password\. Password for wifi'); os.write(fd, b"testpass123\n")
-wait(rb"RESULT .*\n")
+# (without KVM on a loaded host the handshake with the right password can time out, and the chat then asks a third
+# time, as for a wrong one: the right password once more)
+if wait(rb"RESULT .*\n|Wrong password\. Password for wifi").group(0).startswith(b"Wrong"):
+    os.write(fd, b"testpass123\n")
+    wait(rb"RESULT .*\n")
 text = out.decode(errors="replace")
 print("SHOWN" if "testpass123" in text or "wrongpass1" in text else "HIDDEN")
 print(text[text.index("RESULT"):].splitlines()[0])

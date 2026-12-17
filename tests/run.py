@@ -1124,7 +1124,8 @@ def carry_checks(s, password, carried=True):
         report("install-carry-key-only-in-home", "LEAK=0" in out, out[-300:])
     else:
         report("install-carry-none-without-first-start", not said(out, "HOME-FLAG") and not said(out, "MACHINE-FLAG")
-               and "AI=" not in out, out[-400:])
+               # (a line of its own: the echoed command holds "AI=%U" too)
+               and re.search(r"^AI=\S+ \d+\r?$", out, re.M) is None, out[-400:])
 
 
 def own_password(s):
@@ -1754,8 +1755,13 @@ def install():
                 wrong_before = wrong(serial_run(s, wrong_cmd))
                 keys("down", "ret")
                 sendkeys(mon, "not-ana-password\n", kb)
-                time.sleep(8)
-                out = serial_run(s, f"{wrong_cmd}; pgrep -u ana -x sway >/dev/null && echo ANA-SWAY")
+                # (the screen says "wrong password" after the key stretching: 8 s were not enough on a loaded host
+                # without KVM, 17 Dec 2026, and the right password was then typed over the wrong one: up to 2 min)
+                for _ in range(24):
+                    time.sleep(5)
+                    out = serial_run(s, f"{wrong_cmd}; pgrep -u ana -x sway >/dev/null && echo ANA-SWAY")
+                    if wrong(out) != wrong_before or said(out, "ANA-SWAY"):
+                        break
                 report("m2-wrong-password-refused", not said(out, "ANA-SWAY") and wrong(out) == wrong_before + 1,
                        f"wrong tries before {wrong_before}: " + out[-200:])
                 sendkeys(mon, ana_pw + "\n", kb)
