@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
-commit: f6af95c1
+commit: daff5d2c
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -160,7 +160,10 @@ ejecuta como la persona, nunca como root, y nunca cuando `OSYR_HOME_LOCKED=1`:
 2. `to_start` recorre lo que arrastra `default.target` (Wants, Requires, Upholds) a través de cada unidad que funciona
    o aún espera para arrancar, y se queda con cada unidad que este gestor **nunca** arrancó: inactiva, sin trabajo en
    cola y con `InactiveExitTimestampMonotonic` igual a 0 (systemd conserva ese tiempo tras una recarga).
-3. Un solo `systemctl --user start --no-block` para esas unidades.
+3. Un `systemctl --user start --no-block` para cada una de esas unidades, así que una que ni siquiera se puede poner en
+   cola (requiere una unidad que no existe) falla sola. `names_of` lee los nombres deshaciendo las comillas de systemd:
+   un nombre escapado, como la instancia de una plantilla hecha con `systemd-escape`, llega entre comillas dobles y con
+   la barra invertida doblada.
 
 Nada arranca dos veces: una unidad que funciona, un oneshot que ya se ejecutó, una unidad que falló y una que la
 persona paró tienen todas un tiempo y se dejan en paz. Un simple `systemctl --user start default.target` se probó y se
@@ -169,6 +172,15 @@ estaba activo. Dos inicios de sesión en el mismo momento se turnan con un cerro
 resultado es una línea `user-units` en `tools.log` ([[diagnostics]]); un error nunca detiene el inicio de sesión.
 Arrancado desde el árbol, por ejemplo por una prueba en el ordenador de un desarrollador, no hace nada salvo que la
 prueba lo pida (`OSYR_USER_UNITS_TREE=1`), así que nunca toca el gestor propio del desarrollador.
+
+Se ejecuta una vez por inicio de sesión: el primer shell de entrada exporta `OSYR_USER_UNITS=started`, así que un
+`bash -l` anidado o una ventana de tmux no lo vuelven a ejecutar, y `sudo -i` (root) nunca lo ejecuta. La línea
+`user-units` de `tools.log` lleva solo cuentas, por ejemplo `ok OK "3 started, 0 failed, 0 skipped"`, o
+`partial PARTIAL` cuando una unidad falló; skipped cuenta los nombres que no son nombres de unidad, y ", walk cut" dice
+que el límite de 1000 unidades cortó el recorrido. Si ni siquiera se puede cargar el código de OSYR, el programa deja
+igualmente `user-units fail IMPORT` mediante `osyr-trace`. `osyr-call-ring` y `osyr-sync.timer` tienen una sección
+`[Install]` para que `enable` funcione, y siguen apagados para todos gracias a
+{{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.
 
 ### Cerrar la sesión {#logout}
 

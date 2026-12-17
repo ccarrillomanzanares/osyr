@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, les services propres de la personne une fois son dossier personnel ouvert, la déconnexion, et l'écran de verrouillage.
-commit: f6af95c1
+commit: daff5d2c
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -162,7 +162,10 @@ s'exécute en tant que la personne, jamais en root, et jamais quand `OSYR_HOME_L
    ou attend encore de démarrer, et garde chaque unité que ce gestionnaire n'a **jamais** démarrée : inactive, sans
    tâche en attente, et avec `InactiveExitTimestampMonotonic` égal à 0 (systemd garde ce temps à travers un
    rechargement).
-3. Un seul `systemctl --user start --no-block` pour ces unités.
+3. Un `systemctl --user start --no-block` pour chacune de ces unités, si bien qu'une unité qui ne peut même pas être
+   mise en file (elle requiert une unité qui n'existe pas) échoue seule. `names_of` lit les noms en défaisant les
+   guillemets de systemd : un nom échappé, comme l'instance d'un modèle faite avec `systemd-escape`, arrive entre
+   guillemets doubles avec sa barre oblique inverse doublée.
 
 Rien ne démarre deux fois : une unité qui tourne, un oneshot déjà exécuté, une unité en échec et une que la personne a
 arrêtée ont toutes un temps et sont laissées tranquilles. Un simple `systemctl --user start default.target` a été
@@ -172,6 +175,15 @@ essayé et écarté : il relançait un oneshot déjà terminé et ne démarrait 
 n'arrête jamais la connexion. Lancé depuis l'arbre, par exemple par un test sur l'ordinateur d'un développeur, il ne
 fait rien sauf si le test le demande (`OSYR_USER_UNITS_TREE=1`), il ne touche donc jamais le gestionnaire du
 développeur.
+
+Il s'exécute une fois par connexion : le premier shell de connexion exporte `OSYR_USER_UNITS=started`, si bien qu'un
+`bash -l` imbriqué ou une fenêtre tmux ne le relance pas, et `sudo -i` (root) ne le lance jamais. La ligne
+`user-units` de `tools.log` ne porte que des comptes, par exemple `ok OK "3 started, 0 failed, 0 skipped"`, ou
+`partial PARTIAL` quand une unité a échoué ; skipped compte les noms qui ne sont pas des noms d'unité, et ", walk cut"
+dit que la limite de 1000 unités a arrêté le parcours. Si le code d'OSYR ne peut même pas être chargé, le programme
+laisse quand même `user-units fail IMPORT` grâce à `osyr-trace`. `osyr-call-ring` et `osyr-sync.timer` ont une section
+`[Install]` pour que `enable` fonctionne, et restent éteints pour tout le monde grâce à
+{{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.
 
 ### La déconnexion {#logout}
 

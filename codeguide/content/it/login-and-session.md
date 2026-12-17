@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, i servizi propri della persona una volta aperta la sua cartella personale, la disconnessione e la schermata di blocco.
-commit: f6af95c1
+commit: daff5d2c
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -290,7 +290,10 @@ Gira come la persona, mai come root, e mai quando `OSYR_HOME_LOCKED=1`:
    gira o aspetta ancora di partire, e tiene ogni unità che questo gestore non ha **mai** avviato: inattiva, nessun
    lavoro in coda e `InactiveExitTimestampMonotonic` uguale a 0 (systemd conserva quel tempo attraverso un
    ricaricamento).
-3. Un solo `systemctl --user start --no-block` per quelle unità.
+3. Un `systemctl --user start --no-block` per ciascuna di quelle unità, così una che non si può nemmeno mettere in coda
+   (richiede un'unità che non esiste) fallisce da sola. `names_of` legge i nomi annullando le virgolette di systemd: un
+   nome con escape, come l'istanza di un modello fatta con `systemd-escape`, arriva tra virgolette doppie con la barra
+   rovesciata raddoppiata.
 
 Niente parte due volte: un'unità che gira, un oneshot già eseguito, un'unità fallita e una che la persona ha fermato
 hanno tutte un tempo e vengono lasciate stare. Un semplice `systemctl --user start default.target` è stato provato e
@@ -299,6 +302,14 @@ accessi nello stesso momento si danno il turno con un lucchetto in `$XDG_RUNTIME
 `user-units` in `tools.log` ([[diagnostics]]); un errore non ferma mai l'accesso. Avviato dall'albero, per esempio da
 un test sul computer di uno sviluppatore, non fa nulla a meno che il test non lo chieda (`OSYR_USER_UNITS_TREE=1`),
 quindi non tocca mai il gestore dello sviluppatore.
+
+Si esegue una volta per accesso: la prima shell di accesso esporta `OSYR_USER_UNITS=started`, così un `bash -l`
+annidato o una finestra di tmux non lo rieseguono, e `sudo -i` (root) non lo esegue mai. La riga `user-units` di
+`tools.log` porta solo conteggi, per esempio `ok OK "3 started, 0 failed, 0 skipped"`, oppure `partial PARTIAL` quando
+un'unità è fallita; skipped conta i nomi che non sono nomi di unità, e ", walk cut" dice che il limite di 1000 unità ha
+interrotto il percorso. Se il codice di OSYR non si può nemmeno caricare, il programma lascia comunque
+`user-units fail IMPORT` tramite `osyr-trace`. `osyr-call-ring` e `osyr-sync.timer` hanno una sezione `[Install]`
+perché `enable` funzioni, e restano spenti per tutti grazie a {{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.
 
 ### Disconnettersi {#logout}
 

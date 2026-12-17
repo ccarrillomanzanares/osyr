@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: f6af95c1
+commit: daff5d2c
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -267,7 +267,10 @@ S'executa com la persona, mai com a root, i mai quan `OSYR_HOME_LOCKED=1`:
    funciona o encara espera per arrencar, i es queda cada unitat que aquest gestor **mai** no ha arrencat: inactiva,
    sense cap feina a la cua i amb `InactiveExitTimestampMonotonic` igual a 0 (systemd conserva aquest temps en una
    recàrrega).
-3. Un sol `systemctl --user start --no-block` per a aquestes unitats.
+3. Un `systemctl --user start --no-block` per a cadascuna d'aquestes unitats, de manera que una que ni tan sols es pot
+   posar a la cua (requereix una unitat que no existeix) falla sola. `names_of` llegeix els noms desfent les cometes de
+   systemd: un nom escapat, com la instància d'una plantilla feta amb `systemd-escape`, arriba entre cometes dobles i
+   amb la barra inversa doblada.
 
 Res no arrenca dues vegades: una unitat que funciona, un oneshot que ja s'ha executat, una unitat que ha fallat i una
 que la persona ha aturat tenen totes un temps i es deixen estar. Un simple `systemctl --user start default.target` es
@@ -277,6 +280,15 @@ va provar i es va descartar: tornava a executar un oneshot ja acabat i no arrenc
 l'inici de sessió. Arrencat des de l'arbre, per exemple per una prova a l'ordinador d'un desenvolupador, no fa res
 llevat que la prova ho demani (`OSYR_USER_UNITS_TREE=1`), de manera que mai no toca el gestor propi del
 desenvolupador.
+
+S'executa una vegada per inici de sessió: el primer shell d'entrada exporta `OSYR_USER_UNITS=started`, de manera que un
+`bash -l` niat o una finestra de tmux no el tornen a executar, i `sudo -i` (root) mai no l'executa. La línia
+`user-units` de `tools.log` porta només comptes, per exemple `ok OK "3 started, 0 failed, 0 skipped"`, o
+`partial PARTIAL` quan una unitat ha fallat; skipped compta els noms que no són noms d'unitat, i ", walk cut" diu que
+el límit de 1000 unitats ha tallat el recorregut. Si ni tan sols es pot carregar el codi d'OSYR, el programa deixa
+igualment `user-units fail IMPORT` mitjançant `osyr-trace`. `osyr-call-ring` i `osyr-sync.timer` tenen una secció
+`[Install]` perquè `enable` funcioni, i continuen apagats per a tothom gràcies a
+{{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.
 
 ### Tancar la sessió {#logout}
 

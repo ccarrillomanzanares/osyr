@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: f6af95c1
+commit: daff5d2c
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -161,7 +161,10 @@ die Person, nie als root, und nie, wenn `OSYR_HOME_LOCKED=1` gilt:
    oder noch auf ihren Start wartet, und behält jede Unit, die dieser Manager **nie** gestartet hat: inaktiv, kein
    Job in der Warteschlange und `InactiveExitTimestampMonotonic` gleich 0 (systemd behält diese Zeit über ein Neuladen
    hinweg).
-3. Ein einziges `systemctl --user start --no-block` für diese Units.
+3. Ein `systemctl --user start --no-block` für jede dieser Units, sodass eine Unit, die sich nicht einmal einreihen
+   lässt (sie verlangt eine Unit, die es nicht gibt), allein scheitert. `names_of` liest die Namen und macht dabei die
+   Anführungszeichen von systemd rückgängig: ein maskierter Name, etwa die Instanz einer Vorlage aus `systemd-escape`,
+   kommt in doppelten Anführungszeichen mit verdoppeltem Backslash.
 
 Nichts startet doppelt: Eine Unit, die läuft, ein Oneshot, der schon lief, eine fehlgeschlagene Unit und eine, die
 die Person angehalten hat, haben alle eine Zeit und bleiben unberührt. Ein einfaches
@@ -171,6 +174,15 @@ wechseln sich über eine Sperre in `$XDG_RUNTIME_DIR/osyr` ab. Das Ergebnis ist 
 ([[diagnostics]]); ein Fehler hält die Anmeldung nie auf. Aus dem Quellbaum gestartet, etwa von einem Test auf dem
 Rechner eines Entwicklers, tut es nichts, außer der Test verlangt es (`OSYR_USER_UNITS_TREE=1`), und berührt so nie
 den eigenen Manager des Entwicklers.
+
+Es läuft einmal pro Anmeldung: die erste Anmelde-Shell exportiert `OSYR_USER_UNITS=started`, sodass ein
+verschachteltes `bash -l` oder ein tmux-Fenster es nicht noch einmal startet, und `sudo -i` (root) startet es nie. Die
+Zeile `user-units` in `tools.log` enthält nur Zählungen, etwa `ok OK "3 started, 0 failed, 0 skipped"`, oder
+`partial PARTIAL`, wenn eine Unit scheiterte; skipped zählt Namen, die keine Unit-Namen sind, und ", walk cut" sagt,
+dass die Grenze von 1000 Units den Durchlauf beendet hat. Lässt sich OSYRs eigener Code nicht einmal laden, hinterlässt
+das Programm trotzdem `user-units fail IMPORT` über `osyr-trace`. `osyr-call-ring` und `osyr-sync.timer` haben einen
+Abschnitt `[Install]`, damit `enable` funktioniert, und bleiben für alle aus dank
+{{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.
 
 ### Abmelden {#logout}
 
