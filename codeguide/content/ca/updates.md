@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un portàtil: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -304,7 +304,7 @@ Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari
 4. **Segona execució, la mateixa ordre.** Puja `main` i l'etiqueta, comprova la signatura del manifest i que l'etiqueta
    anomeni el sha256 d'aquesta imatge, després publica la imatge d'actualització, la imatge, la llista i els objectes, i el manifest
    **al final** (qui el llegeix ja hi troba el que anomena), comprovant des de fora que el web serveix els mateixos
-   bytes. `scripts/publish.sh vbox` fa després el `.ova` de VirtualBox.
+   bytes. `scripts/publish.sh vbox` fa després el `.ova` de VirtualBox. `scripts/publish.sh hyperv` fa igual `osyr.vhdx.zip` (experimental, sense provar a Hyper-V): un VHDX dinàmic de 32 GiB, comprovat amb `qemu-img` i arrencat a QEMU en BIOS i en UEFI, i posat en un zip.
 5. **Cap versió nova en 90 dies?** {{file:scripts/renew-manifest.sh}} fa el mateix manifest amb un `EXPIRES` posterior,
    signat de la mateixa manera (`sign-release.sh renew`).
 

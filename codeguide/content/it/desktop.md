@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: 14afd744
+commit: 7cc7ac05
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -176,6 +176,7 @@ digitare con un'altra. `osyr ui clock` sceglie un orologio a 12 o 24 ore per la 
 | `osyr ui lock [minutes\|off]` | `LOCK_MINUTES` (1-240) | 20 |
 | `osyr ui screen-off [minutes\|off]` | `SCREEN_OFF_MINUTES` (1-240) | 5 minuti dopo il blocco |
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 ciascuno |
+| `osyr ui suspend now` | nessuna: sospende subito | n/d |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | quella di logind, in `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, scritta da un aiuto con i permessi di root; a batteria il coperchio sospende sempre, solo `--plugged` può bloccare o non fare nulla | sospendi |
 
 Il file contiene solo numeri semplici. `osyr-idle` lo legge con `sed` (non lo esegue mai), ne costruisce una riga di comando di **swayidle**
@@ -185,6 +186,8 @@ Prima di sospendere automaticamente, `osyr-idle suspend` chiede a `osyr ui idle-
 riunione, una registrazione vocale, un aggiornamento in scrittura o un inibitore di sospensione di un programma sono attivi
 (`idle.busy`). Una macchina virtuale non si sospende mai da sola. Come avviene poi il blocco è spiegato in
 [[login-and-session#lock]].
+
+`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) mette subito il portatile in sospensione. Esegue `sudo -n /usr/bin/systemctl suspend`, l'unico comando che `/etc/sudoers.d/zz-osyr-power` lascia eseguire senza password a ogni persona (i membri di `osyr-people`); l'immagine non ha polkit, quindi `systemctl suspend` da solo risponde "Access denied". La schermata viene bloccata da `osyr-sleep-lock.service`, che parte prima di ogni sospensione ([[login-and-session#lock]]). Il comando ritorna quando il portatile si risveglia. Con `--battery` o `--plugged` risponde `USAGE`; se la sospensione fallisce, risponde `SUSPEND_FAILED`.
 
 ## Registrazione dello schermo {#recording}
 

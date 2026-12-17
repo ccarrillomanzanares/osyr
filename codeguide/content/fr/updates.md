@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un portable : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -304,7 +304,7 @@ Cette partie s'exécute sur le serveur de compilation et sur l'ordinateur du pro
 4. **Seconde exécution, la même commande.** Elle pousse `main` et le tag, vérifie la signature du manifeste et que le tag
    nomme le sha256 de cette image, puis publie l'image de mise à jour, l'image, la liste et les objets, et le manifeste
    **en dernier** (celui qui le lit trouve déjà ce qu'il nomme), en vérifiant de l'extérieur que le site web sert les mêmes
-   octets. `scripts/publish.sh vbox` fabrique ensuite le `.ova` de VirtualBox.
+   octets. `scripts/publish.sh vbox` fabrique ensuite le `.ova` de VirtualBox. `scripts/publish.sh hyperv` fabrique de la même façon `osyr.vhdx.zip` (expérimental, non essayé sur Hyper-V) : un VHDX dynamique de 32 GiB, vérifié avec `qemu-img` et démarré dans QEMU en BIOS et en UEFI, puis mis dans un zip.
 5. **Pas de nouvelle version en 90 jours ?** {{file:scripts/renew-manifest.sh}} fait le même manifeste avec un `EXPIRES` plus tardif,
    signé de la même façon (`sign-release.sh renew`).
 

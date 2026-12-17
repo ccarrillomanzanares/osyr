@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Ce qui se passe quand vous tapez votre mot de passe sur l'écran de connexion
 summary: Pas à pas, de la liste des noms à votre bureau : osyr-getty, greetd, l'écran dessiné dans un terminal, les contrôles PAM, la clé de votre dossier personnel qui part vers le noyau, et osyr-session qui démarre sway.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 Ce parcours est la connexion de tous les jours sur un OSYR **installé** : l'ordinateur a démarré, le volume chiffré `/home`
@@ -25,7 +25,7 @@ personne est connectée automatiquement, étape 1 ci-dessous.) Les noms en gras 
    propres appels système (`restrict_sockets` dans `login.py`), puis démarre **cage** (un affichage graphique à une seule fenêtre) avec le
    terminal **foot** en plein écran, et dessine l'écran de connexion à l'intérieur : le logo, l'horloge, la liste des noms. Ses
    couleurs, sa langue et son clavier viennent de `/var/lib/osyr/login-look.conf`, une copie que la dernière session a écrite ; l'écran
-   ne lit jamais le dossier personnel de personne.
+   ne lit jamais le dossier personnel de personne. La liste des noms est relue toutes les 2 secondes : une personne ajoutée ou retirée entre-temps apparaît aussitôt ([[login-and-session#greeter]]).
 6. L'écran touche un fichier « ready » toutes les 5 secondes. **osyr-getty** le surveille : si l'écran n'apparaît pas
    en 3 minutes, ou cesse de répondre pendant 60 secondes, il arrête greetd et donne à la place la connexion en texte simple. Il y a
    toujours un moyen d'entrer.

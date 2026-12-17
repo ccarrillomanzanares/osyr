@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: d7fdc456
+commit: 7cc7ac05
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -58,6 +58,8 @@ Le noyau Linux a des milliers d'options. {{dir:board/osyr/kernel/}} contient deu
 - {{file:board/osyr/kernel/osyr.fragment}} : seulement ce qu'OSYR change par-dessus, avec la raison à côté de chaque ligne. Buildroot fusionne le fragment sur la base (`BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES`).
 
 La règle du fragment est écrite en haut : les pilotes n'y sont pas listés, sauf ce qu'il faut pour monter la racine **sans initramfs** (le petit premier système que d'autres Linux utilisent pour trouver le disque). OSYR n'en a pas, donc tout ce qui trouve le disque doit faire partie du noyau lui-même : SATA, NVMe, stockage USB, les contrôleurs USB, ext4 et VFAT. Les commentaires gardent la trace des échecs qui l'ont appris (« une racine sur une clé USB n'apparaît jamais » sans `xhci-pci`). Le reste du fragment est de trois sortes : des réglages de vitesse pour l'IA locale (préemption volontaire, 1000 Hz, grandes pages à la demande), les éléments sur lesquels repose la sécurité du système ([[glossary#fscrypt|fscrypt]] pour les dossiers personnels chiffrés, dm-crypt, [[glossary#seccomp|seccomp]]), et un « durcissement qui ne coûte rien » (pas de FireWire, pas de `/proc/kcore`, DMA strict, pas de debugfs).
+
+**Hyper-V (expérimental).** Depuis la v0.61.0, le fragment contient un bloc pour faire tourner OSYR comme invité de Microsoft Hyper-V ; le projet ne l'a pas essayé sur un vrai Hyper-V. La configuration de base vient d'Ubuntu, où `CONFIG_HYPERV` a trois états (éteint, module, dans le noyau) ; ici c'est un oui ou non, donc les lignes `=m` de Hyper-V de la base étaient perdues sans avertissement. Le fragment met `CONFIG_HYPERV=y` (cela donne VMBus, le bus par lequel Hyper-V montre les périphériques à l'invité) et intègre au noyau le disque SCSI synthétique (`CONFIG_HYPERV_STORAGE=y`) : sans initramfs, le pilote du disque doit faire partie du noyau. Cela demande aussi `CONFIG_SCSI_FC_ATTRS=y`, car les règles du noyau interdisent que l'un soit intégré pendant que l'autre est un module. Réseau, clavier, souris, vidéo (`hyperv_drm` ; l'ancien pilote de framebuffer est éteint), arrêt et heure, ballon de mémoire, PCI et vsock restent des modules chargés par udev. `scripts/publish.sh hyperv` fabrique le téléchargement à partir de l'image publiée ([[updates#publishing]]).
 
 ## Nos propres paquets {#packages}
 

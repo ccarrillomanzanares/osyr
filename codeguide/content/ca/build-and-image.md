@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 1bdfbf54
+commit: 7cc7ac05
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -86,6 +86,8 @@ ext4 i VFAT. Els comentaris recullen les fallades que ho van ensenyar («una arr
 `xhci-pci`). La resta del fragment és de tres menes: ajustos de velocitat per a la IA local (preempció voluntària, 1000 Hz,
 pàgines enormes a petició), les peces en què es basa la seguretat del sistema ([[glossary#fscrypt|fscrypt]] per a les carpetes personals xifrades, dm-crypt,
 [[glossary#seccomp|seccomp]]) i «enduriment que no costa res» (sense FireWire, sense `/proc/kcore`, DMA estricte, sense debugfs).
+
+**Hyper-V (experimental).** Des de la v0.61.0 el fragment té un bloc per executar OSYR com a convidat de Microsoft Hyper-V; el projecte no l'ha provat en un Hyper-V real. La configuració base ve d'Ubuntu, on `CONFIG_HYPERV` té tres estats (apagat, mòdul, dins del nucli); aquí és de sí o no, així que les línies `=m` de Hyper-V de la base es perdien sense avisar. El fragment posa `CONFIG_HYPERV=y` (dona VMBus, el bus amb què Hyper-V mostra els dispositius al convidat) i posa dins del nucli el disc SCSI sintètic (`CONFIG_HYPERV_STORAGE=y`): sense initramfs, el controlador del disc ha de formar part del nucli. Això exigeix també `CONFIG_SCSI_FC_ATTRS=y`, perquè les regles del nucli no deixen que un estigui dins mentre l'altre és mòdul. Xarxa, teclat, ratolí, vídeo (`hyperv_drm`; el controlador de framebuffer antic va apagat), apagada i hora, globus de memòria, PCI i vsock continuen sent mòduls que carrega udev. `scripts/publish.sh hyperv` fa la descàrrega a partir de la imatge publicada ([[updates#publishing]]).
 
 ## Els nostres paquets {#packages}
 

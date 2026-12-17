@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 14afd744
+commit: 7cc7ac05
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -101,9 +101,12 @@ Inter (interfaz) y JetBrains Mono (terminales) son archivos de fuente variable �
 | `osyr ui lock [minutes\|off]` | `LOCK_MINUTES` (1-240) | 20 |
 | `osyr ui screen-off [minutes\|off]` | `SCREEN_OFF_MINUTES` (1-240) | 5 minutos después del bloqueo |
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 cada uno |
+| `osyr ui suspend now` | ninguno: suspende al instante | n/d |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | el de logind, en `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, escrito por un ayudante de root; con batería la tapa siempre suspende, solo `--plugged` puede bloquear o no hacer nada | suspender |
 
 El archivo contiene solo números sencillos. `osyr-idle` lo lee con `sed` (nunca lo ejecuta), construye con él una línea de órdenes de **swayidle** y la lanza con `exec`; cuando cambia un tiempo, `idle.relaunch` arranca swayidle de nuevo. Desactivar el bloqueo necesita la contraseña del administrador. swayidle lo construye {{file:package/swayidle/swayidle.mk}}. Antes de suspender automáticamente, `osyr-idle suspend` le pregunta a `osyr ui idle-busy`, que se niega mientras haya una llamada, una grabación de pantalla o de reunión, una grabación de voz, una actualización escribiéndose o un inhibidor de suspensión de un programa activo (`idle.busy`). Una máquina virtual nunca se suspende sola. Cómo ocurre entonces el bloqueo se cuenta en [[login-and-session#lock]].
+
+`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) suspende el portátil al instante. Ejecuta `sudo -n /usr/bin/systemctl suspend`, la única orden que `/etc/sudoers.d/zz-osyr-power` deja ejecutar sin contraseña a cada persona (los miembros de `osyr-people`); la imagen no tiene polkit, así que `systemctl suspend` a secas responde "Access denied". La pantalla se bloquea con `osyr-sleep-lock.service`, que se ejecuta antes de cada suspensión ([[login-and-session#lock]]). La orden vuelve cuando el portátil despierta. Con `--battery` o `--plugged` responde `USAGE`; si no se puede suspender, responde `SUSPEND_FAILED`.
 
 ## Grabación de pantalla {#recording}
 

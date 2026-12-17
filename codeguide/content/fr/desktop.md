@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: d7fdc456
+commit: 7cc7ac05
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -101,9 +101,12 @@ Inter (l'interface) et JetBrains Mono (les terminaux) sont des fichiers de polic
 | `osyr ui lock [minutes\|off]` | `LOCK_MINUTES` (1-240) | 20 |
 | `osyr ui screen-off [minutes\|off]` | `SCREEN_OFF_MINUTES` (1-240) | 5 minutes après le verrouillage |
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 chacun |
+| `osyr ui suspend now` | aucun : met en veille aussitôt | s. o. |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | celui de logind, dans `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, écrit par une aide root ; sur batterie le capot met toujours en veille, seul `--plugged` peut verrouiller ou ne rien faire | suspend |
 
 Le fichier ne contient que des nombres simples. `osyr-idle` le lit avec `sed` (il ne l'exécute jamais), en construit une ligne de commande **swayidle** et l'exécute avec `exec` ; quand une durée change, `idle.relaunch` relance swayidle. Désactiver le verrouillage demande le mot de passe de l'administrateur. swayidle est construit par {{file:package/swayidle/swayidle.mk}}. Avant de mettre en veille automatiquement, `osyr-idle suspend` interroge `osyr ui idle-busy`, qui refuse tant qu'un appel, un enregistrement d'écran ou de réunion, un enregistrement vocal, une mise à jour en cours d'écriture, ou un inhibiteur de veille d'un programme est actif (`idle.busy`). Une machine virtuelle ne se met jamais en veille toute seule. Comment le verrouillage se fait ensuite est raconté dans [[login-and-session#lock]].
+
+`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) met l'ordinateur portable en veille aussitôt. Il lance `sudo -n /usr/bin/systemctl suspend`, la seule commande que `/etc/sudoers.d/zz-osyr-power` laisse lancer sans mot de passe à chaque personne (les membres d'`osyr-people`) ; l'image n'a pas polkit, donc `systemctl suspend` seul répond « Access denied ». L'écran est verrouillé par `osyr-sleep-lock.service`, qui s'exécute avant chaque mise en veille ([[login-and-session#lock]]). La commande revient quand l'ordinateur se réveille. Avec `--battery` ou `--plugged` elle répond `USAGE` ; si la mise en veille échoue, elle répond `SUSPEND_FAILED`.
 
 ## L'enregistrement d'écran {#recording}
 

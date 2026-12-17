@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic du portable lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: e9224659
+commit: 7cc7ac05
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -201,6 +201,8 @@ Un test montre comment il traite les machines lentes. Le test du navigateur ouvr
 navigateur répond `PAGE_NOT_READY` (son moteur démarre encore), la page arrive en général quand même, donc
 `read_until` la relit jusqu'à `READY_WAIT` (150 secondes) tant que les propres mots de la page ne sont pas là. Un navigateur qui
 n'est pas ouvert, une page d'erreur ou une page qui n'arrive jamais échouent toujours.
+
+Les contrôles médias du navigateur (`web-video`, `web-audio`) n'attendent pas un temps fixe : celui de la vidéo lit la page de test toutes les 2 secondes jusqu'à ce que la vidéo ait 1 seconde (au plus `MEDIA_WAIT` = 30 secondes), et celui du son jusqu'à ce que la page signale le son (au plus `SOUND_WAIT` = 20 secondes après l'appui ; « AUDIO blocked » échoue aussitôt), car une machine lente met des secondes à démarrer le système média du navigateur. Chaque détail du rapport tient sur une seule ligne.
 
 ## Le rapport de problème : `osyr-diag` {#diag}
 

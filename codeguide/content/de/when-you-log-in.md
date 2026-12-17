@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Was passiert, wenn man auf dem Anmeldebildschirm sein Passwort tippt
 summary: Schritt für Schritt von der Liste der Namen bis zum Desktop: osyr-getty, greetd, der in einem Terminal gezeichnete Bildschirm, die PAM-Prüfungen, der Schlüssel des Homes auf dem Weg zum Kernel und osyr-session, das sway startet.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 Dieser Ablauf ist die alltägliche Anmeldung auf einem **installierten** OSYR: Der Computer ist gestartet, das verschlüsselte `/home`-Volume
@@ -25,7 +25,7 @@ Person wird automatisch angemeldet, Schritt 1 unten.) Die fett gesetzten Namen s
    eigenen Systemaufrufe (`restrict_sockets` in `login.py`), startet dann **cage** (eine grafische Anzeige mit einem einzigen Fenster) mit dem
    **foot**-Terminal im Vollbild und zeichnet darin den Anmeldebildschirm: das Logo, die Uhr, die Liste der Namen. Seine
    Farben, Sprache und Tastatur kommen aus `/var/lib/osyr/login-look.conf`, einer Kopie, die die letzte Sitzung geschrieben hat; der Bildschirm
-   liest nie das Home von irgendjemandem.
+   liest nie das Home von irgendjemandem. Die Liste der Namen wird alle 2 Sekunden neu gelesen, sodass eine inzwischen hinzugefügte oder entfernte Person sofort erscheint ([[login-and-session#greeter]]).
 6. Der Bildschirm berührt alle 5 Sekunden eine „ready“-Datei. **osyr-getty** beobachtet sie: Erscheint der Bildschirm nicht
    innerhalb von 3 Minuten oder antwortet er 60 Sekunden lang nicht mehr, stoppt es greetd und gibt stattdessen die einfache Textanmeldung. Es
    gibt immer einen Weg hinein.

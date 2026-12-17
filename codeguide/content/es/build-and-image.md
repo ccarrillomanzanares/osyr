@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: 1bdfbf54
+commit: 7cc7ac05
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -58,6 +58,8 @@ El kernel de Linux tiene miles de opciones. {{dir:board/osyr/kernel/}} contiene 
 - {{file:board/osyr/kernel/osyr.fragment}}: solo lo que OSYR cambia encima, con la razón al lado de cada línea. Buildroot mezcla el fragmento sobre la base (`BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES`).
 
 La regla del fragmento está escrita al principio: no se listan controladores, salvo los necesarios para montar la raíz **sin initramfs** (el pequeño primer sistema que otras versiones de Linux usan para encontrar el disco). OSYR no tiene ninguno, así que todo lo que encuentra el disco debe ser parte del propio kernel: SATA, NVMe, almacenamiento USB, los controladores USB, ext4 y VFAT. Los comentarios guardan los fallos que enseñaron esto («una raíz en una memoria USB nunca aparece» sin `xhci-pci`). El resto del fragmento es de tres clases: ajustes de velocidad para la IA local (apropiación voluntaria, 1000 Hz, páginas enormes a petición), las piezas en que se apoya la seguridad del sistema ([[glossary#fscrypt|fscrypt]] para las carpetas personales cifradas, dm-crypt, [[glossary#seccomp|seccomp]]) y «endurecimiento que no cuesta nada» (sin FireWire, sin `/proc/kcore`, DMA estricto, sin debugfs).
+
+**Hyper-V (experimental).** Desde la v0.61.0 el fragmento tiene un bloque para ejecutar OSYR como invitado de Microsoft Hyper-V; el proyecto no lo ha probado en un Hyper-V real. La configuración base viene de Ubuntu, donde `CONFIG_HYPERV` tiene tres estados (apagado, módulo, dentro del núcleo); aquí es de sí o no, así que las líneas `=m` de Hyper-V de la base se perdían sin avisar. El fragmento pone `CONFIG_HYPERV=y` (da VMBus, el bus con que Hyper-V muestra los dispositivos al invitado) y mete dentro del núcleo el disco SCSI sintético (`CONFIG_HYPERV_STORAGE=y`): sin initramfs, el controlador del disco tiene que formar parte del núcleo. Eso exige también `CONFIG_SCSI_FC_ATTRS=y`, porque las reglas del núcleo no dejan que uno esté dentro mientras el otro es módulo. Red, teclado, ratón, vídeo (`hyperv_drm`; el controlador de framebuffer antiguo va apagado), apagado y hora, globo de memoria, PCI y vsock siguen siendo módulos que carga udev. `scripts/publish.sh hyperv` hace la descarga a partir de la imagen publicada ([[updates#publishing]]).
 
 ## Nuestros propios paquetes {#packages}
 

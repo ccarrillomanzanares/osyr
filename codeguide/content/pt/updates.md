@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um portátil: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Porque existe esta peça {#why}
@@ -304,7 +304,7 @@ Esta parte corre no servidor de construção e no computador do dono, não nos p
 4. **Segunda execução, o mesmo comando.** Envia o `main` e a etiqueta, verifica a assinatura do manifesto e que a etiqueta
    nomeia o sha256 desta imagem, depois publica a imagem de atualização, a imagem, a lista e os objetos, e o manifesto
    **por último** (quem o lê já encontra o que ele nomeia), verificando de fora que o site serve os mesmos
-   bytes. O `scripts/publish.sh vbox` faz depois o `.ova` do VirtualBox.
+   bytes. O `scripts/publish.sh vbox` faz depois o `.ova` do VirtualBox. O `scripts/publish.sh hyperv` faz da mesma forma o `osyr.vhdx.zip` (experimental, não testado no Hyper-V): um VHDX dinâmico de 32 GiB, verificado com `qemu-img` e arrancado no QEMU em BIOS e em UEFI, e posto num zip.
 5. **Sem versão nova em 90 dias?** {{file:scripts/renew-manifest.sh}} faz o mesmo manifesto com um `EXPIRES` posterior,
    assinado da mesma maneira (`sign-release.sh renew`).
 

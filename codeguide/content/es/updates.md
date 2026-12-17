@@ -3,7 +3,7 @@ id: updates
 title: "Actualizaciones: código firmado e imágenes nuevas del sistema"
 short: Actualizaciones
 summary: Cómo llega una versión nueva a un portátil: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -304,7 +304,7 @@ Esta parte se ejecuta en el servidor de compilación y en el ordenador del propi
 4. **Segunda ejecución, la misma orden.** Sube `main` y la etiqueta, comprueba la firma del manifiesto y que la etiqueta
    nombre el sha256 de esta imagen, y luego publica la imagen de actualización, la imagen, la lista y los objetos, y el manifiesto
    **el último** (quien lo lea ya encuentra lo que nombra), comprobando desde fuera que el sitio web sirve los mismos
-   bytes. `scripts/publish.sh vbox` hace después el `.ova` de VirtualBox.
+   bytes. `scripts/publish.sh vbox` hace después el `.ova` de VirtualBox. `scripts/publish.sh hyperv` hace igual `osyr.vhdx.zip` (experimental, sin probar en Hyper-V): un VHDX dinámico de 32 GiB, comprobado con `qemu-img` y arrancado en QEMU en BIOS y en UEFI, y metido en un zip.
 5. **¿Sin versión nueva en 90 días?** {{file:scripts/renew-manifest.sh}} hace el mismo manifiesto con un `EXPIRES` posterior,
    firmado de la misma forma (`sign-release.sh renew`).
 

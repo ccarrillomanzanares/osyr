@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: d7fdc456
+commit: 7cc7ac05
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -58,6 +58,8 @@ Der Linux-Kernel hat Tausende von Optionen. {{dir:board/osyr/kernel/}} enthält 
 - {{file:board/osyr/kernel/osyr.fragment}}: nur das, was OSYR obendrauf ändert, mit dem Grund neben jeder Zeile. Buildroot legt das Fragment über die Basis (`BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES`).
 
 Die Regel des Fragments steht an seinem Anfang: Treiber werden dort nicht aufgelistet, außer was nötig ist, um die Wurzel **ohne initramfs** einzubinden (das kleine erste System, mit dem andere Linux-Versionen die Festplatte finden). OSYR hat keins, also muss alles, was die Festplatte findet, Teil des Kernels selbst sein: SATA, NVMe, USB-Speicher, die USB-Controller, ext4 und VFAT. Die Kommentare halten die Fehler fest, die das lehrten („eine Wurzel auf einem USB-Stick taucht nie auf“ ohne `xhci-pci`). Der Rest des Fragments hat drei Arten: Geschwindigkeitseinstellungen für die lokale KI (freiwillige Verdrängung, 1000 Hz, Huge Pages auf Anforderung), die Teile, auf denen die Sicherheit des Systems beruht ([[glossary#fscrypt|fscrypt]] für die verschlüsselten Home-Ordner, dm-crypt, [[glossary#seccomp|seccomp]]) und „Härtung, die nichts kostet“ (kein FireWire, kein `/proc/kcore`, strenges DMA, kein debugfs).
+
+**Hyper-V (experimentell).** Seit v0.61.0 hat das Fragment einen Block, um OSYR als Gast von Microsoft Hyper-V laufen zu lassen; das Projekt hat es auf einem echten Hyper-V nicht getestet. Die Basiskonfiguration stammt von Ubuntu, wo `CONFIG_HYPERV` drei Zustände hat (aus, Modul, im Kernel); hier ist es ein Ja/Nein, daher gingen die `=m`-Zeilen für Hyper-V aus der Basis unbemerkt verloren. Das Fragment setzt `CONFIG_HYPERV=y` (das ergibt VMBus, den Bus, über den Hyper-V dem Gast die Geräte zeigt) und baut die synthetische SCSI-Platte fest in den Kernel ein (`CONFIG_HYPERV_STORAGE=y`): ohne initramfs muss der Plattentreiber Teil des Kernels sein. Dafür braucht es auch `CONFIG_SCSI_FC_ATTRS=y`, weil die Regeln des Kernels nicht erlauben, dass das eine eingebaut und das andere ein Modul ist. Netzwerk, Tastatur, Maus, Video (`hyperv_drm`; der ältere Framebuffer-Treiber ist aus), Herunterfahren und Zeitabgleich, Speicher-Ballooning, PCI und vsock bleiben Module, die udev lädt. `scripts/publish.sh hyperv` macht den Download aus dem veröffentlichten Image ([[updates#publishing]]).
 
 ## Unsere eigenen Pakete {#packages}
 

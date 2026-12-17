@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: d7fdc456
+commit: 7cc7ac05
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -101,9 +101,12 @@ Inter (Oberfläche) und JetBrains Mono (Terminals) sind einzelne variable Schrif
 | `osyr ui lock [minutes\|off]` | `LOCK_MINUTES` (1-240) | 20 |
 | `osyr ui screen-off [minutes\|off]` | `SCREEN_OFF_MINUTES` (1-240) | 5 Minuten nach der Sperre |
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | je 30 |
+| `osyr ui suspend now` | keine: sofort in den Ruhezustand | entfällt |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | die von logind, in `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, von einem root-Helfer geschrieben; im Akkubetrieb geht der Deckel immer in den Ruhezustand, nur `--plugged` darf sperren oder nichts tun | suspend |
 
 Die Datei enthält nur einfache Zahlen. `osyr-idle` liest sie mit `sed` (es führt sie nie aus), baut daraus eine **swayidle**-Befehlszeile und führt sie mit `exec` aus; ändert sich eine Zeit, startet `idle.relaunch` swayidle erneut. Die Sperre auszuschalten braucht das Passwort des Administrators. swayidle wird von {{file:package/swayidle/swayidle.mk}} gebaut. Vor dem automatischen Ruhezustand fragt `osyr-idle suspend` `osyr ui idle-busy`, das ablehnt, solange ein Anruf, eine Bildschirm- oder Meeting-Aufnahme, eine Sprachaufnahme, ein geschriebenes Update oder der Schlaf-Inhibitor eines Programms aktiv ist (`idle.busy`). Eine virtuelle Maschine schläft nie von selbst. Wie die Sperre dann geschieht, steht in [[login-and-session#lock]].
+
+`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) schickt den Laptop sofort in den Ruhezustand. Es führt `sudo -n /usr/bin/systemctl suspend` aus, den einzigen Befehl, den `/etc/sudoers.d/zz-osyr-power` jeder Person (den Mitgliedern von `osyr-people`) ohne Passwort erlaubt; das Image hat kein polkit, deshalb antwortet ein blankes `systemctl suspend` mit "Access denied". Der Bildschirm wird von `osyr-sleep-lock.service` gesperrt, das vor jedem Ruhezustand läuft ([[login-and-session#lock]]). Der Befehl kehrt zurück, wenn der Laptop aufwacht. Mit `--battery` oder `--plugged` antwortet er `USAGE`; schlägt der Ruhezustand fehl, antwortet er `SUSPEND_FAILED`.
 
 ## Bildschirmaufnahme {#recording}
 

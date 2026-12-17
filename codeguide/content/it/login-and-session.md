@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, la disconnessione e la schermata di blocco.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -166,6 +166,8 @@ password?", termina la schermata di proposito. Nel campo ogni carattere appare c
 all'elenco. All'Invio, `Screen.submit` chiama `login.login()` e, dopo la terza password sbagliata, aspetta
 (`login.backoff`: 5, 10, 15 ... al massimo 30 secondi, in aggiunta all'attesa propria di PAM). Ogni passo va nel
 journal (tag `osyr-greeter`), mai la password.
+
+La schermata rilegge l'elenco delle persone ogni `PEOPLE_EVERY` = 2 secondi: a `screen` viene dato `login.login_users` come `people`, quindi una persona aggiunta o tolta con `osyr people` compare o sparisce senza riavviare il computer. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter#Screen.refresh_users}} mantiene il vecchio elenco quando il nuovo è vuoto (così c'è sempre qualcuno con cui entrare) o uguale. Se viene tolta la persona di cui si sta digitando la password, la schermata torna all'elenco; la scelta resta sullo stesso nome. Se l'elenco non si può leggere, viene scritto nel journal una volta per tipo di errore e l'elenco resta com'era.
 
 **L'anteprima** (`--preview THEME ACCENT LANG`): la stessa schermata senza greetd. {{file:scripts/login-preview.sh}}
 la esegue in un container per produrre le immagini delle schermate di accesso e di blocco per la documentazione

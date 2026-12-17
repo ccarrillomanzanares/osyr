@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: Ce qui se passe quand vous oubliez votre mot de passe
 summary: Le « Forgot your password? » de l'écran de connexion, la phrase de récupération sur une console texte, et ce qu'un administrateur peut et ne peut pas faire sans la phrase.
-commit: 454272b3
+commit: 7cc7ac05
 ---
 
 Ce parcours commence sur l'écran de connexion d'un OSYR **installé**, quand une personne ne se souvient plus de son mot de passe. Il y

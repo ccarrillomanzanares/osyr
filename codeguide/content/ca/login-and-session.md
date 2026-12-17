@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, tancar la sessió i la pantalla de bloqueig.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -154,6 +154,8 @@ nom de la xarxa. Les tecles de fletxa o Tab trien un nom; Intro a l'últim eleme
 propòsit. Al camp cada caràcter es mostra com un asterisc, i Esc torna a la llista. En prémer Intro, `Screen.submit`
 crida `login.login()` i, després de la tercera contrasenya errònia, espera (`login.backoff`: 5, 10, 15 ... com a màxim 30
 segons, a més de la demora pròpia de PAM). Cada pas va al diari (etiqueta `osyr-greeter`), mai la contrasenya.
+
+La pantalla torna a llegir la llista de persones cada `PEOPLE_EVERY` = 2 segons: a `screen` se li dona `login.login_users` com a `people`, així que una persona afegida o treta amb `osyr people` apareix sense reiniciar l'equip. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter#Screen.refresh_users}} conserva la llista anterior quan la nova és buida (així sempre hi ha algú amb qui entrar) o és igual. Si es treu la persona de qui s'està escrivint la contrasenya, la pantalla torna a la llista; la selecció es queda al mateix nom. Si no es pot llegir la llista, s'anota al diari una vegada per tipus d'error i la llista queda com estava.
 
 **La vista prèvia** (`--preview THEME ACCENT LANG`): la mateixa pantalla sense greetd. {{file:scripts/login-preview.sh}} l'executa
 en un contenidor per fer les imatges de les pantalles d'inici de sessió i de bloqueig per a la documentació (necessita Docker i no forma

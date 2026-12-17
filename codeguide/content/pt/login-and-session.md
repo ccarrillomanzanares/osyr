@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, terminar a sessão e o ecrã de bloqueio.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Porque existe esta peça {#why}
@@ -160,6 +160,8 @@ rede. As setas ou o Tab escolhem um nome; Enter no último item, "Forgot your pa
 No campo cada caracter aparece como um asterisco, e Esc volta à lista. Em Enter, `Screen.submit` chama `login.login()`
 e, depois da terceira palavra-passe errada, espera (`login.backoff`: 5, 10, 15 ... no máximo 30 segundos, além da
 própria demora do PAM). Cada passo vai para o journal (etiqueta `osyr-greeter`), nunca a palavra-passe.
+
+O ecrã volta a ler a lista de pessoas a cada `PEOPLE_EVERY` = 2 segundos: a `screen` é dado `login.login_users` como `people`, por isso uma pessoa adicionada ou retirada com `osyr people` aparece sem reiniciar o computador. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter#Screen.refresh_users}} mantém a lista anterior quando a nova está vazia (assim há sempre alguém com quem entrar) ou é igual. Se a pessoa cuja palavra-passe está a ser escrita for retirada, o ecrã volta à lista; a escolha fica no mesmo nome. Se a lista não puder ser lida, isso é escrito no diário uma vez por tipo de erro e a lista fica como estava.
 
 **A pré-visualização** (`--preview THEME ACCENT LANG`): o mesmo ecrã sem o greetd. {{file:scripts/login-preview.sh}}
 executa-o num contentor para fazer as imagens dos ecrãs de início de sessão e de bloqueio para a documentação

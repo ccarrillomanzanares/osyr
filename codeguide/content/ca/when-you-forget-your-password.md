@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: Què passa quan oblides la contrasenya
 summary: El «Forgot your password?» de la pantalla d'inici de sessió, la frase de recuperació en una consola de text, i què pot i què no pot fer un administrador sense la frase.
-commit: 454272b3
+commit: 7cc7ac05
 ---
 
 Aquest recorregut comença a la pantalla d'inici de sessió d'un OSYR **instal·lat**, quan una persona no recorda la seva contrasenya. Hi
