@@ -44,6 +44,8 @@ SERVICE_FILES = {
                                       "osyr-embed-proxy.service"],
     "etc/osyr/llama.conf": ["osyr-llama.service", "osyr-llama-vision.service"],
     "usr/lib/osyr/osyr-diskwatch": ["osyr-diskwatch.service"],
+    "usr/lib/osyr/osyr-wififind": ["osyr-wififind.service"],
+    LIB + "wififind.py": ["osyr-wififind.service"],
     "etc/nftables.conf": ["osyr-firewall.service"],
     "etc/nftables.d/": ["osyr-firewall.service"],
     LIB + "power.py": ["osyr-power.service"],

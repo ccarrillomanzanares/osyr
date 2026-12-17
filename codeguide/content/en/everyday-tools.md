@@ -17,6 +17,10 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/wififind.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-wififind
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-wififind.service
+  - board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-automount
@@ -214,6 +218,52 @@ let it ask, or `--password-stdin`. The firewall is [[glossary#nftables|nftables]
 - {{file:board/osyr/rootfs-overlay/etc/systemd/network/20-wired.network|the two .network files}} and `25-wireless.network`: DHCP, with wired
   preferred (route metric 100 against 600).
 - {{file:board/osyr/rootfs-overlay/etc/systemd/resolved.conf.d/10-osyr.conf}}: LLMNR, multicast DNS and DNSSEC off.
+
+### The wifi finder {#wififind}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/wififind.py}} is a small service, `osyr-wififind.service`
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-wififind.service|its unit}}, started by
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-wififind|a three-line launcher}}). It exists because on one
+computer, with a Realtek RTL8723BE card, iwd needed 4.5 minutes after a start to find a network it knew, although the
+radio heard the neighbours and one more scan found it at once; the journal did not say what each scan saw, so the card
+and the router could not be told apart. It does two things, and only while the computer has a wifi device, iwd knows a
+network with autoconnect, the wifi is on and iwd's station is `disconnected`:
+
+- **A trace.** `Service.tick` looks and writes one JSON line to the journal under the tag `osyr-wififind`: the seconds
+  since the search began, the station's state, how many networks iwd lists, how many of them are not known, and for
+  each known network whether it was seen and its signal. The known networks are `known#1`, `known#2`... in the order
+  of their names: **no network's name is logged**. There is no channel or frequency, because iwd's D-Bus API has none.
+  `osyr-diag` already collects the whole journal of the boot, so the lines reach the report.
+- **A ladder.** `Ladder.step` decides, with no input or output of its own, from the times in `LADDER`:
+
+  | Seconds without the network | What it does |
+  | --- | --- |
+  | 30 and 60 | asks iwd for a scan (`Client.scan`; "busy" is fine) |
+  | 90 | switches the card off and on (`Service.reset_card`: iwd's `Powered` false, a pause, true) and scans |
+  | then every 60 | a scan; at most one more card reset per 10 minutes |
+  | 900 | stops asking; it only traces every 5 minutes. A new search starts when iwd connects, the wifi is switched off and on, iwd restarts or the computer wakes from sleep |
+
+It does nothing when the person turned the wifi off (`Powered` false, or an rfkill block of that card: `rfkill_blocked`), while a
+connection is being made (`connecting`), without a known network, or when iwd already has the network in its list. It
+also never works against a person's own choice: after a `Disconnect` (state `disconnecting` seen in a look or in
+gdbus's output) it does nothing at all, because iwd turns autoconnect off for that station and a card switched off and
+on would turn it on again; while an `iwctl`, or a `busctl` of someone else, talks to iwd (`foreign_wifi_activity`, a
+look at the process list) it neither scans nor resets, nor for 5 minutes after. With a cable that has a default route
+(`wired_up`), or another wifi card connected, it still scans but never resets the card. Each wifi card has its own ladder.
+
+Before any call it asks the bus whether iwd has an owner (`NameHasOwner`), so it never starts iwd; then it asks iwd with
+`busctl` (`Client.snapshots`, which answers with plain dictionaries and raises `IwdError` for anything odd) and is woken
+by `gdbus monitor` (`Monitor.wait`) instead of a timer: while connected it sleeps until iwd signals, with a safety look
+every 10 minutes, and a search that goes nowhere (the 15 minutes over, or the network heard for 2 minutes without iwd
+joining it) looks at most every 2 minutes. A trace line is written only when something changes (the state, an action, a
+signal that moves 6 dB or more), otherwise every 10 s, 30 s or 5 minutes. Every error is caught, traced and followed by a
+longer pause: it cannot crash-loop. It runs as its own account, `osyr-wififind` (in {{file:board/osyr/users.txt}}), in no group: iwd's D-Bus
+policy lets only root, `wheel` and `netdev` talk to it, and `netdev` may call everything, so {{file:board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf|a policy file}} lets this one account
+call only the list of objects, `Properties` and `Station.Scan` and `GetOrderedNetworks`; the unit gives it no
+capabilities, a read-only system, Unix sockets only and no network. It writes one file, `/run/osyr-wififind/state.json`,
+which `looking_for` in `net.py` reads (through `read_state`, which trusts nothing in it, and `describe`) so that `osyr net
+status` can say `Looking for "HomeNet": not seen for 270 s (4 other networks heard).` or, when the network is heard but
+not joined, that the saved password may be wrong.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} is `osyr bt status|on|off|scan|connect|disconnect|remove`, over BlueZ with `busctl`. `connect` pairs
 if needed, marks the device trusted and connects. A device is found by address or name; if two match, **nothing is

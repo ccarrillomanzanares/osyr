@@ -163,6 +163,46 @@ ordre `sudo` sense contrasenya. Els fitxers que ho configuren:
   preferit (mètrica de ruta 100 contra 600).
 - {{file:board/osyr/rootfs-overlay/etc/systemd/resolved.conf.d/10-osyr.conf}}: LLMNR, DNS multicast i DNSSEC apagats.
 
+### El cercador de wifi {#wififind}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/wififind.py}} és un petit servei, `osyr-wififind.service`
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-wififind.service|la seva unitat}}, l'arrenca
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-wififind|un llançador de tres línies}}). Existeix perquè en un ordinador amb targeta Realtek RTL8723BE iwd va tardar 4,5 minuts després d'un arrencada a trobar una xarxa que coneixia, tot i que la ràdio sentia els veïns i un escaneig més la va trobar a l'instant; el diari no deia què veia cada escaneig, de manera que no es podia distingir entre la targeta i el router. Fa dues coses, i només mentre l'ordinador té un dispositiu wifi, iwd coneix una xarxa amb connexió automàtica, el wifi és encès i l'estació d'iwd és en `disconnected`:
+
+- **Una traça.** `Service.tick` mira i escriu una línia JSON al diari amb l'etiqueta `osyr-wififind`: els segons des que va començar la cerca, l'estat de l'estació, quantes xarxes llista iwd, quantes no són conegudes i, de cada xarxa coneguda, si es va veure i amb quin senyal. Les xarxes conegudes són `known#1`, `known#2`... per l'ordre dels seus noms: **no es registra el nom de cap xarxa**. No hi ha canal ni freqüència, perquè l'API D-Bus d'iwd no els dona. `osyr-diag` ja recull el diari sencer de l'arrencada, de manera que les línies arriben a l'informe.
+- **Una escala.** `Ladder.step` decideix, sense entrada ni sortida pròpies, a partir dels temps de `LADDER`:
+
+  | Segons sense la xarxa | Què fa |
+  | --- | --- |
+  | 30 i 60 | demana un escaneig a iwd (`Client.scan`; «ocupat» no importa) |
+  | 90 | apaga i encén la targeta (`Service.reset_card`: `Powered` d'iwd a false, una pausa, a true) i escaneja |
+  | després cada 60 | un escaneig; com a màxim un reinici més de la targeta cada 10 minuts |
+  | 900 | deixa de demanar; només traça cada 5 minuts. Una cerca nova comença quan iwd es connecta, el wifi s'apaga i s'encén, iwd es reinicia o l'ordinador es desperta de la suspensió |
+
+No fa res quan la persona ha apagat el wifi (`Powered` a false, o un bloqueig rfkill d'aquesta targeta: `rfkill_blocked`),
+mentre s'està fent una connexió (`connecting`), sense una xarxa coneguda, o quan iwd ja té la xarxa a la seva llista.
+Tampoc no va mai contra una decisió de la persona: després d'un `Disconnect` (estat `disconnecting` vist en una mirada o
+a la sortida de gdbus) no fa res en absolut, perquè iwd apaga l'autoconnexió d'aquesta estació i una targeta apagada i
+encesa la tornaria a encendre; mentre un `iwctl`, o un `busctl` d'un altre, parla amb iwd (`foreign_wifi_activity`, una
+ullada a la llista de processos) ni escaneja ni reinicia, ni durant 5 minuts després. Amb un cable que té ruta per
+defecte (`wired_up`), o amb una altra targeta wifi connectada, continua escanejant però no reinicia mai la targeta. Cada
+targeta wifi té la seva pròpia escala.
+
+Abans de qualsevol crida pregunta al bus si iwd té propietari (`NameHasOwner`), així que mai no arrenca iwd; després
+pregunta a iwd amb `busctl` (`Client.snapshots`, que respon amb diccionaris simples i llança `IwdError` davant de
+qualsevol cosa estranya) i el desperta `gdbus monitor` (`Monitor.wait`) en lloc d'un temporitzador: mentre està connectat
+dorm fins que iwd avisa, amb una mirada de seguretat cada 10 minuts, i una cerca que no porta enlloc (passats els 15
+minuts, o la xarxa sentida durant 2 minuts sense que iwd s'hi uneixi) mira com a molt cada 2 minuts. Una línia de rastre
+s'escriu només quan alguna cosa canvia (l'estat, una acció, un senyal que es mou 6 dB o més), i si no cada 10 s, 30 s o 5
+minuts. Tot error es captura, s'anota i va seguit d'una pausa més llarga: no pot entrar en un bucle de caigudes. Corre amb
+el seu propi compte, `osyr-wififind` (a {{file:board/osyr/users.txt}}), sense cap grup: la política D-Bus d'iwd només deixa parlar root, `wheel` i
+`netdev`, i `netdev` ho pot cridar tot, així que {{file:board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf|un fitxer de política}} deixa aquest únic compte cridar només la llista d'objectes,
+`Properties` i `Station.Scan` i `GetOrderedNetworks`; la unitat no li dona capacitats, un sistema de només lectura, només
+sòcols Unix i cap xarxa. Escriu un únic fitxer, `/run/osyr-wififind/state.json`, que `looking_for`, a `net.py`, llegeix
+(amb `read_state`, que no es refia de res del que hi ha, i `describe`) perquè `osyr net status` pugui dir `Looking for
+"HomeNet": not seen for 270 s (4 other networks heard).` o, quan la xarxa se sent però no s'hi uneix, que la contrasenya
+desada pot ser errònia.
+
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} és `osyr bt status|on|off|scan|connect|disconnect|remove`, sobre BlueZ amb `busctl`. `connect` aparella
 si cal, marca el dispositiu com a de confiança i connecta. Un dispositiu es troba per adreça o per nom; si en coincideixen dos, **no
 se'n tria cap**. Un dispositiu que mai no s'ha aparellat necessita un sí que en mostri el nom, l'adreça i el tipus. Un dispositiu que també diu que és

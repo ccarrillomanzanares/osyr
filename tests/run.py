@@ -339,6 +339,8 @@ def native():
         report("idle-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sleeplock_cases.py"], capture_output=True, text=True)
         report("sleeplock-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/wififind_cases.py"], capture_output=True, text=True)
+        report("wififind-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/settings_cases.py"], capture_output=True, text=True)
         report("settings-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/diag_cases.py"], capture_output=True, text=True)

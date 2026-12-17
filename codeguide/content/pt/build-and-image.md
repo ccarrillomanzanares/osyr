@@ -149,8 +149,8 @@ Duas tabelas tratam do que uma cópia de ficheiros não consegue dizer:
 - {{file:board/osyr/users.txt}} lista as contas e os grupos da imagem, uma linha cada: nome, uid, grupo, gid,
   palavra-passe, pasta pessoal, shell, grupos extra. Cria a única pessoa da pen USB, `osyr`, com o número fixo 1000 (um
   número abaixo de 1000 faria o logind tratá-la como conta de sistema); o grupo `osyr-people`, número 990, a que se
-  junta cada pessoa do computador ([[people-and-homes]]); e a conta do ecrã, `osyr-greeter`, sem palavra-passe, sem
-  pasta pessoal e sem shell ([[login-and-session]]). Ninguém está nos grupos `audio`, `video` ou `render`: a pessoa que
+  junta cada pessoa do computador ([[people-and-homes]]); a conta do ecrã, `osyr-greeter`, sem palavra-passe, sem
+  pasta pessoal e sem shell ([[login-and-session]]); e a conta do localizador de wifi, `osyr-wififind`, uma conta de sistema em nenhum grupo (um ficheiro de política D-Bus deixa-a chamar só o que usa), também sem palavra-passe, pasta pessoal nem shell ([[everyday-tools#wififind]]). Ninguém está nos grupos `audio`, `video` ou `render`: a pessoa que
   está no ecrã recebe a placa de som, a câmara e a GPU através do logind.
 - {{file:board/osyr/permissions.txt}} define donos e modos. A construção corre sem root, por isso não pode fazer
   `chown`; a tabela é aplicada quando a imagem é empacotada. Torna `unix_chkpwd` setuid (o bloqueio de ecrã precisa

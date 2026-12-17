@@ -20,7 +20,7 @@ import subprocess
 import sys
 import time
 
-from . import security
+from . import security, wififind
 from .result import REPORT, Result, fail
 
 IWD = "net.connman.iwd"
@@ -169,6 +169,18 @@ def iface_list():
     return out
 
 
+def looking_for(objs):
+    """("Looking for "HomeNet": not seen for 270 s (4 other networks heard).", the finder's numbers) or None:
+    from osyr-wififind's state file and the known networks of iwd's own objects (the file holds no names)."""
+    state = wififind.read_state()
+    if not state:
+        return None
+    names = sorted(str(o[IWD + ".KnownNetwork"].get("Name")) for o in objs.values()
+                   if isinstance(o.get(IWD + ".KnownNetwork"), dict) and o[IWD + ".KnownNetwork"].get("AutoConnect") is not False)
+    text = wififind.describe(state, names)
+    return (text, {k: state.get(k) for k in ("since", "seen", "others", "stopped")}) if text else None
+
+
 def status(check_internet=True):
     ifaces = iface_list()
     objs = iwd_objects() or {}
@@ -202,6 +214,10 @@ def status(check_internet=True):
                           "The address comes from the network service: systemctl status systemd-networkd",
                           text="\n".join(lines + [f"Joined to {where}, but the computer has no address on it."]))
         hint = "Run: osyr net wifi scan" if wifi else "Plug in a network cable."
+        looking = looking_for(objs) if wifi else None
+        if looking:      # what the wifi finder (osyr-wififind) knows: not heard for how long, how many others heard
+            data["wifi_search"] = looking[1]
+            lines.append(looking[0])
         return Result(False, "NET_NO_LINK", data, hint, text="\n".join(lines + ["Not connected."]))
     if check_internet and not data["internet"]:
         if not data["dns"]:
