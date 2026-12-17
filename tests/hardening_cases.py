@@ -206,7 +206,7 @@ UNIT_WANT = {
                                  "RestrictAddressFamilies=AF_UNIX AF_NETLINK", "IPAddressDeny=any"], MOUNTS),
     "osyr-diskwatch.service": (FULL + ["ProtectSystem=strict", "ProtectHome=read-only",
                                        "RestrictAddressFamilies=AF_UNIX"], ("ReadWritePaths", "ProtectKernelTunables")),
-    # not root: its own account in netdev (iwd's D-Bus policy), no capabilities, Unix sockets only, writes only /run/osyr-wififind
+    # not root: its own account in no group (a D-Bus policy file lets it call only what it uses), no capabilities, Unix sockets only, writes only /run/osyr-wififind
     "osyr-wififind.service": (FULL + ["ProtectSystem=strict", "ProtectHome=yes", "PrivateDevices=yes", "ProtectKernelTunables=yes",
                                       "RestrictAddressFamilies=AF_UNIX", "CapabilityBoundingSet=", "User=osyr-wififind",
                                       "RuntimeDirectory=osyr-wififind"], ("ReadWritePaths", "AmbientCapabilities=x")),

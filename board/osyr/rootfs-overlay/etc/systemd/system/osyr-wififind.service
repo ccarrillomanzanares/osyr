@@ -1,18 +1,19 @@
 # OSYR — watches the wifi search and helps it along (osyr/wififind.py; docs/MILESTONE-0.md, 17 Dec 2026).
 # While a known network exists, the wifi is on and iwd is not connected, it writes one line per look to the journal
 # (tag osyr-wififind: counts and signal, never a network's name) and asks iwd for a scan at 30 s and 60 s, then
-# switches the card off and on at 90 s; it stops after 15 minutes. It sleeps while connected.
+# switches the card off and on at 90 s (never after a person's own Disconnect or while one joins by hand); it stops after
+# 15 minutes. It sleeps while connected.
 [Unit]
 Description=OSYR: trace and retry the wifi search
 Documentation=file:/usr/lib/osyr/osyr/wififind.py
 After=iwd.service
-Wants=iwd.service
-# iwd restarted or stopped: so is this (it starts its search again)
+# iwd restarted or stopped: so is this (it starts its search again). Started with iwd (WantedBy=iwd.service), never by
+# itself: where iwd is disabled this is not started either, and it never starts iwd (it asks the bus for an owner first)
 PartOf=iwd.service
 
 [Service]
-# Its own account (board/osyr/users.txt), in the netdev group: iwd's D-Bus policy lets root, wheel and netdev talk to
-# it, and netdev is the least of them. No capabilities: it asks iwd, and iwd does the radio's work.
+# Its own account (board/osyr/users.txt), in no group: etc/dbus-1/system.d/osyr-wififind.conf lets it call only what it
+# uses on iwd (scans, the list of networks, the objects, Properties). No capabilities: iwd does the radio's work.
 User=osyr-wififind
 Group=osyr-wififind
 ExecStart=/usr/lib/osyr/osyr-wififind
@@ -45,4 +46,4 @@ IPAddressDeny=any
 MemoryMax=96M
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=iwd.service

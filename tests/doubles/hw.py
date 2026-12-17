@@ -197,6 +197,9 @@ def busctl(argv):
     def unknown():
         die(f"Call failed: Unknown object or method '{path}' {iface}.{member}")
 
+    if dest == "org.freedesktop.DBus" and member == "NameHasOwner":      # the bus: is there an iwd? (the wifi finder asks)
+        with Machine() as s:
+            reply(rest[-1:] == [IWD] and s["wifi"].get("present", True))
     with Machine() as s:
         if dest == IWD:
             w = s["wifi"]

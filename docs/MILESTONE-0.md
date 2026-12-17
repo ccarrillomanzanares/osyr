@@ -3030,7 +3030,7 @@ told apart.
   `etc/systemd/system`, enabled by the preset): while the computer has a wifi device, a known network with autoconnect
   exists, wifi is on and iwd's Station is `disconnected`, it writes one JSON line per look to the journal (tag
   `osyr-wififind`, so every `osyr-diag` report has it in `journal-boot.txt`): seconds since the search began, the
-  state, `Scanning`, how many networks iwd lists (`nets`), how many are not known (`others`), and for each known
+  state, how many networks iwd lists (`nets`), how many are not known (`others`), and for each known
   network `known#N` (by name order; **no name of any network is logged**, the report would carry it) whether it was
   seen and its signal in dBm, whether a cable is up, and the action taken with its reason and result. **No frequency or
   channel:** iwd 3.12's D-Bus API has none (`Network`: Name, Connected, Device, Type, KnownNetwork,
@@ -3045,18 +3045,40 @@ told apart.
 - **Never**: when the person turned wifi off (`Powered` false, or an rfkill block of type wlan: airplane mode, the
   key; there is no `osyr net wifi off` command, the person uses `iwctl`/the key), while the state is `connecting` (a
   join by hand), with no known network or none with autoconnect, or when iwd already has the known network in its list
-  (joining is its job). With a cable that has carrier and a default route it still scans but never resets the card.
-- **Privileges:** its own system account `osyr-wififind` (`board/osyr/users.txt`, group `netdev`, no home, no shell,
-  no password). iwd's D-Bus policy (`iwd-dbus.conf`) lets only root, `wheel` and `netdev` call it and dbus-daemon reads the
-  groups of the uid from `/etc/group`, so a `DynamicUser` could not talk to iwd; `netdev` is the least of the three.
+  (joining is its job). With a cable that has carrier and a default route, or another wifi card connected, it still
+  scans but never resets the card. **Review fixes (17 Dec):** after a person's `Disconnect` it does nothing at all (iwd
+  turns autoconnect off for that station on `Station.Disconnect`; Powered false then true makes a new station with
+  autoconnect on, undoing it; a D-Bus `Scan` does not re-arm it, station.c `station_dbus_scan_done`/`station_autoconnect_start`,
+  so there is nothing to scan for). It knows a Disconnect from state `disconnecting` seen in a look or in gdbus's output
+  (D-Bus shows iwd's autoconnect states as plain `disconnected`, so nothing else tells them apart); the mark lasts until
+  the station connects or the card goes off and on, and survives a restart of the service in `state.json`. A person
+  joining by hand (`iwctl`'s passphrase prompt, `osyr net wifi connect`'s scan; the station is still `disconnected`, and iwd's
+  own scans also set `Scanning`) is detected by the process list: an `iwctl` process, or a `busctl` on `net.connman.iwd`
+  that is not our child (`foreign_wifi_activity`; `net.py` is unprivileged and cannot write this service's `/run` folder,
+  and a process list needs nothing from it). While one runs it neither scans nor resets, and it never resets within 5
+  minutes after one was seen or after `connecting` ended. Two wifi cards are watched each with its own ladder; rfkill is
+  read per card through `/sys/class/net/<if>/phy80211` when sysfs says which. The marker file names the card and is
+  removed only once the card is seen powered; `recover` runs after the rfkill check, only for a marker younger than 2
+  minutes and a card with no rfkill block, so a card the person switched off after our off is never switched on. Per day
+  away from home (iwd scanning every 30 s, neighbours moving): 289 journal lines and 2,525 busctl runs; with the saved
+  network heard but never joined: 251 lines and 2,205 runs (asserted: at most 400 and 3,000).
+- **Privileges:** its own system account `osyr-wififind` (`board/osyr/users.txt`, **no group**, no home, no shell,
+  no password). iwd's D-Bus policy (`iwd-dbus.conf`) lets only root, `wheel` and `netdev` call it, and `netdev` may call
+  everything (Connect, Forget, agents, access points), so instead `etc/dbus-1/system.d/osyr-wififind.conf` lets this one
+  user call, on iwd only: `GetManagedObjects`, `Properties.Get/GetAll/Set` (policy cannot name a property: `Set` can change
+  any writable iwd property, said in SECURITY.md), `Station.Scan` and `Station.GetOrderedNetworks`. A test reads both policy files
+  and checks the rest is denied. dbus-daemon reads groups from `/etc/group`, so a `DynamicUser` could not be named in a policy.
   The unit: no capabilities, `NoNewPrivileges`, `ProtectSystem=strict` (writes only its `RuntimeDirectory`
   `/run/osyr-wififind`), `ProtectHome`, `PrivateTmp`, `PrivateDevices`, kernel tunables/modules/logs/cgroups protected,
-  `RestrictAddressFamilies=AF_UNIX`, `IPAddressDeny=any`, `MemoryMax=96M`; `After=`, `Wants=` and `PartOf=iwd.service`
-  (iwd restarted: so is it, and the search starts again).
+  `RestrictAddressFamilies=AF_UNIX`, `IPAddressDeny=any`, `MemoryMax=96M`; `After=` and `PartOf=iwd.service`, `WantedBy=iwd.service`,
+  no `Wants=` (iwd restarted: so is it, and the search starts again; where iwd is disabled this is not started, and it asks
+  the bus `NameHasOwner` before any call to iwd, so it never D-Bus-activates iwd).
 - **No wakeups while connected:** `gdbus monitor --system --dest net.connman.iwd` only as an alarm (an unprivileged
   client may receive iwd's signals; `busctl monitor` needs the right to monitor); on any signal, debounced to 1.5 s,
-  it asks again with `busctl --json`. While connected it also looks once every 10 minutes as a safety (the signal may
-  have been missed), with iwd absent every 30 s, while searching every 10 s or at the next step of the ladder. Every
+  it asks again with `busctl --json`. While connected it sleeps until iwd signals, with a safety look every 10 minutes (a
+  signal may have been missed), with iwd absent every 30 s, while searching every 10 s or at the next step of the ladder.
+  A search that goes nowhere (15 minutes over, or the known network heard for 2 minutes without iwd joining it) looks at
+  most every 2 minutes and every 5 when nothing signals. Every
   error is caught, traced and followed by a longer pause (10 s doubling to 5 min), so it cannot crash-loop;
   `Restart=on-failure` with 30 s is only for a kill.
 - **`osyr net status`** (the `NET_NO_LINK` text and `data.wifi_search`) says `Looking for "HomeNet": not seen for 270 s
@@ -3070,8 +3092,9 @@ told apart.
   the preset and the live-update table); `tests/hardening_cases.py` lists the unit.
 - **Not verifiable without the real card:** whether the off-and-on (or the extra scans) makes the RTL8723BE find the
   network sooner (the trace is how to tell), `gdbus monitor` following iwd across a restart, and `dbus-daemon` accepting
-  `osyr-wififind` through its `netdev` membership (QEMU has no wifi device; `tests/vm-checks.sh` only checks the service
-  is active and quiet).
+  `osyr-wififind` through its `netdev` membership (`tests/vm-checks.sh` runs the service with `mac80211_hwsim` radios: it checks the
+  service is quiet with no hardware, and that after a disconnect the gdbus alarm wakes it and a look line has the saved network
+  seen; the QEMU run itself was not done in this branch).
 - **Changelog line for the next version** (MINOR: a new service and a new line in `osyr net status`; the changelog has
   no section for the next version yet, so it goes in with the release): "New: when the saved wifi network is not found
   after a start or a sleep, OSYR asks the wifi for a new scan after 30 and 60 seconds, switches the wifi card off and on

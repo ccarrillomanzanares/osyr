@@ -281,7 +281,7 @@ check net-status osyr net status
 [ "$(systemctl is-active osyr-wififind.service)" = active ] && [ "$(systemctl show -p NRestarts --value osyr-wififind.service)" = 0 ] \
     && pass wififind-idle-no-hardware || fail wififind-idle-no-hardware "$(systemctl is-active osyr-wififind.service) restarts=$(systemctl show -p NRestarts --value osyr-wififind.service)"
 [ "$(ps -o user= -p "$(systemctl show -p MainPID --value osyr-wififind.service)" 2>/dev/null | tr -d ' ')" = osyr-wififind ] \
-    && id -nG osyr-wififind | grep -qw netdev && pass wififind-own-account || fail wififind-own-account "$(id osyr-wififind 2>&1)"
+    && [ "$(id -nG osyr-wififind)" = osyr-wififind ] && [ -f /etc/dbus-1/system.d/osyr-wififind.conf ] && pass wififind-own-account || fail wififind-own-account "$(id osyr-wififind 2>&1)"
 S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | grep -q '"ev":"start"' && pass wififind-says-start || fail wififind-says-start "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | tail -2 | tr '\n' ' ')"
 # Wifi with virtual radios: wlan1 access point with DHCP, wlan0 station
 S modprobe mac80211_hwsim radios=2 && sleep 4
@@ -341,11 +341,26 @@ PYEOF
 r=$(python3 /tmp/wifi-drive.py 2>&1)
 echo "$r" | grep -q HIDDEN && echo "$r" | grep -q '"code": "OK"' && pass agent-wifi-password || fail agent-wifi-password "$(echo "$r" | tail -2 | tr '\n' ' ')"
 check wifi-disconnect osyr net wifi disconnect
-# The finder sees the saved network (the access point is on) once disconnected, talks to iwd as its own account (netdev
-# in iwd's D-Bus policy) and does not scan or reset the card: iwd has the network in its list
-sleep 12
-S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | grep -q '"known":\[{"id":"known#1","seen":true' \
-    && pass wififind-sees-saved-network || fail wififind-sees-saved-network "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
+# The finder sees the saved network (the access point is on) once disconnected: a look line with known#1 seen. This also
+# proves the whole chain in the sandbox: gdbus monitor wakes the service (the disconnect is the only thing that makes it
+# look: it was asleep while connected, with a 10-minute safety look), it talks to iwd as its own account through
+# etc/dbus-1/system.d/osyr-wififind.conf, and the confinement (AF_UNIX only) lets gdbus and busctl work. The lines are
+# JSON with sorted keys, so they are parsed, not grepped. Waits up to 40 s.
+saw=no
+for i in $(seq 20); do
+    if S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | python3 -c '
+import json, sys
+for ln in sys.stdin:
+    try:
+        e = json.loads(ln)
+    except ValueError:
+        continue
+    if e.get("ev") == "look" and any(k.get("id") == "known#1" and k.get("seen") is True for k in e.get("known", [])):
+        sys.exit(0)
+sys.exit(1)'; then saw=yes; break; fi
+    sleep 2
+done
+[ "$saw" = yes ] && pass wififind-sees-saved-network || fail wififind-sees-saved-network "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | grep -Eq '"ev":"error"|"do":"reset"' \
     && fail wififind-no-error-no-reset "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | grep -E '"ev":"error"|"do":"reset"' | head -2 | tr '\n' ' ')" || pass wififind-no-error-no-reset
 S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | grep -q 'OSYR-TEST' && fail wififind-no-network-name "a network's name is in the trace" || pass wififind-no-network-name

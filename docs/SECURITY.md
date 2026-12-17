@@ -1344,14 +1344,27 @@ program bears, found by reading what the program writes, which devices it opens 
 | `osyr-growroot` | rewrites the partition table of its own disk and grows the mounted root | no new rights, no realtime | the rest: a mistake is a system that does not grow or does not start |
 | `osyr-boot-ok` | decides whether the new version is kept (the one that rolls back) | nothing | all: left out on purpose |
 
-**Not root: `osyr-wififind`** (17 Dec 2026). The wifi finder asks iwd for scans and switches the card off and on when a
-known network is not found (`osyr/wififind.py`, docs/MILESTONE-0.md). It has its own system account (`osyr-wififind`, no
-home, no shell, no password, in `netdev`): iwd's D-Bus policy lets only root, `wheel` and `netdev` call it, and a
-`DynamicUser` is none of them. Its unit has no capabilities, no new rights, the system read-only (it writes only
-`/run/osyr-wififind`), no home, its own `/tmp` and no devices, no kernel tunables, modules, logs or cgroups, no
-realtime, Unix sockets only and no network at all (`IPAddressDeny=any`). What it can do over iwd's bus is what a member
-of `netdev` can: ask for scans, switch a card off and on, and read the known networks' names (it never logs them).
 | `crond` | runs the person's own jobs, as the person | nothing | all: whatever limits the unit gives would reach every job |
+
+**Not root: `osyr-wififind`** (17 Dec 2026, privileges narrowed the same day after a review). The wifi finder asks iwd for
+scans and switches the card off and on when a known network is not found (`osyr/wififind.py`, docs/MILESTONE-0.md). It
+has its own system account (`osyr-wififind`, no home, no shell, no password, **in no group**: not in `netdev`, which
+may call every method of iwd). Its unit has no capabilities, no new rights, the system read-only (it writes only
+`/run/osyr-wififind`), no home, its own `/tmp` and no devices, no kernel tunables, modules, logs or cgroups, no
+realtime, Unix sockets only and no network at all (`IPAddressDeny=any`). iwd's own D-Bus policy denies everyone but root,
+`wheel` and `netdev`; `etc/dbus-1/system.d/osyr-wififind.conf` adds, for this one account and only on `net.connman.iwd`
+(a `user` policy comes after the `default` and `group` ones, so it wins), exactly: `ObjectManager.GetManagedObjects`,
+`Properties.Get`, `GetAll` and `Set`, `Station.Scan` and `Station.GetOrderedNetworks`; the signals iwd sends are received
+by anyone. Everything else stays denied for it: `Network.Connect`, `Station.Disconnect`, `ConnectHiddenNetwork`,
+`KnownNetwork.Forget`, `AgentManager.RegisterAgent`, access point and ad-hoc `Start*` (a test, `wififind_cases.py`,
+reads both policy files and checks this). **What the account can still do:** read every iwd object (the known networks'
+names and which are in range; it never logs a name), start a scan, and, because D-Bus policy cannot name a property,
+`Properties.Set` on any writable iwd property: switch a card off and on (`Device.Powered`, which it uses), change a
+card's `Mode` (station, access point, ad-hoc), change a known network's `AutoConnect` or `Hidden`. That is the
+residual: a break into this service could turn the wifi off or stop a known network from joining by itself; it could not
+join a network, forget one, read a password (iwd's D-Bus API never shows one) or open an access point by the
+`Start` methods. It asks the bus whether iwd has an owner before any call, and the unit is `WantedBy=iwd.service`
+with no `Wants=`, so it never starts iwd where the person disabled it.
 
 The model's units (`osyr-llama`, `osyr-llama-vision`, `osyr-embed`) already had a confined file system; their
 comment said they have no network, and now the kernel enforces it: `IPAddressDeny=any`, with the loopback allowed.
