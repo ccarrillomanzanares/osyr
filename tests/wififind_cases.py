@@ -10,7 +10,6 @@ import json
 import os
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 import time
@@ -20,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
 sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
 from osyr import net, wififind  # noqa: E402
-from osyr.wififind import IwdError, Ladder, Service  # noqa: E402
+from osyr.wififind import IwdError, Service  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="osyr-wififind-")
 bad = []
