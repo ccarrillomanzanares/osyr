@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: d7fdc456
+commit: 97f3832b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -162,6 +162,26 @@ danach fragen zu lassen oder `--password-stdin` zu nutzen. Die Firewall ist [[gl
 - {{file:board/osyr/rootfs-overlay/etc/systemd/network/20-wired.network|die beiden .network-Dateien}} und `25-wireless.network`: DHCP, mit Vorrang
   für das Kabel (Routen-Metrik 100 gegen 600).
 - {{file:board/osyr/rootfs-overlay/etc/systemd/resolved.conf.d/10-osyr.conf}}: LLMNR, Multicast-DNS und DNSSEC aus.
+
+### Der WLAN-Sucher {#wififind}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/wififind.py}} ist ein kleiner Dienst, `osyr-wififind.service`
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-wififind.service|seine Unit}}, gestartet von
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-wififind|einem Starter aus drei Zeilen}}). Er existiert, weil iwd auf einem Computer mit Realtek-RTL8723BE-Karte nach einem Start 4,5 Minuten brauchte, um ein bekanntes Netz zu finden, obwohl das Funkgerät die Nachbarn hörte und ein weiterer Scan es sofort fand; das Journal sagte nicht, was jeder Scan sah, also ließen sich Karte und Router nicht unterscheiden. Er tut zwei Dinge, und nur solange der Computer ein WLAN-Gerät hat, iwd ein Netz mit automatischer Verbindung kennt, das WLAN eingeschaltet ist und die Station von iwd auf `disconnected` steht:
+
+- **Eine Spur.** `Service.tick` schaut nach und schreibt eine JSON-Zeile ins Journal mit dem Etikett `osyr-wififind`: die Sekunden seit Beginn der Suche, den Zustand der Station, wie viele Netze iwd auflistet, wie viele davon nicht bekannt sind und für jedes bekannte Netz, ob es gesehen wurde und mit welchem Signal. Die bekannten Netze heißen `known#1`, `known#2`... in der Reihenfolge ihrer Namen: **der Name keines Netzes wird protokolliert**. Es gibt weder Kanal noch Frequenz, weil die D-Bus-API von iwd keine liefert. `osyr-diag` sammelt schon das ganze Journal des Starts, die Zeilen kommen also in den Bericht.
+- **Eine Leiter.** `Ladder.step` entscheidet, ohne eigene Ein- und Ausgabe, anhand der Zeiten in `LADDER`:
+
+  | Sekunden ohne das Netz | Was er tut |
+  | --- | --- |
+  | 30 und 60 | bittet iwd um einen Scan (`Client.scan`; „beschäftigt“ ist in Ordnung) |
+  | 90 | schaltet die Karte aus und wieder ein (`Service.reset_card`: `Powered` von iwd auf false, eine Pause, auf true) und scannt |
+  | danach alle 60 | ein Scan; höchstens ein weiteres Zurücksetzen der Karte alle 10 Minuten |
+  | 900 | hört auf zu fragen; er schreibt nur noch alle 5 Minuten eine Spur. Eine neue Suche beginnt, wenn iwd sich verbindet, das WLAN aus- und eingeschaltet wird, iwd neu startet oder der Computer aus dem Ruhezustand erwacht |
+
+  Er tut nichts, wenn die Person das WLAN ausgeschaltet hat (`Powered` auf false oder eine rfkill-Sperre: `rfkill_blocked`), während eine Verbindung aufgebaut wird (`connecting`), ohne bekanntes Netz oder wenn iwd das Netz schon in seiner Liste hat. Mit einem Kabel, das eine Standardroute hat (`wired_up`), scannt er weiter, setzt die Karte aber nie zurück.
+
+Er fragt iwd mit `busctl` (`Client.snapshot`, das mit einem einfachen Dictionary antwortet und bei allem Ungewöhnlichen `IwdError` auslöst) und wird von `gdbus monitor` (`Monitor.wait`) statt von einem Timer geweckt, sodass er bei bestehender Verbindung nur alle 10 Minuten nachsieht. Jeder Fehler wird abgefangen, protokolliert und von einer längeren Pause gefolgt: Er kann nicht in eine Absturzschleife geraten. Er läuft unter einem eigenen Konto, `osyr-wififind` (in {{file:board/osyr/users.txt}}), in der Gruppe `netdev`, einer der drei, denen die D-Bus-Richtlinie von iwd das Sprechen mit iwd erlaubt (root, `wheel`, `netdev`); die Unit gibt ihm keine Capabilities, ein schreibgeschütztes System, nur Unix-Sockets und kein Netz. Er schreibt nur eine Datei, `/run/osyr-wififind/state.json`, die `looking_for` in `net.py` liest (mit `read_state` und `describe`), damit `osyr net status` sagen kann: `Looking for "HomeNet": not seen for 270 s (4 other networks heard).`
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} ist `osyr bt status|on|off|scan|connect|disconnect|remove`, über BlueZ mit `busctl`. `connect` koppelt,
 falls nötig, markiert das Gerät als vertrauenswürdig und verbindet. Ein Gerät wird über Adresse oder Name gefunden; passen zwei, wird **nichts

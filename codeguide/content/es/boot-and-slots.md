@@ -3,7 +3,7 @@ id: boot-and-slots
 title: El arranque, GRUB y las dos ranuras del sistema
 short: Arranque y ranuras A/B
 summary: Lo que se ejecuta entre el botón de encendido y el inicio de sesión: GRUB eligiendo la ranura A o B, el kernel, systemd y los servicios que preparan el disco y el estado de la máquina.
-commit: 1bdfbf54
+commit: 97f3832b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -143,7 +143,7 @@ Dos mecanismos de systemd importan para cómo arrancan los servicios.
 | `multi-user.target.d/10-osyr-factory-check.conf` | `Wants` de la comprobación de la contraseña de fábrica ([[install-and-first-start]]) |
 | `emergency.service.d/osyr-fallback.conf` | el plan de reserva descrito en «Las ranuras» |
 
-**El preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} le dice a systemd qué servicios están activados de forma predeterminada. Desactiva `sshd` (la persona de la memoria USB tiene una contraseña muy conocida), los servicios de sistema de [[glossary#pipewire|PipeWire]] (funcionan por persona) y el servicio propio de CUPS (arranca desde su socket cuando un programa lo pide). Activa el cortafuegos, el perfil de energía, la sincronización de versión, la comprobación diaria de actualizaciones, `osyr-boot-ok`, la comprobación de la contraseña de fábrica, [[glossary#zram|zram]], la vigilancia de errores de disco (`osyr-diskwatch`), la guardia del modelo y los dos sockets proxy que arrancan los servidores de visión y de [[glossary#embedding|embedding]] cuando se usan ([[model-server]]), el temporizador del barrido de claves de carpeta personal y la fusión de cuentas ([[people-and-homes]]), Avahi y el socket de CUPS.
+**El preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} le dice a systemd qué servicios están activados de forma predeterminada. Desactiva `sshd` (la persona de la memoria USB tiene una contraseña muy conocida), los servicios de sistema de [[glossary#pipewire|PipeWire]] (funcionan por persona) y el servicio propio de CUPS (arranca desde su socket cuando un programa lo pide). Activa el cortafuegos, el perfil de energía, la sincronización de versión, la comprobación diaria de actualizaciones, `osyr-boot-ok`, la comprobación de la contraseña de fábrica, [[glossary#zram|zram]], la vigilancia de errores de disco (`osyr-diskwatch`), el buscador de wifi (`osyr-wififind`, [[everyday-tools#wififind]]), la guardia del modelo y los dos sockets proxy que arrancan los servidores de visión y de [[glossary#embedding|embedding]] cuando se usan ([[model-server]]), el temporizador del barrido de claves de carpeta personal y la fusión de cuentas ([[people-and-homes]]), Avahi y el socket de CUPS.
 
 ## Lo que no se hace {#limits}
 

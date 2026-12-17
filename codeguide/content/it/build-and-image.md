@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 7cc7ac05
+commit: 97f3832b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -92,7 +92,7 @@ L'**overlay** è una cartella, `board/osyr/rootfs-overlay/`, copiata sopra la ra
 
 Due tabelle gestiscono ciò che una copia di file non sa dire:
 
-- {{file:board/osyr/users.txt}} elenca gli account e i gruppi dell'immagine, una riga ciascuno: nome, uid, gruppo, gid, password, cartella personale, shell, gruppi extra. Crea l'unica persona della chiavetta USB, `osyr`, con numero fisso 1000 (un numero sotto 1000 farebbe trattare l'account a logind come un account di sistema); il gruppo `osyr-people`, numero 990, a cui si unisce ogni persona del computer ([[people-and-homes]]); e l'account dello schermo `osyr-greeter`, senza password, senza cartella personale e senza shell ([[login-and-session]]). Nessuno è nei gruppi `audio`, `video` o `render`: la persona davanti allo schermo riceve scheda audio, fotocamera e GPU da logind.
+- {{file:board/osyr/users.txt}} elenca gli account e i gruppi dell'immagine, una riga ciascuno: nome, uid, gruppo, gid, password, cartella personale, shell, gruppi extra. Crea l'unica persona della chiavetta USB, `osyr`, con numero fisso 1000 (un numero sotto 1000 farebbe trattare l'account a logind come un account di sistema); il gruppo `osyr-people`, numero 990, a cui si unisce ogni persona del computer ([[people-and-homes]]); l'account dello schermo `osyr-greeter`, senza password, senza cartella personale e senza shell ([[login-and-session]]); e l'account del cercatore di wifi `osyr-wififind`, un account di sistema del gruppo `netdev`, con cui la politica D-Bus di iwd lo lascia parlare, anch'esso senza password, cartella personale né shell ([[everyday-tools#wififind]]). Nessuno è nei gruppi `audio`, `video` o `render`: la persona davanti allo schermo riceve scheda audio, fotocamera e GPU da logind.
 - {{file:board/osyr/permissions.txt}} imposta proprietari e permessi. La build gira senza root, quindi non può fare `chown`; la tabella è applicata quando l'immagine viene impacchettata. Rende `unix_chkpwd` setuid (il blocco dello schermo ne ha bisogno), tiene il token di diagnostica leggibile solo dalle persone (gruppo 990), rende 0700 la cartella personale della persona della chiavetta e **toglie il setuid** ai programmi che non ne hanno bisogno (`chfn`, `chage`, `newgrp`, BusyBox stesso, `passwd`...). Ogni riga porta il suo motivo. `tests/hardening_cases.py` legge l'elenco.
 
 {{file:board/osyr/busybox.fragment}} è la stessa idea per BusyBox, il piccolo insieme di comandi di base: attiva `chpasswd` (il programma del primo avvio imposta una password senza metterla su una riga di comando) e `tar` con `-z`, `-j` e `-J`, perché persone e modelli scrivono `tar -czf` per primo.

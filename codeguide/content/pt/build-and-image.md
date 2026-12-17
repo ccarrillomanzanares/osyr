@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: 7cc7ac05
+commit: 97f3832b
 ---
 
 ## Porque existe esta peça {#why}
@@ -149,8 +149,9 @@ Duas tabelas tratam do que uma cópia de ficheiros não consegue dizer:
 - {{file:board/osyr/users.txt}} lista as contas e os grupos da imagem, uma linha cada: nome, uid, grupo, gid,
   palavra-passe, pasta pessoal, shell, grupos extra. Cria a única pessoa da pen USB, `osyr`, com o número fixo 1000 (um
   número abaixo de 1000 faria o logind tratá-la como conta de sistema); o grupo `osyr-people`, número 990, a que se
-  junta cada pessoa do computador ([[people-and-homes]]); e a conta do ecrã, `osyr-greeter`, sem palavra-passe, sem
-  pasta pessoal e sem shell ([[login-and-session]]). Ninguém está nos grupos `audio`, `video` ou `render`: a pessoa que
+  junta cada pessoa do computador ([[people-and-homes]]); a conta do ecrã, `osyr-greeter`, sem palavra-passe, sem
+  pasta pessoal e sem shell ([[login-and-session]]); e a conta do localizador de wifi, `osyr-wififind`, uma conta de sistema do grupo
+  `netdev`, com que a política D-Bus do iwd o deixa falar, também sem palavra-passe, pasta pessoal nem shell ([[everyday-tools#wififind]]). Ninguém está nos grupos `audio`, `video` ou `render`: a pessoa que
   está no ecrã recebe a placa de som, a câmara e a GPU através do logind.
 - {{file:board/osyr/permissions.txt}} define donos e modos. A construção corre sem root, por isso não pode fazer
   `chown`; a tabela é aplicada quando a imagem é empacotada. Torna `unix_chkpwd` setuid (o bloqueio de ecrã precisa

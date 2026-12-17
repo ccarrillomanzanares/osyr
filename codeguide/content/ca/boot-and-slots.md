@@ -3,7 +3,7 @@ id: boot-and-slots
 title: L'arrencada, GRUB i les dues ranures del sistema
 short: Arrencada i ranures A/B
 summary: Què s'executa entre el botó d'engegada i l'inici de sessió: GRUB triant la ranura A o B, el kernel, systemd i els serveis que preparen el disc i l'estat de la màquina.
-commit: 1bdfbf54
+commit: 97f3832b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -236,7 +236,7 @@ d'arrencar en un sistema ja instal·lat es demana mitjançant un fitxer petit en
 són activats per defecte. Desactiva `sshd` (la persona del llapis USB té una contrasenya coneguda per tothom), els serveis de sistema de [[glossary#pipewire|PipeWire]] (en canvi
 s'executen per persona) i el servei propi de CUPS (arrenca des del seu sòcol quan un programa ho demana). Activa el
 tallafocs, el perfil d'energia, la sincronització de versió, la comprovació diària d'actualitzacions, `osyr-boot-ok`, la comprovació de la contrasenya de fàbrica,
-[[glossary#zram|zram]], la vigilància d'errors de disc (`osyr-diskwatch`), la guarda del model i els dos sòcols intermediaris que arrenquen els servidors de visió i d'[[glossary#embedding|embedding]] quan es fan servir
+[[glossary#zram|zram]], la vigilància d'errors de disc (`osyr-diskwatch`), el cercador de wifi (`osyr-wififind`, [[everyday-tools#wififind]]), la guarda del model i els dos sòcols intermediaris que arrenquen els servidors de visió i d'[[glossary#embedding|embedding]] quan es fan servir
 ([[model-server]]), el temporitzador de neteja de claus de carpeta personal i la fusió de comptes ([[people-and-homes]]), Avahi i el sòcol de CUPS.
 
 ## El que no es fa {#limits}
