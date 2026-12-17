@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: 3f65dcf9
+commit: 33f6e08f
 ---
 
 ## Why this piece exists {#why}
@@ -112,7 +112,7 @@ huge pages on request), the pieces the security of the system relies on ([[gloss
 ## Our own packages {#packages}
 
 Buildroot knows hundreds of programs. The ones it does not have, or has in another shape, are in {{dir:package/}}:
-one folder per program, about thirty of them ([[glossary#greetd|greetd]], whisper-cpp, sherpa-onnx, [[glossary#swaylock|swaylock]], [[glossary#baresip|baresip]] and more). This
+one folder per program, about thirty of them ([[glossary#greetd|greetd]], llama-cpp-asr, sherpa-onnx, [[glossary#swaylock|swaylock]], [[glossary#baresip|baresip]] and more). This
 chapter explains how a package is made; what each one is for is explained by the chapter that lists it.
 
 A package is a small folder, for example {{dir:package/greetd/}}:
@@ -122,7 +122,7 @@ A package is a small folder, for example {{dir:package/greetd/}}:
   dependencies, and ends with a line that says what kind of package it is (`generic-package`, `cargo-package`...).
   The recipe may add steps, as `osyr-pam-home.mk` does with `OSYR_PAM_HOME_BUILD_CMDS`.
 - `greetd.hash`: the checksum of the downloaded source. Buildroot refuses a download that does not match.
-- Sometimes patches: `whisper-cpp` carries `0001-server-listen-on-a-unix-socket.patch`.
+- Sometimes patches (`0001-...patch` files in the package folder). `llama-cpp-asr` has none: it builds only the server, in its own prefix `/opt/asr`.
 
 A package whose source is in this repository uses `SITE_METHOD = local`: {{dir:package/osyr-pam-home/}} builds the C
 file in its own `src/` folder.
@@ -223,7 +223,7 @@ for git (`.gitignore` leaves them out), so they live in the folder {{dir:models/
 
 - the language model, Qwen3.5-4B in Q4_K_M, and its vision file, saved as `Qwen3.5-4B-mmproj-F16.gguf`, from
   Hugging Face;
-- the speech recognition model for whisper.cpp (`whisper/ggml-small-q5_1.bin`);
+- the speech recognition model, Cohere Transcribe 2.0 Nano: the decoder (Q4_K_M, 54 MB) and the audio encoder (`mmproj-...Q8_0.gguf`, 383 MB) in `stt/`, pinned to one commit of the ggml-org repository and checked by SHA-256;
 - the embedding model for document search (`embed/granite-embedding-107m-multilingual-Q8_0.gguf`);
 - one Piper voice for each of the seven languages, in `piper/<language>/`, chosen with licences that allow any use.
 

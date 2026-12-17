@@ -9,7 +9,7 @@ files:
   - docs/ARCHITECTURE.md
   - board/osyr/rootfs-overlay/
   - configs/osyr_x86_64_defconfig
-commit: 1adedf79
+commit: 33f6e08f
 ---
 
 ## What OSYR is {#what}
@@ -80,7 +80,7 @@ These come from `docs/ARCHITECTURE.md`. When some code looks odd, one of them is
 | Path | What is there |
 | --- | --- |
 | `configs/osyr_x86_64_defconfig` | Buildroot's list of what goes into the image |
-| `package/` | our own Buildroot packages: programs Buildroot does not have (greetd, whisper.cpp, the call helpers...) |
+| `package/` | our own Buildroot packages: programs Buildroot does not have (greetd, llama-cpp-asr, the call helpers...) |
 | `board/osyr/` | the kernel settings, GRUB, the disk layout and the scripts run after the build |
 | `board/osyr/rootfs-overlay/` | **everything OSYR adds to the system**: the `osyr` command, the assistant, services, settings |
 | `board/osyr/rootfs-overlay/usr/lib/osyr/osyr/` | the Python package behind the `osyr` command; most of the logic is here |

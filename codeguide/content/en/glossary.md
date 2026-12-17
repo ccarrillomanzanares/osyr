@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: 96879b3f
+commit: 33f6e08f
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
@@ -83,6 +83,10 @@ is in the middle of the call. See [[calls#handshake]].
 
 The code that reads a shell command the assistant wants to run and sorts it as `pass` (only reads), `confirm` (ask the
 person) or `block` (never run). See [[guards#classifier]].
+
+### Cohere Transcribe {#cohere-transcribe}
+
+The speech-to-text model OSYR uses (Cohere Transcribe 2.0 Nano), run on the computer by llama.cpp's server `asr-server`. It does not understand Catalan. See [[voice#pieces]].
 
 ### Compositor {#compositor}
 
@@ -581,10 +585,6 @@ The protocol between programs and the screen on OSYR's desktop. See [[desktop]].
 
 The standard way browsers send voice and video directly between two computers. OSYR's private calls use it. See
 [[calls#who]].
-
-### whisper.cpp {#whisper}
-
-The program that turns speech into text, on the computer. See [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 
