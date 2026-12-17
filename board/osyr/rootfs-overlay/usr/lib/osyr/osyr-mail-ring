@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+"""Ring for call invitations in the person's mail (osyr-mail-ring.service, ring mode: osyr/call/mailring.py)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from osyr import procname  # noqa: E402
+procname.own("osyr-mail-ring")   # (first: once not dumpable, /proc/self/comm is root's and cannot be written)
+# The process holds the mail password while it logs in (mail_net.imap_login) and a mail connection all the time: not
+# dumpable (PR_SET_DUMPABLE 0, no core file: the vault's own protection, osyr/passwords/secure.py), so neither the
+# assistant's programs nor any other program of the person can ptrace it or read /proc/PID/mem; the unit adds
+# LimitCORE=0. (Mail's own sync relies on kernel.yama.ptrace_scope=1 only.)
+from osyr.passwords import secure  # noqa: E402
+secure.harden(lock_memory=False)
+from osyr.call import mailring  # noqa: E402
+
+sys.exit(mailring.main())
