@@ -183,7 +183,7 @@ else
     echo "post-build: WARNING: no local/diag.token, osyr-diag will not be able to upload"
 fi
 
-# --- Speech model (whisper.cpp) ------------------------------------------------
+# --- Models outside the agent's folder ------------------------------------------
 # Document search's embedding model (osyr files search; docs/DOCSEARCH-PLAN.md): in its own folder, so that
 # osyr-llama never takes it for the agent's model
 mkdir -p "$TARGET_DIR/usr/share/osyr/models/embed"
@@ -193,13 +193,9 @@ if ls "$ROOT_DIR"/models/embed/*.gguf >/dev/null 2>&1; then
 else
     echo "post-build: WARNING: no embedding model in models/embed (run 'make model'): search by words only"
 fi
-mkdir -p "$TARGET_DIR/usr/share/osyr/models/whisper"
-if ls "$ROOT_DIR"/models/whisper/*.bin >/dev/null 2>&1; then
-    cp -f "$ROOT_DIR"/models/whisper/*.bin "$TARGET_DIR/usr/share/osyr/models/whisper/"
-    echo "post-build: speech model: $(ls "$ROOT_DIR"/models/whisper/*.bin | xargs -n1 basename)"
-else
-    echo "post-build: WARNING: no speech model in models/whisper (run 'make model')"
-fi
+# whisper (until v0.63.0): an output built before keeps its files in target/ (Buildroot never removes a package
+# taken out of the configuration), so they go here
+rm -rf "$TARGET_DIR/usr/share/osyr/models/whisper" "$TARGET_DIR/opt/whisper"
 
 # Speech recognition (Cohere Transcribe 2.0 Nano, run by /opt/asr/bin/asr-server): the decoder and its audio
 # encoder (mmproj-*), in their own folder so that osyr-llama never takes them for the agent's model

@@ -218,8 +218,7 @@ BR2_PACKAGE_OSYR_CALL_CAPTURE=y
 BR2_PACKAGE_OSYR_CALL_VIEW=y
 BR2_PACKAGE_JSON_FOR_MODERN_CPP=y
 
-# --- Voice and screen: recognition (whisper), synthesis (espeak), screenshots --
-BR2_PACKAGE_WHISPER_CPP=y
+# --- Voice and screen: recognition (Cohere Transcribe, llama-cpp-asr), synthesis (espeak), screenshots --
 BR2_PACKAGE_LLAMA_CPP_ASR=y
 BR2_PACKAGE_SHERPA_ONNX=y
 BR2_PACKAGE_ESPEAK=y

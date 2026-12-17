@@ -5,7 +5,6 @@ models/*.gguf
 __pycache__/
 models/*.part
 local/
-models/whisper/
 models/stt/
 models/embed/
 

@@ -33,11 +33,6 @@ get "$URL/Qwen3.5-4B-$QUANT.gguf" "Qwen3.5-4B-$QUANT.gguf" "$qsum"
 # The repo's mmproj has the same name for every model: it is renamed so that
 # /usr/share/osyr/models shows which model it belongs to.
 get "$URL/mmproj-F16.gguf" "Qwen3.5-4B-mmproj-F16.gguf" cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864
-# Speech recognition (whisper.cpp): quantized multilingual small, ~190 MB.
-# Good Spanish on the CPU; post-build.sh copies it to /usr/share/osyr/models/whisper.
-WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
-mkdir -p "$DEST/whisper"
-get "$WHISPER_URL/ggml-small-q5_1.bin" "whisper/ggml-small-q5_1.bin" ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
 
 # Speech recognition: Cohere Transcribe 2.0 Nano (Apache-2.0; 14 languages, among them es, en, fr, de, it
 # and pt, not Catalan), the official GGUF of ggml-org pinned to one commit of its repo: the decoder (Q4_K_M,
@@ -91,4 +86,4 @@ for v in $PIPER_VOICES; do
     echo "$name:$sid" > "$DEST/piper/$lang/voice"
     rm -rf "$x" "$tmp"
 done
-ls -lh "$DEST"/*.gguf "$DEST"/embed/*.gguf "$DEST"/whisper/*.bin "$DEST"/stt/*.gguf "$DEST"/piper/*/model.onnx
+ls -lh "$DEST"/*.gguf "$DEST"/embed/*.gguf "$DEST"/stt/*.gguf "$DEST"/piper/*/model.onnx
