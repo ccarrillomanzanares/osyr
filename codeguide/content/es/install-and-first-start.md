@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar en el disco y el primer arranque
 short: Instalar y primer arranque
 summary: osyr-install borra un disco y prepara las dos ranuras del sistema y una /home cifrada; osyr-firstboot pregunta después, en el primer arranque, el idioma, el teclado, la zona horaria, la contraseña, la red y el asistente.
-commit: 454272b3
+commit: 76871157
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -62,6 +62,7 @@ En orden: qué disco; un resumen de lo que hay en él y de la disposición nueva
 6. **Copiar el sistema** con `cp -a`, con un porcentaje. La `/home` de la memoria USB no se copia. Las redes wifi de la memoria USB sí.
 7. **Crear la primera persona** dentro del sistema nuevo (`first_person()`, con `chroot`): quita la cuenta `osyr` de la memoria USB, crea la carpeta de estado y llama a `people.create_account()` con `admin=True`. Eso crea la cuenta, la carpeta personal cifrada y la [[glossary#recovery-phrase|frase de recuperación]]. La persona escribió esta contraseña ella misma, así que el `must_change` del archivo de clave sigue apagado (a diferencia de `osyr people add`). La persona es administradora ([[people-and-homes]]).
 8. **Configurar la raíz** (`configure_root()`): `/etc/crypttab`, una línea en `/etc/fstab` y `/etc/osyr/install.conf` (mira más abajo).
+   Después, **llevar las respuestas del primer arranque del pendrive** (`carry_first_start()`, mira [[install-and-first-start#carry|más abajo]]), si el primer arranque del pendrive terminó.
 9. **Instalar GRUB** (`install_grub()`): los primeros 440 bytes de `boot.img` en el primer sector (la tabla de particiones no se toca), el núcleo de BIOS en el hueco anterior a la partición 1, `BOOTX64.EFI` en la ESP, y el `grub.cfg` y el `grubenv` hechos por `slots.grub_cfg()` y `slots.grubenv("a")` ([[boot-and-slots]]).
 10. **Sincronizar y limpiar.** Todo lo montado se desmonta de nuevo en `finally`. Durante la copia, el bloqueo de pantalla se pausa (`/run/osyr/no-idle`), porque la pantalla se quedó una vez en negro al final de una copia larga.
 
@@ -77,6 +78,41 @@ Los archivos que escribe en la raíz nueva:
 
 Nadie inicia sesión automáticamente en un disco: la pantalla de entrada lo pide ([[login-and-session]]).
 
+### Las respuestas del pendrive van con la primera persona: carry.py {#carry}
+
+La carpeta personal del pendrive no se copia, pero lo que preguntó su primer arranque no debería preguntarse dos veces.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/carry.py}} tiene una lista explícita, y solo esa lista se lleva:
+
+| Respuesta | Archivo en la carpeta personal |
+| --- | --- |
+| idioma | `~/.config/osyr/lang` |
+| teclado | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
+| aspecto | `~/.config/osyr/theme.conf` (y el archivo de sway hecho a partir de él) |
+| asistente | `~/.config/osyr/ai.json`: los proveedores, **con sus claves de API**, el activo y el segundo, la temperatura |
+
+Las respuestas de la máquina (su idioma, zona horaria, teclado de la consola, wifi) ya están en la copia del sistema.
+Nada más de la carpeta del pendrive va: ni los chats, ni las notas, ni el correo, ni los datos del navegador.
+
+El instalador trata la carpeta del pendrive como datos que su cuenta pudo preparar. `carry.read_file()` abre cada
+archivo desde la carpeta hacia abajo, un nombre cada vez, sin seguir ningún enlace, y solo acepta un archivo normal por
+debajo de un tamaño máximo; luego cada archivo se analiza (un idioma y un teclado de las propias listas del primer
+arranque, los nombres propios del aspecto, `ai.json` campo a campo, con direcciones `http(s)` y claves sin caracteres
+de control). Lo que se escribe se hace con los valores que pasaron, nunca con los bytes leídos; cualquier error en
+`ai.json` deja atrás el archivo entero.
+
+Escribir necesita la carpeta nueva abierta: está cifrada con la clave propia de la persona ([[people-and-homes]]). El
+instalador comprueba que la carpeta tiene su política de cifrado, ejecuta `osyr-homekey open` con la contraseña de la
+persona por la entrada estándar (como hace el módulo PAM del inicio de sesión), escribe cada archivo 0600 (las carpetas
+nuevas 0700) a nombre de la persona mediante un archivo temporal que se renombra en su sitio, y después quita la clave
+él mismo a través del núcleo. Nunca usa `close` ni `lock` del ayudante: terminan todos los procesos del uid de la
+persona, y el uid de la persona nueva suele ser el del propio pendrive (1000), cuya sesión está ejecutando el
+instalador.
+
+Cuando el primer arranque del pendrive terminó, el instalador también escribe la marca de la máquina
+`/var/lib/osyr/machine-setup-done`, y el `firstboot-done` de la persona cuando se llevó todo lo respondido. Dice en una
+línea lo que llevó. Si algo no se pudo llevar, dice qué y por qué, la instalación sigue y el primer arranque en el disco
+vuelve a preguntar. Si el primer arranque del pendrive nunca terminó, no se lleva nada.
+
 ### Los parámetros de cifrado: diskcrypt.py {#diskcrypt}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} tiene 33 líneas y solo contiene los parámetros, para que ningún valor predeterminado de un `cryptsetup` más nuevo pueda cambiarlos en silencio: LUKS2, el cifrado `aes-xts-plain64` con una clave de 512 bits (XTS la divide, así que AES-256 para los datos) y la derivación de clave `argon2id`. Su memoria y su tiempo se dejan a `cryptsetup` (`PBKDF_MEMORY_KIB = None`), que mide el ordenador y limita la memoria según su RAM, de modo que un portátil de 4 GB de 2014 aún pueda abrir el disco, en unos 2 segundos. `format_options()` y `pbkdf_options()` dan las opciones de la línea de órdenes; `osyr-install` y `osyr security status` las usan ambos.
@@ -87,7 +123,7 @@ Las particiones raíz no están cifradas: OSYR arranca sin initramfs, así que e
 
 ## El primer arranque: osyr-firstboot {#firstboot}
 
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} lo arranca `osyr-console`, la ventana del primer espacio de trabajo, antes del asistente ([[desktop]]). No hace nada si existe el archivo de marca de la persona `~/.local/state/osyr/firstboot-done`, salvo que se ejecute con `--force`. Escribe ese archivo cuando termina bien.
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} lo arranca `osyr-console`, la ventana del primer espacio de trabajo, antes del asistente ([[desktop]]). No hace nada si existe el archivo de marca de la persona `~/.local/state/osyr/firstboot-done`, salvo que se ejecute con `--force`. Escribe ese archivo cuando termina bien; el instalador también lo escribe, para la primera persona, cuando llevó todas las respuestas del primer arranque del pendrive ([[install-and-first-start#carry|arriba]]), así que a esa persona no se le vuelve a preguntar nada.
 
 Funciona en uno de dos **modos**, según `mode()`:
 

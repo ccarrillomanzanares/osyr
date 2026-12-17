@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 454272b3
+commit: 76871157
 ---
 
 ## Porque existe esta peça {#why}
@@ -115,6 +115,7 @@ instalado nunca partilhem uma):
    administrador ([[people-and-homes]]).
 8. **Configurar a raiz** (`configure_root()`): `/etc/crypttab`, uma linha em `/etc/fstab` e `/etc/osyr/install.conf`
    (veja abaixo).
+   Depois, **levar as respostas do primeiro arranque da pen** (`carry_first_start()`, veja [[install-and-first-start#carry|abaixo]]), se o primeiro arranque da pen terminou.
 9. **Instalar o GRUB** (`install_grub()`): os primeiros 440 bytes de `boot.img` no primeiro setor (a tabela de
    partições fica em paz), o núcleo BIOS no espaço antes da partição 1, `BOOTX64.EFI` na ESP, e o `grub.cfg` e o
    `grubenv` feitos por `slots.grub_cfg()` e `slots.grubenv("a")` ([[boot-and-slots]]).
@@ -133,6 +134,39 @@ Os ficheiros que escreve na raiz nova:
 | `/etc/osyr/install.conf` | `DATE`, `DISK_ID` (a assinatura), `SLOT=a`, `MODEL`, `ENCRYPTED=yes\|no`, `ADMINS=<nome>`. Modo 0644: nomes e um id, nenhum segredo. Muitos programas lêem-no para saber "isto é um disco instalado". |
 
 Ninguém inicia sessão automaticamente num disco: o ecrã de início de sessão pergunta ([[login-and-session]]).
+
+### As respostas da pen vão com a primeira pessoa: carry.py {#carry}
+
+A pasta pessoal da pen não é copiada, mas o que o seu primeiro arranque perguntou não devia ser perguntado duas vezes.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/carry.py}} tem uma lista explícita, e só essa lista é levada:
+
+| Resposta | Ficheiro na pasta pessoal |
+| --- | --- |
+| idioma | `~/.config/osyr/lang` |
+| teclado | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
+| aspeto | `~/.config/osyr/theme.conf` (e o ficheiro do sway feito a partir dele) |
+| assistente | `~/.config/osyr/ai.json`: os fornecedores, **com as suas chaves de API**, o ativo e o segundo, a temperatura |
+
+As respostas da máquina (o seu idioma, fuso horário, teclado da consola, wifi) já estão na cópia do sistema. Nada mais
+da pasta da pen vai: nem as conversas, nem as notas, nem o correio, nem os dados do navegador.
+
+O instalador trata a pasta da pen como dados que a sua conta pode ter preparado. `carry.read_file()` abre cada ficheiro
+a partir da pasta, um nome de cada vez, sem seguir nenhuma ligação, e só aceita um ficheiro normal abaixo de um tamanho
+máximo; depois cada ficheiro é analisado (um idioma e um teclado das listas do primeiro arranque, os nomes próprios do
+aspeto, `ai.json` campo a campo, com endereços `http(s)` e chaves sem caracteres de controlo). O que se escreve é feito
+com os valores que passaram, nunca com os bytes lidos; qualquer erro em `ai.json` deixa para trás o ficheiro inteiro.
+
+Escrever precisa da pasta nova aberta: está cifrada com a chave própria da pessoa ([[people-and-homes]]). O instalador
+verifica que a pasta tem a sua política de cifra, corre `osyr-homekey open` com a palavra-passe da pessoa pela entrada
+padrão (como faz o módulo PAM do início de sessão), escreve cada ficheiro 0600 (as pastas novas 0700) em nome da pessoa
+através de um ficheiro temporário que é renomeado para o seu lugar, e depois tira a chave ele próprio através do
+núcleo. Nunca usa o `close` nem o `lock` do ajudante: terminam todos os processos do uid da pessoa, e o uid da pessoa
+nova costuma ser o da própria pen (1000), cuja sessão está a correr o instalador.
+
+Quando o primeiro arranque da pen terminou, o instalador também escreve a marca da máquina
+`/var/lib/osyr/machine-setup-done`, e o `firstboot-done` da pessoa quando tudo o que foi respondido foi levado. Diz numa
+linha o que levou. Se algo não pôde ser levado, diz o quê e porquê, a instalação continua e o primeiro arranque no disco
+volta a perguntar. Se o primeiro arranque da pen nunca terminou, não se leva nada.
 
 ### Os parâmetros de cifra: diskcrypt.py {#diskcrypt}
 
@@ -153,7 +187,8 @@ As partições raiz não são cifradas: o OSYR arranca sem initramfs, por isso o
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} é arrancado pelo `osyr-console`, a janela do primeiro espaço
 de trabalho, antes do assistente ([[desktop]]). Não faz nada se o ficheiro de marca da pessoa
 `~/.local/state/osyr/firstboot-done` existir, a não ser que corra com `--force`. Escreve esse ficheiro quando termina
-bem.
+bem; o instalador também o escreve, para a primeira pessoa, quando levou todas as respostas do primeiro arranque
+da pen ([[install-and-first-start#carry|acima]]), por isso não se volta a perguntar nada a essa pessoa.
 
 Trabalha num de dois **modos**, vindos de `mode()`:
 

@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: 7cc7ac05
+commit: 76871157
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -85,7 +85,7 @@ Esistono quattro aspetti: `dark` (il predefinito), `light`, `contrast` (alto con
 barra in basso). Ci sono otto colori di accento (`blue`, `green`, `teal`, `orange`, `pink`, `purple`, `amber`,
 `phosphor`). La scelta della persona sta in `~/.config/osyr/theme.conf` (`THEME=`, `ACCENT=`), scritto da
 `osyr ui theme` e `osyr ui accent` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#theme_cmd}} e
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}). `contrast` non è memorizzato in `theme.conf`: è l'interruttore di accessibilità
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}); anche l'installatore lo scrive, a partire da quello della chiavetta, per la prima persona del disco ([[install-and-first-start#carry]]). `contrast` non è memorizzato in `theme.conf`: è l'interruttore di accessibilità
 (`osyr a11y contrast`) sopra uno degli altri aspetti, e `theme.effective()` li combina.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py}} contiene le tabelle: `PALETTES` (i colori di scuro e chiaro), `ACCENTS` (un colore per lo scuro e uno

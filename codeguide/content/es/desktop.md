@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 7cc7ac05
+commit: 76871157
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -49,7 +49,7 @@ sway ejecuta una barra de estado. En `/etc/osyr/theme/sway.conf` el `status_comm
 
 ## El aspecto: temas y color de énfasis {#look}
 
-Existen cuatro aspectos: `dark` (el predeterminado), `light`, `contrast` (contraste alto) y `classic` (el viejo fósforo verde, con la barra abajo). Hay ocho colores de énfasis (`blue`, `green`, `teal`, `orange`, `pink`, `purple`, `amber`, `phosphor`). La elección de la persona vive en `~/.config/osyr/theme.conf` (`THEME=`, `ACCENT=`), escrito por `osyr ui theme` y `osyr ui accent` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#theme_cmd}} y {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}). `contrast` no se guarda en `theme.conf`: es el interruptor de accesibilidad (`osyr a11y contrast`) sobre uno de los otros aspectos, y `theme.effective()` los combina.
+Existen cuatro aspectos: `dark` (el predeterminado), `light`, `contrast` (contraste alto) y `classic` (el viejo fósforo verde, con la barra abajo). Hay ocho colores de énfasis (`blue`, `green`, `teal`, `orange`, `pink`, `purple`, `amber`, `phosphor`). La elección de la persona vive en `~/.config/osyr/theme.conf` (`THEME=`, `ACCENT=`), escrito por `osyr ui theme` y `osyr ui accent` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#theme_cmd}} y {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}); el instalador también lo escribe, a partir del del pendrive, para la primera persona del disco ([[install-and-first-start#carry]]). `contrast` no se guarda en `theme.conf`: es el interruptor de accesibilidad (`osyr a11y contrast`) sobre uno de los otros aspectos, y `theme.effective()` los combina.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py}} contiene las tablas: `PALETTES` (colores de oscuro y claro), `ACCENTS` (un color para oscuro y uno para claro), `ANSI` (los 16 colores de los terminales), las fuentes (`UI_FONT` Inter, `TERM_FONT` JetBrains Mono, `MONO_FONT` DejaVu Sans Mono) y los valores del clásico. A partir de ellas, una función, `sway_text`, produce el texto de la sección de aspecto de sway; el texto del aspecto predeterminado es el archivo {{file:board/osyr/rootfs-overlay/etc/osyr/theme/sway.conf}}, entre marcas «generated», y una prueba comprueba que el archivo es igual a lo que escribe la función. Cuando cambia el aspecto, `apply_session`:
 
