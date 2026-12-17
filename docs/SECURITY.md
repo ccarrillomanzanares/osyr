@@ -1545,6 +1545,10 @@ limits below.
   locking homes on suspend; converting a plain home in place (a computer updated from an older OSYR keeps its plain
   `/home/osyr` and `osyr security status` says so: reinstall); the model's saved prompts inside the person's home.
   Crontabs, timers, sync and calls of a person run only while they are logged in; logging out ends their terminal jobs.
+  The person's own systemd user units (and the shipped ones they enabled) start only once their home is open: the user
+  manager starts before the key is added (the order of opening is unchanged), so the session then has it read its units
+  again and start what it never started (`osyr-user-units`, 17 Dec 2026); nothing of a person whose home stayed locked
+  is run.
 - **Both system slots know the same people.** The accounts live in each system slot (A/B), so a person removed, a
   password changed or an administrator demoted on one is carried to the other (the other slot is marked to merge at
   its next start, a removed person is taken out of it at once): a rollback or an update never brings back a removed

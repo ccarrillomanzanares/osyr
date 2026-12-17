@@ -541,7 +541,7 @@ A line is five time fields and then the command: minute (0-59), hour (0-23), day
 | `0 * * * * /home/osyr/scripts/check.sh` | every hour, on the hour |
 | `0 9 * * 1 /home/osyr/scripts/report.sh` | every Monday at 09:00 |
 
-A systemd timer is the other way: a `.service` file with the command and a `.timer` file with, for example, `OnCalendar=*-*-* 06:30:00` and `Persistent=true` (it then also runs a time missed while the computer was off), both in `/etc/systemd/system`, started with `sudo systemctl enable --now NAME.timer`; `systemctl list-timers` lists them. Timers of your own (`systemctl --user`, with their files in your `.config/systemd` folder) only run while you are logged in.
+A systemd timer is the other way: a `.service` file with the command and a `.timer` file with, for example, `OnCalendar=*-*-* 06:30:00` and `Persistent=true` (it then also runs a time missed while the computer was off), both in `/etc/systemd/system`, started with `sudo systemctl enable --now NAME.timer`; `systemctl list-timers` lists them. Timers and services of your own (`systemctl --user enable NAME`, with their files in your `.config/systemd/user` folder) only run while you are logged in; they start a few seconds after you log in, once your files are open, the same on the login screen and on a text console.
 
 To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications). For the assistant to do a request by itself at set times (a summary, the weather), see Routines; to run a program or script, `osyr schedule` above.
 
@@ -795,7 +795,8 @@ it (`--phone`).
 - `osyr call card` shows your own call card (and opens your mailbox on the call server): give it to people who may ring
   your OSYR. Keep a contact's with `osyr call card save <name> <card>`, or a `X-OSYR-CALL:` line in their vCard; the
   name shown when they ring comes from your contacts, never from what the caller says. To be rung you turn on the
-  listener, which is off by default: `systemctl --user enable --now osyr-call-ring`. A ring shows a notice; Super+Alt+A
+  listener, which is off by default: `systemctl --user enable --now osyr-call-ring` (it then starts by itself each time
+  you log in). A ring shows a notice; Super+Alt+A
   answers, Super+Alt+H refuses.
 - **Your personal call link** ("dame mi enlace de llamada", "give me my call link", or `osyr call mylink`): a link of
   your own, like a phone number, so that someone **without OSYR** can call you from any browser. You are asked first;

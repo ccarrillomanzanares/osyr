@@ -4,8 +4,9 @@
 #   osyr-session --login        what the login screen starts (greetd), from /usr: when the person's home could not be
 #                               opened (the PAM module set OSYR_HOME_LOCKED=1) the notice below, never anything from
 #                               the home; when an administrator made or reset the password (OSYR_MUST_CHANGE=1)
-#                               the new password first; then the person's login shell, whose .bash_profile runs
-#                               osyr-session on tty1 (docs/MULTIUSER-PLAN.md 2.3.2-2.3.3).
+#                               the new password first; then, in the background, osyr-user-units (the person's own
+#                               systemd user units, now readable); then the person's login shell, whose .bash_profile
+#                               runs osyr-session on tty1 (docs/MULTIUSER-PLAN.md 2.3.2-2.3.3).
 #   osyr-session --locked-home  the notice: "your home could not be opened", then the session ends (back to the
 #                               login screen).
 #   osyr-session --first-login  only the first-login steps below, for a login on a text console (tty2, the serial
@@ -28,6 +29,13 @@ forced_change() {
     fi
     export OSYR_MUST_CHANGE=done
 }
+# The home is open now (and the person's own password set): their user manager, started by pam_systemd before the
+# home opened, reads its units again and starts what the person enabled (osyr/userunits.py). In the background, never
+# in the desktop's way; a subshell, so no job notice on a console. Never when the home stayed locked.
+user_units() {
+    [ "$OSYR_HOME_LOCKED" = 1 ] && return 0
+    ( "$LIB/osyr-user-units" >/dev/null 2>&1 & )
+}
 case $1 in
     --locked-home)
         login_py locked_main
@@ -40,6 +48,7 @@ case $1 in
         forced_change || exit 0     # left empty or too many tries: the session ends
         shell=$(awk -F: -v u="$(id -un)" '$1 == u { print $7; exit }' /etc/passwd 2>/dev/null)
         case $shell in ""|*/false|*/nologin) echo "OSYR: this account has no login shell."; exit 1 ;; esac
+        user_units
         exec "$shell" -l ;;
 esac
 [ "$OSYR_HOME_LOCKED" = 1 ] && exec "$0" --locked-home

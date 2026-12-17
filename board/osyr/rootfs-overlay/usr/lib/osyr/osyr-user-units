@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""OSYR — once the person's encrypted home is open, their user manager reads its units again and starts what the
+person enabled that it could not see at login (osyr/userunits.py). Run as the person, in the background, by
+osyr-session --login and /etc/profile.d/osyr-home.sh; never stops the login: always exits 0."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+try:
+    from osyr import procname  # noqa: E402
+    procname.own("osyr-user-units")
+    from osyr import userunits  # noqa: E402
+    userunits.main()
+except Exception:   # noqa: BLE001
+    pass
+sys.exit(0)

@@ -265,6 +265,39 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   adds the key. A failure leaves the home locked and `osyr-session` is never run from it: greetd/getty start
   `osyr-session --locked-home` (from `/usr`, not the person's `bash -l`), which shows "your home could not be opened:
   use your recovery phrase or ask an administrator" and offers to log out.
+- **User units after the home opens** (17 Dec 2026, `usr/lib/osyr/osyr-user-units`, `lib/userunits.py`). The order
+  above has a cost: `pam_systemd` starts the person's user manager (`user@UID.service`) and waits for it before
+  `pam_osyr_home.so open` runs, so the manager reads its unit folders and computes what `default.target` wants while
+  the home is still locked (about 3 s before the key is added: argon2id is slow on purpose). Seen on a laptop on
+  v0.60/v0.61: two units the person had enabled did not start at login, only after a `systemctl --user restart` by
+  hand. Everything of the person's in `~/.config/systemd/user` was invisible (their services, timers, paths, drop-ins,
+  and the `systemctl --user enable` links, also to units shipped in `/usr/lib/systemd/user`, such as
+  `osyr-call-ring`, `osyr-sync.timer` and every `osyr schedule`), as was `~/.config/environment.d`, and the conditions
+  of the shipped units that look in the home were false (`osyr-call.service`, enabled for everyone, never started).
+  The fix: once the home is open, and after the first-login password change when there is one, the session runs
+  `osyr-user-units` as the person, in the background (the screen's `osyr-session --login`; a text console's
+  `/etc/profile.d/osyr-home.sh`). It does `systemctl --user daemon-reload` (the manager reads the units, the links and
+  environment.d again, now readable), then walks what `default.target` pulls in (Wants, Requires, Upholds) through
+  every unit that runs or waits to start, and starts with `--no-block` each unit there that this manager has **never**
+  started: inactive, no job, `InactiveExitTimestampMonotonic` 0 (kept across a reload). Nothing starts twice: a unit
+  that runs, ran (a finished oneshot), failed or was stopped by hand is left alone; two logins at once are serialised
+  by a lock in `$XDG_RUNTIME_DIR/osyr`; a second login runs it again and finds nothing to start. Never for a locked
+  home (`OSYR_HOME_LOCKED=1`), for root, or without a user manager (ssh: no `pam_systemd`); its result is a
+  `user-units` line in `tools.log`. Left as it is: a unit that already runs is not restarted, so the person's
+  drop-ins for it, and whatever it reads from the home only when it starts, wait for its next restart. PipeWire and
+  WirePlumber (enabled for everyone) start with the manager, before the home opens: the volumes and devices
+  WirePlumber keeps in `~/.local/state/wireplumber` may not be restored at login (to measure on a laptop; restarting
+  them after the open would cut any sound already playing).
+  Rejected: (a) opening the home before `pam_systemd` (the manager would see everything): the key would be loaded
+  before the logind session exists, so the sweep could remove it under the login, and the key must not come earlier
+  than it did; (b) a user unit that holds `basic.target` until the key is in: `pam_systemd` waits for the manager to
+  reach `basic.target` before the session's `open` runs, so the login would hang; holding only `default.target` does
+  not help either, since the units were loaded, and their links read, at the manager's start; (c) `daemon-reload` then
+  `systemctl --user start default.target`: tested on systemd 259 (17 Dec 2026), it starts the new wants of
+  `default.target` itself but runs again a oneshot that already ran, and does not pull the new wants of
+  `timers.target`, already active (a person's timers stayed off); (d) a separate `osyr-home-ready.target`: the
+  person's `enable` links name `default.target` and `timers.target`, so it would need a generator copying them, more
+  moving parts for the same walk. No polling anywhere: the session already knows the moment the home opened.
 - **Lock** (`close` and `lock <uid>`): kills the uid's remaining processes (`loginctl terminate-user`, then SIGKILL of
   any process with that uid, cron jobs included: they run in `crond.service`, not in the person's session), removes
   the key, and retries once after 2 s if the kernel says "files busy"; a home still busy is logged and shown by

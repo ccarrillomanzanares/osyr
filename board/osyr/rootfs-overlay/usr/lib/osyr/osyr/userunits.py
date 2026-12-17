@@ -1,0 +1,149 @@
+"""The person's own systemd user units, once their encrypted home is open (docs/MULTIUSER-PLAN.md 2.3.2, "User units
+after the home opens").
+
+Why: at login pam_systemd starts the person's user manager (user@UID.service) and waits for it, and only then does
+pam_osyr_home.so open the home (the key is added about 3 s later: argon2id is slow on purpose). The manager reads its
+unit folders and computes what default.target wants when it starts: with the home still locked, ~/.config/systemd/user
+(the person's own services, timers, paths, drop-ins, and the `systemctl --user enable` links, even to units shipped in
+/usr/lib/systemd/user) and ~/.config/environment.d cannot be read, and the conditions of the shipped units that look in
+the home (osyr-call.service: ConditionPathExists=%h/...) are false. So nothing the person enabled started at login
+(17 Dec 2026, a laptop on v0.60/v0.61: two enabled units ran only after a `systemctl --user restart` by hand).
+
+What this does, run AS THE PERSON by the session once the home is open (osyr-session --login for the login screen,
+/etc/profile.d/osyr-home.sh for a text console; never when the home stayed locked):
+
+  1. `systemctl --user daemon-reload`: the manager reads its unit folders, the enable links and environment.d again,
+     now readable (the generators run again too).
+  2. It walks what default.target pulls in (Wants, Requires, Upholds), down through every unit that is running or
+     still waiting to start, and starts, with --no-block, each unit there that this manager has NEVER started:
+     inactive, no job, and InactiveExitTimestampMonotonic 0 (systemd keeps it across a reload). Those are the units
+     that were invisible at its start and the ones whose condition was false then.
+
+Nothing starts twice: a unit that runs, ran (a oneshot that finished), failed, or was stopped by the person has a
+non-zero timestamp and is left alone; a unit with a job already queued is left to it. (A plain
+`systemctl --user start default.target` would not do: systemd 259, tested 17 Dec 2026, starts a oneshot that already
+ran again and does not pull the new wants of timers.target, which is already active.) Runs are serialised with a lock
+in $XDG_RUNTIME_DIR/osyr, so two logins at once do not both start the same unit. A unit a running unit wants is
+started as at boot; drop-ins of a unit that is already running take effect at its next restart.
+
+Never fails the login: every error is a trace line (tool "user-units") and exit 0.
+"""
+import contextlib
+import fcntl
+import os
+import re
+import subprocess
+import time
+
+from . import trace
+
+ROOT = "default.target"
+# The kinds of unit a login starts; others (slices, scopes, devices, mounts) are neither walked nor started
+KINDS = (".service", ".timer", ".socket", ".path", ".target")
+RUNNING = ("active", "activating", "reloading", "refreshing")
+PROPS = ("Id", "LoadState", "ActiveState", "InactiveExitTimestampMonotonic", "Job", "RefuseManualStart",
+         "Wants", "Requires", "Upholds")
+DEPS = ("Wants", "Requires", "Upholds")
+MAX_UNITS = 1000          # a bound on the walk (a person's manager has a few dozen)
+UNIT_NAME = re.compile(r"[A-Za-z0-9:_.\\@-]{1,255}")
+TIMEOUT = 90
+
+
+def systemctl(*args):
+    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=TIMEOUT,
+                          stdin=subprocess.DEVNULL)
+
+
+def show(names):
+    """[{property: value}] for the units named, in systemctl's order (one block per unit, a blank line between)."""
+    p = systemctl("show", "-p", ",".join(PROPS), "--", *names)
+    if p.returncode != 0:
+        raise RuntimeError("SHOW_FAILED")
+    units, cur = [], {}
+    for line in p.stdout.splitlines():
+        if not line.strip():
+            if cur:
+                units.append(cur)
+            cur = {}
+            continue
+        k, _, v = line.partition("=")
+        cur[k] = v
+    if cur:
+        units.append(cur)
+    return units
+
+
+def to_start(show_=show):
+    """The units default.target pulls in that this manager never started, in the order the walk found them."""
+    seen, frontier, todo = {ROOT}, [ROOT], []
+    while frontier:
+        found = []
+        for u in show_(frontier):
+            name = u.get("Id", "")
+            if u.get("LoadState") != "loaded" or not name.endswith(KINDS):
+                continue
+            state = u.get("ActiveState", "")
+            never = (state == "inactive" and u.get("InactiveExitTimestampMonotonic", "") == "0")
+            if never and not u.get("Job") and u.get("RefuseManualStart") != "yes":
+                todo.append(name)
+            if not (never or state in RUNNING):
+                continue     # ran and stopped, or failed: what it wants is not this login's business
+            for prop in DEPS:
+                for dep in u.get(prop, "").split():
+                    if dep not in seen and dep.endswith(KINDS) and UNIT_NAME.fullmatch(dep) \
+                            and len(seen) < MAX_UNITS:
+                        seen.add(dep)
+                        found.append(dep)
+        frontier = found
+    return todo
+
+
+@contextlib.contextmanager
+def runtime_lock():
+    """An exclusive lock in $XDG_RUNTIME_DIR/osyr (the person's own tmpfs folder, gone with their last session)."""
+    d = os.path.join(os.environ["XDG_RUNTIME_DIR"], "osyr")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    fd = os.open(os.path.join(d, "user-units.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def refresh():
+    """daemon-reload, then the never-started units. Returns (code, number started)."""
+    if os.getuid() == 0:
+        return "ROOT", 0
+    if not os.path.realpath(__file__).startswith("/usr/lib/osyr/") and os.environ.get("OSYR_USER_UNITS_TREE") != "1":
+        return "NOT_IMAGE", 0       # (the tree's copy, run by a test on a developer's machine: never their manager)
+    if os.environ.get("OSYR_HOME_LOCKED") == "1":
+        return "HOME_LOCKED", 0
+    rt = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not rt or not os.path.isdir(rt):
+        return "NO_MANAGER", 0      # (an ssh login: no logind session, no user manager of its own)
+    with runtime_lock():
+        p = systemctl("daemon-reload")
+        if p.returncode != 0:
+            return "RELOAD_FAILED", 0
+        names = to_start()
+        if not names:
+            return "OK", 0
+        p = systemctl("start", "--no-block", "--", *names)
+        return ("OK" if p.returncode == 0 else "START_FAILED"), len(names)
+
+
+def main():
+    start = time.monotonic()
+    try:
+        code, n = refresh()
+    except RuntimeError as e:
+        code, n = str(e), 0
+    except Exception as e:  # noqa: BLE001  (never the login's problem: its kind only, e.g. TIMEOUTEXPIRED)
+        code, n = type(e).__name__.upper()[:39], 0
+    seconds = round(time.monotonic() - start, 2)
+    if code in ("OK", "ROOT", "HOME_LOCKED", "NO_MANAGER", "NOT_IMAGE"):
+        trace.record("user-units", "ok" if code == "OK" else "skip", code, seconds, f"{n} started")
+    else:
+        trace.record("user-units", "fail", code, seconds, f"{n} to start")
+    return 0

@@ -1226,6 +1226,76 @@ def greeter_wait(pw, tries=180):
             "break; sleep 2; done")
 
 
+def m2_user_units(s, q, mon, kb, ana_pw, keys, log_out_by_keys):
+    """The units ana enabled (osyr-m2-probe.service, osyr-m2-once.service, osyr-m2-tick.timer: see m2-units-enabled)
+    after the computer restarts: she logs in by the screen, then, logged out, on a text console (the serial line).
+    Each time they are active, each started once (the counts in her new runtime folder), the timer waits for its time
+    (its service never ran), and her session's osyr-user-units left its line. Before the fix (17 Dec 2026) none of
+    them started: the user manager read its units while her home was still locked."""
+    sudo = f"echo {INSTALL_USER_PW} | sudo -S -p ''"
+    check = ("U=$(id -u ana); for i in $(seq 90); do sudo -n test -s /run/user/$U/m2-probe.count && "
+             "sudo -n test -s /run/user/$U/m2-once.count && break; sleep 2; done; sleep 5; "
+             "sudo -n -u ana env XDG_RUNTIME_DIR=/run/user/$U systemctl --user is-active osyr-m2-probe.service "
+             "osyr-m2-tick.timer | sed 's/^/ACTIVE /'; "
+             "echo COUNTS=$(sudo -n cat /run/user/$U/m2-probe.count 2>/dev/null | wc -l)"
+             ",$(sudo -n cat /run/user/$U/m2-once.count 2>/dev/null | wc -l)"
+             ",$(sudo -n cat /run/user/$U/m2-tick.count 2>/dev/null | wc -l); "
+             "sudo -n grep -h '\"user-units\"' /home/ana/.local/state/osyr/tools.log | tail -n 2")
+
+    def judge(name, out):
+        ok = (len(re.findall(r"^ACTIVE active\r?$", out, re.M)) == 2 and re.search(r"^COUNTS=1,1,0\r?$", out, re.M)
+              is not None and re.search(r'"tool": "user-units", "event": "ok", "code": "OK"', out) is not None)
+        report(name, ok, out[-500:])
+
+    s.buf = b""
+    s.send(f"{sudo} systemctl reboot; echo REBOOT-RC=$?")
+    ok, _ = serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
+    open(f"{RESULTS}/m2-units-reboot.txt", "w").write(s.text())
+    report("m2-units-reboot", ok, s.text()[-300:])
+    if not ok:
+        return
+    # the screen: ana picked in its list, her password
+    serial_run(s, greeter_wait(INSTALL_USER_PW, 150), 400)
+    listed = serial_run(s, "/usr/lib/osyr/osyr-getty --people | sed 's/^/PERSON /'", 60)
+    people = re.findall(r"^PERSON ([a-z_][a-z0-9_-]*)\s*$", listed, re.M)
+    if "ana" not in people:
+        report("m2-units-screen-login", False, listed[-300:])
+        return
+    keys(*(["down"] * people.index("ana")), "ret")
+    time.sleep(3)
+    sendkeys(mon, ana_pw + "\n", kb)
+    out = serial_run(s, f"{sudo} -v; for i in $(seq 120); do pgrep -u ana -x sway >/dev/null && break; sleep 5; done; "
+                        "pgrep -u ana -x sway >/dev/null && echo ANA''-SWAY; " + check, 900)
+    open(f"{RESULTS}/m2-units-screen.txt", "w").write(out)
+    report("m2-units-screen-login", said(out, "ANA-SWAY"), out[-300:])
+    judge("m2-units-start-after-screen-login", out)
+    # ana logs out (her units end with her manager, her runtime folder goes), then logs in on a text console
+    log_out_by_keys("ana", "units")
+    out = serial_run(s, f"{sudo} -v; U=$(id -u ana); for i in $(seq 60); do [ -d /run/user/$U ] || break; sleep 2; done; "
+                        "[ -d /run/user/$U ] && echo RUNTIME''-LEFT", 200)
+    report("m2-units-logout-ends-them", not said(out, "RUNTIME-LEFT"), out[-300:])
+    s.buf = b""
+    s.send("exit")       # (the serial console's first person logs out: the line's login comes back)
+    ok, _ = serial_login(s, q, password=ana_pw, user="ana")
+    open(f"{RESULTS}/m2-units-console-login.txt", "w").write(s.text())
+    report("m2-units-console-login", ok, s.text()[-300:])
+    if not ok:
+        return
+    # as ana herself: her own manager and runtime folder
+    out = serial_run(s, "for i in $(seq 90); do [ -s $XDG_RUNTIME_DIR/m2-probe.count ] && "
+                        "[ -s $XDG_RUNTIME_DIR/m2-once.count ] && break; sleep 2; done; sleep 5; "
+                        "systemctl --user is-active osyr-m2-probe.service osyr-m2-tick.timer | sed 's/^/ACTIVE /'; "
+                        "echo COUNTS=$(cat $XDG_RUNTIME_DIR/m2-probe.count 2>/dev/null | wc -l)"
+                        ",$(cat $XDG_RUNTIME_DIR/m2-once.count 2>/dev/null | wc -l)"
+                        ",$(cat $XDG_RUNTIME_DIR/m2-tick.count 2>/dev/null | wc -l); "
+                        "grep -h '\"user-units\"' ~/.local/state/osyr/tools.log | tail -n 2", 300)
+    open(f"{RESULTS}/m2-units-console.txt", "w").write(out)
+    judge("m2-units-start-after-console-login", out)
+    s.buf = b""
+    s.send("exit")
+    serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
+
+
 # --- M1 begin ---
 def m1_people_checks(s, name, password, second="bob", second_pw="second-person-pw-4"):
     """docs/MULTIUSER-PLAN.md M1, on an installed disk that osyr-install made with `--user NAME
@@ -1693,6 +1763,34 @@ def install():
                 open(f"{RESULTS}/m2-device-access.txt", "w").write(out)
                 report("m2-devices-follow-the-screen", len(acl) == 4 and all(users == ["ana"] for users in acl.values()),
                        str(acl) + out[-300:])
+                # ana enables a service, a oneshot and a timer of her own (17 Dec 2026: the user manager starts before
+                # the home's key is added and never saw ~/.config/systemd/user, so units a person enabled did not
+                # start at login). Not started now: they must start by themselves at her next logins (after the
+                # restart below, on the screen and on a text console), once each. Each run counts itself in her
+                # runtime folder (%t, new at each login) and writes in her home (%h: only possible once it is open).
+                units = {
+                    "osyr-m2-probe.service": "[Unit]\nDescription=M2 probe\n[Service]\nExecStart=/bin/sh -c \"echo x "
+                                             ">> %t/m2-probe.count; echo x >> %h/.local/state/m2-probe.log && exec "
+                                             "sleep infinity\"\n[Install]\nWantedBy=default.target\n",
+                    "osyr-m2-once.service": "[Unit]\nDescription=M2 oneshot\n[Service]\nType=oneshot\nExecStart=/bin/sh "
+                                            "-c \"echo x >> %t/m2-once.count\"\n[Install]\nWantedBy=default.target\n",
+                    "osyr-m2-tick.service": "[Unit]\nDescription=M2 tick\n[Service]\nType=oneshot\nExecStart=/bin/sh "
+                                            "-c \"echo x >> %t/m2-tick.count\"\n",
+                    "osyr-m2-tick.timer": "[Unit]\nDescription=M2 tick timer\n[Timer]\nOnCalendar=*-*-* 04:00:00\n"
+                                          "[Install]\nWantedBy=timers.target\n",
+                }
+                ana_ctl = "sudo -n -u ana env XDG_RUNTIME_DIR=/run/user/$(id -u ana) systemctl --user"
+                cmd = (f"{sudo} -v; sudo -n -u ana mkdir -p /home/ana/.config/systemd/user /home/ana/.local/state; "
+                       + "".join(f"echo {base64.b64encode(t.encode()).decode()} | python3 -m base64 -d | "
+                                 f"sudo -n -u ana tee /home/ana/.config/systemd/user/{n} >/dev/null; "
+                                 for n, t in units.items())
+                       + f"{ana_ctl} enable osyr-m2-probe.service osyr-m2-once.service osyr-m2-tick.timer; "
+                       "echo ENABLE=$?; sudo -n ls /home/ana/.config/systemd/user/default.target.wants "
+                       "/home/ana/.config/systemd/user/timers.target.wants")
+                out = serial_run(s, cmd, 180)
+                open(f"{RESULTS}/m2-units-enable.txt", "w").write(out)
+                units_on = "ENABLE=0" in out and "osyr-m2-tick.timer" in out.split("ENABLE=0")[-1]
+                report("m2-units-enabled", units_on, out[-400:])
                 # ana logs out the real way too: she has only the screen's session, so her home locks (key gone)
                 out = log_out_by_keys("ana", "ana")
                 time.sleep(3)
@@ -1714,11 +1812,13 @@ def install():
                                      "pgrep -u ana -af 'osyr-session --locked-home' >/dev/null && echo NOTICE; "
                                      "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
                                      "pgrep -u ana -x bash >/dev/null && echo ANA-BASH; "
+                                     # (her own units, enabled above, never run on a home that stayed locked)
+                                     "sudo -n test -e /run/user/$(id -u ana)/m2-probe.count && echo PROBE''-RAN; "
                                      f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-login --no-pager | grep -c 'locked home'; "
                                      f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -6", 600)
                 open(f"{RESULTS}/m2-locked-home.txt", "w").write(out)
                 report("m2-locked-home-notice", said(out, "MOVED") and not said(out, "ANA-SWAY") and not said(out, "ANA-BASH")
-                       and said(out, "NOTICE"), out[-400:])
+                       and said(out, "NOTICE") and not said(out, "PROBE-RAN"), out[-400:])
                 if not said(out, "NOTICE"):
                     diag("ana", "locked-home")
                 # cara, made as `osyr people add` does (create --must-change): her first login by the screen asks for a
@@ -1817,6 +1917,8 @@ def install():
                            and said(out, "PHRASE-OWED") and '"code": "BAD_SECRET"' in out, out[-600:])
                     serial_run(s, f"{sudo} loginctl terminate-user cara", 60)
                     screen_back("cara")
+                if units_on:
+                    m2_user_units(s, q, mon, kb, ana_pw, keys, log_out_by_keys)
                 # --- M2 end ---
             q.kill()
             q.wait()

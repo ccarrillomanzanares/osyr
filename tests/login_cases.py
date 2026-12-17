@@ -1654,7 +1654,9 @@ def session():
     # /etc/profile.d/osyr-home.sh: what a text-console login runs before the person's own files
     prof_src = open(os.path.join(OVERLAY, "etc", "profile.d", "osyr-home.sh")).read()
     check("profile-calls-session", prof_src.count("/usr/bin/osyr-session --first-login") == 1)
-    prof = write(os.path.join(d, "osyr-home.sh"), prof_src.replace("/usr/bin/osyr-session", sess))
+    check("profile-calls-user-units", prof_src.count("/usr/lib/osyr/osyr-user-units") == 1)
+    prof = write(os.path.join(d, "osyr-home.sh"), prof_src.replace("/usr/bin/osyr-session", sess)
+                 .replace("/usr/lib/osyr/osyr-user-units", os.path.join(LIB, "osyr-user-units")))
 
     def login_shell(env, interactive=True, stdin="\n"):
         argv = ["bash", "--norc", "--noprofile"] + (["-i"] if interactive else []) + \
@@ -1705,9 +1707,71 @@ def session():
     # the screen's path (osyr-session --login under greetd): Ctrl+C at the step ends the session, never the shell
     text, st = in_pty(["sh", sess, "--login"], tenv, [(current, b"\x03"), (3.0, b"\n")], seconds=30, cwd=home)
     check("session-login-ctrl-c-ends", st is not None and not os.path.exists(marker), (st, text[-300:]))
+    user_units(sess, prof, base, home, marker)
     src = open(sess).read()
     check("session-lang-not-sourced", ". \"$HOME/.config/osyr/lang\"" not in src and "source " not in src)
     check("session-notices", "/usr/lib/osyr/osyr-notices show" in src)
+
+
+def user_units(sess, prof, base, home, marker):
+    """The person's own systemd user units once the home is open (osyr-user-units, 17 Dec 2026: the user manager starts
+    before the home's key is added and never saw ~/.config/systemd/user): the screen's osyr-session --login and a text
+    console's /etc/profile.d/osyr-home.sh start it in the background after the first-login steps, never for a locked
+    home, a left password change, a graphical terminal or a shell that is not interactive. A recording systemctl."""
+    d = os.path.join(TMP, "units")
+    log = os.path.join(d, "systemctl.log")
+    fake = write(os.path.join(d, "bin", "systemctl"), f'#!/bin/sh\necho "$*" >> {log}\n'
+                 '[ "$2" = show ] && printf "Id=default.target\\nLoadState=loaded\\nActiveState=active\\n"\nexit 0\n',
+                 0o755)
+    env = dict(base, PATH=os.path.dirname(fake) + ":" + os.environ["PATH"], OSYR_USER_UNITS_TREE="1")
+
+    def reloaded(wait):
+        end = time.time() + wait
+        while time.time() < end:
+            if os.path.exists(log) and "--user daemon-reload" in read(log):
+                break
+            time.sleep(0.1)
+        got = os.path.exists(log) and "--user daemon-reload" in read(log)
+        if os.path.exists(log):
+            os.unlink(log)
+        return got
+
+    def run(argv, extra, stdin=""):
+        p = subprocess.run(argv, env=dict(env, **extra), input=stdin, capture_output=True, text=True, timeout=60,
+                           cwd=home)
+        if os.path.exists(marker):
+            os.unlink(marker)
+        return p
+    p = run(["sh", sess, "--login"], {})
+    check("units-session-login-open-home", reloaded(15) and p.stdout == "", (p.stdout[-200:], p.stderr[-200:]))
+    run(["sh", sess, "--login"], {"OSYR_HOME_LOCKED": "1"}, "\n")
+    check("units-session-locked-never", not reloaded(3))
+    run(["sh", sess, "--login"], {"OSYR_MUST_CHANGE": "1"}, "\n")
+    check("units-session-change-left-never", not reloaded(3))
+
+    def console(extra, interactive=True):
+        argv = ["bash", "--norc", "--noprofile"] + (["-i"] if interactive else []) + \
+            ["-c", f". {prof}; echo REACHED"]
+        return run(argv, extra, "\n")
+    p = console({})
+    check("units-console-open-home", reloaded(15) and "REACHED" in p.stdout and "[1]" not in p.stderr,
+          (p.stdout[-200:], p.stderr[-200:]))
+    console({"OSYR_HOME_LOCKED": "1"})
+    check("units-console-locked-never", not reloaded(3))
+    console({"OSYR_MUST_CHANGE": "1"})
+    check("units-console-change-left-never", not reloaded(3))
+    console({"OSYR_MUST_CHANGE": "done"})
+    check("units-console-after-screen-not-again", not reloaded(3))
+    console({"WAYLAND_DISPLAY": "wayland-1"})
+    check("units-console-graphical-terminal-never", not reloaded(3))
+    console({}, interactive=False)
+    check("units-console-not-interactive-never", not reloaded(3))
+    # where: after the first-login steps (a changed password first), before the login shell
+    src = open(sess).read()
+    login_part = src.split("    --login)", 1)[1].split("exec \"$shell\" -l", 1)[0]
+    check("units-session-order", "forced_change || exit 0" in login_part and "*/nologin" in login_part
+          and login_part.index("forced_change || exit 0") < login_part.index("*/nologin")
+          < login_part.index("user_units"), login_part)
 
 
 # --- The end of the desktop: a log out or a crash ends the session, only a failed start leaves a shell (16 Dec 2026)
