@@ -1,6 +1,6 @@
 # osyr
 
-**OSYR** is an operating system with its own AI assistant that runs on the laptop itself, even without Internet, on ordinary 8 GB machines. This repository is its base: a Buildroot `BR2_EXTERNAL` tree for x86_64 that builds a bootable image (USB, BIOS and UEFI), a VirtualBox appliance and an experimental Hyper-V disk (VHDX).
+**OSYR** is an operating system with its own AI assistant that runs on the computer itself, even without Internet, on ordinary 8 GB machines. This repository is its base: a Buildroot `BR2_EXTERNAL` tree for x86_64 that builds a bootable image (USB, BIOS and UEFI), a VirtualBox appliance and an experimental Hyper-V disk (VHDX).
 
 Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and keyboard shortcuts: [ccmai.org/osyr/help.html](https://ccmai.org/osyr/help.html)
 
@@ -9,7 +9,7 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 - **Local AI**: Qwen3.5-4B (with vision), fine-tuned on OSYR's own tasks since v0.58.0 (a trial: [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md)), on the CPU through llama.cpp, which picks the fastest code for each processor. The context size adapts to the RAM.
 - **The assistant** runs the system through the `osyr` command line (JSON output): wifi, sound, screens, Bluetooth, brightness, temperature, power, reminders, disks, backups, files, the browser and updates. It asks before changing anything.
 - **Applications for the assistant (Falken)**: Notes, Agenda, Music, Photos, Mail, Contacts, Documents, Sheets, Slides, Diagrams (drawn from what you say, and opened in draw.io, offline, when you want to retouch one by hand), News, Weather, Maps, Videos and a Browser. There is no program to open: you ask in your own words ("add eggs to the shopping list", "put the dentist on Tuesday at five", "will it rain tomorrow?") and the assistant uses the application's own actions. Deleting asks first, "undo that" takes back the last change, and a window opens only when you ask to see something. Your data stays in standard files (Markdown notes in `~/Notes`, one iCalendar file in `~/Calendar`, LibreOffice files in `~/Documents`, vCards in `~/Contacts`). [Falken](https://github.com/AI-CCMAI/falken) is the open project these applications are built with. What each one does: [help](board/osyr/rootfs-overlay/usr/share/osyr/help.md); how they are planned: [docs/APPS-PLAN.md](docs/APPS-PLAN.md).
-- **Also by asking**: finding a document by what it says (an index of your documents that stays on the laptop), routines that do a request by themselves at set times (they only read; anything that would change something waits as a draft for your yes), notes from a meeting or a call (recorded with Super+Alt+M, written down and summarised on the laptop), filling in PDF forms (a new copy; never signed or sent), "why is my laptop slow?" (`osyr sys diagnose`, with fixes that ask first), zip and other archives, printing and scanning (printers that need no driver), photos with the webcam, screen recording, calls over the internet (SIP), private calls by a link anyone opens in a browser (no phone number or account; voice encrypted end to end, post-quantum) with video and screen sharing (only you turn your camera on or start a share; the assistant cannot), group calls of up to 8 people through ccmai.org's forwarder (OSYR is voice-only in a group for now; people in a browser can show their camera), calls that come back by themselves after a network change, encrypted backups of your whole folder to a USB or external disk (`osyr backup`, with a recovery phrase), a morning brief of your day (agenda, important mail, weather, headlines: `osyr brief`), running a script at set times (`osyr schedule`), translation with no Internet (seven languages), sending files to a phone over the home wifi (QR code), a password vault, and a history of the last 30 copies (Super+V). The assistant keeps working in a queue when you write while it is busy.
+- **Also by asking**: finding a document by what it says (an index of your documents that stays on the computer), routines that do a request by themselves at set times (they only read; anything that would change something waits as a draft for your yes), notes from a meeting or a call (recorded with Super+Alt+M, written down and summarised on the computer), filling in PDF forms (a new copy; never signed or sent), "why is my computer slow?" (`osyr sys diagnose`, with fixes that ask first), zip and other archives, printing and scanning (printers that need no driver), photos with the webcam, screen recording, calls over the internet (SIP), private calls by a link anyone opens in a browser (no phone number or account; voice encrypted end to end, post-quantum) with video and screen sharing (only you turn your camera on or start a share; the assistant cannot), group calls of up to 8 people through ccmai.org's forwarder (OSYR is voice-only in a group for now; people in a browser can show their camera), calls that come back by themselves after a network change, encrypted backups of your whole folder to a USB or external disk (`osyr backup`, with a recovery phrase), a morning brief of your day (agenda, important mail, weather, headlines: `osyr brief`), running a script at set times (`osyr schedule`), translation with no Internet (seven languages), sending files to a phone over the home wifi (QR code), a password vault, and a history of the last 30 copies (Super+V). The assistant keeps working in a queue when you write while it is busy.
 - **Accessibility**: reading the screen aloud (Super+R), zoom, a bigger font and high contrast. See [docs/ACCESSIBILITY-PLAN.md](docs/ACCESSIBILITY-PLAN.md).
 - **Shell with protections**: for what the `osyr` commands do not cover, the assistant runs shell commands. The system, not the model, decides: what only reads runs without asking; what changes something shows the command and asks (yes, always or no); what is destructive is blocked. Design: [docs/SHELL-DESIGN.md](docs/SHELL-DESIGN.md).
 - **Security**: see [Security](#security) below, and [docs/SECURITY.md](docs/SECURITY.md) for every layer and the limits it has by design today.
@@ -39,7 +39,7 @@ Early test build, **v0.60.0** (16 Dec 2026). It boots in QEMU (BIOS and UEFI) an
 - **v0.54.0**: private calls with no phone number or account (a plain-text invitation by mail, voice encrypted end to end with post-quantum keys, a 4-picture check code that is also read aloud, a relay on ccmai.org for mobile data and strict networks, verified contacts with `osyr call verify`, your own call link with `osyr call mylink` for people without OSYR); `osyr schedule` to run a program or script at set times; post-quantum sync between your devices; no wifi drops on the RTL8723BE card; and no keyboard-only programs offered to the assistant.
 - **v0.53.0**: a login screen in your look (the ccmai logo in your accent, the text login as fallback) with a lock screen to match and a wait after 10 wrong passwords, photos in their real colours, voice conversations that ignore noise, document search that really works, and fixes from the v0.52.0 laptop test.
 - **v0.52.0**: a new look (dark by default, light, high contrast or the classic green one, an accent colour, a thin bar on top, the Inter font), the chat waits for the network after a start instead of falling back at once, the AI's saved state kept across updates, wifi firmware for the RTL8723BE, and a plain answer on computers without a battery.
-- **v0.51.0**: finding a document by what it says, routines the assistant runs by itself at set times, notes from a meeting or a call, filling in PDF forms, "why is my laptop slow?", more of OSYR in French, Catalan, German, Italian and Portuguese, and the wifi found sooner.
+- **v0.51.0**: finding a document by what it says, routines the assistant runs by itself at set times, notes from a meeting or a call, filling in PDF forms, "why is my computer slow?", more of OSYR in French, Catalan, German, Italian and Portuguese, and the wifi found sooner.
 - **v0.50.0**: `osyr version`; a slow answer says why; with a remote provider, opening an application no longer re-reads the conversation.
 - **v0.49.0**: a lock screen that says what to do, settings by asking (screen off, sleep, lid, clock, time zone), sleep after 30 minutes by default, a new version not kept is announced (`/update keep`), and fixes from a day on the laptop.
 - **v0.48.0**: one browser, the Falken one, also for Super+O (the old `osyr web` is gone); voice conversation on slow computers without echo cancellation, and `osyr audio voice echo auto`.
@@ -81,7 +81,7 @@ flowchart TB
 
 What you answer "always" is saved as program, subcommand and folder, never for an administrator command or for a folder that holds keys. The classifier reads text and a list of patterns can be dodged: it is a guard against mistakes, not a wall. The wall, every command of the assistant in a box of its own, is the next step of the security plan.
 
-### What protects what on the laptop
+### What protects what on the computer
 
 ```mermaid
 flowchart LR
@@ -90,14 +90,14 @@ flowchart LR
         net["The network"]
         remote["A remote AI provider<br/>(optional)"]
     end
-    subgraph laptop["The laptop"]
+    subgraph laptop["The computer"]
         chat["<b>The assistant</b><br/>runs with your rights"]
         guard["<b>Classifier and questions</b>"]
         box["<b>The box</b><br/>programs you install: a Debian container,<br/>no root; key folders covered"]
         model["<b>Local model</b><br/>an account of its own, read-only system,<br/>no view of your files, 127.0.0.1 only"]
         apps["<b>Falken applications</b><br/>Notes, Agenda, Mail...: deleting asks,<br/>every change can be undone"]
         home["<b>Your files</b><br/>/home, LUKS2 encrypted if you choose it"]
-        fw["<b>Firewall</b><br/>nothing comes in<br/>that the laptop did not open"]
+        fw["<b>Firewall</b><br/>nothing comes in<br/>that the computer did not open"]
     end
     web --> chat
     chat --> guard
@@ -112,7 +112,7 @@ flowchart LR
 
 ### Updates: who signs what
 
-Since v0.41.0 the release key is not on the build server. A version is published only after it is signed on the maintainer's own computer, and every laptop checks the signature against the keys it already trusts.
+Since v0.41.0 the release key is not on the build server. A version is published only after it is signed on the maintainer's own computer, and every computer checks the signature against the keys it already trusts.
 
 ```mermaid
 sequenceDiagram
@@ -120,7 +120,7 @@ sequenceDiagram
     participant G as GitHub
     participant C as Maintainer's computer<br/>(release key)
     participant W as ccmai.org
-    participant L as Your laptop
+    participant L as Your computer
     S->>S: build the image, test it in QEMU
     S->>G: push the commit
     S->>S: write the manifest unsigned<br/>(version, commit, sha256 of every download)
