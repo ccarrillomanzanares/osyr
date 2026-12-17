@@ -8,7 +8,7 @@ commit: 1bdfbf54
 
 ## Per què existeix aquesta peça {#why}
 
-Un portàtil amb un assistent local que executa ordres, diverses persones que el comparteixen, i una xarxa en un cafè: cadascuna d'aquestes coses
+Un ordinador amb un assistent local que executa ordres, diverses persones que el comparteixen, i una xarxa en un cafè: cadascuna d'aquestes coses
 és una manera que alguna cosa vagi malament. Aquest capítol tracta de les proteccions del **sistema mateix**, les que hi són
 sigui qui sigui qui faci servir l'ordinador, i de l'ordre que les comprova.
 

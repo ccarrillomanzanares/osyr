@@ -2,13 +2,13 @@
 id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
-summary: Com arriba una versió nova a un portàtil: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
+summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
 commit: 7cc7ac05
 ---
 
 ## Per què existeix aquesta peça {#why}
 
-OSYR no té gestor de paquets ([[the-box]]). Un portàtil rep una versió nova de dues maneres, totes dues dirigides per `osyr update`:
+OSYR no té gestor de paquets ([[the-box]]). Un ordinador rep una versió nova de dues maneres, totes dues dirigides per `osyr update`:
 
 - **Codi**: els scripts, la configuració i els fitxers de Python de la carpeta de superposició de la imatge (`board/osyr/rootfs-overlay`). Es
   baixen del repositori git del projecte i es copien damunt del sistema que s'està executant, normalment sense reiniciar. Això
@@ -19,8 +19,8 @@ OSYR no té gestor de paquets ([[the-box]]). Un portàtil rep una versió nova d
 
 Tres problemes donen forma al codi:
 
-1. **Confiança.** Un portàtil mai no ha d'instal·lar res que el projecte no hagi fet. Cada versió es signa amb una clau que
-   no és al servidor de compilació, i el portàtil comprova la signatura amb claus que ja té.
+1. **Confiança.** Un ordinador mai no ha d'instal·lar res que el projecte no hagi fet. Cada versió es signa amb una clau que
+   no és al servidor de compilació, i l'ordinador comprova la signatura amb claus que ja té.
 2. **Una versió dolenta no ha de deixar l'ordinador mort.** El sistema antic no es toca fins que el nou ha demostrat
    que funciona, i el camí de tornada és automàtic.
 3. **Persones i contrasenyes.** Des de la v0.60 diverses persones comparteixen un ordinador, i cada ranura té la seva còpia dels
@@ -93,7 +93,7 @@ baixa tots dos i {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#ver
 imatge comprimida, de la partició root que hi ha a dins i (per a l'actualització fitxer a fitxer) de la llista de fitxers. Una root
 no es conserva mai tret que el que s'ha escrit coincideixi amb el hash signat.
 
-El manifest també té una data `EXPIRES`, 90 dies després que es faci (`--days` a `image-manifest.py`). Un portàtil refusa
+El manifest també té una data `EXPIRES`, 90 dies després que es faci (`--days` a `image-manifest.py`). Un ordinador refusa
 un manifest caducat (`expired`): sense data, un servidor podria mostrar per sempre la mateixa versió signada antiga. El rellotge
 no es fa servir com a única garantia: `today` pren el més tardà entre el rellotge, la data de compilació de la imatge en marxa i la data de
 l'última versió aplicada.
@@ -290,7 +290,7 @@ contrasenya de l'origen, el grup propi i les pertinences), i el grup propi d'una
 
 ## Publicar: com es fa una versió {#publishing}
 
-Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari, no als portàtils.
+Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari, no als ordinadors.
 
 1. **Compilar.** `make` compila `osyr.img`, des d'un commit net. La versió necessita una entrada a `web/changelog.html`.
 2. **Primera execució: `scripts/publish.sh img vX.Y.Z`.** Puja `main` (l'script de signatura baixa el commit de
@@ -314,7 +314,7 @@ fins a la v0.40.0 i no es fa servir des de la v0.41.0.
 
 :::why
 La clau de versions no toca mai el servidor de compilació, de manera que qui hi entrés podria compilar una imatge però no signar-la.
-El portàtil comprova dues vegades més: el manifest ha d'anomenar el hash del que baixa, i la llista signada ha de coincidir amb
+L'ordinador comprova dues vegades més: el manifest ha d'anomenar el hash del que baixa, i la llista signada ha de coincidir amb
 cada fitxer que escriu.
 :::
 
@@ -322,7 +322,7 @@ cada fitxer que escriu.
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} inicia
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.service}} 15 minuts després de l'arrencada i després cada dia
-(`Persistent=true`, de manera que un portàtil que era apagat es posa al dia; fins a 30 minuts de retard aleatori). El servei executa
+(`Persistent=true`, de manera que un ordinador que era apagat es posa al dia; fins a 30 minuts de retard aleatori). El servei executa
 `osyr update code notify` (`code_notify`) com a root, amb límits de systemd, i **no instal·la res**. Si `AUTO_CHECK=yes`,
 comprova si hi ha una imatge nova (disc instal·lat), després codi nou, i avisa un administrador una vegada per versió
 (`notify_once`, recordat a `/var/lib/osyr/update-notified`; `send_to_admin` a `notify.py` guarda l'avís per al

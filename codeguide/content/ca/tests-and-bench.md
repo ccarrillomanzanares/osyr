@@ -46,7 +46,7 @@ que han fallat o s'han quedat sense temps. La seva capçalera diu per què exist
 conjunts, i un que ningú no va recordar d'executar va fallar un dia sense que es veiés. **Abans de fusionar a la branca principal, aquesta
 execució sencera ha de passar.**
 
-### Dobles: un portàtil de mentida {#doubles}
+### Dobles: un ordinador de mentida {#doubles}
 
 Gairebé tot OSYR parla amb el maquinari i amb serveis del sistema: wifi, Bluetooth, so, la bateria, `systemctl`. Una prova
 no en pot dependre. La carpeta {{dir:tests/doubles/}} té **dobles**: programes petits que fan el paper dels
@@ -86,7 +86,7 @@ temporals s'eliminin, fins i tot quan la prova s'interromp.
 part inicial de l'script). Cada comprovació imprimeix `PASS name` o `FAIL name: detail`.
 
 Dos límits honestos, tots dos escrits als fitxers. El QEMU de la màquina de compilació no té [[glossary#kvm|KVM]] (acceleració per maquinari), de manera que una
-execució completa triga unes dues hores, i les comprovacions de veu s'esgoten el temps allà; es proven en un portàtil real. I el projecte
+execució completa triga unes dues hores, i les comprovacions de veu s'esgoten el temps allà; es proven en un ordinador real. I el projecte
 va decidir (30 de novembre de 2026) que la **prova completa va després de publicar, no abans**: abans de publicar una imatge
 només ha d'arrencar ([[build-and-image]], [[updates]]).
 
@@ -130,7 +130,7 @@ entrenar, digui el que digui qualsevol fitxer.
 
 La sessió només arriba al model per una porta: {{file:sandbox/modelgate.py}} (l'única sortida del contenidor,
 que reconstrueix cada petició i en limita la mida i el nombre) o {{file:sandbox/relay.py}} (que dona al xat un port
-local, com en un portàtil). {{file:sandbox/seccomp.py}} escriu el filtre de crides de sistema que tanca les portes del kernel que una sessió
+local, com en un ordinador). {{file:sandbox/seccomp.py}} escriu el filtre de crides de sistema que tanca les portes del kernel que una sessió
 no necessita mai, i {{file:sandbox/inside.sh}} és el que s'executa a dins per fer la carpeta personal d'una màquina que ja ha tingut
 el seu primer inici.
 
@@ -179,10 +179,10 @@ Un benchmark que no es pot aprovar, o que aprova per la raó equivocada, no mesu
 | Fitxer | Què afegeix |
 | --- | --- |
 | {{file:bench/realvm.py}} amb {{file:bench/realguest.py}} i {{file:bench/slotgate.py}} | «mode d'imatge real»: una variant executada sobre la imatge real en una màquina virtual, diverses VM que comparteixen un servidor de model |
-| {{file:bench/real.py}} amb {{file:bench/real_remote.py}} | variants en un portàtil real per `ssh`, amb un límit de quantes converses es paguen |
+| {{file:bench/real.py}} amb {{file:bench/real_remote.py}} | variants en un ordinador real per `ssh`, amb un límit de quantes converses es paguen |
 | {{file:bench/website.py}} | un web petit fora de línia que visiten les famílies del navegador |
 | {{file:bench/pdf_fixtures.py}} | formularis PDF escrits a mà per a les famílies de formularis |
-| {{file:scripts/bench-setup.sh}} | converteix una màquina en un portàtil de proves que arriba al desenvolupador per un túnel `ssh` invers (no forma part de la imatge) |
+| {{file:scripts/bench-setup.sh}} | converteix una màquina en un ordinador de proves que arriba al desenvolupador per un túnel `ssh` invers (no forma part de la imatge) |
 
 ### Del benchmark a l'entrenament {#training}
 

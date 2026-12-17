@@ -180,7 +180,7 @@ primera arrencada al disc torna a preguntar. Si la primera arrencada del llapis 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} fa 33 línies i només conté els paràmetres, de manera que cap
 valor per defecte d'un `cryptsetup` més nou els pugui canviar en silenci: LUKS2, el xifratge `aes-xts-plain64` amb una clau de 512 bits (XTS
 la divideix, de manera que AES-256 per a les dades) i la derivació de clau `argon2id`. La seva memòria i temps es deixen a `cryptsetup`
-(`PBKDF_MEMORY_KIB = None`), que mesura l'ordinador i limita la memòria per la seva RAM, de manera que un portàtil de 4 GB de 2014 encara
+(`PBKDF_MEMORY_KIB = None`), que mesura l'ordinador i limita la memòria per la seva RAM, de manera que un ordinador de 4 GB de 2014 encara
 pot obrir el disc, en uns 2 segons. `format_options()` i `pbkdf_options()` donen les opcions de línia d'ordres;
 `osyr-install` i `osyr security status` les fan servir totes dues.
 

@@ -14,7 +14,7 @@ a tot el codi:
 - **La veu no surt mai de l'ordinador.** El reconeixement (de so a text) i la síntesi (de text a so) s'executen sempre en local,
   també quan el model del xat és un proveïdor de fora: només hi va el text (vegeu la capçalera de
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}}). L'àudio no es desa.
-- **Ha de funcionar en un portàtil lent i vell.** Gran part del codi tracta de no deixar sense recursos un processador de quatre nuclis: una
+- **Ha de funcionar en un ordinador lent i vell.** Gran part del codi tracta de no deixar sense recursos un processador de quatre nuclis: una
   transcripció alhora, models que es mantenen carregats, prioritats baixes, mesurar l'ordinador i triar una manera més lleugera.
 
 Hi ha tres maneres de parlar, i una manera d'escoltar la resposta.
@@ -41,7 +41,7 @@ Les tres tecles es fixen a {{file:board/osyr/rootfs-overlay/etc/sway/config}} i 
 
 Dos paquets només fan que el maquinari funcioni: {{dir:package/sof-bin/}} instal·la el microprogramari d'àudio d'Intel (SOF) a
 `/lib/firmware/intel`, i {{dir:package/alsa-ucm-conf/}} instal·la els perfils UCM d'ALSA (les descripcions que diuen
-al sistema com és cablejat el xip de so d'un portàtil). Sense ells alguns portàtils no mostren cap micròfon.
+al sistema com és cablejat el xip de so d'un portàtil). Sense ells alguns ordinadors no mostren cap micròfon.
 
 El paquet de whisper porta un pedaç, `0001-server-listen-on-a-unix-socket.patch`: el `whisper-server` original
 escolta en un port TCP al qual podria arribar qualsevol usuari local o pàgina web, i té una petició `/load` que podria canviar el model.
@@ -55,7 +55,7 @@ El programa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} té aquestes o
 1. **Tecla premuda: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}})
    permet una gravació alhora. `voice.start()` arrenca `pw-record` a 16 kHz, mono, 16 bits i escriu el número del seu procés
    en un fitxer pid a la carpeta d'execució (`/run/user/<uid>`). Només llavors silencia la veu pròpia d'OSYR
-   (`stop_speaking`): els comentaris diuen que en un portàtil lent tot el que pot esperar va després del gravador.
+   (`stop_speaking`): els comentaris diuen que en un ordinador lent tot el que pot esperar va després del gravador.
 2. **Whisper comença a carregar-se mentre parles.** `ensure_server()` arrenca `osyr-voice serve` en segon pla. Aquest
    procés ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) executa `whisper-server` en un sòcol de
    la carpeta d'execució, amb el model carregat, i el manté durant `IDLE_S` (300 segons) després de l'última pulsació. Fa servir
@@ -123,7 +123,7 @@ El procés del xat el posseeix: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib
 desactiva la persona. `Talk._start()` fa això, per ordre:
 
 1. Si una trucada fa servir el micròfon, no arrenca (les trucades prenen el micròfon, vegeu [[calls]]).
-2. Atura el whisper carregat de prémer per parlar (dos models no cabrien a la memòria d'un portàtil petit).
+2. Atura el whisper carregat de prémer per parlar (dos models no cabrien a la memòria d'un ordinador petit).
 3. **Comprovació de velocitat** (`speed_check`): transcriu una frase de prova i en desa el resultat a `talk-speed.json`
    (a `~/.local/state/osyr`). Fins a `FAST_ENOUGH` (3,5 s) es fa servir el model de la imatge; si és més lent que `TOO_SLOW` (6 s)
    amb tots els models, el mode no s'ofereix i diu que faci servir prémer per parlar. La mateixa mesura tria el model
@@ -168,7 +168,7 @@ Mai no dona prioritat de temps real.
 ## El nivell del micròfon {#miclevel}
 
 Un micròfon posat massa alt fa un so **retallat** (*clipped*, pics tallats plans), i whisper ho llegeix com a res. L'informe que va portar a
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} era d'un portàtil amb l'amplificació del micròfon i el guany de captura
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} era d'un ordinador amb l'amplificació del micròfon i el guany de captura
 al màxim: el 12-16 % dels fotogrames es retallaven. El mòdul llegeix i canvia el guany propi de la targeta de so mitjançant
 `amixer`, o el volum de la font de PipeWire. En mode de conversa, quan dos segons de parla tenen més de
 `CLIP_HIGH` (2 %) dels fotogrames retallats, baixa el guany un pas i torna a mesurar, mai per sota d'un mínim; es

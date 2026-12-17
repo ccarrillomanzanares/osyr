@@ -187,7 +187,7 @@ reunió, una gravació de veu, una actualització que s'està escrivint, o un in
 (`idle.busy`). Una màquina virtual mai no dorm per si sola. Com passa llavors el bloqueig s'explica a
 [[login-and-session#lock]].
 
-`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) suspèn el portàtil a l'instant. Executa `sudo -n /usr/bin/systemctl suspend`, l'única ordre que `/etc/sudoers.d/zz-osyr-power` deixa executar sense contrasenya a cada persona (els membres d'`osyr-people`); la imatge no té polkit, així que `systemctl suspend` sol respon "Access denied". La pantalla es bloqueja amb `osyr-sleep-lock.service`, que s'executa abans de cada suspensió ([[login-and-session#lock]]). L'ordre torna quan el portàtil es desperta. Amb `--battery` o `--plugged` respon `USAGE`; si no es pot suspendre, respon `SUSPEND_FAILED`.
+`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) suspèn l'ordinador a l'instant. Executa `sudo -n /usr/bin/systemctl suspend`, l'única ordre que `/etc/sudoers.d/zz-osyr-power` deixa executar sense contrasenya a cada persona (els membres d'`osyr-people`); la imatge no té polkit, així que `systemctl suspend` sol respon "Access denied". La pantalla es bloqueja amb `osyr-sleep-lock.service`, que s'executa abans de cada suspensió ([[login-and-session#lock]]). L'ordre torna quan el portàtil es desperta. Amb `--battery` o `--plugged` respon `USAGE`; si no es pot suspendre, respon `SUSPEND_FAILED`.
 
 ## Gravació de pantalla {#recording}
 

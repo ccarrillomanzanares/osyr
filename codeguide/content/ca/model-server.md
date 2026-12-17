@@ -8,7 +8,7 @@ commit: 1bdfbf54
 
 ## Per què existeix aquesta peça {#why}
 
-L'assistent ([[assistant]]) necessita un model de llenguatge, i OSYR en executa un al processador del mateix portàtil, de manera que
+L'assistent ([[assistant]]) necessita un model de llenguatge, i OSYR en executa un al processador del mateix ordinador, de manera que
 res del que escrius surt de l'ordinador. El model l'executa **llama-server**, un programa del projecte llama.cpp.
 Carrega un fitxer de model (un fitxer `.gguf`) i respon per HTTP.
 

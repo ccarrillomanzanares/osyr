@@ -10,7 +10,7 @@ commit: 1bdfbf54
 
 Aquí hi viuen dues necessitats diferents amb una cosa en comú: les dades surten de l'ordinador, i per això el codi vigila qui les pot llegir.
 
-- **Sincronització.** Una persona pot tenir un portàtil i un mòbil (o dos portàtils). Vol les mateixes notes, documents, esdeveniments del calendari, converses
+- **Sincronització.** Una persona pot tenir un ordinador i un mòbil (o dos ordinadors). Vol les mateixes notes, documents, esdeveniments del calendari, converses
   i records de l'assistent en tots, sense lliurar-los a cap empresa. OSYR manté les dades **segellades al dispositiu**
   i fa servir un servidor petit només com a bústia d'elements segellats.
 - **Compartició.** La persona vol posar una foto al mòbil, o agafar-ne una, sense cable, sense compte al núvol i sense cap aplicació al mòbil.
@@ -123,10 +123,10 @@ darrere d'Apache, sota `/osyr-sync/v1/`. Els seus recursos, a `route`: `enroll`,
 
 ## `filekey.py`: secrets en repòs al mòbil {#filekey}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} és un ajudant petit per a l'aplicació del mòbil. Al portàtil, els fitxers secrets de les trucades i de la sincronització són fitxers normals amb mode 0600 en carpetes 0700, protegits pel
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} és un ajudant petit per a l'aplicació del mòbil. A l'ordinador, els fitxers secrets de les trucades i de la sincronització són fitxers normals amb mode 0600 en carpetes 0700, protegits pel
 xifratge del disc. L'aplicació Android hi afegeix una capa: dona a cada programa de Python una clau (guardada al seu torn per l'«keystore» d'Android) per l'entrada estàndard, i `set_key` fa que
 els qui escriuen fitxers secrets els segellin com a `MAGIC || nonce || AES-256-GCM(...)`, amb el nom del fitxer a les dades autenticades perquè un fitxer segellat no es pugui posar al lloc d'un altre. Sense clau
-(el portàtil), `seal` i `open` no fan res i cada fitxer és byte per byte com abans. Quan un fitxer existeix però no es pot obrir, els lectors llancen `Locked` i mai ho tracten com a «encara no hi ha fitxer», de manera que mai es fa per error una identitat de trucada nova ni unes claus de sincronització noves
+(l'ordinador), `seal` i `open` no fan res i cada fitxer és byte per byte com abans. Quan un fitxer existeix però no es pot obrir, els lectors llancen `Locked` i mai ho tracten com a «encara no hi ha fitxer», de manera que mai es fa per error una identitat de trucada nova ni unes claus de sincronització noves
 damunt d'un fitxer bo.
 
 ## Compartir fitxers amb un mòbil {#share}
