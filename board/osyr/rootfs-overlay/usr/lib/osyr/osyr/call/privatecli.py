@@ -85,15 +85,24 @@ def start_session(side, secret, cap, name, server_url, peer_card=""):
     return p
 
 
-def send_link_mail(addr, name, link, mail=None, ttl=None):
+def send_link_mail(addr, name, link, mail=None, ttl=None, kind="voice", room=None):
     """The mail with the link, sent by this command through Mail (osyr mail send): Mail's limits and rules apply;
     the person's yes to this recipient was this command's question, so Mail may take that address.
     Plain text (pv.invitation: who sends it, validity, never asks for data). -> (ok, code). The text, the address
-    and Mail's own answer stay here."""
+    and Mail's own answer stay here.
+    Ring mode (CALLS-PLAN 5.10): with `room` (the link's room id, 16 bytes) and a verified contact `name` whose cards
+    have pair ring keys, the mail also carries one X-OSYR-Ring header per such card. They go to Mail in the request's
+    _meta on the Mail app's stdin (falkencli.run meta), never as an argument: no tool call of the assistant can set a
+    header. Only their number is traced."""
     if mail is None:
         mail = _mail_run
-    subject, body = pv.invitation(link, ttl or min(pv.settings()["ttl"], pv.DEFAULT_TTL))
-    return mail(addr, subject, body)
+    kind = "video" if kind == "video" else "voice"
+    subject, body = pv.invitation(link, ttl or min(pv.settings()["ttl"], pv.DEFAULT_TTL), kind=kind)
+    tags = pv.ring_tags(name, room, addr, kind) if room is not None else []
+    if not tags:
+        return mail(addr, subject, body)
+    _trace("ring tag", "OK", f"tags {len(tags)}")
+    return mail(addr, subject, body, ring=tags)
 
 
 # Mail's answers that mean the mail server ACCEPTED the mail (Mail only answers ok once it did): the mail went out even
@@ -119,16 +128,21 @@ def mail_outcome(r):
     return False, r.code
 
 
-def _mail_run(addr, subject, body):
+RING_META = "osyr/ring"   # the key of Mail's send request that carries the ring tags (falken/apps/mail/mail_app.py)
+
+
+def _mail_run(addr, subject, body, ring=()):
     from .. import falkencli
     typed = (os.environ.get("FALKEN_TYPED") or "") + " " + addr
     old = os.environ.get("FALKEN_TYPED")
     os.environ["FALKEN_TYPED"] = typed
     try:
         words = ["send", "--to", addr, "--subject", subject, "--text", body]
-        r = falkencli.run("mail", words, True)
+        meta = {RING_META: list(ring)} if ring else None
+        r = falkencli.run("mail", words, True, meta=meta) if meta else falkencli.run("mail", words, True)
         if r.code == "CONFIRM_REQUIRED" and r.confirm:
-            r = falkencli.run("mail", words + ["--confirm", r.confirm], True)
+            words = words + ["--confirm", r.confirm]
+            r = falkencli.run("mail", words, True, meta=meta) if meta else falkencli.run("mail", words, True)
         return mail_outcome(r)
     except Exception as e:  # noqa: BLE001 (a broken Mail is an answer, not a crash)
         # (it broke somewhere in the send, perhaps after the server took the mail: maybe sent, never sent again)
@@ -220,7 +234,8 @@ def private_call(args, lookup=None, mail=None, server=None, start=None):
             return fail("CALL_RING_FAILED", "Tell the user the ring did not go (their device may be off); they can try "
                         "a link by mail: osyr call private <name> --mail.", data, text="The ring did not go.")
     else:
-        ok, code = send_link_mail(what, name, room["link"], mail)
+        ok, code = send_link_mail(what, name, room["link"], mail, kind="video" if getattr(args, "video", False) else "voice",
+                                  room=bytes.fromhex(room["room"]))
         if ok is False:
             _end_room(srv, room)
             _trace("fail", "MAIL_" + str(code)[:20])
@@ -300,6 +315,8 @@ def card_cmd(args, server=None, put=None):
         name, card = " ".join(w[1:-1]), w[-1]
         if not pv.parse_card(card):
             return fail("CALL_BAD_CARD", "That is not a call card.", text="That is not a call card.")
+        if getattr(args, "device", False):
+            return save_more_card(name[:60], card)
         try:
             with open(store.cards_file()) as f:
                 d = json.load(f)
@@ -329,6 +346,33 @@ def card_cmd(args, server=None, put=None):
     return Result(True, "OK", {"shown": where, "mailbox": "open"},
                   "To be rung, turn on the listener: systemctl --user enable --now osyr-call-ring (opt-in).",
                   text=note + " Whoever has it can ring this computer; keep it for people you trust.")
+
+
+def save_more_card(name, card):
+    """osyr call card save <name> <card> --device: another device of the same contact (ring mode, CALLS-PLAN 5.10).
+    Its calls get the contact's name; it is verified only by a verified call from it, and only then can an invitation
+    mail carry a ring tag for it. A card ring still goes to the main card. At most trust.MAX_MORE."""
+    pk = pv.parse_card(card)["pk"]
+    try:
+        with open(store.more_cards_file()) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    key = next((k for k in d if ct.fold(k)[:60] == ct.fold(name)[:60]), name)
+    have = [c for c in (d.get(key) if isinstance(d.get(key), list) else []) if isinstance(c, str) and pv.parse_card(c)]
+    if any(pv.parse_card(c)["pk"] == pk for c in have):
+        return Result(True, "OK", {"saved": True, "device": True}, text="That device's card was already saved.")
+    if len(have) >= trust.MAX_MORE:
+        return fail("CALL_TOO_MANY_CARDS", f"A contact has at most {trust.MAX_MORE} other devices' cards. Tell the user.",
+                    {"device": True}, text=f"{name} already has {trust.MAX_MORE} other devices saved.")
+    d[key] = have + [card]
+    store.private_dir(store.conf_dir())
+    store.write_private(store.more_cards_file(), json.dumps(d))
+    _trace("card", "OK", "device")
+    return Result(True, "OK", {"saved": True, "device": True},
+                  "Tell the user: it counts as verified only after they compare the 4 emoji in a call from that device.",
+                  text=f"Card saved as another device of {name}. Compare the 4 emoji in a call from that device to verify it.")
 
 
 # --- The personal call link (plan 5.7) ----------------------------------------------------------------------

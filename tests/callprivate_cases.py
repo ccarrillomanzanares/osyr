@@ -31,7 +31,7 @@ os.environ.update(HOME=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"), XDG_
                   XDG_STATE_HOME=os.path.join(HOME, ".local/state"), XDG_RUNTIME_DIR=RUN, LANG="en_US.UTF-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
-from osyr.call import callcrypto as cc, cli as ccli, contacts as ct, private as pv, privatecli as pc, store  # noqa: E402
+from osyr.call import callcrypto as cc, cli as ccli, contacts as ct, private as pv, privatecli as pc, ringkey as rk, store  # noqa: E402
 from osyr import trace  # noqa: E402
 
 FAKE = os.path.join(ROOT, "tests", "fake_call_rtc.py")
@@ -813,8 +813,17 @@ def identity_cases():
     r = sa.handle("verify", token="0" * 16)
     check("verify-wrong-token", r.get("code") == "CALL_VERIFY_NO_YES" and sa.trust == "new", str(r))
     tok = pv.verify_token("Bea", os.getpid())
+    fa, fb = (pv.trust.fingerprint(pv.parse_card(pv.card_string(x))["pk"]) for x in (a, b))
+    check("pair-key-equal-both-sides", sa.peer.pair_ring_key() and sa.peer.pair_ring_key() == sb.peer.pair_ring_key())
+    check("pair-key-not-kept-before-verify", fb not in rk.load()["cards"] and fa not in rk.load()["cards"])
     r = sa.handle("verify", token=tok)
     check("verify-in-call", r.get("ok") and sa.trust == "verified", str(r))
+    kept = rk.load()["cards"].get(fb) or []
+    check("pair-key-kept-on-verify", len(kept) == 1 and kept[0]["me"] == fa and rk.newest(fb, fa)[0] == sa.peer.pair_ring_key(), kept)
+    check("pair-key-not-kept-by-unverified-side", fa not in rk.load()["cards"])
+    check("pair-key-file-0600", os.stat(rk.path()).st_mode & 0o777 == 0o600)
+    check("pair-key-not-in-state-or-status", rk.b64url(sa.peer.pair_ring_key()) not in json.dumps(store.read_private(sa.run_dir))
+          + json.dumps(sa.handle("status")))
     check("verify-token-once", sa.handle("verify", token=tok).get("code") == "CALL_VERIFY_NO_YES")
     vf = os.path.join(store.secrets_dir(), "verified.json")
     check("verified-file-0600", os.stat(vf).st_mode & 0o777 == 0o600 and "/secrets/" in vf)
@@ -828,6 +837,9 @@ def identity_cases():
     sa, sb, ta, tb, out, said, paths = id_call(a, b)
     check("id2-active", wait(lambda: sa.state == "active" and sb.state == "active", 20), f"{sa.reason}")
     check("id2-verified", sa.trust == "verified" and sb.trust == "new", f"{sa.trust} {sb.trust}")
+    check("id2-pair-key-kept-at-once", wait(lambda: len(rk.load()["cards"].get(fb) or []) == 2)
+          and rk.newest(fb, fa)[0] == sa.peer.pair_ring_key() == sb.peer.pair_ring_key())
+    check("id2-pair-key-fresh-per-call", rk.load()["cards"][fb][0]["key"] != rk.load()["cards"][fb][1]["key"])
     check("id2-says-verified", said["a"] == [pv.words("say_verified")], str(said["a"]))
     check("id2-notice-verified", any("verified contact" in t for t, _ in said["na"]), str(said["na"]))
     check("id2-window-no-ask", "Same emoji" not in pc.render(store.read_private(sa.run_dir), "en"))
@@ -839,6 +851,8 @@ def identity_cases():
     sa, sb, ta, tb, out, said, paths = id_call(a, b2)
     check("id3-active", wait(lambda: sa.state == "active", 20), f"{sa.reason}")
     check("id3-changed", sa.trust == "changed", sa.trust)
+    check("id3-old-pair-keys-gone", fb not in rk.load()["cards"], list(rk.load()["cards"]))
+    check("id3-no-pair-key-for-changed", pv.trust.fingerprint(pv.parse_card(pv.card_string(b2))["pk"]) not in rk.load()["cards"])
     check("id3-warns-aloud", said["a"] and "security key changed" in said["a"][0], str(said["a"]))
     check("id3-notice-warns", any("security key changed" in t for t, _ in said["na"]), str(said["na"]))
     w = pc.render(store.read_private(sa.run_dir), "en")
@@ -863,6 +877,7 @@ def identity_cases():
     room, sa, sb, ta, tb, out, notes, paths = sessions()
     sa.speak = lambda t, *x: notes.setdefault("said", []).append(t)
     check("link-active", wait(lambda: sa.state == "active" and sb.state == "active"))
+    check("link-no-pair-key", sa.peer.pair_ring_key() is None and sb.peer.pair_ring_key() is None)
     check("link-no-trust", sa.trust is None and sa.handle("verify", token=pv.verify_token("Ana", os.getpid())).get("code")
           == "CALL_VERIFY_NO_KEY")
     sa.handle("hangup")
@@ -906,6 +921,88 @@ def identity_cases():
         check(f"bench-{fid}-card", any(c and pv.parse_card(c.group(0)) for c in cards))
     for w in ("verify", "unverify", "say-code"):
         check(f"action-{w}", ccli.action_of([w, "Bea"])[0] == w)
+
+
+def ring_mail_cases():
+    """Ring mode R0+R1 (CALLS-PLAN 5.10): room.peek from the client, the invitation's tags and words. On a server of
+    its own (the first one's room limit per visitor is used up by the cases above)."""
+    global srv
+    own = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "scripts", "call-server.py"), "serve", "--port", "0",
+                            "--pow-bits", "8"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    first, url0 = srv, os.environ["OSYR_CALL_SERVER"]
+    try:
+        ln = own.stdout.readline()
+        port = int(ln.split(":")[1].split(",")[0]) if "127.0.0.1:" in ln else 0
+        check("ring-server-started", port > 0, ln)
+        os.environ["OSYR_CALL_SERVER"] = f"http://127.0.0.1:{port}/call/api/v1"
+        srv = pv.Server()
+        _ring_mail_cases()
+    finally:
+        srv, os.environ["OSYR_CALL_SERVER"] = first, url0
+        own.terminate()   # (our own child, by its handle)
+        try:
+            own.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            own.kill()
+
+
+def _ring_mail_cases():
+    room = pv.make_room(srv)
+    check("peek-waiting", pv.peek_room(srv, room["s"]) == "waiting")
+    check("peek-again-still-waiting", pv.peek_room(srv, room["s"]) == "waiting")
+    d = cc.derive_link(room["s"])
+    check("peek-did-not-consume", srv.call("room.join", room=d["room"].hex(), join=d["join"].hex()).get("r") == "ok")
+    check("peek-after-join-gone", pv.peek_room(srv, room["s"]) == "gone")
+    check("peek-unknown-gone", pv.peek_room(srv, os.urandom(32)) == "gone")
+    srv.call("room.end", room=d["room"].hex(), cap=room["cap"])
+    # the invitation: a verified contact with a pair key gets one tag; the assistant's result never holds it
+    mine = pv.card_load()
+    my_fp = pv.trust.fingerprint(cc.xwing_keygen(cc.from_b64url(mine["seed"], 32)))
+    _, lc = two_cards()
+    lpk = pv.parse_card(pv.card_string(lc))["pk"]
+    lfp = pv.trust.fingerprint(lpk)
+    pv.trust.mark("Lucía Ruiz", lpk)
+    P = os.urandom(32)
+    rk.remember(lfp, my_fp, P)
+    sent, started = [], []
+    mail = lambda addr, subject, body, ring=(): sent.append((addr, subject, body, list(ring))) or (True, "OK")   # noqa: E731
+    start = lambda *a, peer_card="": started.append(a)   # noqa: E731
+    lucia = lambda w: [{"name": "Lucía Ruiz", "sip": [], "phones": [], "emails": ["lucia@example.org"], "card": ""}] \
+        if "luc" in ct.fold(w) else []   # noqa: E731
+    for video in (False, True):
+        q = pc.private_call(ns(["private", "Lucía"], video=video), lucia, mail, srv, start)
+        r = pc.private_call(ns(["private", "Lucía"], confirm=q.confirm, video=video), lucia, mail, srv, start)
+        check(f"ring-mail-sent-{video}", r.ok and len(sent) == 1, r.as_dict())
+        if not sent:
+            continue
+        addr, subject, body, tags = sent.pop()
+        secret = started[-1][1]
+        check(f"ring-mail-one-tag-{video}", len(tags) == 1 and rk.TAG_RE.fullmatch(tags[0]), tags)
+        got = rk.ring_tag_check(tags, {my_fp: [{"kid": rk.b64url(rk.kid_of(P)), "key": rk.b64url(P), "me": lfp, "t": 1}]},
+                                cc.derive_link(secret)["room"], "lucia@example.org", lfp)
+        check(f"ring-mail-tag-checks-at-the-recipient-{video}", got and got["card"] == my_fp
+              and got["kind"] == ("video" if video else "voice"), got)
+        check(f"ring-mail-tag-bound-to-this-link-{video}", rk.ring_tag_check(tags, {my_fp: [{"kid": rk.b64url(rk.kid_of(P)),
+              "key": rk.b64url(P), "me": lfp, "t": 1}]}, os.urandom(16), "lucia@example.org", lfp) is None)
+        check(f"ring-mail-subject-{video}", ("video call" in subject) == video, subject)
+        blob = json.dumps(r.as_dict()) + (r.text or "") + str(r.hint)
+        check(f"ring-mail-result-has-no-tag-{video}", tags[0] not in blob and tags[0].split(".")[1] not in blob
+              and "X-OSYR" not in blob, blob)
+        d = cc.derive_link(secret)
+        srv.call("room.end", room=d["room"].hex(), cap=started[-1][2])
+    tl = trace.log_path()
+    tr = open(tl).read() if os.path.exists(tl) else ""
+    check("ring-mail-trace-counts-only", "tags 1" in tr and "v1." not in tr.replace("v1.0", "") and "lucia" not in tr, tr[-300:])
+    # an unverified contact: no tag, the same mail as before
+    pv.trust.forget("Lucía Ruiz")
+    q = pc.private_call(ns(["private", "Lucía"]), lucia, mail, srv, start)
+    r = pc.private_call(ns(["private", "Lucía"], confirm=q.confirm), lucia, mail, srv, start)
+    check("ring-mail-no-tag-unverified", r.ok and sent and sent[-1][3] == [], sent[-1:])
+    check("ring-mail-unverify-dropped-key", lfp not in rk.load()["cards"])
+    d = cc.derive_link(started[-1][1])
+    srv.call("room.end", room=d["room"].hex(), cap=started[-1][2])
+    check("parser-video-device", ccli.parser().parse_args(["private", "Ana", "--video"]).video is True
+          and ccli.parser().parse_args(["card", "save", "Ana", "x", "--device"]).device is True)
 
 
 def rtc_identity_order_cases():
@@ -1015,6 +1112,7 @@ try:
     listener_cases()
     mylink_cases()
     identity_cases()
+    ring_mail_cases()
     rtc_identity_order_cases()
     process_cases()
     trace_cases()

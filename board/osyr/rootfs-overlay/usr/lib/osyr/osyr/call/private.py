@@ -33,6 +33,7 @@ from . import callcrypto as cc
 from . import media
 from . import rtc
 from . import contacts as ct
+from . import ringkey
 from . import store
 from . import trust
 
@@ -327,6 +328,27 @@ SHARE_WORDS = {
 for _l, _w in SHARE_WORDS.items():
     WORDS[_l].update(_w)
 
+# an invitation to a video call (ring mode, CALLS-PLAN 5.10): its subject and the first sentence of its body (the
+# rest of "body" follows it); the camera still turns on only by the person's own act during the call
+RING_WORDS = {
+    "en": {"subject_video": "{who} invites you to a private video call",
+           "lead_video": "{who} invites you to a private video call."},
+    "es": {"subject_video": "{who} te invita a una videollamada privada",
+           "lead_video": "{who} te invita a una videollamada privada."},
+    "ca": {"subject_video": "{who} et convida a una videotrucada privada",
+           "lead_video": "{who} et convida a una videotrucada privada."},
+    "fr": {"subject_video": "{who} t'invite à un appel vidéo privé",
+           "lead_video": "{who} t'invite à un appel vidéo privé."},
+    "de": {"subject_video": "{who} lädt dich zu einem privaten Videoanruf ein",
+           "lead_video": "{who} lädt dich zu einem privaten Videoanruf ein."},
+    "it": {"subject_video": "{who} ti invita a una videochiamata privata",
+           "lead_video": "{who} ti invita a una videochiamata privata."},
+    "pt": {"subject_video": "{who} convida-te para uma videochamada privada",
+           "lead_video": "{who} convida-te para uma videochamada privada."},
+}
+for _l, _w in RING_WORDS.items():
+    WORDS[_l].update(_w)
+
 
 def band_seen():
     """(generation, monotonic seconds) of the red band's last beat for a call's share (osyr-recbar writes it once the
@@ -464,12 +486,17 @@ def duration(seconds):
     return words("dur_mn", n=max(1, round(seconds / 60)))
 
 
-def invitation(link, ttl, who=None):
+def invitation(link, ttl, who=None, kind="voice"):
     """(subject, body) of the mail with a one-person link: plain text, who sends it first, what happens, validity, the
-    check code in one line, never asks for data, "ignore it if you did not expect it", the link on its own line."""
+    check code in one line, never asks for data, "ignore it if you did not expect it", the link on its own line.
+    kind "video" (ring mode, CALLS-PLAN 5.10): the subject and the first sentence say video call."""
     who = who if who is not None else sender_name()
     who = who or "OSYR"
-    return words("subject", who=who), words("body", who=who, link=link, dur=duration(ttl))
+    if kind != "video":
+        return words("subject", who=who), words("body", who=who, link=link, dur=duration(ttl))
+    body = WORDS[lang()]["body"]
+    body = WORDS[lang()]["lead_video"] + body[body.index(". ") + 1:]   # (the first sentence says what kind of call)
+    return words("subject_video", who=who), body.format(who=who, link=link, dur=duration(ttl))
 
 
 def share_text(link, who=""):
@@ -702,6 +729,17 @@ def name_of_card(card_text):
         got = parse_card(text)
         if got and got["pk"] == want["pk"]:
             return str(name)[:60]
+    more = {}
+    try:
+        with open(store.more_cards_file()) as f:
+            more = json.load(f)
+    except (OSError, ValueError):
+        pass
+    for name, texts in (more.items() if isinstance(more, dict) else []):   # (another device of a contact, 5.10)
+        for text in (texts if isinstance(texts, list) else [])[:trust.MAX_MORE]:
+            got = parse_card(text) if isinstance(text, str) else None
+            if got and got["pk"] == want["pk"]:
+                return str(name)[:60]
     return ""
 
 
@@ -892,6 +930,36 @@ def decline_room(server, secret):
         pass
 
 
+def peek_room(server, secret):
+    """Ring mode (CALLS-PLAN 5.10): "waiting" while the link's room waits for its guest, else "gone" (answered,
+    ended, unknown: the server never tells them apart). Read only: nothing is joined. Raises ServerError (network,
+    limit, bad). A ringing device asks this every few seconds and stops at the first "gone"."""
+    d = cc.derive_link(secret)
+    r = server.call("room.peek", timeout=10, room=d["room"].hex(), join=d["join"].hex())
+    if r.get("r") == "limit":
+        raise ServerError("limit")
+    if r.get("r") not in ("waiting", "gone"):
+        raise ServerError("bad")
+    return r["r"]
+
+
+def ring_tags(name, room, recipient, kind="voice", now=None):
+    """The X-OSYR-Ring values for an invitation mail to `recipient` for the room `room` (16 bytes): one per verified
+    card of the contact `name` that has a pair ring key made with this device's card (ringkey.py), at most 4. []
+    when this device has no card, the contact no verified card, or the keys do not open (a trace says which)."""
+    try:
+        mine = card_load()
+        if not mine or not name:
+            return []
+        my_fp = trust.fingerprint(cc.xwing_keygen(cc.from_b64url(mine["seed"], 32)))
+        return ringkey.tags_for(trust.ring_cards(name), my_fp, room, recipient, kind, now)
+    except filekey.Locked:
+        trace.record("call private", "ring tag", "CALL_KEYS_LOCKED", 0, None)
+    except (OSError, ValueError):
+        trace.record("call private", "ring tag", "RING_TAG_FAILED", 0, None)
+    return []
+
+
 # --- Emoji of the check code -------------------------------------------------------------------------
 
 def emoji_names(indexes, language=None):
@@ -952,6 +1020,7 @@ class Session:
         # None: no long-term keys (a link call); "pending": waiting for the other's proof; then "verified" (same key
         # as when the person confirmed the emoji), "changed" (another key: warn) or "new" (proven, not yet verified)
         self.trust = "pending" if identity else None
+        self._pair = None      # the pair ring key of this call (rtc.Peer.pair_ring_key), in memory until it ends
         self.used_tokens = set()
         self.room = self.peer.room
         self.reason = None
@@ -1110,6 +1179,9 @@ class Session:
             except filekey.Locked:   # (the verified contacts do not open: shown as not verified, nothing saved)
                 self.trust = "new"
                 self.trace("identity", "CALL_KEYS_LOCKED")
+            self._pair = self.peer.pair_ring_key()
+            if self.trust == "verified":
+                self.keep_pair_key()
             self.write_state()
             self.trace("identity", "OK", self.trust)
             self.tell_code()
@@ -1151,6 +1223,19 @@ class Session:
             if data.get("dir") != "recv" and data.get("why") in ("source", "encoder"):
                 self.on_video("off", {"track": data["track"], "why": "VIDEO_FAILED"})
 
+    def keep_pair_key(self):
+        """Ring mode (CALLS-PLAN 5.10): keeps this call's pair ring key for the other card, only once that card is
+        verified (at once for a verified contact, else when the person confirms the emoji). Traced by code only."""
+        if self._pair is None or not self.identity:
+            return
+        try:
+            ringkey.remember(trust.fingerprint(self.identity["peer"]), trust.fingerprint(self.identity["pk"]), self._pair)
+            self.trace("pair key", "OK")
+        except filekey.Locked:
+            self.trace("pair key", "CALL_KEYS_LOCKED")
+        except (OSError, ValueError):
+            self.trace("pair key", "PAIRKEY_WRITE_FAILED")
+
     def tell_code(self):
         """The check code in a notice and aloud (this computer only): or, for a verified contact, just that."""
         e = emoji_names(self.code or [])
@@ -1184,6 +1269,7 @@ class Session:
         except filekey.Locked:
             return {"ok": False, "code": "CALL_KEYS_LOCKED"}
         self.trust = "verified"
+        self.keep_pair_key()
         self.write_state()
         self.trace("verify", "OK")
         return {"ok": True, "data": {"verified": "verified", "name": self.name}}
@@ -1332,6 +1418,7 @@ class Session:
         return self.reason
 
     def close_out(self):
+        self._pair = None
         seconds = int(time.time() - self.connected_at) if self.connected_at else 0
         ok = self.reason in ("ended", "ended_other")
         self.trace("ended" if ok else "fail", (self.reason or "INTERNAL").upper(), f"sent {self.stats.get('sent')} opened {self.stats.get('opened')} "

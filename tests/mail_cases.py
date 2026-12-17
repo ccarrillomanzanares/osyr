@@ -259,6 +259,76 @@ def chat_cases(srv):
           and len(asked) == 2, (out, asked))
 
 
+def ring_header_cases(srv):
+    """Ring mode (docs/CALLS-PLAN.md 5.10): a call invitation's X-OSYR-Ring headers reach Mail only in the send
+    request's _meta, from `osyr call private` in this process; never from an argument, a command word or the chat's
+    tool; each must match the strict pattern; one recipient only; not in the audit log."""
+    import base64
+    import re as _re
+    from osyr.call import privatecli as pc, ringkey
+    b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")   # noqa: E731
+    tag = f"v1.{b64(os.urandom(8))}.1765000000.video.{b64(os.urandom(16))}"
+    tag2 = f"v1.{b64(os.urandom(8))}.1765000001.voice.{b64(os.urandom(16))}"
+    check("ring: the test tag matches the call's pattern", ringkey.TAG_RE.fullmatch(tag) and ringkey.TAG_RE.fullmatch(tag2))
+    mail_src = open(os.path.join(OVERLAY, "lib", "falken", "apps", "mail", "mail_app.py")).read()
+    want = 'RING_RE = re.compile(r"' + ringkey.TAG_RE.pattern + '", re.ASCII)'
+    check("ring: Mail's pattern is the call's pattern", want in mail_src, ringkey.TAG_RE.pattern)
+    n0 = len(srv.sent)
+    os.environ["OSYR_CHAT_SESSION"] = "ring-mode-test"   # (a conversation of its own: Mail's per-conversation limit)
+    try:
+        got = pc._mail_run("lucia@example.com", "Invitation", "Join: https://call.ccmai.org/#v1.x", ring=[tag, tag2])
+        check("ring: the mail with tags is sent", got[0] is True and len(srv.sent) == n0 + 1, (got, len(srv.sent)))
+        data = srv.sent[-1]["data"].decode() if len(srv.sent) > n0 else ""
+        heads = data.split("\r\n\r\n")[0].split("\n\n")[0]
+        check("ring: one X-OSYR-Ring header per tag, as given", _re.findall(r"(?im)^X-OSYR-Ring: (\S+)\s*$", heads) == [tag, tag2],
+              heads[:600])
+        check("ring: the body is unchanged", "Join: https://call.ccmai.org/#v1.x" in data)
+        audit = open(os.environ["FALKEN_AUDIT"]).read()
+        check("ring: no tag in Falken's audit log", tag not in audit and tag2 not in audit)
+        sent_logs = [os.path.join(d, f) for d, _, fs in os.walk(HOME) for f in fs if "sent" in f.lower() and f.endswith(".jsonl")]
+        check("ring: no tag in Mail's sent log", sent_logs and not any(tag in open(x, errors="replace").read() for x in sent_logs),
+              sent_logs)
+        n1 = len(srv.sent)
+        for bad, why in (([tag + "\r\nBcc: x@evil.example"], "a line break"), (["v1.x"], "malformed"), ([tag] * 5, "five"),
+                         ([], "empty"), ("v1", "not a list"), ([tag.replace("video", "audio")], "unknown kind"),
+                         ([" " + tag], "spaces around"), ([tag + "A"], "too long")):
+            if bad == []:   # (no tags is no meta at all: an ordinary mail, not sent here)
+                continue
+            r = pc._mail_run("lucia@example.com", "Invitation", "x", ring=bad)
+            check("ring: refused, nothing sent: " + why, r == (False, "BAD_RING_TAG") and len(srv.sent) == n1, (r, len(srv.sent)))
+        # the agent's ways in: a command word, a tool argument, the tool's _meta: never a header
+        r = osyr("mail", "send", "--to", "lucia@example.com", "--text", "hola", "--ring", tag, typed="lucia@example.com")
+        check("ring: no command word sets it", r.get("code") != "CONFIRM_REQUIRED" or tag not in json.dumps(r), r)
+        chat = load_chat()
+        chat.ask_yes = lambda q: True
+        sess = types.SimpleNamespace(question="manda a lucia@example.com: hola", typed="\nmanda a lucia@example.com: hola",
+                                     from_app=None, refused=set(), provider={"local": True, "name": "local"}, tainted=False,
+                                     changed=[], applications=set(), withheld=set(), open_apps={"mail"}, cwd=HOME, seen={},
+                                     repeats=0)
+        n2 = len(srv.sent)
+        for args in ({"to": "lucia@example.com", "text": "hola", "osyr/ring": [tag]},
+                     {"to": "lucia@example.com", "text": "hola", "ring": [tag]},
+                     {"to": "lucia@example.com", "text": "hola", "_meta": {"osyr/ring": [tag]}}):
+            chat.run_application("mail_send", args, sess)
+        check("ring: no tool argument of the chat sets it", all(tag.encode() not in m["data"] for m in srv.sent[n2:]),
+              [m["data"][:300] for m in srv.sent[n2:]])
+        # one recipient only
+        n3 = len(srv.sent)
+        from osyr import falkencli
+        os.environ["FALKEN_TYPED"] = "lucia@example.com pedro@example.com"
+        try:
+            words = ["send", "--to", "lucia@example.com, pedro@example.com", "--subject", "s", "--text", "x"]
+            r = falkencli.run("mail", words, True, meta={pc.RING_META: [tag]})
+            if r.code == "CONFIRM_REQUIRED" and r.confirm:
+                r = falkencli.run("mail", words + ["--confirm", r.confirm], True, meta={pc.RING_META: [tag]})
+        finally:
+            os.environ.pop("FALKEN_TYPED", None)
+        check("ring: tags with two recipients -> refused, nothing sent", r.code == "BAD_RING_TAG" and len(srv.sent) == n3,
+              (r.code, len(srv.sent)))
+    finally:
+        os.environ.pop("OSYR_CHAT_SESSION", None)
+
+
 def zones():
     from osyr import zones as z
     check("the account file is hidden from the assistant and the box",
@@ -633,6 +703,7 @@ def main():
         commands(srv)
         traces_and_check(srv)
         chat_cases(srv)
+        ring_header_cases(srv)
         zones()
     finally:
         srv.stop()

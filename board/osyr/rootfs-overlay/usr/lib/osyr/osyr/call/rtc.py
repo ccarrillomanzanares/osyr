@@ -493,13 +493,25 @@ class Peer:
         self._start_media()
 
     # --- identity (plan 5.6) ---
-    def _id_mac(self, side):
+    def _id_key(self, label):
+        """HKDF(ss_ab || ss_ba, salt = k_conf, info = label || th || H(pk_a) || H(pk_b), 32): only the two card holders
+        of this call can compute it."""
         mine, peer = self.identity["pk"], self.identity["peer"]
         pk_a, pk_b = (mine, peer) if self.side == "a" else (peer, mine)
         ss_ab, ss_ba = (self._id_out, self._id_in) if self.side == "a" else (self._id_in, self._id_out)
-        k = cc._c.hkdf(ss_ab + ss_ba, b"osyr-call id v1" + self.hs.th + cc.sha256(pk_a) + cc.sha256(pk_b), 32,
-                       salt=self.hs.keys["conf"])
+        return cc._c.hkdf(ss_ab + ss_ba, label + self.hs.th + cc.sha256(pk_a) + cc.sha256(pk_b), 32,
+                          salt=self.hs.keys["conf"])
+
+    def _id_mac(self, side):
+        k = self._id_key(b"osyr-call id v1")
         return hmac.new(k, b"osyr-call id ok v1" + side.encode(), hashlib.sha256).digest()
+
+    def pair_ring_key(self):
+        """Ring mode (CALLS-PLAN 5.10): the pair ring key P of the two cards of this call, the same on both sides; only
+        once the other side proved its card key (None before, and in a link call)."""
+        if not (self.identity and self.id_proven and self._id_in is not None and self._id_out is not None):
+            return None
+        return self._id_key(b"osyr-call pair ring v1")
 
     def _on_identity(self, msg):
         if not self.identity:
