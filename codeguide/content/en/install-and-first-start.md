@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: d73fd728
+commit: dcb8c5eb
 ---
 
 ## Why this piece exists {#why}
@@ -160,19 +160,32 @@ of the stick's home goes: not the chats, notes, mail or browser data.
 The installer treats the stick's home as data its account could have shaped. `carry.read_file()` opens each file from
 the home down, one name at a time, without following a link, and accepts only a regular file under a size bound;
 each file is then parsed (a language and a keyboard from the first start's own lists, the look's own names, `ai.json`
-field by field, with `http(s)` addresses and keys without control characters). What is written is made from the
-values that passed, never the bytes read; anything wrong in `ai.json` leaves the whole file behind.
+field by field: everything `osyr ai` could have written passes, anything it could not have written is refused, such
+as an address that is not `http(s)` or a key with a control character). A hard link is refused too. What is written
+is made from the values that passed, never the bytes read; anything wrong in `ai.json` leaves the whole file behind,
+and no error there, not even a file nested too deep for the JSON parser, can stop the installation.
+
+A provider that the conversations would be sent to (the active or the second one), or one marked insecure, is not
+used on the disk without the person's yes. Before erasing anything, the installer shows each one with the sentence
+`osyr ai use` shows ("Your conversations will be sent to ...", and "without checking the server's certificate" for an
+insecure one) and asks once, Enter meaning yes. With a no, or in a scripted install (`--user`), the providers are
+carried but the disk starts with the local model: `active` is `local`, `second` is `off`, and no `insecure` flag goes.
 
 Writing needs the new home open: it is encrypted with the person's own key ([[people-and-homes]]). The installer
 checks that the home has its encryption policy, runs `osyr-homekey open` with the person's password on standard input
 (as the login's PAM module does), writes each file 0600 (new folders 0700) owned by the person through a temporary file
-renamed into place, and then takes the key away itself through the kernel. It never uses the helper's `close` or
-`lock`: they end every process of the person's uid, and the new person's uid is usually the stick's own (1000), whose
-session is running the installer.
+renamed into place, and then takes the key away itself through the kernel, whatever happened around `open` (a
+timeout, Ctrl+C, an error). It never uses the helper's `close` or `lock`: they end every process of the person's uid.
+Three things keep the stick's own session out of the new home while its key is loaded: every mount of the target
+lives under the installer's folder `/run/osyr-install`, made root's 0700 whatever the umask (a folder left there that
+is not root's stops the installation before the disk is touched); the first person never gets the uid of the stick's
+account (`first_person()` records it as given before removing the account, so they get the next one); and
+`osyr-homekey create` hands the home to the person only after its key is gone again. If an unmount or the key's
+removal fails at the end, the installer says so and tells the person to turn the computer off before leaving it.
 
 When the stick's first start was finished, the installer also writes the machine flag
 `/var/lib/osyr/machine-setup-done`, and the person's `firstboot-done` when everything answered was carried. It says in
-one line what it carried. If something could not be carried, it says which and why, the installation goes on, and the
+one line what it carried, with the provider in use and its host. If something could not be carried, it says which and why, the installation goes on, and the
 first start on the disk asks again. If the stick's first start was never finished, nothing is carried.
 
 ### The encryption parameters: diskcrypt.py {#diskcrypt}

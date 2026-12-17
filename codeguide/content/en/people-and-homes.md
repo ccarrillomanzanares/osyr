@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/subgid
   - board/osyr/users.txt
 commands: [people]
-commit: 454272b3
+commit: dcb8c5eb
 ---
 
 ## Why this piece exists {#why}
@@ -160,8 +160,9 @@ characters, not the user name, not a common or factory password, the rule in
    `osyr-people` and, for an administrator, `wheel`. The account cannot log in yet;
 2. calls `osyr-homekey create`, whose `make_home` makes the empty folder, creates a random key, adds it to the
    kernel, sets the encryption policy on the empty folder, writes the key file with both protectors, copies
-   `/etc/skel` into the home **while the key is loaded**, gives the folder to the person, sets the password with
-   `chpasswd` (on its standard input) and removes the key again. `osyr people add` calls it as
+   `/etc/skel` into the home **while the key is loaded**, removes the key again, and only then gives the folder to
+   the person (no process of that uid can get in while the key is loaded) and sets the password with `chpasswd` (on
+   its standard input). `osyr people add` calls it as
    `osyr-homekey create NAME --must-change` (`create_account(..., must_change=True)` in `_add`), so the key file is
    marked `must_change`: the password is the administrator's, not the person's (see "Passwords" below). The
    installer's first person typed their own password, so the installer leaves the flag off;

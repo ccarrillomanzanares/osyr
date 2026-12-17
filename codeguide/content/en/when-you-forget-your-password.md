@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py
   - board/osyr/rootfs-overlay/etc/pam.d/osyr-recover
 pieces: [login-and-session, people-and-homes]
-commit: 3d8b6ac4
+commit: dcb8c5eb
 ---
 
 This journey starts on the login screen of an **installed** OSYR, when a person cannot remember their password. There

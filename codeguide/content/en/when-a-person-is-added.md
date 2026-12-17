@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py
 pieces: [people-and-homes, osyr-cli, updates]
-commit: 454272b3
+commit: dcb8c5eb
 ---
 
 This journey follows one command, `osyr people add ana`, typed by an administrator on an **installed** OSYR, until
@@ -54,8 +54,8 @@ bold are the programs that act at each step. What the pieces are, and why a home
    The password comes on its standard input; the new recovery phrase comes back on file descriptor 3. In `make_home`
    it makes the empty `/home/ana`, draws a random key, gives the key to the kernel, sets the encryption policy on the
    empty folder, writes the [[glossary#key-file|key file]] with two [[glossary#protector|protectors]] (one sealed by the password, one by the recovery phrase),
-   copies `/etc/skel` into the home while the key is loaded, gives the folder to Ana, sets her password with
-   `chpasswd` and removes the key again. Because an administrator chose this password, `create_account` calls it as
+   copies `/etc/skel` into the home while the key is loaded, removes the key again, and only then gives the folder
+   to Ana and sets her password with `chpasswd`. Because an administrator chose this password, `create_account` calls it as
    `osyr-homekey create ana --must-change`, and the key file is marked `must_change`. Then `people.py` sets the password once more and removes any password ageing (`set_password`).
 9. If anything in steps 7 or 8 fails, the account is removed again (`userdel`) and the new home and key file are
    deleted: no account that could log in is left without an encrypted home.
