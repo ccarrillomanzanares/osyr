@@ -62,15 +62,16 @@ TEXTS = {
     "en": {
         "morning": "Good morning", "afternoon": "Good afternoon", "evening": "Good evening",
         "today": "TODAY", "mail": "MAIL", "computer": "THIS COMPUTER", "tomorrow": "Tomorrow",
-        "new_one": "1 new", "new_many": "{n} new", "mail_none": "Nothing new", "checked": "Checked {when}",
+        "new_one": "1 new", "new_many": "{n} new", "checked": "Checked {when}",
         "battery": "Battery {p} %", "charging": "charging", "update": "Update available: /update",
         "restart": "Restart to finish the update",
+        "update_image": "New OSYR version available",
         "read_offer": "Shall I read it to you, or do we start with something else?",
         "what_now": "What shall we do?", "empty": "Nothing waiting for you right now.", "try": "Try asking:",
         "examples": ["What's the weather tomorrow?", "Put the dentist on Tuesday at five",
                      "Turn the volume down a bit"],
         "local": "Assistant on this computer", "remote": "Assistant: {name}",
-        "nothing_leaves": "nothing leaves this computer",
+        "nothing_leaves": "conversations stay on this computer",
         "k_help": "/help everything", "k_talk": "Super+Space talk", "k_f1": "Super+F1 help",
         "hello": "Hello, {name}.", "hello_plain": "Hello.",
         "intro": "I am this computer's assistant. Tell me what you need, in your own words.",
@@ -79,25 +80,29 @@ TEXTS = {
                   "Turn the brightness down and play music", "Call Luis"],
         "tagline": "Your computer, with an assistant that lives inside it.",
         "does": "It understands what you ask and does it right here.",
-        "stays": "Your things do not leave this computer.",
-        "c_local": "Local model", "c_disk": "Encrypted disk", "c_cloud": "No account, no cloud",
+        "stays": "Your conversations stay on this computer.",
+        "c_local": "Local model", "c_disk": "Encrypted disk", "c_account": "No online account needed",
         "brand_hint": "Hello, {name}. What shall we do?", "brand_hint_plain": "Hello. What shall we do?",
         "no_network": "No network yet: I am using the model on this computer (/ai {name} tries it again).",
         "not_answering": "{name} is not answering: I am using the model on this computer (/ai {name} tries it again).",
-        "gathering": "One moment: I am putting it together...",
         "read_failed": "I could not put it together now: ask me again in a moment.",
+        "read_today": "Today: {items}.",
+        "read_tomorrow": "Tomorrow: {items}.",
+        "read_mail_one": "You have 1 new mail.",
+        "read_mail_many": "You have {n} new mails.",
     },
     "es": {
         "morning": "Buenos días", "afternoon": "Buenas tardes", "evening": "Buenas noches",
         "today": "HOY", "mail": "CORREO", "computer": "ESTE ORDENADOR", "tomorrow": "Mañana",
-        "new_one": "1 nuevo", "new_many": "{n} nuevos", "mail_none": "Nada nuevo", "checked": "Revisado {when}",
+        "new_one": "1 nuevo", "new_many": "{n} nuevos", "checked": "Revisado {when}",
         "battery": "Batería {p} %", "charging": "cargando", "update": "Actualización disponible: /update",
         "restart": "Reinicia para terminar la actualización",
+        "update_image": "Hay una versión nueva de OSYR",
         "read_offer": "¿Te lo leo, o empezamos con otra cosa?",
         "what_now": "¿Qué hacemos?", "empty": "Ahora mismo no tienes nada pendiente.", "try": "Prueba a pedir:",
         "examples": ["¿Qué tiempo hará mañana?", "Pon el dentista el martes a las cinco", "Baja un poco el volumen"],
         "local": "Asistente en este ordenador", "remote": "Asistente: {name}",
-        "nothing_leaves": "nada sale de este ordenador",
+        "nothing_leaves": "las conversaciones se quedan en este ordenador",
         "k_help": "/help todo", "k_talk": "Super+Space hablar", "k_f1": "Super+F1 ayuda",
         "hello": "Hola, {name}.", "hello_plain": "Hola.",
         "intro": "Soy el asistente de este ordenador. Dime lo que necesitas, con tus palabras.",
@@ -106,26 +111,30 @@ TEXTS = {
                   "Llama a Luis"],
         "tagline": "Tu ordenador, con un asistente que vive dentro.",
         "does": "Entiende lo que pides y lo hace aquí mismo.",
-        "stays": "Tus cosas no salen de este ordenador.",
-        "c_local": "Modelo local", "c_disk": "Disco cifrado", "c_cloud": "Sin cuenta, sin nube",
+        "stays": "Tus conversaciones se quedan en este ordenador.",
+        "c_local": "Modelo local", "c_disk": "Disco cifrado", "c_account": "Sin cuenta en internet",
         "brand_hint": "Hola, {name}. ¿Qué hacemos?", "brand_hint_plain": "Hola. ¿Qué hacemos?",
         "no_network": "Aún no hay red: uso el modelo de este ordenador (/ai {name} lo vuelve a intentar).",
         "not_answering": "{name} no responde: uso el modelo de este ordenador (/ai {name} lo vuelve a intentar).",
-        "gathering": "Un momento: lo estoy preparando...",
         "read_failed": "Ahora no he podido prepararlo: pídemelo otra vez dentro de un momento.",
+        "read_today": "Hoy: {items}.",
+        "read_tomorrow": "Mañana: {items}.",
+        "read_mail_one": "Tienes 1 correo nuevo.",
+        "read_mail_many": "Tienes {n} correos nuevos.",
     },
     "fr": {
         "morning": "Bonjour", "afternoon": "Bonjour", "evening": "Bonsoir",
         "today": "AUJOURD'HUI", "mail": "COURRIER", "computer": "CET ORDINATEUR", "tomorrow": "Demain",
-        "new_one": "1 nouveau", "new_many": "{n} nouveaux", "mail_none": "Rien de nouveau", "checked": "Relevé {when}",
+        "new_one": "1 nouveau", "new_many": "{n} nouveaux", "checked": "Relevé {when}",
         "battery": "Batterie {p} %", "charging": "en charge", "update": "Mise à jour disponible : /update",
         "restart": "Redémarre pour finir la mise à jour",
+        "update_image": "Nouvelle version d'OSYR disponible",
         "read_offer": "Je te le lis, ou on commence par autre chose ?",
         "what_now": "On fait quoi ?", "empty": "Rien ne t'attend pour l'instant.", "try": "Essaie de demander :",
         "examples": ["Quel temps fera-t-il demain ?", "Mets le dentiste mardi à cinq heures",
                      "Baisse un peu le volume"],
         "local": "Assistant sur cet ordinateur", "remote": "Assistant : {name}",
-        "nothing_leaves": "rien ne quitte cet ordinateur",
+        "nothing_leaves": "les conversations restent sur cet ordinateur",
         "k_help": "/help tout", "k_talk": "Super+Space parler", "k_f1": "Super+F1 aide",
         "hello": "Bonjour, {name}.", "hello_plain": "Bonjour.",
         "intro": "Je suis l'assistant de cet ordinateur. Dis-moi ce dont tu as besoin, avec tes mots.",
@@ -134,25 +143,29 @@ TEXTS = {
                   "Baisse la luminosité et mets de la musique", "Appelle Luis"],
         "tagline": "Ton ordinateur, avec un assistant qui vit dedans.",
         "does": "Il comprend ce que tu demandes et le fait ici même.",
-        "stays": "Tes affaires ne quittent pas cet ordinateur.",
-        "c_local": "Modèle local", "c_disk": "Disque chiffré", "c_cloud": "Sans compte, sans nuage",
+        "stays": "Tes conversations restent sur cet ordinateur.",
+        "c_local": "Modèle local", "c_disk": "Disque chiffré", "c_account": "Sans compte en ligne",
         "brand_hint": "Bonjour, {name}. On fait quoi ?", "brand_hint_plain": "Bonjour. On fait quoi ?",
         "no_network": "Pas encore de réseau : j'utilise le modèle de cet ordinateur (/ai {name} réessaie).",
         "not_answering": "{name} ne répond pas : j'utilise le modèle de cet ordinateur (/ai {name} réessaie).",
-        "gathering": "Un instant : je le prépare...",
         "read_failed": "Je n'ai pas pu le préparer : redemande-moi dans un moment.",
+        "read_today": "Aujourd'hui : {items}.",
+        "read_tomorrow": "Demain : {items}.",
+        "read_mail_one": "Tu as 1 nouveau courriel.",
+        "read_mail_many": "Tu as {n} nouveaux courriels.",
     },
     "ca": {
         "morning": "Bon dia", "afternoon": "Bona tarda", "evening": "Bona nit",
         "today": "AVUI", "mail": "CORREU", "computer": "AQUEST ORDINADOR", "tomorrow": "Demà",
-        "new_one": "1 de nou", "new_many": "{n} de nous", "mail_none": "Res de nou", "checked": "Revisat {when}",
+        "new_one": "1 nou", "new_many": "{n} nous", "checked": "Revisat {when}",
         "battery": "Bateria {p} %", "charging": "carregant", "update": "Actualització disponible: /update",
         "restart": "Reinicia per acabar l'actualització",
+        "update_image": "Hi ha una versió nova d'OSYR",
         "read_offer": "T'ho llegeixo, o comencem amb una altra cosa?",
         "what_now": "Què fem?", "empty": "Ara mateix no tens res pendent.", "try": "Prova de demanar:",
         "examples": ["Quin temps farà demà?", "Posa el dentista dimarts a les cinc", "Abaixa una mica el volum"],
         "local": "Assistent en aquest ordinador", "remote": "Assistent: {name}",
-        "nothing_leaves": "res no surt d'aquest ordinador",
+        "nothing_leaves": "les converses es queden en aquest ordinador",
         "k_help": "/help tot", "k_talk": "Super+Space parlar", "k_f1": "Super+F1 ajuda",
         "hello": "Hola, {name}.", "hello_plain": "Hola.",
         "intro": "Soc l'assistent d'aquest ordinador. Digues-me què necessites, amb les teves paraules.",
@@ -161,26 +174,30 @@ TEXTS = {
                   "Truca al Luis"],
         "tagline": "El teu ordinador, amb un assistent que hi viu a dins.",
         "does": "Entén el que demanes i ho fa aquí mateix.",
-        "stays": "Les teves coses no surten d'aquest ordinador.",
-        "c_local": "Model local", "c_disk": "Disc xifrat", "c_cloud": "Sense compte, sense núvol",
+        "stays": "Les teves converses es queden en aquest ordinador.",
+        "c_local": "Model local", "c_disk": "Disc xifrat", "c_account": "Sense compte a internet",
         "brand_hint": "Hola, {name}. Què fem?", "brand_hint_plain": "Hola. Què fem?",
         "no_network": "Encara no hi ha xarxa: faig servir el model d'aquest ordinador (/ai {name} ho torna a provar).",
         "not_answering": "{name} no respon: faig servir el model d'aquest ordinador (/ai {name} ho torna a provar).",
-        "gathering": "Un moment: ho estic preparant...",
         "read_failed": "Ara no ho he pogut preparar: torna-m'ho a demanar d'aquí a una estona.",
+        "read_today": "Avui: {items}.",
+        "read_tomorrow": "Demà: {items}.",
+        "read_mail_one": "Tens 1 correu nou.",
+        "read_mail_many": "Tens {n} correus nous.",
     },
     "de": {
         "morning": "Guten Morgen", "afternoon": "Guten Tag", "evening": "Guten Abend",
         "today": "HEUTE", "mail": "MAIL", "computer": "DIESER COMPUTER", "tomorrow": "Morgen",
-        "new_one": "1 neue", "new_many": "{n} neue", "mail_none": "Nichts Neues", "checked": "Abgerufen {when}",
+        "new_one": "1 neue", "new_many": "{n} neue", "checked": "Abgerufen {when}",
         "battery": "Akku {p} %", "charging": "lädt", "update": "Update verfügbar: /update",
         "restart": "Neu starten, um das Update abzuschließen",
+        "update_image": "Neue OSYR-Version verfügbar",
         "read_offer": "Soll ich es dir vorlesen, oder fangen wir mit etwas anderem an?",
         "what_now": "Was machen wir?", "empty": "Gerade wartet nichts auf dich.", "try": "Frag zum Beispiel:",
         "examples": ["Wie wird das Wetter morgen?", "Trag den Zahnarzt am Dienstag um fünf ein",
                      "Mach die Lautstärke etwas leiser"],
         "local": "Assistent auf diesem Computer", "remote": "Assistent: {name}",
-        "nothing_leaves": "nichts verlässt diesen Computer",
+        "nothing_leaves": "Gespräche bleiben auf diesem Computer",
         "k_help": "/help alles", "k_talk": "Super+Space sprechen", "k_f1": "Super+F1 Hilfe",
         "hello": "Hallo, {name}.", "hello_plain": "Hallo.",
         "intro": "Ich bin der Assistent dieses Computers. Sag mir in deinen Worten, was du brauchst.",
@@ -189,26 +206,30 @@ TEXTS = {
                   "Mach den Bildschirm dunkler und spiel Musik", "Ruf Luis an"],
         "tagline": "Dein Computer, mit einem Assistenten, der in ihm wohnt.",
         "does": "Er versteht, was du fragst, und erledigt es genau hier.",
-        "stays": "Deine Sachen verlassen diesen Computer nicht.",
-        "c_local": "Lokales Modell", "c_disk": "Verschlüsselte Platte", "c_cloud": "Kein Konto, keine Cloud",
+        "stays": "Deine Gespräche bleiben auf diesem Computer.",
+        "c_local": "Lokales Modell", "c_disk": "Verschlüsselte Platte", "c_account": "Kein Online-Konto nötig",
         "brand_hint": "Hallo, {name}. Was machen wir?", "brand_hint_plain": "Hallo. Was machen wir?",
         "no_network": "Noch kein Netzwerk: Ich nutze das Modell auf diesem Computer (/ai {name} versucht es erneut).",
         "not_answering": "{name} antwortet nicht: Ich nutze das Modell auf diesem Computer (/ai {name} versucht es "
                          "erneut).",
-        "gathering": "Einen Moment: Ich stelle es zusammen...",
         "read_failed": "Ich konnte es gerade nicht zusammenstellen: Frag mich gleich noch einmal.",
+        "read_today": "Heute: {items}.",
+        "read_tomorrow": "Morgen: {items}.",
+        "read_mail_one": "Du hast 1 neue Mail.",
+        "read_mail_many": "Du hast {n} neue Mails.",
     },
     "it": {
         "morning": "Buongiorno", "afternoon": "Buon pomeriggio", "evening": "Buonasera",
         "today": "OGGI", "mail": "POSTA", "computer": "QUESTO COMPUTER", "tomorrow": "Domani",
-        "new_one": "1 nuova", "new_many": "{n} nuove", "mail_none": "Niente di nuovo", "checked": "Controllata {when}",
+        "new_one": "1 nuova", "new_many": "{n} nuove", "checked": "Controllata {when}",
         "battery": "Batteria {p} %", "charging": "in carica", "update": "Aggiornamento disponibile: /update",
         "restart": "Riavvia per finire l'aggiornamento",
+        "update_image": "Nuova versione di OSYR disponibile",
         "read_offer": "Te lo leggo, o iniziamo con qualcos'altro?",
         "what_now": "Cosa facciamo?", "empty": "Per ora non c'è niente in sospeso.", "try": "Prova a chiedere:",
         "examples": ["Che tempo farà domani?", "Metti il dentista martedì alle cinque", "Abbassa un po' il volume"],
         "local": "Assistente su questo computer", "remote": "Assistente: {name}",
-        "nothing_leaves": "niente esce da questo computer",
+        "nothing_leaves": "le conversazioni restano su questo computer",
         "k_help": "/help tutto", "k_talk": "Super+Space parlare", "k_f1": "Super+F1 aiuto",
         "hello": "Ciao, {name}.", "hello_plain": "Ciao.",
         "intro": "Sono l'assistente di questo computer. Dimmi cosa ti serve, con parole tue.",
@@ -217,25 +238,29 @@ TEXTS = {
                   "Chiama Luis"],
         "tagline": "Il tuo computer, con un assistente che ci vive dentro.",
         "does": "Capisce quello che chiedi e lo fa proprio qui.",
-        "stays": "Le tue cose non escono da questo computer.",
-        "c_local": "Modello locale", "c_disk": "Disco cifrato", "c_cloud": "Nessun account, nessun cloud",
+        "stays": "Le tue conversazioni restano su questo computer.",
+        "c_local": "Modello locale", "c_disk": "Disco cifrato", "c_account": "Nessun account online",
         "brand_hint": "Ciao, {name}. Cosa facciamo?", "brand_hint_plain": "Ciao. Cosa facciamo?",
         "no_network": "Ancora niente rete: uso il modello di questo computer (/ai {name} riprova).",
         "not_answering": "{name} non risponde: uso il modello di questo computer (/ai {name} riprova).",
-        "gathering": "Un momento: lo sto preparando...",
         "read_failed": "Ora non sono riuscito a prepararlo: chiedimelo di nuovo tra un momento.",
+        "read_today": "Oggi: {items}.",
+        "read_tomorrow": "Domani: {items}.",
+        "read_mail_one": "Hai 1 nuova email.",
+        "read_mail_many": "Hai {n} nuove email.",
     },
     "pt": {
         "morning": "Bom dia", "afternoon": "Boa tarde", "evening": "Boa noite",
         "today": "HOJE", "mail": "CORREIO", "computer": "ESTE COMPUTADOR", "tomorrow": "Amanhã",
-        "new_one": "1 novo", "new_many": "{n} novos", "mail_none": "Nada de novo", "checked": "Verificado {when}",
+        "new_one": "1 novo", "new_many": "{n} novos", "checked": "Verificado {when}",
         "battery": "Bateria {p} %", "charging": "a carregar", "update": "Atualização disponível: /update",
         "restart": "Reinicia para concluir a atualização",
+        "update_image": "Nova versão do OSYR disponível",
         "read_offer": "Leio-te isto, ou começamos por outra coisa?",
         "what_now": "O que fazemos?", "empty": "Agora não tens nada pendente.", "try": "Experimenta pedir:",
         "examples": ["Como vai estar o tempo amanhã?", "Marca o dentista na terça às cinco", "Baixa um pouco o volume"],
         "local": "Assistente neste computador", "remote": "Assistente: {name}",
-        "nothing_leaves": "nada sai deste computador",
+        "nothing_leaves": "as conversas ficam neste computador",
         "k_help": "/help tudo", "k_talk": "Super+Space falar", "k_f1": "Super+F1 ajuda",
         "hello": "Olá, {name}.", "hello_plain": "Olá.",
         "intro": "Sou o assistente deste computador. Diz-me o que precisas, por palavras tuas.",
@@ -244,13 +269,16 @@ TEXTS = {
                   "Liga ao Luis"],
         "tagline": "O teu computador, com um assistente que vive lá dentro.",
         "does": "Percebe o que pedes e fá-lo aqui mesmo.",
-        "stays": "As tuas coisas não saem deste computador.",
-        "c_local": "Modelo local", "c_disk": "Disco cifrado", "c_cloud": "Sem conta, sem nuvem",
+        "stays": "As tuas conversas ficam neste computador.",
+        "c_local": "Modelo local", "c_disk": "Disco cifrado", "c_account": "Sem conta online",
         "brand_hint": "Olá, {name}. O que fazemos?", "brand_hint_plain": "Olá. O que fazemos?",
         "no_network": "Ainda não há rede: estou a usar o modelo deste computador (/ai {name} tenta outra vez).",
         "not_answering": "{name} não responde: estou a usar o modelo deste computador (/ai {name} tenta outra vez).",
-        "gathering": "Um momento: estou a preparar isto...",
         "read_failed": "Agora não consegui preparar isto: pede-me outra vez daqui a pouco.",
+        "read_today": "Hoje: {items}.",
+        "read_tomorrow": "Amanhã: {items}.",
+        "read_mail_one": "Tens 1 email novo.",
+        "read_mail_many": "Tens {n} emails novos.",
     },
 }
 
@@ -307,7 +335,7 @@ def welcome_cmd(args):
                     {"value": v[:40], "screens": list(SCREENS)})
     save(v)
     r = Result(True, "OK", {"welcome": v, "screens": list(SCREENS)},
-               text=f"Start screen: {NAMES[v]} (from the next chat).")
+               text=f"Start screen: {NAMES[v]}; the next chat opens with it.")
     r.trace = f"welcome={v}"
     return r
 
@@ -320,6 +348,9 @@ def register(s):
 
 # --- Measuring text in terminal cells ----------------------------------------------------------------------------
 
+ZWJ, VS15, VS16 = "\u200d", "\ufe0e", "\ufe0f"
+
+
 def cell(ch):
     """Columns a character takes: 0 for a combining or format mark, 2 for a wide one (CJK, most emoji), else 1."""
     if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
@@ -327,22 +358,40 @@ def cell(ch):
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
 
 
+def clusters(text):
+    """(characters, columns) of each thing a terminal draws as one: a character with its marks, an emoji with its
+    presentation selector (VS16 makes a narrow symbol such as ☎ two columns), a ZWJ sequence (one emoji)."""
+    cur, w, joined = "", 0, False
+    for ch in text:
+        c = cell(ch)
+        if cur and (joined or (c == 0 and ch != "\t")):
+            cur += ch
+            if ch == VS16 and w == 1:
+                w = 2
+            joined = ch == ZWJ
+            continue
+        if cur:
+            yield cur, w
+        cur, w, joined = ch, c, ch == ZWJ
+    if cur:
+        yield cur, w
+
+
 def width(text):
-    return sum(cell(ch) for ch in text)
+    return sum(w for _, w in clusters(text))
 
 
 def cut(text, n):
-    """The text in at most n columns, with … when something was cut."""
+    """The text in at most n columns, with … when something was cut (never inside an emoji or a letter's marks)."""
     if n <= 0:
         return ""
     if width(text) <= n:
         return text
     out, w = [], 0
-    for ch in text:
-        c = cell(ch)
+    for part, c in clusters(text):
         if w + c > n - 1:
             break
-        out.append(ch)
+        out.append(part)
         w += c
     return "".join(out) + "…"
 
@@ -369,8 +418,9 @@ def wrap(text, n):
 
 def safe(text, most=200):
     """Text from outside (an agenda title, the account's name) without what drives the terminal: control and format
-    characters, line breaks; spaces collapsed."""
-    text = "".join(ch if unicodedata.category(ch)[0] != "C" and ch not in "  " else " "
+    characters (the bidirectional ones among them), line breaks; spaces collapsed. The joiner of an emoji sequence
+    (ZWJ) stays, and the emoji's presentation selectors, which are marks."""
+    text = "".join(ch if ch == ZWJ or (unicodedata.category(ch)[0] != "C" and ch not in "  ") else " "
                    for ch in str(text or "")[:most * 4])
     return " ".join(text.split())[:most]
 
@@ -447,17 +497,18 @@ FACTORY = ("osyr", "root")   # account names that are not a person's name (the U
 
 def display_name(entry=None):
     """The person's name for the greeting: the account's full name (the first field of its comment in /etc/passwd),
-    else the login name with a capital (not the stick's 'osyr'), else ''."""
+    else the login name with a capital, else ''. Never for the stick's own accounts (FACTORY): their comment is the
+    image's ("OSYR user", board/osyr/users.txt), not a person's name."""
     try:
         entry = entry or pwd.getpwuid(os.getuid())
     except KeyError:
         return ""
-    full = safe(str(entry.pw_gecos or "").split(",")[0], 40)
-    if full:
-        return full
     login = str(entry.pw_name or "")
     if login in FACTORY or not login:
         return ""
+    full = safe(str(entry.pw_gecos or "").split(",")[0], 40)
+    if full:
+        return full
     return safe(login[:1].upper() + login[1:], 40) if re.fullmatch(r"[a-z][a-z0-9_-]*", login) else safe(login, 40)
 
 
@@ -471,9 +522,14 @@ def date_text(lang, now):
     return login.date_only(lang_of(lang), now.timetuple())
 
 
+SHORT_MONTHS = {"fr": {6: "juin", 7: "juil."}}   # (where the first three letters would make two months one)
+
+
 def short_date(lang, d):
     from . import login
-    return f"{d.day} {login.MONTHS.get(lang_of(lang), login.MONTHS['en'])[d.month - 1][:3]}"
+    lang = lang_of(lang)
+    short = SHORT_MONTHS.get(lang, {}).get(d.month)
+    return f"{d.day} {short or login.MONTHS.get(lang, login.MONTHS['en'])[d.month - 1][:3]}"
 
 
 def clock(t):
@@ -482,9 +538,21 @@ def clock(t):
 
 # --- The cards' data: local only -------------------------------------------------------------------------------
 
+class Card(list):
+    """A card's lines (the first two are drawn) and what "Shall I read it to you?" says of it (read): made from the
+    same data, at the same time, so what is read is what the card showed, in full."""
+
+    def __init__(self, lines, read=""):
+        super().__init__(lines)
+        self.read = read
+
+
+AGENDA_MOST = 12   # entries of today and tomorrow read aloud at most (the card shows two)
+
 def agenda_card(lang, now):
-    """TODAY: the next two entries of today and tomorrow (what is still to come today, then tomorrow), from the
-    agenda's file through the Agenda application's own reader. None when there are none."""
+    """TODAY: the entries still to come today, then tomorrow's (the card shows the first two; reading says them
+    all, up to AGENDA_MOST), from the agenda's file through the Agenda application's own reader. None when there
+    are none."""
     from . import remind
     app = remind.agenda_app()
     if app is None:
@@ -493,7 +561,7 @@ def agenda_card(lang, now):
     if err is not None:
         raise ValueError(f"agenda {getattr(err, 'code', 'unreadable')}")
     day0 = datetime.combine(now.date(), datetime.min.time())
-    lines = []
+    days = {True: [], False: []}   # today's entries, tomorrow's
     for s, ev in app.occurrences_in(app.all_events(cal), day0, day0 + timedelta(days=2)):
         title = safe(ev.get("title"), 80)
         if not title:
@@ -502,16 +570,21 @@ def agenda_card(lang, now):
         if ev.get("all_day"):
             if s.date() < now.date():
                 continue
-            lines.append(title if today else f"{said('tomorrow', lang)} {title}")
+            days[today].append(title)
         else:
             if s + (ev.get("length") or timedelta(0)) <= now and s < now:
                 continue          # (over already)
             if s < now and not ev.get("length"):
                 continue
-            lines.append(f"{clock(s)} {title}" if today else f"{said('tomorrow', lang)} {clock(s)} {title}")
-        if len(lines) == 2:
+            days[today].append(f"{clock(s)} {title}")
+        if len(days[True]) + len(days[False]) == AGENDA_MOST:
             break
-    return lines or None
+    if not days[True] and not days[False]:
+        return None
+    lines = days[True] + [f"{said('tomorrow', lang)} {x}" for x in days[False]]
+    read = [said(key, lang, items="; ".join(days[today])) for key, today in (("read_today", True),
+                                                                            ("read_tomorrow", False)) if days[today]]
+    return Card(lines, " ".join(read))
 
 
 def mail_paths():
@@ -525,7 +598,8 @@ def mail_paths():
 
 def mail_card(lang, now):
     """MAIL: the unread mails of the Inbox copied in the last MAIL_DAYS days (the local copy: Maildir flags and the
-    time each file arrived), and when the copy was last brought up to date. None without a mail account."""
+    time each file arrived), and when the copy was last brought up to date. None without a mail account or with
+    nothing new (a card is shown only when it has something to say)."""
     mail_dir, account, index = mail_paths()
     if not os.path.lexists(account):
         return None
@@ -548,17 +622,19 @@ def mail_card(lang, now):
                         n += 1
                 except FileNotFoundError:
                     continue
-    lines = [said("mail_none", lang) if n == 0 else said("new_one", lang) if n == 1 else said("new_many", lang, n=n)]
-    try:
+    if n == 0:
+        return None
+    lines = [said("new_one", lang) if n == 1 else said("new_many", lang, n=n)]
+    try:   # (when the copy was brought up to date: an index that cannot be read only leaves that line out)
         with open(index, encoding="utf-8") as f:
             idx = json.load(f)
         last = max(float(idx.get("synced") or 0), float(idx.get("checked") or 0))
-    except FileNotFoundError:
-        last = 0
-    if last > 0:
-        t = datetime.fromtimestamp(last)
+        t = datetime.fromtimestamp(last) if last > 0 else None
+    except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+        t = None
+    if t is not None:
         lines.append(said("checked", lang, when=clock(t) if t.date() == now.date() else short_date(lang, t)))
-    return lines
+    return Card(lines, said("read_mail_one", lang) if n == 1 else said("read_mail_many", lang, n=n))
 
 
 def is_admin():
@@ -573,8 +649,10 @@ def is_admin():
 def computer_card(lang, now):
     """THIS COMPUTER: the battery (osyr/power.py) and the version (osyr/login.py), or the update waiting: the daily
     check's stored answer (update-notified names a newer code than the one installed) and the restart an update
-    asked for; both only for an administrator (who can do /update). None on a computer without a battery and with
-    no update news."""
+    asked for; both only for an administrator (who can do /update). /update is offered only where it can bring the
+    new version: an installed computer (update.code_notify's own distinction: there /update applies the new image
+    too); on the USB stick the line only says a new version is out, since it may need a new image. None on a
+    computer without a battery and with no update news."""
     from . import login, power
     bat = power.battery()
     news = None
@@ -589,7 +667,8 @@ def computer_card(lang, now):
             except FileNotFoundError:
                 key = ""
             if key and key != (update.installed_commit() or ""):
-                news = said("update", lang)
+                from . import slots
+                news = said("update" if os.path.exists(slots.INSTALL_INFO) else "update_image", lang)
     if bat is None and news is None:
         return None
     lines = []
@@ -618,11 +697,15 @@ class Gather:
         self.trace = trace or (lambda event, **kw: None)
         self.budget = BUDGET if budget is None else budget
         self.start = time.monotonic()
-        self.got, self.threads = {}, {}
+        self.got, self.threads, self.read = {}, {}, {}
         for name, fn in (CARDS if cards is None else cards):
-            th = threading.Thread(target=self._run, args=(name, fn), daemon=True)
+            try:
+                th = threading.Thread(target=self._run, args=(name, fn), daemon=True)
+                th.start()
+            except RuntimeError as e:   # (no thread to be had: that card is left out, traced)
+                self.trace("welcome_card", card=name, outcome="not started", error=str(e)[:200])
+                continue
             self.threads[name] = th
-            th.start()
 
     def _run(self, name, fn):
         t0 = time.monotonic()
@@ -644,7 +727,12 @@ class Gather:
                 self.trace("welcome_card", card=name, outcome="failed", error=got[1], seconds=round(got[2], 3))
             elif got[1]:
                 out[name] = [safe(x, 200) for x in got[1][:2]]
+                self.read[name] = safe(getattr(got[1], "read", ""), 2000)
         return out
+
+    def read_text(self, shown):
+        """What "Shall I read it to you?" reads: the agenda and the mail of the cards shown (take()'s), in full."""
+        return " ".join(self.read[k] for k in ("today", "mail") if k in shown and self.read.get(k))
 
 
 # --- Drawing ------------------------------------------------------------------------------------------------------
@@ -690,11 +778,13 @@ def cards_block(cards, lang, w, st):
     return [(" " * GAP).join(d[i] for d in drawn) for i in range(rows + 2)]
 
 
-def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False):
-    """The line under the prompt: a green dot and which assistant answers; the keys on the right."""
+def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, claim=False):
+    """The line under the prompt: a green dot and which assistant answers (the provider the chat uses now); the
+    keys on the right. With claim, and only when `private` (the chat's strictly_local(): the local model chosen,
+    no second provider, no fallback), it adds that conversations stay on this computer."""
     local = bool((provider or {}).get("local", True))
     who = said("local", lang) if local else said("remote", lang, name=safe((provider or {}).get("name"), 30))
-    if private and local:
+    if claim and private and local:
         who += " · " + said("nothing_leaves", lang)
     dot = "● "
     keys = list(keys)
@@ -804,10 +894,11 @@ def home_encrypted(home=None):
         return False
 
 
-def brand(lang, name, cols, st, provider, encrypted):
-    """Design C: OSYR in large letters, centred; one line on what it is; the claims true here; the hint."""
+def brand(lang, name, cols, st, private, encrypted):
+    """Design C: OSYR in large letters, centred; one line on what it is; the claims true here; the hint. What says
+    that things stay here (the sentence, "Local model") only when `private` (the chat's strictly_local()): never
+    with a second provider or a remote one configured, nor on a fallback."""
     w = block_width(cols)
-    local = bool((provider or {}).get("local", True))
 
     def centre(text, kind=""):
         return " " * max(0, (w - width(text)) // 2) + st(kind, text)
@@ -820,9 +911,9 @@ def brand(lang, name, cols, st, provider, encrypted):
     lines = [""] + big + [""]
     lines += [centre(x, "bold") for x in wrap(said("tagline", lang), w)]
     lines += [centre(x, "dim") for x in wrap(said("does", lang), w)]
-    if local:   # (said only when it is true: a remote provider gets what is written)
+    if private:   # (said only when it is true: a remote provider, active or second, gets what is written)
         lines += [centre(x, "dim") for x in wrap(said("stays", lang), w)]
-    claims = [said(k, lang) for k, true in (("c_local", local), ("c_disk", encrypted), ("c_cloud", local)) if true]
+    claims = [said(k, lang) for k, true in (("c_local", private), ("c_disk", encrypted), ("c_account", True)) if true]
     if claims:
         plain = "   ".join("● " + c for c in claims)
         lines.append("")
@@ -835,16 +926,18 @@ def brand(lang, name, cols, st, provider, encrypted):
     return lines
 
 
-def screen(kind, lang, name, now, cols, st, provider, cards=None, encrypted=False):
-    """(lines above the prompt, the footer line, offered) of the chosen start screen."""
+def screen(kind, lang, name, now, cols, st, provider, cards=None, encrypted=False, private=False):
+    """(lines above the prompt, the footer line, offered) of the chosen start screen. provider: the one the chat
+    uses now (the footer names it); private: the chat's strictly_local(), which every claim that things stay on
+    this computer needs."""
     lang = lang_of(lang)
     w = block_width(cols)
     offered = False
     if kind == "greeting":
         lines = greeting(lang, name, cols, st)
-        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), private=True)
+        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), private, claim=True)
     elif kind == "brand":
-        lines = brand(lang, name, cols, st, provider, encrypted)
+        lines = brand(lang, name, cols, st, private, encrypted)
         foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"))
     else:
         lines, offered = summary(lang, name, now, cards or {}, cols, st)
@@ -893,3 +986,80 @@ def fallback_said(lang, name, kind, proc="/proc"):
     """The plain sentence when a remote provider cannot be used at the start (the detail goes to the trace)."""
     key = "no_network" if kind == "network" and not network_up(proc) else "not_answering"
     return said(key, lang, name=safe(name, 30))
+
+
+# --- The answer to "Shall I read it to you?" ------------------------------------------------------------------------
+# Only at that question, and only as the first message: a yes (a yes word, or "read it", with nothing after it but
+# politeness or "read it" words) reads the cards; a no (with "thanks" or "not now" after it) is taken quietly; anything
+# else is an ordinary message for the model ("si mañana llueve…", "so what is on tomorrow", "ja oder nein"). The
+# words are compared without accents and in lower case; yesno.py's words are part of them.
+
+def _phrases(*groups):
+    return {tuple(p.split()) for g in groups for p in g}
+
+
+READ_YES = _phrases(("y", "yes", "s", "si", "o", "oui", "j", "ja", "sim"),   # (yesno.YES, without accents)
+                    ("ok", "okay", "okey", "vale", "claro", "sure", "yeah", "yep", "of course", "go ahead",
+                     "venga", "dale", "bueno", "por supuesto", "adelante", "claro que si",
+                     "d'accord", "dac", "ouais", "bien sur", "volontiers", "vas-y", "allez",
+                     "d'acord", "clar", "es clar", "vinga", "endavant",
+                     "klar", "na klar", "gerne", "gern", "jawohl", "genau", "los",
+                     "va bene", "certo", "certamente", "volentieri", "vai",
+                     "esta bem", "ta bem", "pode ser", "com certeza", "claro que sim"))
+READ_IT = _phrases(("read it", "read it to me", "read it out", "read them", "read", "go on",
+                    "leemelo", "leelo", "lee", "lee lo", "leemelos", "dimelo",
+                    "lis-le", "lis-le-moi", "lis-les", "lis-les-moi", "lis",
+                    "llegeix-m'ho", "llegeix-ho", "llegeix", "digues-m'ho",
+                    "lies es vor", "lies vor", "lies es mir vor", "lies mir vor", "vorlesen",
+                    "leggimelo", "leggilo", "leggi", "dimmelo",
+                    "le-mo", "le", "le isso", "diz-me"))
+POLITE = _phrases(("please", "thanks", "thank you", "thank you very much", "cheers",
+                   "por favor", "gracias", "muchas gracias",
+                   "s'il te plait", "s'il vous plait", "stp", "svp", "merci", "merci beaucoup",
+                   "si us plau", "sisplau", "gracies", "moltes gracies",
+                   "bitte", "danke", "danke schon", "bitte schon", "vielen dank",
+                   "per favore", "grazie", "grazie mille",
+                   "obrigado", "obrigada", "se faz favor", "muito obrigado", "muito obrigada"))
+READ_NO = _phrases(("n", "no", "non", "nein", "nao"),   # (yesno.NO, without accents)
+                   ("nope", "nah", "no way", "not now", "later", "maybe later",
+                    "ahora no", "luego", "despues", "mas tarde", "otro rato",
+                    "pas maintenant", "plus tard", "non merci",
+                    "ara no", "despres", "mes tard",
+                    "jetzt nicht", "nicht jetzt", "spater", "nee", "noe",
+                    "non ora", "non adesso", "dopo", "piu tardi",
+                    "agora nao", "depois", "mais tarde"))
+NO_TAIL = POLITE | _phrases(("not now", "later", "maybe later", "ahora no", "luego", "despues", "mas tarde",
+                             "otro rato", "pas maintenant", "plus tard", "ara no", "despres", "mes tard",
+                             "jetzt nicht", "nicht jetzt", "spater", "non ora", "non adesso", "dopo", "piu tardi",
+                             "agora nao", "depois", "mais tarde", "no", "non", "nein", "nao"))
+
+
+def _words(text):
+    text = unicodedata.normalize("NFD", str(text or "").lower().replace("’", "'"))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = re.sub(r"[.,!?¡¿;:…\"«»()]+", " ", text)
+    return tuple(text.split())
+
+
+def _only(words, sets):
+    """True when the words are a run of phrases from `sets` (nothing else), or there are none."""
+    if not words:
+        return True
+    for n in range(min(5, len(words)), 0, -1):
+        if words[:n] in sets and _only(words[n:], sets):
+            return True
+    return False
+
+
+def read_answer(text):
+    """'yes', 'no' or None (not an answer to the question: the model gets it)."""
+    words = _words(text)
+    if not words or len(words) > 12:
+        return None
+    for n in range(min(5, len(words)), 0, -1):
+        head, rest = words[:n], words[n:]
+        if (head in READ_YES or head in READ_IT) and _only(rest, READ_YES | READ_IT | POLITE):
+            return "yes"
+        if head in READ_NO and _only(rest, NO_TAIL):
+            return "no"
+    return None

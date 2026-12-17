@@ -125,6 +125,38 @@ def settings():
     welcome.save("summary")
 
 
+def carried():
+    """The installer carries the start screen with the look (osyr/carry.py): a known name only, else the default."""
+    from osyr import carry
+    for text, want in (("WELCOME=brand\n", "brand"), ("WELCOME=neon\n", None), ("WELCOME=greeting\nWELCOME=x\n",
+                                                                                     "greeting"), (None, None)):
+        stick = os.path.realpath(tempfile.mkdtemp(prefix="osyr-welcome-stick-"))
+        for rel, t in ((carry.FIRSTBOOT_FLAG, ""), (carry.FILES["look"], "THEME=light\nACCENT=teal\n"),
+                       (carry.WELCOME_FILE, text)):
+            if t is None:
+                continue
+            os.makedirs(os.path.dirname(os.path.join(stick, rel)), exist_ok=True)
+            open(os.path.join(stick, rel), "w").write(t)
+        res = carry.collect(stick)
+        files = {rel: t for item, rel, t in carry.files_for(res["values"])}
+        tag = f"carry-welcome-{want or 'default'}-{len(text or '')}"
+        check(tag, res["refused"] == {} and res["values"]["look"].get("welcome") == want
+              and (files.get(carry.WELCOME_FILE, "").endswith(f"WELCOME={want}\n") if want
+                   else carry.WELCOME_FILE not in files)
+              and "THEME=light" in files[carry.FILES["look"]], (res, files))
+    stick = os.path.realpath(tempfile.mkdtemp(prefix="osyr-welcome-stick-"))
+    os.makedirs(os.path.join(stick, ".config", "osyr"))
+    os.makedirs(os.path.dirname(os.path.join(stick, carry.FIRSTBOOT_FLAG)))
+    open(os.path.join(stick, carry.FIRSTBOOT_FLAG), "w").close()
+    os.symlink("/etc/passwd", os.path.join(stick, carry.WELCOME_FILE))
+    res = carry.collect(stick)
+    check("carry-welcome-only-with-the-look", "look" not in res["values"] and res["refused"] == {}, res)
+    open(os.path.join(stick, carry.FILES["look"]), "w").write("THEME=dark\n")
+    res = carry.collect(stick)
+    check("carry-welcome-link-not-followed", res["values"].get("look", {}).get("theme") == "dark"
+          and "welcome" not in res["values"]["look"] and res["refused"] == {}, res)
+
+
 # --- Widths --------------------------------------------------------------------------------------------------------
 
 def widths():
@@ -137,6 +169,20 @@ def widths():
     check("pad-cjk", welcome.width(welcome.pad("王", 6)) == 6)
     check("safe-drops-escapes", welcome.safe("Din\x1b[2Jner‮ x\n y") == "Din [2Jner x y",
           welcome.safe("Din\x1b[2Jner‮ x\n y"))
+    # emoji with a presentation selector (VS16) and joined sequences (ZWJ): one drawn thing, never split
+    check("width-vs16", welcome.width("☎️ Call") == 7, welcome.width("☎️ Call"))
+    check("width-vs16-narrow-base", welcome.width("☎ Call") == 6)
+    family = "👨‍👩‍👧"
+    check("width-zwj", welcome.width(family + " Ana") == 6, welcome.width(family + " Ana"))
+    check("cut-keeps-zwj-whole", welcome.cut("ab" + family + "cd", 4) == "ab…", welcome.cut("ab" + family + "cd", 4))
+    check("cut-zwj-fits", welcome.cut("ab" + family + "cd", 5) == "ab" + family + "…",
+          welcome.cut("ab" + family + "cd", 5))
+    check("cut-keeps-vs16", welcome.cut("☎️ Call Luis", 6) == "☎️ Ca…",
+          welcome.cut("☎️ Call Luis", 6))
+    check("safe-keeps-zwj-vs16", welcome.safe(family + " ☎️") == family + " ☎️",
+          ascii(welcome.safe(family + " ☎️")))
+    check("safe-drops-bidi", welcome.safe("a‮b⁦c") == "a b c", ascii(welcome.safe("a‮b⁦c")))
+    check("pad-vs16", welcome.width(welcome.pad("☎️", 5)) == 5 and welcome.pad("☎️", 5) == "☎️   ")
 
 
 # --- The screens ---------------------------------------------------------------------------------------------------
@@ -207,7 +253,8 @@ def other_screens():
         for cols in (40, 60, 80, 100, 170):
             for look, st in looks().items():
                 for lang in LANGS:
-                    lines, foot, offered = welcome.screen(kind, lang, "José Núñez", NOW, cols, st, LOCAL, {}, True)
+                    lines, foot, offered = welcome.screen(kind, lang, "José Núñez", NOW, cols, st, LOCAL, {}, True,
+                                                          True)
                     tag = f"{kind}-{cols}-{look}-{lang}"
                     if not all_fit(lines + [foot], cols):
                         check(tag + "-fits", False, [plain(x) for x in lines + [foot]])
@@ -217,28 +264,46 @@ def other_screens():
                         check(tag + "-no-offer", False)
         check(f"{kind}-fits-all", True)
     st = welcome.Style(False)
-    lines, foot, _ = welcome.screen("greeting", "en", "Ana", NOW, 170, st, LOCAL)
+    lines, foot, _ = welcome.screen("greeting", "en", "Ana", NOW, 170, st, LOCAL, private=True)
     text = "\n".join(lines)
     check("greeting-content", lines[0] == "Hello, Ana." and "TRY ASKING ME" in text
           and all(c in text for c in welcome.TEXTS["en"]["chips"]) and text.count("╭") == 4, text)
-    check("greeting-footer-local", "nothing leaves this computer" in foot and "Super+F1 help" in foot, foot)
-    _, foot, _ = welcome.screen("greeting", "en", "Ana", NOW, 170, st, REMOTE)
-    check("greeting-footer-remote", "nothing leaves" not in foot and "Assistant: vps" in foot, foot)
+    # the footer in the three situations: strictly local (the claim), local with a second provider or on a
+    # fallback (the chat's strictly_local() is False: who answers, no claim), remote (who answers)
+    check("greeting-footer-strictly-local", foot.startswith("● Assistant on this computer · conversations stay on "
+                                                            "this computer ") and "Super+F1 help" in foot, foot)
+    _, foot, _ = welcome.screen("greeting", "en", "Ana", NOW, 170, st, LOCAL, private=False)
+    check("greeting-footer-local-not-strict", foot.startswith("● Assistant on this computer ")
+          and "stay" not in foot and "Super+F1 help" in foot, foot)
+    _, foot, _ = welcome.screen("greeting", "en", "Ana", NOW, 170, st, REMOTE, private=True)
+    check("greeting-footer-remote", "stay" not in foot and "Assistant: vps" in foot, foot)
+    for lang in LANGS:
+        _, foot, _ = welcome.screen("summary", lang, "Ana", NOW, 170, st, LOCAL, CARDS, private=True)
+        check(f"summary-footer-names-only-{lang}", welcome.said("nothing_leaves", lang) not in foot, foot)
     lines, _, _ = welcome.screen("greeting", "en", "Ana", NOW, 25, st, LOCAL)
     check("greeting-narrow-plain", "╭" not in "\n".join(lines) and all_fit(lines, 25), lines)
     # brand: only the claims that are true here
-    lines, foot, _ = welcome.screen("brand", "en", "Ana", NOW, 100, st, LOCAL, {}, True)
+    lines, foot, _ = welcome.screen("brand", "en", "Ana", NOW, 100, st, LOCAL, {}, True, True)
     text = "\n".join(lines)
-    check("brand-all-claims", all(c in text for c in ("Local model", "Encrypted disk", "No account, no cloud",
-                                                      "do not leave this computer")) and "█" in text
+    check("brand-all-claims", all(c in text for c in ("Local model", "Encrypted disk", "No online account needed",
+                                                      "Your conversations stay on this computer.")) and "█" in text
           and "Hello, Ana. What shall we do?" in text, text)
-    lines, _, _ = welcome.screen("brand", "en", "Ana", NOW, 100, st, REMOTE, {}, True)
+    check("brand-footer-no-claim", "stay" not in foot and foot.startswith("● Assistant on this computer"), foot)
+    # not strictly local (a second provider, a fallback, a remote one active): nothing about staying here
+    for prov, tag in ((LOCAL, "local-not-strict"), (REMOTE, "remote")):
+        lines, _, _ = welcome.screen("brand", "en", "Ana", NOW, 100, st, prov, {}, True, False)
+        text = "\n".join(lines)
+        check(f"brand-{tag}-no-local-claims", "Encrypted disk" in text and "No online account needed" in text
+              and "Local model" not in text and "stay" not in text, text)
+    lines, _, _ = welcome.screen("brand", "en", "Ana", NOW, 100, st, REMOTE, {}, False, False)
     text = "\n".join(lines)
-    check("brand-remote-no-local-claims", "Encrypted disk" in text and "Local model" not in text
-          and "No account" not in text and "do not leave" not in text, text)
-    lines, _, _ = welcome.screen("brand", "en", "Ana", NOW, 100, st, REMOTE, {}, False)
-    text = "\n".join(lines)
-    check("brand-no-claims", "●" not in text and "Encrypted" not in text, text)
+    check("brand-fewest-claims", "Encrypted" not in text and "Local model" not in text
+          and text.count("●") == 1 and "No online account needed" in text, text)
+    for lang in LANGS:
+        lines, _, _ = welcome.screen("brand", lang, "Ana", NOW, 100, st, LOCAL, {}, False, False)
+        text = "\n".join(lines)
+        check(f"brand-not-strict-{lang}", welcome.said("stays", lang) not in text
+              and welcome.said("c_local", lang) not in text and welcome.said("c_account", lang) in text, text)
     lines, _, _ = welcome.screen("brand", "en", "", NOW, 100, st, LOCAL, {}, False)
     check("brand-no-name", "Hello. What shall we do?" in "\n".join(lines) and "Encrypted" not in "\n".join(lines))
     lines, _, _ = welcome.screen("brand", "en", "Ana", NOW, 26, st, LOCAL, {}, True)
@@ -340,6 +405,22 @@ def sources():
         f.write(ICS.replace("\\x1b", "\x1b"))
     got = welcome.agenda_card("en", NOW)
     check("agenda-next-two", got == ["19:30 Dinner with Luis [2J", "Tomorrow 9:00 Dentist"], got)
+    check("agenda-read-full", got.read == "Today: 19:30 Dinner with Luis [2J. Tomorrow: 9:00 Dentist.", got.read)
+    more = ICS.replace("\\x1b[2J", "").replace("END:VCALENDAR", "".join(
+        f"BEGIN:VEVENT\nUID:m{i}\nDTSTART:20261218T1{i}0000\nDTEND:20261218T1{i}3000\nSUMMARY:Call {i}\nEND:VEVENT\n"
+        for i in range(3)) + "END:VCALENDAR")
+    with open(os.path.join(cal, "agenda.ics"), "w") as f:
+        f.write(more)
+    got = welcome.agenda_card("es", NOW)
+    check("agenda-read-all-entries", len(got) == 5 and got.read == "Hoy: 19:30 Dinner with Luis. Mañana: 9:00 Dentist; "
+          "10:00 Call 0; 11:00 Call 1; 12:00 Call 2.", (list(got), got.read))
+    g = welcome.Gather("es", NOW, budget=2, cards=(("today", welcome.agenda_card), ("computer", lambda l, n: ["x"])))
+    shown = g.take()
+    check("gather-shows-two-reads-all", shown["today"] == ["19:30 Dinner with Luis", "Mañana 9:00 Dentist"]
+          and g.read_text(shown) == got.read, (shown, g.read_text(shown)))
+    check("gather-reads-only-shown", g.read_text({"computer": ["x"]}) == "")
+    with open(os.path.join(cal, "agenda.ics"), "w") as f:
+        f.write(ICS.replace("\\x1b", "\x1b"))
     check("agenda-spanish", welcome.agenda_card("es", NOW) == ["19:30 Dinner with Luis [2J", "Mañana 9:00 Dentist"])
     check("agenda-late-evening", welcome.agenda_card("en", NOW.replace(hour=22)) == ["Tomorrow 9:00 Dentist"])
     check("agenda-nothing-ahead", welcome.agenda_card("en", NOW + timedelta(days=4)) is None)
@@ -357,7 +438,7 @@ def sources():
     os.makedirs(acc, exist_ok=True)
     open(os.path.join(acc, "account.json"), "w").write("{}")
     now = datetime.now()
-    check("mail-account-no-copy", welcome.mail_card("en", now) == ["Nothing new"], welcome.mail_card("en", now))
+    check("mail-account-no-copy-hidden", welcome.mail_card("en", now) is None, welcome.mail_card("en", now))
     inbox = os.path.join(HOME, "Mail", "Inbox")
     for sub in ("new", "cur", "tmp"):
         os.makedirs(os.path.join(inbox, sub), exist_ok=True)
@@ -371,6 +452,9 @@ def sources():
     os.utime(old, (t, t))
     open(os.path.join(inbox, "new", ".hidden"), "w").write("x")
     check("mail-counts-new", welcome.mail_card("en", now) == ["4 new"], welcome.mail_card("en", now))
+    check("mail-read-same-count", welcome.mail_card("en", now).read == "You have 4 new mails.",
+          welcome.mail_card("en", now).read)
+    check("mail-catalan", welcome.mail_card("ca", now) == ["4 nous"], welcome.mail_card("ca", now))
     state = os.path.join(os.environ["XDG_STATE_HOME"], "falken", "mail")
     os.makedirs(state, exist_ok=True)
     synced = now.replace(hour=8, minute=5, second=0, microsecond=0)
@@ -380,6 +464,14 @@ def sources():
     json.dump({"version": 1, "synced": (synced - timedelta(days=3)).timestamp()}, open(os.path.join(state, "index.json"), "w"))
     got = welcome.mail_card("en", now)
     check("mail-checked-other-day", got and got[1].startswith("Checked ") and ":" not in got[1], got)
+    for bad in ("{not json", "[1, 2]", '{"synced": "soon"}', '{"synced": 1e400}', "\xff"):
+        open(os.path.join(state, "index.json"), "w").write(bad)
+        check(f"mail-bad-index-keeps-count-{bad[:6]}", welcome.mail_card("en", now) == ["4 new"],
+              welcome.mail_card("en", now))
+    os.chmod(os.path.join(state, "index.json"), 0)
+    check("mail-unreadable-index-keeps-count", welcome.mail_card("en", now) == ["4 new"] or os.geteuid() == 0)
+    os.chmod(os.path.join(state, "index.json"), 0o600)
+    json.dump({"version": 1, "synced": synced.timestamp()}, open(os.path.join(state, "index.json"), "w"))
     # this computer: no battery and no news, then a battery, then the update check's answer (administrators only)
     check("computer-desktop-none", welcome.computer_card("en", NOW) is None)
     bat = os.path.join(SYSFS, "class", "power_supply", "BAT0")
@@ -396,9 +488,20 @@ def sources():
     check("computer-update-not-admin", "/update" not in " ".join(welcome.computer_card("en", NOW)))
     is_admin = welcome.is_admin
     welcome.is_admin = lambda: True
+    from osyr import slots
+    install_info = slots.INSTALL_INFO
     try:
+        # the USB stick (no install.conf): /update is not offered, the new version may need a new image
+        slots.INSTALL_INFO = os.path.join(HOME, "no-install.conf")
+        check("computer-update-stick", welcome.computer_card("en", NOW) == ["Battery 82 % · charging",
+                                                                             "New OSYR version available"],
+              welcome.computer_card("en", NOW))
+        # an installed computer: /update brings the new version (code or image)
+        slots.INSTALL_INFO = os.path.join(HOME, "install.conf")
+        open(slots.INSTALL_INFO, "w").write("SLOT=a\n")
         check("computer-update-admin", welcome.computer_card("en", NOW) == ["Battery 82 % · charging",
-                                                                             "Update available: /update"])
+                                                                             "Update available: /update"],
+              welcome.computer_card("en", NOW))
         open(os.path.join(UPSTATE, "code-commit"), "w").write("abc123\n")
         got = welcome.computer_card("en", NOW)
         check("computer-up-to-date", got[1].startswith("OSYR"), got)
@@ -409,6 +512,7 @@ def sources():
         check("computer-desktop-update", got and got[0] == "Update available: /update" and got[1].startswith("OSYR"), got)
     finally:
         welcome.is_admin = is_admin
+        slots.INSTALL_INFO = install_info
         os.unlink(os.path.join(UPSTATE, "update-notified"))
 
 
@@ -437,6 +541,26 @@ def gathering():
     check("failure-left-out", "mail" not in got)
     g = welcome.Gather("en", NOW, trace, budget=0.3, cards=(("today", lambda lang, now: None),))
     check("empty-card-left-out", g.take() == {})
+    # a thread that cannot start: that card is left out and traced, the others go on
+    import threading
+    real = threading.Thread.start
+    calls = []
+
+    def refuse(self):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("can't start new thread")
+        return real(self)
+    threading.Thread.start = refuse
+    try:
+        g = welcome.Gather("en", NOW, trace, budget=0.3, cards=(("today", lambda lang, now: ["a"]),
+                                                                ("mail", lambda lang, now: ["b"])))
+        got = g.take()
+    finally:
+        threading.Thread.start = real
+    check("thread-refused-left-out", got == {"mail": ["b"]}, got)
+    check("thread-refused-traced", any(kw.get("outcome") == "not started" and kw.get("card") == "today"
+                                       for _, kw in events), events[-2:])
     # the real sources with this suite's data, within the budget
     t0 = time.monotonic()
     got = welcome.Gather("en", datetime.now(), trace).take()
@@ -449,7 +573,11 @@ def names():
         return types.SimpleNamespace(pw_name=name, pw_gecos=gecos)
     check("name-gecos", welcome.display_name(e("jn", "José Núñez,,,")) == "José Núñez")
     check("name-login", welcome.display_name(e("marta", "")) == "Marta")
-    check("name-factory", welcome.display_name(e("osyr", "")) == "")
+    check("name-factory", welcome.display_name(e("osyr", "OSYR user")) == "")   # (board/osyr/users.txt's comment)
+    check("name-factory-root", welcome.display_name(e("root", "root")) == "")
+    users = open(os.path.join(ROOT, "board", "osyr", "users.txt"), encoding="utf-8").read()
+    gecos = next(x.split(None, 9)[9] for x in users.splitlines() if x.startswith("osyr "))
+    check("name-factory-real-comment", welcome.display_name(e("osyr", gecos)) == "", gecos)
     check("name-cleaned", welcome.display_name(e("x", "Ana\x1b[2J")) == "Ana [2J")
 
 
@@ -633,12 +761,28 @@ def chat_cases():
         # second start: the notice is not shown again (only in /help)
         ok, out = chat_run(env, [(rb"> $", "/exit")])
         check("chat-disclaimer-once", ok and "still in development" not in plain(out), plain(out)[:400])
-        # 'yes' to "Shall I read it to you?": the brief's agenda and mail, no model (traced)
-        ok, out = chat_run(env, [(rb"> $", "sí"), (rb"Agenda[\s\S]*> $", "/exit")], timeout=60)
+        # 'yes' to "Shall I read it to you?": what the cards showed, in full, from the same data; no model (the
+        # pretend provider's "Remote answer" never shows), always written (the voice's failure told, as answers tell it)
+        for said in ("sí", "Sí, por favor, léemelo", "vale", "claro que sí"):
+            ok, out = chat_run(env, [(rb"> $", said), (rb"Dentista\.[\s\S]*> $", "/exit")], timeout=60)
+            shown = plain(out)
+            events = [json.loads(x) for x in open(log)]
+            r = [e for e in events if e.get("event") == "welcome_read"]
+            check(f"chat-yes-reads-{said}", ok and "Mañana: 9:00 Dentista." in shown and "Remote answer" not in shown
+                  and r and r[-1].get("outcome") == "read", (shown[-600:], r[-1:]))
+        # a no is taken quietly (the what-now line), anything else goes to the model
+        for said in ("no", "no, gracias", "ahora no"):
+            ok, out = chat_run(env, [(rb"> $", said), ("¿Qué hacemos\\?[\\s\\S]*> $".encode(), "/exit")], timeout=60)
+            shown = plain(out)
+            check(f"chat-no-quiet-{said}", ok and "Remote answer" not in shown and "Mañana: 9:00" not in shown,
+                  shown[-500:])
+        for said in ("si mañana llueve avísame", "so what is on tomorrow", "ja oder nein"):
+            ok, out = chat_run(env, [(rb"> $", said), (rb"Remote answer[\s\S]*> $", "/exit")], timeout=60)
+            shown = plain(out)
+            check(f"chat-other-to-model-{said}", ok and "Mañana: 9:00" not in shown, shown[-500:])
         events = [json.loads(x) for x in open(log)]
-        r = [e for e in events if e.get("event") == "welcome_read"]
-        check("chat-yes-reads", ok and "Un momento" in plain(out) and r and r[-1].get("outcome") == "read",
-              (plain(out)[-600:], r))
+        a = [e.get("answer") for e in events if e.get("event") == "welcome_answer"]
+        check("chat-answers-traced", a[-10:] == ["yes"] * 4 + ["no"] * 3 + ["other"] * 3, a[-10:])
         # the greeting, the brand; the classic look keeps its banner, with the real login name
         for kind, mark in (("greeting", "PRUEBA A PEDIRME"), ("brand", "Tu ordenador, con un asistente")):
             subprocess.run(cl + ["ui", "welcome", kind], env=env, capture_output=True)
@@ -654,8 +798,19 @@ def chat_cases():
         os.unlink(f"{home}/.config/osyr/theme.conf")
         # without a terminal that takes colours: no escape at all in the screen, the footer as a plain line
         ok, out = chat_run(dict(env, TERM="dumb"), [(rb"> $", "/exit")])
-        screen_part = out[out.find("Buenas") if "Buenas" in out else 0:out.rfind("> ")]
-        check("chat-dumb-no-colour", ok and "\x1b[" not in screen_part and "● Asistente: mock" in out, repr(screen_part))
+        screen_part = out[:out.rfind("> ")]
+        screen_part = screen_part[screen_part.rfind("\x1b[3J") + 4:] if "\x1b[3J" in screen_part else screen_part
+        check("chat-dumb-no-colour", ok and "HOY" in screen_part and "\x1b[" not in screen_part
+              and "● Asistente: mock" in out, repr(screen_part))
+        # a first message that wraps over the footer's row: every row it took is cleared and the line written again
+        subprocess.run(cl + ["ui", "welcome", "greeting"], env=env, capture_output=True)
+        long = "pon el dentista el martes a las cinco y avisame"   # (2 + 47 columns: two rows of 40)
+        ok, out = chat_run(env, [(rb"> $", long), (rb"Remote answer[\s\S]*> $", "/exit")], cols=40, timeout=60)
+        check("chat-wrapped-first-message", ok and f"\x1b[2A\r\x1b[J> {long}\r\n" in out
+              and out.count("\x1b[2A\r\x1b[J") == 1, repr(out[-900:]))
+        ok, out = chat_run(env, [(rb"> $", "hola"), (rb"Remote answer[\s\S]*> $", "/exit")], cols=40, timeout=60)
+        check("chat-short-first-message", ok and "\x1b[1A\r\x1b[J> hola\r\n" in out, repr(out[-600:]))
+        subprocess.run(cl + ["ui", "welcome", "summary"], env=env, capture_output=True)
         # the remote provider cannot be reached: a plain sentence, the error only in the log
         mock.kill()
         mock.wait()
@@ -666,14 +821,76 @@ def chat_cases():
         events = [json.loads(x) for x in open(log)]
         u = [e for e in events if e.get("event") == "unreachable"]
         check("chat-unreachable-traced", u and u[-1].get("error"), u[-1:])
+        provider_situations(cl, port)
     finally:
         if mock.poll() is None:
             mock.kill()
             mock.wait()
 
 
+def provider_situations(cl, port):
+    """The claims that conversations stay here, with a pretend local model (tests/slow_llama.py, no wait): only
+    when strictly local (the local model chosen, no second provider, no fallback)."""
+    lport = free_port()
+    llama = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "tests", "slow_llama.py"), str(lport), "0"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mock = None
+    try:
+        time.sleep(0.8)
+        home = os.path.realpath(tempfile.mkdtemp(prefix="osyr-welcome-local-"))
+        env = {"HOME": home, "XDG_CONFIG_HOME": f"{home}/.config", "XDG_STATE_HOME": f"{home}/.state",
+               "XDG_RUNTIME_DIR": home, "OSYR_LIB": LIB, "LANG": "es_ES.UTF-8", "TERM": "xterm-256color",
+               "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "OSYR_REMOTE_WAIT": "0", "OSYR_SYSFS": SYSFS,
+               "OSYR_UPDATE_STATE": UPSTATE, "OSYR_LLAMA_PORT": str(lport)}
+        os.makedirs(f"{home}/.state/osyr", exist_ok=True)
+        open(f"{home}/.state/osyr/disclaimer-seen", "w").close()
+        claim, stays = "las conversaciones se quedan en este ordenador", "Tus conversaciones se quedan"
+        runs = {}
+
+        def both(tag):
+            for kind in ("greeting", "brand"):
+                subprocess.run(cl + ["ui", "welcome", kind], env=env, capture_output=True)
+                ok, out = chat_run(env, [(rb"> $", "/exit")], cols=170, timeout=30)
+                runs[(tag, kind)] = (ok, plain(out))
+        both("strict")
+        mock = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "tests", "mock_openai.py"), str(port)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.8)
+        # (the mock's fixed test key: not a secret)
+        r = subprocess.run(cl + ["ai", "add", "mock", "--url", f"http://127.0.0.1:{port}/v1", "--api-key",
+                                 "secret123", "--key-header", "X-API-Key"], env=env, capture_output=True, text=True)
+        check("chat-claims-add-mock", r.returncode == 0, r.stdout + r.stderr)
+        both("second")   # (the local model active; the only remote one configured is the second: aiconf.second)
+        subprocess.run(cl + ["ai", "use", "mock", "--confirm", "send-mock"], env=env, capture_output=True)
+        both("remote")
+        mock.kill()
+        mock.wait()
+        both("fallback")   # (the mock is not running: the chat falls back to the local model)
+        for (tag, kind), (ok, shown) in runs.items():
+            name = f"chat-claims-{tag}-{kind}"
+            if not ok:
+                check(name + "-opens", False, shown[-600:])
+                continue
+            strict = tag == "strict"
+            if kind == "greeting":
+                check(name, (claim in shown) == strict and ("● Asistente: mock" in shown) == (tag == "remote")
+                      and ("● Asistente en este ordenador" in shown) == (tag != "remote"), shown[-400:])
+            else:
+                check(name, (stays in shown) == strict and ("Modelo local" in shown) == strict
+                      and "Sin cuenta en internet" in shown and claim not in shown, shown[-900:])
+        check("chat-fallback-said", "modelo de este ordenador" in runs[("fallback", "greeting")][1],
+              runs[("fallback", "greeting")][1][-500:])
+        subprocess.run(cl + ["ui", "welcome", "summary"], env=env, capture_output=True)
+    finally:
+        for p in (llama, mock):
+            if p is not None and p.poll() is None:
+                p.kill()
+                p.wait()
+
+
 def main():
     settings()
+    carried()
     widths()
     summary_layouts()
     cards_present_absent()

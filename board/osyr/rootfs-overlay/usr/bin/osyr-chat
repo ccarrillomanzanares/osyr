@@ -2869,7 +2869,9 @@ def typed_line():
     if buf:
         readline.set_startup_hook(lambda: readline.insert_text(buf))
     try:
-        return input("> ").strip()
+        line = input("> ")
+        TYPED[0] = line
+        return line.strip()
     finally:
         if buf:
             readline.set_startup_hook(None)
@@ -3072,7 +3074,31 @@ def voice_gone():
 # --- The start screen (osyr/welcome.py; docs/LOOK-PLAN.md "The chat's start screen") -----------------------------------
 
 FOOTER = []     # the start screen's last line, shown under the first prompt (then cleared)
-OFFERED = [False]   # the summary asked "Shall I read it to you?": a yes as the first message reads it
+OFFERED = [False]   # the summary asked "Shall I read it to you?": the first message may answer it
+READ = [""]     # what a yes reads: the cards shown, in full (welcome.Gather.read_text: no network, no model)
+TYPED = [""]    # the last line typed, as typed (footer_clear: the rows it took)
+
+
+def strictly_local():
+    """True only when every conversation stays on this computer: the CONFIGURED active provider is the local model,
+    there is no second provider (osyr ai second: aiconf.second, which also counts the only remote one configured),
+    and the chat is not on the local model because the remote one failed (LOCAL_FALLBACK). Every start-screen
+    claim that things stay here needs it."""
+    try:
+        return bool(aiconf.provider()["local"]) and aiconf.second() is None and not LOCAL_FALLBACK[0]
+    except Exception as e:  # noqa: BLE001 (unknown: nothing is claimed)
+        dbg("strictly_local", error=f"{type(e).__name__}: {e}"[:200])
+        return False
+
+
+def start_gather(lang):
+    """The summary's cards, gathered in threads of their own; a failure to start them leaves the screen without
+    cards (traced), never the chat."""
+    try:
+        return welcome.Gather(lang, trace=dbg)
+    except Exception as e:  # noqa: BLE001
+        dbg("welcome_card", card="all", outcome="not started", error=f"{type(e).__name__}: {e}"[:200])
+        return None
 
 
 def login_name():
@@ -3089,8 +3115,10 @@ def show_welcome(kind, lang, provider, cards, style):
         cols = shutil.get_terminal_size((80, 24)).columns
         got = cards.take() if cards is not None else {}
         encrypted = welcome.home_encrypted() if kind == "brand" else False
+        private = strictly_local()
         lines, foot, offered = welcome.screen(kind, lang, welcome.display_name(), datetime.datetime.now(), cols,
-                                              style, provider, got, encrypted)
+                                              style, provider, got, encrypted, private)
+        READ[0] = cards.read_text(got) if offered and cards is not None else ""
     except Exception as e:  # noqa: BLE001 (the screen is a greeting: never a reason for the chat not to open)
         dbg("welcome", kind=kind, outcome="failed", error=f"{type(e).__name__}: {e}"[:300])
         return
@@ -3099,7 +3127,7 @@ def show_welcome(kind, lang, provider, cards, style):
     FOOTER[:] = [style.keep(foot, clean)]
     OFFERED[0] = offered
     dbg("welcome", kind=kind, lang=lang, cards=",".join(sorted(got)), columns=cols, offered=offered,
-        colour=style.colour, look=style.theme)
+        colour=style.colour, look=style.theme, private=private)
 
 
 def footer_show():
@@ -3117,32 +3145,40 @@ def footer_show():
     return False
 
 
-def footer_clear():
-    """After the first message: the footer goes (whatever comes next is written over its line)."""
-    sys.stdout.write("\033[J")
+def footer_clear(typed=None):
+    """After the first message: the footer goes. A typed line that wrapped wrote over the footer's row and left the
+    rest of it there: the cursor goes back up the rows the prompt and the line took (counted in the terminal's
+    columns now), everything from there down is cleared and the line written again."""
+    if typed is None:
+        sys.stdout.write("\033[J")
+    else:
+        try:
+            size = shutil.get_terminal_size((80, 24))
+            cols, rows = max(1, size.columns), max(2, size.lines)
+        except (OSError, ValueError):
+            cols, rows = 80, 24
+        # (a line that fills the last column exactly: readline has moved to the next row already, so +1, not ceil)
+        took = max(1, min((2 + welcome.width(typed)) // cols + 1, rows - 1))
+        sys.stdout.write(f"\033[{took}A\r\033[J" + clean(f"> {typed}") + "\n")
     sys.stdout.flush()
 
 
 def read_summary(lang):
-    """'Yes' to "Shall I read it to you?": the agenda and mail of the morning brief (osyr/brief.py: its parts read
-    from the applications, put in words by its plain text, no model), shown and read aloud. Traced (counts only)."""
-    print(f"{DIM}{welcome.said('gathering', lang)}{RESET}")
-    started = time.monotonic()
-    try:
-        from osyr import brief
-        parts = brief.gather(skip=("weather", "news"))
-        text = brief.plain(brief.facts(parts), lang)
-    except KeyboardInterrupt:
-        print()
-        dbg("welcome_read", outcome="stopped", seconds=round(time.monotonic() - started, 1))
-        return
-    except Exception as e:  # noqa: BLE001 (said plainly; the detail in the log)
-        dbg("welcome_read", outcome="failed", error=f"{type(e).__name__}: {e}"[:300])
+    """'Yes' to "Shall I read it to you?": the cards shown, in full (today's and tomorrow's entries, the same count
+    of new mail: welcome.Gather.read_text, read when the screen was drawn; no network, no model). Always written;
+    said aloud after this explicit yes even with /speak off, its failure told as answered() tells it."""
+    text = READ[0]
+    if not text:
+        dbg("welcome_read", outcome="failed", error="nothing gathered")
         print(welcome.said("read_failed", lang))
         return
     print(clean(text))
-    voice.speak(text, lang=lang)
-    dbg("welcome_read", outcome="read", parts=brief.counts(parts), seconds=round(time.monotonic() - started, 1))
+    if not talking():
+        voice.speak(text, lang=lang)
+    told = voice.take_failure()
+    if told:
+        print(f"[{told}]")
+    dbg("welcome_read", outcome="read", chars=len(text))
 
 
 def main():
@@ -3154,7 +3190,7 @@ def main():
     style = welcome.style_for()
     kind_w = welcome.load()
     # (the cards are read at once, in threads of their own, while the model or the network is waited for)
-    cards = welcome.Gather(lang_ui, trace=dbg) if not cont and not SANDBOX and kind_w == "summary" else None
+    cards = start_gather(lang_ui) if not cont and not SANDBOX and kind_w == "summary" else None
     if not cont:
         os.system("clear")
     with NoEcho():
@@ -3248,7 +3284,7 @@ def main():
                 footer_clear()
             break
         if under:
-            footer_clear()
+            footer_clear(TYPED[0] if how == "typed" else None)
         typed, heard = how in ("typed", "queued"), how == "heard"
         if how != "typed":
             if not text:
@@ -3259,8 +3295,13 @@ def main():
             continue
         if OFFERED[0]:   # (only the first message can answer the start screen's question)
             OFFERED[0] = False
-            if yesno.yes(text):
+            ans = welcome.read_answer(text)
+            dbg("welcome_answer", answer=ans or "other")
+            if ans == "yes":
                 read_summary(lang_ui)
+                continue
+            if ans == "no":
+                print(f"{DIM}{welcome.said('what_now', lang_ui)}{RESET}")
                 continue
         if text in ("/exit", "/quit"):
             break

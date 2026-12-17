@@ -20,9 +20,10 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 
 When it opens it shows your day at a glance: a greeting, then up to three cards, **Today** (your next appointments),
 **Mail** (new mails in the copy on this computer, and when it was last brought up to date) and **This computer** (the
-battery, and an update waiting, if there is one). Only what has something to say is shown. Answer "yes" to "Shall I read
-it to you?" and it reads your agenda and new mail aloud. The line under the prompt says which assistant answers (the one
-on this computer, or the outside provider's name). To open with example requests instead, or with OSYR in large
+battery, and an update waiting, if there is one). Only what has something to say is shown. Answer "yes" (or "vale",
+"ok", "léemelo"...) to "Shall I read it to you?" and it reads what the cards show, in full, aloud; "no" just goes on.
+The line under the prompt says which assistant answers (the one on this computer, or the outside provider's name); it
+says your conversations stay on this computer only when no outside provider is set up at all. To open with example requests instead, or with OSYR in large
 letters, see `osyr ui welcome` in "The look" below. The full list of chat commands is in `/help`.
 
 | In the chat | What it does |

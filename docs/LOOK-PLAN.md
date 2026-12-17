@@ -135,15 +135,24 @@ B, "your day at a glance", as the default, and asked for two more to choose from
 
 | Screen | What it shows |
 | --- | --- |
-| `summary` (default) | "Good afternoon, <name>." with the date dimmed on the right; up to three cards side by side (a thin rounded border, a small upper-case label in the accent, two short lines): **TODAY** the next two agenda entries ("19:30 Dinner with Luis", "Tomorrow 9:00 Dentist"), **MAIL** the new mails of the local copy and when it was last brought up to date, **THIS COMPUTER** the battery and the version, or an update waiting; then "Shall I read it to you, or do we start with something else?" (only with agenda or mail) or "What shall we do?" |
+| `summary` (default) | "Good afternoon, <name>." with the date dimmed on the right; up to three cards side by side (a thin rounded border, a small upper-case label in the accent, two short lines): **TODAY** the next two agenda entries ("19:30 Dinner with Luis", "Tomorrow 9:00 Dentist"), **MAIL** the new mails of the local copy and when it was last brought up to date (no card when nothing is new), **THIS COMPUTER** the battery and the version, or an update waiting; then "Shall I read it to you, or do we start with something else?" (only with agenda or mail) or "What shall we do?" |
 | `greeting` | "Hello, <name>.", "I am this computer's assistant. Tell me what you need, in your own words.", a label TRY ASKING ME and four example requests in bordered chips that wrap |
-| `brand` | OSYR in five-row block letters in the accent, centred; "Your computer, with an assistant that lives inside it."; "It understands what you ask and does it right here." and, only with the local model, "Your things do not leave this computer."; then only the claims that are true now: Local model and No account, no cloud (the active assistant is local), Encrypted disk (the home has its own fscrypt key, or sits on a dm-crypt volume); then "Hello, <name>. What shall we do?" |
+| `brand` | OSYR in five-row block letters in the accent, centred; "Your computer, with an assistant that lives inside it."; "It understands what you ask and does it right here." and, only when strictly local (below), "Your conversations stay on this computer."; then only the claims that are true now: Local model (strictly local), Encrypted disk (the home has its own fscrypt key, or sits on a dm-crypt volume), No online account needed (always: OSYR asks for none; mail and an outside assistant are the person's own choice); then "Hello, <name>. What shall we do?" |
 
-Under the prompt, one dim footer line: a green dot and "Assistant on this computer" (or "Assistant: <provider>"); the
-greeting adds "nothing leaves this computer" only with the local model; on the right "/help everything · Super+Space
-talk" (and "· Super+F1 help" on greeting and brand), keys dropped from the end when they do not fit. It is drawn under
-the prompt on a real terminal (written below, the cursor taken back up) and erased once the first message is sent; on
-a dumb terminal or a pipe (the bench) it is a plain line before the prompt.
+Under the prompt, one dim footer line: a green dot and who answers now, "Assistant on this computer" (also on a fallback
+to the local model) or "Assistant: <provider>"; the greeting adds "conversations stay on this computer" only when
+strictly local; on the right "/help everything · Super+Space talk" (and "· Super+F1 help" on greeting and brand), keys
+dropped from the end when they do not fit. It is drawn under the prompt on a real terminal (written below, the cursor
+taken back up) and erased once the first message is sent: the cursor goes back up the rows the prompt and the typed
+line took (counted in the terminal's columns at that moment), clears from there down and writes the line again, so a
+first message that wrapped over the footer's row leaves nothing of it. On a dumb terminal or a pipe (the bench) it is a
+plain line before the prompt.
+
+**Strictly local** (`strictly_local()` in osyr-chat, reviewed 17 Dec 2026): the configured active provider is the local
+model, there is no second provider (`aiconf.second()`, which also counts the only outside provider configured when no
+second was chosen), and the chat is not on the local model because the outside one failed at the start. Only then does
+any screen say that things stay here (the footer's claim, the brand's sentence and "Local model"). With a second
+provider the chat may send a conversation out, so nothing is claimed; the footer still names who answers now.
 
 - **The setting**: `osyr ui welcome summary|greeting|brand`, and with no value the current one and the choices
   (`osyr/welcome.py`). Per person in `~/.config/osyr/welcome.conf` (`WELCOME=`), read strictly: anything else is the
@@ -156,7 +165,9 @@ a dumb terminal or a pipe (the bench) it is a plain line before the prompt.
 - **The classic look** keeps its typed banner and a film quote before whichever screen, with the real login name
   ("LOGON: <login>"); the other looks have no banner and no quote.
 - **The name**: the account's full name (the first field of its comment in `/etc/passwd`), else the login name with a
-  capital, never the USB stick's `osyr` (then "Good afternoon."). OSYR has no separate display name yet.
+  capital, never for the USB stick's `osyr` or `root`, whose comment is the image's "OSYR user" (then "Good
+  afternoon."). OSYR has no separate display name yet. The installer carries `welcome.conf` from the stick with the
+  look (`osyr/carry.py`, a known name only).
 - **Only local data, within 0.5 s**: each card is read in a thread of its own, started when the chat starts (so it
   overlaps with the wait for the model or the remote provider); what is not ready 0.5 s after that
   (`OSYR_WELCOME_BUDGET`) is left out. TODAY reads `~/Calendar/agenda.ics` through the Agenda application's own reader
@@ -164,10 +175,15 @@ a dumb terminal or a pipe (the bench) it is a plain line before the prompt.
   flags and file times, as the morning brief counts "new") and reads the last copy's time from Mail's index; THIS
   COMPUTER is `osyr/power.py battery()`, `osyr/login.py osyr_version()` and, for an administrator, the daily update
   check's answer (`/var/lib/osyr/update-notified` newer than the installed commit) or the restart an update asked for.
-  No network, no service. A card with nothing to say is not drawn (no agenda entries, no mail account, a desktop without
-  battery and no update); with none, one line ("Nothing waiting for you right now.") and three example requests.
-- **Errors**: a card that fails or is late is left out and traced (`welcome_card`, the card, `failed` with the error or
-  `late`); the screen itself is traced (`welcome`: kind, language, cards shown, columns, look); a failure of the whole
+  "Update available: /update" only on an installed computer, where `/update` brings either a code update or the new
+  image (`update.code_notify`'s own distinction); on the USB stick, where the new version may need a new image, it says
+  "New OSYR version available" and offers no command. The agenda reader keeps up to 12 entries of today and tomorrow
+  (the card shows the first two). A malformed or unreadable Mail index only drops the "Checked" line, never the count.
+  No network, no service. A card with nothing to say is not drawn (no agenda entries, no mail account or nothing new, a
+  desktop without battery and no update); with none, one line ("Nothing waiting for you right now.") and three example
+  requests.
+- **Errors**: a card that fails or is late is left out and traced (`welcome_card`, the card, `failed` with the error,
+  `late`, or `not started` when no thread could be had; then the screen has no cards and the chat opens as usual); the screen itself is traced (`welcome`: kind, language, cards shown, columns, look); a failure of the whole
   screen is traced and the chat opens with a plain prompt. Never a traceback on screen.
 - **A remote provider that cannot be reached**: one plain sentence in the person's language, "No network yet: I am using
   the model on this computer (/ai vps tries it again)." (no default route) or "vps is not answering: ..."; the error
@@ -177,12 +193,18 @@ a dumb terminal or a pipe (the bench) it is a plain line before the prompt.
   (`osyr-firstboot`, per person since the multi-user work); a person who never ran it sees it at their first chat, and
   `~/.local/state/osyr/disclaimer-seen` remembers it. `/help` always shows it, with the last conversation (moved there
   from the start).
-- **"Shall I read it to you?"**: a yes (in any of the seven languages, `osyr/yesno.py`) as the first message reads the
-  morning brief's agenda and mail parts (`osyr/brief.py` gather and its plain text, no model, weather and news left
-  out), shows it and says it with the usual voice; traced `welcome_read` with counts only. Anything else is an ordinary
-  first message.
+- **"Shall I read it to you?"**: read from the same data the cards showed, gathered once (`welcome.Gather.read_text`:
+  every entry of today and tomorrow the agenda reader kept, the same count of new mail; no network, no model). The
+  first message only is read as an answer (`welcome.read_answer`, compared without accents): a yes word (yesno.py's,
+  and ok, vale, claro, d'accord, d'acord, klar, va bene, está bem... in the seven languages) or a "read it" word
+  ("léemelo", "lis-le-moi", "lies es vor"...), with nothing after it but more of those or politeness ("por favor",
+  "merci", "danke"...), reads it: always written, and said aloud after this explicit yes even with /speak off, a voice
+  that fails told as for any answer (`voice.take_failure`). A no ("no", "no gracias", "non merci", "ahora no"...) is
+  taken quietly and "What shall we do?" shown. Anything else ("si mañana llueve...", "so what is on tomorrow", "ja
+  oder nein") goes to the model as an ordinary first message. Traced `welcome_answer` (yes, no, other) and
+  `welcome_read`.
 - **Drawing**: text and Unicode box drawing only, measured in terminal cells (accents one, CJK and most emoji two,
-  combining marks none), so borders stay straight with any name or title; the block is at most 120 columns wide. From 70
+  combining marks none, an emoji with VS16 two, a ZWJ sequence one emoji; `cut` never splits them), so borders stay straight with any name or title; the block is at most 120 columns wide. From 70
   columns the cards are boxes side by side; narrower, one plain line each ("TODAY  19:30 Dinner · Tomorrow 9:00
   Dentist"). The chips wrap and become plain lines under 30 columns; the block letters become "O S Y R" under 30.
 - **Colours** (`welcome.Style`): dark and light take the accent as a 24-bit colour (foot) for the labels and the
