@@ -3,7 +3,7 @@ id: calls
 title: Chiamate: SIP, chiamate private, gruppi e video
 short: Chiamate
 summary: Chiamate SIP con baresip, e chiamate private cifrate end-to-end tramite link: le chiavi in Python, l'aiuto multimediale in C++, il server delle chiamate, il relay e l'inoltratore di gruppo in Go.
-commit: b6e87a63
+commit: 0f450275
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -189,7 +189,7 @@ link di chiamata che arriva **per posta**, ma solo se viene da un **contatto ver
    `osyr call unverify`, una chiave cambiata, una scheda sostituita (`trust.remember_pair`, tutto sotto un unico blocco, `locked` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; le chiavi si cancellano *prima* del segno).
 2. **L'etichetta.** Quando `osyr call private` invia un link per posta a un contatto verificato, calcola anche un'intestazione `X-OSYR-Ring` per ogni scheda di quel contatto che ha una chiave di coppia (al massimo 4; `ring_tag_make`): l'id breve
    della chiave, l'ora, voce o video, e un MAC sulla stanza, l'indirizzo del destinatario e le impronte delle due schede nell'ordine mittente-destinatario (un'etichetta non si controlla mai al contrario). Le più schede vengono dalla funzione
-   **più schede per contatto**: un contatto ha una scheda principale e fino a 3 altre, una per ogni altro dispositivo (`osyr call card save --device`, solo della persona, in un terminale; `trust.ring_cards` elenca quelle verificate). Le etichette
+   **più schede per contatto**: un contatto ha una scheda principale e fino a 3 altre, una per ogni altro dispositivo (`osyr call card save --device`, solo della persona, in un terminale; `trust.ring_cards` elenca quelle verificate). `card devices`, `card remove` e `card save --device` trovano il contatto con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#contact_name}}: un nome che già identifica una scheda, un dispositivo o un segno di verifica si usa così come è scritto; altrimenti basta un nome di battesimo quando corrisponde un solo contatto, più corrispondenze vengono rifiutate (mai indovinate) e nulla di salvato viene rinominato o unito. Le etichette
    arrivano a Mail nel `_meta` della richiesta, mai come argomento, quindi né una parola di un comando né l'assistente possono mettere un'intestazione, e Mail rifiuta un'etichetta che non rispetta il modello rigoroso ([[falken-apps#host]]).
    `--video` fa lo stesso invito per una videochiamata.
 3. **Il guardiano.** `osyr call mailring on` (solo della persona, in un terminale: mostra cosa succederà, chiede e offre ore di silenzio) scrive `~/.config/osyr/call/mailring.json` e abilita l'unità utente

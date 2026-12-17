@@ -3,7 +3,7 @@ id: calls
 title: Les appels : SIP, appels privés, groupes et vidéo
 short: Appels
 summary: Les appels SIP avec baresip, et les appels privés chiffrés de bout en bout par lien : les clés en Python, l'aide multimédia en C++, le serveur d'appels, le relais et le relais de groupe en Go.
-commit: b6e87a63
+commit: 0f450275
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -109,7 +109,7 @@ lien d'appel qui arrive **par mail**, mais seulement s'il vient d'un **contact v
    `osyr call unverify`, une clé changée, une carte remplacée (`trust.remember_pair`, le tout sous un même verrou, `locked` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}} ; les clés sont effacées *avant* la marque).
 2. **L'étiquette.** Quand `osyr call private` envoie un lien par mail à un contact vérifié, il calcule aussi un en-tête `X-OSYR-Ring` par carte de ce contact qui a une clé de paire (4 au plus ; `ring_tag_make`) : l'identifiant court
    de la clé, l'heure, voix ou vidéo, et un MAC sur la salle, l'adresse du destinataire et les empreintes des deux cartes dans l'ordre expéditeur-destinataire (une étiquette n'est jamais vérifiée dans l'autre sens). Les plusieurs cartes viennent de la fonction
-   **plusieurs cartes par contact** : un contact garde une carte principale et jusqu'à 3 autres, une par autre appareil (`osyr call card save --device`, réservé à la personne, dans un terminal ; `trust.ring_cards` liste les vérifiées). Les étiquettes
+   **plusieurs cartes par contact** : un contact garde une carte principale et jusqu'à 3 autres, une par autre appareil (`osyr call card save --device`, réservé à la personne, dans un terminal ; `trust.ring_cards` liste les vérifiées). `card devices`, `card remove` et `card save --device` trouvent le contact avec {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#contact_name}} : un nom qui désigne déjà une carte, un appareil ou une marque de vérification est pris tel quel ; sinon un prénom suffit quand un seul contact correspond, plusieurs correspondances sont refusées (jamais devinées), et rien de ce qui est enregistré n'est renommé ni fusionné. Les étiquettes
    vont à Mail dans le `_meta` de la requête, jamais en argument, si bien ni un mot d'une commande ni l'assistant ne peuvent poser un en-tête, et Mail refuse une étiquette qui ne respecte pas le motif strict ([[falken-apps#host]]).
    `--video` fait la même invitation pour un appel vidéo.
 3. **Le veilleur.** `osyr call mailring on` (réservé à la personne, dans un terminal : il montre ce qui va se passer, demande et propose des heures de silence) écrit `~/.config/osyr/call/mailring.json` et active l'unité utilisateur

@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: b6e87a63
+commit: 0f450275
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -109,7 +109,7 @@ Anruflink, der **per Mail** kommt, aber nur, wenn er von einem **verifizierten K
    `osyr call unverify`, ein geänderter Schlüssel, eine ersetzte Karte (`trust.remember_pair`, alles unter einer Sperre, `locked` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; die Schlüssel werden *vor* der Markierung gelöscht).
 2. **Das Etikett.** Wenn `osyr call private` einen Link per Mail an einen verifizierten Kontakt schickt, berechnet es zusätzlich einen `X-OSYR-Ring`-Header je Karte dieses Kontakts, die einen Paarschlüssel hat (höchstens 4; `ring_tag_make`): die kurze Kennung
    des Schlüssels, die Zeit, Sprache oder Video, und ein MAC über den Raum, die Adresse des Empfängers und die Fingerabdrücke beider Karten in der Reihenfolge Absender-Empfänger (ein Etikett wird nie andersherum geprüft). Die mehreren Karten stammen aus der Funktion
-   **mehrere Karten pro Kontakt**: Ein Kontakt hat eine Hauptkarte und bis zu 3 weitere, eine je anderem Gerät (`osyr call card save --device`, nur Sache der Person, in einem Terminal; `trust.ring_cards` listet die verifizierten). Die Etiketten
+   **mehrere Karten pro Kontakt**: Ein Kontakt hat eine Hauptkarte und bis zu 3 weitere, eine je anderem Gerät (`osyr call card save --device`, nur Sache der Person, in einem Terminal; `trust.ring_cards` listet die verifizierten). `card devices`, `card remove` und `card save --device` finden den Kontakt mit {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#contact_name}}: Ein Name, unter dem schon eine Karte, ein Gerät oder eine Verifizierungsmarke gespeichert ist, wird so genommen, wie er getippt wurde; sonst genügt ein Vorname, wenn genau ein Kontakt passt, mehrere Treffer werden abgelehnt (nie geraten), und nichts Gespeichertes wird umbenannt oder zusammengeführt. Die Etiketten
    gehen im `_meta` der Anfrage an Mail, nie als Argument, sodass weder ein Befehlswort noch der Assistent einen Header setzen kann, und Mail lehnt ein Etikett ab, das nicht dem strengen Muster entspricht ([[falken-apps#host]]).
    `--video` macht dieselbe Einladung für einen Videoanruf.
 3. **Der Wächter.** `osyr call mailring on` (nur Sache der Person, in einem Terminal: es zeigt, was geschehen wird, fragt und bietet Ruhezeiten an) schreibt `~/.config/osyr/call/mailring.json` und aktiviert die Benutzereinheit

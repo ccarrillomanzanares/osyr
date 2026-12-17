@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: b6e87a63
+commit: 0f450275
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -188,7 +188,7 @@ enllaç de trucada que arriba **per correu**, però només si ve d'un **contacte
    `osyr call unverify`, una clau canviada, una targeta substituïda (`trust.remember_pair`, tot sota un mateix pany, `locked` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; les claus s'esborren *abans* que la marca).
 2. **L'etiqueta.** Quan `osyr call private` envia un enllaç per correu a un contacte verificat, calcula també una capçalera `X-OSYR-Ring` per cada targeta d'aquell contacte que tingui clau de parell (com a màxim 4; `ring_tag_make`): l'id curt
    de la clau, l'hora, veu o vídeo, i un MAC sobre la sala, l'adreça del destinatari i les empremtes de les dues targetes en l'ordre remitent-destinatari (una etiqueta mai es comprova a l'inrevés). Les diverses targetes venen de la funció
-   **diverses targetes per contacte**: un contacte té una targeta principal i fins a 3 més, una per cada altre dispositiu (`osyr call card save --device`, només de la persona, en un terminal; `trust.ring_cards` llista les verificades). Les etiquetes
+   **diverses targetes per contacte**: un contacte té una targeta principal i fins a 3 més, una per cada altre dispositiu (`osyr call card save --device`, només de la persona, en un terminal; `trust.ring_cards` llista les verificades). `card devices`, `card remove` i `card save --device` troben el contacte amb {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#contact_name}}: un nom que ja identifica una targeta, un dispositiu o una marca de verificat s'usa tal com s'ha escrit; si no, n'hi ha prou amb el nom de pila quan coincideix un sol contacte, diverses coincidències es rebutgen (mai no s'endevina) i no es reanomena ni s'uneix res del que hi ha desat. Les etiquetes
    arriben a Mail al `_meta` de la petició, mai com a argument, així que ni una paraula d'una ordre ni l'assistent poden posar una capçalera, i Mail refusa una etiqueta que no compleixi el patró estricte ([[falken-apps#host]]).
    `--video` fa la mateixa invitació per a una videotrucada.
 3. **El vigilant.** `osyr call mailring on` (només de la persona, en un terminal: mostra què passarà, pregunta i ofereix hores de silenci) escriu `~/.config/osyr/call/mailring.json` i activa la unitat d'usuari

@@ -3,7 +3,7 @@ id: calls
 title: Chamadas: SIP, chamadas privadas, grupos e vídeo
 short: Chamadas
 summary: Chamadas SIP com o baresip, e chamadas privadas cifradas de ponta a ponta por link: as chaves em Python, o auxiliar de media em C++, o servidor de chamadas, o repetidor e o reenviador de grupo em Go.
-commit: b6e87a63
+commit: 0f450275
 ---
 
 ## Porque existe esta peça {#why}
@@ -213,7 +213,7 @@ ligação por link que chega **por correio**, mas só se vier de um **contacto v
    `osyr call unverify`, uma chave alterada, um cartão substituído (`trust.remember_pair`, tudo sob um único bloqueio, `locked` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; as chaves apagam-se *antes* da marca).
 2. **A etiqueta.** Quando `osyr call private` envia um link por correio a um contacto verificado, calcula também um cabeçalho `X-OSYR-Ring` por cada cartão desse contacto que tenha chave de par (no máximo 4; `ring_tag_make`): o id curto
    da chave, a hora, voz ou vídeo, e um MAC sobre a sala, o endereço do destinatário e as impressões digitais dos dois cartões na ordem remetente-destinatário (uma etiqueta nunca se verifica ao contrário). Os vários cartões vêm da funcionalidade
-   **vários cartões por contacto**: um contacto tem um cartão principal e até 3 mais, um por cada outro dispositivo (`osyr call card save --device`, só da pessoa, num terminal; `trust.ring_cards` lista os verificados). As etiquetas
+   **vários cartões por contacto**: um contacto tem um cartão principal e até 3 mais, um por cada outro dispositivo (`osyr call card save --device`, só da pessoa, num terminal; `trust.ring_cards` lista os verificados). `card devices`, `card remove` e `card save --device` encontram o contacto com {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#contact_name}}: um nome que já identifica um cartão, um dispositivo ou uma marca de verificado é usado tal como foi escrito; caso contrário basta o primeiro nome quando só um contacto coincide, várias coincidências são recusadas (nunca adivinhadas) e nada do que está guardado é renomeado nem juntado. As etiquetas
    chegam ao Mail no `_meta` do pedido, nunca como argumento, por isso nem uma palavra de um comando nem o assistente podem pôr um cabeçalho, e o Mail recusa uma etiqueta que não cumpra o padrão estrito ([[falken-apps#host]]).
    `--video` faz o mesmo convite para uma chamada de vídeo.
 3. **O vigia.** `osyr call mailring on` (só da pessoa, num terminal: mostra o que vai acontecer, pergunta e oferece horas de silêncio) escreve `~/.config/osyr/call/mailring.json` e ativa a unidade de utilizador
