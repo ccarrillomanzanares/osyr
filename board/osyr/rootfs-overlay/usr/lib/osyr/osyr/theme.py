@@ -168,9 +168,14 @@ def changing():
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def conf_text(st):
+    """theme.conf's text for these settings (save; the installer's carry of the USB's look, osyr/carry.py)."""
+    return ("# OSYR — the look (written by 'osyr ui theme' and 'osyr ui accent'; changed by them, "
+            f"not by hand)\nTHEME={st['theme']}\nACCENT={st['accent']}\n")
+
+
 def save(st):
-    atomic_write(conf_path(), "# OSYR — the look (written by 'osyr ui theme' and 'osyr ui accent'; changed by them, "
-                 f"not by hand)\nTHEME={st['theme']}\nACCENT={st['accent']}\n")
+    atomic_write(conf_path(), conf_text(st))
 
 
 def high_contrast():

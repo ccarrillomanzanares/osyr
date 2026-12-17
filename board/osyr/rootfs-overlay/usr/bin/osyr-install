@@ -34,6 +34,11 @@ person is made on the disk as an administrator (useradd -M in osyr-people and wh
 made by osyr-homekey encrypted with their own key while it is empty, and their recovery phrase is shown once and two
 of its groups typed back. Nobody is logged in automatically on the disk: the login screen asks. The record says
 ADMINS=<name>. It refuses to start while root has the factory password (root's account is copied).
+When the USB's first start was finished, its answers go with the first person, so the disk's first start does not ask
+them again (osyr/carry.py, an explicit list: language, keyboard, look, the assistant's providers with their keys;
+nothing else of the USB's home): written into the new home while the installer holds it open with the person's
+password, then its key is taken away again. The machine's answers came with the system copy: its first-start flag
+(/var/lib/osyr/machine-setup-done) is written too.
 
 Usage: sudo osyr-install                 (interactive)
        sudo osyr-install --list          (disks it can be installed on)
@@ -78,7 +83,7 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-install")
-from osyr import diskcrypt, factorypw, people, privstate, yesno  # noqa: E402
+from osyr import carry, diskcrypt, factorypw, people, privstate, yesno  # noqa: E402
 from osyr import multiuser as mu  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 from osyr.slots import grub_cfg, grubenv  # noqa: E402  (shared with update image)
@@ -456,6 +461,103 @@ def first_person(target, name, password, sys_=None):
     return phrase
 
 
+def account_ids(passwd, name):
+    """(uid, gid) of name in a passwd file, or None."""
+    try:
+        with open(passwd) as f:
+            for line in f:
+                p = line.rstrip("\n").split(":")
+                if len(p) > 3 and p[0] == name and p[2].isdigit() and p[3].isdigit():
+                    return int(p[2]), int(p[3])
+    except OSError:
+        pass
+    return None
+
+
+def write_machine_flag(target):
+    """osyr-firstboot's machine flag on the new system (root's, 0644, empty): its machine steps were answered on the
+    USB and came with the system copy. Never through a link."""
+    path = f"{target}{carry.MACHINE_FLAG}"
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    try:
+        os.fchmod(fd, 0o644)
+    finally:
+        os.close(fd)
+
+
+def carry_first_start(target, name, password, stick_home, sys_=None, kernel=None, got=None):
+    """The answers of the USB's first start, carried to the first person (osyr/carry.py: an explicit list, read
+    without following links and rewritten, the provider keys only inside the person's encrypted home). Nothing when
+    the USB's first start was never finished. Never stops the installation: what was not carried is said, and the
+    disk's first start then asks again. Returns (carried items, {item: reason}) or None."""
+    got = got or carry.collect(stick_home)
+    if not got["done"]:
+        return None
+    sys_ = sys_ or people.System(prefix=target, chroot=target, helper=helper_in(target))
+    failed = {}
+    try:
+        write_machine_flag(target)
+    except OSError as e:
+        failed["the computer's first-start flag"] = e.strerror or type(e).__name__
+    home = os.path.join(sys_.home, name)
+    ids = account_ids(sys_.passwd, name)
+    if kernel is None:
+        from osyr import homekey   # (the USB's own: the same code as the target's)
+        kernel = homekey.Kernel(mount=sys_.home)
+    try:
+        policy = kernel.get_policy(home) if ids else None
+    except OSError as e:
+        policy, why = None, e.strerror
+    else:
+        why = "the account was not found" if not ids else "the new home is not encrypted"
+    if not policy or not policy.get("key_id"):
+        # (a key is never written into a home that is not encrypted with the person's own key)
+        failed.update({i: why for i in got["values"]})
+        failed.update(got["refused"])
+        return [], failed
+    env = dict(sys_.helper_env if sys_.helper_env is not None else os.environ, PAM_USER=name,
+               PAM_TYPE=mu.COMMANDS["open"].pam_type)
+    res, _ = mu.call_helper("open", (), (password,), helper=sys_.helper, env=env)
+    if not res.get("ok") or res.get("encrypted") is not True:
+        # (OK with encrypted false: the helper found no key file, nothing was opened)
+        why = f"the new home could not be opened ({res.get('code')})" if not res.get("ok") else \
+            "the new home is not encrypted"
+        failed.update({i: why for i in got["values"]})
+        failed.update(got["refused"])
+        return [], failed
+    try:
+        carried, more = carry.write(home, ids[0], ids[1], dict(got, done=got["done"] and not failed))
+        failed.update(more)
+    finally:
+        # The key taken away again by its identifier, by this process: never the helper's close or lock, which end
+        # every process of the person's uid, and on the USB that number may be the USB's own session
+        try:
+            if kernel.remove_key(bytes.fromhex(policy["key_id"])) == "busy":
+                print("    (the new home's key is still in use; it goes when the installation ends)", flush=True)
+        except OSError as e:
+            print(f"    (the new home's key could not be taken away now: {e.strerror}; it goes when the "
+                  "installation ends)", flush=True)
+    return carried, failed
+
+
+def carry_text(name, result, providers=()):
+    """The installer's line about what was carried (and, when something was not, a second one)."""
+    if result is None:
+        return []
+    carried, failed = result
+    words = {"language": "language", "keyboard": "keyboard", "look": "look",
+             "assistant": "assistant" + (f" ({', '.join(providers)}; keys only in the encrypted home)" if providers
+                                         else "")}
+    what = ["the computer's settings"] + [words[i] for i in carried]
+    out = [f"Carried from this USB's first start to {name}: {', '.join(what)}."
+           + ("" if failed else " Nothing is asked again.")]
+    if failed:
+        out.append("Not carried: " + "; ".join(f"{k} ({v})" for k, v in failed.items())
+                   + f". {name}'s first start on the disk asks again.")
+    return out
+
+
 def install(disk, passphrase, source="/", recovery=None, person=None):
     """passphrase None: unencrypted /home. recovery: the recovery key for the second key slot (encrypted only).
     person: (name, password) of the first person. Returns that person's recovery phrase (or None without one)."""
@@ -541,6 +643,20 @@ def install(disk, passphrase, source="/", recovery=None, person=None):
         step("Setting up the boot loader (BIOS and UEFI)")
         uuid_a, uuid_b = blkid(p_a, "UUID"), blkid(p_b, "UUID")
         configure_root(mnt, sig, blkid(p_home, "UUID"), disk, bool(passphrase), person[0] if person else None)
+        if person:
+            # The answers of this USB's first start (osyr/carry.py's list, not the home): its stick home is read
+            # through the bind of / (src), the new home written while it is open
+            stick_home = f"{src}/home/{mu.STICK_USER}"
+            got = carry.collect(stick_home)
+            if got["done"]:
+                step(f"Carrying this USB's first-start answers to {person[0]}")
+                try:
+                    result = carry_first_start(mnt, person[0], person[1], stick_home, got=got)
+                except (OSError, ValueError, subprocess.SubprocessError) as e:
+                    # (never stops the installation: said, and the disk's first start asks everything)
+                    result = ([], {"everything": f"{type(e).__name__}: {getattr(e, 'strerror', None) or e}"})
+                for line in carry_text(person[0], result, carry.assistant_names(got["values"])):
+                    print(f"    {line}", flush=True)
         install_grub(path, esp, sig, uuid_a, uuid_b)
         run(["sync"])
         return phrase
@@ -810,7 +926,8 @@ def main():
     print(f"  New layout: boot {ESP_MIB} MB, system A {slot // GiB} GiB, system B {slot // GiB} GiB "
           f"(for updates), your files {human(int(disk['size']) - 2 * slot - ESP_MIB * 2 ** 20)}")
     print("  The system and its Wi-Fi networks are copied from this USB; the USB's account and files are not: "
-          "the person you name next starts with an empty home.")
+          "the person you name next starts with an empty home, with only the answers of this USB's first start "
+          "(language, keyboard, look, the assistant and its key).")
 
     problem = needed_space(disk)
     if problem:

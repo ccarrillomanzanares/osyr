@@ -767,6 +767,41 @@ rc, out = as_person("bob", argv=("--force",))
 check("force-never-machine-for-non-admin", ORDER == ["personal_password"] + PERSONAL, str(ORDER))
 check("machine-flag-is-not-per-person", not os.path.exists(os.path.join(MU, "home", "ana", "machine-setup-done")))
 
+# The installer carried the USB's first-start answers (osyr/carry.py writes the flag at firstboot's own place): the
+# disk's first start asks nothing; --force still asks everything. A carry that left something behind: no flag, the
+# first start runs (with the carried answers as what is there now)
+from osyr import carry  # noqa: E402
+
+
+def carried_home(tag, ai_json='{"active": "local", "providers": {}}'):
+    stick = os.path.join(TMP, f"stick-{tag}")
+    for rel, text in ((".local/state/osyr/firstboot-done", ""), (".config/osyr/lang", "LANG=de_DE.UTF-8\n"),
+                      (".config/osyr/ai.json", ai_json)):
+        os.makedirs(os.path.dirname(os.path.join(stick, rel)), exist_ok=True)
+        open(os.path.join(stick, rel), "w").write(text)
+    home = os.path.join(MU, "home", f"carried-{tag}")
+    os.makedirs(home, mode=0o700)
+    return home, carry.write(home, os.getuid(), os.getgid(), carry.collect(stick))
+
+
+keep_home_flag = home_flag
+home, (carried, failed) = carried_home("all")
+home_flag = lambda n, _h=home: os.path.join(_h, carry.FIRSTBOOT_FLAG)   # noqa: E731
+check("carried-flag-written", failed == {} and carried == ["language", "assistant"]
+      and os.path.exists(home_flag("carol")), f"{carried} {failed}")
+rc, out = as_person("carol")
+check("carried-first-start-asks-nothing", rc == 0 and ORDER == [] and out == "", f"{rc} {ORDER} {out[-200:]}")
+rc, out = as_person("carol", argv=("--force",))
+check("carried-force-still-asks", rc == 0 and ORDER == ["personal_password"] + PERSONAL + MACHINE + ["mark_machine_done"],
+      str(ORDER))
+home, (carried, failed) = carried_home("partial", ai_json="{broken")
+home_flag = lambda n, _h=home: os.path.join(_h, carry.FIRSTBOOT_FLAG)   # noqa: E731
+check("carried-partial-no-flag", "assistant" in failed and carried == ["language"]
+      and not os.path.exists(home_flag("carol")), f"{carried} {failed}")
+rc, out = as_person("carol")
+check("carried-partial-first-start-runs", rc == 0 and ORDER == ["personal_password"] + PERSONAL, f"{rc} {ORDER}")
+home_flag = keep_home_flag
+
 # a failing personal step does not stop the first start or the other steps
 reset_flags("carol")
 real_look = fb.set_look
