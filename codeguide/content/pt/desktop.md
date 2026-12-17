@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 4438b18e
+commit: eea5f0d9
 ---
 
 ## Porque existe esta peça {#why}
@@ -83,7 +83,7 @@ O sway executa uma barra de estado. Em `/etc/osyr/theme/sway.conf` o `status_com
 fala o protocolo JSON da swaybar, com cores e blocos; no aspeto clássico escreve o estado simples de uma linha de
 antes. Mostra, quando relevante: a câmara e o microfone em uso, o assistente (que modelo, local ou remoto), quão cheio
 está o contexto do chat, a rede, o volume, a bateria, a temperatura, a memória livre e a hora. A rede usa `osyr.net`, o
-mesmo código do `osyr net status`. As palavras vêm na língua do sistema (`theme.bar_words`).
+mesmo código do `osyr net status` (`net.connection()`). As palavras vêm na língua do sistema (`theme.bar_words`). Um assistente remoto é nomeado por {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} («VPS QWEN4 35B»: o fornecedor e um nome curto do modelo, `short_model()`), que o ecrã inicial do chat também usa, por isso ambos o nomeiam da mesma forma.
 
 ## O aspeto: temas e destaque {#look}
 
@@ -131,16 +131,17 @@ uma imagem atualizada tinham ficado por ver atrás de uma cache antiga.
 O que o chat mostra ao abrir escolhe-se como o aspeto: `osyr ui welcome summary|greeting|brand`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), guardado para cada pessoa em
 `~/.config/osyr/welcome.conf` (`WELCOME=`) e lido de forma estrita: qualquer outra coisa é `summary`, o predefinido. `summary` cumprimenta
-a pessoa conforme a hora e mostra até três cartões (as próximas marcações da agenda, os correios novos da cópia local,
-a bateria ou uma atualização pendente); `greeting` mostra quatro pedidos de exemplo; `brand` mostra OSYR em letras grandes e
+a pessoa conforme a hora e mostra sempre três cartões, também num computador novo e vazio: HOJE (as próximas marcações da agenda, ou «Nada na tua agenda» e um pedido de exemplo), CORREIO (os correios novos da cópia local, ou «Nada de novo», e quando foi verificado pela última vez; sem conta, «Ainda sem conta de correio» e `/mail account`) e ESTE COMPUTADOR (o assistente que responde, a rede, a bateria se houver, a versão ou uma atualização pendente); `greeting` mostra quatro pedidos de exemplo; `brand` mostra OSYR em letras grandes e
 só as afirmações que são verdadeiras neste computador (uma pasta pessoal cifrada, nenhuma conta online necessária). O chat desenha-o com
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
 - **Afirmações de privacidade só quando são mesmo verdadeiras.** «As tuas conversas ficam neste computador» e «Modelo local» só aparecem quando `strictly_local()` do chat o diz: o modelo local é o assistente escolhido, não há um segundo fornecedor configurado e o chat não está no modelo local só porque o de fora falhou. Caso contrário, a linha de rodapé só nomeia quem responde.
 
 - **Só dados locais, em meio segundo.** `Gather` lê cada cartão numa thread própria logo que o chat arranca,
   a partir de ficheiros que já estão no computador (o ficheiro da agenda através do leitor da aplicação Agenda, a pasta do correio e
-  o índice do Correio, `power.battery()`, a resposta guardada da verificação de atualizações). O que não está pronto 0,5 s depois fica de fora; um
+  o índice do Correio, `power.battery()`, a resposta guardada da verificação de atualizações, `net.connection()` num fio próprio). O que não está pronto 0,5 s depois fica de fora; um
   cartão que falha fica de fora e fica registado no registo do chat (`welcome_card`).
+- **Um só nome para o assistente.** O cartão e o rodapé nomeiam-no com {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: um fornecedor remoto como a barra o nomeia; o modelo local pelo nome curto do ficheiro que o `llama.conf` indica (lido, nunca perguntado ao servidor).
+- **Calmo, e nunca vazio.** No máximo três linhas sob cada etiqueta (`LINES`). Uma linha de cartão é uma `Line`: se não cabe na sua caixa, diz o mesmo em menos colunas (`short`: «Agenda vazia», «Bat 64 %»); uma dica esbatida ocupa as linhas livres e nunca parte o seu comando (`fit()`). «Leio-te isto?» só é oferecido quando um cartão tem algo para ler (marcações, correio novo).
 - **Texto, não imagens.** As caixas são linhas Unicode medidas em células do terminal (`width()`: um acento ocupa uma célula, o chinês, o japonês ou o coreano
   duas), por isso as margens ficam direitas com qualquer nome. Abaixo de 70 colunas os cartões passam a linhas simples. `Style` vai buscar as
   cores ao aspeto: a cor de destaque em escuro e claro, só negrito e as cores do terminal em alto contraste e

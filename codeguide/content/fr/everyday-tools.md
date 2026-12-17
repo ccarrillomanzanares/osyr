@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 10f2e6eb
+commit: eea5f0d9
 ---
 
 ## Pourquoi cette pièce existe {#why}

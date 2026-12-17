@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 4438b18e
+commit: eea5f0d9
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -46,7 +46,7 @@ Palabras que se usan aquí: **Wayland** es el protocolo entre los programas y la
 
 ## La barra: osyr-status {#bar}
 
-sway ejecuta una barra de estado. En `/etc/osyr/theme/sway.conf` el `status_command` de la barra es {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, un único proceso de Python de larga duración que imprime una línea cada 5 segundos (o de inmediato cuando recibe la señal SIGUSR1, que envían la voz y las órdenes de teclado). En los aspectos oscuro y claro habla el protocolo JSON de swaybar, con colores y bloques; en el aspecto clásico imprime el estado sencillo de una línea de antes. Muestra, cuando es relevante: la cámara y el micrófono en uso, el asistente (qué modelo, local o remoto), cuánto se ha llenado el contexto del chat, la red, el volumen, la batería, la temperatura, la memoria libre y la hora. La red usa `osyr.net`, el mismo código que `osyr net status`. Las palabras salen en el idioma del sistema (`theme.bar_words`).
+sway ejecuta una barra de estado. En `/etc/osyr/theme/sway.conf` el `status_command` de la barra es {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, un único proceso de Python de larga duración que imprime una línea cada 5 segundos (o de inmediato cuando recibe la señal SIGUSR1, que envían la voz y las órdenes de teclado). En los aspectos oscuro y claro habla el protocolo JSON de swaybar, con colores y bloques; en el aspecto clásico imprime el estado sencillo de una línea de antes. Muestra, cuando es relevante: la cámara y el micrófono en uso, el asistente (qué modelo, local o remoto), cuánto se ha llenado el contexto del chat, la red, el volumen, la batería, la temperatura, la memoria libre y la hora. La red usa `osyr.net`, el mismo código que `osyr net status` (`net.connection()`). Las palabras salen en el idioma del sistema (`theme.bar_words`). A un asistente remoto lo nombra {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} («VPS QWEN4 35B»: el proveedor y un nombre corto del modelo, `short_model()`), que usa también la pantalla de inicio del chat, así que las dos lo nombran igual.
 
 ## El aspecto: temas y color de énfasis {#look}
 
@@ -71,16 +71,17 @@ Inter (interfaz) y JetBrains Mono (terminales) son archivos de fuente variable �
 Lo que el chat enseña al abrirse se elige como el aspecto: `osyr ui welcome summary|greeting|brand`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), guardado para cada persona en
 `~/.config/osyr/welcome.conf` (`WELCOME=`) y leído de forma estricta: cualquier otra cosa es `summary`, la de serie. `summary` saluda
-a la persona según la hora y enseña hasta tres tarjetas (las próximas citas de la agenda, los correos nuevos de la copia local,
-la batería o una actualización pendiente); `greeting` enseña cuatro peticiones de ejemplo; `brand` enseña OSYR en letras grandes y
+a la persona según la hora y enseña siempre tres tarjetas, también en un ordenador nuevo y vacío: HOY (las próximas citas de la agenda, o «Nada en tu agenda» y una petición de ejemplo), CORREO (los correos nuevos de la copia local, o «Nada nuevo», y cuándo se revisó por última vez; sin cuenta, «Aún no hay cuenta de correo» y `/mail account`) y ESTE ORDENADOR (el asistente que responde, la red, la batería si la hay, la versión o una actualización pendiente); `greeting` enseña cuatro peticiones de ejemplo; `brand` enseña OSYR en letras grandes y
 solo las afirmaciones que son ciertas en este ordenador (una carpeta personal cifrada, no hace falta ninguna cuenta en internet). El chat la dibuja con
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
 - **Afirmaciones de privacidad solo cuando son del todo ciertas.** «Tus conversaciones se quedan en este ordenador» y «Modelo local» se enseñan solo cuando `strictly_local()` del chat lo dice: el modelo local es el asistente elegido, no hay un segundo proveedor configurado y el chat no está en el modelo local solo porque el de fuera falló. Si no, la línea al pie solo nombra quién responde.
 
 - **Solo datos locales, en medio segundo.** `Gather` lee cada tarjeta en un hilo propio en cuanto el chat arranca,
   de archivos que ya están en el ordenador (el archivo de la agenda con el lector de la aplicación Agenda, la carpeta del correo y
-  el índice de Correo, `power.battery()`, la respuesta guardada de la comprobación de actualizaciones). Lo que no está listo 0,5 s después se deja fuera; una
+  el índice de Correo, `power.battery()`, la respuesta guardada de la comprobación de actualizaciones, `net.connection()` en un hilo propio). Lo que no está listo 0,5 s después se deja fuera; una
   tarjeta que falla se deja fuera y queda en el registro del chat (`welcome_card`).
+- **Un solo nombre para el asistente.** La tarjeta y el pie lo nombran con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: a un proveedor remoto, como lo nombra la barra; al modelo local, con el nombre corto del archivo que indica `llama.conf` (leído, nunca preguntado al servidor).
+- **Tranquila, y nunca vacía.** Como mucho tres líneas bajo cada etiqueta (`LINES`). Una línea de tarjeta es un `Line`: si no cabe en su recuadro, dice lo mismo en menos columnas (`short`: «Agenda vacía», «Bat 64 %»); una pista atenuada ocupa las filas libres y nunca parte su orden (`fit()`). «¿Te lo leo?» solo se ofrece cuando una tarjeta tiene algo que leer (citas, correo nuevo).
 - **Texto, no imágenes.** Los recuadros son líneas Unicode medidas en celdas del terminal (`width()`: los acentos ocupan una celda, el chino, japonés o coreano
   dos), así que los bordes quedan rectos con cualquier nombre. Por debajo de 70 columnas las tarjetas pasan a ser líneas simples. `Style` toma los
   colores del aspecto: el de énfasis en oscuro y claro, solo negrita y los colores del terminal en alto contraste y
