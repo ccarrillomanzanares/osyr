@@ -57,6 +57,18 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.63.0 — 2026-12-17</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>New: the chat opens with a start screen of its own instead of about twenty lines of commands. By default it shows your day at a glance: a greeting with your name and the date, then up to three cards made only from what is on this computer, <b>Today</b> (your next appointments), <b>Mail</b> (new mails in the copy on this computer) and <b>This computer</b> (the battery, an update waiting); a card with nothing to say is left out. Answer "yes" to "Shall I read it to you?" and it reads what the cards show aloud. <code>osyr ui welcome greeting</code> opens with example requests instead, <code>osyr ui welcome brand</code> with OSYR in large letters and what is true on this computer (a local model, an encrypted disk), and <code>osyr ui welcome summary</code> goes back; each person chooses their own, and it shows from the next chat. A line under the prompt says which assistant answers. The classic look keeps its typed banner and film quote. The notice that OSYR is still in development is shown in full only the first time; <code>/help</code> always has it, with every chat command and your last conversation. If an outside AI provider does not answer, the chat says so in one plain sentence instead of showing the error.</li>
+<li>The computer that takes minutes to find its known wifi network after a start (seen on a 2014 computer with a Realtek card) is <b>not fixed yet</b>. To find out why, the diagnostic report now records more while the network is missing: what the wifi card heard on each channel, whether Bluetooth was on (that card shares one antenna between wifi and Bluetooth) and whether the wifi or Bluetooth was blocked, still never a network's name. The image now has <code>iw</code> and <code>rfkill</code>, for a person at a terminal. To read the card's channels, the wifi search may now ask the kernel for its wifi data; it still has no network access and no special rights.</li>
+<li><code>osyr call card devices</code>, <code>card save --device</code> and <code>card remove --device</code> accept a first name when only one contact has it ("Ana"); when several do, they name them and ask for the whole name, never guessing. A name you already saved cards under is used exactly as you type it.</li>
+<li>The assistant now knows the ring-mode commands: it can tell you whether the computer rings for call invitations in your mail, turn that off, or make it ring less (quiet hours that cover more, a longer mute). Turning it on, other hours, ending a mute, ringing always for someone and saving or removing another device's card stay yours, at a terminal: it tells you the command. It also knows that <code>osyr call private &lt;name&gt; --video</code> mails a video-call invitation.</li>
+<li>The benchmark now checks the assistant on these commands, on the other devices' cards, on the video invitation and on the start screen; the requests about ring mode and about suspending now are also asked in French, Catalan, German, Italian and Portuguese.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.62.0 — 2026-12-17</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
