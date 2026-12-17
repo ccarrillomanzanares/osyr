@@ -441,9 +441,9 @@ osyr audio voice speaker 1 --lang es --quiet >/dev/null && \
     fail voice-speaker-set "$(cat ~/.config/osyr/voice.json 2>&1)"
 [ "$(osyr --json audio voice speaker 3 --lang es --quiet | jcode)" = VOICE_BAD_SPEAKER ] && pass voice-speaker-range || \
     fail voice-speaker-range "speaker 3 accepted"
-osyr audio voice listen accurate >/dev/null && \
-    [ "$(osyr --json audio voice status | wj 'd["data"]["listen_model"]')" = ggml-small-q5_1.bin ] && pass voice-listen-accurate || \
-    fail voice-listen-accurate "$(osyr audio voice status 2>&1 | tail -1)"
+[ "$(osyr --json audio voice status | wj 'd["data"]["listen_model"]')" = cohere-transcribe-2.0-nano-Q4_K_M.gguf ] && \
+    [ "$(osyr --json audio voice status | wj '",".join(d["data"]["listen_languages"])')" = es,en,fr,de,it,pt ] && pass voice-listen-model || \
+    fail voice-listen-model "$(osyr audio voice status 2>&1 | tail -2 | tr '\n' ' ')"
 rm -f ~/.config/osyr/voice.json
 check audio-mute osyr audio mute on
 osyr audio status --json | grep -q '"muted": true' && pass audio-muted || fail audio-muted "not muted"
@@ -466,24 +466,38 @@ fi
 # silence read through OSYR's own path (the Catalan refusal and the reading are in the [talk] checks below)
 out=$(env -i /opt/asr/bin/asr-server --version 2>&1); rc=$?
 [ $rc -eq 0 ] && echo "$out" | grep -q "^version: 1.2" && pass voice-asr-runs || fail voice-asr-runs "rc=$rc $(echo "$out" | tail -n 2 | tr '\n' ' ')"
+# A muted microphone (digital zeros) through OSYR's path gives nothing and is never sent to the model (it would
+# invent a sentence); Catalan set with osyr audio voice language is refused through the same path, nothing read
+python3 -c "import wave; w=wave.open('/tmp/s.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(96000))"
+cp ~/.config/osyr/voice.json /tmp/voice.json.keep 2>/dev/null
 timeout 600 python3 - > /tmp/asr-silence.out 2>&1 <<'PYEOF'
 import sys
 sys.path.insert(0, "/usr/lib/osyr")
-from osyr import talk, voice
+from osyr import talk, voice, ptt
 s = talk.Stt()
 print("start", s.start(wait=300), s.why)
 try:
-    print("text", repr(s.transcribe(bytes(32000), "es")[0]))
+    print("text", repr(s.transcribe(bytes(96000), "es")[0]), "silent", s.silent)
 finally:
     s.stop()
-try:
-    voice.check_heard("ca"); print("ca not refused")
-except voice.LanguageNotHeard:
-    print("ca refused")
+print("transcribe", repr(voice.transcribe_("/tmp/s.wav", "es")[0]), ptt.LAST.get("stt"))
 PYEOF
-grep -q "^start True" /tmp/asr-silence.out && grep -q "^text " /tmp/asr-silence.out && pass voice-asr-reads || \
-    fail voice-asr-reads "$(tail -3 /tmp/asr-silence.out | tr '\n' ' ')"
-grep -q "^ca refused" /tmp/asr-silence.out && pass voice-catalan-refused || fail voice-catalan-refused "$(tail -1 /tmp/asr-silence.out)"
+lang_out=$(osyr --json audio voice language ca 2>&1)
+timeout 300 python3 - >> /tmp/asr-silence.out 2>&1 <<'PYEOF'
+import sys
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import voice
+try:
+    voice.transcribe_("/tmp/s.wav"); print("ca not refused")
+except voice.LanguageNotHeard as e:
+    print("ca refused", e.lang)
+PYEOF
+if [ -f /tmp/voice.json.keep ]; then mv /tmp/voice.json.keep ~/.config/osyr/voice.json; else rm -f ~/.config/osyr/voice.json; fi
+grep -q "^start True" /tmp/asr-silence.out && grep -q "^text '' silent 1" /tmp/asr-silence.out && \
+    grep -q "^transcribe ''" /tmp/asr-silence.out && pass voice-asr-silence-nothing || \
+    fail voice-asr-silence-nothing "$(tail -4 /tmp/asr-silence.out | tr '\n' ' ')"
+echo "$lang_out" | grep -q '"listening": false' && grep -q "^ca refused ca" /tmp/asr-silence.out && pass voice-catalan-refused || \
+    fail voice-catalan-refused "$(echo "$lang_out" | head -c 200) $(tail -1 /tmp/asr-silence.out)"
 ls /lib/firmware/intel/sof/sof-icl.ri >/dev/null 2>&1 && ls /usr/share/alsa/ucm2 >/dev/null 2>&1 && pass audio-sof-ucm || fail audio-sof-ucm "SOF or UCM missing"
 
 # --- [help] Help (Super+F1): the same as https://ccmai.org/osyr/help.html ---------------

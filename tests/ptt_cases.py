@@ -16,7 +16,9 @@ Usage: tests/ptt_cases.py     prints the cases that fail; exit code 1 if any.
   inbox-*     words said while the chat was busy are not overwritten by the next ones
   chat-*      the chat's /voice: the same rules, and its chat.log line
 """
+import array
 import contextlib
+import math
 import glob
 import io
 import importlib.machinery
@@ -89,6 +91,10 @@ def orphaned():
         return bool(owner)
 hard_end = time.time() + 600
 end = time.time() + float(os.environ.get("FAKE_PW_DELAY", "0"))
+silent = os.environ.get("FAKE_PW_SILENT") == "1"   # (a muted microphone: digital zeros)
+import math
+def voiced(i):   # (0.3 s of quiet, then 0.7 s of a voiced sound, each second: what talk.has_speech takes for a voice)
+    return 0 if i % 16000 < 4800 else int(6000 * math.sin(2 * math.pi * 150 * i / 16000) + 2000 * math.sin(2 * math.pi * 300 * i / 16000))
 while time.time() < end and not stop:
     time.sleep(0.01)
     if orphaned(): sys.exit(0)
@@ -98,7 +104,8 @@ t0, done = time.time(), 0
 while not stop:
     if orphaned() or time.time() > hard_end: break
     due = int((time.time() - t0) * 16000) * 2
-    f.write(b"\\0" * (due - done)); f.flush(); done = due
+    f.write(b"\\0" * (due - done) if silent else b"".join(struct.pack("<h", voiced(i)) for i in range(done // 2, due // 2)))
+    f.flush(); done = due
     time.sleep(0.02)
 f.close()
 """)
@@ -120,7 +127,7 @@ a = sys.argv
 sock = a[a.index("--host") + 1]
 log = os.environ.get("FAKE_LOG") or "/dev/null"
 with open(log, "a") as f:
-    f.write(json.dumps({{"server": a, "nice": os.nice(0), "pid": os.getpid(),
+    f.write(json.dumps({{"server": a, "nice": os.nice(0), "pid": os.getpid(), "oom": int(open("/proc/self/oom_score_adj").read()),
                         "env_llama": env_llama}}) + "\\n")
 time.sleep(float(os.environ.get("FAKE_LOAD_S", "0.3")))
 class H(BaseHTTPRequestHandler):
@@ -245,7 +252,7 @@ def reset(**env):
         except OSError:
             pass
     for k in ("FAKE_PW_DELAY", "FAKE_STT_S", "FAKE_LOAD_S", "FAKE_KEEPER", "FAKE_IDLE_S", "FAKE_DELAY_START",
-              "FAKE_TEXT", "FAKE_STT_ERROR"):
+              "FAKE_TEXT", "FAKE_STT_ERROR", "FAKE_PW_SILENT"):
         os.environ.pop(k, None)
     os.environ.update({k: str(v) for k, v in env.items()})
 
@@ -349,11 +356,19 @@ def _cmd(pid):
         return b""
 
 
-def clip(seconds):
-    path = os.path.join(TMP, f"clip-{seconds}.wav")
+def voiced(i):
+    """The fake recorder's sound: 0.3 s of quiet, then 0.7 s of a voiced sound (150 Hz and its octave), each second."""
+    return 0 if i % 16000 < 4800 else int(6000 * math.sin(2 * math.pi * 150 * i / 16000)
+                                          + 2000 * math.sin(2 * math.pi * 300 * i / 16000))
+
+
+def clip(seconds, silent=False):
+    """A recording of that length: the voiced sound, or digital zeros (a muted microphone)."""
+    path = os.path.join(TMP, f"clip-{seconds}-{silent}.wav")
+    n = int(16000 * seconds)
     with wave.open(path, "wb") as w:
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
-        w.writeframes(b"\0\0" * int(16000 * seconds))
+        w.writeframes(b"\0\0" * n if silent else array.array("h", (voiced(i) for i in range(n))).tobytes())
     return path
 
 
@@ -384,12 +399,22 @@ def lang_cases():
         voice.prefs = lambda: {}
         os.environ["LANG"] = "es_ES.UTF-8"
         os.environ["FAKE_TEXT"] = "what is the weather like in Madrid today"
-        text, lang = in_process(lambda: voice.transcribe(clip(2.0)))
+        text, lang = in_process(lambda: voice.transcribe(clip(4.0)))
         check("lang-auto-guessed", lang == "en" and langs()[-1] == "", (lang, langs()))
         # ...a short command says nothing clear: the system's
         os.environ["FAKE_TEXT"] = "volumen cincuenta"
-        text, lang = in_process(lambda: voice.transcribe(clip(2.0)))
+        text, lang = in_process(lambda: voice.transcribe(clip(4.0)))
         check("lang-system", lang == "es" and langs()[-1] == "", (lang, langs()))
+        # under voice.SHORT_HINT_S: read in the expected language (the system's), not without one
+        text, lang = in_process(lambda: voice.transcribe(clip(2.0)))
+        check("lang-short-given-expected", lang == "es" and langs()[-1] == "es", (lang, langs()))
+        # Spanish that the word lists once took for Catalan ("va"): read, never refused
+        os.environ["FAKE_TEXT"] = "Va a ser difícil, ella va al mercado"
+        try:
+            text, lang = in_process(lambda: voice.transcribe(clip(4.0)))
+        except voice.LanguageNotHeard as e:
+            text, lang = None, f"refused {e.lang}"
+        check("lang-spanish-va-not-refused", text and lang == "es", (text, lang))
         os.environ.pop("FAKE_TEXT")
         # set wins over the system's and over the last one heard
         voice.prefs = lambda: {"language": "es", "heard": "en"}
@@ -429,6 +454,40 @@ def lang_cases():
             os.unlink(voice.PREFS)   # (a language heard clearly is kept there: not for the next cases)
 
 
+def silence_cases():
+    """A muted microphone (digital zeros) is never sent to the recogniser: Cohere invents a sentence for it."""
+    reset(FAKE_STT_S=0, FAKE_LOAD_S=0)
+    saved = voice.prefs
+    voice.prefs = lambda: {}
+    try:
+        for secs in (1.2, 3.0, 40.0):
+            n = len(langs())
+            text, lang = in_process(lambda: voice.transcribe(clip(secs, silent=True)))
+            check(f"silence-not-read-{secs:g}s", text == "" and len(langs()) == n, (text, langs()))
+        # ...and a heard language is never saved from it
+        check("silence-saves-nothing", "heard" not in voice.prefs() and not os.path.exists(voice.PREFS)
+              or "heard" not in json.load(open(voice.PREFS)), voice.PREFS)
+        # 40 s: one voiced piece of 30 s and a silent one: one request only
+        n = len(langs())
+        path = os.path.join(TMP, "half-silent.wav")
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+            w.writeframes(array.array("h", (voiced(i) for i in range(16000 * 12))).tobytes() + b"\0\0" * (16000 * 31))
+        voice.prefs = lambda: {"language": "es"}
+        in_process(lambda: voice.transcribe(path))
+        check("silence-piece-skipped", len(langs()) == n + 1, langs()[n:])
+    finally:
+        voice.prefs = saved
+    # push to talk with a muted microphone: nothing heard, nothing sent
+    reset(FAKE_PW_SILENT=1, FAKE_LOAD_S=0.1, FAKE_STT_S=0.1)
+    osyr_voice("start")
+    time.sleep(1.5)
+    osyr_voice("stop")
+    s = last("voice stop")
+    check("silence-ptt-nothing-heard", s.get("code") == "NOTHING_HEARD" and not any("request" in e for e in fake_log()),
+          (s, fake_log()))
+
+
 def cpu_cases():
     reset(FAKE_STT_S=0, FAKE_LOAD_S=0)
     os.environ["LLAMA_ARG_UI_MCP_PROXY"] = "1"   # (the session's: never reaches the server)
@@ -443,6 +502,7 @@ def cpu_cases():
     check("cpu-nice", run["nice"] == min(19, os.nice(0) + ptt.NICE), (run["nice"], os.nice(0)))
     from osyr import talk
     check("cpu-nice-as-talk", ptt.NICE == talk.STT_NICE == 4, (ptt.NICE, talk.STT_NICE))
+    check("cpu-oom-first", run.get("oom") == talk.STT_OOM_ADJ == 500, run)
     check("cpu-server-hardened", all(x in argv for x in ("--no-webui", "--no-slots", "--offline"))
           and argv[argv.index("--host") + 1].endswith(".sock") and "--mmproj" in argv and not run["env_llama"], run)
     def gone(pid):
@@ -482,8 +542,8 @@ def server_cases():
     osyr_voice("stop")
     stop = last("voice stop")
     log = fake_log()
-    # (no language set: read without one, "", and the words decide)
-    check("server-used", "stt warm" in stop.get("detail", "") and any(e.get("request") == "" for e in log),
+    # (no language set, under voice.SHORT_HINT_S: read in the system's)
+    check("server-used", "stt warm" in stop.get("detail", "") and any(e.get("request") == "es" for e in log),
           (stop, log))
     check("server-only-one", len([e for e in log if "server" in e]) == 1, log)
     started = [e for e in log if "server" in e]
@@ -833,7 +893,7 @@ def review_cases():
 
 def main():
     try:
-        for fn in (timing_cases, file_cases, one_cases, lang_cases, cpu_cases, server_cases, speak_cases,
+        for fn in (timing_cases, file_cases, one_cases, lang_cases, silence_cases, cpu_cases, server_cases, speak_cases,
                    inbox_cases, chat_cases, review_cases):
             fn()
     finally:

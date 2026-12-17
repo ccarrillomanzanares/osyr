@@ -75,6 +75,7 @@ log = os.path.join(home, "asr.log")
 nice = int(open("/proc/self/stat").read().rsplit(")", 1)[1].split()[16])
 sock = a[a.index("--host") + 1]
 open(log, "a").write(json.dumps({"start": 1, "nice": nice, "pid": os.getpid(), "argv": a,
+                                 "oom": open("/proc/self/oom_score_adj").read().strip(),
                                  "env": sorted(os.environ)}) + "\\n")
 
 
@@ -118,7 +119,13 @@ class H(http.server.BaseHTTPRequestHandler):
             time.sleep(float(k["sleep"]))
         if k.get("fail_at") and n + 1 >= int(k["fail_at"]):
             return self.send(500, {"error": {"message": "ggml error", "type": "server_error"}})
-        if k.get("text") == "ca":
+        if k.get("text") == "weak":    # (mixed: es 0.18, under the 0.3 that pins a language)
+            text = f" Parte {n}: això va a ser difícil el lunes para la reunión de todos los equipos con el cliente."
+        elif k.get("text") == "weakca":    # (guessed ca 0.36, but with one Catalan-only word: not clearly Catalan)
+            text = f" Part {n}: això que el no a seu les ser i entre sobre una han en al per de va ella on com des tu del ha un"
+        elif k.get("text") == "va":
+            text = f" Parte {n}: va a ser difícil, voy a decidir y también tengo muy claro lo que está pasando"
+        elif k.get("text") == "ca":
             text = f" Part {n}: això és molt important, perquè també ho vull dir. [BLANK_AUDIO]"
         else:
             text = (f" Parte {n}: hola, decidimos retrasar el lanzamiento al lunes y también Ana enviará la propuesta "
@@ -173,13 +180,22 @@ for f in (MODEL_FILE, ENCODER_FILE):
     open(f, "w").write("x")
 
 
+def voiced_samples(sec, seed=1):
+    """sec seconds of a 'voice': a harmonic tone at 120-180 Hz with a changing loudness (talk.voice_seconds finds a
+    pitch in it; a plain sine does not count as a voice)."""
+    a, ph = array.array("h"), 0.0
+    for i in range(sec * RATE):
+        ph += 2 * math.pi * (120 + 60 * (0.5 + 0.5 * math.sin(i / 6000 + seed))) / RATE
+        a.append(int(4000 * sum(math.sin(k * ph) / k for k in range(1, 8)) * (0.6 + 0.4 * math.sin(i / 2500))))
+    return a
+
+
 def fixture():
-    """4 s of 'speech' (a warbling tone), 5 s of silence, 4 s of speech: with chunks of 4 s, three or four chunks,
+    """4 s of 'speech' (a voiced tone), 5 s of silence, 4 s of speech: with chunks of 4 s, three or four chunks,
     one of them silent."""
     a = array.array("h")
     for sec, loud in ((4, True), (5, False), (4, True)):
-        for i in range(sec * RATE):
-            a.append(int(6000 * math.sin(i * (0.05 + 0.02 * math.sin(i / 800)))) if loud else 0)
+        a.extend(voiced_samples(sec) if loud else array.array("h", bytes(sec * RATE * 2)))
     with wave.open(FIXTURE, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
@@ -419,6 +435,7 @@ def main():
           and ["--mmproj", ENCODER_FILE] == starts[0]["argv"][2:4] and "--no-webui" in starts[0]["argv"]
           and starts[0]["argv"][starts[0]["argv"].index("--host") + 1].endswith(".sock")
           and not any(e.startswith(("LLAMA_ARG", "FAKE_", "OSYR_")) for e in starts[0]["env"]), starts)
+    check("asr-server-oom-score-500", starts and starts[0].get("oom") == "500", starts)
     check("asr-stopped-at-the-end", starts and wait_for(lambda: not alive(starts[0]["pid"]), 10), starts)
     check("language-guessed-once", calls and calls[0]["lang"] == "auto" and all(c["lang"] == "es" for c in calls[1:])
           and m.get("language") == "es", calls)
@@ -536,6 +553,45 @@ def main():
     check("catalan-words-notice", wait_for(lambda: notified(ca_line), 10), lines(os.path.join(HOME, "notify.log"))[-3:])
     check("catalan-words-not-in-transcript", not (m or {}).get("transcript") and not (m or {}).get("language"), m)
     osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+
+    # a weak guess pins nothing and refuses nothing: mixed words, then Catalan words with one only-Catalan word,
+    # then Spanish with "va" (which Catalan shares)
+    for what, text in (("weak-guess", "weak"), ("weak-catalan-guess", "weakca"), ("spanish-with-va", "va")):
+        reset_logs()
+        asr_knobs(text=text)
+        record_one()
+        m = wait_for(lambda: last_meeting() if last_meeting().get("phase") in ("done", "failed") or last_meeting().get("error") else None, 120)
+        rq = asr_requests()
+        if text == "va":
+            check("spanish-with-va-not-refused", m and m.get("phase") == "done" and not m.get("error")
+                  and m.get("language") == "es", (m, rq))
+        else:
+            check(what + "-pins-nothing", m and m.get("phase") == "done" and not m.get("error")
+                  and not m.get("language") and len(rq) >= 2 and all(x["lang"] == "auto" for x in rq), (m, rq))
+        osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+    asr_knobs()
+
+    # a Catalan system with no language set: told plainly, no server started
+    reset_logs()
+    record_one(env={"LANG": "ca_ES.UTF-8"})
+    m = wait_for(lambda: last_meeting() if last_meeting().get("error") else None, 120)
+    check("catalan-system-fails-plainly", m and m.get("error") == "MEETING_LANGUAGE_NOT_HEARD" and not asr_log(), (m, asr_log()))
+    check("catalan-system-notice", wait_for(lambda: notified(voice.not_heard_line("ca")), 10), lines(os.path.join(HOME, "notify.log"))[-3:])
+    osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+
+    # a chunk whose pieces are not all voiced: only the voiced one is requested (talk.Stt, as the worker uses it)
+    from osyr import talk
+    reset_logs()
+    stt = talk.Stt(server=os.path.join(BIN, "asr-server"), model=MODEL_FILE, encoder=ENCODER_FILE, threads=1)
+    try:
+        check("stt-stand-in-starts", stt.start(wait=30), stt.why)
+        pcm = bytes(30 * RATE * 2) + voiced_samples(4).tobytes()
+        text, used = stt.transcribe(pcm, "es")
+        check("silent-piece-not-requested", len(asr_requests()) == 1 and stt.silent == 1 and text, (asr_requests(), stt.silent))
+        stt.transcribe(bytes(34 * RATE * 2), "es")
+        check("all-silent-nothing-requested", len(asr_requests()) == 1 and stt.silent == 2, (asr_requests(), stt.silent))
+    finally:
+        stt.stop()
 
     # --- the speech model is not installed ----------------------------------------------------------------------
     reset_logs()
