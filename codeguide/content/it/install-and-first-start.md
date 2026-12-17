@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Installare su disco e il primo avvio
 short: Installazione e primo avvio
 summary: osyr-install cancella un disco e vi prepara i due slot del sistema e una /home cifrata; osyr-firstboot poi, al primo avvio, chiede lingua, tastiera, fuso orario, password, rete e assistente.
-commit: 76d6fee2
+commit: b99574b3
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -156,7 +156,7 @@ Lavora in una di due **modalità**, da `mode()`:
 
 Ogni passo è una funzione. Cosa fanno:
 
-- **Prima di iniziare:** un avviso che OSYR è in sviluppo, può sbagliare, e che non gli devi dare dati sensibili.
+- **Prima di iniziare:** un avviso che OSYR è in sviluppo, può sbagliare, e che non gli devi dare dati sensibili. La chat lo mostra ancora una sola volta e solo a una persona senza traccia di questo passo (nessun segno `firstboot-done`, per esempio una chat aperta prima che girasse il primo avvio), poi se lo ricorda (`welcome.disclaimer_due()`, [[desktop#welcome]]).
 - **Lingua** (chiavetta, macchina): scrive `/etc/locale.conf` tramite `sudo`. La lingua di una persona va in `~/.config/osyr/lang` (`LANG=xx_YY`), letto da `osyr-session`. Le sette lingue sono in `LANGUAGES`.
 - **Tastiera:** scrive `~/.config/sway/config.d/10-osyr-keyboard.conf` e avvisa sway; sulla chiavetta scrive anche `/etc/vconsole.conf`.
 - **Fuso orario:** uno di dodici fusi o un nome digitato; collega `/etc/localtime` con `sudo`.

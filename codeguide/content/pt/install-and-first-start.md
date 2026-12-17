@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 76d6fee2
+commit: b99574b3
 ---
 
 ## Porque existe esta peça {#why}
@@ -221,7 +221,7 @@ Trabalha num de dois **modos**, vindos de `mode()`:
 Cada passo é uma função. O que fazem:
 
 - **Antes de começar:** um aviso de que o OSYR está em desenvolvimento, pode cometer erros, e de que não deve dar-lhe
-  dados sensíveis.
+  dados sensíveis. O chat volta a mostrá-lo uma única vez e só a uma pessoa sem rasto deste passo (sem a marca `firstboot-done`, por exemplo um chat aberto antes de o primeiro arranque correr), e depois lembra-se disso (`welcome.disclaimer_due()`, [[desktop#welcome]]).
 - **Língua** (pen, máquina): escreve `/etc/locale.conf` através de `sudo`. A língua própria de uma pessoa vai para
   `~/.config/osyr/lang` (`LANG=xx_YY`), lida pelo `osyr-session`. As sete línguas estão em `LANGUAGES`.
 - **Teclado:** escreve `~/.config/sway/config.d/10-osyr-keyboard.conf` e avisa o sway; na pen escreve também

@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 76d6fee2
+commit: b99574b3
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -196,7 +196,11 @@ El model pot ser lent, de manera que tres peces et mantenen informat i ocupat.
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fa el mateix i en mesura la velocitat de lectura.
 - **Un proveïdor remot a l'inici.** Si no s'hi pot arribar per la xarxa en els 10 minuts després de l'arrencada, la represa o l'inici de sessió,
   `wait_remote()` torna a preguntar cada 5 segons fins a 120 segons (`REMOTE_WAIT`) abans de recórrer al model
-  local. No s'espera un servidor que respon amb un rebuig.
+  local. No s'espera un servidor que respon amb un rebuig. Quan el xat recorre al model local ho diu amb una frase senzilla en el teu idioma (`welcome.fallback_said()`); l'error mateix va al registre (`unreachable`).
+- **La pantalla d'inici.** Abans del primer indicador, `main()` mostra la pantalla que ha triat la persona (`show_welcome()`; vegeu
+  [[desktop#welcome]]), l'avís d'ús només la primera vegada (`welcome.disclaimer_due()`) i una línia al peu, sota
+  l'indicador, que anomena l'assistent que respon. Un «sí» com a primer missatge després de «T'ho llegeixo?» llegeix en veu alta l'agenda i el correu
+  del resum del matí (`read_summary()`), sense model.
 - **Escriure durant un torn** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` llegeix el teclat mentre el model treballa, `Queue`
   guarda el que has escrit o dit i ho respon tot seguit, i `StatusLine` dibuixa una línia que diu què està passant
   («Reading the instructions 47 %», «Using Notes...»).

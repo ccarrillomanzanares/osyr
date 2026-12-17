@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: 76d6fee2
+commit: b99574b3
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -30,6 +30,7 @@ notifiche; **swayidle** esegue comandi dopo che il computer è rimasto inattivo.
 | finestre, tasti, aree di lavoro | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
 | la barra | la barra di sway | `osyr-status` |
 | l'aspetto | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
+| la schermata iniziale della chat | il terminale | `welcome.py`, `osyr ui welcome` |
 | notifiche | mako | `notify.py` |
 | cronologia degli appunti | wl-clipboard | `clipboard.py` |
 | schermi | uscite di sway, wl-mirror | `display.py` |
@@ -115,6 +116,26 @@ Emoji viene da {{file:package/noto-emoji/noto-emoji.mk}}. {{file:board/osyr/root
 nome "Inter" significa "Inter Variable", e che DejaVu Sans Mono e poi il carattere emoji a colori sono i ripieghi per i
 caratteri che un carattere non ha. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fontcache.py#refresh}} esegue `fc-cache` una volta dopo ogni nuova immagine (all'accesso, da
 `osyr-skel-sync`), perché i caratteri nuovi di un'immagine aggiornata erano rimasti invisibili dietro una cache vecchia.
+
+## La schermata iniziale della chat {#welcome}
+
+Quello che la chat mostra quando si apre si sceglie come l'aspetto: `osyr ui welcome summary|greeting|brand`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), salvato per ogni persona in
+`~/.config/osyr/welcome.conf` (`WELCOME=`) e letto in modo rigoroso: qualsiasi altra cosa è `summary`, quella predefinita. `summary` saluta
+la persona secondo l'ora e mostra fino a tre schede (i prossimi impegni dell'agenda, le nuove mail della copia locale,
+la batteria o un aggiornamento in attesa); `greeting` mostra quattro richieste di esempio; `brand` mostra OSYR a lettere grandi e
+solo le affermazioni vere su questo computer (un modello locale, una cartella personale cifrata). La chat la disegna con
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+
+- **Solo dati locali, in mezzo secondo.** `Gather` legge ogni scheda in un thread proprio appena la chat parte,
+  da file che sono già sul computer (il file dell'agenda tramite il lettore dell'applicazione Agenda, la cartella della posta e
+  l'indice di Posta, `power.battery()`, la risposta salvata del controllo degli aggiornamenti). Ciò che non è pronto 0,5 s dopo viene lasciato fuori; una
+  scheda che fallisce viene lasciata fuori e finisce nel registro della chat (`welcome_card`).
+- **Testo, non immagini.** I riquadri sono linee Unicode misurate in celle del terminale (`width()`: un accento occupa una cella, il cinese, il giapponese o il coreano
+  due), così i bordi restano dritti con qualsiasi nome. Sotto le 70 colonne le schede diventano righe semplici. `Style` prende i
+  colori dall'aspetto: l'accento in scuro e chiaro, solo grassetto e i colori del terminale in alto contrasto e
+  classico, niente senza un terminale a colori.
+- **Sette lingue** in `TEXTS`. L'aspetto classico scrive ancora prima il suo vecchio striscione e una battuta di film.
 
 ## Terminale, lanciatore e piccoli programmi {#small}
 

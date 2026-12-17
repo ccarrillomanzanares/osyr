@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 76d6fee2
+commit: b99574b3
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -22,6 +22,7 @@ Palabras que se usan aquí: **Wayland** es el protocolo entre los programas y la
 | ventanas, teclas, espacios de trabajo | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
 | la barra | la barra de sway | `osyr-status` |
 | el aspecto | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
+| la pantalla de inicio del chat | el terminal | `welcome.py`, `osyr ui welcome` |
 | notificaciones | mako | `notify.py` |
 | historial del portapapeles | wl-clipboard | `clipboard.py` |
 | pantallas | salidas de sway, wl-mirror | `display.py` |
@@ -64,6 +65,26 @@ Los terminales nuevos reciben sus colores de `osyr-term`, que da a foot la palet
 ### Fuentes {#fonts}
 
 Inter (interfaz) y JetBrains Mono (terminales) son archivos de fuente variable únicos que descargan los paquetes de Buildroot ({{file:package/inter-font/inter-font.mk}}, {{file:package/jetbrains-mono-font/jetbrains-mono-font.mk}}); Noto Color Emoji viene de {{file:package/noto-emoji/noto-emoji.mk}}. {{file:board/osyr/rootfs-overlay/etc/fonts/local.conf}} le dice a fontconfig que el nombre «Inter» significa «Inter Variable», y que DejaVu Sans Mono y luego la fuente de emojis en color son los respaldos para los caracteres que a una fuente le faltan. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fontcache.py#refresh}} ejecuta `fc-cache` una vez después de cada imagen nueva (al iniciar sesión, desde `osyr-skel-sync`), porque las fuentes nuevas de una imagen actualizada quedaban sin verse tras una caché vieja.
+
+## La pantalla de inicio del chat {#welcome}
+
+Lo que el chat enseña al abrirse se elige como el aspecto: `osyr ui welcome summary|greeting|brand`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), guardado para cada persona en
+`~/.config/osyr/welcome.conf` (`WELCOME=`) y leído de forma estricta: cualquier otra cosa es `summary`, la de serie. `summary` saluda
+a la persona según la hora y enseña hasta tres tarjetas (las próximas citas de la agenda, los correos nuevos de la copia local,
+la batería o una actualización pendiente); `greeting` enseña cuatro peticiones de ejemplo; `brand` enseña OSYR en letras grandes y
+solo las afirmaciones que son ciertas en este ordenador (un modelo local, una carpeta personal cifrada). El chat la dibuja con
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+
+- **Solo datos locales, en medio segundo.** `Gather` lee cada tarjeta en un hilo propio en cuanto el chat arranca,
+  de archivos que ya están en el ordenador (el archivo de la agenda con el lector de la aplicación Agenda, la carpeta del correo y
+  el índice de Correo, `power.battery()`, la respuesta guardada de la comprobación de actualizaciones). Lo que no está listo 0,5 s después se deja fuera; una
+  tarjeta que falla se deja fuera y queda en el registro del chat (`welcome_card`).
+- **Texto, no imágenes.** Los recuadros son líneas Unicode medidas en celdas del terminal (`width()`: los acentos ocupan una celda, el chino, japonés o coreano
+  dos), así que los bordes quedan rectos con cualquier nombre. Por debajo de 70 columnas las tarjetas pasan a ser líneas simples. `Style` toma los
+  colores del aspecto: el de énfasis en oscuro y claro, solo negrita y los colores del terminal en alto contraste y
+  clásico, nada sin un terminal de color.
+- **Siete idiomas** en `TEXTS`. El aspecto clásico sigue escribiendo antes su viejo rótulo y una frase de película.
 
 ## Terminal, lanzador y programas pequeños {#small}
 
