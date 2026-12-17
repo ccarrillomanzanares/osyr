@@ -1,8 +1,8 @@
 ---
 id: when-you-speak
 title: Qué ocurre cuando mantienes pulsado Super+Espacio y hablas
-summary: De la pulsación de la tecla a la respuesta hablada: la grabación, whisper.cpp, el turno del chat y la voz de Piper.
-commit: 14afd744
+summary: De la pulsación de la tecla a la respuesta hablada: la grabación, Cohere Transcribe, el turno del chat y la voz de Piper.
+commit: 63770b97
 ---
 
 Este recorrido es **pulsar para hablar**: mantienes **Super+Espacio**, hablas, sueltas, y el asistente responde en la pantalla y en voz alta. (El dictado, **Super+Ctrl+Espacio**, comparte
@@ -17,7 +17,7 @@ entrega a ella. Los nombres en negrita son los programas que actúan en cada pas
    `LOST_S` (120 s), se perdió su suelta, y se descarta.
 3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) lanza **pw-record** (16 kHz, mono, 16 bits) escribiendo un WAV en `/run/user/<uid>`, y escribe su número de proceso en un archivo pid.
    Solo después de eso silencia la propia voz de OSYR (`stop_speaking`), para que el micrófono no pueda oír al asistente, y pide a la barra que muestre la marca de grabación.
-4. `ptt.ensure_server()` lanza **osyr-voice serve** en segundo plano si no hay ningún whisper cargado. Ese proceso ejecuta **whisper-server** en un socket de la carpeta de ejecución, de modo que el modelo se carga mientras hablas.
+4. `ptt.ensure_server()` lanza **osyr-voice serve** en segundo plano si no hay ningún reconocedor cargado. Ese proceso ejecuta **asr-server** (el servidor de llama.cpp con Cohere Transcribe) en un socket de la carpeta de ejecución, de modo que el modelo se carga mientras hablas.
    Si el modo de conversación ya tiene uno, se usa ese. El servidor se queda 300 segundos después de la última pulsación (`IDLE_S`).
 
 ## Cuando sueltas {#release}
@@ -26,8 +26,8 @@ entrega a ella. Los nombres en negrita son los programas que actúan en cada pas
    Si la suelta fue tan rápida que la pulsación aún no había lanzado el grabador, deja un archivo de marca y la pulsación se rinde (`RELEASED_FIRST`).
 6. Una grabación recortada baja un paso la ganancia de la tarjeta (`mic_review`, de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}}), con un aviso.
 7. **La cola.** `voice.transcribe()` toma un turno (`ptt.queue`): solo se ejecuta una transcripción a la vez, en el orden pedido. Si ya hay una en marcha, un aviso dice «Still understanding what you said before» (Aún estoy entendiendo lo que dijiste antes).
-8. **whisper** lee el sonido ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#whisper}}): mediante el servidor cargado si está listo (espera hasta `LOAD_WAIT`, 60 s, a un servidor que aún se está cargando), o si no con `whisper-cli`. El idioma viene de tu ajuste
-   (`osyr audio voice language`), o del último idioma del que whisper estuvo seguro, o del del sistema; un clip largo se detecta ([[voice]] tiene las reglas). El resultado es el texto y el idioma.
+8. **asr-server** lee el sonido ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#recognise}}): mediante el servidor cargado si está listo (espera hasta `LOAD_WAIT`, 60 s, a un servidor que aún se está cargando), o si no mediante un servidor arrancado para esta única lectura. El idioma viene de tu ajuste
+   (`osyr audio voice language`); si no hay ninguno, se adivina por las palabras, con el último idioma oído o el del sistema como respaldo ([[voice]] tiene las reglas). El catalán no se escucha: se te dice con claridad y no se entrega nada. El resultado es el texto y el idioma.
 
 ## Al chat y de vuelta {#chat}
 

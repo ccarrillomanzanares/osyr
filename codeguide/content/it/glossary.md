@@ -2,7 +2,7 @@
 id: glossary
 title: Glossario
 summary: Le parole che questa guida usa, ciascuna spiegata in una o due frasi, con il capitolo in cui conta di più.
-commit: b99574b3
+commit: 63770b97
 ---
 
 Ogni termine ha un'ancora propria, così un capitolo può rimandarvi con `[[glossary#term]]`. I termini sono in ordine alfabetico
@@ -79,6 +79,10 @@ si trova in mezzo alla chiamata. Vedi [[calls#handshake]].
 
 Il codice che legge un comando di shell che l'assistente vuole eseguire e lo classifica come `pass` (solo legge), `confirm` (chiedere alla
 persona) o `block` (mai eseguito). Vedi [[guards#classifier]].
+
+### Cohere Transcribe {#cohere-transcribe}
+
+Il modello di riconoscimento vocale che usa OSYR (Cohere Transcribe 2.0 Nano), eseguito sul computer dal server di llama.cpp `asr-server`. Non capisce il catalano. Vedi [[voice#pieces]].
 
 ### Compositor {#compositor}
 
@@ -577,10 +581,6 @@ Il protocollo tra i programmi e lo schermo nel desktop di OSYR. Vedi [[desktop]]
 
 Il modo standard in cui i browser inviano voce e video direttamente tra due computer. Le chiamate private di OSYR lo usano. Vedi
 [[calls#who]].
-
-### whisper.cpp {#whisper}
-
-Il programma che trasforma la voce in testo, sul computer. Vedi [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 

@@ -2,8 +2,8 @@
 id: voice
 title: Veu: escoltar, parlar i conversar
 short: Veu
-summary: Prémer per parlar, el dictat i la conversa sense mans: gravar amb PipeWire, whisper.cpp per a les paraules, veus Piper mitjançant sherpa-onnx per a les respostes.
-commit: 1bdfbf54
+summary: Prémer per parlar, el dictat i la conversa sense mans: gravar amb PipeWire, Cohere Transcribe 2.0 Nano (executat pel servidor de llama.cpp) per a les paraules, veus Piper mitjançant sherpa-onnx per a les respostes.
+commit: 63770b97
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -34,7 +34,7 @@ Les tres tecles es fixen a {{file:board/osyr/rootfs-overlay/etc/sway/config}} i 
 | Peça | Què és |
 | --- | --- |
 | **PipeWire** | el servidor de so del sistema. Tota gravació i reproducció hi passa (`pw-record`, `pw-play`). |
-| **whisper.cpp** (`whisper-cli`, `whisper-server`) | converteix la veu en text. Compilat per {{dir:package/whisper-cpp/}}, instal·lat a `/opt/whisper`. |
+| **Cohere Transcribe 2.0 Nano**, executat per `asr-server` | converteix la veu en text. El servidor és el `llama-server` v1.2.0 de llama.cpp, compilat per {{dir:package/llama-cpp-asr/}} i instal·lat com a `/opt/asr/bin/asr-server`. El model són dos fitxers a `/usr/share/osyr/models/stt`: el descodificador (Q4_K_M, 54 MB) i el codificador d'àudio (`mmproj-*.gguf`, 383 MB). Llicència: Apache-2.0. |
 | Veus **Piper**, executades per **sherpa-onnx** | converteixen text en veu natural. Compilat per {{dir:package/sherpa-onnx/}}, que només instal·la el programa `sherpa-onnx-offline-tts` i la seva biblioteca. |
 | **espeak** | una veu petita i robòtica: el recurs per a una llengua sense veu Piper, i la veu «ràpida». |
 | **Cancel·lador d'eco** | un mòdul de PipeWire que treu la veu pròpia de l'assistent del que sent el micròfon. |
@@ -43,9 +43,15 @@ Dos paquets només fan que el maquinari funcioni: {{dir:package/sof-bin/}} insta
 `/lib/firmware/intel`, i {{dir:package/alsa-ucm-conf/}} instal·la els perfils UCM d'ALSA (les descripcions que diuen
 al sistema com és cablejat el xip de so d'un portàtil). Sense ells alguns ordinadors no mostren cap micròfon.
 
-El paquet de whisper porta un pedaç, `0001-server-listen-on-a-unix-socket.patch`: el `whisper-server` original
-escolta en un port TCP al qual podria arribar qualsevol usuari local o pàgina web, i té una petició `/load` que podria canviar el model.
-El pedaç afegeix `--unix CAMÍ`: un sòcol que només el seu propietari pot obrir, sense `/load` i sense fitxers estàtics.
+El reconeixedor no té cap pedaç. El paquet {{dir:package/llama-cpp-asr/}} compila només el servidor (`--target llama-server`), a la CPU, amb la seva
+pròpia còpia de ggml (la biblioteca que fa els càlculs) i totes les variants de CPU a `/opt/asr/lib`, de manera que una sola imatge funciona en un processador vell i en un de nou. És un segon llama.cpp perquè el de l'assistent és més antic (vegeu [[model-server]]) i Cohere Transcribe necessita la v1.2.0; les seves
+biblioteques xocarien amb les de l'assistent a `/usr/lib`, i per això té la seva pròpia carpeta. La seva compilació deixa fora la pàgina web, les baixades, HTTPS i
+els subprocessos. En temps d'execució `talk.asr_argv()` l'arrenca amb `--host` apuntant a un sòcol Unix, `--no-webui --no-slots --offline` i una
+sola petició alhora (`-np 1`), i `talk.asr_env()` li dona un entorn net (llama.cpp llegeix opcions de variables `LLAMA_ARG_*`). El
+sòcol es crea amb mode 0600, en una carpeta que és 0700, de manera que cap altre usuari ni cap pàgina web hi pot arribar.
+
+El model entén 14 llengües, sis de les quals són d'OSYR: castellà, anglès, francès, alemany, italià i portuguès. No entén
+el català; vegeu [[voice#catalan]].
 
 ## Prémer per parlar, pas a pas {#ptt}
 
@@ -56,37 +62,37 @@ El programa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} té aquestes o
    permet una gravació alhora. `voice.start()` arrenca `pw-record` a 16 kHz, mono, 16 bits i escriu el número del seu procés
    en un fitxer pid a la carpeta d'execució (`/run/user/<uid>`). Només llavors silencia la veu pròpia d'OSYR
    (`stop_speaking`): els comentaris diuen que en un ordinador lent tot el que pot esperar va després del gravador.
-2. **Whisper comença a carregar-se mentre parles.** `ensure_server()` arrenca `osyr-voice serve` en segon pla. Aquest
-   procés ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) executa `whisper-server` en un sòcol de
+2. **El reconeixedor comença a carregar-se mentre parles.** `ensure_server()` arrenca `osyr-voice serve` en segon pla. Aquest
+   procés ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) executa `asr-server` en un sòcol de
    la carpeta d'execució, amb el model carregat, i el manté durant `IDLE_S` (300 segons) després de l'última pulsació. Fa servir
    tots els nuclis menys un (com a màxim 4: `threads()`) amb nice 4, de manera que el servidor de so es quedi un nucli i el model local no
    es quedi sense recursos. Si el mode de conversa ja té un servidor en marxa, es fa servir aquest.
 3. **Tecla deixada anar: `osyr-voice stop`.** `ptt.stop()` atura el gravador. Una gravació més curta que `MIN_SECONDS` (0,6 s,
    a `voice.py`) es descarta. Si el deixar anar s'ha executat abans que la pulsació hagi arrencat el gravador (un toc molt ràpid),
    un fitxer de marca `osyr-voice.released` diu a la pulsació que es rendeixi.
-4. **Esperar el teu torn.** `ptt.queue()` dona un número a cada transcripció i les serveix per ordre, una alhora. El comentari en dona el motiu: dos `whisper-cli` amb quatre fils en quatre nuclis van trigar 31 s i 20 s per a 2 s de
+4. **Esperar el teu torn.** `ptt.queue()` dona un número a cada transcripció i les serveix per ordre, una alhora. El comentari en dona el motiu: dues lectures separades amb quatre fils en quatre nuclis van trigar 31 s i 20 s per a 2 s de
    veu que sols en triga 5.
-5. **Transcriure.** `voice.whisper()` fa servir el servidor carregat si n'hi ha, si no executa `whisper-cli` (que carrega el
-   model cada vegada). Talla el context d'àudio de whisper a la longitud del clip (`fit_ctx` a `talk.py`; whisper
-   si no codifica sempre 30 segons) i apaga el seu recurs de temperatura, que va convertir un bucle en 36-56 s.
+5. **Transcriure.** `voice.recognise()` fa servir el servidor carregat si n'hi ha (`ptt.transcribe_with_server`). Si no se n'ha pogut tenir cap, n'arrenca
+   un de propi per a aquesta lectura i l'acaba després (`ptt.transcribe_own`: més lent, perquè primer es carrega el model). De qualsevol manera la petició passa per `Stt` a `talk.py`: envia el so com a WAV a `/v1/audio/transcriptions` amb temperatura 0, i
+   l'àudio de més de 30 s (`PIECE_S`) s'envia en trossos tallats en els seus moments més tranquils (`pieces()`). Un text que es repeteix més del que ningú parla es diu una vegada (`looping`, `unloop`).
 6. **Triar la llengua.** `voice.transcribe_()` segueix aquest ordre: la llengua que has fixat amb
-   `osyr audio voice language`; si no, l'última de què whisper estava segur (`heard` a `voice.json`) o la del sistema; per a un
-   clip més curt que `SHORT` (5 s), o en un ordinador mesurat com a lent, aquesta llengua es dona directament. Un clip més llarg es detecta, i es torna a llegir en la
-   llengua esperada quan whisper no n'està segur d'una altra. Amb `osyr audio voice detect on`, cada frase es
-   detecta i es respon en la seva pròpia llengua.
+   `osyr audio voice language` es dona al model. Si no n'hi ha cap de fixada, el model llegeix sense llengua i la llengua es dedueix de
+   les paraules (`voice.guess_language`: paraules comunes i lletres característiques de cadascuna de les set llengües; necessita `GUESS_MIN` paraules i un
+   avantatge de `GUESS_SURE`, 0,3). Quan la deducció no és clara, es fa servir l'última sentida (`heard` a `voice.json`) o la del sistema. Amb
+   `osyr audio voice detect on`, cada frase es dedueix i es respon en la seva pròpia llengua. Si la llengua és el català, no es transcriu res:
+   vegeu [[voice#catalan]].
 7. **Lliurar.** `voice.deliver()` escriu `{"text", "lang"}` a `osyr-chat.inbox` a la carpeta d'execució i envia
    `SIGUSR1` al xat (el seu pid és a `osyr-chat.pid`). Si un missatge anterior encara no s'ha llegit, les paraules noves
    s'afegeixen després. Si no hi ha cap xat obert, sents «No chat window is open.» (No hi ha cap finestra de xat oberta.) ([[assistant]] explica què fa el xat
    amb això; [[when-you-speak]] segueix tot el camí.)
 
 Cada pulsació deixa una línia al registre d'eines (`voice start`, `voice stop`) amb números i paraules fixes, mai les paraules
-que has dit: quant de temps s'ha mantingut la tecla contra l'àudio conservat, el temps fins al primer àudio, quin whisper ha respost, l'espera
+que has dit: quant de temps s'ha mantingut la tecla contra l'àudio conservat, el temps fins al primer àudio, quin servidor ha respost, l'espera
 a la cua. Codis com `SHORT`, `RECORDER_DIED`, `NOTHING_HEARD`, `TRANSCRIBE_FAILED`, `NO_CHAT` diuen com ha acabat.
 
 :::note
-Si la transcripció ha trigat més de `SLOW` (15 s, a `voice.py`), un avís et diu una vegada que existeix `osyr audio voice listen fast`:
-el model «ràpid» (whisper base, 60 MB, baixat a la teva carpeta i comprovat amb SHA-256) és unes dues vegades més
-ràpid amb més errors. El valor per defecte és el model de la imatge (whisper small).
+Fins a la v0.63.0 el reconeixedor era whisper.cpp, amb un model «ràpid» i un d'«exacte». Cohere Transcribe va ser alhora més ràpid i molt
+més exacte al portàtil de proves, de manera que ara hi ha un sol model i res a triar.
 :::
 
 ## Dictat {#dictation}
@@ -123,24 +129,25 @@ El procés del xat el posseeix: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib
 desactiva la persona. `Talk._start()` fa això, per ordre:
 
 1. Si una trucada fa servir el micròfon, no arrenca (les trucades prenen el micròfon, vegeu [[calls]]).
-2. Atura el whisper carregat de prémer per parlar (dos models no cabrien a la memòria d'un ordinador petit).
-3. **Comprovació de velocitat** (`speed_check`): transcriu una frase de prova i en desa el resultat a `talk-speed.json`
-   (a `~/.local/state/osyr`). Fins a `FAST_ENOUGH` (3,5 s) es fa servir el model de la imatge; si és més lent que `TOO_SLOW` (6 s)
-   amb tots els models, el mode no s'ofereix i diu que faci servir prémer per parlar. La mateixa mesura tria el model
-   per a prémer per parlar (`voice.chosen_model()`) i diu si Piper és massa lent.
-4. Arrenca el seu propi `whisper-server` (classe `Stt`) en un sòcol amb mode 0600.
-5. Tria si fer servir el cancel·lador d'eco (`choose_echo`): activat, tret que ho hagis apagat o l'ordinador s'hagi
+2. Atura el servidor carregat de prémer per parlar (dos models no cabrien a la memòria d'un ordinador petit).
+3. **Comprovació de llengua.** Si la llengua en què s'ha d'escoltar és el català (`unheard_language`), no arrenca i ho diu clarament
+   ([[voice#catalan]]).
+4. **Comprovació de velocitat** (`speed_check`): transcriu una frase de prova amb el model de la imatge i en desa el resultat a `talk-speed.json`
+   (a `~/.local/state/osyr`). Si és més lent que `TOO_SLOW` (6 s, mesurat dues vegades), el mode no s'ofereix i diu que faci servir prémer per parlar.
+   La mateixa comprovació diu si Piper és massa lent.
+5. Arrenca el seu propi `asr-server` (classe `Stt`) en un sòcol amb mode 0600.
+6. Tria si fer servir el cancel·lador d'eco (`choose_echo`): activat, tret que ho hagis apagat o l'ordinador s'hagi
    mesurat com a lent; llavors parla sense el cancel·lador i no escolta mentre parla (mode «light», lleuger).
-6. Arrenca el **cancel·lador d'eco** (classe `EchoCancel`): `pipewire -c talk-echo-cancel.conf`, un client de [[glossary#pipewire|PipeWire]] propi, amb
+7. Arrenca el **cancel·lador d'eco** (classe `EchoCancel`): `pipewire -c talk-echo-cancel.conf`, un client de [[glossary#pipewire|PipeWire]] propi, amb
    nice -11 (vegeu més avall). El xat llavors grava des d'`osyr-talk-source` i reprodueix la seva veu a `osyr-talk-sink`,
    de manera que el cancel·lador pugui treure la veu del micròfon i puguis parlar per sobre de l'assistent.
-7. Obre el micròfon: `pw-record --raw` a una canonada (sense fitxer), i arrenca dos fils: l'oient i un
+8. Obre el micròfon: `pw-record --raw` a una canonada (sense fitxer), i arrenca dos fils: l'oient i un
    guardià.
 
 L'oient talla el flux de fotogrames de 20 ms en enunciats amb `Vad`, un petit detector de veu: un fotograma és
 «amb veu» quan és 10 dB per sobre d'un soroll de fons que segueix l'habitació, i la parla comença quan 6 dels últims 10 fotogrames
 ho són. Un enunciat acaba després de `END_MS` (700 ms) de silenci, o es talla en una pausa a `MAX_S` (20 s). Els sons sense veu
-(teclejar, cops, una tos) es deixen anar sense cridar whisper (`voice_seconds` busca un to que duri
+(teclejar, cops, una tos) es deixen anar sense cridar el reconeixedor (`voice_seconds` busca un to que duri
 tant com una vocal). Després `Talk._heard()` transcriu, descarta al·lucinacions i bucles, descarta el que és la veu pròpia de l'assistent
 que torna (`echo_of`), i reté una frase que acaba en una paraula com «the» o «de» durant `HOLD_S` (2,5 s)
 perquè s'uneixi amb la resta. Només llavors lliura el text al xat.
@@ -167,7 +174,7 @@ Mai no dona prioritat de temps real.
 
 ## El nivell del micròfon {#miclevel}
 
-Un micròfon posat massa alt fa un so **retallat** (*clipped*, pics tallats plans), i whisper ho llegeix com a res. L'informe que va portar a
+Un micròfon posat massa alt fa un so **retallat** (*clipped*, pics tallats plans), i el reconeixedor ho llegeix com a res. L'informe que va portar a
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} era d'un ordinador amb l'amplificació del micròfon i el guany de captura
 al màxim: el 12-16 % dels fotogrames es retallaven. El mòdul llegeix i canvia el guany propi de la targeta de so mitjançant
 `amixer`, o el volum de la font de PipeWire. En mode de conversa, quan dos segons de parla tenen més de
@@ -194,18 +201,26 @@ Una font sense targeta ALSA a sota (Bluetooth, virtual) es deixa estar.
 | `osyr audio voice speaker N` | quin parlant de la veu Piper de la llengua llegeix en veu alta |
 | `osyr audio voice language CODI\|auto` | la llengua en què parles |
 | `osyr audio voice engine auto\|natural\|fast` | Piper o espeak |
-| `osyr audio voice listen fast\|accurate` | whisper base (baixat) o small |
+| `osyr audio voice listen` | ja no és una opció: diu que hi ha un sol model i descarta l'antiga opció desada |
 | `osyr audio voice echo on\|off\|auto` | el cancel·lador d'eco en mode de conversa |
 | `osyr audio voice interrupt on\|off` | si parlar per sobre de la veu l'atura |
 | `osyr audio voice detect on\|off` | detectar la llengua de cada frase |
 
 Les opcions es desen a `~/.config/osyr/voice.json` (`PREFS` a `voice.py`). Les fallades són objectes `Result` amb codis
-com `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`,
-`VOICE_DOWNLOAD_FAILED` (vegeu [[osyr-cli]]).
+com `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`
+(vegeu [[osyr-cli]]).
+
+## El català no s'escolta {#catalan}
+
+Cohere Transcribe no coneix el català. Al portàtil de proves (17 de desembre de 2026) el 76 % de les paraules d'una frase en català eren errònies, llegides com a
+castellà. OSYR no ho amaga: `voice.check_heard()` llança `LanguageNotHeard` per a una llengua de `NOT_HEARD` (`("ca",)`), i la
+persona rep `voice.not_heard_line()`, una frase en la seva pròpia llengua que diu que encara no pot escoltar en català, que escrigui o triï
+una altra llengua, i que encara parla català. Passa el mateix a prémer per parlar, al mode de conversa, a `osyr audio voice language ca`
+(desat, amb aquesta línia), a `osyr audio voice` (estat) i a les reunions (`MEETING_LANGUAGE_NOT_HEARD`, vegeu [[everyday-tools]]).
 
 ## El que això no fa {#limits}
 
 - No escolta tot el temps: prémer per parlar i la conversa els arrenca la persona. Res no el desperta per una paraula.
 - El mode de conversa no té paraula d'activació i s'apaga després de cinc minuts sense parla.
 - Mentre prémer per parlar grava, OSYR calla; un toc molt ràpid no grava res.
-- La qualitat del reconeixement depèn del model: el model «ràpid» fa més errors.
+- No pot escoltar en català (secció següent).

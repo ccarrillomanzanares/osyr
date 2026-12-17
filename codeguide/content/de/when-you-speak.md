@@ -1,8 +1,8 @@
 ---
 id: when-you-speak
 title: Was passiert, wenn man Super+Leertaste hält und spricht
-summary: Vom Tastendruck bis zur gesprochenen Antwort: Aufnahme, whisper.cpp, die Chat-Runde und die Piper-Stimme.
-commit: d7fdc456
+summary: Vom Tastendruck bis zur gesprochenen Antwort: Aufnahme, Cohere Transcribe, die Chat-Runde und die Piper-Stimme.
+commit: 63770b97
 ---
 
 Dieser Ablauf ist **Push-to-Talk**: Man hält **Super+Leertaste**, spricht, lässt los, und der Assistent antwortet auf dem Bildschirm und laut. (Das Diktat, **Super+Strg+Leertaste**, teilt sich
@@ -17,7 +17,7 @@ dorthin geliefert. Die fett gesetzten Namen sind die Programme, die in jedem Sch
    `LOST_S` (120 s) gestartet, ging ihr Loslassen verloren, und sie wird verworfen.
 3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) startet **pw-record** (16 kHz, mono, 16 Bit), das ein WAV in `/run/user/<uid>` schreibt, und schreibt seine Prozessnummer in eine pid-Datei.
    Erst danach bringt es die eigene Stimme von OSYR zum Schweigen (`stop_speaking`), damit das Mikrofon den Assistenten nicht hören kann, und bittet die Leiste, die Aufnahmemarkierung zu zeigen.
-4. `ptt.ensure_server()` startet **osyr-voice serve** im Hintergrund, wenn kein whisper geladen ist. Dieser Prozess führt **whisper-server** an einem Socket im Laufzeitordner aus, sodass das Modell lädt, während man spricht.
+4. `ptt.ensure_server()` startet **osyr-voice serve** im Hintergrund, wenn kein Erkenner geladen ist. Dieser Prozess führt **asr-server** (den Server von llama.cpp mit Cohere Transcribe) an einem Socket im Laufzeitordner aus, sodass das Modell lädt, während man spricht.
    Hat der Unterhaltungsmodus schon einen, wird dieser benutzt. Der Server bleibt 300 Sekunden nach dem letzten Tastendruck bestehen (`IDLE_S`).
 
 ## Wenn man loslässt {#release}
@@ -26,8 +26,8 @@ dorthin geliefert. Die fett gesetzten Namen sind die Programme, die in jedem Sch
    Ging das Loslassen so schnell, dass der Tastendruck den Rekorder noch nicht gestartet hatte, hinterlässt es eine Markierungsdatei, und der Tastendruck gibt auf (`RELEASED_FIRST`).
 6. Eine übersteuerte Aufnahme senkt die Verstärkung der Karte um eine Stufe (`mic_review`, aus {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}}), mit einer Meldung.
 7. **Die Warteschlange.** `voice.transcribe()` zieht ein Ticket (`ptt.queue`): Es läuft nur eine Transkription gleichzeitig, in der Reihenfolge der Anfragen. Läuft schon eine, sagt eine Meldung „Still understanding what you said before“ (Verstehe noch, was du vorhin gesagt hast).
-8. **whisper** liest den Ton ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#whisper}}): über den geladenen Server, wenn er bereit ist (es wartet bis zu `LOAD_WAIT`, 60 s, auf einen Server, der noch lädt), sonst über `whisper-cli`. Die Sprache kommt aus der Einstellung der Person
-   (`osyr audio voice language`), oder der Sprache, deren sich whisper zuletzt sicher war, oder der des Systems; bei einem langen Clip wird sie erkannt ([[voice]] hat die Regeln). Das Ergebnis ist der Text und die Sprache.
+8. **asr-server** liest den Ton ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#recognise}}): über den geladenen Server, wenn er bereit ist (es wartet bis zu `LOAD_WAIT`, 60 s, auf einen Server, der noch lädt), sonst über einen Server, der für diesen einen Lesevorgang gestartet wird. Die Sprache kommt aus der Einstellung der Person
+   (`osyr audio voice language`); ist keine gesetzt, wird sie aus den Wörtern erraten, mit Rückfall auf die zuletzt gehörte oder die des Systems ([[voice]] hat die Regeln). Katalanisch wird nicht gehört: Das wird offen gesagt, und nichts wird zugestellt. Das Ergebnis ist der Text und die Sprache.
 
 ## Zum Chat und zurück {#chat}
 

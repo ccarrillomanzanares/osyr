@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 205476a1
+commit: 63770b97
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -92,7 +92,7 @@ pàgines enormes a petició), les peces en què es basa la seguretat del sistema
 ## Els nostres paquets {#packages}
 
 Buildroot coneix centenars de programes. Els que no té, o que té amb una altra forma, són a {{dir:package/}}:
-una carpeta per programa, unes trenta ([[glossary#greetd|greetd]], whisper-cpp, sherpa-onnx, [[glossary#swaylock|swaylock]], [[glossary#baresip|baresip]] i més). Aquest
+una carpeta per programa, unes trenta ([[glossary#greetd|greetd]], llama-cpp-asr, sherpa-onnx, [[glossary#swaylock|swaylock]], [[glossary#baresip|baresip]] i més). Aquest
 capítol explica com es fa un paquet; per a què serveix cadascun ho explica el capítol que el llista.
 
 Un paquet és una carpeta petita, per exemple {{dir:package/greetd/}}:
@@ -102,7 +102,7 @@ Un paquet és una carpeta petita, per exemple {{dir:package/greetd/}}:
   dependències, i acaba amb una línia que diu quin tipus de paquet és (`generic-package`, `cargo-package`...).
   La recepta pot afegir passos, com fa `osyr-pam-home.mk` amb `OSYR_PAM_HOME_BUILD_CMDS`.
 - `greetd.hash`: la suma de verificació del codi font baixat. Buildroot rebutja una baixada que no hi coincideix.
-- De vegades, pedaços: `whisper-cpp` porta `0001-server-listen-on-a-unix-socket.patch`.
+- De vegades, pedaços (fitxers `0001-...patch` a la carpeta del paquet). `llama-cpp-asr` no en té: compila només el servidor, en el seu propi prefix `/opt/asr`.
 
 Un paquet el codi font del qual és en aquest repositori fa servir `SITE_METHOD = local`: {{dir:package/osyr-pam-home/}}
 compila el fitxer C de la seva pròpia carpeta `src/`.
@@ -205,7 +205,7 @@ grans per a git (`.gitignore` els deixa fora), de manera que viuen a la carpeta 
 
 - el model de llenguatge, Qwen3.5-4B en Q4_K_M, i el seu fitxer de visió, desat com a `Qwen3.5-4B-mmproj-F16.gguf`, des de
   Hugging Face;
-- el model de reconeixement de veu per a whisper.cpp (`whisper/ggml-small-q5_1.bin`);
+- el model de reconeixement de veu, Cohere Transcribe 2.0 Nano: el descodificador (Q4_K_M, 54 MB) i el codificador d'àudio (`mmproj-...Q8_0.gguf`, 383 MB) a `stt/`, fixats a una sola revisió del repositori de ggml-org i comprovats amb SHA-256;
 - el model d'*embedding* per a la cerca de documents (`embed/granite-embedding-107m-multilingual-Q8_0.gguf`);
 - una veu Piper per a cadascuna de les set llengües, a `piper/<llengua>/`, triada amb llicències que permeten qualsevol ús.
 

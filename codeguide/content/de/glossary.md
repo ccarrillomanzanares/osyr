@@ -2,7 +2,7 @@
 id: glossary
 title: Glossar
 summary: Die Wörter, die dieser Leitfaden benutzt, jedes in ein oder zwei Sätzen erklärt, mit dem Kapitel, in dem es am meisten zählt.
-commit: b99574b3
+commit: 63770b97
 ---
 
 Jeder Begriff hat seinen eigenen Anker, sodass ein Kapitel ihn als `[[glossary#term]]` verlinken kann. Die Begriffe stehen in der alphabetischen Reihenfolge der englischen Fassung. Einige Wörter bedeuten bei OSYR zweierlei (Slot, Bereich, Manifest, Token, Wächter); ihre Einträge nennen beides.
@@ -62,6 +62,10 @@ Vier kleine Bilder (Emoji), die beide Bildschirme während eines privaten Anrufs
 ### Klassifizierer {#classifier}
 
 Der Code, der einen Shell-Befehl liest, den der Assistent ausführen will, und ihn einsortiert als `pass` (nur Lesen), `confirm` (die Person fragen) oder `block` (nie ausführen). Siehe [[guards#classifier]].
+
+### Cohere Transcribe {#cohere-transcribe}
+
+Das Sprache-zu-Text-Modell, das OSYR benutzt (Cohere Transcribe 2.0 Nano), auf dem Computer vom Server `asr-server` von llama.cpp ausgeführt. Es versteht kein Katalanisch. Siehe [[voice#pieces]].
 
 ### Compositor {#compositor}
 
@@ -462,10 +466,6 @@ Das Protokoll zwischen Programmen und dem Bildschirm auf OSYRs Desktop. Siehe [[
 ### WebRTC {#webrtc}
 
 Der Standardweg, wie Browser Sprache und Video direkt zwischen zwei Computern senden. OSYRs private Anrufe benutzen es. Siehe [[calls#who]].
-
-### whisper.cpp {#whisper}
-
-Das Programm, das Sprache in Text umwandelt, auf dem Computer. Siehe [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 

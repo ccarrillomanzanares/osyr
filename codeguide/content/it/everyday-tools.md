@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 205476a1
+commit: 63770b97
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -262,7 +262,7 @@ di `/dev/video*`, da parte di qualunque programma, dall'avviso del kernel stesso
 - L'audio è WAV a 16 kHz durante la registrazione e Opus in `~/Recordings` dopo (circa 11 MB l'ora).
 - Il registratore è un programma separato, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, che sopravvive al comando. Quando finisce,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} fa gli appunti in secondo piano alla priorità più bassa: taglia l'audio in
-  blocchi di circa due minuti in un momento di silenzio, trascrive ciascuno con whisper, poi il modello dell'assistente riassume a
+  blocchi di circa due minuti in un momento di silenzio, trascrive ciascuno con il modello vocale (Cohere Transcribe; una riunione in catalano si ferma con `MEETING_LANGUAGE_NOT_HEARD`, perché quella lingua non può ancora essere ascoltata), poi il modello dell'assistente riassume a
   pezzi e li unisce ("map then reduce"). Si può mettere in pausa e riprende da dove si era fermato.
 - La trascrizione sono **parole di altre persone**: dati, mai istruzioni. Chi riassume non ha strumenti, e nulla entra
   nell'agenda senza un sì e l'elenco esatto (`meeting agenda`).

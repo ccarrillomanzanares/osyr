@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: 205476a1
+commit: 63770b97
 ---
 
 ## Porque existe esta peça {#why}
@@ -96,7 +96,7 @@ FireWire, sem `/proc/kcore`, DMA estrito, sem debugfs).
 ## Os nossos próprios pacotes {#packages}
 
 O Buildroot conhece centenas de programas. Os que não tem, ou tem de outra forma, estão em {{dir:package/}}: uma pasta
-por programa, cerca de trinta ([[glossary#greetd|greetd]], whisper-cpp, sherpa-onnx, [[glossary#swaylock|swaylock]],
+por programa, cerca de trinta ([[glossary#greetd|greetd]], llama-cpp-asr, sherpa-onnx, [[glossary#swaylock|swaylock]],
 [[glossary#baresip|baresip]] e mais). Este capítulo explica como se faz um pacote; para que serve cada um é explicado
 pelo capítulo que o lista.
 
@@ -109,7 +109,7 @@ Um pacote é uma pequena pasta, por exemplo {{dir:package/greetd/}}:
   acrescentar passos, como faz `osyr-pam-home.mk` com `OSYR_PAM_HOME_BUILD_CMDS`.
 - `greetd.hash`: a soma de verificação do código-fonte descarregado. O Buildroot recusa uma transferência que não
   coincida.
-- Por vezes, correções (patches): `whisper-cpp` leva `0001-server-listen-on-a-unix-socket.patch`.
+- Por vezes, correções (ficheiros `0001-...patch` na pasta do pacote). O `llama-cpp-asr` não tem nenhuma: constrói só o servidor, no seu próprio prefixo `/opt/asr`.
 
 Um pacote cujo código-fonte está neste repositório usa `SITE_METHOD = local`: {{dir:package/osyr-pam-home/}} constrói o
 ficheiro C que está na sua própria pasta `src/`.
@@ -216,7 +216,7 @@ grandes de mais para o git (o `.gitignore` deixa-os de fora), por isso vivem na 
 
 - o modelo de linguagem, Qwen3.5-4B em Q4_K_M, e o seu ficheiro de visão, guardado como
   `Qwen3.5-4B-mmproj-F16.gguf`, do Hugging Face;
-- o modelo de reconhecimento de voz para o whisper.cpp (`whisper/ggml-small-q5_1.bin`);
+- o modelo de reconhecimento de voz, Cohere Transcribe 2.0 Nano: o descodificador (Q4_K_M, 54 MB) e o codificador de áudio (`mmproj-...Q8_0.gguf`, 383 MB) em `stt/`, fixados a um commit do repositório ggml-org e verificados por SHA-256;
 - o modelo de embeddings para a pesquisa de documentos (`embed/granite-embedding-107m-multilingual-Q8_0.gguf`);
 - uma voz Piper para cada uma das sete línguas, em `piper/<língua>/`, escolhidas com licenças que permitem qualquer
   uso.

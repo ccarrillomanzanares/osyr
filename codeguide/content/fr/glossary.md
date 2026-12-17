@@ -2,7 +2,7 @@
 id: glossary
 title: Glossaire
 summary: Les mots que ce guide emploie, chacun expliqué en une phrase ou deux, avec le chapitre où il compte le plus.
-commit: b99574b3
+commit: 63770b97
 ---
 
 Chaque terme a sa propre ancre, si bien qu'un chapitre peut y renvoyer par `[[glossary#terme]]`. Les termes sont rangés dans l'ordre alphabétique de leur nom anglais (celui de l'ancre) ; le nom anglais est rappelé entre parenthèses quand il diffère. Quelques mots ont deux sens dans OSYR (emplacement, espace, manifeste, jeton, garde-fou) ; leurs entrées donnent les deux.
@@ -62,6 +62,10 @@ Quatre petites images (émojis) que les deux écrans montrent pendant un appel p
 ### Classeur (classifier) {#classifier}
 
 Le code qui lit une commande shell que l'assistant veut exécuter et la range en `pass` (ne fait que lire), `confirm` (interroger la personne) ou `block` (ne jamais exécuter). Voir [[guards#classifier]].
+
+### Cohere Transcribe {#cohere-transcribe}
+
+Le modèle de parole vers texte qu'OSYR utilise (Cohere Transcribe 2.0 Nano), exécuté sur l'ordinateur par le serveur de llama.cpp `asr-server`. Il ne comprend pas le catalan. Voir [[voice#pieces]].
 
 ### Compositeur (compositor) {#compositor}
 
@@ -462,10 +466,6 @@ Le protocole entre les programmes et l'écran sur le bureau d'OSYR. Voir [[deskt
 ### WebRTC {#webrtc}
 
 La façon standard dont les navigateurs envoient voix et vidéo directement entre deux ordinateurs. Les appels privés d'OSYR l'utilisent. Voir [[calls#who]].
-
-### whisper.cpp {#whisper}
-
-Le programme qui transforme la parole en texte, sur l'ordinateur. Voir [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 

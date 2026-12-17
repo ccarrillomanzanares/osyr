@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: 205476a1
+commit: 63770b97
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -63,14 +63,14 @@ La règle du fragment est écrite en haut : les pilotes n'y sont pas listés, sa
 
 ## Nos propres paquets {#packages}
 
-Buildroot connaît des centaines de programmes. Ceux qu'il n'a pas, ou qu'il a sous une autre forme, sont dans {{dir:package/}} : un dossier par programme, une trentaine en tout ([[glossary#greetd|greetd]], whisper-cpp, sherpa-onnx, [[glossary#swaylock|swaylock]], [[glossary#baresip|baresip]] et d'autres). Ce chapitre explique comment un paquet est fait ; à quoi sert chacun est expliqué par le chapitre qui le liste.
+Buildroot connaît des centaines de programmes. Ceux qu'il n'a pas, ou qu'il a sous une autre forme, sont dans {{dir:package/}} : un dossier par programme, une trentaine en tout ([[glossary#greetd|greetd]], llama-cpp-asr, sherpa-onnx, [[glossary#swaylock|swaylock]], [[glossary#baresip|baresip]] et d'autres). Ce chapitre explique comment un paquet est fait ; à quoi sert chacun est expliqué par le chapitre qui le liste.
 
 Un paquet est un petit dossier, par exemple {{dir:package/greetd/}} :
 
 - `Config.in` : l'entrée de menu (`BR2_PACKAGE_GREETD`), son texte d'aide et ce dont il a besoin (`depends on`, `select`).
 - `greetd.mk` : la recette. Elle nomme la version, l'endroit où prendre la source (`GREETD_SITE`), la licence, les dépendances, et se termine par une ligne qui dit de quel genre de paquet il s'agit (`generic-package`, `cargo-package`...). La recette peut ajouter des étapes, comme le fait `osyr-pam-home.mk` avec `OSYR_PAM_HOME_BUILD_CMDS`.
 - `greetd.hash` : la somme de contrôle de la source téléchargée. Buildroot refuse un téléchargement qui ne correspond pas.
-- Parfois des correctifs : `whisper-cpp` porte `0001-server-listen-on-a-unix-socket.patch`.
+- Parfois des correctifs (des fichiers `0001-...patch` dans le dossier du paquet). `llama-cpp-asr` n'en a pas : il ne construit que le serveur, dans son propre préfixe `/opt/asr`.
 
 Un paquet dont la source est dans ce dépôt utilise `SITE_METHOD = local` : {{dir:package/osyr-pam-home/}} compile le fichier C de son propre dossier `src/`.
 
@@ -124,7 +124,7 @@ Un ordinateur sans réseau doit tout de même avoir un assistant, donc les modè
 {{file:scripts/download-model.sh}} (`make model`) le remplit :
 
 - le modèle de langage, Qwen3.5-4B en Q4_K_M, et son fichier de vision, enregistré sous `Qwen3.5-4B-mmproj-F16.gguf`, depuis Hugging Face ;
-- le modèle de reconnaissance vocale pour whisper.cpp (`whisper/ggml-small-q5_1.bin`) ;
+- le modèle de reconnaissance vocale, Cohere Transcribe 2.0 Nano : le décodeur (Q4_K_M, 54 Mo) et l'encodeur audio (`mmproj-...Q8_0.gguf`, 383 Mo) dans `stt/`, fixés à un commit du dépôt ggml-org et vérifiés par SHA-256 ;
 - le modèle d'embedding pour la recherche de documents (`embed/granite-embedding-107m-multilingual-Q8_0.gguf`) ;
 - une voix Piper pour chacune des sept langues, dans `piper/<langue>/`, choisies avec des licences qui permettent tout usage.
 

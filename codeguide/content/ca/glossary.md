@@ -2,7 +2,7 @@
 id: glossary
 title: Glossari
 summary: Les paraules que fa servir aquesta guia, cadascuna explicada en una o dues frases, amb el capítol on importa més.
-commit: b99574b3
+commit: 63770b97
 ---
 
 Cada terme té la seva pròpia àncora, de manera que un capítol hi pot enllaçar com a `[[glossary#terme]]`. Els termes són en l'ordre alfabètic de l'original en anglès.
@@ -79,6 +79,10 @@ Quatre imatges petites (emojis) que les dues pantalles mostren durant una trucad
 
 El codi que llegeix una ordre de shell que l'assistent vol executar i l'ordena com a `pass` (només llegeix), `confirm` (pregunta a la
 persona) o `block` (no s'executa mai). Vegeu [[guards#classifier]].
+
+### Cohere Transcribe {#cohere-transcribe}
+
+El model de veu a text que fa servir OSYR (Cohere Transcribe 2.0 Nano), executat a l'ordinador pel servidor de llama.cpp `asr-server`. No entén el català. Vegeu [[voice#pieces]].
 
 ### Compositor {#compositor}
 
@@ -577,10 +581,6 @@ El protocol entre els programes i la pantalla a l'escriptori d'OSYR. Vegeu [[des
 
 La manera estàndard que els navegadors envien veu i vídeo directament entre dos ordinadors. Les trucades privades d'OSYR el fan servir. Vegeu
 [[calls#who]].
-
-### whisper.cpp {#whisper}
-
-El programa que converteix la parla en text, a l'ordinador. Vegeu [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 

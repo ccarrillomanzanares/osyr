@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 205476a1
+commit: 63770b97
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -261,7 +261,7 @@ obertura de `/dev/video*`, de qualsevol programa, a partir de l'avís del mateix
 - L'àudio és WAV de 16 kHz mentre grava i Opus a `~/Recordings` després (uns 11 MB l'hora).
 - El gravador és un programa a part, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, que sobreviu a l'ordre. Quan acaba,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} fa les notes en segon pla amb la prioritat més baixa: talla l'àudio en
-  trossos d'uns dos minuts en un moment de silenci, transcriu cadascun amb whisper, i després el model de l'assistent ho resumeix per
+  trossos d'uns dos minuts en un moment de silenci, transcriu cadascun amb el model de veu (Cohere Transcribe; una reunió en català s'atura amb `MEETING_LANGUAGE_NOT_HEARD`, perquè aquesta llengua encara no es pot escoltar), i després el model de l'assistent ho resumeix per
   trossos i els uneix («map then reduce»). Es pot posar en pausa i continua on s'havia aturat.
 - La transcripció són **paraules d'altres persones**: dades, mai instruccions. El resumidor no té eines, i res no va
   a l'agenda sense un sí i la llista exacta (`meeting agenda`).

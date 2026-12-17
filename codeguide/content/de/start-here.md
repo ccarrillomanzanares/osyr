@@ -2,7 +2,7 @@
 id: start-here
 title: "Hier beginnen: OSYR auf einer Seite"
 summary: Woraus OSYR besteht, wie die Teile aufeinander aufbauen, wo jeder im Repository liegt und wie dieser Leitfaden zu lesen ist.
-commit: f9202d0b
+commit: 63770b97
 ---
 
 ## Was OSYR ist {#what}
@@ -53,7 +53,7 @@ Sie stammen aus `docs/ARCHITECTURE.md`. Wenn Code seltsam aussieht, ist meist ei
 | Pfad | Was dort liegt |
 | --- | --- |
 | `configs/osyr_x86_64_defconfig` | Buildroots Liste dessen, was ins Image kommt |
-| `package/` | unsere eigenen Buildroot-Pakete: Programme, die Buildroot nicht hat (greetd, whisper.cpp, die Anruf-Helfer ...) |
+| `package/` | unsere eigenen Buildroot-Pakete: Programme, die Buildroot nicht hat (greetd, llama-cpp-asr, die Anruf-Helfer ...) |
 | `board/osyr/` | die Kernel-Einstellungen, GRUB, das Festplatten-Layout und die Skripte, die nach dem Bau laufen |
 | `board/osyr/rootfs-overlay/` | **alles, was OSYR dem System hinzufügt**: der Befehl `osyr`, der Assistent, Dienste, Einstellungen |
 | `board/osyr/rootfs-overlay/usr/lib/osyr/osyr/` | das Python-Paket hinter dem Befehl `osyr`; hier liegt der Großteil der Logik |
