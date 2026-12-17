@@ -662,6 +662,12 @@ def sudo(argv):
     # answered here, on the pretend system (its clock and its lid), with the helper's own checks and JSON
     if command[:1] == ["/usr/lib/osyr/osyr-settings-root"]:
         return settings_root(command[1:])
+    # /etc/sudoers.d/zz-osyr-power: sleeping needs no password (polkit is not on the image); the pretend system only
+    # notes that it was asked to (never a real sleep)
+    if command == ["/usr/bin/systemctl", "suspend"]:
+        with Machine() as s:
+            system(s)["asked_to"] = "suspend"
+        return 0
     if not fresh:
         if "n" in flat:
             die("sudo: a password is required")

@@ -6,6 +6,7 @@ assistant can change (osyr ui lock|screen-off|suspend|lid|keyboard|clock, osyr s
 Usage: tests/settings_cases.py     prints the cases that fail; exit code 1 if any. No root, no sway.
 What needs a real session (swaylock, logind, the real sudo) is in tests/vm-checks.sh, section [settings].
 """
+import argparse
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -60,6 +61,8 @@ echo "$*" >> {TMP}/sudo.log
 # -v: the password typed to sudo (here: the file says whether it was given)
 [ "$1" = -v ] && {{ [ -e {TMP}/password-given ]; exit $?; }}
 [ "$1" = -n ] && shift
+# the one command /etc/sudoers.d/zz-osyr-power allows: never really suspends; the file says whether it is refused
+[ "$1 $2" = "/usr/bin/systemctl suspend" ] && {{ [ -e {TMP}/suspend-refused ] && {{ echo "sudo: a password is required" >&2; exit 1; }}; exit 0; }}
 [ "$1" = /usr/lib/osyr/osyr-settings-root ] || exit 1
 shift
 exec env OSYR_ZONEINFO={ZONES} OSYR_SETTINGS_ETC={ETC} python3 {HELPER} "$@"
@@ -278,6 +281,23 @@ def idle_cases():
     check("suspend-bound", r["code"] == "USAGE", str(r))
     r = osyr("ui", "suspend", "10", "--battery", "--plugged")
     check("suspend-one-or-the-other", r["code"] == "USAGE", str(r))
+    # osyr ui suspend now: sudo -n /usr/bin/systemctl suspend (the pretend sudo; never a real sleep)
+    before = idle_conf()
+    open(os.path.join(TMP, "sudo.log"), "w").close()
+    r = osyr("ui", "suspend", "now")
+    log = open(os.path.join(TMP, "sudo.log")).read()
+    check("suspend-now", r["ok"] and r["data"] == {"suspended": True} and log == "-n /usr/bin/systemctl suspend\n"
+          and idle_conf() == before, f"{r} {log!r}")
+    check("suspend-now-trace", idle.suspend_now(argparse.Namespace(battery=False, plugged=False)).trace == "now=true rc=0")
+    open(os.path.join(TMP, "sudo.log"), "w").close()
+    r = osyr("ui", "suspend", "now", "--battery")
+    check("suspend-now-no-flags", r["code"] == "USAGE" and open(os.path.join(TMP, "sudo.log")).read() == "", str(r))
+    open(os.path.join(TMP, "suspend-refused"), "w").close()
+    r = osyr("ui", "suspend", "now")
+    os.unlink(os.path.join(TMP, "suspend-refused"))
+    check("suspend-now-refused-shown", not r["ok"] and r["code"] == "SUSPEND_FAILED" and "password is required" in str(r), str(r))
+    check("suspend-still-shows", osyr("ui", "suspend")["data"]["plugged_minutes"] == 0 and idle_conf() == before)
+    check("suspend-word-bound", osyr("ui", "suspend", "later")["code"] == "USAGE")
     # the file is data: a line that is not a number is ignored, the other values are kept
     with open(idle.conf_path(), "a") as f:
         f.write("LOCK_MINUTES=$(touch /tmp/x)\nSCREEN_OFF_MINUTES=abc\n")

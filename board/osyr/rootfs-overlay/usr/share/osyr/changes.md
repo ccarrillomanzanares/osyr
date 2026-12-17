@@ -3,6 +3,7 @@
 
 ## v0.61.0 — 2026-12-15
 ### changes
+- New: `osyr ui suspend now` puts the laptop to sleep right away (the screen locks first), for every person of the computer and without a password; before, there was no command for it and `systemctl suspend` said "Access denied" on a laptop without polkit. You can ask the assistant: "suspend the computer now".
 - New, experimental: OSYR can run under Microsoft Hyper-V (Windows 10 and 11 Pro, Enterprise and Server). The kernel now has the Hyper-V drivers (the VMBus bus, the disk, the network, the keyboard and mouse, the video, shutdown and time sync, memory ballooning), and there is a new download, `osyr.vhdx.zip`: a 32 GB disk that takes only what is written, for a Generation 2 (UEFI) virtual machine with Secure Boot turned off, or a Generation 1 one. The steps are on the download page. We have not tested it on Hyper-V yet: the disk boots in QEMU in BIOS and UEFI and the kernel has the drivers, nothing more. If it works for you, or it does not, tell us at contact@ccmai.org. The USB stick and the VirtualBox appliance are unchanged.
 
 ## v0.60.0 — 2026-12-16
@@ -80,15 +81,3 @@
 - Contacts: with the Contacts application, only its own file names your contacts (a stray `.vcf` in `~/Contacts` could be found by "call Bank"), a contact's SIP address is kept, and two people with the same name never get each other's numbers.
 - A ringing call was mentioned to the assistant in every later message; now only while it rings.
 - Photos shows the edited copy of a photo, a closed browser window is said to be closed (not crashed), Weather refuses a web address as a place, and Mail keeps a flagged mark.
-
-## v0.56.0 — 2026-12-11
-### changes
-- Group calls on ccmai.org take up to 8 people: its forwarder runs since 11 December. Every group now goes through it from the first two people (one connection each, sealed voice it cannot open), so `osyr call group` rings up to 7 contacts. On a call server without a working forwarder, groups go through its relay and take 4, as before.
-- A group call where no voice can get through within 30 seconds now ends and says so ("no sound reaches anyone"; `NO_MEDIA` for the assistant), and the call page says "in group call" only once the voice really flows.
-- The chat's status words (thinking, working…) follow the language you write in, then your system language, instead of always the voice setting's.
-- The assistant's list of commands gives the battery command as it really is (`osyr sys power`, no arguments), so it no longer tries `sys power: battery`.
-- A private call link that no longer works says why (it expired, the caller stopped waiting, it opens only once), in seven languages.
-### fixes
-- Calls from OSYR work again: in v0.54.0 and v0.55.0 the image build broke the call helper (`osyr-call-rtc`: "Exec format error"), so private and group calls made by OSYR itself could not start. Calls from a browser were not affected.
-- A group call made by OSYR found the forwarder only when started from a test; from `osyr call group` a fifth person ended the call ("no relay").
-- A call invitation by mail that the mail server accepted is never reported as not sent, so the assistant no longer sends it twice; the call stays open while the mail may have gone.

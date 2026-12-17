@@ -6,6 +6,9 @@ osyr ui screen-off [minutes|off]            minutes without use before the scree
                                             lock time the screen locks then too, never a dark unlocked screen
 osyr ui suspend [minutes|off] [--battery|--plugged]   minutes without use before the laptop sleeps (5-480;
                                             30 on battery and plugged in by default; decided 9 Dec 2026)
+osyr ui suspend now                         puts the laptop to sleep right now (sudo -n systemctl suspend, the one
+                                            command /etc/sudoers.d/zz-osyr-power allows the people; the screen locks
+                                            first, osyr-sleep-lock.service runs before every sleep)
 osyr ui lid [suspend|lock|nothing] [--plugged]        what closing the lid does: on battery always sleeps;
                                             plugged in it may also only lock, or do nothing
 
@@ -83,9 +86,12 @@ def settings(v=None):
             "suspend_plugged_minutes": v.get("SUSPEND_PLUGGED_MINUTES", SUSPEND_DEFAULT)}
 
 
-def minutes_arg(lo, hi):
+def minutes_arg(lo, hi, words=()):
+    """words: extra words that are not minutes and come back as they are (osyr ui suspend now)."""
     def parse(v):
         w = v.strip().lower()
+        if w in words:
+            return w
         if w in ("off", "never", "0", "no"):
             return 0
         w = w.removesuffix("min").removesuffix("m").strip()
@@ -181,7 +187,37 @@ def describe_suspend(b, p):
     return f"The laptop sleeps on battery: {one(b)}; plugged in: {one(p)}."
 
 
+def suspend_now(args):
+    """Sleep now: the same command osyr-idle uses (sudo -n /usr/bin/systemctl suspend: the people may run it without
+    a password; polkit is not on the image, so systemctl alone says "Access denied" to a person). The screen is locked
+    by osyr-sleep-lock.service (part of sleep.target), as for the lid and the idle time. Returns when the laptop wakes."""
+    if args.battery or args.plugged:
+        return fail("USAGE", "'now' takes no --battery or --plugged: osyr ui suspend now",
+                    text="Sleeping now takes no --battery or --plugged.")
+    from . import security
+    try:
+        p = subprocess.run([security.SUDO, "-n", "/usr/bin/systemctl", "suspend"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=3600)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        r = fail("SUSPEND_FAILED", f"The laptop could not be put to sleep: {e}",
+                 text=f"The laptop could not be put to sleep: {e}")
+        r.trace = "now=true rc=none"
+        return r
+    if p.returncode != 0:
+        why = (p.stderr or p.stdout or "").strip().splitlines()
+        why = why[-1] if why else f"exit {p.returncode}"
+        r = fail("SUSPEND_FAILED", f"The laptop did not go to sleep: {why}",
+                 text=f"The laptop did not go to sleep: {why}")
+        r.trace = f"now=true rc={p.returncode}"
+        return r
+    r = Result(True, "OK", {"suspended": True}, text="The laptop slept and is awake again (the screen is locked).")
+    r.trace = "now=true rc=0"
+    return r
+
+
 def suspend(args):
+    if args.minutes == "now":
+        return suspend_now(args)
     s = settings()
     b, p = s["suspend_battery_minutes"], s["suspend_plugged_minutes"]
     if args.minutes is None:
@@ -338,9 +374,9 @@ def register(s):
     so = s.add_parser("screen-off", help="show or set when the screen turns off by itself")
     so.add_argument("minutes", nargs="?", type=minutes_arg(1, SCREEN_MAX), help=f"minutes without use (1-{SCREEN_MAX}) or off")
     so.set_defaults(func=screen_off)
-    su = s.add_parser("suspend", help="show or set when the laptop sleeps by itself")
-    su.add_argument("minutes", nargs="?", type=minutes_arg(SUSPEND_MIN, SUSPEND_MAX),
-                    help=f"minutes without use ({SUSPEND_MIN}-{SUSPEND_MAX}) or off")
+    su = s.add_parser("suspend", help="show or set when the laptop sleeps by itself, or sleep now")
+    su.add_argument("minutes", nargs="?", type=minutes_arg(SUSPEND_MIN, SUSPEND_MAX, ("now",)),
+                    help=f"minutes without use ({SUSPEND_MIN}-{SUSPEND_MAX}), off, or now to sleep right away")
     g = su.add_mutually_exclusive_group()
     g.add_argument("--battery", action="store_true", help="only on battery")
     g.add_argument("--plugged", action="store_true", help="only plugged in")

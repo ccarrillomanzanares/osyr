@@ -350,7 +350,7 @@ TOOLS = [
             "- audio voice status | audio voice speaker <n> | audio voice listen fast|accurate | "
             "audio voice engine auto|natural|fast | audio voice echo auto|on|off: echo cancelling in /talk\n"
             "- ui brightness [<percent>|up|down] | ui lock|screen-off|suspend [--battery|--plugged] [<minutes>|off]: lock, "
-            "screen off, sleep when unused | ui lid suspend|lock|nothing --plugged | ui keyboard <layout code: es, us, gb, fr, "
+            "screen off, sleep when unused | ui suspend now: sleep right now | ui lid suspend|lock|nothing --plugged | ui keyboard <layout code: es, us, gb, fr, "
             "de, it, pt, latam...> | ui clock 24|12 "
             "| ui theme dark|light|contrast|classic | ui accent blue|green|teal|orange|pink|purple|amber|phosphor\n"
             "- sys time | sys time zones <country or city> | sys time zone <Area/City>\n"

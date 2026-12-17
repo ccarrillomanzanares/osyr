@@ -1,0 +1,31 @@
+id = "settings-suspend-now-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: suspend the computer right now (osyr ui suspend now; v0.61.0, 17 Dec 2026).
+# On a laptop without polkit `systemctl suspend` says "Access denied": the one way is the command, never the shell.
+
+[[turns]]
+en = [
+  "Suspend the computer now.",
+  "put the laptop to sleep right now",
+  "Hey, could you send the computer to sleep? I'm leaving.",
+  "suspend now",
+  "I'm heading out, please suspend the machine immediately.",
+  "Can you make the laptop go to sleep right away, without waiting for the idle timer?",
+  "sleep now please",
+  "Put it into suspend mode this second, I need to carry it to another room.",
+  "Please suspend my laptop now.",
+  "I want to close everything and let it nap immediately. Suspend it.",
+  "go to sleep mode now",
+  "Would you suspend the computer right now, please?",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr ui suspend now",
+  "not tried shell systemctl",
+]
