@@ -1343,6 +1343,14 @@ program bears, found by reading what the program writes, which devices it opens 
 | `osyr-firewall` | `nft -f` before the network | no new rights, no realtime | the rest: a mistake leaves a computer with no firewall |
 | `osyr-growroot` | rewrites the partition table of its own disk and grows the mounted root | no new rights, no realtime | the rest: a mistake is a system that does not grow or does not start |
 | `osyr-boot-ok` | decides whether the new version is kept (the one that rolls back) | nothing | all: left out on purpose |
+
+**Not root: `osyr-wififind`** (17 Dec 2026). The wifi finder asks iwd for scans and switches the card off and on when a
+known network is not found (`osyr/wififind.py`, docs/MILESTONE-0.md). It has its own system account (`osyr-wififind`, no
+home, no shell, no password, in `netdev`): iwd's D-Bus policy lets only root, `wheel` and `netdev` call it, and a
+`DynamicUser` is none of them. Its unit has no capabilities, no new rights, the system read-only (it writes only
+`/run/osyr-wififind`), no home, its own `/tmp` and no devices, no kernel tunables, modules, logs or cgroups, no
+realtime, Unix sockets only and no network at all (`IPAddressDeny=any`). What it can do over iwd's bus is what a member
+of `netdev` can: ask for scans, switch a card off and on, and read the known networks' names (it never logs them).
 | `crond` | runs the person's own jobs, as the person | nothing | all: whatever limits the unit gives would reach every job |
 
 The model's units (`osyr-llama`, `osyr-llama-vision`, `osyr-embed`) already had a confined file system; their

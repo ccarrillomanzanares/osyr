@@ -15,3 +15,6 @@ osyr 1000 osyr 1000 =osyr /home/osyr /bin/bash wheel,systemd-journal,osyr-people
 # The graphical login screen (/usr/lib/osyr/osyr-greeter, run by greetd): no password, no home, no
 # group of anyone's, no shell. uid fixed for its slice's limits (etc/systemd/system/user-970.slice.d).
 osyr-greeter 970 osyr-greeter 970 ! - /bin/false - OSYR login screen
+# The wifi finder (osyr-wififind.service): traces what iwd sees while the known network is missing and asks it for
+# scans. iwd's D-Bus policy lets root, wheel and netdev call it: netdev is the least. No password, home or shell.
+osyr-wififind -1 osyr-wififind -1 ! - /bin/false netdev OSYR wifi finder

@@ -3016,3 +3016,67 @@ owner's decisions (D1 to D16) and the interface are in [MULTIUSER-PLAN.md](MULTI
   notice there and keeps the console open). Native suites pass; QEMU still to run: `ONLY=multiuser` (the second
   person's first serial login: `multiuser-second-first-login-own-password-and-phrase`), the M2 screen step
   (`m2-first-login-*`), `[homekey]`'s `homekey-first-*` and `ONLY=update-image` (`accounts-pending-written`).
+
+## The wifi finder: a trace and a retry ladder (17 Dec 2026, branch `wifi-find`, for the next release)
+
+Found on the owner's HP laptop (Realtek RTL8723BE, v0.61.0) and seen the same on 10 Dec: after a start iwd went through
+its `autoconnect_quick` and `autoconnect_full` states at 11:21:41 and did not find the known network until 11:26:14
+(4.5 min), although `MaximumPeriodicScanInterval=30` is set. The radio heard other networks (`osyr net wifi scan` at
+11:25:53 listed the neighbours, not the known one; a second scan at 11:26:14 listed it and iwd joined at once; eight
+more scans all saw it at -50 dBm). The journal held nothing about what each scan saw, so card and router could not be
+told apart.
+
+- **`osyr-wififind.service`** (`/usr/lib/osyr/osyr-wififind` starts `osyr/wififind.py`; unit in
+  `etc/systemd/system`, enabled by the preset): while the computer has a wifi device, a known network with autoconnect
+  exists, wifi is on and iwd's Station is `disconnected`, it writes one JSON line per look to the journal (tag
+  `osyr-wififind`, so every `osyr-diag` report has it in `journal-boot.txt`): seconds since the search began, the
+  state, `Scanning`, how many networks iwd lists (`nets`), how many are not known (`others`), and for each known
+  network `known#N` (by name order; **no name of any network is logged**, the report would carry it) whether it was
+  seen and its signal in dBm, whether a cable is up, and the action taken with its reason and result. **No frequency or
+  channel:** iwd 3.12's D-Bus API has none (`Network`: Name, Connected, Device, Type, KnownNetwork,
+  ExtendedServiceSet; the BSS object has only Address; `GetDiagnostics` is for the connected network only), and `iw` is not
+  in the image.
+- **The ladder** (`Ladder.step`, constants in `LADDER`): 30 s and 60 s after the search began, `Station.Scan` (a
+  "busy" answer is fine); 90 s: the card off and on (`Device.Powered` false, 2 s, true; a marker file in the service's run
+  folder says it was us, so that a kill in between never leaves it off as if the person had done it) and a scan; then
+  a scan every 60 s and at most one more reset per 10 minutes; after 15 minutes it stops and only traces every 5
+  minutes. A new search (full ladder) starts when iwd connected, the wifi was off and on, iwd restarted or the computer
+  slept (a jump of `CLOCK_BOOTTIME` over `CLOCK_MONOTONIC`).
+- **Never**: when the person turned wifi off (`Powered` false, or an rfkill block of type wlan: airplane mode, the
+  key; there is no `osyr net wifi off` command, the person uses `iwctl`/the key), while the state is `connecting` (a
+  join by hand), with no known network or none with autoconnect, or when iwd already has the known network in its list
+  (joining is its job). With a cable that has carrier and a default route it still scans but never resets the card.
+- **Privileges:** its own system account `osyr-wififind` (`board/osyr/users.txt`, group `netdev`, no home, no shell,
+  no password). iwd's D-Bus policy (`iwd-dbus.conf`) lets only root, `wheel` and `netdev` call it and dbus-daemon reads the
+  groups of the uid from `/etc/group`, so a `DynamicUser` could not talk to iwd; `netdev` is the least of the three.
+  The unit: no capabilities, `NoNewPrivileges`, `ProtectSystem=strict` (writes only its `RuntimeDirectory`
+  `/run/osyr-wififind`), `ProtectHome`, `PrivateTmp`, `PrivateDevices`, kernel tunables/modules/logs/cgroups protected,
+  `RestrictAddressFamilies=AF_UNIX`, `IPAddressDeny=any`, `MemoryMax=96M`; `After=`, `Wants=` and `PartOf=iwd.service`
+  (iwd restarted: so is it, and the search starts again).
+- **No wakeups while connected:** `gdbus monitor --system --dest net.connman.iwd` only as an alarm (an unprivileged
+  client may receive iwd's signals; `busctl monitor` needs the right to monitor); on any signal, debounced to 1.5 s,
+  it asks again with `busctl --json`. While connected it also looks once every 10 minutes as a safety (the signal may
+  have been missed), with iwd absent every 30 s, while searching every 10 s or at the next step of the ladder. Every
+  error is caught, traced and followed by a longer pause (10 s doubling to 5 min), so it cannot crash-loop;
+  `Restart=on-failure` with 30 s is only for a kill.
+- **`osyr net status`** (the `NET_NO_LINK` text and `data.wifi_search`) says `Looking for "HomeNet": not seen for 270 s
+  (4 other networks heard).` from `/run/osyr-wififind/state.json` (written each look while searching; no names in it;
+  the name comes from iwd's own KnownNetwork objects), only when the file is newer than 25 minutes.
+- **Tests:** `tests/wififind_cases.py` (a made-up iwd and clock: the 17 Dec timeline, found at once, wifi off by the
+  person and by rfkill, no known network, no hardware, cable, connecting by hand, busy, errors and iwd absent or restarted,
+  suspend, the 15-minute stop, the reset rate limit, the marker after a crash, no name in any line or the state file;
+  the real client against stand-in `busctl` scripts that print garbage, nothing, truncated JSON, bad bytes, errors and
+  `Busy`, and against the hardware double's `busctl`; the real monitor against a stand-in `gdbus`; the unit, the account,
+  the preset and the live-update table); `tests/hardening_cases.py` lists the unit.
+- **Not verifiable without the real card:** whether the off-and-on (or the extra scans) makes the RTL8723BE find the
+  network sooner (the trace is how to tell), `gdbus monitor` following iwd across a restart, and `dbus-daemon` accepting
+  `osyr-wififind` through its `netdev` membership (QEMU has no wifi device; `tests/vm-checks.sh` only checks the service
+  is active and quiet).
+- **Changelog line for the next version** (MINOR: a new service and a new line in `osyr net status`; the changelog has
+  no section for the next version yet, so it goes in with the release): "New: when the saved wifi network is not found
+  after a start or a sleep, OSYR asks the wifi for a new scan after 30 and 60 seconds, switches the wifi card off and on
+  after 90 seconds and scans every minute for 15 minutes, and `osyr net status` says what it is doing (`Looking for ...:
+  not seen for 120 s (4 other networks heard)`). It also records, in the system log, what each look saw (how many
+  networks and at what signal the saved one, never a name), so the problem report shows whether the card or the router
+  is at fault."
+

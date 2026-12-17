@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+"""OSYR — traces what iwd sees while the known wifi network is missing, and helps the search along (scan, then the
+card off and on). The program is osyr/wififind.py; osyr-wififind.service starts it as its own account."""
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402
+    procname.own("osyr-wififind")
+    from osyr import wififind  # noqa: E402
+    sys.exit(wififind.main())

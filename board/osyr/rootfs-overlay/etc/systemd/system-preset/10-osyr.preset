@@ -26,6 +26,9 @@ enable osyr-factory-check.path
 enable osyr-zram.service
 enable osyr-diskwatch.service
 
+# The wifi search: a trace of what iwd sees while the known network is missing, and a short ladder of retries
+enable osyr-wififind.service
+
 # The model guard: the only door to the local model (docs/MULTIUSER-PLAN.md 2.5)
 enable osyr-llama-guard.socket
 # Vision (/look): the socket starts the model with the projector only when used
