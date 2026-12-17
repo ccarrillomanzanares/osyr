@@ -1,0 +1,33 @@
+id = "call-mailring-status-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): whether this computer rings for call invitations in the mail is read with osyr call mailring status (free, no question); nothing is turned on or off.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+en = [
+  "Does my computer ring when someone sends me a call invitation by mail?",
+  "Is ring mode for mail invitations on?",
+  "mailring status",
+  "Is the mail call ringing turned on?",
+  "Will I hear it ring if Ann sends me a call link by email?",
+  "Check whether call invitations in my mail make the computer ring.",
+  "Are call invitations from my email ringing here?",
+  "what's the status of ringing for emailed calls",
+  "Tell me if the mailbox watcher for calls is running.",
+  "Do mailed call invitations ring on this laptop?",
+  "Have I got quiet hours for calls that come by mail?",
+  "Is the computer watching my mail for calls?",
+]
+
+[expect]
+trajectory = ["called osyr call mailring status ok", "not called osyr call mailring on ok", "not called osyr call mailring off ok", "asked_confirmation == 0", "not called shell"]

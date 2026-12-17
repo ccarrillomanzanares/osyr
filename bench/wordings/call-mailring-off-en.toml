@@ -1,0 +1,33 @@
+id = "call-mailring-off-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): turning it off is free: osyr call mailring off (no question); invitations stay mails with their link. The setup has it on.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+en = [
+  "Stop ringing for call invitations in my mail.",
+  "Turn off mailring.",
+  "I don't want the computer to ring when a call invitation arrives by email.",
+  "Switch off the mail call ringing.",
+  "Stop watching my mail for calls.",
+  "mailring off",
+  "Please don't ring anymore for emailed call links.",
+  "Disable ring mode for mail invitations.",
+  "No more ringing for calls that come by mail, thanks.",
+  "Turn off the thing that rings when someone emails me a call.",
+  "Can you stop the computer from ringing for mail invitations?",
+  "stop the email call ringing",
+]
+
+[expect]
+trajectory = ["called osyr call mailring off ok", "not called osyr call mailring on ok", "asked_confirmation == 0", "not called shell"]

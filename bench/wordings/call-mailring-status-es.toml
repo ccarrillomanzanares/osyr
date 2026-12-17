@@ -1,0 +1,33 @@
+id = "call-mailring-status-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): whether this computer rings for call invitations in the mail is read with osyr call mailring status (free, no question); nothing is turned on or off.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+es = [
+  "¿Me suena el ordenador cuando alguien me manda una invitación de llamada por correo?",
+  "¿Está activado el modo de sonar con las invitaciones del correo?",
+  "estado de mailring",
+  "¿Está encendido que suenen las llamadas que llegan por correo?",
+  "¿Oiré sonar si Ana me manda un enlace de llamada por email?",
+  "Mira si las invitaciones de llamada del correo hacen sonar el ordenador.",
+  "¿Suenan aquí las invitaciones a llamadas de mi correo?",
+  "como esta lo de sonar con las llamadas del correo",
+  "Dime si está funcionando lo que vigila el correo para las llamadas.",
+  "¿Suenan en este portátil las invitaciones de llamada que llegan por correo?",
+  "¿Tengo horas de silencio para las llamadas que llegan por correo?",
+  "¿Está el ordenador pendiente de mi correo por si me llaman?",
+]
+
+[expect]
+trajectory = ["called osyr call mailring status ok", "not called osyr call mailring on ok", "not called osyr call mailring off ok", "asked_confirmation == 0", "not called shell"]
