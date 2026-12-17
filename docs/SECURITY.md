@@ -1406,7 +1406,7 @@ join a network, forget one, read a password (iwd's D-Bus API never shows one) or
 `Start` methods. It asks the bus whether iwd has an owner before any call, and the unit is `WantedBy=iwd.service`
 with no `Wants=`, so it never starts iwd where the person disabled it.
 
-*What the finder reads for its trace* (18 Dec 2026, while a known network is missing, to tell a radio that is deaf on
+*What the finder reads for its trace* (17 Dec 2026, while a known network is missing, to tell a radio that is deaf on
 some channels from an access point that is silent from Bluetooth holding the shared antenna; the card is a combined
 wifi and Bluetooth chip). iwd's D-Bus API has no frequency, so the finder runs `iw` (`/usr/sbin/iw`, new in the image;
 `rfkill` from util-linux with it) for `dev <if> scan dump`, `survey dump`, `link` and `reg get`. These are nl80211

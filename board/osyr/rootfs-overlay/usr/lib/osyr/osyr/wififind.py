@@ -14,7 +14,7 @@ not connected:
    seen and at what signal. No name of any network (the known ones are "known#1", "known#2"...): only counts.
    iwd's D-Bus API (3.12) gives no frequency or channel (Network has Name, Connected, Device, Type, KnownNetwork,
    ExtendedServiceSet; the BSS object only its Address), so each line also carries a "radio" object asked of the kernel
-   and of BlueZ (class Radio, 18 Dec 2026): the networks heard per frequency, the strongest and weakest signal, the
+   and of BlueZ (class Radio, 17 Dec 2026): the networks heard per frequency, the strongest and weakest signal, the
    regulatory domain, the driver's channel survey, whether the kernel's own list has the saved network (and where), the
    rfkill state of wifi and Bluetooth, and Bluetooth's state, so that "the radio is deaf on some channels", "the access
    point is silent" and "Bluetooth holds the antenna" can be told apart. Only on the lines it writes (never while

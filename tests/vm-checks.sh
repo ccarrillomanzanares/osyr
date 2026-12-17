@@ -371,7 +371,7 @@ done
 [ "$saw" = yes ] && pass wififind-sees-saved-network || fail wififind-sees-saved-network "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | grep -Eq '"ev":"error"|"do":"reset"' \
     && fail wififind-no-error-no-reset "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | grep -E '"ev":"error"|"do":"reset"' | head -2 | tr '\n' ' ')" || pass wififind-no-error-no-reset
-# The radio trace (18 Dec 2026): the look lines carry a radio object (sysfs and iw reads as its own account, no root) and
+# The radio trace (17 Dec 2026): the look lines carry a radio object (sysfs and iw reads as its own account, no root) and
 # the extra questions did not fail for a missing or refused iw (a diag_error of kind denied, missing or noexec).
 S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | python3 -c '
 import json, sys

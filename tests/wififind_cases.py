@@ -888,7 +888,7 @@ def shipped_cases():
     check("iw-by-path-no-rfkill-program", 'IW = os.environ.get("OSYR_WIFIFIND_IW", "/usr/sbin/iw")' in src
           and "shell=True" not in src and "IFNAME.fullmatch(ifname" in src)
     # the unit says why it has netlink, and still no IP sockets or raw packets
-    check("unit-netlink-reason", "AF_NETLINK (18 Dec 2026) only for `iw" in unit
+    check("unit-netlink-reason", "AF_NETLINK (17 Dec 2026) only for `iw" in unit
           and "AF_INET" not in "\n".join(l for l in unit.splitlines() if l.startswith("RestrictAddressFamilies")))
 
 
@@ -1403,7 +1403,7 @@ def monitor_extra():
     mon.close()
 
 
-# --- the radio's part of the trace: iw, rfkill, BlueZ (18 Dec 2026) -----------------------------------------------------
+# --- the radio's part of the trace: iw, rfkill, BlueZ (17 Dec 2026) -----------------------------------------------------
 
 SCAN_DUMP = """BSS aa:bb:cc:00:00:01(on wlan0)
 \tlast seen: 1234.567s [boottime]

@@ -3047,7 +3047,7 @@ told apart.
   seen and its signal in dBm, whether a cable is up, and the action taken with its reason and result. **iwd gives no frequency
   or channel** (3.12's D-Bus API: `Network` has Name, Connected, Device, Type, KnownNetwork, ExtendedServiceSet; the BSS object
   only Address; `GetDiagnostics` is for the connected network only), so see the radio trace below.
-- **Radio trace (18 Dec 2026, diagnosis only: no change in how the wifi behaves).** After the 17 Dec boot the saved
+- **Radio trace (17 Dec 2026, diagnosis only: no change in how the wifi behaves).** After the 17 Dec boot the saved
   network was missing from iwd's scans for ~4.5-5 min (seen 10 Dec and twice on 17 Dec, always about as long) while 12-21
   neighbours were heard in every scan; the card off and on at 90 s did not help in that window; later it was heard at once.
   The home access point is on channel 11 (2462 MHz); the card (RTL8723BE) is wifi and Bluetooth on one chip and one antenna.
