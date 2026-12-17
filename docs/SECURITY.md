@@ -1391,7 +1391,7 @@ scans and switches the card off and on when a known network is not found (`osyr/
 has its own system account (`osyr-wififind`, no home, no shell, no password, **in no group**: not in `netdev`, which
 may call every method of iwd). Its unit has no capabilities, no new rights, the system read-only (it writes only
 `/run/osyr-wififind`), no home, its own `/tmp` and no devices, no kernel tunables, modules, logs or cgroups, no
-realtime, Unix sockets only and no network at all (`IPAddressDeny=any`). iwd's own D-Bus policy denies everyone but root,
+realtime, Unix sockets and netlink only (see below) and no IP network at all (`IPAddressDeny=any`). iwd's own D-Bus policy denies everyone but root,
 `wheel` and `netdev`; `etc/dbus-1/system.d/osyr-wififind.conf` adds, for this one account and only on `net.connman.iwd`
 (a `user` policy comes after the `default` and `group` ones, so it wins), exactly: `ObjectManager.GetManagedObjects`,
 `Properties.Get`, `GetAll` and `Set`, `Station.Scan` and `Station.GetOrderedNetworks`; the signals iwd sends are received
@@ -1405,6 +1405,28 @@ residual: a break into this service could turn the wifi off or stop a known netw
 join a network, forget one, read a password (iwd's D-Bus API never shows one) or open an access point by the
 `Start` methods. It asks the bus whether iwd has an owner before any call, and the unit is `WantedBy=iwd.service`
 with no `Wants=`, so it never starts iwd where the person disabled it.
+
+*What the finder reads for its trace* (18 Dec 2026, while a known network is missing, to tell a radio that is deaf on
+some channels from an access point that is silent from Bluetooth holding the shared antenna; the card is a combined
+wifi and Bluetooth chip). iwd's D-Bus API has no frequency, so the finder runs `iw` (`/usr/sbin/iw`, new in the image;
+`rfkill` from util-linux with it) for `dev <if> scan dump`, `survey dump`, `link` and `reg get`. These are nl80211
+*reads*: the kernel asks for no privilege for them (they carry no `GENL_ADMIN_PERM`), so they need no root and no
+capability, only a netlink socket. **That is the one widening:** `RestrictAddressFamilies=AF_UNIX AF_NETLINK` (was
+`AF_UNIX`). systemd cannot name a netlink protocol, so all netlink protocols are open to it; without a capability a
+netlink socket can read what any account may read and change nothing, and `AF_INET`, `AF_INET6` and `AF_PACKET` stay
+closed (`IPAddressDeny=any` too). The unit still has an empty `CapabilityBoundingSet`. Bluetooth's state (adapter powered
+or discovering, how many devices are connected) comes from BlueZ over D-Bus (`GetManagedObjects` on `org.bluez`, after
+asking `NameHasOwner`, so it never starts `bluetoothd`) and from sysfs (`/sys/class/bluetooth`, `/sys/class/rfkill`). **No D-Bus
+line was added for that:** BlueZ's own policy (`bluetooth.conf`, context `default`) already lets every account send to
+`org.bluez`, so `osyr-wififind.conf` stays as it was and says so in a comment; a test checks it names no BlueZ rule. That
+BlueZ policy is the system's existing one and is not changed (it lets any local account call BlueZ; the finder calls
+only the two reads). In the journal only counts and numbers go: networks heard per frequency, strongest and weakest signal,
+the regulatory domain, the driver's per-channel survey, rfkill soft and hard blocks, Bluetooth counts. Never a network's
+name, an address or a device name. Each answer is read as plain text, defensively (unknown lines skipped, a failure
+traced once per kind as `diag_error`), under a budget of 8 s per look. **Not readable without root, so not asked:** iwd's
+file of known frequencies (`/var/lib/iwd/`, root only), so the saved network's channel before it was first found is
+unknown after a boot (the trace says the channel it was found on, and whether the kernel's list has it); the BlueZ
+adapter's own state beyond what it publishes (the management socket and `hciconfig` need a privilege).
 
 The model's units (`osyr-llama`, `osyr-llama-vision`, `osyr-embed`) already had a confined file system; their
 comment said they have no network, and now the kernel enforces it: `IPAddressDeny=any`, with the loopback allowed.

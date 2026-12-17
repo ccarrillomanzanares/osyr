@@ -352,7 +352,7 @@ check wifi-disconnect osyr net wifi disconnect
 # The finder sees the saved network (the access point is on) once disconnected: a look line with known#1 seen. This also
 # proves the whole chain in the sandbox: gdbus monitor wakes the service (the disconnect is the only thing that makes it
 # look: it was asleep while connected, with a 10-minute safety look), it talks to iwd as its own account through
-# etc/dbus-1/system.d/osyr-wififind.conf, and the confinement (AF_UNIX only) lets gdbus and busctl work. The lines are
+# etc/dbus-1/system.d/osyr-wififind.conf, and the confinement (AF_UNIX and AF_NETLINK only) lets gdbus and busctl work. The lines are
 # JSON with sorted keys, so they are parsed, not grepped. Waits up to 40 s.
 saw=no
 for i in $(seq 20); do
@@ -371,6 +371,21 @@ done
 [ "$saw" = yes ] && pass wififind-sees-saved-network || fail wififind-sees-saved-network "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | grep -Eq '"ev":"error"|"do":"reset"' \
     && fail wififind-no-error-no-reset "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | grep -E '"ev":"error"|"do":"reset"' | head -2 | tr '\n' ' ')" || pass wififind-no-error-no-reset
+# The radio trace (18 Dec 2026): the look lines carry a radio object (sysfs and iw reads as its own account, no root) and
+# the extra questions did not fail for a missing or refused iw (a diag_error of kind denied, missing or noexec).
+S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | python3 -c '
+import json, sys
+ok = bad = False
+for ln in sys.stdin:
+    try:
+        e = json.loads(ln)
+    except ValueError:
+        continue
+    if e.get("ev") == "look" and isinstance(e.get("radio"), dict) and "rfkill" in e["radio"] and "reg" in e["radio"]:
+        ok = True
+    if e.get("ev") == "diag_error" and e.get("kind") in ("denied", "missing", "noexec", "no_interface"):
+        bad = True
+sys.exit(0 if ok and not bad else 1)' && pass wififind-radio-trace || fail wififind-radio-trace "$(S journalctl -b -t osyr-wififind -o cat --no-pager 2>&1 | grep -E 'diag_error|\"radio\"' | head -2 | cut -c1-300 | tr '\n' ' ')"
 S journalctl -b -t osyr-wififind -o cat --no-pager 2>/dev/null | grep -q 'OSYR-TEST' && fail wififind-no-network-name "a network's name is in the trace" || pass wififind-no-network-name
 
 # --- [sound] Sound -------------------------------------------------------------------------

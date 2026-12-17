@@ -135,6 +135,12 @@ BR2_PACKAGE_LIBARCHIVE_BSDTAR=y
 
 # --- Network: wired with networkd, wifi with iwd ----------------------------
 BR2_PACKAGE_IWD=y
+# iw and rfkill (18 Dec 2026): so that the wifi finder (osyr-wififind) can trace what the radio hears per frequency while the
+# saved network is missing (docs/MILESTONE-0.md). iw needs libnl (libnl-3, -genl, -route, -nf, -idiag, about 1 MB with iw: not
+# measured here, no image was built); util-linux's rfkill adds about 40 KB (libsmartcols is already in the image: it is
+# in the last build's target). The finder reads rfkill from sysfs; the tool is for a person at a shell.
+BR2_PACKAGE_IW=y
+BR2_PACKAGE_UTIL_LINUX_RFKILL=y
 # the kernel wants a signed regulatory database (CONFIG_CFG80211_REQUIRE_SIGNED_REGDB): without it the radio keeps the "world" rules
 BR2_PACKAGE_WIRELESS_REGDB=y
 BR2_PACKAGE_IPROUTE2=y

@@ -603,7 +603,7 @@ EOF
 esac""")
     s = wififind.Client(busctl=good).snapshot()
     check("client-snapshot", s["device"] == DEV and s["powered"] and s["state"] == "disconnected" and s["total"] == 3
-          and s["others"] == 2 and s["known"] == [{"id": "known#1", "autoconnect": True, "seen": True, "signal": -52}], str(s))
+          and s["others"] == 2 and s["known"] == [{"id": "known#1", "autoconnect": True, "seen": True, "signal": -52, "_ssid": "HomeNet"}], str(s))
     check("client-scan-ok", wififind.Client(busctl=good).scan(DEV) == "ok")
     wififind.Client(busctl=good).set_powered(DEV, False)
     check("client-powered-argv", "Powered b false" in read(os.path.join(TMP, "props")), read(os.path.join(TMP, "props")))
@@ -857,7 +857,7 @@ def shipped_cases():
     for k, val in (("NoNewPrivileges", "yes"), ("ProtectSystem", "strict"), ("ProtectHome", "yes"), ("PrivateTmp", "yes"),
                    ("PrivateDevices", "yes"), ("ProtectKernelTunables", "yes"), ("ProtectKernelModules", "yes"),
                    ("ProtectKernelLogs", "yes"), ("ProtectControlGroups", "yes"), ("RestrictRealtime", "yes"),
-                   ("LockPersonality", "yes"), ("RestrictAddressFamilies", "AF_UNIX"), ("IPAddressDeny", "any"),
+                   ("LockPersonality", "yes"), ("RestrictAddressFamilies", "AF_UNIX AF_NETLINK"), ("IPAddressDeny", "any"),
                    ("CapabilityBoundingSet", ""), ("RuntimeDirectory", "osyr-wififind"), ("SyslogIdentifier", "osyr-wififind")):
         check(f"unit-{k}", u.get(k) == [val], str(u.get(k)))
     check("unit-restart-spaced", u.get("Restart") == ["on-failure"] and int(u.get("RestartSec", ["0"])[0].rstrip("s")) >= 10, str(u.get("RestartSec")))
@@ -884,7 +884,12 @@ def shipped_cases():
     # source rules: standard library only, no shell, no network, no secrets on a command line, no word 'laptop' in output
     src = read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr", "wififind.py"))
     check("no-shell-no-network", "shell=True" not in src and "import socket" not in src and "urllib" not in src)
-    check("no-iw-no-rfkill-program", '"iw"' not in src and "'iw'" not in src and '"rfkill"' not in src)
+    # iw is run by its absolute path with an argument list (the interface name is checked first); rfkill is read from sysfs
+    check("iw-by-path-no-rfkill-program", 'IW = os.environ.get("OSYR_WIFIFIND_IW", "/usr/sbin/iw")' in src
+          and "shell=True" not in src and "IFNAME.fullmatch(ifname" in src)
+    # the unit says why it has netlink, and still no IP sockets or raw packets
+    check("unit-netlink-reason", "AF_NETLINK (18 Dec 2026) only for `iw" in unit
+          and "AF_INET" not in "\n".join(l for l in unit.splitlines() if l.startswith("RestrictAddressFamilies")))
 
 
 def name_leak_cases():
@@ -1398,10 +1403,332 @@ def monitor_extra():
     mon.close()
 
 
+# --- the radio's part of the trace: iw, rfkill, BlueZ (18 Dec 2026) -----------------------------------------------------
+
+SCAN_DUMP = """BSS aa:bb:cc:00:00:01(on wlan0)
+\tlast seen: 1234.567s [boottime]
+\tTSF: 123 usec (0d, 00:00:00)
+\tfreq: 2412.0
+\tbeacon interval: 100 TUs
+\tsignal: -61.00 dBm
+\tlast seen: 800 ms ago
+\tSSID: Neighbour-Wifi-7
+BSS aa:bb:cc:00:00:02(on wlan0)
+\tfreq: 2437
+\tsignal: -48.00 dBm
+\tlast seen: 1200 ms ago
+\tSSID: CafeGuests
+BSS aa:bb:cc:00:00:03(on wlan0)
+\tfreq: 2437
+\tsignal: -83.00 dBm
+\tSSID: xfinitywifi
+BSS aa:bb:cc:00:00:04(on wlan0)
+\tfreq: 2462.0
+\tsignal: -90.00 dBm
+\tSSID: \\x00\\x00\\x00
+BSS aa:bb:cc:00:00:05(on wlan0) -- associated
+\tweird line nobody knows
+\tsignal: 45/100
+\tSSID: caf\\xc3\\xa9-wifi
+"""
+SURVEY_DUMP = """Survey data from wlan0
+\tfrequency:\t\t\t2412 MHz
+\tnoise:\t\t\t\t-95 dBm
+\tchannel active time:\t\t10000 ms
+\tchannel busy time:\t\t2500 ms
+Survey data from wlan0
+\tfrequency:\t\t\t2462 MHz [in use]
+\tnoise:\t\t\t\t-93 dBm
+\tchannel active time:\t\t9000 ms
+\tchannel busy time:\t\t900 ms
+\tchannel receive time:\t\t300 ms
+"""
+REG_GET = """global
+country ES: DFS-ETSI
+\t(2400 - 2483 @ 40), (N/A, 20), (N/A)
+
+phy#0
+country 00: DFS-UNSET
+\t(2402 - 2472 @ 40), (N/A, 20), (N/A)
+"""
+LINK = """Connected to aa:bb:cc:00:00:09 (on wlan0)
+\tSSID: HomeNet
+\tfreq: 2462
+\tsignal: -52 dBm
+"""
+SYS = None
+
+
+def fake_sys():
+    """A made-up /sys: a wifi and a Bluetooth rfkill switch (and a wwan one), one Bluetooth adapter with one link."""
+    global SYS
+    if SYS is None:
+        SYS = tempfile.mkdtemp(dir=TMP)
+        for n, (t, soft, hard) in enumerate((("wlan", "0", "0"), ("bluetooth", "0", "0"), ("wwan", "1", "0"))):
+            d = os.path.join(SYS, "sys/class/rfkill", f"rfkill{n}")
+            os.makedirs(d)
+            for f, val in (("type", t), ("soft", soft), ("hard", hard)):
+                open(os.path.join(d, f), "w").write(val + "\n")
+        for n in ("hci0", "hci0:256"):
+            os.makedirs(os.path.join(SYS, "sys/class/bluetooth", n))
+    return SYS
+
+
+def fake_iw(name, scan=SCAN_DUMP, survey="", reg=REG_GET, link=LINK, fail=None, sleep=0):
+    """A stand-in `iw`: prints the texts above for each question; fail: (question, exit code, stderr)."""
+    d = tempfile.mkdtemp(dir=TMP)
+    for k, val in (("scan", scan), ("survey", survey), ("reg", reg), ("link", link)):
+        open(os.path.join(d, k), "w").write(val)
+    body = f"cd {d}\n" + (f"sleep {sleep}\n" if sleep else "")
+    for q, key in (("scan dump", "scan"), ("survey dump", "survey"), ("reg get", "reg"), (" link", "link")):
+        if fail and fail[0] == key:
+            body_case = f'echo "{fail[2]}" >&2; exit {fail[1]}'
+        else:
+            body_case = f"cat {key}"
+        body += f'case " $* " in *"{q}"*) {body_case} ;; esac\n'
+    p = os.path.join(TMP, name)
+    open(p, "w").write("#!/bin/sh\n" + body)
+    os.chmod(p, 0o755)
+    return p
+
+
+BLUEZ_OBJS = {"type": "a{oa{sa{sv}}}", "data": [{
+    "/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": v("b", True), "Discovering": v("b", False),
+                                                "Alias": v("s", "Secret-Laptop-Name")}},
+    "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": {"org.bluez.Device1": {"Connected": v("b", True), "Name": v("s", "Secret-Headset"),
+                                                                    "Address": v("s", "AA:BB:CC:DD:EE:01")}},
+    "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": {"org.bluez.Device1": {"Connected": v("b", False), "Name": v("s", "Other-Phone")}}}]}
+
+
+def bluez_busctl(name="busctl-bluez", owner=True, body=None):
+    return fake_busctl(name, body if body is not None else f"""case "$*" in
+*GetManagedObjects*) cat <<'EOF'
+{json.dumps(BLUEZ_OBJS)}
+EOF
+;;
+esac""", owner=owner)
+
+
+def radio_parsers():
+    bss = wififind.parse_scan(SCAN_DUMP)
+    check("parse-scan-count", len(bss) == 5, str(bss))
+    sm = wififind.summarize_scan(bss, [("known#1", "HomeNet")])
+    check("summary-freqs", sm["freqs"] == {"2412": 1, "2437": 2, "2462": 1}, str(sm))
+    check("summary-signals", sm["sig_max"] == -48 and sm["sig_min"] == -90 and sm["bss"] == 5, str(sm))
+    check("summary-age", sm["age_s"] == 0, str(sm))
+    check("summary-known-absent", sm["known_dump"] == [{"id": "known#1", "in_dump": False}], str(sm))
+    sm = wififind.summarize_scan(bss, [("known#1", "CafeGuests"), ("known#2", "café-wifi")])
+    check("summary-known-present-with-freq", sm["known_dump"][0] == {"id": "known#1", "in_dump": True, "freq": 2437, "dbm": -48}, str(sm))
+    check("summary-known-escaped-utf8", sm["known_dump"][1]["in_dump"] is True and "freq" not in sm["known_dump"][1], str(sm))
+    check("summary-no-names", "Neighbour" not in json.dumps(sm) and "aa:bb" not in json.dumps(sm), str(sm))
+    check("parse-scan-empty", wififind.parse_scan("") == [] and wififind.summarize_scan([])["freqs"] == {})
+    for junk in ("\x00\x01\xff garbage\n" * 5, "BSS \nfreq: x\nsignal: dBm\nSSID:", "BSS a\n\tfreq: 99999999999999999999\n\tsignal: -1e999 dBm",
+                 "BSS a\n\tsignal: nan dBm\n\tfreq: 2412\n"):
+        try:
+            wififind.summarize_scan(wififind.parse_scan(junk), [("known#1", "x")])
+            ok = True
+        except Exception as e:
+            ok = False
+            print("raised", repr(e))
+        check("parse-scan-junk-no-crash", ok)
+    sv = wififind.parse_survey(SURVEY_DUMP)
+    check("parse-survey", sv == {"2412": [-95, 10000, 2500], "2462": [-93, 9000, 900]}, str(sv))
+    check("parse-survey-empty-or-junk", wififind.parse_survey("") == {} and wififind.parse_survey("noise: -5 dBm\x00\n\xff") == {})
+    check("parse-reg", wififind.parse_reg(REG_GET) == {"global": "ES", "phy#0": "00"}, str(wififind.parse_reg(REG_GET)))
+    check("parse-reg-junk", wififind.parse_reg("country\ncountry xx:\nglobal") == {})
+    rf = wififind.rfkill_states(fake_sys())
+    check("rfkill-states", rf == {"bluetooth": "s0h0", "wlan": "s0h0"}, str(rf))
+    check("rfkill-no-sysfs", wififind.rfkill_states(os.path.join(TMP, "nothing")) == {})
+
+
+def radio_probe_cases():
+    root = fake_sys()
+    iw = fake_iw("iw-good", survey=SURVEY_DUMP)
+    r = wififind.Radio(iw=iw, busctl=bluez_busctl(), root=root)
+    rec, errs = r.probe("wlan0", [("known#1", "HomeNet")])
+    check("probe-normal-no-errors", errs == [], str(errs))
+    check("probe-normal-fields", rec["freqs"] == {"2412": 1, "2437": 2, "2462": 1} and rec["reg"] == {"global": "ES", "phy#0": "00"}
+          and rec["survey"]["2462"] == [-93, 9000, 900] and rec["rfkill"] == {"bluetooth": "s0h0", "wlan": "s0h0"}, str(rec))
+    check("probe-bluetooth", rec["bt"] == {"adapters": 1, "links": 1, "powered": 1, "discovering": 0, "connected": 1, "bluez": True}, str(rec["bt"]))
+    check("probe-sorted-json-small", len(json.dumps(rec, sort_keys=True)) < 1500, str(len(json.dumps(rec))))
+    blob = json.dumps(rec)
+    check("probe-no-names-or-addresses", not any(x in blob for x in ("Secret", "Other-Phone", "AA:BB", "aa:bb", "Neighbour", "HomeNet")), blob)
+    # empty: nothing heard is an answer, not an error; the driver with no survey says {}
+    rec, errs = wififind.Radio(iw=fake_iw("iw-empty", scan="", survey="", reg=""), busctl=bluez_busctl(), root=root).probe("wlan0")
+    check("probe-empty", errs == [] and rec["bss"] == 0 and rec["freqs"] == {} and rec["survey"] == {} and "reg" not in rec, f"{rec} {errs}")
+    # garbage: said as "unparsed", the keys left out, no crash
+    rec, errs = wififind.Radio(iw=fake_iw("iw-junk", scan="garbage\n", survey="garbage\n", reg="garbage\n", link="x"),
+                               busctl=bluez_busctl(), root=root).probe("wlan0")
+    check("probe-garbage", sorted(errs) == [("reg", "unparsed"), ("scan", "unparsed"), ("survey", "unparsed")]
+          and not {"freqs", "survey", "reg"} & set(rec) and "rfkill" in rec, f"{rec} {errs}")
+    # permission denied (a kernel that wants a privilege for a read): said as "denied", the rest still answers
+    rec, errs = wififind.Radio(iw=fake_iw("iw-denied", fail=("scan", 233, "command failed: Operation not permitted (-1)")),
+                               busctl=bluez_busctl(), root=root).probe("wlan0")
+    check("probe-denied", ("scan", "denied") in errs and "freqs" not in rec and rec["reg"] and rec["bt"]["connected"] == 1, f"{rec} {errs}")
+    rec, errs = wififind.Radio(iw=fake_iw("iw-nodev", fail=("scan", 237, "command failed: No such device (-19)")),
+                               busctl=bluez_busctl(), root=root).probe("wlan0")
+    check("probe-nodev", ("scan", "nodev") in errs, str(errs))
+    # no iw in the image, a bad interface name, a hung iw
+    rec, errs = wififind.Radio(iw=os.path.join(TMP, "no-iw"), busctl=bluez_busctl(), root=root).probe("wlan0")
+    check("probe-no-iw", errs == [("iw", "missing")] and "rfkill" in rec and "bt" in rec, f"{rec} {errs}")
+    rec, errs = wififind.Radio(iw=iw, busctl=bluez_busctl(), root=root).probe("wl an;0")
+    check("probe-bad-ifname", errs == [("iw", "no_interface")], str(errs))
+    t0 = time.monotonic()
+    rec, errs = wififind.Radio(iw=fake_iw("iw-hang", sleep=5), busctl=bluez_busctl(), root=root, timeout=0.5).probe("wlan0")
+    check("probe-hung-iw-bounded", ("scan", "timeout") in errs and time.monotonic() - t0 < 6, f"{errs} {time.monotonic() - t0:.1f}s")
+    # BlueZ: not running (no owner), refusing, garbage
+    rec, errs = wififind.Radio(iw=iw, busctl=bluez_busctl("busctl-nobluez", owner=False, body='echo "Call failed: The name is not activatable" >&2; exit 1'),
+                               root=root).probe("wlan0")
+    check("probe-bluez-absent", rec["bt"] == {"adapters": 1, "links": 1, "bluez": False} and not [e for e in errs if e[0] == "bt"], f"{rec['bt']} {errs}")
+    rec, errs = wififind.Radio(iw=iw, busctl=bluez_busctl("busctl-bt-denied", body='echo "Access denied" >&2; exit 1'), root=root).probe("wlan0")
+    check("probe-bluez-denied", ("bt", "denied") in errs and rec["bt"]["bluez"] is None, f"{rec['bt']} {errs}")
+    rec, errs = wififind.Radio(iw=iw, busctl=bluez_busctl("busctl-bt-junk", body="echo '{{{{ not json'"), root=root).probe("wlan0")
+    check("probe-bluez-garbage", ("bt", "bad") in errs, str(errs))
+    # no /sys at all
+    rec, errs = wififind.Radio(iw=iw, busctl=bluez_busctl(), root=os.path.join(TMP, "none")).probe("wlan0")
+    check("probe-no-sysfs", rec["rfkill"] == {} and rec["bt"]["adapters"] == 1, str(rec))
+    # link
+    e = []
+    check("link-freq", wififind.Radio(iw=iw, root=root).link_freq("wlan0", e) == 2462 and e == [], str(e))
+    check("link-freq-junk", wififind.Radio(iw=fake_iw("iw-nolink", link="Not connected.\n"), root=root).link_freq("wlan0", []) is None)
+
+
+class RadioWorld(World):
+    """World whose known networks carry their ssid, as the real client's do."""
+
+    def snapshot(self):
+        d = super().snapshot()
+        d["name"] = "wlan0"
+        for k, (nm, _) in zip(d["known"], self.known):
+            k["_ssid"] = nm
+        return d
+
+
+def radio_service_cases():
+    root = fake_sys()
+    clock = Clock()
+    world = RadioWorld(clock, known_at=270)
+    iw = fake_iw("iw-service", survey=SURVEY_DUMP)
+    radio = wififind.Radio(iw=iw, busctl=bluez_busctl(), root=root)
+    lines = []
+    svc = Service(client=world, monitor=NoMonitor(), clock=clock, out=lines.append, run_dir=tempfile.mkdtemp(dir=TMP),
+                  probe=lambda: (False, False), hand=lambda: False, radio=radio)
+    svc.visible = True
+    drive(svc, clock, 330)
+    ev = events(lines)
+    looks = [e for e in ev if e["ev"] == "look"]
+    check("svc-looks-carry-radio", looks and all("radio" in e and e["radio"]["freqs"] for e in looks), str(looks[:1]))
+    check("svc-radio-has-reg-bt-rfkill-survey", all({"reg", "bt", "rfkill", "survey", "sig_max", "sig_min"} <= set(e["radio"]) for e in looks))
+    found = [e for e in ev if e["ev"] == "found"]
+    check("svc-found-says-freq", len(found) == 1 and found[0].get("freq") == 2462, str(found))
+    check("svc-last-freq-kept", 2462 in svc.last_freq.values(), str(svc.last_freq))
+    check("svc-sorted-keys", all(json.dumps(json.loads(l), separators=(",", ":"), sort_keys=True) == l for l in lines))
+    blob = "\n".join(lines) + read(os.path.join(svc.run_dir, "state.json"))
+    check("svc-no-names-or-addresses", not any(x in blob for x in ("Neighbour", "CafeGuests", "xfinity", "aa:bb", "Secret", "HomeNet", "AA:BB")), blob[:200])
+    # connected and idle lines carry no radio data and run no iw / busctl for it
+    calls = []
+    orig = radio.probe
+    radio.probe = lambda *a, **k: calls.append(1) or orig(*a, **k)
+    n_lines = len(lines)
+    drive(svc, clock, 120)
+    check("svc-connected-asks-nothing", calls == [] and len(lines) == n_lines, f"{len(calls)} {lines[n_lines:]}")
+    world.powered = False
+    drive(svc, clock, 30)
+    idle = [e for e in events(lines[n_lines:]) if e["ev"] == "idle"]
+    check("svc-idle-lines-have-no-radio", idle and all("radio" not in e for e in idle) and calls == [], f"{idle} {calls}")
+    # the same problem is said once, not at every look
+    clock2 = Clock()
+    w2 = RadioWorld(clock2)
+    l2 = []
+    rd = wififind.Radio(iw=fake_iw("iw-denied2", fail=("scan", 233, "command failed: Operation not permitted (-1)")),
+                        busctl=bluez_busctl(), root=root)
+    s2 = Service(client=w2, monitor=NoMonitor(), clock=clock2, out=l2.append, run_dir=tempfile.mkdtemp(dir=TMP),
+                 probe=lambda: (False, False), hand=lambda: False, radio=rd)
+    s2.visible = True
+    drive(s2, clock2, 300)
+    errs = [e for e in events(l2) if e["ev"] == "diag_error"]
+    check("svc-error-denied-said-once", errs == [{"ev": "diag_error", "kind": "denied", "what": "scan"}], str(errs))
+    check("svc-error-denied-looks-continue", len([e for e in events(l2) if e["ev"] == "look"]) >= 15)
+
+    # a radio that raises costs one line and no look
+    class Boom:
+        def probe(self, *a):
+            raise RuntimeError("boom")
+
+        def available(self):
+            return True
+
+        def link_freq(self, *a):
+            raise RuntimeError("boom")
+    clock3 = Clock()
+    w3 = RadioWorld(clock3, known_at=100)
+    l3 = []
+    s3 = Service(client=w3, monitor=NoMonitor(), clock=clock3, out=l3.append, run_dir=tempfile.mkdtemp(dir=TMP),
+                 probe=lambda: (False, False), hand=lambda: False, radio=Boom())
+    s3.visible = True
+    drive(s3, clock3, 150)
+    e3 = events(l3)
+    check("svc-radio-raises-survives", [e for e in e3 if e["ev"] == "diag_error"][:1] == [{"ev": "diag_error", "kind": "RuntimeError", "what": "probe"}]
+          and not [e for e in e3 if e["ev"] == "error"] and len([e for e in e3 if e["ev"] == "look"]) >= 8 and any(e["ev"] == "found" for e in e3), str(l3[:3]))
+    # without a radio (the tests above, tools) the lines are what they were: no radio key
+    svc4, w4, c4, l4 = build()
+    drive(svc4, c4, 60)
+    check("svc-no-radio-no-key", all("radio" not in e for e in events(l4)))
+
+
+def radio_volume_cases():
+    """15 minutes away from home (the 17 Dec timeline without the network ever coming): lines and bytes stay bounded."""
+    root = fake_sys()
+    clock = Clock()
+    world = RadioWorld(clock, known_at=None)
+    radio = wififind.Radio(iw=fake_iw("iw-volume", survey=SURVEY_DUMP), busctl=bluez_busctl(), root=root)
+    lines = []
+    svc = Service(client=world, monitor=NoMonitor(), clock=clock, out=lines.append, run_dir=tempfile.mkdtemp(dir=TMP),
+                  probe=lambda: (False, False), hand=lambda: False, radio=radio)
+    svc.visible = True
+    runs = [0]
+    orig = radio.probe
+    radio.probe = lambda *a, **k: runs.__setitem__(0, runs[0] + 1) or orig(*a, **k)
+    drive(svc, clock, 900)
+    size = sum(len(l) + 1 for l in lines)
+    print(f"info radio: 15 min away -> {len(lines)} journal lines, {size} bytes, {runs[0]} radio probes, longest line {max(map(len, lines))} bytes")
+    check("radio-15-min-lines", len(lines) <= 80, str(len(lines)))
+    check("radio-15-min-bytes", size <= 64 * 1024, str(size))
+    check("radio-probes-only-on-written-looks", runs[0] == len([e for e in events(lines) if e["ev"] == "look"]), f"{runs[0]} {len(lines)}")
+    check("radio-line-short-enough", max(map(len, lines)) <= 2048, str(max(map(len, lines))))
+    # and a day away: still bounded (the stop at 15 minutes, then one line every 5)
+    drive(svc, clock, 86400 - 900, step=60)
+    check("radio-day-bytes", sum(len(l) + 1 for l in lines) <= 400 * 1024 and len(lines) <= 400, f"{len(lines)} lines")
+
+
+def radio_policy_cases():
+    ours = read(os.path.join(OVERLAY, "etc", "dbus-1", "system.d", "osyr-wififind.conf"))
+    import xml.etree.ElementTree as ET
+    attrs = [dict(a.attrib) for a in ET.fromstring(ours).iter("allow")]
+    check("policy-no-bluez-rule", not any("bluez" in json.dumps(a).lower() for a in attrs), str(attrs))
+    check("policy-says-why-no-bluez-line", "BlueZ's own policy" in ours and "bluetooth.conf" in ours)
+    check("policy-six-allows-as-before", len(attrs) == 6, str(len(attrs)))
+    # BlueZ's own policy lets any account send to org.bluez (so no line of ours is needed); read from the build tree if there
+    bz = os.path.join(os.path.expanduser("~/osyr/build/output/build"), "bluez5_utils-headers-5.86", "src", "bluetooth.conf")
+    if os.path.exists(bz):
+        root = ET.parse(bz).getroot()
+        dflt = [a.attrib for pol in root.iter("policy") if pol.get("context") == "default" for a in pol if a.tag == "allow"]
+        check("bluez-policy-default-allows-send", {"send_destination": "org.bluez"} in dflt, str(dflt))
+    # the finder asks BlueZ for two reads only
+    src = read(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr", "wififind.py"))
+    check("bluez-only-reads", "StartDiscovery" not in src and "StopDiscovery" not in src and "RemoveDevice" not in src
+          and src.count('"GetManagedObjects"') == 2 and src.count('"NameHasOwner"') == 2)
+    sec = read(os.path.join(ROOT, "docs", "SECURITY.md")).split("Not root: `osyr-wififind`")[1].split("The model's units")[0]
+    check("security-md-says-netlink-and-bluez", "AF_NETLINK" in sec and "org.bluez" in sec and "iw" in sec)
+    cfg = read(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig"))
+    check("defconfig-has-iw-and-rfkill", "\nBR2_PACKAGE_IW=y" in cfg and "\nBR2_PACKAGE_UTIL_LINUX_RFKILL=y" in cfg)
+
+
 for fn in (found_at_once, the_17_dec_timeline, switched_off_by_the_person, no_known_networks, wired_cable, connecting_by_hand,
            iwd_trouble, resume_from_suspend, fifteen_minutes, reset_rate_limit, crash_in_the_reset, the_loop_survives,
            real_client_cases, monitor_cases, status_cases, shipped_cases, name_leak_cases, person_disconnect, hand_join,
-           blind_and_resume, two_cards, iwd_not_started, dbus_policy, volume_cases, seen_pacing, state_file_cases, monitor_extra):
+           blind_and_resume, two_cards, iwd_not_started, dbus_policy, volume_cases, seen_pacing, state_file_cases, monitor_extra,
+           radio_parsers, radio_probe_cases, radio_service_cases, radio_volume_cases, radio_policy_cases):
     try:
         fn()
     except Exception as e:           # a case that cannot run is a failure, not a crash
