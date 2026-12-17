@@ -57,7 +57,7 @@ the ones that failed or ran out of time. Its header says why it exists: the imag
 suites, and one that nobody remembered to run failed for a day unseen. **Before merging into the main branch, this
 whole run must pass.**
 
-### Doubles: a pretend laptop {#doubles}
+### Doubles: a pretend computer {#doubles}
 
 Most of OSYR talks to hardware and to system services: wifi, Bluetooth, sound, the battery, `systemctl`. A test
 cannot depend on them. The folder {{dir:tests/doubles/}} holds **doubles**: small programs that stand in for the real
@@ -97,7 +97,7 @@ folders removed, even when the test is interrupted.
 script's opening part). Every check prints `PASS name` or `FAIL name: detail`.
 
 Two honest limits, both written in the files. The QEMU of the build machine has no [[glossary#kvm|KVM]] (hardware acceleration), so a
-full run takes about two hours, and voice checks time out there; they are tested on a real laptop. And the project
+full run takes about two hours, and voice checks time out there; they are tested on a real computer. And the project
 decided (30 November 2026) that the **full test comes after publishing, not before**: before publishing an image
 it only has to boot ([[build-and-image]], [[updates]]).
 
@@ -141,7 +141,7 @@ training whatever any file says.
 
 The session reaches the model only through a gate: {{file:sandbox/modelgate.py}} (the only way out of the container,
 which rebuilds every request and caps its size and number) or {{file:sandbox/relay.py}} (which hands the chat a local
-port, as on a laptop). {{file:sandbox/seccomp.py}} writes the system-call filter that closes kernel doors a session
+port, as on a computer). {{file:sandbox/seccomp.py}} writes the system-call filter that closes kernel doors a session
 never needs, and {{file:sandbox/inside.sh}} is what runs inside to make the home of a machine that has already had
 its first start.
 
@@ -190,10 +190,10 @@ A benchmark that cannot be passed, or that passes for the wrong reason, measures
 | File | What it adds |
 | --- | --- |
 | {{file:bench/realvm.py}} with {{file:bench/realguest.py}} and {{file:bench/slotgate.py}} | "real image mode": a variant run on the real image in a virtual machine, several VMs sharing one model server |
-| {{file:bench/real.py}} with {{file:bench/real_remote.py}} | variants on a real laptop over `ssh`, with a limit on how many conversations are paid for |
+| {{file:bench/real.py}} with {{file:bench/real_remote.py}} | variants on a real computer over `ssh`, with a limit on how many conversations are paid for |
 | {{file:bench/website.py}} | a tiny offline website the browser families visit |
 | {{file:bench/pdf_fixtures.py}} | hand-written PDF forms for the form families |
-| {{file:scripts/bench-setup.sh}} | turns a machine into a test laptop that reaches the developer by a reverse `ssh` tunnel (not part of the image) |
+| {{file:scripts/bench-setup.sh}} | turns a machine into a test computer that reaches the developer by a reverse `ssh` tunnel (not part of the image) |
 
 ### From the benchmark to training {#training}
 

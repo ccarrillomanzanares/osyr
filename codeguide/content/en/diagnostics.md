@@ -2,7 +2,7 @@
 id: diagnostics
 title: Diagnostics: traces, self-tests and problem reports
 short: Diagnostics
-summary: How OSYR helps when something is wrong: the trace every tool leaves, osyr sys and its hardware test, the slow-laptop diagnosis, osyr-hwtest, and the problem report and its receiver.
+summary: How OSYR helps when something is wrong: the trace every tool leaves, osyr sys and its hardware test, the slow-computer diagnosis, osyr-hwtest, and the problem report and its receiver.
 order: 190
 kind: piece
 files:
@@ -30,13 +30,13 @@ commit: 3d8b6ac4
 
 ## Why this piece exists {#why}
 
-OSYR runs on ordinary laptops that nobody tested before: a wifi chip with a bad driver, a fan that is clogged, a
+OSYR runs on ordinary computers that nobody tested before: a wifi chip with a bad driver, a fan that is clogged, a
 battery that is worn out. When something goes wrong the owner cannot always say what, and the person who fixes it
 cannot see the machine. So OSYR has four helpers, from the smallest to the largest:
 
 1. **A trace.** Every tool writes one line about every run, so a later report can say what failed and when.
 2. **Self-tests.** `osyr sys selftest` and `osyr-hwtest` check the hardware and say what works.
-3. **A diagnosis.** `osyr sys diagnose` answers "why is my laptop slow?" and proposes fixes.
+3. **A diagnosis.** `osyr sys diagnose` answers "why is my computer slow?" and proposes fixes.
 4. **A problem report.** `osyr-diag` packs the logs and the test results and, if the person agrees, sends them to a
    receiver that the project runs.
 
@@ -106,12 +106,12 @@ and put back as it was. A short beep is heard on purpose.
 
 ### Temperature and throttling {#thermal}
 
-The local model keeps the processor busy for minutes, and a thin laptop then heats up and lowers its own speed
+The local model keeps the processor busy for minutes, and a thin computer then heats up and lowers its own speed
 (*throttling*), so answers get slow for no visible reason. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/thermal.py}} reads the
 numbers from `/sys`: the temperature (`cpu_temp`, from the CPU's own sensor, else the package zone, else the hottest
 zone), how many times Intel's counters say the CPU was throttled since boot (`throttle_count`), and the average
 speed as a share of the maximum (`freq_percent`). From `HOT = 90` degrees it warns. `osyr sys thermal`, the bar, the
-self-test (`selftest_check`) and the slow-laptop diagnosis all read these same functions.
+self-test (`selftest_check`) and the slow-computer diagnosis all read these same functions.
 
 ### The power profile {#power}
 
@@ -156,10 +156,10 @@ A few small files in the image exist because of real laptops:
 - {{dir:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/}} holds a drop-in that makes `sleep.target` pull in the unit that
   locks the screen before sleep. The lock itself is explained in [[login-and-session]].
 
-## "Why is my laptop slow?" {#slow}
+## "Why is my computer slow?" {#slow}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} is the longest file of this piece, and it exists because the commonest
-complaint on an old laptop is "it is slow". `osyr sys diagnose` looks, in a few seconds and without changing
+complaint on an old computer is "it is slow". `osyr sys diagnose` looks, in a few seconds and without changing
 anything, at what usually causes it, and ranks the causes.
 
 **Looking.** `gather` collects the facts, each part on its own, so one that fails is noted (a `step_fail` line in
@@ -167,7 +167,7 @@ the trace, and a list `skipped` in the answer) and the rest goes on: the process
 `sample`), memory and swap (`memory`), free disk space and waits (`disks`), temperature and fans (`thermal`, `fans`),
 the power profile, failed or restarting services (`services`), errors of the last hour in the journal (`journal`),
 the model's own threads and memory (`model`), and background jobs (`background`). The standard tools (`ps`,
-`systemctl`, `journalctl`, `df`) and `/proc` and `/sys` are the sources, so the tests can replace a whole laptop
+`systemctl`, `journalctl`, `df`) and `/proc` and `/sys` are the sources, so the tests can replace a whole computer
 with a fake one.
 
 **Judging.** `analyse` turns the facts into **causes**, each with a score, evidence in plain words, and proposed

@@ -35,16 +35,16 @@ Two design choices shape the code.
 - **The model is not trusted, so the rules live in ordinary code.** What may run, what asks you first and what the
   model gets to read are decided by fixed programs, never by the prompt alone. This chapter says where those programs
   are called; what they decide is in [[guards]].
-- **One agent, two programs.** The rules of a turn live in a library, `osyr/agent/`, so the laptop's chat and the phone
+- **One agent, two programs.** The rules of a turn live in a library, `osyr/agent/`, so the computer's chat and the phone
   app (`osyr-mobile`, a separate project) keep one copy. The library never prints and never reads a key: it asks for
   everything through a small interface, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}}
-  is the laptop's side: it supplies the terminal, the shell, the `osyr` command, the screen and the saved conversations.
+  is the computer's side: it supplies the terminal, the shell, the `osyr` command, the screen and the saved conversations.
 
 ## The pieces {#pieces}
 
 | Piece | File | Job |
 | --- | --- | --- |
-| The chat program | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, the tools' definitions, the slash commands, the laptop's `Chat` class |
+| The chat program | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, the tools' definitions, the slash commands, the computer's `Chat` class |
 | The turn | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py}} | `Agent`, `Session`, `Context`: the loop, the requests, the calls |
 | Rules without a question | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py}} | marking outside content, `sealed()`, `undoable()` |
 | Applications as tools | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/apps.py}} | `Applications`: tools built from what each application says it can do |
@@ -234,15 +234,15 @@ commands so that a person, not a model, starts them, and the system prompt tells
 
 ## Adding a remote provider: /pair {#pair}
 
-Typing a 100-character key on a laptop is painful, so `/pair` runs `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
+Typing a 100-character key on a computer is painful, so `/pair` runs `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
 
-1. The laptop makes an RSA key pair with `openssl` (3,072 bits) in a private folder under `XDG_RUNTIME_DIR` and sends
+1. The computer makes an RSA key pair with `openssl` (3,072 bits) in a private folder under `XDG_RUNTIME_DIR` and sends
    only the **public** key to the pairing server.
-2. The server answers with a short code and a web address, which the laptop shows (and as a QR code if `qrencode`
+2. The server answers with a short code and a web address, which the computer shows (and as a QR code if `qrencode`
    exists).
 3. On a phone or another computer you open {{file:scripts/pair.html}}, choose the provider and paste the key. The page
-   encrypts it in the browser with the laptop's public key (RSA-OAEP, SHA-256).
-4. The laptop polls every two seconds (up to 600), downloads the encrypted key, decrypts it with the private key and
+   encrypts it in the browser with the computer's public key (RSA-OAEP, SHA-256).
+4. The computer polls every two seconds (up to 600), downloads the encrypted key, decrypts it with the private key and
    deletes the folder.
 5. It shows what arrived, lets you name the provider, checks the server answers, lets you choose a model, saves it
    (`ai.add`) and offers to switch to it.

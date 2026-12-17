@@ -193,7 +193,7 @@ first start on the disk asks again. If the stick's first start was never finishe
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} is 33 lines and only holds the parameters, so that no
 default of a newer `cryptsetup` can change them silently: LUKS2, the cipher `aes-xts-plain64` with a 512-bit key (XTS
 splits it, so AES-256 for the data), and the key derivation `argon2id`. Its memory and time are left to `cryptsetup`
-(`PBKDF_MEMORY_KIB = None`), which measures the computer and caps the memory by its RAM, so a 4 GB laptop from 2014 can
+(`PBKDF_MEMORY_KIB = None`), which measures the computer and caps the memory by its RAM, so a 4 GB computer from 2014 can
 still open the disk, in about 2 seconds. `format_options()` and `pbkdf_options()` give the command-line options;
 `osyr-install` and `osyr security status` both use them.
 

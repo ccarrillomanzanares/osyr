@@ -23,7 +23,7 @@ commit: 1bdfbf54
 
 Two separate needs live here, with one thing in common: data leaves the computer, so the code is careful about who may read it.
 
-- **Sync.** A person may have a laptop and a phone (or two laptops). They want the same notes, documents, calendar events, chats
+- **Sync.** A person may have a computer and a phone (or two computers). They want the same notes, documents, calendar events, chats
   and assistant memories on all of them, without handing them to a company. OSYR keeps the data **sealed on the device**
   and uses a small server only as a mailbox for sealed items.
 - **Sharing.** The person wants to put a photo on the phone, or get one from it, without a cable, a cloud account or an app on the phone.
@@ -136,10 +136,10 @@ behind Apache, under `/osyr-sync/v1/`. Its resources, in `route`: `enroll`, `inv
 
 ## `filekey.py`: secrets at rest on the phone {#filekey}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} is a small helper for the phone app. On the laptop, the secret files of calls and sync are plain files with mode 0600 in 0700 folders, protected by the
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} is a small helper for the phone app. On the computer, the secret files of calls and sync are plain files with mode 0600 in 0700 folders, protected by the
 disk's encryption. The Android app adds a layer: it hands each Python program a key (itself guarded by Android's keystore) on standard input, and `set_key` makes the
 writers of secret files seal them as `MAGIC || nonce || AES-256-GCM(...)`, with the file name in the authenticated data so that one sealed file cannot be put in another's place. Without a key
-(the laptop), `seal` and `open` do nothing and every file is byte for byte as before. Where a file exists but cannot be opened, readers raise `Locked` and never treat it as "no file yet", so a new call identity or new sync keys are
+(the computer), `seal` and `open` do nothing and every file is byte for byte as before. Where a file exists but cannot be opened, readers raise `Locked` and never treat it as "no file yet", so a new call identity or new sync keys are
 never made over a good file by mistake.
 
 ## Sharing files with a phone {#share}

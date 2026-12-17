@@ -221,7 +221,7 @@ touches the clear disk ([[install-and-first-start]]).
 
 ## zram: compressed memory {#zram}
 
-The model takes most of the memory of an 8 GB laptop, and there is no swap partition. Without help, when memory fills the
+The model takes most of the memory of an 8 GB computer, and there is no swap partition. Without help, when memory fills the
 system freezes or the kernel kills something. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-zram}} (`start`/`stop`,
 called by {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-zram.service}}) makes **zram**: swap space that lives
 in RAM and is compressed (about 2 to 1), so little-used memory is squeezed instead of lost. The script loads the `zram` module,

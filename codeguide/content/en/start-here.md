@@ -14,7 +14,7 @@ commit: dcb8c5eb
 
 ## What OSYR is {#what}
 
-OSYR is an operating system for ordinary laptops with an AI assistant that runs **on the laptop itself**, on its
+OSYR is an operating system for ordinary computers with an AI assistant that runs **on the computer itself**, on its
 processor, even without Internet. You talk or write to the assistant, and it does things on the computer for you:
 connect to wifi, write a note, find a document, make a call, update the system.
 
@@ -38,7 +38,7 @@ Who is at the keyboard | login-and-session, people-and-homes
 Keeping it current and safe | updates, security-hardening, diagnostics
 Starting the computer | boot-and-slots, install-and-first-start
 Where it is made and checked | build-and-image, tests-and-bench
-The laptop | "processor, memory, disk", "screen, keyboard, sound, camera", "network"
+The computer | "processor, memory, disk", "screen, keyboard, sound, camera", "network"
 :::
 
 In words, from the bottom:
@@ -64,7 +64,7 @@ In words, from the bottom:
 These come from `docs/ARCHITECTURE.md`. When some code looks odd, one of them is usually the reason.
 
 1. **The small model rules.** Everything is designed so that a small model (4 billion parameters) running on a
-   laptop's processor can do it well. Whatever needs a big model is an extra.
+   computer's processor can do it well. Whatever needs a big model is an extra.
 2. **The system speaks structured data.** The assistant works through `osyr ... --json`, never by reading the free
    text of Linux tools, where small models fail most.
 3. **Knowledge goes in the weights and the documentation, not in the prompt.** The fixed instructions given to the
@@ -73,7 +73,7 @@ These come from `docs/ARCHITECTURE.md`. When some code looks odd, one of them is
    asked of the model politely.
 5. **Everything is verifiable.** Every feature comes with test cases and a check of the final state. Those are also
    the benchmark and the training data.
-6. **One image, everywhere.** The laptop, [[glossary#qemu|QEMU]] and the training machines run the very same image.
+6. **One image, everywhere.** The computer, [[glossary#qemu|QEMU]] and the training machines run the very same image.
 
 ## Where things are in the repository {#layout}
 

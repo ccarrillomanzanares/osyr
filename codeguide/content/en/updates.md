@@ -2,7 +2,7 @@
 id: updates
 title: Updates: signed code and new system images
 short: Updates
-summary: How a new version reaches a laptop: signed git tags for the code, a signed manifest for the image, the file-by-file copy into the other slot, the trial start and the way back.
+summary: How a new version reaches a computer: signed git tags for the code, a signed manifest for the image, the file-by-file copy into the other slot, the trial start and the way back.
 order: 170
 kind: piece
 files:
@@ -29,7 +29,7 @@ commit: 3d8b6ac4
 
 ## Why this piece exists {#why}
 
-OSYR has no package manager ([[the-box]]). A laptop gets a new version in one of two ways, both run by `osyr update`:
+OSYR has no package manager ([[the-box]]). A computer gets a new version in one of two ways, both run by `osyr update`:
 
 - **Code**: the scripts, settings and Python files of the image's overlay folder (`board/osyr/rootfs-overlay`). They
   are fetched from the project's git repository and copied over the running system, usually without a restart. This
@@ -40,8 +40,8 @@ OSYR has no package manager ([[the-box]]). A laptop gets a new version in one of
 
 Three problems shape the code:
 
-1. **Trust.** A laptop must never install something the project did not make. Every version is signed with a key that
-   is not on the build server, and the laptop checks the signature against keys it already has.
+1. **Trust.** A computer must never install something the project did not make. Every version is signed with a key that
+   is not on the build server, and the computer checks the signature against keys it already has.
 2. **A bad version must not leave the computer dead.** The old system stays untouched until the new one has proved
    it works, and the way back is automatic.
 3. **People and passwords.** Since v0.60 several people share a computer, and each slot keeps its own copy of the
@@ -114,7 +114,7 @@ downloads both and {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#v
 compressed image, of the root partition inside it and (for the file-by-file update) of the list of files. A root is
 never kept unless what was written matches the signed hash.
 
-The manifest also has an `EXPIRES` date, 90 days after it was made (`--days` in `image-manifest.py`). A laptop refuses
+The manifest also has an `EXPIRES` date, 90 days after it was made (`--days` in `image-manifest.py`). A computer refuses
 an expired manifest (`expired`): without a date, a server could show the same old signed version for ever. The clock
 is not trusted alone: `today` takes the latest of the clock, the build date of the running image and the date of the
 release applied last.
@@ -311,7 +311,7 @@ password, own group and memberships), and a person's own group found without its
 
 ## Publishing: how a version is made {#publishing}
 
-This part runs on the build server and on the owner's computer, not on laptops.
+This part runs on the build server and on the owner's computer, not on computers.
 
 1. **Build.** `make` builds `osyr.img`, from a clean commit. The version needs an entry in `web/changelog.html`.
 2. **First run: `scripts/publish.sh img vX.Y.Z`.** It pushes `main` (the signing script fetches the commit from
@@ -335,7 +335,7 @@ up to v0.40.0 and is not used since v0.41.0.
 
 :::why
 The release key never touches the build server, so someone who broke into it could build an image but not sign one.
-The laptop checks twice more: the manifest must name the hash of what it downloads, and the signed list must match
+The computer checks twice more: the manifest must name the hash of what it downloads, and the signed list must match
 every file it writes.
 :::
 
@@ -343,7 +343,7 @@ every file it writes.
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} starts
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.service}} 15 minutes after boot and then daily
-(`Persistent=true`, so a laptop that was off catches up; up to 30 minutes of random delay). The service runs
+(`Persistent=true`, so a computer that was off catches up; up to 30 minutes of random delay). The service runs
 `osyr update code notify` (`code_notify`) as root, with systemd limits, and **installs nothing**. If `AUTO_CHECK=yes`,
 it checks for a new image (installed disk), then for new code, and tells an administrator once per version
 (`notify_once`, remembered in `/var/lib/osyr/update-notified`; `send_to_admin` in `notify.py` keeps the notice for the
