@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: 3b190495
+commit: d73fd728
 ---
 
 ## Why this piece exists {#why}
@@ -119,10 +119,10 @@ share one):
    makes the state folder, and calls `people.create_account()` with `admin=True`. That makes the account, the encrypted home and
    the [[glossary#recovery-phrase|recovery phrase]]. The person typed this password themself, so the key file's `must_change` stays off (unlike
    `osyr people add`). The person is an administrator ([[people-and-homes]]).
-8. **Configure the root** (`configure_root()`): `/etc/crypttab`, a line in `/etc/fstab`, and `/etc/osyr/install.conf`
-   (see below).
    Then **carry the stick's first-start answers** (`carry_first_start()`, see [[install-and-first-start#carry|below]]), if the stick's first
    start was finished.
+8. **Configure the root** (`configure_root()`): `/etc/crypttab`, a line in `/etc/fstab`, and `/etc/osyr/install.conf`
+   (see below).
 9. **Install GRUB** (`install_grub()`): the first 440 bytes of `boot.img` into the first sector (the partition table is left
    alone), the BIOS core in the gap before partition 1, `BOOTX64.EFI` on the ESP, and the `grub.cfg` and `grubenv` made by
    `slots.grub_cfg()` and `slots.grubenv("a")` ([[boot-and-slots]]).
