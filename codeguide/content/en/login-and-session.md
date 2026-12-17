@@ -40,7 +40,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
-commit: e022bef8
+commit: 76d6fee2
 ---
 
 ## Why this piece exists {#why}
