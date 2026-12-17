@@ -306,7 +306,7 @@ def link_cmd(args, server=None, start=None, put=None):
                        "(The link is not shown to the assistant.)")
 
 
-def card_cmd(args, server=None, put=None):
+def card_cmd(args, server=None, put=None, ask=None):
     """osyr call card [save <name> <card>]: the person's card; `save` keeps a contact's."""
     w = args.words[1:]
     if w[:1] == ["save"]:
@@ -316,7 +316,7 @@ def card_cmd(args, server=None, put=None):
         if not pv.parse_card(card):
             return fail("CALL_BAD_CARD", "That is not a call card.", text="That is not a call card.")
         if getattr(args, "device", False):
-            return save_more_card(name[:60], card)
+            return save_more_card(name[:60], card, args, ask)
         try:
             with open(store.cards_file()) as f:
                 d = json.load(f)
@@ -348,10 +348,21 @@ def card_cmd(args, server=None, put=None):
                   text=note + " Whoever has it can ring this computer; keep it for people you trust.")
 
 
-def save_more_card(name, card):
+def save_more_card(name, card, args=None, ask=None):
     """osyr call card save <name> <card> --device: another device of the same contact (ring mode, CALLS-PLAN 5.10).
     Its calls get the contact's name; it is verified only by a verified call from it, and only then can an invitation
-    mail carry a ring tag for it. A card ring still goes to the main card. At most trust.MAX_MORE."""
+    mail carry a ring tag for it. A card ring still goes to the main card. At most trust.MAX_MORE.
+    The person's alone, at a terminal (USER_ONLY for the assistant): a card added this way is never "changed" for a
+    verified contact, so a card slipped in by someone else must not get the contact's name without the person."""
+    question = (f"Save this card as another device of {name}? Calls from it will show {name}, not verified until you "
+                "compare the 4 emoji in a call from it.")
+    here = None if getattr(args, "json", True) and ask is None else (ask or _ask_here)(question)
+    if here is None:
+        return fail("USER_ONLY", "Only the user can add another device's card, at a terminal: osyr call card save "
+                    "<name> <card> --device. Tell them.", {"device": True},
+                    text="Only you can add another device's card, at a terminal.")
+    if not here:
+        return fail("USER_DECLINED", None, {"device": True}, text="Not saved.")
     pk = pv.parse_card(card)["pk"]
     try:
         with open(store.more_cards_file()) as f:

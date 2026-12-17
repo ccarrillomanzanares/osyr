@@ -666,8 +666,9 @@ text: only verified contacts can ring by mail (no "known address" level at all).
   act during the call (VIDEO-CALLS-PLAN 7.1).
 - **Several devices of one contact** (review point 2), the smallest storage change: a contact keeps ONE main card
   (`cards.json` or their vCard) and a card ring goes there exactly as before. Up to 3 more cards, one per other
-  device, are saved with `osyr call card save <name> <card> --device` in `~/.config/osyr/call/morecards.json` (0600,
-  `{name: [card, ...]}`): a call from one of them gets the contact's name (`name_of_card`) and is `new` or `verified`,
+  device, are saved with `osyr call card save <name> <card> --device` (the person's alone, asked at a terminal; the
+  assistant gets `USER_ONLY`, because such a card is never `changed` for a verified contact) in
+  `~/.config/osyr/call/morecards.json` (0600, `{name: [card, ...]}`): a call from one of them gets the contact's name (`name_of_card`) and is `new` or `verified`,
   never `changed`. Verifying such a call adds its fingerprint to the contact's entry in `verified.json` as `"more":
   [fp, ...]` (an entry without it reads as before). `trust.ring_cards(name)` (the verified main card, then the
   verified other devices) is the list an invitation carries tags for.

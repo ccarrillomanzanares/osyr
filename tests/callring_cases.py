@@ -230,6 +230,17 @@ def trust_cases():
     dev = [card()[1] for _ in range(4)]
     ns = lambda c: argparse.Namespace(words=["card", "save", "Bea", c], json=True, device=True)   # noqa: E731
     r = pc.card_cmd(ns(dev[0]))
+    check("another device: the assistant gets USER_ONLY", r.code == "USER_ONLY" and not os.path.exists(
+        os.path.join(store.conf_dir(), "morecards.json")), r.code)
+    r = pc.card_cmd(ns(dev[0]), ask=lambda q: False)
+    check("another device: the person says no", r.code == "USER_DECLINED" and not os.path.exists(
+        os.path.join(store.conf_dir(), "morecards.json")), r.code)
+    asked = []
+    yes = lambda q: asked.append(q) or True   # noqa: E731
+    _card_cmd = pc.card_cmd
+    pc.card_cmd = lambda a, **k: _card_cmd(a, ask=yes)   # (the person at a terminal, from here on)
+    r = pc.card_cmd(ns(dev[0]))
+    check("another device: the question names the contact", asked and "another device of Bea" in asked[0], asked)
     check("save another device", r.ok and r.data == {"saved": True, "device": True}, r.as_dict())
     mf = os.path.join(store.conf_dir(), "morecards.json")
     check("morecards.json 0600", stat.S_IMODE(os.stat(mf).st_mode) == 0o600)
@@ -259,6 +270,7 @@ def trust_cases():
     check("a stranger's key is not 'another device'", trust.state("Bea", pk_of(card()[1])) == "changed")
     check("... and the devices stay verified meanwhile", trust.state("Bea", pk_of(dev[0])) == "verified")
     check("... but the changed main card has no tag", fmain not in trust.ring_cards("Bea") and len(trust.ring_cards("Bea")) == 3)
+    pc.card_cmd = _card_cmd
     fps = [fmain] + [trust.fingerprint(pk_of(c)) for c in dev[:3]]
     trust.forget("Bea")
     check("unverify drops every card's keys", not any(f in rk.load()["cards"] for f in fps), list(rk.load()["cards"]))
