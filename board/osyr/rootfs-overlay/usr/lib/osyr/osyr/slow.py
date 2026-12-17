@@ -682,7 +682,7 @@ def diagnose(args):
                 "else. The advice is for the user to do.")
     else:
         text = "Nothing stands out: the processor, memory, disk, temperature and services look normal."
-        hint = ("Nothing stands out now. The local AI is slow by nature on a laptop's processor; ask the user what "
+        hint = ("Nothing stands out now. The local AI is slow by nature on a computer's processor; ask the user what "
                 "exactly is slow and when.")
     if skipped:
         text += f'\n(could not read: {", ".join(skipped)})'

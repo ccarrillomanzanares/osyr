@@ -4,9 +4,9 @@ osyr ui lock [minutes|off]                  minutes without use before the scree
                                             administrator password, typed to sudo itself; decided 9 Dec 2026)
 osyr ui screen-off [minutes|off]            minutes without use before the screen turns off (1-240); below the
                                             lock time the screen locks then too, never a dark unlocked screen
-osyr ui suspend [minutes|off] [--battery|--plugged]   minutes without use before the laptop sleeps (5-480;
+osyr ui suspend [minutes|off] [--battery|--plugged]   minutes without use before the computer sleeps (5-480;
                                             30 on battery and plugged in by default; decided 9 Dec 2026)
-osyr ui suspend now                         puts the laptop to sleep right now (sudo -n systemctl suspend, the one
+osyr ui suspend now                         puts the computer to sleep right now (sudo -n systemctl suspend, the one
                                             command /etc/sudoers.d/zz-osyr-power allows the people; the screen locks
                                             first, osyr-sleep-lock.service runs before every sleep)
 osyr ui lid [suspend|lock|nothing] [--plugged]        what closing the lid does: on battery always sleeps;
@@ -120,7 +120,7 @@ def later(applied):
 
 def describe_lock(m, off):
     if m == 0:
-        return "The screen never locks by itself (it still locks before the laptop sleeps and with Super+Ctrl+L)."
+        return "The screen never locks by itself (it still locks before the computer sleeps and with Super+Ctrl+L)."
     return f"The screen locks after {m} min without use" + (f" and turns off after {off} min." if off else ".")
 
 
@@ -184,7 +184,7 @@ def screen_off(args):
 def describe_suspend(b, p):
     def one(m):
         return f"after {m} min without use" if m else "never by itself"
-    return f"The laptop sleeps on battery: {one(b)}; plugged in: {one(p)}."
+    return f"The computer sleeps on battery: {one(b)}; plugged in: {one(p)}."
 
 
 def suspend_now(args):
@@ -199,18 +199,18 @@ def suspend_now(args):
         p = subprocess.run([security.SUDO, "-n", "/usr/bin/systemctl", "suspend"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=3600)
     except (OSError, subprocess.TimeoutExpired) as e:
-        r = fail("SUSPEND_FAILED", f"The laptop could not be put to sleep: {e}",
-                 text=f"The laptop could not be put to sleep: {e}")
+        r = fail("SUSPEND_FAILED", f"The computer could not be put to sleep: {e}",
+                 text=f"The computer could not be put to sleep: {e}")
         r.trace = "now=true rc=none"
         return r
     if p.returncode != 0:
         why = (p.stderr or p.stdout or "").strip().splitlines()
         why = why[-1] if why else f"exit {p.returncode}"
-        r = fail("SUSPEND_FAILED", f"The laptop did not go to sleep: {why}",
-                 text=f"The laptop did not go to sleep: {why}")
+        r = fail("SUSPEND_FAILED", f"The computer did not go to sleep: {why}",
+                 text=f"The computer did not go to sleep: {why}")
         r.trace = f"now=true rc={p.returncode}"
         return r
-    r = Result(True, "OK", {"suspended": True}, text="The laptop slept and is awake again (the screen is locked).")
+    r = Result(True, "OK", {"suspended": True}, text="The computer slept and is awake again (the screen is locked).")
     r.trace = "now=true rc=0"
     return r
 
@@ -255,7 +255,7 @@ def lid_now():
 
 
 def describe_lid(b, p):  # (b is always suspend now; an older file may still say lock)
-    words = {"suspend": "the laptop sleeps (the screen locks first)", "lock": "the screen locks and the laptop stays on",
+    words = {"suspend": "the computer sleeps (the screen locks first)", "lock": "the screen locks and the computer stays on",
              "nothing": "nothing happens"}
     return f"Closing the lid on battery: {words[b]}; plugged in: {words[p]}."
 
@@ -277,13 +277,13 @@ def lid(args):
         return Result(True, "OK", {"battery": b, "plugged": p}, text=describe_lid(b, p))
     if not args.plugged and args.action == "suspend":
         return Result(True, "OK", {"battery": "suspend", "plugged": p, "applied": True},
-                      text="On battery closing the lid always puts the laptop to sleep. " + describe_lid("suspend", p))
+                      text="On battery closing the lid always puts the computer to sleep. " + describe_lid("suspend", p))
     if not args.plugged:
         # On battery the lid always sleeps: a laptop left on or only locked in a bag heats up and empties its
         # battery. Plugged in it can only lock, or do nothing (an external screen)
         return fail("LID_BATTERY_SUSPENDS", f"On battery closing the lid always sleeps. Plugged in it can: "
                     f"osyr ui lid {args.action} --plugged",
-                    text="On battery closing the lid always puts the laptop to sleep.")
+                    text="On battery closing the lid always puts the computer to sleep.")
     p = args.action
     res = run_helper("lid", "ignore" if p == "nothing" else p)
     if not res.get("ok"):
@@ -374,7 +374,7 @@ def register(s):
     so = s.add_parser("screen-off", help="show or set when the screen turns off by itself")
     so.add_argument("minutes", nargs="?", type=minutes_arg(1, SCREEN_MAX), help=f"minutes without use (1-{SCREEN_MAX}) or off")
     so.set_defaults(func=screen_off)
-    su = s.add_parser("suspend", help="show or set when the laptop sleeps by itself, or sleep now")
+    su = s.add_parser("suspend", help="show or set when the computer sleeps by itself, or sleep now")
     su.add_argument("minutes", nargs="?", type=minutes_arg(SUSPEND_MIN, SUSPEND_MAX, ("now",)),
                     help=f"minutes without use ({SUSPEND_MIN}-{SUSPEND_MAX}), off, or now to sleep right away")
     g = su.add_mutually_exclusive_group()

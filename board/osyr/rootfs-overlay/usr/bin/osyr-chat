@@ -2978,7 +2978,7 @@ HELP = ("Type a message. /voice to speak (or hold Super+Space), /look [question]
         "/mail account sets up your mail account (a window opens; the password never goes through the chat).\n"
         "/permissions shows what you allowed without asking (answer 'a' to a question) and takes it back.\n"
         "Full help, keyboard shortcuts and a locked screen: Super+F1 (or osyr-help).")
-SANDBOX_HELP = ("THIS IS THE OSYR SANDBOX: a pretend laptop, yours for a few minutes. Nothing here is real\n"
+SANDBOX_HELP = ("THIS IS THE OSYR SANDBOX: a pretend computer, yours for a few minutes. Nothing here is real\n"
                 "and nothing is kept. Ask in your own words, for example:\n"
                 "    which wifi networks are around?        turn the volume down a bit\n"
                 "    what is on my shopping list?           how hot is the processor?\n"
