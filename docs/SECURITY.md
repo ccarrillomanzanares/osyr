@@ -464,7 +464,11 @@ read from the stick's home without following links, as a regular file under a si
 from the values that passed; written 0600 (folders 0700), owned by the person, only into their new encrypted home,
 which the installer opens with their password through `osyr-homekey open` and closes by removing the key itself (the
 helper's close would end every process of the uid, and the new person's uid can be the stick session's). Nothing else
-of the stick's home goes, and a key never lands outside that home. A forgotten password is reset with the person's recovery phrase ("Forgot your
+of the stick's home goes, and a key never lands outside that home. Everything is mounted under the installer's own
+folder, root's 0700 (the stick's session cannot reach the new home while its key is loaded), the first person never
+gets the uid of the stick's account, the key is removed whatever happens, and a failed unmount at the end is said.
+A provider the conversations would be sent to (or one without certificate checks) is used on the disk only after a
+yes to the same sentence `osyr ai use` shows; a scripted install starts with the local model. A forgotten password is reset with the person's recovery phrase ("Forgot your
 password?" on the login screen, layer 16), or by an administrator, and then the person's files are lost to them.
 The lock screen and `sudo` are unchanged.
 

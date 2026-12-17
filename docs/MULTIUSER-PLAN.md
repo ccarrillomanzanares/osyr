@@ -686,6 +686,18 @@ M2 (PAM) reviewed on their own. Release: MINOR, v0.60.0, "breaking" note.
    Only when the stick's first start was finished: then the machine flag (`/var/lib/osyr/machine-setup-done`) is
    written too, and the person's `firstboot-done` when nothing answered was left behind (otherwise the disk's first
    start runs, with the carried answers as what is there now). `osyr-firstboot --force` still asks everything.
+   After the independent review (17 Dec 2026): nothing in the carry can stop the installation (every error, a JSON
+   nesting too deep for the parser and Ctrl+C included, is said, logged and the install goes on); the installer's
+   folder `/run/osyr-install`, under which every mount of the target lives, is root's 0700 whatever the umask (a
+   folder left there that is not root's is refused before the disk is touched); the first person never gets the
+   stick account's uid (the installer records it as given before removing the account, so `people.next_uid` gives the
+   next one: no live process of the stick's session shares the new person's uid; `image.drop_stick_user` already
+   removes the image's own `osyr` at updates, so nothing expects 1000); `osyr-homekey create` hands the home to the
+   person only after its key is gone again; the key of the carried-into home is removed whatever happens around
+   `open`; an unmount or key removal that fails at the end is said (and the person told to turn the computer off).
+   A provider that conversations are sent to (active or second) or one marked insecure is used on the disk only if
+   the person says yes to the installer's question (the sentence of `osyr ai use`, asked before erasing; a scripted
+   install never asks): otherwise the providers are carried with active `local`, second `off`, no `insecure`.
 4. **No automatic login**: drop "autologin once" for `ENCRYPTED=yes`; write `ADMINS=<name>` (keep reading
    `LOGIN_USER=` from older installs).
 5. **Argon2id**: one parameter set (`p=1`, `t=3`, `m` for ~2 s on the A8), shared by the LUKS volume and the

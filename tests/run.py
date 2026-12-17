@@ -1065,11 +1065,11 @@ PRIVATE_PLACES = ("/var/lib/iwd", "/var/lib/bluetooth", "/var/spool/cron", "/var
 
 
 # The USB's first start answered before the encrypted install (osyr/carry.py carries it to the first person): a
-# language (English: the checks after it read English messages), a keyboard, a look, a provider WITH a key (a test value: not active, so the disk's assistant stays the
-# local model), its flag; and a chat, which must NOT be carried. The plain install runs from a fresh USB (snapshot):
+# language (English: the checks after it read English messages), a keyboard, a look, a provider WITH a key (a test value,
+# the active one on the stick: the install is scripted, so it is carried but the disk starts with the local model), its flag; and a chat, which must NOT be carried. The plain install runs from a fresh USB (snapshot):
 # nothing answered there, nothing carried.
 CARRY_KEY = "sk-qemu-carry-test-0123456789abcdef"
-CARRY_AI = json.dumps({"active": "local", "second": "off", "providers": {"carrytest": {
+CARRY_AI = json.dumps({"active": "carrytest", "providers": {"carrytest": {
     "url": "https://llm.invalid/v1", "model": "m", "key_header": "Authorization", "api_key": CARRY_KEY,
     "context": 8192}}})
 
@@ -1110,7 +1110,9 @@ def carry_checks(s, password, carried=True):
         report("install-carry-answers", re.search(r"^LANG=en_US\.UTF-8\r?$", out, re.M) is not None
                and "xkb_layout fr" in out and re.search(r"^THEME=light\r?$", out, re.M) is not None, out[-500:])
         report("install-carry-provider-key", f"AI={me} 600" in out and '"carrytest"' in out
-               and re.search(r'"name": "carrytest"[^}]*"api_key": true', out) is not None, out[-500:])
+               and re.search(r'"name": "carrytest"[^}]*"api_key": true', out) is not None
+               # (scripted install: carried, not in use; the question is only asked at a terminal)
+               and re.search(r'"active": "local"', out) is not None, out[-500:])
         report("install-carry-flags", said(out, "HOME-FLAG") and said(out, "MACHINE-FLAG"), out[-300:])
         report("install-carry-first-start-asks-nothing", "FB-RC=0" in out and "FB-SAID=0" in out, out[-300:])
         report("install-carry-nothing-else", not said(out, "CHAT-CARRIED"), out[-300:])
@@ -1337,7 +1339,8 @@ def install():
             report("install-recovery-key-file", recovery_key is not None and "RKMODE=600" in out, out[-300:])
             report("install-first-person-phrase-file", "PHRASEMODE=600" in out, out[-300:])
             report("install-carry-said", f"Carried from this USB's first start to {INSTALL_USER}:" in out
-                   and "Nothing is asked again" in out and CARRY_KEY not in out, out[-400:])
+                   and "Nothing is asked again" in out and "in use: the local model" in out
+                   and "the disk starts with the local model" in out and CARRY_KEY not in out, out[-400:])
             q.kill()
             q.wait()
             if "RC=0" not in out:
