@@ -53,7 +53,7 @@ OSYR this has to work in three different situations:
   screen must list the people, check the password and hand it on to the program that opens the home;
 - when something **breaks** (no graphics card, the graphical screen crashes): there must still be a way in.
 
-A second job sits next to the first: when a person leaves the desk, or the laptop sleeps, the screen must lock, and
+A second job sits next to the first: when a person leaves the desk, or the computer sleeps, the screen must lock, and
 the locked screen must say what to do.
 
 The design is a chain of small programs, each doing one job and trusting as little as it can. The whole event, step
@@ -117,7 +117,7 @@ work when Python programs, graphics or greetd do not.
 For the graphical path, `graphical()` does these steps in order:
 
 1. Waits for a real graphics card, up to `GPU_WAIT` = 45 seconds (`gpu_ready`). It skips the firmware's simple
-   framebuffer (`simpledrm`, `efifb`...) because on some laptops the real driver replaces it a few seconds later, and
+   framebuffer (`simpledrm`, `efifb`...) because on some computers the real driver replaces it a few seconds later, and
    a screen drawn on the old one dies. If nothing else comes, it uses the simple framebuffer; if there is no card at
    all, it gives up (code 2).
 2. Runs `sweep`: `osyr-homekey sweep` (limited to `SWEEP_WAIT` = 30 seconds) removes the keys of everyone who is not

@@ -14,7 +14,7 @@ persona entra automàticament, pas 1 de sota.) Els noms en negreta són els prog
 1. **osyr-getty** s'executa a la primera consola, [[glossary#tty1|tty1]], en lloc de l'`agetty` habitual
    (`getty@tty1.service.d/autologin.conf` l'inicia). Decideix com entren les persones: al llapis USB, un inici de sessió automàtic com a
    `osyr`; en un disc instal·lat, sempre una contrasenya. Vegeu {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}.
-2. Espera una targeta gràfica real, fins a 45 segons (`gpu_ready`): en un portàtil lent la targeta pot aparèixer després que
+2. Espera una targeta gràfica real, fins a 45 segons (`gpu_ready`): en un ordinador lent la targeta pot aparèixer després que
    l'inici de sessió hagi començat.
 3. Executa `osyr-homekey sweep`, que treu del kernel la clau de cada persona que no ha iniciat sessió, i
    s'assegura que cada carpeta personal tingui mode 0700 (`close_home`). Res d'això no llegeix dins d'una carpeta personal.

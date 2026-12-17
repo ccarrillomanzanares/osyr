@@ -14,7 +14,7 @@ Person wird automatisch angemeldet, Schritt 1 unten.) Die fett gesetzten Namen s
 1. **osyr-getty** läuft auf der ersten Konsole, [[glossary#tty1|tty1]], anstelle des üblichen `agetty`
    (`getty@tty1.service.d/autologin.conf` startet es). Es entscheidet, wie sich Personen anmelden: auf dem USB-Stick eine automatische
    Anmeldung als `osyr`; auf einer installierten Festplatte immer ein Passwort. Siehe {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}.
-2. Es wartet bis zu 45 Sekunden auf eine echte Grafikkarte (`gpu_ready`): Auf einem langsamen Laptop kann die Karte erst auftauchen, nachdem die
+2. Es wartet bis zu 45 Sekunden auf eine echte Grafikkarte (`gpu_ready`): Auf einem langsamen Computer kann die Karte erst auftauchen, nachdem die
    Anmeldung begonnen hat.
 3. Es führt `osyr-homekey sweep` aus, das aus dem Kernel den Schlüssel jeder Person entfernt, die nicht angemeldet ist, und
    dafür sorgt, dass jeder Home-Ordner den Modus 0700 hat (`close_home`). Nichts hier liest in einem Home.

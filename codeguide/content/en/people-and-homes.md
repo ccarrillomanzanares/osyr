@@ -29,7 +29,7 @@ commit: dcb8c5eb
 ## Why this piece exists {#why}
 
 Until version 0.60, OSYR had one account, called `osyr`, and everything was written for it. A household often
-shares one laptop, so since v0.60.0 an installed OSYR can have several **people**. Each one has a name, a password
+shares one computer, so since v0.60.0 an installed OSYR can have several **people**. Each one has a name, a password
 and a home folder that the others cannot read.
 
 Two ideas shape the code:

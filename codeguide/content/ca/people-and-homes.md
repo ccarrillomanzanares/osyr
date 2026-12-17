@@ -9,7 +9,7 @@ commit: c450bb41
 ## Per què existeix aquesta peça {#why}
 
 Fins a la versió 0.60, OSYR tenia un sol compte, anomenat `osyr`, i tot estava escrit per a ell. Sovint una llar
-comparteix un portàtil, de manera que des de la v0.60.0 un OSYR instal·lat pot tenir diverses **persones**. Cadascuna té un nom, una contrasenya
+comparteix un ordinador, de manera que des de la v0.60.0 un OSYR instal·lat pot tenir diverses **persones**. Cadascuna té un nom, una contrasenya
 i una carpeta personal que les altres no poden llegir.
 
 Dues idees donen forma al codi:

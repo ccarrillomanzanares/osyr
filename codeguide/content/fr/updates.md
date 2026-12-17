@@ -2,13 +2,13 @@
 id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
-summary: Comment une nouvelle version arrive sur un portable : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
+summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
 commit: 7cc7ac05
 ---
 
 ## Pourquoi cette pièce existe {#why}
 
-OSYR n'a pas de gestionnaire de paquets ([[the-box]]). Un portable reçoit une nouvelle version de deux façons, toutes deux lancées par `osyr update` :
+OSYR n'a pas de gestionnaire de paquets ([[the-box]]). Un ordinateur reçoit une nouvelle version de deux façons, toutes deux lancées par `osyr update` :
 
 - **Le code** : les scripts, réglages et fichiers Python du dossier de surcouche de l'image (`board/osyr/rootfs-overlay`). Ils
   sont récupérés dans le dépôt git du projet et copiés par-dessus le système en marche, en général sans redémarrage. C'est
@@ -19,8 +19,8 @@ OSYR n'a pas de gestionnaire de paquets ([[the-box]]). Un portable reçoit une n
 
 Trois problèmes façonnent le code :
 
-1. **La confiance.** Un portable ne doit jamais installer quelque chose que le projet n'a pas fait. Chaque version est signée avec une clé qui
-   n'est pas sur le serveur de compilation, et le portable vérifie la signature avec des clés qu'il a déjà.
+1. **La confiance.** Un ordinateur ne doit jamais installer quelque chose que le projet n'a pas fait. Chaque version est signée avec une clé qui
+   n'est pas sur le serveur de compilation, et l'ordinateur vérifie la signature avec des clés qu'il a déjà.
 2. **Une mauvaise version ne doit pas laisser l'ordinateur mort.** L'ancien système reste intact jusqu'à ce que le nouveau ait prouvé
    qu'il fonctionne, et le retour en arrière est automatique.
 3. **Les personnes et les mots de passe.** Depuis la v0.60, plusieurs personnes partagent un ordinateur, et chaque emplacement garde sa propre copie des
@@ -93,7 +93,7 @@ télécharge les deux et {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/imag
 compressée, de la partition racine qu'elle contient et (pour la mise à jour fichier par fichier) de la liste des fichiers. Une racine n'est
 jamais gardée si ce qui a été écrit ne correspond pas à l'empreinte signée.
 
-Le manifeste a aussi une date `EXPIRES`, 90 jours après sa fabrication (`--days` dans `image-manifest.py`). Un portable refuse
+Le manifeste a aussi une date `EXPIRES`, 90 jours après sa fabrication (`--days` dans `image-manifest.py`). Un ordinateur refuse
 un manifeste expiré (`expired`) : sans date, un serveur pourrait montrer pour toujours la même ancienne version signée. L'horloge
 n'est pas crue seule : `today` prend la plus récente entre l'horloge, la date de compilation de l'image en marche et la date de la
 version appliquée en dernier.
@@ -290,7 +290,7 @@ mot de passe de la source, son propre groupe et ses appartenances), et le groupe
 
 ## Publier : comment une version est faite {#publishing}
 
-Cette partie s'exécute sur le serveur de compilation et sur l'ordinateur du propriétaire, pas sur les portables.
+Cette partie s'exécute sur le serveur de compilation et sur l'ordinateur du propriétaire, pas sur les ordinateurs.
 
 1. **Compiler.** `make` construit `osyr.img`, à partir d'un commit propre. La version a besoin d'une entrée dans `web/changelog.html`.
 2. **Première exécution : `scripts/publish.sh img vX.Y.Z`.** Elle pousse `main` (le script de signature récupère le commit sur
@@ -314,7 +314,7 @@ jusqu'à la v0.40.0 et n'est plus utilisé depuis la v0.41.0.
 
 :::why
 La clé de publication ne touche jamais le serveur de compilation, si bien que quelqu'un qui s'y serait introduit pourrait construire une image mais pas en signer une.
-Le portable vérifie encore deux fois : le manifeste doit nommer l'empreinte de ce qu'il télécharge, et la liste signée doit correspondre à
+L'ordinateur vérifie encore deux fois : le manifeste doit nommer l'empreinte de ce qu'il télécharge, et la liste signée doit correspondre à
 chaque fichier qu'il écrit.
 :::
 
@@ -322,7 +322,7 @@ chaque fichier qu'il écrit.
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} démarre
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.service}} 15 minutes après le démarrage, puis chaque jour
-(`Persistent=true`, si bien qu'un portable éteint rattrape son retard ; jusqu'à 30 minutes de délai aléatoire). Le service lance
+(`Persistent=true`, si bien qu'un ordinateur éteint rattrape son retard ; jusqu'à 30 minutes de délai aléatoire). Le service lance
 `osyr update code notify` (`code_notify`) en root, avec des limites systemd, et **n'installe rien**. Si `AUTO_CHECK=yes`,
 il cherche une nouvelle image (disque installé), puis du nouveau code, et prévient un administrateur une fois par version
 (`notify_once`, retenu dans `/var/lib/osyr/update-notified` ; `send_to_admin` dans `notify.py` garde la notification pour le

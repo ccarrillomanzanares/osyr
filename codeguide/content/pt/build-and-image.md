@@ -54,7 +54,7 @@ porquê: um pacote ativado no defconfig, uma vez, não chegou à imagem porque o
 Um **defconfig** é a forma curta de uma configuração do Buildroot: apenas as opções que diferem das predefinidas.
 {{file:configs/osyr_x86_64_defconfig}} lê-se de cima para baixo como a lista de decisões. As principais:
 
-- **x86-64 de base.** O sistema é compilado para o PC de 64 bits mais simples, por isso arranca em qualquer portátil de
+- **x86-64 de base.** O sistema é compilado para o PC de 64 bits mais simples, por isso arranca em qualquer computador de
   64 bits. A velocidade da IA vem de outro lado: veja o llama.cpp em [[build-and-image#externalmk|external.mk]].
 - **systemd** como sistema de init (`BR2_INIT_SYSTEMD`), o programa que arranca cada serviço.
 - **Endurecimento da construção:** programas independentes da posição, RELRO completo, [[glossary#protector|protetor]]
@@ -279,6 +279,6 @@ imagem e assiná-la é outro trabalho ([[updates]]); o mesmo vale para o disposi
 :::why
 Tudo o que pode ser verificado durante a construção é verificado aí, e a construção pára. Uma imagem errada de forma
 silenciosa (sem pesquisa de texto completo, sem som, uma cópia antiga de uma biblioteca) é muito mais cara de encontrar
-num portátil do que de rejeitar aqui. A maioria das verificações do `post-build.sh` leva um comentário com a falha que
+num computador do que de rejeitar aqui. A maioria das verificações do `post-build.sh` leva um comentário com a falha que
 as causou.
 :::

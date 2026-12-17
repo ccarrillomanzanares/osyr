@@ -262,7 +262,7 @@ en ell, darrere de la guarda del model. Vegeu [[model-server]].
 
 ### Model local {#local-model}
 
-El model de llenguatge que s'executa al processador del mateix portàtil, de manera que res no surt de l'ordinador. L'altra mena de proveïdor
+El model de llenguatge que s'executa al processador del mateix ordinador, de manera que res no surt de l'ordinador. L'altra mena de proveïdor
 és un de remot. Vegeu [[assistant#providers]].
 
 ### logind {#logind}
@@ -580,7 +580,7 @@ La manera estàndard que els navegadors envien veu i vídeo directament entre do
 
 ### whisper.cpp {#whisper}
 
-El programa que converteix la parla en text, al portàtil. Vegeu [[voice#pieces]].
+El programa que converteix la parla en text, a l'ordinador. Vegeu [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 
@@ -594,5 +594,5 @@ si l'assistent el pot llegir o escriure. Vegeu [[guards#zones]].
 
 ### zram {#zram}
 
-Espai d'intercanvi que viu a la memòria, comprimit, de manera que un portàtil sense partició d'intercanvi pugui espremer la memòria poc usada
+Espai d'intercanvi que viu a la memòria, comprimit, de manera que un ordinador sense partició d'intercanvi pugui espremer la memòria poc usada
 en lloc de bloquejar-se. Vegeu [[boot-and-slots#zram]].

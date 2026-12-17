@@ -2,19 +2,19 @@
 id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
-summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic du portable lent, osyr-hwtest, et le rapport de problème avec son récepteur.
+summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
 commit: 7cc7ac05
 ---
 
 ## Pourquoi cette pièce existe {#why}
 
-OSYR tourne sur des portables ordinaires que personne n'a testés avant : une puce wifi au mauvais pilote, un ventilateur encrassé, une
+OSYR tourne sur des ordinateurs ordinaires que personne n'a testés avant : une puce wifi au mauvais pilote, un ventilateur encrassé, une
 batterie usée. Quand quelque chose ne va pas, le propriétaire ne sait pas toujours dire quoi, et la personne qui répare
 ne voit pas la machine. OSYR a donc quatre aides, de la plus petite à la plus grande :
 
 1. **Une trace.** Chaque outil écrit une ligne sur chaque exécution, si bien qu'un rapport ultérieur peut dire ce qui a échoué et quand.
 2. **Des auto-tests.** `osyr sys selftest` et `osyr-hwtest` vérifient le matériel et disent ce qui fonctionne.
-3. **Un diagnostic.** `osyr sys diagnose` répond à « pourquoi mon portable est-il lent ? » et propose des corrections.
+3. **Un diagnostic.** `osyr sys diagnose` répond à « pourquoi mon ordinateur est-il lent ? » et propose des corrections.
 4. **Un rapport de problème.** `osyr-diag` emballe les journaux et les résultats des tests et, si la personne est d'accord, les envoie à un
    récepteur que le projet fait tourner.
 
@@ -84,11 +84,11 @@ et remis comme il était. Un court bip est entendu exprès.
 
 ### Température et bridage {#thermal}
 
-Le modèle local occupe le processeur pendant des minutes, et un portable mince chauffe alors et baisse sa propre vitesse
+Le modèle local occupe le processeur pendant des minutes, et un ordinateur mince chauffe alors et baisse sa propre vitesse
 (*bridage*, en anglais *throttling*), si bien que les réponses deviennent lentes sans raison visible. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/thermal.py}} lit les
 nombres dans `/sys` : la température (`cpu_temp`, du capteur propre du processeur, sinon la zone du boîtier, sinon la zone la plus chaude), combien de fois les compteurs d'Intel disent que le processeur a été bridé depuis le démarrage (`throttle_count`), et la vitesse
 moyenne en part du maximum (`freq_percent`). À partir de `HOT = 90` degrés, il avertit. `osyr sys thermal`, la barre, l'
-auto-test (`selftest_check`) et le diagnostic du portable lent lisent tous ces mêmes fonctions.
+auto-test (`selftest_check`) et le diagnostic de l'ordinateur lent lisent tous ces mêmes fonctions.
 
 ### Le profil d'énergie {#power}
 
@@ -133,9 +133,9 @@ Quelques petits fichiers de l'image existent à cause de vrais portables :
 - {{dir:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/}} contient un complément qui fait que `sleep.target` tire l'unité qui
   verrouille l'écran avant la mise en veille. Le verrouillage lui-même est expliqué dans [[login-and-session]].
 
-## « Pourquoi mon portable est-il lent ? » {#slow}
+## « Pourquoi mon ordinateur est-il lent ? » {#slow}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} est le plus long fichier de cette pièce, et il existe parce que la plainte la plus courante sur un vieux portable est « il est lent ». `osyr sys diagnose` regarde, en quelques secondes et sans rien
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} est le plus long fichier de cette pièce, et il existe parce que la plainte la plus courante sur un vieil ordinateur est « il est lent ». `osyr sys diagnose` regarde, en quelques secondes et sans rien
 changer, ce qui la cause d'habitude, et classe les causes.
 
 **Regarder.** `gather` rassemble les faits, chaque partie à part, si bien qu'une qui échoue est notée (une ligne `step_fail` dans
@@ -143,7 +143,7 @@ la trace, et une liste `skipped` dans la réponse) et le reste continue : les pr
 `sample`), la mémoire et le swap (`memory`), l'espace disque libre et les attentes (`disks`), la température et les ventilateurs (`thermal`, `fans`),
 le profil d'énergie, les services en échec ou qui redémarrent en boucle (`services`), les erreurs de la dernière heure dans le journal (`journal`),
 les fils et la mémoire propres du modèle (`model`), et les tâches de fond (`background`). Les outils standard (`ps`,
-`systemctl`, `journalctl`, `df`) et `/proc` et `/sys` sont les sources, si bien que les tests peuvent remplacer un portable entier
+`systemctl`, `journalctl`, `df`) et `/proc` et `/sys` sont les sources, si bien que les tests peuvent remplacer un ordinateur entier
 par un faux.
 
 **Juger.** `analyse` transforme les faits en **causes**, chacune avec un score, des preuves en mots simples, et des

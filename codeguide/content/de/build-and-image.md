@@ -42,7 +42,7 @@ Der Build liest die Datei `build/output/.config`. Diese Datei wird aus der [[glo
 
 Eine **Defconfig** ist die Kurzform einer Buildroot-Konfiguration: nur die Optionen, die von den Standardwerten abweichen. {{file:configs/osyr_x86_64_defconfig}} liest man von oben nach unten als Liste der Entscheidungen. Die wichtigsten:
 
-- **Baseline x86-64.** Das System wird für den schlichtesten 64-Bit-PC übersetzt, startet also auf jedem 64-Bit-Laptop. Die Geschwindigkeit der KI kommt von woanders: siehe llama.cpp in [[build-and-image#externalmk|external.mk]].
+- **Baseline x86-64.** Das System wird für den schlichtesten 64-Bit-PC übersetzt, startet also auf jedem 64-Bit-Computer. Die Geschwindigkeit der KI kommt von woanders: siehe llama.cpp in [[build-and-image#externalmk|external.mk]].
 - **systemd** als Init-System (`BR2_INIT_SYSTEMD`), das Programm, das jeden Dienst startet.
 - **Härtung des Builds:** positionsunabhängige Programme, volles RELRO, starker Stack-[[glossary#protector|Schutz]] und Fortify-Stufe 2 (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Die Standardwerte von Buildroot brachten das meiste schon mit; es ist aufgeschrieben, damit ein neuer Standardwert keines davon ohne sichtbare Änderung entfernen kann.
 - **Ein Ordner pro Paket** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot baut mehrere Pakete gleichzeitig, jedes in seiner eigenen Kopie seiner Abhängigkeiten. Das ist schnell und verursacht das eine Problem, vor dem der Build sich schützen muss: siehe [[build-and-image#stale|Veraltete Kopien]].
@@ -157,5 +157,5 @@ Am Ende hat Buildroot die ext4-Wurzeldatei (`rootfs.ext4`) und führt {{file:boa
 Das Ergebnis ist `build/output/images/osyr.img`. Was `grub.cfg` beim Start tut, steht in [[boot-and-slots]]. Das Image zu veröffentlichen und zu signieren ist eine andere Aufgabe ([[updates]]); ebenso die VirtualBox-Appliance, die `scripts/publish.sh` erzeugt.
 
 :::why
-Alles, was sich beim Bauen prüfen lässt, wird dort geprüft, und der Build stoppt. Ein Image, das auf stille Weise falsch ist (keine Volltextsuche, kein Ton, eine alte Kopie einer Bibliothek), ist auf einem Laptop viel teurer zu finden, als es hier abzulehnen. Die meisten Prüfungen in `post-build.sh` tragen einen Kommentar mit dem Fehler, der sie verursacht hat.
+Alles, was sich beim Bauen prüfen lässt, wird dort geprüft, und der Build stoppt. Ein Image, das auf stille Weise falsch ist (keine Volltextsuche, kein Ton, eine alte Kopie einer Bibliothek), ist auf einem Computer viel teurer zu finden, als es hier abzulehnen. Die meisten Prüfungen in `post-build.sh` tragen einen Kommentar mit dem Fehler, der sie verursacht hat.
 :::

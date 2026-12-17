@@ -53,7 +53,7 @@ el motiu: un paquet activat al defconfig una vegada no va arribar a la imatge pe
 Un **defconfig** és la forma curta d'una configuració de Buildroot: només les opcions que difereixen de les per
 defecte. {{file:configs/osyr_x86_64_defconfig}} es llegeix de dalt a baix com la llista de decisions. Les principals:
 
-- **Base x86-64.** El sistema es compila per al PC de 64 bits més senzill, de manera que arrenca en qualsevol portàtil
+- **Base x86-64.** El sistema es compila per al PC de 64 bits més senzill, de manera que arrenca en qualsevol ordinador
   de 64 bits. La velocitat de la IA ve d'un altre lloc: vegeu llama.cpp a [[build-and-image#externalmk|external.mk]].
 - **systemd** com a sistema d'inici (`BR2_INIT_SYSTEMD`), el programa que arrenca cada servei.
 - **Enduriment de la compilació:** programes independents de la posició, RELRO complet, [[glossary#protector|protector]] de pila fort i fortify de nivell 2
@@ -265,6 +265,6 @@ imatge i signar-la és una altra feina ([[updates]]); també ho és l'aplicació
 
 :::why
 Tot el que es pot comprovar mentre es compila es comprova allà, i la compilació s'atura. Una imatge que és errònia d'una
-manera silenciosa (sense cerca de text complet, sense so, una còpia vella d'una biblioteca) és molt més cara de trobar en un portàtil que de
+manera silenciosa (sense cerca de text complet, sense so, una còpia vella d'una biblioteca) és molt més cara de trobar en un ordinador que de
 rebutjar aquí. La majoria de comprovacions de `post-build.sh` porten un comentari amb la fallada que les va causar.
 :::

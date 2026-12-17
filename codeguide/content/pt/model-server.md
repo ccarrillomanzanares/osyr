@@ -8,7 +8,7 @@ commit: 1bdfbf54
 
 ## Porque existe esta peça {#why}
 
-O assistente ([[assistant]]) precisa de um modelo de linguagem, e o OSYR corre um no próprio processador do portátil,
+O assistente ([[assistant]]) precisa de um modelo de linguagem, e o OSYR corre um no próprio processador do computador,
 para que nada do que escreve saia do computador. O modelo é executado pelo **llama-server**, um programa do projeto
 llama.cpp. Carrega um ficheiro de modelo (um ficheiro `.gguf`) e responde por HTTP.
 

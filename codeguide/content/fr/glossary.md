@@ -209,7 +209,7 @@ Le programme du projet llama.cpp qui fait tourner un modèle de langage et répo
 
 ### Modèle local (local model) {#local-model}
 
-Le modèle de langage qui tourne sur le propre processeur du portable, si bien que rien ne quitte l'ordinateur. L'autre sorte de fournisseur est un fournisseur distant. Voir [[assistant#providers]].
+Le modèle de langage qui tourne sur le propre processeur de l'ordinateur, si bien que rien ne quitte l'ordinateur. L'autre sorte de fournisseur est un fournisseur distant. Voir [[assistant#providers]].
 
 ### logind {#logind}
 
@@ -465,7 +465,7 @@ La façon standard dont les navigateurs envoient voix et vidéo directement entr
 
 ### whisper.cpp {#whisper}
 
-Le programme qui transforme la parole en texte, sur le portable. Voir [[voice#pieces]].
+Le programme qui transforme la parole en texte, sur l'ordinateur. Voir [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 
@@ -477,4 +477,4 @@ Dans les garde-fous, le genre d'endroit où se trouve un chemin (par exemple un 
 
 ### zram {#zram}
 
-De l'espace d'échange qui vit en mémoire, compressé, pour qu'un portable sans partition d'échange puisse comprimer la mémoire peu utilisée au lieu de se figer. Voir [[boot-and-slots#zram]].
+De l'espace d'échange qui vit en mémoire, compressé, pour qu'un ordinateur sans partition d'échange puisse comprimer la mémoire peu utilisée au lieu de se figer. Voir [[boot-and-slots#zram]].

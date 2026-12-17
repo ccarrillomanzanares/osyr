@@ -2,19 +2,19 @@
 id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
-summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del portatile lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
+summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
 commit: 7cc7ac05
 ---
 
 ## Perché esiste questo pezzo {#why}
 
-OSYR gira su portatili comuni che nessuno ha provato prima: un chip wifi con un driver difettoso, una ventola intasata, una
+OSYR gira su computer comuni che nessuno ha provato prima: un chip wifi con un driver difettoso, una ventola intasata, una
 batteria consumata. Quando qualcosa va storto il proprietario non sempre sa dire cosa, e chi lo deve sistemare
 non vede la macchina. Perciò OSYR ha quattro aiuti, dal più piccolo al più grande:
 
 1. **Una traccia.** Ogni strumento scrive una riga su ogni esecuzione, così una segnalazione successiva può dire cosa è fallito e quando.
 2. **Autotest.** `osyr sys selftest` e `osyr-hwtest` controllano l'hardware e dicono cosa funziona.
-3. **Una diagnosi.** `osyr sys diagnose` risponde a "perché il mio portatile è lento?" e propone rimedi.
+3. **Una diagnosi.** `osyr sys diagnose` risponde a "perché il mio computer è lento?" e propone rimedi.
 4. **Una segnalazione di problema.** `osyr-diag` impacchetta i log e i risultati dei test e, se la persona è d'accordo, li invia a un
    ricevitore gestito dal progetto.
 
@@ -84,12 +84,12 @@ e rimesso com'era. Si sente un breve bip di proposito.
 
 ### Temperatura e throttling {#thermal}
 
-Il modello locale tiene il processore occupato per minuti, e un portatile sottile allora si scalda e abbassa la propria velocità
+Il modello locale tiene il processore occupato per minuti, e un computer sottile allora si scalda e abbassa la propria velocità
 (*throttling*), così le risposte diventano lente senza una ragione visibile. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/thermal.py}} legge i
 numeri da `/sys`: la temperatura (`cpu_temp`, dal sensore della CPU stessa, altrimenti dalla zona del package, altrimenti dalla zona più
 calda), quante volte i contatori di Intel dicono che la CPU è stata rallentata dall'avvio (`throttle_count`), e la velocità
 media come quota del massimo (`freq_percent`). Da `HOT = 90` gradi avvisa. `osyr sys thermal`, la barra, l'
-autotest (`selftest_check`) e la diagnosi del portatile lento leggono tutti queste stesse funzioni.
+autotest (`selftest_check`) e la diagnosi del computer lento leggono tutti queste stesse funzioni.
 
 ### Il profilo di alimentazione {#power}
 
@@ -134,10 +134,10 @@ Alcuni piccoli file nell'immagine esistono a causa di portatili reali:
 - {{dir:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/}} contiene un drop-in che fa sì che `sleep.target` tiri dentro l'unità che
   blocca lo schermo prima della sospensione. Il blocco stesso è spiegato in [[login-and-session]].
 
-## "Perché il mio portatile è lento?" {#slow}
+## "Perché il mio computer è lento?" {#slow}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} è il file più lungo di questo pezzo, ed esiste perché la lamentela più comune
-su un vecchio portatile è "è lento". `osyr sys diagnose` guarda, in pochi secondi e senza cambiare
+su un vecchio computer è "è lento". `osyr sys diagnose` guarda, in pochi secondi e senza cambiare
 nulla, ciò che di solito lo causa, e mette le cause in classifica.
 
 **Guardare.** `gather` raccoglie i fatti, ogni parte per conto suo, così una che fallisce viene annotata (una riga `step_fail` nella
@@ -145,7 +145,7 @@ traccia, e un elenco `skipped` nella risposta) e il resto prosegue: i processi e
 `sample`), memoria e swap (`memory`), spazio libero sul disco e attese (`disks`), temperatura e ventole (`thermal`, `fans`),
 il profilo di alimentazione, i servizi falliti o che si riavviano di continuo (`services`), gli errori dell'ultima ora nel journal (`journal`),
 i thread e la memoria del modello stesso (`model`), e i lavori in secondo piano (`background`). Gli strumenti standard (`ps`,
-`systemctl`, `journalctl`, `df`) e `/proc` e `/sys` sono le fonti, così i test possono sostituire un intero portatile
+`systemctl`, `journalctl`, `df`) e `/proc` e `/sys` sono le fonti, così i test possono sostituire un intero computer
 con uno finto.
 
 **Giudicare.** `analyse` trasforma i fatti in **cause**, ciascuna con un punteggio, prove in parole semplici e rimedi

@@ -21,7 +21,7 @@ pieces are explained in [[updates]]; what happens if the power goes in the middl
 ## The computer finds out {#finds-out}
 
 1. **systemd** starts {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} 15 minutes after
-   boot and then once a day. If the laptop was off at that time, the check runs when it is switched on.
+   boot and then once a day. If the computer was off at that time, the check runs when it is switched on.
 2. The timer starts `osyr-update-check.service`, which runs `osyr update code notify` as root: `code_notify` in
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py#code_notify}}. It stops at once if `AUTO_CHECK` in
    `/etc/osyr/update.conf` is not `yes`.

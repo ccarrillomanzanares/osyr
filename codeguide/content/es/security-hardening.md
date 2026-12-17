@@ -8,7 +8,7 @@ commit: 1bdfbf54
 
 ## Por qué existe esta pieza {#why}
 
-Un portátil con un asistente local que ejecuta órdenes, varias personas que lo comparten y una red en una cafetería: cada una de estas cosas
+Un ordenador con un asistente local que ejecuta órdenes, varias personas que lo comparten y una red en una cafetería: cada una de estas cosas
 es una forma de que algo salga mal. Este capítulo trata de las protecciones del **propio sistema**, las que
 están ahí sea quien sea quien use el ordenador, y de la orden que las comprueba.
 

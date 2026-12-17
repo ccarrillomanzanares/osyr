@@ -10,7 +10,7 @@ commit: 1bdfbf54
 
 Há aqui duas necessidades distintas, com uma coisa em comum: os dados saem do computador, por isso o código tem cuidado com quem os pode ler.
 
-- **Sincronização.** Uma pessoa pode ter um portátil e um telemóvel (ou dois portáteis). Quer as mesmas notas, documentos, eventos do calendário, conversas
+- **Sincronização.** Uma pessoa pode ter um computador e um telemóvel (ou dois computadores). Quer as mesmas notas, documentos, eventos do calendário, conversas
   e memórias do assistente em todos, sem as entregar a uma empresa. O OSYR mantém os dados **selados no dispositivo**
   e usa um pequeno servidor apenas como caixa de correio de itens selados.
 - **Partilha.** A pessoa quer pôr uma fotografia no telemóvel, ou buscar uma a ele, sem cabo, sem conta na nuvem e sem uma aplicação no telemóvel.
@@ -123,10 +123,10 @@ atrás do Apache, em `/osyr-sync/v1/`. Os seus recursos, em `route`: `enroll`, `
 
 ## `filekey.py`: segredos em repouso no telemóvel {#filekey}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} é um pequeno auxiliar para a aplicação do telemóvel. No portátil, os ficheiros secretos das chamadas e da sincronização são ficheiros simples com modo 0600 em pastas 0700, protegidos pela
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} é um pequeno auxiliar para a aplicação do telemóvel. No computador, os ficheiros secretos das chamadas e da sincronização são ficheiros simples com modo 0600 em pastas 0700, protegidos pela
 cifra do disco. A aplicação Android acrescenta uma camada: dá a cada programa Python uma chave (ela própria guardada pelo keystore do Android) na entrada padrão, e o `set_key` faz com que
 os escritores de ficheiros secretos os selem como `MAGIC || nonce || AES-256-GCM(...)`, com o nome do ficheiro nos dados autenticados, para que um ficheiro selado não possa ser posto no lugar de outro. Sem chave
-(o portátil), `seal` e `open` não fazem nada e cada ficheiro fica byte a byte como antes. Quando um ficheiro existe mas não pode ser aberto, os leitores lançam `Locked` e nunca o tratam como "ainda não há ficheiro", para que uma identidade de chamada nova ou chaves de sincronização novas
+(o computador), `seal` e `open` não fazem nada e cada ficheiro fica byte a byte como antes. Quando um ficheiro existe mas não pode ser aberto, os leitores lançam `Locked` e nunca o tratam como "ainda não há ficheiro", para que uma identidade de chamada nova ou chaves de sincronização novas
 nunca sejam criadas por engano por cima de um ficheiro bom.
 
 ## Partilhar ficheiros com um telemóvel {#share}

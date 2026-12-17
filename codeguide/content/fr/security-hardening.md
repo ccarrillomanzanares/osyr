@@ -8,7 +8,7 @@ commit: d7fdc456
 
 ## Pourquoi cette pièce existe {#why}
 
-Un portable avec un assistant local qui lance des commandes, plusieurs personnes qui le partagent, et un réseau dans un café : chacun de ces éléments
+Un ordinateur avec un assistant local qui lance des commandes, plusieurs personnes qui le partagent, et un réseau dans un café : chacun de ces éléments
 est une façon pour quelque chose de mal tourner. Ce chapitre parle des protections du **système lui-même**, celles qui sont
 là quelle que soit la personne qui utilise l'ordinateur, et de la commande qui les vérifie.
 

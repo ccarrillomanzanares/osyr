@@ -28,7 +28,7 @@ commit: 1bdfbf54
 
 ## Why this piece exists {#why}
 
-The assistant ([[assistant]]) needs a language model, and OSYR runs one on the laptop's own processor, so that
+The assistant ([[assistant]]) needs a language model, and OSYR runs one on the computer's own processor, so that
 nothing you write leaves the computer. The model is run by **llama-server**, a program from the llama.cpp project.
 It loads a model file (a `.gguf` file) and answers over HTTP.
 

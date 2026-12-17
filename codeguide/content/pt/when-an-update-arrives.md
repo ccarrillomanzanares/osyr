@@ -13,7 +13,7 @@ peças são explicadas em [[updates]]; o que acontece se a energia faltar a meio
 ## O computador descobre {#finds-out}
 
 1. O **systemd** inicia {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} 15 minutos depois do
-   arranque e depois uma vez por dia. Se o portátil estava desligado nessa altura, a verificação corre quando é ligado.
+   arranque e depois uma vez por dia. Se o computador estava desligado nessa altura, a verificação corre quando é ligado.
 2. O temporizador inicia o `osyr-update-check.service`, que executa `osyr update code notify` como root: `code_notify` em
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py#code_notify}}. Pára logo se `AUTO_CHECK` em
    `/etc/osyr/update.conf` não for `yes`.

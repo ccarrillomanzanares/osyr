@@ -10,7 +10,7 @@ commit: d7fdc456
 
 Zwei getrennte Anliegen leben hier, mit einer Gemeinsamkeit: Daten verlassen den Computer, deshalb achtet der Code genau darauf, wer sie lesen darf.
 
-- **Sync.** Eine Person hat vielleicht einen Laptop und ein Handy (oder zwei Laptops). Sie möchte auf allen dieselben Notizen, Dokumente, Kalendereinträge, Chats
+- **Sync.** Eine Person hat vielleicht einen Computer und ein Handy (oder zwei Computer). Sie möchte auf allen dieselben Notizen, Dokumente, Kalendereinträge, Chats
   und Assistenten-Erinnerungen haben, ohne sie einer Firma zu übergeben. OSYR hält die Daten **auf dem Gerät versiegelt**
   und nutzt einen kleinen Server nur als Briefkasten für versiegelte Einträge.
 - **Teilen.** Die Person möchte ein Foto aufs Handy legen oder eines davon holen, ohne Kabel, Cloud-Konto oder App auf dem Handy.
@@ -123,10 +123,10 @@ hinter Apache unter `/osyr-sync/v1/`. Seine Ressourcen, in `route`: `enroll`, `i
 
 ## `filekey.py`: Geheimnisse im Ruhezustand auf dem Handy {#filekey}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} ist ein kleiner Helfer für die Handy-App. Auf dem Laptop sind die geheimen Dateien von Anrufen und Sync normale Dateien mit Modus 0600 in Ordnern mit 0700, geschützt durch die
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} ist ein kleiner Helfer für die Handy-App. Auf dem Computer sind die geheimen Dateien von Anrufen und Sync normale Dateien mit Modus 0600 in Ordnern mit 0700, geschützt durch die
 Verschlüsselung der Festplatte. Die Android-App fügt eine Schicht hinzu: Sie gibt jedem Python-Programm einen Schlüssel (selbst vom Android-Keystore geschützt) über die Standardeingabe, und `set_key` sorgt dafür, dass die
 Schreiber geheimer Dateien diese als `MAGIC || nonce || AES-256-GCM(...)` versiegeln, mit dem Dateinamen in den authentifizierten Daten, damit eine versiegelte Datei nicht an die Stelle einer anderen gelegt werden kann. Ohne Schlüssel
-(der Laptop) tun `seal` und `open` nichts, und jede Datei ist Byte für Byte wie zuvor. Wo eine Datei existiert, aber nicht geöffnet werden kann, lösen die Leser `Locked` aus und behandeln das nie als „noch keine Datei“, sodass eine neue Anrufidentität oder neue Sync-Schlüssel
+(der Computer) tun `seal` und `open` nichts, und jede Datei ist Byte für Byte wie zuvor. Wo eine Datei existiert, aber nicht geöffnet werden kann, lösen die Leser `Locked` aus und behandeln das nie als „noch keine Datei“, sodass eine neue Anrufidentität oder neue Sync-Schlüssel
 nie versehentlich über eine intakte Datei hinweg erzeugt werden.
 
 ## Dateien mit einem Handy teilen {#share}

@@ -230,7 +230,7 @@ meeting recording, voice recording, an update being written, or a program's slee
 (`idle.busy`). A virtual machine never sleeps by itself. How the lock then happens is told in
 [[login-and-session#lock]].
 
-`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) puts the laptop to sleep immediately. It runs `sudo -n /usr/bin/systemctl suspend`, the one command that `/etc/sudoers.d/zz-osyr-power` lets every person (the members of `osyr-people`) run without a password; the image has no polkit, so plain `systemctl suspend` answers "Access denied". The screen is locked by `osyr-sleep-lock.service`, which runs before every sleep ([[login-and-session#lock]]). The command returns when the laptop wakes. With `--battery` or `--plugged` it answers `USAGE`; if sleeping fails it answers `SUSPEND_FAILED`.
+`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) puts the computer to sleep immediately. It runs `sudo -n /usr/bin/systemctl suspend`, the one command that `/etc/sudoers.d/zz-osyr-power` lets every person (the members of `osyr-people`) run without a password; the image has no polkit, so plain `systemctl suspend` answers "Access denied". The screen is locked by `osyr-sleep-lock.service`, which runs before every sleep ([[login-and-session#lock]]). The command returns when the laptop wakes. With `--battery` or `--plugged` it answers `USAGE`; if sleeping fails it answers `SUSPEND_FAILED`.
 
 ## Screen recording {#recording}
 

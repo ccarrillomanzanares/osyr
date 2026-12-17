@@ -17,7 +17,7 @@ pessoa. No OSYR isto tem de funcionar em três situações diferentes:
   início de sessão tem de listar as pessoas, verificar a palavra-passe e passá-la ao programa que abre o home;
 - quando algo **se estraga** (sem placa gráfica, o ecrã gráfico falha): tem de continuar a haver uma forma de entrar.
 
-Um segundo trabalho fica ao lado do primeiro: quando uma pessoa se afasta da secretária, ou o portátil adormece, o ecrã
+Um segundo trabalho fica ao lado do primeiro: quando uma pessoa se afasta da secretária, ou o computador adormece, o ecrã
 tem de bloquear, e o ecrã bloqueado tem de dizer o que fazer.
 
 O desenho é uma cadeia de pequenos programas, cada um com um só trabalho e confiando o menos possível. O acontecimento
@@ -83,7 +83,7 @@ isso tem de funcionar quando os programas Python, os gráficos ou o greetd não 
 Para o caminho gráfico, `graphical()` faz estes passos por ordem:
 
 1. Espera por uma placa gráfica a sério, até `GPU_WAIT` = 45 segundos (`gpu_ready`). Salta o framebuffer simples do
-   firmware (`simpledrm`, `efifb`...) porque em alguns portáteis o controlador a sério o substitui poucos segundos
+   firmware (`simpledrm`, `efifb`...) porque em alguns computadores o controlador a sério o substitui poucos segundos
    depois, e um ecrã desenhado no antigo morre. Se nada mais aparecer, usa o framebuffer simples; se não houver placa
    nenhuma, desiste (código 2).
 2. Executa `sweep`: `osyr-homekey sweep` (limitado a `SWEEP_WAIT` = 30 segundos) retira as chaves de todos os que não

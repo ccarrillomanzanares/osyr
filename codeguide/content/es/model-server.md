@@ -8,7 +8,7 @@ commit: 1bdfbf54
 
 ## Por qué existe esta pieza {#why}
 
-El asistente ([[assistant]]) necesita un modelo de lenguaje, y OSYR ejecuta uno en el propio procesador del portátil, para que nada de lo que escribes salga del ordenador. El modelo lo ejecuta **llama-server**, un programa del proyecto llama.cpp. Carga un archivo de modelo (un archivo `.gguf`) y responde por HTTP.
+El asistente ([[assistant]]) necesita un modelo de lenguaje, y OSYR ejecuta uno en el propio procesador del ordenador, para que nada de lo que escribes salga del ordenador. El modelo lo ejecuta **llama-server**, un programa del proyecto llama.cpp. Carga un archivo de modelo (un archivo `.gguf`) y responde por HTTP.
 
 [[glossary#llama-server|llama-server]] se hizo para que lo ejecutara una persona en su propia máquina. Tal como se entrega, responde a cualquiera que se conecte, y guarda lo que ha leído en **ranuras** (una ranura es una conversación que recuerda, para no tener que leer otra vez el mismo texto). Su página `/slots` devuelve el texto de esas conversaciones, y otras páginas las guardan o las cargan. En un ordenador con varias personas ([[people-and-homes]]) eso es una fuga: el chat de una persona, con sus notas de memoria dentro, podría leerlo otra.
 

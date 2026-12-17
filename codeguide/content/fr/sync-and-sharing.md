@@ -10,7 +10,7 @@ commit: d7fdc456
 
 Deux besoins distincts vivent ici, avec un point commun : des données quittent l'ordinateur, donc le code fait attention à qui peut les lire.
 
-- **La synchronisation.** Une personne peut avoir un portable et un téléphone (ou deux portables). Elle veut les mêmes notes, documents, événements de calendrier, conversations
+- **La synchronisation.** Une personne peut avoir un ordinateur et un téléphone (ou deux ordinateurs). Elle veut les mêmes notes, documents, événements de calendrier, conversations
   et souvenirs de l'assistant sur tous, sans les confier à une entreprise. OSYR garde les données **scellées sur l'appareil**
   et n'utilise un petit serveur que comme boîte aux lettres d'éléments scellés.
 - **Le partage.** La personne veut mettre une photo sur le téléphone, ou en récupérer une, sans câble, sans compte cloud et sans application sur le téléphone.
@@ -123,10 +123,10 @@ derrière Apache, sous `/osyr-sync/v1/`. Ses ressources, dans `route` : `enroll`
 
 ## `filekey.py` : les secrets au repos sur le téléphone {#filekey}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} est un petit assistant pour l'application du téléphone. Sur le portable, les fichiers secrets des appels et de la synchronisation sont des fichiers simples en mode 0600 dans des dossiers 0700, protégés par le
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} est un petit assistant pour l'application du téléphone. Sur l'ordinateur, les fichiers secrets des appels et de la synchronisation sont des fichiers simples en mode 0600 dans des dossiers 0700, protégés par le
 chiffrement du disque. L'application Android ajoute une couche : elle donne à chaque programme Python une clé (elle-même gardée par le coffre de clés d'Android) sur l'entrée standard, et `set_key` fait
 que les écrivains de fichiers secrets les scellent sous la forme `MAGIC || nonce || AES-256-GCM(...)`, avec le nom du fichier dans les données authentifiées pour qu'un fichier scellé ne puisse pas être mis à la place d'un autre. Sans clé
-(le portable), `seal` et `open` ne font rien et chaque fichier est identique octet pour octet à avant. Quand un fichier existe mais ne peut pas être ouvert, les lecteurs lèvent `Locked` et ne le traitent jamais comme « pas encore de fichier », si bien qu'une nouvelle identité d'appel ou de nouvelles clés de synchronisation ne sont
+(l'ordinateur), `seal` et `open` ne font rien et chaque fichier est identique octet pour octet à avant. Quand un fichier existe mais ne peut pas être ouvert, les lecteurs lèvent `Locked` et ne le traitent jamais comme « pas encore de fichier », si bien qu'une nouvelle identité d'appel ou de nouvelles clés de synchronisation ne sont
 jamais créées par erreur par-dessus un bon fichier.
 
 ## Partager des fichiers avec un téléphone {#share}

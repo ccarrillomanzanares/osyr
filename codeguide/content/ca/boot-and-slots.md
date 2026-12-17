@@ -200,7 +200,7 @@ toqui mai el disc en clar ([[install-and-first-start]]).
 
 ## zram: memòria comprimida {#zram}
 
-El model ocupa la major part de la memòria d'un portàtil de 8 GB, i no hi ha partició d'intercanvi (*swap*). Sense ajuda, quan la memòria s'omple, el
+El model ocupa la major part de la memòria d'un ordinador de 8 GB, i no hi ha partició d'intercanvi (*swap*). Sense ajuda, quan la memòria s'omple, el
 sistema es bloqueja o el kernel mata alguna cosa. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-zram}} (`start`/`stop`,
 cridat per {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-zram.service}}) fa **zram**: espai d'intercanvi que viu
 a la RAM i és comprimit (uns 2 a 1), de manera que la memòria poc usada s'espremi en comptes de perdre's. L'script carrega el mòdul `zram`,

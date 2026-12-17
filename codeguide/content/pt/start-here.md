@@ -7,7 +7,7 @@ commit: bca43e22
 
 ## O que é o OSYR {#what}
 
-O OSYR é um sistema operativo para portáteis comuns, com um assistente de IA que corre **no próprio portátil**, no seu
+O OSYR é um sistema operativo para computadores comuns, com um assistente de IA que corre **no próprio computador**, no seu
 processador, mesmo sem Internet. Fala ou escreve ao assistente e ele faz coisas no computador por si: ligar-se à wifi,
 escrever uma nota, encontrar um documento, fazer uma chamada, atualizar o sistema.
 
@@ -31,7 +31,7 @@ Quem está ao teclado | login-and-session, people-and-homes
 Mantê-lo atual e seguro | updates, security-hardening, diagnostics
 Arrancar o computador | boot-and-slots, install-and-first-start
 Onde é feito e verificado | build-and-image, tests-and-bench
-O portátil | "processador, memória, disco", "ecrã, teclado, som, câmara", "rede"
+O computador | "processador, memória, disco", "ecrã, teclado, som, câmara", "rede"
 :::
 
 Por palavras, a partir de baixo:
@@ -58,7 +58,7 @@ Por palavras, a partir de baixo:
 Vêm de `docs/ARCHITECTURE.md`. Quando um código parece estranho, costuma haver uma delas por trás.
 
 1. **O modelo pequeno manda.** Tudo é desenhado para que um modelo pequeno (4 mil milhões de parâmetros) a correr no
-   processador de um portátil o faça bem. O que exigir um modelo grande é um extra.
+   processador de um computador o faça bem. O que exigir um modelo grande é um extra.
 2. **O sistema fala em dados estruturados.** O assistente trabalha através de `osyr ... --json`, nunca lendo o texto
    livre das ferramentas do Linux, onde os modelos pequenos mais falham.
 3. **O conhecimento vai nos pesos e na documentação, não no prompt.** As instruções fixas dadas ao modelo são
@@ -67,7 +67,7 @@ Vêm de `docs/ARCHITECTURE.md`. Quando um código parece estranho, costuma haver
    código, não pedidos ao modelo com delicadeza.
 5. **Tudo é verificável.** Cada funcionalidade traz casos de teste e uma verificação do estado final. Esses são também
    o benchmark e os dados de treino.
-6. **Uma imagem, em todo o lado.** O portátil, o [[glossary#qemu|QEMU]] e as máquinas de treino correm exatamente a
+6. **Uma imagem, em todo o lado.** O computador, o [[glossary#qemu|QEMU]] e as máquinas de treino correm exatamente a
    mesma imagem.
 
 ## Onde estão as coisas no repositório {#layout}

@@ -8,7 +8,7 @@ commit: c450bb41
 
 ## Warum es diesen Baustein gibt {#why}
 
-Bis zur Version 0.60 hatte OSYR ein einziges Konto namens `osyr`, und alles war dafür geschrieben. Ein Haushalt teilt sich oft einen Laptop, deshalb kann ein installiertes OSYR seit v0.60.0 mehrere **Personen** haben. Jede hat einen Namen, ein Passwort und einen Home-Ordner, den die anderen nicht lesen können.
+Bis zur Version 0.60 hatte OSYR ein einziges Konto namens `osyr`, und alles war dafür geschrieben. Ein Haushalt teilt sich oft einen Computer, deshalb kann ein installiertes OSYR seit v0.60.0 mehrere **Personen** haben. Jede hat einen Namen, ein Passwort und einen Home-Ordner, den die anderen nicht lesen können.
 
 Zwei Ideen prägen den Code:
 

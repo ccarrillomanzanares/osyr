@@ -8,7 +8,7 @@ commit: c450bb41
 
 ## Pourquoi cette pièce existe {#why}
 
-Jusqu'à la version 0.60, OSYR avait un seul compte, appelé `osyr`, et tout était écrit pour lui. Un foyer partage souvent un seul portable, donc depuis la v0.60.0 un OSYR installé peut avoir plusieurs **personnes**. Chacune a un nom, un mot de passe et un dossier personnel que les autres ne peuvent pas lire.
+Jusqu'à la version 0.60, OSYR avait un seul compte, appelé `osyr`, et tout était écrit pour lui. Un foyer partage souvent un seul ordinateur, donc depuis la v0.60.0 un OSYR installé peut avoir plusieurs **personnes**. Chacune a un nom, un mot de passe et un dossier personnel que les autres ne peuvent pas lire.
 
 Deux idées guident le code :
 

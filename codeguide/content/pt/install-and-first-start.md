@@ -191,7 +191,7 @@ volta a perguntar. Se o primeiro arranque da pen nunca terminou, não se leva na
 nenhuma predefinição de um `cryptsetup` mais novo os possa mudar em silêncio: LUKS2, a cifra `aes-xts-plain64` com uma
 chave de 512 bits (o XTS divide-a, por isso AES-256 para os dados) e a derivação de chave `argon2id`. A sua memória e o
 seu tempo ficam a cargo do `cryptsetup` (`PBKDF_MEMORY_KIB = None`), que mede o computador e limita a memória pela sua
-RAM, para que um portátil de 2014 com 4 GB ainda consiga abrir o disco, em cerca de 2 segundos. `format_options()` e
+RAM, para que um computador de 2014 com 4 GB ainda consiga abrir o disco, em cerca de 2 segundos. `format_options()` e
 `pbkdf_options()` dão as opções de linha de comandos; o `osyr-install` e o `osyr security status` usam ambos.
 
 :::note

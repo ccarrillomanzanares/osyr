@@ -2,13 +2,13 @@
 id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
-summary: Wie eine neue Version auf einen Laptop kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
+summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
 commit: 7cc7ac05
 ---
 
 ## Warum es diesen Baustein gibt {#why}
 
-OSYR hat keinen Paketmanager ([[the-box]]). Ein Laptop bekommt eine neue Version auf einem von zwei Wegen, beide von `osyr update` ausgeführt:
+OSYR hat keinen Paketmanager ([[the-box]]). Ein Computer bekommt eine neue Version auf einem von zwei Wegen, beide von `osyr update` ausgeführt:
 
 - **Code**: die Skripte, Einstellungen und Python-Dateien im Overlay-Ordner des Images (`board/osyr/rootfs-overlay`). Sie
   werden aus dem Git-Repository des Projekts geholt und über das laufende System kopiert, meist ohne Neustart. Das
@@ -19,8 +19,8 @@ OSYR hat keinen Paketmanager ([[the-box]]). Ein Laptop bekommt eine neue Version
 
 Drei Probleme prägen den Code:
 
-1. **Vertrauen.** Ein Laptop darf nie etwas installieren, was das Projekt nicht gemacht hat. Jede Version ist mit einem Schlüssel signiert, der
-   nicht auf dem Build-Server liegt, und der Laptop prüft die Signatur gegen Schlüssel, die er schon hat.
+1. **Vertrauen.** Ein Computer darf nie etwas installieren, was das Projekt nicht gemacht hat. Jede Version ist mit einem Schlüssel signiert, der
+   nicht auf dem Build-Server liegt, und der Computer prüft die Signatur gegen Schlüssel, die er schon hat.
 2. **Eine schlechte Version darf den Computer nicht lahmlegen.** Das alte System bleibt unberührt, bis das neue bewiesen hat,
    dass es funktioniert, und der Weg zurück ist automatisch.
 3. **Personen und Passwörter.** Seit v0.60 teilen sich mehrere Personen einen Computer, und jeder Slot hat seine eigene Kopie der
@@ -93,7 +93,7 @@ lädt beide herunter, und {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ima
 komprimierten Images, der Root-Partition darin und (für das Datei-für-Datei-Update) der Dateiliste. Ein Root wird
 nie behalten, wenn das Geschriebene nicht zum signierten Hash passt.
 
-Das Manifest hat außerdem ein `EXPIRES`-Datum, 90 Tage nach seiner Erstellung (`--days` in `image-manifest.py`). Ein Laptop lehnt ein
+Das Manifest hat außerdem ein `EXPIRES`-Datum, 90 Tage nach seiner Erstellung (`--days` in `image-manifest.py`). Ein Computer lehnt ein
 abgelaufenes Manifest ab (`expired`): Ohne Datum könnte ein Server für immer dieselbe alte signierte Version zeigen. Der Uhr
 wird nicht allein vertraut: `today` nimmt das späteste aus der Uhr, dem Build-Datum des laufenden Images und dem Datum des zuletzt
 angewendeten Releases.
@@ -288,7 +288,7 @@ Passwort der Quelle, eigene Gruppe und Mitgliedschaften), und eine eigene Gruppe
 
 ## Veröffentlichen: wie eine Version entsteht {#publishing}
 
-Dieser Teil läuft auf dem Build-Server und auf dem Computer des Besitzers, nicht auf Laptops.
+Dieser Teil läuft auf dem Build-Server und auf dem Computer des Besitzers, nicht auf Computern.
 
 1. **Bauen.** `make` baut `osyr.img`, aus einem sauberen Commit. Die Version braucht einen Eintrag in `web/changelog.html`.
 2. **Erster Lauf: `scripts/publish.sh img vX.Y.Z`.** Er pusht `main` (das Signierskript holt den Commit von
@@ -312,7 +312,7 @@ bis v0.40.0 und wird seit v0.41.0 nicht mehr benutzt.
 
 :::why
 Der Release-Schlüssel berührt nie den Build-Server, sodass jemand, der dort eingebrochen ist, ein Image bauen, aber keines signieren könnte.
-Der Laptop prüft zweimal mehr: Das Manifest muss den Hash dessen nennen, was er herunterlädt, und die signierte Liste muss
+Der Computer prüft zweimal mehr: Das Manifest muss den Hash dessen nennen, was er herunterlädt, und die signierte Liste muss
 zu jeder Datei passen, die er schreibt.
 :::
 
@@ -320,7 +320,7 @@ zu jeder Datei passen, die er schreibt.
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} startet
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.service}} 15 Minuten nach dem Start und dann täglich
-(`Persistent=true`, sodass ein Laptop, der aus war, nachholt; bis zu 30 Minuten zufällige Verzögerung). Der Dienst führt
+(`Persistent=true`, sodass ein Computer, der aus war, nachholt; bis zu 30 Minuten zufällige Verzögerung). Der Dienst führt
 `osyr update code notify` (`code_notify`) als root aus, mit systemd-Grenzen, und **installiert nichts**. Ist `AUTO_CHECK=yes`,
 prüft er auf ein neues Image (installierter Datenträger), dann auf neuen Code, und informiert einen Administrator einmal pro Version
 (`notify_once`, gemerkt in `/var/lib/osyr/update-notified`; `send_to_admin` in `notify.py` hebt die Meldung für den

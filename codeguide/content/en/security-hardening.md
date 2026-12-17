@@ -28,7 +28,7 @@ commit: 1bdfbf54
 
 ## Why this piece exists {#why}
 
-A laptop with a local assistant that runs commands, several people sharing it, and a network in a cafe: each of these
+A computer with a local assistant that runs commands, several people sharing it, and a network in a cafe: each of these
 is a way for something to go wrong. This chapter is about the protections of the **system itself**, the ones that are
 there whoever uses the computer, and about the command that checks them.
 

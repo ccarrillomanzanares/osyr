@@ -16,7 +16,7 @@ OSYR això ha de funcionar en tres situacions diferents:
   sessió ha de llistar les persones, comprovar la contrasenya i passar-la al programa que obre la carpeta personal;
 - quan alguna cosa **es trenca** (no hi ha targeta gràfica, la pantalla gràfica es bloqueja): ha de continuar havent-hi una manera d'entrar.
 
-Una segona feina va al costat de la primera: quan una persona s'allunya de la taula, o el portàtil s'adorm, la pantalla s'ha de bloquejar, i
+Una segona feina va al costat de la primera: quan una persona s'allunya de la taula, o l'ordinador s'adorm, la pantalla s'ha de bloquejar, i
 la pantalla bloquejada ha de dir què cal fer.
 
 El disseny és una cadena de programes petits, cadascun amb una sola feina i fiant-se tan poc com pot. Tot l'esdeveniment, pas
@@ -79,7 +79,7 @@ funcionar quan els programes Python, els gràfics o greetd no ho fan.
 Per al camí gràfic, `graphical()` fa aquests passos per ordre:
 
 1. Espera una targeta gràfica real, fins a `GPU_WAIT` = 45 segons (`gpu_ready`). Ignora el framebuffer simple del
-   microprogramari (`simpledrm`, `efifb`...) perquè en alguns portàtils el controlador real el substitueix uns segons més tard, i
+   microprogramari (`simpledrm`, `efifb`...) perquè en alguns ordinadors el controlador real el substitueix uns segons més tard, i
    una pantalla dibuixada sobre l'antic mor. Si no en ve cap altre, fa servir el framebuffer simple; si no hi ha cap targeta, es
    dona per vençut (codi 2).
 2. Executa `sweep`: `osyr-homekey sweep` (limitat a `SWEEP_WAIT` = 30 segons) treu les claus de tothom que no té

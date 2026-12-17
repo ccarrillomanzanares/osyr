@@ -7,7 +7,7 @@ commit: bca43e22
 
 ## Què és OSYR {#what}
 
-OSYR és un sistema operatiu per a portàtils normals amb un assistent d'IA que s'executa **al mateix portàtil**, al seu
+OSYR és un sistema operatiu per a ordinadors normals amb un assistent d'IA que s'executa **al mateix ordinador**, al seu
 processador, fins i tot sense Internet. Parles o escrius a l'assistent, i ell fa coses a l'ordinador per tu:
 connectar al wifi, escriure una nota, trobar un document, fer una trucada, actualitzar el sistema.
 
@@ -31,7 +31,7 @@ Qui és al teclat | login-and-session, people-and-homes
 Mantenir-lo al dia i segur | updates, security-hardening, diagnostics
 Arrencar l'ordinador | boot-and-slots, install-and-first-start
 On es fa i es comprova | build-and-image, tests-and-bench
-El portàtil | "processador, memòria, disc", "pantalla, teclat, so, càmera", "xarxa"
+L'ordinador | "processador, memòria, disc", "pantalla, teclat, so, càmera", "xarxa"
 :::
 
 En paraules, de baix cap a dalt:
@@ -57,7 +57,7 @@ En paraules, de baix cap a dalt:
 Vénen de `docs/ARCHITECTURE.md`. Quan algun codi sembla estrany, una d'aquestes sol ser el motiu.
 
 1. **El model petit mana.** Tot està dissenyat perquè un model petit (4.000 milions de paràmetres) que s'executa al
-   processador d'un portàtil ho pugui fer bé. Tot el que necessita un model gran és un extra.
+   processador d'un ordinador ho pugui fer bé. Tot el que necessita un model gran és un extra.
 2. **El sistema parla amb dades estructurades.** L'assistent treballa mitjançant `osyr ... --json`, mai llegint el text
    lliure de les eines de Linux, on els models petits fallen més.
 3. **El coneixement va als pesos i a la documentació, no al prompt.** Les instruccions fixes que es donen al
@@ -66,7 +66,7 @@ Vénen de `docs/ARCHITECTURE.md`. Quan algun codi sembla estrany, una d'aquestes
    demanats amablement al model.
 5. **Tot és verificable.** Cada funció ve amb casos de prova i una comprovació de l'estat final. Això també és
    el benchmark i les dades d'entrenament.
-6. **Una imatge, a tot arreu.** El portàtil, [[glossary#qemu|QEMU]] i les màquines d'entrenament executen exactament la mateixa imatge.
+6. **Una imatge, a tot arreu.** L'ordinador, [[glossary#qemu|QEMU]] i les màquines d'entrenament executen exactament la mateixa imatge.
 
 ## On és cada cosa al repositori {#layout}
 

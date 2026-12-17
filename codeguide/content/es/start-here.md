@@ -7,7 +7,7 @@ commit: bca43e22
 
 ## Qué es OSYR {#what}
 
-OSYR es un sistema operativo para portátiles corrientes con un asistente de IA que funciona **en el propio portátil**, con su procesador, incluso sin Internet. Hablas o escribes al asistente y él hace cosas en el ordenador por ti: conectarse al wifi, escribir una nota, buscar un documento, hacer una llamada, actualizar el sistema.
+OSYR es un sistema operativo para ordenadores corrientes con un asistente de IA que funciona **en el propio ordenador**, con su procesador, incluso sin Internet. Hablas o escribes al asistente y él hace cosas en el ordenador por ti: conectarse al wifi, escribir una nota, buscar un documento, hacer una llamada, actualizar el sistema.
 
 No es un programa instalado sobre otro sistema. Todo el sistema se construye desde el código fuente con **Buildroot**, una herramienta que compila un kernel de Linux y un conjunto elegido de programas en una sola imagen de disco. Esa imagen es la misma en una memoria USB, en una máquina virtual y en las máquinas de pruebas.
 
@@ -25,7 +25,7 @@ Quién está al teclado | login-and-session, people-and-homes
 Mantenerlo al día y seguro | updates, security-hardening, diagnostics
 Arrancar el ordenador | boot-and-slots, install-and-first-start
 Dónde se hace y se comprueba | build-and-image, tests-and-bench
-El portátil | "procesador, memoria, disco", "pantalla, teclado, sonido, cámara", "red"
+El ordenador | "procesador, memoria, disco", "pantalla, teclado, sonido, cámara", "red"
 :::
 
 Con palabras, desde abajo:
@@ -41,12 +41,12 @@ Con palabras, desde abajo:
 
 Vienen de `docs/ARCHITECTURE.md`. Cuando un trozo de código parece raro, casi siempre una de ellas es la razón.
 
-1. **Manda el modelo pequeño.** Todo está pensado para que un modelo pequeño (4 000 millones de parámetros) que funciona en el procesador de un portátil lo haga bien. Lo que necesite un modelo grande es un extra.
+1. **Manda el modelo pequeño.** Todo está pensado para que un modelo pequeño (4 000 millones de parámetros) que funciona en el procesador de un ordenador lo haga bien. Lo que necesite un modelo grande es un extra.
 2. **El sistema habla con datos estructurados.** El asistente trabaja con `osyr ... --json`, nunca leyendo el texto libre de las herramientas de Linux, donde más fallan los modelos pequeños.
 3. **El conocimiento va en los pesos y en la documentación, no en el prompt.** Las instrucciones fijas que se dan al modelo son cortas; los detalles se consultan con una herramienta (`osyr doc`, el `--help` de una orden).
 4. **La seguridad vive en el sistema.** Un sistema de solo lectura, las ranuras A/B, las preguntas y los bloqueos los imponen el código, no se le piden al modelo por favor.
 5. **Todo se puede verificar.** Cada función viene con casos de prueba y una comprobación del estado final. Esos casos son también el benchmark y los datos de entrenamiento.
-6. **Una imagen, en todas partes.** El portátil, [[glossary#qemu|QEMU]] y las máquinas de entrenamiento ejecutan exactamente la misma imagen.
+6. **Una imagen, en todas partes.** El ordenador, [[glossary#qemu|QEMU]] y las máquinas de entrenamiento ejecutan exactamente la misma imagen.
 
 ## Dónde está cada cosa en el repositorio {#layout}
 

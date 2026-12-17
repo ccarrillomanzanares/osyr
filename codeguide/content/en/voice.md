@@ -32,7 +32,7 @@ all of the code:
 - **Speech never leaves the computer.** Recognition (sound to text) and synthesis (text to sound) always run locally,
   also when the chat's model is an outside provider: only the text goes to it (see the header of
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}}). Audio is not saved.
-- **It must work on a slow, old laptop.** Much of the code is about not starving a four-core processor: one
+- **It must work on a slow, old computer.** Much of the code is about not starving a four-core processor: one
   transcription at a time, models kept loaded, low priorities, measuring the computer and choosing a lighter way.
 
 There are three ways to talk, and one way to listen to the answer.
@@ -59,7 +59,7 @@ The three keys are set in {{file:board/osyr/rootfs-overlay/etc/sway/config}} and
 
 Two packages only make the hardware work: {{dir:package/sof-bin/}} installs Intel's audio firmware (SOF) into
 `/lib/firmware/intel`, and {{dir:package/alsa-ucm-conf/}} installs the ALSA UCM profiles (the descriptions that tell
-the system how a laptop's sound chip is wired). Without them some laptops show no microphone.
+the system how a laptop's sound chip is wired). Without them some computers show no microphone.
 
 The whisper package carries one patch, `0001-server-listen-on-a-unix-socket.patch`: the stock `whisper-server`
 listens on a TCP port that any local user or web page could reach, and has a `/load` request that could swap the model.
@@ -73,7 +73,7 @@ The program {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} has these comm
 1. **Key down: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}})
    allows one recording at a time. `voice.start()` starts `pw-record` at 16 kHz, mono, 16-bit and writes its process
    number in a pid file in the runtime folder (`/run/user/<uid>`). Only then does it silence OSYR's own voice
-   (`stop_speaking`): the comments say that on a slow laptop everything that can wait goes after the recorder.
+   (`stop_speaking`): the comments say that on a slow computer everything that can wait goes after the recorder.
 2. **Whisper starts loading while you speak.** `ensure_server()` starts `osyr-voice serve` in the background. That
    process ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) runs `whisper-server` on a socket in
    the runtime folder, with the model loaded, and keeps it for `IDLE_S` (300 seconds) after the last press. It uses
@@ -142,7 +142,7 @@ The chat process owns it: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/
 off only by the person. `Talk._start()` does this, in order:
 
 1. If a call uses the microphone, it does not start (calls take the microphone, see [[calls]]).
-2. It stops push to talk's loaded whisper (two models would not fit in a small laptop's memory).
+2. It stops push to talk's loaded whisper (two models would not fit in a small computer's memory).
 3. **Speed check** (`speed_check`): it transcribes a test sentence and keeps the result in `talk-speed.json`
    (in `~/.local/state/osyr`). Up to `FAST_ENOUGH` (3.5 s) the image's model is used; slower than `TOO_SLOW` (6 s)
    with every model, the mode is not offered and says to use push to talk. The same measure picks the model
@@ -187,7 +187,7 @@ does. It never grants realtime priority.
 ## The microphone's level {#miclevel}
 
 A microphone set too loud makes **clipped** sound (peaks cut flat), and whisper reads that as nothing. The report that led to
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} was a laptop whose microphone boost and capture gain
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} was a computer whose microphone boost and capture gain
 were at the maximum: 12-16 % of the frames clipped. The module reads and changes the sound card's own gain through
 `amixer`, or the PipeWire source's volume. In conversation mode, when two seconds of speech have more than
 `CLIP_HIGH` (2 %) of their frames clipped, it lowers the gain one step and measures again, never below a floor; the

@@ -73,7 +73,7 @@ in the defconfig once did not reach the image because the old `.config` was kept
 A **defconfig** is the short form of a Buildroot configuration: only the options that differ from the defaults.
 {{file:configs/osyr_x86_64_defconfig}} is read top to bottom as the list of decisions. The main ones:
 
-- **Baseline x86-64.** The system is compiled for the plainest 64-bit PC, so it starts on any 64-bit laptop. The
+- **Baseline x86-64.** The system is compiled for the plainest 64-bit PC, so it starts on any 64-bit computer. The
   speed of the AI comes from another place: see llama.cpp in [[build-and-image#externalmk|external.mk]].
 - **systemd** as the init system (`BR2_INIT_SYSTEMD`), the program that starts every service.
 - **Hardening of the build:** position-independent programs, full RELRO, strong stack [[glossary#protector|protector]] and fortify level 2
@@ -282,6 +282,6 @@ image and signing it is another job ([[updates]]); so is the VirtualBox applianc
 
 :::why
 Everything that can be checked while building is checked there, and the build stops. An image that is wrong in a
-quiet way (no full-text search, no sound, an old copy of a library) is far more expensive to find on a laptop than to
+quiet way (no full-text search, no sound, an old copy of a library) is far more expensive to find on a computer than to
 reject here. Most checks in `post-build.sh` carry a comment with the failure that caused them.
 :::

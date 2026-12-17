@@ -8,7 +8,7 @@ commit: c450bb41
 
 ## Por qué existe esta pieza {#why}
 
-Hasta la versión 0.60, OSYR tenía una sola cuenta, llamada `osyr`, y todo estaba escrito para ella. En una casa es habitual compartir un portátil, así que desde la v0.60.0 un OSYR instalado puede tener varias **personas**. Cada una tiene un nombre, una contraseña y una carpeta personal que las demás no pueden leer.
+Hasta la versión 0.60, OSYR tenía una sola cuenta, llamada `osyr`, y todo estaba escrito para ella. En una casa es habitual compartir un ordenador, así que desde la v0.60.0 un OSYR instalado puede tener varias **personas**. Cada una tiene un nombre, una contraseña y una carpeta personal que las demás no pueden leer.
 
 Dos ideas dan forma al código:
 

@@ -8,7 +8,7 @@ commit: d7fdc456
 
 ## Pourquoi cette pièce existe {#why}
 
-L'assistant ([[assistant]]) a besoin d'un modèle de langage, et OSYR en fait tourner un sur le processeur du portable lui-même, pour que rien de ce que vous écrivez ne quitte l'ordinateur. Le modèle est exécuté par **llama-server**, un programme du projet llama.cpp. Il charge un fichier de modèle (un fichier `.gguf`) et répond par HTTP.
+L'assistant ([[assistant]]) a besoin d'un modèle de langage, et OSYR en fait tourner un sur le processeur de l'ordinateur lui-même, pour que rien de ce que vous écrivez ne quitte l'ordinateur. Le modèle est exécuté par **llama-server**, un programme du projet llama.cpp. Il charge un fichier de modèle (un fichier `.gguf`) et répond par HTTP.
 
 [[glossary#llama-server|llama-server]] a été conçu pour être lancé par une seule personne sur sa propre machine. Tel que livré, il répond à quiconque se connecte, et il garde ce qu'il a lu dans des **emplacements** (*slots*, un emplacement est une conversation qu'il retient, pour ne pas avoir à relire le même texte). Sa page `/slots` renvoie le texte de ces conversations, et d'autres pages les enregistrent ou les chargent. Sur un ordinateur avec plusieurs personnes ([[people-and-homes]]), c'est une fuite : le chat d'une personne, avec ses notes de mémoire dedans, pourrait être lu par une autre.
 

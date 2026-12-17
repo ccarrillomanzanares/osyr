@@ -2,19 +2,19 @@
 id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
-summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic del portàtil lent, osyr-hwtest, i l'informe de problema i el seu receptor.
+summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
 commit: 7cc7ac05
 ---
 
 ## Per què existeix aquesta peça {#why}
 
-OSYR s'executa en portàtils corrents que ningú no ha provat abans: un xip de wifi amb un controlador dolent, un ventilador embussat, una
+OSYR s'executa en ordinadors corrents que ningú no ha provat abans: un xip de wifi amb un controlador dolent, un ventilador embussat, una
 bateria gastada. Quan alguna cosa va malament, el propietari no sempre sap dir què, i qui ho arregla
 no pot veure la màquina. Per això OSYR té quatre ajudes, de la més petita a la més gran:
 
 1. **Una traça.** Cada eina escriu una línia sobre cada execució, de manera que un informe posterior pugui dir què ha fallat i quan.
 2. **Autoproves.** `osyr sys selftest` i `osyr-hwtest` comproven el maquinari i diuen què funciona.
-3. **Un diagnòstic.** `osyr sys diagnose` respon «per què va lent el meu portàtil?» i proposa arranjaments.
+3. **Un diagnòstic.** `osyr sys diagnose` respon «per què va lent el meu ordinador?» i proposa arranjaments.
 4. **Un informe de problema.** `osyr-diag` empaqueta els registres i els resultats de les proves i, si la persona hi està d'acord, els envia a un
    receptor que executa el projecte.
 
@@ -84,12 +84,12 @@ i es torna a deixar com era. Se sent un pip curt expressament.
 
 ### Temperatura i estrangulament {#thermal}
 
-El model local manté el processador ocupat durant minuts, i un portàtil prim llavors s'escalfa i baixa la seva pròpia velocitat
+El model local manté el processador ocupat durant minuts, i un ordinador prim llavors s'escalfa i baixa la seva pròpia velocitat
 (*estrangulament*), de manera que les respostes van lentes sense cap motiu visible. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/thermal.py}} llegeix els
 nombres de `/sys`: la temperatura (`cpu_temp`, del sensor propi de la CPU, si no de la zona del paquet, si no de la zona més
 calenta), quantes vegades els comptadors d'Intel diuen que la CPU s'ha estrangulat des de l'arrencada (`throttle_count`), i la velocitat
 mitjana com a proporció del màxim (`freq_percent`). A partir de `HOT = 90` graus avisa. `osyr sys thermal`, la barra,
-l'autoprova (`selftest_check`) i el diagnòstic del portàtil lent llegeixen aquestes mateixes funcions.
+l'autoprova (`selftest_check`) i el diagnòstic de l'ordinador lent llegeixen aquestes mateixes funcions.
 
 ### El perfil d'energia {#power}
 
@@ -134,10 +134,10 @@ Uns quants fitxers petits de la imatge existeixen a causa de portàtils reals:
 - {{dir:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/}} té un drop-in que fa que `sleep.target` porti la unitat que
   bloqueja la pantalla abans de dormir. El bloqueig en si s'explica a [[login-and-session]].
 
-## «Per què va lent el meu portàtil?» {#slow}
+## «Per què va lent el meu ordinador?» {#slow}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} és el fitxer més llarg d'aquesta peça, i existeix perquè la queixa més comuna
-en un portàtil vell és «va lent». `osyr sys diagnose` mira, en uns quants segons i sense canviar
+en un ordinador vell és «va lent». `osyr sys diagnose` mira, en uns quants segons i sense canviar
 res, el que sol causar-ho, i ordena les causes.
 
 **Mirar.** `gather` recull els fets, cada part per separat, de manera que una que falla s'anota (una línia `step_fail` a
@@ -145,7 +145,7 @@ la traça, i una llista `skipped` a la resposta) i la resta continua: els proces
 `sample`), la memòria i el swap (`memory`), l'espai lliure al disc i les esperes (`disks`), la temperatura i els ventiladors (`thermal`, `fans`),
 el perfil d'energia, els serveis fallits o que es reinicien (`services`), els errors de l'última hora al diari (`journal`),
 els fils i la memòria del model mateix (`model`), i les feines de fons (`background`). Les eines estàndard (`ps`,
-`systemctl`, `journalctl`, `df`) i `/proc` i `/sys` són les fonts, de manera que les proves poden substituir tot un portàtil
+`systemctl`, `journalctl`, `df`) i `/proc` i `/sys` són les fonts, de manera que les proves poden substituir tot un ordinador
 per un de fals.
 
 **Jutjar.** `analyse` converteix els fets en **causes**, cadascuna amb una puntuació, proves en paraules simples, i arranjaments

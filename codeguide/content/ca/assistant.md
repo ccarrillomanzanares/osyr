@@ -18,16 +18,16 @@ Dues decisions de disseny donen forma al codi.
 - **No es fia del model, de manera que les regles viuen en codi normal.** El que es pot executar, el que et pregunta primer i el que el
   model pot llegir ho decideixen programes fixos, mai només el prompt. Aquest capítol diu on es creden aquests programes;
   el que decideixen és a [[guards]].
-- **Un agent, dos programes.** Les regles d'un torn viuen en una biblioteca, `osyr/agent/`, de manera que el xat del portàtil i l'aplicació
+- **Un agent, dos programes.** Les regles d'un torn viuen en una biblioteca, `osyr/agent/`, de manera que el xat de l'ordinador i l'aplicació
   del mòbil (`osyr-mobile`, un projecte separat) conserven una sola còpia. La biblioteca mai no imprimeix i mai no llegeix una clau: ho demana
   tot mitjançant una interfície petita, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}}
-  és el costat del portàtil: aporta el terminal, el shell, l'ordre `osyr`, la pantalla i les converses desades.
+  és el costat de l'ordinador: aporta el terminal, el shell, l'ordre `osyr`, la pantalla i les converses desades.
 
 ## Les peces {#pieces}
 
 | Peça | Fitxer | Feina |
 | --- | --- | --- |
-| El programa del xat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, les definicions de les eines, les ordres amb barra, la classe `Chat` del portàtil |
+| El programa del xat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, les definicions de les eines, les ordres amb barra, la classe `Chat` de l'ordinador |
 | El torn | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py}} | `Agent`, `Session`, `Context`: el bucle, les peticions, les crides |
 | Regles sense pregunta | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py}} | marcar el contingut de fora, `sealed()`, `undoable()` |
 | Aplicacions com a eines | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/apps.py}} | `Applications`: eines construïdes a partir del que cada aplicació diu que pot fer |
@@ -217,15 +217,15 @@ amb barra perquè les arrenqui una persona, no un model, i el prompt del sistema
 
 ## Afegir un proveïdor remot: /pair {#pair}
 
-Escriure una clau de 100 caràcters en un portàtil és penós, de manera que `/pair` executa `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
+Escriure una clau de 100 caràcters en un ordinador és penós, de manera que `/pair` executa `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
 
-1. El portàtil fa un parell de claus RSA amb `openssl` (3.072 bits) en una carpeta privada sota `XDG_RUNTIME_DIR` i envia
+1. L'ordinador fa un parell de claus RSA amb `openssl` (3.072 bits) en una carpeta privada sota `XDG_RUNTIME_DIR` i envia
    només la clau **pública** al servidor d'aparellament.
-2. El servidor respon amb un codi curt i una adreça web, que el portàtil mostra (i com a codi QR si `qrencode`
+2. El servidor respon amb un codi curt i una adreça web, que l'ordinador mostra (i com a codi QR si `qrencode`
    existeix).
 3. En un telèfon o un altre ordinador obres {{file:scripts/pair.html}}, tries el proveïdor i enganxes la clau. La pàgina
-   la xifra al navegador amb la clau pública del portàtil (RSA-OAEP, SHA-256).
-4. El portàtil consulta cada dos segons (fins a 600), baixa la clau xifrada, la desxifra amb la clau privada i
+   la xifra al navegador amb la clau pública de l'ordinador (RSA-OAEP, SHA-256).
+4. L'ordinador consulta cada dos segons (fins a 600), baixa la clau xifrada, la desxifra amb la clau privada i
    esborra la carpeta.
 5. Mostra el que ha arribat, et deixa posar nom al proveïdor, comprova que el servidor respongui, et deixa triar un model, el desa
    (`ai.add`) i ofereix canviar-hi.

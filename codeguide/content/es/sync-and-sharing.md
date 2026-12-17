@@ -8,9 +8,9 @@ commit: 1bdfbf54
 
 ## Por qué existe esta pieza {#why}
 
-Aquí viven dos necesidades distintas con algo en común: los datos salen del portátil, así que el código cuida mucho quién puede leerlos.
+Aquí viven dos necesidades distintas con algo en común: los datos salen del ordenador, así que el código cuida mucho quién puede leerlos.
 
-- **Sincronizar.** Una persona puede tener un portátil y un móvil (o dos portátiles). Quiere las mismas notas, documentos, eventos del calendario, chats
+- **Sincronizar.** Una persona puede tener un ordenador y un móvil (o dos ordenadores). Quiere las mismas notas, documentos, eventos del calendario, chats
   y recuerdos del asistente en todos, sin entregárselos a una empresa. OSYR guarda los datos **sellados en el dispositivo**
   y usa un servidor pequeño solo como buzón de elementos sellados.
 - **Compartir.** La persona quiere pasar una foto al móvil, o traer una de él, sin cable, sin cuenta en la nube y sin una aplicación en el móvil.
@@ -123,10 +123,10 @@ detrás de Apache, bajo `/osyr-sync/v1/`. Sus recursos, en `route`: `enroll`, `i
 
 ## `filekey.py`: secretos en reposo en el móvil {#filekey}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} es una pequeña ayuda para la aplicación del móvil. En el portátil, los archivos secretos de las llamadas y de la sincronización son archivos normales con modo 0600 en carpetas 0700, protegidos por el
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} es una pequeña ayuda para la aplicación del móvil. En el ordenador, los archivos secretos de las llamadas y de la sincronización son archivos normales con modo 0600 en carpetas 0700, protegidos por el
 cifrado del disco. La aplicación de Android añade una capa: da a cada programa Python una clave (guardada a su vez por el almacén de claves de Android) por la entrada estándar, y `set_key` hace que los
 escritores de archivos secretos los sellen como `MAGIC || nonce || AES-256-GCM(...)`, con el nombre del archivo en los datos autenticados para que un archivo sellado no pueda ponerse en el lugar de otro. Sin clave
-(el portátil), `seal` y `open` no hacen nada y cada archivo queda byte a byte como antes. Cuando un archivo existe pero no se puede abrir, los lectores lanzan `Locked` y nunca lo tratan como «aún no hay archivo», así que nunca se
+(el ordenador), `seal` y `open` no hacen nada y cada archivo queda byte a byte como antes. Cuando un archivo existe pero no se puede abrir, los lectores lanzan `Locked` y nunca lo tratan como «aún no hay archivo», así que nunca se
 crea por error una identidad de llamada nueva ni claves de sincronización nuevas encima de un archivo bueno.
 
 ## Compartir archivos con un móvil {#share}

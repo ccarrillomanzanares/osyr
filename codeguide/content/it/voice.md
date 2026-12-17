@@ -14,7 +14,7 @@ danno forma a tutto il codice:
 - **La voce non esce mai dal computer.** Il riconoscimento (da suono a testo) e la sintesi (da testo a suono) girano sempre in locale,
   anche quando il modello della chat è un fornitore esterno: a lui va solo il testo (vedi l'intestazione di
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}}). L'audio non viene salvato.
-- **Deve funzionare su un portatile lento e vecchio.** Gran parte del codice serve a non affamare un processore a quattro core: una
+- **Deve funzionare su un computer lento e vecchio.** Gran parte del codice serve a non affamare un processore a quattro core: una
   sola trascrizione alla volta, modelli tenuti caricati, priorità basse, misurare il computer e scegliere una via più leggera.
 
 Ci sono tre modi di parlare e un modo di ascoltare la risposta.
@@ -41,7 +41,7 @@ I tre tasti sono impostati in {{file:board/osyr/rootfs-overlay/etc/sway/config}}
 
 Due pacchetti servono solo a far funzionare l'hardware: {{dir:package/sof-bin/}} installa il firmware audio di Intel (SOF) in
 `/lib/firmware/intel`, e {{dir:package/alsa-ucm-conf/}} installa i profili ALSA UCM (le descrizioni che dicono
-al sistema come è cablato il chip audio di un portatile). Senza di loro alcuni portatili non mostrano alcun microfono.
+al sistema come è cablato il chip audio di un portatile). Senza di loro alcuni computer non mostrano alcun microfono.
 
 Il pacchetto whisper porta una patch, `0001-server-listen-on-a-unix-socket.patch`: il `whisper-server` originale
 ascolta su una porta TCP che qualsiasi utente locale o pagina web potrebbe raggiungere, e ha una richiesta `/load` che potrebbe cambiare il modello.
@@ -55,7 +55,7 @@ Il programma {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} ha questi com
 1. **Tasto premuto: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}})
    consente una sola registrazione alla volta. `voice.start()` avvia `pw-record` a 16 kHz, mono, 16 bit e scrive il numero del suo processo
    in un file pid nella cartella di runtime (`/run/user/<uid>`). Solo allora mette a tacere la voce di OSYR
-   (`stop_speaking`): i commenti dicono che su un portatile lento tutto ciò che può aspettare va dopo il registratore.
+   (`stop_speaking`): i commenti dicono che su un computer lento tutto ciò che può aspettare va dopo il registratore.
 2. **Whisper inizia a caricarsi mentre parli.** `ensure_server()` avvia `osyr-voice serve` in background. Quel
    processo ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) esegue `whisper-server` su un socket nella
    cartella di runtime, con il modello caricato, e lo tiene per `IDLE_S` (300 secondi) dopo l'ultima pressione. Usa
@@ -124,7 +124,7 @@ Lo possiede il processo della chat: `Talk` ({{file:board/osyr/rootfs-overlay/usr
 spento solo dalla persona. `Talk._start()` fa questo, in ordine:
 
 1. Se una chiamata usa il microfono, non parte (le chiamate prendono il microfono, vedi [[calls]]).
-2. Ferma il whisper caricato di premi per parlare (due modelli non starebbero nella memoria di un portatile piccolo).
+2. Ferma il whisper caricato di premi per parlare (due modelli non starebbero nella memoria di un computer piccolo).
 3. **Controllo della velocità** (`speed_check`): trascrive una frase di prova e conserva il risultato in `talk-speed.json`
    (in `~/.local/state/osyr`). Fino a `FAST_ENOUGH` (3,5 s) si usa il modello dell'immagine; più lento di `TOO_SLOW` (6 s)
    con ogni modello, la modalità non viene offerta e dice di usare premi per parlare. La stessa misura sceglie il modello
@@ -169,7 +169,7 @@ Non concede mai la priorità realtime.
 ## Il livello del microfono {#miclevel}
 
 Un microfono troppo alto produce un suono **saturato** (picchi tagliati piatti), e whisper lo legge come nulla. La segnalazione che ha portato a
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} riguardava un portatile con l'amplificazione del microfono e il guadagno di registrazione
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} riguardava un computer con l'amplificazione del microfono e il guadagno di registrazione
 al massimo: il 12-16 % dei frame saturava. Il modulo legge e cambia il guadagno proprio della scheda audio tramite
 `amixer`, o il volume della sorgente PipeWire. In modalità conversazione, quando due secondi di voce hanno più di
 `CLIP_HIGH` (2 %) dei frame saturati, abbassa il guadagno di un gradino e misura di nuovo, mai sotto un minimo; la

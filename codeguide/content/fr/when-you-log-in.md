@@ -14,7 +14,7 @@ personne est connectée automatiquement, étape 1 ci-dessous.) Les noms en gras 
 1. **osyr-getty** s'exécute sur la première console, [[glossary#tty1|tty1]], à la place du `agetty` habituel
    (`getty@tty1.service.d/autologin.conf` le démarre). Il décide comment les personnes se connectent : sur la clé USB, une connexion
    automatique comme `osyr` ; sur un disque installé, toujours un mot de passe. Voir {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}.
-2. Il attend une vraie carte graphique, jusqu'à 45 secondes (`gpu_ready`) : sur un portable lent, la carte peut apparaître après que la
+2. Il attend une vraie carte graphique, jusqu'à 45 secondes (`gpu_ready`) : sur un ordinateur lent, la carte peut apparaître après que la
    connexion a commencé.
 3. Il lance `osyr-homekey sweep`, qui retire du noyau la clé de chaque personne qui n'est pas connectée, et
    s'assure que chaque dossier personnel est en mode 0700 (`close_home`). Rien ici ne lit à l'intérieur d'un dossier personnel.

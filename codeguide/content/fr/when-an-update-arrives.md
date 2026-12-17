@@ -13,7 +13,7 @@ pièces sont expliquées dans [[updates]] ; ce qui se passe si le courant est co
 ## L'ordinateur l'apprend {#finds-out}
 
 1. **systemd** démarre {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} 15 minutes après
-   le démarrage, puis une fois par jour. Si le portable était éteint à ce moment, la vérification s'exécute quand on l'allume.
+   le démarrage, puis une fois par jour. Si l'ordinateur était éteint à ce moment, la vérification s'exécute quand on l'allume.
 2. Le minuteur démarre `osyr-update-check.service`, qui lance `osyr update code notify` en root : `code_notify` dans
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py#code_notify}}. Il s'arrête tout de suite si `AUTO_CHECK` dans
    `/etc/osyr/update.conf` n'est pas `yes`.

@@ -266,7 +266,7 @@ it, behind the model guard. See [[model-server]].
 
 ### Local model {#local-model}
 
-The language model that runs on the laptop's own processor, so nothing leaves the computer. The other kind of provider
+The language model that runs on the computer's own processor, so nothing leaves the computer. The other kind of provider
 is a remote one. See [[assistant#providers]].
 
 ### logind {#logind}
@@ -584,7 +584,7 @@ The standard way browsers send voice and video directly between two computers. O
 
 ### whisper.cpp {#whisper}
 
-The program that turns speech into text, on the laptop. See [[voice#pieces]].
+The program that turns speech into text, on the computer. See [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 
@@ -598,5 +598,5 @@ whether the assistant may read or write it. See [[guards#zones]].
 
 ### zram {#zram}
 
-Swap space that lives in memory, compressed, so a laptop without a swap partition can squeeze little-used memory
+Swap space that lives in memory, compressed, so a computer without a swap partition can squeeze little-used memory
 instead of freezing. See [[boot-and-slots#zram]].

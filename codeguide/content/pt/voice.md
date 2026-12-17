@@ -14,7 +14,7 @@ Duas regras moldam todo o código:
 - **A fala nunca sai do computador.** O reconhecimento (som para texto) e a síntese (texto para som) correm sempre
   localmente, mesmo quando o modelo do chat é um fornecedor de fora: só o texto vai para ele (veja o cabeçalho de
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}}). O áudio não é guardado.
-- **Tem de funcionar num portátil lento e antigo.** Grande parte do código é sobre não esgotar um processador de quatro
+- **Tem de funcionar num computador lento e antigo.** Grande parte do código é sobre não esgotar um processador de quatro
   núcleos: uma transcrição de cada vez, modelos mantidos carregados, prioridades baixas, medir o computador e escolher
   uma forma mais leve.
 
@@ -43,7 +43,7 @@ associa teclas).
 
 Dois pacotes só fazem o hardware funcionar: {{dir:package/sof-bin/}} instala o firmware de áudio da Intel (SOF) em
 `/lib/firmware/intel`, e {{dir:package/alsa-ucm-conf/}} instala os perfis UCM do ALSA (as descrições que dizem ao
-sistema como o chip de som de um portátil está ligado). Sem eles, alguns portáteis não mostram microfone.
+sistema como o chip de som de um portátil está ligado). Sem eles, alguns computadores não mostram microfone.
 
 O pacote do whisper leva uma correção (patch), `0001-server-listen-on-a-unix-socket.patch`: o `whisper-server` original
 escuta numa porta TCP a que qualquer utilizador local ou página web podia chegar, e tem um pedido `/load` que podia
@@ -58,7 +58,7 @@ O programa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} tem estes coman
 1. **Tecla premida: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}})
    permite uma gravação de cada vez. `voice.start()` arranca o `pw-record` a 16 kHz, mono, 16 bits e escreve o número do
    seu processo num ficheiro pid na pasta de execução (`/run/user/<uid>`). Só então silencia a voz do próprio OSYR
-   (`stop_speaking`): os comentários dizem que num portátil lento tudo o que pode esperar vai depois do gravador.
+   (`stop_speaking`): os comentários dizem que num computador lento tudo o que pode esperar vai depois do gravador.
 2. **O whisper começa a carregar enquanto fala.** `ensure_server()` arranca `osyr-voice serve` em segundo plano. Esse
    processo ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) executa o `whisper-server` num socket
    na pasta de execução, com o modelo carregado, e mantém-no durante `IDLE_S` (300 segundos) depois da última pressão.
@@ -131,7 +131,7 @@ processo do chat é o seu dono: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib
 desligado pela pessoa. `Talk._start()` faz isto, por ordem:
 
 1. Se uma chamada usa o microfone, não arranca (as chamadas tomam o microfone, veja [[calls]]).
-2. Pára o whisper carregado do premir para falar (dois modelos não caberiam na memória de um portátil pequeno).
+2. Pára o whisper carregado do premir para falar (dois modelos não caberiam na memória de um computador pequeno).
 3. **Verificação de velocidade** (`speed_check`): transcreve uma frase de teste e guarda o resultado em
    `talk-speed.json` (em `~/.local/state/osyr`). Até `FAST_ENOUGH` (3,5 s) usa-se o modelo da imagem; mais lento que
    `TOO_SLOW` (6 s) com todos os modelos, o modo não é oferecido e diz para usar o premir para falar. A mesma medida
@@ -177,7 +177,7 @@ Nunca concede prioridade de tempo real.
 ## O nível do microfone {#miclevel}
 
 Um microfone com o volume demasiado alto faz som **saturado** (picos cortados a direito), e o whisper lê isso como
-nada. O relatório que levou a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} foi um portátil cujo
+nada. O relatório que levou a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} foi um computador cujo
 reforço do microfone e ganho de captura estavam no máximo: 12-16 % dos frames saturavam. O módulo lê e altera o ganho da
 própria placa de som através do `amixer`, ou o volume da fonte do PipeWire. No modo de conversa, quando dois segundos
 de fala têm mais de `CLIP_HIGH` (2 %) dos seus frames saturados, baixa o ganho um passo e mede outra vez, nunca abaixo

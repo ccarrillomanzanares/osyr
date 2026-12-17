@@ -46,7 +46,7 @@ celles qui ont échoué ou manqué de temps. Son en-tête dit pourquoi il existe
 suites, et une que personne n'avait pensé à lancer a échoué pendant un jour sans qu'on le voie. **Avant de fusionner dans la branche principale, cette
 exécution complète doit réussir.**
 
-### Les doublures : un portable pour de faux {#doubles}
+### Les doublures : un ordinateur pour de faux {#doubles}
 
 La plus grande partie d'OSYR parle au matériel et aux services du système : wifi, Bluetooth, son, la batterie, `systemctl`. Un test
 ne peut pas en dépendre. Le dossier {{dir:tests/doubles/}} contient des **doublures** : de petits programmes qui remplacent les vrais
@@ -86,7 +86,7 @@ temporaires supprimés, même quand le test est interrompu.
 partie d'ouverture du script). Chaque contrôle affiche `PASS name` ou `FAIL name: detail`.
 
 Deux limites honnêtes, toutes deux écrites dans les fichiers. Le QEMU de la machine de compilation n'a pas de [[glossary#kvm|KVM]] (accélération matérielle), donc une
-exécution complète prend environ deux heures, et les contrôles de voix dépassent leur délai là-bas ; ils sont testés sur un vrai portable. Et le projet
+exécution complète prend environ deux heures, et les contrôles de voix dépassent leur délai là-bas ; ils sont testés sur un vrai ordinateur. Et le projet
 a décidé (30 novembre 2026) que le **test complet vient après la publication, pas avant** : avant de publier une image,
 elle doit seulement démarrer ([[build-and-image]], [[updates]]).
 
@@ -130,7 +130,7 @@ l'entraînement, quoi que dise un fichier.
 
 La session n'atteint le modèle que par une porte : {{file:sandbox/modelgate.py}} (la seule sortie du conteneur,
 qui reconstruit chaque requête et plafonne sa taille et leur nombre) ou {{file:sandbox/relay.py}} (qui donne à la conversation un port
-local, comme sur un portable). {{file:sandbox/seccomp.py}} écrit le filtre d'appels système qui ferme les portes du noyau dont une session
+local, comme sur un ordinateur). {{file:sandbox/seccomp.py}} écrit le filtre d'appels système qui ferme les portes du noyau dont une session
 n'a jamais besoin, et {{file:sandbox/inside.sh}} est ce qui s'exécute à l'intérieur pour fabriquer le dossier personnel d'une machine qui a déjà eu
 son premier démarrage.
 
@@ -179,10 +179,10 @@ Un banc d'essai qui ne peut pas être réussi, ou qui réussit pour la mauvaise 
 | Fichier | Ce qu'il ajoute |
 | --- | --- |
 | {{file:bench/realvm.py}} avec {{file:bench/realguest.py}} et {{file:bench/slotgate.py}} | le « mode image réelle » : une variante exécutée sur la vraie image dans une machine virtuelle, plusieurs VM partageant un seul serveur de modèle |
-| {{file:bench/real.py}} avec {{file:bench/real_remote.py}} | des variantes sur un vrai portable par `ssh`, avec une limite du nombre de conversations payées |
+| {{file:bench/real.py}} avec {{file:bench/real_remote.py}} | des variantes sur un vrai ordinateur par `ssh`, avec une limite du nombre de conversations payées |
 | {{file:bench/website.py}} | un minuscule site web hors ligne que visitent les familles du navigateur |
 | {{file:bench/pdf_fixtures.py}} | des formulaires PDF écrits à la main pour les familles de formulaires |
-| {{file:scripts/bench-setup.sh}} | transforme une machine en portable de test qui atteint le développeur par un tunnel `ssh` inverse (ne fait pas partie de l'image) |
+| {{file:scripts/bench-setup.sh}} | transforme une machine en ordinateur de test qui atteint le développeur par un tunnel `ssh` inverse (ne fait pas partie de l'image) |
 
 ### Du banc d'essai à l'entraînement {#training}
 

@@ -13,7 +13,7 @@ peces s'expliquen a [[updates]]; què passa si el corrent falta pel mig és a
 ## L'ordinador ho descobreix {#finds-out}
 
 1. **systemd** inicia {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} 15 minuts després de
-   l'arrencada i després un cop al dia. Si el portàtil era apagat en aquell moment, la comprovació s'executa quan s'engega.
+   l'arrencada i després un cop al dia. Si l'ordinador era apagat en aquell moment, la comprovació s'executa quan s'engega.
 2. El temporitzador inicia `osyr-update-check.service`, que executa `osyr update code notify` com a root: `code_notify` a
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py#code_notify}}. S'atura a l'acte si `AUTO_CHECK` a
    `/etc/osyr/update.conf` no és `yes`.

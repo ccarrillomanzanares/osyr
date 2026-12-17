@@ -42,7 +42,7 @@ La construction lit le fichier `build/output/.config`. Ce fichier est fabriqué 
 
 Un **defconfig** est la forme courte d'une configuration Buildroot : seulement les options qui diffèrent des valeurs par défaut. {{file:configs/osyr_x86_64_defconfig}} se lit de haut en bas comme la liste des décisions. Les principales :
 
-- **Base x86-64.** Le système est compilé pour le PC 64 bits le plus simple, donc il démarre sur n'importe quel portable 64 bits. La vitesse de l'IA vient d'ailleurs : voir llama.cpp dans [[build-and-image#externalmk|external.mk]].
+- **Base x86-64.** Le système est compilé pour le PC 64 bits le plus simple, donc il démarre sur n'importe quel ordinateur 64 bits. La vitesse de l'IA vient d'ailleurs : voir llama.cpp dans [[build-and-image#externalmk|external.mk]].
 - **systemd** comme système d'initialisation (`BR2_INIT_SYSTEMD`), le programme qui démarre chaque service.
 - **Durcissement de la construction :** programmes indépendants de la position, RELRO complet, [[glossary#protector|protection de pile]] forte et fortify niveau 2 (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Les valeurs par défaut de Buildroot en donnaient déjà la plupart ; elles sont écrites pour qu'une nouvelle valeur par défaut ne puisse pas en retirer une sans changement visible.
 - **Un dossier par paquet** (`BR2_PER_PACKAGE_DIRECTORIES`) : Buildroot construit plusieurs paquets en même temps, chacun dans sa propre copie de ses dépendances. C'est rapide, et cela cause le seul problème dont la construction doit se garder : voir [[build-and-image#stale|Copies périmées]].
@@ -157,5 +157,5 @@ Une construction complète utilise environ 80 Go, et le disque s'est un jour rem
 Le résultat est `build/output/images/osyr.img`. Ce que fait `grub.cfg` au démarrage est dans [[boot-and-slots]]. Publier l'image et la signer est un autre travail ([[updates]]) ; de même pour l'appliance VirtualBox, que fabrique `scripts/publish.sh`.
 
 :::why
-Tout ce qui peut être vérifié pendant la construction y est vérifié, et la construction s'arrête. Une image fausse de façon silencieuse (pas de recherche en texte intégral, pas de son, une ancienne copie d'une bibliothèque) coûte bien plus cher à trouver sur un portable qu'à rejeter ici. La plupart des vérifications de `post-build.sh` portent un commentaire avec l'échec qui les a causées.
+Tout ce qui peut être vérifié pendant la construction y est vérifié, et la construction s'arrête. Une image fausse de façon silencieuse (pas de recherche en texte intégral, pas de son, une ancienne copie d'une bibliothèque) coûte bien plus cher à trouver sur un ordinateur qu'à rejeter ici. La plupart des vérifications de `post-build.sh` portent un commentaire avec l'échec qui les a causées.
 :::

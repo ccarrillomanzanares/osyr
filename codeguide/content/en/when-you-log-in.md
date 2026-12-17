@@ -31,7 +31,7 @@ person is logged in automatically, step 1 below.) The names in bold are the prog
 1. **osyr-getty** runs on the first console, [[glossary#tty1|tty1]], in place of the usual `agetty`
    (`getty@tty1.service.d/autologin.conf` starts it). It decides how people log in: on the USB stick, an automatic
    login as `osyr`; on an installed disk, always a password. See {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}.
-2. It waits for a real graphics card, up to 45 seconds (`gpu_ready`): on a slow laptop the card can appear after the
+2. It waits for a real graphics card, up to 45 seconds (`gpu_ready`): on a slow computer the card can appear after the
    login has started.
 3. It runs `osyr-homekey sweep`, which removes from the kernel the key of every person who is not logged in, and
    makes sure every home folder is mode 0700 (`close_home`). Nothing here reads inside a home.

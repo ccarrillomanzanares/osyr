@@ -9,7 +9,7 @@ commit: c450bb41
 ## Porque existe esta peça {#why}
 
 Até à versão 0.60, o OSYR tinha uma conta, chamada `osyr`, e tudo estava escrito para ela. Uma família partilha muitas
-vezes um portátil, por isso, desde a v0.60.0, um OSYR instalado pode ter várias **pessoas**. Cada uma tem um nome, uma
+vezes um computador, por isso, desde a v0.60.0, um OSYR instalado pode ter várias **pessoas**. Cada uma tem um nome, uma
 palavra-passe e uma pasta pessoal que as outras não conseguem ler.
 
 Duas ideias moldam o código:

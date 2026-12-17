@@ -8,7 +8,7 @@ commit: 1bdfbf54
 
 ## Porque existe esta peça {#why}
 
-Um portátil com um assistente local que executa comandos, várias pessoas a partilhá-lo, e uma rede num café: cada uma
+Um computador com um assistente local que executa comandos, várias pessoas a partilhá-lo, e uma rede num café: cada uma
 destas coisas é uma maneira de algo correr mal. Este capítulo trata das proteções do **próprio sistema**, as que estão
 lá seja quem for que use o computador, e do comando que as verifica.
 
