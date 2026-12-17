@@ -46,7 +46,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 8da0363c
+commit: dae2e17d
 ---
 
 ## Why this piece exists {#why}
@@ -121,7 +121,10 @@ when it gets the signal SIGUSR1, which voice and key commands send). In the dark
 JSON protocol, with colours and blocks; in the classic look it prints the plain one-line status of before.
 It shows, when relevant: the camera and microphone in use, the assistant (which model, local or remote), how full the
 chat's context is, network, volume, battery, temperature, free memory and the time. The network uses
-`osyr.net`, the same code as `osyr net status`. The words come in the system's language (`theme.bar_words`).
+`osyr.net`, the same code as `osyr net status` (`net.connection()`). The words come in the system's language
+(`theme.bar_words`). A remote assistant is named by
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} ("VPS QWEN4 35B": the provider and a short
+model name, `short_model()`), which the chat's start screen uses too, so both name it the same way.
 
 ## The look: themes and accent {#look}
 
@@ -166,8 +169,10 @@ characters a font lacks. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/font
 What the chat shows when it opens is chosen like the look: `osyr ui welcome summary|greeting|brand`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), saved per person in
 `~/.config/osyr/welcome.conf` (`WELCOME=`) and read strictly: anything else is `summary`, the default. `summary` greets
-the person by the time of day and shows up to three cards (the next agenda entries, the new mails of the local copy,
-the battery or an update waiting); `greeting` shows four example requests; `brand` shows OSYR in block letters and
+the person by the time of day and always shows three cards, also on a new, empty computer: TODAY (the next agenda
+entries, or "Nothing in your agenda" and an example request), MAIL (the new mails of the local copy, or "Nothing new",
+and when it was last checked; with no account, "No mail account yet" and `/mail account`) and THIS COMPUTER (the
+assistant that answers, the network, the battery when there is one, the version or an update waiting); `greeting` shows four example requests; `brand` shows OSYR in block letters and
 only the claims that are true on this computer (an encrypted home, no online account needed). The chat draws it with
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
 - **Claims about privacy only when strictly true.** "Your conversations stay on this computer" and "Local model" are
@@ -177,8 +182,15 @@ only the claims that are true on this computer (an encrypted home, no online acc
 
 - **Local data only, in half a second.** `Gather` reads each card in a thread of its own as soon as the chat starts,
   from files already on the computer (the agenda's file through the Agenda application's reader, the mail folder and
-  Mail's index, `power.battery()`, the update check's stored answer). What is not ready 0.5 s later is left out; a
-  card that fails is left out and traced in the chat's log (`welcome_card`).
+  Mail's index, `power.battery()`, the update check's stored answer, `net.connection()` in a thread of its own). What
+  is not ready 0.5 s later is left out; a card that fails is left out and traced in the chat's log (`welcome_card`).
+- **One name for the assistant.** The card and the footer name it with
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: a remote provider as the bar names it,
+  the local model by the short name of the file `llama.conf` gives (read, never asked of the server).
+- **Calm, and never empty.** At most three lines under each label (`LINES`). A card line is a `Line`: too long for its
+  box, it says the same in fewer columns (`short`: "Agenda empty", "Bat 64 %"); a dim hint wraps over the free rows
+  and never splits its command (`fit()`). "Shall I read it to you?" is offered only when a card has something to read
+  (appointments, new mail).
 - **Text, not pictures.** Boxes are Unicode lines measured in terminal cells (`width()`: accents take one cell, CJK
   two), so borders stay straight with any name. Under 70 columns the cards become plain lines. `Style` takes the
   colours from the look: the accent in dark and light, only bold and the terminal's colours in high contrast and
