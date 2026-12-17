@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: 3d8b6ac4
+commit: 5e8583d0
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The

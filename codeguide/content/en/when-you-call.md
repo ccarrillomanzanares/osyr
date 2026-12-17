@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py
   - scripts/call-server.py
 pieces: [calls, assistant, everyday-tools]
-commit: 1bdfbf54
+commit: 5e8583d0
 ---
 
 This journey is a **private 1:1 call** started with `osyr call private`, the way the assistant does it when you say "call Ana". A phone ([[glossary#sip|SIP]]) call is a different path ([[calls]]). The numbers below are in
@@ -29,6 +29,7 @@ the order things happen; the names in bold are the programs at work. The assista
 4. **By mail:** `send_link_mail()` sends the invitation through the Mail application with the link in it (Mail's own rules apply). If the answer says the mail may have left, the room is kept and the command says not to send it again.
    **By ring:** `ring_seal()` seals the secret to Ana's card key and `box.ring` drops it in her mailbox on the server; **osyr-calld-ring** on her computer, which keeps a long poll on that mailbox, opens it and shows a notice
    (Super+Alt+A answers, Super+Alt+H refuses, within 40 s).
+   **By mail to a verified contact** the invitation also carries `X-OSYR-Ring` tags; if Ana turned on ring mode, her **osyr-mail-ring** checks them and rings the same way, after a `room.peek` shows the room is still waiting ([[calls#ring-mode]]).
 5. **start_session()** starts a detached process, `private._main_session`, and gives it the secret on its standard input (never in its arguments). A window opens for the check code, and you see "waiting" and a notice.
    The command returns; the call goes on in that process.
 
@@ -38,7 +39,7 @@ the order things happen; the names in bold are the programs at work. The assista
 7. **Your side (a)**, in `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), is long-polling `room.recv`. It answers **hello** with a fresh [[glossary#x-wing|X-Wing]] public key. Ana encapsulates and sends **reveal** and **confirm**; you check the commit, decapsulate and send your **confirm**
    (`Caller` and `Guest` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Both sides derive the same keys. The first event is `code`: **four pictures** are chosen from a hash of the room, your public key and her nonce. `Session.tell_code()` shows them in a notice and says them aloud on your
-   computer (unless you turned that off with `osyr call say-code off`). If you called a card with a proven key, the pictures wait for the **identity proof** (`id` and `idok`, 15 s at most); a contact you verified before gets "verified contact" instead. You and Ana say the pictures to each other.
+   computer (unless you turned that off with `osyr call say-code off`). If you called a card with a proven key, the pictures wait for the **identity proof** (`id` and `idok`, 15 s at most); a contact you verified before gets "verified contact" instead. You and Ana say the pictures to each other. With a card, both sides also compute a **pair ring key** from the same exchange; it is kept only for a verified contact, and is what lets Ana's computer trust a later invitation by mail ([[calls#ring-mode]]).
 
 ## Making the sound {#sound}
 

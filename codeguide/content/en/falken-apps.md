@@ -14,7 +14,7 @@ files:
   - package/drawio/
   - package/falken-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-commit: 5e352ae6
+commit: 5e8583d0
 ---
 
 ## Why this piece exists {#why}
@@ -120,6 +120,12 @@ preview is asked first on every call that carries no token, and may raise the ri
 that reaches the browser through the host's `call` (also one another application makes inside its own call, as News
 does to open a story) adds a byte to a file of the session (`note_browser_reached`). The chat compares its size before
 and after a call, so it knows when a result may carry a web page's text.
+
+One more input exists for programs of OSYR, never for the assistant: `request_meta` of `_call` (the `meta` argument of
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}). Another OSYR command in the same process can add keys to the real
+call's `_meta`; they travel on the application's standard input, are not written to the audit log, and the application reads them
+as `app.meta`. Ring mode uses it so that Mail can add `X-OSYR-Ring` headers to a call invitation ([[calls#ring-mode]]): the
+Mail application accepts them only from `_meta`, only in the strict shape, and only for a mail with one recipient.
 
 :::why
 The token is stored hashed because `pending.json` is in the person's folder, which a program of the assistant may

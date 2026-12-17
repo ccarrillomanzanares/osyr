@@ -11,6 +11,8 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-calld-ring
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-call.service
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-call-ring.service
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-mail-ring
+  - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-mail-ring.service
   - board/osyr/rootfs-overlay/usr/share/osyr/call/
   - board/osyr/rootfs-overlay/usr/share/osyr/pipewire/call-echo-cancel.conf
   - scripts/call-server.py
@@ -27,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: e022bef8
+commit: 5e8583d0
 ---
 
 ## Why this piece exists {#why}
@@ -201,6 +203,54 @@ The page makes a fresh room and rings the owner's mailbox (`link.ring`). The own
 The assistant never sees a link, a card, a check code or an address: these are shown only to a person at a terminal (and put in the clipboard
 marked as sensitive). The assistant may know that a call was started, ended or failed, with a code.
 
+## Ring mode: ringing from a mail invitation {#ring-mode}
+
+A card ring needs the caller to have the receiver's card. **Ring mode** gives the same "rings like a phone" result for a
+call link that comes **by mail**, but only when it comes from a **verified contact**. It is off until the person turns it
+on, and it works in four steps. The design and its review are in `docs/CALLS-PLAN.md`, section 5.10.
+
+1. **A secret between two card holders.** At the end of a call with a card, both sides can compute a **pair ring key**
+   (`Peer.pair_ring_key` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}): an HKDF of the two key
+   agreements of that call and of the two public keys, so nobody else can know it and it is new for every call. A session
+   stores it only for a **verified** card (`Session.keep_pair_key`, at once if the contact is already verified, else when
+   the person confirms the four pictures). It lives in `~/.config/osyr/call/secrets/pairkeys.json` (0600), the newest 3
+   per card, and it goes away whenever the verification does: `osyr call unverify`, a changed key, a replaced card
+   (`trust.remember_pair`, all under one lock, `locked` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; the keys are deleted *before* the mark).
+2. **The tag.** When `osyr call private` sends a link by mail to a verified contact, it also computes one `X-OSYR-Ring`
+   header per card of that contact that has a pair key (at most 4; `ring_tag_make`): the key's short id, the time, voice or
+   video, and a MAC over the room, the recipient's address, and the two card fingerprints in sender-then-recipient order
+   (a tag never checks the other way round). The several cards come from the **several cards per contact** feature: a
+   contact keeps one main card and up to 3 more, one per other device (`osyr call card save --device`, the person's alone
+   at a terminal; `trust.ring_cards` lists the verified ones). The tags go to Mail in the request's `_meta`, never as an
+   argument, so neither a command word nor the assistant can set a header, and Mail refuses a tag that does not match
+   the strict pattern ([[falken-apps#host]]). `--video` makes the same invitation for a video call.
+3. **The watcher.** `osyr call mailring on` (the person's alone, at a terminal: it shows what will happen, asks, and offers quiet hours)
+   writes `~/.config/osyr/call/mailring.json` and enables the user unit
+   {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-mail-ring.service}}, which runs
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-mail-ring}} (not dumpable, no core file, a memory limit). It is a second IMAP connection to the
+   person's own Mail account, read-only on INBOX, waiting with IDLE, that **marks, moves and deletes nothing**.
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailringcli.py#on_cmd}} is the command; the assistant may run `status`, `off` and anything that makes the
+   device quieter, and gets `USER_ONLY` for what makes it ring more.
+4. **The checks, then the ring.** For each new mail, `Watcher._consider` in
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailring.py#Watcher}} goes in a fixed order and stops at the first "no": the tag's shape; its key id among
+   this device's pair keys; exactly one call link of the configured server in the plain-text part; the MAC
+   (`ring_tag_check`); the card is a verified card of a contact **now**; the tag's time against the provider's date; a
+   persisted seen-set of rooms; freshness (3 minutes); limits (3 per contact in 10 minutes, 12 an hour in all); mute and
+   quiet hours; and only then **`room.peek`**, with a budget, so a flood of old mails cannot use up the server's limits.
+   If the room is `gone` (the caller hung up, or another of the person's devices answered) nothing rings. If it
+   passes, the watcher hands the ring to the card listener of [[calls#rings]] over its control socket (`ring_mail`; the
+   listener checks the other side's user id, the card and the time again, and takes the name from the contacts, never
+   from the mail), or runs a listener of its own. While it rings, it peeks every 3 seconds. Then the call is an ordinary
+   private call and runs the identity proof of the card; only a proof that **arrived wrong** deletes the pair keys. What does not ring becomes a quiet "missed call"
+   notice and a line in the history.
+
+Everything a hostile mail server sends is treated as untrusted: literals above 64 KB or more than 4 MB for one answer
+drop the connection (`mailring._guard`), a mail it cannot read is skipped, nothing a server says ends the watcher, and
+the reconnection waits grow from 30 seconds to 15 minutes. With several people on one computer only the person logged
+in is rung (it is a user unit); the others' invitations stay mails and become missed calls when they log in. What the
+mail provider can see is in the consent text, `MAILRING_WORDS` in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/private.py}}, and in the help.
+
 ## The call server {#server}
 
 {{file:scripts/call-server.py}} is the server. It "only introduces two sides": a standard-library Python HTTP server with one URL,
@@ -211,6 +261,7 @@ marked as sensitive). The assistant may know that a call was started, ended or f
 | `pow.challenge` | a fresh proof-of-work challenge |
 | `room.create`, `room.join` | make a room (side a), or join with the join secret (side b, once) |
 | `room.send`, `room.recv` | pass a blob to the other side; `recv` is a long poll (answers after 25 s with nothing) |
+| `room.peek` | read only: is the link's room still waiting for its guest (`waiting`) or not (`gone`)? Used by ring mode |
 | `room.end` | end the room; it is forgotten 10 s later |
 | `turn.cred` | short-lived TURN credentials for the two sides of a live room |
 | `box.open`, `box.ring`, `box.wait` | mailboxes for rings |
@@ -260,5 +311,5 @@ cannot make it send a flood to a stranger. The forwarder's systemd unit is `sfu/
 
 - The call server and the relay see **who talks to whom, when, and how much** (addresses and sizes), not what is said.
 - The check code protects only if the two people really compare it. A verified contact does not need it again.
-- A ring or a SIP call arrives only while the matching service runs: `osyr-call.service` needs an account, and `osyr-call-ring.service` is off until the person enables it.
+- A ring or a SIP call arrives only while the matching service runs: `osyr-call.service` needs an account, and `osyr-call-ring.service` and `osyr-mail-ring.service` are off until the person enables them (`osyr call mailring on` does it for the second).
 - Voice is Opus at a fixed rate and frames are padded, so lengths say little, but the timing of a conversation can still be seen by the relay.

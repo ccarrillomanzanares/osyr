@@ -25,7 +25,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 3d8b6ac4
+commit: 5e8583d0
 ---
 
 ## Why this piece exists {#why}
