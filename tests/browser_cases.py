@@ -552,6 +552,24 @@ def hwtest_first_start():
     check("hwtest web-video: the media page is read again until its script has run, then the video and the sound",
           state == "ok" and "page " in detail and [r["state"] for r in hw.results if r["test"] == "web-audio"] == ["ok"]
           and [c[1] for c in calls] == ["open", "read", "read", "read", "press", "read"], (state, detail, calls))
+    starting = said('CODECS {"h264": "probably", "aac": "probably"}\n\nVIDEO t=0.0 w=0\n\naudio not played',
+                    ["3 button: Play sound"])
+    (state, detail), calls = run([playing, starting, starting, playing, {"ok": True, "code": "OK"}, said("audio not played"),
+                                  said("AUDIO t=1.2")], step=media, test="web-video")
+    check("hwtest web-video and web-audio: a media pipeline slow to start is read again until the video is 1 s in "
+          "and the sound has started",
+          state == "ok" and [r["state"] for r in hw.results if r["test"] == "web-audio"] == ["ok"]
+          and [c[1] for c in calls] == ["open", "read", "read", "read", "press", "read", "read"], (state, detail, calls))
+    hw.MEDIA_WAIT = 0
+    (state, detail), calls = run([playing, starting, {"ok": True, "code": "OK"}, said("AUDIO t=1.2")], step=media,
+                                 test="web-video")
+    check("hwtest web-video: a video that never starts fails after the wait, its page's words on one line",
+          state == "fail" and "VIDEO t=0.0 w=0 audio not played" in detail and "\n" not in detail, (state, detail, calls))
+    hw.MEDIA_WAIT = 30
+    (state, detail), calls = run([playing, playing, {"ok": True, "code": "OK"}, said("AUDIO blocked NotAllowedError")],
+                                 step=media, test="web-audio")
+    check("hwtest web-audio: a sound the browser blocks fails at once, with the page's reason",
+          state == "fail" and "AUDIO blocked NotAllowedError" in detail and len(calls) == 4, (state, detail, calls))
     (state, detail), calls = run([late, gone], step=media, test="web-video")
     check("hwtest web-video: an engine that ended while the media page came fails at once",
           state == "fail" and "BROWSER_NOT_OPEN" in detail and len(calls) == 2, (state, detail, calls))

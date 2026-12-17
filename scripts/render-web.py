@@ -2,7 +2,7 @@
 """OSYR — fills the web/ templates with what is published in releases/.
 
 Usage: scripts/render-web.py RELEASES OUTPUT
-Reads osyr.img.xz and osyr.ova with their .sha256 and .info (left there by
+Reads osyr.img.xz, osyr.ova and osyr.vhdx.zip (Hyper-V, experimental) with their .sha256 and .info (left there by
 scripts/publish.sh) and writes to OUTPUT the PAGES (with canonical, Open Graph
 and Twitter tags; see social_meta) and og.png.
 The version is the v* tag of the published image's commit
@@ -100,6 +100,7 @@ def human(n):
 def main():
     rel, out = sys.argv[1], sys.argv[2]
     img_info, ova_info = info(f"{rel}/osyr.img.xz.info"), info(f"{rel}/osyr.ova.info")
+    hv_info = info(f"{rel}/osyr.vhdx.zip.info")
     version = subprocess.run(["git", "-C", ROOT, "describe", "--tags", "--abbrev=0", "--match", "v*",
                               img_info.get("COMMIT", "HEAD")],
                              capture_output=True, text=True).stdout.strip() or "dev"
@@ -109,7 +110,7 @@ def main():
         "@COMMIT@": commit,
         "@DATE@": img_info.get("DATE", "")[:10],
     }
-    for key, name in (("IMG", "osyr.img.xz"), ("OVA", "osyr.ova")):
+    for key, name in (("IMG", "osyr.img.xz"), ("OVA", "osyr.ova"), ("HV", "osyr.vhdx.zip")):
         path = f"{rel}/{name}"
         size = os.path.getsize(path) if os.path.exists(path) else 0
         sha = open(f"{path}.sha256").read().split()[0] if os.path.exists(f"{path}.sha256") else "not available yet"
@@ -117,6 +118,8 @@ def main():
         values[f"@{key}_SHA@"] = sha
     if ova_info.get("COMMIT", "")[:7] != commit:
         values["@OVA_SIZE@"] += " · previous version, the new one is on its way"
+    if hv_info.get("COMMIT", "")[:7] != commit and os.path.exists(f"{rel}/osyr.vhdx.zip"):
+        values["@HV_SIZE@"] += " · previous version"
     values["@HELP_BODY@"] = md_html(open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/share/osyr/help.md")).read())
     # size on the USB stick: that of the uncompressed image (xz keeps it in its index)
     p = subprocess.run(["xz", "--robot", "--list", f"{rel}/osyr.img.xz"], capture_output=True, text=True)

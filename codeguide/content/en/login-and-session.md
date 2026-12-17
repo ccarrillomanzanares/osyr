@@ -37,7 +37,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
-commit: ce77f0c7
+commit: 3d8b6ac4
 ---
 
 ## Why this piece exists {#why}
@@ -189,6 +189,8 @@ network name. Arrow keys or Tab choose a name; Enter on the last item, "Forgot y
 purpose. In the field each character shows as an asterisk, and Esc goes back to the list. On Enter, `Screen.submit`
 calls `login.login()` and, after the third wrong password, waits (`login.backoff`: 5, 10, 15 ... at most 30
 seconds, on top of PAM's own delay). Every step goes to the journal (tag `osyr-greeter`), never the password.
+
+The screen reads the list of people again every `PEOPLE_EVERY` = 2 seconds: `screen` is given `login.login_users` as `people`, so a person added or removed with `osyr people` shows without restarting the computer. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter#Screen.refresh_users}} keeps the old list when the new one is empty (so there is always someone to log in as) or equal. If the person whose password is being typed was removed, the screen goes back to the list; the choice stays on the same name. A failure to read the list is written to the journal once per kind of error, and the list stays as it was.
 
 **The preview** (`--preview THEME ACCENT LANG`): the same screen without greetd. {{file:scripts/login-preview.sh}} runs it
 in a container to make the pictures of the login and lock screens for the documentation (it needs Docker and is not

@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 14afd744
+commit: 7cc7ac05
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -176,6 +176,7 @@ escriure amb una altra. `osyr ui clock` tria un rellotge de 12 o 24 hores per a 
 | `osyr ui lock [minuts\|off]` | `LOCK_MINUTES` (1-240) | 20 |
 | `osyr ui screen-off [minuts\|off]` | `SCREEN_OFF_MINUTES` (1-240) | 5 minuts després del bloqueig |
 | `osyr ui suspend [minuts\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 cadascun |
+| `osyr ui suspend now` | cap: suspèn a l'instant | n/d |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | el de logind, a `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, escrit per un ajudant de root; amb bateria la tapa sempre suspèn, només `--plugged` pot bloquejar o no fer res | suspendre |
 
 El fitxer només conté números simples. `osyr-idle` el llegeix amb `sed` (mai l'executa), en construeix una línia d'ordres de **swayidle**
@@ -185,6 +186,8 @@ Abans de suspendre automàticament, `osyr-idle suspend` pregunta a `osyr ui idle
 reunió, una gravació de veu, una actualització que s'està escrivint, o un inhibidor de son d'un programa actiu
 (`idle.busy`). Una màquina virtual mai no dorm per si sola. Com passa llavors el bloqueig s'explica a
 [[login-and-session#lock]].
+
+`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) suspèn el portàtil a l'instant. Executa `sudo -n /usr/bin/systemctl suspend`, l'única ordre que `/etc/sudoers.d/zz-osyr-power` deixa executar sense contrasenya a cada persona (els membres d'`osyr-people`); la imatge no té polkit, així que `systemctl suspend` sol respon "Access denied". La pantalla es bloqueja amb `osyr-sleep-lock.service`, que s'executa abans de cada suspensió ([[login-and-session#lock]]). L'ordre torna quan el portàtil es desperta. Amb `--battery` o `--plugged` respon `USAGE`; si no es pot suspendre, respon `SUSPEND_FAILED`.
 
 ## Gravació de pantalla {#recording}
 

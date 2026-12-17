@@ -1,6 +1,6 @@
 # osyr
 
-**OSYR** is an operating system with its own AI assistant that runs on the laptop itself, even without Internet, on ordinary 8 GB machines. This repository is its base: a Buildroot `BR2_EXTERNAL` tree for x86_64 that builds a bootable image (USB, BIOS and UEFI) and a VirtualBox appliance.
+**OSYR** is an operating system with its own AI assistant that runs on the laptop itself, even without Internet, on ordinary 8 GB machines. This repository is its base: a Buildroot `BR2_EXTERNAL` tree for x86_64 that builds a bootable image (USB, BIOS and UEFI), a VirtualBox appliance and an experimental Hyper-V disk (VHDX).
 
 Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and keyboard shortcuts: [ccmai.org/osyr/help.html](https://ccmai.org/osyr/help.html)
 
@@ -169,7 +169,7 @@ flowchart TB
 
 ## Requirements
 
-- To run it: a 64-bit PC with 8 GB of RAM (16 GB recommended) and a 16 GB USB stick, or VirtualBox. Without AVX2 the local model is very slow: use a server model.
+- To run it: a 64-bit PC with 8 GB of RAM (16 GB recommended) and a 16 GB USB stick, or VirtualBox (or Hyper-V: experimental, not tested yet). Without AVX2 the local model is very slow: use a server model.
 - To build it: Linux, ~60 GB of disk, and patience (about 1 h 20 min from scratch with 16 cores; much less with ccache).
 
 ## Build and test
@@ -205,7 +205,7 @@ The image ships the one model that `board/osyr/rootfs-overlay/etc/osyr/llama.con
 
 The image is written to `build/output/images/osyr.img`. Write it to a USB stick with `dd`, balenaEtcher or Rufus.
 
-Publishing (maintainers): `OSYR_FILE_UPDATE=1 scripts/publish.sh img vX.Y.Z` writes the manifest unsigned and prints the command to run on the computer that holds the release key (`scripts/sign-release.sh`: it signs the tag and the manifest and sends them back); the same `publish.sh` command again checks the signatures and publishes. Then `scripts/publish.sh vbox` makes the VirtualBox appliance. Both regenerate the website from `web/`. With no new version in 90 days, `scripts/renew-manifest.sh` renews the published manifest the same way.
+Publishing (maintainers): `OSYR_FILE_UPDATE=1 scripts/publish.sh img vX.Y.Z` writes the manifest unsigned and prints the command to run on the computer that holds the release key (`scripts/sign-release.sh`: it signs the tag and the manifest and sends them back); the same `publish.sh` command again checks the signatures and publishes. Then `scripts/publish.sh vbox` makes the VirtualBox appliance and `scripts/publish.sh hyperv` the experimental Hyper-V disk (`osyr.vhdx.zip`: a dynamic VHDX from the published image, booted in QEMU before publishing). All regenerate the website from `web/`. With no new version in 90 days, `scripts/renew-manifest.sh` renews the published manifest the same way.
 
 ## Layout
 

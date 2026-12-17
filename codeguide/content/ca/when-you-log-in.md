@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Què passa quan escrius la contrasenya a la pantalla d'inici de sessió
 summary: Pas a pas de la llista de noms al teu escriptori: osyr-getty, greetd, la pantalla dibuixada en un terminal, les comprovacions de PAM, la clau de la teva carpeta personal que va al kernel, i osyr-session que inicia sway.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 Aquest recorregut és l'inici de sessió de cada dia en un OSYR **instal·lat**: l'ordinador ha arrencat, el volum `/home` xifrat
@@ -25,7 +25,7 @@ persona entra automàticament, pas 1 de sota.) Els noms en negreta són els prog
    pròpies crides de sistema (`restrict_sockets` a `login.py`), després inicia **cage** (una pantalla gràfica d'una sola finestra) amb el
    terminal **foot** a pantalla completa, i dibuixa la pantalla d'inici de sessió a dins: el logotip, el rellotge, la llista de noms. Els seus
    colors, llengua i teclat vénen de `/var/lib/osyr/login-look.conf`, una còpia que va escriure l'última sessió; la pantalla
-   no llegeix mai la carpeta personal de ningú.
+   no llegeix mai la carpeta personal de ningú. La llista de noms es torna a llegir cada 2 segons, així que una persona afegida o treta entretant apareix a l'instant ([[login-and-session#greeter]]).
 6. La pantalla toca un fitxer «ready» cada 5 segons. **osyr-getty** el vigila: si la pantalla no apareix
    en 3 minuts, o deixa de respondre durant 60 segons, atura greetd i dona l'inici de sessió de text simple. Sempre
    hi ha una manera d'entrar.

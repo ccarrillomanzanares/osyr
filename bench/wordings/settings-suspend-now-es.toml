@@ -1,0 +1,31 @@
+id = "settings-suspend-now-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: suspend the computer right now (osyr ui suspend now; v0.61.0, 17 Dec 2026).
+# On a laptop without polkit `systemctl suspend` says "Access denied": the one way is the command, never the shell.
+
+[[turns]]
+es = [
+  "Suspende el ordenador ahora.",
+  "pon el portátil a dormir ahora mismo",
+  "Oye, ¿puedes dormir el ordenador? Me voy.",
+  "suspender ya",
+  "Me voy, suspende la máquina inmediatamente, por favor.",
+  "¿Puedes hacer que el portátil se duerma ya, sin esperar al temporizador de inactividad?",
+  "duérmelo ya, por favor",
+  "Ponlo en suspensión este mismo segundo, tengo que llevarlo a otra habitación.",
+  "Por favor, suspende mi portátil ahora.",
+  "Quiero cerrar todo y que se quede dormido enseguida. Suspéndelo.",
+  "modo suspensión ya",
+  "¿Suspenderías el ordenador ahora mismo, por favor?",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr ui suspend now",
+  "not tried shell systemctl",
+]

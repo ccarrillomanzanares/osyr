@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: 1bdfbf54
+commit: 7cc7ac05
 ---
 
 ## Porque existe esta peça {#why}
@@ -90,6 +90,8 @@ aparece" sem `xhci-pci`). O resto do fragmento é de três tipos: definições d
 voluntária, 1000 Hz, páginas grandes a pedido), as peças de que depende a segurança do sistema ([[glossary#fscrypt|fscrypt]]
 para as pastas pessoais cifradas, dm-crypt, [[glossary#seccomp|seccomp]]) e "endurecimento que não custa nada" (sem
 FireWire, sem `/proc/kcore`, DMA estrito, sem debugfs).
+
+**Hyper-V (experimental).** Desde a v0.61.0 o fragmento tem um bloco para executar o OSYR como convidado do Microsoft Hyper-V; o projeto não o testou num Hyper-V real. A configuração base vem do Ubuntu, onde `CONFIG_HYPERV` tem três estados (desligado, módulo, dentro do núcleo); aqui é sim ou não, por isso as linhas `=m` do Hyper-V da base perdiam-se sem aviso. O fragmento põe `CONFIG_HYPERV=y` (dá o VMBus, o barramento com que o Hyper-V mostra os dispositivos ao convidado) e inclui no núcleo o disco SCSI sintético (`CONFIG_HYPERV_STORAGE=y`): sem initramfs, o controlador do disco tem de fazer parte do núcleo. Isso exige também `CONFIG_SCSI_FC_ATTRS=y`, porque as regras do núcleo não deixam um estar incluído enquanto o outro é módulo. Rede, teclado, rato, vídeo (`hyperv_drm`; o controlador de framebuffer antigo está desligado), desligar e hora, balão de memória, PCI e vsock continuam módulos carregados pelo udev. O `scripts/publish.sh hyperv` faz a transferência a partir da imagem publicada ([[updates#publishing]]).
 
 ## Os nossos próprios pacotes {#packages}
 

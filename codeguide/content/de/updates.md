@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Laptop kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -302,7 +302,7 @@ Dieser Teil läuft auf dem Build-Server und auf dem Computer des Besitzers, nich
 4. **Zweiter Lauf, derselbe Befehl.** Er pusht `main` und das Tag, prüft die Signatur des Manifests und dass das Tag
    die sha256 dieses Images nennt, und veröffentlicht dann das Update-Image, das Image, die Liste und die Objekte und das Manifest
    **zuletzt** (wer es liest, findet schon, was es nennt), wobei er von außen prüft, dass die Website dieselben
-   Bytes ausliefert. `scripts/publish.sh vbox` erzeugt danach die VirtualBox-`.ova`.
+   Bytes ausliefert. `scripts/publish.sh vbox` erzeugt danach die VirtualBox-`.ova`. `scripts/publish.sh hyperv` erzeugt genauso `osyr.vhdx.zip` (experimentell, nicht auf Hyper-V getestet): eine dynamische VHDX von 32 GiB, mit `qemu-img` geprüft und in QEMU mit BIOS und mit UEFI gestartet, dann in eine Zip-Datei gepackt.
 5. **Keine neue Version in 90 Tagen?** {{file:scripts/renew-manifest.sh}} erzeugt dasselbe Manifest mit einem späteren `EXPIRES`,
    auf dieselbe Weise signiert (`sign-release.sh renew`).
 

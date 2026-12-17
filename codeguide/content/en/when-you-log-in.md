@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sway/config
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: ce77f0c7
+commit: 3d8b6ac4
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume
@@ -41,7 +41,7 @@ person is logged in automatically, step 1 below.) The names in bold are the prog
    own system calls (`restrict_sockets` in `login.py`), then starts **cage** (a one-window graphical display) with the
    **foot** terminal full screen, and draws the login screen inside it: the logo, the clock, the list of names. Its
    colours, language and keyboard come from `/var/lib/osyr/login-look.conf`, a copy the last session wrote; the screen
-   never reads anyone's home.
+   never reads anyone's home. The list of names is read again every 2 seconds, so a person added or removed meanwhile shows at once ([[login-and-session#greeter]]).
 6. The screen touches a "ready" file every 5 seconds. **osyr-getty** watches it: if the screen does not appear
    within 3 minutes, or stops answering for 60 seconds, it stops greetd and gives the plain text login instead. There
    is always a way in.

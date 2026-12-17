@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: O que acontece quando escreve a sua palavra-passe no ecrã de início de sessão
 summary: Passo a passo, da lista de nomes ao seu ambiente de trabalho: o osyr-getty, o greetd, o ecrã desenhado num terminal, as verificações do PAM, a chave da sua pasta pessoal a ir para o kernel, e o osyr-session a iniciar o sway.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 Este percurso é o início de sessão de todos os dias num OSYR **instalado**: o computador arrancou, o volume `/home` cifrado
@@ -25,7 +25,7 @@ pessoa inicia sessão automaticamente, passo 1 abaixo.) Os nomes a negrito são 
    próprias chamadas do sistema (`restrict_sockets` em `login.py`), depois inicia o **cage** (um ecrã gráfico de uma só janela) com o
    terminal **foot** em ecrã inteiro, e desenha lá dentro o ecrã de início de sessão: o logótipo, o relógio, a lista de nomes. As suas
    cores, língua e teclado vêm de `/var/lib/osyr/login-look.conf`, uma cópia que a última sessão escreveu; o ecrã
-   nunca lê a pasta pessoal de ninguém.
+   nunca lê a pasta pessoal de ninguém. A lista de nomes é lida de novo a cada 2 segundos, por isso uma pessoa adicionada ou retirada entretanto aparece logo ([[login-and-session#greeter]]).
 6. O ecrã toca num ficheiro "ready" a cada 5 segundos. O **osyr-getty** vigia-o: se o ecrã não aparece
    em 3 minutos, ou deixa de responder durante 60 segundos, pára o greetd e dá em vez disso o início de sessão de texto simples. Há
    sempre uma maneira de entrar.

@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: O que acontece quando se esquece da palavra-passe
 summary: O "Forgot your password?" do ecrã de início de sessão, a frase de recuperação numa consola de texto, e o que um administrador pode e não pode fazer sem a frase.
-commit: 454272b3
+commit: 7cc7ac05
 ---
 
 Este percurso começa no ecrã de início de sessão de um OSYR **instalado**, quando uma pessoa não se lembra da palavra-passe. Há

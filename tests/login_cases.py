@@ -1171,6 +1171,88 @@ def people_screen():
         sm.key("\x1b[B")
     top, first, shown = sm.list_rows()
     check("list-scrolls", first <= sm.choice < first + shown and first > 0, (first, shown, sm.choice))
+    # the list read again while the screen is up (a person added or removed with osyr people)
+    gl = FakeGreetd()
+    sl = greeter.Screen(look, ["ana", "bob"], lambda: login.Greetd(gl.path), greeter.SESSION, out=io.StringIO())
+    sl.size = (40, 120, 10, 20)
+    sl.geometry = lambda: (40, 120, 10, 20)
+    sl.key("\x1b[B")                                  # bob chosen
+    check("refresh-same-nothing", sl.refresh_users(["ana", "bob"]) is False and sl.choice == 1)
+    check("refresh-added", sl.refresh_users(["ana", "bob", "cara"]) is True and sl.users == ["ana", "bob", "cara"]
+          and sl.items()[sl.choice] == "bob" and sl.mode == "list")
+    sl.out = io.StringIO()
+    sl.draw_all()
+    check("refresh-added-shown", "cara" in sl.out.getvalue() and "› bob ‹" in sl.out.getvalue())
+    check("refresh-removed-other", sl.refresh_users(["bob", "cara"]) is True and sl.items()[sl.choice] == "bob")
+    check("refresh-removed-chosen", sl.refresh_users(["cara"]) is True and sl.users == ["cara"] and sl.choice == 0)
+    sl.choice = 1                                      # on "Forgot your password?"
+    sl.refresh_users(["cara", "dan"])
+    check("refresh-keeps-forgot", sl.items()[sl.choice] == login.WORDS["en"]["forgot"])
+    check("refresh-empty-keeps-list", sl.refresh_users([]) is False and sl.refresh_users(None) is False
+          and sl.users == ["cara", "dan"])
+    sl.key("\x1b[A")
+    sl.key("\x1b[A")
+    sl.key("\r")                                       # cara's password
+    for ch in "secret":
+        sl.key(ch)
+    check("refresh-in-password-quiet", sl.refresh_users(["cara", "dan", "eve"]) is False and sl.mode == "password"
+          and sl.user == "cara" and sl.password == "secret" and sl.users == ["cara", "dan", "eve"])
+    check("refresh-person-removed-while-typing", sl.refresh_users(["dan", "eve"]) is True and sl.mode == "list"
+          and sl.password == "" and sl.user == "dan" and sl.items()[sl.choice] in ("dan", "eve"))
+    # the screen's loop asks again every PEOPLE_EVERY seconds; a reading that fails keeps the list and is logged once
+    import termios
+    import tty
+    saved = (termios.tcgetattr, termios.tcsetattr, tty.setraw, greeter.read_key, greeter.log, sys.stdin, greeter.PEOPLE_EVERY)
+    asked, logged, keys = [], [], iter([None, None, None, None, "\x1b[B", "\r", None, None, None, None])
+    states = []
+    box = []
+
+    def reading():
+        asked.append(1)
+        if len(asked) == 3:
+            raise OSError("passwd unreadable")
+        return ["ana"] if len(asked) < 2 else ["ana", "bob", "cara"] if len(asked) < 3 else ["ana", "bob", "cara", "dan"]
+
+    def fake_key(fd, t):
+        try:
+            k = next(keys)
+        except StopIteration:
+            raise KeyboardInterrupt
+        if box:
+            states.append((list(box[0].users), box[0].mode))
+        return k
+
+    class Stdin:
+        def fileno(self):
+            return 0
+    try:
+        termios.tcgetattr, termios.tcsetattr, tty.setraw = (lambda fd: []), (lambda *a: None), (lambda fd: None)
+        greeter.read_key, greeter.PEOPLE_EVERY = fake_key, 0
+        greeter.log = lambda m, err=False: logged.append((m, err))
+        sys.stdin = Stdin()
+        orig = greeter.Screen
+
+        class Spy(orig):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                self.geometry = lambda: (40, 120, 10, 20)
+                self.size = (40, 120, 10, 20)
+                box.append(self)
+        greeter.Screen = Spy
+        try:
+            greeter.screen(look, ["ana"], lambda: None, greeter.SESSION, people=reading)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            greeter.Screen = orig
+    finally:
+        (termios.tcgetattr, termios.tcsetattr, tty.setraw, greeter.read_key, greeter.log, sys.stdin,
+         greeter.PEOPLE_EVERY) = saved
+    check("loop-rereads", len(asked) >= 4 and box and box[0].users == ["ana", "bob", "cara", "dan"], (asked, box and box[0].users))
+    check("loop-failure-logged-once", sum(1 for m, e in logged if e and "people list: OSError" in m) == 1, logged)
+    check("loop-change-logged", any("people changed: 1 -> 3" in m for m, e in logged), logged)
+    src2 = open(os.path.join(LIB, "osyr-greeter")).read()
+    check("main-passes-people-reader", "people=login.login_users" in src2)
     # the session asked of greetd comes from /usr, never the person's shell from their home
     src = open(os.path.join(LIB, "osyr-greeter")).read()
     check("session-from-usr", greeter.SESSION == ["/usr/bin/osyr-session", "--login"] and "pw_shell" not in src)

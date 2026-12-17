@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 1bdfbf54
+commit: 7cc7ac05
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -58,6 +58,8 @@ Il kernel Linux ha migliaia di opzioni. {{dir:board/osyr/kernel/}} contiene due 
 - {{file:board/osyr/kernel/osyr.fragment}}: solo ciò che OSYR cambia sopra, con il motivo accanto a ogni riga. Buildroot unisce il frammento sopra la base (`BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES`).
 
 La regola del frammento è scritta in cima: i driver non vi sono elencati, tranne quelli necessari per montare la radice **senza initramfs** (il piccolo primo sistema che altri Linux usano per trovare il disco). OSYR non ne ha, quindi tutto ciò che trova il disco deve far parte del kernel stesso: SATA, NVMe, archiviazione USB, i controller USB, ext4 e VFAT. I commenti registrano i guasti che lo hanno insegnato ("una radice su una chiavetta USB non compare mai" senza `xhci-pci`). Il resto del frammento è di tre tipi: impostazioni di velocità per l'IA locale (preemption volontaria, 1000 Hz, huge page su richiesta), i pezzi su cui si regge la sicurezza del sistema ([[glossary#fscrypt|fscrypt]] per le cartelle personali cifrate, dm-crypt, [[glossary#seccomp|seccomp]]) e "rafforzamento che non costa nulla" (niente FireWire, niente `/proc/kcore`, DMA rigoroso, niente debugfs).
+
+**Hyper-V (sperimentale).** Dalla v0.61.0 il frammento ha un blocco per eseguire OSYR come ospite di Microsoft Hyper-V; il progetto non l'ha provato su un Hyper-V reale. La configurazione di base viene da Ubuntu, dove `CONFIG_HYPERV` ha tre stati (spento, modulo, nel kernel); qui è un sì o no, quindi le righe `=m` di Hyper-V della base andavano perse senza avviso. Il frammento imposta `CONFIG_HYPERV=y` (dà VMBus, il bus con cui Hyper-V mostra i dispositivi all'ospite) e include nel kernel il disco SCSI sintetico (`CONFIG_HYPERV_STORAGE=y`): senza initramfs, il driver del disco deve far parte del kernel. Serve anche `CONFIG_SCSI_FC_ATTRS=y`, perché le regole del kernel non permettono che uno sia incluso mentre l'altro è un modulo. Rete, tastiera, mouse, video (`hyperv_drm`; il vecchio driver di framebuffer è spento), spegnimento e ora, ballooning della memoria, PCI e vsock restano moduli caricati da udev. `scripts/publish.sh hyperv` crea il download dall'immagine pubblicata ([[updates#publishing]]).
 
 ## I nostri pacchetti {#packages}
 

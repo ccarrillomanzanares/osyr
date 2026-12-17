@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Qué ocurre cuando escribes tu contraseña en la pantalla de entrada
 summary: Paso a paso, de la lista de nombres a tu escritorio: osyr-getty, greetd, la pantalla dibujada en una terminal, las comprobaciones de PAM, la clave de tu carpeta personal que va al kernel, y osyr-session arrancando sway.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 Este recorrido es el inicio de sesión de cada día en un OSYR **instalado**: el ordenador ha arrancado, el volumen cifrado de `/home`
@@ -25,7 +25,7 @@ persona inicia sesión automáticamente, paso 1 de abajo.) Los nombres en negrit
    propias llamadas al sistema (`restrict_sockets` en `login.py`), luego arranca **cage** (una pantalla gráfica de una sola ventana) con la
    terminal **foot** a pantalla completa, y dibuja dentro la pantalla de entrada: el logo, el reloj, la lista de nombres. Sus
    colores, idioma y teclado vienen de `/var/lib/osyr/login-look.conf`, una copia que escribió la última sesión; la pantalla
-   nunca lee la carpeta personal de nadie.
+   nunca lee la carpeta personal de nadie. La lista de nombres se vuelve a leer cada 2 segundos, así que una persona añadida o quitada entretanto aparece al momento ([[login-and-session#greeter]]).
 6. La pantalla toca un archivo «ready» cada 5 segundos. **osyr-getty** lo vigila: si la pantalla no aparece
    en 3 minutos, o deja de responder durante 60 segundos, detiene greetd y da en su lugar el inicio de sesión de texto. Siempre
    hay una forma de entrar.

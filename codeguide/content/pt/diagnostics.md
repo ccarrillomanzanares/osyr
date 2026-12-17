@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do portátil lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 1bdfbf54
+commit: 7cc7ac05
 ---
 
 ## Porque existe esta peça {#why}
@@ -203,6 +203,8 @@ Um teste mostra como lida com máquinas lentas. O teste do navegador abre cada p
 navegador responde `PAGE_NOT_READY` (o seu motor ainda está a arrancar), a página normalmente acaba por vir, por isso
 `read_until` lê-a de novo durante até `READY_WAIT` (150 segundos) até as palavras da própria página estarem lá. Um navegador que
 não está aberto, uma página de erro ou uma página que nunca vem continuam a falhar.
+
+As verificações de multimédia do navegador (`web-video`, `web-audio`) não esperam um tempo fixo: a do vídeo lê a página de teste a cada 2 segundos até o vídeo ir em 1 segundo (no máximo `MEDIA_WAIT` = 30 segundos), e a do som até a página indicar o som (no máximo `SOUND_WAIT` = 20 segundos depois de premir; «AUDIO blocked» falha de imediato), porque uma máquina lenta demora segundos a arrancar o sistema multimédia do navegador. Cada detalhe do relatório fica numa só linha.
 
 ## O relatório de problemas: `osyr-diag` {#diag}
 

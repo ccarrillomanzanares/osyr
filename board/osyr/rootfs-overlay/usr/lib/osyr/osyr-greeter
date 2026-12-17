@@ -9,7 +9,8 @@ installed disk):
                             with the graphics card, it tries once more drawing with the CPU (pixman), as osyr-session.
   osyr-greeter --screen     the screen itself, inside foot: the ccmai logo in the accent colour (a sixel picture),
                             "CCMAI", the people to choose from (arrows or Tab, Enter; with one person, straight to
-                            the password), the person's name, the password field (one asterisk per character), the
+                            the password; read again every PEOPLE_EVERY seconds, so a person added or removed
+                            with osyr people shows without a restart), the person's name, the password field (one asterisk per character), the
                             clock, the OSYR version and the network; messages in the machine's language. Esc goes
                             back to the list, whose last choice is "Forgot your password?": the screen then ends on
                             purpose (its recover file) and osyr-getty runs the recovery console.
@@ -300,6 +301,27 @@ class Screen:
     def items(self):
         return self.users + [self.w["forgot"]]
 
+    def refresh_users(self, names):
+        """The people read again (osyr people add/remove while the screen is up). names: the new list; an empty one
+        (the files could not be read, or nobody is left) changes nothing, so there is always someone to log in as.
+        Returns True when the screen must be drawn again (the list is showing and changed, or the person whose
+        password was being typed is gone: back to the list), else False."""
+        names = list(names or [])
+        if not names or names == self.users:
+            return False
+        old, shown = self.users, self.mode == "list"
+        chosen = self.items()[self.choice] if shown and self.choice < len(self.items()) else None
+        self.users = names
+        if self.mode == "password" and self.user not in names:        # removed while their password was typed
+            self.mode, self.password, self.user = "list", "", names[0]
+            self.message, self.kind = "", "dim"
+            shown = True
+        if self.mode == "list":
+            self.choice = names.index(chosen) if chosen in names else (len(names) if chosen == self.w["forgot"]
+                                                                      else min(self.choice, len(names) - 1))
+        log(f"people changed: {len(old)} -> {len(names)}")
+        return shown
+
     def list_rows(self):
         """(first row, first item shown, how many shown): the list from the name's row down, scrolled to keep the
         choice in sight, above the message rows."""
@@ -498,7 +520,12 @@ def mark(path):
 HEARTBEAT = 5    # seconds between touches of the ready file; osyr-getty gives the text login when it goes stale
 
 
-def screen(look, users, ipc_factory, cmd, ready=None, preset=("", ""), recover=None):
+PEOPLE_EVERY = 2   # seconds between two readings of the list of people (two small files)
+
+
+def screen(look, users, ipc_factory, cmd, ready=None, preset=("", ""), recover=None, people=None):
+    """people: a function that reads the list of people again (login.login_users); the screen asks it every
+    PEOPLE_EVERY seconds, so a person added or removed while it is up shows without a restart."""
     import termios
     import tty
     s = Screen(look, users, ipc_factory, cmd)
@@ -514,9 +541,23 @@ def screen(look, users, ipc_factory, cmd, ready=None, preset=("", ""), recover=N
         beat = time.monotonic()
         log(f"shown: theme={look['theme']} accent={look['accent']} lang={look['lang']} people={len(s.users)}")
         last = 0
+        looked = time.monotonic()
+        failing = None
         while True:
             ch = read_key(fd, 1.0)
             now = int(time.time())
+            if people and time.monotonic() - looked >= PEOPLE_EVERY:
+                looked = time.monotonic()
+                try:
+                    changed = s.refresh_users(people())
+                    failing = None
+                except Exception as e:          # the list stays as it was; said once per kind of failure
+                    changed = False
+                    if failing != type(e).__name__:
+                        failing = type(e).__name__
+                        log(f"people list: {failing}: {e}", err=True)
+                if changed:
+                    s.draw_all()
             if s.geometry() != s.size:
                 s.draw_all()
             if ch:
@@ -569,7 +610,7 @@ def main(argv):
         sock = os.environ.get("GREETD_SOCK")
         try:
             return screen(look, users, lambda: login.Greetd(sock), SESSION, os.environ.get("OSYR_GREETER_READY"),
-                          recover=os.environ.get("OSYR_GREETER_RECOVER"))
+                          recover=os.environ.get("OSYR_GREETER_RECOVER"), people=login.login_users)
         except Exception as e:
             log(f"screen crashed: {type(e).__name__}: {e}", err=True)
             raise

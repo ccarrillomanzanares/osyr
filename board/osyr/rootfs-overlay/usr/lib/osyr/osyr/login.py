@@ -557,7 +557,8 @@ def network_label(lang, ssids=None, cable=None):
 # --- Who logs in ---------------------------------------------------------------------------------------
 # The people the screen lists: multiuser.people() (members of osyr-people with a person's uid, sorted by uid), read
 # from /etc/passwd and /etc/group (readable by the screen's user), never from a home. Read at each round of the
-# screen, so a person added during a session is there at the next login. When it finds nobody, the list osyr-getty
+# screen and again every few seconds while it is up (osyr-greeter PEOPLE_EVERY), so a person added or removed with
+# osyr people shows without a restart; a reading that finds nobody leaves the list as it was. When it finds nobody, the list osyr-getty
 # wrote (multiuser.LOGIN_USERS: the same, or the names install.conf gives on a machine whose accounts lost the group).
 USER_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 USERS_MAX = 64

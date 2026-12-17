@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Cosa succede quando digiti la password nella schermata di accesso
 summary: Passo per passo dall'elenco dei nomi al tuo desktop: osyr-getty, greetd, la schermata disegnata in un terminale, i controlli PAM, la chiave della tua cartella personale che va al kernel, e osyr-session che avvia sway.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 Questo percorso è l'accesso di ogni giorno su un OSYR **installato**: il computer è partito, il volume cifrato `/home`
@@ -25,7 +25,7 @@ persona entra automaticamente, passo 1 qui sotto.) I nomi in grassetto sono i pr
    chiamate di sistema (`restrict_sockets` in `login.py`), poi avvia **cage** (un display grafico a una sola finestra) con il
    terminale **foot** a schermo intero, e disegna al suo interno la schermata di accesso: il logo, l'orologio, l'elenco dei nomi. I suoi
    colori, la lingua e la tastiera vengono da `/var/lib/osyr/login-look.conf`, una copia scritta dall'ultima sessione; la schermata
-   non legge mai la cartella personale di nessuno.
+   non legge mai la cartella personale di nessuno. L'elenco dei nomi viene riletto ogni 2 secondi, quindi una persona aggiunta o tolta nel frattempo compare subito ([[login-and-session#greeter]]).
 6. La schermata tocca un file "ready" ogni 5 secondi. **osyr-getty** lo osserva: se la schermata non compare
    entro 3 minuti, o smette di rispondere per 60 secondi, ferma greetd e dà invece l'accesso di testo semplice. C'è
    sempre un modo per entrare.

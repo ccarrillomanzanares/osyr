@@ -45,7 +45,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 14afd744
+commit: 3d8b6ac4
 ---
 
 ## Why this piece exists {#why}
@@ -218,6 +218,7 @@ typed with another. `osyr ui clock` chooses a 12- or 24-hour clock for the bar a
 | `osyr ui lock [minutes\|off]` | `LOCK_MINUTES` (1-240) | 20 |
 | `osyr ui screen-off [minutes\|off]` | `SCREEN_OFF_MINUTES` (1-240) | 5 minutes after the lock |
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 each |
+| `osyr ui suspend now` | none: sleeps at once | n/a |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | logind's, in `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, written by a root helper; on battery the lid always suspends, only `--plugged` may lock or do nothing | suspend |
 
 The file holds plain numbers only. `osyr-idle` reads it with `sed` (it never runs it), builds a **swayidle**
@@ -227,6 +228,8 @@ Before suspending automatically, `osyr-idle suspend` asks `osyr ui idle-busy`, w
 meeting recording, voice recording, an update being written, or a program's sleep inhibitor is active
 (`idle.busy`). A virtual machine never sleeps by itself. How the lock then happens is told in
 [[login-and-session#lock]].
+
+`osyr ui suspend now` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#suspend_now}}) puts the laptop to sleep immediately. It runs `sudo -n /usr/bin/systemctl suspend`, the one command that `/etc/sudoers.d/zz-osyr-power` lets every person (the members of `osyr-people`) run without a password; the image has no polkit, so plain `systemctl suspend` answers "Access denied". The screen is locked by `osyr-sleep-lock.service`, which runs before every sleep ([[login-and-session#lock]]). The command returns when the laptop wakes. With `--battery` or `--plugged` it answers `USAGE`; if sleeping fails it answers `SUSPEND_FAILED`.
 
 ## Screen recording {#recording}
 

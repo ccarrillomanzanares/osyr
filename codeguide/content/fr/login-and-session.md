@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, la déconnexion, et l'écran de verrouillage.
-commit: ab783f1a
+commit: 7cc7ac05
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -95,6 +95,8 @@ L'écran de connexion s'exécute en tant que `osyr-greeter` (uid 970, `board/osy
 **Le lanceur** (sans argument, `launch`). Il applique d'abord un filtre sur ses propres appels système (`restrict_sockets` dans `login.py`) : à partir de là, lui et tout ce qu'il démarre ne peuvent créer que des sockets Unix et netlink, et `io_uring` est refusé. Netlink est la façon dont l'écran lit le nom du Wi-Fi depuis le noyau sans aucun réseau IP (`wifi_ssids`). Il lit ensuite l'apparence, choisit la disposition du clavier, demande à `osyr-gpu-probe` si la carte graphique fonctionne (sinon, `WLR_RENDERER=pixman`, dessin par le processeur), et démarre `cage -d -s -- foot -c /etc/osyr/greeter/foot.ini ... osyr-greeter --screen`. Si cage échoue, il essaie une fois de plus, en dessinant avec le processeur (pixman) : quand il a échoué avant que l'écran s'affiche, ou quand la carte graphique a disparu sous un écran qui s'était affiché. Les options de foot portent les couleurs de la personne ; le fichier {{file:board/osyr/rootfs-overlay/etc/osyr/greeter/foot.ini}} a la police, le mode plein écran et un repli sombre.
 
 **L'écran** (`--screen`, classe `Screen`). Il lit les personnes avec `login.login_users()`, montre le logo sous forme d'image sixel (une façon de dessiner une image dans un terminal), les noms, le champ du mot de passe, l'horloge, la version et le nom du réseau. Les flèches ou Tab choisissent un nom ; Entrée sur le dernier élément, « Forgot your password? », termine volontairement l'écran. Dans le champ, chaque caractère s'affiche comme un astérisque, et Échap revient à la liste. Sur Entrée, `Screen.submit` appelle `login.login()` et, après le troisième mauvais mot de passe, attend (`login.backoff` : 5, 10, 15 ... au plus 30 secondes, en plus du propre délai de PAM). Chaque étape va dans le journal (étiquette `osyr-greeter`), jamais le mot de passe.
+
+L'écran relit la liste des personnes toutes les `PEOPLE_EVERY` = 2 secondes : `screen` reçoit `login.login_users` comme `people`, donc une personne ajoutée ou retirée avec `osyr people` apparaît sans redémarrer l'ordinateur. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-greeter#Screen.refresh_users}} garde l'ancienne liste quand la nouvelle est vide (il y a donc toujours quelqu'un avec qui entrer) ou identique. Si la personne dont on tape le mot de passe est retirée, l'écran revient à la liste ; le choix reste sur le même nom. Si la liste ne peut pas être lue, cela est écrit au journal une fois par type d'erreur et la liste reste comme elle était.
 
 **L'aperçu** (`--preview THEME ACCENT LANG`) : le même écran sans greetd. {{file:scripts/login-preview.sh}} le lance dans un conteneur pour fabriquer les images des écrans de connexion et de verrouillage de la documentation (il a besoin de Docker et ne fait pas partie de l'image).
 

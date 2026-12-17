@@ -24,7 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
 commands: [update]
-commit: ce77f0c7
+commit: 3d8b6ac4
 ---
 
 ## Why this piece exists {#why}
@@ -325,7 +325,7 @@ This part runs on the build server and on the owner's computer, not on laptops.
 4. **Second run, the same command.** It pushes `main` and the tag, checks the manifest's signature and that the tag
    names this image's sha256, then publishes the update image, the image, the list and objects, and the manifest
    **last** (whoever reads it already finds what it names), checking from outside that the website serves the same
-   bytes. `scripts/publish.sh vbox` makes the VirtualBox `.ova` afterwards.
+   bytes. `scripts/publish.sh vbox` makes the VirtualBox `.ova` afterwards. `scripts/publish.sh hyperv` makes `osyr.vhdx.zip` the same way (experimental, not tested on Hyper-V): a dynamic 32 GiB VHDX, checked with `qemu-img` and booted in QEMU in BIOS and in UEFI, then put in a zip.
 5. **No new version in 90 days?** {{file:scripts/renew-manifest.sh}} makes the same manifest with a later `EXPIRES`,
    signed the same way (`sign-release.sh renew`).
 
