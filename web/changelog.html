@@ -57,6 +57,21 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.62.0 — 2026-12-17</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>New: the computer can ring like a phone for a private call. <code>osyr call mailring on</code> (only you, at a terminal; off until then) makes it watch your mailbox for a call invitation from a contact whose key you have verified: it rings, with Answer and Decline, and the call starts when you answer. An invitation from anyone else stays an ordinary mail, and one that arrives late, twice or in your quiet hours becomes a missed call. <code>osyr call mailring status|off|hours|mute|always</code> show and change it; quiet hours are offered when you turn it on. A contact can now have several cards, one per device (<code>osyr call card save --device</code>, <code>card devices</code>, <code>card remove --device</code>), and an invitation can ask for video. The call server gained a read-only question, <code>room.peek</code>, so a computer does not ring for a call that is already over; with a call server that does not have it yet, the computer rings anyway and <code>status</code> says so.</li>
+<li>New: installing to the disk keeps the answers you gave at the first start of the USB stick (language, keyboard, look and your AI providers with their keys), so the installed system does not ask them again. They go to the first person of the disk, the keys only inside that person's home. If a provider sends your conversations to a server, the installer names it with its address and asks once before anything is erased; without a yes, or in an installation that cannot ask, the disk starts with the local model.</li>
+<li>New: when the computer does not find its known wifi network after a start or a wake, it now looks again by itself (at 30 and 60 seconds) and, at 90 seconds, switches the wifi card off and on once and looks again; it stops after 15 minutes. It does nothing when you turned the wifi off or disconnected yourself, nor while you are joining a network by hand. Every search leaves a line in the journal (<code>osyr-wififind</code>: counts and signal, never a network's name), which the diagnostic report carries, and <code>osyr net status</code> says how long the network has not been seen. Seen on a 2014 computer with a Realtek card that took 4.5 minutes to find its network; whether this shortens it there is not measured yet.</li>
+<li>The texts of the system, the help, the code guide and the website say "computer" where they said "laptop": OSYR runs on any computer. "Laptop" stays where the text is about a battery, a lid or a named test machine.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>Services and timers you turned on yourself with <code>systemctl --user enable</code> (your <code>osyr schedule</code> tasks and scheduled backups, the sync every 5 minutes, waiting for private calls) start again by themselves when you log in. Since v0.60.0 they did not: the list of your services was read about 3 seconds before your encrypted home was opened. Now it is read again once the home is open and what was missing is started, once.</li>
+<li>Waiting for private calls (<code>systemctl --user enable --now osyr-call-ring</code>) now really starts at every login as the help said; the service lacked the part that makes <code>enable</code> work.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.61.0 — 2026-12-17</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

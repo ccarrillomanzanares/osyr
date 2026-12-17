@@ -797,7 +797,7 @@ account. What protects what:
   synced). Same key next time: "verified contact", no comparing. Another key: a warning in every call, in 7 languages,
   until compared and confirmed again. The model sees only the words verified / changed / not verified. Link calls
   (browser guests) have no long-term key and are unchanged. The check code itself is unchanged.
-- **Ring mode by mail, the sender's half** (v0.61.0, CALLS-PLAN.md 5.10).
+- **Ring mode by mail, the sender's half** (v0.62.0, CALLS-PLAN.md 5.10).
   After a verified call each side also keeps a **pair ring key** for the other card (derived from the same secrets
   as the identity proof; only those two devices have it) in `~/.config/osyr/call/secrets/pairkeys.json` (0600, a
   secret zone, not synced), newest 3 per card, deleted when the contact is unverified, its key changes or another
@@ -808,7 +808,7 @@ account. What protects what:
   Mail checks it against a strict pattern and sends it to one recipient only. Neither the tag nor the key is ever
   in a result, a trace or a log. The call server's new `room.peek` only says whether a link still waits (a wrong
   guess costs like a wrong join) and stores nothing.
-- **Ring mode by mail, the receiver's half** (v0.61.0, CALLS-PLAN.md 5.10 "R2 as built"). Off until the person turns
+- **Ring mode by mail, the receiver's half** (v0.62.0, CALLS-PLAN.md 5.10 "R2 as built"). Off until the person turns
   it on at a terminal after a consent text (`osyr call mailring on`; the assistant gets `USER_ONLY`, also for anything
   that makes the device ring more). A user unit, `osyr-mail-ring.service`, keeps a second IMAP connection to the
   person's own Mail account with Mail's rules (the account file must be the person's own 0600 file; TLS with the

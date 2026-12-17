@@ -13,7 +13,7 @@ not verified.
 Several devices (ring mode, CALLS-PLAN 5.10): a contact has ONE main card (cards.json or their vCard: the one a card
 ring goes to, "fp" above, exactly as before) and may have up to MAX_MORE more cards, one per other device, saved with
 `osyr call card save <name> <card> --device` (store.more_cards_file()). Each of those becomes verified only by its own
-verified call and is then listed in "more" (absent until then: an entry made before v0.61.0 reads the same). A call
+verified call and is then listed in "more" (absent until then: an entry made before v0.62.0 reads the same). A call
 with one of them is "verified" or "new", never "changed": another device is not a changed key. "more" is used only to
 pick the cards an invitation mail carries a ring tag for (ringkey.py). The pair ring keys of a card go whenever its
 mark goes: unverify (forget), a changed key, another main card verified in its place.

@@ -408,7 +408,7 @@ logs). Responses within 25 s (long-poll; Cloudflare cuts at 100 s). Stdlib only,
 | `pow.challenge` | — | `challenge` (expiry, random, HMAC; 2 minutes), `bits` |
 | `room.create` | `room, join_hash, ttl` (≤ 1 h), `challenge`, `pow` (D3) | `ok` / `exists` (also: a spent link) / `limit` |
 | `room.join` | `room, join` | `ok` (first time) / `gone` |
-| `room.peek` | `room, join` | `waiting` / `gone` (v0.61.0, ring mode, 5.10): read only, nothing set or stored; a wrong `join` and an unknown room cost a wrong guess like `room.join`, and an unknown room is never told apart from a joined or ended one |
+| `room.peek` | `room, join` | `waiting` / `gone` (v0.62.0, ring mode, 5.10): read only, nothing set or stored; a wrong `join` and an unknown room cost a wrong guess like `room.join`, and an unknown room is never told apart from a joined or ended one |
 | `room.send` | `room, side ("a"/"b"), cap, seq, blob` (≤ 8 KB, base64) | `ok` |
 | `room.recv` | `room, side, cap, after` | messages of the other side after `after`, or `[]` at 25 s |
 | `room.end` | `room, cap` | room and its messages dropped now |
@@ -619,7 +619,7 @@ The full design is [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md); what it changes h
 - Each track has its own guard: no sealed frames within 3 s turns that track off (`video_not_private`); the voice
   goes on.
 
-### 5.10 Ring mode by mail (v0.61.0, branch `ringmode`)
+### 5.10 Ring mode by mail (v0.62.0, branch `ringmode`)
 
 Status: **R0, R1 and R2 built** (server op, sender, pair ring key, tag, several cards per contact; the mailbox
 watcher on OSYR, its command and unit: "The receiver's half (R2) as built" below); **R3 (the phone) not built**. The design is the ring mode plan (RING-MODE-PLAN.md in the

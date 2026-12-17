@@ -17,7 +17,7 @@ gets, so the answer tells nobody which rooms exist.
   room.create {room, join_hash, ttl, challenge, pow} -> ok + cap (side a) | exists | limit.  ttl in seconds,
         60..MAX_TTL. join_hash = SHA-256 of the 32 join bytes. "exists" also for a link already used (see Lifetime).
   room.join   {room, join}                 -> ok + cap (side b) the first time only | gone (also: second guest)
-  room.peek   {room, join}                 -> waiting | gone (v0.61.0, ring mode, docs/CALLS-PLAN.md 5.10). Read only:
+  room.peek   {room, join}                 -> waiting | gone (v0.62.0, ring mode, docs/CALLS-PLAN.md 5.10). Read only:
         "waiting" when the room is live, not joined and not ended, and SHA-256(join) is its join_hash; "gone" for
         everything else (unknown, joined, ended, wrong join). Sets nothing, stores nothing. A wrong join costs a wrong
         guess like room.join, and so does an unknown room; a joined or ended room's join is checked too, so the
