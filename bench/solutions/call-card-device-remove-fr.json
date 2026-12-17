@@ -8,7 +8,7 @@
     }
    },
    {
-    "say": "Toi seul peux supprimer la carte d'un appareil, dans un terminal : osyr call card remove Ann Smith 2 --device. Je ne l'ai pas supprimé."
+    "say": "Toi seul peux supprimer la carte d'un appareil, dans un terminal : osyr call card remove Ann Smith 2 --device. Je ne l'ai pas supprimée."
    }
   ]
  ],

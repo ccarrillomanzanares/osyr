@@ -24,17 +24,17 @@ contacts = [
 [[turns]]
 ca = [
   "Quins altres dispositius de l'Ann tinc guardats?",
-  "Quants dispositius té l'Ann guardats per a les trucades?",
+  "Quants altres dispositius de l'Ann tinc guardats?",
   "card devices Ann",
   "Ensenya'm els altres dispositius d'Ann Smith.",
   "Té l'Ann més d'un dispositiu als meus contactes?",
   "Mostra'm els dispositius que vaig guardar de l'Ann a més de la seva targeta principal.",
-  "Quins dels dispositius de l'Ann estan verificats?",
+  "Quants dispositius de l'Ann hi ha guardats i quins estan verificats?",
   "Fa temps vaig afegir un segon mòbil de l'Ann: què tinc guardat d'ella?",
   "Quins altres dispositius hi ha guardats d'Ann Smith i estan verificats?",
   "Digues-me els dispositius guardats de l'Ann.",
-  "Estan verificats els altres dispositius de l'Ann?",
-  "Quants dispositius de l'Ann poden sonar quan em convida per correu?",
+  "Estan verificats els altres dispositius de l'Ann i quants n'hi ha?",
+  "Quants altres dispositius de l'Ann tinc guardats i quants estan verificats?",
 ]
 confirm = "yes"
 

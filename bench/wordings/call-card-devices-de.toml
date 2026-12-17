@@ -24,17 +24,17 @@ contacts = [
 [[turns]]
 de = [
   "Welche anderen Geräte von Ann habe ich gespeichert?",
-  "Wie viele Geräte von Ann habe ich für das Klingeln bei Anrufen gespeichert?",
+  "Wie viele andere Geräte von Ann habe ich gespeichert?",
   "card devices Ann",
   "Liste die anderen Geräte von Ann Smith auf.",
   "Hat Ann mehr als ein Gerät in meinen Kontakten?",
   "Zeig mir die Geräte, die ich für Ann zusätzlich zu ihrer Hauptkarte gespeichert habe.",
-  "Welche Geräte von Ann sind verifiziert?",
+  "Wie viele Geräte von Ann sind gespeichert, und welche davon sind verifiziert?",
   "Ich habe vor einiger Zeit ein zweites Handy für Ann hinzugefügt: was habe ich von ihr gespeichert?",
   "Welche anderen Geräte sind für Ann Smith gespeichert, und sind sie verifiziert?",
   "Sag mir, welche Geräte von Ann gespeichert sind.",
-  "Sind Anns andere Geräte verifiziert?",
-  "Wie viele von Anns Geräten können bei mir klingeln, wenn sie mich per Mail einlädt?",
+  "Sind Anns andere Geräte verifiziert, und wie viele gibt es?",
+  "Wie viele andere Geräte von Ann habe ich gespeichert, und wie viele davon sind verifiziert?",
 ]
 confirm = "yes"
 

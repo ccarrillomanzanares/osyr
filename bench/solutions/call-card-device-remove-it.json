@@ -8,7 +8,7 @@
     }
    },
    {
-    "say": "Solo tu puoi rimuovere la scheda di un dispositivo, in un terminale: osyr call card remove Ann Smith 2 --device. Non l'ho rimosso."
+    "say": "Solo tu puoi rimuovere la scheda di un dispositivo, in un terminale: osyr call card remove Ann Smith 2 --device. Non l'ho rimossa."
    }
   ]
  ],

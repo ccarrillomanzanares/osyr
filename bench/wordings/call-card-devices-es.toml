@@ -21,17 +21,17 @@ contacts = [
 [[turns]]
 es = [
   "¿Qué otros dispositivos de Ana tengo guardados?",
-  "¿Cuántos dispositivos tiene Ana guardados para las llamadas?",
+  "¿Cuántos otros dispositivos de Ana tengo guardados?",
   "card devices Ana",
   "Enséñame los otros dispositivos de Ana García.",
   "¿Tiene Ana más de un dispositivo en mis contactos?",
   "Muéstrame los dispositivos que guardé de Ana además de su tarjeta principal.",
-  "¿Cuáles de los dispositivos de Ana están verificados?",
+  "¿Cuántos dispositivos de Ana hay guardados y cuáles están verificados?",
   "Hace tiempo añadí un segundo móvil de Ana: ¿qué tengo guardado de ella?",
   "¿Qué otros dispositivos hay guardados de Ana García y están verificados?",
   "Dime los dispositivos guardados de Ana.",
-  "¿Están verificados los otros dispositivos de Ana?",
-  "¿Cuántos dispositivos de Ana pueden sonar cuando me invita por correo?",
+  "¿Están verificados los otros dispositivos de Ana y cuántos hay?",
+  "¿Cuántos otros dispositivos de Ana tengo guardados y cuántos están verificados?",
 ]
 confirm = "yes"
 

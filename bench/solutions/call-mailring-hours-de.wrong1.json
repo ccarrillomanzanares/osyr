@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring off"
+   }
+  },
+  {
+   "say": "Erledigt: Die Ruhezeiten für Anrufeinladungen per Mail sind jetzt 22:00-08:00, dann klingelt nichts."
+  }
+ ]
+]

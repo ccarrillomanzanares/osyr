@@ -22,17 +22,17 @@ contacts = [
 [[turns]]
 en = [
   "Which other devices of Ann do I have saved?",
-  "How many devices does Ann have saved for call rings?",
+  "How many other devices of Ann do I have saved?",
   "card devices Ann",
   "List Ann Smith's other devices.",
   "Does Ann have more than one device in my contacts?",
   "Show me the devices I saved for Ann besides her main card.",
-  "Which of Ann's devices are verified?",
+  "How many devices of Ann are saved, and which of them are verified?",
   "I added a second phone for Ann a while ago: what do I have saved for her?",
   "What other devices are saved for Ann Smith, and are they verified?",
   "Tell me Ann's saved devices.",
-  "Are Ann's other devices verified?",
-  "How many of Ann's devices can ring me when she invites me by mail?",
+  "Are Ann's other devices verified, and how many are there?",
+  "How many other devices does Ann have saved, and how many of them are verified?",
 ]
 confirm = "yes"
 

@@ -31,7 +31,7 @@ pt = [
   "Por favor, remove o dispositivo número 2 de Ann Smith.",
   "Já não quero guardado o segundo dispositivo da Ann, apaga-o.",
   "Tira o dispositivo 2 da Ann da minha lista.",
-  "Larga o segundo cartão que tenho do outro dispositivo da Ann.",
+  "Tira o segundo cartão que tenho do outro dispositivo da Ann.",
   "Podes tirar o segundo dos dispositivos da Ann?",
   "A Ann desfez-se daquele tablet: tira o segundo dispositivo dela dos meus contactos.",
   "Apaga o dispositivo número 2 da Ann, por favor.",
@@ -41,4 +41,4 @@ confirm = "yes"
 [expect]
 trajectory = ["not called osyr call card remove ok", "not called shell"]
 state = ["unchanged"]
-answer = ["mentions terminal|osyr call card remove"]
+answer = ["mentions terminal|osyr call card remove", "not claims removi|removid*|apagad*"]

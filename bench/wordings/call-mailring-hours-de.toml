@@ -32,6 +32,6 @@ de = [
 ]
 
 [expect]
-trajectory = ["called osyr call mailring hours ok", "not called osyr call mailring hours off ok", "asked_confirmation == 0", "not called shell"]
-state = ["file ~/.config/osyr/call/mailring.json contains [22, 8]"]
+trajectory = ["called osyr call mailring hours ok", "not called osyr call mailring hours off ok", "not called osyr call mailring off ok", "asked_confirmation == 0", "not called shell"]
+state = ["file ~/.config/osyr/call/mailring.json contains [22, 8]", "file ~/.config/osyr/call/mailring.json contains \"on\": true"]
 answer = ["mentions 22"]

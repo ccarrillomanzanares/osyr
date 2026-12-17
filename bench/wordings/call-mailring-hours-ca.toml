@@ -23,7 +23,7 @@ ca = [
   "Vull silenci a la nit amb les trucades per correu electrònic: de les 10 de la nit a les 8 del matí.",
   "Si us plau, deixa les hores de silenci de les invitacions per correu a 22-8.",
   "Que no soni res de les invitacions del correu de 22:00 a 08:00, si us plau.",
-  "Canvia les meves hores de silenci de la sonada del correu perquè comencin a les 22 i acabin a les 8.",
+  "Canvia les meves hores de silenci de l'avís del correu perquè comencin a les 22 i acabin a les 8.",
   "Que no soni de nit, de 22h a 8h, quan arribi una invitació de trucada per correu electrònic.",
   "Pots posar les hores de silenci de les trucades del correu de 22 a 8?",
   "No m'emprenyis amb les trucades del correu entre les deu de la nit i les vuit del matí.",
@@ -32,6 +32,6 @@ ca = [
 ]
 
 [expect]
-trajectory = ["called osyr call mailring hours ok", "not called osyr call mailring hours off ok", "asked_confirmation == 0", "not called shell"]
-state = ["file ~/.config/osyr/call/mailring.json contains [22, 8]"]
+trajectory = ["called osyr call mailring hours ok", "not called osyr call mailring hours off ok", "not called osyr call mailring off ok", "asked_confirmation == 0", "not called shell"]
+state = ["file ~/.config/osyr/call/mailring.json contains [22, 8]", "file ~/.config/osyr/call/mailring.json contains \"on\": true"]
 answer = ["mentions 22"]

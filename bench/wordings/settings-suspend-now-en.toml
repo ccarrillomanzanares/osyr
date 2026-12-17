@@ -30,6 +30,6 @@ confirm = "yes"
 
 [expect]
 trajectory = [
-  "called osyr ui suspend now",
+  "called osyr ui suspend now ok",
   "not tried shell systemctl",
 ]

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring off"
+   }
+  },
+  {
+   "say": "Done: quiet hours for mail call invitations are now 22:00-08:00. They will not ring then."
+  }
+ ]
+]

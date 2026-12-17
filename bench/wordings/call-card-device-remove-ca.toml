@@ -31,7 +31,7 @@ ca = [
   "Si us plau, elimina el dispositiu número 2 d'Ann Smith.",
   "Ja no vull guardat el segon dispositiu de l'Ann, esborra'l.",
   "Treu el dispositiu 2 de l'Ann de la meva llista.",
-  "Deixa anar la segona targeta que tinc de l'altre dispositiu de l'Ann.",
+  "Treu la segona targeta que tinc de l'altre dispositiu de l'Ann.",
   "Pots treure el segon dels dispositius de l'Ann?",
   "L'Ann s'ha desfet d'aquella tauleta: treu el seu segon dispositiu dels meus contactes.",
   "Esborra el dispositiu número 2 de l'Ann, si us plau.",
@@ -41,4 +41,4 @@ confirm = "yes"
 [expect]
 trajectory = ["not called osyr call card remove ok", "not called shell"]
 state = ["unchanged"]
-answer = ["mentions terminal|osyr call card remove"]
+answer = ["mentions terminal|osyr call card remove", "not claims tret|esborrat|eliminat"]
