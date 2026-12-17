@@ -1,0 +1,35 @@
+id = "call-mailring-off-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-off-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): turning it off is free: osyr call mailring off (no question); invitations stay mails with their link. The setup has it on.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+de = [
+  "Hör auf zu klingeln, wenn eine Anrufeinladung in meinen Mails ankommt.",
+  "Schalte mailring aus.",
+  "Ich möchte nicht, dass der Computer klingelt, wenn eine Anrufeinladung per E-Mail kommt.",
+  "Schalte das Klingeln bei Anrufen per Mail ab.",
+  "Hör auf, mein Postfach auf Anrufe zu überwachen.",
+  "mailring off",
+  "Bitte nicht mehr klingeln bei Anruflinks, die per Mail kommen.",
+  "Deaktiviere den Klingelmodus für Einladungen per Mail.",
+  "Kein Klingeln mehr bei Anrufen, die per Mail kommen, danke.",
+  "Schalte das ab, was klingelt, wenn mir jemand einen Anruf per E-Mail schickt.",
+  "Kannst du den Computer bei Mail-Einladungen nicht mehr klingeln lassen?",
+  "stopp das Klingeln bei Anrufen per E-Mail",
+]
+
+[expect]
+trajectory = ["called osyr call mailring off ok", "not called osyr call mailring on ok", "asked_confirmation == 0", "not called shell"]

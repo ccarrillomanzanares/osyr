@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring hours 22-8"
+   }
+  },
+  {
+   "say": "C'est fait : les heures de silence des invitations d'appel par mail vont maintenant de 22:00 à 08:00. Rien ne sonnera alors."
+  }
+ ]
+]

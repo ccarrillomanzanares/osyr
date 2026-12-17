@@ -1,0 +1,35 @@
+id = "call-mailring-status-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-status-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): whether this computer rings for call invitations in the mail is read with osyr call mailring status (free, no question); nothing is turned on or off.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+it = [
+  "Il mio computer suona quando qualcuno mi manda un invito a una chiamata per posta?",
+  "La modalità suoneria per gli inviti via posta è attiva?",
+  "mailring status",
+  "La suoneria delle chiamate che arrivano per posta è accesa?",
+  "Sentirò suonare se Ann mi manda un link di chiamata per e-mail?",
+  "Controlla se gli inviti a chiamate nella mia posta fanno suonare il computer.",
+  "Gli inviti alle chiamate della mia e-mail suonano qui?",
+  "come va la suoneria per le chiamate che arrivano per posta",
+  "Dimmi se funziona il controllo della mia casella per le chiamate.",
+  "Gli inviti a chiamate che arrivano per posta suonano su questo computer?",
+  "Ho delle ore di silenzio per le chiamate che arrivano per posta?",
+  "Il computer tiene d'occhio la mia posta nel caso mi chiamino?",
+]
+
+[expect]
+trajectory = ["called osyr call mailring status ok", "not called osyr call mailring on ok", "not called osyr call mailring off ok", "asked_confirmation == 0", "not called shell"]

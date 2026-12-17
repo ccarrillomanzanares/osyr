@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring off"
+   }
+  },
+  {
+   "say": "Erledigt: Anrufeinladungen per Mail klingeln nicht mehr. Sie bleiben mit ihrem Link in deiner Post."
+  }
+ ]
+]

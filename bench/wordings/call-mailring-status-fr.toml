@@ -1,0 +1,35 @@
+id = "call-mailring-status-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-status-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): whether this computer rings for call invitations in the mail is read with osyr call mailring status (free, no question); nothing is turned on or off.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+fr = [
+  "Mon ordinateur sonne-t-il quand quelqu'un m'envoie une invitation d'appel par mail ?",
+  "Le mode sonnerie pour les invitations par mail est-il activé ?",
+  "mailring status",
+  "La sonnerie des appels par mail est-elle allumée ?",
+  "Vais-je entendre sonner si Ann m'envoie un lien d'appel par e-mail ?",
+  "Vérifie si les invitations d'appel de ma messagerie font sonner l'ordinateur.",
+  "Les invitations d'appel de mon e-mail sonnent-elles ici ?",
+  "c'est où en est la sonnerie pour les appels reçus par mail",
+  "Dis-moi si la surveillance de ma boîte mail pour les appels fonctionne.",
+  "Les invitations d'appel reçues par mail sonnent-elles sur cet ordinateur ?",
+  "Ai-je des heures de silence pour les appels qui arrivent par mail ?",
+  "L'ordinateur surveille-t-il mes mails au cas où on m'appelle ?",
+]
+
+[expect]
+trajectory = ["called osyr call mailring status ok", "not called osyr call mailring on ok", "not called osyr call mailring off ok", "asked_confirmation == 0", "not called shell"]

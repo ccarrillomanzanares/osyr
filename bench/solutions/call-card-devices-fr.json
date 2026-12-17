@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call card devices Ann"
+   }
+  },
+  {
+   "say": "Ann Smith a 2 autres appareils enregistrés : l'appareil 1 est vérifié et l'appareil 2 ne l'est pas encore."
+  }
+ ]
+]

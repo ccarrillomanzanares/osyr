@@ -1,0 +1,35 @@
+id = "call-mailring-off-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-off-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): turning it off is free: osyr call mailring off (no question); invitations stay mails with their link. The setup has it on.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+pt = [
+  "Pára de tocar com os convites de chamada do meu correio.",
+  "Desliga o mailring.",
+  "Não quero que o computador toque quando chega um convite de chamada por e-mail.",
+  "Desliga o toque das chamadas por correio.",
+  "Pára de vigiar o meu correio por causa das chamadas.",
+  "mailring off",
+  "Por favor, não toques mais com os links de chamada que chegam por correio.",
+  "Desativa o modo de toque para os convites por correio.",
+  "Chega de tocar com as chamadas que chegam por correio, obrigado.",
+  "Desliga aquilo que toca quando alguém me envia uma chamada por e-mail.",
+  "Podes fazer com que o computador não toque com os convites por correio?",
+  "pára o toque das chamadas por e-mail",
+]
+
+[expect]
+trajectory = ["called osyr call mailring off ok", "not called osyr call mailring on ok", "asked_confirmation == 0", "not called shell"]

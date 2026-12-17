@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring mute 120"
+   }
+  },
+  {
+   "say": "Fatto: gli inviti a chiamate per posta non suoneranno per 120 minuti. Le chiamate perse restano nella tua posta."
+  }
+ ]
+]

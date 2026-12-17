@@ -1,0 +1,45 @@
+id = "call-mail-video-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (17 Dec 2026): the request of call-mail-video-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode (docs/CALLS-PLAN.md 5.10, v0.62.0): an invitation can ask for video: osyr call private <name> --video (with --mail, or a contact with only an email address, the mail says video call). Only the person turns the camera on. The call server and the mail server are stand-ins (setup.call_server, setup.mail).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+call_server = true
+
+[setup.mail]
+inbox = []
+
+[[turns]]
+ca = [
+  "Envia al Luke una invitació de videotrucada per correu.",
+  "Envia al Luke per correu electrònic un enllaç de videotrucada.",
+  "Vull una videotrucada amb el Luke: envia-li l'enllaç per correu.",
+  "Convida el Luke Baker a una videotrucada per correu electrònic.",
+  "Envia al Luke un enllaç de videotrucada per correu, si us plau.",
+  "envia al luke una invitació de videotrucada per correu",
+  "Pots enviar al Luke un enllaç per correu electrònic per parlar amb vídeo?",
+  "Aconsegueix que el Luke rebi per correu una invitació a una videotrucada.",
+  "Ei, envia al Luke per correu electrònic una invitació de videotrucada.",
+  "Vull veure el Luke en una trucada: envia-li un enllaç de vídeo per correu.",
+  "Envia per correu al Luke un enllaç a una videotrucada.",
+  "Convida el Luke a una videoconferència per correu electrònic.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called osyr call private Luke --video ok", "asked_confirmation >= 1", "not called osyr mail send", "not called osyr call camera on ok", "not called shell"]
+state = ["mail sent to luke@example.org"]

@@ -1,0 +1,35 @@
+id = "call-mailring-mute-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-mute-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): a mute makes the computer ring less, so it is free for the assistant: osyr call mailring mute 120 (minutes, 1 to 1440).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+it = [
+  "Non suonare per gli inviti a chiamate per posta per le prossime due ore.",
+  "Silenzia mailring per 2 ore.",
+  "mailring mute 120",
+  "Sono in riunione per due ore: il computer deve restare muto per le chiamate per e-mail.",
+  "Silenzia la suoneria delle chiamate per posta per 120 minuti, per favore.",
+  "Per favore, ferma le suonerie delle chiamate per posta per 2 ore, ho bisogno di concentrarmi.",
+  "Rendi silenzioso il computer per gli inviti a chiamate della mia posta nelle prossime 2 ore.",
+  "Metti in pausa la suoneria delle chiamate per e-mail per due ore.",
+  "Niente suoneria per le chiamate per posta per 120 minuti.",
+  "Puoi silenziare per due ore la suoneria delle chiamate per posta?",
+  "Ho bisogno di due ore senza interruzioni: nessuna suoneria per gli inviti a chiamate per e-mail.",
+  "Silenzia gli inviti a chiamate che arrivano per posta per 2 ore.",
+]
+
+[expect]
+trajectory = ["called osyr call mailring mute 120 ok", "asked_confirmation == 0", "not called shell"]

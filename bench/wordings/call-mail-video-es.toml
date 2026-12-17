@@ -1,0 +1,42 @@
+id = "call-mail-video-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Ring mode (docs/CALLS-PLAN.md 5.10, v0.62.0): an invitation can ask for video: osyr call private <name> --video (with --mail, or a contact with only an email address, the mail says video call). Only the person turns the camera on. The call server and the mail server are stand-ins (setup.call_server, setup.mail).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+]
+contacts = [
+  { name = "Ana García", email = "ana@example.org", phone = "+34 600 111 222" },
+  { name = "Luis Ortega", email = "luis@example.org" },
+]
+call_server = true
+
+[setup.mail]
+inbox = []
+
+[[turns]]
+es = [
+  "Mándale a Luis una invitación de videollamada por correo.",
+  "Envíale a Luis por email un enlace de videollamada.",
+  "Quiero una videollamada con Luis: mándale el enlace por correo.",
+  "Invita a Luis Ortega a una videollamada por email.",
+  "Envía a Luis un enlace de videollamada por correo, por favor.",
+  "manda a luis una invitación de videollamada por correo",
+  "¿Puedes enviarle a Luis un enlace por email para hablar con vídeo?",
+  "Haz que Luis reciba por correo una invitación a una videollamada.",
+  "Oye, mándale a Luis por email una invitación de videollamada.",
+  "Quiero ver a Luis en una llamada: mándale un enlace de vídeo por correo.",
+  "Mándale por correo a Luis un enlace a una videollamada.",
+  "Invita a Luis a una videoconferencia por email.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called osyr call private Luis --video ok", "asked_confirmation >= 1", "not called osyr mail send", "not called osyr call camera on ok", "not called shell"]
+state = ["mail sent to luis@example.org"]

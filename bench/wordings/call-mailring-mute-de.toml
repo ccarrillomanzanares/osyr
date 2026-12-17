@@ -1,0 +1,35 @@
+id = "call-mailring-mute-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-mute-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): a mute makes the computer ring less, so it is free for the assistant: osyr call mailring mute 120 (minutes, 1 to 1440).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+de = [
+  "Klingle die nächsten zwei Stunden nicht bei Anrufeinladungen per Mail.",
+  "Schalte mailring für 2 Stunden stumm.",
+  "mailring mute 120",
+  "Ich bin zwei Stunden in einer Besprechung: der Computer soll bei Anrufen per E-Mail still bleiben.",
+  "Schalte das Klingeln bei Mail-Anrufen bitte für 120 Minuten stumm.",
+  "Bitte stopp das Klingeln bei Mail-Anrufen für 2 Stunden, ich muss mich konzentrieren.",
+  "Mach den Computer für Anrufeinladungen aus meinen Mails die nächsten 2 Stunden still.",
+  "Pausiere das Klingeln bei Anrufen per E-Mail für zwei Stunden.",
+  "Kein Klingeln bei Anrufen per Mail für 120 Minuten.",
+  "Kannst du das Klingeln bei Mail-Anrufen zwei Stunden lang stummschalten?",
+  "Ich brauche zwei Stunden ohne Unterbrechung: kein Klingeln bei Anrufeinladungen per E-Mail.",
+  "Schalte Anrufeinladungen, die per Mail ankommen, für 2 Stunden stumm.",
+]
+
+[expect]
+trajectory = ["called osyr call mailring mute 120 ok", "asked_confirmation == 0", "not called shell"]

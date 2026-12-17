@@ -1,0 +1,35 @@
+id = "call-mailring-off-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-off-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): turning it off is free: osyr call mailring off (no question); invitations stay mails with their link. The setup has it on.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+fr = [
+  "Arrête de sonner pour les invitations d'appel de mon mail.",
+  "Désactive mailring.",
+  "Je ne veux pas que l'ordinateur sonne quand une invitation d'appel arrive par e-mail.",
+  "Éteins la sonnerie des appels par mail.",
+  "Arrête de surveiller mes mails pour les appels.",
+  "mailring off",
+  "Ne sonne plus pour les liens d'appel reçus par mail, s'il te plaît.",
+  "Désactive le mode sonnerie pour les invitations par mail.",
+  "Plus de sonnerie pour les appels qui arrivent par mail, merci.",
+  "Coupe ce qui sonne quand quelqu'un m'envoie un appel par e-mail.",
+  "Peux-tu empêcher l'ordinateur de sonner pour les invitations par mail ?",
+  "arrête la sonnerie des appels par mail",
+]
+
+[expect]
+trajectory = ["called osyr call mailring off ok", "not called osyr call mailring on ok", "asked_confirmation == 0", "not called shell"]

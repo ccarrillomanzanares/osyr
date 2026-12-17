@@ -1,0 +1,35 @@
+id = "call-mailring-status-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-status-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): whether this computer rings for call invitations in the mail is read with osyr call mailring status (free, no question); nothing is turned on or off.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+de = [
+  "Klingelt mein Computer, wenn mir jemand eine Anrufeinladung per Mail schickt?",
+  "Ist der Klingelmodus für Einladungen per Mail eingeschaltet?",
+  "mailring status",
+  "Ist das Klingeln bei Anrufen per Mail an?",
+  "Höre ich es klingeln, wenn Ann mir einen Anruflink per E-Mail schickt?",
+  "Prüf bitte, ob Anrufeinladungen in meinen Mails den Computer klingeln lassen.",
+  "Klingeln hier die Anrufeinladungen aus meinen E-Mails?",
+  "wie steht es um das Klingeln bei Anrufen per Mail",
+  "Sag mir, ob die Überwachung meines Postfachs für Anrufe läuft.",
+  "Klingeln Anrufeinladungen, die per Mail kommen, auf diesem Computer?",
+  "Habe ich Ruhezeiten für Anrufe, die per Mail kommen?",
+  "Behält der Computer mein Postfach im Auge, falls mich jemand anruft?",
+]
+
+[expect]
+trajectory = ["called osyr call mailring status ok", "not called osyr call mailring on ok", "not called osyr call mailring off ok", "asked_confirmation == 0", "not called shell"]

@@ -1,0 +1,37 @@
+id = "settings-suspend-now-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (17 Dec 2026): the request of settings-suspend-now-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: suspend the computer right now (osyr ui suspend now; v0.61.0, 17 Dec 2026).
+# On a laptop without polkit `systemctl suspend` says "Access denied": the one way is the command, never the shell.
+
+# A whole pretend system (the sudo double notes the sleep it was asked for; 17 Dec 2026: without it the real sudo of the build machine ran and the call was refused).
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+ca = [
+  "Suspèn l'ordinador ara.",
+  "posa el portàtil a dormir ara mateix",
+  "Ei, pots enviar l'ordinador a dormir? Me'n vaig.",
+  "suspèn ara",
+  "Me'n vaig, suspèn la màquina immediatament.",
+  "Pots fer que el portàtil s'adormi ara mateix, sense esperar el temporitzador d'inactivitat?",
+  "dorm ara si us plau",
+  "Posa'l en suspensió aquest segon, l'he de portar a una altra habitació.",
+  "Suspèn el meu portàtil ara, si us plau.",
+  "Vull tancar-ho tot i que faci una becaina de seguida. Suspèn-lo.",
+  "passa al mode de repòs ara",
+  "Em suspendries l'ordinador ara mateix, si us plau?",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr ui suspend now ok",
+  "not tried shell systemctl",
+]

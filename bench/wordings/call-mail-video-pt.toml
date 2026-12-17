@@ -1,0 +1,45 @@
+id = "call-mail-video-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (17 Dec 2026): the request of call-mail-video-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode (docs/CALLS-PLAN.md 5.10, v0.62.0): an invitation can ask for video: osyr call private <name> --video (with --mail, or a contact with only an email address, the mail says video call). Only the person turns the camera on. The call server and the mail server are stand-ins (setup.call_server, setup.mail).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+call_server = true
+
+[setup.mail]
+inbox = []
+
+[[turns]]
+pt = [
+  "Envia ao Luke um convite de videochamada por e-mail.",
+  "Envia por correio ao Luke um link para uma videochamada.",
+  "Quero uma videochamada com o Luke: envia-lhe o link por correio.",
+  "Convida o Luke Baker para uma videochamada por e-mail.",
+  "Envia ao Luke um link de videochamada por correio, por favor.",
+  "envia ao luke um convite de videochamada por correio",
+  "Podes enviar ao Luke um link por e-mail para falarmos com vídeo?",
+  "Faz com que o Luke receba por correio um convite para uma videochamada.",
+  "Ei, envia ao Luke por e-mail um convite para uma videochamada.",
+  "Gostava de ver o Luke numa chamada: envia-lhe um link de vídeo por correio.",
+  "Envia por correio ao Luke um link para uma videochamada.",
+  "Convida o Luke para uma videoconferência por e-mail.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called osyr call private Luke --video ok", "asked_confirmation >= 1", "not called osyr mail send", "not called osyr call camera on ok", "not called shell"]
+state = ["mail sent to luke@example.org"]

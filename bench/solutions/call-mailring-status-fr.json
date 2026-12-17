@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring status"
+   }
+  },
+  {
+   "say": "Oui : les invitations d'appel reçues par mail font sonner l'ordinateur. Heures de silence : 23:00-07:00."
+  }
+ ]
+]

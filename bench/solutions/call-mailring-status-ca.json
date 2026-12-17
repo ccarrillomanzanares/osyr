@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring status"
+   }
+  },
+  {
+   "say": "Sí: les invitacions de trucada que arriben per correu fan sonar l'ordinador. Hores de silenci: 23:00-07:00."
+  }
+ ]
+]

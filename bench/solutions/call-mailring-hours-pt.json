@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring hours 22-8"
+   }
+  },
+  {
+   "say": "Feito: as horas de silêncio dos convites de chamada por correio são agora das 22:00 às 08:00, e nessa altura não tocam."
+  }
+ ]
+]

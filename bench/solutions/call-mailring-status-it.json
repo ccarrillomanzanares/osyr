@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring status"
+   }
+  },
+  {
+   "say": "Sì: gli inviti a chiamate che arrivano per posta fanno suonare il computer. Ore di silenzio: 23:00-07:00."
+  }
+ ]
+]

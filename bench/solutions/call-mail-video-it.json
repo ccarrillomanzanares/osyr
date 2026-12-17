@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call private Luke --video"
+   }
+  },
+  {
+   "say": "Ho mandato a Luke per posta un invito a una videochiamata. Quando la chiamata inizia, accendi tu la videocamera: tasto c nella finestra della chiamata."
+  }
+ ]
+]

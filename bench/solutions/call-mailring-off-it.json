@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring off"
+   }
+  },
+  {
+   "say": "Fatto: gli inviti a chiamate per posta non suonano più. Restano nella tua posta con il loro link."
+  }
+ ]
+]

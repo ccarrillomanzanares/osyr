@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring off"
+   }
+  },
+  {
+   "say": "Feito: os convites de chamada por correio já não tocam. Continuam no teu correio com o respetivo link."
+  }
+ ]
+]
