@@ -245,6 +245,10 @@ class Peer:
         self.identity = identity            # {"seed": 32 bytes, "pk": this card's key, "peer": the other's} or None
         self._id_out = self._id_in = None
         self.id_proven = False
+        # the identity proof's outcome, explicitly (ring mode by mail, CALLS-PLAN 5.10): "wrong" only when the other
+        # side's proof MAC ARRIVED and did not check; "missing" when the call ended (ID_S passed, a bye, the server's
+        # end, the network) before any proof came; "proven" once it checked; None in a call with no identity
+        self.id_result = None
         # reconnecting (plan 5.8)
         self.rejoin = rejoin                # this side offers to rejoin ("r" in its first sdp)
         self.relay = relay                  # TURN only (tests; D10 later)
@@ -526,14 +530,23 @@ class Peer:
             raise cc.NotSecure("identity out of order")
         got = cc.from_b64url(msg.get("mac"), 32)
         if not hmac.compare_digest(got, self._id_mac(self.hs.peer)):
+            self.id_result = "wrong"
             raise CallEnded("identity")
         self.id_proven = True
+        self.id_result = "proven"
         self.on_event("identity", True)
         self._start_media()
 
     def _id_check(self):
         if not self.id_proven and not self.finished.is_set():
-            self._end("identity")
+            self._end("identity")     # (no proof in ID_S: id_result stays "missing", never "wrong")
+
+    def id_outcome(self):
+        """"proven" | "wrong" (a proof MAC came and did not check) | "missing" (none came, or not yet) | None (no
+        identity in this call)."""
+        if not self.identity:
+            return None
+        return self.id_result or "missing"
 
     def _start_media(self):
         if self.helper is None:
