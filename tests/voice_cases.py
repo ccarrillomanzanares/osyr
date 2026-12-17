@@ -21,7 +21,8 @@ Usage: tests/voice_cases.py     prints the cases that fail; exit code 1 if any.
                state file, what is heard reaches the chat, off after silence and when the
                microphone ends, nothing heard while a question waits, the language policy,
                the /talk command and Super+Alt+Space
-  stt-*        the request to whisper-server over a Unix socket (a fake server)
+  stt-*        the request to asr-server over a Unix socket (a fake server), the language policy of what is
+               heard (guess-*, ptt-*, detect-*) and Catalan, which is refused (LanguageNotHeard)
 """
 import array
 import contextlib
@@ -108,7 +109,7 @@ _SPOKEN = {}
 
 def spoken(seconds):
     """An utterance with a voice in it (synthetic speech over a room's noise), as _heard() gets it: what the
-    voice check (talk.voice_seconds) lets through to whisper."""
+    voice check (talk.voice_seconds) lets through to the recogniser."""
     if seconds not in _SPOKEN:
         _SPOKEN[seconds] = pcm(mix(noise(seconds), speech(seconds)))
     return _SPOKEN[seconds]
@@ -871,7 +872,16 @@ def mode_cases():
     stt.available = lambda: False
     t = talk.Talk(lambda text, lang: None, mic=lambda target: opened.append(1), stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
     ok, how = t.start()
-    check("talk-without-whisper-does-not-start", not ok and not opened and not t.on, how)
+    check("talk-without-recognition-does-not-start", not ok and not opened and not t.on, how)
+    # (the log says which part is missing: the decoder, the encoder or the server)
+    events = []
+    t = talk.Talk(lambda text, lang: None, mic=lambda target: opened.append(1),
+                  stt=talk.Stt(server="/nonexistent/asr-server", model="/nonexistent/m.gguf", encoder=None),
+                  aec=FakeAec(), speaker=FakeSpeaker(), log=lambda **kw: events.append(kw))
+    ok, how = t.start()
+    fail = [e for e in events if e.get("step") == "stt-server"]
+    check("talk-not-installed-traced", not ok and "not installed" in how and fail and fail[0]["ok"] is False
+          and fail[0]["model"] is False and fail[0]["encoder"] is False and fail[0]["server"] is False, (how, events))
     # barge-in from the listener: the assistant speaking, the person talks louder
     sp = FakeSpeaker()
     sp.busy_until = time.monotonic() + 60
@@ -882,8 +892,8 @@ def mode_cases():
     t.start()
     t.thread.join(10)
     check("talk-barge-in-cuts-the-voice", sp.cuts >= 1 and t.barged.is_set(), sp.cuts)
-    # the language: the system's (es_ES here) for a short one; a long one is detected, and another language whisper
-    # is not sure of is read again in the system's
+    # the language: none set, so each utterance is read without one (one request, whatever its length) and the
+    # system's (es_ES here) is used while the words do not say another (nothing sure here: no pin)
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
     short, long = b"\0" * (2 * RATE * 2), b"\0" * (2 * RATE * 30)
@@ -891,7 +901,7 @@ def mode_cases():
     r2 = t.transcribe(long)
     r3 = t.transcribe(short)
     check("talk-language-policy", (r1[1], r2[1], r3[1]) == ("es", "es", "es") and
-          stt.asked == ["es", "auto", "es", "es"] and t.lang is None, (r1, r2, r3, stt.asked))
+          stt.asked == ["auto", "auto", "auto"] and t.lang is None, (r1, r2, r3, stt.asked))
     # the chat's /talk and Super+Alt+Space
     made = []
 
@@ -1150,62 +1160,602 @@ def review_cases():
     check("turn-retry-drops-the-half-sentence", said == ["Hola."], said)
 
 
-# --- whisper-server over a Unix socket ---------------------------------------------------
+# --- asr-server over a Unix socket -------------------------------------------------------
+
+FAKE_ASR = r'''#!@PY@
+# A stand-in for llama.cpp's server as OSYR runs it (asr-server): /health and /v1/audio/transcriptions on the
+# Unix socket given by --host. Its behaviour comes from fake-asr.json next to it (read at every request, the
+# server's own environment is clean); what it saw goes to fake-asr.log.
+import http.server, json, os, re, socketserver, sys, time, wave, io
+here = os.path.dirname(os.path.abspath(__file__))
+
+
+def conf():
+    try:
+        with open(os.path.join(here, "fake-asr.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def log(**kw):
+    with open(os.path.join(here, "fake-asr.log"), "a") as f:
+        f.write(json.dumps(kw) + "\n")
+
+
+argv = sys.argv[1:]
+log(event="start", argv=argv, env=dict(os.environ), cwd=os.getcwd())
+c = conf()
+if c.get("exit"):
+    sys.stderr.write(c.get("stderr", "error loading model") + "\n")
+    sys.exit(c["exit"])
+time.sleep(c.get("load_s", 0))
+sock = argv[argv.index("--host") + 1]
+count, gen = [0], [None]
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, status, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.reply(200 if self.path == "/health" else 404, {"status": "ok"})
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        fields = {k.decode(): v.decode() for k, v in re.findall(rb'name="(\w+)"\r\n\r\n([^\r]*)\r\n', body)}
+        i = body.find(b"RIFF")
+        with wave.open(io.BytesIO(body[i:])) as w:
+            fmt = (w.getframerate(), w.getnchannels(), w.getsampwidth())
+            secs = w.getnframes() / w.getframerate()
+        c = conf()
+        if c.get("gen") != gen[0]:   # (a new set(): its texts start again from the first)
+            gen[0], count[0] = c.get("gen"), 0
+        n = count[0]
+        count[0] += 1
+        log(event="request", path=self.path, ctype=self.headers["Content-Type"], fields=fields, wav=fmt,
+            audio_s=round(secs, 2), n=n)
+        time.sleep(c.get("delay_s", 0))
+        if c.get("error"):
+            return self.reply(c.get("status", 500), {"error": {"code": 500, "message": c["error"]}})
+        texts = c.get("texts")
+        self.reply(200, {"text": texts[n % len(texts)] if texts else c.get("text", "")})
+
+
+class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+    def get_request(self):
+        req, _ = super().get_request()
+        return req, ("local", 0)
+
+
+S(sock, H).serve_forever()
+'''
+
+
+class FakeAsr:
+    """A fake asr-server (and its model files) in a folder of its own. set() changes what it answers (text, texts,
+    delay_s, error, exit/stderr at its start); events() is what it saw (its start line with argv and environment, each
+    request with its form fields and the length of the audio)."""
+
+    def __init__(self):
+        self.dir = tempfile.mkdtemp(dir=HOME)
+        self.server = os.path.join(self.dir, "asr-server")
+        with open(self.server, "w") as f:
+            f.write(FAKE_ASR.replace("@PY@", sys.executable))
+        os.chmod(self.server, 0o755)
+        self.model = os.path.join(self.dir, "cohere-transcribe-q4.gguf")
+        self.encoder = os.path.join(self.dir, "mmproj-cohere-transcribe-f16.gguf")
+        for p in (self.model, self.encoder):
+            with open(p, "wb") as f:
+                f.write(b"x" * 100)
+        self.conf = os.path.join(self.dir, "fake-asr.json")
+        self.logfile = os.path.join(self.dir, "fake-asr.log")
+        self.gen = 0
+        self.set(text="")
+
+    def set(self, **kw):
+        self.gen += 1
+        with open(self.conf, "w") as f:
+            json.dump(dict(kw, gen=self.gen), f)
+
+    def events(self, kind=None):
+        try:
+            with open(self.logfile) as f:
+                out = [json.loads(line) for line in f if line.strip()]
+        except OSError:
+            return []
+        return [e for e in out if kind is None or e["event"] == kind]
+
+    def requests(self):
+        return self.events("request")
+
+    def clear(self):
+        _unlink_quiet(self.logfile)
+
+    def stt(self, **kw):
+        kw = dict(dict(server=self.server, model=self.model, encoder=self.encoder, threads=1), **kw)
+        return talk.Stt(**kw)
+
+    @contextlib.contextmanager
+    def installed(self):
+        """The image's folders pointed at this fake (voice.MODEL_DIR, ptt.SERVER): what the code that starts a server of
+        its own (a reading with none running) finds."""
+        from osyr import ptt
+        keep = (voice.MODEL_DIR, ptt.SERVER)
+        voice.MODEL_DIR, ptt.SERVER = self.dir, self.server
+        try:
+            yield self
+        finally:
+            voice.MODEL_DIR, ptt.SERVER = keep
+
+
+def _unlink_quiet(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
 
 def stt_cases():
-    sock = os.path.join(HOME, "w.sock")
-    got = []
-
-    class H(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def do_GET(self):
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'{"status":"ok"}')
-
-        def do_POST(self):
-            body = self.rfile.read(int(self.headers["Content-Length"]))
-            got.append((self.path, self.headers["Content-Type"], body))
-            auto = b'name="language"\r\n\r\nauto\r\n' in body
-            res = {"text": " Hola, ¿qué tal? ", "language": "spanish"} if auto else \
-                {"text": " [BLANK_AUDIO] ", "segments": [{"text": " y", "avg_logprob": -1.5},
-                                                         {"text": " x", "avg_logprob": -1.7}, "?"]}
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(json.dumps(res).encode())
-
-    class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-        daemon_threads = True
-
-        def get_request(self):
-            req, _ = super().get_request()
-            return req, ("local", 0)
-
-    srv = S(sock, H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    s = talk.Stt(server="/nonexistent", model="/nonexistent")
-    s.sock = sock
-    pcm1 = pcm(speech(0.5))
-    text, lang = s.transcribe(pcm1, "auto")
-    check("stt-auto-detects", (text, lang) == ("Hola, ¿qué tal?", "es"), (text, lang))
-    path, ctype, body = got[-1]
-    check("stt-posts-a-wav", path == "/inference" and ctype.startswith("multipart/form-data") and b"RIFF" in body
-          and b'name="response_format"\r\n\r\nverbose_json' in body, body[:300])
-    with wave.open(io.BytesIO(body[body.index(b"RIFF"):])) as w:
-        check("stt-wav-16k-mono", (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (16000, 1, 2))
-    text, lang = s.transcribe(pcm1, "es")
-    # (verbose_json also for a known language: how sure whisper is of its words, avg_logprob, tells noise apart)
-    check("stt-known-language-verbose", (text, lang) == ("", "es") and
-          b'name="response_format"\r\n\r\nverbose_json' in got[-1][2], (text, lang))
-    check("stt-logprob-mean-of-segments", s.last_logprob == -1.6, s.last_logprob)
-    check("stt-not-available-without-binary", not s.available())
+    fa = FakeAsr()
+    fa.set(text=" Hola, ¿qué tal? Quiero que me digas la hora ")
+    # llama.cpp reads options from LLAMA_ARG_* variables: none of the session's may reach the server
+    os.environ.update(LLAMA_ARG_WEBUI="1", LLAMA_ARG_HOST="0.0.0.0", OSYR_SECRET_FOR_TEST="s3cret")
+    s = fa.stt()
+    try:
+        check("stt-available-with-files", s.available() and not fa.stt(server="/nonexistent").available())
+        started = s.start(wait=30)
+        check("stt-server-starts", started and s.proc.poll() is None, s.why)
+        start = fa.events("start")[0]
+        argv, env = start["argv"], start["env"]
+        host = argv[argv.index("--host") + 1]
+        check("stt-argv-flags", all(f in argv for f in ("--no-webui", "--no-slots", "--offline"))
+              and argv[argv.index("-np") + 1] == "1" and "--no-warmup" not in argv, argv)
+        check("stt-argv-model-and-encoder", argv[argv.index("-m") + 1] == fa.model
+              and argv[argv.index("--mmproj") + 1] == fa.encoder and argv[argv.index("-t") + 1] == "1", argv)
+        check("stt-host-is-a-unix-socket", host.endswith(".sock") and host == s.sock
+              and os.path.basename(host).startswith(f"asr-{os.getpid()}-") and os.path.dirname(host).startswith(HOME), host)
+        check("stt-env-is-clean", not [k for k in env if k.startswith("LLAMA_ARG_")] and "OSYR_SECRET_FOR_TEST" not in env
+              and env["PATH"] == "/usr/bin:/bin" and set(env) <= {"PATH", "LANG", "HOME", "XDG_RUNTIME_DIR", "LC_CTYPE"},
+              sorted(env))
+        check("stt-own-process-group", os.getpgid(s.proc.pid) != os.getpgid(0))
+        check("stt-argv-builder", talk.asr_argv("/s", "/m", "/e", 3, "/r/x.sock") == [
+            "/s", "-m", "/m", "--mmproj", "/e", "-t", "3", "--host", "/r/x.sock", "-np", "1", "--no-webui",
+            "--no-slots", "--offline"])
+        # a request: auto = no language field, the model's detection; the words decide the language
+        pcm1 = pcm(speech(0.5))
+        text, lang = s.transcribe(pcm1, "auto")
+        check("stt-auto-guesses-from-the-words", (text, lang) == ("Hola, ¿qué tal? Quiero que me digas la hora", "es")
+              and s.last_sure >= voice.GUESS_SURE,
+              (text, lang, s.last_sure))
+        r = fa.requests()[-1]
+        check("stt-posts-a-wav", r["path"] == "/v1/audio/transcriptions" and r["ctype"].startswith("multipart/form-data")
+              and r["fields"] == {"language": "", "temperature": "0", "response_format": "json"}, r)
+        check("stt-wav-16k-mono", r["wav"] == [16000, 1, 2] and abs(r["audio_s"] - 0.5) < 0.01, r)
+        text, lang = s.transcribe(pcm1, "es")
+        check("stt-known-language-is-given", (text, lang) == ("Hola, ¿qué tal? Quiero que me digas la hora", "es") and s.last_sure is None
+              and fa.requests()[-1]["fields"]["language"] == "es", (text, lang, fa.requests()[-1]))
+        s.transcribe(pcm1, "en")
+        check("stt-language-code-is-sent-as-is", fa.requests()[-1]["fields"]["language"] == "en")
+        fa.set(text=" [BLANK_AUDIO] ")
+        check("stt-blank-audio-is-nothing", s.transcribe(pcm1, "es") == ("", "es"))
+        # Catalan: the model does not know it: refused before any request, never read as Spanish
+        fa.set(text="Hola, ¿qué tal?")
+        fa.clear()
+        try:
+            s.transcribe(pcm1, "ca")
+            got = None
+        except voice.LanguageNotHeard as e:
+            got = e.lang
+        check("stt-catalan-refused-no-request", got == "ca" and fa.requests() == [], (got, fa.requests()))
+        # more than 30 s: several requests, each of at most 30 s, all the audio, the words joined
+        fa.clear()
+        fa.set(texts=["uno dos", "tres cuatro", "cinco seis"])
+        loud, quiet = [3000, -3000] * (RATE // 2), [0] * RATE
+        long = pcm(loud * 27 + [3000, -3000] * (RATE // 4) + quiet + loud * 27 + [3000, -3000] * (RATE // 4) + quiet
+                   + loud * 10)   # (67 s, a quiet second after 27.5 s and after 56 s)
+        secs = len(long) / (2 * RATE)
+        text, lang = s.transcribe(long, "es")
+        reqs = fa.requests()
+        check("stt-long-audio-in-pieces", len(reqs) == 3 and all(r["audio_s"] <= 30.01 for r in reqs)
+              and abs(sum(r["audio_s"] for r in reqs) - secs) < 0.1 and text == "uno dos tres cuatro cinco seis",
+              ([r["audio_s"] for r in reqs], text))
+        check("stt-pieces-cut-in-the-quiet", 27.4 < reqs[0]["audio_s"] < 28.6 and 27.4 < reqs[1]["audio_s"] < 29.6,
+              [r["audio_s"] for r in reqs])
+        fa.clear()
+        fa.set(text="hola")
+        s.transcribe(pcm(speech(29.0)), "es")
+        check("stt-up-to-30-s-is-one-request", len(fa.requests()) == 1, fa.requests())
+        # a looping text is said once, and told (looped)
+        fa.set(text="Pon el volumen al 50%. " * 6)
+        fa.clear()
+        text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.4), "es")
+        check("stt-loop-said-once-no-second-reading", text == "Pon el volumen al 50%." and s.looped
+              and len(fa.requests()) == 1, (text, s.looped, len(fa.requests())))
+        fa.set(text="Pon el volumen al 50%.")
+        text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.4), "es")
+        check("stt-no-loop-not-flagged", text == "Pon el volumen al 50%." and not s.looped)
+        fa.set(text="NUEVES " * 13)
+        fa.clear()
+        text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.8), "es")
+        check("stt-stuck-word-not-understood", text == "" and s.looped and len(fa.requests()) == 1, (text, fa.requests()))
+        fa.set(text="no, no, no, no.")
+        fa.clear()
+        text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.0), "es")
+        check("stt-real-repeats-kept", text == "no, no, no, no." and not s.looped and len(fa.requests()) == 1, text)
+        # the server's error is an error, with its message: never an empty text
+        fa.set(error="failed to process audio")
+        try:
+            s.transcribe(pcm1, "es")
+            got = None
+        except RuntimeError as e:
+            got = str(e)
+        check("stt-server-error-raises", got == "asr-server: HTTP 500: failed to process audio", got)
+        check("stt-server-alive-after-an-error", s.proc.poll() is None)
+        fa.set(text="hola")
+        check("stt-works-again-after-an-error", s.transcribe(pcm1, "es")[0] == "hola")
+        # over the budget: the server is stopped and SttTimeout raised
+        fa.set(text="hola", delay_s=3.0)
+        t0 = time.monotonic()
+        try:
+            s.transcribe(pcm1, "es", budget=1.0)
+            got = None
+        except talk.SttTimeout as e:
+            got = str(e)
+        check("stt-budget-stops-the-server", got == "over 1 s" and s.proc is None and time.monotonic() - t0 < 2.8,
+              (got, s.proc))
+    finally:
+        for k in ("LLAMA_ARG_WEBUI", "LLAMA_ARG_HOST", "OSYR_SECRET_FOR_TEST"):
+            os.environ.pop(k, None)
+        s.stop()
+    check("stt-stop-removes-the-socket", not os.path.exists(s.sock) and s.proc is None)
+    # a server that dies at its start says why (the model failed to load)
+    fa.set(exit=3, stderr="llama_model_load: error loading model")
+    st = fa.stt()
+    check("stt-start-failure-has-a-reason", not st.start(wait=10) and "exited with 3" in st.why
+          and "error loading model" in st.why, st.why)
+    st.stop()
+    # one that never answers: the wait ends with a reason too
+    fa.set(load_s=30)
+    st = fa.stt()
+    check("stt-start-timeout-has-a-reason", not st.start(wait=1) and "no answer in 1 s" in st.why, st.why)
+    st.stop()
+    check("stt-not-available-without-binary", not talk.Stt(server="/nonexistent", model=fa.model,
+                                                            encoder=fa.encoder).available())
+    check("stt-not-available-without-encoder", not talk.Stt(server=fa.server, model=fa.model,
+                                                             encoder="/nonexistent").available())
     for raw, want in (("Subtítulos realizados por la comunidad de Amara.org", ""), ("(música)", ""),
                       ("Thanks for watching!", ""), ("  hola  ", "hola"), ("...", "")):
         check(f"stt-clean-{want or raw[:12]}", talk.clean_text(raw) == want, talk.clean_text(raw))
-    srv.shutdown()
-    srv.server_close()
+    # the model's files: the decoder is the .gguf that is not an encoder (mmproj-*)
+    d = tempfile.mkdtemp(dir=HOME)
+    keep = voice.MODEL_DIR
+    voice.MODEL_DIR = d
+    try:
+        check("voice-model-none-when-empty", voice.model() is None and voice.encoder() is None)
+        for n in ("mmproj-b.gguf", "mmproj-a.gguf", "z-decoder.gguf", "a-decoder.gguf", "readme.txt"):
+            open(os.path.join(d, n), "w").close()
+        check("voice-model-and-encoder-files", voice.model() == os.path.join(d, "a-decoder.gguf")
+              and voice.encoder() == os.path.join(d, "mmproj-a.gguf"), (voice.model(), voice.encoder()))
+    finally:
+        voice.MODEL_DIR = keep
+
+
+def guess_cases():
+    """voice.guess_language: the language of a transcription from the words only one of OSYR's languages writes."""
+    sentences = {
+        "es": "Hola, ¿qué tiempo hace hoy? Quiero que me digas la hora y pon la música, gracias.",
+        "en": "Hello, what is the weather like today? Please tell me the time and play my music.",
+        "fr": "Bonjour, je voudrais que tu ouvres mes notes et que tu me dises quelle heure il est.",
+        "de": "Hallo, ich möchte bitte wissen, wie das Wetter ist und was du heute noch kannst.",
+        "it": "Ciao, non so che tempo fa oggi, ma voglio sapere perché la musica non parte.",
+        "pt": "Olá, eu não sei você quer fazer isso agora, mas obrigado por tudo e então até já.",
+        "ca": "Hola, vull que em diguis què fa avui, perquè no tinc temps i també ets aquí amb nosaltres.",
+    }
+    for code, text in sentences.items():
+        lang, sure = voice.guess_language(text)
+        check(f"guess-language-{code}", lang == code and isinstance(sure, float) and voice.GUESS_SURE <= sure <= 1.0, (lang, sure, text))
+    # a short command has too few words of one language: nothing guessed (the caller keeps the expected language)
+    for short in ("Pon música", "Abre el correo", "Open the mail", "volume 50", "", None, "sí", "OK"):
+        check(f"guess-language-short-{short or 'empty'}", voice.guess_language(short) == (None, None),
+              voice.guess_language(short))
+    lang, sure = voice.guess_language("hola, hello, the thing, y los dos")   # (two languages, neither far ahead)
+    check("guess-language-mixed-is-not-sure", lang is None or sure < voice.GUESS_SURE, (lang, sure))
+    check("guess-language-case-and-accents", voice.guess_language("HOLA, ¿QUÉ TAL? GRACIAS, QUIERO LA HORA")[0] == "es")
+    lang, sure = voice.guess_language("no no no, ok ok")   # (words several languages write: no lead)
+    check("guess-language-words-in-two-languages-no-lead", lang is None or sure < voice.GUESS_SURE, (lang, sure))
+    check("guess-thresholds-agree", voice.DETECT_SURE == talk.SURE == voice.GUESS_SURE)
+    check("heard-and-not-heard-languages", set(voice.HEARD) == {"es", "en", "fr", "de", "it", "pt"}
+          and voice.NOT_HEARD == ("ca",) and set(voice.HEARD) | set(voice.NOT_HEARD) == set(voice.LANGS))
+    check("not-heard-line-in-the-seven", set(voice.NOT_HEARD_LINE) == set(voice.LANGS)
+          and all("osyr audio voice language" in v or "catal" in v.lower() for v in voice.NOT_HEARD_LINE.values()))
+    check("not-heard-line-follows-the-language", voice.not_heard_line("es").startswith("Todavía no puedo escuchar")
+          and voice.not_heard_line("fr").startswith("Je ne peux pas") and voice.not_heard_line("xx").startswith("I cannot")
+          and voice.not_heard_line("de").startswith("Ich kann") and voice.not_heard_line("pt-PT").startswith("Ainda"))
+    for ok_code in ("es", "en", "es_ES", None, "auto"):
+        voice.check_heard(ok_code)
+    for bad in ("ca", "ca_ES"):
+        try:
+            voice.check_heard(bad)
+            raised = None
+        except voice.LanguageNotHeard as e:
+            raised = e.lang
+        check(f"check-heard-refuses-{bad}", raised == "ca")
+    check("language-not-heard-is-a-runtime-error", issubclass(voice.LanguageNotHeard, RuntimeError))
+
+
+def recognise_cases():
+    """voice.transcribe_ (push to talk, dictation, /voice) against a fake asr-server: the language policy, with no
+    server running, so each reading starts one of its own."""
+    from osyr import ptt
+    fa = FakeAsr()
+    wav = os.path.join(HOME, "recognise.wav")
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+        w.writeframes(pcm(speech(2.0)))
+    env_keep = {k: os.environ.get(k) for k in ("LANG", "LC_ALL", "LC_MESSAGES")}
+    saved_prefs = voice.prefs()
+    es_text, en_text, ca_text = ("Hola, ¿qué tal? Quiero que me digas la hora", "Hello, can you please tell me the time",
+                                 "Vull que em diguis què fa avui perquè no tinc temps i també ets aquí")
+    try:
+        with fa.installed():
+            os.environ.update(LANG="es_ES.UTF-8")
+            os.environ.pop("LC_ALL", None)
+            os.environ.pop("LC_MESSAGES", None)
+            voice.save_prefs({"language": "es"})
+            fa.set(text=es_text)
+            before = socks()
+            check("ptt-language-given", voice.transcribe_(wav, "auto") == (es_text, "es")
+                  and [r["fields"]["language"] for r in fa.requests()] == ["es"], fa.requests())
+            check("ptt-own-server-per-reading-and-stopped", len(fa.events("start")) == 1 and ptt.LAST.get("stt") == "own"
+                  and socks() == before, (fa.events("start"), ptt.LAST))
+            fa.clear()
+            check("ptt-explicit-language-wins", voice.transcribe_(wav, "en")[1] == "en"
+                  and [r["fields"]["language"] for r in fa.requests()] == ["en"])
+            # none set: read without a language; the words decide; what was heard is remembered
+            voice.save_prefs({})
+            fa.clear()
+            fa.set(text=en_text)
+            check("ptt-no-language-guessed-from-words", voice.transcribe_(wav, "auto") == (en_text, "en")
+                  and [r["fields"]["language"] for r in fa.requests()] == [""] and voice.prefs().get("heard") == "en",
+                  (fa.requests(), voice.prefs()))
+            fa.clear()
+            fa.set(text="Pon música")   # (too few words of one language: the expected one, here the one heard last)
+            check("ptt-short-command-uses-the-heard-language", voice.transcribe_(wav, "auto") == ("Pon música", "en")
+                  and len(fa.requests()) == 1, fa.requests())
+            voice.save_prefs({})
+            os.environ["LANG"] = "fr_FR.UTF-8"
+            check("ptt-short-command-uses-the-systems-language", voice.transcribe_(wav, "auto") == ("Pon música", "fr")
+                  and voice.prefs() == {}, voice.prefs())
+            os.environ["LANG"] = "es_ES.UTF-8"
+            # a set language is never detected over (no second reading either)
+            voice.save_prefs({"language": "es", "heard": "en"})
+            fa.clear()
+            fa.set(text=en_text)
+            check("ptt-set-language-never-detected", voice.transcribe_(wav, "auto") == (en_text, "es")
+                  and len(fa.requests()) == 1 and voice.prefs().get("heard") == "en", (fa.requests(), voice.prefs()))
+
+            # Catalan: refused, in every way it can come, with no request to the server and no server started
+            def refused(language="auto"):
+                fa.clear()
+                try:
+                    return "read", voice.transcribe_(wav, language)
+                except voice.LanguageNotHeard as e:
+                    return "refused", e.lang, len(fa.requests()), len(fa.events("start"))
+            voice.save_prefs({"language": "ca"})
+            check("ptt-catalan-set-refused", refused() == ("refused", "ca", 0, 0), refused())
+            voice.save_prefs({})
+            check("ptt-catalan-asked-refused", refused("ca") == ("refused", "ca", 0, 0), refused("ca"))
+            os.environ["LANG"] = "ca_ES.UTF-8"
+            check("ptt-catalan-system-with-nothing-set-refused", refused() == ("refused", "ca", 0, 0), refused())
+            voice.save_prefs({"heard": "es"})   # (a language heard before is the expected one: the system's Catalan does not count)
+            fa.set(text=es_text)
+            check("ptt-heard-language-beats-a-catalan-system", refused()[0] == "read", refused())
+            voice.save_prefs({})
+            os.environ["LANG"] = "es_ES.UTF-8"
+            # detect mode: the words say Catalan -> refused (after one reading: the server had to hear it)
+            voice.save_prefs({"detect": "on", "language": "es"})
+            fa.set(text=ca_text)
+            check("detect-ptt-catalan-refused", refused() == ("refused", "ca", 1, 1), refused())
+            fa.set(text="Bonjour, je voudrais que tu ouvres mes notes")
+            fa.clear()
+            check("detect-ptt-detected", voice.transcribe_(wav, "auto") == ("Bonjour, je voudrais que tu ouvres mes notes", "fr")
+                  and [r["fields"]["language"] for r in fa.requests()] == [""] and "heard" not in voice.prefs(),
+                  (fa.requests(), voice.prefs()))
+            fa.set(text="Bonjour")
+            fa.clear()
+            check("detect-ptt-unsure-set-language", voice.transcribe_(wav, "auto") == ("Bonjour", "es")
+                  and len(fa.requests()) == 1, fa.requests())
+            voice.save_prefs({"detect": "on", "language": "ca"})
+            fa.set(text="Bonjour")
+            check("detect-ptt-unsure-falls-back-to-catalan-refused", refused()[:2] == ("refused", "ca"), refused())
+            voice.save_prefs({})
+        # no server to be had: never silent
+        with fa.installed():
+            voice.save_prefs({"language": "es"})
+            fa.set(exit=3, stderr="error loading model")
+            try:
+                voice.transcribe_(wav, "auto")
+                msg = None
+            except RuntimeError as e:
+                msg = str(e)
+            check("ptt-server-that-dies-raises-with-its-reason", msg and "did not start" in msg and "exited with 3" in msg
+                  and "error loading model" in msg, msg)
+            fa.set(error="failed to process audio")
+            try:
+                voice.transcribe_(wav, "auto")
+                msg = None
+            except RuntimeError as e:
+                msg = str(e)
+            check("ptt-server-error-raises", msg == "asr-server: HTTP 500: failed to process audio", msg)
+        keep = ptt.SERVER
+        ptt.SERVER = "/nonexistent/asr-server"
+        try:
+            voice.transcribe_(wav, "auto")
+            msg = None
+        except RuntimeError as e:
+            msg = str(e)
+        finally:
+            ptt.SERVER = keep
+        check("ptt-not-installed-says-so", msg == "speech recognition is not installed", msg)
+        # a running server (conversation mode's or the keeper's) is used, none started
+        with fa.installed():
+            fa.set(text=es_text)
+            fa.clear()
+            srv = fa.stt()
+            srv.sock = os.path.join(ptt.folder(), f"asr-{os.getpid()}-9999.sock")
+            voice.save_prefs({"language": "es"})
+            try:
+                ok = srv.start(wait=30)
+                n_starts = len(fa.events("start"))
+                text = voice.transcribe_(wav, "auto")
+                check("ptt-uses-the-running-server", ok and text == (es_text, "es") and ptt.LAST.get("stt") == "talk"
+                      and len(fa.events("start")) == n_starts and len(fa.requests()) == 1, (ptt.LAST, fa.events()))
+            finally:
+                srv.stop()
+        check("ptt-last-key-is-stt", "stt" in ptt.LAST and "whisper" not in ptt.LAST, ptt.LAST)
+    finally:
+        voice.save_prefs(saved_prefs)
+        for k, v in env_keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def socks():
+    """The recogniser sockets in the runtime folder now."""
+    import glob
+    return sorted(glob.glob(os.path.join(HOME, "osyr", "asr-*.sock")))
+
+
+def catalan_cases():
+    """Catalan cannot be listened to (the model does not know it): conversation mode refuses to start in it, and an
+    utterance guessed as Catalan in detect mode is told in the person's language, said, traced, and never delivered.
+    The chat does not read it as Spanish."""
+    env_keep = {k: os.environ.get(k) for k in ("LANG", "LC_ALL", "LC_MESSAGES")}
+    saved_prefs = voice.prefs()
+    ca_text = "Vull que em diguis què fa avui perquè no tinc temps i també ets aquí"
+    fa = FakeAsr()
+    fa.set(text=ca_text)
+    real = fa.stt()
+
+    def mode(stt, lang=None, clock=None):
+        shown, delivered, events = [], [], []
+        sp = FakeSpeaker()
+        t = talk.Talk(lambda tx, lg: delivered.append(tx), show=shown.append, mic=lambda target: FakeMic(b""), stt=stt,
+                      aec=FakeAec(), speaker=sp, clock=clock or Clock(), log=lambda **kw: events.append(kw))
+        t.lang = lang
+        return t, shown, delivered, events, sp
+    try:
+        os.environ.update(LANG="es_ES.UTF-8")
+        os.environ.pop("LC_ALL", None)
+        os.environ.pop("LC_MESSAGES", None)
+        # starting: the language set is Catalan -> refused with the line in the person's language, nothing started
+        voice.save_prefs({"language": "ca"})
+        stt = FakeStt()
+        t, shown, delivered, events, sp = mode(stt)
+        ok, how = t.start(by="key")
+        ev = [e for e in events if e.get("step") == "language"]
+        check("catalan-set-start-refused", not ok and how == "Talk: " + voice.NOT_HEARD_LINE["ca"] and not t.on
+              and stt.started == 0 and ev and ev[0]["ok"] is False and ev[0]["code"] == "LANGUAGE_NOT_HEARD"
+              and ev[0]["language"] == "ca" and not os.path.exists(talk.state_file()), (ok, how, events))
+        check("catalan-start-refusal-is-not-a-failure-to-start", not any(e.get("step") == "stt-server" for e in events))
+        # the system's language is Catalan and nothing is set: refused too (not read as Spanish)
+        voice.save_prefs({})
+        os.environ["LANG"] = "ca_ES.UTF-8"
+        stt = FakeStt()
+        t, shown, delivered, events, sp = mode(stt)
+        ok, how = t.start(by="/talk")
+        check("catalan-system-start-refused", not ok and "catal" in how.lower() and stt.started == 0
+              and how == "Talk: " + voice.NOT_HEARD_LINE["ca"], how)
+        # (a language heard before is the expected one: the system's Catalan then does not stop it)
+        voice.save_prefs({"heard": "es"})
+        stt = FakeStt()
+        t, shown, delivered, events, sp = mode(stt)
+        ok, how = t.start(by="/talk")
+        check("catalan-system-heard-spanish-starts", ok and stt.started == 1, how)
+        t.stop("test")
+        # detect mode: the expected language does not matter at the start, each utterance decides
+        voice.save_prefs({"language": "ca", "detect": "on"})
+        stt = FakeStt()
+        t, shown, delivered, events, sp = mode(stt)
+        ok, how = t.start(by="key")
+        check("catalan-detect-mode-starts", ok and stt.started == 1, how)
+        t.stop("test")
+        os.environ["LANG"] = "es_ES.UTF-8"
+
+        # an utterance in Catalan, detect mode, the real client against the fake server
+        voice.save_prefs({"language": "es", "detect": "on"})
+        check("catalan-asr-server-starts", real.start(wait=30), real.why)
+        clock = Clock()
+        t, shown, delivered, events, sp = mode(real, clock=clock)
+        t.on = True
+        fa.clear()
+        t._heard(spoken(2.0))
+        ev = [e for e in events if e.get("step") == "stt"]
+        check("catalan-detected-utterance-not-delivered", delivered == [] and len(fa.requests()) == 1
+              and ev and ev[0]["ok"] is False and ev[0]["error"] == "LANGUAGE_NOT_HEARD" and ev[0]["lang"] == "ca",
+              (delivered, ev))
+        check("catalan-detected-utterance-shown-and-said", shown == ["[Talk: " + voice.NOT_HEARD_LINE["es"] + "]"]
+              and sp.said == [(voice.NOT_HEARD_LINE["es"], "es")], (shown, sp.said))
+        check("catalan-nothing-else-traced-as-heard", not any(e.get("step") == "stt" and e.get("ok") for e in events)
+              and not any(e.get("step") in ("deliver", "noise", "unclear") for e in events), events)
+        t._heard(spoken(2.0))
+        check("catalan-line-not-repeated-within-20-s", len(shown) == 1 and len(sp.said) == 1
+              and len([e for e in events if e.get("error") == "LANGUAGE_NOT_HEARD"]) == 2, (shown, sp.said))
+        clock.t += talk.UNCLEAR_EVERY_S + 1
+        t._heard(spoken(2.0))
+        check("catalan-line-again-after-20-s", len(shown) == 2 and len(sp.said) == 2 and delivered == [], shown)
+        # the same in the person's other language: the line follows the language they use
+        voice.save_prefs({"language": "en", "detect": "on"})
+        t, shown, delivered, events, sp = mode(real, clock=clock)
+        t.on = True
+        t._heard(spoken(2.0))
+        check("catalan-line-in-english", shown == ["[Talk: " + voice.NOT_HEARD_LINE["en"] + "]"], shown)
+        # a detected language of OSYR's is delivered as before (the same server, other words)
+        fa.set(text="Hola, ¿qué tal? Quiero que me digas la hora")
+        voice.save_prefs({"language": "es", "detect": "on"})
+        t, shown, delivered, events, sp = mode(real, clock=clock)
+        t.on = True
+        t._heard(spoken(2.0))
+        check("catalan-neighbours-still-delivered", delivered == ["Hola, ¿qué tal? Quiero que me digas la hora"]
+              and not shown, (delivered, shown))
+        # with Catalan set (not detect mode) an utterance that gets here is refused before any request
+        fa.set(text=ca_text)
+        fa.clear()
+        voice.save_prefs({"language": "ca"})
+        t, shown, delivered, events, sp = mode(real, clock=clock)
+        t.on = True
+        t._heard(spoken(2.0))
+        check("catalan-set-utterance-no-request", fa.requests() == [] and delivered == [] and len(shown) == 1,
+              (fa.requests(), shown))
+        # not detect mode, nothing set (Spanish expected): a Catalan sentence is guessed from its words, refused, and the
+        # conversation is not pinned to it nor read as Spanish
+        voice.save_prefs({})
+        t, shown, delivered, events, sp = mode(real, clock=clock)
+        t.on = True
+        t._heard(spoken(2.0))
+        check("catalan-guess-without-detect-refused", delivered == [] and t.lang is None and len(shown) == 1
+              and "[Talk: Todav" in shown[0], (delivered, t.lang, shown))
+    finally:
+        real.stop()
+        voice.save_prefs(saved_prefs)
+        for k, v in env_keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def trace_cases():
@@ -1222,7 +1772,7 @@ def trace_cases():
     steps = [e.get("step") for e in events]
     check("trace-on-by", events and events[0] == {"step": "on", "by": "/talk", "language": events[0]["language"]},
           events[:1])
-    check("trace-start-path", all(x in steps for x in ("whisper", "echo-cancel", "mic", "vad", "utterance", "stt", "off")),
+    check("trace-start-path", all(x in steps for x in ("stt-server", "echo-cancel", "mic", "vad", "utterance", "stt", "off")),
           steps)
     ut = [e for e in events if e.get("step") == "utterance"][0]
     check("trace-utterance-has-length-and-level", ut["seconds"] > 0.5 and -100 < ut["db"] < 0, ut)
@@ -1230,7 +1780,7 @@ def trace_cases():
     check("trace-never-the-words", "secreta" not in json.dumps(events) and delivered == ["palabra secreta"], events)
     check("trace-off-says-why", [e for e in events if e.get("step") == "off"][0]["why"] == "microphone")
 
-    # whisper does not start: the reason is in the log and the message says what failed
+    # the speech server does not start: the reason is in the log and the message says what failed
     events.clear()
     bad = FakeStt()
     bad.start = lambda: False
@@ -1238,8 +1788,8 @@ def trace_cases():
     t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(b""), stt=bad, aec=FakeAec(),
                   speaker=FakeSpeaker(), log=lambda **kw: events.append(kw))
     ok, how = t.start(by="key")
-    check("trace-whisper-failure", not ok and "speech recognition did not start" in how and
-          any(e.get("step") == "whisper" and e.get("ok") is False and "error loading model" in e.get("error", "")
+    check("trace-stt-server-failure", not ok and "speech recognition did not start" in how and
+          any(e.get("step") == "stt-server" and e.get("ok") is False and "error loading model" in e.get("error", "")
               for e in events), (how, events))
 
     # the echo canceller fails: logged with its reason (the mode goes on without it)
@@ -1315,6 +1865,27 @@ def trace_cases():
     check("trace-stt-failure-shown", any("could not understand" in x for x in shown) and
           any(e.get("step") == "stt" and e.get("ok") is False for e in events), (shown, events))
 
+    # the speech server's own error (HTTP 500 with a message): shown with it and logged, the mode goes on
+    fa = FakeAsr()
+    fa.set(error="failed to process audio")
+    real = fa.stt()
+    try:
+        check("trace-asr-server-starts", real.start(wait=30), real.why)
+        events.clear()
+        shown.clear()
+        t = talk.Talk(lambda *a: None, show=shown.append, stt=real, aec=FakeAec(), speaker=FakeSpeaker(),
+                      log=lambda **kw: events.append(kw))
+        t.on, t.lang = True, "es"
+        t._heard(spoken(2.0))
+        ev = [e for e in events if e.get("step") == "stt"]
+        check("trace-asr-server-error-traced-and-shown", len(ev) == 1 and ev[0]["ok"] is False
+              and ev[0]["error"] == "RuntimeError: asr-server: HTTP 500: failed to process audio"
+              and any("could not understand (asr-server: HTTP 500: failed to process audio)" in x for x in shown),
+              (ev, shown))
+        check("trace-asr-server-error-is-not-a-timeout", t.on and t.timeouts == 0 and real.proc.poll() is None)
+    finally:
+        real.stop()
+
     # words never found: logged, and told the second time
     events.clear()
     shown.clear()
@@ -1369,19 +1940,6 @@ def trace_cases():
           == "no microphone was found")
     check("source-unknown-uses-the-default", talk.pick_source("", "")[0] is None and talk.pick_source("", "")[2] is None)
 
-    # the real whisper process: a server that dies says why
-    d = tempfile.mkdtemp(dir=HOME)
-    srv = os.path.join(d, "server")
-    with open(srv, "w") as f:
-        f.write("#!/bin/sh\necho 'whisper_init: failed to load model' >&2\nexit 3\n")
-    os.chmod(srv, 0o755)
-    model = os.path.join(d, "m.bin")
-    open(model, "w").close()
-    st = talk.Stt(server=srv, model=model)
-    check("stt-start-failure-has-a-reason", not st.start(wait=5) and "exited with 3" in st.why and
-          "failed to load model" in st.why, st.why)
-    st.stop()
-
 
 def speak_notice_cases():
     """voice.speak (the chat's spoken replies, notices): without a player or an engine nothing starts,
@@ -1421,10 +1979,11 @@ def speed_cases():
     check("speed-file-in-test-folder", talk.speed_file().startswith(HOME + os.sep), talk.speed_file())
     models = os.path.join(HOME, "models")
     os.makedirs(models, exist_ok=True)
-    small, base = os.path.join(models, "ggml-small-q5_1.bin"), os.path.join(models, "ggml-base-q5_1.bin")
-    for m in (small, base):
+    small, enc = os.path.join(models, "cohere-transcribe-q4.gguf"), os.path.join(models, "mmproj-cohere-transcribe.gguf")
+    for m in (small, enc):
         with open(m, "wb") as f:
             f.write(b"x" * 100)
+    NAME = os.path.basename(small)
     times = {}
     calls = []
 
@@ -1436,39 +1995,41 @@ def speed_cases():
         talk.forget_speed()
         calls.clear()
 
-    # the context cut to the utterance; the whole window for a long one
-    check("speed-fit-ctx", talk.fit_ctx(2.0) == 150 and talk.fit_ctx(0.4) == 70 and talk.fit_ctx(29.5) == 0,
-          (talk.fit_ctx(2.0), talk.fit_ctx(0.4), talk.fit_ctx(29.5)))
-    s = talk.Stt(server="/x", model="/m")
-    check("speed-server-without-flash-attention", "-nfa" in s.argv() and "-nfa" not in talk.Stt(server="/x", model="/m",
-                                                                                              fit=False).argv())
-    # fast enough with the image's model: only it is measured, and the decision is kept
+    check("speed-one-candidate", [os.path.basename(m) for m in talk.candidates()] in ([], [os.path.basename(voice.model() or "")]))
+    # fast enough: the model is measured, and the decision is kept
     fresh()
-    times.update({"ggml-small-q5_1.bin": 2.0, "ggml-base-q5_1.bin": 0.8})
+    times.update({NAME: 2.0})
     shown = []
-    d = talk.speed_check("es", show=shown.append, measure_fn=measure, models=[small, base])
-    check("speed-fast-enough-keeps-accurate", d["ok"] is True and d["model"] == small and calls == ["ggml-small-q5_1.bin"]
+    d = talk.speed_check("es", show=shown.append, measure_fn=measure, models=[small])
+    check("speed-fast-enough-is-kept", d["ok"] is True and d["model"] == small and calls == [NAME]
           and d["measured"] and any("measuring how fast" in x for x in shown), (d, calls, shown))
     calls.clear()
-    d = talk.speed_check("es", measure_fn=measure, models=[small, base])
+    d = talk.speed_check("es", measure_fn=measure, models=[small])
     check("speed-cached", d["ok"] is True and not d["measured"] and calls == [], (d, calls))
-    # a model changed (or whisper-server, or the processor): measured again
+    # the model changed: measured again
     with open(small, "ab") as f:
         f.write(b"y")
-    d = talk.speed_check("es", measure_fn=measure, models=[small, base])
-    check("speed-measured-again-after-a-change", d["measured"] and calls == ["ggml-small-q5_1.bin"], calls)
-    # the accurate model slow, the fast one there: the fast one is used
+    d = talk.speed_check("es", measure_fn=measure, models=[small])
+    check("speed-measured-again-after-a-model-change", d["measured"] and calls == [NAME], calls)
+    # ...and so does its audio encoder (the key has it)
+    calls.clear()
+    k0 = talk.speed_key([small])
+    keep_enc = voice.MODEL_DIR
+    voice.MODEL_DIR = models
+    try:
+        k1 = talk.speed_key([small])
+        with open(enc, "ab") as f:
+            f.write(b"z")
+        k2 = talk.speed_key([small])
+    finally:
+        voice.MODEL_DIR = keep_enc
+    check("speed-key-has-the-encoder", k1 != k2 and talk.speed_key([small], server="/other/asr-server") != k0, (k0, k1, k2))
+    # too slow: not offered, and never on a single measure (the model measured twice)
     fresh()
-    times.update({"ggml-small-q5_1.bin": 5.0, "ggml-base-q5_1.bin": 1.0})
-    d = talk.speed_check("es", measure_fn=measure, models=[small, base])
-    check("speed-slow-picks-fast", d["ok"] is True and d["model"] == base and calls == ["ggml-small-q5_1.bin",
-                                                                                         "ggml-base-q5_1.bin"], (d, calls))
-    # too slow with everything: not offered, and never on a single measure (each model measured twice)
-    fresh()
-    times.update({"ggml-small-q5_1.bin": 30.0, "ggml-base-q5_1.bin": 7.0})
-    d = talk.speed_check("es", measure_fn=measure, models=[small, base])
-    check("speed-too-slow", d["ok"] is False and d["seconds"] == 7.0, d)
-    check("speed-refusal-measured-twice", calls == ["ggml-small-q5_1.bin"] * 2 + ["ggml-base-q5_1.bin"] * 2, calls)
+    times.update({NAME: 30.0})
+    d = talk.speed_check("es", measure_fn=measure, models=[small])
+    check("speed-too-slow", d["ok"] is False and d["seconds"] == 30.0, d)
+    check("speed-refusal-measured-twice", calls == [NAME] * 2, calls)
     # a busy computer the first time: the second measure saves it
     fresh()
     seq = [9.0, 3.0]
@@ -1476,23 +2037,23 @@ def speed_cases():
     check("speed-busy-first-measure-not-refused", d["ok"] is True and d["seconds"] == 3.0, d)
     # a refusal is not kept for good: within a day it stands; after a day /talk measures again;
     # /talk check (force) always; after a week the chat no longer tells the model the mode is not here
-    keep = (voice.MODEL_DIR, voice.USER_MODELS)
-    voice.MODEL_DIR, voice.USER_MODELS = models, os.path.join(HOME, "nomodels")
+    keep = voice.MODEL_DIR
+    voice.MODEL_DIR = models
     try:
         fresh()
         times.clear()
-        times["ggml-small-q5_1.bin"] = 20.0
+        times[NAME] = 20.0
         now = time.time()
         talk.speed_check("es", measure_fn=measure, models=[small], now=now)
         calls.clear()
         d = talk.speed_check("es", measure_fn=measure, models=[small], now=now + 3600)
         check("speed-refusal-kept-a-while", d["ok"] is False and not d["measured"] and calls == [], (d, calls))
-        times["ggml-small-q5_1.bin"] = 2.0
+        times[NAME] = 2.0
         d = talk.speed_check("es", measure_fn=measure, models=[small], now=now + 3600, force=True)
         check("speed-talk-check-measures-again", d["ok"] is True and d["measured"], d)
-        times["ggml-small-q5_1.bin"] = 20.0
+        times[NAME] = 20.0
         talk.speed_check("es", measure_fn=measure, models=[small], now=now, force=True)
-        times["ggml-small-q5_1.bin"] = 2.0
+        times[NAME] = 2.0
         d = talk.speed_check("es", measure_fn=measure, models=[small], now=now + talk.RECHECK_REFUSAL + 10)
         check("speed-refusal-rechecked-after-a-day", d["ok"] is True and d["measured"], d)
         cand = talk.candidates()  # (what capable() looks at: the image's model folder of the test)
@@ -1501,14 +2062,14 @@ def speed_cases():
         check("speed-refusal-told-to-model-for-a-week", not talk.capable(now=now + 3 * 86400)
               and talk.capable(now=now + talk.REFUSAL_KEEP + 10))
         # the file keeps the model's name, not its folder (a home folder carries the user's name)
-        times["ggml-small-q5_1.bin"] = 2.0
+        times[NAME] = 2.0
         d = talk.speed_check("es", measure_fn=measure, models=[small], force=True)
         data = open(talk.speed_file()).read()
-        check("speed-file-without-paths", models not in data and '"ggml-small-q5_1.bin"' in data, data)
+        check("speed-file-without-paths", models not in data and f'"{NAME}"' in data, data)
         d = talk.speed_check("es", measure_fn=measure, models=[small])
         check("speed-file-model-found-again", d["model"] == small and not d["measured"], d)
     finally:
-        voice.MODEL_DIR, voice.USER_MODELS = keep
+        voice.MODEL_DIR = keep
         talk.forget_speed()
     # nothing could be measured (no espeak, the server did not start): not decided, not kept
     fresh()
@@ -1518,7 +2079,7 @@ def speed_cases():
 
     # The mode on a computer too slow: one line, Super+Space instead; nothing opened; the bar never shows TALK
     events, opened = [], []
-    slow = {"ok": False, "seconds": 31.0, "fast_missing": True, "measured": True, "tried": {"ggml-small-q5_1.bin": 31.0}}
+    slow = {"ok": False, "seconds": 31.0, "measured": True, "tried": {NAME: 31.0}}
     stt = FakeStt()
     aec = FakeAec(ok=True)
     aec.started = 0
@@ -1543,7 +2104,7 @@ def speed_cases():
     t.start(by="/talk")
     check("talk-check-forces-the-measure", asked == [{"force": True}, {}], asked)
     check("talk-too-slow-one-line", "too slow" in how and "Super+Space" in how and "\n" not in how
-          and "listen fast" in how, how)
+          and "listen fast" not in how and "faster" not in how, how)
     check("talk-too-slow-traced", any(e.get("step") == "speed" and e.get("ok") is False and e.get("seconds") == 31.0
                                       for e in events), events)
     # ...and the chat says that line alone
@@ -1564,8 +2125,8 @@ def speed_cases():
         talk.Talk = real
         chat.TALK = None
     # what the model is told: no /talk on such a computer (decided from the kept measure)
-    keep = (voice.MODEL_DIR, voice.USER_MODELS)
-    voice.MODEL_DIR, voice.USER_MODELS = models, os.path.join(HOME, "nomodels")
+    keep = voice.MODEL_DIR
+    voice.MODEL_DIR = models
     try:
         fresh()
         check("speed-capable-until-measured", talk.capable())
@@ -1574,21 +2135,12 @@ def speed_cases():
         talk.save_speed(talk.speed_key(talk.candidates()), {"ok": True, "seconds": 2.0})
         check("speed-capable-when-fast", talk.capable())
     finally:
-        voice.MODEL_DIR, voice.USER_MODELS = keep
+        voice.MODEL_DIR = keep
         talk.forget_speed()
     check("chat-talk-text-by-speed", "/talk" in chat.TALK_TEXT and "Super+Space" in chat.NO_TALK_TEXT
           and "never offer /talk" in chat.NO_TALK_TEXT and "Super+Alt+Space" not in chat.NO_TALK_TEXT
           and chat.TALK_TEXT in chat.SYSTEM)
-    # A good computer: the decision's model is the one loaded
-    stt = FakeStt()
-    stt.model = small
-    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), stt=stt, aec=FakeAec(),
-                  speaker=FakeSpeaker(), speed=lambda lang, show: {"ok": True, "model": base, "seconds": 1.0, "probe_s": 2.5})
-    ok, how = t.start()
-    t.thread.join(5)
-    check("talk-uses-the-decided-model", ok and stt.model == base, stt.model)
-
-    # The language: never detected when the person's is known, nor on a slow computer
+    # The language: the one set is given as it is; none set: read without one and the words decide
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
     long = b"\0" * (2 * RATE * 6)
@@ -1596,31 +2148,32 @@ def speed_cases():
     try:
         t.transcribe(long)
         check("talk-known-language-not-detected", stt.asked == ["es"] and t.lang is None, stt.asked)
-        # only a hint, the language last heard: a long utterance whisper is sure is English switches
+        # only a hint, the language last heard: words clearly English switch the conversation
         voice.save_prefs({"heard": "es"})
         stt.asked.clear()
-        stt.last_sure = 0.95
+        stt.text, stt.last_sure = "what is the weather like", 0.95
         t.transcribe(long)
         check("talk-heard-language-is-a-hint", stt.asked == ["auto"] and t.lang == "en", (stt.asked, t.lang))
-        t.lang, stt.last_sure = None, None
+        t.lang, stt.last_sure, stt.text = None, None, "hola"
     finally:
         voice.save_prefs({})
-    t.decision = {"ok": True, "seconds": 5.0, "probe_s": 2.5}
+    # (diag report of 8 Dec 2026: a noisy room detected as English and the whole conversation went on in English for a
+    # person speaking Spanish: nothing sure, or little said, keeps the system's language)
+    stt.asked.clear()
     t.transcribe(long)
-    check("talk-slow-computer-not-detected", stt.asked[-1] == "es", stt.asked)
-    t.decision = {"ok": True, "seconds": 1.0, "probe_s": 2.5}
-    t.transcribe(long)
-    # (diag report of 8 Dec 2026: 30 s of a noisy room detected as English, and the whole conversation went
-    # on in English for a person speaking Spanish: the system's language counts as known)
-    check("talk-system-language-not-detected", stt.asked[-1] == "es" and t.lang is None, stt.asked)
+    check("talk-system-language-without-a-sure-guess", stt.asked == ["auto"] and t.lang is None, stt.asked)
+    stt.last_sure = 0.05
+    stt.text = "what is the weather like"
+    check("talk-unsure-guess-keeps-the-system-language", t.transcribe(long)[1] == "es" and t.lang is None)
+    stt.last_sure, stt.text = None, "hola"
     keep_env = {k: os.environ.get(k) for k in ("LANG", "LC_ALL", "LC_MESSAGES")}
     os.environ.update(LANG="C.UTF-8", LC_ALL="POSIX")
     os.environ.pop("LC_MESSAGES", None)
     try:
-        stt.last_sure = 0.95
+        stt.last_sure, stt.text = 0.95, "what is the weather like"
         t.transcribe(long)
-        check("talk-fast-computer-unknown-language-detected", stt.asked[-1] == "auto" and t.lang == "en", stt.asked)
-        stt.last_sure = None
+        check("talk-unknown-system-language-detected", stt.asked[-1] == "auto" and t.lang == "en", (stt.asked, t.lang))
+        stt.last_sure, stt.text = None, "hola"
     finally:
         for k, v in keep_env.items():
             if v is None:
@@ -1660,10 +2213,10 @@ def speed_cases():
     t._heard(long)
     t._heard(long)
     said = [x for x in shown if "will take about" in x]
-    check("talk-slow-said-once", len(said) == 1 and "listen fast" in said[0], shown)
+    check("talk-slow-said-once", len(said) == 1 and "listen fast" not in said[0] and "faster" not in said[0], shown)
     check("talk-expected-time", round(t.expected_s(2.5)) == 5 and t.expected_s(9) > talk.SLOW_NOTE)
 
-    # whisper repeating itself is caught: read again with a longer context, else said once
+    # the recogniser repeating itself is caught: said once, or dropped when it is all there is
     check("stt-loop-detected", talk.looping("Pon el volumen al 50%. Pon el volumen al 50%. Pon el volumen al 50%.", 2.4)
           and talk.looping("silencio, " * 9, 0.4) and not talk.looping("Pon el volumen al 50%.", 2.4)
           and not talk.looping("sí, sí", 1.0))
@@ -1677,16 +2230,6 @@ def speed_cases():
           and talk.unstuck("pon " + "nueve " * 9 + "ya", 2.0) == "pon nueve ya", talk.unstuck("pon " + "nueve " * 9 + "ya", 2.0))
     check("stt-unloop", talk.unloop("Pon el volumen. Pon el volumen. Pon el volumen.", 2.0) == "Pon el volumen.",
           talk.unloop("Pon el volumen. Pon el volumen. Pon el volumen.", 2.0))
-    s = talk.Stt(server="/x", model="/m")
-    asked = []
-    answers = ["Pon el volumen al 50%. " * 6, "Pon el volumen al 50%."]
-    s._request = lambda pcm, language, ctx, timeout, budget=None: (asked.append(ctx), (answers.pop(0), language))[1]
-    text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.4), "es")
-    check("stt-loop-read-again", text == "Pon el volumen al 50%." and asked == [talk.fit_ctx(2.4), talk.fit_ctx(3.4)],
-          (text, asked))
-    answers[:] = ["Hola. " * 20, "Hola. " * 20]
-    text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.0), "es")
-    check("stt-loop-said-once", text == "Hola.", text)
     # a phrase over and over (the owner's laptop, 12 Dec 2026): found, said once, or dropped silently when it is all there is
     loop1, loop2 = "y no al, " * 16, "y ferrene " * 7
     check("stt-phrase-loop", talk.looping(loop1, 3.6) and talk.looping(loop2, 3.0)
@@ -1737,16 +2280,6 @@ def speed_cases():
     stt.text = "Dime la hora."
     t._heard(spoken(2.0))
     check("talk-late-continuation-separate", delivered[-2:] == ["Quiero que sea un", "Dime la hora."], delivered)
-    # one word over and over (13 x "NUEVES" for 1.8 s): read again, and when it stays, not understood (empty)
-    answers[:] = ["NUEVES " * 13, "NUEVES " * 13]
-    text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.8), "es")
-    check("stt-stuck-word-not-understood", text == "" and not answers, (text, answers))
-    answers[:] = ["no, no, no, no.", "x"]
-    text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.0), "es")
-    check("stt-real-repeats-not-read-again", text == "no, no, no, no." and answers == ["x"], (text, answers))
-    answers[:] = ["NUEVES " * 13, "Pon el volumen al 50%."]
-    text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.8), "es")
-    check("stt-stuck-word-read-again-fixes", text == "Pon el volumen al 50%.", text)
 
 
 class StuckRecorder:
@@ -1756,67 +2289,6 @@ class StuckRecorder:
             "signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])\n"
             "while True:\n"
             "    os.write(1, b'\\0' * 65536)\n")
-
-
-def ptt_cases():
-    """Push to talk / dictation: whisper-cli gets the cut audio context, -nfa, -tpi 0 and the known language."""
-    import subprocess
-    import types
-    models = os.path.join(HOME, "ptt-models")
-    os.makedirs(models, exist_ok=True)
-    img, fast = os.path.join(models, "ggml-small-q5_1.bin"), os.path.join(models, "ggml-base-q5_1.bin")
-    for m in (img, fast):
-        with open(m, "wb") as f:
-            f.write(b"x")
-    wavs = {}
-    for name, sec in (("short", 2.5), ("long", 8.0), ("huge", 40.0)):
-        path = os.path.join(HOME, f"ptt-{name}.wav")
-        with wave.open(path, "wb") as w:
-            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
-            w.writeframes(b"\0\0" * int(16000 * sec))
-        wavs[name] = path
-    saved = (voice.WHISPER, voice.model, voice.subprocess.run, voice.prefs, talk.load_speed)
-    seen = []
-
-    def run(argv, **kw):
-        seen.append(argv)
-        return types.SimpleNamespace(returncode=0, stdout="hola\n", stderr="")
-    voice.WHISPER = sys.executable
-    voice.model = lambda: img
-    voice.subprocess.run = run
-    try:
-        talk.load_speed = lambda key: None
-        voice.prefs = lambda: {}
-        voice.whisper(wavs["short"], "es")
-        a = seen[-1]
-        check("ptt-ctx-cut", a[a.index("-ac") + 1] == str(talk.fit_ctx(2.5)) == "175" and "-nfa" in a, a)
-        check("ptt-no-fallback", a[a.index("-tpi") + 1] == "0", a)
-        check("ptt-language-given", a[a.index("-l") + 1] == "es" and a[a.index("-m") + 1] == img, a)
-        voice.whisper(wavs["long"], "es")
-        check("ptt-ctx-long", seen[-1][seen[-1].index("-ac") + 1] == "450", seen[-1])
-        voice.whisper(wavs["huge"], "es")
-        check("ptt-ctx-whole-window", "-ac" not in seen[-1] and "-nfa" not in seen[-1], seen[-1])
-        talk.load_speed = lambda key: {"model": fast, "ok": True}
-        voice.whisper(wavs["short"], "es")
-        check("ptt-speed-model", seen[-1][seen[-1].index("-m") + 1] == fast, seen[-1])
-        talk.load_speed = lambda key: {"model": "/nonexistent.bin"}
-        voice.whisper(wavs["short"], "es")
-        check("ptt-speed-model-gone", seen[-1][seen[-1].index("-m") + 1] == img, seen[-1])
-        # a known language is not detected for a short clip
-        voice.prefs = lambda: {"language": "es"}
-        seen.clear()
-        voice.transcribe_(wavs["short"], "auto")
-        check("ptt-known-language-no-auto", len(seen) == 1 and seen[0][seen[0].index("-l") + 1] == "es", seen)
-        # none set: a short clip in the system's language (talk's policy), a long one detected
-        voice.prefs = lambda: {}
-        seen.clear()
-        voice.transcribe_(wavs["short"], "auto")
-        check("ptt-unknown-language-system", seen and seen[0][seen[0].index("-l") + 1] == "es", seen)
-        seen.clear()
-        voice.transcribe_(wavs["long"], "auto")
-        check("ptt-unknown-language-long-auto", seen and seen[0][seen[0].index("-l") + 1] == "auto", seen)
-    finally:
-        voice.WHISPER, voice.model, voice.subprocess.run, voice.prefs, talk.load_speed = saved
 
 
 def end_cases():
@@ -1888,9 +2360,10 @@ class FakeServerProc:
 
 
 class FakeServer:
-    """What talk.measure() leaves in its list: a whisper-server still running."""
+    """What talk.measure() leaves in its list: an asr-server still running."""
     def __init__(self, model):
-        self.model, self.proc, self.sock, self.fit = model, FakeServerProc(), f"/tmp/fake-{model[-12:]}.sock", True
+        self.model, self.encoder, self.proc = model, None, FakeServerProc()
+        self.sock = f"/tmp/fake-{model[-12:]}.sock"
         self.stopped = 0
 
     def stop(self):
@@ -1904,9 +2377,9 @@ def review2_cases():
     """What the review of e335b24 found (7 Dec)."""
     import subprocess
     models = os.path.join(HOME, "models")
-    small = os.path.join(models, "ggml-small-q5_1.bin")
-    keep = (voice.MODEL_DIR, voice.USER_MODELS, talk.measure)
-    voice.MODEL_DIR, voice.USER_MODELS = models, os.path.join(HOME, "nomodels")
+    small = os.path.join(models, "cohere-transcribe-q4.gguf")
+    keep = (voice.MODEL_DIR, talk.measure)
+    voice.MODEL_DIR = models
     made = []
     try:
         # Ctrl+C during the first measure: the servers it started are stopped, nothing stays on, the chat
@@ -1974,10 +2447,10 @@ def review2_cases():
         t.thread.join(5)
         t.stop()
 
-        # The model is chosen again at each start: a fast model deleted is not "not installed"
+        # The model is chosen again at each start: one that was deleted is not "not installed"
         t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), aec=FakeAec(),
                       speaker=FakeSpeaker(), speed=lambda lang, show, **kw: {"ok": None})
-        t.stt.model = os.path.join(HOME, "nomodels", "ggml-base-q5_1.bin")  # (gone)
+        t.stt.model = os.path.join(HOME, "nomodels", "old-model.gguf")  # (gone)
         t.stt.start = lambda: True
         t.stt.available = lambda: os.path.exists(t.stt.model)  # (the server binary is not here)
         ok, how = t.start()
@@ -2001,7 +2474,7 @@ def review2_cases():
         t._mark(False)
         check("talk-mark-off-clears-phase", not os.path.exists(talk.phase_file()))
     finally:
-        voice.MODEL_DIR, voice.USER_MODELS, talk.measure = keep
+        voice.MODEL_DIR, talk.measure = keep
         talk.forget_speed()
 
 
@@ -2010,7 +2483,7 @@ def review2_cases():
 def report_cases():
     """Every utterance ran to the 30 s limit (a floor stuck at -90 dB, a room that got louder), noise cut
     every answer (barge-in on a start), 30 s of noise came back as English and as one letter that went to
-    the model, and Ctrl+C in the chat killed the echo canceller and whisper-server."""
+    the model, and Ctrl+C in the chat killed the echo canceller and the speech server."""
     # the canceller gives zeros first: the floor is not taken from them, and the utterance ends
     data = pcm([0] * int(0.3 * RATE) + mix(noise(4.0, db=-45), [0] * RATE + speech(1.5, db=-20)))
     vad = talk.Vad()
@@ -2207,11 +2680,11 @@ def report_cases():
     text, lang = t.transcribe(b"\0" * (2 * RATE * 30))
     check("report-language-from-the-system", lang == "es" and stt.asked == ["auto"] and t.lang is None
           and t.speech_lang() == "es", (lang, stt.asked, t.lang))
-    # (review of 73c0fbe) detection still works: words whisper is sure are English switch the conversation;
-    # words it is unsure of are read again in the system's language
-    stt.text, stt.last_sure, stt.asked[:] = "what is the weather like", 0.5, []
+    # (review of 73c0fbe) detection still works: words clearly English switch the conversation; words that do not
+    # lead enough are not read again (one request): the system's language stands
+    stt.text, stt.last_sure, stt.asked[:] = "what is the weather like", 0.1, []
     text, lang = t.transcribe(b"\0" * (2 * RATE * 8))
-    check("report-language-unsure-read-again", lang == "es" and stt.asked == ["auto", "es"] and t.lang is None,
+    check("report-language-unsure-not-read-again", lang == "es" and stt.asked == ["auto"] and t.lang is None,
           (lang, stt.asked, t.lang))
     stt.last_sure, stt.asked[:] = 0.93, []
     text, lang = t.transcribe(b"\0" * (2 * RATE * 8))
@@ -2440,28 +2913,27 @@ def live_cases():
     evs = run_vad(pcm(mix(noise(3.0, db=-80), [0] * RATE + speech(1.2, db=-40))), vad)
     check("live-quiet-voice-still-starts", [e[0] for e in evs][:1] == ["start"], [e[:2] for e in evs])
 
-    # no language detection where it costs over 1.5 times the utterance (the A8's measure: 3.41 s for 2.47 s)
+    # detecting costs nothing extra now (one request whatever the speed): a slow computer reads the same way
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
     t.decision = {"ok": True, "seconds": 3.41, "probe_s": 2.47}
     t.transcribe(b"\0" * int(2 * RATE * 6.9))
-    check("live-slow-no-detection", stt.asked == ["es"] and not t.slow_here(), stt.asked)
+    check("live-slow-computer-same-reading", stt.asked == ["auto"], stt.asked)
     t.decision = {"ok": True, "seconds": 1.0, "probe_s": 2.47}
     stt.asked.clear()
     stt.text, stt.last_sure = "", 0.29
     t.transcribe(b"\0" * int(2 * RATE * 6.4))
     t.transcribe(b"\0" * int(2 * RATE * 6.4))
     # (the report: nothing, sure 0.29, then a whole second reading: now neither, nor detection again)
-    check("live-unsure-nothing-not-read-again", stt.asked == ["auto", "es"] and not t.detect, stt.asked)
+    check("live-unsure-nothing-not-read-again", stt.asked == ["auto", "auto"], stt.asked)
     stt.asked.clear()
-    t.detect = True
     stt.text, stt.lang, stt.last_sure = "esto es una frase larga", None, 0.3
     t.transcribe(b"\0" * int(2 * RATE * 7.4))
     check("live-unknown-language-not-read-again", stt.asked == ["auto"], stt.asked)
     check("live-budget", t.budget_s(6.4) >= talk.STT_MIN_S and t.budget_s(20) <= talk.STT_MAX_S
-          and t.budget_s(6.4, detect=True) > t.budget_s(6.4), (t.budget_s(6.4), t.budget_s(20)))
+          and t.budget_s(6.4, detect=True) == t.budget_s(6.4), (t.budget_s(6.4), t.budget_s(20)))
 
-    # the budget: past it whisper-server is restarted and the utterance given up, said and traced
+    # the budget: past it asr-server is restarted and the utterance given up, said and traced
     import socket as sk
     sock = os.path.join(HOME, "slow.sock")
 
@@ -2494,9 +2966,9 @@ def live_cases():
     check("live-stt-budget-told", stt_ev and stt_ev[0]["ok"] is False and "SttTimeout" in stt_ev[0]["error"]
           and any("too long" in x for x in shown), (stt_ev, shown))
 
-    # two in a row: the faster model if there is one (told), else the mode goes off saying why; a server that
-    # does not start again turns it off too
-    def timing_out(restart_ok=True, model="/img/small.bin"):
+    # two in a row, nothing in the sound to explain them: the mode goes off saying why; a server that does not
+    # start again turns it off too
+    def timing_out(restart_ok=True, model="/img/small.gguf"):
         shown, events, restarts = [], [], []
         stt = types.SimpleNamespace(takes_budget=True, model=model, why="exited with 1",
                                     transcribe=lambda pcm, lang, budget=None: (_ for _ in ()).throw(talk.SttTimeout("over 10 s")),
@@ -2507,26 +2979,20 @@ def live_cases():
         t._heard(spoken(2.0))
         t._heard(spoken(2.0))
         return t, shown, events, restarts
-    keep_fast = talk.fast_model
-    talk.fast_model = lambda: "/home/u/fast.bin"
-    try:
-        t, shown, events, restarts = timing_out()
-        check("live-timeouts-switch-to-fast", t.on and restarts == ["/img/small.bin", "/home/u/fast.bin"]
-              and any("faster listening model" in x for x in shown), (restarts, shown))
-        t, shown, events, restarts = timing_out(model="/home/u/fast.bin")
-    finally:
-        talk.fast_model = keep_fast
-    check("live-timeouts-no-faster-mode-off", not t.on and restarts == ["/home/u/fast.bin"]
-          and any("takes too long" in x for x in shown), (restarts, shown))
+    t, shown, events, restarts = timing_out()
+    check("live-timeouts-mode-off-no-faster-model", not t.on and restarts == ["/img/small.gguf"]
+          and any("takes too long" in x for x in shown) and not any("faster" in x for x in shown), (restarts, shown))
     t, shown, events, restarts = timing_out(restart_ok=False)
     check("live-restart-failed-mode-off", not t.on and len(restarts) == 1
           and any("did not start again (exited with 1)" in x for x in shown), shown)
+    check("live-restart-failed-traced-as-stt-server", any(e.get("step") == "stt-server" and e.get("ok") is False
+                                                          and e.get("error") == "exited with 1" for e in events), events)
     # osyr-bench, 10 Dec 2026: the microphone clipped 10-27 % and 1.5-2.2 s took 14 s; two timeouts in a row turned
     # the mode off as too slow. Clipped (or very long) utterances explain a timeout: the computer is judged after
     # two unexplained ones in a row, or three whatever the sound
     clipped = pcm(mix(noise(2.0), speech(2.0, db=-1)))
 
-    def timeouts(utterances, model="/home/u/fast.bin"):
+    def timeouts(utterances, model="/img/small.gguf"):
         shown, events, restarts = [], [], []
         stt = types.SimpleNamespace(takes_budget=True, model=model, why="",
                                     transcribe=lambda pcm, lang, budget=None: (_ for _ in ()).throw(talk.SttTimeout("over 10 s")),
@@ -2537,25 +3003,21 @@ def live_cases():
         for u in utterances:
             t._heard(u)
         return t, shown, [e for e in events if e.get("step") == "stt"]
-    talk.fast_model = lambda: "/home/u/fast.bin"
-    try:
-        t, shown, ev = timeouts([clipped, clipped])
-        check("live-timeouts-clipped-stay-on", t.on and ev[0].get("explained") == "clipped" and ev[0]["clipped_pct"] > 2
-              and ev[1].get("unexplained") == 0 and any("microphone is too loud" in x for x in shown), (ev, shown))
-        t, shown, ev = timeouts([clipped, clipped, clipped])
-        check("live-timeouts-three-off", not t.on and ev[-1].get("line") == "too slow" and ev[-1].get("why") == "in a row",
-              ev[-1])
-        t, shown, ev = timeouts([spoken(2.0), clipped, spoken(2.0)])
-        check("live-timeouts-mixed-off", not t.on and [e.get("in_a_row") for e in ev if e.get("line")] == [3]
-              and ev[-1].get("unexplained") == 2,
-              ev[-1])
-        t, shown, ev = timeouts([spoken(2.0), spoken(2.0)])
-        check("live-timeouts-unexplained-off", not t.on and ev[-1].get("why") == "unexplained", ev[-1])
-        t, shown, ev = timeouts([clipped, clipped], model="/img/small.bin")
-        check("live-timeouts-clipped-no-switch", t.on and not any(e.get("switched") for e in ev)
-              and t.stt.model == "/img/small.bin", ev)
-    finally:
-        talk.fast_model = keep_fast
+    t, shown, ev = timeouts([clipped, clipped])
+    check("live-timeouts-clipped-stay-on", t.on and ev[0].get("explained") == "clipped" and ev[0]["clipped_pct"] > 2
+          and ev[1].get("unexplained") == 0 and any("microphone is too loud" in x for x in shown), (ev, shown))
+    t, shown, ev = timeouts([clipped, clipped, clipped])
+    check("live-timeouts-three-off", not t.on and ev[-1].get("line") == "too slow" and ev[-1].get("why") == "in a row",
+          ev[-1])
+    t, shown, ev = timeouts([spoken(2.0), clipped, spoken(2.0)])
+    check("live-timeouts-mixed-off", not t.on and [e.get("in_a_row") for e in ev if e.get("line")] == [3]
+          and ev[-1].get("unexplained") == 2,
+          ev[-1])
+    t, shown, ev = timeouts([spoken(2.0), spoken(2.0)])
+    check("live-timeouts-unexplained-off", not t.on and ev[-1].get("why") == "unexplained", ev[-1])
+    t, shown, ev = timeouts([clipped, clipped])
+    check("live-timeouts-clipped-same-model", t.on and not any(e.get("switched") for e in ev)
+          and t.stt.model == "/img/small.gguf", ev)
     check("live-timeout-reason", talk.Talk._timeout_reason({"clipped_pct": 14.0}, 1.5) == "clipped"
           and talk.Talk._timeout_reason({"clipped_pct": 0.0}, 16.0) == "long"
           and talk.Talk._timeout_reason({"clipped_pct": 1.0}, 2.0) is None and talk.Talk._timeout_reason(None, 2.0) is None)
@@ -2565,16 +3027,16 @@ def live_cases():
     calm = t.budget_s(6.4)
     t.busy_turn = True
     check("live-budget-slack-while-writing", t.budget_s(6.4) == 2 * calm, (calm, t.budget_s(6.4)))
-    check("live-whisper-nice-under-llama", 0 <= talk.STT_NICE < 5)
+    check("live-stt-nice-under-llama", 0 <= talk.STT_NICE < 5)
 
-    # whisper: one core fewer, and nice 10
-    check("live-whisper-threads", (talk.stt_threads(4), talk.stt_threads(2), talk.stt_threads(1), talk.stt_threads(16))
+    # the recogniser: one core fewer, and nice 4
+    check("live-stt-threads", (talk.stt_threads(4), talk.stt_threads(2), talk.stt_threads(1), talk.stt_threads(16))
           == (3, 1, 1, 4))
     import subprocess as sp_
     base = os.nice(0)
     out = sp_.run(["sh", "-c", "cut -d' ' -f19 /proc/self/stat"], capture_output=True, text=True,
-                  preexec_fn=talk._whisper_child).stdout.strip()
-    check("live-whisper-nice", out == str(min(19, base + talk.STT_NICE)), (out, base))
+                  preexec_fn=talk._stt_child).stdout.strip()
+    check("live-stt-nice", out == str(min(19, base + talk.STT_NICE)), (out, base))
     # the echo canceller at PipeWire's niceness (-11; "tick, tick, tack" at 0, 8 Dec 2026), never realtime; where
     # the limit does not allow it (this test machine, maybe), it runs as it is and the parent sees it
     out = sp_.run(["sh", "-c", "cut -d' ' -f19,41 /proc/self/stat"], capture_output=True, text=True,
@@ -2593,7 +3055,8 @@ def live_cases():
     t.stop() if hasattr(t, "stop") else None
     check("aec-nice-failed-traced", any(e.get("step") == "aec_nice_failed" and e.get("nice") == 0
                                         and e.get("wanted") == -11 for e in events), events)
-    check("live-whisper-argv-threads", talk.Stt(model="m", threads=3).argv()[4] == "3")
+    a = talk.Stt(model="m", encoder="e", threads=3).argv()
+    check("live-stt-argv-threads", a[a.index("-t") + 1] == "3", a)
 
     # realtime priority for PipeWire: limits for the user services and the login session
     etc = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc")
@@ -3185,7 +3648,8 @@ def utterances(samples):
 
 
 class SureStt(FakeStt):
-    """A recogniser that also says how sure it was of its words (whisper's avg_logprob)."""
+    """A recogniser that also says how sure it was of its words (a mean log-probability; asr-server gives none today, Talk
+    still uses one when a recogniser reports it)."""
     def __init__(self, text, logprob=None):
         super().__init__(text=text)
         self.logprob = logprob
@@ -3341,35 +3805,33 @@ def detect_cases():
               and t.stt.calls == ["auto"] and t.lang is None, (t.stt.calls, t.lang))
         t.stt = Stt([("Abre mis notas y añade pan", "es", 0.99)])
         check("detect-each-utterance-again", t.transcribe(data)[1] == "es" and t.stt.calls == ["auto"], t.stt.calls)
-        t.stt = Stt([("Ouvre mes notes", "fr", 0.5), ("Abre mis notas", "es", None)])
-        check("detect-unsure-reads-again-in-the-set-language",
-              t.transcribe(data) == ("Abre mis notas", "es") and t.stt.calls == ["auto", "es"], t.stt.calls)
-        t.stt = Stt([("hello there my friend", "ja", 0.99), ("hola amigo mío", "es", None)])
-        check("detect-unknown-language-falls-back", t.transcribe(data)[1] == "es" and t.stt.calls == ["auto", "es"],
+        # not clear: the language set is used for the answer, and the text is kept (never read again)
+        t.stt = Stt([("Ouvre mes notes", "fr", 0.05)])
+        check("detect-unsure-uses-the-set-language-without-reading-again",
+              t.transcribe(data) == ("Ouvre mes notes", "es") and t.stt.calls == ["auto"], t.stt.calls)
+        t.stt = Stt([("hello there my friend", "ja", 0.99)])
+        check("detect-unknown-language-falls-back", t.transcribe(data)[1] == "es" and t.stt.calls == ["auto"],
               t.stt.calls)
         t.stt = Stt([("", "en", 0.2)])
         check("detect-nothing-said-no-second-pass", t.transcribe(data) == ("", "es") and t.stt.calls == ["auto"],
               t.stt.calls)
-        # off (the default): the language the person set is given to whisper, never detected over it
+        # Catalan: guessed, or the fallback itself: refused (LanguageNotHeard), not delivered as Spanish
+        for name, answers, prefs in (("guessed", [("Vull que em diguis què fa", "ca", 0.9)], {"language": "es"}),
+                                     ("fallback", [("Ouvre mes notes", "fr", 0.05)], {"language": "ca"})):
+            voice.save_prefs(dict(prefs, detect="on"))
+            t = fake_talk(None)
+            t.stt = Stt(answers)
+            try:
+                got = t.transcribe(data)
+            except voice.LanguageNotHeard as e:
+                got = e.lang
+            check(f"detect-catalan-{name}-refused", got == "ca" and t.stt.calls == ["auto"], (got, t.stt.calls))
+        # off (the default): the language the person set is given to the recogniser, never detected over it
         voice.save_prefs({"language": "es"})
         t = fake_talk("es")
         t.stt = Stt([("Abre mis notas", "es", None)])
         check("detect-off-is-unchanged", t.transcribe(data)[1] == "es" and t.stt.calls == ["es"], t.stt.calls)
-        # push to talk / dictation
-        saved = voice.whisper
-        seen = []
-        outs = [("Bonjour, ouvre mes notes", "fr", 0.93)]
-        voice.whisper = lambda wav, lang: (seen.append(lang), outs.pop(0) if lang == "auto" else ("hola", lang, None))[1]
-        try:
-            voice.save_prefs({"language": "es", "detect": "on"})
-            check("detect-ptt-detected", voice.transcribe_("x.wav", "auto") == ("Bonjour, ouvre mes notes", "fr")
-                  and seen == ["auto"], seen)
-            seen.clear()
-            outs[:] = [("Bonjour", "fr", 0.4)]
-            check("detect-ptt-unsure-set-language", voice.transcribe_("x.wav", "auto") == ("hola", "es")
-                  and seen == ["auto", "es"], seen)
-        finally:
-            voice.whisper = saved
+        # (push to talk / dictation with a fake asr-server: recognise_cases)
         # the setting
         voice.save_prefs({"language": "es"})
         check("detect-default-off", audio.voice_detect(argparse.Namespace(state=None)).data["detect"] == "off")
@@ -3380,6 +3842,53 @@ def detect_cases():
               and not voice.detect_on() and "detect" not in voice.prefs(), voice.prefs())
     finally:
         voice.save_prefs(saved_prefs)
+
+
+def audio_cases():
+    """osyr audio voice: one listening model now (listen is a stub), Catalan kept as a language but said not to be heard."""
+    from osyr import audio, cli
+    import argparse
+    saved = voice.prefs()
+    run_keep, models = audio.run, tempfile.mkdtemp(dir=HOME)
+    keep_dir = voice.MODEL_DIR
+    voice.MODEL_DIR = models
+    for n in ("cohere-transcribe-q4.gguf", "mmproj-cohere-transcribe.gguf"):
+        open(os.path.join(models, n), "w").close()
+    audio.run = lambda *a, **kw: (_ for _ in ()).throw(AssertionError("no program is run: " + str(a)))
+    try:
+        voice.save_prefs({"listen": "fast", "language": "es"})
+        for mode in ("fast", "accurate", None):
+            r = audio.voice_listen(argparse.Namespace(mode=mode))
+            check(f"audio-listen-stub-{mode}", r.ok and r.data == {"listen": "one", "model": "cohere-transcribe-q4.gguf"}
+                  and "one listening model" in r.text and "nothing to choose" in r.text, r.as_dict())
+        check("audio-listen-removes-the-old-pref", "listen" not in voice.prefs() and voice.prefs().get("language") == "es",
+              voice.prefs())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), contextlib.suppress(SystemExit):
+            code = cli.main(["audio", "voice", "listen", "fast"])
+        check("audio-listen-command-parses", "There is one listening model" in out.getvalue(),
+              out.getvalue()[-300:])
+        r = audio.voice_language(argparse.Namespace(code="ca"))
+        check("audio-voice-language-ca-says-not-heard", r.ok and r.data == {"language": "ca", "listening": False}
+              and r.text == voice.not_heard_line("ca") and voice.prefs().get("language") == "ca"
+              and "Typing in Catalan works" in r.hint, r.as_dict())
+        for code in ("es", "de", "auto"):
+            r = audio.voice_language(argparse.Namespace(code=code))
+            check(f"audio-voice-language-{code}-unchanged", r.ok and "listening" not in r.data
+                  and "not heard" not in r.text.lower() and "catal" not in r.text.lower(), r.as_dict())
+        voice.save_prefs({"language": "ca"})
+        r = audio.voice_status(argparse.Namespace(lang="en"))
+        check("audio-voice-status-has-listening", r.data["listen_model"] == "cohere-transcribe-q4.gguf"
+              and r.data["listen_languages"] == list(voice.HEARD) and "listen" not in r.data
+              and "fast_downloaded" not in r.data and "Cohere Transcribe" in r.text, r.as_dict())
+        check("audio-voice-status-ca-says-not-heard", voice.not_heard_line("ca") in r.text, r.text)
+        voice.save_prefs({"language": "es"})
+        r = audio.voice_status(argparse.Namespace(lang="en"))
+        check("audio-voice-status-es-no-refusal", voice.not_heard_line("es") not in r.text and "cannot be listened" not in r.text)
+    finally:
+        audio.run = run_keep
+        voice.MODEL_DIR = keep_dir
+        voice.save_prefs(saved)
 
 
 def still_bad_cases():
@@ -3421,10 +3930,12 @@ def main():
     call_pause_cases()
     review_cases()
     stt_cases()
+    guess_cases()
+    recognise_cases()
+    catalan_cases()
     trace_cases()
     speak_notice_cases()
     speed_cases()
-    ptt_cases()
     end_cases()
     review2_cases()
     report_cases()
@@ -3435,6 +3946,7 @@ def main():
     notice_advice_cases()
     noise_cases()
     detect_cases()
+    audio_cases()
     still_bad_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0

@@ -573,57 +573,100 @@ def main():
     check("always-key-none-for-the-ones-asked-every-time", [keys[c] for c in (
         "ai use claude", "box install gimp-data", "update image", "backup restore SANDISK")] == [""] * 4, keys)
 
-    # Voice: when whisper is not sure of the language, the recording is read again in the usual one
+    # Voice (push to talk, /voice): a fake asr-server; the recording is read once, and the language is the one set,
+    # else the one the words are clearly in, else the one heard last / the system's. Catalan is never read.
     v = chat.voice
-    fake = os.path.join(HOME, "fake-whisper")
+    from osyr import ptt
+    fake_dir = os.path.join(HOME, "fake-asr")
+    os.makedirs(fake_dir)
+    fake = os.path.join(fake_dir, "asr-server")
     with open(fake, "w") as fh:
-        fh.write("""#!/bin/sh
-lang=auto; while [ $# -gt 0 ]; do [ "$1" = -l ] && lang=$2; shift; done
-echo "$lang" >> "$HOME/whisper-calls"
-case "$lang" in
-  auto) echo "whisper_full_with_state: auto-detected language: $FAKE_LANG (p = $FAKE_P)" >&2; echo " Hello, hello." ;;
-  es) echo " Hola, hola." ;;
-  *) echo " other" ;;
-esac
-""")
+        fh.write("""#!%s
+import http.server, json, os, socketserver, sys
+here = os.path.dirname(os.path.abspath(__file__))
+argv = sys.argv[1:]
+sock = argv[argv.index("--host") + 1]
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.reply({"status": "ok"})
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        lang = body.split(b'name="language"\\r\\n\\r\\n', 1)[1].split(b"\\r\\n", 1)[0].decode()
+        with open(os.path.join(here, "calls"), "a") as f:
+            f.write((lang or "auto") + "\\n")
+        self.reply({"text": open(os.path.join(here, "text")).read()})
+
+
+class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    def get_request(self):
+        req, _ = super().get_request()
+        return req, ("local", 0)
+
+
+S(sock, H).serve_forever()
+""" % sys.executable)
     os.chmod(fake, 0o755)
-    real = (v.WHISPER, v.model, v.PREFS)
-    v.WHISPER, v.model, v.PREFS = fake, (lambda: fake), os.path.join(HOME, "voice-prefs.json")
-    calls = os.path.join(HOME, "whisper-calls")
+    for n in ("cohere-transcribe-q4.gguf", "mmproj-cohere-transcribe.gguf"):
+        open(os.path.join(fake_dir, n), "w").close()
+    real = (v.MODEL_DIR, ptt.SERVER, v.PREFS)
+    v.MODEL_DIR, ptt.SERVER, v.PREFS = fake_dir, fake, os.path.join(HOME, "voice-prefs.json")
+    calls = os.path.join(fake_dir, "calls")
+    EN, ES = "Hello, can you please tell me the time", "Hola, ¿qué tal? Quiero que me digas la hora"
+    CA = "Vull que em diguis què fa avui perquè no tinc temps i també ets aquí"
 
     long_wav, short_wav = os.path.join(HOME, "long.wav"), os.path.join(HOME, "short.wav")
     open(long_wav, "wb").write(b"\0" * (44 + 32000 * 8))
     open(short_wav, "wb").write(b"\0" * (44 + 32000 * 2))
 
-    def heard(lang, p, wav=None):
+    def heard(text, wav=None):
         open(calls, "w").close()
-        os.environ.update(FAKE_LANG=lang, FAKE_P=p, HOME=HOME)
-        return v.transcribe(wav or long_wav), open(calls).read().split()
+        open(os.path.join(fake_dir, "text"), "w").write(text)
+        try:
+            out = v.transcribe(wav or long_wav)
+        except v.LanguageNotHeard as e:
+            out = ("not heard", e.lang)
+        return out, open(calls).read().split()
 
     try:
         json.dump({"heard": "es"}, open(v.PREFS, "w"))
-        check("voice-unsure-reads-again-in-the-usual-language", heard("en", "0.158845") == (("Hola, hola.", "es"), ["auto", "es"]),
-              heard("en", "0.158845"))
-        check("voice-sure-is-kept-and-learned", heard("en", "0.97") == (("Hello, hello.", "en"), ["auto"])
-              and v.prefs().get("heard") == "en", v.prefs())
-        check("voice-unsure-of-the-usual-one-is-kept", heard("en", "0.3") == (("Hello, hello.", "en"), ["auto"]))
+        check("voice-clear-words-are-kept-and-learned", heard(EN) == ((EN, "en"), ["auto"])
+              and v.prefs().get("heard") == "en", (heard(EN), v.prefs()))
+        check("voice-unsure-words-keep-the-usual-language-in-one-reading", heard("Pon música") == (("Pon música", "en"), ["auto"]),
+              heard("Pon música"))
         json.dump({"heard": "en", "language": "es"}, open(v.PREFS, "w"))
-        check("voice-the-language-set-comes-first", heard("en", "0.3")[0] == ("Hola, hola.", "es"))
-        # (the language set is given to whisper for any length, never detected over: 30 s of Spanish read with
-        # -l auto took 102 s on the A8 laptop, 8 Dec 2026; conversation mode's policy)
-        check("voice-the-language-set-is-never-detected", heard("en", "0.6") == (("Hola, hola.", "es"), ["es"])
-              and v.prefs().get("heard") == "en", (heard("en", "0.6"), v.prefs()))
-        check("voice-short-is-read-once-in-the-usual-language", heard("en", "0.9", short_wav) == (("Hola, hola.", "es"), ["es"]))
+        # (the language set is given to the recogniser for any length, never detected over; conversation mode's policy)
+        check("voice-the-language-set-is-never-detected", heard(EN) == ((EN, "es"), ["es"])
+              and v.prefs().get("heard") == "en", (heard(EN), v.prefs()))
+        check("voice-short-is-read-once", heard(ES, short_wav) == ((ES, "es"), ["es"]))
         os.remove(v.PREFS)
-        # (none set or heard: a short clip is read in the system's language, as conversation mode does; detecting
-        # a few words is where whisper's guess fails, and it costs a second pass)
+        # (none set or heard: the system's language for what the words do not decide)
         os.environ["LANG"] = "es_ES.UTF-8"
-        check("voice-short-with-no-usual-language-uses-the-systems",
-              heard("en", "0.9", short_wav) == (("Hola, hola.", "es"), ["es"]), heard("en", "0.9", short_wav))
-        check("voice-long-with-no-usual-language-detects", heard("en", "0.9") == (("Hello, hello.", "en"), ["auto"]),
-              heard("en", "0.9"))
+        check("voice-no-usual-language-short-command-uses-the-systems",
+              heard("Pon música", short_wav) == (("Pon música", "es"), ["auto"]), heard("Pon música", short_wav))
+        check("voice-no-usual-language-clear-words-win", heard(EN) == ((EN, "en"), ["auto"]), heard(EN))
+        # Catalan: told, never read as Spanish
+        json.dump({"language": "ca"}, open(v.PREFS, "w"))
+        check("voice-catalan-set-reads-nothing", heard(CA) == (("not heard", "ca"), []), heard(CA))
+        os.remove(v.PREFS)
+        os.environ["LANG"] = "ca_ES.UTF-8"
+        check("voice-catalan-system-reads-nothing", heard(CA) == (("not heard", "ca"), []), heard(CA))
+        os.environ["LANG"] = "es_ES.UTF-8"
+        check("voice-catalan-heard-from-the-words-is-refused", heard(CA) == (("not heard", "ca"), ["auto"]), heard(CA))
     finally:
-        v.WHISPER, v.model, v.PREFS = real
+        v.MODEL_DIR, ptt.SERVER, v.PREFS = real
 
     # With a remote provider the picture of the screen is asked for every time; a no sends nothing
     remote = {"local": False, "name": "far-away", "model": "x", "url": "https://far.example"}
