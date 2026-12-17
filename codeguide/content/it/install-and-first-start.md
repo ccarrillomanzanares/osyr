@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Installare su disco e il primo avvio
 short: Installazione e primo avvio
 summary: osyr-install cancella un disco e vi prepara i due slot del sistema e una /home cifrata; osyr-firstboot poi, al primo avvio, chiede lingua, tastiera, fuso orario, password, rete e assistente.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -88,7 +88,7 @@ portata solo quella lista:
 | --- | --- |
 | lingua | `~/.config/osyr/lang` |
 | tastiera | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| aspetto | `~/.config/osyr/theme.conf` (e il file di sway fatto da esso) |
+| aspetto | `~/.config/osyr/theme.conf` (e il file di sway fatto da esso), e `~/.config/osyr/welcome.conf`, la schermata iniziale della chat ([[desktop#welcome]]) |
 | assistente | `~/.config/osyr/ai.json`: i fornitori, **con le loro chiavi API**, quello attivo e il secondo, la temperatura |
 
 Le risposte della macchina (la sua lingua, il fuso orario, la tastiera della console, il wifi) sono già nella copia del

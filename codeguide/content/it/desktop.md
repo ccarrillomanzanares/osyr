@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -124,8 +124,9 @@ Quello che la chat mostra quando si apre si sceglie come l'aspetto: `osyr ui wel
 `~/.config/osyr/welcome.conf` (`WELCOME=`) e letto in modo rigoroso: qualsiasi altra cosa è `summary`, quella predefinita. `summary` saluta
 la persona secondo l'ora e mostra fino a tre schede (i prossimi impegni dell'agenda, le nuove mail della copia locale,
 la batteria o un aggiornamento in attesa); `greeting` mostra quattro richieste di esempio; `brand` mostra OSYR a lettere grandi e
-solo le affermazioni vere su questo computer (un modello locale, una cartella personale cifrata). La chat la disegna con
+solo le affermazioni vere su questo computer (una cartella personale cifrata, nessun account online necessario). La chat la disegna con
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Affermazioni sulla privacy solo quando sono davvero vere.** «Le tue conversazioni restano su questo computer» e «Modello locale» compaiono solo quando `strictly_local()` della chat lo dice: il modello locale è l'assistente scelto, nessun secondo fornitore è configurato e la chat non è sul modello locale solo perché quello esterno non ha risposto. Altrimenti la riga a piè di pagina nomina solo chi risponde.
 
 - **Solo dati locali, in mezzo secondo.** `Gather` legge ogni scheda in un thread proprio appena la chat parte,
   da file che sono già sul computer (il file dell'agenda tramite il lettore dell'applicazione Agenda, la cartella della posta e

@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -73,8 +73,9 @@ Was der Chat beim Öffnen zeigt, wird wie das Aussehen gewählt: `osyr ui welcom
 `~/.config/osyr/welcome.conf` (`WELCOME=`) und streng gelesen: alles andere ist `summary`, die Voreinstellung. `summary` begrüßt
 die Person nach der Tageszeit und zeigt bis zu drei Karten (die nächsten Kalendereinträge, die neuen Mails der lokalen Kopie,
 den Akku oder ein wartendes Update); `greeting` zeigt vier Beispielanfragen; `brand` zeigt OSYR in großen Buchstaben und
-nur die Aussagen, die auf diesem Computer stimmen (ein lokales Modell, ein verschlüsselter persönlicher Ordner). Der Chat zeichnet ihn mit
+nur die Aussagen, die auf diesem Computer stimmen (ein verschlüsselter persönlicher Ordner, kein Online-Konto nötig). Der Chat zeichnet ihn mit
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Aussagen zur Privatsphäre nur, wenn sie wirklich stimmen.** „Deine Gespräche bleiben auf diesem Computer“ und „Lokales Modell“ erscheinen nur, wenn `strictly_local()` des Chats es sagt: Das lokale Modell ist der gewählte Assistent, kein zweiter Anbieter ist eingerichtet, und der Chat ist nicht nur deshalb beim lokalen Modell, weil der externe ausgefallen ist. Sonst nennt die Fußzeile nur, wer antwortet.
 
 - **Nur lokale Daten, in einer halben Sekunde.** `Gather` liest jede Karte in einem eigenen Thread, sobald der Chat startet,
   aus Dateien, die schon auf dem Computer liegen (die Kalenderdatei über den Leser der Anwendung Agenda, der Mail-Ordner und

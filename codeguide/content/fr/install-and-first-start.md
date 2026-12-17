@@ -3,7 +3,7 @@ id: install-and-first-start
 title: L'installation sur disque et le premier démarrage
 short: Installation, 1er démarrage
 summary: osyr-install efface un disque et y installe les deux emplacements système et un /home chiffré ; osyr-firstboot demande ensuite, au premier démarrage, la langue, le clavier, le fuseau horaire, le mot de passe, le réseau et l'assistant.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -88,7 +88,7 @@ est emportée :
 | --- | --- |
 | langue | `~/.config/osyr/lang` |
 | clavier | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| apparence | `~/.config/osyr/theme.conf` (et le fichier sway fait à partir de lui) |
+| apparence | `~/.config/osyr/theme.conf` (et le fichier sway fait à partir de lui), et `~/.config/osyr/welcome.conf`, l'écran d'accueil du chat ([[desktop#welcome]]) |
 | assistant | `~/.config/osyr/ai.json` : les fournisseurs, **avec leurs clés d'API**, l'actif et le second, la température |
 
 Les réponses de la machine (sa langue, son fuseau horaire, le clavier de la console, le wifi) sont déjà dans la copie du

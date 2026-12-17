@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -124,8 +124,9 @@ El que el xat mostra en obrir-se es tria com l'aspecte: `osyr ui welcome summary
 `~/.config/osyr/welcome.conf` (`WELCOME=`) i llegit de manera estricta: qualsevol altra cosa és `summary`, la de sèrie. `summary` saluda
 la persona segons l'hora i mostra fins a tres targetes (les properes cites de l'agenda, els correus nous de la còpia local,
 la bateria o una actualització pendent); `greeting` mostra quatre peticions d'exemple; `brand` mostra OSYR en lletres grans i
-només les afirmacions que són certes en aquest ordinador (un model local, una carpeta personal xifrada). El xat la dibuixa amb
+només les afirmacions que són certes en aquest ordinador (una carpeta personal xifrada, no cal cap compte a internet). El xat la dibuixa amb
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Afirmacions de privadesa només quan són del tot certes.** «Les teves converses es queden en aquest ordinador» i «Model local» només es mostren quan `strictly_local()` del xat ho diu: el model local és l'assistent triat, no hi ha cap segon proveïdor configurat i el xat no és al model local només perquè el de fora ha fallat. Si no, la línia al peu només anomena qui respon.
 
 - **Només dades locals, en mig segon.** `Gather` llegeix cada targeta en un fil propi tan bon punt arrenca el xat,
   de fitxers que ja són a l'ordinador (el fitxer de l'agenda amb el lector de l'aplicació Agenda, la carpeta del correu i

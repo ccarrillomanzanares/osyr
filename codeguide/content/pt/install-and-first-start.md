@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Porque existe esta peça {#why}
@@ -144,7 +144,7 @@ A pasta pessoal da pen não é copiada, mas o que o seu primeiro arranque pergun
 | --- | --- |
 | idioma | `~/.config/osyr/lang` |
 | teclado | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| aspeto | `~/.config/osyr/theme.conf` (e o ficheiro do sway feito a partir dele) |
+| aspeto | `~/.config/osyr/theme.conf` (e o ficheiro do sway feito a partir dele), e `~/.config/osyr/welcome.conf`, o ecrã inicial do chat ([[desktop#welcome]]) |
 | assistente | `~/.config/osyr/ai.json`: os fornecedores, **com as suas chaves de API**, o ativo e o segundo, a temperatura |
 
 As respostas da máquina (o seu idioma, fuso horário, teclado da consola, wifi) já estão na cópia do sistema. Nada mais

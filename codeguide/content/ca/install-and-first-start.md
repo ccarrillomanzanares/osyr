@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instal·lar al disc i la primera arrencada
 short: Instal·lació i 1a arrencada
 summary: osyr-install esborra un disc i hi prepara les dues ranures del sistema i un /home xifrat; osyr-firstboot pregunta després, a la primera arrencada, la llengua, el teclat, el fus horari, la contrasenya, la xarxa i l'assistent.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -133,7 +133,7 @@ aquesta llista:
 | --- | --- |
 | idioma | `~/.config/osyr/lang` |
 | teclat | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| aspecte | `~/.config/osyr/theme.conf` (i el fitxer de sway fet a partir d'ell) |
+| aspecte | `~/.config/osyr/theme.conf` (i el fitxer de sway fet a partir d'ell), i `~/.config/osyr/welcome.conf`, la pantalla d'inici del xat ([[desktop#welcome]]) |
 | assistent | `~/.config/osyr/ai.json`: els proveïdors, **amb les seves claus d'API**, l'actiu i el segon, la temperatura |
 
 Les respostes de la màquina (el seu idioma, fus horari, teclat de la consola, wifi) ja són a la còpia del sistema. Res

@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -88,7 +88,7 @@ Liste wird mitgenommen:
 | --- | --- |
 | Sprache | `~/.config/osyr/lang` |
 | Tastatur | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| Aussehen | `~/.config/osyr/theme.conf` (und die daraus erzeugte sway-Datei) |
+| Aussehen | `~/.config/osyr/theme.conf` (und die daraus erzeugte sway-Datei), und `~/.config/osyr/welcome.conf`, der Startbildschirm des Chats ([[desktop#welcome]]) |
 | Assistent | `~/.config/osyr/ai.json`: die Anbieter, **mit ihren API-Schlüsseln**, der aktive und der zweite, die Temperatur |
 
 Die Antworten der Maschine (ihre Sprache, Zeitzone, Konsolentastatur, WLAN) sind schon in der Kopie des Systems. Nichts

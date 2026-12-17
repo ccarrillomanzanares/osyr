@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar en el disco y el primer arranque
 short: Instalar y primer arranque
 summary: osyr-install borra un disco y prepara las dos ranuras del sistema y una /home cifrada; osyr-firstboot pregunta después, en el primer arranque, el idioma, el teclado, la zona horaria, la contraseña, la red y el asistente.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -87,7 +87,7 @@ La carpeta personal del pendrive no se copia, pero lo que preguntó su primer ar
 | --- | --- |
 | idioma | `~/.config/osyr/lang` |
 | teclado | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| aspecto | `~/.config/osyr/theme.conf` (y el archivo de sway hecho a partir de él) |
+| aspecto | `~/.config/osyr/theme.conf` (y el archivo de sway hecho a partir de él), y `~/.config/osyr/welcome.conf`, la pantalla de inicio del chat ([[desktop#welcome]]) |
 | asistente | `~/.config/osyr/ai.json`: los proveedores, **con sus claves de API**, el activo y el segundo, la temperatura |
 
 Las respuestas de la máquina (su idioma, zona horaria, teclado de la consola, wifi) ya están en la copia del sistema.

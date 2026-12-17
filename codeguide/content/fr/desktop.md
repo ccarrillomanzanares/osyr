@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: b99574b3
+commit: 198f4c76
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -73,8 +73,9 @@ Ce que le chat montre à son ouverture se choisit comme l'apparence : `osyr ui w
 `~/.config/osyr/welcome.conf` (`WELCOME=`) et lu strictement : toute autre valeur donne `summary`, celui par défaut. `summary` salue
 la personne selon l'heure et montre jusqu'à trois cartes (les prochains rendez-vous de l'agenda, les nouveaux courriers de la copie locale,
 la batterie ou une mise à jour en attente) ; `greeting` montre quatre exemples de demandes ; `brand` montre OSYR en grandes lettres et
-seulement les affirmations vraies sur cet ordinateur (un modèle local, un dossier personnel chiffré). Le chat le dessine avec
+seulement les affirmations vraies sur cet ordinateur (un dossier personnel chiffré, aucun compte en ligne nécessaire). Le chat le dessine avec
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Des affirmations sur la vie privée seulement quand elles sont vraies.** « Tes conversations restent sur cet ordinateur » et « Modèle local » ne s'affichent que quand `strictly_local()` du chat le dit : le modèle local est l'assistant choisi, aucun deuxième fournisseur n'est configuré, et le chat n'est pas sur le modèle local seulement parce que celui de l'extérieur a échoué. Sinon, la ligne de pied nomme seulement qui répond.
 
 - **Seulement des données locales, en une demi-seconde.** `Gather` lit chaque carte dans son propre fil dès le démarrage du chat,
   à partir de fichiers déjà présents sur l'ordinateur (le fichier de l'agenda via le lecteur de l'application Agenda, le dossier du courrier et
