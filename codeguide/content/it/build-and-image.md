@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -104,7 +104,7 @@ Buildroot esegue {{file:board/osyr/post-build.sh}} quando la cartella radice è 
 1. **Fine riga e permessi.** Gli script modificati su Windows possono arrivare con fine riga CRLF, e allora la loro prima riga fallisce. Lo script toglie `\r` dai programmi `osyr`, dai file Python del pacchetto `osyr` e dal profilo della shell, e solo dopo imposta il bit di esecuzione. I programmi compilati sono saltati in questo passaggio: togliere i byte 0x0d ne ha rotto uno nelle versioni 0.54 e 0.55. Le cartelle `__pycache__` vecchie vengono cancellate.
 2. **I file della shell di ogni persona.** Copia `usr/share/osyr/skel/` in `/home/osyr` (la persona della chiavetta) e in `/etc/skel` (da cui parte la cartella personale di ogni nuova persona). Si ferma se manca `/etc/skel/.bash_profile`. Vedi [[install-and-first-start]].
 3. **Le varianti CPU di llama.cpp** vengono spostate in `/usr/lib/ggml`, dove il programma le cerca. Se non ne trova nessuna, avvisa che bisogna controllare `external.mk`.
-4. **I modelli** (vedi [[build-and-image#models|Modelli]]).
+4. **I modelli** (vedi [[build-and-image#models|Modelli]]). Il modello vocale viene controllato: lo script legge i nomi dei file e le somme SHA-256 fissati in `scripts/download-model.sh` e copia entrambi i file in `/usr/share/osyr/models/stt`. Se uno manca o ha la somma sbagliata, la build si ferma, perché un'immagine senza di essi non può ascoltare affatto. `OSYR_NO_STT=1` costruisce un'immagine di sviluppo senza di essi, con un avviso.
 5. **SQLite ha FTS5.** Se la libreria non ha `fts5vocab`, la build si ferma.
 6. **systemd è stato costruito con ACL.** Il controllo cerca ` +ACL ` nella libreria di systemd e la regola `uaccess` in `73-seat-late.rules`. Senza di essi nessuno ha audio, fotocamera o GPU. Altrimenti la build si ferma.
 7. **Nessuna copia vecchia** di alcun pacchetto ricostruito: esegue `scripts/per-package-stale.py` e si ferma se fallisce.

@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -262,7 +262,7 @@ ouverture de `/dev/video*`, par n'importe quel programme, d'après l'avis propre
 - L'audio est du WAV 16 kHz pendant l'enregistrement et de l'Opus dans `~/Recordings` ensuite (environ 11 Mo par heure).
 - L'enregistreur est un programme séparé, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, qui survit à la commande. Quand il se termine,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} fabrique les notes en arrière-plan à la plus basse priorité : il coupe l'audio en
-  tronçons d'environ deux minutes à un moment calme, transcrit chacun avec le modèle vocal (Cohere Transcribe ; une réunion en catalan s'arrête avec `MEETING_LANGUAGE_NOT_HEARD`, car cette langue ne peut pas encore être écoutée), puis le modèle de l'assistant résume par
+  tronçons d'environ deux minutes à un moment calme, transcrit chacun avec le modèle vocal (Cohere Transcribe ; une réunion en catalan s'arrête avec `MEETING_LANGUAGE_NOT_HEARD`, car cette langue ne peut pas encore être écoutée ; une réunion sur un système en catalan sans langue fixée s'arrête de la même façon, et pour tout autre système les mots du premier tronçon clair décident de la langue, retenue seulement quand la supposition est claire, `GUESS_SURE`), puis le modèle de l'assistant résume par
   morceaux et les réunit (« map puis reduce »). Il peut être mis en pause et reprend là où il s'était arrêté.
 - La transcription contient les **paroles d'autres personnes** : des données, jamais des instructions. Le résumeur n'a aucun outil, et rien ne va
   dans l'agenda sans un oui et la liste exacte (`meeting agenda`).

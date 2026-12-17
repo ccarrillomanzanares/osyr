@@ -2,7 +2,7 @@
 id: when-you-speak
 title: O que acontece quando mantém Super+Espaço premido e fala
 summary: Da tecla premida à resposta falada: a gravação, o Cohere Transcribe, o turno da conversa e a voz Piper.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 Este percurso é o **premir para falar**: mantém **Super+Espaço** premido, fala, larga, e o assistente responde no ecrã e em voz alta. (O ditado, **Super+Ctrl+Espaço**, partilha
@@ -27,7 +27,7 @@ entregue a ela. Os nomes a negrito são os programas que atuam em cada passo.
 6. Uma gravação cortada baixa o ganho da placa um passo (`mic_review`, de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}}), com um aviso.
 7. **A fila.** `voice.transcribe()` toma um bilhete (`ptt.queue`): só corre uma transcrição de cada vez, pela ordem pedida. Se já há uma a correr, um aviso diz "Still understanding what you said before" (Ainda a perceber o que disse antes).
 8. O **asr-server** lê o som ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#recognise}}): através do servidor carregado se estiver pronto (espera até `LOAD_WAIT`, 60 s, por um servidor ainda a carregar), ou então através de um servidor arrancado para esta única leitura. A língua vem da sua definição
-   (`osyr audio voice language`); sem nenhuma definida, é adivinhada a partir das palavras, recorrendo à última língua ouvida ou à do sistema ([[voice]] tem as regras). O catalão não é ouvido: di-se-lhe isso claramente e nada é entregue. O resultado é o texto e a língua.
+   (`osyr audio voice language`); sem nenhuma definida, é adivinhada a partir das palavras, recorrendo à última língua ouvida ou à do sistema ([[voice]] tem as regras). Uma gravação sem voz nunca é enviada ao modelo (inventaria uma frase), e uma com menos de 3 s é lida na língua esperada. O catalão não é ouvido: di-se-lhe isso claramente e nada é entregue. O resultado é o texto e a língua.
 
 ## Para a conversa e de volta {#chat}
 

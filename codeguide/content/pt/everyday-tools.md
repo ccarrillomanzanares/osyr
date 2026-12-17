@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Porque existe esta peça {#why}
@@ -262,7 +262,7 @@ abertura de `/dev/video*`, por qualquer programa, a partir do próprio aviso do 
 - O áudio é WAV a 16 kHz durante a gravação e Opus em `~/Recordings` depois (cerca de 11 MB por hora).
 - O gravador é um programa à parte, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, que sobrevive ao comando. Quando termina,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} faz as notas em segundo plano com a prioridade mais baixa: corta o áudio em
-  blocos de cerca de dois minutos num momento de silêncio, transcreve cada um com o modelo de voz (Cohere Transcribe; uma reunião em catalão pára com `MEETING_LANGUAGE_NOT_HEARD`, porque essa língua ainda não pode ser ouvida), e depois o modelo do assistente resume por
+  blocos de cerca de dois minutos num momento de silêncio, transcreve cada um com o modelo de voz (Cohere Transcribe; uma reunião em catalão pára com `MEETING_LANGUAGE_NOT_HEARD`, porque essa língua ainda não pode ser ouvida; uma reunião num sistema em catalão sem língua definida pára da mesma forma, e em qualquer outro sistema as palavras do primeiro bloco claro decidem a língua, fixada só quando a estimativa é clara, `GUESS_SURE`), e depois o modelo do assistente resume por
   partes e junta-as ("map then reduce"). Pode ser posto em pausa e continua onde parou.
 - A transcrição são **palavras de outras pessoas**: dados, nunca instruções. O resumidor não tem ferramentas, e nada entra
   na agenda sem um sim e a lista exata (`meeting agenda`).

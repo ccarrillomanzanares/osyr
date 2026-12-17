@@ -26,6 +26,7 @@ Usage: tests/voice_cases.py     prints the cases that fail; exit code 1 if any.
 """
 import array
 import contextlib
+import http.client
 import importlib.machinery
 import importlib.util
 import io
@@ -88,6 +89,17 @@ def speech(seconds, db=-20.0, f0=140.0):
         out.append(env * sum(math.sin(2 * math.pi * f0 * k * t) / k for k in (1, 2, 3, 4)))
     rms = math.sqrt(sum(x * x for x in out) / max(1, len(out))) or 1
     return [x * db_amp(db) / rms for x in out]  # (its RMS level is db dBFS)
+
+
+_VOICED = {}
+
+
+def voiced(seconds, db=-20.0):
+    """`seconds` of voiced sound as samples (speech() repeated: building a long one sample by sample is slow)."""
+    if db not in _VOICED:
+        _VOICED[db] = speech(1.0, db=db)
+    base = _VOICED[db]
+    return (base * (int(seconds) + 1))[:int(seconds * RATE)]
 
 
 def hiss(seconds, db):
@@ -892,8 +904,8 @@ def mode_cases():
     t.start()
     t.thread.join(10)
     check("talk-barge-in-cuts-the-voice", sp.cuts >= 1 and t.barged.is_set(), sp.cuts)
-    # the language: none set, so each utterance is read without one (one request, whatever its length) and the
-    # system's (es_ES here) is used while the words do not say another (nothing sure here: no pin)
+    # the language: none set. Under 3 s the expected one (the system's, es_ES here) is given; longer is read without
+    # one (one request, whatever its length) and the system's is used while the words do not say another (no pin)
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
     short, long = b"\0" * (2 * RATE * 2), b"\0" * (2 * RATE * 30)
@@ -901,7 +913,7 @@ def mode_cases():
     r2 = t.transcribe(long)
     r3 = t.transcribe(short)
     check("talk-language-policy", (r1[1], r2[1], r3[1]) == ("es", "es", "es") and
-          stt.asked == ["auto", "auto", "auto"] and t.lang is None, (r1, r2, r3, stt.asked))
+          stt.asked == ["es", "auto", "es"] and t.lang is None, (r1, r2, r3, stt.asked))
     # the chat's /talk and Super+Alt+Space
     made = []
 
@@ -1361,9 +1373,8 @@ def stt_cases():
         # more than 30 s: several requests, each of at most 30 s, all the audio, the words joined
         fa.clear()
         fa.set(texts=["uno dos", "tres cuatro", "cinco seis"])
-        loud, quiet = [3000, -3000] * (RATE // 2), [0] * RATE
-        long = pcm(loud * 27 + [3000, -3000] * (RATE // 4) + quiet + loud * 27 + [3000, -3000] * (RATE // 4) + quiet
-                   + loud * 10)   # (67 s, a quiet second after 27.5 s and after 56 s)
+        quiet = noise(1.0, db=-70)
+        long = pcm(voiced(27.5) + quiet + voiced(27.5) + quiet + voiced(10.0))   # (67 s, a quiet second after 27.5 s and 56 s)
         secs = len(long) / (2 * RATE)
         text, lang = s.transcribe(long, "es")
         reqs = fa.requests()
@@ -1374,24 +1385,60 @@ def stt_cases():
               [r["audio_s"] for r in reqs])
         fa.clear()
         fa.set(text="hola")
-        s.transcribe(pcm(speech(29.0)), "es")
+        s.transcribe(pcm(voiced(29.0)), "es")
         check("stt-up-to-30-s-is-one-request", len(fa.requests()) == 1, fa.requests())
+        # nothing to read, nothing asked: the model invents a sentence for silence (a muted microphone's zeros, 17 Dec)
+        fa.set(text="So, this is the first time that we have to do this.")
+        hum = pcm([int(900 * math.sin(2 * math.pi * 50 * i / RATE)) for i in range(RATE * 3)])
+        clicks = pcm([20000 if i % 8000 == 0 else 0 for i in range(RATE * 3)])
+        steady = pcm(noise(3.0, db=-50))
+        for name, audio_ in (("zeros", b"\0" * (2 * RATE * 3)), ("hiss", steady), ("clicks", clicks), ("hum", hum)):
+            fa.clear()
+            got = s.transcribe(audio_, "es"), s.silent, len(fa.requests())
+            check(f"stt-no-voice-no-request-{name}", got == (("", "es"), 1, 0), (got, talk.has_speech(audio_)))
+            got = s.transcribe(audio_, "auto")
+            check(f"stt-no-voice-no-request-auto-{name}", got == ("", None) and len(fa.requests()) == 0, (got, fa.requests()))
+        # (a whisper has no pitch: sound well over the room for 0.3 s is read)
+        whisper = pcm(noise(1.0, db=-70) + noise(0.5, db=-38) + noise(1.0, db=-70))
+        fa.clear()
+        fa.set(text="hola")
+        check("stt-whisper-is-read", talk.has_speech(whisper) and s.transcribe(whisper, "es")[0] == "hola"
+              and s.silent == 0 and len(fa.requests()) == 1, (fa.requests(), s.silent))
+        check("stt-has-speech-voice-yes", talk.has_speech(pcm(speech(0.5))) and talk.has_speech(pcm(voiced(2.0))))
+        check("stt-has-speech-empty-no", not talk.has_speech(b"") and not talk.has_speech(b"\0\0"))
+        # a 40 s clip whose first 30 s piece is silent: one request, for the piece with the voice
+        fa.clear()
+        fa.set(text="hola mundo")
+        clip = pcm([0] * (RATE * 28) + voiced(12.0))
+        text, lang = s.transcribe(clip, "es")
+        reqs = fa.requests()
+        check("stt-silent-piece-not-asked", len(reqs) == 1 and s.silent == 1 and text == "hola mundo"
+              and 14.5 < reqs[0]["audio_s"] < 15.5, (reqs, s.silent, text))
+        # a language that is not one of the six other scripts' text (a hum read as "うん。") is dropped
+        fa.set(text="うん。")
+        check("stt-other-script-is-nothing", s.transcribe(pcm(speech(0.5)), "es") == ("", "es"))
+        check("stt-clean-other-scripts", all(talk.clean_text(x) == "" for x in ("うん。", "Привет", "你好", "안녕하세요", "مرحبا",
+                                                                                 "Hola ひ")) and talk.clean_text("Ñandú über café") != "")
+        fa.set(text="hola")
+        # the server's process: asked to go first when memory runs out
+        check("stt-oom-score-adjusted", open(f"/proc/{s.proc.pid}/oom_score_adj").read().strip() == str(talk.STT_OOM_ADJ) == "500",
+              open(f"/proc/{s.proc.pid}/oom_score_adj").read())
         # a looping text is said once, and told (looped)
         fa.set(text="Pon el volumen al 50%. " * 6)
         fa.clear()
-        text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.4), "es")
+        text, _ = s.transcribe(pcm(voiced(2.4)), "es")
         check("stt-loop-said-once-no-second-reading", text == "Pon el volumen al 50%." and s.looped
               and len(fa.requests()) == 1, (text, s.looped, len(fa.requests())))
         fa.set(text="Pon el volumen al 50%.")
-        text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.4), "es")
+        text, _ = s.transcribe(pcm(voiced(2.4)), "es")
         check("stt-no-loop-not-flagged", text == "Pon el volumen al 50%." and not s.looped)
         fa.set(text="NUEVES " * 13)
         fa.clear()
-        text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.8), "es")
+        text, _ = s.transcribe(pcm(voiced(1.8)), "es")
         check("stt-stuck-word-not-understood", text == "" and s.looped and len(fa.requests()) == 1, (text, fa.requests()))
         fa.set(text="no, no, no, no.")
         fa.clear()
-        text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.0), "es")
+        text, _ = s.transcribe(pcm(voiced(2.0)), "es")
         check("stt-real-repeats-kept", text == "no, no, no, no." and not s.looped and len(fa.requests()) == 1, text)
         # the server's error is an error, with its message: never an empty text
         fa.set(error="failed to process audio")
@@ -1475,6 +1522,40 @@ def guess_cases():
     lang, sure = voice.guess_language("no no no, ok ok")   # (words several languages write: no lead)
     check("guess-language-words-in-two-languages-no-lead", lang is None or sure < voice.GUESS_SURE, (lang, sure))
     check("guess-thresholds-agree", voice.DETECT_SURE == talk.SURE == voice.GUESS_SURE)
+    # a native table per language: what guess_language says, and whether a guess of Catalan would be refused
+    # (guessed_catalan: only with 2 Catalan-only words, so a Spanish "va" is never taken for Catalan)
+    table = [
+        ("es", "Va a ser difícil", "es", False), ("es", "Ella va al mercado", "es", False),
+        ("es", "Voy a casa y vamos al cine esta tarde", "es", False),
+        ("es", "¿Puedes poner la música más baja, por favor?", "es", False),
+        ("es", "Me gustaría saber qué tiempo hace mañana en Madrid", "es", False),
+        ("en", "Please open my mail and read the last message", "en", False),
+        ("en", "What is the weather like tomorrow in London", "en", False),
+        ("fr", "Quel temps fait-il demain à Paris", "fr", False), ("fr", "Je voudrais que tu baisses un peu le volume", "fr", False),
+        ("fr", "Ouvre mon courrier et lis le dernier message", None, False),
+        ("de", "Bitte öffne meine Post und lies die letzte Nachricht", "de", False),
+        ("de", "Wie wird das Wetter morgen in Berlin", "de", False),
+        ("it", "Apri la posta e leggi l'ultimo messaggio", "it", False),
+        ("it", "Puoi abbassare un po' il volume per favore", "it", False),
+        ("it", "Che tempo farà domani a Roma", None, False),
+        ("pt", "Abre o correio e lê a última mensagem", "pt", False),
+        ("pt", "Como vai estar o tempo amanhã em Lisboa", "pt", False),
+        ("pt", "Podes baixar um pouco o volume, por favor", "pt", False),
+        ("ca", "Aquesta tarda anem al cinema amb els meus amics", "ca", True),
+        ("ca", "El col·legi està molt a prop d'aquí", "ca", True),
+        ("ca", "Vull que obris el correu i em llegeixis l'últim missatge", "ca", False),   # (one Catalan-only word: kept as the expected language)
+    ]
+    for spoken_in, text, want, refuse in table:
+        got = voice.guess_language(text)[0]
+        check(f"guess-table-{spoken_in}-{text[:22]}", got == want and voice.guessed_catalan(text, got) is refuse, (got, text))
+    check("catalan-only-counts-words-of-no-other-language", voice.catalan_only("Va a ser difícil") == 0
+          and voice.catalan_only("Aquesta tarda anem al cinema amb els meus amics") >= voice.CATALAN_ONLY_MIN
+          and voice.catalan_only("El col·legi") >= 1 and voice.CATALAN_ONLY_MIN == 2 and voice.catalan_only("") == 0)
+    check("guessed-catalan-needs-the-language", not voice.guessed_catalan("Aquesta tarda anem al cinema amb els meus amics", "es")
+          and not voice.guessed_catalan("", "ca"))
+    check("va-is-spanish-french-italian-portuguese", all(voice.guess_language(t)[0] in (l, None) for t, l in (
+        ("Va a ser difícil", "es"), ("Elle va au marché demain", "fr"), ("Lui va al mercato domani", "it"),
+        ("Ele vai ao mercado amanhã", "pt"))))
     check("heard-and-not-heard-languages", set(voice.HEARD) == {"es", "en", "fr", "de", "it", "pt"}
           and voice.NOT_HEARD == ("ca",) and set(voice.HEARD) | set(voice.NOT_HEARD) == set(voice.LANGS))
     check("not-heard-line-in-the-seven", set(voice.NOT_HEARD_LINE) == set(voice.LANGS)
@@ -1495,18 +1576,26 @@ def guess_cases():
 
 
 def recognise_cases():
-    """voice.transcribe_ (push to talk, dictation, /voice) against a fake asr-server: the language policy, with no
-    server running, so each reading starts one of its own."""
+    """voice.transcribe_ (push to talk, dictation, /voice, voice messages, the self-test) against a fake asr-server:
+    the language policy, with no server running, so each reading starts one of its own."""
     from osyr import ptt
     fa = FakeAsr()
-    wav = os.path.join(HOME, "recognise.wav")
-    with wave.open(wav, "wb") as w:
+    wav, short = os.path.join(HOME, "recognise.wav"), os.path.join(HOME, "recognise-short.wav")
+    for path, secs in ((wav, 4.0), (short, 2.0)):
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+            w.writeframes(pcm(voiced(secs)))
+    silent = os.path.join(HOME, "recognise-silent.wav")
+    with wave.open(silent, "wb") as w:
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
-        w.writeframes(pcm(speech(2.0)))
+        w.writeframes(b"\0" * (2 * 16000 * 5))
     env_keep = {k: os.environ.get(k) for k in ("LANG", "LC_ALL", "LC_MESSAGES")}
     saved_prefs = voice.prefs()
     es_text, en_text, ca_text = ("Hola, ¿qué tal? Quiero que me digas la hora", "Hello, can you please tell me the time",
                                  "Vull que em diguis què fa avui perquè no tinc temps i també ets aquí")
+
+    def langs():
+        return [r["fields"]["language"] for r in fa.requests()]
     try:
         with fa.installed():
             os.environ.update(LANG="es_ES.UTF-8")
@@ -1515,29 +1604,76 @@ def recognise_cases():
             voice.save_prefs({"language": "es"})
             fa.set(text=es_text)
             before = socks()
-            check("ptt-language-given", voice.transcribe_(wav, "auto") == (es_text, "es")
-                  and [r["fields"]["language"] for r in fa.requests()] == ["es"], fa.requests())
+            check("ptt-language-given", voice.transcribe_(wav, "auto") == (es_text, "es") and langs() == ["es"], fa.requests())
             check("ptt-own-server-per-reading-and-stopped", len(fa.events("start")) == 1 and ptt.LAST.get("stt") == "own"
                   and socks() == before, (fa.events("start"), ptt.LAST))
             fa.clear()
-            check("ptt-explicit-language-wins", voice.transcribe_(wav, "en")[1] == "en"
-                  and [r["fields"]["language"] for r in fa.requests()] == ["en"])
-            # none set: read without a language; the words decide; what was heard is remembered
+            check("ptt-explicit-language-wins", voice.transcribe_(wav, "en")[1] == "en" and langs() == ["en"])
+            # nothing to read (a muted microphone's zeros): no request, nothing invented; push to talk, dictation,
+            # /voice, voice messages and the self-test all come through here
+            fa.set(text="So, this is the first time that we have to do this.")
+            for mode in ({"language": "es"}, {}, {"detect": "on"}):
+                voice.save_prefs(mode)
+                fa.clear()
+                got = voice.transcribe_(silent, "auto")
+                check(f"ptt-silence-asks-nothing-{'-'.join(mode) or 'unset'}", got[0] == "" and fa.requests() == [], (got, fa.requests()))
+            fa.clear()
+            check("ptt-silence-explicit-language", voice.transcribe_(silent, "en") == ("", "en") and fa.requests() == [])
+            fa.clear()
+            check("ptt-silence-recognise", voice.recognise(silent, "auto")[0] == "" and fa.requests() == [])
+            fa.set(text=en_text)
+            # none set: a clip of 3 s or more is read without a language; the words decide
             voice.save_prefs({})
             fa.clear()
-            fa.set(text=en_text)
             check("ptt-no-language-guessed-from-words", voice.transcribe_(wav, "auto") == (en_text, "en")
-                  and [r["fields"]["language"] for r in fa.requests()] == [""] and voice.prefs().get("heard") == "en",
-                  (fa.requests(), voice.prefs()))
+                  and langs() == [""], fa.requests())
+            # (what was heard is remembered only after two readings in a row of 6 words or more in the language)
+            check("ptt-one-reading-does-not-flip-the-heard-language", "heard" not in voice.prefs()
+                  and voice.prefs().get("heard_once") == "en", voice.prefs())
+            voice.transcribe_(wav, "auto")
+            check("ptt-two-readings-set-the-heard-language", voice.prefs().get("heard") == "en"
+                  and "heard_once" not in voice.prefs(), voice.prefs())
+            voice.save_prefs({"heard": "es"})
+            voice.transcribe_(wav, "auto")
+            check("ptt-first-other-language-is-only-noted", voice.prefs() == {"heard": "es", "heard_once": "en"}, voice.prefs())
+            fa.set(text=es_text)
+            voice.transcribe_(wav, "auto")
+            check("ptt-a-reading-in-the-heard-language-resets-nothing-but-is-no-change", voice.prefs().get("heard") == "es",
+                  voice.prefs())
+            fa.set(text=en_text)
+            voice.save_prefs({"heard": "es", "heard_once": "en"})
+            voice.transcribe_(wav, "auto")
+            check("ptt-second-in-a-row-flips-it", voice.prefs().get("heard") == "en" and "heard_once" not in voice.prefs(),
+                  voice.prefs())
+            voice.save_prefs({})
+            fa.set(text="What is the time now")   # (clearly English, but 5 words: too few to count)
+            voice.transcribe_(wav, "auto")
+            voice.transcribe_(wav, "auto")
+            check("ptt-few-words-never-count-as-heard", voice.prefs() == {}, voice.prefs())
+            voice.remember_heard("ca", "Vull que em diguis què fa avui perquè no tinc temps")
+            check("ptt-only-heard-languages-are-remembered", voice.prefs() == {}, voice.prefs())
+            # under 3 s with none set: read in the expected language (the one heard last, else the system's)
+            fa.set(text="Pon música")
+            voice.save_prefs({"heard": "en"})
             fa.clear()
-            fa.set(text="Pon música")   # (too few words of one language: the expected one, here the one heard last)
-            check("ptt-short-command-uses-the-heard-language", voice.transcribe_(wav, "auto") == ("Pon música", "en")
-                  and len(fa.requests()) == 1, fa.requests())
+            check("ptt-short-clip-uses-the-heard-language", voice.transcribe_(short, "auto") == ("Pon música", "en")
+                  and langs() == ["en"], fa.requests())
             voice.save_prefs({})
             os.environ["LANG"] = "fr_FR.UTF-8"
-            check("ptt-short-command-uses-the-systems-language", voice.transcribe_(wav, "auto") == ("Pon música", "fr")
-                  and voice.prefs() == {}, voice.prefs())
+            fa.clear()
+            check("ptt-short-clip-uses-the-systems-language", voice.transcribe_(short, "auto") == ("Pon música", "fr")
+                  and voice.prefs() == {} and langs() == ["fr"], (voice.prefs(), fa.requests()))
+            fa.clear()
+            check("ptt-long-clip-short-command-uses-the-systems-language", voice.transcribe_(wav, "auto") == ("Pon música", "fr")
+                  and langs() == [""], fa.requests())
+            voice.save_prefs({"detect": "on", "language": "es"})
+            fa.clear()
+            voice.transcribe_(short, "auto")
+            check("ptt-short-clip-in-detect-mode-is-still-auto", langs() == [""], fa.requests())
+            voice.save_prefs({})
             os.environ["LANG"] = "es_ES.UTF-8"
+            check("ptt-short-seconds-limit", voice.SHORT_HINT_S == 3.0 and 2.9 < voice.seconds(wav) + 0 and voice.seconds(short) < 3.0
+                  and voice.seconds(wav) >= 3.0)
             # a set language is never detected over (no second reading either)
             voice.save_prefs({"language": "es", "heard": "en"})
             fa.clear()
@@ -1546,10 +1682,10 @@ def recognise_cases():
                   and len(fa.requests()) == 1 and voice.prefs().get("heard") == "en", (fa.requests(), voice.prefs()))
 
             # Catalan: refused, in every way it can come, with no request to the server and no server started
-            def refused(language="auto"):
+            def refused(language="auto", path=None):
                 fa.clear()
                 try:
-                    return "read", voice.transcribe_(wav, language)
+                    return "read", voice.transcribe_(path or wav, language)
                 except voice.LanguageNotHeard as e:
                     return "refused", e.lang, len(fa.requests()), len(fa.events("start"))
             voice.save_prefs({"language": "ca"})
@@ -1558,19 +1694,30 @@ def recognise_cases():
             check("ptt-catalan-asked-refused", refused("ca") == ("refused", "ca", 0, 0), refused("ca"))
             os.environ["LANG"] = "ca_ES.UTF-8"
             check("ptt-catalan-system-with-nothing-set-refused", refused() == ("refused", "ca", 0, 0), refused())
+            check("ptt-catalan-system-short-clip-refused", refused(path=short) == ("refused", "ca", 0, 0), refused(path=short))
             voice.save_prefs({"heard": "es"})   # (a language heard before is the expected one: the system's Catalan does not count)
             fa.set(text=es_text)
             check("ptt-heard-language-beats-a-catalan-system", refused()[0] == "read", refused())
             voice.save_prefs({})
             os.environ["LANG"] = "es_ES.UTF-8"
+            # guessed Catalan: refused only with Catalan-only words; the same reading by a Spanish sentence is read
+            fa.set(text=ca_text)
+            check("ptt-guessed-catalan-with-its-own-words-refused", refused()[:2] == ("refused", "ca") and refused()[2] == 1,
+                  refused())
+            for tricky in ("Va a ser difícil", "Ella va al mercado", "Yo voy con ella y va a ser muy difícil hoy, ¿vamos?"):
+                fa.set(text=tricky)
+                got = refused()
+                check(f"ptt-spanish-with-va-not-refused-{tricky[:12]}", got[0] == "read" and got[1][1] == "es", got)
             # detect mode: the words say Catalan -> refused (after one reading: the server had to hear it)
             voice.save_prefs({"detect": "on", "language": "es"})
             fa.set(text=ca_text)
             check("detect-ptt-catalan-refused", refused() == ("refused", "ca", 1, 1), refused())
+            fa.set(text="Va a ser difícil, ella va al mercado")
+            check("detect-ptt-not-clearly-catalan-uses-the-set-language", refused()[0] == "read", refused())
             fa.set(text="Bonjour, je voudrais que tu ouvres mes notes")
             fa.clear()
             check("detect-ptt-detected", voice.transcribe_(wav, "auto") == ("Bonjour, je voudrais que tu ouvres mes notes", "fr")
-                  and [r["fields"]["language"] for r in fa.requests()] == [""] and "heard" not in voice.prefs(),
+                  and langs() == [""] and "heard" not in voice.prefs() and "heard_once" not in voice.prefs(),
                   (fa.requests(), voice.prefs()))
             fa.set(text="Bonjour")
             fa.clear()
@@ -1621,8 +1768,48 @@ def recognise_cases():
                 text = voice.transcribe_(wav, "auto")
                 check("ptt-uses-the-running-server", ok and text == (es_text, "es") and ptt.LAST.get("stt") == "talk"
                       and len(fa.events("start")) == n_starts and len(fa.requests()) == 1, (ptt.LAST, fa.events()))
+                # the server answers with an error: raised as it is, no second server is started beside it
+                fa.set(error="failed to process audio")
+                try:
+                    voice.transcribe_(wav, "auto")
+                    msg = None
+                except RuntimeError as e:
+                    msg = str(e)
+                check("ptt-running-server-error-raised-no-second-server", msg == "asr-server: HTTP 500: failed to process audio"
+                      and len(fa.events("start")) == n_starts, (msg, len(fa.events("start")), n_starts))
+                fa.set(text=es_text)
+                check("ptt-running-server-silence-no-request", voice.transcribe_(silent, "auto")[0] == ""
+                      and len(fa.requests()) == 2 and len(fa.events("start")) == n_starts, fa.requests())
             finally:
                 srv.stop()
+            # the keeper went away (connection errors): one server of its own, said in LAST; a timeout is raised
+            real = (ptt.server_socket, ptt.transcribe_with_server, ptt.transcribe_own)
+            own = []
+            ptt.server_socket = lambda *a, **k: ("/gone.sock", "warm")
+            ptt.transcribe_own = lambda w, lg: own.append(lg) or ("own text", lg, None)
+            try:
+                for exc in (ConnectionRefusedError("gone"), http.client.RemoteDisconnected("died"), FileNotFoundError("sock")):
+                    def dies(sock, w, lg, exc=exc):
+                        raise exc
+                    ptt.transcribe_with_server = dies
+                    own.clear()
+                    out = voice.recognise(wav, "es")
+                    check(f"recognise-keeper-gone-{type(exc).__name__}-uses-its-own", out[0] == "own text" and own == ["es"]
+                          and ptt.LAST["stt"] == f"own after server {type(exc).__name__}", (out, own, ptt.LAST))
+                for exc, label in ((TimeoutError("busy"), "timeout"), (RuntimeError("asr-server: HTTP 500"), "http-error"),
+                                   (ValueError("bad"), "other")):
+                    def fails(sock, w, lg, exc=exc):
+                        raise exc
+                    ptt.transcribe_with_server = fails
+                    own.clear()
+                    try:
+                        voice.recognise(wav, "es")
+                        got = None
+                    except Exception as e:  # noqa: BLE001
+                        got = e
+                    check(f"recognise-{label}-is-raised-no-second-server", got is exc and own == [], (got, own))
+            finally:
+                ptt.server_socket, ptt.transcribe_with_server, ptt.transcribe_own = real
         check("ptt-last-key-is-stt", "stt" in ptt.LAST and "whisper" not in ptt.LAST, ptt.LAST)
     finally:
         voice.save_prefs(saved_prefs)
@@ -1745,9 +1932,31 @@ def catalan_cases():
         voice.save_prefs({})
         t, shown, delivered, events, sp = mode(real, clock=clock)
         t.on = True
-        t._heard(spoken(2.0))
+        t._heard(spoken(3.5))
         check("catalan-guess-without-detect-refused", delivered == [] and t.lang is None and len(shown) == 1
               and "[Talk: Todav" in shown[0], (delivered, t.lang, shown))
+        # under 3 s the expected language is given (nothing guessed, nothing pinned): read as that, not refused
+        fa.clear()
+        fa.set(text="Abre el correo")
+        t, shown, delivered, events, sp = mode(real, clock=clock)
+        t.on = True
+        t._heard(spoken(2.0))
+        check("catalan-short-utterance-uses-the-expected-language", [r["fields"]["language"] for r in fa.requests()] == ["es"]
+              and delivered == ["Abre el correo"] and t.lang is None and not shown, (fa.requests(), delivered, shown))
+        # (and more words than 0.5 s of voice can hold are made up: not delivered, traced "too many words")
+        fa.set(text=ca_text)
+        t, shown, delivered, events, sp = mode(real, clock=clock)
+        t.on = True
+        t._heard(spoken(2.0))
+        check("talk-invented-sentence-for-little-voice-dropped", delivered == [] and any(
+            e.get("step") == "noise" and e.get("reason") == "too many words" for e in events), (delivered, events))
+        # a Catalan guess with fewer than two Catalan-only words is the expected language, not a refusal
+        fa.set(text="Va a ser difícil, ella va al mercado")
+        t, shown, delivered, events, sp = mode(real, clock=clock)
+        t.on = True
+        t._heard(spoken(3.5))
+        check("catalan-not-clear-is-not-refused", delivered == ["Va a ser difícil, ella va al mercado"] and not shown
+              and t.lang is None, (delivered, shown, t.lang))
     finally:
         real.stop()
         voice.save_prefs(saved_prefs)
@@ -1756,6 +1965,92 @@ def catalan_cases():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+def silence_cases():
+    """Nothing to read is never sent: Talk's entry points with the real client against the fake server, the trace of a
+    reading with skipped pieces, the short-clip rule of Talk.transcribe, and measure() for a language not heard."""
+    fa = FakeAsr()
+    fa.set(text="So, this is the first time that we have to do this.")
+    real = fa.stt()
+    saved_prefs = voice.prefs()
+    try:
+        check("silence-asr-server-starts", real.start(wait=30), real.why)
+        zeros = b"\0" * (2 * RATE * 4)
+        for mode, prefs in (("set-language", {"language": "es"}), ("auto", {}), ("detect", {"detect": "on", "language": "es"})):
+            voice.save_prefs(prefs)
+            t = talk.Talk(lambda *a: None, stt=real, aec=FakeAec(), speaker=FakeSpeaker())
+            fa.clear()
+            got = t.transcribe(zeros)
+            check(f"silence-talk-transcribe-asks-nothing-{mode}", got[0] == "" and fa.requests() == [], (got, fa.requests()))
+        # the whole utterance path: no voice at all is dropped before the recogniser (noise), never delivered
+        voice.save_prefs({"language": "es"})
+        shown, events, delivered = [], [], []
+        t = talk.Talk(lambda tx, lg: delivered.append(tx), show=shown.append, stt=real, aec=FakeAec(), speaker=FakeSpeaker(),
+                      log=lambda **kw: events.append(kw))
+        t.on, t.lang = True, "es"
+        fa.clear()
+        t._heard(zeros)
+        check("silence-talk-heard-asks-nothing", fa.requests() == [] and delivered == [] and not shown
+              and any(e.get("step") == "noise" for e in events), (fa.requests(), events))
+        # a voice reaches the server; its text is delivered
+        fa.set(text="Abre el correo")
+        t._heard(spoken(2.0))
+        check("silence-talk-heard-voice-is-read", len(fa.requests()) == 1 and delivered == ["Abre el correo"], (fa.requests(), delivered))
+        # a piece without sound inside a long utterance: asked only for the rest, traced as silent
+        fa.clear()
+        events.clear()
+        clip = pcm([0] * (RATE * 28) + voiced(12.0))
+        text, lang = real.transcribe(clip, "es")
+        t.on = True
+        check("silence-stt-silent-pieces-counted", real.silent == 1 and len(fa.requests()) == 1, (real.silent, fa.requests()))
+        # the trace: silent is said when pieces were skipped, and there is no logprob any more
+        stt = FakeStt(text="hola qué tal")
+        stt.silent = 1
+        events.clear()
+        t = talk.Talk(lambda *a: None, show=lambda x: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker(),
+                      log=lambda **kw: events.append(kw))
+        t.on, t.lang = True, "es"
+        t._heard(spoken(2.0))
+        ev = [e for e in events if e.get("step") == "stt"]
+        check("silence-trace-says-silent", len(ev) == 1 and ev[0].get("silent") is True and "logprob" not in ev[0], ev)
+        stt.silent = 0
+        events.clear()
+        t._heard(spoken(2.0))
+        ev = [e for e in events if e.get("step") == "stt"]
+        check("silence-trace-no-silent-key-when-read", len(ev) == 1 and "silent" not in ev[0] and "logprob" not in ev[0], ev)
+        check("silence-stt-has-no-logprob", not hasattr(real, "last_logprob") and not hasattr(talk, "UNSURE_LOGPROB"))
+
+        # under 3 s with no language set: the expected one is given, nothing guessed or pinned, whatever the model says
+        voice.save_prefs({})
+        stt = FakeStt(lang="en")
+        stt.last_sure, stt.text = 0.95, "what is the weather like today"
+        t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
+        t.transcribe(b"\0" * int(2 * RATE * 2.9))
+        check("talk-short-utterance-is-read-in-the-expected-language", stt.asked == ["es"] and t.lang is None, (stt.asked, t.lang))
+        t.transcribe(b"\0" * int(2 * RATE * 3.0))
+        check("talk-three-seconds-is-read-without-a-language", stt.asked[-1] == "auto" and t.lang == "en", (stt.asked, t.lang))
+
+        # the speed measure of a language that is not heard (Catalan) uses the English sentence and can be measured
+        seen = []
+        keep = (talk.probe_pcm, talk.Stt)
+        talk.probe_pcm = lambda lang: (seen.append(lang), (pcm(voiced(2.0)), 2.0))[1]
+        talk.Stt = lambda model=None, **kw: keep[1](server=fa.server, model=fa.model, encoder=fa.encoder, threads=1)
+        try:
+            fa.set(text="hola")
+            fa.clear()
+            took = talk.measure(fa.model, "ca")
+            check("measure-catalan-uses-the-english-probe", isinstance(took, float) and seen == ["en"]
+                  and fa.requests()[-1]["fields"]["language"] == "en", (took, seen, fa.requests()))
+            seen.clear()
+            took = talk.measure(fa.model, "es")
+            check("measure-spanish-keeps-its-probe", isinstance(took, float) and seen == ["es"]
+                  and fa.requests()[-1]["fields"]["language"] == "es", (took, seen))
+        finally:
+            talk.probe_pcm, talk.Stt = keep
+    finally:
+        real.stop()
+        voice.save_prefs(saved_prefs)
 
 
 def trace_cases():
@@ -2948,7 +3243,7 @@ def live_cases():
     stt.stop = lambda: restarted.append(1)
     t0 = time.monotonic()
     try:
-        stt.transcribe(b"\0" * 32000, "es", budget=1.0)
+        stt.transcribe(pcm(voiced(1.0)), "es", budget=1.0)
         got = None
     except talk.SttTimeout as e:
         got = str(e)
@@ -3647,18 +3942,6 @@ def utterances(samples):
     return out
 
 
-class SureStt(FakeStt):
-    """A recogniser that also says how sure it was of its words (a mean log-probability; asr-server gives none today, Talk
-    still uses one when a recogniser reports it)."""
-    def __init__(self, text, logprob=None):
-        super().__init__(text=text)
-        self.logprob = logprob
-
-    def transcribe(self, pcm, language):
-        self.last_logprob = self.logprob
-        return super().transcribe(pcm, language)
-
-
 def noise_cases():
     noises = {"typing": typing(3.0), "typing-long": typing(8.0), "knock": table_knock(2), "knock-three": table_knock(3),
               "burp": burp(), "burp-low": burp(f0=55.0), "white": white_burst()}
@@ -3697,11 +3980,10 @@ def noise_cases():
     check("noise-ring", talk.ring([40, 34, 29, 26, 22]) and not talk.ring([33, 37, 37, 33, 31, 25, 21])
           and not talk.ring([36, 39, 41, 38]), "")
 
-    # what Talk does with them (whisper read keys, a knock and a burp as "y", at -1.6 to -1.8: measured with the
-    # image's whisper-server and small model on these sounds)
-    def heard(samples, text, logprob=None, lang="es"):
+    # what Talk does with them (the recogniser read keys, a knock and a burp as "y": it is let go)
+    def heard(samples, text, lang="es"):
         clock, delivered, sp, events, shown = Clock(), [], FakeSpeaker(), [], []
-        stt = SureStt(text, logprob)
+        stt = FakeStt(text=text)
         t = talk.Talk(lambda tx, lg: delivered.append(tx), show=shown.append, stt=stt, aec=FakeAec(), speaker=sp,
                       clock=clock, log=lambda **kw: events.append(kw))
         t.on, t.lang = True, lang
@@ -3710,46 +3992,50 @@ def noise_cases():
             clock.t += 30   # (past UNCLEAR_EVERY_S: an "unclear" would be said each time)
         return delivered, [x[0] for x in sp.said], events, stt.asked, shown
     for name in ("typing", "knock", "burp", "burp-low"):
-        delivered, said, events, asked, shown = heard(noises[name], "y", -1.7)
+        delivered, said, events, asked, shown = heard(noises[name], "y")
         steps = [e for e in events if e.get("step") == "noise"]
-        burped = name.startswith("burp")   # (a burp may reach whisper; its "y" is then let go)
+        burped = name.startswith("burp")   # (a burp may reach the recogniser; its "y" is then let go)
         check(f"noise-{name}-silent", delivered == [] and said == [] and shown == [] and (burped or asked == [])
               and steps and all(e["reason"] in (("no voice", "no words") if burped else ("no voice",)) for e in steps)
               and not any(e.get("step") == "unclear" for e in events), (delivered, said, shown, asked, events))
-    # a short voiced sound (a voiced burp, a cough) read as a letter or a grunt: let go in silence, after whisper
+    # a short voiced sound (a voiced burp, a cough) read as a letter or a grunt: let go in silence, after the recogniser
     grunt = with_room(speech(0.3, db=-20, f0=90.0))
     for text in ("y", "Eh.", "Mmm", "Hmm, hmm.", "Äh", "Euh..."):
-        delivered, said, events, asked, shown = heard(grunt, text, -0.9)
+        delivered, said, events, asked, shown = heard(grunt, text)
         steps = [e for e in events if e.get("step") == "noise"]
         check(f"noise-grunt-{text}-silent", delivered == [] and said == [] and asked
               and [e["reason"] for e in steps] == ["no words"], (delivered, said, events))
     # a person who spoke for a while and was not understood: "I didn't catch that"
     long_talk = with_room(speech(1.5, db=-20))
-    # (review of voicenoise) a short question whisper misread as a letter: "I didn't catch that", not silence
-    delivered, said, events, asked, shown = heard(with_room(piper_speech("es_hora")), "y", -1.7)
+    # (review of voicenoise) a short question the recogniser misread as a letter: "I didn't catch that", not silence
+    delivered, said, events, asked, shown = heard(with_room(piper_speech("es_hora")), "y")
     check("noise-short-question-unclear", said == [talk.words("es", "unclear")] and delivered == [], events)
-    delivered, said, events, asked, shown = heard(long_talk, "y", -1.7)
+    delivered, said, events, asked, shown = heard(long_talk, "y")
     check("noise-long-voice-unclear", said == [talk.words("es", "unclear")] and delivered == []
           and any(e.get("step") == "unclear" and e.get("voice_s", 0) >= talk.UNCLEAR_VOICE_S for e in events), events)
-    # words whisper does not believe, from little voice: a guess at a noise; from a long voice they go to the model
-    delivered, said, events, asked, shown = heard(grunt, "Gracias a todos.", -1.6)
-    check("noise-unsure-short-silent", delivered == [] and said == []
-          and [e.get("reason") for e in events if e.get("step") == "noise"] == ["unsure"], events)
-    delivered, said, events, asked, shown = heard(long_talk, "Pon música.", -1.6)
-    check("noise-unsure-long-delivered", delivered == ["Pon música."], (delivered, events))
+    # more words than little voice can hold: made up for a noise, let go in silence; the same words from a long voice
+    # go to the model
+    made_up = "Gracias a todos por venir hoy, vamos a empezar con la reunión de este mes y a repasar los temas pendientes."
+    delivered, said, events, asked, shown = heard(grunt, made_up)
+    check("noise-invented-short-silent", delivered == [] and said == [] and asked
+          and [e.get("reason") for e in events if e.get("step") == "noise"] == ["too many words"], events)
+    delivered, said, events, asked, shown = heard(long_talk, "Pon música.")
+    check("noise-few-words-long-delivered", delivered == ["Pon música."], (delivered, events))
+    check("noise-invented-rule", talk.invented(made_up, 0.3) and not talk.invented(made_up, 3.0)
+          and not talk.invented("Pon música.", 0.1) and not talk.invented("", 0.0) and not talk.invented("uno dos tres", 0.0)
+          and talk.invented("uno dos tres cuatro", 0.0) and talk.invented("a " * 16, 1.0) and not talk.invented("a " * 15, 1.0),
+          [talk.invented(made_up, 0.3), talk.invented(made_up, 3.0)])
+    check("noise-invented-limits", talk.WORDS_FREE == 3 and talk.WORDS_PER_VOICED_S == 12)
     # short real answers still pass, in Spanish and English, also read a little unsure
-    for name, text, lang, lp in (("es_si", "Siu", "es", -1.23), ("es_si", "Sí.", "es", -0.9), ("es_no", "No.", "es", -0.4), ("es_vale", "Vale.", "es", -0.1),
-                                 ("es_hora", "¿Qué hora es?", "es", -0.15), ("en_yes", "Yes.", "en", -0.27),
-                                 ("en_no", "No.", "en", -0.07), ("en_time", "What time is it?", "en", -0.08),
-                                 # (measured with whisper small on Piper's voices, 10 Dec 2026)
-                                 ("es_si", "Si", "es", -1.28), ("fr_oui", "OUI", "fr", -0.63), ("fr_non", "non", "fr", -0.21),
-                                 ("fr_heure", "Quelle heure est-il?", "fr", -0.65), ("ca_si", "Sí.", "ca", -0.08),
-                                 ("ca_hora", "I no haureis.", "ca", -1.05), ("de_ja", "Ja", "de", -0.4),
-                                 ("de_nein", "Nein.", "de", -0.1), ("de_zeit", "Wie spät ist das?", "de", -0.12),
-                                 ("it_si", "si", "it", -0.82), ("it_ore", "chi vor esono", "it", -1.57),
-                                 ("pt_nao", "Não.", "pt", -0.31), ("pt_horas", "que são?", "pt", -0.87)):
-        delivered, said, events, asked, shown = heard(with_room(piper_speech(name)), text, lp, lang)
-        check(f"noise-answer-{name}-{lp}-delivered", delivered == [text] and said == [], (delivered, said, events))
+    for name, text, lang in (("es_si", "Siu", "es"), ("es_si", "Sí.", "es"), ("es_no", "No.", "es"), ("es_vale", "Vale.", "es"),
+                             ("es_hora", "¿Qué hora es?", "es"), ("en_yes", "Yes.", "en"), ("en_no", "No.", "en"),
+                             ("en_time", "What time is it?", "en"), ("es_si", "Si", "es"), ("fr_oui", "OUI", "fr"),
+                             ("fr_non", "non", "fr"), ("fr_heure", "Quelle heure est-il?", "fr"), ("ca_si", "Sí.", "ca"),
+                             ("ca_hora", "I no haureis.", "ca"), ("de_ja", "Ja", "de"), ("de_nein", "Nein.", "de"),
+                             ("de_zeit", "Wie spät ist das?", "de"), ("it_si", "si", "it"), ("it_ore", "chi vor esono", "it"),
+                             ("pt_nao", "Não.", "pt"), ("pt_horas", "que são?", "pt")):
+        delivered, said, events, asked, shown = heard(with_room(piper_speech(name)), text, lang)
+        check(f"noise-answer-{name}-{text}-delivered", delivered == [text] and said == [], (delivered, said, events))
     fill = ("Eh.", "Mmm", "Äh", "you", "Ah, vale", "oh no", "Mhm.", "Mm-hmm.", "Uh-huh.", "Hein ?")
     check("noise-meaningful-fillers", [talk.meaningful(x) for x in fill]
           == [False, False, False, False, True, True, True, True, True, True], [talk.meaningful(x) for x in fill])
@@ -3758,7 +4044,7 @@ def noise_cases():
     def mode(data, busy_turn=False, voice_until=0.0):
         clock, delivered, sp, gate, events = Clock(), [], FakeSpeaker(), threading.Event(), []
         sp.busy_until = voice_until
-        stt = SureStt("y", -1.7)
+        stt = FakeStt(text="y")
         t = talk.Talk(lambda tx, lang: delivered.append(tx), show=lambda line: None,
                       mic=lambda target: FakeMic(data, clock, gate), stt=stt, aec=FakeAec(), speaker=sp,
                       clock=clock, log=lambda **kw: events.append(kw))
@@ -3816,7 +4102,7 @@ def detect_cases():
         check("detect-nothing-said-no-second-pass", t.transcribe(data) == ("", "es") and t.stt.calls == ["auto"],
               t.stt.calls)
         # Catalan: guessed, or the fallback itself: refused (LanguageNotHeard), not delivered as Spanish
-        for name, answers, prefs in (("guessed", [("Vull que em diguis què fa", "ca", 0.9)], {"language": "es"}),
+        for name, answers, prefs in (("guessed", [("Aquesta tarda anem al cinema amb els meus amics", "ca", 0.9)], {"language": "es"}),
                                      ("fallback", [("Ouvre mes notes", "fr", 0.05)], {"language": "ca"})):
             voice.save_prefs(dict(prefs, detect="on"))
             t = fake_talk(None)
@@ -3826,6 +4112,11 @@ def detect_cases():
             except voice.LanguageNotHeard as e:
                 got = e.lang
             check(f"detect-catalan-{name}-refused", got == "ca" and t.stt.calls == ["auto"], (got, t.stt.calls))
+        # a guess of Catalan without Catalan-only words is the fallback language, not a refusal
+        voice.save_prefs({"language": "es", "detect": "on"})
+        t = fake_talk(None)
+        t.stt = Stt([("Va a ser difícil", "ca", 0.9)])
+        check("detect-catalan-not-clear-uses-the-fallback", t.transcribe(data) == ("Va a ser difícil", "es"), t.stt.calls)
         # off (the default): the language the person set is given to the recogniser, never detected over it
         voice.save_prefs({"language": "es"})
         t = fake_talk("es")
@@ -3933,6 +4224,7 @@ def main():
     guess_cases()
     recognise_cases()
     catalan_cases()
+    silence_cases()
     trace_cases()
     speak_notice_cases()
     speed_cases()

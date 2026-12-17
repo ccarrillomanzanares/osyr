@@ -3,7 +3,7 @@ id: voice
 title: Veu: escoltar, parlar i conversar
 short: Veu
 summary: Prémer per parlar, el dictat i la conversa sense mans: gravar amb PipeWire, Cohere Transcribe 2.0 Nano (executat pel servidor de llama.cpp) per a les paraules, veus Piper mitjançant sherpa-onnx per a les respostes.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -48,7 +48,7 @@ pròpia còpia de ggml (la biblioteca que fa els càlculs) i totes les variants 
 biblioteques xocarien amb les de l'assistent a `/usr/lib`, i per això té la seva pròpia carpeta. La seva compilació deixa fora la pàgina web, les baixades, HTTPS i
 els subprocessos. En temps d'execució `talk.asr_argv()` l'arrenca amb `--host` apuntant a un sòcol Unix, `--no-webui --no-slots --offline` i una
 sola petició alhora (`-np 1`), i `talk.asr_env()` li dona un entorn net (llama.cpp llegeix opcions de variables `LLAMA_ARG_*`). El
-sòcol es crea amb mode 0600, en una carpeta que és 0700, de manera que cap altre usuari ni cap pàgina web hi pot arribar.
+sòcol es crea amb mode 0600, en una carpeta que és 0700, de manera que cap altre usuari ni cap pàgina web hi pot arribar. El servidor també s'arrenca amb una puntuació OOM de 500 (`STT_OOM_ADJ`), de manera que quan es queda sense memòria se'n va abans que la sessió de la persona, com fa el model de l'assistent.
 
 El model entén 14 llengües, sis de les quals són d'OSYR: castellà, anglès, francès, alemany, italià i portuguès. No entén
 el català; vegeu [[voice#catalan]].
@@ -74,11 +74,11 @@ El programa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} té aquestes o
    veu que sols en triga 5.
 5. **Transcriure.** `voice.recognise()` fa servir el servidor carregat si n'hi ha (`ptt.transcribe_with_server`). Si no se n'ha pogut tenir cap, n'arrenca
    un de propi per a aquesta lectura i l'acaba després (`ptt.transcribe_own`: més lent, perquè primer es carrega el model). De qualsevol manera la petició passa per `Stt` a `talk.py`: envia el so com a WAV a `/v1/audio/transcriptions` amb temperatura 0, i
-   l'àudio de més de 30 s (`PIECE_S`) s'envia en trossos tallats en els seus moments més tranquils (`pieces()`). Un text que es repeteix més del que ningú parla es diu una vegada (`looping`, `unloop`).
+   l'àudio de més de 30 s (`PIECE_S`) s'envia en trossos tallats en els seus moments més tranquils (`pieces()`). Un text que es repeteix més del que ningú parla es diu una vegada (`looping`, `unloop`). Un tros **sense veu** no s'envia mai (`talk.has_speech`: un to que duri `VOICE_MIN_S`, o `WHISPER_S`, 0,3 s, de so per sobre de l'habitació i de `SILENT_DB`, -60 dBFS, cosa que cobreix el xiuxiueig). El motiu és que Cohere Transcribe s'inventa una frase per al silenci: 3 s dels zeros digitals d'un micròfon silenciat van tornar com una frase sencera en anglès. `Stt.transcribe` salta aquests trossos i els compta a `stt.silent`. `recognise()` arrenca un servidor propi només quan el carregat ha desaparegut (`OSError`, `http.client.HTTPException`); un servidor ocupat més enllà del temps límit, o que ha respost amb un error, llença l'error, perquè un segon servidor de 490 MB al costat només empitjoraria les coses.
 6. **Triar la llengua.** `voice.transcribe_()` segueix aquest ordre: la llengua que has fixat amb
-   `osyr audio voice language` es dona al model. Si no n'hi ha cap de fixada, el model llegeix sense llengua i la llengua es dedueix de
+   `osyr audio voice language` es dona al model. Si no n'hi ha cap de fixada, un enregistrament més curt que `SHORT_HINT_S` (3 s) es llegeix en la llengua esperada (l'última sentida, o la del sistema), perquè els talls curts llegits sense llengua sortien pitjor. Un de més llarg es llegeix sense llengua i la llengua es dedueix de
    les paraules (`voice.guess_language`: paraules comunes i lletres característiques de cadascuna de les set llengües; necessita `GUESS_MIN` paraules i un
-   avantatge de `GUESS_SURE`, 0,3). Quan la deducció no és clara, es fa servir l'última sentida (`heard` a `voice.json`) o la del sistema. Amb
+   avantatge de `GUESS_SURE`, 0,3). Quan la deducció no és clara, es fa servir la llengua esperada. La llengua sentida es recorda (`heard` a `voice.json`) només després de dues lectures seguides d'almenys `HEARD_WORDS` (6) paraules en aquesta llengua (`voice.remember_heard`), de manera que un soroll mal llegit no la canvia mai. Amb
    `osyr audio voice detect on`, cada frase es dedueix i es respon en la seva pròpia llengua. Si la llengua és el català, no es transcriu res:
    vegeu [[voice#catalan]].
 7. **Lliurar.** `voice.deliver()` escriu `{"text", "lang"}` a `osyr-chat.inbox` a la carpeta d'execució i envia
@@ -148,7 +148,10 @@ L'oient talla el flux de fotogrames de 20 ms en enunciats amb `Vad`, un petit de
 «amb veu» quan és 10 dB per sobre d'un soroll de fons que segueix l'habitació, i la parla comença quan 6 dels últims 10 fotogrames
 ho són. Un enunciat acaba després de `END_MS` (700 ms) de silenci, o es talla en una pausa a `MAX_S` (20 s). Els sons sense veu
 (teclejar, cops, una tos) es deixen anar sense cridar el reconeixedor (`voice_seconds` busca un to que duri
-tant com una vocal). Després `Talk._heard()` transcriu, descarta al·lucinacions i bucles, descarta el que és la veu pròpia de l'assistent
+tant com una vocal; `has_speech` també deixa passar un xiuxiueig, però mai el silenci digital, un xiulet ni un brunzit). Després `Talk._heard()` transcriu,
+descarta al·lucinacions i bucles (el text en una escriptura de cap llengua que OSYR escolti, com `うん。`, el descarta `OTHER_SCRIPT` a `clean_text`),
+descarta un text amb massa paraules per a la poca veu que hi havia (`invented`: més de `WORDS_FREE`, 3, més `WORDS_PER_VOICED_S`, 12, per segon
+de veu: va substituir una guarda que feia servir la confiança del mateix reconeixedor, que aquest servidor no dona), descarta el que és la veu pròpia de l'assistent
 que torna (`echo_of`), i reté una frase que acaba en una paraula com «the» o «de» durant `HOLD_S` (2,5 s)
 perquè s'uneixi amb la resta. Només llavors lliura el text al xat.
 
@@ -217,6 +220,8 @@ castellà. OSYR no ho amaga: `voice.check_heard()` llança `LanguageNotHeard` pe
 persona rep `voice.not_heard_line()`, una frase en la seva pròpia llengua que diu que encara no pot escoltar en català, que escrigui o triï
 una altra llengua, i que encara parla català. Passa el mateix a prémer per parlar, al mode de conversa, a `osyr audio voice language ca`
 (desat, amb aquesta línia), a `osyr audio voice` (estat) i a les reunions (`MEETING_LANGUAGE_NOT_HEARD`, vegeu [[everyday-tools]]).
+
+Quan el català és només una **deducció** (no s'ha fixat cap llengua), només es refusa amb proves: `voice.guessed_catalan()` necessita `CATALAN_ONLY_MIN` (2) paraules que siguin catalanes i de cap altra llengua que OSYR conegui (`voice.catalan_only`), o una «l·l». Un refús equivocat és pitjor que un de perdut: «Va a ser difícil» és castellà, i «va» és també una paraula del castellà, el francès, l'italià i el portuguès. Sense aquestes proves es fa servir la llengua esperada.
 
 ## El que això no fa {#limits}
 

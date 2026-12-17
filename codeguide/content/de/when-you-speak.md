@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Was passiert, wenn man Super+Leertaste hält und spricht
 summary: Vom Tastendruck bis zur gesprochenen Antwort: Aufnahme, Cohere Transcribe, die Chat-Runde und die Piper-Stimme.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 Dieser Ablauf ist **Push-to-Talk**: Man hält **Super+Leertaste**, spricht, lässt los, und der Assistent antwortet auf dem Bildschirm und laut. (Das Diktat, **Super+Strg+Leertaste**, teilt sich
@@ -27,7 +27,7 @@ dorthin geliefert. Die fett gesetzten Namen sind die Programme, die in jedem Sch
 6. Eine übersteuerte Aufnahme senkt die Verstärkung der Karte um eine Stufe (`mic_review`, aus {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}}), mit einer Meldung.
 7. **Die Warteschlange.** `voice.transcribe()` zieht ein Ticket (`ptt.queue`): Es läuft nur eine Transkription gleichzeitig, in der Reihenfolge der Anfragen. Läuft schon eine, sagt eine Meldung „Still understanding what you said before“ (Verstehe noch, was du vorhin gesagt hast).
 8. **asr-server** liest den Ton ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#recognise}}): über den geladenen Server, wenn er bereit ist (es wartet bis zu `LOAD_WAIT`, 60 s, auf einen Server, der noch lädt), sonst über einen Server, der für diesen einen Lesevorgang gestartet wird. Die Sprache kommt aus der Einstellung der Person
-   (`osyr audio voice language`); ist keine gesetzt, wird sie aus den Wörtern erraten, mit Rückfall auf die zuletzt gehörte oder die des Systems ([[voice]] hat die Regeln). Katalanisch wird nicht gehört: Das wird offen gesagt, und nichts wird zugestellt. Das Ergebnis ist der Text und die Sprache.
+   (`osyr audio voice language`); ist keine gesetzt, wird sie aus den Wörtern erraten, mit Rückfall auf die zuletzt gehörte oder die des Systems ([[voice]] hat die Regeln). Eine Aufnahme ohne Stimme wird nie an das Modell geschickt (es würde einen Satz erfinden), und eine unter 3 s wird in der erwarteten Sprache gelesen. Katalanisch wird nicht gehört: Das wird offen gesagt, und nichts wird zugestellt. Das Ergebnis ist der Text und die Sprache.
 
 ## Zum Chat und zurück {#chat}
 

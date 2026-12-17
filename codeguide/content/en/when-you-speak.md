@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py
   - board/osyr/rootfs-overlay/etc/sway/config
 pieces: [voice, desktop, assistant]
-commit: 33f6e08f
+commit: 108da50c
 ---
 
 This journey is **push to talk**: you hold **Super+Space**, speak, let go, and the assistant answers on the screen and aloud. (Dictation, **Super+Ctrl+Space**, shares
@@ -34,7 +34,7 @@ delivered to it. The names in bold are the programs that act at each step.
 6. A clipped recording lowers the card's gain one step (`mic_review`, from {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}}), with a notice.
 7. **The queue.** `voice.transcribe()` takes a ticket (`ptt.queue`): only one transcription runs at a time, in the order asked. If one is already running, a notice says "Still understanding what you said before".
 8. **asr-server** reads the sound ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#recognise}}): through the loaded server if it is ready (it waits up to `LOAD_WAIT`, 60 s, for a server still loading), or else through a server started for this one reading. The language comes from your setting
-   (`osyr audio voice language`); with none set, it is guessed from the words, falling back to the last language heard or the system's ([[voice]] has the rules). Catalan is not listened to: you are told so plainly and nothing is delivered. The result is the text and the language.
+   (`osyr audio voice language`); with none set, it is guessed from the words, falling back to the last language heard or the system's ([[voice]] has the rules). A recording with no voice in it is never sent to the model (it would invent a sentence), and one under 3 s is read in the expected language. Catalan is not listened to: you are told so plainly and nothing is delivered. The result is the text and the language.
 
 ## To the chat and back {#chat}
 

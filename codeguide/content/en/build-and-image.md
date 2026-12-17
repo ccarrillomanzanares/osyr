@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: 33f6e08f
+commit: 108da50c
 ---
 
 ## Why this piece exists {#why}
@@ -188,7 +188,7 @@ caught a real image that was built wrong. Roughly in the order of the script:
    [[install-and-first-start]].
 3. **llama.cpp's CPU variants** are moved into `/usr/lib/ggml`, where the program looks for them. If none is found it
    warns that `external.mk` should be checked.
-4. **The models** (see [[build-and-image#models|Models]]).
+4. **The models** (see [[build-and-image#models|Models]]). The speech model is checked: the script reads the file names and SHA-256 sums pinned in `scripts/download-model.sh` and copies both files to `/usr/share/osyr/models/stt`. If one is missing or has the wrong sum, the build stops, because an image without them cannot listen at all. `OSYR_NO_STT=1` builds a development image without them, with a warning.
 5. **SQLite has FTS5.** If the library has no `fts5vocab`, the build stops.
 6. **systemd was built with ACL.** The check looks for ` +ACL ` in systemd's library and for the `uaccess` rule in
    `73-seat-late.rules`. Without them nobody has sound, camera or GPU. The build stops otherwise.
