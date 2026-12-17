@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests", "doubles"))
 import mail_fake as mf  # noqa: E402
 os.environ["MAIL_CA_FILE"] = mf.CERT
 from osyr.call import callcrypto as cc, cli as ccli, mailring as mr, mailringcli as mc, private as pv  # noqa: E402
-from osyr.call import ringkey as rk, store, trust  # noqa: E402
+from osyr.call import ringkey as rk, rtc, store, trust  # noqa: E402
 from osyr import trace  # noqa: E402
 
 FAKE_RTC = os.path.join(ROOT, "tests", "fake_call_rtc.py")
@@ -520,6 +520,8 @@ class RingIMAP(mf.IMAPHandler):
                 continue
             with self.store.lock:
                 self.store.commands.append(cmd if cmd != "LOGIN" else "LOGIN")
+                if cmd in ("UID SEARCH", "EXAMINE", "SELECT") and getattr(self, "box", None) is not None:
+                    self.notified = len(self.box.msgs)
                 try:
                     done = self.command(tag, cmd, args)
                 except Exception as e:  # noqa: BLE001
@@ -530,7 +532,8 @@ class RingIMAP(mf.IMAPHandler):
 
     def idle(self, tag):
         self.send("+ idling")
-        known = len(self.box.msgs) if self.box else 0
+        # (as real servers do: a mail that came since the client last looked is told at once, not only later ones)
+        known = getattr(self, "notified", len(self.box.msgs) if self.box else 0)
         sock = self.request
         sock.settimeout(0.1)
         buf = b""
@@ -558,8 +561,59 @@ class RingIMAP(mf.IMAPHandler):
         self.send(f"{tag} OK IDLE terminated")
         return True
 
+    def hostile(self, tag, args):
+        """A hostile server's answers to UID FETCH for the UIDs in store.hostile ({uid: mode}); the others as usual.
+        -> True when the connection is to be closed."""
+        spec, _, items = args.partition(" ")
+        full = "[TEXT]" in items.upper()
+        uids = [m["uid"] for m in self.box.msgs]
+        for u in mf.uid_set(spec, uids):
+            i = uids.index(u)
+            m = self.box.msgs[i]
+            mode = self.store.hostile.get(u)
+            date = mf.imap_date(m["date"])
+            if full:
+                self.store.fetched.append(u)
+            if mode == "bad_date":
+                self.send(f'* {i + 1} FETCH (UID {u} INTERNALDATE "17-Xyz-2026 10:00:00 +0000")')
+            elif mode == "garbage":
+                self.send(f'* {i + 1} FETCH (UID {u} ((((( BODY[ "unterminated \x01 {{x}}'.encode() + b"\r\n")
+            elif mode == "huge" and full:
+                n = 100000
+                self.send(f'* {i + 1} FETCH (UID {u} INTERNALDATE "{date}" BODY[TEXT]<0> {{{n}}}\r\n'.encode()
+                          + b"A" * n + b")\r\n")
+            elif mode == "flood" and full:
+                line = b"* OK " + b"f" * 990 + b"\r\n"
+                self.send(line * 5200)
+                self.send(f'* {i + 1} FETCH (UID {u} INTERNALDATE "{date}")')
+            elif mode == "truncated" and full:
+                self.send(f'* {i + 1} FETCH (UID {u} INTERNALDATE "{date}" BODY[TEXT]<0> {{5000}}\r\n'.encode()
+                          + b"B" * 100)
+                return True
+            elif full:
+                head = header_fields(m["data"])[:mr.PART_MAX]
+                text = body_of(m["data"])[:mr.PART_MAX]
+                fields = " ".join(mr.FIELDS)
+                self.send(f'* {i + 1} FETCH (UID {u} INTERNALDATE "{date}" '
+                          f'BODY[HEADER.FIELDS ({fields})]<0> {{{len(head)}}}\r\n'.encode() + head
+                          + f" BODY[TEXT]<0> {{{len(text)}}}\r\n".encode() + text + b")\r\n")
+            else:
+                self.send(f'* {i + 1} FETCH (UID {u} INTERNALDATE "{date}")')
+        self.send(f"{tag} OK UID FETCH done")
+        return False
+
+    def send(self, line):
+        if isinstance(line, str):
+            line = line.encode() + b"\r\n"
+        try:
+            self.wfile.write(line)
+        except OSError:
+            pass
+
     def command(self, tag, cmd, args):
         up = args.upper()
+        if cmd == "UID FETCH" and getattr(self.store, "hostile", None):
+            return self.hostile(tag, args)
         if cmd == "UID FETCH" and ("HEADER.FIELDS" in up or "[TEXT]" in up):
             spec, _, items = args.partition(" ")
             uids = [m["uid"] for m in self.box.msgs]
@@ -816,11 +870,22 @@ def ring_cases():
     w = mr.Watcher(None, srv, MY, ringer, lambda *a: None)
     w.address = ME
 
-    def caller(holder=BEA):
+    def caller(holder=BEA, on_idok=None):
+        """on_idok: what the caller does instead of sending its proof ("drop": nothing, a late proof; "hangup")."""
         room = pv.make_room(srv)
         sa = pv.Session("a", room["s"], cap=room["cap"], name="Me", server=srv, helper=helper(),
                         run=os.path.join(HOME, f"run-caller-{time.time_ns()}"), notice=lambda *a: None,
                         identity=pv.identity_for(pv.card_string(MY), holder))
+        if on_idok:
+            send = sa.peer.send_signal
+
+            def no_proof(msg):
+                if isinstance(msg, dict) and msg.get("t") == "idok":
+                    if on_idok == "hangup":
+                        threading.Thread(target=sa.peer.hangup, daemon=True).start()
+                    return None
+                return send(msg)
+            sa.peer.send_signal = no_proof
         out = {}
         th = threading.Thread(target=lambda: out.__setitem__("a", sa.run()), daemon=True)
         th.start()
@@ -831,11 +896,11 @@ def ring_cases():
     now = time.time()
     code = w.consider(now, *parts(mail([tag(room["s"], now)], link=room["link"])))
     check("own: rings", code == "MAILRING_RING" and wait(lambda: ringer.listener and ringer.listener.pending), code)
-    check("own: the notice names the verified contact", notes and notes[-1][0] == "Private call from Bea · verified contact"
+    check("own: the notice names the verified contact", wait(lambda: notes) and notes[-1][0] == "Private call from Bea · verified contact"
           and "invitation by mail" in notes[-1][1], notes[-1:])
     sock = store.private_socket(lrun)
     check("own: control socket 0600", os.path.exists(sock) and stat.S_IMODE(os.stat(sock).st_mode) == 0o600)
-    check("own: osyr call status sees it ringing", store.in_call(store.read_private(lrun)) == "ringing")
+    check("own: osyr call status sees it ringing", wait(lambda: store.in_call(store.read_private(lrun)) == "ringing"))
     res = pv.request("answer", lrun)
     check("own: answered", res and res.get("ok"), res)
     lst = ringer.listener
@@ -888,6 +953,67 @@ def ring_cases():
     check("proof failed: the caller saw it", out.get("a") in ("IDENTITY_FAILED", "ended_other", "GONE"), out)
     check("proof failed: Bea's pair keys deleted", fp(BEA) not in rk.load()["cards"], list(rk.load()["cards"]))
     check("proof failed: traced", "MAILRING_PROOF_FAILED" in tools_log())
+    check("proof failed: the identity alarm shown", any("could not prove it is Bea" in b for _, b in notes), notes[-3:])
+    check("proof failed: rtc says a wrong proof came", ringer.listener.last == "answered")
+    setup_contacts()
+
+    # a proof that never came is no wrong proof: the keys stay, no alarm, "ended before it was verified"
+    def unproven(label, on_idok=None, server=None, id_s=None):
+        fresh_state()
+        setup_contacts()
+        del notes[:]
+        before = tools_log().count("MAILRING_PROOF_FAILED")
+        r = mr.Ringer(server or srv, MY, run=lrun, helper=helper(), notice=lambda t, b, tag: notes.append((t, b)),
+                      answer_s=20, peek_every=0.3)
+        w3 = mr.Watcher(None, server or srv, MY, r, lambda *a: None)
+        w3.address = ME
+        if server is not None:
+            server.ringer = r
+        old_id = rtc.ID_S
+        if id_s:
+            rtc.ID_S = id_s
+        try:
+            room, sa, ta, out = caller(on_idok=on_idok)
+            now = time.time()
+            code = w3.consider(now, *parts(mail([tag(room["s"], now)], link=room["link"])))
+            check(f"{label}: it rang", code == "MAILRING_RING" and wait(lambda: r.listener and r.listener.pending), code)
+            pv.request("answer", lrun)
+            r.thread.join(60)
+            ta.join(20)
+            sess_last = r.listener.last
+        finally:
+            rtc.ID_S = old_id
+            try:
+                sa.finish()
+            except Exception:  # noqa: BLE001
+                pass
+        check(f"{label}: the call ended", not r.thread.is_alive(), sess_last)
+        check(f"{label}: Bea's pair keys stay", fp(BEA) in rk.load()["cards"], list(rk.load()["cards"]))
+        check(f"{label}: no identity alarm", not any("could not prove" in b for _, b in notes)
+              and tools_log().count("MAILRING_PROOF_FAILED") == before, notes)
+        check(f"{label}: 'ended before it was verified'", any("ended before it was verified" in b for _, b in notes), notes)
+
+    unproven("late proof (none within ID_S)", on_idok="drop", id_s=3)
+    unproven("caller hangs up before its proof", on_idok="hangup")
+
+    class ForgedEnd:
+        """The call server, except that once the ringing side has the handshake's code and not yet the proof,
+        room.recv for side b says the room ended (what an operator can always send)."""
+
+        def __init__(self, real):
+            self.real, self.url, self.ringer, self.fired = real, real.url, None, False
+
+        def call(self, op, timeout=35, **body):
+            lst = self.ringer.listener if self.ringer else None
+            sess = lst.session if lst else None
+            if op == "room.recv" and body.get("side") == "b" and sess is not None and sess.code is not None \
+                    and sess.trust == "pending":
+                self.fired = True
+                return {"r": "ok", "msgs": [], "ended": True}
+            return self.real.call(op, timeout=timeout, **body)
+    forged = ForgedEnd(srv)
+    unproven("the server forges 'ended' after the handshake", server=forged)
+    check("the forged end did happen", forged.fired)
     setup_contacts()
 
     # hand-off: the card listener (osyr-call-ring) runs: the ring goes to it, one ringing owner
@@ -920,6 +1046,9 @@ def ring_cases():
     pv.request("hangup", hrun)
     ta.join(15)
     wait(lambda: card_listener.session is None and card_listener.pending is None, 15)
+    again = pv.request("ring_mail", hrun, s=cc.link_string(room["s"]), fp=fp(BEA), kind="voice", t=int(now))
+    check("hand-off: the same room again is refused (the listener's own seen-set)",
+          again and again.get("code") == "CALL_BAD_RING" and card_listener.pending is None, again)
     # what the listener takes from a hand-off: only a fresh ring of a verified card
     s = os.urandom(32)
     bad = [{"s": cc.link_string(s), "fp": fp(new_card("z")), "kind": "voice", "t": int(time.time())},
@@ -944,6 +1073,238 @@ def ring_cases():
     check("peer credentials read", pv.peer_uid(socket.socketpair()[0]) == os.getuid())
     card_listener.control.close()
     os.unlink(store.private_state_file(hrun))
+
+# --- a hostile mail server: nothing it sends ends the watcher (review 2, must 1 and should 3) ------------------------
+def hostile_cases():
+    setup_contacts()
+    fresh_state()
+    box = FakeMail()
+    box.account()
+    box.store.hostile = {}
+    old = mr.BACKOFF, mr.LIMITS
+    mr.BACKOFF, mr.LIMITS = (0.3, 1), ((20, 600),)       # (five rings from Bea here: not what is tested)
+    rec = Rec()
+    try:
+        w, th = run_watcher(rec)
+        check("hostile: watching", wait(lambda: "IDLE" in box.store.commands, 10))
+        for mode in ("bad_date", "garbage", "huge", "flood", "truncated"):
+            n_before = len(rec.rings)
+            logins = box.store.commands.count("LOGIN")
+            bad_uid = box.put(mail([], link=link_of(os.urandom(32))))
+            box.store.hostile[bad_uid] = mode
+            if mode == "truncated":
+                # (a connection cut in the middle of an answer is the network's: the mail is asked for again;
+                # the watcher lives on and reconnects; then the server answers properly)
+                check(f"hostile {mode}: reconnects, never ends",
+                      wait(lambda: box.store.commands.count("LOGIN") > logins, 10) and th.is_alive(),
+                      box.store.commands[-6:])
+                del box.store.hostile[bad_uid]
+            s = os.urandom(32)
+            good_uid = box.put(mail([tag(s, time.time())], link=link_of(s)))
+            check(f"hostile {mode}: the watcher lives on", th.is_alive())
+            check(f"hostile {mode}: a later invitation rings", wait(lambda: len(rec.rings) > n_before, 15),
+                  (mode, mr.load_state()["status"], mr.load_state()["last_uid"], bad_uid, good_uid))
+            check(f"hostile {mode}: the bad mail is behind (last UID)", mr.load_state()["last_uid"] >= good_uid)
+        log = tools_log()
+        check("hostile: an oversized answer is MAILRING_TOO_BIG", "MAILRING_TOO_BIG" in log)
+        check("hostile: traces hold nothing of the server's strings", "Xyz" not in log and "fff" not in log)
+        w.shutdown()
+        th.join(10)
+        check("hostile: stops at once", not th.is_alive())
+    finally:
+        mr.BACKOFF, mr.LIMITS = old
+        box.stop()
+    # the demo of the review: a stub connection with an unknown month, through the real ImapClient
+    fresh_state()
+
+    class Conn:
+        capabilities = ("IMAP4REV1",)
+
+        def __init__(self):
+            self.untagged_responses = {}
+
+        def select(self, box, readonly=False):
+            return "OK", [b"1"]
+
+        def response(self, name):
+            return name, [b"1"]
+
+        def uid(self, cmd, *a):
+            if cmd == "SEARCH":
+                return "OK", [b"5"]
+            return "OK", [b'1 (UID 5 INTERNALDATE "17-Xyz-2026 10:00:00 +0000")']
+
+        def noop(self):
+            return "OK", [b""]
+
+        def logout(self):
+            pass
+    check("parse_internaldate: an unknown month is None", mr.parse_internaldate(b'INTERNALDATE "17-Xyz-2026 10:00:00 +0000"')
+          is None and mr.parse_internaldate(b'INTERNALDATE "99-Dec-99999 99:99:99 +9999"') is None)
+    check("fetch_parts: anything at all", mr.fetch_parts([(b"1 (UID 5 BODY[TEXT] {3}", None), 7, None, (b"x",), b"("])
+          == {} or isinstance(mr.fetch_parts([7]), dict))
+    old_poll = mr.POLL_S
+    mr.POLL_S = 0.2
+    w = mr.Watcher(lambda: mr.ImapClient(Conn(), ME), Stub(), MY, Rec().ring, Rec().notice)
+    th = threading.Thread(target=w.run, daemon=True)
+    th.start()
+    check("unknown month: the UID is passed, the watcher lives", wait(lambda: mr.load_state()["last_uid"] == 5, 5)
+          and th.is_alive())
+    w.shutdown()
+    th.join(5)
+    mr.POLL_S = old_poll
+    # untagged answers do not pile up
+    tidy = mr.ImapClient(Conn(), ME)
+    tidy.conn.untagged_responses.update({"OK": [b"x"] * 1000, "EXISTS": [b"3"], "RECENT": [b"1"]})
+    tidy._tidy()
+    check("untagged answers dropped after a command (EXISTS remembered)", tidy.conn.untagged_responses == {"EXISTS": [b"1"]})
+    # a session that worked starts the backoff again
+    fresh_state()
+
+    class Breaks(Conn):
+        def uid(self, cmd, *a):
+            raise OSError("connection reset")      # (right after INBOX was examined)
+    w = mr.Watcher(lambda: mr.ImapClient(Breaks(), ME), Stub(), MY, Rec().ring, Rec().notice)
+    waits = []
+
+    def fake_wait(t):
+        waits.append(t)
+        if len(waits) >= 6:
+            w.stop.set()
+        return w.stop.is_set()
+    w.stop.wait = fake_wait
+    w.run()
+    sessions = [x for x in waits if x == mr.BACKOFF[0]]
+    check("backoff: reset after a session that examined INBOX", len(sessions) == len(waits) == 6, waits)
+    fresh_state()
+
+    def never():
+        raise mr.MailringError("MAILRING_CONNECT")
+    w = mr.Watcher(never, Stub(), MY, Rec().ring, Rec().notice)
+    waits = []
+    w.stop.wait = fake_wait
+    w.run()
+    check("backoff: grows while no connection works", waits[:4] == [30, 60, 120, 240], waits)
+    k = mr.ImapClient(SimpleNamespace(sock=socket.socket(), untagged_responses={}), ME)
+    check("TCP keepalive on the mailbox socket", k.conn.sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
+          and k.conn.sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE) == mr.KEEPALIVE[0])
+    k.conn.sock.close()
+
+
+# --- the review's other notes: midnight, clock, state, hung listener --------------------------------------------------
+def notes_cases():
+    setup_contacts()
+
+    def at(hour, minute=30):
+        lt = list(time.localtime())
+        lt[3], lt[4], lt[5] = hour, minute, 0
+        return time.mktime(tuple(lt[:8]) + (-1,))
+
+    for hour, want in ((23, "MAILRING_QUIET"), (3, "MAILRING_QUIET"), (6, "MAILRING_QUIET"), (7, "MAILRING_RING"),
+                       (12, "MAILRING_RING"), (22, "MAILRING_RING")):
+        fresh_state(hours=[23, 7])
+        now = at(hour)
+        w, rec = watcher(now=now)
+        s = os.urandom(32)
+        code = w.consider(now, *parts(mail([tag(s, now)], link=link_of(s))))
+        check(f"quiet hours 23-7 at {hour}:30 -> {want}", code == want, code)
+    # this computer's clock 5 minutes behind: a genuine invitation is a missed call, and status says why
+    fresh_state()
+    now = time.time()
+    w, rec = watcher(now=now - 300)
+    s = os.urandom(32)
+    code = w.consider(now, *parts(mail([tag(s, now)], link=link_of(s))))
+    check("clock behind: a missed call, not nothing", code == "MAILRING_CLOCK" and not rec.rings and not w.server.calls
+          and rec.notes and "Missed call from Bea" in rec.notes[0][0], (code, rec.notes))
+    s = os.urandom(32)
+    w.consider(now, *parts(mail([tag(s, now)], link=link_of(s))))
+    w.set_status("watching")
+    d = mc.status_data(active=True)
+    check("clock behind: status says the clock may be wrong", "clock may be wrong" in d.get("clock", ""), d)
+    check("clock behind: in the status text", "clock may be wrong" in mc.status_cmd(lambda *a: True).text)
+    fresh_state()
+    w, rec = watcher()
+    check("a good clock: no clock note", "clock" not in mc.status_data(active=True))
+    # BAD_TIME (sender ahead of the provider's receipt) twice: the note too
+    s = os.urandom(32)
+    w.consider(now - 200, *parts(mail([tag(s, now)], link=link_of(s))))
+    s = os.urandom(32)
+    w.consider(now - 200, *parts(mail([tag(s, now)], link=link_of(s))))
+    check("BAD_TIME repeated: status notes the clock", "clock" in mc.status_data(active=True))
+
+    # the state file cannot be written: rings go on, traced, and closed_before keeps a restart from replays
+    fresh_state()
+    real_save = mr.save_state
+
+    def broken(st):
+        raise OSError("disk full")
+    mr.save_state = broken
+    try:
+        w, rec = watcher()
+        s = os.urandom(32)
+        raw = mail([tag(s, now - 5)], link=link_of(s))
+        code = w.consider(now, *parts(raw))
+        check("state write failure: still rings", code == "MAILRING_RING", code)
+        check("state write failure: traced", "MAILRING_STATE_WRITE_FAILED" in tools_log())
+        check("state write failure: replay in this process is seen", w.consider(now, *parts(raw)) == "MAILRING_SEEN")
+    finally:
+        mr.save_state = real_save
+    w.set_status("watching")
+    check("state write failure: status says so", "state file" in mc.status_data(active=True).get("state_file", ""))
+    w2, rec2 = watcher()
+    check("state write failure, then a restart: no replay (fail closed)", w2.consider(now, *parts(raw)) == "MAILRING_SEEN"
+          and not rec2.rings)
+    # a corrupt or oversized state file: fail closed, and say so
+    for label, data in (("corrupt", b"{not json"), ("oversized", b"{" + b" " * (1 << 20) + b"}"), ("a list", b"[1]")):
+        fresh_state()
+        with open(mr.state_path(), "wb") as f:
+            f.write(data)
+        os.chmod(mr.state_path(), 0o600)
+        w, rec = watcher()
+        s = os.urandom(32)
+        code = w.consider(now + 1, *parts(mail([tag(s, now - 10)], link=link_of(s))))
+        check(f"state {label}: an older tag counts as seen", code == "MAILRING_SEEN" and not rec.rings, code)
+        s = os.urandom(32)
+        later = w.started + 5
+        w.clock = lambda: later
+        code = w.consider(later, *parts(mail([tag(s, later)], link=link_of(s))))
+        check(f"state {label}: a tag after the start rings", code == "MAILRING_RING", code)
+        w.set_status("watching")
+        check(f"state {label}: status says so", "state file" in mc.status_data(active=True).get("state_file", ""))
+        check(f"state {label}: traced", "MAILRING_STATE_BAD" in tools_log())
+    fresh_state()
+
+    # a card listener that is there but does not answer: a missed call, not HANDOFF_WAIT per mail
+    hrun = os.path.join(HOME, "run-hung")
+    os.makedirs(os.path.dirname(store.private_socket(hrun)), mode=0o700, exist_ok=True)
+    hung = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    hung.bind(store.private_socket(hrun))
+    hung.listen(8)
+    store.write_private(store.private_state_file(hrun), json.dumps({"pid": os.getpid(), "call": "idle"}))
+    old = mr.HANDOFF_WAIT
+    mr.HANDOFF_WAIT = 0.5
+    try:
+        r = mr.Ringer(Stub(), MY, run=hrun)
+        r.own_pid = -1
+        w, rec = watcher()
+        w.ring = r
+        t0 = time.time()
+        s = os.urandom(32)
+        code = w.consider(now, *parts(mail([tag(s, now)], link=link_of(s))))
+        first = time.time() - t0
+        t0 = time.time()
+        s = os.urandom(32)
+        code2 = w.consider(now, *parts(mail([tag(s, now, key=P_CAL, who=CAL)], link=link_of(s))))
+        second = time.time() - t0
+        check("hung listener: a missed call", code == code2 == "MAILRING_BUSY" and len(rec.notes) == 2, (code, code2))
+        check("hung listener: asked once, then left alone", first >= 0.4 and second < 0.3, (first, second))
+        check("hung listener: traced", "MAILRING_LISTENER_HUNG" in tools_log())
+        check("hung listener: never a second ringer", r.listener is None)
+    finally:
+        mr.HANDOFF_WAIT = old
+        hung.close()
+        os.unlink(store.private_socket(hrun))
+        os.unlink(store.private_state_file(hrun))
 
 
 # --- the command --------------------------------------------------------------------------------------------------
@@ -1085,6 +1446,8 @@ def main():
         poll_cases()
         connect_fail_cases()
         ring_cases()
+        hostile_cases()
+        notes_cases()
         cli_cases()
         files_cases()
     finally:
