@@ -115,7 +115,8 @@ wording is "warm ivory": no brand's name, logo or fonts. Previews: `docs/look/li
 
 - Rounded window corners and shadows: sway has none (SwayFX would be a fork of the compositor).
 - Icons on the bar: words are clearer for the screen reader and need no icon font.
-- The chat's own text keeps its current marks (dim, `>`): changing the chat's output was left for its own branch.
+- The chat's own text keeps its current marks (dim, `>`): changing the chat's output was left for its own branch. Its
+  start screen was redone on 17 Dec 2026 (section 6); the answers' text is unchanged.
 - An open terminal keeps its font when the look changes (classic's DejaVu Sans Mono or the others' JetBrains Mono):
   colours change at once, the font with the next terminal opened.
 - Live recolouring of an open terminal cannot change foot's dim blending: in a terminal opened in the dark look and
@@ -125,3 +126,75 @@ wording is "warm ivory": no brand's name, logo or fonts. Previews: `docs/look/li
   with the wrong-password message in French, `login-light-teal` in German) come from Alpine's cage and foot with the
   real `osyr-greeter`; its date is in English there (Alpine has no glibc locales; the image has the seven).
 - Not built into an image nor seen on hardware: previews come from Alpine's sway 1.12 (the image's) / foot 1.28 (the image has 1.26) with the real files.
+
+## 6. The chat's start screen (17 Dec 2026, branch `welcome`)
+
+The owner found the old start unsellable: about 20 lines of commands, Spanish and English mixed, a raw error
+("REMOTE AI vps NOT REACHABLE ([Errno -3] ...)") and "LOGON: osyr" for a person with another account. He chose design
+B, "your day at a glance", as the default, and asked for two more to choose from, like the look.
+
+| Screen | What it shows |
+| --- | --- |
+| `summary` (default) | "Good afternoon, <name>." with the date dimmed on the right; up to three cards side by side (a thin rounded border, a small upper-case label in the accent, two short lines): **TODAY** the next two agenda entries ("19:30 Dinner with Luis", "Tomorrow 9:00 Dentist"), **MAIL** the new mails of the local copy and when it was last brought up to date, **THIS COMPUTER** the battery and the version, or an update waiting; then "Shall I read it to you, or do we start with something else?" (only with agenda or mail) or "What shall we do?" |
+| `greeting` | "Hello, <name>.", "I am this computer's assistant. Tell me what you need, in your own words.", a label TRY ASKING ME and four example requests in bordered chips that wrap |
+| `brand` | OSYR in five-row block letters in the accent, centred; "Your computer, with an assistant that lives inside it."; "It understands what you ask and does it right here." and, only with the local model, "Your things do not leave this computer."; then only the claims that are true now: Local model and No account, no cloud (the active assistant is local), Encrypted disk (the home has its own fscrypt key, or sits on a dm-crypt volume); then "Hello, <name>. What shall we do?" |
+
+Under the prompt, one dim footer line: a green dot and "Assistant on this computer" (or "Assistant: <provider>"); the
+greeting adds "nothing leaves this computer" only with the local model; on the right "/help everything · Super+Space
+talk" (and "· Super+F1 help" on greeting and brand), keys dropped from the end when they do not fit. It is drawn under
+the prompt on a real terminal (written below, the cursor taken back up) and erased once the first message is sent; on
+a dumb terminal or a pipe (the bench) it is a plain line before the prompt.
+
+- **The setting**: `osyr ui welcome summary|greeting|brand`, and with no value the current one and the choices
+  (`osyr/welcome.py`). Per person in `~/.config/osyr/welcome.conf` (`WELCOME=`), read strictly: anything else is the
+  default. Traced like the look (`welcome=<name>`); an unknown name is `UI_UNKNOWN_WELCOME` with its hint. Asked of the
+  assistant in any language too: one item on the `ui` line of the `osyr` tool (`| ui welcome
+  summary|greeting|brand: the chat's start screen`: a dozen tokens or so more in the fixed prompt, not measured
+  with the model's tokenizer) and no question, like
+  the theme. Bench families `welcome-greeting` and `welcome-summary` (es, en; fr, ca, de, it, pt measure-only), check
+  `welcome <name>` (`bench/verify.py`).
+- **The classic look** keeps its typed banner and a film quote before whichever screen, with the real login name
+  ("LOGON: <login>"); the other looks have no banner and no quote.
+- **The name**: the account's full name (the first field of its comment in `/etc/passwd`), else the login name with a
+  capital, never the USB stick's `osyr` (then "Good afternoon."). OSYR has no separate display name yet.
+- **Only local data, within 0.5 s**: each card is read in a thread of its own, started when the chat starts (so it
+  overlaps with the wait for the model or the remote provider); what is not ready 0.5 s after that
+  (`OSYR_WELCOME_BUDGET`) is left out. TODAY reads `~/Calendar/agenda.ics` through the Agenda application's own reader
+  (`osyr/remind.py agenda_app`); MAIL counts the unread mails of `~/Mail/Inbox` copied in the last 3 days (Maildir
+  flags and file times, as the morning brief counts "new") and reads the last copy's time from Mail's index; THIS
+  COMPUTER is `osyr/power.py battery()`, `osyr/login.py osyr_version()` and, for an administrator, the daily update
+  check's answer (`/var/lib/osyr/update-notified` newer than the installed commit) or the restart an update asked for.
+  No network, no service. A card with nothing to say is not drawn (no agenda entries, no mail account, a desktop without
+  battery and no update); with none, one line ("Nothing waiting for you right now.") and three example requests.
+- **Errors**: a card that fails or is late is left out and traced (`welcome_card`, the card, `failed` with the error or
+  `late`); the screen itself is traced (`welcome`: kind, language, cards shown, columns, look); a failure of the whole
+  screen is traced and the chat opens with a plain prompt. Never a traceback on screen.
+- **A remote provider that cannot be reached**: one plain sentence in the person's language, "No network yet: I am using
+  the model on this computer (/ai vps tries it again)." (no default route) or "vps is not answering: ..."; the error
+  itself stays in the log (`unreachable`, `remote_wait`). The wait at start ("The network is still starting ... Ctrl+C
+  uses the local model now") is unchanged. A provider reached is named by the footer only.
+- **The usage notice** ("OSYR is still in development ...") is shown in full once per person: the first start shows it
+  (`osyr-firstboot`, per person since the multi-user work); a person who never ran it sees it at their first chat, and
+  `~/.local/state/osyr/disclaimer-seen` remembers it. `/help` always shows it, with the last conversation (moved there
+  from the start).
+- **"Shall I read it to you?"**: a yes (in any of the seven languages, `osyr/yesno.py`) as the first message reads the
+  morning brief's agenda and mail parts (`osyr/brief.py` gather and its plain text, no model, weather and news left
+  out), shows it and says it with the usual voice; traced `welcome_read` with counts only. Anything else is an ordinary
+  first message.
+- **Drawing**: text and Unicode box drawing only, measured in terminal cells (accents one, CJK and most emoji two,
+  combining marks none), so borders stay straight with any name or title; the block is at most 120 columns wide. From 70
+  columns the cards are boxes side by side; narrower, one plain line each ("TODAY  19:30 Dinner · Tomorrow 9:00
+  Dentist"). The chips wrap and become plain lines under 30 columns; the block letters become "O S Y R" under 30.
+- **Colours** (`welcome.Style`): dark and light take the accent as a 24-bit colour (foot) for the labels and the
+  letters, the terminal's grey (colour 8) for the borders, dim for secondary text, the terminal's green for the dot;
+  high contrast uses no dim and no grey, only bold and the terminal's own colours; classic uses bold and dim of its green
+  phosphor; without a colour terminal (`NO_COLOR`, `TERM=dumb`, not a terminal) there is no escape sequence at all.
+  Text from outside (agenda titles, the account's name, a provider's name) is cleaned of control and format characters,
+  and the screen is written through the chat's own filter that keeps only the style's marks.
+- **Seven languages** for every string (`welcome.TEXTS`), from the chat's language (`LANG`). The /help text and the
+  usage notice stay in English, as before.
+- **Tests**: `tests/welcome_cases.py` (the setting, widths, every screen at 25 to 170 columns in the four looks and
+  without colour, each card present and absent from its real source, the budget, a failing card, the seven languages,
+  the bench checks, and the chat in a pseudo-terminal against a pretend provider: notice once, summary, footer, /help,
+  yes reads it, greeting, brand, classic banner, dumb terminal, provider unreachable); `tests/theme_cases.py` (the tool
+  line); `tests/run.py` (the remote provider named by the footer).

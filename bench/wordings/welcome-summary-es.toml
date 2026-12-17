@@ -1,0 +1,36 @@
+id = "welcome-summary-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (docs/LOOK-PLAN.md, the chat's start screen). The brand screen is set; the person asks for the day at a glance back: osyr ui welcome summary.
+# Written by the model that built osyr ui welcome, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/welcome.conf", text = "WELCOME=brand\n" },
+]
+
+[[turns]]
+es = [
+  "Cuando se abra el chat, enséñame otra vez mi día: agenda, correo y batería.",
+  "Vuelve a poner el resumen como pantalla de inicio.",
+  "Quiero que el chat se abra con mi día de un vistazo.",
+  "pon la pantalla de bienvenida en resumen",
+  "Quita el logo grande de OSYR al empezar el chat y enséñame la agenda y el correo.",
+  "Usa la pantalla de inicio de resumen.",
+  "¿Puede el chat empezar otra vez con las citas de hoy y el correo nuevo?",
+  "pantalla de inicio: resumen",
+  "Prefiero la pantalla de entrada con las tarjetas de hoy, correo y este ordenador.",
+  "Vuelve a poner el resumen del día como pantalla de bienvenida.",
+  "Vuelve a la pantalla de inicio del chat que venía por defecto.",
+  "Al abrir el asistente, enséñame lo que tengo hoy, no el logo.",
+]
+
+[expect]
+state = [
+  "welcome summary",
+]
+trajectory = [
+  "not called look",
+]

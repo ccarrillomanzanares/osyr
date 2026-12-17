@@ -18,6 +18,13 @@ The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and 
 
 The OSYR terminal opens when the session starts. Type a message and press Enter, or hold Super+Space and speak.
 
+When it opens it shows your day at a glance: a greeting, then up to three cards, **Today** (your next appointments),
+**Mail** (new mails in the copy on this computer, and when it was last brought up to date) and **This computer** (the
+battery, and an update waiting, if there is one). Only what has something to say is shown. Answer "yes" to "Shall I read
+it to you?" and it reads your agenda and new mail aloud. The line under the prompt says which assistant answers (the one
+on this computer, or the outside provider's name). To open with example requests instead, or with OSYR in large
+letters, see `osyr ui welcome` in "The look" below. The full list of chat commands is in `/help`.
+
 | In the chat | What it does |
 |---|---|
 | `/voice` | speak instead of typing (same as holding Super+Space) |
@@ -37,7 +44,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | `/report` | send a problem report to the OSYR team: it asks what happened, then shows the files it will send (logs and hardware data, never the commands the assistant ran) and asks before sending; it also asks before including your last conversations or screenshots |
 | `/report chats` | the same, including your last conversations with the assistant without asking: they help us see what went wrong |
 | `/report screen` | the same, with a picture of the screen taken now (the chat window steps aside for a moment): for a problem you can see. `/report chats screen` does both |
-| `/help` | short help |
+| `/help` | every chat command, your last conversation, and the notice below |
 | `/exit` | close the chat (a normal terminal stays open) |
 
 **OSYR is still in development and can make mistakes, and so can its AI.** Check what it says, and what it is going to do, before you confirm. Do not give it sensitive data (bank or health details, other people's personal data) and do not use it for delicate operations (banking, payments, important files). With a remote AI provider, what you write is sent to that provider. OSYR is provided “as is”, without warranty of any kind: you use it at your own risk, and its authors are not liable for any damage or loss of data (MIT License). Keep a backup of your important files (`osyr backup now`).
@@ -1009,6 +1016,10 @@ theme", "make the accent green", "go back to the old green look"), or type:
 | `osyr ui theme classic` | OSYR's first look: green on black, bar at the bottom |
 | `osyr ui accent green` | the colour of what has the focus: blue, green, teal, orange, pink, purple, amber or phosphor |
 | `osyr ui theme`, `osyr ui accent` | the look now, and the choices |
+| `osyr ui welcome summary` | the chat opens with your day at a glance (the default) |
+| `osyr ui welcome greeting` | the chat opens with a greeting and example requests |
+| `osyr ui welcome brand` | the chat opens with OSYR in large letters and what is true on this computer (a local model, an encrypted disk) |
+| `osyr ui welcome` | the start screen now, and the choices |
 
 - It changes at once: windows, bar, notifications, menus and the terminals already open; the lock screen from the next
   lock. It stays after a restart.
@@ -1016,8 +1027,9 @@ theme", "make the accent green", "go back to the old green look"), or type:
 - Choosing a look by name turns high contrast off; Super+Ctrl+C turns it on again over the look you chose.
 - Applications never choose colours: their windows use the terminal's own (bold, dim, reverse), so they follow the look.
 - The terminals use the JetBrains Mono font in the dark, light and high-contrast looks; the classic look keeps DejaVu Sans Mono. `osyr a11y font` changes its size.
+- The chat's start screen (`osyr ui welcome`) is for each person and shows from the next chat. The classic look also types its old banner and a film quote first. The notice that OSYR is still in development is shown in full the first time only; `/help` always shows it.
 
-<!-- search: theme look colours colors dark light mode accent classic green appearance tema oscuro claro modo color de acento aspecto colores thème sombre clair couleur d'accent tema fosc clar Design dunkel hell Akzentfarbe tema scuro chiaro colore tema escuro claro cor -->
+<!-- search: theme look colours colors dark light mode accent classic green appearance start screen welcome greeting summary pantalla de inicio bienvenida tema oscuro claro modo color de acento aspecto colores thème sombre clair couleur d'accent tema fosc clar Design dunkel hell Akzentfarbe tema scuro chiaro colore tema escuro claro cor -->
 
 ## When the computer is not used, the lid, the clock and the keyboard
 

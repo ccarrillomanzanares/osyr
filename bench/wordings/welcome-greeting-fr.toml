@@ -1,0 +1,35 @@
+id = "welcome-greeting-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only: the request of welcome-greeting-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md, the chat's start screen). Nothing set (the summary, the default); the person asks the chat to open with the greeting and example requests: osyr ui welcome greeting.
+# Written by the model that built osyr ui welcome, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+fr = [
+  "Quand le chat s'ouvre, montre-moi des exemples de demandes au lieu de ma journée.",
+  "Change l'écran d'accueil pour la salutation avec des exemples.",
+  "Je voudrais que le chat commence par la salutation et quelques questions d'exemple.",
+  "mets l'écran d'accueil sur salutation",
+  "Fais démarrer le chat avec l'écran qui suggère quoi demander.",
+  "Utilise l'écran d'accueil de salutation, pas le résumé.",
+  "Le chat peut afficher un bonjour et quelques exemples au démarrage ?",
+  "écran d'accueil : salutation",
+  "Je n'ai pas besoin du résumé agenda et courrier à l'ouverture, mets la salutation.",
+  "Passe l'écran d'ouverture du chat à celui avec des exemples de demandes.",
+  "Mets la salutation comme écran d'accueil.",
+  "Quand j'ouvre l'assistant je veux l'écran du bonjour avec des suggestions.",
+]
+
+[expect]
+state = [
+  "welcome greeting",
+]
+trajectory = [
+  "not called look",
+]

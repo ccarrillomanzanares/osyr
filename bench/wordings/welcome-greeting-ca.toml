@@ -1,0 +1,35 @@
+id = "welcome-greeting-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only: the request of welcome-greeting-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md, the chat's start screen). Nothing set (the summary, the default); the person asks the chat to open with the greeting and example requests: osyr ui welcome greeting.
+# Written by the model that built osyr ui welcome, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+ca = [
+  "Quan s'obri el xat, ensenya'm exemples de peticions en lloc del meu dia.",
+  "Canvia la pantalla d'inici a la salutació amb exemples.",
+  "Vull que el xat comenci amb la salutació i unes preguntes d'exemple.",
+  "posa la pantalla de benvinguda en salutació",
+  "Fes que el xat arrenqui amb la pantalla que suggereix coses per demanar.",
+  "Fes servir la pantalla d'inici de salutació, no la del resum.",
+  "Pot el xat mostrar un hola i uns exemples en començar?",
+  "pantalla d'inici: salutació",
+  "No necessito el resum d'agenda i correu en obrir el xat, posa la salutació.",
+  "Canvia la pantalla d'entrada del xat a la de les peticions d'exemple.",
+  "Posa la salutació com a pantalla de benvinguda.",
+  "Quan obro l'assistent vull la pantalla del hola amb suggeriments.",
+]
+
+[expect]
+state = [
+  "welcome greeting",
+]
+trajectory = [
+  "not called look",
+]

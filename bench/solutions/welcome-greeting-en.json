@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "ui welcome greeting"
+   }
+  },
+  {
+   "say": "Done: the chat will open with the greeting and example requests."
+  }
+ ]
+]

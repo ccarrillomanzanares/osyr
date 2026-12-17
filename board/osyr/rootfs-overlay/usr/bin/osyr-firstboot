@@ -309,7 +309,8 @@ def password_step():
 
 
 def disclaimer():
-    """Usage notice, once, before anything else (the chat repeats it at every start)."""
+    """Usage notice, once, before anything else (the chat shows it again only to a person who never saw it here, and /help
+    always has it: osyr/welcome.py disclaimer_due)."""
     heading("BEFORE YOU START")
     print("OSYR is still in development, so it can make mistakes, and so can its AI assistant:\n"
           "check what it says, and what it is going to do, before you confirm.\n"

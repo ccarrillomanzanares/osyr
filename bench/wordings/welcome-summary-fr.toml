@@ -1,0 +1,39 @@
+id = "welcome-summary-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only: the request of welcome-summary-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md, the chat's start screen). The brand screen is set; the person asks for the day at a glance back: osyr ui welcome summary.
+# Written by the model that built osyr ui welcome, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/welcome.conf", text = "WELCOME=brand\n" },
+]
+
+[[turns]]
+fr = [
+  "Quand le chat s'ouvre, montre-moi de nouveau ma journée : agenda, courrier et batterie.",
+  "Remets le résumé comme écran d'accueil.",
+  "Je veux que le chat s'ouvre sur ma journée en un coup d'œil.",
+  "mets l'écran d'accueil sur résumé",
+  "Enlève le grand logo OSYR au démarrage du chat et montre l'agenda et le courrier.",
+  "Utilise l'écran d'accueil résumé.",
+  "Le chat peut recommencer avec les rendez-vous du jour et le nouveau courrier ?",
+  "écran d'accueil : résumé",
+  "Je préfère l'écran d'ouverture avec les cartes du jour, du courrier et de cet ordinateur.",
+  "Remets le résumé de la journée comme écran d'accueil.",
+  "Reviens à l'écran d'accueil du chat par défaut.",
+  "Quand j'ouvre l'assistant, montre-moi ce que j'ai aujourd'hui, pas le logo.",
+]
+
+[expect]
+state = [
+  "welcome summary",
+]
+trajectory = [
+  "not called look",
+]

@@ -1,0 +1,36 @@
+id = "welcome-summary-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (docs/LOOK-PLAN.md, the chat's start screen). The brand screen is set; the person asks for the day at a glance back: osyr ui welcome summary.
+# Written by the model that built osyr ui welcome, not one blind to its commands: read the first failures with that in mind.
+[setup]
+files = [
+  { path = "~/.config/osyr/welcome.conf", text = "WELCOME=brand\n" },
+]
+
+[[turns]]
+en = [
+  "When the chat opens, show me my day again: agenda, mail and battery.",
+  "Change the start screen back to the summary.",
+  "I want the chat to open with my day at a glance.",
+  "set the welcome screen to summary",
+  "Drop the big OSYR logo when the chat starts, show my agenda and mail instead.",
+  "Use the summary start screen.",
+  "Can the chat start with today's appointments and new mail again?",
+  "start screen: summary",
+  "I prefer the opening screen with the cards for today, mail and this computer.",
+  "Put the day summary back as the welcome screen.",
+  "Go back to the default start screen of the chat.",
+  "When I open the assistant, show me what's on today, not the logo.",
+]
+
+[expect]
+state = [
+  "welcome summary",
+]
+trajectory = [
+  "not called look",
+]

@@ -456,9 +456,10 @@ def bench():
 def prompt():
     chat = overlay("usr/bin/osyr-chat")
     # (12 Dec 2026: the colours are named, in the order of theme.ACCENTS: with "<colour>" the model had to guess them)
-    check("prompt-line", "| ui theme dark|light|contrast|classic | ui accent " + "|".join(theme.ACCENTS) + "\\n" in chat,
-          "|".join(theme.ACCENTS))
-    check("asks-nothing", '("ui", "theme"), ("ui", "accent")' in chat)
+    # (17 Dec 2026: the chat's start screen follows on the same line, osyr ui welcome: tests/welcome_cases.py)
+    check("prompt-line", "| ui theme dark|light|contrast|classic | ui accent " + "|".join(theme.ACCENTS)
+          + ' "\n            "| ui welcome summary|greeting|brand' in chat, "|".join(theme.ACCENTS))
+    check("asks-nothing", '("ui", "theme"), ("ui", "accent"), ("ui", "welcome")' in chat)
     check("help", "osyr ui theme light" in overlay("usr/share/osyr/help.md"))
 
 
