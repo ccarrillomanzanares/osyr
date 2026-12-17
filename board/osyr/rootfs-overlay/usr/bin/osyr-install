@@ -541,6 +541,26 @@ def carry_first_start(target, name, password, stick_home, sys_=None, kernel=None
     return carried, failed
 
 
+def carry_step(target, person, stick_home, **kw):
+    """carry_first_start as a step of install(): said in one line (two when something was not carried); nothing when
+    the USB's first start was never finished. Any error is said and the installation goes on."""
+    try:
+        got = carry.collect(stick_home)
+    except OSError as e:
+        got = {"done": carry.stick_done(stick_home), "values": {}, "refused": {"everything": e.strerror or str(e)}}
+    if not got["done"]:
+        return None
+    step(f"Carrying this USB's first-start answers to {person[0]}")
+    try:
+        result = carry_first_start(target, person[0], person[1], stick_home, got=got, **kw)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        # (the disk's first start then asks everything)
+        result = ([], {"everything": f"{type(e).__name__}: {getattr(e, 'strerror', None) or e}"})
+    for line in carry_text(person[0], result, carry.assistant_names(got["values"])):
+        print(f"    {line}", flush=True)
+    return result
+
+
 def carry_text(name, result, providers=()):
     """The installer's line about what was carried (and, when something was not, a second one)."""
     if result is None:
@@ -639,24 +659,13 @@ def install(disk, passphrase, source="/", recovery=None, person=None):
                 run(["mount", *opts, dev, where])
                 mounted.append(("mount", where))
             phrase = first_person(mnt, *person)
+            # The answers of this USB's first start (osyr/carry.py's list, not the home): its stick home is read
+            # through the bind of / (src), the new home written while it is open. Never stops the installation.
+            carry_step(mnt, person, f"{src}/home/{mu.STICK_USER}")
 
         step("Setting up the boot loader (BIOS and UEFI)")
         uuid_a, uuid_b = blkid(p_a, "UUID"), blkid(p_b, "UUID")
         configure_root(mnt, sig, blkid(p_home, "UUID"), disk, bool(passphrase), person[0] if person else None)
-        if person:
-            # The answers of this USB's first start (osyr/carry.py's list, not the home): its stick home is read
-            # through the bind of / (src), the new home written while it is open
-            stick_home = f"{src}/home/{mu.STICK_USER}"
-            got = carry.collect(stick_home)
-            if got["done"]:
-                step(f"Carrying this USB's first-start answers to {person[0]}")
-                try:
-                    result = carry_first_start(mnt, person[0], person[1], stick_home, got=got)
-                except (OSError, ValueError, subprocess.SubprocessError) as e:
-                    # (never stops the installation: said, and the disk's first start asks everything)
-                    result = ([], {"everything": f"{type(e).__name__}: {getattr(e, 'strerror', None) or e}"})
-                for line in carry_text(person[0], result, carry.assistant_names(got["values"])):
-                    print(f"    {line}", flush=True)
         install_grub(path, esp, sig, uuid_a, uuid_b)
         run(["sync"])
         return phrase

@@ -803,8 +803,28 @@ def carry_cases():
                                      kernel=FakeKernel(remove=OSError(16, "Device or resource busy")))
     check("carry-key-removal-failure-said", res[0] == list(carry.ITEMS) and "could not be taken away" in out.getvalue(),
           out.getvalue())
-    check("carry-wired-in-install", "carry_first_start(mnt, person[0], person[1], stick_home, got=got)" in SRC
-          and 'f"{src}/home/{mu.STICK_USER}"' in SRC)
+    check("carry-wired-in-install", 'carry_step(mnt, person, f"{src}/home/{mu.STICK_USER}")' in SRC
+          and SRC.index("carry_step(mnt, person") > SRC.index("phrase = first_person(mnt, *person)"))
+    # the step as install() runs it: one line when everything went, nothing at all when the USB's first start was not done
+    for tag, stick, want in (("done", stick_home(), 1), ("not-done", stick_home(done=False), 0)):
+        sys_, hk = target_with_person("ana")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            inst.carry_step(sys_.prefix, ("ana", "blue garden under snow"), stick, sys_=sys_, kernel=FakeKernel())
+        said_ = [ln for ln in out.getvalue().splitlines() if ln.strip()]
+        check(f"carry-step-{tag}", len(said_) == 2 * want and (not want or "Carried from this USB" in said_[1])
+              and KEY not in out.getvalue(), out.getvalue())
+    # an unexpected error in the carry: said, the installation goes on
+    sys_, hk = target_with_person("ana")
+    out = io.StringIO()
+
+    class Broken(FakeKernel):
+        def get_policy(self, path):
+            raise ValueError("bad policy")
+    with contextlib.redirect_stdout(out):
+        res = inst.carry_step(sys_.prefix, ("ana", "blue garden under snow"), stick_home(), sys_=sys_, kernel=Broken())
+    check("carry-step-error-goes-on", res is not None and res[0] == [] and "Not carried: everything (ValueError"
+          in out.getvalue(), out.getvalue())
     check("carry-never-helper-close-or-lock", "call_helper(\"close\"" not in SRC and "call_helper(\"lock\"" not in SRC
           and "helper_call(\"close\"" not in SRC and "helper_call(\"lock\"" not in SRC and "call_helper(\"open\"" in SRC)
 
