@@ -1046,16 +1046,18 @@ class Homekey:
             written = self.write_keyfile(kf)
             self.sys.step("after-keyfile")
             self.emit_phrase(mu.phrase_of(secret))
-            # (the skeleton is copied while the home is still root's: the person gets it whole, then the folder)
+            # (the skeleton is copied while the home is still root's 0700: the person gets it whole, then the folder;
+            # and the folder becomes the person's only once its key is gone again, so no process of that uid can get
+            # in while the key is loaded: the installer's first person may share the uid of the USB's own session)
             self.copy_skel(home, acc)
+            with self.keys_locked():
+                if self.sys.kernel.remove_key(added) == "busy":
+                    self.sys.log(f"{acc.name}: new home busy after the skeleton copy")
             self.sys.chown(home, acc.uid, acc.gid)
             os.chmod(home, 0o700)
             if not self.chpasswd(acc.name, password):
                 raise OSError(errno.EIO, "chpasswd failed")
             self.sys.step("after-home-chpasswd")
-            with self.keys_locked():
-                if self.sys.kernel.remove_key(added) == "busy":
-                    self.sys.log(f"{acc.name}: new home busy after the skeleton copy")
             return "OK", {"home_id": kf["home_id"]}
         except Exception:
             if added is not None:
