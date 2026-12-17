@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: O que acontece quando escreve a sua palavra-passe no ecrã de início de sessão
 summary: Passo a passo, da lista de nomes ao seu ambiente de trabalho: o osyr-getty, o greetd, o ecrã desenhado num terminal, as verificações do PAM, a chave da sua pasta pessoal a ir para o kernel, e o osyr-session a iniciar o sway.
-commit: c450bb41
+commit: f6af95c1
 ---
 
 Este percurso é o início de sessão de todos os dias num OSYR **instalado**: o computador arrancou, o volume `/home` cifrado
@@ -66,6 +66,8 @@ O greetd entrega a palavra-passe ao [[glossary#pam|PAM]], a biblioteca Linux que
 12. O greetd abre agora a sessão. Correm os passos **session** do PAM: limites, ambiente, a sua língua a partir de
     `/etc/locale.conf`, depois o `pam_systemd.so`, que regista a sessão no [[glossary#logind|logind]] (a parte do systemd que
     sabe quem tem sessão iniciada e onde) e faz a sua pasta de execução `/run/user/<uid>`.
+    Arranca também o seu próprio gestor de serviços (`systemd --user`), que lê agora a sua lista de serviços, com a
+    sua pasta pessoal ainda fechada: o que lá ativou ainda não se vê (o passo 14 compensa isso).
 13. Por fim, o `pam_osyr_home.so open` executa o **osyr-homekey open** e escreve a palavra-passe guardada na sua entrada padrão. Em
     `cmd_open` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.cmd_open}}) o auxiliar:
     - verifica de novo a conta;
@@ -85,6 +87,10 @@ O greetd entrega a palavra-passe ao [[glossary#pam|PAM]], a biblioteca Linux que
     em parte (`forced_change_main`, [[people-and-homes#must-change]]); a partir daí a palavra-passe e a
     frase do administrador deixam de abrir a sua pasta pessoal (a chave do próprio home mantém-se: [[people-and-homes#limits]]). Se ainda está em dívida uma frase de um primeiro início de sessão interrompido,
     pede só essa. Depois inicia a sua shell de início de sessão.
+    Antes, em segundo plano, o **osyr-user-units** faz o seu gestor de serviços voltar a ler a lista, agora que a sua
+    pasta pessoal está aberta, e arrancar o que ativou e ele nunca arrancou: os seus serviços e temporizadores,
+    `osyr schedule`, a escuta de chamadas se a ligou (`to_start` em
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
 15. A sua shell lê `~/.bash_profile` (fornecido em {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     que, no tty1, inicia o `osyr-session` de novo, desta vez para o ambiente de trabalho. Lê a sua língua, atualiza os ficheiros da sua
     shell (`osyr-skel-sync`), copia o seu aspeto para o ecrã de início de sessão em segundo plano (`osyr-login-sync`), espera pela

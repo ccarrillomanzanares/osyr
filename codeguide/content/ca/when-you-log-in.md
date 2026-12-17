@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Què passa quan escrius la contrasenya a la pantalla d'inici de sessió
 summary: Pas a pas de la llista de noms al teu escriptori: osyr-getty, greetd, la pantalla dibuixada en un terminal, les comprovacions de PAM, la clau de la teva carpeta personal que va al kernel, i osyr-session que inicia sway.
-commit: c450bb41
+commit: f6af95c1
 ---
 
 Aquest recorregut és l'inici de sessió de cada dia en un OSYR **instal·lat**: l'ordinador ha arrencat, el volum `/home` xifrat
@@ -66,6 +66,8 @@ greetd passa la contrasenya a [[glossary#pam|PAM]], la biblioteca de Linux que e
 12. greetd obre ara la sessió. S'executen els passos de **session** de PAM: límits, entorn, la teva llengua de
     `/etc/locale.conf`, i després `pam_systemd.so`, que registra la sessió a [[glossary#logind|logind]] (la part de systemd que
     sap qui ha iniciat sessió on) i fa la teva carpeta d'execució `/run/user/<uid>`.
+    També arrenca el teu propi gestor de serveis (`systemd --user`), que llegeix la seva llista de serveis ara, amb la
+    teva carpeta personal encara tancada: el que hi has activat encara no es veu (el pas 14 ho compensa).
 13. Finalment, `pam_osyr_home.so open` executa **osyr-homekey open** i escriu la contrasenya guardada a la seva entrada estàndard. A
     `cmd_open` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.cmd_open}}) l'ajudant:
     - torna a comprovar el compte;
@@ -85,6 +87,10 @@ greetd passa la contrasenya a [[glossary#pam|PAM]], la biblioteca de Linux que e
     en part (`forced_change_main`, [[people-and-homes#must-change]]); a partir d'aleshores la contrasenya i la
     frase de l'administrador ja no obren la teva carpeta personal (la clau mateixa de la carpeta personal continua sent la mateixa: [[people-and-homes#limits]]). Si encara s'ha de fer una frase d'un primer inici de sessió tallat, només demana
     això. Després inicia el teu shell d'inici de sessió.
+    Abans, en segon pla, **osyr-user-units** fa que el teu gestor de serveis torni a llegir la seva llista, ara que la
+    teva carpeta personal és oberta, i arrenqui el que has activat i mai no ha arrencat: els teus serveis i
+    temporitzadors, `osyr schedule`, l'escolta de trucades si l'has engegada (`to_start` a
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
 15. El teu shell llegeix `~/.bash_profile` (inclòs a {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     que, a tty1, torna a iniciar `osyr-session`, aquesta vegada per a l'escriptori. Llegeix la teva llengua, actualitza els teus fitxers
     de shell (`osyr-skel-sync`), copia el teu aspecte a la pantalla d'inici de sessió en segon pla (`osyr-login-sync`), espera la

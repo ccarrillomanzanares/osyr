@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Cosa succede quando digiti la password nella schermata di accesso
 summary: Passo per passo dall'elenco dei nomi al tuo desktop: osyr-getty, greetd, la schermata disegnata in un terminale, i controlli PAM, la chiave della tua cartella personale che va al kernel, e osyr-session che avvia sway.
-commit: c450bb41
+commit: f6af95c1
 ---
 
 Questo percorso è l'accesso di ogni giorno su un OSYR **installato**: il computer è partito, il volume cifrato `/home`
@@ -66,6 +66,8 @@ greetd passa la password a [[glossary#pam|PAM]], la libreria Linux che esegue i 
 12. greetd ora apre la sessione. Eseguono i passi **session** di PAM: limiti, ambiente, la tua lingua da
     `/etc/locale.conf`, poi `pam_systemd.so`, che registra la sessione presso [[glossary#logind|logind]] (la parte di systemd che
     sa chi ha fatto l'accesso dove) e crea la tua cartella di runtime `/run/user/<uid>`.
+    Avvia anche il tuo gestore di servizi (`systemd --user`), che legge ora il suo elenco di servizi, con la tua
+    cartella personale ancora bloccata: quello che vi hai attivato non si vede ancora (il passo 14 rimedia).
 13. Per ultimo, `pam_osyr_home.so open` esegue **osyr-homekey open** e scrive la password conservata sul suo standard input. In
     `cmd_open` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.cmd_open}}) l'aiutante:
     - controlla di nuovo l'account;
@@ -85,6 +87,10 @@ greetd passa la password a [[glossary#pam|PAM]], la libreria Linux che esegue i 
     in parte (`forced_change_main`, [[people-and-homes#must-change]]); da quel momento la password e la
     frase dell'amministratore non aprono più la tua cartella personale (la chiave della cartella stessa resta la stessa: [[people-and-homes#limits]]). Se una frase è ancora dovuta per un primo accesso interrotto, chiede
     solo quella. Poi avvia la tua shell di accesso.
+    Prima, in background, **osyr-user-units** fa rileggere al tuo gestore di servizi il suo elenco, ora che la tua
+    cartella personale è aperta, e avviare ciò che hai attivato e non ha mai avviato: i tuoi servizi e timer,
+    `osyr schedule`, l'ascolto delle chiamate se l'hai acceso (`to_start` in
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
 15. La tua shell legge `~/.bash_profile` (fornito in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     che, su tty1, avvia di nuovo `osyr-session`, questa volta per il desktop. Legge la tua lingua, aggiorna i file della tua shell
     (`osyr-skel-sync`), copia il tuo aspetto nella schermata di accesso in secondo piano (`osyr-login-sync`), aspetta la

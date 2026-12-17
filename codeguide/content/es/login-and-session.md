@@ -2,8 +2,8 @@
 id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
-summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, cerrar la sesión y la pantalla de bloqueo.
-commit: 7cc7ac05
+summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
+commit: f6af95c1
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -137,7 +137,38 @@ Que dos inicios de sesión usen una pila significa que siempre comprueban de la 
 - **`osyr-session`** (desde `~/.bash_profile` en tty1): lee el idioma de la persona, crea `~/.local/state/osyr` con modo 0700, actualiza los archivos de shell (`osyr-skel-sync`), arranca `osyr-login-sync` y `osyr-notices show` en segundo plano, espera la tarjeta gráfica, ejecuta `osyr-gpu-probe` (sin un controlador 3D utilizable fija `WLR_RENDERER=pixman`, porque el modelo necesita los hilos del procesador) y arranca `sway -c /etc/sway/config`. Si sway falla con «Found 0 GPUs» o «Failed to create renderer», lo reintenta una vez. El registro es `~/.local/state/osyr/sway.log`. Cómo termina está en «Cerrar la sesión» más abajo.
 - **`osyr-session --first-login`**: solo los pasos del primer inicio de sesión, para un inicio de sesión en una **consola de texto** (tty2, la línea serie, el inicio de sesión de texto de tty1). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, que `/etc/profile` lee antes de los archivos propios de la persona, lo ejecuta cuando el módulo de PAM fijó `OSYR_MUST_CHANGE=1` o está el recordatorio `phrase-due`; dejar la contraseña vacía (o Ctrl+D) cierra la sesión, como en la pantalla. Ctrl+C y Ctrl+\ se ignoran durante estos pasos (el archivo arranca el ayudante desde un subshell que los ignora, y luego `exec`): un shell de inicio de sesión cuyo hijo muriera por Ctrl+C dejaría de leer `/etc/profile` y daría un shell, que se saltaría el cambio. Cuando el módulo de PAM fijó `OSYR_HOME_LOCKED=1`, el mismo archivo imprime en cambio el aviso «home could not be opened», va a `/` y deja la consola abierta, porque un administrador puede necesitarla para reparaciones. No hace nada en un terminal gráfico (`WAYLAND_DISPLAY` fijada), en un shell que no es interactivo, ni una vez que `OSYR_MUST_CHANGE=done`.
 
+Los dos caminos, `osyr-session --login` de la pantalla (después de `forced_change`) y `osyr-home.sh` en una consola de texto con la carpeta personal abierta (después de esos pasos, si los hubo), arrancan `osyr-user-units` en segundo plano (abajo).
+
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} es lo que sway ejecuta en su primera ventana ([[desktop]]): arranca `osyr-firstboot`, y si este terminó, el asistente `osyr-chat` ([[assistant]]) en un bucle. Al salir del asistente se ofrece Enter para abrirlo otra vez, o `shell` para quedarse en un terminal.
+
+### Los servicios propios de la persona: osyr-user-units {#user-units}
+
+`pam_systemd` arranca el gestor de usuario de systemd de la persona (`systemd --user`) y lo espera, y solo después
+`pam_osyr_home open` añade la clave de la carpeta personal, unos tres segundos más tarde. Cuando el gestor arranca, lee
+sus carpetas de unidades y calcula lo que quiere `default.target`: con la carpeta personal todavía cerrada no puede leer
+`~/.config/systemd/user`. Así que los servicios y temporizadores que una persona hizo, los enlaces de
+`systemctl --user enable` (también a unidades incluidas en `/usr/lib/systemd/user`, como `osyr-call-ring` u
+`osyr-sync.timer`), cada `osyr schedule` y `~/.config/environment.d` eran invisibles al iniciar sesión, y una unidad
+incluida cuya condición mira en la carpeta personal (`osyr-call.service`) se saltaba. Visto en un portátil el 17 Dec
+2026: dos unidades activadas solo arrancaron tras un `systemctl --user restart` a mano.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-user-units}} (código en
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py}}) lo repara una vez abierta la carpeta personal. Se
+ejecuta como la persona, nunca como root, y nunca cuando `OSYR_HOME_LOCKED=1`:
+
+1. `systemctl --user daemon-reload`: el gestor vuelve a leer sus carpetas, los enlaces y `environment.d`.
+2. `to_start` recorre lo que arrastra `default.target` (Wants, Requires, Upholds) a través de cada unidad que funciona
+   o aún espera para arrancar, y se queda con cada unidad que este gestor **nunca** arrancó: inactiva, sin trabajo en
+   cola y con `InactiveExitTimestampMonotonic` igual a 0 (systemd conserva ese tiempo tras una recarga).
+3. Un solo `systemctl --user start --no-block` para esas unidades.
+
+Nada arranca dos veces: una unidad que funciona, un oneshot que ya se ejecutó, una unidad que falló y una que la
+persona paró tienen todas un tiempo y se dejan en paz. Un simple `systemctl --user start default.target` se probó y se
+descartó: volvió a ejecutar un oneshot ya terminado y no arrancó los temporizadores nuevos, porque `timers.target` ya
+estaba activo. Dos inicios de sesión en el mismo momento se turnan con un cerrojo en `$XDG_RUNTIME_DIR/osyr`. El
+resultado es una línea `user-units` en `tools.log` ([[diagnostics]]); un error nunca detiene el inicio de sesión.
+Arrancado desde el árbol, por ejemplo por una prueba en el ordenador de un desarrollador, no hace nada salvo que la
+prueba lo pida (`OSYR_USER_UNITS_TREE=1`), así que nunca toca el gestor propio del desarrollador.
 
 ### Cerrar la sesión {#logout}
 
