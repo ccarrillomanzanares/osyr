@@ -124,6 +124,47 @@ def step(text):
     print(f"  * {text}", flush=True)
 
 
+def log(event, detail=""):
+    """One line in the journal (the installer runs as root: tools.log is a person's). Never a secret: the details
+    are scrubbed of addresses and folders (trace.scrub)."""
+    try:
+        import syslog
+        from osyr import trace
+        syslog.openlog("osyr-install", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_NOTICE, f"{event}: {trace.scrub(detail) or '-'}")
+    except Exception:  # noqa: BLE001  (a log line never stops anything)
+        pass
+
+
+def work_dir(path=None):
+    """WORK, the installer's own folder, where every mount of the target lives: root's, 0700, whatever the umask,
+    checked through an open descriptor. On the USB the new home's key is in the kernel while the installer writes
+    into it, and the stick's session has the same uid as the new person may: it must not be able to reach any of it.
+    One left by an earlier run is reused only if it is a root-owned folder (closed to 0700 again); anything else
+    (a link, a file, another owner) stops the installation before the disk is touched."""
+    path = path or WORK
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    except OSError as e:
+        raise InstallError(f"making {path}: {e.strerror}")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as e:
+        raise InstallError(f"{path} is not a folder of its own ({e.strerror}): remove it and run osyr-install again")
+    try:
+        st = os.fstat(fd)
+        if st.st_uid != os.geteuid():
+            raise InstallError(f"{path} belongs to another account: remove it and run osyr-install again")
+        os.fchmod(fd, 0o700)
+        if stat.S_IMODE(os.fstat(fd).st_mode) != 0o700:
+            raise InstallError(f"{path} could not be closed to its owner")
+    finally:
+        os.close(fd)
+    return path
+
+
 # --- disks --------------------------------------------------------------------------
 
 def source_disk():
@@ -441,6 +482,11 @@ def first_person(target, name, password, sys_=None):
     except OSError as e:
         raise InstallError(f"reading the new system's accounts: {e}")
     if stick:
+        # Its uid is recorded as given (people.next_uid never gives a removed person's uid again): the first person
+        # gets the next one, never the number of the USB's session that is running this installer
+        stick_ids = account_ids(sys_.passwd, mu.STICK_USER)
+        if stick_ids:
+            people.record_uid(sys_, stick_ids[0])
         rc, out = sys_.run([people.TOOLS["userdel"], mu.STICK_USER])
         if rc != 0:
             raise InstallError(f"taking the USB's account out of the new system: {out}")
@@ -486,11 +532,12 @@ def write_machine_flag(target):
         os.close(fd)
 
 
-def carry_first_start(target, name, password, stick_home, sys_=None, kernel=None, got=None):
+def carry_first_start(target, name, password, stick_home, sys_=None, kernel=None, got=None, agreed=None):
     """The answers of the USB's first start, carried to the first person (osyr/carry.py: an explicit list, read
     without following links and rewritten, the provider keys only inside the person's encrypted home). Nothing when
     the USB's first start was never finished. Never stops the installation: what was not carried is said, and the
-    disk's first start then asks again. Returns (carried items, {item: reason}) or None."""
+    disk's first start then asks again. agreed: the remote providers the person agreed to use on the disk
+    (carry.consent; None or empty: the local model). Returns (carried items, {item: reason}) or None."""
     got = got or carry.collect(stick_home)
     if not got["done"]:
         return None
@@ -516,59 +563,82 @@ def carry_first_start(target, name, password, stick_home, sys_=None, kernel=None
         failed.update({i: why for i in got["values"]})
         failed.update(got["refused"])
         return [], failed
+    values = dict(got["values"])
+    if "assistant" in values:
+        values["assistant"] = carry.consent(values["assistant"], agreed)
     env = dict(sys_.helper_env if sys_.helper_env is not None else os.environ, PAM_USER=name,
                PAM_TYPE=mu.COMMANDS["open"].pam_type)
-    res, _ = mu.call_helper("open", (), (password,), helper=sys_.helper, env=env)
-    if not res.get("ok") or res.get("encrypted") is not True:
-        # (OK with encrypted false: the helper found no key file, nothing was opened)
-        why = f"the new home could not be opened ({res.get('code')})" if not res.get("ok") else \
-            "the new home is not encrypted"
-        failed.update({i: why for i in got["values"]})
-        failed.update(got["refused"])
-        return [], failed
+    carried = []
     try:
-        carried, more = carry.write(home, ids[0], ids[1], dict(got, done=got["done"] and not failed))
+        res, _ = mu.call_helper("open", (), (password,), helper=sys_.helper, env=env)
+        if not res.get("ok") or res.get("encrypted") is not True:
+            # (OK with encrypted false: the helper found no key file, nothing was opened)
+            why = f"the new home could not be opened ({res.get('code')})" if not res.get("ok") else \
+                "the new home is not encrypted"
+            failed.update({i: why for i in got["values"]})
+            failed.update(got["refused"])
+            return [], failed
+        carried, more = carry.write(home, ids[0], ids[1], dict(got, values=values, done=got["done"] and not failed))
         failed.update(more)
     finally:
-        # The key taken away again by its identifier, by this process: never the helper's close or lock, which end
-        # every process of the person's uid, and on the USB that number may be the USB's own session
+        # Always, whatever happened above (a helper that timed out after adding the key, Ctrl+C, an error): the key
+        # taken away by its identifier ("absent" when it never got there), by this process. Never the helper's close
+        # or lock, which end every process of the person's uid.
         try:
             if kernel.remove_key(bytes.fromhex(policy["key_id"])) == "busy":
-                print("    (the new home's key is still in use; it goes when the installation ends)", flush=True)
-        except OSError as e:
-            print(f"    (the new home's key could not be taken away now: {e.strerror}; it goes when the "
-                  "installation ends)", flush=True)
+                left_behind("the new home's key is still in use")
+        except (OSError, ValueError) as e:
+            left_behind(f"the new home's key could not be taken away ({getattr(e, 'strerror', None) or e})")
     return carried, failed
 
 
 def carry_step(target, person, stick_home, **kw):
     """carry_first_start as a step of install(): said in one line (two when something was not carried); nothing when
-    the USB's first start was never finished. Any error is said and the installation goes on."""
+    the USB's first start was never finished. Nothing in it can stop the installation (the disk is already erased):
+    any error, Ctrl+C included, is said, written to the journal, and the installation goes on."""
     try:
         got = carry.collect(stick_home)
-    except OSError as e:
-        got = {"done": carry.stick_done(stick_home), "values": {}, "refused": {"everything": e.strerror or str(e)}}
-    if not got["done"]:
-        return None
-    step(f"Carrying this USB's first-start answers to {person[0]}")
-    try:
+        if not got["done"]:
+            return None
+        step(f"Carrying this USB's first-start answers to {person[0]}")
         result = carry_first_start(target, person[0], person[1], stick_home, got=got, **kw)
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
-        # (the disk's first start then asks everything)
-        result = ([], {"everything": f"{type(e).__name__}: {getattr(e, 'strerror', None) or e}"})
-    for line in carry_text(person[0], result, carry.assistant_names(got["values"])):
+        agreed = kw.get("agreed")
+        cfg = got["values"].get("assistant")
+        lines = carry_text(person[0], result, carry.consent(cfg, agreed) if cfg is not None and result and
+                           "assistant" in result[0] else None)
+    except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001
+        from osyr import trace
+        log("carry failed", trace.crash(e))
+        result = ([], {"everything": type(e).__name__})
+        lines = carry_text(person[0], result)
+    for line in lines:
         print(f"    {line}", flush=True)
+    log("carry", "; ".join(lines))
     return result
 
 
-def carry_text(name, result, providers=()):
-    """The installer's line about what was carried (and, when something was not, a second one)."""
+def host_of(url):
+    import urllib.parse
+    try:
+        return urllib.parse.urlsplit(url).hostname or url
+    except ValueError:
+        return url
+
+
+def carry_text(name, result, ai_cfg=None):
+    """The installer's line about what was carried (and, when something was not, a second one). ai_cfg: the assistant's
+    configuration as written (names and addresses only are said, never a key)."""
     if result is None:
         return []
     carried, failed = result
-    words = {"language": "language", "keyboard": "keyboard", "look": "look",
-             "assistant": "assistant" + (f" ({', '.join(providers)}; keys only in the encrypted home)" if providers
-                                         else "")}
+    words = {"language": "language", "keyboard": "keyboard", "look": "look", "assistant": "assistant"}
+    if ai_cfg is not None:
+        names = sorted(ai_cfg.get("providers", {}))
+        active = ai_cfg.get("active", "local")
+        using = (f"in use: {active} at {host_of(ai_cfg['providers'][active]['url'])}" if active != "local"
+                 else "in use: the local model")
+        words["assistant"] = (f"assistant ({', '.join(names)}, keys only in the encrypted home; {using})" if names
+                              else f"assistant ({using})")
     what = ["the computer's settings"] + [words[i] for i in carried]
     out = [f"Carried from this USB's first start to {name}: {', '.join(what)}."
            + ("" if failed else " Nothing is asked again.")]
@@ -578,15 +648,54 @@ def carry_text(name, result, providers=()):
     return out
 
 
-def install(disk, passphrase, source="/", recovery=None, person=None):
+LEFT = []   # what the installation could not undo at its end (a mount, the key of the new home): said at the end
+
+
+def left_behind(what):
+    LEFT.append(what)
+    log("left behind", what)
+
+
+def ask_consent(stick_home, interactive):
+    """Before anything is erased: when the USB's first start set up a provider that conversations are sent to (the
+    active or the second one) or one without certificate checks, the person is shown each one with `osyr ai use`'s
+    own sentence and asked once (Enter = yes). Returns the agreed list for carry.consent. A scripted install
+    (--user) or no terminal never asks: the disk starts with the local model."""
+    try:
+        got = carry.collect(stick_home)
+        cfg = got["values"].get("assistant") if got["done"] else None
+        asked = carry.needs_consent(cfg) if cfg else []
+    except Exception as e:  # noqa: BLE001  (carried later or not at all: never a reason not to install)
+        log("consent", type(e).__name__)
+        return []
+    if not asked:
+        return []
+    from osyr import ai
+    if not interactive:
+        print("\nThe assistant's providers set up on this USB are carried, but the disk starts with the local model "
+              "(a scripted install does not ask). Choose one later with: osyr ai use NAME")
+        return []
+    print("\nOn this USB the assistant uses a model on another computer:")
+    for name, url, insecure in asked:
+        p = cfg["providers"][name]
+        print(f"  {name}: {ai.send_notice(p)}"
+              + (" Without checking the server's certificate (insecure)." if insecure else ""))
+    if yesno.no(ask("Keep using it on the disk as on this USB? [Y/n] ")):
+        print("The providers are carried, but the disk starts with the local model. Later: osyr ai use NAME")
+        return []
+    return asked
+
+
+def install(disk, passphrase, source="/", recovery=None, person=None, agreed=None):
     """passphrase None: unencrypted /home. recovery: the recovery key for the second key slot (encrypted only).
     person: (name, password) of the first person. Returns that person's recovery phrase (or None without one)."""
     global ERASED
     path = disk["path"]
     src, mnt = f"{WORK}/src", f"{WORK}/target"
     esp, home = f"{WORK}/esp", f"{WORK}/home"
+    work_dir()   # (root's 0700: the stick's session reaches nothing mounted below it)
     for d in (src, mnt, esp, home):
-        os.makedirs(d, exist_ok=True)
+        os.makedirs(d, mode=0o700, exist_ok=True)
     mapper = "osyr-install-home"
     mounted = []
     idle_pause(True)
@@ -661,7 +770,7 @@ def install(disk, passphrase, source="/", recovery=None, person=None):
             phrase = first_person(mnt, *person)
             # The answers of this USB's first start (osyr/carry.py's list, not the home): its stick home is read
             # through the bind of / (src), the new home written while it is open. Never stops the installation.
-            carry_step(mnt, person, f"{src}/home/{mu.STICK_USER}")
+            carry_step(mnt, person, f"{src}/home/{mu.STICK_USER}", agreed=agreed)
 
         step("Setting up the boot loader (BIOS and UEFI)")
         uuid_a, uuid_b = blkid(p_a, "UUID"), blkid(p_b, "UUID")
@@ -671,11 +780,19 @@ def install(disk, passphrase, source="/", recovery=None, person=None):
         return phrase
     finally:
         idle_pause(False)
-        for kind, what in reversed(mounted):
-            if kind == "mount":
-                subprocess.run(["umount", what], capture_output=True)
-            else:
-                subprocess.run(["cryptsetup", "close", what], capture_output=True)
+        unmount_all(mounted)
+
+
+def unmount_all(mounted, runner=None):
+    """Everything install() mounted or opened, in reverse. What fails is not silent: it goes to LEFT (said at the
+    end of the installation and in the journal), since the new home's key and files may stay reachable until the
+    computer restarts."""
+    runner = runner or (lambda argv: subprocess.run(argv, capture_output=True, text=True))
+    for kind, what in reversed(mounted):
+        argv = ["umount", what] if kind == "mount" else ["cryptsetup", "close", what]
+        p = runner(argv)
+        if p.returncode != 0:
+            left_behind(f"{' '.join(argv)}: {((p.stderr or p.stdout) or '').strip()[-200:] or p.returncode}")
 
 
 # --- dialogue ---------------------------------------------------------------------------
@@ -1025,10 +1142,12 @@ def main():
                   "have paper and pen at hand.")
             return 1
 
+    agreed = ask_consent(f"/home/{mu.STICK_USER}", interactive=not args.user and sys.stdin.isatty())
+
     print(f"\nInstalling OSYR on {disk['name']}...")
     t0 = time.time()
     try:
-        phrase = install(disk, passphrase, recovery=recovery, person=person)
+        phrase = install(disk, passphrase, recovery=recovery, person=person, agreed=agreed)
     except (InstallError, KeyboardInterrupt) as e:
         why = "cancelled" if isinstance(e, KeyboardInterrupt) else f"FAILED: {e}"
         print(f"\nThe installation {why}", file=sys.stderr)
@@ -1037,10 +1156,16 @@ def main():
                   file=sys.stderr)
         else:
             print("Nothing was changed on the disk.", file=sys.stderr)
+        if LEFT:
+            print("Something could not be undone: " + "; ".join(LEFT) + ". Turn the computer off before leaving it.",
+                  file=sys.stderr)
         return 1
     name = person[0]
     person = None
     print(f"\nOSYR is installed on {disk['name']} ({(time.time() - t0) / 60:.0f} min).")
+    if LEFT:
+        print("Something could not be undone at the end: " + "; ".join(LEFT) + ". The new home's key may still be "
+              "loaded in this computer until it restarts: turn it off now, before leaving it.", file=sys.stderr)
     if args.user_phrase_file:
         try:
             people.write_new_file(args.user_phrase_file, phrase)

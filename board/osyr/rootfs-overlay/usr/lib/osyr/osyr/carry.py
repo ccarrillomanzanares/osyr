@@ -15,7 +15,14 @@ again. This module carries those answers, and only those, from an explicit list:
 
 Nothing else: chats, notes, mail, browser data, keys of other programs stay on the stick. The first start's flag
 (~/.local/state/osyr/firstboot-done) is set in the new home only when the stick's first start was finished and every
-answer it had was carried; the installer also writes the machine's flag (osyr-firstboot's MACHINE_FLAG) then.
+answer it had was carried. The installer writes the machine's flag (osyr-firstboot's MACHINE_FLAG) whenever the
+stick's first start was finished: the machine's answers came with the system copy.
+
+A provider that conversations would be sent to (the active one or the second one) is carried as such only when the
+person agreed in the installer (consent(), the sentence `osyr ai use` shows); otherwise, and in a scripted install,
+the providers are carried but the local model is used (active "local", second "off") and no "insecure" flag goes.
+
+Nothing here may stop an installation (the disk is already erased when it runs): every error becomes a reason.
 
 The stick's home is data that its account could shape: every file is opened from the home folder down, one name at a
 time, with no link followed (O_NOFOLLOW on each part), must be a regular file below a size bound, and is parsed; what
@@ -31,7 +38,7 @@ import re
 import secrets
 import stat
 
-from . import theme
+from . import ai, theme
 
 FIRSTBOOT_FLAG = ".local/state/osyr/firstboot-done"   # osyr-firstboot's FLAG, below a home
 MACHINE_FLAG = "/var/lib/osyr/machine-setup-done"      # osyr-firstboot's MACHINE_FLAG
@@ -49,11 +56,14 @@ LANGS = ("es_ES.UTF-8", "en_US.UTF-8", "ca_ES.UTF-8", "fr_FR.UTF-8", "de_DE.UTF-
 XKB = ("es", "latam", "us", "gb", "fr", "de", "it", "pt")
 KEYBOARD_TEXT = "# OSYR — keyboard chosen at first start\ninput type:keyboard xkb_layout {}\n"
 
-# ai.json (osyr/ai.py): what a provider may hold, and its bounds
-NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")     # ai.simple_name
-HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+# ai.json (osyr/ai.py). The rule: everything `osyr ai` could have written is carried, anything it could not have
+# written is refused. Its names and models are free text (no control character); a key header is an HTTP header name
+# (RFC 9110 token: what http.client sends); an address is http(s) (what reachable() can have checked before saving);
+# the context is any whole number (`osyr ai add --context`); the temperature is ai.parse_temperature's range.
+HEADER_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
+TEXT_MAX, URL_MAX, KEY_MAX = 1024, 4096, 16384
 MAX_PROVIDERS = 32
-TEMPERATURE_MAX = 2.0                              # ai.TEMPERATURE_MAX
+TEMPERATURE_MAX = ai.TEMPERATURE_MAX
 
 
 class Refused(Exception):
@@ -98,6 +108,8 @@ def read_file(home, rel, limit):
             st = os.fstat(ffd)
             if not stat.S_ISREG(st.st_mode):
                 raise Refused("not a regular file")
+            if st.st_nlink != 1:   # (a hard link to a file the stick's account does not own: never what osyr wrote)
+                raise Refused("a hard link")
             if st.st_size > limit:
                 raise Refused(f"larger than {limit} bytes")
             data = b""
@@ -154,17 +166,14 @@ def parse_look(data):
     return st
 
 
-def _plain(s, limit, low=0x20):
-    return isinstance(s, str) and 0 < len(s) <= limit and all(low <= ord(c) < 0x7f for c in s)
+def _text_ok(s, limit, spaces=True):
+    """A string osyr ai could have stored: not empty, at most `limit` characters, no control character (C0, DEL, C1),
+    no space when `spaces` is False. Other characters (accents, other scripts) are fine."""
+    return (isinstance(s, str) and 0 < len(s) <= limit
+            and all(ord(c) >= 0x20 and not 0x7f <= ord(c) <= 0x9f and (spaces or not c.isspace()) for c in s))
 
 
-def parse_ai(data):
-    """ai.json rebuilt from its known fields only, each checked; anything wrong refuses the whole file (osyr ai
-    wrote it: a wrong field means it was changed by hand or by something else)."""
-    try:
-        cfg = json.loads(_text(data))
-    except ValueError:
-        raise Refused("not valid JSON")
+def _parse_ai(cfg):
     if not isinstance(cfg, dict):
         raise Refused("not what osyr ai writes")
     providers = cfg.get("providers", {})
@@ -172,14 +181,14 @@ def parse_ai(data):
         raise Refused("its providers are not what osyr ai writes")
     out = {"active": "local", "providers": {}}
     for name, p in providers.items():
-        if not (isinstance(name, str) and NAME_RE.match(name)) or name == "local" or not isinstance(p, dict):
+        if not _text_ok(name, ai.NAME_MAX * 4) or name == "local" or not isinstance(p, dict):
             raise Refused("a provider name that osyr ai does not make")
         url = p.get("url")
-        if not (_plain(url, 2048, 0x21) and url.lower().startswith(("http://", "https://"))):
+        if not (_text_ok(url, URL_MAX, spaces=False) and url.lower().startswith(("http://", "https://"))):
             raise Refused(f"provider {name}: its address")
         q = {"url": url}
         model = p.get("model", "")
-        if not (model == "" or _plain(model, 256)):
+        if not (model == "" or _text_ok(model, TEXT_MAX)):
             raise Refused(f"provider {name}: its model")
         q["model"] = model
         if "key_header" in p:
@@ -187,12 +196,16 @@ def parse_ai(data):
                 raise Refused(f"provider {name}: its key header")
             q["key_header"] = p["key_header"]
         if p.get("api_key") not in (None, ""):
-            if not _plain(p["api_key"], 8192, 0x21):
+            if not _text_ok(p["api_key"], KEY_MAX, spaces=False):
                 raise Refused(f"provider {name}: its key")
             q["api_key"] = p["api_key"]
+        if "api" in p:
+            if p["api"] not in ai.API_KINDS:
+                raise Refused(f"provider {name}: its API kind")
+            q["api"] = p["api"]
         ctx = p.get("context")
         if ctx is not None:
-            if isinstance(ctx, bool) or not isinstance(ctx, int) or not 1024 <= ctx <= 10_000_000:
+            if isinstance(ctx, bool) or not isinstance(ctx, int) or abs(ctx) > 10 ** 12:
                 raise Refused(f"provider {name}: its context size")
             q["context"] = ctx
         if "insecure" in p:
@@ -202,21 +215,73 @@ def parse_ai(data):
                 q["insecure"] = True
         out["providers"][name] = q
     active = cfg.get("active", "local")
-    if active != "local" and active not in out["providers"]:
+    if not isinstance(active, str) or (active != "local" and active not in out["providers"]):
         raise Refused("its active provider is not one of its providers")
     out["active"] = active
     if "second" in cfg:
         second = cfg["second"]
-        if second != "off" and second not in out["providers"]:
+        if not isinstance(second, str) or (second != "off" and second not in out["providers"]):
             raise Refused("its second model is not one of its providers")
         out["second"] = second
     if "temperature" in cfg:
         t = cfg["temperature"]
-        if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) \
-                or not 0 <= t <= TEMPERATURE_MAX:
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or ai.parse_temperature(repr(t)) is None:
             raise Refused("its temperature")
         out["temperature"] = t + 0.0
     return out
+
+
+def parse_ai(data):
+    """ai.json rebuilt from its known fields only, each checked; anything wrong refuses the whole file (osyr ai
+    wrote it: a wrong field means it was changed by hand or by something else). Any error at all, a nesting too deep
+    for the parser included (RecursionError), is a refusal, never an exception out of here."""
+    try:
+        return _parse_ai(json.loads(_text(data)))
+    except Refused:
+        raise
+    except Exception as e:  # noqa: BLE001  (the stick's file must never stop an installation)
+        raise Refused("not valid JSON" if isinstance(e, ValueError) else f"not readable ({type(e).__name__})")
+
+
+def uses(cfg):
+    """The remote providers conversations would go to: [(role, name, provider)], role "active" or "second" (the
+    second one as ai.second() finds it: the one named, or the only provider when none is named)."""
+    out = []
+    if cfg.get("active", "local") != "local" and cfg["active"] in cfg.get("providers", {}):
+        out.append(("active", cfg["active"], cfg["providers"][cfg["active"]]))
+    sec = ai.second(cfg)
+    if sec:
+        out.append(("second", sec["name"], cfg["providers"][sec["name"]]))
+    return out
+
+
+def needs_consent(cfg):
+    """[(name, url, insecure)] the person must agree to before they are used on the disk: every remote provider in
+    use (active or second) and every provider marked insecure. Empty: nothing to ask."""
+    seen = {}
+    for _role, name, p in uses(cfg):
+        seen[name] = p
+    for name, p in cfg.get("providers", {}).items():
+        if p.get("insecure"):
+            seen[name] = p
+    return [(n, p["url"], bool(p.get("insecure"))) for n, p in sorted(seen.items())]
+
+
+def consent(cfg, agreed):
+    """The configuration to write. agreed: the [(name, url, insecure)] the person agreed to (needs_consent's list, as
+    shown). Anything not in it is not used: active "local", second "off", no "insecure" flag."""
+    cfg = json.loads(json.dumps(cfg))
+    ok = set(agreed or ())
+    for role, name, p in uses(cfg):
+        if (name, p["url"], bool(p.get("insecure"))) not in ok:
+            if role == "active":
+                cfg["active"] = "local"
+            else:
+                cfg["second"] = "off"
+    for name, p in cfg["providers"].items():
+        if p.get("insecure") and (name, p["url"], True) not in ok:
+            del p["insecure"]
+    return cfg
 
 
 PARSERS = {"language": parse_language, "keyboard": parse_keyboard, "look": parse_look, "assistant": parse_ai}
@@ -226,7 +291,7 @@ def stick_done(home):
     """Was the stick's first start finished? Its flag, a regular file (no link) in the stick's home."""
     try:
         return read_file(home, FIRSTBOOT_FLAG, SMALL) is not None
-    except Refused:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -243,6 +308,8 @@ def collect(home):
                 res["values"][item] = PARSERS[item](data)
         except Refused as e:
             res["refused"][item] = str(e)
+        except Exception as e:  # noqa: BLE001  (never out of here: the installation goes on)
+            res["refused"][item] = f"{type(e).__name__}: {getattr(e, 'strerror', None) or 'could not be read'}"
     return res
 
 
