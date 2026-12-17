@@ -3,7 +3,7 @@ id: security-hardening
 title: Le durcissement et osyr security status
 short: Durcissement et état
 summary: Les protections propres au système (pare-feu, réglages du noyau, règles sudo, programmes setuid, dossiers privés) et le contrôle en lecture seule qui dit lesquelles tiennent.
-commit: d7fdc456
+commit: 76d6fee2
 ---
 
 ## Pourquoi cette pièce existe {#why}

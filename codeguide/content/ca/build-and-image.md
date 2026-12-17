@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 7cc7ac05
+commit: 76d6fee2
 ---
 
 ## Per què existeix aquesta peça {#why}

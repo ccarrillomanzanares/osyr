@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Qué ocurre cuando llega una actualización
 summary: La comprobación diaria, el aviso, la firma y la copia en la otra ranura, el arranque a prueba y conservar la versión nueva o volver atrás.
-commit: ab783f1a
+commit: 76d6fee2
 ---
 
 Este recorrido sigue una **imagen de sistema** nueva (no solo código nuevo) en un OSYR instalado en un disco, desde el día en que el

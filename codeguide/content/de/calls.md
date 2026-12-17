@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: daff5d2c
+commit: 76d6fee2
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -97,6 +97,35 @@ Eine Person kann auch einen **persönlichen Link** haben (`osyr call mylink`, `r
 
 Der Assistent sieht nie einen Link, eine Karte, einen Prüfcode oder eine Adresse: Sie werden nur einer Person an einem Terminal gezeigt (und als sensibel markiert in die Zwischenablage gelegt). Der Assistent darf wissen, dass ein Anruf gestartet, beendet oder fehlgeschlagen ist, mit einem Code.
 
+## Klingelmodus: Klingeln bei einer Einladung per Mail {#ring-mode}
+
+Ein Kartenklingeln setzt voraus, dass der Anrufer die Karte des Empfängers hat. Der **Klingelmodus** liefert dasselbe Ergebnis („klingelt wie ein Telefon“) für einen
+Anruflink, der **per Mail** kommt, aber nur, wenn er von einem **verifizierten Kontakt** stammt. Er ist aus, bis die Person ihn einschaltet, und arbeitet in vier Schritten. Entwurf und Prüfung stehen in
+`docs/CALLS-PLAN.md`, Abschnitt 5.10.
+
+1. **Ein Geheimnis zwischen zwei Karteninhabern.** Am Ende eines Anrufs mit einer Karte können beide Seiten einen **Paar-Klingelschlüssel** berechnen (`Peer.pair_ring_key` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}): ein HKDF aus den beiden
+   Schlüsselvereinbarungen dieses Anrufs und den beiden öffentlichen Schlüsseln, sodass ihn sonst niemand kennen kann und er bei jedem Anruf neu ist. Eine Sitzung speichert ihn nur für eine **verifizierte** Karte (`Session.keep_pair_key`, sofort, wenn der
+   Kontakt schon verifiziert ist, sonst wenn die Person die vier Bilder bestätigt). Er liegt in `~/.config/osyr/call/secrets/pairkeys.json` (0600), die 3 neuesten je Karte, und verschwindet, sobald die Verifizierung verschwindet:
+   `osyr call unverify`, ein geänderter Schlüssel, eine ersetzte Karte (`trust.remember_pair`, alles unter einer Sperre, `locked` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; die Schlüssel werden *vor* der Markierung gelöscht).
+2. **Das Etikett.** Wenn `osyr call private` einen Link per Mail an einen verifizierten Kontakt schickt, berechnet es zusätzlich einen `X-OSYR-Ring`-Header je Karte dieses Kontakts, die einen Paarschlüssel hat (höchstens 4; `ring_tag_make`): die kurze Kennung
+   des Schlüssels, die Zeit, Sprache oder Video, und ein MAC über den Raum, die Adresse des Empfängers und die Fingerabdrücke beider Karten in der Reihenfolge Absender-Empfänger (ein Etikett wird nie andersherum geprüft). Die mehreren Karten stammen aus der Funktion
+   **mehrere Karten pro Kontakt**: Ein Kontakt hat eine Hauptkarte und bis zu 3 weitere, eine je anderem Gerät (`osyr call card save --device`, nur Sache der Person, in einem Terminal; `trust.ring_cards` listet die verifizierten). Die Etiketten
+   gehen im `_meta` der Anfrage an Mail, nie als Argument, sodass weder ein Befehlswort noch der Assistent einen Header setzen kann, und Mail lehnt ein Etikett ab, das nicht dem strengen Muster entspricht ([[falken-apps#host]]).
+   `--video` macht dieselbe Einladung für einen Videoanruf.
+3. **Der Wächter.** `osyr call mailring on` (nur Sache der Person, in einem Terminal: es zeigt, was geschehen wird, fragt und bietet Ruhezeiten an) schreibt `~/.config/osyr/call/mailring.json` und aktiviert die Benutzereinheit
+   {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-mail-ring.service}}, die {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-mail-ring}} startet (nicht dumpbar, keine Core-Datei, Speichergrenze). Es ist eine zweite IMAP-Verbindung zum eigenen Mail-Konto der Person, nur lesend auf INBOX, wartet mit IDLE und
+   **markiert, verschiebt und löscht nichts**. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailringcli.py#on_cmd}} ist der Befehl; der Assistent darf `status`, `off` und alles, was das Gerät leiser macht, ausführen und bekommt `USER_ONLY` für das, was es lauter klingeln lässt.
+4. **Die Prüfungen, dann das Klingeln.** Für jede neue Mail geht `Watcher._consider` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailring.py#Watcher}} in fester Reihenfolge vor und hält beim ersten „Nein“ an: die Form des Etiketts; seine Schlüsselkennung unter den Paarschlüsseln dieses Geräts; genau ein Anruflink
+   des konfigurierten Servers im Klartextteil; das MAC (`ring_tag_check`); die Karte ist **jetzt** eine verifizierte Karte eines Kontakts; die Zeit des Etiketts gegenüber dem Datum des Anbieters; eine dauerhafte Liste schon gesehener Räume;
+   Frische (3 Minuten); Grenzen (3 je Kontakt in 10 Minuten, 12 pro Stunde insgesamt); Stummschaltung und Ruhezeiten; und erst dann **`room.peek`**, mit einem Budget, damit eine Flut alter Mails die Grenzen des Servers nicht aufbraucht.
+   Ist der Raum `gone` (der Anrufer hat aufgelegt oder ein anderes Gerät der Person hat angenommen), klingelt nichts. Besteht alles, übergibt der Wächter das Klingeln über dessen Steuer-Socket (`ring_mail`) an den Kartenlauscher aus [[calls#rings]] (der Lauscher prüft
+   die Benutzerkennung der Gegenseite, die Karte und die Zeit noch einmal und nimmt den Namen aus den Kontakten, nie aus der Mail) oder startet einen eigenen. Solange es klingelt, fragt er alle 3 Sekunden mit `peek`. Danach ist der Anruf ein gewöhnlicher privater Anruf und macht den
+   Identitätsnachweis der Karte; nur ein Nachweis, der **falsch ankam**, löscht die Paarschlüssel. Was nicht klingelt, wird zu einer leisen Meldung „verpasster Anruf“ und einer Zeile im Verlauf.
+
+Alles, was ein feindlicher Mailserver sendet, gilt als nicht vertrauenswürdig: Literale über 64 KB oder mehr als 4 MB für eine Antwort trennen die Verbindung (`mailring._guard`), eine nicht lesbare Mail wird übersprungen, nichts, was ein Server sagt, beendet den Wächter, und die Wartezeiten
+für die Wiederverbindung wachsen von 30 Sekunden auf 15 Minuten. Bei mehreren Personen an einem Computer klingelt es nur für die angemeldete Person (es ist eine Benutzereinheit); die Einladungen der anderen bleiben Mails und werden bei deren Anmeldung zu verpassten Anrufen. Was der
+Mail-Anbieter sehen kann, steht im Einwilligungstext, `MAILRING_WORDS` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/private.py}}, und in der Hilfe.
+
 ## Der Anrufserver {#server}
 
 {{file:scripts/call-server.py}} ist der Server. Er „stellt nur zwei Seiten vor“: ein HTTP-Server in Python aus der Standardbibliothek mit einer URL, `POST /api/v1`, der ein JSON-Objekt mit einem `op` nimmt. Kennungen erscheinen nie in einem Webserver-Protokoll. Die wichtigsten Operationen, wie in seinem Kopf aufgelistet:
@@ -106,6 +135,7 @@ Der Assistent sieht nie einen Link, eine Karte, einen Prüfcode oder eine Adress
 | `pow.challenge` | eine frische Proof-of-Work-Aufgabe |
 | `room.create`, `room.join` | einen Raum anlegen (Seite a) oder mit dem Join-Geheimnis betreten (Seite b, einmal) |
 | `room.send`, `room.recv` | einen Blob an die andere Seite weitergeben; `recv` ist ein Long Poll (antwortet nach 25 s mit nichts) |
+| `room.peek` | nur lesend: Wartet der Raum des Links noch auf seinen Gast (`waiting`) oder nicht (`gone`)? Vom Klingelmodus benutzt |
 | `room.end` | den Raum beenden; er wird 10 s später vergessen |
 | `turn.cred` | kurzlebige TURN-Zugangsdaten für die zwei Seiten eines lebenden Raums |
 | `box.open`, `box.ring`, `box.wait` | Postfächer für Klingelzeichen |
@@ -134,5 +164,5 @@ Der Weiterleiter, **osyr-sfu** ({{dir:sfu/}}, in Go mit der WebRTC-Bibliothek Pi
 
 - Der Anrufserver und das Relay sehen, **wer mit wem spricht, wann und wie viel** (Adressen und Größen), nicht, was gesagt wird.
 - Der Prüfcode schützt nur, wenn die zwei Personen ihn wirklich vergleichen. Ein verifizierter Kontakt braucht ihn nicht erneut.
-- Ein Klingeln oder ein SIP-Anruf kommt nur an, solange der passende Dienst läuft: `osyr-call.service` braucht ein Konto, und `osyr-call-ring.service` ist aus, bis die Person ihn aktiviert.
+- Ein Klingeln oder ein SIP-Anruf kommt nur an, solange der passende Dienst läuft: `osyr-call.service` braucht ein Konto, und `osyr-call-ring.service` und `osyr-mail-ring.service` sind aus, bis die Person sie aktiviert (`osyr call mailring on` aktiviert den zweiten).
 - Die Stimme ist Opus mit fester Rate, und Frames werden aufgefüllt, sodass Längen wenig verraten, aber das Timing eines Gesprächs kann das Relay trotzdem sehen.

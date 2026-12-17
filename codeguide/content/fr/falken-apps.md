@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: d7fdc456
+commit: 76d6fee2
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -66,6 +66,8 @@ Un coup d'œil à {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/notes/not
 7. **Montrer** une vue si la réponse en a une (section suivante).
 
 Deux cas particuliers valent d'être connus. Une capacité marquée `risk_by_preview` (le « appuyer sur un bouton » du navigateur) a le risque que son aperçu rapporte : un simple bouton modifie, un formulaire qui envoie des données est `send`, un paiement est `spend` ; l'aperçu est demandé d'abord à chaque appel qui ne porte pas de jeton, et peut relever le risque mais jamais l'abaisser. Et tout appel qui atteint le navigateur par le `call` de l'hôte (aussi un appel qu'une autre application fait à l'intérieur du sien, comme Actualités pour ouvrir un article) ajoute un octet à un fichier de la session (`note_browser_reached`). Le chat compare sa taille avant et après un appel, si bien qu'il sait quand un résultat peut porter le texte d'une page web.
+
+Il existe une entrée de plus, pour les programmes d'OSYR et jamais pour l'assistant : `request_meta` de `_call` (l'argument `meta` de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}). Une autre commande d'OSYR du même processus peut ajouter des clés au `_meta` de l'appel réel ; elles voyagent sur l'entrée standard de l'application, ne sont pas écrites dans le journal d'audit, et l'application les lit comme `app.meta`. Le mode sonnerie s'en sert pour que Mail ajoute des en-têtes `X-OSYR-Ring` à une invitation d'appel ([[calls#ring-mode]]) : l'application Mail ne les accepte que depuis `_meta`, que sous la forme stricte et que pour un mail à un seul destinataire.
 
 :::why
 Le jeton est stocké sous forme d'empreinte parce que `pending.json` est dans le dossier de la personne, qu'un programme de l'assistant pourrait réussir à lire. Ce qui est sur le disque ne sert à rien pour répéter un appel ; le vrai jeton ne voyage que vers celui qui interroge la personne.

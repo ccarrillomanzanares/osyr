@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: c450bb41
+commit: 76d6fee2
 ---
 
 ## Porque existe esta peça {#why}

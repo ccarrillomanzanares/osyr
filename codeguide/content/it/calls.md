@@ -3,7 +3,7 @@ id: calls
 title: Chiamate: SIP, chiamate private, gruppi e video
 short: Chiamate
 summary: Chiamate SIP con baresip, e chiamate private cifrate end-to-end tramite link: le chiavi in Python, l'aiuto multimediale in C++, il server delle chiamate, il relay e l'inoltratore di gruppo in Go.
-commit: daff5d2c
+commit: 76d6fee2
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -177,6 +177,35 @@ La pagina crea una nuova stanza e fa squillare la casella del proprietario (`lin
 L'assistente non vede mai un link, una scheda, un codice di controllo o un indirizzo: si mostrano solo a una persona a un terminale (e si mettono negli appunti
 marcati come sensibili). L'assistente può sapere che una chiamata è iniziata, finita o fallita, con un codice.
 
+## Modalità squillo: squillare con un invito per posta {#ring-mode}
+
+Uno squillo di scheda richiede che chi chiama abbia la scheda di chi riceve. La **modalità squillo** dà lo stesso risultato («suona come un telefono») per un
+link di chiamata che arriva **per posta**, ma solo se viene da un **contatto verificato**. È spenta finché la persona non l'accende e funziona in quattro passi. Il progetto e la sua revisione sono in
+`docs/CALLS-PLAN.md`, sezione 5.10.
+
+1. **Un segreto tra due titolari di scheda.** Alla fine di una chiamata con una scheda, i due lati possono calcolare una **chiave di squillo della coppia** (`Peer.pair_ring_key` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}): un HKDF dei due
+   accordi di chiavi di quella chiamata e delle due chiavi pubbliche, così nessun altro può conoscerla ed è nuova a ogni chiamata. Una sessione la conserva solo per una scheda **verificata** (`Session.keep_pair_key`, subito se il
+   contatto è già verificato, altrimenti quando la persona conferma le quattro immagini). Vive in `~/.config/osyr/call/secrets/pairkeys.json` (0600), le 3 più recenti per scheda, e sparisce quando sparisce la verifica:
+   `osyr call unverify`, una chiave cambiata, una scheda sostituita (`trust.remember_pair`, tutto sotto un unico blocco, `locked` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; le chiavi si cancellano *prima* del segno).
+2. **L'etichetta.** Quando `osyr call private` invia un link per posta a un contatto verificato, calcola anche un'intestazione `X-OSYR-Ring` per ogni scheda di quel contatto che ha una chiave di coppia (al massimo 4; `ring_tag_make`): l'id breve
+   della chiave, l'ora, voce o video, e un MAC sulla stanza, l'indirizzo del destinatario e le impronte delle due schede nell'ordine mittente-destinatario (un'etichetta non si controlla mai al contrario). Le più schede vengono dalla funzione
+   **più schede per contatto**: un contatto ha una scheda principale e fino a 3 altre, una per ogni altro dispositivo (`osyr call card save --device`, solo della persona, in un terminale; `trust.ring_cards` elenca quelle verificate). Le etichette
+   arrivano a Mail nel `_meta` della richiesta, mai come argomento, quindi né una parola di un comando né l'assistente possono mettere un'intestazione, e Mail rifiuta un'etichetta che non rispetta il modello rigoroso ([[falken-apps#host]]).
+   `--video` fa lo stesso invito per una videochiamata.
+3. **Il guardiano.** `osyr call mailring on` (solo della persona, in un terminale: mostra cosa succederà, chiede e offre ore di silenzio) scrive `~/.config/osyr/call/mailring.json` e abilita l'unità utente
+   {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-mail-ring.service}}, che esegue {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-mail-ring}} (non scaricabile, senza file core, con un limite di memoria). È una seconda connessione IMAP all'account Mail della persona, in sola lettura su INBOX, che aspetta con IDLE e
+   **non segna, non sposta e non cancella nulla**. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailringcli.py#on_cmd}} è il comando; l'assistente può eseguire `status`, `off` e tutto ciò che rende il dispositivo più silenzioso, e riceve `USER_ONLY` per ciò che lo fa squillare di più.
+4. **I controlli, poi lo squillo.** Per ogni nuova mail, `Watcher._consider` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailring.py#Watcher}} segue un ordine fisso e si ferma al primo «no»: la forma dell'etichetta; il suo id di chiave tra le chiavi di coppia di questo dispositivo; esattamente un link
+   di chiamata del server configurato nella parte in testo semplice; il MAC (`ring_tag_check`); la scheda è **ora** una scheda verificata di un contatto; l'ora dell'etichetta rispetto alla data del fornitore; un registro persistente delle stanze già viste;
+   freschezza (3 minuti); limiti (3 per contatto in 10 minuti, 12 all'ora in tutto); silenziamento e ore di silenzio; e solo allora **`room.peek`**, con un budget, perché un'ondata di vecchie mail non consumi i limiti del server.
+   Se la stanza è `gone` (chi chiamava ha riattaccato, o ha risposto un altro dispositivo della persona) non suona nulla. Se tutto passa, il guardiano consegna lo squillo all'ascoltatore di schede di [[calls#rings]] tramite il suo socket di controllo (`ring_mail`; l'ascoltatore ricontrolla
+   l'id utente dell'altro lato, la scheda e l'ora, e prende il nome dai contatti, mai dalla mail), oppure ne esegue uno proprio. Mentre suona, fa `peek` ogni 3 secondi. Poi la chiamata è una normale chiamata privata e fa la prova
+   di identità della scheda; solo una prova **arrivata sbagliata** cancella le chiavi di coppia. Ciò che non suona diventa un avviso discreto di «chiamata persa» e una riga nella cronologia.
+
+Tutto ciò che invia un server di posta ostile è trattato come non fidato: i letterali sopra 64 KB o più di 4 MB per una risposta interrompono la connessione (`mailring._guard`), una mail illeggibile viene saltata, nulla di ciò che dice un server fa finire il guardiano, e le attese di
+riconnessione crescono da 30 secondi a 15 minuti. Con più persone su un computer suona solo per la persona che ha fatto l'accesso (è un'unità utente); gli inviti delle altre restano mail e diventano chiamate perse quando accedono. Ciò che il
+fornitore di posta può vedere è nel testo del consenso, `MAILRING_WORDS` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/private.py}}, e nella guida.
+
 ## Il server delle chiamate {#server}
 
 {{file:scripts/call-server.py}} è il server. "Presenta soltanto due lati": un server HTTP in Python con la libreria standard e un solo URL,
@@ -187,6 +216,7 @@ marcati come sensibili). L'assistente può sapere che una chiamata è iniziata, 
 | `pow.challenge` | una nuova sfida di prova di lavoro |
 | `room.create`, `room.join` | crea una stanza (lato a), o entra con il segreto di ingresso (lato b, una volta) |
 | `room.send`, `room.recv` | fa passare un blob all'altro lato; `recv` è un long poll (risponde dopo 25 s con niente) |
+| `room.peek` | sola lettura: la stanza del link aspetta ancora il suo ospite (`waiting`) o no (`gone`)? Lo usa la modalità squillo |
 | `room.end` | termina la stanza; viene dimenticata 10 s dopo |
 | `turn.cred` | credenziali TURN di breve durata per i due lati di una stanza attiva |
 | `box.open`, `box.ring`, `box.wait` | caselle per gli squilli |
@@ -236,5 +266,5 @@ non può fargli inviare un'inondazione a un estraneo. L'unità systemd dell'inol
 
 - Il server delle chiamate e il relay vedono **chi parla con chi, quando e quanto** (indirizzi e dimensioni), non che cosa si dice.
 - Il codice di controllo protegge solo se le due persone lo confrontano davvero. Un contatto verificato non ne ha più bisogno.
-- Uno squillo o una chiamata SIP arriva solo mentre gira il servizio corrispondente: `osyr-call.service` richiede un account, e `osyr-call-ring.service` è spento finché la persona non lo abilita.
+- Uno squillo o una chiamata SIP arriva solo mentre gira il servizio corrispondente: `osyr-call.service` richiede un account, e `osyr-call-ring.service` e `osyr-mail-ring.service` sono spenti finché la persona non li abilita (`osyr call mailring on` abilita il secondo).
 - La voce è Opus a velocità fissa e i frame sono riempiti, quindi le lunghezze dicono poco, ma i tempi di una conversazione possono comunque essere visti dal relay.

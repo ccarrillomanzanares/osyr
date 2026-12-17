@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: daff5d2c
+commit: 76d6fee2
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -176,6 +176,35 @@ La pàgina fa una sala nova i truca a la bústia del propietari (`link.ring`). E
 L'assistent mai no veu un enllaç, una targeta, un codi de verificació ni una adreça: només es mostren a una persona en un terminal (i es posen al porta-retalls
 marcats com a sensibles). L'assistent pot saber que una trucada s'ha començat, acabat o fallat, amb un codi.
 
+## Mode toc: sonar amb una invitació per correu {#ring-mode}
+
+Un toc de targeta exigeix que qui truca tingui la targeta de qui rep. El **mode toc** dóna el mateix resultat («sona com un telèfon») per a un
+enllaç de trucada que arriba **per correu**, però només si ve d'un **contacte verificat**. Està apagat fins que la persona l'encén i funciona en quatre passos. El disseny i la seva revisió són a
+`docs/CALLS-PLAN.md`, apartat 5.10.
+
+1. **Un secret entre dos titulars de targeta.** Al final d'una trucada amb targeta, els dos costats poden calcular una **clau de toc del parell** (`Peer.pair_ring_key` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}): un HKDF dels dos
+   acords de claus d'aquella trucada i de les dues claus públiques, de manera que ningú més la pot conèixer i és nova a cada trucada. Una sessió la guarda només per a una targeta **verificada** (`Session.keep_pair_key`, a l'instant si el
+   contacte ja és verificat, i si no quan la persona confirma les quatre imatges). Viu a `~/.config/osyr/call/secrets/pairkeys.json` (0600), les 3 més recents per targeta, i desapareix quan desapareix la verificació:
+   `osyr call unverify`, una clau canviada, una targeta substituïda (`trust.remember_pair`, tot sota un mateix pany, `locked` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; les claus s'esborren *abans* que la marca).
+2. **L'etiqueta.** Quan `osyr call private` envia un enllaç per correu a un contacte verificat, calcula també una capçalera `X-OSYR-Ring` per cada targeta d'aquell contacte que tingui clau de parell (com a màxim 4; `ring_tag_make`): l'id curt
+   de la clau, l'hora, veu o vídeo, i un MAC sobre la sala, l'adreça del destinatari i les empremtes de les dues targetes en l'ordre remitent-destinatari (una etiqueta mai es comprova a l'inrevés). Les diverses targetes venen de la funció
+   **diverses targetes per contacte**: un contacte té una targeta principal i fins a 3 més, una per cada altre dispositiu (`osyr call card save --device`, només de la persona, en un terminal; `trust.ring_cards` llista les verificades). Les etiquetes
+   arriben a Mail al `_meta` de la petició, mai com a argument, així que ni una paraula d'una ordre ni l'assistent poden posar una capçalera, i Mail refusa una etiqueta que no compleixi el patró estricte ([[falken-apps#host]]).
+   `--video` fa la mateixa invitació per a una videotrucada.
+3. **El vigilant.** `osyr call mailring on` (només de la persona, en un terminal: mostra què passarà, pregunta i ofereix hores de silenci) escriu `~/.config/osyr/call/mailring.json` i activa la unitat d'usuari
+   {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-mail-ring.service}}, que executa {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-mail-ring}} (no bolcable, sense fitxer core, amb límit de memòria). És una segona connexió IMAP al propi compte de Mail de la persona, de només lectura a INBOX, que espera amb IDLE i
+   **no marca, mou ni esborra res**. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailringcli.py#on_cmd}} és l'ordre; l'assistent pot executar `status`, `off` i tot el que faci el dispositiu més callat, i rep `USER_ONLY` per al que el faci sonar més.
+4. **Les comprovacions i després el toc.** Per cada correu nou, `Watcher._consider` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailring.py#Watcher}} segueix un ordre fix i s'atura al primer «no»: la forma de l'etiqueta; el seu id de clau entre les claus de parell d'aquest dispositiu; exactament un enllaç
+   de trucada del servidor configurat a la part de text pla; el MAC (`ring_tag_check`); que la targeta sigui **ara** una targeta verificada d'un contacte; l'hora de l'etiqueta davant la data del proveïdor; un registre persistent de sales ja vistes;
+   frescor (3 minuts); límits (3 per contacte en 10 minuts, 12 per hora en total); silenci i hores de silenci; i només aleshores **`room.peek`**, amb un pressupost, perquè una allau de correus vells no gasti els límits del servidor.
+   Si la sala és `gone` (qui trucava ha penjat, o ha contestat un altre dispositiu de la persona) no sona res. Si ho passa tot, el vigilant lliura el toc a l'escoltador de targeta de [[calls#rings]] pel seu sòcol de control (`ring_mail`; l'escoltador comprova
+   l'id d'usuari de l'altre costat, la targeta i l'hora una altra vegada, i pren el nom dels contactes, mai del correu), o executa un de propi. Mentre sona, fa `peek` cada 3 segons. Després la trucada és una trucada privada normal i fa la prova
+   d'identitat de la targeta; només una prova que **ha arribat malament** esborra les claus de parell. El que no sona es converteix en un avís discret de «trucada perduda» i una línia a l'historial.
+
+Tot el que envia un servidor de correu hostil es tracta com a no fiable: els literals de més de 64 KB o més de 4 MB per a una resposta tallen la connexió (`mailring._guard`), un correu que no pot llegir se salta, res del que digui un servidor acaba el vigilant, i les esperes de
+reconnexió creixen de 30 segons a 15 minuts. Amb diverses persones en un ordinador només sona per a la persona amb sessió oberta (és una unitat d'usuari); les invitacions de les altres continuen sent correus i passen a trucades perdudes quan inicien sessió. El que pot veure el
+proveïdor de correu és al text de consentiment, `MAILRING_WORDS` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/private.py}}, i a l'ajuda.
+
 ## El servidor de trucades {#server}
 
 {{file:scripts/call-server.py}} és el servidor. «Només presenta dos costats»: un servidor HTTP Python de la biblioteca estàndard amb un sol URL,
@@ -186,6 +215,7 @@ marcats com a sensibles). L'assistent pot saber que una trucada s'ha començat, 
 | `pow.challenge` | un repte nou de prova de treball |
 | `room.create`, `room.join` | fer una sala (costat a), o unir-s'hi amb el secret d'unió (costat b, una vegada) |
 | `room.send`, `room.recv` | passar un bloc a l'altre costat; `recv` és un long poll (respon als 25 s sense res) |
+| `room.peek` | només lectura: la sala de l'enllaç encara espera el seu convidat (`waiting`) o no (`gone`)? El fa servir el mode toc |
 | `room.end` | acabar la sala; s'oblida 10 s després |
 | `turn.cred` | credencials TURN de vida curta per als dos costats d'una sala viva |
 | `box.open`, `box.ring`, `box.wait` | bústies per als tocs |
@@ -235,5 +265,5 @@ no pugui fer que enviï una inundació a un desconegut. La unitat de systemd del
 
 - El servidor de trucades i el repetidor veuen **qui parla amb qui, quan i quant** (adreces i mides), no el que es diu.
 - El codi de verificació només protegeix si les dues persones el comparen de debò. Un contacte verificat no el necessita de nou.
-- Un toc o una trucada SIP només arriba mentre el servei corresponent s'executa: `osyr-call.service` necessita un compte, i `osyr-call-ring.service` és apagat fins que la persona l'activa.
+- Un toc o una trucada SIP només arriba mentre el servei corresponent s'executa: `osyr-call.service` necessita un compte, i `osyr-call-ring.service` i `osyr-mail-ring.service` són apagats fins que la persona els activa (`osyr call mailring on` activa el segon).
 - La veu és Opus a una taxa fixa i els fotogrames es farceixen, de manera que les longituds diuen poc, però el ritme d'una conversa encara el pot veure el repetidor.

@@ -3,7 +3,7 @@ id: falken-apps
 title: Las aplicaciones Falken
 short: Aplicaciones Falken
 summary: Notas, Agenda, Correo, el navegador y el resto: cómo declara capacidades una aplicación, cómo se convierten en órdenes y herramientas, a quién se le pregunta, las vistas y el deshacer.
-commit: b97629aa
+commit: 76d6fee2
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -66,6 +66,8 @@ Un vistazo a {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/notes/notes_ap
 7. **Mostrar** una vista si la respuesta tiene una (siguiente sección).
 
 Conviene conocer dos casos especiales. Una capacidad marcada `risk_by_preview` («pulsar un botón» del navegador) tiene el riesgo que informa su vista previa: un botón normal modifica, un formulario que envía datos es `send`, un pago es `spend`; la vista previa se pide primero en cada llamada que no lleva token, y puede subir el riesgo pero nunca bajarlo. Y cada llamada que llega al navegador a través del `call` del anfitrión (también la que hace otra aplicación dentro de su propia llamada, como hace Noticias para abrir una historia) añade un byte a un archivo de la sesión (`note_browser_reached`). El chat compara su tamaño antes y después de una llamada, así que sabe cuándo un resultado puede llevar el texto de una página web.
+
+Hay una entrada más, para programas de OSYR y nunca para el asistente: `request_meta` de `_call` (el argumento `meta` de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}). Otra orden de OSYR del mismo proceso puede añadir claves al `_meta` de la llamada real; viajan por la entrada estándar de la aplicación, no se escriben en el registro de auditoría, y la aplicación las lee como `app.meta`. El modo timbre lo usa para que Mail añada cabeceras `X-OSYR-Ring` a una invitación de llamada ([[calls#ring-mode]]): la aplicación Mail las acepta solo desde `_meta`, solo con la forma estricta y solo para un correo con un destinatario.
 
 :::why
 El token se guarda con hash porque `pending.json` está en la carpeta de la persona, que un programa del asistente podría llegar a leer. Lo que hay en el disco no sirve para repetir una llamada; el token real viaja solo hasta quien le pregunta a la persona.

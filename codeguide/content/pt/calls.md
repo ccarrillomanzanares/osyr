@@ -3,7 +3,7 @@ id: calls
 title: Chamadas: SIP, chamadas privadas, grupos e vídeo
 short: Chamadas
 summary: Chamadas SIP com o baresip, e chamadas privadas cifradas de ponta a ponta por link: as chaves em Python, o auxiliar de media em C++, o servidor de chamadas, o repetidor e o reenviador de grupo em Go.
-commit: daff5d2c
+commit: 76d6fee2
 ---
 
 ## Porque existe esta peça {#why}
@@ -201,6 +201,35 @@ O assistente nunca vê um link, um cartão, um código de verificação nem um e
 num terminal (e postos na área de transferência marcados como sensíveis). O assistente pode saber que uma chamada foi
 iniciada, terminada ou falhou, com um código.
 
+## Modo toque: tocar com um convite por correio {#ring-mode}
+
+Um toque de cartão exige que quem liga tenha o cartão de quem recebe. O **modo toque** dá o mesmo resultado («toca como um telefone») para uma
+ligação por link que chega **por correio**, mas só se vier de um **contacto verificado**. Está desligado até a pessoa o ligar e funciona em quatro passos. O desenho e a sua revisão estão em
+`docs/CALLS-PLAN.md`, secção 5.10.
+
+1. **Um segredo entre dois titulares de cartão.** No fim de uma chamada com um cartão, os dois lados podem calcular uma **chave de toque do par** (`Peer.pair_ring_key` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}): um HKDF dos dois
+   acordos de chaves dessa chamada e das duas chaves públicas, de modo que mais ninguém a pode conhecer e é nova em cada chamada. Uma sessão só a guarda para um cartão **verificado** (`Session.keep_pair_key`, logo se o
+   contacto já está verificado, senão quando a pessoa confirma as quatro imagens). Vive em `~/.config/osyr/call/secrets/pairkeys.json` (0600), as 3 mais recentes por cartão, e desaparece quando a verificação desaparece:
+   `osyr call unverify`, uma chave alterada, um cartão substituído (`trust.remember_pair`, tudo sob um único bloqueio, `locked` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; as chaves apagam-se *antes* da marca).
+2. **A etiqueta.** Quando `osyr call private` envia um link por correio a um contacto verificado, calcula também um cabeçalho `X-OSYR-Ring` por cada cartão desse contacto que tenha chave de par (no máximo 4; `ring_tag_make`): o id curto
+   da chave, a hora, voz ou vídeo, e um MAC sobre a sala, o endereço do destinatário e as impressões digitais dos dois cartões na ordem remetente-destinatário (uma etiqueta nunca se verifica ao contrário). Os vários cartões vêm da funcionalidade
+   **vários cartões por contacto**: um contacto tem um cartão principal e até 3 mais, um por cada outro dispositivo (`osyr call card save --device`, só da pessoa, num terminal; `trust.ring_cards` lista os verificados). As etiquetas
+   chegam ao Mail no `_meta` do pedido, nunca como argumento, por isso nem uma palavra de um comando nem o assistente podem pôr um cabeçalho, e o Mail recusa uma etiqueta que não cumpra o padrão estrito ([[falken-apps#host]]).
+   `--video` faz o mesmo convite para uma chamada de vídeo.
+3. **O vigia.** `osyr call mailring on` (só da pessoa, num terminal: mostra o que vai acontecer, pergunta e oferece horas de silêncio) escreve `~/.config/osyr/call/mailring.json` e ativa a unidade de utilizador
+   {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-mail-ring.service}}, que executa {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-mail-ring}} (não despejável, sem ficheiro core, com limite de memória). É uma segunda ligação IMAP à própria conta de Mail da pessoa, só de leitura na INBOX, que espera com IDLE e
+   **não marca, move nem apaga nada**. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailringcli.py#on_cmd}} é o comando; o assistente pode executar `status`, `off` e tudo o que torne o dispositivo mais calado, e recebe `USER_ONLY` para o que o faça tocar mais.
+4. **As verificações e depois o toque.** Por cada correio novo, `Watcher._consider` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailring.py#Watcher}} segue uma ordem fixa e para no primeiro «não»: a forma da etiqueta; o seu id de chave entre as chaves de par deste dispositivo; exatamente um link
+   de chamada do servidor configurado na parte de texto simples; o MAC (`ring_tag_check`); o cartão é **agora** um cartão verificado de um contacto; a hora da etiqueta face à data do fornecedor; um registo persistente de salas já vistas;
+   frescura (3 minutos); limites (3 por contacto em 10 minutos, 12 por hora no total); silêncio e horas de silêncio; e só então **`room.peek`**, com um orçamento, para que uma enxurrada de correios velhos não gaste os limites do servidor.
+   Se a sala está `gone` (quem ligava desligou, ou outro dispositivo da pessoa atendeu) não toca nada. Se tudo passa, o vigia entrega o toque ao ouvinte de cartões de [[calls#rings]] pelo seu socket de controlo (`ring_mail`; o ouvinte volta a verificar
+   o id de utilizador do outro lado, o cartão e a hora, e toma o nome dos contactos, nunca do correio), ou executa um próprio. Enquanto toca, faz `peek` de 3 em 3 segundos. Depois a chamada é uma chamada privada normal e faz a prova
+   de identidade do cartão; só uma prova que **chegou errada** apaga as chaves de par. O que não toca torna-se um aviso discreto de «chamada perdida» e uma linha no histórico.
+
+Tudo o que um servidor de correio hostil envia é tratado como não fiável: literais de mais de 64 KB ou mais de 4 MB para uma resposta cortam a ligação (`mailring._guard`), um correio ilegível é saltado, nada do que um servidor diga termina o vigia, e as esperas de
+reconexão crescem de 30 segundos a 15 minutos. Com várias pessoas num computador só toca para a pessoa com sessão iniciada (é uma unidade de utilizador); os convites das outras continuam a ser correios e passam a chamadas perdidas quando iniciam sessão. O que o
+fornecedor de correio pode ver está no texto de consentimento, `MAILRING_WORDS` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/private.py}}, e na ajuda.
+
 ## O servidor de chamadas {#server}
 
 {{file:scripts/call-server.py}} é o servidor. Só "apresenta dois lados": um servidor HTTP em Python da biblioteca padrão
@@ -212,6 +241,7 @@ As operações principais, como listadas no seu cabeçalho:
 | `pow.challenge` | um desafio novo de prova de trabalho |
 | `room.create`, `room.join` | fazer uma sala (lado a), ou entrar com o segredo de entrada (lado b, uma vez) |
 | `room.send`, `room.recv` | passar um bloco ao outro lado; `recv` é um long poll (responde após 25 s sem nada) |
+| `room.peek` | só leitura: a sala do link ainda espera pelo seu convidado (`waiting`) ou não (`gone`)? Usado pelo modo toque |
 | `room.end` | terminar a sala; é esquecida 10 s depois |
 | `turn.cred` | credenciais TURN de curta duração para os dois lados de uma sala viva |
 | `box.open`, `box.ring`, `box.wait` | caixas de correio para toques |
@@ -279,6 +309,6 @@ fazê-lo enviar uma inundação a um desconhecido. A unidade systemd do reenviad
 - O código de verificação só protege se as duas pessoas o compararem mesmo. Um contacto verificado não precisa dele
   outra vez.
 - Um toque ou uma chamada SIP só chega enquanto o serviço correspondente corre: o `osyr-call.service` precisa de uma
-  conta, e o `osyr-call-ring.service` está desligado até a pessoa o ativar.
+  conta, e o `osyr-call-ring.service` e o `osyr-mail-ring.service` estão desligados até a pessoa os ativar (`osyr call mailring on` ativa o segundo).
 - A voz é Opus a uma taxa fixa e os frames são preenchidos, por isso os comprimentos dizem pouco, mas o ritmo de uma
   conversa ainda pode ser visto pelo repetidor.

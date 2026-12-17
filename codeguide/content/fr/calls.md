@@ -3,7 +3,7 @@ id: calls
 title: Les appels : SIP, appels privés, groupes et vidéo
 short: Appels
 summary: Les appels SIP avec baresip, et les appels privés chiffrés de bout en bout par lien : les clés en Python, l'aide multimédia en C++, le serveur d'appels, le relais et le relais de groupe en Go.
-commit: daff5d2c
+commit: 76d6fee2
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -97,6 +97,35 @@ Une personne peut aussi avoir un **lien personnel** (`osyr call mylink`, liens `
 
 L'assistant ne voit jamais un lien, une carte, un code de vérification ni une adresse : ils ne sont montrés qu'à une personne devant un terminal (et mis dans le presse-papiers marqués comme sensibles). L'assistant peut savoir qu'un appel a été lancé, terminé ou a échoué, avec un code.
 
+## Mode sonnerie : sonner avec une invitation par mail {#ring-mode}
+
+Une sonnerie de carte exige que l'appelant ait la carte du destinataire. Le **mode sonnerie** donne le même résultat (« ça sonne comme un téléphone ») pour un
+lien d'appel qui arrive **par mail**, mais seulement s'il vient d'un **contact vérifié**. Il est éteint tant que la personne ne l'allume pas et fonctionne en quatre étapes. La conception et sa revue sont dans
+`docs/CALLS-PLAN.md`, section 5.10.
+
+1. **Un secret entre deux titulaires de carte.** À la fin d'un appel avec une carte, les deux côtés peuvent calculer une **clé de sonnerie de la paire** (`Peer.pair_ring_key` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}) : un HKDF des deux
+   accords de clés de cet appel et des deux clés publiques, si bien que personne d'autre ne peut la connaître et qu'elle est nouvelle à chaque appel. Une session ne la garde que pour une carte **vérifiée** (`Session.keep_pair_key`, aussitôt si le
+   contact est déjà vérifié, sinon quand la personne confirme les quatre images). Elle vit dans `~/.config/osyr/call/secrets/pairkeys.json` (0600), les 3 plus récentes par carte, et disparaît quand la vérification disparaît :
+   `osyr call unverify`, une clé changée, une carte remplacée (`trust.remember_pair`, le tout sous un même verrou, `locked` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}} ; les clés sont effacées *avant* la marque).
+2. **L'étiquette.** Quand `osyr call private` envoie un lien par mail à un contact vérifié, il calcule aussi un en-tête `X-OSYR-Ring` par carte de ce contact qui a une clé de paire (4 au plus ; `ring_tag_make`) : l'identifiant court
+   de la clé, l'heure, voix ou vidéo, et un MAC sur la salle, l'adresse du destinataire et les empreintes des deux cartes dans l'ordre expéditeur-destinataire (une étiquette n'est jamais vérifiée dans l'autre sens). Les plusieurs cartes viennent de la fonction
+   **plusieurs cartes par contact** : un contact garde une carte principale et jusqu'à 3 autres, une par autre appareil (`osyr call card save --device`, réservé à la personne, dans un terminal ; `trust.ring_cards` liste les vérifiées). Les étiquettes
+   vont à Mail dans le `_meta` de la requête, jamais en argument, si bien ni un mot d'une commande ni l'assistant ne peuvent poser un en-tête, et Mail refuse une étiquette qui ne respecte pas le motif strict ([[falken-apps#host]]).
+   `--video` fait la même invitation pour un appel vidéo.
+3. **Le veilleur.** `osyr call mailring on` (réservé à la personne, dans un terminal : il montre ce qui va se passer, demande et propose des heures de silence) écrit `~/.config/osyr/call/mailring.json` et active l'unité utilisateur
+   {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-mail-ring.service}}, qui lance {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-mail-ring}} (non vidable, sans fichier core, avec une limite de mémoire). C'est une seconde connexion IMAP au propre compte Mail de la personne, en lecture seule sur INBOX, qui attend avec IDLE et
+   **ne marque, ne déplace et n'efface rien**. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailringcli.py#on_cmd}} est la commande ; l'assistant peut lancer `status`, `off` et tout ce qui rend l'appareil plus discret, et reçoit `USER_ONLY` pour ce qui le fait sonner davantage.
+4. **Les vérifications, puis la sonnerie.** Pour chaque nouveau mail, `Watcher._consider` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailring.py#Watcher}} suit un ordre fixe et s'arrête au premier « non » : la forme de l'étiquette ; son identifiant de clé parmi les clés de paire de cet appareil ; exactement un lien
+   d'appel du serveur configuré dans la partie en texte brut ; le MAC (`ring_tag_check`) ; la carte est **maintenant** une carte vérifiée d'un contact ; l'heure de l'étiquette face à la date du fournisseur ; un registre persistant des salles déjà vues ;
+   fraîcheur (3 minutes) ; limites (3 par contact en 10 minutes, 12 par heure en tout) ; sourdine et heures de silence ; et seulement alors **`room.peek`**, avec un budget, pour qu'un flot de vieux mails n'épuise pas les limites du serveur.
+   Si la salle est `gone` (l'appelant a raccroché, ou un autre appareil de la personne a répondu), rien ne sonne. Si tout passe, le veilleur confie la sonnerie à l'écouteur de carte de [[calls#rings]] par sa socket de contrôle (`ring_mail` ; l'écouteur revérifie
+   l'identifiant d'utilisateur de l'autre côté, la carte et l'heure, et prend le nom dans les contacts, jamais dans le mail), ou lance le sien. Pendant qu'elle sonne, il fait un `peek` toutes les 3 secondes. Ensuite l'appel est un appel privé ordinaire et fait la preuve
+   d'identité de la carte ; seule une preuve qui **est arrivée fausse** efface les clés de paire. Ce qui ne sonne pas devient un discret avis d'« appel manqué » et une ligne dans l'historique.
+
+Tout ce qu'envoie un serveur de mail hostile est traité comme non fiable : les littéraux de plus de 64 Ko ou plus de 4 Mo pour une réponse coupent la connexion (`mailring._guard`), un mail illisible est sauté, rien de ce que dit un serveur ne met fin au veilleur, et les attentes de
+reconnexion passent de 30 secondes à 15 minutes. Avec plusieurs personnes sur un ordinateur, seule la personne connectée est appelée (c'est une unité utilisateur) ; les invitations des autres restent des mails et deviennent des appels manqués à leur connexion. Ce que le
+fournisseur de mail peut voir est dans le texte de consentement, `MAILRING_WORDS` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/private.py}}, et dans l'aide.
+
 ## Le serveur d'appels {#server}
 
 {{file:scripts/call-server.py}} est le serveur. Il « ne fait que présenter deux côtés » : un serveur HTTP Python de la bibliothèque standard avec une seule URL, `POST /api/v1`, qui prend un objet JSON avec un `op`. Les identifiants n'apparaissent jamais dans le journal d'un serveur web. Les principales opérations, telles que listées dans son en-tête :
@@ -106,6 +135,7 @@ L'assistant ne voit jamais un lien, une carte, un code de vérification ni une a
 | `pow.challenge` | un nouveau défi de preuve de travail |
 | `room.create`, `room.join` | fabriquer une salle (côté a), ou la rejoindre avec le secret d'entrée (côté b, une fois) |
 | `room.send`, `room.recv` | passer un bloc à l'autre côté ; `recv` est une longue interrogation (répond après 25 s sans rien) |
+| `room.peek` | lecture seule : la salle du lien attend-elle encore son invité (`waiting`) ou non (`gone`) ? Utilisé par le mode sonnerie |
 | `room.end` | terminer la salle ; elle est oubliée 10 s plus tard |
 | `turn.cred` | des identifiants TURN de courte durée pour les deux côtés d'une salle active |
 | `box.open`, `box.ring`, `box.wait` | des boîtes aux lettres pour les sonneries |
@@ -134,5 +164,5 @@ Le relais, **osyr-sfu** ({{dir:sfu/}}, écrit en Go avec la bibliothèque WebRTC
 
 - Le serveur d'appels et le relais voient **qui parle à qui, quand, et combien** (adresses et tailles), pas ce qui est dit.
 - Le code de vérification ne protège que si les deux personnes le comparent vraiment. Un contact vérifié n'en a plus besoin ensuite.
-- Une sonnerie ou un appel SIP n'arrive que pendant que le service correspondant tourne : `osyr-call.service` a besoin d'un compte, et `osyr-call-ring.service` est désactivé jusqu'à ce que la personne l'active.
+- Une sonnerie ou un appel SIP n'arrive que pendant que le service correspondant tourne : `osyr-call.service` a besoin d'un compte, et `osyr-call-ring.service` et `osyr-mail-ring.service` sont désactivés jusqu'à ce que la personne les active (`osyr call mailring on` active le second).
 - La voix est de l'Opus à débit fixe et les trames sont complétées, donc les longueurs disent peu, mais le rythme d'une conversation peut quand même être vu par le relais.

@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: b97629aa
+commit: 76d6fee2
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -109,6 +109,8 @@ vista prèvia es demana primer a cada crida que no porti testimoni, i pot pujar 
 que arriba al navegador mitjançant el `call` de l'amfitrió (també una que una altra aplicació fa dins de la seva pròpia crida, com fa News
 per obrir una notícia) afegeix un byte a un fitxer de la sessió (`note_browser_reached`). El xat compara la seva mida abans i
 després d'una crida, de manera que sap quan un resultat pot portar el text d'una pàgina web.
+
+Hi ha una entrada més, per a programes d'OSYR i mai per a l'assistent: `request_meta` de `_call` (l'argument `meta` de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}). Una altra ordre d'OSYR del mateix procés pot afegir claus al `_meta` de la crida real; viatgen per l'entrada estàndard de l'aplicació, no s'escriuen al registre d'auditoria, i l'aplicació les llegeix com a `app.meta`. El mode toc ho fa servir perquè Mail afegeixi capçaleres `X-OSYR-Ring` a una invitació de trucada ([[calls#ring-mode]]): l'aplicació Mail les accepta només des de `_meta`, només amb la forma estricta i només per a un correu amb un destinatari.
 
 :::why
 El testimoni es desa en hash perquè `pending.json` és a la carpeta de la persona, que un programa de l'assistent pot

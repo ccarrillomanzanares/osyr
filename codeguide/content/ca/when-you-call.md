@@ -2,7 +2,7 @@
 id: when-you-call
 title: Què passa quan fas una trucada privada
 summary: De «truca l'Ana» a la seva veu: la sala al servidor de trucades, l'enllaç per correu, les claus i el codi de verificació, l'ajudant de mitjans i el repetidor.
-commit: 1bdfbf54
+commit: 76d6fee2
 ---
 
 Aquest recorregut és una **trucada privada 1:1** iniciada amb `osyr call private`, tal com ho fa l'assistent quan dius «truca l'Ana». Una trucada de telèfon ([[glossary#sip|SIP]]) és un camí diferent ([[calls]]). Els nombres de sota són en
@@ -21,7 +21,7 @@ l'ordre en què passen les coses; els noms en negreta són els programes que tre
 
 4. **Per correu:** `send_link_mail()` envia la invitació mitjançant l'aplicació de Correu amb l'enllaç a dins (s'apliquen les regles pròpies del Correu). Si la resposta diu que el correu pot haver sortit, la sala es conserva i l'ordre diu que no el tornis a enviar.
    **Per so de trucada:** `ring_seal()` segella el secret amb la clau de la targeta de l'Ana i `box.ring` el deixa a la seva bústia del servidor; **osyr-calld-ring** al seu ordinador, que manté una consulta llarga d'aquella bústia, l'obre i mostra un avís
-   (Súper+Alt+A respon, Súper+Alt+H refusa, dins de 40 s).
+   (Súper+Alt+A respon, Súper+Alt+H refusa, dins de 40 s). **Per correu a un contacte verificat**, la invitació porta també etiquetes `X-OSYR-Ring`; si l'Ana ha activat el mode toc, el seu **osyr-mail-ring** les comprova i fa sonar igual, després que un `room.peek` mostri que la sala encara espera ([[calls#ring-mode]]).
 5. **start_session()** inicia un procés separat, `private._main_session`, i li dona el secret per la seva entrada estàndard (mai als seus arguments). S'obre una finestra per al codi de verificació, i veus «waiting» (esperant) i un avís.
    L'ordre torna; la trucada continua en aquell procés.
 
@@ -31,7 +31,7 @@ l'ordre en què passen les coses; els noms en negreta són els programes que tre
 7. **El teu costat (a)**, a `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), fa una consulta llarga a `room.recv`. Respon **hello** amb una clau pública [[glossary#x-wing|X-Wing]] nova. L'Ana l'encapsula i envia **reveal** i **confirm**; tu comproves el commit, desencapsules i envies el teu **confirm**
    (`Caller` i `Guest` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Tots dos costats deriven les mateixes claus. El primer esdeveniment és `code`: es trien **quatre imatges** a partir d'un hash de la sala, la teva clau pública i el nonce d'ella. `Session.tell_code()` les mostra en un avís i les diu en veu alta al teu
-   ordinador (tret que ho hagis apagat amb `osyr call say-code off`). Si has trucat a una targeta amb una clau provada, les imatges esperen la **prova d'identitat** (`id` i `idok`, 15 s com a màxim); un contacte que has verificat abans obté «verified contact» (contacte verificat) en comptes d'això. Tu i l'Ana us dieu les imatges.
+   ordinador (tret que ho hagis apagat amb `osyr call say-code off`). Si has trucat a una targeta amb una clau provada, les imatges esperen la **prova d'identitat** (`id` i `idok`, 15 s com a màxim); un contacte que has verificat abans obté «verified contact» (contacte verificat) en comptes d'això. Tu i l'Ana us dieu les imatges. Amb una targeta, els dos costats calculen també una **clau de toc del parell** amb el mateix intercanvi; es guarda només per a un contacte verificat i és el que permet a l'ordinador de l'Ana refiar-se d'una invitació posterior per correu ([[calls#ring-mode]]).
 
 ## Fer el so {#sound}
 

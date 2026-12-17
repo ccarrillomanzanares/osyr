@@ -3,7 +3,7 @@ id: voice
 title: "Sprache: zuhören, sprechen und Gespräch"
 short: Sprache
 summary: Push-to-talk, Diktat und das freihändige Gespräch: Aufnahme mit PipeWire, whisper.cpp für die Worte, Piper-Stimmen über sherpa-onnx für die Antworten.
-commit: d7fdc456
+commit: 76d6fee2
 ---
 
 ## Warum es diesen Baustein gibt {#why}

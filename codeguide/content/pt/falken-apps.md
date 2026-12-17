@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: b97629aa
+commit: 76d6fee2
 ---
 
 ## Porque existe esta peça {#why}
@@ -111,6 +111,8 @@ risco mas nunca baixá-lo. E cada chamada que chega ao navegador através do `ca
 aplicação faz dentro da sua própria chamada, como as Notícias fazem para abrir uma história) acrescenta um byte a um
 ficheiro da sessão (`note_browser_reached`). O chat compara o seu tamanho antes e depois de uma chamada, para saber
 quando um resultado pode levar o texto de uma página web.
+
+Há mais uma entrada, para programas do OSYR e nunca para o assistente: `request_meta` de `_call` (o argumento `meta` de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}). Outro comando do OSYR no mesmo processo pode acrescentar chaves ao `_meta` da chamada real; viajam pela entrada padrão da aplicação, não se escrevem no registo de auditoria, e a aplicação lê-as como `app.meta`. O modo toque usa-o para que o Mail acrescente cabeçalhos `X-OSYR-Ring` a um convite de chamada ([[calls#ring-mode]]): a aplicação Mail só os aceita vindos de `_meta`, só na forma estrita e só para um correio com um destinatário.
 
 :::why
 O token é guardado com hash porque `pending.json` está na pasta da pessoa, que um programa do assistente pode conseguir

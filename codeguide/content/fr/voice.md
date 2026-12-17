@@ -3,7 +3,7 @@ id: voice
 title: La voix : écouter, parler et converser
 short: La voix
 summary: Appuyer pour parler, la dictée et la conversation mains libres : l'enregistrement avec PipeWire, whisper.cpp pour les mots, les voix Piper par sherpa-onnx pour les réponses.
-commit: d7fdc456
+commit: 76d6fee2
 ---
 
 ## Pourquoi cette pièce existe {#why}

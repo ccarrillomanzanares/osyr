@@ -2,7 +2,7 @@
 id: when-you-call
 title: Cosa succede quando fai una chiamata privata
 summary: Da "chiama Ana" alla sua voce: la stanza sul server delle chiamate, il link per email, le chiavi e il codice di controllo, l'aiutante dei media e il ripetitore.
-commit: 1bdfbf54
+commit: 76d6fee2
 ---
 
 Questo percorso è una **chiamata privata 1:1** avviata con `osyr call private`, nel modo in cui lo fa l'assistente quando dici "chiama Ana". Una chiamata telefonica ([[glossary#sip|SIP]]) è un altro percorso ([[calls]]). I numeri qui sotto sono
@@ -21,7 +21,7 @@ nell'ordine in cui avvengono le cose; i nomi in grassetto sono i programmi al la
 
 4. **Per email:** `send_link_mail()` invia l'invito tramite l'applicazione Mail con il link dentro (valgono le regole di Mail stessa). Se la risposta dice che l'email potrebbe essere partita, la stanza viene tenuta e il comando dice di non inviarla di nuovo.
    **Per squillo:** `ring_seal()` sigilla il segreto alla chiave della scheda di Ana e `box.ring` lo lascia nella sua cassetta sul server; **osyr-calld-ring** sul suo computer, che tiene un long poll su quella cassetta, lo apre e mostra un avviso
-   (Super+Alt+A risponde, Super+Alt+H rifiuta, entro 40 s).
+   (Super+Alt+A risponde, Super+Alt+H rifiuta, entro 40 s). **Per posta a un contatto verificato**, l'invito porta anche etichette `X-OSYR-Ring`; se Ana ha acceso la modalità squillo, il suo **osyr-mail-ring** le controlla e fa suonare allo stesso modo, dopo che un `room.peek` ha mostrato che la stanza aspetta ancora ([[calls#ring-mode]]).
 5. **start_session()** avvia un processo staccato, `private._main_session`, e gli dà il segreto sul suo standard input (mai nei suoi argomenti). Si apre una finestra per il codice di controllo, e vedi "waiting" (in attesa) e un avviso.
    Il comando termina; la chiamata prosegue in quel processo.
 
@@ -31,7 +31,7 @@ nell'ordine in cui avvengono le cose; i nomi in grassetto sono i programmi al la
 7. **Il tuo lato (a)**, in `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), fa un long poll su `room.recv`. Risponde a **hello** con una nuova chiave pubblica [[glossary#x-wing|X-Wing]]. Ana la incapsula e invia **reveal** e **confirm**; tu controlli il commit, decapsuli e invii il tuo **confirm**
    (`Caller` e `Guest` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Entrambi i lati ricavano le stesse chiavi. Il primo evento è `code`: **quattro immagini** vengono scelte da un hash della stanza, della tua chiave pubblica e del suo nonce. `Session.tell_code()` le mostra in un avviso e le dice ad alta voce sul tuo
-   computer (a meno che tu non l'abbia spento con `osyr call say-code off`). Se hai chiamato una scheda con una chiave provata, le immagini aspettano la **prova di identità** (`id` e `idok`, al massimo 15 s); un contatto che hai verificato prima riceve invece "verified contact" (contatto verificato). Tu e Ana vi dite le immagini a vicenda.
+   computer (a meno che tu non l'abbia spento con `osyr call say-code off`). Se hai chiamato una scheda con una chiave provata, le immagini aspettano la **prova di identità** (`id` e `idok`, al massimo 15 s); un contatto che hai verificato prima riceve invece "verified contact" (contatto verificato). Tu e Ana vi dite le immagini a vicenda. Con una scheda, i due lati calcolano anche una **chiave di squillo della coppia** con lo stesso scambio; viene conservata solo per un contatto verificato ed è ciò che permette al computer di Ana di fidarsi di un invito successivo per posta ([[calls#ring-mode]]).
 
 ## Creare il suono {#sound}
 

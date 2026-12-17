@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: b97629aa
+commit: 76d6fee2
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -107,6 +107,8 @@ anteprima viene chiesta per prima a ogni chiamata che non porta un token, e può
 che raggiunge il browser attraverso la `call` dell'host (anche quella che un'altra applicazione fa dentro la propria chiamata, come fa Notizie
 per aprire un articolo) aggiunge un byte a un file della sessione (`note_browser_reached`). La chat confronta la sua dimensione prima
 e dopo una chiamata, così sa quando un risultato può portare il testo di una pagina web.
+
+Esiste un ingresso in più, per i programmi di OSYR e mai per l'assistente: `request_meta` di `_call` (l'argomento `meta` di {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}). Un altro comando di OSYR nello stesso processo può aggiungere chiavi al `_meta` della chiamata reale; viaggiano sullo standard input dell'applicazione, non vengono scritte nel registro di audit, e l'applicazione le legge come `app.meta`. La modalità squillo lo usa perché Mail aggiunga intestazioni `X-OSYR-Ring` a un invito di chiamata ([[calls#ring-mode]]): l'applicazione Mail le accetta solo da `_meta`, solo nella forma rigorosa e solo per una mail con un destinatario.
 
 :::why
 Il token è conservato come hash perché `pending.json` si trova nella cartella della persona, che un programma dell'assistente

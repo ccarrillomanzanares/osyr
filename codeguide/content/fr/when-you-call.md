@@ -2,7 +2,7 @@
 id: when-you-call
 title: Ce qui se passe quand vous passez un appel privé
 summary: De « appelle Ana » à sa voix : la salle sur le serveur d'appels, le lien par courriel, les clés et le code de vérification, l'assistant média et le relais.
-commit: d7fdc456
+commit: 76d6fee2
 ---
 
 Ce parcours est un **appel privé 1:1** lancé avec `osyr call private`, comme le fait l'assistant quand vous dites « appelle Ana ». Un appel téléphonique ([[glossary#sip|SIP]]) est un autre chemin ([[calls]]). Les numéros ci-dessous suivent
@@ -21,7 +21,7 @@ l'ordre des événements ; les noms en gras sont les programmes à l'œuvre. L'a
 
 4. **Par courriel :** `send_link_mail()` envoie l'invitation par l'application Mail avec le lien dedans (les règles propres à Mail s'appliquent). Si la réponse dit que le courriel a peut-être été envoyé, la salle est gardée et la commande dit de ne pas le renvoyer.
    **Par sonnerie :** `ring_seal()` scelle le secret avec la clé de la carte d'Ana et `box.ring` le dépose dans sa boîte aux lettres sur le serveur ; **osyr-calld-ring** sur son ordinateur, qui garde une longue interrogation sur cette boîte, l'ouvre et affiche une notification
-   (Super+Alt+A répond, Super+Alt+H refuse, dans les 40 s).
+   (Super+Alt+A répond, Super+Alt+H refuse, dans les 40 s). **Par mail à un contact vérifié**, l'invitation porte aussi des étiquettes `X-OSYR-Ring` ; si Ana a activé le mode sonnerie, son **osyr-mail-ring** les vérifie et fait sonner de la même façon, après qu'un `room.peek` a montré que la salle attend encore ([[calls#ring-mode]]).
 5. **start_session()** démarre un processus détaché, `private._main_session`, et lui donne le secret sur son entrée standard (jamais dans ses arguments). Une fenêtre s'ouvre pour le code de vérification, et vous voyez « waiting » (en attente) et une notification.
    La commande rend la main ; l'appel continue dans ce processus.
 
@@ -31,7 +31,7 @@ l'ordre des événements ; les noms en gras sont les programmes à l'œuvre. L'a
 7. **Votre côté (a)**, dans `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), fait de l'interrogation longue sur `room.recv`. Il répond à **hello** avec une clé publique [[glossary#x-wing|X-Wing]] toute neuve. Ana encapsule et envoie **reveal** et **confirm** ; vous vérifiez l'engagement, décapsulez et envoyez votre **confirm**
    (`Caller` et `Guest` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Les deux côtés dérivent les mêmes clés. Le premier événement est `code` : **quatre images** sont choisies à partir d'une empreinte de la salle, de votre clé publique et du nonce d'Ana. `Session.tell_code()` les montre dans une notification et les dit à voix haute sur votre
-   ordinateur (sauf si vous l'avez éteint avec `osyr call say-code off`). Si vous avez appelé une carte avec une clé prouvée, les images attendent la **preuve d'identité** (`id` et `idok`, 15 s au plus) ; un contact que vous avez vérifié avant reçoit « verified contact » (contact vérifié) à la place. Vous et Ana vous dites les images l'un à l'autre.
+   ordinateur (sauf si vous l'avez éteint avec `osyr call say-code off`). Si vous avez appelé une carte avec une clé prouvée, les images attendent la **preuve d'identité** (`id` et `idok`, 15 s au plus) ; un contact que vous avez vérifié avant reçoit « verified contact » (contact vérifié) à la place. Vous et Ana vous dites les images l'un à l'autre. Avec une carte, les deux côtés calculent aussi une **clé de sonnerie de la paire** avec le même échange ; elle n'est gardée que pour un contact vérifié et c'est elle qui permet à l'ordinateur d'Ana de faire confiance à une invitation ultérieure par mail ([[calls#ring-mode]]).
 
 ## Fabriquer le son {#sound}
 

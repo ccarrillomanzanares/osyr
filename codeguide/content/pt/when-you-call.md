@@ -2,7 +2,7 @@
 id: when-you-call
 title: O que acontece quando faz uma chamada privada
 summary: De "liga à Ana" até à voz dela: a sala no servidor de chamadas, a ligação por correio, as chaves e o código de verificação, o auxiliar de multimédia e o repetidor.
-commit: 1bdfbf54
+commit: 76d6fee2
 ---
 
 Este percurso é uma **chamada privada 1:1** iniciada com `osyr call private`, tal como o assistente a faz quando diz "liga à Ana". Uma chamada de telefone ([[glossary#sip|SIP]]) é outro caminho ([[calls]]). Os números abaixo estão
@@ -21,7 +21,7 @@ pela ordem em que as coisas acontecem; os nomes a negrito são os programas em a
 
 4. **Por correio:** o `send_link_mail()` envia o convite através da aplicação Mail com a ligação lá dentro (aplicam-se as regras do próprio Mail). Se a resposta diz que o correio pode ter saído, a sala é mantida e o comando diz para não o enviar de novo.
    **Por toque:** o `ring_seal()` sela o segredo para a chave do cartão da Ana e o `box.ring` deixa-o na caixa de correio dela no servidor; o **osyr-calld-ring** no computador dela, que mantém um long poll nessa caixa de correio, abre-o e mostra um aviso
-   (Super+Alt+A atende, Super+Alt+H recusa, em 40 s).
+   (Super+Alt+A atende, Super+Alt+H recusa, em 40 s). **Por correio a um contacto verificado**, o convite leva também etiquetas `X-OSYR-Ring`; se a Ana ligou o modo toque, o seu **osyr-mail-ring** verifica-as e faz tocar da mesma maneira, depois de um `room.peek` mostrar que a sala ainda espera ([[calls#ring-mode]]).
 5. O **start_session()** inicia um processo separado, `private._main_session`, e dá-lhe o segredo na sua entrada padrão (nunca nos argumentos). Abre-se uma janela para o código de verificação, e vê "waiting" (a aguardar) e um aviso.
    O comando regressa; a chamada continua nesse processo.
 
@@ -31,7 +31,7 @@ pela ordem em que as coisas acontecem; os nomes a negrito são os programas em a
 7. **O seu lado (a)**, em `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), está em long polling de `room.recv`. Responde ao **hello** com uma chave pública [[glossary#x-wing|X-Wing]] nova. A Ana encapsula e envia **reveal** e **confirm**; verifica o commit, desencapsula e envia o seu **confirm**
    (`Caller` e `Guest` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Os dois lados derivam as mesmas chaves. O primeiro evento é `code`: escolhem-se **quatro imagens** a partir de um hash da sala, da sua chave pública e do nonce dela. O `Session.tell_code()` mostra-as num aviso e di-las em voz alta no seu
-   computador (a menos que tenha desligado isso com `osyr call say-code off`). Se ligou a um cartão com uma chave comprovada, as imagens esperam pela **prova de identidade** (`id` e `idok`, 15 s no máximo); um contacto que verificou antes recebe "verified contact" (contacto verificado) em vez disso. Você e a Ana dizem as imagens um ao outro.
+   computador (a menos que tenha desligado isso com `osyr call say-code off`). Se ligou a um cartão com uma chave comprovada, as imagens esperam pela **prova de identidade** (`id` e `idok`, 15 s no máximo); um contacto que verificou antes recebe "verified contact" (contacto verificado) em vez disso. Você e a Ana dizem as imagens um ao outro. Com um cartão, os dois lados calculam também uma **chave de toque do par** com a mesma troca; só é guardada para um contacto verificado e é o que permite ao computador da Ana confiar num convite posterior por correio ([[calls#ring-mode]]).
 
 ## Fazer o som {#sound}
 

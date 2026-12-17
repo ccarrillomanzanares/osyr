@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: d7fdc456
+commit: 76d6fee2
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -66,6 +66,8 @@ Ein Blick in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/notes/notes_ap
 7. Eine Ansicht **zeigen**, wenn die Antwort eine hat (nächster Abschnitt).
 
 Zwei Sonderfälle sind wissenswert. Eine als `risk_by_preview` markierte Fähigkeit (das „Taste drücken“ des Browsers) hat das Risiko, das ihre Vorschau meldet: Eine einfache Schaltfläche modifiziert, ein Formular, das Daten sendet, ist `send`, eine Zahlung ist `spend`; die Vorschau wird bei jedem Aufruf ohne Token zuerst gefragt und darf das Risiko erhöhen, aber nie senken. Und jeder Aufruf, der den Browser über das `call` des Hosts erreicht (auch einer, den eine andere Anwendung innerhalb ihres eigenen Aufrufs macht, wie Nachrichten, um einen Artikel zu öffnen), fügt einer Datei der Sitzung ein Byte hinzu (`note_browser_reached`). Der Chat vergleicht ihre Größe vor und nach einem Aufruf, sodass er weiß, wann ein Ergebnis den Text einer Webseite tragen kann.
+
+Es gibt noch einen Eingang, für Programme von OSYR und nie für den Assistenten: `request_meta` von `_call` (das Argument `meta` von {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}). Ein anderer OSYR-Befehl im selben Prozess kann dem `_meta` des echten Aufrufs Schlüssel hinzufügen; sie reisen über die Standardeingabe der Anwendung, werden nicht ins Audit-Protokoll geschrieben, und die Anwendung liest sie als `app.meta`. Der Klingelmodus nutzt das, damit Mail einer Anrufeinladung `X-OSYR-Ring`-Header hinzufügt ([[calls#ring-mode]]): Die Mail-Anwendung akzeptiert sie nur aus `_meta`, nur in der strengen Form und nur für eine Mail mit einem Empfänger.
 
 :::why
 Das Token wird als Hash gespeichert, weil `pending.json` im Ordner der Person liegt, den ein Programm des Assistenten möglicherweise lesen kann. Was auf der Festplatte steht, ist nutzlos, um einen Aufruf zu wiederholen; das echte Token reist nur zu dem, der die Person fragt.

@@ -3,7 +3,7 @@ id: calls
 title: "Llamadas: SIP, llamadas privadas, grupos y vídeo"
 short: Llamadas
 summary: Llamadas SIP con baresip, y llamadas privadas cifradas de extremo a extremo mediante un enlace: las claves en Python, el ayudante de medios en C++, el servidor de llamadas, el repetidor y el reenviador de grupos en Go.
-commit: daff5d2c
+commit: 76d6fee2
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -97,6 +97,35 @@ Una persona puede tener también un **enlace personal** (`osyr call mylink`, enl
 
 El asistente nunca ve un enlace, una tarjeta, un código de comprobación ni una dirección: solo se muestran a una persona en un terminal (y se ponen en el portapapeles marcados como sensibles). El asistente puede saber que una llamada se inició, terminó o falló, con un código.
 
+## Modo timbre: sonar con una invitación por correo {#ring-mode}
+
+Un timbre de tarjeta exige que quien llama tenga la tarjeta de quien recibe. El **modo timbre** da el mismo resultado («suena como un teléfono») para un
+enlace de llamada que llega **por correo**, pero solo si viene de un **contacto verificado**. Está apagado hasta que la persona lo enciende y funciona en cuatro pasos. El diseño y su revisión están en
+`docs/CALLS-PLAN.md`, apartado 5.10.
+
+1. **Un secreto entre dos titulares de tarjeta.** Al final de una llamada con tarjeta, los dos lados pueden calcular una **clave de timbre del par** (`Peer.pair_ring_key` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}): un HKDF de los dos
+   acuerdos de claves de esa llamada y de las dos claves públicas, de modo que nadie más puede conocerla y es nueva en cada llamada. Una sesión la guarda solo para una tarjeta **verificada** (`Session.keep_pair_key`, al instante si el
+   contacto ya está verificado, y si no cuando la persona confirma las cuatro imágenes). Vive en `~/.config/osyr/call/secrets/pairkeys.json` (0600), las 3 más recientes por tarjeta, y desaparece cuando desaparece la verificación:
+   `osyr call unverify`, una clave cambiada, una tarjeta sustituida (`trust.remember_pair`, todo bajo un mismo cerrojo, `locked` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/ringkey.py}}; las claves se borran *antes* que la marca).
+2. **La etiqueta.** Cuando `osyr call private` envía un enlace por correo a un contacto verificado, calcula además una cabecera `X-OSYR-Ring` por cada tarjeta de ese contacto que tenga clave de par (como mucho 4; `ring_tag_make`): el id corto
+   de la clave, la hora, voz o vídeo, y un MAC sobre la sala, la dirección del destinatario y las huellas de las dos tarjetas en el orden remitente-destinatario (una etiqueta nunca se comprueba al revés). Las varias tarjetas vienen de la función
+   **varias tarjetas por contacto**: un contacto tiene una tarjeta principal y hasta 3 más, una por cada otro dispositivo (`osyr call card save --device`, solo de la persona, en una terminal; `trust.ring_cards` lista las verificadas). Las etiquetas
+   llegan a Mail en el `_meta` de la petición, nunca como argumento, así que ni una palabra de una orden ni el asistente pueden poner una cabecera, y Mail rechaza una etiqueta que no cumpla el patrón estricto ([[falken-apps#host]]).
+   `--video` hace la misma invitación para una videollamada.
+3. **El vigilante.** `osyr call mailring on` (solo de la persona, en una terminal: muestra lo que va a pasar, pregunta y ofrece horas de silencio) escribe `~/.config/osyr/call/mailring.json` y activa la unidad de usuario
+   {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-mail-ring.service}}, que ejecuta {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-mail-ring}} (no volcable, sin archivo core, con límite de memoria). Es una segunda conexión IMAP a la propia cuenta de Mail de la persona, de solo lectura en INBOX, que espera con IDLE y
+   **no marca, mueve ni borra nada**. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailringcli.py#on_cmd}} es la orden; el asistente puede ejecutar `status`, `off` y todo lo que haga el dispositivo más silencioso, y recibe `USER_ONLY` para lo que lo haga sonar más.
+4. **Las comprobaciones y luego el timbre.** Por cada correo nuevo, `Watcher._consider` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/mailring.py#Watcher}} sigue un orden fijo y se detiene en el primer «no»: la forma de la etiqueta; su id de clave entre las claves de par de este dispositivo; exactamente un enlace
+   de llamada del servidor configurado en la parte de texto plano; el MAC (`ring_tag_check`); que la tarjeta sea **ahora** una tarjeta verificada de un contacto; la hora de la etiqueta frente a la fecha del proveedor; un registro persistente de salas ya vistas;
+   frescura (3 minutos); límites (3 por contacto en 10 minutos, 12 por hora en total); silencio y horas de silencio; y solo entonces **`room.peek`**, con un presupuesto, para que una avalancha de correos viejos no gaste los límites del servidor.
+   Si la sala está `gone` (quien llamaba colgó, o contestó otro dispositivo de la persona) no suena nada. Si pasa todo, el vigilante entrega el timbre al escuchador de tarjeta de [[calls#rings]] por su socket de control (`ring_mail`; el escuchador comprueba
+   el id de usuario del otro lado, la tarjeta y la hora otra vez, y toma el nombre de los contactos, nunca del correo), o ejecuta uno propio. Mientras suena, hace `peek` cada 3 segundos. Luego la llamada es una llamada privada normal y hace la prueba
+   de identidad de la tarjeta; solo una prueba que **llegó mal** borra las claves de par. Lo que no suena se convierte en un aviso discreto de «llamada perdida» y una línea en el historial.
+
+Todo lo que envía un servidor de correo hostil se trata como no fiable: los literales de más de 64 KB o más de 4 MB para una respuesta cortan la conexión (`mailring._guard`), un correo que no puede leer se salta, nada de lo que diga un servidor termina el vigilante, y las esperas de
+reconexión crecen de 30 segundos a 15 minutos. Con varias personas en un ordenador solo suena para la persona con sesión abierta (es una unidad de usuario); las invitaciones de las demás siguen siendo correos y pasan a llamadas perdidas cuando inician sesión. Lo que puede ver el
+proveedor de correo está en el texto de consentimiento, `MAILRING_WORDS` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/private.py}}, y en la ayuda.
+
 ## El servidor de llamadas {#server}
 
 {{file:scripts/call-server.py}} es el servidor. «Solo presenta a dos lados»: un servidor HTTP de Python de la biblioteca estándar con una sola URL, `POST /api/v1`, que toma un objeto JSON con un `op`. Los ids nunca aparecen en el registro de un servidor web. Las operaciones principales, tal como las lista su cabecera:
@@ -106,6 +135,7 @@ El asistente nunca ve un enlace, una tarjeta, un código de comprobación ni una
 | `pow.challenge` | un desafío nuevo de prueba de trabajo |
 | `room.create`, `room.join` | crear una sala (lado a), o unirse con el secreto de unión (lado b, una vez) |
 | `room.send`, `room.recv` | pasar un blob al otro lado; `recv` es un long poll (responde a los 25 s sin nada) |
+| `room.peek` | solo lectura: ¿la sala del enlace sigue esperando a su invitado (`waiting`) o no (`gone`)? Lo usa el modo timbre |
 | `room.end` | terminar la sala; se olvida 10 s después |
 | `turn.cred` | credenciales TURN de corta vida para los dos lados de una sala activa |
 | `box.open`, `box.ring`, `box.wait` | buzones para timbres |
@@ -134,5 +164,5 @@ El reenviador, **osyr-sfu** ({{dir:sfu/}}, escrito en Go con la biblioteca WebRT
 
 - El servidor de llamadas y el repetidor ven **quién habla con quién, cuándo y cuánto** (direcciones y tamaños), no lo que se dice.
 - El código de comprobación solo protege si las dos personas lo comparan de verdad. Un contacto verificado no lo necesita otra vez.
-- Un timbre o una llamada SIP llegan solo mientras funciona el servicio correspondiente: `osyr-call.service` necesita una cuenta, y `osyr-call-ring.service` está apagado hasta que la persona lo active.
+- Un timbre o una llamada SIP llegan solo mientras funciona el servicio correspondiente: `osyr-call.service` necesita una cuenta, y `osyr-call-ring.service` y `osyr-mail-ring.service` están apagados hasta que la persona los active (`osyr call mailring on` activa el segundo).
 - La voz es Opus a una tasa fija y los fotogramas se rellenan, así que las longitudes dicen poco, pero el repetidor aún puede ver el ritmo de una conversación.

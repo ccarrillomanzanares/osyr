@@ -3,7 +3,7 @@ id: security-hardening
 title: Härtung und osyr security status
 short: Härtung & Status
 summary: Die eigenen Schutzmaßnahmen des Systems (Firewall, Kernel-Einstellungen, sudo-Regeln, setuid-Programme, private Ordner) und die nur lesende Prüfung, die sagt, welche davon gelten.
-commit: d7fdc456
+commit: 76d6fee2
 ---
 
 ## Warum es diesen Baustein gibt {#why}
