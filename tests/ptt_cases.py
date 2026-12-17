@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """OSYR — push to talk (Super+Space, Super+Ctrl+Space, the chat's /voice: osyr/ptt.py, osyr/voice.py,
-osyr-voice) with a fake recorder, a fake whisper-cli and a fake whisper-server: no microphone, no model.
+osyr-voice) with a fake recorder and a fake asr-server (llama.cpp's server for speech): no microphone, no model.
 
 Usage: tests/ptt_cases.py     prints the cases that fail; exit code 1 if any.
 
@@ -8,10 +8,10 @@ Usage: tests/ptt_cases.py     prints the cases that fail; exit code 1 if any.
   file-*      each press's WAV under its own name: a new press never writes over one being understood
   queue-*     one transcription at a time, and the person told when theirs waits
   one-*       one recording at a time; a recording whose release was lost is dropped at the next press
-  lang-*      the language: the one set, else the system's (conversation mode's policy)
-  cpu-*       whisper-cli on all cores but one, at nice 4 (talk.STT_NICE: not under osyr-llama's 5)
-  server-*    whisper-server started at the key press, used at the release, kept warm, ended idle;
-              conversation mode's own server used when it runs; whisper-cli when the server fails
+  lang-*      the language: the one set, else read without one and the words decide; Catalan is refused plainly
+  cpu-*       the recogniser on all cores but one, at nice 4 (talk.STT_NICE: not under osyr-llama's 5)
+  server-*    asr-server started at the key press, used at the release, kept warm, ended idle;
+              conversation mode's own server used when it runs; one of its own for a reading when none can be had
   speak-*     OSYR does not speak into a recording
   inbox-*     words said while the chat was busy are not overwritten by the next ones
   chat-*      the chat's /voice: the same rules, and its chat.log line
@@ -49,7 +49,12 @@ os.environ.update(HOME=os.path.join(TMP, "home"), XDG_STATE_HOME=STATE, XDG_RUNT
                   XDG_CONFIG_HOME=os.path.join(TMP, "home", ".config"), LANG="es_ES.UTF-8", OSYR_LIB=LIB,
                   PATH=BIN + os.pathsep + os.environ["PATH"], OSYR_VOICE_BIN=os.path.join(BIN, "voice-wrapper.py"))
 sys.path.insert(0, LIB)
-from osyr import ptt, trace, voice  # noqa: E402
+from osyr import ptt, talk, trace, voice  # noqa: E402
+
+# The real server gets a clean environment (talk.asr_env): in this process the doubles' FAKE_* settings, which the
+# cases change as they go, are added to it (the double started by osyr-voice reads them from its parent)
+_real_env = talk.asr_env
+talk.asr_env = lambda: dict(_real_env(), **{k: v for k, v in os.environ.items() if k.startswith("FAKE_")})
 
 bad, names = [], []
 
@@ -97,28 +102,26 @@ while not stop:
     time.sleep(0.02)
 f.close()
 """)
-# whisper-cli: notes its argv, its niceness and the clip's size before and after its work, then says "hola"
-write(os.path.join(BIN, "whisper-cli"), f"""#!{sys.executable}
-import json, os, sys, time
-a = sys.argv
-wav = a[a.index("-f") + 1]
-size0 = os.path.getsize(wav)
-t0 = time.time()
-time.sleep(float(os.environ.get("FAKE_WHISPER_S", "0.3")))
-with open(os.environ["FAKE_LOG"], "a") as f:
-    f.write(json.dumps({{"argv": a, "nice": os.nice(0), "t0": t0, "t1": time.time(), "size0": size0,
-                        "size1": os.path.getsize(wav)}}) + "\\n")
-print("hola")
-""")
-# whisper-server on a Unix socket: /health once its "model" is loaded (FAKE_LOAD_S), /inference says "hola"
-write(os.path.join(BIN, "whisper-server"), f"""#!{sys.executable}
+# asr-server (llama.cpp's server) on the Unix socket given by --host: /health once its "model" is loaded (FAKE_LOAD_S),
+# /v1/audio/transcriptions says FAKE_TEXT ("hola") after FAKE_STT_S; FAKE_STT_ERROR: answers that error instead
+write(os.path.join(BIN, "asr-server"), f"""#!{sys.executable}
 import json, os, socketserver, sys, time
 from http.server import BaseHTTPRequestHandler
+# (OSYR starts the real one with a clean environment: the doubles' settings come from the parent's)
+env_llama = [k for k in os.environ if k.startswith("LLAMA_ARG")]
+try:
+    for kv in open("/proc/%d/environ" % os.getppid(), "rb").read().split(b"\\0"):
+        k, _, v = kv.decode(errors="replace").partition("=")
+        if k.startswith("FAKE_"):
+            os.environ.setdefault(k, v)
+except OSError:
+    pass
 a = sys.argv
-sock = a[a.index("--unix") + 1]
-log = os.environ["FAKE_LOG"]
+sock = a[a.index("--host") + 1]
+log = os.environ.get("FAKE_LOG") or "/dev/null"
 with open(log, "a") as f:
-    f.write(json.dumps({{"server": a, "nice": os.nice(0), "pid": os.getpid()}}) + "\\n")
+    f.write(json.dumps({{"server": a, "nice": os.nice(0), "pid": os.getpid(),
+                        "env_llama": env_llama}}) + "\\n")
 time.sleep(float(os.environ.get("FAKE_LOAD_S", "0.3")))
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -130,11 +133,16 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         lang = body.split(b'name="language"\\r\\n\\r\\n')[1].split(b"\\r\\n")[0].decode()
-        time.sleep(float(os.environ.get("FAKE_WHISPER_S", "0.3")))
+        t0 = time.time()
+        time.sleep(float(os.environ.get("FAKE_STT_S", "0.3")))
         with open(log, "a") as f:
-            f.write(json.dumps({{"request": lang, "bytes": len(body)}}) + "\\n")
-        out = json.dumps({{"text": "hola"}}).encode()
-        self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers()
+            f.write(json.dumps({{"request": lang, "bytes": len(body), "path": self.path, "t0": t0, "t1": time.time(),
+                                "pid": os.getpid()}}) + "\\n")
+        if os.environ.get("FAKE_STT_ERROR"):
+            out, code = json.dumps({{"error": {{"message": os.environ["FAKE_STT_ERROR"]}}}}).encode(), 500
+        else:
+            out, code = json.dumps({{"text": os.environ.get("FAKE_TEXT", "hola")}}).encode(), 200
+        self.send_response(code); self.send_header("Content-Length", str(len(out))); self.end_headers()
         self.wfile.write(out)
 class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
@@ -145,12 +153,10 @@ write(os.path.join(BIN, "voice-wrapper.py"), f"""#!{sys.executable}
 import os, runpy, sys
 sys.path.insert(0, os.environ["OSYR_LIB"])
 from osyr import ptt, voice
-voice.WHISPER = os.path.join({BIN!r}, "whisper-cli")
 voice.MODEL_DIR = {MODELS!r}
-if os.environ.get("FAKE_SERVER", "1") == "1":
-    ptt.SERVER = os.path.join({BIN!r}, "whisper-server")
-else:
-    ptt.SERVER = "/nonexistent/whisper-server"
+ptt.SERVER = os.path.join({BIN!r}, "asr-server")
+if os.environ.get("FAKE_KEEPER", "1") != "1":
+    ptt.ensure_server = lambda: None   # (no keeper: each reading starts a server of its own)
 ptt.IDLE_S = float(os.environ.get("FAKE_IDLE_S", "300"))
 import time
 time.sleep(float(os.environ.get("FAKE_DELAY_START", "0")))
@@ -158,8 +164,9 @@ sys.argv = [{VOICE_BIN!r}] + sys.argv[1:]
 runpy.run_path({VOICE_BIN!r}, run_name="__main__")
 """)
 write(os.path.join(BIN, "busctl"), f'#!/bin/sh\necho "$@" >> {TMP}/notified\n')
-with open(os.path.join(MODELS, "ggml-small-q5_1.bin"), "wb") as f:
-    f.write(b"x")
+for name in ("cohere-transcribe-2.0-nano-Q4_K_M.gguf", "mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"):
+    with open(os.path.join(MODELS, name), "wb") as f:
+        f.write(b"x")
 FAKE_LOG = os.path.join(TMP, "fake.log")
 os.environ["FAKE_LOG"] = FAKE_LOG
 
@@ -200,7 +207,7 @@ def keepers():
             except OSError:
                 continue
             if (b"serve" in argv and mark in env and os.path.basename(argv[0]) != b"sh"
-                    and not any(a.endswith(b"whisper-server") for a in argv)):
+                    and not any(a.endswith(b"asr-server") for a in argv)):
                 out.append(int(d))
     return out
 
@@ -237,7 +244,8 @@ def reset(**env):
             os.unlink(os.path.join(RUN, name))
         except OSError:
             pass
-    for k in ("FAKE_PW_DELAY", "FAKE_WHISPER_S", "FAKE_LOAD_S", "FAKE_SERVER", "FAKE_IDLE_S", "FAKE_DELAY_START"):
+    for k in ("FAKE_PW_DELAY", "FAKE_STT_S", "FAKE_LOAD_S", "FAKE_KEEPER", "FAKE_IDLE_S", "FAKE_DELAY_START",
+              "FAKE_TEXT", "FAKE_STT_ERROR"):
         os.environ.pop(k, None)
     os.environ.update({k: str(v) for k, v in env.items()})
 
@@ -265,7 +273,7 @@ def number(detail, label):
 # --- The cases ------------------------------------------------------------------------------
 
 def timing_cases():
-    reset(FAKE_PW_DELAY=0.4, FAKE_SERVER=0)
+    reset(FAKE_PW_DELAY=0.4, FAKE_KEEPER=0)
     r = osyr_voice("start")
     start = last("voice start")
     first = number(start.get("detail"), "first audio")
@@ -277,7 +285,7 @@ def timing_cases():
     stop = last("voice stop")
     d = stop.get("detail", "")
     held, audio = number(d, "held"), number(d, "audio")
-    check("timing-stop-ok", stop.get("code") in ("OK", "NO_CHAT") and "whisper cli" in d and "lang es" in d, stop)
+    check("timing-stop-ok", stop.get("code") in ("OK", "NO_CHAT") and "stt own" in d and "lang es" in d, stop)
     # held from the recorder's start: the 0.4 s it took to write anything are what is missing
     check("timing-held-vs-audio", held is not None and audio is not None and 2.2 <= held <= 3.5
           and 0.2 <= held - audio <= 0.8, stop)
@@ -288,35 +296,33 @@ def timing_cases():
 
 def file_cases():
     """A press while the one before is being understood records a new file; the old one stays whole."""
-    reset(FAKE_SERVER=0, FAKE_WHISPER_S=3.0)
+    reset(FAKE_KEEPER=0, FAKE_STT_S=3.0)
     osyr_voice("start")
     time.sleep(1.0)
     first = osyr_voice("stop", wait=False)
-    time.sleep(0.6)  # (it is in whisper now)
+    time.sleep(0.6)  # (it is being understood now)
     osyr_voice("start")
     time.sleep(1.0)
     second = osyr_voice("stop", wait=False)
     first.wait(60), second.wait(60)
-    runs = [e for e in fake_log() if "argv" in e]
-    files = [e["argv"][e["argv"].index("-f") + 1] for e in runs]
+    runs = [e for e in fake_log() if "request" in e]
     check("file-two-runs", len(runs) == 2, runs)
-    check("file-own-names", len(set(files)) == 2 and all(os.path.basename(f).startswith("osyr-voice-") for f in files),
-          files)
-    check("file-not-overwritten", all(e["size0"] == e["size1"] and e["size0"] > 16000 for e in runs), runs)
+    # (each press its own WAV, read whole: about a second of audio each, none cut by the next press)
+    check("file-not-overwritten", all(e["bytes"] > 16000 * 2 * 0.6 for e in runs), runs)
     check("file-removed", not glob.glob(os.path.join(RUN, "osyr-voice-*.wav")),
           glob.glob(os.path.join(RUN, "osyr-voice-*.wav")))
-    # one at a time: the second whisper started after the first ended, and the person was told
+    # one at a time: the second reading started after the first ended, and the person was told
     if len(runs) == 2:
         a, b = sorted(runs, key=lambda e: e["t0"])
         check("queue-one-at-a-time", b["t0"] >= a["t1"] - 0.05, (a["t0"], a["t1"], b["t0"]))
     check("queue-told", "Still understanding" in notified(), notified())
-    # (the second release came about 1.6 s into the first's 3 s of whisper: it waited about 1.4 s)
+    # (the second release came about 1.6 s into the first's 3 s of reading: it waited about 1.4 s)
     queued = sorted(number(e.get("detail"), "queued") or 0 for e in tools() if e["tool"] == "voice stop")
     check("queue-traced", len(queued) == 2 and queued[0] == 0.0 and queued[1] >= 0.5, tools())
 
 
 def one_cases():
-    reset(FAKE_SERVER=0)
+    reset(FAKE_KEEPER=0)
     osyr_voice("start")
     osyr_voice("start")
     check("one-recording-refused", last("voice start").get("code") == "ALREADY_RECORDING", tools())
@@ -352,55 +358,110 @@ def clip(seconds):
 
 
 def in_process(fn):
-    """fn() with voice.py pointed at the doubles (whisper-cli only), its prefs as given."""
-    saved = (voice.WHISPER, voice.MODEL_DIR, ptt.SERVER)
-    voice.WHISPER, voice.MODEL_DIR, ptt.SERVER = os.path.join(BIN, "whisper-cli"), MODELS, "/nonexistent"
+    """fn() with voice.py pointed at the doubles (no keeper: a server of its own per reading), its prefs as given."""
+    saved = (voice.MODEL_DIR, ptt.SERVER, ptt.LOAD_WAIT)
+    voice.MODEL_DIR, ptt.SERVER = MODELS, os.path.join(BIN, "asr-server")
     try:
         return fn()
     finally:
-        voice.WHISPER, voice.MODEL_DIR, ptt.SERVER = saved
+        voice.MODEL_DIR, ptt.SERVER, ptt.LOAD_WAIT = saved
 
 
-def lang_of(run):
-    return run["argv"][run["argv"].index("-l") + 1]
+def langs():
+    return [e["request"] for e in fake_log() if "request" in e]
 
 
 def lang_cases():
-    reset(FAKE_WHISPER_S=0)
+    reset(FAKE_STT_S=0, FAKE_LOAD_S=0)
     saved = voice.prefs
     try:
-        # set: always given, also for a long clip (it was -l auto past 5 s: 102 s for 30 s on the A8)
+        # set: always given, also for a long clip; over 30 s it goes in pieces, each in that language
         voice.prefs = lambda: {"language": "es"}
         in_process(lambda: voice.transcribe(clip(8.0)))
-        in_process(lambda: voice.transcribe(clip(30.0)))
-        runs = [e for e in fake_log() if "argv" in e]
-        check("lang-set-long", [lang_of(e) for e in runs] == ["es", "es"], [lang_of(e) for e in runs])
-        # none set: the system's for a short clip
+        in_process(lambda: voice.transcribe(clip(40.0)))
+        check("lang-set-long", langs() == ["es", "es", "es"], langs())
+        # none set: read without a language; words that are clearly English make it English
         voice.prefs = lambda: {}
-        os.environ["LANG"] = "en_US.UTF-8"
+        os.environ["LANG"] = "es_ES.UTF-8"
+        os.environ["FAKE_TEXT"] = "what is the weather like in Madrid today"
         text, lang = in_process(lambda: voice.transcribe(clip(2.0)))
-        check("lang-system", lang == "en" and lang_of(fake_log()[-1]) == "en", (lang, fake_log()[-1]))
+        check("lang-auto-guessed", lang == "en" and langs()[-1] == "", (lang, langs()))
+        # ...a short command says nothing clear: the system's
+        os.environ["FAKE_TEXT"] = "volumen cincuenta"
+        text, lang = in_process(lambda: voice.transcribe(clip(2.0)))
+        check("lang-system", lang == "es" and langs()[-1] == "", (lang, langs()))
+        os.environ.pop("FAKE_TEXT")
         # set wins over the system's and over the last one heard
         voice.prefs = lambda: {"language": "es", "heard": "en"}
         text, lang = in_process(lambda: voice.transcribe(clip(2.0)))
-        check("lang-set-wins", lang == "es" and lang_of(fake_log()[-1]) == "es", fake_log()[-1])
+        check("lang-set-wins", lang == "es" and langs()[-1] == "es", langs())
         # a language given by the caller (the self-test's "en") is used as it is
         text, lang = in_process(lambda: voice.transcribe(clip(2.0), "en"))
-        check("lang-given", lang == "en" and lang_of(fake_log()[-1]) == "en", fake_log()[-1])
+        check("lang-given", lang == "en" and langs()[-1] == "en", langs())
+        # Catalan: set, or the system's with none set: refused plainly, nothing read
+        n = len(langs())
+        for prefs, env in (({"language": "ca"}, "es_ES.UTF-8"), ({}, "ca_ES.UTF-8")):
+            voice.prefs = lambda p=prefs: p
+            os.environ["LANG"] = env
+            try:
+                in_process(lambda: voice.transcribe(clip(2.0)))
+                got = None
+            except voice.LanguageNotHeard as e:
+                got = e.lang
+            check(f"lang-catalan-refused-{'set' if prefs else 'system'}", got == "ca" and len(langs()) == n, (got, langs()))
+        check("lang-catalan-line", "català" in voice.not_heard_line("ca") and "Catalan" in voice.not_heard_line("en")
+              and all(voice.not_heard_line(x) for x in ("es", "fr", "de", "it", "pt")), voice.NOT_HEARD_LINE)
+        # detect mode: words clearly Catalan are refused too (not given as Spanish)
+        voice.prefs = lambda: {"detect": "on"}
+        os.environ["LANG"] = "es_ES.UTF-8"
+        os.environ["FAKE_TEXT"] = "aquesta és la meva casa i això és molt bonic amb els amics"
+        try:
+            in_process(lambda: voice.transcribe(clip(3.0)))
+            got = None
+        except voice.LanguageNotHeard as e:
+            got = e.lang
+        check("lang-detect-catalan-refused", got == "ca", got)
     finally:
         voice.prefs = saved
         os.environ["LANG"] = "es_ES.UTF-8"
+        os.environ.pop("FAKE_TEXT", None)
+        with contextlib.suppress(OSError):
+            os.unlink(voice.PREFS)   # (a language heard clearly is kept there: not for the next cases)
 
 
 def cpu_cases():
-    reset(FAKE_WHISPER_S=0)
-    in_process(lambda: voice.transcribe(clip(2.0), "es"))
-    run = fake_log()[-1]
-    threads = run["argv"][run["argv"].index("-t") + 1]
-    check("cpu-threads", threads == str(max(1, min(4, (os.cpu_count() or 1) - 1))), run["argv"])
+    reset(FAKE_STT_S=0, FAKE_LOAD_S=0)
+    os.environ["LLAMA_ARG_UI_MCP_PROXY"] = "1"   # (the session's: never reaches the server)
+    try:
+        in_process(lambda: voice.transcribe(clip(2.0), "es"))
+    finally:
+        os.environ.pop("LLAMA_ARG_UI_MCP_PROXY")
+    run = [e for e in fake_log() if "server" in e][-1]
+    argv = run["server"]
+    threads = argv[argv.index("-t") + 1]
+    check("cpu-threads", threads == str(max(1, min(4, (os.cpu_count() or 1) - 1))), argv)
     check("cpu-nice", run["nice"] == min(19, os.nice(0) + ptt.NICE), (run["nice"], os.nice(0)))
     from osyr import talk
     check("cpu-nice-as-talk", ptt.NICE == talk.STT_NICE == 4, (ptt.NICE, talk.STT_NICE))
+    check("cpu-server-hardened", all(x in argv for x in ("--no-webui", "--no-slots", "--offline"))
+          and argv[argv.index("--host") + 1].endswith(".sock") and "--mmproj" in argv and not run["env_llama"], run)
+    def gone(pid):
+        try:
+            return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] == "Z"
+        except OSError:
+            return True
+    check("cpu-own-server-ended", not os.path.exists(argv[argv.index("--host") + 1]) and wait_for(lambda: gone(run["pid"]), 5),
+          run)
+    # an error of the recogniser is raised (and so shown and traced by the callers), never swallowed
+    os.environ["FAKE_STT_ERROR"] = "the model failed"
+    try:
+        in_process(lambda: voice.transcribe(clip(2.0), "es"))
+        got = None
+    except RuntimeError as e:
+        got = str(e)
+    finally:
+        os.environ.pop("FAKE_STT_ERROR")
+    check("cpu-error-raised", got and "asr-server: HTTP 500" in got and "the model failed" in got, got)
 
 
 def wait_for(cond, limit=10):
@@ -414,16 +475,17 @@ def wait_for(cond, limit=10):
 
 def server_cases():
     # Loaded while the key is held: the release finds it ready
-    reset(FAKE_LOAD_S=0.8, FAKE_WHISPER_S=0.2)
+    reset(FAKE_LOAD_S=0.8, FAKE_STT_S=0.2)
     osyr_voice("start")
     check("server-started-at-press", wait_for(lambda: keepers()), "no keeper")
     time.sleep(1.5)
     osyr_voice("stop")
     stop = last("voice stop")
     log = fake_log()
-    check("server-used", "whisper warm" in stop.get("detail", "") and any(e.get("request") == "es" for e in log),
+    # (no language set: read without one, "", and the words decide)
+    check("server-used", "stt warm" in stop.get("detail", "") and any(e.get("request") == "" for e in log),
           (stop, log))
-    check("server-no-cli", not any("argv" in e for e in log), log)
+    check("server-only-one", len([e for e in log if "server" in e]) == 1, log)
     started = [e for e in log if "server" in e]
     check("server-nice-threads", started and started[0]["nice"] >= os.nice(0) + ptt.NICE
           and started[0]["server"][started[0]["server"].index("-t") + 1] == str(ptt.threads()), started)
@@ -433,15 +495,16 @@ def server_cases():
     osyr_voice("stop")
     check("server-kept", len([e for e in fake_log() if "server" in e]) == 1 and len(keepers()) == 1,
           (fake_log(), keepers()))
-    check("server-second-warm", "whisper warm" in last("voice stop").get("detail", ""), last("voice stop"))
+    check("server-second-warm", "stt warm" in last("voice stop").get("detail", ""), last("voice stop"))
 
     # Pressed and released at once while the model still loads: waits for it rather than loading it twice
-    reset(FAKE_LOAD_S=1.5, FAKE_WHISPER_S=0.1)
+    reset(FAKE_LOAD_S=1.5, FAKE_STT_S=0.1)
     osyr_voice("start")
     time.sleep(0.8)
     osyr_voice("stop")
     d = last("voice stop").get("detail", "")
-    check("server-waited-for-load", "whisper loaded" in d and not any("argv" in e for e in fake_log()), (d, fake_log()))
+    check("server-waited-for-load", "stt loaded" in d and len([e for e in fake_log() if "server" in e]) == 1,
+          (d, fake_log()))
 
     # Ended after IDLE_S without a press, and traced
     reset(FAKE_LOAD_S=0.1, FAKE_IDLE_S=1.5)
@@ -457,29 +520,29 @@ def server_cases():
     # Conversation mode's server, when it runs, is used (no second model in memory)
     reset(FAKE_LOAD_S=0)
     os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
-    talk_sock = os.path.join(RUN, "osyr", "whisper-4242-1.sock")
-    srv = subprocess.Popen([os.path.join(BIN, "whisper-server"), "-m", "x", "--unix", talk_sock])
+    talk_sock = os.path.join(RUN, "osyr", "asr-4242-1.sock")
+    srv = subprocess.Popen([os.path.join(BIN, "asr-server"), "-m", "x", "--host", talk_sock])
     try:
         wait_for(lambda: ptt.healthy(talk_sock))
         osyr_voice("start")
         time.sleep(0.8)
         osyr_voice("stop")
         check("server-talk-no-second", not keepers() and not os.path.exists(ptt.sock_path()), keepers())
-        check("server-talk-used", "whisper talk" in last("voice stop").get("detail", "")
-              and any(e.get("request") for e in fake_log()), (last("voice stop"), fake_log()))
+        check("server-talk-used", "stt talk" in last("voice stop").get("detail", "")
+              and any("request" in e for e in fake_log()), (last("voice stop"), fake_log()))
     finally:
         srv.terminate()
         srv.wait()
 
-    # No server here (an older image): whisper-cli, as before
-    reset(FAKE_SERVER=0)
+    # No keeper (it could not be started): a server of its own for the reading, ended after it
+    reset(FAKE_KEEPER=0, FAKE_LOAD_S=0.1)
     osyr_voice("start")
     time.sleep(0.8)
     osyr_voice("stop")
-    check("server-missing-cli", "whisper cli" in last("voice stop").get("detail", "")
-          and any("argv" in e for e in fake_log()), (last("voice stop"), fake_log()))
+    check("server-missing-own", "stt own" in last("voice stop").get("detail", "")
+          and any("request" in e for e in fake_log()) and not keepers(), (last("voice stop"), fake_log()))
 
-    # A server that dies in the middle: whisper-cli still gives the text
+    # A server that dies in the middle: a server of its own still gives the text
     reset(FAKE_LOAD_S=0.1)
     osyr_voice("start")
     time.sleep(0.8)
@@ -489,8 +552,8 @@ def server_cases():
     # (the keeper notices within a moment and removes the socket; a request made before that fails over)
     osyr_voice("stop")
     s = last("voice stop")
-    check("server-died-cli", s.get("code") in ("OK", "NO_CHAT") and "whisper cli" in s.get("detail", "")
-          and any("argv" in e for e in fake_log()), (s, fake_log()))
+    check("server-died-own", s.get("code") in ("OK", "NO_CHAT") and "stt own" in s.get("detail", "")
+          and len([e for e in fake_log() if "server" in e]) == 2, (s, fake_log()))
     check("server-died-traced", wait_for(lambda: last("voice server").get("code") == "SERVER_DIED", 8),
           last("voice server"))
     stop_keepers()
@@ -541,7 +604,7 @@ def inbox_cases():
 
 
 def chat_cases():
-    reset(FAKE_PW_DELAY=0.2, FAKE_SERVER=0, FAKE_WHISPER_S=0.1)
+    reset(FAKE_PW_DELAY=0.2, FAKE_KEEPER=0, FAKE_STT_S=0.1)
     loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "usr", "bin", "osyr-chat"))
     chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
     loader.exec_module(chat)
@@ -551,15 +614,15 @@ def chat_cases():
     import builtins
     real_input = builtins.input
     builtins.input = lambda prompt="": time.sleep(1.5) or ""
-    saved = (voice.WHISPER, voice.MODEL_DIR, ptt.SERVER)
-    voice.WHISPER, voice.MODEL_DIR, ptt.SERVER = os.path.join(BIN, "whisper-cli"), MODELS, "/nonexistent"
+    saved = (voice.MODEL_DIR, ptt.SERVER, ptt.ensure_server)
+    voice.MODEL_DIR, ptt.SERVER, ptt.ensure_server = MODELS, os.path.join(BIN, "asr-server"), lambda: None
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             text, lang = chat.record_until_enter()
         ev = [kw for e, kw in logged if e == "voice"]
         check("chat-voice-text", text == "hola" and lang == "es", (text, lang))
         check("chat-voice-timing", ev and ev[-1].get("code") == "OK" and ev[-1].get("held_s")
-              and ev[-1].get("first_s") and ev[-1].get("whisper") == "cli" and "audio_s" in ev[-1], ev)
+              and ev[-1].get("first_s") and ev[-1].get("stt") == "own" and "audio_s" in ev[-1], ev)
         check("chat-voice-file-removed", not glob.glob(os.path.join(RUN, "osyr-voice-*.wav")))
         # Super+Space held while /voice is asked: one recording at a time
         osyr_voice("start")
@@ -569,9 +632,20 @@ def chat_cases():
         ev = [kw for e, kw in logged if e == "voice"]
         check("chat-voice-one-at-a-time", text == "" and ev[-1].get("code") == "ALREADY_RECORDING", ev)
         osyr_voice("stop")
+        # /voice with Catalan set: the plain line, nothing sent to the chat, traced
+        saved_prefs = voice.prefs
+        voice.prefs = lambda: {"language": "ca"}
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                text, lang = chat.record_until_enter()
+        finally:
+            voice.prefs = saved_prefs
+        ev = [kw for e, kw in logged if e == "voice"]
+        check("chat-voice-catalan", text == "" and voice.not_heard_line("ca") in out.getvalue()
+              and ev[-1].get("code") == "LANGUAGE_NOT_HEARD", (out.getvalue(), ev[-1:]))
     finally:
         builtins.input = real_input
-        voice.WHISPER, voice.MODEL_DIR, ptt.SERVER = saved
+        voice.MODEL_DIR, ptt.SERVER, ptt.ensure_server = saved
         del saved_input
 
 
@@ -596,14 +670,14 @@ with ptt.queue():
 def review_cases():
     """The independent review of 8 Dec 2026: one case for each of its findings."""
     # 2. Never ended idle in the middle of a transcription (idle 1 s, a request of 3 s)
-    reset(FAKE_LOAD_S=0.1, FAKE_IDLE_S=1.0, FAKE_WHISPER_S=3.0)
+    reset(FAKE_LOAD_S=0.1, FAKE_IDLE_S=1.0, FAKE_STT_S=3.0)
     osyr_voice("start")
     time.sleep(0.9)
     osyr_voice("stop")
     d = last("voice stop").get("detail", "")
-    check("review-idle-not-mid-request", "whisper warm" in d or "whisper loaded" in d, (d, tools()))
-    check("review-idle-not-mid-request-no-cli", not any("argv" in e for e in fake_log()), fake_log())
-    # ...and the queue's lock alone keeps it (a transcription waiting on whisper-cli, say)
+    check("review-idle-not-mid-request", "stt warm" in d or "stt loaded" in d, (d, tools()))
+    check("review-idle-not-mid-request-one-server", len([e for e in fake_log() if "server" in e]) == 1, fake_log())
+    # ...and the queue's lock alone keeps it (a transcription waiting on a server of its own, say)
     reset(FAKE_LOAD_S=0.1, FAKE_IDLE_S=0.5)
     osyr_voice("start")
     time.sleep(0.8)
@@ -619,22 +693,22 @@ def review_cases():
     osyr_voice("stop")
     stop_keepers()
 
-    # 3. Cold start: a keeper asked for but not yet holding its lock is waited for, not whisper-cli
+    # 3. Cold start: a keeper asked for but not yet holding its lock is waited for, not a server of its own
     reset()
     saved = ptt.SERVER, ptt.keeper_running
     try:
         os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
-        with open(os.path.join(RUN, "osyr", "ptt-whisper.starting"), "w"):
+        with open(os.path.join(RUN, "osyr", "ptt-asr.starting"), "w"):
             pass
         ptt.keeper_running = lambda: False
         sock = ptt.sock_path()
         late = threading.Timer(0.7, lambda: subprocess.Popen(
-            [os.path.join(BIN, "whisper-server"), "-m", "x", "--unix", sock], env=dict(os.environ, FAKE_LOAD_S="0")))
+            [os.path.join(BIN, "asr-server"), "-m", "x", "--host", sock], env=dict(os.environ, FAKE_LOAD_S="0")))
         late.start()
         got = ptt.server_socket(wait=10)
         check("review-cold-start-waits", got == (sock, "loaded"), got)
-        os.unlink(os.path.join(RUN, "osyr", "ptt-whisper.starting"))
-        check("review-no-keeper-cli", ptt.server_socket(wait=10)[1] in ("warm", "loaded"), "server gone")
+        os.unlink(os.path.join(RUN, "osyr", "ptt-asr.starting"))
+        check("review-no-keeper-own", ptt.server_socket(wait=10)[1] in ("warm", "loaded"), "server gone")
     finally:
         ptt.SERVER, ptt.keeper_running = saved
         for e in fake_log():
@@ -646,7 +720,7 @@ def review_cases():
     # ...and the keeper takes its lock although a probe holds it for a moment
     reset(FAKE_LOAD_S=0.1)
     os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
-    probe = open(os.path.join(RUN, "osyr", "ptt-whisper.lock"), "a")
+    probe = open(os.path.join(RUN, "osyr", "ptt-asr.lock"), "a")
     fcntl.flock(probe, fcntl.LOCK_SH)
     keeper = osyr_voice("serve", wait=False)
     time.sleep(0.4)
@@ -657,7 +731,7 @@ def review_cases():
     keeper.wait(10)
 
     # 4. A long /voice recording is not dropped as lost when Super+Space is pressed
-    reset(FAKE_SERVER=0)
+    reset(FAKE_KEEPER=0)
     check("review-chat-start", ptt.start(from_key=False), "no /voice recording")
     info = ptt.press_info()
     info["t0"] -= ptt.LOST_S + 60
@@ -684,7 +758,7 @@ def review_cases():
     check("review-queue-tickets-gone", not glob.glob(os.path.join(RUN, "osyr", "ptt-queue-*")))
 
     # 6. A short press leaves no osyr-voice.wav; nor a WAV that could not be moved
-    reset(FAKE_SERVER=0)
+    reset(FAKE_KEEPER=0)
     osyr_voice("start")
     osyr_voice("stop")
     check("review-short-no-wav", last("voice stop").get("code") == "SHORT"
@@ -739,7 +813,7 @@ def review_cases():
     check("review-inbox-no-leftovers", not glob.glob(voice.paths()["inbox"] + "*"), glob.glob(voice.paths()["inbox"] + "*"))
 
     # Extra: a quick tap whose release ran before the press's osyr-voice started the recorder
-    reset(FAKE_SERVER=0)
+    reset(FAKE_KEEPER=0)
     late_start = osyr_voice("start", wait=False, env={"FAKE_DELAY_START": "1.0"})
     time.sleep(0.3)
     osyr_voice("stop")

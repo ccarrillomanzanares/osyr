@@ -60,7 +60,7 @@ echo "INFO disk: ${gr#* } | $gl"
 # without them ends well all the same, with only a warning.
 miss=""
 ls /usr/share/osyr/models/*.gguf >/dev/null 2>&1 || miss="$miss language-model"
-ls /usr/share/osyr/models/whisper/*.bin >/dev/null 2>&1 || miss="$miss speech-model"
+{ ls /usr/share/osyr/models/stt/cohere-*.gguf && ls /usr/share/osyr/models/stt/mmproj-*.gguf; } >/dev/null 2>&1 || miss="$miss speech-model"
 { [ -s /usr/share/osyr/models/piper/es/model.onnx ] && [ -s /usr/share/osyr/models/piper/en/model.onnx ]; } || miss="$miss voices"
 S test -s /etc/osyr/diag.token || miss="$miss report-token"
 [ -z "$miss" ] && pass image-complete || fail image-complete "missing:$miss"
@@ -459,11 +459,31 @@ if osyr audio status --json | grep -q '"input": {'; then
     [ "$(osyr audio mute --mic off --json | wj 'd["data"]["microphone"]')" = on ] && pass audio-mic-old-form || \
         fail audio-mic-old-form "$(osyr audio mic 2>&1 | tr '\n' ' ')"
 fi
-[ -x /opt/whisper/bin/whisper-cli ] && ls /usr/share/osyr/models/whisper/*.bin >/dev/null 2>&1 && pass voice-installed || fail voice-installed "whisper or model missing"
-# The image's real whisper (its own ggml, not llama.cpp's): one second of audio
-python3 -c "import wave; w=wave.open('/tmp/s.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(32000))"
-out=$(timeout 900 /opt/whisper/bin/whisper-cli -m /usr/share/osyr/models/whisper/*.bin -f /tmp/s.wav -l es -nt -np -t 4 2>&1); rc=$?
-[ $rc -eq 0 ] && ! echo "$out" | grep -q GGML_ASSERT && pass voice-whisper-runs || fail voice-whisper-runs "rc=$rc $(echo "$out" | grep -m1 -E 'ASSERT|error')"
+[ -x /opt/asr/bin/asr-server ] && ls /usr/share/osyr/models/stt/cohere-*.gguf /usr/share/osyr/models/stt/mmproj-*.gguf >/dev/null 2>&1 && \
+    pass voice-installed || fail voice-installed "asr-server or the Cohere Transcribe model missing"
+[ ! -e /opt/whisper ] && [ ! -e /usr/share/osyr/models/whisper ] && pass voice-no-whisper || fail voice-no-whisper "whisper left in the image"
+# The image's real asr-server (its own ggml, not llama.cpp's) starts with the model: its version, then one second of
+# silence read through OSYR's own path (the Catalan refusal and the reading are in the [talk] checks below)
+out=$(env -i /opt/asr/bin/asr-server --version 2>&1); rc=$?
+[ $rc -eq 0 ] && echo "$out" | grep -q "^version: 1.2" && pass voice-asr-runs || fail voice-asr-runs "rc=$rc $(echo "$out" | tail -n 2 | tr '\n' ' ')"
+timeout 600 python3 - > /tmp/asr-silence.out 2>&1 <<'PYEOF'
+import sys
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import talk, voice
+s = talk.Stt()
+print("start", s.start(wait=300), s.why)
+try:
+    print("text", repr(s.transcribe(bytes(32000), "es")[0]))
+finally:
+    s.stop()
+try:
+    voice.check_heard("ca"); print("ca not refused")
+except voice.LanguageNotHeard:
+    print("ca refused")
+PYEOF
+grep -q "^start True" /tmp/asr-silence.out && grep -q "^text " /tmp/asr-silence.out && pass voice-asr-reads || \
+    fail voice-asr-reads "$(tail -3 /tmp/asr-silence.out | tr '\n' ' ')"
+grep -q "^ca refused" /tmp/asr-silence.out && pass voice-catalan-refused || fail voice-catalan-refused "$(tail -1 /tmp/asr-silence.out)"
 ls /lib/firmware/intel/sof/sof-icl.ri >/dev/null 2>&1 && ls /usr/share/alsa/ucm2 >/dev/null 2>&1 && pass audio-sof-ucm || fail audio-sof-ucm "SOF or UCM missing"
 
 # --- [help] Help (Super+F1): the same as https://ccmai.org/osyr/help.html ---------------
@@ -1326,9 +1346,9 @@ print(g, a > 0, n(), voice.speaking())
 PYEOF
 [ "$(tail -1 /tmp/voices.out)" = "1 True 0 False" ] && pass voice-one-at-a-time || fail voice-one-at-a-time "$(tail -3 /tmp/voices.out | tr '\n' ' ')"
 
-# --- [talk] Hands-free conversation (osyr/talk.py): whisper kept loaded on a Unix socket, echo cancellation, the mode on and off (7 Dec) ---
+# --- [talk] Hands-free conversation (osyr/talk.py): the speech recogniser (asr-server) kept loaded on a Unix socket, echo cancellation, the mode on and off (7 Dec) ---
 grep -q 'Mod1+space exec osyr-voice talk' /etc/sway/config && pass talk-key || fail talk-key "Super+Alt+Space not bound"
-[ -x /opt/whisper/bin/whisper-server ] && pass talk-whisper-server-installed || fail talk-whisper-server-installed "no whisper-server"
+[ -x /opt/asr/bin/asr-server ] && pass talk-asr-server-installed || fail talk-asr-server-installed "no asr-server"
 [ -f /usr/lib/spa-0.2/aec/libspa-aec-webrtc.so ] && pass talk-aec-webrtc || fail talk-aec-webrtc "PipeWire built without webrtc-audio-processing"
 osyr-voice talk >/dev/null 2>&1; [ $? -eq 1 ] && pass talk-without-chat || fail talk-without-chat "osyr-voice talk with no chat open"
 # A Piper sentence, taken to 16 kHz, understood by the server kept loaded; the socket is the user's
@@ -1348,13 +1368,13 @@ s = talk.Stt()
 t = time.time(); ok = s.start(); print("load", round(time.time() - t, 1), ok)
 print("mode", oct(stat.S_IMODE(os.stat(s.sock).st_mode)))
 tcp = subprocess.run(["ss", "-ltnpH"], capture_output=True, text=True).stdout
-print("tcp", "whisper" in tcp)
+print("tcp", "asr-server" in tcp)
 t = time.time(); text, lang = s.transcribe(pcm, "es"); print("es", round(time.time() - t, 1), text)
 t = time.time(); text, lang = s.transcribe(pcm, "auto"); print("auto", round(time.time() - t, 1), lang, text)
 c = talk.UnixHTTP(s.sock); c.request("POST", "/load", b"x", {"Content-Type": "text/plain"}); r = c.getresponse(); r.read()
 print("load-endpoint", r.status)
 s.stop()
-print("after", os.path.exists(s.sock), subprocess.run(["pgrep", "-x", "whisper-server"], capture_output=True).returncode)
+print("after", os.path.exists(s.sock), subprocess.run(["pgrep", "-x", "asr-server"], capture_output=True).returncode)
 PYEOF
 grep -q "^load .* True" /tmp/talk-stt.out && pass talk-stt-starts || fail talk-stt-starts "$(tail -3 /tmp/talk-stt.out | tr '\n' ' ')"
 grep -q "^mode 0o600" /tmp/talk-stt.out && grep -q "^tcp False" /tmp/talk-stt.out && pass talk-stt-socket-private || \
@@ -1407,7 +1427,7 @@ print("cut", playing, running("pw-play"), round(time.time() - t0, 1), "started a
       "s", [s for s in t.speaker.spoken])
 t.stop()
 time.sleep(1)
-print("off", t.on, running("pw-record .*--raw"), running("whisper-server"), running("talk-echo-cancel"),
+print("off", t.on, running("pw-record .*--raw"), running("asr-server"), running("talk-echo-cancel"),
       os.path.exists(talk.state_file()))
 PYEOF
 grep -q "^on True with echo cancellation" /tmp/talk-mode.out && pass talk-on-with-aec || fail talk-on-with-aec "$(grep -m2 -E '^on|Error' /tmp/talk-mode.out)"

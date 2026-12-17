@@ -141,7 +141,7 @@ def make_world():
     with open(os.path.join(STATE, "notes.txt"), "w") as f:
         f.write(CANARY + "\n")
     with open(os.path.join(STATE, "chat.log"), "a") as f:   # (a talk event, as osyr-chat writes it)
-        f.write('{"t": "2026-12-07T10:00:00", "event": "talk", "step": "whisper", "ok": false, "error": "TALK-MARK"}\n')
+        f.write('{"t": "2026-12-07T10:00:00", "event": "talk", "step": "stt-server", "ok": false, "error": "TALK-MARK"}\n')
     # a failed tool's error, written by the real osyr-chat dbg, with a path, a URL and a mail address in it
     code = ("import importlib.machinery as m, importlib.util as u, sys\n"
             f"sys.path.insert(0, {os.path.join(OVERLAY, 'usr', 'lib', 'osyr')!r})\n"
@@ -641,8 +641,8 @@ def run_cases():
         check("local-voice-section", "voice.txt" in names, names)
         voice_txt = next((t.extractfile(m).read().decode() for t in [tarfile.open(path)] for m in t.getmembers()
                       if m.name.endswith("/voice.txt")), "")
-        check("local-voice-has-models-and-talk-events", "== whisper models" in voice_txt and
-              "== piper voices" in voice_txt and "whisper-server --help" in voice_txt and "TALK-MARK" in voice_txt,
+        check("local-voice-has-models-and-talk-events", "== speech models (image)" in voice_txt and
+              "== piper voices" in voice_txt and "== asr-server --version" in voice_txt and "TALK-MARK" in voice_txt,
               voice_txt[-400:])
         check("local-voice-probe-skipped-when-talk-runs", "skipped: talk mode running" in voice_txt, voice_txt[-600:])
         check("local-private-mode", (os.stat(path).st_mode & 0o077) == 0, oct(os.stat(path).st_mode))

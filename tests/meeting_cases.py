@@ -3,10 +3,10 @@
 
 Usage: tests/meeting_cases.py     prints the cases that fail; exit code 1 if any.
 The real `osyr meeting` runs in a temporary home with stand-ins first in the PATH: a recorder (pw-record and
-parecord) that writes a short fixture of speech and silence, a whisper that answers a fixed text (and says how it
-was run), an ffmpeg that copies, swaymsg, busctl and pactl; the summary comes from a scripted model (a small
+parecord) that writes a short fixture of speech and silence, an asr-server (the speech model's server, on its Unix socket) that
+answers a fixed text (and says how it was run), an ffmpeg that copies, swaymsg, busctl and pactl; the summary comes from a scripted model (a small
 OpenAI-compatible server here, as the local model and as a remote provider); Notes and Agenda are the real Falken
-applications. If the image's whisper and model are built (build/output/target), one real run transcribes a short
+applications. If the image's asr-server and speech model are built (build/output/target), one real run transcribes a short
 spoken fixture (a few seconds; skipped otherwise).
 """
 import array
@@ -63,23 +63,75 @@ with open(out, "wb") as f:
             f.write(data[at:at + 64000]); f.flush(); at += 64000
         time.sleep(0.05)
 '''
-WHISPER = '''#!/usr/bin/env python3
-# Stand-in for whisper-cli: a fixed text per call, the detected language with -l auto; how it was run in $FAKE_WHISPER_LOG
-import json, os, sys, time
+ASR = '''#!__PY__
+# Stand-in for asr-server: llama.cpp's server on the Unix socket given by --host. It runs in a clean environment (as
+# the real one does), so its knobs are in $HOME/asr-knobs.json: sleep (seconds per request), fail_at (fails from this
+# request on), text ("es" or "ca": the words of every answer), and what it did goes to $HOME/asr.log (one JSON line
+# per start and per request, with the niceness and the language asked).
+import http.server, json, os, re, socketserver, sys, time
 a = sys.argv[1:]
+home = os.environ["HOME"]
+log = os.path.join(home, "asr.log")
 nice = int(open("/proc/self/stat").read().rsplit(")", 1)[1].split()[16])
-log = os.environ["FAKE_WHISPER_LOG"]
-n = sum(1 for _ in open(log)) if os.path.exists(log) else 0
-open(log, "a").write(json.dumps({"lang": a[a.index("-l") + 1], "nice": nice, "t": a[a.index("-t") + 1]}) + "\\n")
-if os.environ.get("FAKE_WHISPER_SLEEP"):
-    time.sleep(float(os.environ["FAKE_WHISPER_SLEEP"]))
-if os.environ.get("FAKE_WHISPER_FAIL_AT") and n + 1 >= int(os.environ["FAKE_WHISPER_FAIL_AT"]):
-    print("ggml error", file=sys.stderr); sys.exit(3)
-if a[a.index("-l") + 1] == "auto":
-    print("whisper_full_with_state: auto-detected language: es (p = 0.970000)", file=sys.stderr)
-print(f" Parte {n}: decidimos retrasar el lanzamiento al lunes. Ana enviará la propuesta el martes.")
-print(" [BLANK_AUDIO]")
-'''
+sock = a[a.index("--host") + 1]
+open(log, "a").write(json.dumps({"start": 1, "nice": nice, "pid": os.getpid(), "argv": a,
+                                 "env": sorted(os.environ)}) + "\\n")
+
+
+def knobs():
+    try:
+        return json.load(open(os.path.join(home, "asr-knobs.json")))
+    except (OSError, ValueError):
+        return {}
+
+
+class Server(socketserver.UnixStreamServer):
+    def get_request(self):
+        c, _ = super().get_request()
+        return c, ("local", 0)
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *x):
+        pass
+
+    def send(self, code, body):
+        out = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def do_GET(self):
+        self.send(200 if self.path == "/health" else 404, {"status": "ok"})
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        lang = re.search(rb'name="language"\\r\\n\\r\\n(.*?)\\r\\n', body)
+        lang = lang.group(1).decode() if lang else None
+        n = sum(1 for x in open(log) if '"req"' in x)
+        open(log, "a").write(json.dumps({"req": 1, "path": self.path, "lang": lang or "auto", "nice": nice,
+                                         "bytes": len(body)}) + "\\n")
+        k = knobs()
+        if k.get("sleep"):
+            time.sleep(float(k["sleep"]))
+        if k.get("fail_at") and n + 1 >= int(k["fail_at"]):
+            return self.send(500, {"error": {"message": "ggml error", "type": "server_error"}})
+        if k.get("text") == "ca":
+            text = f" Part {n}: això és molt important, perquè també ho vull dir. [BLANK_AUDIO]"
+        else:
+            text = (f" Parte {n}: hola, decidimos retrasar el lanzamiento al lunes y también Ana enviará la propuesta "
+                    "el martes, pero ahora quiero que todos puedes tengo muy claro lo que está pasando. [BLANK_AUDIO]")
+        self.send(200, {"text": text})
+
+
+try:
+    os.unlink(sock)
+except OSError:
+    pass
+Server(sock, H).serve_forever()
+'''.replace("__PY__", sys.executable)
 FFMPEG = '''#!/usr/bin/env python3
 import os, shutil, sys
 a = sys.argv[1:]
@@ -106,7 +158,7 @@ open(os.environ["FAKE_FOOT_LOG"], "a").write(json.dumps(sys.argv[1:]) + "\\n")
 OSYR_CMD = """#!/bin/sh
 exec %s -I -c 'import sys; sys.path.insert(0, %s); from osyr.cli import main; sys.exit(main())' "$@"
 """
-for name, body in (("pw-record", RECORDER), ("parecord", RECORDER), ("whisper-cli", WHISPER), ("ffmpeg", FFMPEG),
+for name, body in (("pw-record", RECORDER), ("parecord", RECORDER), ("asr-server", ASR), ("ffmpeg", FFMPEG),
                    ("swaymsg", SWAYMSG), ("busctl", BUSCTL), ("foot", FOOT), ("osyr", None)):
     if body is None:
         body = OSYR_CMD % (sys.executable, json.dumps(LIB))
@@ -115,8 +167,10 @@ for name, body in (("pw-record", RECORDER), ("parecord", RECORDER), ("whisper-cl
     os.chmod(os.path.join(BIN, name), 0o755)
 for name in ("pactl",):
     os.symlink(os.path.join(DOUBLES, name), os.path.join(BIN, name))
-MODEL_FILE = os.path.join(HOME, "ggml-test.bin")
-open(MODEL_FILE, "w").write("x")
+MODEL_FILE = os.path.join(HOME, "stt-test.gguf")
+ENCODER_FILE = os.path.join(HOME, "mmproj-stt-test.gguf")
+for f in (MODEL_FILE, ENCODER_FILE):
+    open(f, "w").write("x")
 
 
 def fixture():
@@ -193,15 +247,13 @@ ENV = dict(os.environ, HOME=HOME, PATH=BIN + ":" + os.environ["PATH"], XDG_RUNTI
            XDG_DATA_HOME=os.path.join(HOME, "data"), XDG_CONFIG_HOME=os.path.join(HOME, "config"),
            WAYLAND_DISPLAY="wayland-test", LANG="es_ES.UTF-8", PYTHONDONTWRITEBYTECODE="1",
            OSYR_MEETREC_PROGRAM=os.path.join(LIB, "osyr-meetrec"), OSYR_MEETWORK_PROGRAM=os.path.join(LIB, "osyr-meetwork"),
-           OSYR_WHISPER=os.path.join(BIN, "whisper-cli"), OSYR_WHISPER_MODEL=MODEL_FILE, OSYR_MEETING_CHUNK="4",
+           OSYR_ASR_SERVER=os.path.join(BIN, "asr-server"), OSYR_STT_MODEL=MODEL_FILE, OSYR_STT_ENCODER=ENCODER_FILE, OSYR_MEETING_CHUNK="4",
            OSYR_MEETING_NO_SPEECH="1", OSYR_LLAMA_PORT=str(PORT), FAKE_AUDIO=FIXTURE,
-           FAKE_REC_LOG=os.path.join(HOME, "rec.log"), FAKE_WHISPER_LOG=os.path.join(HOME, "whisper.log"),
-           FAKE_SWAY_LOG=os.path.join(HOME, "sway.log"), OSYR_FAKE_PACTL_LOG=os.path.join(HOME, "pactl.log"),
+           FAKE_REC_LOG=os.path.join(HOME, "rec.log"), FAKE_SWAY_LOG=os.path.join(HOME, "sway.log"), OSYR_FAKE_PACTL_LOG=os.path.join(HOME, "pactl.log"),
            OSYR_FAKE_PACTL_MODULES=os.path.join(HOME, "pactl.modules"), OSYR_FAKE_PACTL_COUNT=os.path.join(HOME, "pactl.count"),
            FALKEN_VIEW_CMD="none", FAKE_NOTIFY_LOG=os.path.join(HOME, "notify.log"),
            FAKE_FOOT_LOG=os.path.join(HOME, "foot.log"), OSYR_MEETING_KILL_AFTER="4")
-for k in ("FAKE_BAR_FAILS", "FAKE_REC_FAIL", "FAKE_WHISPER_FAIL_AT", "FAKE_WHISPER_SLEEP", "FAKE_FFMPEG_FAILS",
-          "OSYR_APP_TOOLS"):
+for k in ("FAKE_BAR_FAILS", "FAKE_REC_FAIL", "FAKE_FFMPEG_FAILS", "OSYR_APP_TOOLS"):
     ENV.pop(k, None)
 os.environ.update({k: v for k, v in ENV.items() if k not in ("PATH",)})
 os.environ["PATH"] = ENV["PATH"]
@@ -282,11 +334,36 @@ def tools_log():
 
 
 def reset_logs():
-    for f in ("whisper.log", "rec.log", "sway.log", "pactl.log", "notify.log", "foot.log"):
+    for f in ("asr.log", "asr-knobs.json", "rec.log", "sway.log", "pactl.log", "notify.log", "foot.log"):
         try:
             os.unlink(os.path.join(HOME, f))
         except OSError:
             pass
+
+
+def asr_log():
+    return lines(os.path.join(HOME, "asr.log"))
+
+
+def asr_starts():
+    return [x for x in asr_log() if x.get("start")]
+
+
+def asr_requests():
+    return [x for x in asr_log() if x.get("req")]
+
+
+def asr_knobs(**kw):
+    """What the stand-in server does from now on (it reads them at every request; it runs in a clean environment)."""
+    json.dump(kw, open(os.path.join(HOME, "asr-knobs.json"), "w"))
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
 
 
 def record_one(extra=(), env=None, secs=1.5):
@@ -333,11 +410,17 @@ def main():
     # --- the background work: transcript, summary, note ------------------------------------------------------
     m = wait_for(lambda: (last_meeting() if last_meeting().get("phase") in ("done", "failed") or last_meeting().get("error") else None), 120)
     check("work-done", m and m.get("phase") == "done", m)
-    calls = lines(os.path.join(HOME, "whisper.log"))
+    calls, starts = asr_requests(), asr_starts()
     check("chunks-cut", len(m.get("chunks") or []) >= 3, m.get("chunks"))
     check("silent-chunk-skipped", 0 < len(calls) < len(m.get("chunks") or []), (len(calls), m.get("chunks")))
-    check("whisper-low-priority", calls and all(c["nice"] >= 19 for c in calls), calls)
-    check("language-detected-once", calls and calls[0]["lang"] == "auto" and all(c["lang"] == "es" for c in calls[1:])
+    check("asr-low-priority", calls and starts and all(c["nice"] >= 19 for c in calls + starts), (starts, calls))
+    check("asr-one-server-for-the-job", len(starts) == 1 and len(calls) >= 2, (starts, calls))
+    check("asr-server-as-the-real-one", starts and starts[0]["argv"][:2] == ["-m", MODEL_FILE]
+          and ["--mmproj", ENCODER_FILE] == starts[0]["argv"][2:4] and "--no-webui" in starts[0]["argv"]
+          and starts[0]["argv"][starts[0]["argv"].index("--host") + 1].endswith(".sock")
+          and not any(e.startswith(("LLAMA_ARG", "FAKE_", "OSYR_")) for e in starts[0]["env"]), starts)
+    check("asr-stopped-at-the-end", starts and wait_for(lambda: not alive(starts[0]["pid"]), 10), starts)
+    check("language-guessed-once", calls and calls[0]["lang"] == "auto" and all(c["lang"] == "es" for c in calls[1:])
           and m.get("language") == "es", calls)
     tr = m.get("transcript") or ""
     body = open(tr).read() if os.path.exists(tr) else ""
@@ -406,33 +489,76 @@ def main():
     check("delete-removes", dl.get("ok") and not glob.glob(os.path.join(HOME, "Recordings", "meeting-*"))
           and not meeting.meetings(), dl)
 
-    # --- resumable: whisper fails in the middle, then goes on where it was -----------------------------------
+    # --- resumable: the speech server fails in the middle, then goes on where it was ------------------------
     reset_logs()
-    record_one(env={"FAKE_WHISPER_FAIL_AT": "2"})
+    asr_knobs(fail_at=2)
+    record_one()
     m = wait_for(lambda: last_meeting() if last_meeting().get("error") else None, 120)
-    check("whisper-failure-recorded", m and m.get("error") == "MEETING_WHISPER_FAILED" and m.get("phase") == "transcribing", m)
+    check("asr-failure-recorded", m and m.get("error") == "MEETING_STT_FAILED" and m.get("phase") == "transcribing", m)
+    fstarts = asr_starts()
+    check("asr-stopped-after-failure", fstarts and wait_for(lambda: not any(alive(x["pid"]) for x in fstarts), 10), fstarts)
     check("failure-notice-localized", wait_for(lambda: notified("No se pudo hacer la transcripción"), 10)
-          and not notified("whisper exit"), lines(os.path.join(HOME, "notify.log"))[-3:])
+          and not notified("ggml error") and not notified("MEETING_STT"), lines(os.path.join(HOME, "notify.log"))[-3:])
     done_before = meeting.progress(m)[0] if m else 0
     reset_logs()
     pr = osyr("meeting", "process")
     check("process-resumes", pr.get("ok"), pr)
     m = wait_for(lambda: last_meeting() if last_meeting().get("phase") == "done" else None, 120)
-    calls = lines(os.path.join(HOME, "whisper.log"))
+    calls = asr_requests()
     check("resume-skips-done-chunks", m and done_before >= 1 and len(calls) <= len(m["chunks"]) - done_before, (done_before, calls, pr, json.dumps(last_meeting())[:700], tools_log()[-4:]))
-    check("failure-traced", any(x["tool"] == "meeting work" and x.get("code") == "MEETING_WHISPER_FAILED" for x in tools_log()))
+    check("failure-traced", any(x["tool"] == "meeting work" and x.get("code") == "MEETING_STT_FAILED" for x in tools_log()))
+    osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+
+    # --- Catalan is not listened to: told plainly, nothing sent, nothing read as Spanish -----------------------
+    from osyr import voice
+    ca_line = voice.not_heard_line("es")
+    reset_logs()
+    record_one(["--lang", "ca"])
+    m = wait_for(lambda: last_meeting() if last_meeting().get("error") else None, 120)
+    check("catalan-meeting-fails-plainly", m and m.get("error") == "MEETING_LANGUAGE_NOT_HEARD"
+          and m.get("phase") == "transcribing", m)
+    check("catalan-meeting-nothing-sent", not asr_requests() and not asr_starts(), asr_log())
+    nl = wait_for(lambda: notified("catalán"), 10)
+    check("catalan-notice-is-the-plain-line", nl and any(ca_line in str(a) for a in nl)
+          and not notified("No se pudo hacer la transcripción"), lines(os.path.join(HOME, "notify.log"))[-3:])
+    check("catalan-failure-traced", any(x["tool"] == "meeting work" and x.get("code") == "MEETING_LANGUAGE_NOT_HEARD"
+                                        for x in tools_log()))
+    osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+    # no language given, the words of the first chunk are Catalan: the same, after one request, and the server ends
+    reset_logs()
+    asr_knobs(text="ca")
+    record_one()
+    m = wait_for(lambda: last_meeting() if last_meeting().get("error") else None, 120)
+    check("catalan-words-fail-plainly", m and m.get("error") == "MEETING_LANGUAGE_NOT_HEARD", m)
+    cs = asr_starts()
+    check("catalan-words-one-request-then-stop", len(asr_requests()) == 1 and len(cs) == 1
+          and wait_for(lambda: not alive(cs[0]["pid"]), 10), asr_log())
+    check("catalan-words-notice", wait_for(lambda: notified(ca_line), 10), lines(os.path.join(HOME, "notify.log"))[-3:])
+    check("catalan-words-not-in-transcript", not (m or {}).get("transcript") and not (m or {}).get("language"), m)
+    osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+
+    # --- the speech model is not installed ----------------------------------------------------------------------
+    reset_logs()
+    r = osyr("meeting", "start", "--confirm", "record-meeting", env={"OSYR_STT_MODEL": os.path.join(HOME, "gone.gguf")})
+    time.sleep(1.5)
+    osyr("meeting", "stop", env={"OSYR_STT_MODEL": os.path.join(HOME, "gone.gguf")})
+    m = wait_for(lambda: last_meeting() if last_meeting().get("error") else None, 120)
+    check("no-stt-installed", r.get("ok") and m and m.get("error") == "MEETING_NO_STT" and not asr_starts(), (m, asr_log()))
     osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
 
     # --- pause, and go on -------------------------------------------------------------------------------------
     reset_logs()
-    record_one(env={"FAKE_WHISPER_SLEEP": "1.5"})
-    wait_for(lambda: os.path.exists(os.path.join(HOME, "whisper.log")), 20)
+    asr_knobs(sleep=1.5)
+    record_one()
+    wait_for(asr_requests, 20)
     pa = osyr("meeting", "pause")
     m = wait_for(lambda: last_meeting() if not meeting.worker_alive(last_meeting()) else None, 20)
     check("pause-stops-work", pa.get("ok") and m and m.get("paused") and m.get("phase") != "done", m)
     pr = osyr("meeting", "process")
     m = wait_for(lambda: last_meeting() if last_meeting().get("phase") == "done" else None, 120)
     check("process-after-pause", m and m.get("phase") == "done", (pr, json.dumps(last_meeting())[:600], tools_log()[-3:]))
+    asr_knobs()
+    check("pause-one-server-per-run", len(asr_starts()) == 2 and not any(alive(x["pid"]) for x in asr_starts()), asr_starts())
     osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
 
     # --- a remote provider: nothing sent before the yes -------------------------------------------------------
@@ -462,7 +588,7 @@ def main():
     with open(store.state_file(), "w") as f:
         json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "x"}}, f)
     r = osyr("meeting", "toggle")
-    foot = lines(os.path.join(HOME, "foot.log"))
+    foot = wait_for(lambda: lines(os.path.join(HOME, "foot.log")), 10)   # (foot starts detached: under load it logs late)
     check("key-during-call-opens-question", r.get("code") == "MEETING_ASKING" and not meeting.active() and foot
           and foot[-1][-4:] == ["osyr", "meeting", "start", "--call"] and "osyr-meeting-ask" in foot[-1], (r, foot))
     r = osyr("meeting", "start")
@@ -526,14 +652,17 @@ def main():
 
     # --- delete while the worker runs: it stops, and nothing comes back ---------------------------------------
     reset_logs()
-    record_one(env={"FAKE_WHISPER_SLEEP": "2"})
-    wait_for(lambda: os.path.exists(os.path.join(HOME, "whisper.log")), 20)
+    asr_knobs(sleep=2)
+    record_one()
+    wait_for(asr_requests, 20)
     m = last_meeting()
     notes_before = set(glob.glob(os.path.join(HOME, "Notes", "*.md")))
     dl = osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", m["id"]]))
     worker_gone = not meeting.pid_is(m.get("worker") or 0, "osyr-meetwork")
     time.sleep(5)
+    asr_knobs()
     check("delete-stops-worker", dl.get("ok") and worker_gone, (dl, m.get("worker")))
+    check("delete-stops-asr-server", asr_starts() and not any(alive(x["pid"]) for x in asr_starts()), asr_starts())
     check("delete-nothing-comes-back", not os.path.exists(meeting.mdir(m["id"])) and not meeting.meetings()
           and set(glob.glob(os.path.join(HOME, "Notes", "*.md"))) == notes_before,
           (os.path.exists(meeting.mdir(m["id"])) and os.listdir(meeting.mdir(m["id"]))))
@@ -661,7 +790,7 @@ def main():
         r = chat.run_osyr(cmd, sess)
         check("chat-marks-" + cmd.split()[1], sess.from_app == ("meetings", cmd.split()[1]), (r, sess.from_app))
 
-    # --- one real run: the image's whisper on a short spoken fixture (only if built) --------------------------
+    # --- one real run: the image's asr-server on a short spoken fixture (only if built) ----------------------
     real()
 
     band(False)
@@ -672,20 +801,22 @@ def main():
 
 def real():
     target = os.path.join(ROOT, "build", "output", "target")
-    if not os.path.exists(target):
-        target = "/home/ccmai/osyr/build/output/target"   # (a worktree: the main tree's build)
-    cli = os.path.join(target, "opt", "whisper", "bin", "whisper-cli")
-    model = glob.glob(os.path.join(target, "usr", "share", "osyr", "models", "whisper", "*.bin"))
+    server = os.path.join(target, "opt", "asr", "bin", "asr-server")
+    models = os.path.join(target, "usr", "share", "osyr", "models", "stt")
     espeak = os.path.join(target, "usr", "bin", "espeak")
-    if not (os.path.exists(cli) and model and os.path.exists(espeak)):
-        print("skip real-whisper: the image is not built here")
+    gguf = sorted(glob.glob(os.path.join(models, "*.gguf")))
+    enc = [f for f in gguf if os.path.basename(f).startswith("mmproj-")]
+    dec = [f for f in gguf if f not in enc]
+    if not (os.path.exists(server) and dec and enc and os.path.exists(espeak)):
+        print("skip real-asr: the image's asr-server and speech model are not built here "
+              f"(looked in {target}/opt/asr and {models})")
         return
     loader = [os.path.join(target, "lib", "ld-linux-x86-64.so.2"), "--library-path"]
-    variant = "haswell" if " avx2" in open("/proc/cpuinfo").read() else "sandybridge"
-    wrapper = os.path.join(BIN, "real-whisper")
+    libs = f"{target}/opt/asr/lib:{target}/usr/lib:{target}/lib"
+    # the image's binary runs with its own glibc and libraries: a wrapper the server's argv goes through
+    wrapper = os.path.join(BIN, "real-asr-server")
     with open(wrapper, "w") as f:
-        f.write("#!/bin/sh\nGGML_BACKEND_PATH=%s/opt/whisper/lib/libggml-cpu-%s.so exec %s %s %s/opt/whisper/lib:%s/usr/lib:%s/lib %s \"$@\"\n"
-                % (target, variant, loader[0], loader[1], target, target, target, cli))
+        f.write("#!/bin/sh\nexec %s %s %s %s \"$@\"\n" % (loader[0], loader[1], libs, server))
     os.chmod(wrapper, 0o755)
     said = os.path.join(HOME, "said.wav")
     subprocess.run(loader + [f"{target}/usr/lib:{target}/lib", espeak, "-v", "es", "-s", "140", "-w", said,
@@ -695,14 +826,18 @@ def real():
     subprocess.run(["/usr/bin/ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", said, "-ar", "16000", "-ac", "1", out],
                    capture_output=True, timeout=60)
     if not os.path.exists(out):
-        print("skip real-whisper: no fixture (espeak or ffmpeg)")
+        print("skip real-asr: no fixture (espeak or ffmpeg)")
         return
-    os.environ["OSYR_WHISPER"], os.environ["OSYR_WHISPER_MODEL"] = wrapper, model[0]
-    meeting.WHISPER = wrapper
+    os.environ["OSYR_ASR_SERVER"], os.environ["OSYR_STT_MODEL"], os.environ["OSYR_STT_ENCODER"] = wrapper, dec[0], enc[0]
+    pcm = meeting.read_pcm(out, 0, int(meeting.audio_seconds(out) * RATE)).tobytes()
+    rec = meeting.Recogniser()
     t0 = time.time()
-    text, lang = meeting.run_whisper(out, "auto")
-    check("real-whisper-transcribes", "lunes" in text.lower() and lang == "es", (text, lang))
-    print(f"real whisper: {time.time() - t0:.1f} s for {os.path.getsize(out) / 32000:.1f} s of speech")
+    try:
+        text, lang = rec.run(pcm, "auto")
+    finally:
+        rec.stop()
+    check("real-asr-transcribes", "lunes" in text.lower() and lang == "es", (text, lang))
+    print(f"real asr: {time.time() - t0:.1f} s (with the model loading) for {len(pcm) / 32000:.1f} s of speech")
 
 
 if __name__ == "__main__":

@@ -38,6 +38,7 @@ import os
 import pty
 import re
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -140,11 +141,11 @@ def cpu_variant():
 
 def target_cmd(binary, *args):
     """Runs an image binary on the VPS with its own libraries.
-    whisper carries its own ggml with the same name as llama.cpp's: its
+    the speech recogniser (/opt/asr) carries its own ggml with the same names as llama.cpp's: its
     libraries go first, as its RPATH does in the image."""
     libs = [f"{TARGET}/usr/lib", f"{TARGET}/lib"]
-    if "/opt/whisper/" in binary:
-        libs.insert(0, f"{TARGET}/opt/whisper/lib")
+    if "/opt/asr/" in binary:
+        libs.insert(0, f"{TARGET}/opt/asr/lib")
     libs = ":".join(libs)
     return [f"{TARGET}/lib/ld-linux-x86-64.so.2", "--library-path", libs, binary, *args]
 
@@ -527,18 +528,33 @@ def native():
         report("look-sees-screen", ans.get("ok") and re.search(r"OSYR|TERMINAL|LOGON", text, re.I),
                (text or p.stderr)[-200:])
 
-        # Voice: the image's espeak says a sentence, the image's whisper transcribes it
+        # Voice: the image's espeak says a sentence, the image's asr-server (Cohere Transcribe) transcribes it,
+        # through OSYR's own path (talk.Stt on a Unix socket)
         spoken = f"{tmp}/voice.wav"
         espeak_env = dict(os.environ, ESPEAK_DATA_PATH=f"{TARGET}/usr/share")
         subprocess.run(target_cmd(f"{TARGET}/usr/bin/espeak", "-v", "es", "-s", "140", "-w", spoken,
                                   "Hola, esto es una prueba de voz del sistema."),
                        env=espeak_env, capture_output=True, timeout=60)
         resample_16k(spoken, f"{tmp}/voice16.wav")
-        wmodel = glob.glob(f"{MODELS}/whisper/*.bin")
-        p = subprocess.run(target_cmd(f"{TARGET}/opt/whisper/bin/whisper-cli", "-m", wmodel[0] if wmodel else "",
-                                      "-f", f"{tmp}/voice16.wav", "-l", "auto", "-nt", "-np", "-t", "4"),
-                           capture_output=True, text=True, timeout=300,
-                           env=dict(os.environ, GGML_BACKEND_PATH=f"{TARGET}/opt/whisper/lib/libggml-cpu-{variant}.so"))
+        asr = f"{tmp}/asr-server"
+        with open(asr, "w") as f:
+            f.write("#!/bin/sh\nexec env GGML_BACKEND_PATH=" + shlex.quote(f"{TARGET}/opt/asr/lib/libggml-cpu-{variant}.so")
+                    + " " + shlex.join(target_cmd(f"{TARGET}/opt/asr/bin/asr-server")) + ' "$@"\n')
+        os.chmod(asr, 0o755)
+        p = subprocess.run(["python3", "-B", "-c", f"""
+import sys, wave
+sys.path.insert(0, {LIB!r})
+from osyr import talk, voice
+voice.MODEL_DIR = {MODELS + '/stt'!r}
+s = talk.Stt(server={asr!r}, threads=4)
+if not s.start(wait=180):
+    sys.exit("start: " + str(s.why))
+w = wave.open({tmp + '/voice16.wav'!r})
+try:
+    print(s.transcribe(w.readframes(w.getnframes()), "auto")[0])
+finally:
+    s.stop()
+"""], capture_output=True, text=True, timeout=400, env=dict(os.environ, XDG_RUNTIME_DIR=tmp))
         open(f"{RESULTS}/native-voice.txt", "w").write(p.stdout + "\n---\n" + p.stderr[-2000:])
         report("voice-transcribes", "prueba" in p.stdout.lower(), p.stdout.strip()[:120] or p.stderr[-200:])
 
@@ -631,7 +647,7 @@ def native():
 
 
 def resample_16k(src, dst):
-    """Mono WAV at 16 kHz (what whisper wants), with linear interpolation."""
+    """Mono WAV at 16 kHz (what the speech recogniser wants), with linear interpolation."""
     try:
         with wave.open(src) as w:
             rate, n = w.getframerate(), w.getnframes()
