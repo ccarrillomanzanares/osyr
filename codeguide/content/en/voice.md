@@ -21,7 +21,7 @@ files:
   - package/alsa-ucm-conf/
   - package/sof-bin/
 commands: [audio]
-commit: 33f6e08f
+commit: 108da50c
 ---
 
 ## Why this piece exists {#why}
@@ -67,7 +67,7 @@ processor. It is a second llama.cpp because the assistant's one is older (see [[
 libraries would clash with the assistant's in `/usr/lib`, so it has its own folder. Its build leaves out the web page, downloads, HTTPS and
 subprocesses. At run time `talk.asr_argv()` starts it with `--host` set to a Unix socket, `--no-webui --no-slots --offline` and one
 request at a time (`-np 1`), and `talk.asr_env()` gives it a clean environment (llama.cpp reads options from `LLAMA_ARG_*` variables). The
-socket is created with mode 0600, in a folder that is 0700, so no other user and no web page can reach it.
+socket is created with mode 0600, in a folder that is 0700, so no other user and no web page can reach it. The server also starts with an OOM score of 500 (`STT_OOM_ADJ`), so that when memory runs out it goes before the person's session, as the assistant's model does.
 
 The model understands 14 languages, six of them OSYR's: Spanish, English, French, German, Italian and Portuguese. It does not understand
 Catalan; see [[voice#catalan]].
@@ -96,13 +96,20 @@ The program {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} has these comm
    a server of its own for this one reading and ends it afterwards (`ptt.transcribe_own`: slower, because the model loads first). Either
    way the request goes through `Stt` in `talk.py`: it posts the sound as a WAV to `/v1/audio/transcriptions` with temperature 0, and
    audio longer than 30 s (`PIECE_S`) is sent in pieces cut at its quietest moments (`pieces()`). A text that repeats itself more than
-   anyone speaks is said once (`looping`, `unloop`).
+   anyone speaks is said once (`looping`, `unloop`). A piece with **no voice** in it is not sent at all (`talk.has_speech`: a pitch that lasts
+   `VOICE_MIN_S`, or `WHISPER_S`, 0.3 s, of sound over the room and over `SILENT_DB`, -60 dBFS, which covers whispering). The reason is that
+   Cohere Transcribe invents a sentence for silence: 3 s of the digital zeros of a muted microphone came back as a full English sentence.
+   `Stt.transcribe` skips such pieces and counts them in `stt.silent`. `recognise()` starts a server of its own only when the loaded one
+   went away (`OSError`, `http.client.HTTPException`); a server that is busy past the timeout, or that answered with an error, raises instead,
+   because a second 490 MB server beside it would only make things worse.
 6. **Choose the language.** `voice.transcribe_()` follows this order: the language you set with
-   `osyr audio voice language` is given to the model. With none set, the model reads without a language and the language is guessed from
-   the words (`voice.guess_language`: common words and telling letters of each of the seven languages; it needs `GUESS_MIN` words and a
-   lead of `GUESS_SURE`, 0.3). When the guess is not clear, the one heard last (`heard` in `voice.json`) or the system's is used. With
-   `osyr audio voice detect on`, every sentence is guessed and answered in its own language. If the language is Catalan, nothing is
-   transcribed: see [[voice#catalan]].
+   `osyr audio voice language` is given to the model. With none set, a recording shorter than `SHORT_HINT_S` (3 s) is read in the expected
+   language (the one heard last, or the system's), because short cuts read without a language came out worse. A longer one is read without
+   a language and the language is guessed from the words (`voice.guess_language`: common words and telling letters of each of the seven
+   languages; it needs `GUESS_MIN` words and a lead of `GUESS_SURE`, 0.3). When the guess is not clear, the expected language is used.
+   The language heard is remembered (`heard` in `voice.json`) only after two readings in a row of at least `HEARD_WORDS` (6) words in it
+   (`voice.remember_heard`), so one misread noise never changes it. With `osyr audio voice detect on`, every sentence is guessed and
+   answered in its own language. If the language is Catalan, nothing is transcribed: see [[voice#catalan]].
 7. **Deliver.** `voice.deliver()` writes `{"text", "lang"}` to `osyr-chat.inbox` in the runtime folder and sends
    `SIGUSR1` to the chat (its pid is in `osyr-chat.pid`). If an earlier message was not read yet, the new words are
    added after it. If no chat is open, you hear "No chat window is open." ([[assistant]] explains what the chat does
@@ -170,7 +177,10 @@ The listener cuts the stream of 20 ms frames into utterances with `Vad`, a small
 "voiced" when it is 10 dB over a noise floor that follows the room, and speech starts when 6 of the last 10 frames
 are. An utterance ends after `END_MS` (700 ms) of silence, or is cut at a pause at `MAX_S` (20 s). Sounds with no voice in
 them (typing, knocks, a cough) are let go without calling the recogniser (`voice_seconds` looks for a pitch that lasts
-as long as a vowel). Then `Talk._heard()` transcribes, drops hallucinations and loops, drops what is the assistant's
+as long as a vowel; `has_speech` also lets a whisper through, but never digital silence, a hiss or a hum). Then `Talk._heard()` transcribes,
+drops hallucinations and loops (text in a script of no language OSYR listens to, such as `うん。`, is dropped by `OTHER_SCRIPT` in `clean_text`),
+drops a text with too many words for the little voice there was (`invented`: more than `WORDS_FREE`, 3, plus `WORDS_PER_VOICED_S`, 12, per second
+of voice: it replaced a guard that used the recogniser's own confidence, which this server does not give), drops what is the assistant's
 own voice coming back (`echo_of`), and holds back a sentence ending in a word such as "the" or "de" for `HOLD_S` (2.5 s)
 to join the rest. Only then does it deliver the text to the chat.
 
@@ -239,6 +249,11 @@ Spanish. OSYR does not hide this: `voice.check_heard()` raises `LanguageNotHeard
 person gets `voice.not_heard_line()`, a sentence in their own language that says it cannot listen in Catalan yet, to type instead or choose
 another language, and that it still speaks Catalan. The same happens in push to talk, conversation mode, `osyr audio voice language ca`
 (saved, with that line), `osyr audio voice` (status) and meetings (`MEETING_LANGUAGE_NOT_HEARD`, see [[everyday-tools]]).
+
+When Catalan is only a **guess** (no language was set), it is refused only with evidence: `voice.guessed_catalan()` needs `CATALAN_ONLY_MIN` (2)
+words that are Catalan and of no other language OSYR knows (`voice.catalan_only`), or an "l·l". A wrong refusal is worse than a missed one:
+"Va a ser difícil" is Spanish, and "va" is a word of Spanish, French, Italian and Portuguese too. Without that evidence the expected language is
+used.
 
 ## What this does not do {#limits}
 

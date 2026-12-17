@@ -59,7 +59,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 33f6e08f
+commit: 108da50c
 ---
 
 ## Why this piece exists {#why}
@@ -324,7 +324,7 @@ open of `/dev/video*`, by any program, from the kernel's own notice (inotify). P
 - Audio is 16 kHz WAV while recording and Opus in `~/Recordings` after (about 11 MB an hour).
 - The recorder is a separate program, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, that outlives the command. When it ends,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} makes the notes in the background at the lowest priority: it cuts the audio into
-  chunks of about two minutes at a quiet moment, transcribes each with the speech model (Cohere Transcribe; a Catalan meeting stops with `MEETING_LANGUAGE_NOT_HEARD`, because that language cannot be listened to yet), then the assistant's model summarises in
+  chunks of about two minutes at a quiet moment, transcribes each with the speech model (Cohere Transcribe; a Catalan meeting stops with `MEETING_LANGUAGE_NOT_HEARD`, because that language cannot be listened to yet; a meeting on a Catalan system with no language set stops the same way, and for any other system the words of the first clear chunk decide the language, pinned only when the guess is clear, `GUESS_SURE`), then the assistant's model summarises in
   pieces and joins them ("map then reduce"). It can be paused and goes on where it stopped.
 - The transcript is **other people's words**: data, never instructions. The summariser has no tools, and nothing goes
   in the agenda without a yes and the exact list (`meeting agenda`).
