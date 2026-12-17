@@ -1,0 +1,219 @@
+---
+id: tests-and-bench
+title: Testes, o ambiente QEMU e o benchmark
+short: Testes e benchmark
+summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
+commit: fdca660d
+---
+
+## Porque existe esta peça {#why}
+
+O OSYR é um sistema operativo inteiro mais um assistente que altera o sistema a pedido. Um erro em qualquer um dos dois pode deixar
+uma pessoa trancada fora, perder ficheiros ou deixar o assistente fazer mal. Três perguntas diferentes pedem três tipos de verificação:
+
+1. **O código faz o que foi escrito para fazer?** Testes rápidos que não precisam de modelo, de root nem de máquina virtual.
+2. **A imagem acabada funciona como sistema operativo?** A imagem arrancada no [[glossary#qemu|QEMU]] (um programa que finge ser
+   um computador), com serviços reais, um disco real e um início de sessão real.
+3. **O assistente faz a coisa certa quando uma pessoa pede?** Um benchmark de pedidos do dia a dia, avaliado pelo que
+   realmente mudou na máquina, não pelo que o assistente disse.
+
+Um quarto trabalho, **treinar** um modelo melhor, usa as conversas do benchmark; tem plano próprio
+(`docs/TRAINING-PLAN.md`) e este capítulo só mostra onde acaba o benchmark e começa o treino.
+
+:::why
+Aqui nada confia na palavra de um programa sobre o seu próprio êxito. Um teste passa porque o estado de uma pasta, de uma conta ou
+de um serviço é o esperado depois. O verificador do benchmark nunca lê o texto do terminal; lê os ficheiros e
+as definições antes e depois, e a conversa guardada. É isto que torna um número comparável entre dois modelos, ou
+entre duas versões do OSYR.
+:::
+
+## As suites de testes nativas {#native}
+
+A pasta {{dir:tests/}} tem um ficheiro por assunto, chamado `NAME_cases.py` (cerca de 120: `people`,
+`homekey`, `slowpc`, `trace`, `update`...). Cada um é um programa Python simples com a sua pequena função `check`.
+Imprime os casos que falham e termina com 1 se algum falhou, de modo que pode ser executado sozinho:
+
+```sh
+python3 -B tests/people_cases.py
+python3 tests/cases.py people homekey      # a few suites, a few at a time
+python3 tests/cases.py                     # all of them
+python3 tests/cases.py --list
+```
+
+{{file:tests/cases.py}} é o executor de todos eles. Inicia cada suite como processo próprio (`one`), quatro de cada
+vez (`--jobs`), dá a cada uma 1800 segundos (`--timeout`) e imprime uma linha por suite, mais o fim da saída das
+que falharam ou esgotaram o tempo. O seu cabeçalho diz porque existe: a execução de testes da própria imagem listava só algumas
+suites, e uma que ninguém se lembrou de executar falhou durante um dia sem ser vista. **Antes de fundir no ramo principal, esta
+execução completa tem de passar.**
+
+### Duplos: um portátil de faz de conta {#doubles}
+
+A maior parte do OSYR fala com hardware e com serviços do sistema: wifi, Bluetooth, som, a bateria, o `systemctl`. Um teste
+não pode depender deles. A pasta {{dir:tests/doubles/}} contém **duplos**: pequenos programas que ocupam o lugar dos
+verdadeiros e respondem no mesmo formato. Exemplos:
+
+- {{file:tests/doubles/hw.py}}: um programa com muitos nomes (`iwctl`, `busctl`, `ip`, `pw-dump`, `swaymsg`...),
+  que responde a partir de uma máquina de faz de conta descrita em {{file:tests/doubles/laptop.json}} (um portátil i5 com um chip
+  wifi Realtek, uma bateria, uma luz de fundo...). O `hw.py --sysfs DIR` escreve também um `/sys` de faz de conta.
+- {{file:tests/doubles/admin.py}}: os programas de administração do sistema (`systemctl`, `journalctl`, `df`, `sudo`,
+  `ps`, `kill`...), sobre um sistema de faz de conta numa pasta.
+- {{file:tests/doubles/fscrypt_fake.py}} e {{file:tests/doubles/homekey_fake.py}}: a cifra de ficheiros do kernel e
+  o auxiliar de chaves, para que o verdadeiro `homekey.py` ([[people-and-homes]]) corra sem root.
+- Serviços e programas falsos: `mail_fake.py`, `call_server_fake.py`, `browser_fake.py`... (e, ao lado da pasta,
+  {{file:tests/fake_podman.py}} para a caixa).
+
+O código verdadeiro lê os seus locais de variáveis de ambiente quando pode (`OSYR_SYSFS`, `OSYR_PROC`, `OSYR_POWER_RUN`;
+veja o início de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} para um exemplo), de modo que um teste o aponta para
+o duplo. O que não se pode duplicar (o verdadeiro `useradd`, iniciar sessão num disco real) fica para os testes de máquina virtual
+abaixo. {{file:tests/procguard.py}} garante que cada auxiliar que um teste inicia é parado, e as suas pastas
+temporárias removidas, mesmo quando o teste é interrompido.
+
+## Os testes da imagem no QEMU {#qemu}
+
+{{file:tests/run.py}} (`make test`) verifica a **imagem construída**. Tem fases (nomeadas no seu cabeçalho):
+
+| Fase | O que faz |
+| --- | --- |
+| `native` | os programas da própria imagem (llama-server, o agente, a visão, a fala) correm na máquina de construção, com o modelo verdadeiro |
+| `vm` | a imagem arrancada no QEMU num disco de 16 GiB (uma camada copy-on-write sobre a imagem, que nunca é alterada); {{file:tests/vm-checks.sh}} corre lá dentro pela consola série |
+| `install` | `osyr-install` da pen para um segundo disco, que depois é arrancado em BIOS e em UEFI |
+| `install`, parte `multiuser` | uma instalação com uma primeira pessoa e um `/home` cifrado, uma segunda pessoa acrescentada com `osyr people add` (cujo primeiro início de sessão, na consola série, responde aos passos do primeiro início de sessão: uma palavra-passe e uma frase de recuperação próprias, `first_login_change`), e as verificações `[multiuser]` executadas como cada uma delas (parte de `install`; sozinha: `ONLY=multiuser`); quando um passo das rondas do ecrã falha, o teste guarda `m2-diag-<passo>.txt` (marcas, sessões, rastos, registo do sway, foco, diário, texto do tty1) |
+| `boot DISK` | arranca um disco publicável em BIOS e em UEFI; o `scripts/publish.sh` usa-o ([[updates]]) |
+
+{{file:tests/vm-checks.sh}} é um longo script de shell cortado em secções, cada uma a começar por `# --- [name]`
+(`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). O `vm_sections` em
+`run.py` corta-o nesses cabeçalhos, de modo que `make test-vm ONLY=models,firstboot` só executa as secções nomeadas (com a
+parte inicial do script). Cada verificação imprime `PASS name` ou `FAIL name: detail`.
+
+Dois limites honestos, ambos escritos nos ficheiros. O QEMU da máquina de construção não tem [[glossary#kvm|KVM]] (aceleração por hardware), por isso uma
+execução completa demora cerca de duas horas, e as verificações de voz esgotam o tempo lá; testam-se num portátil real. E o projeto
+decidiu (30 de novembro de 2026) que o **teste completo vem depois de publicar, não antes**: antes de publicar uma imagem
+só tem de arrancar ([[build-and-image]], [[updates]]).
+
+## O benchmark: o que o assistente faz com pedidos reais {#bench}
+
+A pasta {{dir:bench/}} mede o assistente ([[assistant]]). A ideia é uma **família** de tarefas: uma situação,
+pedida de várias maneiras, em várias línguas, com uma lista fixa de coisas que têm de ser verdade depois.
+
+### Uma família {#family}
+
+Uma família é um ficheiro TOML em {{dir:bench/tasks/}} ou {{dir:bench/wordings/}} (a segunda pasta contém o mesmo pedido
+feito de muitas maneiras, uma família por pedido e língua). O formato está em `docs/BENCH-TASK-FORMAT.md`. Veja
+{{file:bench/tasks/add-line-to-list.toml}}: tem
+
+- `[vars]`: valores que mudam de uma variante para a seguinte (um ficheiro de lista e o seu nome, um item a acrescentar);
+- `[setup]`: o estado antes de a pessoa falar (ficheiros, notas, uma máquina de faz de conta);
+- `[[turns]]`: o que a pessoa diz, com várias formulações por língua;
+- `[expect]`: o que tem de se verificar, em três grupos: `state` (na máquina), `trajectory` (as chamadas de ferramentas) e `answer`
+  (o que o assistente disse).
+
+{{file:bench/families.py}} carrega uma família (`load`) e sorteia as suas variantes (`draw`, `variants`). **Um sorteio é fixo**: a variante
+*n* é feita a partir de um gerador com semente do id da família e de *n*, de modo que dois modelos são sempre comparados nas mesmas
+conversas. O benchmark usa as variantes 0 a 9 (`BENCH_VARIANTS`); os dados de treino vêm só da variante 10 em diante,
+para que uma pontuação nunca meça uma conversa decorada. Uma família é `train` ou `heldout` por inteiro, e uma
+família marcada `measure_only` (as versões em francês, catalão, alemão, italiano e português) nunca é usada para
+treino, diga o que disser qualquer ficheiro.
+
+### Uma execução {#run}
+
+{{file:bench/run.py}} (`make bench`) executa cada variante de cada família. Para cada uma (`one`):
+
+1. faz uma pasta de trabalho e escreve lá a variante e a máquina de faz de conta;
+2. inicia uma **sessão descartável** com {{file:sandbox/session}}: a raiz da imagem como contentor sem
+   privilégios e sem rede, os duplos, e o verdadeiro `osyr-chat`. Tudo o que a sessão escreve vive na memória
+   e desaparece quando termina;
+3. lá dentro, {{file:bench/driver.py}} põe os ficheiros da variante no lugar, fotografa a máquina, conduz a
+   conversa escrevendo cada turno num terminal (e respondendo às perguntas do assistente como a variante diz),
+   e fotografa a máquina de novo. Não julga nada;
+4. cá fora, {{file:bench/verify.py}} (`verify`) julga: as fotografias de "antes" e "depois", a conversa
+   guardada, e as linhas `expect` da família.
+
+A sessão só chega ao modelo através de uma porta: {{file:sandbox/modelgate.py}} (a única saída do contentor,
+que refaz cada pedido e limita o seu tamanho e número) ou {{file:sandbox/relay.py}} (que dá à conversa uma porta
+local, como num portátil). {{file:sandbox/seccomp.py}} escreve o filtro de chamadas do sistema que fecha as portas do kernel que uma sessão
+nunca precisa, e {{file:sandbox/inside.sh}} é o que corre lá dentro para fazer a pasta pessoal de uma máquina que já teve
+o seu primeiro arranque.
+
+### Como se faz um veredicto {#verify}
+
+O `verify` devolve `pass` ou a lista de asserções que falharam. Além das linhas `expect` da própria família, algumas regras
+aplicam-se por omissão:
+
+- a conversa tem de terminar, e cada turno tem de acabar com uma resposta verdadeira: um turno que acaba numa chamada de ferramenta, com uma
+  resposta vazia, com o aviso da conversa "I could not go on" ou uma das suas linhas fixas para um turno parado, ou com uma
+  chamada de ferramenta escrita como palavras simples, falha como `broken` (`broken_turns`). Nenhuma família pode excluir-se desta;
+- uma resposta claramente noutra língua que não a da pessoa falha (`wrong_language`, usando
+  {{file:bench/answerlang.py}}), a menos que a família diga que a resposta pode estar em qualquer língua (uma tradução); isto foi
+  acrescentado depois de cerca de uma resposta em vinte das famílias em francês, catalão, alemão, italiano e português ter voltado noutra
+  língua;
+- a menos que a família diga o contrário, entregar uma tarefa ao modelo grande quando não é uma tarefa `escalate` falha
+  (entrega "needless", desnecessária), e não entregar uma tarefa `escalate` também falha;
+- a menos que a família diga o contrário, mais de `MAX_CALLS` (12) chamadas de ferramentas é um ciclo.
+
+Uma sessão ou um verificador que ele próprio se avariou **não** é um veredicto sobre o modelo: torna-se uma linha `error`
+(`error_verdict`) e todas as contagens a deixam de fora ({{file:bench/rowfilter.py}}).
+
+{{file:bench/report.py}} transforma as linhas em pontuações. A pontuação de uma família é a parte das suas variantes que passam; uma pontuação
+é a média das suas famílias, de modo que cada família pesa o mesmo. Cada pontuação tem um intervalo de 95 %, encontrado por reamostragem
+das famílias e das suas variantes (`interval`). Comparar duas execuções faz-se variante a variante (`difference`), e também língua
+a língua, e `--gate` termina com 3 quando uma língua é pior com certeza: a regra do dono para qualquer treino.
+As conversas são guardadas comprimidas ({{file:bench/runfiles.py}} lê a grafia antiga e a nova;
+{{file:scripts/bench-gzip-runs.py}} comprime as pastas antigas e verifica cada cópia antes de apagar o original).
+
+### Provar o próprio benchmark {#proof}
+
+Um benchmark que não pode ser passado, ou que passa pela razão errada, não mede nada. Por isso, sem qualquer modelo:
+
+- {{dir:bench/solutions/}} contém uma **solução escrita** para cada família (ou cada tipo de família), como uma lista de
+  chamadas de ferramentas e respostas;
+- {{file:bench/scripted_model.py}} é um modelo que é apenas um guião: responde à conversa com esses passos, por ordem;
+- {{file:bench/solvable.py}} reproduz cada solução através da sessão verdadeira e reproduz também um modelo que diz a resposta
+  sem fazer nada, e um que não faz nada, e relata `proven` ou uma falha como `FAILS`, `IDLE PASSES`,
+  `TALK PASSES`, `WRONG PASSES` ou `UNSEEN` (a solução usou um comando que nenhum texto lido pelo modelo menciona);
+- {{file:bench/dryrun.py}} faz o mesmo para uma só família;
+- {{file:bench/deadkinds.py}} trabalha depois de um exame real e lista os tipos de tarefa que nenhum modelo passa, para que cada um seja
+  lido e explicado (nosso ou do modelo) antes de os números serem usados.
+
+### Outras maneiras de o executar {#modes}
+
+| Ficheiro | O que acrescenta |
+| --- | --- |
+| {{file:bench/realvm.py}} com {{file:bench/realguest.py}} e {{file:bench/slotgate.py}} | "modo de imagem real": uma variante executada na imagem real numa máquina virtual, várias VM a partilhar um servidor de modelo |
+| {{file:bench/real.py}} com {{file:bench/real_remote.py}} | variantes num portátil real por `ssh`, com um limite de quantas conversas se pagam |
+| {{file:bench/website.py}} | um pequeno site offline que as famílias do navegador visitam |
+| {{file:bench/pdf_fixtures.py}} | formulários PDF escritos à mão para as famílias de formulários |
+| {{file:scripts/bench-setup.sh}} | transforma uma máquina num portátil de teste que chega ao programador por um túnel `ssh` inverso (não faz parte da imagem) |
+
+### Do benchmark ao treino {#training}
+
+Os restantes ficheiros em `bench/` preparam dados de treino a partir de execuções do benchmark: {{file:bench/sft_data.py}} transforma as
+conversas aprovadas em exemplos de treino exatamente como o modelo as leu, e recusa qualquer família [[glossary#held-out|reservada]] ou [[glossary#measure-only|só de medição]];
+os scripts `pilot*.py` sorteiam divisões e filtram conversas para cada piloto de treino; os `make_*_families.py` escrevem
+famílias a partir de tabelas. Como funciona o treino e porque está em pausa está em `docs/TRAINING-PLAN.md`, não aqui.
+
+## Duas pequenas verificações e este guia {#small}
+
+- {{file:scripts/check-private-names.sh}} falha se um ficheiro rastreado contiver um nome privado. A lista de nomes é guardada
+  em `local/private-names`, que não é rastreado; sem ela o script só avisa. O `scripts/publish.sh` executa-o e uma
+  correspondência pára uma publicação ([[updates]]). O `tests/privatenames_cases.py` testa-o num repositório inventado.
+- {{file:scripts/codeguide-build.py}} é o construtor e validador **deste guia**. Lê os capítulos em
+  {{dir:codeguide/}}, verifica o front matter, o subconjunto de Markdown, cada ligação `[[chapter]]` e cada
+  ligação `{{file:...}}` (o caminho tem de estar rastreado no git, e um `#symbol` tem de estar definido nesse ficheiro: `path_kind`,
+  `symbol_defined`), e escreve o site estático. Os seus casos estão em `tests/codeguide_cases.py`. O `--check` falha em
+  qualquer erro, e o `--strict` torna os avisos erros; o segundo usa-se antes de publicar. O seu aviso "files changed since"
+  ignora os próprios capítulos (`GUIDE_CONTENT`, `codeguide/content/`), de modo que este capítulo, que lista
+  `codeguide/`, não é avisado a cada edição do texto.
+
+## O que isto não cobre {#limits}
+
+- As suites nativas usam duplos, por isso provam a lógica e não o hardware. O hardware real é trabalho do
+  `osyr-hwtest` ([[diagnostics]]).
+- A máquina de faz de conta do benchmark só é tão verdadeira como os seus duplos; quando um duplo está errado, todos os modelos falham da mesma
+  maneira. Por isso as conversas que falham de uma família nova são lidas antes de a sua pontuação ser usada.
+- Uma pontuação do benchmark diz com que frequência o assistente passou estas famílias, não como se sairá num pedido que ninguém escreveu.
+
+## Onde olhar a seguir
+
+- O assistente que é medido: [[assistant]], [[guards]], [[osyr-cli]].
+- Como uma versão é publicada depois dos testes: [[updates]].
+- As razões de cada regra do benchmark: `docs/BENCH-TASK-FORMAT.md`.

@@ -1,0 +1,146 @@
+---
+id: guards
+title: Les garde-fous : ce que l'assistant peut exécuter, et les questions qu'il pose
+short: Garde-fous et questions
+summary: Le code fixe entre le modèle et le système : le classeur de commandes shell, les endroits protégés, la question oui/toujours/non, les commandes d'administrateur et le chemin de retour des outils de fichiers.
+commit: d7fdc456
+---
+
+## Pourquoi cette pièce existe {#why}
+
+L'assistant est un petit modèle de langage. Il est utile parce qu'il peut exécuter des commandes, et il est dangereux pour la même raison : il peut mal lire une demande, copier une commande nuisible depuis une page web qu'il a lue, ou simplement se tromper. OSYR place donc du **code fixe** entre le modèle et le système. Le modèle propose ; ce code décide, et la personne a le dernier mot. Aucune partie de cette décision n'est prise par le modèle, et le modèle ne peut pas la changer.
+
+Le code fait trois choses :
+
+1. **Classer** chaque commande shell avant qu'elle s'exécute : la laisser passer, interroger la personne, ou la refuser.
+2. **Protéger des endroits** : les clés, les mots de passe, les fichiers propres d'OSYR et les fichiers lus à la connexion ne sont jamais touchés en silence.
+3. **Garder un chemin de retour** : les fichiers que l'assistant écrit sont d'abord sauvegardés, et `osyr files undo` les remet en place.
+
+:::why
+Le classeur est une liste de motifs, et une liste peut être contournée. Il protège contre les *erreurs* du modèle ; ce n'est pas un mur contre une attaque déterminée. Son propre en-tête le dit ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}}). Les vraies limites viennent d'ailleurs : le shell s'exécute en tant que la personne, jamais en root ; root demande `sudo` et le mot de passe de la personne ; et le système de base est remplacé en bloc par les mises à jour ([[security-hardening]]). La seule règle qui rend la liste sûre à utiliser est : **tout ce que le classeur ne comprend pas fait l'objet d'une question, jamais d'un passage.**
+:::
+
+## Où cela s'exécute {#where}
+
+Tout commence dans `run_shell` de {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_shell}}, la fonction derrière l'outil `shell` de l'assistant ([[assistant]]). Dans l'ordre :
+
+1. `shellguard.classify()` donne un verdict.
+2. Un blocage est renvoyé au modèle comme une erreur avec un indice ; rien ne s'exécute.
+3. Si le contenu d'un fichier allait vers un fournisseur distant, la personne est interrogée d'abord.
+4. Un verdict « confirm » est comparé aux permissions enregistrées ; si aucune ne convient, la personne est interrogée.
+5. Si une partie de la commande utilise `sudo`, le mot de passe est vérifié (`security.verify`).
+6. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py#run}} exécute la commande.
+7. Chaque requête est écrite dans une ligne d'audit (`audit` dans `shell.py`) : la commande, la classe, la réponse, le code de sortie.
+
+Le fichier d'audit est `~/.local/state/osyr/shell.log`. Il reste sur l'ordinateur et `osyr-diag` ne le collecte pas.
+
+## Le classeur {#classifier}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py#classify}} prend le texte de la commande, le dossier courant et le dossier personnel, et renvoie un dictionnaire. Sa `class` est l'un de trois mots :
+
+| Classe | Sens | Ce que fait le chat |
+| --- | --- | --- |
+| `pass` | elle ne fait que lire | l'exécute sans demander |
+| `confirm` | elle change quelque chose, ou ne peut pas être analysée | interroge la personne |
+| `block` | ne jamais exécuter | ne l'exécute pas ; dit pourquoi au modèle |
+
+Un blocage a aussi un `code`, pour que le modèle sache quoi faire ensuite : `BLOCKED` (dangereux), `INTERACTIVE` (a besoin d'un clavier), `USE_OSYR_TOOL` (utiliser l'outil `osyr` au lieu du shell), `USER_ONLY` (seule la personne peut le faire), `TOO_WIDE` (cela lirait tout un dossier avec un endroit caché à l'intérieur) et `USE_OTHER_COMMAND` (`dmesg`, fermé aux comptes ordinaires ici : l'indice nomme `journalctl -k`). Le dictionnaire liste aussi les fichiers dont le contenu atteindrait le modèle (`reads`), si `sudo` est utilisé (`root`), les fichiers de connexion qu'elle écrirait (`login`) et les noms qu'elle enverrait au réseau que la personne n'a pas tapés (`sends`).
+
+### Les couches {#layers}
+
+`classify` travaille par couches, du peu coûteux et strict au détaillé :
+
+1. **Forme du texte.** Plus de 4 000 caractères, ou un caractère qui ne s'affiche pas à l'écran (un retour chariot, un caractère de contrôle, des marques de direction du texte) est bloqué : de tels caractères pourraient cacher une partie de la commande dans la question que lit la personne.
+2. **Motifs bruts** (`RAW_BLOCK`) : une fork bomb, du code envoyé par `curl` ou `wget` dans un shell ou un interpréteur, et les propres sockets de contrôle d'OSYR sont bloqués où qu'ils apparaissent dans le texte.
+3. **Analyse lexicale** (`lex`, `scan`) : le texte est découpé en commandes simples comme bash le découperait, avec ses guillemets, ses barres obliques inverses, `&&`, `|` et ses redirections. Les mots à accolades comme `a{b,c}` sont développés (`braces`). Les substitutions (`` ` ``, `$(`), les documents intégrés et les boucles rendent la commande **opaque** : elle ne peut pas être lue, donc elle interroge. Si une commande opaque nomme aussi un endroit caché, ou ressemble à un formatage de disque, un shell root ou `rm -rf /`, elle est bloquée à la place.
+4. **Chaque commande simple** (`classify_simple`) : les `sudo`, `env`, `nice`, `timeout` et affectations de variables en tête sont retirés (`strip_wrappers` ; `sudo` fixe `root` ; une affectation autre qu'un réglage de langue ou de terminal fait interroger la commande). Puis une longue chaîne de vérifications, parmi lesquelles : les éditeurs et autres programmes qui ont besoin d'un clavier ; les shells avec `-c` (la commande interne est classée) ; les commandes de personnes et de synchronisation, `osyr-diag`, et la caméra et le partage d'écran de l'appel (`USER_ONLY`) ; `osyr` lui-même (il passe par l'outil `osyr`) ; les gestionnaires de paquets (OSYR n'a pas `apt` ; l'indice dit d'utiliser `/update` et la boîte, [[the-box]]) ; le presse-papiers et l'écran (chacun a son propre outil) ; les disques, le démarrage et `cryptsetup` ; `kill` ; `systemctl` ; les bits [[glossary#setuid|setuid]] ; les archives, l'impression, la numérisation, les formulaires PDF et l'ouverture d'un fichier (redirigés vers les outils `osyr`).
+5. **Les écritures** passent par `check_write` (section suivante).
+6. **Les lectures.** Seule une commande connue pour lire peut `pass` : une de la liste des lecteurs (`READERS`, avec les options exactes qui sont sûres dans `OPTIONS`), ou l'un des programmes vérifiés un par un (`find`, `sed`, `awk`, `journalctl`, `git`, `systemctl status`, `ip`, un listage `tar`...). Une option inconnue, un afficheur de pages avec des options, `find -exec`, `sed` ou `awk` avec un script qui pourrait écrire ou exécuter quelque chose, une lecture d'un périphérique : tout devient `confirm`, et de même pour tout programme qu'on ne sait pas être en lecture seule.
+7. **La ligne entière.** Le pire verdict des commandes simples l'emporte. Un `&` d'arrière-plan, plusieurs lignes, un programme lancé par un chemin (`./ls`), ou une variable inconnue font aussi passer `pass` à `confirm`.
+
+Certaines vérifications sont ajustées sur de vrais échecs. `git` n'est en lecture seule que si les propres réglages du dépôt ne peuvent pas faire exécuter un programme à git (`git_repo_runs`). Un nom qu'une recherche ou un ping (`ping`, `dig`, `host`, `nslookup`, `getent`, `resolvectl`) enverrait au réseau, et que la personne n'a jamais tapé, fait interroger la commande et est listé dans `sends` (`lookup`, `sent`), parce qu'un modèle qui a lu un secret pourrait le cacher dans un nom d'hôte. Les adresses numériques de cet ordinateur ou du réseau local ne comptent pas.
+
+### La ligne claire {#effect}
+
+Pour les commandes lourdes, `effect()` écrit une phrase claire qui est montrée au-dessus de la question et calculée à partir des vrais fichiers, jamais par le modèle : par exemple « This deletes 214 files (1.2 GB) in ~/Downloads » (Cela supprime 214 fichiers (1,2 Go) dans ~/Downloads), « This restarts the wifi: it is off for a moment » (Cela redémarre le wifi : il est coupé un instant), « This turns the computer off » (Cela éteint l'ordinateur), ou, pour `osyr-logout` et `swaymsg exit`, « This logs you out: every window closes and anything not saved is lost » (Cela vous déconnecte : chaque fenêtre se ferme et ce qui n'est pas enregistré est perdu) (`LOG_OUT`). Il arrête de compter après 200 000 fichiers ou 2 secondes (`COUNT_LIMIT`, `COUNT_SECONDS`).
+
+## Zones et endroits protégés {#zones}
+
+Avant, chaque programme gardait sa propre liste d'« endroits à ne pas toucher » et les listes divergeaient. Maintenant un seul fichier les contient : {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}. Il est lu par le classeur, l'outil d'écriture, `osyr files` et la boîte ([[the-box]]). Il a trois ensembles :
+
+| Ensemble | Exemples | Ce qui se passe |
+| --- | --- | --- |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, les magasins de mots de passe, `/etc/shadow`, `/etc/ssh`, les clés Wi-Fi, les historiques de shell, les propres réglages et conversations d'OSYR (`~/.config/osyr`, `~/.local/state/osyr`), le `/run/user/<uid>/osyr` de la session | jamais lus, jamais modifiés par l'assistant |
+| **LOGIN** | `~/.bashrc`, `~/.bash_profile`, la configuration utilisateur de sway et de systemd, `~/.local/bin`, `~/.ssh/config` | lus librement ; une écriture interroge toujours, avec une ligne d'avertissement |
+| **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | les écritures sont bloquées |
+
+`hidden(path)` répond « keys », « own » ou « app » (ce qu'une application garde pour elle, comme la corbeille de Notes) ou rien. Quelques éléments à l'intérieur de dossiers cachés peuvent quand même être lus : les clés publiques (`.pub`), `known_hosts`, et les fichiers de sortie qu'OSYR lui-même dit au modèle de lire (`OPEN`, `OPEN_OWN`). `hidden_inside(folder)` répond pour un programme sur le point de parcourir tout un dossier, si bien que `grep -r` sur le dossier personnel est bloqué comme `TOO_WIDE` et que l'indice dit au modèle de nommer un dossier plus étroit.
+
+Le classeur range aussi tout chemin dans une **zone** (`zone()` dans `shellguard.py`) :
+
+- `user` : le dossier personnel, les dossiers temporaires et les supports amovibles (`/tmp`, `/var/tmp`, `/run/media`, `/mnt`, `/media`). Les changements interrogent.
+- `config` : `/etc`, `/var`, `/proc`, `/sys`, `/run`, `/srv`, `/home`. Un fichier interroge ; ces dossiers eux-mêmes, et un changement ou une suppression récursifs près de leur sommet, sont bloqués.
+- `base` : tout le reste, le système lui-même. Les changements sont bloqués, parce que le système est remplacé en bloc par les mises à jour.
+- `dev` : `/dev`. Écrire sur un périphérique disque est bloqué.
+
+`check_write()` applique cela à chaque destination. Il résout d'abord `~`, `..` et les liens symboliques, si bien qu'un lien dans le dossier personnel qui pointe vers `/etc` est vu comme `/etc`. Il bloque, entre autres : les propres programmes et le journal de l'assistant, les endroits cachés, les fichiers SYSTEM, `rm` de tout le dossier personnel ou de « tout dans » un dossier, les changements récursifs qui atteindraient les dossiers personnels d'autres utilisateurs, et un déplacement ou une suppression de dossier qui emporterait aussi un endroit caché.
+
+## Permissions enregistrées : « oui, toujours » {#rules}
+
+La question a trois réponses : oui, non, ou **a** (toujours). La question est `ask()` dans `osyr-chat` ; elle montre `[y/a/N]` quand un « toujours » est possible et `[y/N]` sinon. Tout ce que la personne tape d'autre n'est pas une réponse : c'est envoyé au modèle comme « quoi faire à la place » (`declined` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py#declined}}). Les mots oui et non sont les mêmes dans les sept langues d'OSYR (voir [[osyr-cli]]).
+
+Un « toujours » est enregistré dans `~/.config/osyr/permissions.json` (`load`, `add`, `save` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}} ; le fichier est en mode 0600). `/permissions` liste les règles, et `/permissions remove <numéro|all>` les retire. Une règle est volontairement étroite. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py#rule}} la construit à partir de trois éléments : le programme, sa sous-commande et le dossier : « `git commit` dans `~/project` ». Il refuse de construire une règle, si bien que la question revient à chaque fois, pour :
+
+- les commandes d'administrateur (`sudo`) et tout ce qui ne peut pas être analysé ;
+- les lignes qui changent des choses avec plus d'un programme ;
+- les programmes dont les arguments peuvent tout exécuter ou tout envoyer (`NO_RULE` : `sed`, `awk`, `find`, `curl`, `ssh`, `rsync`, `dd`...) ;
+- le dossier personnel lui-même, tout ce qui est hors de la zone user, les endroits cachés ou de connexion, et les dossiers `.git` ;
+- les commandes `git` qui sont interrogées à cause des réglages du dépôt.
+
+Plus tard, `allowed_by` n'accepte une commande que si sa règle a le même programme et la même sous-commande et se trouve dans un dossier enregistré. La même idée couvre les écritures de fichiers (`{"write": folder}`) et l'envoi de fichiers à un fournisseur distant (`{"send": folder, "provider": ...}`). Les règles enregistrées sont ignorées dans un tour arrivé par le micro, parce qu'un micro entend la pièce (`saved_rules` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.saved_rules}}).
+
+Pour les commandes `osyr`, la même idée s'applique avec une autre clé (`always_key`), et certaines commandes sont sur une liste qui n'a **jamais** de « toujours » (`NO_ALWAYS` : extraction et création d'archives, `ai`, `update`, `box install`, `print`, `passwords`, `backup restore`, l'enregistrement d'écran...).
+
+## Ce que la personne voit dans la question {#question}
+
+Avant `Run '...'?`, le chat peut afficher jusqu'à quatre lignes claires : « as administrator: your password may be asked » (en administrateur : votre mot de passe peut être demandé), la ligne `effect`, l'avertissement de connexion (`zones.login_note` : « This changes ~/.bashrc, which runs or is read every time you log in » (Cela change ~/.bashrc, qui s'exécute ou est lu à chaque connexion)), et « This sends a name you did not type to the network » (Cela envoie au réseau un nom que vous n'avez pas tapé). Puis la question. La ligne d'audit enregistre la réponse.
+
+## Les fichiers écrits par l'assistant, et le chemin de retour {#edits}
+
+Deux outils, `write` et `edit`, modifient des fichiers texte ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/edits.py}}). Ils sont **désactivés par défaut** : `osyr-chat` ne les active que lorsque `OSYR_WRITE=1` est fixé (le petit modèle s'en servait mal dans les tests). `osyr files undo` fonctionne dans les deux cas.
+
+Un changement se fait en trois étapes, pour que la personne le voie avant qu'il ait lieu :
+
+1. `plan_write` / `plan_edit` vérifient l'endroit avec les mêmes règles que le shell (`check_write`), refusent les fichiers binaires, les fichiers de plus de 100 000 caractères, un texte `old` manquant ou présent plus d'une fois, et renvoient un court diff.
+2. Le chat montre le diff et demande `Change <file>?` ou `Create <file>?`. Un « toujours » ici est `{"write": folder}`, proposé seulement pour les dossiers ordinaires de la zone user (`edits.rule`).
+3. `apply` enregistre la version précédente dans `~/.local/state/osyr/undo/` (avec le chemin, l'heure, et si cela a demandé root), puis écrit le fichier entier d'un coup : un fichier temporaire au nom aléatoire, jamais à travers un lien, puis `os.replace`. Les 20 derniers changements sont gardés (`KEEP`).
+
+`osyr files undo` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py#undo}}) remet en place la dernière version enregistrée, ou supprime un fichier qui était nouveau. Il est interrogé à chaque fois, jamais « toujours », et dit à la personne quel fichier et quel changement il annule. Un fichier que le compte de la personne ne peut pas écrire est écrit et restauré avec `sudo dd ... oflag=nofollow` après la vérification du mot de passe.
+
+## Les commandes d'administrateur : `osyr sys sudo` {#sudo}
+
+L'assistant n'a jamais le mot de passe de l'administrateur. Quand une commande utilise `sudo`, le mot de passe est tapé par la personne, dans le terminal du chat, **à sudo lui-même** ; ni le modèle ni le programme de chat ne le voient. Seul le *temps pendant lequel sudo s'en souvient* est un réglage, géré par {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/security.py}} :
+
+| Valeur | Le mot de passe est tapé |
+| --- | --- |
+| `always` | pour chaque commande d'administrateur, et oublié aussitôt |
+| `task` | une fois pour chaque chose que la personne demande (jusqu'à la fin du tour) |
+| `minutes` (la valeur par défaut) | une fois, et sudo s'en souvient pendant 5 minutes (`/etc/sudoers.d/00-osyr-defaults`) |
+
+La valeur est dans `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). Un fichier manquant donne la valeur par défaut ; une valeur illisible ou mal tapée donne la **plus stricte**, `always` (`parse`). Le chat appelle `verify()` avant une commande d'administrateur, `after_command()` après chaque appel d'outil et `turn_ended()` quand le tour se termine.
+
+Deux points gardent cela honnête. Premièrement, une commande qui n'a *pas* été approuvée comme administrateur s'exécute dans une nouvelle session sans terminal (`run` dans `shell.py`, `admin=False`), donc elle ne peut pas utiliser le mot de passe dont sudo se souvient. Deuxièmement, changer le réglage est lui-même gardé : `osyr sys sudo always|task|minutes` demande toujours d'abord le mot de passe à la personne (après `sudo -k`), le chat ne propose jamais « toujours » pour cela, et le fichier n'est écrit que par la seconde moitié de la commande, lancée sous `sudo` avec `--elevated`.
+
+## L'éditeur qui ne s'ouvre jamais : `no-editor` {#no-editor}
+
+Le shell de l'assistant n'a pas de clavier. Un programme qui ouvre un éditeur tout seul (`crontab -e`, `git commit` sans message, `systemctl edit`, `visudo`) attendrait jusqu'à la limite de temps. `run` dans `shell.py` fixe `EDITOR`, `VISUAL`, `GIT_EDITOR`, `SYSTEMD_EDITOR` et `FCEDIT` sur {{file:board/osyr/rootfs-overlay/usr/lib/osyr/no-editor}}, un script de cinq lignes qui affiche quoi faire à la place (« write the file with a command... ») et sort avec une erreur. Le classeur bloque d'emblée les cas évidents (`wants_editor`, avec des indices comme `HINT_CRON` et `HINT_GIT_MESSAGE`) ; `no-editor` attrape ceux qu'il n'a pas vus. `shell.py` fixe aussi `LC_ALL=C`, pas de pagineur et pas de couleur, pour que la sortie soit la même dans n'importe quelle langue, et réduit ce que voit le modèle (2 800 caractères de sortie, 700 d'erreurs ; le tout est enregistré dans un fichier, les 20 plus récents gardés).
+
+## Ce que cela ne protège pas {#limits}
+
+- **C'est une liste, pas un mur.** Une commande qu'il comprend mal, ou un programme qu'il ne connaît pas, fait l'objet d'une question ; une personne déterminée qui dit oui à tout n'est pas arrêtée, pas plus qu'une commande nuisible que la personne approuve.
+- **Le compte de la personne elle-même.** Tout ce qui s'exécute le fait en tant que cette personne. Cela peut supprimer les fichiers de cette personne une fois qu'elle a dit oui.
+- **Les lectures ne sont suivies qu'en partie.** Un motif avec plus de 5 000 correspondances, ou un chemin passant par `/proc/<pid>/cwd`, fait interroger la commande au lieu de la vérifier.
+- **« Toujours » est une commodité** qui élargit ce qui s'exécute sans question ; `/permissions` est le moyen de la revoir.
+- **Les outils d'écriture sont désactivés par défaut**, et leurs questions suivent les mêmes règles que celles du shell.
+
+Le shell est l'une des portes. Ce qu'une *application* (Notes, Mail) peut faire, et qui est interrogé pour cela, est le travail de l'hôte Falken ([[falken-apps]]) ; les commandes `osyr` ont leurs propres questions dans `osyr-chat`. Le chemin complet d'une requête est dans [[when-you-ask]].

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="@@LANG@@">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>@@TITLE@@</title>
+<meta name="description" content="@@DESCRIPTION@@">
+@@ROBOTS@@
+<link rel="canonical" href="@@CANONICAL@@">
+@@ALTERNATES@@
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="CCMAI">
+<meta property="og:title" content="@@TITLE@@">
+<meta property="og:description" content="@@DESCRIPTION@@">
+<meta property="og:image" content="https://ccmai.org/osyr/og.png">
+<link rel="stylesheet" href="@@ASSETS@@guide.css">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 116'%3E%3Cpolygon points='50,4 92,30 92,86 50,112 8,86 8,30' fill='%23001100' stroke='%2300ff00' stroke-width='8'/%3E%3Ccircle cx='50' cy='58' r='16' fill='%2300ff00' opacity='0.9'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">@@SKIP@@</a>
+<div class="screen">
+<header class="top">
+<div class="term-bar"><span class="term-title">osyr@ccmai — @@TERM_PATH@@</span><a class="jump" href="#contents">@@CONTENTS_JUMP@@</a></div>
+<div class="brand-row">
+<a class="brand" href="index.html"><svg viewBox="0 0 100 116" width="22" height="25" aria-hidden="true"><polygon points="50,4 92,30 92,86 50,112 8,86 8,30" fill="#001100" stroke="#00ff00" stroke-width="8"/><circle cx="50" cy="58" r="16" fill="#00ff00" opacity="0.9"/></svg><span>@@SITE_NAME@@</span></a>
+<form class="search" role="search" hidden data-strings="@@JS_STRINGS@@" onsubmit="return false">
+<label for="q" class="vh">@@SEARCH_LABEL@@</label>
+<input id="q" type="search" autocomplete="off" placeholder="@@SEARCH_PLACEHOLDER@@" aria-controls="results">
+<div id="results" class="results" aria-live="polite"></div>
+</form>
+@@LANG_SWITCH@@
+</div>
+</header>
+<div class="layout">
+<main id="main" tabindex="-1">
+@@MAIN@@
+@@FILES@@
+@@PREVNEXT@@
+</main>
+@@SIDEBAR@@
+</div>
+<footer class="term-foot">
+<span>@@CHECKED@@ @@BUILT@@</span>
+<span><a href="@@REPO_URL@@">@@REPO@@</a> · <a href="../../">@@OSYR_HOME@@</a> · <a href="@@REPO_URL@@/blob/main/LICENSE">MIT</a></span>
+</footer>
+</div>
+<script src="@@ASSETS@@guide.js"></script>
+</body>
+</html>

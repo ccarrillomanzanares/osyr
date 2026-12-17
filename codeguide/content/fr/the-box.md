@@ -1,0 +1,135 @@
+---
+id: the-box
+title: La boîte : les programmes qui ne sont pas dans OSYR
+short: La boîte
+summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
+commit: d7fdc456
+---
+
+## Pourquoi cette pièce existe {#why}
+
+Le système d'OSYR est **remplacé en bloc** par une mise à jour ([[updates]]) : les fichiers du système en marche sont une image, pas quelque chose qu'une personne modifie paquet par paquet. OSYR n'a donc pas de gestionnaire de paquets (ni `apt`, ni `dnf`). [[glossary#buildroot|Buildroot]], l'outil qui construit l'image ([[build-and-image]]), ne fabrique pas du tout de paquets binaires.
+
+Les gens veulent pourtant plus de programmes : un lecteur vidéo, un outil de dessin, un module Python pour un script. La réponse d'OSYR est **la boîte** : un conteneur avec Debian stable à l'intérieur, où les programmes s'installent avec le propre gestionnaire de paquets de Debian. Un **conteneur** est un ensemble de processus qui voient leur propre copie des fichiers du système tout en partageant le noyau de l'ordinateur. Le programme qui l'exécute est **podman**, qui fonctionne en tant que la personne, sans root.
+
+Il y a une boîte par personne. Elle est fabriquée la première fois que quelque chose est installé. Elle vit dans le propre dossier de la personne (`~/.local/share/containers`), donc une mise à jour du système n'y touche pas. `box.py` ne fait rien lui-même pour le chiffrement : sur un disque installé, la boîte est simplement à l'intérieur du dossier personnel chiffré de la personne ([[people-and-homes]]) ; sur la clé USB, dont le dossier personnel n'est pas chiffré, la boîte ne l'est pas non plus.
+
+:::why
+La boîte garde le système propre ; elle ne se méfie pas des programmes. Un programme dans la boîte s'exécute en tant que la personne, voit les fichiers de la personne, l'écran et le son, et peut lire et modifier les documents (l'en-tête du fichier lui-même le dit). Ce qu'il ne voit *pas*, ce sont les dossiers qui contiennent des clés et des mots de passe et l'état propre d'OSYR, comme le montre la section suivante.
+:::
+
+Trois fichiers font la pièce :
+
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}} : la boîte elle-même, et `osyr box`.
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py}} : `osyr app list|run|stop`, ouvrir des programmes (ceux d'OSYR aussi).
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py}} : `osyr app type` et `osyr app key`, le clavier d'un programme ouvert.
+
+Tous trois sont des commandes du seul programme `osyr` ([[osyr-cli]]) et répondent dans la même forme de résultat.
+
+## Ce que la boîte voit et ne voit pas {#sees}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#make_container}} construit la boîte avec un seul `podman create`. Y sont montés :
+
+- le dossier personnel de la personne, au même chemin (`-v $HOME:$HOME`) ;
+- le dossier d'exécution de la session (`$XDG_RUNTIME_DIR`), qui contient l'écran [[glossary#wayland|Wayland]], le son et le bus de la session ;
+- `/etc/localtime`, en lecture seule ; `/dev/dri` (graphismes) s'il existe ; et le dossier des sockets X11 (`X11_DIR`, `/tmp/.X11-unix`) pour que les programmes qui ne parlent que X11 puissent atteindre le Xwayland de la session.
+
+Lui sont **cachés** les dossiers de la liste `HIDDEN` dans `box.py`, qui vient de `HIDDEN_DIRS` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}} : `.ssh`, `.gnupg`, `.password-store`, les trousseaux de clés, les réglages, conversations et journaux d'OSYR, les enregistrements de Falken, le propre stockage de la boîte. Chacun est recouvert par un dossier vide en mémoire (`COVER`, un petit `tmpfs` monté avec `notmpcopyup`, pour que ce qui est dessous ne soit pas copié dedans). La même chose est faite pour deux dossiers du dossier d'exécution de la session (`HIDDEN_RUNTIME`).
+
+Deux détails font tenir la couverture :
+
+1. Chaque dossier caché est **fabriqué avant la boîte**, en privé, si bien qu'un dossier qui apparaît plus tard est couvert aussi.
+2. Chaque dossier *au-dessus* d'un dossier caché (`~/.config` au-dessus de `~/.config/osyr`) est monté sur lui-même (`folders_above_hidden`), parce qu'un point de montage ne peut pas être renommé. Sans cela, un programme pourrait renommer `~/.config` et fabriquer un nouveau `.config/osyr` que l'assistant lirait ensuite.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#check_folders}} refuse (`BOX_BAD_FOLDER`) quand l'un de ces dossiers est un lien, un fichier ou n'appartient pas à la personne : le moteur placerait la couverture là où pointe le lien et laisserait libre le vrai nom.
+
+:::note
+La boîte reçoit aussi l'environnement de la session (`env_args` : `WAYLAND_DISPLAY`, `DISPLAY`, le serveur de son, la langue), pour qu'une fenêtre s'ouvre sur le même bureau. C'est l'identité de l'utilisateur à l'intérieur (`--userns=keep-id`).
+:::
+
+### Le numéro de disposition {#layout}
+
+Ce que la boîte cache peut changer d'une version d'OSYR à l'autre. La boîte porte une étiquette, `osyr.box.layout`, et `box.py` a `LAYOUT` (maintenant 2). Un montage ne peut pas être ajouté à une boîte qui existe, donc lorsque l'étiquette est inférieure à `LAYOUT`, la commande suivante qui utilise la boîte la refait avec {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, en gardant ses programmes (`ensure`). Une boîte à laquelle manque seulement le dossier X11 n'est pas refaite toute seule : `osyr box status` et `osyr app run` renvoient vers `osyr box upgrade`, qui la refait à la main.
+
+## Refaire la boîte, en sûreté {#remake}
+
+`remake` est la partie soigneuse de `box.py` :
+
+1. Il regarde d'abord tout ce qui peut refuser (une ancienne boîte restante, `BOX_UPGRADE_LEFTOVER` ; les dossiers ; la place libre, environ la taille de la boîte plus `MIN_FREE_MB`) pour que rien ne soit arrêté pour une refonte qui ne peut pas bien finir.
+2. Il arrête la boîte et l'enregistre comme une image (`podman commit`, nom `KEEP_IMAGE`).
+3. Il construit la nouvelle boîte à partir de cette image sous un autre nom (`NEW`, `osyr-box-new`) et la démarre.
+4. Alors seulement les noms changent : l'ancienne boîte devient `OLD`, la nouvelle prend le nom, l'ancienne est supprimée.
+
+Si quoi que ce soit l'arrête (une erreur, Ctrl+C, la limite de temps du chat), l'ancienne boîte est remise sous son nom. Une commande qui meurt sans avoir la possibilité de le faire est rangée ensuite par la suivante ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#settle}} et `tidy`), pour que personne ne se fasse dire « pas de boîte » pendant que les programmes sont dans un reste. Un fichier verrou (`remake.lock`, `remake_lock`) n'autorise qu'une refonte à la fois ; une autre commande reçoit `BOX_BUSY`. `osyr box upgrade` le fait à la main.
+
+## Les commandes de `osyr box` {#box-commands}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#register}} les liste :
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `osyr box status` | si la boîte existe et tourne, ce qui est installé, l'espace libre |
+| `osyr box install NAME...` | fabrique la boîte si besoin, puis `apt-get install` à l'intérieur |
+| `osyr box remove NAME...` | `apt-get remove --autoremove` ; seulement ce qui a été installé par `install` |
+| `osyr box search WORDS...` | `apt-cache search`, les paquets de bibliothèques et `-dev` classés en dernier |
+| `osyr box list` | les programmes demandés, et les applications trouvées dans la boîte |
+| `osyr box run COMMAND...` | exécute une commande dans la boîte (limite de temps par défaut 120 s, `--timeout`) |
+| `osyr box update` | `apt-get upgrade` dans la boîte ; son indice dit que ce n'est pas la mise à jour d'OSYR |
+| `osyr box upgrade` | refait une boîte plus ancienne, en gardant ses programmes |
+| `osyr box convert FILE --to FORMAT` | convertit un document avec LibreOffice (section suivante) |
+| `osyr box reset` | supprime la boîte et ses programmes, jamais les fichiers de la personne ; demande d'abord |
+
+Quelques détails à connaître :
+
+- **Les noms sont des arguments, jamais du texte de shell.** Un nom de programme doit correspondre entièrement à `PACKAGE` (lettres minuscules, chiffres, `+`, `.`, `-`) et un mot de recherche à `SEARCH_WORD` ; `check_names` refuse les autres avec `BOX_BAD_NAME`. Ils sont passés un par un à `apt-get` par `root(...)`. À l'intérieur de la boîte, la seule ligne de shell restante est une boucle fixe sans aucun mot extérieur (`refresh_apps`).
+- **« root » dans la boîte n'est pas root de l'ordinateur.** `root()` lance `podman exec --user 0`, un administrateur à l'intérieur du conteneur seulement.
+- **Les listes de paquets** sont retéléchargées quand elles ont plus d'un jour (`LISTS_MAX_AGE`) ; rien n'est installé en dessous de `MIN_FREE_MB` (500 Mo) de libre.
+- **L'état** est dans `~/.local/share/osyr/box/` : `installed.json` (ce qui a été demandé, pas les dépendances), `apps.json` (les applications trouvées, voir plus bas), `lists`, `remake.lock`, et `run.out`/`run.err`.
+- **Les erreurs portent un indice pour le modèle** : `install` d'un nom inconnu renvoie `BOX_NO_SUCH_PROGRAM` avec « osyr box search » ; un module Python manquant dans `run` suggère `python3-<nom>` (il n'y a pas de `pip` dans ce chemin).
+- **`box run` et les fenêtres.** Il exécute la commande avec des fichiers pour la sortie, pas des tubes, et pendant qu'elle s'exécute il surveille les fenêtres de [[glossary#sway|sway]] ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). Si une fenêtre de la boîte apparaît, la commande est laissée en marche sur un espace de travail à elle et le résultat dit `running` ; sinon il attend la fin. La sortie donnée au modèle est coupée à `OUT_MAX`.
+- **Les commandes de lecture ne créent jamais la boîte.** `search` sans boîte dit `BOX_NOT_CREATED` et explique comment installer.
+
+### Convertir des documents {#convert}
+
+Les programmes de bureautique de Falken ([[falken-apps]]) ont besoin de copies PDF, Word et Excel. `osyr box convert` le fait avec LibreOffice, mais **pas dans la boîte de la personne** : la boîte voit tout le dossier personnel. Chaque conversion s'exécute dans un conteneur jetable fabriqué à partir d'une image `CONVERT_IMAGE` (faite une fois, environ 300 Mo, seulement après `osyr box convert --install`). Ce conteneur n'a pas de réseau, un système en lecture seule, aucune capacité, 2 Go de mémoire, 256 processus, une limite de temps (`CONVERT_TIMEOUT`, 60 s), et LibreOffice s'exécute avec les macros désactivées (`CONVERT_PROFILE`). Il ne voit qu'une **copie** du seul fichier et un dossier de résultat vide. Le résultat n'est copié dehors que s'il existe et ne dépasse pas `CONVERT_MAX_OUT` (200 Mo) ; l'entrée ne peut pas dépasser `CONVERT_MAX_IN` (100 Mo). `convert_path` garde les deux chemins dans le dossier personnel et hors des endroits cachés, de connexion et système, et un fichier existant n'est jamais écrasé (`CONVERT_EXISTS`).
+
+## Ouvrir des programmes : `osyr app` {#app}
+
+L'assistant ne devrait pas avoir à savoir où vit un programme. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py}} traite deux sources de la même façon :
+
+- les propres programmes du système, d'après les fichiers `.desktop` de `/usr/share/applications` (`system_apps` ; le terminal `foot` est laissé de côté parce que l'assistant vit dans l'un d'eux) ;
+- les programmes de la boîte, lus dans les fichiers `.desktop` à l'intérieur de la boîte et enregistrés dans `apps.json` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#refresh_apps}}).
+
+Un fichier `.desktop` est le fichier texte standard qui dit comment démarrer un programme (`Exec=`), son nom et s'il est caché ; `parse_desktop` et `app_entry` le lisent. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#find}} résout ce que dit la personne : par identifiant, puis par nom, puis par programme, puis par mots contenus ; si plusieurs correspondent, il répond `APP_SEVERAL` et demande lequel.
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `osyr app list` | les applications Falken intégrées d'abord, puis les programmes du système et de la boîte, avec `running` |
+| `osyr app run NAME [FILE...]` | l'ouvre sur un espace de travail à lui |
+| `osyr app stop NAME [--force]` | ferme ses fenêtres comme le ferait le propre bouton de la fenêtre ; `--force` termine les processus |
+
+`run` choisit le premier espace de travail libre de sway à partir du troisième (`FIRST_WORKSPACE` ; le deuxième est celui du navigateur) et s'y rend ; Super+1 revient à l'assistant (`HOME_WORKSPACE`). Un programme de la boîte est démarré avec `podman exec`. Un programme qui échoue dans les `--wait` secondes (3) est signalé avec son erreur ; celui qui ne connaît que X11 et ne trouve pas d'affichage reçoit `APP_NEEDS_X11` et un indice, qui dit de lancer `osyr box upgrade` si la boîte est ancienne (`x11_hint`). `stop` ferme d'abord les fenêtres (pour que le programme puisse encore proposer d'enregistrer), et ne tue les processus qu'avec `--force` ou quand il n'y avait pas de fenêtre. `builtin()` liste les applications Falken pour que « quels navigateurs avez-vous » ne réponde pas « aucun ».
+
+## Taper dans un programme : `osyr app type` et `key` {#drive}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py}} permet à l'assistant d'appuyer sur des touches dans un programme ouvert. Il utilise `wtype`, le clavier virtuel de Wayland. Il n'a **pas de souris et pas de vue de la fenêtre** ; l'en-tête le dit.
+
+Chaque appel passe par {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py#act}} :
+
+1. `target` trouve la fenêtre et **refuse** (`TYPE_REFUSED`) un terminal (y taper contournerait les vérifications du shell, [[guards]]), une fenêtre Falken (la personne y répond), une fenêtre pendant que la propre fenêtre du coffre de mots de passe est ouverte, et une fenêtre dont le titre ressemble à un mot de passe ou à une connexion (`SECRET` ; seul le titre est connu).
+2. Il **interroge la personne**, en montrant ce qui sera tapé et où. Dans un terminal, il demande oui/non ; pour l'assistant, il renvoie `CONFIRM_REQUIRED` avec un jeton (une empreinte de l'application et du texte), qu'un second appel passe sous la forme `--confirm`.
+3. Il donne le focus à la fenêtre et vérifie que sway le lui a vraiment donné ; si une autre fenêtre l'a pris, rien n'est tapé.
+4. Il exécute `wtype`, attend `LOOK_SECONDS` (1 s) pour que la personne voie le résultat, et rend le focus.
+5. Il relit le titre et signale une boîte de dialogue que les touches ont ouverte (`opened`).
+
+Les limites viennent du fichier : au plus `MAX_TEXT` (4 000) caractères par appel, pas de caractères de contrôle sauf retour à la ligne et tabulation, des touches seulement dans l'ensemble autorisé (`parse_keys`) : lettres, chiffres, F1 à F12 et les touches nommées, avec ctrl, alt ou maj, jamais Super et jamais ctrl+alt ensemble (ceux-là agissent sur la session).
+
+:::note
+L'indice de la réponse dit que taper n'est **pas** enregistrer : enregistrer est une autre pression de touche. L'assistant ne peut pas voir la fenêtre, on lui dit donc de demander à la personne ce qu'il y a à l'écran. Comment l'assistant utilise ces outils est dans [[assistant]].
+:::
+
+## Ce que cela ne fait pas {#limits}
+
+- La boîte est une commodité, pas un mur de sécurité : un programme qui s'y trouve s'exécute en tant que la personne et peut modifier ses documents.
+- `osyr app type` ne peut savoir si une fenêtre demande un secret que par son titre.
+- Les programmes de la boîte ne sont pas mis à jour par la mise à jour d'OSYR ([[updates]]) ; `osyr box update` le fait, et seulement quand on le demande.

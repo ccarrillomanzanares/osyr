@@ -1,0 +1,249 @@
+---
+id: guards
+title: Guards: what the assistant may run, and the questions it asks
+short: Guards & questions
+summary: The fixed code between the model and the system: the shell classifier, the protected places, the yes/always/no question, administrator commands and the file tools' way back.
+order: 90
+kind: piece
+files:
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/edits.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/security.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
+commands: [sys sudo, files undo]
+commit: 14afd744
+---
+
+## Why this piece exists {#why}
+
+The assistant is a small language model. It is useful because it can run commands, and it is dangerous for the same
+reason: it can misread a request, copy a harmful command from a web page it read, or simply be wrong. So OSYR puts
+**fixed code** between the model and the system. The model proposes; this code decides, and the person has the last
+word. No part of that decision is made by the model, and the model cannot change it.
+
+The code does three jobs:
+
+1. **Classify** every shell command before it runs: let it pass, ask the person, or refuse it.
+2. **Protect places**: keys, passwords, OSYR's own files and the files read at login are never touched in silence.
+3. **Keep a way back**: files the assistant writes are saved first, and `osyr files undo` puts them back.
+
+:::why
+The classifier is a list of patterns, and a list can be dodged. It guards against the model's *mistakes*; it is not a
+wall against a determined attack. Its own header says so ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}}). The real limits come from
+elsewhere: the shell runs as the person, never as root; root needs `sudo` and the person's password; and the base
+system is replaced as a whole by updates ([[security-hardening]]). The one rule that makes the list safe to use is: **anything the
+classifier does not understand is asked about, never let through.**
+:::
+
+## Where it runs {#where}
+
+Everything starts in `run_shell` in {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_shell}}, the function behind the
+assistant's `shell` tool ([[assistant]]). In order:
+
+1. `shellguard.classify()` gives a verdict.
+2. A block is returned to the model as an error with a hint; nothing runs.
+3. If a file's content would go to a remote provider, the person is asked first.
+4. A "confirm" verdict is checked against the saved permissions; if none fits, the person is asked.
+5. If part of the command uses `sudo`, the password is checked (`security.verify`).
+6. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py#run}} runs the command.
+7. Every request is written to an audit line (`audit` in `shell.py`): command, class, answer, exit code.
+
+The audit file is `~/.local/state/osyr/shell.log`. It stays on the computer and `osyr-diag` does not collect it.
+
+## The classifier {#classifier}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py#classify}} takes the command text, the current folder and the home folder, and returns a
+dictionary. Its `class` is one of three words:
+
+| Class | Meaning | What the chat does |
+| --- | --- | --- |
+| `pass` | it only reads | runs it without asking |
+| `confirm` | it changes something, or cannot be analysed | asks the person |
+| `block` | never run | does not run it; tells the model why |
+
+A block also has a `code`, so the model knows what to do next: `BLOCKED` (dangerous), `INTERACTIVE` (needs a
+keyboard), `USE_OSYR_TOOL` (use the `osyr` tool instead of the shell), `USER_ONLY` (only the person may do it),
+`TOO_WIDE` (it would read a whole folder with a hidden place inside) and `USE_OTHER_COMMAND` (`dmesg`, which is closed
+to ordinary accounts here: the hint names `journalctl -k`). The dictionary also lists the files whose
+content would reach the model (`reads`), whether `sudo` is used (`root`), login files it would write (`login`) and
+names it would send to the network that the person did not type (`sends`).
+
+### The layers {#layers}
+
+`classify` works in layers, from cheap and strict to detailed:
+
+1. **Shape of the text.** More than 4,000 characters, or a character that does not show on screen (a carriage
+   return, a control character, text-direction marks) is blocked: such characters could hide part of the command in
+   the question the person reads.
+2. **Raw patterns** (`RAW_BLOCK`): a fork bomb, code piped from `curl` or `wget` into a shell or interpreter, and
+   OSYR's own control sockets are blocked wherever they appear in the text.
+3. **Lexing** (`lex`, `scan`): the text is cut into simple commands the way bash would cut it, with its quotes,
+   backslashes, `&&`, `|` and redirections. Brace words like `a{b,c}` are opened (`braces`). Substitutions
+   (`` ` ``, `$(`), here-documents and loops make the command **opaque**: it cannot be read, so it asks. If an opaque
+   command also names a hidden place, or looks like a disk format, a root shell or `rm -rf /`, it is blocked instead.
+4. **Each simple command** (`classify_simple`): leading `sudo`, `env`, `nice`, `timeout` and variable assignments are
+   peeled off (`strip_wrappers`; `sudo` sets `root`; an assignment other than a language or terminal setting makes the
+   command ask). Then a long chain of checks, among them: editors and other
+   programs that need a keyboard; shells with `-c` (the inner command is classified); people and sync
+   commands, `osyr-diag`, and the call's camera and screen share (`USER_ONLY`); `osyr` itself (it goes through the
+   `osyr` tool); package managers (OSYR has no `apt`; the hint says to use `/update` and the box, [[the-box]]); the
+   clipboard and the screen (each has its own tool); disks, boot and `cryptsetup`; `kill`; `systemctl`; [[glossary#setuid|setuid]] bits;
+   archives, printing, scanning, PDF forms and opening a file (redirected to the `osyr` tools).
+5. **Writes** go through `check_write` (next section).
+6. **Reads.** Only a command known to read can `pass`: one on the list of readers (`READERS`, with the exact options
+   that are safe in `OPTIONS`), or one of the programs checked one by one (`find`, `sed`, `awk`, `journalctl`, `git`,
+   `systemctl status`, `ip`, a `tar` listing...). An unknown option, a pager with options, `find -exec`, `sed` or `awk`
+   with a script that could write or run something, a read of a device: all become `confirm`, and so does any program
+   not known to be read-only.
+7. **The whole line.** The worst verdict of the simple commands wins. A background `&`, several lines, a program
+   started from a path (`./ls`), or an unknown variable also lower `pass` to `confirm`.
+
+Some checks are tuned to real failures. `git` is read-only only if the repository's own settings cannot make git run a
+program (`git_repo_runs`). A name that a lookup or a ping (`ping`, `dig`, `host`, `nslookup`, `getent`, `resolvectl`) would send to the
+network, and that the person never typed, makes the command ask and is listed in `sends` (`lookup`, `sent`), because
+a model that has read a secret could hide it in a host name. Number addresses of this computer or the home network do
+not count.
+
+### The plain line {#effect}
+
+For heavy commands, `effect()` writes one plain sentence that is shown above the question and is computed from the
+real files, never by the model: for example "This deletes 214 files (1.2 GB) in ~/Downloads", "This restarts the wifi:
+it is off for a moment", "This turns the computer off", or, for `osyr-logout` and `swaymsg exit`, "This logs you out:
+every window closes and anything not saved is lost" (`LOG_OUT`). It stops counting after 200,000 files or 2 seconds
+(`COUNT_LIMIT`, `COUNT_SECONDS`).
+
+## Zones and protected places {#zones}
+
+Before, each program kept its own list of "places not to touch" and the lists disagreed. Now one file holds them:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}. It is read by the classifier, the write tool, `osyr files` and the box ([[the-box]]).
+It has three sets:
+
+| Set | Examples | What happens |
+| --- | --- | --- |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr` | never read, never changed by the assistant |
+| **LOGIN** | `~/.bashrc`, `~/.bash_profile`, sway and systemd user config, `~/.local/bin`, `~/.ssh/config` | read freely; a write always asks, with a warning line |
+| **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | writes are blocked |
+
+`hidden(path)` answers "keys", "own" or "app" (what an application keeps for itself, such as the notes' trash) or
+nothing. A few things inside hidden folders may still be read: public keys (`.pub`), `known_hosts`, and the output
+files OSYR itself tells the model to read (`OPEN`, `OPEN_OWN`). `hidden_inside(folder)` answers for a program about
+to walk a whole folder, so `grep -r` over the home folder is blocked as `TOO_WIDE` and the hint tells the model to
+name a narrower folder.
+
+The classifier also sorts any path into a **zone** (`zone()` in `shellguard.py`):
+
+- `user`: the home folder, the temporary folders and removable media (`/tmp`, `/var/tmp`, `/run/media`, `/mnt`,
+  `/media`). Changes ask.
+- `config`: `/etc`, `/var`, `/proc`, `/sys`, `/run`, `/srv`, `/home`. One file asks; these folders themselves, and
+  a recursive change or delete near their top, are blocked.
+- `base`: everything else, the system itself. Changes are blocked, because the system is replaced whole by updates.
+- `dev`: `/dev`. Writing a disk device is blocked.
+
+`check_write()` applies this to every destination. It first resolves `~`, `..` and symbolic links, so a link in the home
+folder that points to `/etc` is seen as `/etc`. It blocks, among others: the assistant's own programs and log, hidden
+places, SYSTEM files, `rm` of the whole home folder or of "everything in" a folder, recursive changes that would
+reach other users' homes, and a folder move or delete that would also take a hidden place with it.
+
+## Saved permissions: "yes, always" {#rules}
+
+The question has three answers: yes, no, or **a** (always). The question is `ask()` in `osyr-chat`; it shows `[y/a/N]`
+when an "always" is possible and `[y/N]` when not. Whatever else the person types is not an answer: it is sent to the
+model as "what to do instead" (`declined` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py#declined}}). The yes and no words are the same in OSYR's seven languages (see [[osyr-cli]]).
+
+An "always" is saved in `~/.config/osyr/permissions.json` (`load`, `add`, `save` in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}; the file is mode 0600). `/permissions` lists the rules, and `/permissions remove <number|all>`
+takes them back. A rule is deliberately narrow. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py#rule}} builds it as three things: the program,
+its subcommand and the folder: "`git commit` in `~/project`". It refuses to build a rule, so the question comes every
+time, for:
+
+- administrator commands (`sudo`) and anything that cannot be analysed;
+- lines that change things with more than one program;
+- programs whose arguments can run or send anything (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `rsync`, `dd`...);
+- the home folder itself, anything outside the user zone, hidden or login places, and `.git` folders;
+- `git` commands that are asked about because of the repository's settings.
+
+Later, `allowed_by` accepts a command only if its rule has the same program and subcommand and sits inside a saved
+folder. The same idea covers file writes (`{"write": folder}`) and sending files to a remote provider
+(`{"send": folder, "provider": ...}`). Saved rules are ignored in a turn that came in by microphone, because a
+microphone hears the room (`saved_rules` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.saved_rules}}).
+
+For `osyr` commands the same idea applies with a different key (`always_key`), and some commands are on a list that is
+**never** "always" (`NO_ALWAYS`: archive extract and create, `ai`, `update`, `box install`, `print`, `passwords`,
+`backup restore`, screen recording...).
+
+## What the person sees in the question {#question}
+
+Before `Run '...'?` the chat can print up to four plain lines: "as administrator: your password may be asked", the
+`effect` line, the login warning (`zones.login_note`: "This changes ~/.bashrc, which runs or is read every time you
+log in"), and "This sends a name you did not type to the network". Then the question. The audit line records the
+answer.
+
+## Files written by the assistant, and the way back {#edits}
+
+Two tools, `write` and `edit`, change text files ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/edits.py}}). They are **off by default**: `osyr-chat`
+turns them on only when `OSYR_WRITE=1` is set (the small model misused them in tests). `osyr files undo` works either
+way.
+
+A change goes in three steps, so the person sees it before it happens:
+
+1. `plan_write` / `plan_edit` check the place with the same rules as the shell (`check_write`), refuse binary files,
+   files over 100,000 characters, an `old` text that is missing or appears more than once, and return a short diff.
+2. The chat shows the diff and asks `Change <file>?` or `Create <file>?`. An "always" here is `{"write": folder}`,
+   offered only for ordinary folders of the user zone (`edits.rule`).
+3. `apply` saves the previous version in `~/.local/state/osyr/undo/` (with the path, the time, and whether it needed
+   root), then writes the whole file at once: a temporary file with a random name, never through a link, then
+   `os.replace`. The last 20 changes are kept (`KEEP`).
+
+`osyr files undo` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py#undo}}) puts the last saved version back, or deletes a file that was new. It is
+asked every time, never "always", and tells the person which file and which change it takes back. A file the person's
+account cannot write is written and restored with `sudo dd ... oflag=nofollow` after the password check.
+
+## Administrator commands: `osyr sys sudo` {#sudo}
+
+The assistant never has the administrator password. When a command uses `sudo`, the password is typed by the person,
+in the chat's terminal, **to sudo itself**; neither the model nor the chat program sees it. Only the *time sudo
+remembers it* is a setting, handled by {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/security.py}}:
+
+| Value | The password is typed |
+| --- | --- |
+| `always` | for every administrator command, and forgotten at once |
+| `task` | once for each thing the person asks (until the turn ends) |
+| `minutes` (the default) | once, and sudo remembers it for 5 minutes (`/etc/sudoers.d/00-osyr-defaults`) |
+
+The value is in `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). A missing file gives the default; an unreadable or
+mistyped value gives the **strictest** one, `always` (`parse`). The chat calls `verify()` before an administrator
+command, `after_command()` after each tool call and `turn_ended()` when the turn ends.
+
+Two points keep this honest. First, a command that was *not* approved as administrator runs in a new session with no
+terminal (`run` in `shell.py`, `admin=False`), so it cannot use the password sudo remembers. Second, changing the
+setting is itself guarded: `osyr sys sudo always|task|minutes` always asks the person for the password first (after
+`sudo -k`), the chat never offers "always" for it, and the file is written only by the command's second half, started
+under `sudo` with `--elevated`.
+
+## The editor that never opens: `no-editor` {#no-editor}
+
+The assistant's shell has no keyboard. A program that opens an editor by itself (`crontab -e`, `git commit` with no
+message, `systemctl edit`, `visudo`) would wait until the time limit. `run` in `shell.py` sets `EDITOR`, `VISUAL`,
+`GIT_EDITOR`, `SYSTEMD_EDITOR` and `FCEDIT` to {{file:board/osyr/rootfs-overlay/usr/lib/osyr/no-editor}}, a five-line script
+that prints what to do instead ("write the file with a command...") and exits with an error. The classifier blocks
+the obvious cases up front (`wants_editor`, with hints such as `HINT_CRON` and `HINT_GIT_MESSAGE`); `no-editor` catches
+the ones it did not see. `shell.py` also sets `LC_ALL=C`, no pager and no colour, so that output is the same in any
+language, and trims what the model sees (2,800 characters of output, 700 of errors; the whole is saved to a file,
+newest 20 kept).
+
+## What this does not protect {#limits}
+
+- **It is a list, not a wall.** A command it understands wrongly, or a program it does not know, is asked about; a
+  determined person who says yes to everything is not stopped, and neither is a harmful command the person approves.
+- **The person's own account.** Everything that runs does so as that person. It can delete that person's files once
+  the person says yes.
+- **Reads are only partly followed.** A pattern with more than 5,000 matches, or a path through `/proc/<pid>/cwd`, makes a
+  command ask instead of being checked.
+- **"Always" is a convenience** that widens what runs without a question; `/permissions` is how to review it.
+- **The write tools are off by default**, and their questions follow the same rules as the shell's.
+
+The shell is one of the doors. What an *application* (Notes, Mail) may do, and who is asked for it, is the Falken
+host's job ([[falken-apps]]); the `osyr` commands have their own questions inside `osyr-chat`. The whole path of one
+request is in [[when-you-ask]].

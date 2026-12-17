@@ -1,0 +1,281 @@
+---
+id: diagnostics
+title: Diagnostica: tracce, autotest e segnalazioni di problemi
+short: Diagnostica
+summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del portatile lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
+commit: 1bdfbf54
+---
+
+## Perché esiste questo pezzo {#why}
+
+OSYR gira su portatili comuni che nessuno ha provato prima: un chip wifi con un driver difettoso, una ventola intasata, una
+batteria consumata. Quando qualcosa va storto il proprietario non sempre sa dire cosa, e chi lo deve sistemare
+non vede la macchina. Perciò OSYR ha quattro aiuti, dal più piccolo al più grande:
+
+1. **Una traccia.** Ogni strumento scrive una riga su ogni esecuzione, così una segnalazione successiva può dire cosa è fallito e quando.
+2. **Autotest.** `osyr sys selftest` e `osyr-hwtest` controllano l'hardware e dicono cosa funziona.
+3. **Una diagnosi.** `osyr sys diagnose` risponde a "perché il mio portatile è lento?" e propone rimedi.
+4. **Una segnalazione di problema.** `osyr-diag` impacchetta i log e i risultati dei test e, se la persona è d'accordo, li invia a un
+   ricevitore gestito dal progetto.
+
+Una regola attraversa tutti e quattro: ciò che lascia il computer è **scelto per nome e controllato**, e non contiene mai ciò che
+la persona ha scritto, detto o conservato. Ogni sezione qui sotto dice cosa significa per la sua parte.
+
+## La traccia: una riga per esecuzione {#trace}
+
+Il file {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/trace.py}} scrive `~/.local/state/osyr/tools.log`, una riga JSON per ogni esecuzione di uno
+strumento. Una riga ha l'ora, il `tool` (le parole del comando stesso, come `box install`; mai ciò che le segue), un
+`event` (`ok`, `fail`, `crash`, `interrupted`...), un `code` di risultato (come `NET_NO_LINK`), i `seconds` impiegati e
+un breve `detail`.
+
+Chi la scrive: `main()` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py}} registra ogni comando `osyr` dopo che è finito
+([[osyr-cli]]), con i frame dell'errore se è andato in crash. Uno strumento Python può avvolgere il proprio lavoro nella classe
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/trace.py#timed}}. Uno script di shell chiama il piccolo programma
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-trace}} (`osyr-trace TOOL EVENT [CODE] [SECONDS] [DETAIL]`, che esce sempre con 0).
+
+Tre regole mantengono il log innocuo:
+
+- **Il log controlla ciò che riceve**, chiunque chiami. Un nome di strumento che non è fatto di semplici parole minuscole, un evento o un
+  codice di forma sbagliata: diventano tutti `?` (`record`, con i modelli `TOOL`, `EVENT`, `CODE`).
+- **Il dettaglio viene ripulito** da `scrub`: indirizzi web, indirizzi email e cartelle vengono sostituiti (un percorso conserva solo
+  il nome del file), diventa una sola riga e viene tagliato a `DETAIL_MAX` (200) caratteri. `clean_fields` fa lo stesso per
+  i campi di testo libero del log della chat.
+- **Un crash nomina luoghi, non messaggi.** `crash` scrive `cli.py:71 main > box.py:412 make ; OSError`: nomi di file,
+  numeri di riga, nomi di funzioni e la classe dell'errore, mai il testo dell'errore (potrebbe contenere un titolo o un nome).
+
+Nulla qui può costare a uno strumento il suo lavoro: un log che non si può scrivere viene saltato (`record` cattura tutto). Il
+log viene spostato in `tools.log.old` oltre `LOG_MAX` (256 KiB). Quando root esegue un comando (l'aggiornamento dalla chat, un
+timer) non si scrive nulla: la cartella personale di root non è quella della persona, e root non deve scrivere in una cartella che la persona possiede.
+
+:::why
+La regola del proprietario è che ogni strumento lascia una traccia, e che gli errori si mostrano e non si inghiottono mai. Senza la
+traccia una segnalazione direbbe "non ha funzionato" e nient'altro. Con la traccia chi legge la segnalazione vede quale
+comando è fallito, con quale codice, dopo quanti secondi, e in quale funzione se è andato in crash, e non può comunque vedere
+una sola cosa che la persona ha digitato.
+:::
+
+## I comandi di sistema: `osyr sys` {#sys}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/sys.py}} possiede il comando `osyr sys` e costruisce i suoi sottocomandi in `register`; quelli
+più pesanti vivono nei file sotto di esso. (Un altro sottocomando, `sys sudo`, appartiene a [[guards]].)
+
+| Comando | File | Cosa fa |
+| --- | --- | --- |
+| `osyr sys status` | `sys.py` | ciò che richiede l'attenzione della persona; oggi solo la password di fabbrica |
+| `osyr sys selftest` | `sys.py` | prova l'hardware, una riga ciascuno |
+| `osyr sys thermal` | `thermal.py` | temperatura della CPU, velocità e throttling |
+| `osyr sys power` | `power.py` | il profilo automatico batteria / alimentatore collegato |
+| `osyr sys diagnose`, `osyr sys fix` | `slow.py` | perché è lento, e i rimedi |
+| `osyr sys time` | `clock.py` | data, fuso orario e sincronizzazione dell'orologio |
+
+### L'autotest {#selftest}
+
+`selftest` in `sys.py` esegue l'elenco `TESTS`: `cpu`, `gpu`, `displays`, `backlight`, `battery`, `thermal`, `wifi`,
+`bluetooth`, `sound`, `model` e `voice`. Ogni test è una piccola funzione che restituisce uno stato (`ok`, `warn` o
+`fail`) e una riga di dettaglio. Un test che solleva un errore diventa un `fail` con la classe e il messaggio dell'errore, così un test rotto
+non ferma mai gli altri. Il comando riesce quando nessun test è fallito; con fallimenti risponde
+`SELFTEST_FAILED` e il suo suggerimento dice a chi legge di inviare una segnalazione (`REPORT`).
+
+Il test del suono, `t_sound`, è il più interessante. Riproduce un tono a 1000 Hz dall'altoparlante mentre registra
+con il microfono, poi cerca quel tono nella registrazione con il metodo di Goertzel (`goertzel`: la quota dell'energia
+del segnale a una frequenza). Se la quota è sopra 0,05, funzionano sia l'altoparlante sia il microfono. Se il
+microfono ha registrato solo silenzio lo dice, e nomina le cause probabili. Il volume viene alzato solo durante il test
+e rimesso com'era. Si sente un breve bip di proposito.
+
+### Temperatura e throttling {#thermal}
+
+Il modello locale tiene il processore occupato per minuti, e un portatile sottile allora si scalda e abbassa la propria velocità
+(*throttling*), così le risposte diventano lente senza una ragione visibile. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/thermal.py}} legge i
+numeri da `/sys`: la temperatura (`cpu_temp`, dal sensore della CPU stessa, altrimenti dalla zona del package, altrimenti dalla zona più
+calda), quante volte i contatori di Intel dicono che la CPU è stata rallentata dall'avvio (`throttle_count`), e la velocità
+media come quota del massimo (`freq_percent`). Da `HOT = 90` gradi avvisa. `osyr sys thermal`, la barra, l'
+autotest (`selftest_check`) e la diagnosi del portatile lento leggono tutti queste stesse funzioni.
+
+### Il profilo di alimentazione {#power}
+
+A batteria un portatile dovrebbe risparmiare energia; collegato dovrebbe andare a piena velocità. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/power.py}}
+lo fa da solo: `apply` sceglie il profilo (`on_ac`) e poi cambia tre cose, solo se il profilo
+è davvero cambiato:
+
+- la preferenza energetica della CPU (`set_epp`: `balance_power` a batteria, `balance_performance` collegato), quando il
+  driver ne ha una;
+- la luminosità dello schermo (`set_brightness`): abbassata a `BATTERY_BRIGHTNESS` se era più alta, e ripristinata quando
+  torna il caricabatterie, a meno che la persona non l'abbia cambiata nel frattempo;
+- i thread del modello (`set_llama`): meno a batteria. Il server del modello non può cambiare i thread mentre gira, quindi
+  `restart_llama_when_idle` lo riavvia solo quando non sta rispondendo, e altrimenti riprova un minuto dopo.
+
+Due cose lo avviano: {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-power.service}} all'avvio, prima del modello, e una regola udev,
+{{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-power.rules}}, ogni volta che cambia la fonte di alimentazione. Le impostazioni sono in
+{{file:board/osyr/rootfs-overlay/etc/osyr/power.conf}} (`ENABLED`, `BATTERY_BRIGHTNESS`, `BATTERY_LLAMA_THREADS`). L'unità è
+confinata: può scrivere solo `/run` e sysfs, e può parlare solo con questa macchina. Per il modello vedi [[model-server]].
+
+`osyr sys power` senza parole è `show`: dice se il computer è collegato, il livello della batteria, e,
+per una macchina senza batteria, lo dice chiaramente e dà un suggerimento al modello, perché una volta un piccolo modello ha risposto
+"il livello non è mostrato" per un portatile con la batteria tolta.
+
+### Ora e fuso orario {#clock}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clock.py}} mostra la data, la zona e se l'orologio è impostato da Internet
+(`show`), elenca le zone per paese o città (`list_zones`) e imposta una zona (`set_zone`). Impostare richiede root, quindi
+passa dall'aiutante `osyr-settings-root` con una regola che permette senza password solo quella forma. La verità
+della zona è il link `/etc/localtime` (`link_zone`).
+
+### Impostazioni specifiche per portatili {#hardware-files}
+
+Alcuni piccoli file nell'immagine esistono a causa di portatili reali:
+
+- {{file:board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf}} spegne il risparmio energetico del chip wifi Realtek RTL8723BE (comune nei
+  portatili HP del 2014-2017): svegliare la sua radio bloccava una CPU per minuti e congelava la macchina, e il
+  risparmio energetico del collegamento stesso gli faceva perdere il punto di accesso. Il suo commento dice dove è stato misurato.
+- {{file:board/osyr/rootfs-overlay/usr/lib/systemd/system-sleep/osyr-resumed}} gira dopo ogni ripresa e scrive il tempo di attività in
+  `/run/osyr/resumed`. L'assistente lo legge (`since_resume` in `warmup.py`): subito dopo il risveglio aspetta un po' un
+  modello remoto che la rete non riesce ancora a raggiungere, invece di ripiegare subito, e non crede a una velocità
+  misurata subito dopo il risveglio.
+- {{dir:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/}} contiene un drop-in che fa sì che `sleep.target` tiri dentro l'unità che
+  blocca lo schermo prima della sospensione. Il blocco stesso è spiegato in [[login-and-session]].
+
+## "Perché il mio portatile è lento?" {#slow}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} è il file più lungo di questo pezzo, ed esiste perché la lamentela più comune
+su un vecchio portatile è "è lento". `osyr sys diagnose` guarda, in pochi secondi e senza cambiare
+nulla, ciò che di solito lo causa, e mette le cause in classifica.
+
+**Guardare.** `gather` raccoglie i fatti, ogni parte per conto suo, così una che fallisce viene annotata (una riga `step_fail` nella
+traccia, e un elenco `skipped` nella risposta) e il resto prosegue: i processi e il carico della CPU (`processes`,
+`sample`), memoria e swap (`memory`), spazio libero sul disco e attese (`disks`), temperatura e ventole (`thermal`, `fans`),
+il profilo di alimentazione, i servizi falliti o che si riavviano di continuo (`services`), gli errori dell'ultima ora nel journal (`journal`),
+i thread e la memoria del modello stesso (`model`), e i lavori in secondo piano (`background`). Gli strumenti standard (`ps`,
+`systemctl`, `journalctl`, `df`) e `/proc` e `/sys` sono le fonti, così i test possono sostituire un intero portatile
+con uno finto.
+
+**Giudicare.** `analyse` trasforma i fatti in **cause**, ciascuna con un punteggio, prove in parole semplici e rimedi
+proposti. Esempi di id di causa: `runaway-program`, `memory-full`, `disk-full`, `too-hot`, `model-threads`,
+`power-saver-on`, `on-battery`, `service-loop`, `browser-tabs`, `background-jobs`, `log-errors`. Le cinque migliori
+escono con la più probabile per prima. Ciò che solo una persona può fare (pulire le prese d'aria, aggiungere memoria, cambiare una batteria) è un **consiglio**, mai
+un'azione.
+
+**Rimediare.** `osyr sys fix` fa un rimedio alla volta:
+
+| `osyr sys fix ...` | Cosa fa |
+| --- | --- |
+| `close PID [--force]` | chiude un programma della persona (`f_close`) |
+| `stop-service NAME --user` | ferma un servizio della persona stessa |
+| `clear-cache` | svuota la cartella della cache della persona |
+| `power-saver on\|off` | il profilo di risparmio energetico |
+| `model-threads N\|default` | meno thread per il modello locale |
+| `pause-background` | mette in pausa il controllo giornaliero degli aggiornamenti (fino a 24 ore) e la sincronizzazione |
+| `undo` | annulla l'ultimo rimedio che si può annullare |
+
+Ogni rimedio prima chiede alla persona: risponde `CONFIRM_REQUIRED` con la domanda nella lingua della persona (`ask`),
+e la chat la mostra. Il token che lo conferma è creato da `token` e viene passato con `--confirm`, un'opzione nascosta dall'
+aiuto che, come dice il suo commento, porta il sì della chat, mai quello del modello. Ciò che è stato fatto viene salvato in `~/.local/state/osyr/fixes.json` così `undo`
+può invertirlo (`save_fix`, `f_undo`).
+
+:::why
+L'assistente non deve poter danneggiare il computer mentre cerca di aiutare. Perciò alcune cose non vengono **mai** chiuse o
+fermate, qualunque cosa si chieda: i thread del kernel, i processi del sistema e di altre persone, il desktop, il
+terminale, le shell, il suono, la rete, la chat e ogni programma di OSYR, e il server del modello (si abbassano invece i suoi thread). Gli elenchi sono `NEVER_CLOSE`, `NEVER_CLOSE_PREFIX` e `NEVER_STOP` in `slow.py`. Il testo letto dai
+log e dall'elenco dei processi è segnato come dato, non come istruzione (`NOTE`), perché un programma ostile potrebbe darsi
+da solo un nome che è una frase rivolta al modello.
+:::
+
+## Il test dell'hardware: `osyr-hwtest` {#hwtest}
+
+L'autotest non può controllare tutto: se un bip è stato sentito, se una chiavetta USB si monta, se la schermata di
+blocco funziona. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} è un test guidato per una macchina reale. Fa da solo tutto ciò che può e
+chiede alla persona solo ciò che richiede occhi o orecchie. L'elenco è `TESTS`: `boot`, `boot-time`, `services`, `storage`,
+`memory`, `selftest` (esegue i test di `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
+`battery`, `usb`, `lock` e `dictation`; si controlla anche un promemoria.
+
+Ogni test chiama `record` con `ok`, `warn`, `fail` o `skip`. Una domanda la fa `ask`, che restituisce "nessuno
+presente" con `--auto` o quando non c'è un terminale, e allora il test viene saltato, mai fatto fallire. Alla fine il
+risultato va in `~/.local/state/osyr/hwtest/` come `last.json`, `last.txt` e una copia datata, e il programma offre di
+inviarlo tramite `osyr-diag --no-screenshots --quick`.
+
+| Opzione | Significato |
+| --- | --- |
+| `--auto` | nessuna domanda: i test che richiedono una persona vengono saltati |
+| `--no-send` | non offrire di inviare il risultato |
+| `--only a,b` | solo questi test (`--list` li mostra) |
+
+Un test mostra come si tratta con le macchine lente. Il test del browser apre ogni pagina tramite `open_page`. Se il
+browser risponde `PAGE_NOT_READY` (il suo motore sta ancora partendo), la pagina di solito arriva comunque, quindi
+`read_until` la rilegge fino a `READY_WAIT` (150 secondi) finché non ci sono le parole proprie della pagina. Un browser che
+non è aperto, una pagina di errore o una pagina che non arriva mai falliscono comunque.
+
+## La segnalazione di problema: `osyr-diag` {#diag}
+
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-diag}} è uno script di shell, di proposito: deve funzionare dalla console di testo anche se il
+desktop non è partito. Raccoglie in una cartella temporanea privata (`umask 077`) e impacchetta un `.tar.gz`.
+
+**Cosa raccoglie.** Dati del sistema e dell'immagine (`system.txt`, `build-info.txt`, il log degli aggiornamenti), hardware (`cpu.txt`,
+`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), alimentazione e temperatura, grafica, suono (inclusi il codec e i
+test dell'eliminazione dell'eco), file e dimensioni della voce, il journal di systemd e le unità fallite, lo stato del server del modello e una
+breve misura di velocità, la rete, il risultato di `osyr sys selftest` e l'ultimo `osyr-hwtest`. Ogni comando gira
+attraverso `run`, che lo limita a `RUN_TIMEOUT` secondi (20 per impostazione predefinita) così nulla può bloccare la raccolta.
+
+**Cosa non raccoglie mai.** Non prende le chiavi dei fornitori di IA, le password del wifi (`/var/lib/iwd` viene lasciata stare), il testo
+dei promemoria (solo quanti sono), né `shell.log` (ogni comando che l'assistente ha eseguito). I log dalla cartella di stato della persona
+vengono inviati **per nome**: l'elenco `SENT_LOGS`, e un secondo elenco, `NEVER_SENT_LOGS`, di log che restano. Un
+nuovo log non viene inviato finché qualcuno non decide che deve esserlo; il test `tests/diag_cases.py` fallisce se l'albero può
+scrivere un log che non sta in nessuno dei due elenchi. Le applicazioni Falken ([[falken-apps]]) sono descritte solo da come
+funzionano: `osyr-diag-apps` ne avvia ciascuna a parte e riporta conteggi e risposte sì/no, mai una nota, una email o un titolo.
+
+**Cosa chiede.** Con un terminale chiede prima cosa è successo; il testo va in `description.txt`, la prima cosa che
+vede chi legge. Poi, ognuna facoltativa e spenta per impostazione predefinita: un'immagine dello schermo adesso (`--shot-now`), quali delle
+ultime tre schermate includere (al massimo 4 MB ciascuna e 12 MB in tutto), e le ultime cinque conversazioni degli
+ultimi sette giorni (`SEND_CHATS`, fino a 2 MB). Infine **elenca ogni file con la sua dimensione e chiede "Send this
+report?"** (Inviare questa segnalazione?). Senza un terminale non carica affatto, a meno che `--yes` non sia stato dato da un programma che la persona ha avviato
+sapendo che invia una segnalazione.
+
+| Opzione | Significato |
+| --- | --- |
+| `--local` | raccogli soltanto; il file resta in `/tmp` |
+| `--yes` | carica senza chiedere |
+| `--quick` | niente autotest e niente test della velocità del modello (`osyr-hwtest` li ha già fatti) |
+| `--message TEXT` | la descrizione, senza chiedere |
+| `--chats` / `--no-chats` | includi o no le conversazioni |
+| `--screenshots` / `--no-screenshots` / `--shot-now` | schermate senza chiedere |
+
+**Dove va.** {{file:board/osyr/rootfs-overlay/etc/osyr/diag.conf}} dà l'indirizzo (`URL`) e il valore predefinito per le conversazioni
+(`SEND_CHATS=ask`); ogni persona può cambiare il secondo in `~/.config/osyr/diag.conf`. Il token di caricamento è un file
+separato, `/etc/osyr/diag.token`, leggibile solo da root e dal gruppo `osyr-people`, così qualunque persona può inviare una segnalazione ma
+altri programmi no. Il token va a `curl` in un file di intestazioni, mai sulla riga di comando, dove `ps` lo
+mostrerebbe. Dopo il caricamento l'esito viene scritto nella traccia (`report ok` o `report fail CURL_n`), e il pacchetto viene
+cancellato; resta in `/tmp` solo con `--local`, senza un caricamento configurato, o dopo un caricamento fallito, così la persona
+può copiarlo a mano.
+
+## Il ricevitore {#receiver}
+
+L'altro capo è {{file:scripts/diag-server.py}}, un piccolo server Python (solo libreria standard) che gira sul
+server proprio del progetto dietro Apache, a `https://ccmai.org/osyr-diag/upload`. Non fa parte dell'immagine. Le sue regole,
+dal codice:
+
+- il token `Authorization: Bearer` deve corrispondere (`hmac.compare_digest`), altrimenti `403`;
+- un caricamento è al massimo `MAX_UPLOAD` (64 MB); tutte le segnalazioni insieme al massimo `MAX_TOTAL` (2 GB), altrimenti `507`;
+- un visitatore può caricare una volta ogni `MIN_INTERVAL` (10 s) e 24 volte al giorno (`limited`; un visitatore IPv6 conta come
+  tutta la sua /64, `bucket`);
+- il file viene scritto come `.part` e rinominato solo quando è completo (`save_upload`), e prende il nome dalla data, dal nome
+  dell'host (ripulito) e da un suffisso casuale;
+- le segnalazioni più vecchie di `KEEP_DAYS` (30) vengono cancellate ogni ora (`expire_reports`).
+
+Lo stesso server fa anche l'abbinamento dei fornitori di IA (`osyr ai pair`); non è diagnostica e non viene spiegato
+qui. L'unità di servizio {{file:scripts/osyr-diag-receiver.service}} lo esegue con un proprio account, `osyr-diag`, senza
+vedere `/home`, solo con la rete di loopback, senza capability, e con un limite di memoria di 256 MB; la sua intestazione elenca i passi
+di installazione.
+
+## Cosa è e cosa non è protetto {#limits}
+
+- La **segnalazione è una decisione della persona**: nulla viene inviato senza la risposta a "Send this report?" o `--yes`.
+- La traccia e i log scelti vengono ripuliti, ma la pulizia si basa su modelli; il testo libero che una persona ha digitato nelle
+  parole proprie di un comando non sarebbe nella traccia, perché si conservano solo le parole del comando, non i suoi argomenti.
+- Le conversazioni e le schermate possono mostrare cose private; sono facoltative, spente per impostazione predefinita, e la domanda lo dice.
+- Il ricevitore conserva le segnalazioni per 30 giorni e chiunque abbia il token può inviarne una: è un canale di assistenza, non un
+  archivio sicuro.
+
+## Dove guardare dopo
+
+- Come è costruito e risponde ogni comando: [[osyr-cli]].
+- I controlli del rafforzamento del sistema stesso, `osyr security status`: [[security-hardening]].
+- I test di questo pezzo (`tests/diag_cases.py`, `tests/trace_cases.py`, e i casi di `slow`, `power`,
+  `thermal`): [[tests-and-bench]].

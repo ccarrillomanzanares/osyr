@@ -1,0 +1,129 @@
+---
+id: voice
+title: La voix : écouter, parler et converser
+short: La voix
+summary: Appuyer pour parler, la dictée et la conversation mains libres : l'enregistrement avec PipeWire, whisper.cpp pour les mots, les voix Piper par sherpa-onnx pour les réponses.
+commit: d7fdc456
+---
+
+## Pourquoi cette pièce existe {#why}
+
+OSYR est fait pour des personnes qui ne veulent peut-être pas taper. L'assistant peut donc recevoir la parole et répondre à voix haute. Deux règles guident tout le code :
+
+- **La parole ne quitte jamais l'ordinateur.** La reconnaissance (du son vers le texte) et la synthèse (du texte vers le son) s'exécutent toujours en local, même lorsque le modèle du chat est un fournisseur extérieur : seul le texte lui est envoyé (voir l'en-tête de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}}). L'audio n'est pas enregistré.
+- **Cela doit fonctionner sur un vieux portable lent.** Une grande partie du code consiste à ne pas affamer un processeur à quatre cœurs : une seule transcription à la fois, les modèles gardés chargés, de faibles priorités, la mesure de l'ordinateur et le choix d'une voie plus légère.
+
+Il y a trois façons de parler, et une façon d'écouter la réponse.
+
+| Façon | Comment la lancer | Ce qui arrive à vos mots |
+| --- | --- | --- |
+| Appuyer pour parler | maintenez **Super+Espace**, parlez, relâchez | le texte va dans le chat ouvert comme si vous l'aviez tapé |
+| Dictée | maintenez **Super+Ctrl+Espace**, parlez, relâchez | le texte est tapé dans la fenêtre qui a le focus |
+| Conversation | **Super+Alt+Espace**, ou `/talk` dans le chat | mains libres : le chat écoute tout le temps et répond à voix haute |
+| (le `/voice` du chat) | tapez `/voice`, parlez, appuyez sur Entrée | comme appuyer pour parler, mais il enregistre jusqu'à Entrée |
+
+Les trois touches sont fixées dans {{file:board/osyr/rootfs-overlay/etc/sway/config}} et appellent toutes le programme {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} (voir [[desktop]] pour savoir comment [[glossary#sway|sway]] lie les touches).
+
+## Les pièces {#pieces}
+
+| Pièce | Ce que c'est |
+| --- | --- |
+| **PipeWire** | le serveur de son du système. Chaque enregistrement et chaque lecture passe par lui (`pw-record`, `pw-play`). |
+| **whisper.cpp** (`whisper-cli`, `whisper-server`) | transforme la parole en texte. Construit par {{dir:package/whisper-cpp/}}, installé dans `/opt/whisper`. |
+| Les voix **Piper**, exécutées par **sherpa-onnx** | transforment le texte en parole naturelle. Construit par {{dir:package/sherpa-onnx/}}, qui n'installe que le programme `sherpa-onnx-offline-tts` et sa bibliothèque. |
+| **espeak** | une petite voix robotique : le repli pour une langue sans voix Piper, et la voix « rapide ». |
+| **Annulateur d'écho** | un module PipeWire qui retire la propre voix de l'assistant de ce qu'entend le micro. |
+
+Deux paquets servent seulement à faire fonctionner le matériel : {{dir:package/sof-bin/}} installe le micrologiciel audio d'Intel (SOF) dans `/lib/firmware/intel`, et {{dir:package/alsa-ucm-conf/}} installe les profils ALSA UCM (les descriptions qui disent au système comment la puce son d'un portable est câblée). Sans eux, certains portables ne montrent aucun micro.
+
+Le paquet whisper porte un correctif, `0001-server-listen-on-a-unix-socket.patch` : le `whisper-server` d'origine écoute sur un port TCP qu'un utilisateur local ou une page web pourrait atteindre, et a une requête `/load` qui pourrait changer le modèle. Le correctif ajoute `--unix PATH` : un socket que seul son propriétaire peut ouvrir, sans `/load` et sans fichiers statiques.
+
+## Appuyer pour parler, pas à pas {#ptt}
+
+Le programme {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} a ces commandes : `start`, `stop`, `dictate`, `talk`, `transcribe FILE` (pour les tests) et `serve`. Chaque pression est un processus, lancé par sway.
+
+1. **Touche enfoncée : `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}) n'autorise qu'un enregistrement à la fois. `voice.start()` démarre `pw-record` à 16 kHz, mono, 16 bits et écrit son numéro de processus dans un fichier pid du dossier d'exécution (`/run/user/<uid>`). Ce n'est qu'ensuite qu'il fait taire la propre voix d'OSYR (`stop_speaking`) : les commentaires disent que sur un portable lent tout ce qui peut attendre passe après l'enregistreur.
+2. **Whisper commence à se charger pendant que vous parlez.** `ensure_server()` démarre `osyr-voice serve` en arrière-plan. Ce processus ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) exécute `whisper-server` sur un socket du dossier d'exécution, avec le modèle chargé, et le garde pendant `IDLE_S` (300 secondes) après la dernière pression. Il utilise tous les cœurs sauf un (au plus 4 : `threads()`) à nice 4, si bien que le serveur de son garde un cœur et que le modèle local n'est pas affamé. Si le mode conversation a déjà un serveur en marche, c'est celui-là qui est utilisé.
+3. **Touche relâchée : `osyr-voice stop`.** `ptt.stop()` arrête l'enregistreur. Un enregistrement plus court que `MIN_SECONDS` (0,6 s, dans `voice.py`) est abandonné. Si le relâchement a eu lieu avant même que la pression ait démarré l'enregistreur (une tape très rapide), un fichier marque `osyr-voice.released` dit à la pression d'abandonner.
+4. **Attendre son tour.** `ptt.queue()` donne un ticket à chaque transcription et les sert dans l'ordre, une à la fois. Le commentaire en donne la raison : deux `whisper-cli` à quatre threads sur quatre cœurs ont pris 31 s et 20 s pour 2 s de parole qui, seule, en prend 5.
+5. **Transcrire.** `voice.whisper()` utilise le serveur chargé s'il y en a un, sinon exécute `whisper-cli` (qui charge le modèle à chaque fois). Il coupe le contexte audio de whisper à la longueur du clip (`fit_ctx` dans `talk.py` ; sinon whisper encode toujours 30 secondes) et désactive son repli de température, qui avait transformé une boucle en 36-56 s.
+6. **Choisir la langue.** `voice.transcribe_()` suit cet ordre : la langue que vous avez fixée avec `osyr audio voice language` ; sinon celle dont whisper était sûr la dernière fois (`heard` dans `voice.json`) ou celle du système ; pour un clip plus court que `SHORT` (5 s), ou sur un ordinateur mesuré lent, cette langue est donnée directement. Un clip plus long est détecté, et relu dans la langue attendue quand whisper n'est pas sûr d'une autre. Avec `osyr audio voice detect on`, chaque phrase est détectée et reçoit une réponse dans sa propre langue.
+7. **Livrer.** `voice.deliver()` écrit `{"text", "lang"}` dans `osyr-chat.inbox` dans le dossier d'exécution et envoie `SIGUSR1` au chat (son pid est dans `osyr-chat.pid`). Si un message précédent n'a pas encore été lu, les nouveaux mots sont ajoutés après lui. Si aucun chat n'est ouvert, vous entendez « No chat window is open. » (Aucune fenêtre de chat n'est ouverte.) ([[assistant]] explique ce que le chat en fait ; [[when-you-speak]] suit tout le chemin.)
+
+Chaque pression laisse une ligne dans le journal des outils (`voice start`, `voice stop`) avec des nombres et des mots fixes, jamais les mots que vous avez dits : combien de temps la touche a été tenue par rapport à l'audio gardé, le temps jusqu'au premier audio, quel whisper a répondu, l'attente dans la file. Des codes comme `SHORT`, `RECORDER_DIED`, `NOTHING_HEARD`, `TRANSCRIBE_FAILED`, `NO_CHAT` disent comment cela s'est terminé.
+
+:::note
+Si la transcription a pris plus de `SLOW` (15 s, dans `voice.py`), un avis vous dit une fois que `osyr audio voice listen fast` existe : le modèle « rapide » (whisper base, 60 Mo, téléchargé dans votre dossier et vérifié par SHA-256) est environ deux fois plus rapide avec plus d'erreurs. La valeur par défaut est le modèle de l'image (whisper small).
+:::
+
+## La dictée {#dictation}
+
+`osyr-voice dictate` fait les étapes 3 à 6 puis tape le texte avec `wtype` dans la fenêtre qui a le focus au lieu de le livrer au chat (`dictate()` dans `osyr-voice`). Rien n'est livré si le texte est vide (`NOTHING_HEARD`).
+
+## Parler : `voice.speak()` {#speak}
+
+Toute partie d'OSYR qui a besoin de dire quelque chose appelle `speak()` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}} : les réponses du chat, les rappels, les avertissements de batterie. Elle ne bloque jamais. Ce qu'elle fait :
+
+- **Saute** si appuyer pour parler enregistre (`VOICE_MIC_OPEN`) : le micro ne doit pas entendre OSYR.
+- **Choisit le moteur** avec `tts_engine()` : [[glossary#piper|Piper]] si la langue a une voix dans `/usr/share/osyr/models/piper/<lang>` et que le choix de la personne (`osyr audio voice engine auto|natural|fast`) le permet ; en `auto`, [[glossary#espeak|espeak]] est utilisé quand le mode conversation a mesuré Piper comme trop lent ici (`TTS_SLOW_S`, `TTS_SLOW_RTF` dans `talk.py`).
+- **Démarre un groupe de processus de voix** et l'enregistre dans `.../osyr/speaking`. Une nouvelle voix coupe les plus anciennes (`stop_speaking`), sauf un avis (`wait=True`), qui attend jusqu'à `WAIT_MAX` (30 s) la voix en cours.
+- **Avec Piper**, la réponse est coupée en phrases (`sentences()`) et écrite dans un fichier, et {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-say-piper}} les lit une par une : pendant que l'une joue par `pw-play`, la suivante est synthétisée, si bien que la parole commence en quelques secondes même pour une longue réponse. Une phrase qui joue beaucoup trop longtemps (une carte son qui cesse de prendre des échantillons) est coupée par `timeout`.
+- **Avec espeak**, le texte n'est jamais sur une ligne de commande (n'importe quel utilisateur pourrait le lire dans `/proc`) : il est écrit dans un fichier privé, ouvert, et le fichier est supprimé avant que la voix démarre.
+- **Quand la voix se termine**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-speak-done}} écrit une ligne dans le journal des outils (moteur, langue, durée, code de sortie, la fin des erreurs mais jamais le texte dit) et, en cas d'échec, laisse un mot pour que le chat le dise une fois à la personne (« The voice (piper/espeak) could not speak » (La voix (piper/espeak) n'a pas pu parler)).
+
+## Le mode conversation {#talk}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} est le plus gros fichier de cette pièce (environ 3 300 lignes). Le processus du chat le possède : `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) n'est activé et désactivé que par la personne. `Talk._start()` fait ceci, dans l'ordre :
+
+1. Si un appel utilise le micro, il ne démarre pas (les appels prennent le micro, voir [[calls]]).
+2. Il arrête le whisper chargé d'appuyer pour parler (deux modèles ne tiendraient pas dans la mémoire d'un petit portable).
+3. **Test de vitesse** (`speed_check`) : il transcrit une phrase de test et garde le résultat dans `talk-speed.json` (dans `~/.local/state/osyr`). Jusqu'à `FAST_ENOUGH` (3,5 s), le modèle de l'image est utilisé ; plus lent que `TOO_SLOW` (6 s) avec tous les modèles, le mode n'est pas proposé et dit d'utiliser appuyer pour parler. La même mesure choisit le modèle pour appuyer pour parler (`voice.chosen_model()`) et dit si Piper est trop lent.
+4. Il démarre son propre `whisper-server` (classe `Stt`) sur un socket en mode 0600.
+5. Il choisit d'utiliser ou non l'annulateur d'écho (`choose_echo`) : activé, sauf si vous l'avez désactivé ou que l'ordinateur a été mesuré lent ; alors il parle sans l'annulateur et n'écoute pas pendant qu'il parle (mode « light »).
+6. Il démarre l'**annulateur d'écho** (classe `EchoCancel`) : `pipewire -c talk-echo-cancel.conf`, un client [[glossary#pipewire|PipeWire]] à lui, à nice -11 (voir plus bas). Le chat enregistre alors depuis `osyr-talk-source` et joue sa voix vers `osyr-talk-sink`, pour que l'annulateur puisse retirer la voix du micro et que vous puissiez parler par-dessus l'assistant.
+7. Il ouvre le micro : `pw-record --raw` dans un tube (pas de fichier), et démarre deux threads : l'écouteur et un chien de garde.
+
+L'écouteur découpe le flux de trames de 20 ms en énoncés avec `Vad`, un petit détecteur de voix : une trame est « voisée » quand elle est 10 dB au-dessus d'un plancher de bruit qui suit la pièce, et la parole commence quand 6 des 10 dernières trames le sont. Un énoncé se termine après `END_MS` (700 ms) de silence, ou est coupé à une pause à `MAX_S` (20 s). Les sons sans voix (taper, des coups, une toux) sont laissés passer sans appeler whisper (`voice_seconds` cherche une hauteur de son qui dure aussi longtemps qu'une voyelle). Puis `Talk._heard()` transcrit, écarte les hallucinations et les boucles, écarte ce qui est la propre voix de l'assistant qui revient (`echo_of`), et retient une phrase qui finit par un mot comme « the » ou « de » pendant `HOLD_S` (2,5 s) pour la joindre à la suite. Ce n'est qu'alors qu'il livre le texte au chat.
+
+Quand vous parlez par-dessus la réponse (**barge-in**, interruption), `barge_in()` coupe la voix aussitôt ; la réponse du modèle s'arrête à son morceau suivant. La réponse est dite phrase par phrase à mesure que le modèle l'écrit (`Sentences`, `Speaker`).
+
+Le chien de garde désactive le mode après `IDLE_S` (300 s) sans parole, quand le micro cale, ou quand l'annulateur d'écho meurt, en disant toujours pourquoi. Quand un appel démarre, `pause_for_call()` lâche le micro et le mode revient tout seul quand l'appel se termine.
+
+## La configuration de l'annulateur d'écho {#echo}
+
+{{file:board/osyr/rootfs-overlay/usr/share/osyr/pipewire/talk-echo-cancel.conf}} charge le `libpipewire-module-echo-cancel` de PipeWire avec la bibliothèque webrtc. Les commentaires du fichier contiennent les leçons : le cycle est fixé à 1920 échantillons à 48 kHz (40 ms) parce que l'arrondi par défaut de PipeWire donnait une voix hachée sur le portable de test ; le gain automatique est désactivé parce qu'il montait une pièce calme au volume d'une voix. Ses nœuds ne sont jamais le micro par défaut de la session. Si le greffon webrtc manque, `Talk` ne le démarre pas et relève à la place le seuil du détecteur. Les appels utilisent une copie avec d'autres noms de nœuds ([[calls]]).
+
+{{file:board/osyr/rootfs-overlay/etc/security/limits.d/osyr-audio.conf}} permet aux personnes du groupe `osyr-people` (et à `osyr` de la clé USB) d'abaisser la valeur nice d'un processus à -11, ce qui est l'endroit où s'exécute l'annulateur, comme PipeWire. Il n'accorde jamais de priorité temps réel.
+
+## Le niveau du micro {#miclevel}
+
+Un micro réglé trop fort fait un son **saturé** (des pics coupés à plat), et whisper le lit comme rien. Le rapport qui a conduit à {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} venait d'un portable dont l'amplification du micro et le gain de capture étaient au maximum : 12 à 16 % des trames saturaient. Le module lit et change le propre gain de la carte son par `amixer`, ou le volume de la source PipeWire. En mode conversation, quand deux secondes de parole ont plus de `CLIP_HIGH` (2 %) de leurs trames saturées, il abaisse le gain d'un cran et mesure de nouveau, jamais sous un plancher ; la personne en est informée une fois. Après un enregistrement d'appui pour parler, `review_wav()` fait de même, au plus un cran par enregistrement, et un avis le dit. Les niveaux sont gardés par micro dans `~/.local/state/osyr/mic-level.json` ; seul un niveau que la personne a choisi (`osyr audio mic level`) est remis au début de la session (une ligne de la configuration de sway) et quand le mode conversation démarre. Une source sans carte ALSA en dessous (Bluetooth, virtuelle) est laissée tranquille.
+
+## La commande `osyr audio` {#audio}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/audio.py}} enregistre `osyr audio` (`register()`) ; il lit l'état avec `pw-dump` et change le volume avec `wpctl`. Le volume maximum est 100 %.
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `osyr audio status` | la sortie et le micro utilisés et leur volume |
+| `osyr audio volume [up\|down\|0-100] [--mic]` | montrer ou fixer le volume (par pas de 5) |
+| `osyr audio mute [on\|off\|toggle] [--mic]` | couper la sortie (ou le micro) |
+| `osyr audio mic [mute\|unmute\|level\|check]` | le micro : le couper, fixer le gain de la carte (`low`, `medium`, `high`, un pourcentage, `auto`), ou enregistrer quelques secondes et juger le son |
+| `osyr audio test [text]` | dire une phrase de test avec espeak |
+| `osyr audio voice status` | voix, locuteur, mode d'écoute, moteur utilisé |
+| `osyr audio voice speaker N` | quel locuteur de la voix Piper de la langue lit à voix haute |
+| `osyr audio voice language CODE\|auto` | la langue que vous parlez |
+| `osyr audio voice engine auto\|natural\|fast` | Piper ou espeak |
+| `osyr audio voice listen fast\|accurate` | whisper base (téléchargé) ou small |
+| `osyr audio voice echo on\|off\|auto` | l'annulateur d'écho en mode conversation |
+| `osyr audio voice interrupt on\|off` | si parler par-dessus la voix l'arrête |
+| `osyr audio voice detect on\|off` | détecter la langue de chaque phrase |
+
+Les choix sont enregistrés dans `~/.config/osyr/voice.json` (`PREFS` dans `voice.py`). Les échecs sont des objets `Result` avec des codes comme `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`, `VOICE_DOWNLOAD_FAILED` (voir [[osyr-cli]]).
+
+## Ce que cela ne fait pas {#limits}
+
+- Il n'écoute pas tout le temps : appuyer pour parler et la conversation sont lancés par la personne. Aucun mot ne le réveille.
+- Le mode conversation n'a pas de mot d'éveil et s'arrête après cinq minutes sans parole.
+- Pendant qu'appuyer pour parler enregistre, OSYR reste silencieux ; une tape très rapide n'enregistre rien.
+- La qualité de la reconnaissance dépend du modèle : le modèle « rapide » fait plus d'erreurs.
