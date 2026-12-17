@@ -22,6 +22,7 @@ import os
 import re
 import secrets
 import socket
+import struct
 import sys
 import threading
 import time
@@ -47,6 +48,7 @@ CAPS = "codec=opus"   # (nothing in the clear about this side: plan 7.3, finding
 RING_MAX_AGE = 3600
 RING_SKEW = 120        # seconds a ring may seem to come from the future (two clocks)
 RING_ANSWER_S = 40
+PEEK_EVERY_S = 3       # a mail ring (ring mode, 5.10) asks room.peek this often while it rings; the first gone stops it
 BAND_WAIT_S = 4        # a share starts only once the red band shows it (osyr-recbar beats every second)
 BAND_GRACE_S = 6       # ... and stops when it has not beaten for this long (screen.GRACE, as a recording)
 BRIEF_MS = 6000        # the share's notices on the overlay layer: short; the band and the bar stay
@@ -354,6 +356,84 @@ RING_WORDS = {
            "lead_video": "{who} convida-te para uma videochamada privada."},
 }
 for _l, _w in RING_WORDS.items():
+    WORDS[_l].update(_w)
+
+# ring mode, the receiver's half (CALLS-PLAN 5.10, R2: osyr/call/mailring.py): a ring for a mail invitation, the quiet
+# notices of one that did not ring, and the consent text of `osyr call mailring on` (the plan's section 6.1, with the
+# sentence of its security review, point 9, and the privacy notes for R2)
+MAILRING_WORDS = {
+    "en": {"n_in_mail": "Private call from {who} · verified contact", "n_in_mail_video": "Private video call from {who} · verified contact",
+           "by_mail": "invitation by mail",
+           "mr_missed": "Missed call from {who} (by mail)", "mr_tried": "{who} tried to call you {n} times (by mail)",
+           "mr_body_link": "The invitation is still in your mail; its link works for up to an hour.",
+           "mr_body_quiet": "Quiet hours: this device did not ring. The invitation is still in your mail.",
+           "mr_body_muted": "Rings are muted: this device did not ring. The invitation is still in your mail.",
+           "mr_body_busy": "You were in another call. The invitation is still in your mail.",
+           "mr_consent_title": "Ring for call invitations in your mail?",
+           "mr_consent_body": "OSYR will keep a connection open to your mail account and check every new mail as it arrives. When a call invitation comes from a verified contact, this device rings like a phone, and you can answer or decline.\n\n- Only OSYR on this device reads your mail for this, and nothing of it is shown to the assistant. Only while it rings, this device asks our call server whether the call is still waiting.\n- Your mail provider will see that this device is connected all the time. It can also tell that a mail is an OSYR call invitation, and which invitations come from the same person.\n- Invitations from people you have not verified never ring: they stay ordinary mails.\n- It rings only while you are logged in on this computer.\n- You can turn it off at any time: osyr call mailring off. Invitations always keep working as links.",
+           "mr_quiet_offer": "Quiet hours: do not ring from 23:00 to 07:00?", "mr_turn_on": "Turn on ringing for mail invitations?"},
+    "es": {"n_in_mail": "Llamada privada de {who} · contacto verificado", "n_in_mail_video": "Videollamada privada de {who} · contacto verificado",
+           "by_mail": "invitación por correo",
+           "mr_missed": "Llamada perdida de {who} (por correo)", "mr_tried": "{who} ha intentado llamarte {n} veces (por correo)",
+           "mr_body_link": "La invitación sigue en tu correo; su enlace funciona hasta una hora.",
+           "mr_body_quiet": "Horas de silencio: este dispositivo no ha sonado. La invitación sigue en tu correo.",
+           "mr_body_muted": "Los avisos están silenciados: este dispositivo no ha sonado. La invitación sigue en tu correo.",
+           "mr_body_busy": "Estabas en otra llamada. La invitación sigue en tu correo.",
+           "mr_consent_title": "¿Sonar con las invitaciones de llamada de tu correo?",
+           "mr_consent_body": "OSYR mantendrá una conexión abierta con tu cuenta de correo y mirará cada correo nuevo en cuanto llegue. Cuando llegue una invitación de llamada de un contacto verificado, este dispositivo sonará como un teléfono y podrás contestar o rechazar.\n\n- Solo OSYR, en este dispositivo, lee tu correo para esto, y nada de ello se muestra al asistente. Solo mientras suena, este dispositivo pregunta a nuestro servidor de llamadas si la llamada sigue esperando.\n- Tu proveedor de correo verá que este dispositivo está conectado todo el tiempo. También puede saber que un correo es una invitación de llamada de OSYR y qué invitaciones vienen de la misma persona.\n- Las invitaciones de personas que no has verificado nunca suenan: se quedan como correos normales.\n- Solo suena mientras tienes la sesión abierta en este ordenador.\n- Puedes apagarlo cuando quieras: osyr call mailring off. Las invitaciones siempre siguen funcionando como enlaces.",
+           "mr_quiet_offer": "Horas de silencio: ¿no sonar de 23:00 a 07:00?", "mr_turn_on": "¿Activar el aviso de las invitaciones por correo?"},
+    "ca": {"n_in_mail": "Trucada privada de {who} · contacte verificat", "n_in_mail_video": "Videotrucada privada de {who} · contacte verificat",
+           "by_mail": "invitació per correu",
+           "mr_missed": "Trucada perduda de {who} (per correu)", "mr_tried": "{who} ha intentat trucar-te {n} vegades (per correu)",
+           "mr_body_link": "La invitació continua al teu correu; el seu enllaç funciona fins a una hora.",
+           "mr_body_quiet": "Hores de silenci: aquest dispositiu no ha sonat. La invitació continua al teu correu.",
+           "mr_body_muted": "Els avisos estan silenciats: aquest dispositiu no ha sonat. La invitació continua al teu correu.",
+           "mr_body_busy": "Eres en una altra trucada. La invitació continua al teu correu.",
+           "mr_consent_title": "Sonar amb les invitacions de trucada del teu correu?",
+           "mr_consent_body": "OSYR mantindrà una connexió oberta amb el teu compte de correu i mirarà cada correu nou tan bon punt arribi. Quan arribi una invitació de trucada d'un contacte verificat, aquest dispositiu sonarà com un telèfon i podràs contestar o rebutjar.\n\n- Només OSYR, en aquest dispositiu, llegeix el teu correu per a això, i res d'això es mostra a l'assistent. Només mentre sona, aquest dispositiu pregunta al nostre servidor de trucades si la trucada encara espera.\n- El teu proveïdor de correu veurà que aquest dispositiu està connectat tota l'estona. També pot saber que un correu és una invitació de trucada d'OSYR i quines invitacions vénen de la mateixa persona.\n- Les invitacions de persones que no has verificat no sonen mai: es queden com a correus normals.\n- Només sona mentre tens la sessió oberta en aquest ordinador.\n- Pots apagar-ho quan vulguis: osyr call mailring off. Les invitacions sempre continuen funcionant com a enllaços.",
+           "mr_quiet_offer": "Hores de silenci: no sonar de 23:00 a 07:00?", "mr_turn_on": "Activar l'avís de les invitacions per correu?"},
+    "fr": {"n_in_mail": "Appel privé de {who} · contact vérifié", "n_in_mail_video": "Appel vidéo privé de {who} · contact vérifié",
+           "by_mail": "invitation par courrier",
+           "mr_missed": "Appel manqué de {who} (par courrier)", "mr_tried": "{who} a essayé de t'appeler {n} fois (par courrier)",
+           "mr_body_link": "L'invitation est toujours dans ton courrier ; son lien fonctionne jusqu'à une heure.",
+           "mr_body_quiet": "Heures de silence : cet appareil n'a pas sonné. L'invitation est toujours dans ton courrier.",
+           "mr_body_muted": "Les sonneries sont coupées : cet appareil n'a pas sonné. L'invitation est toujours dans ton courrier.",
+           "mr_body_busy": "Tu étais dans un autre appel. L'invitation est toujours dans ton courrier.",
+           "mr_consent_title": "Sonner pour les invitations d'appel de ton courrier ?",
+           "mr_consent_body": "OSYR gardera une connexion ouverte avec ton compte de courrier et regardera chaque nouveau courrier dès qu'il arrive. Quand une invitation d'appel vient d'un contact vérifié, cet appareil sonne comme un téléphone, et tu peux répondre ou refuser.\n\n- Seul OSYR, sur cet appareil, lit ton courrier pour cela, et rien n'en est montré à l'assistant. Seulement pendant qu'il sonne, cet appareil demande à notre serveur d'appels si l'appel attend toujours.\n- Ton fournisseur de courrier verra que cet appareil est connecté en permanence. Il peut aussi savoir qu'un courrier est une invitation d'appel OSYR, et quelles invitations viennent de la même personne.\n- Les invitations de personnes que tu n'as pas vérifiées ne sonnent jamais : elles restent des courriers ordinaires.\n- Il ne sonne que lorsque ta session est ouverte sur cet ordinateur.\n- Tu peux l'éteindre à tout moment : osyr call mailring off. Les invitations fonctionnent toujours comme des liens.",
+           "mr_quiet_offer": "Heures de silence : ne pas sonner de 23:00 à 07:00 ?", "mr_turn_on": "Activer la sonnerie pour les invitations par courrier ?"},
+    "de": {"n_in_mail": "Privater Anruf von {who} · bestätigter Kontakt", "n_in_mail_video": "Privater Videoanruf von {who} · bestätigter Kontakt",
+           "by_mail": "Einladung per Mail",
+           "mr_missed": "Verpasster Anruf von {who} (per Mail)", "mr_tried": "{who} hat {n}-mal versucht, dich anzurufen (per Mail)",
+           "mr_body_link": "Die Einladung ist noch in deiner Mail; ihr Link funktioniert bis zu einer Stunde.",
+           "mr_body_quiet": "Ruhezeit: dieses Gerät hat nicht geklingelt. Die Einladung ist noch in deiner Mail.",
+           "mr_body_muted": "Klingeln ist stummgeschaltet: dieses Gerät hat nicht geklingelt. Die Einladung ist noch in deiner Mail.",
+           "mr_body_busy": "Du warst in einem anderen Anruf. Die Einladung ist noch in deiner Mail.",
+           "mr_consent_title": "Bei Anrufeinladungen in deiner Mail klingeln?",
+           "mr_consent_body": "OSYR hält eine Verbindung zu deinem Mailkonto offen und prüft jede neue Mail, sobald sie ankommt. Kommt eine Anrufeinladung von einem bestätigten Kontakt, klingelt dieses Gerät wie ein Telefon, und du kannst annehmen oder ablehnen.\n\n- Nur OSYR auf diesem Gerät liest dafür deine Mail, und nichts davon wird dem Assistenten gezeigt. Nur während es klingelt, fragt dieses Gerät unseren Anrufserver, ob der Anruf noch wartet.\n- Dein Mailanbieter sieht, dass dieses Gerät ständig verbunden ist. Er kann auch erkennen, dass eine Mail eine OSYR-Anrufeinladung ist und welche Einladungen von derselben Person kommen.\n- Einladungen von Personen, die du nicht bestätigt hast, klingeln nie: sie bleiben gewöhnliche Mails.\n- Es klingelt nur, solange du an diesem Computer angemeldet bist.\n- Du kannst es jederzeit ausschalten: osyr call mailring off. Einladungen funktionieren immer weiter als Links.",
+           "mr_quiet_offer": "Ruhezeit: von 23:00 bis 07:00 nicht klingeln?", "mr_turn_on": "Klingeln für Einladungen per Mail einschalten?"},
+    "it": {"n_in_mail": "Chiamata privata da {who} · contatto verificato", "n_in_mail_video": "Videochiamata privata da {who} · contatto verificato",
+           "by_mail": "invito per posta",
+           "mr_missed": "Chiamata persa da {who} (per posta)", "mr_tried": "{who} ha provato a chiamarti {n} volte (per posta)",
+           "mr_body_link": "L'invito è ancora nella tua posta; il suo link funziona fino a un'ora.",
+           "mr_body_quiet": "Ore di silenzio: questo dispositivo non ha squillato. L'invito è ancora nella tua posta.",
+           "mr_body_muted": "Gli squilli sono silenziati: questo dispositivo non ha squillato. L'invito è ancora nella tua posta.",
+           "mr_body_busy": "Eri in un'altra chiamata. L'invito è ancora nella tua posta.",
+           "mr_consent_title": "Squillare per gli inviti di chiamata nella tua posta?",
+           "mr_consent_body": "OSYR terrà aperta una connessione con il tuo account di posta e guarderà ogni nuova mail appena arriva. Quando arriva un invito di chiamata da un contatto verificato, questo dispositivo squilla come un telefono e puoi rispondere o rifiutare.\n\n- Solo OSYR, su questo dispositivo, legge la tua posta per questo, e niente di essa viene mostrato all'assistente. Solo mentre squilla, questo dispositivo chiede al nostro server delle chiamate se la chiamata è ancora in attesa.\n- Il tuo fornitore di posta vedrà che questo dispositivo è sempre connesso. Può anche capire che una mail è un invito di chiamata OSYR e quali inviti vengono dalla stessa persona.\n- Gli inviti di persone che non hai verificato non squillano mai: restano mail normali.\n- Squilla solo mentre hai la sessione aperta su questo computer.\n- Puoi spegnerlo in qualsiasi momento: osyr call mailring off. Gli inviti continuano sempre a funzionare come link.",
+           "mr_quiet_offer": "Ore di silenzio: non squillare dalle 23:00 alle 07:00?", "mr_turn_on": "Attivare lo squillo per gli inviti per posta?"},
+    "pt": {"n_in_mail": "Chamada privada de {who} · contacto verificado", "n_in_mail_video": "Videochamada privada de {who} · contacto verificado",
+           "by_mail": "convite por correio",
+           "mr_missed": "Chamada perdida de {who} (por correio)", "mr_tried": "{who} tentou ligar-te {n} vezes (por correio)",
+           "mr_body_link": "O convite continua no teu correio; a sua ligação funciona até uma hora.",
+           "mr_body_quiet": "Horas de silêncio: este dispositivo não tocou. O convite continua no teu correio.",
+           "mr_body_muted": "Os toques estão silenciados: este dispositivo não tocou. O convite continua no teu correio.",
+           "mr_body_busy": "Estavas noutra chamada. O convite continua no teu correio.",
+           "mr_consent_title": "Tocar com os convites de chamada do teu correio?",
+           "mr_consent_body": "O OSYR vai manter uma ligação aberta à tua conta de correio e ver cada correio novo assim que chega. Quando chega um convite de chamada de um contacto verificado, este dispositivo toca como um telefone e podes atender ou recusar.\n\n- Só o OSYR, neste dispositivo, lê o teu correio para isto, e nada dele é mostrado ao assistente. Só enquanto toca, este dispositivo pergunta ao nosso servidor de chamadas se a chamada ainda está à espera.\n- O teu fornecedor de correio verá que este dispositivo está sempre ligado. Também pode saber que um correio é um convite de chamada do OSYR e que convites vêm da mesma pessoa.\n- Os convites de pessoas que não verificaste nunca tocam: ficam como correios normais.\n- Só toca enquanto tens a sessão aberta neste computador.\n- Podes desligá-lo quando quiseres: osyr call mailring off. Os convites continuam sempre a funcionar como ligações.",
+           "mr_quiet_offer": "Horas de silêncio: não tocar das 23:00 às 07:00?", "mr_turn_on": "Ligar o toque para os convites por correio?"},
+}
+for _l, _w in MAILRING_WORDS.items():
     WORDS[_l].update(_w)
 
 
@@ -1032,6 +1112,7 @@ class Session:
         self.started = time.time()
         self.code = None
         self.answered = False
+        self.via = None          # "mail": a ring for a mail invitation (ring mode, 5.10), for the history
         # video (VIDEO-CALLS-PLAN 7, 8.3): what is on, in counts only; never a picture or a window title here
         self.video = {"cam": False, "share": False, "peer_cam": False, "peer_share": False, "tiles": 0}
         self.video_stats = {}
@@ -1430,8 +1511,11 @@ class Session:
         ok = self.reason in ("ended", "ended_other")
         self.trace("ended" if ok else "fail", (self.reason or "INTERNAL").upper(), f"sent {self.stats.get('sent')} opened {self.stats.get('opened')} "
                    f"dropped {self.stats.get('dropped')}" if self.stats else None)
-        store.add_history({"t": store.now(), "dir": "out" if self.side == "a" else "in", "peer": "private",
-                           "name": self.name, "answered": self.answered, "seconds": seconds, "kind": "private"})
+        h = {"t": store.now(), "dir": "out" if self.side == "a" else "in", "peer": "private",
+             "name": self.name, "answered": self.answered, "seconds": seconds, "kind": "private"}
+        if self.via:
+            h["via"] = self.via
+        store.add_history(h)
         if self.reason == "IDENTITY_FAILED":
             self.notice(words("n_fail"), words("identity_fail", who=self.name or words("unknown")), "osyr-call-private")
         elif self.reason == "CONNECTION_LOST":
@@ -1444,8 +1528,19 @@ class Session:
 
 # --- The control socket ----------------------------------------------------------------------------------
 
+def peer_uid(conn):
+    """The uid of the process at the other end of a Unix socket (SO_PEERCRED), or None when it cannot be told."""
+    try:
+        raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        return struct.unpack("3i", raw)[1]
+    except (OSError, AttributeError, struct.error):
+        return None
+
+
 class Control:
-    """A Unix socket (0600, in the 0700 runtime folder) for osyr call answer | hangup | mute | status."""
+    """A Unix socket (0600, in the 0700 runtime folder) for osyr call answer | hangup | mute | status, and the mail
+    watcher's ring_mail (ring mode, 5.10). Only a process of this same user is answered (its peer credentials are
+    checked on every connection), whatever the socket's mode."""
 
     def __init__(self, handler, run=None):
         self.handler = handler
@@ -1462,6 +1557,8 @@ class Control:
             self.srv.bind(self.path)
         finally:
             os.umask(old)
+        os.chmod(self.path, 0o600)
+        self.ino = os.stat(self.path).st_ino
         self.srv.listen(4)
         self.stopped = False
         threading.Thread(target=self._serve, daemon=True).start()
@@ -1476,6 +1573,9 @@ class Control:
 
     def _one(self, conn):
         try:
+            if peer_uid(conn) != os.getuid():
+                trace.record("call private", "control", "CALL_CTRL_FOREIGN")
+                return
             conn.settimeout(5)
             data = b""
             while not data.endswith(b"\n") and len(data) < 4096:
@@ -1495,7 +1595,8 @@ class Control:
         self.stopped = True
         try:
             self.srv.close()
-            os.unlink(self.path)
+            if os.stat(self.path).st_ino == self.ino:   # (never another's socket that took this path since)
+                os.unlink(self.path)
         except OSError:
             pass
 
@@ -1555,9 +1656,14 @@ def private_pid(run=None):
 # --- The listener (rings) ----------------------------------------------------------------------------------
 
 class Listener:
-    """Waits on the person's mailbox; a ring shows a notice and waits for `osyr call answer`."""
+    """Waits on the person's mailbox; a ring shows a notice and waits for `osyr call answer`.
 
-    def __init__(self, server=None, helper=None, run=None, notice=None, card=None, answer_s=RING_ANSWER_S, speak=None):
+    It also rings for a mail invitation (ring mode, 5.10): the mail watcher (osyr/call/mailring.py) hands it one over
+    the control socket (op ring_mail) when this listener runs, or runs a Listener of its own while it rings. One ring
+    at a time (ring_lock): one ringing owner."""
+
+    def __init__(self, server=None, helper=None, run=None, notice=None, card=None, answer_s=RING_ANSWER_S, speak=None,
+                 peek_every=PEEK_EVERY_S):
         self.server = server or Server()
         self.helper, self.run_dir = helper, run or store.run_dir()
         self.notice = notice or (lambda title, body, tag: notify.send(title, body, "critical", 60000, replace=tag))
@@ -1573,8 +1679,14 @@ class Listener:
         self.control = None
         self.rings_seen = 0
         self.seen = {}           # hash of a ring's X-Wing ciphertext -> when: a ring replayed by the server rings once
+        self.ring_lock = threading.Lock()
+        self.gone = threading.Event()    # a mail ring's room is gone (room.peek): the caller hung up or it was answered
+        self.peek_every = peek_every
+        self.last = None         # how the last ring ended: answered, missed, refused, gone (for the tests and traces)
 
     def handle(self, op, **kw):
+        if op == "ring_mail":
+            return self.ring_mail(kw)
         if self.session is not None:
             return self.session.handle(op, **kw)
         if self.pending is not None:
@@ -1638,19 +1750,77 @@ class Listener:
             self.ring(info)
         return n
 
+    def ring_mail(self, kw):
+        """The mail watcher hands over a ring (op ring_mail; the control socket answers only this same user). Nothing
+        it says is taken on trust but the link: the card must be a verified ring card of a contact now, the name
+        comes from the person's contacts, and the tag's time must still be fresh (mailring.handoff_info)."""
+        from . import mailring
+        info = mailring.handoff_info(kw)
+        if info is None:
+            trace.record("call mailring", "handoff", "MAILRING_HANDOFF_BAD")
+            return {"ok": False, "code": "CALL_BAD_RING"}
+        if not self.ring_async(info):
+            return {"ok": False, "code": "CALL_BUSY"}
+        return {"ok": True}
+
+    def ring_async(self, info):
+        """Rings in a thread of its own; False (nothing done) when this listener is ringing or in a call already."""
+        if self.session is not None or self.pending is not None or not self.ring_lock.acquire(blocking=False):
+            return False
+
+        def go():
+            try:
+                self._ring(info)
+            except Exception:  # noqa: BLE001 (a ring that breaks is a trace, never the listener's end)
+                trace.record("call private", "ring", "INTERNAL")
+            finally:
+                self.ring_lock.release()
+        threading.Thread(target=go, daemon=True).start()
+        return True
+
     def ring(self, info):
+        with self.ring_lock:
+            self._ring(info)
+
+    def _peek_loop(self, secret, done):
+        """While a mail ring rings: room.peek every peek_every seconds; the first "gone" stops the ring (and the
+        asking: a forgotten room would cost a wrong guess per ask). A server that cannot tell (an old one without
+        room.peek, no network, a limit) is not asked again: the ring then lasts its whole time."""
+        while not done.wait(self.peek_every):
+            try:
+                if peek_room(self.server, secret) == "gone":
+                    self.gone.set()
+                    return
+            except ServerError:
+                return
+
+    def _ring(self, info):
         via_link = bool(info.get("link"))
+        via_mail = info.get("via") == "mail"
         # a link ring's caller is unknown whatever it says: no name, no card, no identity proof (plan 5.7); a card
-        # ring's name is only claimed until the call proves the card key: the notice says so
-        name = name_of_card(info["card"]) if info["card"] and not via_link else ""
+        # ring's name is only claimed until the call proves the card key: the notice says so. A mail ring's name is
+        # the contact whose VERIFIED card made its tag (mailring.py checked the tag; the call proves the card again)
+        if via_mail:
+            name = info["name"]
+        else:
+            name = name_of_card(info["card"]) if info["card"] and not via_link else ""
         shown = words("unproven", who=name) if name else words("unknown")
         group = bool(info.get("group"))
         self.pending = {"s": info["s"], "name": name, "card": "" if via_link else info["card"], "group": group,
                         "ticket": info.get("ticket")}
         self.answer.clear()
         self.refuse.clear()
+        self.gone.clear()
         self.write_idle()
-        if via_link:
+        done = threading.Event()
+        if via_mail:
+            video = info.get("kind") == "video"
+            self.notice(words("n_in_mail_video" if video else "n_in_mail", who=name),
+                        words("by_mail") + " · " + words("n_in_keys"), "osyr-call-private")
+            if self.speak:
+                self.speak(words("n_in_mail_video" if video else "n_in_mail", who=name))
+            threading.Thread(target=self._peek_loop, args=(info["s"], done), daemon=True).start()
+        elif via_link:
             self.notice(words("n_in_link"), words("via_link") + " · " + words("n_in_keys"), "osyr-call-private")
             if self.speak:
                 self.speak(words("n_in_link"))
@@ -1659,19 +1829,29 @@ class Listener:
             self.notice(grp.words("n_in_group", who=shown, n=info["n"]), words("n_in_keys"), "osyr-call-private")
         else:
             self.notice(words("n_in", who=shown), words("n_in_keys"), "osyr-call-private")
-        trace.record("call private", "ring", "OK", None, ("group " if group else "") + ("link" if via_link else "known" if name else "unknown"))
+        trace.record("call private", "ring", "OK", None, ("group " if group else "") + ("mail" if via_mail else "link" if via_link else "known" if name else "unknown"))
         end = time.time() + self.answer_s
-        while time.time() < end and not (self.answer.is_set() or self.refuse.is_set() or self.stop.is_set()):
+        while time.time() < end and not (self.answer.is_set() or self.refuse.is_set() or self.stop.is_set()
+                                         or self.gone.is_set()):
             time.sleep(0.05)
+        done.set()
         pending, self.pending = self.pending, None
         if not self.answer.is_set():
-            store.add_history({"t": store.now(), "dir": "in", "peer": "private", "name": name, "answered": False,
-                               "seconds": 0, "kind": "private"})
-            trace.record("call private", "ring", "MISSED" if not self.refuse.is_set() else "REFUSED")
-            if via_link:                        # the browser caller is told at once, not after its own 60 s
-                decline_room(self.server, pending["s"])
+            h = {"t": store.now(), "dir": "in", "peer": "private", "name": name, "answered": False, "seconds": 0,
+                 "kind": "private"}
+            if via_mail:
+                h["via"] = "mail"
+            store.add_history(h)
+            self.last = "gone" if self.gone.is_set() else "refused" if self.refuse.is_set() else "missed"
+            if via_mail and self.gone.is_set():  # the caller hung up, or another of the person's devices answered
+                trace.record("call mailring", "ring", "MAILRING_GONE")
+            else:
+                trace.record("call private", "ring", "MISSED" if not self.refuse.is_set() else "REFUSED")
+            if via_link or (via_mail and self.refuse.is_set() and not self.gone.is_set()):
+                decline_room(self.server, pending["s"])   # (the caller is told at once, not after its own wait)
             self.write_idle()
             return
+        self.last = "answered"
         if pending.get("group"):
             from . import group as grp
             self.session = grp.GroupSession(pending["s"], host=False, ticket=pending["ticket"], name=grp.own_name(self.card),
@@ -1680,8 +1860,24 @@ class Listener:
         else:
             self.session = Session("b", pending["s"], name=name, server=self.server, helper=self.helper, run=self.run_dir,
                                    notice=self.notice, identity=identity_for(pending["card"], self.card), speak=self.speak)
+            if via_mail:
+                self.session.via = "mail"
         try:
             self.session.run()
+            sess = self.session
+            # the mail said "verified contact" and the call's own proof (5.6) with that card failed: the call has ended
+            # and the pair ring keys of that card go (review point 8). Whichever side sees the wrong proof first ends
+            # the call: here IDENTITY_FAILED, or the other side's bye after the handshake and before its proof came
+            failed = sess.reason == "IDENTITY_FAILED" or (sess.reason == "ended_other" and sess.trust == "pending"
+                                                          and sess.code is not None and not sess.answered)
+            if via_mail and failed:
+                if sess.reason != "IDENTITY_FAILED":    # (Session said only "ended": say what it was)
+                    self.notice(words("n_fail"), words("identity_fail", who=name), "osyr-call-private")
+                try:
+                    ringkey.forget_cards([info["fp"]])
+                    trace.record("call mailring", "proof", "MAILRING_PROOF_FAILED")
+                except (OSError, filekey.Locked):
+                    trace.record("call mailring", "proof", "MAILRING_KEYS_WRITE_FAILED")
         finally:
             self.session = None
             self.write_idle()
