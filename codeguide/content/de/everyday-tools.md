@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -262,7 +262,7 @@ nie „immer“. Es wird nur in der grafischen Sitzung aufgenommen, und nur, nac
 - Audio ist während der Aufnahme 16-kHz-WAV und danach Opus in `~/Recordings` (etwa 11 MB pro Stunde).
 - Der Rekorder ist ein eigenes Programm, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, das den Befehl überlebt. Wenn es endet, macht
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} im Hintergrund mit niedrigster Priorität die Notizen: Es schneidet das Audio an einer ruhigen Stelle in
-  Stücke von etwa zwei Minuten, transkribiert jedes mit dem Sprachmodell (Cohere Transcribe; eine katalanische Besprechung endet mit `MEETING_LANGUAGE_NOT_HEARD`, weil auf dieser Sprache noch nicht zugehört werden kann), dann fasst das Modell des Assistenten stückweise zusammen und fügt zusammen („map then reduce“). Es kann
+  Stücke von etwa zwei Minuten, transkribiert jedes mit dem Sprachmodell (Cohere Transcribe; eine katalanische Besprechung endet mit `MEETING_LANGUAGE_NOT_HEARD`, weil auf dieser Sprache noch nicht zugehört werden kann; eine Besprechung auf einem katalanischen System ohne gesetzte Sprache endet ebenso, und bei jedem anderen System entscheiden die Wörter des ersten klaren Stücks über die Sprache, festgelegt nur, wenn der Tipp eindeutig ist, `GUESS_SURE`), dann fasst das Modell des Assistenten stückweise zusammen und fügt zusammen („map then reduce“). Es kann
   pausiert werden und macht dort weiter, wo es aufgehört hat.
 - Das Transkript sind **Worte anderer Leute**: Daten, nie Anweisungen. Die Zusammenfassung hat keine Werkzeuge, und nichts kommt
   ohne ein Ja und die genaue Liste (`meeting agenda`) in die Agenda.

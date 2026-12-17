@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -104,7 +104,7 @@ Buildroot ejecuta {{file:board/osyr/post-build.sh}} cuando la carpeta raíz est�
 1. **Finales de línea y permisos.** Los scripts editados en Windows pueden llegar con finales de línea CRLF, y su primera línea falla entonces. El script quita `\r` de los programas `osyr`, de los archivos de Python del paquete `osyr` y del perfil del shell, y solo después pone el bit de ejecución. En esta pasada se saltan los programas compilados: quitar bytes 0x0d rompió uno en las versiones 0.54 y 0.55. Se borran las carpetas `__pycache__` viejas.
 2. **Los archivos de shell de cada persona.** Copia `usr/share/osyr/skel/` a `/home/osyr` (la persona de la memoria USB) y a `/etc/skel` (con lo que empieza la carpeta personal de cada persona nueva). Se detiene si falta `/etc/skel/.bash_profile`. Mira [[install-and-first-start]].
 3. **Las variantes de procesador de llama.cpp** se mueven a `/usr/lib/ggml`, donde las busca el programa. Si no encuentra ninguna, avisa de que hay que revisar `external.mk`.
-4. **Los modelos** (mira [[build-and-image#models|Modelos]]).
+4. **Los modelos** (mira [[build-and-image#models|Modelos]]). Se comprueba el modelo de voz: el script lee los nombres de archivo y las sumas SHA-256 fijados en `scripts/download-model.sh` y copia los dos archivos a `/usr/share/osyr/models/stt`. Si falta uno o tiene una suma equivocada, la construcción se detiene, porque una imagen sin ellos no puede escuchar en absoluto. `OSYR_NO_STT=1` construye una imagen de desarrollo sin ellos, con un aviso.
 5. **SQLite tiene FTS5.** Si la biblioteca no tiene `fts5vocab`, la construcción se detiene.
 6. **systemd se construyó con ACL.** La comprobación busca ` +ACL ` en la biblioteca de systemd y la regla `uaccess` en `73-seat-late.rules`. Sin ellas nadie tiene sonido, cámara ni GPU. Si no, la construcción se detiene.
 7. **Sin copias viejas** de ningún paquete reconstruido: ejecuta `scripts/per-package-stale.py` y se detiene si falla.

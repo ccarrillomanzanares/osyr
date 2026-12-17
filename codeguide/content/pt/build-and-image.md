@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Porque existe esta peça {#why}
@@ -177,7 +177,7 @@ cada uma apanhou uma imagem real construída mal. Mais ou menos pela ordem do sc
    Veja [[install-and-first-start]].
 3. **As variantes de CPU do llama.cpp** são movidas para `/usr/lib/ggml`, onde o programa as procura. Se não encontrar
    nenhuma, avisa que se deve verificar o `external.mk`.
-4. **Os modelos** (veja [[build-and-image#models|Modelos]]).
+4. **Os modelos** (veja [[build-and-image#models|Modelos]]). O modelo de voz é verificado: o script lê os nomes de ficheiro e as somas SHA-256 fixados em `scripts/download-model.sh` e copia os dois ficheiros para `/usr/share/osyr/models/stt`. Se um falta ou tem a soma errada, a construção pára, porque uma imagem sem eles não consegue ouvir de todo. `OSYR_NO_STT=1` constrói uma imagem de desenvolvimento sem eles, com um aviso.
 5. **O SQLite tem FTS5.** Se a biblioteca não tiver `fts5vocab`, a construção pára.
 6. **O systemd foi construído com ACL.** A verificação procura ` +ACL ` na biblioteca do systemd e a regra `uaccess`
    em `73-seat-late.rules`. Sem elas ninguém tem som, câmara nem GPU. Caso contrário, a construção pára.

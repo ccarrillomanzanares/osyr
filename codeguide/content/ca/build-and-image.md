@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -168,7 +168,7 @@ cadascuna va enxampar una imatge real feta malament. Aproximadament en l'ordre d
    [[install-and-first-start]].
 3. **Les variants de CPU de llama.cpp** es mouen a `/usr/lib/ggml`, on les busca el programa. Si no en troba cap,
    avisa que s'ha de revisar `external.mk`.
-4. **Els models** (vegeu [[build-and-image#models|Models]]).
+4. **Els models** (vegeu [[build-and-image#models|Models]]). El model de veu es comprova: l'script llegeix els noms de fitxer i les sumes SHA-256 fixats a `scripts/download-model.sh` i copia els dos fitxers a `/usr/share/osyr/models/stt`. Si en falta un o té una suma incorrecta, la compilació s'atura, perquè una imatge sense ells no pot escoltar gens. `OSYR_NO_STT=1` compila una imatge de desenvolupament sense ells, amb un avís.
 5. **SQLite té FTS5.** Si la biblioteca no té `fts5vocab`, la compilació s'atura.
 6. **systemd s'ha compilat amb ACL.** La comprovació busca ` +ACL ` a la biblioteca de systemd i la regla `uaccess` a
    `73-seat-late.rules`. Sense elles ningú té so, càmera ni GPU. En cas contrari la compilació s'atura.

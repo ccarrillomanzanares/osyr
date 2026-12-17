@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: 63770b97
+commit: 10f2e6eb
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -104,7 +104,7 @@ Buildroot führt {{file:board/osyr/post-build.sh}} aus, sobald der Wurzelordner 
 1. **Zeilenenden und Modi.** Skripte, die unter Windows bearbeitet wurden, können mit CRLF-Zeilenenden ankommen, und ihre erste Zeile schlägt dann fehl. Das Skript entfernt `\r` aus den `osyr`-Programmen, den Python-Dateien des Pakets `osyr` und dem Shell-Profil und setzt erst danach das Ausführungsbit. Kompilierte Programme werden in diesem Durchgang übersprungen: Das Entfernen von 0x0d-Bytes hat eins in den Versionen 0.54 und 0.55 kaputt gemacht. Veraltete `__pycache__`-Ordner werden gelöscht.
 2. **Die Shell-Dateien jeder Person.** Es kopiert `usr/share/osyr/skel/` nach `/home/osyr` (die USB-Person) und nach `/etc/skel` (womit das Home jeder neuen Person beginnt). Es stoppt, wenn `/etc/skel/.bash_profile` fehlt. Siehe [[install-and-first-start]].
 3. **Die CPU-Varianten von llama.cpp** werden nach `/usr/lib/ggml` verschoben, wo das Programm sie sucht. Wird keine gefunden, warnt es, dass `external.mk` geprüft werden sollte.
-4. **Die Modelle** (siehe [[build-and-image#models|Modelle]]).
+4. **Die Modelle** (siehe [[build-and-image#models|Modelle]]). Das Sprachmodell wird geprüft: Das Skript liest die in `scripts/download-model.sh` festgelegten Dateinamen und SHA-256-Summen und kopiert beide Dateien nach `/usr/share/osyr/models/stt`. Fehlt eine oder hat sie die falsche Summe, bricht der Build ab, denn ein Image ohne sie kann gar nicht zuhören. `OSYR_NO_STT=1` baut ein Entwicklungs-Image ohne sie, mit einer Warnung.
 5. **SQLite hat FTS5.** Hat die Bibliothek kein `fts5vocab`, stoppt der Build.
 6. **systemd wurde mit ACL gebaut.** Die Prüfung sucht ` +ACL ` in der Bibliothek von systemd und die `uaccess`-Regel in `73-seat-late.rules`. Ohne sie hat niemand Ton, Kamera oder GPU. Sonst stoppt der Build.
 7. **Keine veralteten Kopien** eines neu gebauten Pakets: Es führt `scripts/per-package-stale.py` aus und stoppt, wenn das fehlschlägt.
