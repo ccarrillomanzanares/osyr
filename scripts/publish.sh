@@ -43,6 +43,10 @@ SIGN_HOST="${OSYR_SIGN_HOST:-ccmai@31.220.80.78}"
 
 WEB="$(dirname "$RELEASES")"
 
+# OSYR_UPDATE_KEEP may name several folders, separated by commas (no spaces in them): each goes whole into the update
+KEEP_ARGS=""
+for k in $(printf %s "${OSYR_UPDATE_KEEP:-}" | tr ',' ' '); do KEEP_ARGS="$KEEP_ARGS --keep $k"; done
+
 # web [preview]: web/ templates -> build/web-preview, and unless preview, to the website
 # (copy of the previous pages in build/web-prev-DATE)
 web() {
@@ -173,7 +177,7 @@ print(lba * 512, n * 512)' "$IMG")
     mkdir -p "$fdir" "$mnt"
     sudo mount -o "ro,loop,noload,offset=${geo% *},sizelimit=${geo#* }" "$IMG" "$mnt"
     sudo python3 -B "$ROOT/scripts/image-files.py" build "$mnt" "$fdir" --commit "$FULL" \
-        --have "$RELEASES/objects" ${OSYR_UPDATE_KEEP:+--keep "$OSYR_UPDATE_KEEP"} || \
+        --have "$RELEASES/objects" $KEEP_ARGS || \
         { sudo umount "$mnt"; echo "The list of files could not be made: nothing is published" >&2; exit 1; }
     sudo umount "$mnt"
     rmdir "$mnt"
@@ -215,7 +219,7 @@ manifest_build() {
            && grep -qx "VERSION=$VERSION" "$m" && grep -qx "IMAGE_SHA256=$(sha256sum "$1" | cut -d' ' -f1)" "$m"; }; then
         rm -f "$m" "$m.sig"
         python3 "$ROOT/scripts/image-manifest.py" "$IMG" "$1" "$VERSION" "$FULL" "$m" --update "$upd" --key - \
-            ${OSYR_UPDATE_KEEP:+--keep "$OSYR_UPDATE_KEEP"} ${FILES_LIST:+--files "$FILES_LIST"} >/dev/null
+            $KEEP_ARGS ${FILES_LIST:+--files "$FILES_LIST"} >/dev/null
     fi
     # A model the published version does not have (v0.51.0: models/embed) makes every
     # computer on it download the whole image (4 GB): it must go with OSYR_UPDATE_KEEP.
