@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: Què passa quan un administrador afegeix una persona
 summary: D'osyr people add al terminal fins al primer inici de sessió de la persona nova: sudo, el compte, la carpeta personal xifrada, la frase de recuperació i l'altra ranura.
-commit: 454272b3
+commit: c450bb41
 ---
 
 Aquest recorregut segueix una ordre, `osyr people add ana`, escrita per un administrador en un OSYR **instal·lat**, fins que
@@ -47,8 +47,7 @@ negreta són els programes que actuen a cada pas. Què són les peces, i per qu�
    La contrasenya arriba per la seva entrada estàndard; la frase de recuperació nova torna pel descriptor de fitxer 3. A `make_home`
    fa el `/home/ana` buit, tira una clau aleatòria, dona la clau al kernel, fixa la política de xifratge a la
    carpeta buida, escriu el [[glossary#key-file|fitxer de clau]] amb dos [[glossary#protector|protectors]] (un segellat per la contrasenya, un per la frase de recuperació),
-   copia `/etc/skel` a la carpeta personal mentre la clau és carregada, dona la carpeta a l'Ana, fixa la seva contrasenya amb
-   `chpasswd` i torna a treure la clau. Com que ha triat aquesta contrasenya un administrador, `create_account` la crida com
+   copia `/etc/skel` a la carpeta personal mentre la clau és carregada, torna a treure la clau i només llavors dona la carpeta a l'Ana i fixa la seva contrasenya amb `chpasswd`. Com que ha triat aquesta contrasenya un administrador, `create_account` la crida com
    `osyr-homekey create ana --must-change`, i el fitxer de clau es marca amb `must_change`. Després `people.py` torna a fixar la contrasenya i treu qualsevol caducitat de contrasenya (`set_password`).
 9. Si alguna cosa dels passos 7 o 8 falla, el compte es torna a eliminar (`userdel`) i la carpeta personal nova i el fitxer de clau
    s'esborren: no queda cap compte que pugui iniciar sessió sense una carpeta personal xifrada.

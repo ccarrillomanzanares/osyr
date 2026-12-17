@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Installare su disco e il primo avvio
 short: Installazione e primo avvio
 summary: osyr-install cancella un disco e vi prepara i due slot del sistema e una /home cifrata; osyr-firstboot poi, al primo avvio, chiede lingua, tastiera, fuso orario, password, rete e assistente.
-commit: 4f86bcb5
+commit: c450bb41
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -102,12 +102,29 @@ primo avvio, i nomi propri dell'aspetto, `ai.json` campo per campo, con indirizz
 controllo). Ciò che viene scritto è fatto dai valori che sono passati, mai dai byte letti; qualsiasi errore in `ai.json`
 lascia indietro l'intero file.
 
+Tutto ciò che `osyr ai` potrebbe aver scritto passa e tutto ciò che non potrebbe aver scritto viene rifiutato; anche un
+hard link viene rifiutato. Nessun errore lì può fermare l'installazione, nemmeno un file annidato troppo in profondità
+per l'analizzatore JSON.
+
+Un fornitore a cui verrebbero inviate le conversazioni (quello attivo o il secondo), o uno segnato come insicuro, non
+viene usato sul disco senza il sì della persona. Prima di cancellare qualsiasi cosa, l'installatore mostra ciascuno con
+la frase che mostra `osyr ai use` («Your conversations will be sent to ...», e «senza controllare il certificato del
+server» se è insicuro) e chiede una volta; Invio vuol dire sì. Con un no, o in un'installazione da script (`--user`), i
+fornitori vengono portati ma il disco parte con il modello locale: `active` è `local`, `second` è `off` e nessun segno
+`insecure` viene portato. La riga che dice cosa è stato portato nomina il fornitore in uso e il suo server.
+
 Per scrivere serve la nuova cartella aperta: è cifrata con la chiave propria della persona ([[people-and-homes]]).
 L'installatore controlla che la cartella abbia la sua politica di cifratura, esegue `osyr-homekey open` con la password
 della persona sull'input standard (come fa il modulo PAM dell'accesso), scrive ogni file 0600 (le nuove cartelle 0700)
 a nome della persona tramite un file temporaneo rinominato al suo posto, e poi toglie la chiave da sé attraverso il
-kernel. Non usa mai `close` o `lock` dell'aiutante: terminano ogni processo dell'uid della persona, e l'uid della nuova
-persona di solito è quello della chiavetta stessa (1000), la cui sessione sta eseguendo l'installatore.
+kernel, qualunque cosa succeda intorno a `open` (un tempo scaduto, Ctrl+C, un errore). Non usa mai `close` o `lock`
+dell'aiutante: terminano ogni processo dell'uid della persona. Tre cose tengono la sessione della chiavetta stessa fuori
+dalla nuova cartella mentre la sua chiave è caricata: ogni montaggio della destinazione vive sotto la cartella
+dell'installatore `/run/osyr-install`, di root e 0700 qualunque sia la umask (una cartella rimasta lì che non è di root
+ferma l'installazione prima di toccare il disco); la prima persona non riceve mai l'uid dell'account della chiavetta
+(`first_person()` lo segna come già dato prima di togliere l'account, quindi riceve il successivo); e
+`osyr-homekey create` dà la cartella alla persona solo quando la sua chiave non c'è più. Se alla fine uno smontaggio o la
+rimozione della chiave non riesce, l'installatore lo dice e chiede di spegnere il computer prima di lasciarlo.
 
 Quando il primo avvio della chiavetta era finito, l'installatore scrive anche il flag della macchina
 `/var/lib/osyr/machine-setup-done`, e il `firstboot-done` della persona quando tutto ciò che era stato risposto è stato

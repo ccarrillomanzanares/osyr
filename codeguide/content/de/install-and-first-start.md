@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: 4f86bcb5
+commit: c450bb41
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -101,13 +101,32 @@ eine Tastatur aus den eigenen Listen des ersten Starts, die eigenen Namen des Au
 `http(s)`-Adressen und Schlüsseln ohne Steuerzeichen). Geschrieben wird aus den Werten, die die Prüfung bestanden haben,
 nie aus den gelesenen Bytes; jeder Fehler in `ai.json` lässt die ganze Datei zurück.
 
+Alles, was `osyr ai` geschrieben haben könnte, geht durch, alles, was es nicht geschrieben haben kann, wird abgelehnt; ein
+harter Link wird ebenfalls abgelehnt. Kein Fehler dort kann die Installation anhalten, nicht einmal eine Datei, die für
+den JSON-Parser zu tief verschachtelt ist.
+
+Ein Anbieter, an den die Unterhaltungen gesendet würden (der aktive oder der zweite), oder einer, der als unsicher
+markiert ist, wird auf der Festplatte nicht ohne das Ja der Person benutzt. Bevor etwas gelöscht wird, zeigt das
+Installationsprogramm jeden mit dem Satz, den `osyr ai use` zeigt („Your conversations will be sent to ...“, und „ohne
+das Zertifikat des Servers zu prüfen“ bei einem unsicheren) und fragt einmal; Enter heißt Ja. Mit einem Nein oder bei
+einer Installation per Skript (`--user`) werden die Anbieter mitgenommen, aber die Festplatte startet mit dem lokalen
+Modell: `active` ist `local`, `second` ist `off`, und kein `insecure`-Flag geht mit. Die Zeile, die sagt, was
+mitgenommen wurde, nennt den benutzten Anbieter und seinen Server.
+
 Zum Schreiben muss der neue Ordner offen sein: Er ist mit dem eigenen Schlüssel der Person verschlüsselt
 ([[people-and-homes]]). Das Installationsprogramm prüft, dass der Ordner seine Verschlüsselungsrichtlinie hat, ruft
 `osyr-homekey open` mit dem Passwort der Person auf der Standardeingabe auf (wie das PAM-Modul der Anmeldung), schreibt
 jede Datei mit 0600 (neue Ordner 0700) im Besitz der Person über eine temporäre Datei, die an ihren Platz umbenannt
-wird, und nimmt den Schlüssel danach selbst über den Kernel wieder weg. Es benutzt nie `close` oder `lock` des Helfers:
-Sie beenden jeden Prozess der uid der Person, und die uid der neuen Person ist meist die des Sticks selbst (1000), dessen
-Sitzung das Installationsprogramm ausführt.
+wird, und nimmt den Schlüssel danach selbst über den Kernel wieder weg, egal was rund um `open` passiert (eine
+Zeitüberschreitung, Strg+C, ein Fehler). Es benutzt nie `close` oder `lock` des Helfers: Sie beenden jeden Prozess der
+uid der Person. Drei Dinge halten die Sitzung des Sticks selbst aus dem neuen Ordner heraus, solange sein Schlüssel
+geladen ist: Jede Einhängung des Ziels liegt unter dem Ordner des Installationsprogramms `/run/osyr-install`, der root
+gehört und 0700 ist, egal welche umask gilt (ein dort zurückgebliebener Ordner, der nicht root gehört, hält die
+Installation an, bevor die Festplatte berührt wird); die erste Person bekommt nie die uid des Kontos des Sticks
+(`first_person()` vermerkt sie als vergeben, bevor es das Konto entfernt, also bekommt sie die nächste); und
+`osyr-homekey create` übergibt den Ordner der Person erst, wenn ihr Schlüssel wieder weg ist. Scheitert am Ende ein
+Aushängen oder das Entfernen des Schlüssels, sagt das Installationsprogramm es und bittet, den Computer auszuschalten,
+bevor man ihn verlässt.
 
 Wenn der erste Start des Sticks abgeschlossen war, schreibt das Installationsprogramm auch die Markierung der Maschine
 `/var/lib/osyr/machine-setup-done`, und das `firstboot-done` der Person, wenn alles Beantwortete mitgenommen wurde. Es

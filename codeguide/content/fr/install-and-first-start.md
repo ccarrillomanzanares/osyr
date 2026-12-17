@@ -3,7 +3,7 @@ id: install-and-first-start
 title: L'installation sur disque et le premier démarrage
 short: Installation, 1er démarrage
 summary: osyr-install efface un disque et y installe les deux emplacements système et un /home chiffré ; osyr-firstboot demande ensuite, au premier démarrage, la langue, le clavier, le fuseau horaire, le mot de passe, le réseau et l'assistant.
-commit: 4f86bcb5
+commit: c450bb41
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -102,13 +102,31 @@ premier démarrage, les noms propres à l'apparence, `ai.json` champ par champ, 
 sans caractères de contrôle). Ce qui est écrit est fait des valeurs qui sont passées, jamais des octets lus ; la moindre
 erreur dans `ai.json` laisse le fichier entier derrière.
 
+Tout ce que `osyr ai` a pu écrire passe et tout ce qu'il n'a pas pu écrire est refusé ; un lien physique est refusé
+aussi. Aucune erreur à cet endroit ne peut arrêter l'installation, pas même un fichier imbriqué trop profondément pour
+l'analyseur JSON.
+
+Un fournisseur auquel les conversations seraient envoyées (l'actif ou le second), ou un fournisseur marqué non sûr,
+n'est pas utilisé sur le disque sans le oui de la personne. Avant d'effacer quoi que ce soit, l'installateur montre
+chacun avec la phrase que montre `osyr ai use` (« Your conversations will be sent to ... », et « sans vérifier le
+certificat du serveur » s'il est non sûr) et demande une fois ; Entrée vaut oui. Avec un non, ou dans une installation
+scriptée (`--user`), les fournisseurs sont emportés mais le disque démarre avec le modèle local : `active` vaut `local`,
+`second` vaut `off` et aucun drapeau `insecure` ne part. La ligne qui dit ce qui a été emporté nomme le fournisseur
+utilisé et son serveur.
+
 Écrire demande que le nouveau dossier soit ouvert : il est chiffré avec la clé propre de la personne
 ([[people-and-homes]]). L'installateur vérifie que le dossier a sa politique de chiffrement, lance `osyr-homekey open`
 avec le mot de passe de la personne sur l'entrée standard (comme le fait le module PAM de la connexion), écrit chaque
 fichier en 0600 (les nouveaux dossiers en 0700) au nom de la personne via un fichier temporaire renommé à sa place, puis
-retire la clé lui-même par le noyau. Il n'utilise jamais `close` ni `lock` de l'assistant : ils terminent tous les
-processus de l'uid de la personne, et l'uid de la nouvelle personne est souvent celui de la clé elle-même (1000), dont
-la session exécute l'installateur.
+retire la clé lui-même par le noyau, quoi qu'il arrive autour d'`open` (un délai dépassé, Ctrl+C, une erreur). Il
+n'utilise jamais `close` ni `lock` de l'assistant : ils terminent tous les processus de l'uid de la personne. Trois
+choses tiennent la session de la clé elle-même hors du nouveau dossier tant que sa clé est chargée : tout montage de la
+cible vit sous le dossier de l'installateur `/run/osyr-install`, à root et en 0700 quel que soit l'umask (un dossier
+resté là qui n'est pas à root arrête l'installation avant de toucher au disque) ; la première personne ne reçoit jamais
+l'uid du compte de la clé (`first_person()` le note comme donné avant de retirer le compte, elle reçoit donc le
+suivant) ; et `osyr-homekey create` ne donne le dossier à la personne qu'une fois sa clé retirée. Si à la fin un
+démontage ou le retrait de la clé échoue, l'installateur le dit et demande d'éteindre l'ordinateur avant de le
+laisser.
 
 Quand le premier démarrage de la clé est terminé, l'installateur écrit aussi le drapeau de la machine
 `/var/lib/osyr/machine-setup-done`, et le `firstboot-done` de la personne quand tout ce qui a été répondu a été emporté.

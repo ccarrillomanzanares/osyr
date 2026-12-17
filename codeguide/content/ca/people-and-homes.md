@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persones, carpetes personals xifrades i recuperació
 short: Persones i carpetes
 summary: Com un ordinador serveix diverses persones: comptes i administradors, una carpeta personal xifrada amb la clau pròpia de cada persona, com l'inici de sessió l'obre, la frase de recuperació i com les dues ranures del sistema coneixen les mateixes persones.
-commit: 454272b3
+commit: c450bb41
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -140,8 +140,7 @@ caràcters, no el nom d'usuari, no una contrasenya comuna ni de fàbrica, la reg
    `osyr-people` i, per a un administrador, `wheel`. El compte encara no pot iniciar sessió;
 2. crida `osyr-homekey create`, el `make_home` del qual fa la carpeta buida, crea una clau aleatòria, l'afegeix al
    kernel, fixa la política de xifratge a la carpeta buida, escriu el fitxer de clau amb tots dos protectors, copia
-   `/etc/skel` a la carpeta personal **mentre la clau és carregada**, dona la carpeta a la persona, posa la contrasenya amb
-   `chpasswd` (per la seva entrada estàndard) i torna a treure la clau. `osyr people add` el crida com
+   `/etc/skel` a la carpeta personal **mentre la clau és carregada**, torna a treure la clau i només llavors dona la carpeta a la persona (cap procés d'aquest uid no hi pot entrar mentre la clau és carregada) i posa la contrasenya amb `chpasswd` (per la seva entrada estàndard). `osyr people add` el crida com
    `osyr-homekey create NOM --must-change` (`create_account(..., must_change=True)` a `_add`), de manera que el fitxer de clau queda
    marcat `must_change`: la contrasenya és la de l'administrador, no la de la persona (vegeu «Contrasenyes», més avall). La
    primera persona de l'instal·lador va escriure la seva contrasenya, de manera que l'instal·lador deixa la marca apagada;

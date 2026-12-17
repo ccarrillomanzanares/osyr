@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Was passiert, wenn man auf dem Anmeldebildschirm sein Passwort tippt
 summary: Schritt für Schritt von der Liste der Namen bis zum Desktop: osyr-getty, greetd, der in einem Terminal gezeichnete Bildschirm, die PAM-Prüfungen, der Schlüssel des Homes auf dem Weg zum Kernel und osyr-session, das sway startet.
-commit: 7cc7ac05
+commit: c450bb41
 ---
 
 Dieser Ablauf ist die alltägliche Anmeldung auf einem **installierten** OSYR: Der Computer ist gestartet, das verschlüsselte `/home`-Volume

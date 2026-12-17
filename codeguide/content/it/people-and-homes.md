@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persone, cartelle personali cifrate e recupero
 short: Persone e cartelle
 summary: Come un solo computer serve più persone: account e amministratori, una cartella personale cifrata con la chiave di ciascuna persona, come l'accesso la apre, la frase di recupero, e come i due slot del sistema conservano le stesse persone.
-commit: 454272b3
+commit: c450bb41
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -150,8 +150,7 @@ caratteri, non il nome utente, non una password comune o di fabbrica, la regola 
    gruppi `osyr-people` e, per un amministratore, `wheel`. L'account non può ancora accedere;
 2. chiama `osyr-homekey create`, il cui `make_home` crea la cartella vuota, crea una chiave casuale, la aggiunge al
    kernel, imposta la policy di cifratura sulla cartella vuota, scrive il file della chiave con entrambi i
-   protettori, copia `/etc/skel` nella cartella personale **mentre la chiave è caricata**, dà la cartella alla
-   persona, imposta la password con `chpasswd` (sul suo input standard) e rimuove di nuovo la chiave.
+   protettori, copia `/etc/skel` nella cartella personale **mentre la chiave è caricata**, rimuove di nuovo la chiave e solo allora dà la cartella alla persona (nessun processo di quell'uid può entrarci mentre la chiave è caricata) e imposta la password con `chpasswd` (sul suo input standard).
    `osyr people add` lo chiama come `osyr-homekey create NAME --must-change` (`create_account(...,
    must_change=True)` in `_add`), quindi il file della chiave è segnato `must_change`: la password è
    dell'amministratore, non della persona (vedi "Password" più sotto). La prima persona dell'installer ha digitato la

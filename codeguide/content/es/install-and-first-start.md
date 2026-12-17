@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar en el disco y el primer arranque
 short: Instalar y primer arranque
 summary: osyr-install borra un disco y prepara las dos ranuras del sistema y una /home cifrada; osyr-firstboot pregunta después, en el primer arranque, el idioma, el teclado, la zona horaria, la contraseña, la red y el asistente.
-commit: 4f86bcb5
+commit: c450bb41
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -100,13 +100,28 @@ arranque, los nombres propios del aspecto, `ai.json` campo a campo, con direccio
 de control). Lo que se escribe se hace con los valores que pasaron, nunca con los bytes leídos; cualquier error en
 `ai.json` deja atrás el archivo entero.
 
+Todo lo que `osyr ai` pudo escribir pasa y todo lo que no pudo escribir se rechaza; un enlace duro también se rechaza.
+Ningún error ahí puede parar la instalación, ni siquiera un archivo anidado demasiado hondo para el analizador de JSON.
+
+Un proveedor al que se enviarían las conversaciones (el activo o el segundo), o uno marcado como inseguro, no se usa en
+el disco sin el sí de la persona. Antes de borrar nada, el instalador muestra cada uno con la frase que muestra
+`osyr ai use` («Your conversations will be sent to ...», y «sin comprobar el certificado del servidor» si es inseguro) y
+pregunta una vez; Intro es sí. Con un no, o en una instalación por guion (`--user`), los proveedores se llevan pero el
+disco empieza con el modelo local: `active` es `local`, `second` es `off` y no va ninguna marca `insecure`. La línea que
+dice lo que se llevó nombra el proveedor en uso y su servidor.
+
 Escribir necesita la carpeta nueva abierta: está cifrada con la clave propia de la persona ([[people-and-homes]]). El
 instalador comprueba que la carpeta tiene su política de cifrado, ejecuta `osyr-homekey open` con la contraseña de la
 persona por la entrada estándar (como hace el módulo PAM del inicio de sesión), escribe cada archivo 0600 (las carpetas
 nuevas 0700) a nombre de la persona mediante un archivo temporal que se renombra en su sitio, y después quita la clave
-él mismo a través del núcleo. Nunca usa `close` ni `lock` del ayudante: terminan todos los procesos del uid de la
-persona, y el uid de la persona nueva suele ser el del propio pendrive (1000), cuya sesión está ejecutando el
-instalador.
+él mismo a través del núcleo, pase lo que pase alrededor de `open` (un tiempo agotado, Ctrl+C, un error). Nunca usa
+`close` ni `lock` del ayudante: terminan todos los procesos del uid de la persona. Tres cosas mantienen la sesión del
+propio pendrive fuera de la carpeta nueva mientras su clave está cargada: todo montaje del destino vive bajo la carpeta
+del instalador `/run/osyr-install`, de root y 0700 sea cual sea la umask (una carpeta que quede ahí y no sea de root
+para la instalación antes de tocar el disco); la primera persona nunca recibe el uid de la cuenta del pendrive
+(`first_person()` lo apunta como dado antes de quitar la cuenta, así que recibe el siguiente); y `osyr-homekey create`
+da la carpeta a la persona solo cuando su clave ya no está. Si al final falla un desmontaje o quitar la clave, el
+instalador lo dice y pide apagar el ordenador antes de dejarlo.
 
 Cuando el primer arranque del pendrive terminó, el instalador también escribe la marca de la máquina
 `/var/lib/osyr/machine-setup-done`, y el `firstboot-done` de la persona cuando se llevó todo lo respondido. Dice en una

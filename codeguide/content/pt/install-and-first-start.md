@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 4f86bcb5
+commit: c450bb41
 ---
 
 ## Porque existe esta peça {#why}
@@ -156,12 +156,29 @@ máximo; depois cada ficheiro é analisado (um idioma e um teclado das listas do
 aspeto, `ai.json` campo a campo, com endereços `http(s)` e chaves sem caracteres de controlo). O que se escreve é feito
 com os valores que passaram, nunca com os bytes lidos; qualquer erro em `ai.json` deixa para trás o ficheiro inteiro.
 
+Tudo o que o `osyr ai` pode ter escrito passa e tudo o que não pode ter escrito é recusado; uma ligação física também
+é recusada. Nenhum erro aí pode parar a instalação, nem sequer um ficheiro aninhado fundo demais para o analisador de
+JSON.
+
+Um fornecedor para onde as conversas seriam enviadas (o ativo ou o segundo), ou um marcado como inseguro, não é usado no
+disco sem o sim da pessoa. Antes de apagar o que quer que seja, o instalador mostra cada um com a frase que o
+`osyr ai use` mostra («Your conversations will be sent to ...», e «sem verificar o certificado do servidor» se for
+inseguro) e pergunta uma vez; Enter é sim. Com um não, ou numa instalação por guião (`--user`), os fornecedores são
+levados mas o disco começa com o modelo local: `active` é `local`, `second` é `off` e não vai nenhuma marca `insecure`.
+A linha que diz o que foi levado nomeia o fornecedor em uso e o seu servidor.
+
 Escrever precisa da pasta nova aberta: está cifrada com a chave própria da pessoa ([[people-and-homes]]). O instalador
 verifica que a pasta tem a sua política de cifra, corre `osyr-homekey open` com a palavra-passe da pessoa pela entrada
 padrão (como faz o módulo PAM do início de sessão), escreve cada ficheiro 0600 (as pastas novas 0700) em nome da pessoa
 através de um ficheiro temporário que é renomeado para o seu lugar, e depois tira a chave ele próprio através do
-núcleo. Nunca usa o `close` nem o `lock` do ajudante: terminam todos os processos do uid da pessoa, e o uid da pessoa
-nova costuma ser o da própria pen (1000), cuja sessão está a correr o instalador.
+núcleo, aconteça o que acontecer à volta do `open` (um tempo esgotado, Ctrl+C, um erro). Nunca usa o `close` nem o
+`lock` do ajudante: terminam todos os processos do uid da pessoa. Três coisas mantêm a sessão da própria pen fora da
+pasta nova enquanto a sua chave está carregada: toda a montagem do destino vive sob a pasta do instalador
+`/run/osyr-install`, de root e 0700 seja qual for a umask (uma pasta que lá fique e não seja de root para a instalação
+antes de tocar no disco); a primeira pessoa nunca recebe o uid da conta da pen (`first_person()` regista-o como dado
+antes de tirar a conta, por isso recebe o seguinte); e o `osyr-homekey create` só entrega a pasta à pessoa quando a sua
+chave já lá não está. Se no fim falhar uma desmontagem ou tirar a chave, o instalador di-lo e pede para desligar o
+computador antes de o deixar.
 
 Quando o primeiro arranque da pen terminou, o instalador também escreve a marca da máquina
 `/var/lib/osyr/machine-setup-done`, e o `firstboot-done` da pessoa quando tudo o que foi respondido foi levado. Diz numa

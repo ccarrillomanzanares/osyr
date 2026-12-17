@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: O que acontece quando um administrador acrescenta uma pessoa
 summary: O osyr people add do terminal ao primeiro início de sessão da pessoa nova: o sudo, a conta, a pasta pessoal cifrada, a frase de recuperação e a outra ranhura.
-commit: 454272b3
+commit: c450bb41
 ---
 
 Este percurso segue um comando, `osyr people add ana`, escrito por um administrador num OSYR **instalado**, até
@@ -47,8 +47,7 @@ negrito são os programas que atuam em cada passo. O que são as peças, e porqu
    A palavra-passe chega na sua entrada padrão; a frase de recuperação nova volta no descritor de ficheiro 3. Em `make_home`
    faz a `/home/ana` vazia, sorteia uma chave aleatória, dá a chave ao kernel, define a política de cifra na
    pasta vazia, escreve o [[glossary#key-file|ficheiro de chave]] com dois [[glossary#protector|protetores]] (um selado pela palavra-passe, outro pela frase de recuperação),
-   copia `/etc/skel` para a pasta pessoal enquanto a chave está carregada, entrega a pasta à Ana, define a palavra-passe dela com
-   `chpasswd` e retira a chave de novo. Como foi um administrador que escolheu esta palavra-passe, o `create_account` chama-o como
+   copia `/etc/skel` para a pasta pessoal enquanto a chave está carregada, retira a chave de novo e só então entrega a pasta à Ana e define a palavra-passe dela com `chpasswd`. Como foi um administrador que escolheu esta palavra-passe, o `create_account` chama-o como
    `osyr-homekey create ana --must-change`, e o ficheiro de chave fica marcado `must_change`. Depois o `people.py` define a palavra-passe mais uma vez e remove qualquer envelhecimento de palavra-passe (`set_password`).
 9. Se algo nos passos 7 ou 8 falha, a conta é removida de novo (`userdel`) e a pasta pessoal nova e o ficheiro de chave são
    apagados: não fica nenhuma conta que possa iniciar sessão sem uma pasta pessoal cifrada.
