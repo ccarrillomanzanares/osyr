@@ -51,6 +51,7 @@ import imaplib
 import json
 import os
 import re
+import socket
 import stat
 import threading
 import time
@@ -80,6 +81,12 @@ PEEK_BUDGET = (5, 60)            # room.peek before a ring, at most 5 a minute (
                                  # minute per address, shared with room.join; a waiting room costs none)
 BACKOFF = (30, 900)              # seconds between connection attempts: first, most
 REFUSED_WAIT = 1800              # after a refused login or certificate (the person must fix the account)
+LITERAL_MAX = 65536      # a literal the server announces above this drops the connection (ours are at most PART_MAX)
+READ_MAX = 4 << 20       # bytes read from the server for one command (or one wait), whatever they are
+HANDOFF_WAIT = 3         # seconds the card listener has to take a hand-off ...
+HUNG_S = 300             # ... and when it did not, it is not asked again for this long (a missed call meanwhile)
+KEEPALIVE = (60, 15, 4)  # TCP keepalive: first probe after 60 s idle, then every 15 s, 4 lost -> the link is dead
+CLOCK_NOTE_S = 86400     # status says "the clock may be wrong" for this long after a sign of it
 FIELDS = ("FROM", "X-OSYR-RING", "CONTENT-TYPE", "CONTENT-TRANSFER-ENCODING", "MIME-VERSION")
 FETCH_ITEMS = (f"(UID INTERNALDATE BODY.PEEK[HEADER.FIELDS ({' '.join(FIELDS)})]<0.{PART_MAX}> "
                f"BODY.PEEK[TEXT]<0.{PART_MAX}>)")
@@ -90,6 +97,9 @@ UID_RE = re.compile(rb"\bUID (\d{1,10})\b")
 DATE_RE = re.compile(rb'INTERNALDATE "[^"]{1,40}"')
 NEW_MSG = re.compile(rb"\d{1,10} \(")
 SALT = b"osyr mailring contact v1"
+
+
+TRANSPORT = (OSError, EOFError, imaplib.IMAP4.abort)   # the connection broke (TooMuch is one: dropped on purpose)
 
 
 class MailringError(Exception):
@@ -110,21 +120,30 @@ def state_path():
     return os.path.join(trace.state_dir(), "mailring.json")
 
 
-def _read_json(path):
-    """A dict from a regular file of this user's, never through a link; {} for anything else."""
+def _read_json(path, bad=None):
+    """A dict from a regular file of this user's, never through a link; {} for anything else. `bad`: a list that gets
+    True appended when the file is THERE but cannot be used (a link, not ours, too big, not JSON, unreadable)."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    except OSError:
+    except FileNotFoundError:
         return {}
+    except OSError:
+        if bad is not None:
+            bad.append(True)
+        return {}
+    d = None
     try:
         with os.fdopen(fd, "rb") as f:
             st = os.fstat(f.fileno())
-            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_size > 1 << 20:
-                return {}
-            d = json.loads(f.read().decode("utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+            if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_size <= 1 << 20:
+                d = json.loads(f.read().decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        d = None
+    if not isinstance(d, dict):
+        if bad is not None:
+            bad.append(True)
         return {}
-    return d if isinstance(d, dict) else {}
+    return d
 
 
 def load_settings():
@@ -147,8 +166,9 @@ def save_settings(s):
                                                      "always": list(s.get("always") or [])}))
 
 
-def load_state():
-    d = _read_json(state_path())
+def load_state(bad=None):
+    """The watcher's state; `bad` (a list) gets True when the file is there but could not be read (fail closed)."""
+    d = _read_json(state_path(), bad)
 
     def nums(v):
         return [x for x in v if type(x) in (int, float)][-256:] if isinstance(v, list) else []
@@ -160,7 +180,9 @@ def load_state():
             "seen": {k: v for k, v in seen.items() if isinstance(k, str) and re.fullmatch(r"[0-9a-f]{64}", k)
                      and type(v) in (int, float)},
             "rings": {k: nums(v) for k, v in rings.items() if isinstance(k, str) and re.fullmatch(r"[0-9a-f]{16}", k)},
-            "all": nums(d.get("all")), "peeks": nums(d.get("peeks")),
+            "all": nums(d.get("all")), "peeks": nums(d.get("peeks")), "bad_time": nums(d.get("bad_time")),
+            "closed_before": d.get("closed_before") if type(d.get("closed_before")) in (int, float) else 0,
+            "clock": d.get("clock") if type(d.get("clock")) in (int, float) else 0,
             "status": d.get("status") if isinstance(d.get("status"), dict) else {}}
 
 
@@ -223,21 +245,30 @@ def one_link(head, text, page):
 
 
 def parse_internaldate(meta):
-    m = DATE_RE.search(meta)
-    if not m:
-        return None
+    """Unix seconds of an INTERNALDATE in a FETCH answer, or None for anything else (a hostile server's string: an
+    unknown month is a KeyError in imaplib, an odd year an OverflowError...: nothing it sends may raise from here)."""
     try:
+        m = DATE_RE.search(meta)
+        if not m:
+            return None
         t = imaplib.Internaldate2tuple(m.group(0))
-        return time.mktime(t) if t else None
-    except (ValueError, OverflowError, TypeError):
+        return float(time.mktime(t)) if t else None
+    except Exception:  # noqa: BLE001
         return None
 
 
 def fetch_parts(data):
     """{uid: {"date": unix seconds | None, "head": bytes, "text": bytes}} of a UID FETCH answer (imaplib's list of
-    pieces: (meta, literal) tuples and bytes), each part cut at PART_MAX."""
+    pieces: (meta, literal) tuples and bytes), each part cut at PART_MAX. Whatever the server sent: {} at worst."""
+    try:
+        return _fetch_parts(data)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _fetch_parts(data):
     msgs = []
-    for part in data or []:
+    for part in (data if isinstance(data, list) else [])[:8 * CATCHUP_MAX + 8]:
         meta, lit = (part[0], part[1]) if isinstance(part, tuple) and len(part) == 2 else (part, None)
         if not isinstance(meta, bytes):
             continue
@@ -324,13 +355,100 @@ def _since(t):
     return f"{g.tm_mday:02d}-{MONTHS[g.tm_mon - 1]}-{g.tm_year}"
 
 
+class TooMuch(imaplib.IMAP4.abort):
+    """The server sent more than the watcher reads (a literal above LITERAL_MAX, or READ_MAX for one command): the
+    connection is dropped (MAILRING_TOO_BIG) and made again after the backoff."""
+
+
+def _guard(conn):
+    """Bounds what imaplib reads into memory from this connection: it reads a literal whole, whatever size the server
+    announces, and keeps untagged answers until the command ends. Its read()/readline() are wrapped (instance
+    attributes, imaplib's own _get_response calls them): a literal above LITERAL_MAX, or more than READ_MAX bytes
+    for one command, shuts the socket and raises TooMuch."""
+    read, readline = getattr(conn, "read", None), getattr(conn, "readline", None)
+    if read is None or readline is None:
+        return
+    conn._mailring_used = 0
+
+    def too_much():
+        conn._mailring_too_much = True    # (imaplib re-raises it as a plain abort: ImapClient._call tells them apart)
+        try:
+            conn.sock.shutdown(socket.SHUT_RDWR)
+        except (OSError, AttributeError):
+            pass
+        raise TooMuch("MAILRING_TOO_BIG")
+
+    def count(n):
+        conn._mailring_used += n
+        if conn._mailring_used > READ_MAX:
+            too_much()
+
+    def guarded_read(size):
+        if size > LITERAL_MAX:
+            too_much()
+        data = read(size)
+        count(len(data))
+        return data
+
+    def guarded_readline():
+        line = readline()
+        count(len(line))
+        return line
+    conn.read, conn.readline = guarded_read, guarded_readline
+
+
+def _keepalive(conn):
+    """TCP keepalive on the connection's socket: a mailbox connection that died quietly (a suspend, a wifi change, a
+    NAT that forgot it) is noticed in about two minutes, not at the next IDLE."""
+    sock = getattr(conn, "sock", None)
+    if not isinstance(sock, socket.socket):
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, KEEPALIVE[0])
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, KEEPALIVE[1])
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, KEEPALIVE[2])
+    except (OSError, AttributeError):
+        pass
+
+
 class ImapClient:
     """What the watcher needs of an imaplib connection (logged in already). `address`: the account's own address
-    (the recipient of every tag; lower case)."""
+    (the recipient of every tag; lower case). What the server sends is bounded (_guard) and untagged answers do not
+    pile up (_tidy after each command)."""
 
     def __init__(self, conn, address):
         self.conn = conn
         self.address = str(address or "").strip().lower()
+        _guard(conn)
+        _keepalive(conn)
+
+    def _begin(self):
+        if hasattr(self.conn, "_mailring_used"):
+            self.conn._mailring_used = 0
+
+    def _call(self, name, *args, tidy=True, **kw):
+        """One imaplib command, bounded (_guard) and tidied; TooMuch when the guard dropped the connection."""
+        self._begin()
+        try:
+            return getattr(self.conn, name)(*args, **kw)
+        except imaplib.IMAP4.abort:
+            if getattr(self.conn, "_mailring_too_much", False):
+                raise TooMuch("MAILRING_TOO_BIG") from None
+            raise
+        finally:
+            if tidy:
+                self._tidy()
+
+    def _tidy(self):
+        """Drops what the server said besides the answer (kept by imaplib until asked for); remembers only whether a
+        new mail came (EXISTS)."""
+        d = getattr(self.conn, "untagged_responses", None)
+        if isinstance(d, dict):
+            exists = "EXISTS" in d
+            d.clear()
+            if exists:
+                d["EXISTS"] = [b"1"]
 
     @property
     def has_idle(self):
@@ -338,40 +456,43 @@ class ImapClient:
 
     def examine(self):
         """(UIDVALIDITY, UIDNEXT or None) of INBOX, opened read-only."""
-        typ, _ = self.conn.select("INBOX", readonly=True)
+        typ, _ = self._call("select", "INBOX", readonly=True, tidy=False)
         if typ != "OK":
             raise MailringError("MAILRING_NO_INBOX")
 
         def num(name):
-            v = self.conn.response(name)[1]
             try:
-                return int(v[0]) if v and v[0] else None
-            except (TypeError, ValueError):
+                v = self.conn.response(name)[1]
+                n = int(v[0]) if v and v[0] else None
+                return n if n is not None and 0 < n < 1 << 32 else None
+            except Exception:  # noqa: BLE001 (whatever the server said)
                 return None
-        return num("UIDVALIDITY") or 0, num("UIDNEXT")
+        out = num("UIDVALIDITY") or 0, num("UIDNEXT")
+        self._tidy()
+        return out
 
     def search(self, lo, since):
         """The UIDs from `lo` up of mails that arrived on or after the day of `since` (the day bounds the answer)."""
-        typ, data = self.conn.uid("SEARCH", "UID", f"{max(1, int(lo))}:*", "SINCE", _since(since))
+        typ, data = self._call("uid", "SEARCH", "UID", f"{max(1, int(lo))}:*", "SINCE", _since(since))
         if typ != "OK":
             raise MailringError("MAILRING_CONNECT")
         out = []
-        for chunk in data or []:
+        for chunk in data if isinstance(data, list) else []:
             if isinstance(chunk, bytes):
                 out += [int(x) for x in chunk.split() if x.isdigit() and len(x) <= 10]
-        return sorted(u for u in set(out) if u >= lo)
+        return sorted(u for u in set(out) if lo <= u < 1 << 32)
 
     def dates(self, uids):
         if not uids:
             return {}
-        typ, data = self.conn.uid("FETCH", ",".join(str(u) for u in uids), "(UID INTERNALDATE)")
+        typ, data = self._call("uid", "FETCH", ",".join(str(u) for u in uids), "(UID INTERNALDATE)")
         if typ != "OK":
             raise MailringError("MAILRING_CONNECT")
         return {u: v["date"] for u, v in fetch_parts(data).items()}
 
     def fetch(self, uid):
         """(INTERNALDATE, header fields, text) of one mail, each part at most PART_MAX bytes, read with BODY.PEEK."""
-        typ, data = self.conn.uid("FETCH", str(int(uid)), FETCH_ITEMS)
+        typ, data = self._call("uid", "FETCH", str(int(uid)), FETCH_ITEMS)
         if typ != "OK":
             raise MailringError("MAILRING_CONNECT")
         got = fetch_parts(data).get(int(uid))
@@ -383,17 +504,25 @@ class ImapClient:
         pending = self.conn.untagged_responses.pop("EXISTS", None)   # (one that came during the last commands)
         if pending:
             return True
+        self._begin()
         if not self.has_idle:
             if stop.wait(seconds):
                 return False
-            self.conn.noop()
+            self._call("noop")
             return True
-        with self.conn.idle(duration=seconds) as idler:
-            for typ, _ in idler:
-                if stop.is_set():
-                    return False
-                if typ == "EXISTS":
-                    return True
+        try:
+            with self.conn.idle(duration=seconds) as idler:
+                for typ, _ in idler:
+                    if stop.is_set():
+                        return False
+                    if typ == "EXISTS":
+                        return True
+        except imaplib.IMAP4.abort:
+            if getattr(self.conn, "_mailring_too_much", False):
+                raise TooMuch("MAILRING_TOO_BIG") from None
+            raise
+        finally:
+            self._tidy()
         return False
 
     def abort(self):
@@ -465,16 +594,24 @@ class Ringer:
         self.listener = None
         self.thread = None
         self.own_pid = os.getpid()
+        self.hung_until = 0     # a card listener that did not take a hand-off is not asked again before this
 
     def __call__(self, info):
         pid = pv.private_pid(self.run)
         if pid and pid != self.own_pid:
-            res, why = pv.ask("ring_mail", self.run, s=cc.link_string(info["s"]), fp=info["fp"], kind=info["kind"],
-                              t=info["t"])
+            if time.time() < self.hung_until:
+                return "busy"       # (it hung a moment ago: a missed call at once, not HANDOFF_WAIT per mail)
+            res, why = pv.ask("ring_mail", self.run, wait=HANDOFF_WAIT, s=cc.link_string(info["s"]), fp=info["fp"],
+                              kind=info["kind"], t=info["t"])
             if res is not None:
+                self.hung_until = 0
                 return "handed" if res.get("ok") else "busy"
             if why != "absent":
-                return "busy"       # (there, but it did not answer: never a second ringing owner)
+                # there, but it did not answer: never a second ringing owner (its socket is the one `osyr call
+                # answer` and the keys reach); a missed call, and it is left alone for HUNG_S
+                self.hung_until = time.time() + HUNG_S
+                trace.record(TOOL, "handoff", "MAILRING_LISTENER_HUNG", None, str(why)[:20])
+                return "busy"
         return self.own(info)
 
     def own(self, info):
@@ -531,7 +668,17 @@ class Watcher:
         self.clock = clock
         self.my_fp = trust.fingerprint(cc.xwing_keygen(cc.from_b64url(card["seed"], 32)))
         self.page = pv.page_url(getattr(server, "url", None) or pv.settings()["server"])
-        self.state = load_state()
+        bad = []
+        self.state = load_state(bad)
+        self.started = clock()
+        self.state_bad = None       # None | MAILRING_STATE_BAD (unreadable at start) | MAILRING_STATE_WRITE_FAILED
+        if bad:
+            # the seen-set is lost: fail closed. Every tag older than this start counts as seen (persisted, so a
+            # restart keeps it), and status says so
+            self.state["closed_before"] = max(self.state.get("closed_before") or 0, int(self.started) + 1)
+            self.state_bad = "MAILRING_STATE_BAD"
+            trace.record(TOOL, "state", "MAILRING_STATE_BAD")
+        self.examined = False
         self.stop = threading.Event()
         self.client = None
         self.address = ""
@@ -542,12 +689,18 @@ class Watcher:
     def save(self):
         try:
             save_state(self.state)
-        except OSError:
+            if self.state_bad == "MAILRING_STATE_WRITE_FAILED":
+                self.state_bad = None
+        except (OSError, ValueError, TypeError):
+            # what this process saw stays in memory (no replay while it runs); a restart then reads an older file:
+            # every tag older than this process's start counts as seen from now on (closed_before, when it can write)
+            self.state_bad = "MAILRING_STATE_WRITE_FAILED"
+            self.state["closed_before"] = max(self.state.get("closed_before") or 0, int(self.started) + 1)
             self.trace("state", "MAILRING_STATE_WRITE_FAILED", quiet=True)
 
     def set_status(self, mode, code=None):
         self.state["status"] = {"mode": mode, "code": code, "t": int(self.clock()), "peek": self.peek_state,
-                                "pid": os.getpid()}
+                                "pid": os.getpid(), "state": self.state_bad}
         self.save()
 
     def trace(self, event, code, detail=None, quiet=False):
@@ -611,17 +764,26 @@ class Watcher:
         name, card = contact
         now, t = self.clock(), got["t"]
         # 6. time against the provider's receipt and this clock
-        if date is None or t > date + AHEAD_S or t - now > AHEAD_S:
+        if date is None or t > date + AHEAD_S:
+            self.note_bad_time(now)
             return self.refuse("MAILRING_BAD_TIME")
+        clock_behind = t - now > AHEAD_S       # (the provider received it before the tag's time + 120 s: fine; it is
+                                               # this computer's clock that is behind: never a ring, a missed call)
         # 7. seen (persisted), then fresh
         seen = {k: v for k, v in self.state["seen"].items() if now - v <= SEEN_KEEP_S}
         mark = hashlib.sha256(room).hexdigest()
-        if mark in seen:
+        if mark in seen or t < (self.state.get("closed_before") or 0):
             self.state["seen"] = seen
             return self.refuse("MAILRING_SEEN")
         seen[mark] = int(now)
         self.state["seen"] = seen
         self.save()
+        if clock_behind:
+            self.state["clock"] = int(now)
+            self.note_bad_time(now)
+            self.missed(name, "mr_body_link")
+            self.trace("mail", "MAILRING_CLOCK")
+            return "MAILRING_CLOCK"
         if now - t > FRESH_S:
             if now - t <= MISSED_S:
                 self.missed(name, "mr_body_link")
@@ -665,6 +827,14 @@ class Watcher:
         self.trace("mail", "MAILRING_RING", f"{how} {got['kind']}" + (" peek-unknown" if self.peek_state != "ok" else ""))
         return "MAILRING_RING"
 
+    def note_bad_time(self, now):
+        """A tag whose time does not fit: when it happens again within a day, status says the clock may be wrong."""
+        bt = [x for x in self.state.get("bad_time") or [] if now - x < CLOCK_NOTE_S][-20:] + [int(now)]
+        self.state["bad_time"] = bt
+        if len(bt) >= 2:
+            self.state["clock"] = int(now)
+        self.save()
+
     def peek(self, secret):
         """"waiting" | "gone" | "unknown" (cannot tell: then it rings all the same)."""
         now = self.clock()
@@ -707,23 +877,51 @@ class Watcher:
         if skipped:
             st["last_uid"] = max(st["last_uid"], skipped[-1])
             self.trace("catchup", "MAILRING_CATCHUP", f"skipped {len(skipped)}")
-        dates = self.client.dates(uids)
+        try:
+            dates = self.client.dates(uids)
+        except TooMuch as e:
+            self.skip(max(uids), e)
+            raise
+        except TRANSPORT:
+            raise
+        except Exception as e:  # noqa: BLE001 (the server's answer broke the reading: skip these, never the end)
+            self.skip(max(uids), e)
+            raise
         n = 0
         for u in uids:
             if self.stop.is_set():
                 break
             d = dates.get(u)
             if d is not None and now - d <= CATCHUP_AGE:
-                date, head, text = self.client.fetch(u)
+                try:
+                    date, head, text = self.client.fetch(u)
+                except TooMuch as e:
+                    self.skip(u, e)  # (dropped on purpose: that mail is never asked for again)
+                    raise
+                except TRANSPORT:
+                    raise            # (the network: this mail is looked at again after the reconnection)
+                except Exception as e:  # noqa: BLE001 (a hostile or broken answer for this mail: skipped, traced)
+                    self.skip(u, e)
+                    if isinstance(e, imaplib.IMAP4.error):
+                        raise        # (imaplib's state after a protocol error is unknown: a new connection)
+                    continue
                 self.consider(date, head, text)
                 n += 1
             st["last_uid"] = max(st["last_uid"], u)
             self.save()
         return n
 
+    def skip(self, uid, e):
+        """A mail (or a batch, up to `uid`) whose answer could not be read: never looked at again."""
+        self.state["last_uid"] = max(self.state["last_uid"], int(uid))
+        self.save()
+        self.trace("mail", "MAILRING_TOO_BIG" if isinstance(e, TooMuch) else "MAILRING_BAD_FETCH", type(e).__name__,
+                   quiet=True)
+
     def session(self):
         """One connection's life: open INBOX read-only, catch up, then wait (IDLE or a look every minute)."""
         validity, _ = self.client.examine()
+        self.examined = True
         st = self.state
         if st["uidvalidity"] != validity:
             if st["uidvalidity"]:
@@ -755,7 +953,10 @@ class Watcher:
             try:
                 self.client = self.connect()
                 self.address = getattr(self.client, "address", "") or ""
-            except MailringError as e:
+            except Exception as e:  # noqa: BLE001
+                if not isinstance(e, MailringError):
+                    trace.record(TOOL, "connect", "MAILRING_INTERNAL", None, type(e).__name__)
+                    e = MailringError("MAILRING_CONNECT")
                 self.trace("connect", e.code, quiet=True)
                 self.set_status("not connected", e.code)
                 if e.code == "MAILRING_NO_ACCOUNT":
@@ -763,12 +964,24 @@ class Watcher:
                 self.stop.wait(REFUSED_WAIT if e.code in ("MAILRING_LOGIN", "MAILRING_CERT") else wait)
                 wait = min(BACKOFF[1], wait * 2)
                 continue
+            self.examined = False
             try:
                 self.session()
                 wait = BACKOFF[0]
-            except (OSError, EOFError, imaplib.IMAP4.error, MailringError, ValueError) as e:
+            except Exception as e:  # noqa: BLE001 (nothing the server sends may end the watcher)
+                if self.examined:
+                    wait = BACKOFF[0]     # (that session worked: a drop after it starts the backoff again)
                 if not self.stop.is_set():
-                    code = e.code if isinstance(e, MailringError) else "MAILRING_CONNECT"
+                    if isinstance(e, MailringError):
+                        code = e.code
+                    elif isinstance(e, TooMuch):
+                        code = "MAILRING_TOO_BIG"
+                    elif isinstance(e, TRANSPORT):
+                        code = "MAILRING_CONNECT"
+                    else:
+                        code = "MAILRING_INTERNAL"
+                        # (the type only: a message could carry what the server sent)
+                        trace.record(TOOL, "session", code, None, type(e).__name__)
                     self.trace("connect", code, type(e).__name__, quiet=True)
                     self.set_status("not connected", code)
                     self.stop.wait(wait)

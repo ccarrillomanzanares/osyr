@@ -59,7 +59,9 @@ def account_there():
 
 def status_data(s=None, active=None, now=None):
     s = s or mr.load_settings()
-    st = mr.load_state().get("status") or {}
+    bad = []
+    full = mr.load_state(bad)
+    st = full.get("status") or {}
     now = time.time() if now is None else now
     pid = st.get("pid")
     alive = False
@@ -84,6 +86,13 @@ def status_data(s=None, active=None, now=None):
         data["code"] = st["code"]
     if st.get("peek") in ("unsupported", "unreachable") and s["on"]:
         data["call_server"] = "cannot tell whether a call still waits (it rings all the same)"
+    if s["on"] and full.get("clock") and now - full["clock"] < mr.CLOCK_NOTE_S:
+        data["clock"] = "this computer's clock may be wrong: invitations do not fit its time (they become missed calls)"
+    if s["on"] and (bad or st.get("state")):
+        data["state_file"] = ("the watcher's state file cannot be read or written: invitations older than its start "
+                              "are taken as already seen")
+    elif s["on"] and mode in ("watching", "polling") and type(st.get("t")) is int and now - st["t"] > 2 * mr.IDLE_S:
+        data["state_file"] = "the watcher's state has not been updated for a while"
     if active is not None:
         data["service"] = "active" if active else "inactive"
     return data
@@ -109,6 +118,11 @@ def status_cmd(systemctl=_systemctl):
         lines.append(f"Contacts that always ring: {data['always']}.")
     if data.get("call_server"):
         lines.append("The call server cannot tell whether a call still waits: it rings all the same.")
+    if data.get("clock"):
+        lines.append("This computer's clock may be wrong: invitations do not fit its time, so they become missed "
+                     "calls. Check the date and time settings.")
+    if data.get("state_file"):
+        lines.append(data["state_file"][0].upper() + data["state_file"][1:] + ".")
     return Result(True, "OK", data, text=" ".join(lines))
 
 

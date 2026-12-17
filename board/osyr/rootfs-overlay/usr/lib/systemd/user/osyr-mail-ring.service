@@ -20,6 +20,9 @@ RestartSteps=5
 RestartMaxDelaySec=15min
 # (no core dump: the process holds the mail password while it logs in, and the call keys while it rings)
 LimitCORE=0
+# what a hostile mail server can make it hold is bounded in the code too (64 KB literals, 4 MB a command)
+MemoryHigh=192M
+MemoryMax=256M
 NoNewPrivileges=yes
 
 [Install]
