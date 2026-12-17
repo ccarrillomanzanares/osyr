@@ -610,10 +610,8 @@ class Vad:
 VOICE_MIN_S = 0.06     # less voiced sound than this (one 60 ms run) is not a person: not even sent to the recogniser
 UNCLEAR_VOICE_S = 0.35  # "I didn't catch that" only after this much voice (shorter: a noise, silently): a short
                         # question misread must still get it
-UNSURE_LOGPROB = -1.5  # (used when the recogniser gives one: whisper, before v0.63.0, did) mean log-probability of its words under this, from little voice, two words or
-                       # more: a noise. Piper's short answers and questions in the seven languages: -0.03 to -0.87,
-                       # 10 dB quieter up to -1.62 (a "sí" read "a todos."); a one-word answer is never cut on it
-                       # ("Si" at -1.28). The "y" whisper wrote for keys, a knock or a burp: -1.6 to -1.8
+WORDS_PER_VOICED_S = 12  # a text with more words than WORDS_FREE + this many per second of voice was made up (invented):
+WORDS_FREE = 3           # on the 210 test sentences of 17 Dec 2026 people said at most 7.1 words per voiced second
 PITCH_R = 0.45         # how alike a 30 ms window is to itself one pitch period later (a vowel: 0.7-0.95)
 PITCH_DIP = 0.25       # (the likeness must fall in between and come back: low noise is alike at every short lag)
 BARGE_CHECK_FRAMES = 10  # over the answer, the voice check is made every 200 ms (on the last second heard)
@@ -704,6 +702,32 @@ def voice_seconds(pcm, floor_db=None, enough=None):
         if enough is not None and total * FRAME_MS / 1000 >= enough:
             break
     return total * FRAME_MS / 1000
+
+
+# Is there anything to read at all? Cohere Transcribe invents a sentence for silence (a muted or dead microphone gives
+# digital zeros: 3 s of them came back "So, this is the first time that we have to do this.", 1.2 s in Spanish "¿Cómo
+# se llama?", 17 Dec 2026), so audio with no voice is never sent to it. A voice is found by its pitch (voice_seconds);
+# whispering has none, so sound well over the room and over digital silence for WHISPER_S also counts.
+SILENT_DB = -60.0   # dBFS: quieter than this is no sound at all (a muted microphone; a quiet room is about -70 to -50)
+WHISPER_S = 0.3     # seconds of sound over the room (and over SILENT_DB) that count without a pitch: a whisper
+
+
+def has_speech(pcm):
+    """Might this audio hold words? A voice (VOICE_MIN_S of pitch), or WHISPER_S of sound over the room and over
+    SILENT_DB. Never for digital silence, a steady hiss or a hum."""
+    if voice_seconds(pcm, enough=VOICE_MIN_S) >= VOICE_MIN_S:
+        return True
+    a = array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))
+    n = len(a) // FRAME
+    if n == 0:
+        return False
+    levels = []
+    for i in range(n):
+        f = a[i * FRAME:(i + 1) * FRAME]
+        e = sum(map(int.__mul__, f, f)) / FRAME
+        levels.append(10 * math.log10(e / (32768.0 * 32768.0)) if e > 0 else -100.0)
+    over = max(SILENT_DB, sorted(levels)[n // 10] + Vad.END_MARGIN)
+    return sum(1 for v in levels if v >= over) * FRAME_MS / 1000 >= WHISPER_S
 
 
 # --- Sentences as the model writes them ------------------------------------------------
@@ -1202,11 +1226,22 @@ HALLUCINATIONS = re.compile(r"amara\.org|subt[ií]tulos|thanks? (you )?for watch
                             r"suscr[ií]bete|subscribe", re.I)
 
 
+def invented(text, voiced):
+    """Has the recogniser made up this text? More words than WORDS_FREE + WORDS_PER_VOICED_S per second of voice
+    (voice_seconds): Cohere writes "Muy bien.", "Und..." for a hum and whole sentences for little sound."""
+    return len(_norm_words(text)) > WORDS_FREE + WORDS_PER_VOICED_S * voiced
+
+
+# Writing of no language OSYR listens to: the model's answer to a hum, "うん。" (17 Dec 2026)
+OTHER_SCRIPT = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff"
+                          r"\u3400-\u9fff\uac00-\ud7af]")
+
+
 def clean_text(text):
     text = re.sub(r"\[[A-Z_ ]+\]|\((?:[^)]*music|[^)]*silence|[^)]*música|[^)]*silencio)[^)]*\)", "", text or "",
                   flags=re.I)
     text = " ".join(text.split())
-    if HALLUCINATIONS.search(text) or not re.search(r"\w", text):
+    if HALLUCINATIONS.search(text) or OTHER_SCRIPT.search(text) or not re.search(r"\w", text):
         return ""
     return text
 
@@ -1369,11 +1404,20 @@ def _stt_child():
         pass
 
 
+STT_OOM_ADJ = 500   # the recogniser goes before the session when memory runs out (as the language model: its unit's
+                    # OOMScoreAdjust=500); 490 MB loaded, up to 680 while it reads
+
+
 def _private(preexec):
-    """preexec, and a umask that leaves the server's socket 0600 (llama.cpp creates it with the process's umask; its
-    folder, osyr/ in the runtime folder, is 0700 as well)."""
+    """preexec, a umask that leaves the server's socket 0600 (llama.cpp creates it with the process's umask; its
+    folder, osyr/ in the runtime folder, is 0700 as well), and STT_OOM_ADJ (a person may raise it, not lower it)."""
     def child():
         os.umask(0o177)
+        try:
+            with open("/proc/self/oom_score_adj", "w") as f:
+                f.write(str(STT_OOM_ADJ))
+        except OSError:
+            pass
         preexec()
     return child
 
@@ -1414,8 +1458,8 @@ class Stt:
         self.proc = None
         self.why = ""      # why start() failed, for the person and the log
         self.last_sure = None  # how sure the guess of the language was (the last "auto" request)
-        self.last_logprob = None  # (whisper gave how sure it was of its words; this model's server does not)
         self.looped = False
+        self.silent = 0    # pieces of the last transcribe() with no voice, not sent to the model
 
     def available(self):
         return (bool(self.model) and os.path.exists(self.model) and bool(self.encoder)
@@ -1484,6 +1528,7 @@ class Stt:
         """(text, language). language: a code, or 'auto' (the model finds it; the language of the words is guessed,
         voice.guess_language, and how sure in last_sure). Audio over PIECE_S goes in pieces. A text that repeats
         itself more than anyone says in that time is said once (looping, unloop, unstuck; looped tells Talk).
+        A piece with no voice in it (has_speech) is not sent: "" for it (how many in silent).
         budget: seconds for the whole utterance; past it the server is stopped and SttTimeout raised."""
         voice.check_heard(language)
         seconds = len(pcm) / (2 * RATE)
@@ -1492,7 +1537,14 @@ class Stt:
 
         def left():
             return timeout if end is None else max(1.0, min(timeout, end - time.monotonic()))
-        texts = [self._request(p, language, left(), budget) for p in pieces(pcm)]
+        # (a piece with no voice is not read: the model would invent words for it, has_speech)
+        self.silent = 0
+        texts = []
+        for p in pieces(pcm):
+            if has_speech(p):
+                texts.append(self._request(p, language, left(), budget))
+            else:
+                self.silent += 1
         text = " ".join(t for t in texts if t)
         if language == "auto":
             lang, self.last_sure = voice.guess_language(text)
@@ -1760,6 +1812,8 @@ def measure(model, lang, limit=TOO_SLOW * 3, servers=None):
     not be measured (no espeak, the server did not start), float('inf') past `limit`. With a list
     in `servers`, the server is left running and added to it (the conversation can keep it: the model
     is not loaded twice); the caller stops it."""
+    if lang not in voice.HEARD:
+        lang = "en"   # (Catalan cannot be read: the speed is measured on the English sentence)
     pcm, _ = probe_pcm(lang)
     if pcm is None:
         return None
@@ -2998,10 +3052,9 @@ class Talk:
             self._phase(None)
         took = time.monotonic() - t0
         self.timeouts = self.unexplained = 0
-        sure = getattr(self.stt, "last_logprob", None)
-        sure = sure if isinstance(sure, (int, float)) and not isinstance(sure, bool) else None
         self.trace(step="stt", ok=True, chars=len(text or ""), lang=lang, ms=int(took * 1000),
-                   empty=not text, audio_s=round(seconds, 1), **({} if sure is None else {"logprob": sure}))
+                   empty=not text, audio_s=round(seconds, 1), **({"silent": True} if getattr(self.stt, "silent", 0)
+                                                                 else {}))
         if took > SLOW_NOTE:
             self._slow(took)
         cut, self.cut_by_voice = self.cut_by_voice, False
@@ -3033,9 +3086,9 @@ class Talk:
             else:  # (a short sound read as a letter or a grunt: a noise, or a cough; nothing to say)
                 self.noise("no words", seconds, voiced, chars=len(text))
             return
-        if sure is not None and sure < UNSURE_LOGPROB and voiced < UNCLEAR_VOICE_S and len(_norm_words(text)) > 1:
-            # words the recogniser itself does not believe, from little voice: a guess at a noise
-            self.noise("unsure", seconds, voiced, chars=len(text), logprob=sure)
+        if invented(text, voiced):
+            # more words than that little voice can hold: the recogniser making up a sentence for a hum or a noise
+            self.noise("too many words", seconds, voiced, chars=len(text))
             return
         if echo_of(text, said):
             self.echoes += 1  # its own voice, heard back (no echo canceller, or one that let it through)
@@ -3157,12 +3210,16 @@ class Talk:
             return self._stt(pcm, lang, budget)
         hint = hint_language()
         voice.check_heard(hint)
+        if seconds < voice.SHORT_HINT_S:
+            return self._stt(pcm, hint, budget)   # (short: read better in the expected language; nothing pinned)
         t0 = time.monotonic()
         text, lang = self._stt(pcm, "auto", budget)
         sure = getattr(self.stt, "last_sure", None)
         sure = sure if isinstance(sure, (int, float)) and not isinstance(sure, bool) else None
         ok = meaningful(text)
         switch = bool(ok and lang and lang in voice.LANGS and sure is not None and sure >= SURE)
+        if switch and lang in voice.NOT_HEARD and not voice.guessed_catalan(text, lang):
+            switch = False   # (not clearly Catalan, "Va a ser difícil": the expected language)
         self.trace(step="language", detected=lang, sure=sure, hint=hint, used=lang if switch else hint,
                    ms=int((time.monotonic() - t0) * 1000))
         if switch:
@@ -3182,6 +3239,8 @@ class Talk:
         sure = getattr(self.stt, "last_sure", None)
         sure = sure if isinstance(sure, (int, float)) and not isinstance(sure, bool) else None
         use = voice.detected(lang, sure, meaningful(text))
+        if use in voice.NOT_HEARD and not voice.guessed_catalan(text, use):
+            use = None   # (not clearly Catalan: the fallback)
         self.trace(step="language", mode="detect", detected=lang, sure=sure, fallback=fallback,
                    used=use or fallback, ms=int((time.monotonic() - t0) * 1000))
         voice.check_heard(use or fallback)

@@ -199,13 +199,33 @@ rm -rf "$TARGET_DIR/usr/share/osyr/models/whisper" "$TARGET_DIR/opt/whisper"
 
 # Speech recognition (Cohere Transcribe 2.0 Nano, run by /opt/asr/bin/asr-server): the decoder and its audio
 # encoder (mmproj-*), in their own folder so that osyr-llama never takes them for the agent's model
+# An image without them cannot listen at all: the build fails unless both files are there with the hashes
+# scripts/download-model.sh pins (OSYR_NO_STT=1 builds a development image without them, with a warning).
 rm -rf "$TARGET_DIR/usr/share/osyr/models/stt"
 mkdir -p "$TARGET_DIR/usr/share/osyr/models/stt"
-if ls "$ROOT_DIR"/models/stt/*.gguf >/dev/null 2>&1; then
-    cp -f "$ROOT_DIR"/models/stt/*.gguf "$TARGET_DIR/usr/share/osyr/models/stt/"
-    echo "post-build: speech model: $(ls "$ROOT_DIR"/models/stt/*.gguf | xargs -n1 basename | tr '\n' ' ')"
+stt_bad=""
+stt_pins=$(sed -n 's|^get "[^"]*" "stt/\([^"]*\)" \([0-9a-f]\{64\}\)$|\1 \2|p' "$ROOT_DIR/scripts/download-model.sh")
+[ -n "$stt_pins" ] || stt_bad="no stt pins found in scripts/download-model.sh"
+while read -r name sum; do
+    [ -n "$name" ] || continue
+    f="$ROOT_DIR/models/stt/$name"
+    if [ ! -f "$f" ]; then
+        stt_bad="$stt_bad models/stt/$name missing;"
+    elif [ "$(sha256sum "$f" | cut -d' ' -f1)" != "$sum" ]; then
+        stt_bad="$stt_bad models/stt/$name has the wrong sha256;"
+    else
+        cp -f "$f" "$TARGET_DIR/usr/share/osyr/models/stt/"
+    fi
+done <<EOF
+$stt_pins
+EOF
+if [ -z "$stt_bad" ]; then
+    echo "post-build: speech model: $(ls "$TARGET_DIR"/usr/share/osyr/models/stt | tr '\n' ' ')"
+elif [ "${OSYR_NO_STT:-}" = 1 ]; then
+    echo "post-build: WARNING: speech model not in the image (OSYR_NO_STT=1):$stt_bad"
 else
-    echo "post-build: WARNING: no speech model in models/stt (run 'make model')"
+    echo "post-build: ERROR: speech model:$stt_bad run 'make model' (or OSYR_NO_STT=1 for a development image)" >&2
+    exit 1
 fi
 
 # --- Voices for reading aloud (Piper, with sherpa-onnx) ------------------------

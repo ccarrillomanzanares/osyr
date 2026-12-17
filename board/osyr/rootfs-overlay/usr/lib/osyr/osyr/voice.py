@@ -8,6 +8,7 @@ records until Enter is pressed.
 from . import ownfolders
 import contextlib
 import functools
+import http.client
 import json
 import os
 import re
@@ -231,14 +232,14 @@ _COMMON = {
           "porque esta entre cuando muy sin sobre también me hasta hay donde quien desde todo nos durante todos uno les "
           "ni contra otros ese eso ante ellos e esto antes algunos qué unos yo otro otras otra él tanto esa estos mucho "
           "nada muchos cual poco ella estar estas algunas algo mi mis tú te tu tus fue ser son está han ha puede pueden "
-          "hace había pon dime quiero tengo",
+          "hace había pon dime quiero tengo va voy vamos van vas estoy están eres somos tiene tienes hago",
     "en": "the of and to a in is it you that he was for on are with as i his they be at one have this from or had by "
           "not but what some we can out other were all there when up use your how said an each she which do their if "
           "will way about many then them would like so these her see him has more could go come did my no most who "
           "over know than call first may down been now find any new work part take get made after back only please",
     "fr": "de la le et les des en un du une que est pour qui dans par plus pas au sur ne se ce il sont avec ou son mais "
           "comme on tout nous sa aux elle ses leur cette été ont fait peut aussi bien être très où sans deux je tu vous "
-          "y d l qu c n s j quel quelle",
+          "y d l qu c n s j quel quelle va vais vas allons suis",
     "ca": "de la el i que a els en les un per amb no una del es és al com més però dels seu seva va ser ha són entre "
           "també aquest aquesta això quan sense molt fins tot pot han hi ho ens li l d s n m t des dins on sobre perquè "
           "ja jo tu ell ella nosaltres vull fer",
@@ -247,16 +248,18 @@ _COMMON = {
           "bis mehr durch man sein wurde sei ich du wir bitte",
     "it": "di e il la che a per un in è del non le si da una con i dei sono gli al della alla anche come ma più nel lo "
           "ha questo questa delle nella ci essere stato può tra fra loro molto cui se ed hanno era solo dopo l d "
-          "dell nell all sull",
+          "dell nell all sull va vado vai andiamo sono sei",
     "pt": "de a o que e do da em um para é com não uma os no se na por mais as dos como mas foi ao ele das tem à seu "
           "sua ou ser quando muito há nos já está eu também só pelo pela até isso ela entre era depois sem mesmo aos "
-          "ter seus quem nas me esse eles estão você tinha foram essa num nem suas meu às minha têm numa pelos elas",
+          "ter seus quem nas me esse eles estão você tinha foram essa num nem suas meu às minha têm numa pelos elas "
+          "vai vou vamos são",
 }
 _COMMON_SETS = {code: set(words.split()) for code, words in _COMMON.items()}
 _LETTERS = {"ñ": ("es",), "ã": ("pt",), "õ": ("pt",), "ß": ("de",), "ä": ("de",), "ö": ("de",), "ü": ("de",),
             "l·l": ("ca",), "ç": ("fr", "ca", "pt"), "è": ("ca", "it", "fr"), "ò": ("ca", "it"),
             "ê": ("fr", "pt"), "â": ("fr", "pt"), "î": ("fr",), "û": ("fr",), "œ": ("fr",)}
 GUESS_MIN = 3   # words (or telling letters) of the best language: below this, no guess
+CATALAN_ONLY_MIN = 2   # Catalan is refused on a guess only with this many words of no other language (or "l·l")
 # The lead (guess_language's "how sure") from which a guess is used. On the 210 test sentences of 17 Dec 2026 (30 per
 # language, the reference texts and Cohere's own readings): from 0.3 up no guess was wrong; 0.0 is a tie
 GUESS_SURE = 0.3
@@ -283,6 +286,21 @@ def guess_language(text):
     return best, round((top - second) / top, 2)
 
 
+def catalan_only(text):
+    """How many words of the text are Catalan and of no other language OSYR knows (and each "l·l"): the evidence
+    needed to refuse a reading as Catalan. "Va a ser difícil" has none ("va" is Spanish too)."""
+    low = (text or "").lower()
+    others = set().union(*(w for code, w in _COMMON_SETS.items() if code != "ca"))
+    n = sum(1 for w in re.findall(r"\w+", low) if w in _COMMON_SETS["ca"] and w not in others)
+    return n + low.count("l·l")
+
+
+def guessed_catalan(text, lang):
+    """Is a reading guessed as Catalan (lang) really Catalan? Only with CATALAN_ONLY_MIN words of no other
+    language: a wrong refusal is worse than a missed one (the caller keeps the expected language)."""
+    return lang in NOT_HEARD and catalan_only(text) >= CATALAN_ONLY_MIN
+
+
 def recognise(wav, language):
     """One reading of a WAV: (text, language, how sure of it or None). language: a code, or "auto" (the model's
     own detection; the language is then guessed from the words). The model already loaded is used (asr-server,
@@ -295,10 +313,13 @@ def recognise(wav, language):
             out = ptt.transcribe_with_server(sock, wav, language)
             ptt.LAST["stt"] = how
             return out
-        except LanguageNotHeard:
-            raise
-        except Exception as e:  # noqa: BLE001 (its own server still works: traced in LAST)
+        except (LanguageNotHeard, TimeoutError):
+            raise   # (a server busy past the timeout: a second 490 MB one beside it would only make things worse)
+        except (OSError, http.client.HTTPException) as e:
+            # the keeper went away (it died, or ended idle just then): one of its own for this reading, traced in LAST
             how = f"own after server {type(e).__name__}"
+        # (an error the server answered with is raised: the caller shows and traces it; no second server is started
+        # beside a loaded one)
     ptt.LAST["stt"] = how if how != "cli" else "own"
     return ptt.transcribe_own(wav, language)
 
@@ -367,19 +388,43 @@ def transcribe_(wav, language="auto"):
         system_language() or usual_language()))
     if not detect_on():
         check_heard(hint)   # (a Catalan system with no language set: not read as Spanish)
+        if seconds(wav) < SHORT_HINT_S:
+            return recognise(wav, hint)[0], hint
     text, lang, sure = recognise(wav, "auto")
     use = detected(lang, sure, bool(text.strip()))
-    if lang in NOT_HEARD and use:
-        raise LanguageNotHeard(lang)
+    if use in NOT_HEARD:
+        if guessed_catalan(text, use):
+            raise LanguageNotHeard(use)
+        use = None   # (not clearly Catalan: "Va a ser difícil" is Spanish)
     if use:
-        if not detect_on() and prefs().get("heard") != use and use in HEARD:
-            try:
-                save_prefs(dict(prefs(), heard=use))
-            except OSError:
-                pass
+        if not detect_on():
+            remember_heard(use, text)
         return text, use
     check_heard(hint)
     return text, hint
+
+
+# A short reading is given the expected language: without one, Cohere read 21 of 120 cuts of 1.2 and 2 s of the kit
+# sentences worse (nothing, or another language: "Idols me" for "Ay, Dios mío"); over whole sentences both gave the same
+# words (17 Dec 2026, 60 sentences in six languages). Kept short: a wrong expected language mangles the words ("Las
+# equipes virtuelles son soumises" for a French sentence given Spanish), so the person should set theirs (help.md)
+SHORT_HINT_S = 3.0
+HEARD_WORDS = 6   # a reading must have this many words for its language to count towards "heard"
+
+
+def remember_heard(lang, text):
+    """Keeps `lang` as the language heard last (usual_language's second choice) only when two readings in a row of
+    HEARD_WORDS words or more were in it: one reading (a misread noise, a foreign name) never flips it."""
+    p = prefs()
+    if lang not in HEARD or len(re.findall(r"\w+", text or "")) < HEARD_WORDS or p.get("heard") == lang:
+        return
+    new = dict(p, heard=lang) if p.get("heard_once") == lang else dict(p, heard_once=lang)
+    if new.get("heard") == lang:
+        new.pop("heard_once", None)
+    try:
+        save_prefs(new)
+    except OSError:
+        pass
 
 
 def deliver(text, lang):

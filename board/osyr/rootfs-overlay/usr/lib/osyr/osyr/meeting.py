@@ -1338,7 +1338,8 @@ class Recogniser:
         self.stt = None
 
     def run(self, pcm, lang):
-        """(text, language used or guessed) of 16 kHz samples."""
+        """(text, language used or guessed) of 16 kHz samples. A guess is given only when clear (voice.GUESS_SURE),
+        else None; Catalan only with Catalan-only words (voice.guessed_catalan)."""
         from . import talk, voice
         if self.stt is None:
             server, model, enc = stt_files()
@@ -1356,7 +1357,13 @@ class Recogniser:
         except Exception as e:  # noqa: BLE001 (traced by the caller as a failure, never swallowed)
             self.stop()
             raise WorkError("MEETING_STT_FAILED", f"{type(e).__name__}: {e}"[:300])
-        return CLEAN.sub("", text).strip(), used
+        text = CLEAN.sub("", text).strip()
+        if lang == "auto":
+            sure = self.stt.last_sure
+            if not (isinstance(sure, (int, float)) and sure >= voice.GUESS_SURE) or (
+                    used in voice.NOT_HEARD and not voice.guessed_catalan(text, used)):
+                used = None
+        return text, used
 
     def stop(self):
         if self.stt is not None:
@@ -1377,7 +1384,13 @@ def pick_language(m):
         return m["lang"]
     try:
         from . import voice
-        return voice.set_language()
+        # (the language set; else a Catalan system is told plainly, as push to talk does, instead of read as Spanish;
+        # any other system: the words of the first clear chunk decide)
+        chosen = voice.set_language()
+        if chosen:
+            return chosen
+        system = voice.system_language()
+        return system if system in voice.NOT_HEARD else None
     except Exception:  # noqa: BLE001
         return None
 
