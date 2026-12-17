@@ -1588,7 +1588,8 @@ CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mu
                     "verify", "unverify", "say-code",   # (verify asks its own question: CONFIRM_REQUIRED)
                     "group", "group status", "group leave", "group admit", "group deny", "group remove", "group lock",
                     "group unlock", "group join",   # (join asks its own: the link comes from the clipboard)
-                    "camera", "share", "video")   # (VIDEO-CALLS-PLAN 7.3: ON is refused here, USER_ONLY; off/stop free)
+                    "camera", "share", "video",   # (VIDEO-CALLS-PLAN 7.3: ON is refused here, USER_ONLY; off/stop free)
+                    "mailring")   # (ring mode, CALLS-PLAN 5.10: status and off free; on and ringing more: USER_ONLY)
 
 
 def call_action(args):
