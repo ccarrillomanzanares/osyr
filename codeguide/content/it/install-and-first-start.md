@@ -134,7 +134,7 @@ nulla.
 
 ### I parametri di cifratura: diskcrypt.py {#diskcrypt}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} è di 33 righe e contiene solo i parametri, così che nessun valore predefinito di un `cryptsetup` più recente possa cambiarli in silenzio: LUKS2, il cifrario `aes-xts-plain64` con una chiave a 512 bit (XTS la divide, quindi AES-256 per i dati) e la derivazione della chiave `argon2id`. La sua memoria e il suo tempo sono lasciati a `cryptsetup` (`PBKDF_MEMORY_KIB = None`), che misura il computer e limita la memoria in base alla sua RAM, così un portatile da 4 GB del 2014 può comunque aprire il disco, in circa 2 secondi. `format_options()` e `pbkdf_options()` danno le opzioni della riga di comando; `osyr-install` e `osyr security status` le usano entrambi.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} è di 33 righe e contiene solo i parametri, così che nessun valore predefinito di un `cryptsetup` più recente possa cambiarli in silenzio: LUKS2, il cifrario `aes-xts-plain64` con una chiave a 512 bit (XTS la divide, quindi AES-256 per i dati) e la derivazione della chiave `argon2id`. La sua memoria e il suo tempo sono lasciati a `cryptsetup` (`PBKDF_MEMORY_KIB = None`), che misura il computer e limita la memoria in base alla sua RAM, così un computer da 4 GB del 2014 può comunque aprire il disco, in circa 2 secondi. `format_options()` e `pbkdf_options()` danno le opzioni della riga di comando; `osyr-install` e `osyr security status` le usano entrambi.
 
 :::note
 Le partizioni radice non sono cifrate: OSYR si avvia senza initramfs, quindi il kernel deve leggere la radice da solo ([[boot-and-slots]]). Solo `/home` è cifrata, e lo stato personale del sistema vi viene spostato.

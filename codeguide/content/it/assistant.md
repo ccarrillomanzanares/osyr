@@ -19,16 +19,16 @@ Due scelte di progetto danno forma al codice.
   prima e che cosa il modello può leggere lo decidono programmi fissi, mai il solo prompt. Questo capitolo dice dove
   vengono chiamati quei programmi; che cosa decidono è in [[guards]].
 - **Un solo agente, due programmi.** Le regole di un turno stanno in una libreria, `osyr/agent/`, così la chat del
-  portatile e l'app per il telefono (`osyr-mobile`, un progetto separato) hanno una sola copia. La libreria non stampa
+  computer e l'app per il telefono (`osyr-mobile`, un progetto separato) hanno una sola copia. La libreria non stampa
   mai e non legge mai una chiave: chiede tutto attraverso una piccola interfaccia,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}}
-  è il lato del portatile: fornisce il terminale, la shell, il comando `osyr`, lo schermo e le conversazioni salvate.
+  è il lato del computer: fornisce il terminale, la shell, il comando `osyr`, lo schermo e le conversazioni salvate.
 
 ## I pezzi {#pieces}
 
 | Pezzo | File | Compito |
 | --- | --- | --- |
-| Il programma della chat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, le definizioni degli strumenti, i comandi con barra, la classe `Chat` del portatile |
+| Il programma della chat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, le definizioni degli strumenti, i comandi con barra, la classe `Chat` del computer |
 | Il turno | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py}} | `Agent`, `Session`, `Context`: il ciclo, le richieste, le chiamate |
 | Regole senza domanda | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py}} | marcare il contenuto esterno, `sealed()`, `undoable()` |
 | Le applicazioni come strumenti | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/apps.py}} | `Applications`: strumenti costruiti da ciò che ogni applicazione dice di saper fare |
@@ -219,15 +219,15 @@ con barra perché a iniziarli sia una persona e non un modello, e il prompt di s
 
 ## Aggiungere un fornitore remoto: /pair {#pair}
 
-Digitare una chiave di 100 caratteri su un portatile è penoso, perciò `/pair` esegue `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
+Digitare una chiave di 100 caratteri su un computer è penoso, perciò `/pair` esegue `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
 
-1. Il portatile crea una coppia di chiavi RSA con `openssl` (3.072 bit) in una cartella privata sotto `XDG_RUNTIME_DIR` e invia
+1. Il computer crea una coppia di chiavi RSA con `openssl` (3.072 bit) in una cartella privata sotto `XDG_RUNTIME_DIR` e invia
    solo la chiave **pubblica** al server di abbinamento.
-2. Il server risponde con un breve codice e un indirizzo web, che il portatile mostra (e come codice QR se `qrencode`
+2. Il server risponde con un breve codice e un indirizzo web, che il computer mostra (e come codice QR se `qrencode`
    esiste).
 3. Su un telefono o un altro computer apri {{file:scripts/pair.html}}, scegli il fornitore e incolli la chiave. La pagina
-   la cifra nel browser con la chiave pubblica del portatile (RSA-OAEP, SHA-256).
-4. Il portatile interroga il server ogni due secondi (fino a 600 volte), scarica la chiave cifrata, la decifra con la chiave privata e
+   la cifra nel browser con la chiave pubblica del computer (RSA-OAEP, SHA-256).
+4. Il computer interroga il server ogni due secondi (fino a 600 volte), scarica la chiave cifrata, la decifra con la chiave privata e
    cancella la cartella.
 5. Mostra che cosa è arrivato, ti lascia dare un nome al fornitore, verifica che il server risponda, ti lascia scegliere un modello, lo salva
    (`ai.add`) e ti offre di passare a quello.

@@ -7,7 +7,7 @@ commit: c450bb41
 
 ## Cos'è OSYR {#what}
 
-OSYR è un sistema operativo per portatili comuni, con un assistente di intelligenza artificiale che gira **sul portatile stesso**, sul suo processore, anche senza Internet. Parli o scrivi all'assistente e lui fa le cose al computer al posto tuo: collegarsi al wifi, scrivere una nota, trovare un documento, fare una chiamata, aggiornare il sistema.
+OSYR è un sistema operativo per computer comuni, con un assistente di intelligenza artificiale che gira **sul computer stesso**, sul suo processore, anche senza Internet. Parli o scrivi all'assistente e lui fa le cose al computer al posto tuo: collegarsi al wifi, scrivere una nota, trovare un documento, fare una chiamata, aggiornare il sistema.
 
 Non è un programma installato sopra un altro sistema. L'intero sistema è costruito dal codice sorgente con **Buildroot**, uno strumento che compila un kernel Linux e un insieme scelto di programmi in un'unica immagine del disco. Quell'immagine è la stessa su una chiavetta USB, in una macchina virtuale e nelle macchine di prova.
 
@@ -25,7 +25,7 @@ Chi è alla tastiera | login-and-session, people-and-homes
 Tenerlo aggiornato e sicuro | updates, security-hardening, diagnostics
 L'avvio del computer | boot-and-slots, install-and-first-start
 Dove viene fatto e controllato | build-and-image, tests-and-bench
-Il portatile | "processore, memoria, disco", "schermo, tastiera, audio, fotocamera", "rete"
+Il computer | "processore, memoria, disco", "schermo, tastiera, audio, fotocamera", "rete"
 :::
 
 In parole, dal basso:
@@ -41,12 +41,12 @@ In parole, dal basso:
 
 Vengono da `docs/ARCHITECTURE.md`. Quando del codice sembra strano, di solito il motivo è una di queste.
 
-1. **Comanda il modello piccolo.** Tutto è progettato perché un modello piccolo (4 miliardi di parametri) che gira sul processore di un portatile lo faccia bene. Ciò che richiede un modello grande è un extra.
+1. **Comanda il modello piccolo.** Tutto è progettato perché un modello piccolo (4 miliardi di parametri) che gira sul processore di un computer lo faccia bene. Ciò che richiede un modello grande è un extra.
 2. **Il sistema parla in dati strutturati.** L'assistente lavora tramite `osyr ... --json`, mai leggendo il testo libero degli strumenti Linux, dove i modelli piccoli sbagliano di più.
 3. **La conoscenza sta nei pesi e nella documentazione, non nel prompt.** Le istruzioni fisse date al modello sono tenute brevi; i dettagli si cercano con uno strumento (`osyr doc`, il `--help` di un comando).
 4. **La sicurezza sta nel sistema.** Un sistema in sola lettura, gli slot A/B, le domande e i blocchi sono imposti dal codice, non chiesti gentilmente al modello.
 5. **Tutto è verificabile.** Ogni funzione arriva con casi di prova e un controllo dello stato finale. Quelli sono anche il benchmark e i dati di addestramento.
-6. **Un'unica immagine, ovunque.** Il portatile, [[glossary#qemu|QEMU]] e le macchine di addestramento usano la stessa identica immagine.
+6. **Un'unica immagine, ovunque.** Il computer, [[glossary#qemu|QEMU]] e le macchine di addestramento usano la stessa identica immagine.
 
 ## Dove sono le cose nel repository {#layout}
 

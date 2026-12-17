@@ -14,7 +14,7 @@ persona entra automaticamente, passo 1 qui sotto.) I nomi in grassetto sono i pr
 1. **osyr-getty** gira sulla prima console, [[glossary#tty1|tty1]], al posto del solito `agetty`
    (lo avvia `getty@tty1.service.d/autologin.conf`). Decide come entrano le persone: sulla chiavetta USB, un accesso automatico
    come `osyr`; su un disco installato, sempre una password. Vedi {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}.
-2. Aspetta una vera scheda grafica, fino a 45 secondi (`gpu_ready`): su un portatile lento la scheda può comparire dopo che
+2. Aspetta una vera scheda grafica, fino a 45 secondi (`gpu_ready`): su un computer lento la scheda può comparire dopo che
    l'accesso è iniziato.
 3. Esegue `osyr-homekey sweep`, che toglie dal kernel la chiave di ogni persona che non ha fatto l'accesso, e
    si assicura che ogni cartella personale abbia modo 0700 (`close_home`). Nulla qui legge dentro una cartella personale.

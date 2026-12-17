@@ -8,7 +8,7 @@ commit: 1bdfbf54
 
 ## Perché esiste questo pezzo {#why}
 
-Un portatile con un assistente locale che esegue comandi, più persone che lo condividono, e una rete in un bar: ognuna di queste cose
+Un computer con un assistente locale che esegue comandi, più persone che lo condividono, e una rete in un bar: ognuna di queste cose
 è un modo in cui qualcosa può andare storto. Questo capitolo parla delle protezioni del **sistema stesso**, quelle che ci sono
 chiunque usi il computer, e del comando che le controlla.
 

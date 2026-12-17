@@ -262,7 +262,7 @@ al suo interno, dietro la guardia del modello. Vedi [[model-server]].
 
 ### Modello locale {#local-model}
 
-Il modello linguistico che gira sul processore stesso del portatile, così nulla esce dal computer. L'altro tipo di fornitore
+Il modello linguistico che gira sul processore stesso del computer, così nulla esce dal computer. L'altro tipo di fornitore
 è uno remoto. Vedi [[assistant#providers]].
 
 ### logind {#logind}
@@ -580,7 +580,7 @@ Il modo standard in cui i browser inviano voce e video direttamente tra due comp
 
 ### whisper.cpp {#whisper}
 
-Il programma che trasforma la voce in testo, sul portatile. Vedi [[voice#pieces]].
+Il programma che trasforma la voce in testo, sul computer. Vedi [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 
@@ -594,5 +594,5 @@ se l'assistente può leggerlo o scriverlo. Vedi [[guards#zones]].
 
 ### zram {#zram}
 
-Spazio di swap che vive in memoria, compresso, così un portatile senza partizione di swap può comprimere la memoria poco usata
+Spazio di swap che vive in memoria, compresso, così un computer senza partizione di swap può comprimere la memoria poco usata
 invece di bloccarsi. Vedi [[boot-and-slots#zram]].

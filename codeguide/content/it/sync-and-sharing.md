@@ -10,7 +10,7 @@ commit: 1bdfbf54
 
 Qui vivono due esigenze separate, con una cosa in comune: i dati escono dal computer, quindi il codice fa molta attenzione a chi può leggerli.
 
-- **Sync.** Una persona può avere un portatile e un telefono (o due portatili). Vuole le stesse note, gli stessi documenti, eventi del calendario, chat
+- **Sync.** Una persona può avere un computer e un telefono (o due computer). Vuole le stesse note, gli stessi documenti, eventi del calendario, chat
   e memorie dell'assistente su tutti, senza consegnarli a un'azienda. OSYR tiene i dati **sigillati sul dispositivo**
   e usa un piccolo server solo come cassetta delle lettere per elementi sigillati.
 - **Condivisione.** La persona vuole mettere una foto sul telefono, o prenderne una, senza cavo, senza un account cloud e senza un'app sul telefono.
@@ -123,10 +123,10 @@ dietro Apache, sotto `/osyr-sync/v1/`. Le sue risorse, in `route`: `enroll`, `in
 
 ## `filekey.py`: segreti a riposo sul telefono {#filekey}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} è un piccolo aiutante per l'app del telefono. Sul portatile, i file segreti delle chiamate e del sync sono file normali con modo 0600 in cartelle 0700, protetti dalla
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py}} è un piccolo aiutante per l'app del telefono. Sul computer, i file segreti delle chiamate e del sync sono file normali con modo 0600 in cartelle 0700, protetti dalla
 cifratura del disco. L'app Android aggiunge uno strato: passa a ogni programma Python una chiave (a sua volta protetta dal keystore di Android) sullo standard input, e `set_key` fa sì che
 chi scrive file segreti li sigilli come `MAGIC || nonce || AES-256-GCM(...)`, con il nome del file nei dati autenticati, così un file sigillato non può essere messo al posto di un altro. Senza chiave
-(il portatile), `seal` e `open` non fanno nulla e ogni file è identico byte per byte a prima. Dove un file esiste ma non si può aprire, chi legge solleva `Locked` e non lo tratta mai come "ancora nessun file", così una nuova identità di chiamata o nuove chiavi di sync
+(il computer), `seal` e `open` non fanno nulla e ogni file è identico byte per byte a prima. Dove un file esiste ma non si può aprire, chi legge solleva `Locked` e non lo tratta mai come "ancora nessun file", così una nuova identità di chiamata o nuove chiavi di sync
 non vengono mai create per errore sopra un file buono.
 
 ## Condividere file con un telefono {#share}

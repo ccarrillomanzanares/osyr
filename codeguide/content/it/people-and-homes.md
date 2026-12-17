@@ -9,7 +9,7 @@ commit: c450bb41
 ## Perché esiste questo pezzo {#why}
 
 Fino alla versione 0.60, OSYR aveva un solo account, chiamato `osyr`, e tutto era scritto per lui. In una famiglia
-spesso si condivide un portatile, quindi dalla v0.60.0 un OSYR installato può avere più **persone**. Ognuna ha un
+spesso si condivide un computer, quindi dalla v0.60.0 un OSYR installato può avere più **persone**. Ognuna ha un
 nome, una password e una cartella personale che le altre non possono leggere.
 
 Due idee danno forma al codice:

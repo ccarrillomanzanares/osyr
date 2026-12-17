@@ -42,7 +42,7 @@ La build legge il file `build/output/.config`. Quel file è fatto dal [[glossary
 
 Un **defconfig** è la forma breve di una configurazione Buildroot: solo le opzioni che differiscono da quelle predefinite. {{file:configs/osyr_x86_64_defconfig}} si legge dall'alto in basso come l'elenco delle decisioni. Le principali:
 
-- **x86-64 di base.** Il sistema è compilato per il PC a 64 bit più semplice, così parte su qualunque portatile a 64 bit. La velocità dell'IA viene da un'altra parte: vedi llama.cpp in [[build-and-image#externalmk|external.mk]].
+- **x86-64 di base.** Il sistema è compilato per il PC a 64 bit più semplice, così parte su qualunque computer a 64 bit. La velocità dell'IA viene da un'altra parte: vedi llama.cpp in [[build-and-image#externalmk|external.mk]].
 - **systemd** come sistema di init (`BR2_INIT_SYSTEMD`), il programma che avvia ogni servizio.
 - **Rafforzamento della build:** programmi indipendenti dalla posizione, RELRO completo, [[glossary#protector|protettore]] dello stack forte e fortify di livello 2 (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). I valori predefiniti di Buildroot ne davano già la maggior parte; sono scritti esplicitamente perché un nuovo valore predefinito non possa toglierne uno senza una modifica visibile.
 - **Una cartella per pacchetto** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot costruisce più pacchetti nello stesso tempo, ciascuno nella propria copia delle sue dipendenze. È veloce e causa l'unico problema da cui la build deve difendersi: vedi [[build-and-image#stale|Copie vecchie]].
@@ -157,5 +157,5 @@ Alla fine Buildroot ha il file radice ext4 (`rootfs.ext4`) ed esegue {{file:boar
 Il risultato è `build/output/images/osyr.img`. Cosa fa `grub.cfg` all'avvio è in [[boot-and-slots]]. Pubblicare l'immagine e firmarla è un altro lavoro ([[updates]]); così come l'appliance VirtualBox, che crea `scripts/publish.sh`.
 
 :::why
-Tutto ciò che si può controllare durante la build viene controllato lì, e la build si ferma. Un'immagine sbagliata in modo silenzioso (niente ricerca a testo pieno, niente audio, una vecchia copia di una libreria) costa molto di più da trovare su un portatile che da rifiutare qui. La maggior parte dei controlli di `post-build.sh` porta un commento con il guasto che li ha causati.
+Tutto ciò che si può controllare durante la build viene controllato lì, e la build si ferma. Un'immagine sbagliata in modo silenzioso (niente ricerca a testo pieno, niente audio, una vecchia copia di una libreria) costa molto di più da trovare su un computer che da rifiutare qui. La maggior parte dei controlli di `post-build.sh` porta un commento con il guasto che li ha causati.
 :::

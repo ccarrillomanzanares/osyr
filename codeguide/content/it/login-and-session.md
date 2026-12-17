@@ -19,7 +19,7 @@ questo deve funzionare in tre situazioni diverse:
 - quando qualcosa **si rompe** (nessuna scheda grafica, la schermata grafica va in crash): deve comunque esserci un
   modo per entrare.
 
-Accanto al primo compito ce n'è un secondo: quando una persona si allontana dalla scrivania, o il portatile va in
+Accanto al primo compito ce n'è un secondo: quando una persona si allontana dalla scrivania, o il computer va in
 sospensione, lo schermo deve bloccarsi, e la schermata bloccata deve dire cosa fare.
 
 Il progetto è una catena di piccoli programmi, ognuno con un solo compito e che si fida il meno possibile. L'intero
@@ -86,7 +86,7 @@ linea di difesa, quindi deve funzionare anche quando i programmi Python, la graf
 Per il percorso grafico, `graphical()` esegue questi passi in ordine:
 
 1. Aspetta una vera scheda grafica, fino a `GPU_WAIT` = 45 secondi (`gpu_ready`). Salta il framebuffer semplice del
-   firmware (`simpledrm`, `efifb`...) perché su alcuni portatili il driver vero lo sostituisce pochi secondi dopo, e
+   firmware (`simpledrm`, `efifb`...) perché su alcuni computer il driver vero lo sostituisce pochi secondi dopo, e
    una schermata disegnata sul vecchio muore. Se non arriva nient'altro, usa il framebuffer semplice; se non c'è
    alcuna scheda, rinuncia (codice 2).
 2. Esegue `sweep`: `osyr-homekey sweep` (limitato a `SWEEP_WAIT` = 30 secondi) rimuove le chiavi di chi non ha

@@ -13,7 +13,7 @@ pezzi sono spiegati in [[updates]]; cosa succede se la corrente manca nel mezzo 
 ## Il computer lo scopre {#finds-out}
 
 1. **systemd** avvia {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} 15 minuti dopo
-   l'avvio e poi una volta al giorno. Se il portatile era spento a quell'ora, il controllo gira quando viene acceso.
+   l'avvio e poi una volta al giorno. Se il computer era spento a quell'ora, il controllo gira quando viene acceso.
 2. Il timer avvia `osyr-update-check.service`, che esegue `osyr update code notify` come root: `code_notify` in
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py#code_notify}}. Si ferma subito se `AUTO_CHECK` in
    `/etc/osyr/update.conf` non è `yes`.
