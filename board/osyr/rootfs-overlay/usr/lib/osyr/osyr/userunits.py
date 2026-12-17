@@ -15,7 +15,7 @@ What this does, run AS THE PERSON by the session once the home is open (osyr-ses
   1. `systemctl --user daemon-reload`: the manager reads its unit folders, the enable links and environment.d again,
      now readable (the generators run again too).
   2. It walks what default.target pulls in (Wants, Requires, Upholds), down through every unit that is running or
-     still waiting to start, and starts, with --no-block, each unit there that this manager has NEVER started:
+     still waiting to start, and starts, with --no-block, one by one, each unit there that this manager has NEVER started:
      inactive, no job, and InactiveExitTimestampMonotonic 0 (systemd keeps it across a reload). Those are the units
      that were invisible at its start and the ones whose condition was false then.
 
@@ -32,6 +32,7 @@ import contextlib
 import fcntl
 import os
 import re
+import shlex
 import subprocess
 import time
 
@@ -73,8 +74,22 @@ def show(names):
     return units
 
 
-def to_start(show_=show):
-    """The units default.target pulls in that this manager never started, in the order the walk found them."""
+def names_of(value):
+    """The unit names of a dependency property as `systemctl show` prints it: plain, or in double quotes with each
+    backslash doubled ("tpl@a\\x2db.service", a name systemd-escape made). shlex's POSIX rules undo exactly that;
+    the name keeps its own \\xNN, as systemd does. [] for a value that cannot be read."""
+    try:
+        return shlex.split(value)
+    except ValueError:
+        return []
+
+
+def to_start(show_=show, stats=None):
+    """The units default.target pulls in that this manager never started, in the order the walk found them.
+    stats (a dict) gets "skipped": names that are not unit names, and "cut": 1 when MAX_UNITS ended the walk."""
+    stats = {} if stats is None else stats
+    stats.setdefault("skipped", 0)
+    stats.setdefault("cut", 0)
     seen, frontier, todo = {ROOT}, [ROOT], []
     while frontier:
         found = []
@@ -89,11 +104,17 @@ def to_start(show_=show):
             if not (never or state in RUNNING):
                 continue     # ran and stopped, or failed: what it wants is not this login's business
             for prop in DEPS:
-                for dep in u.get(prop, "").split():
-                    if dep not in seen and dep.endswith(KINDS) and UNIT_NAME.fullmatch(dep) \
-                            and len(seen) < MAX_UNITS:
-                        seen.add(dep)
-                        found.append(dep)
+                for dep in names_of(u.get(prop, "")):
+                    if dep in seen or not dep.endswith(KINDS):
+                        continue
+                    if not UNIT_NAME.fullmatch(dep):
+                        stats["skipped"] += 1
+                        continue
+                    if len(seen) >= MAX_UNITS:
+                        stats["cut"] = 1
+                        continue
+                    seen.add(dep)
+                    found.append(dep)
         frontier = found
     return todo
 
@@ -111,39 +132,54 @@ def runtime_lock():
         os.close(fd)
 
 
-def refresh():
-    """daemon-reload, then the never-started units. Returns (code, number started)."""
+def refresh(stats=None):
+    """daemon-reload, then the never-started units, each started on its own (--no-block: only the queueing can fail,
+    e.g. a unit that requires one that does not exist; that unit is counted as failed and the others still start).
+    Returns the code; stats (a dict) gets started, failed, skipped and cut."""
+    stats = {} if stats is None else stats
+    for k in ("started", "failed", "skipped", "cut"):
+        stats.setdefault(k, 0)
     if os.getuid() == 0:
-        return "ROOT", 0
+        return "ROOT"
     if not os.path.realpath(__file__).startswith("/usr/lib/osyr/") and os.environ.get("OSYR_USER_UNITS_TREE") != "1":
-        return "NOT_IMAGE", 0       # (the tree's copy, run by a test on a developer's machine: never their manager)
+        return "NOT_IMAGE"          # (the tree's copy, run by a test on a developer's machine: never their manager)
     if os.environ.get("OSYR_HOME_LOCKED") == "1":
-        return "HOME_LOCKED", 0
+        return "HOME_LOCKED"
     rt = os.environ.get("XDG_RUNTIME_DIR", "")
     if not rt or not os.path.isdir(rt):
-        return "NO_MANAGER", 0      # (an ssh login: no logind session, no user manager of its own)
+        return "NO_MANAGER"         # (an ssh login: no logind session, no user manager of its own)
     with runtime_lock():
         p = systemctl("daemon-reload")
         if p.returncode != 0:
-            return "RELOAD_FAILED", 0
-        names = to_start()
-        if not names:
-            return "OK", 0
-        p = systemctl("start", "--no-block", "--", *names)
-        return ("OK" if p.returncode == 0 else "START_FAILED"), len(names)
+            return "RELOAD_FAILED"
+        # A unit whose queueing fails stays never-started, so the next login tries it again and counts it again:
+        # systemd keeps no mark of a refused start to tell it apart (a unit that started and then failed has its
+        # time and is left alone).
+        for name in to_start(stats=stats):
+            if systemctl("start", "--no-block", "--", name).returncode == 0:
+                stats["started"] += 1
+            else:
+                stats["failed"] += 1
+        return "PARTIAL" if stats["failed"] else "OK"
+
+
+def detail(stats):
+    """Counts only (docs/TRACES.md): "2 started, 1 failed, 0 skipped" and ", walk cut" when MAX_UNITS ended it."""
+    d = f"{stats.get('started', 0)} started, {stats.get('failed', 0)} failed, {stats.get('skipped', 0)} skipped"
+    return d + (", walk cut" if stats.get("cut") else "")
 
 
 def main():
     start = time.monotonic()
+    stats = {}
     try:
-        code, n = refresh()
+        code = refresh(stats)
     except RuntimeError as e:
-        code, n = str(e), 0
+        code = str(e)
     except Exception as e:  # noqa: BLE001  (never the login's problem: its kind only, e.g. TIMEOUTEXPIRED)
-        code, n = type(e).__name__.upper()[:39], 0
+        code = type(e).__name__.upper()[:39]
     seconds = round(time.monotonic() - start, 2)
-    if code in ("OK", "ROOT", "HOME_LOCKED", "NO_MANAGER", "NOT_IMAGE"):
-        trace.record("user-units", "ok" if code == "OK" else "skip", code, seconds, f"{n} started")
-    else:
-        trace.record("user-units", "fail", code, seconds, f"{n} to start")
+    event = {"OK": "ok", "PARTIAL": "partial", "ROOT": "skip", "HOME_LOCKED": "skip", "NO_MANAGER": "skip",
+             "NOT_IMAGE": "skip"}.get(code, "fail")
+    trace.record("user-units", event, code, seconds, detail(stats))
     return 0

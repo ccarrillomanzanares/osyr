@@ -1240,7 +1240,8 @@ def m2_user_units(s, q, mon, kb, ana_pw, keys, log_out_by_keys):
              "echo COUNTS=$(sudo -n cat /run/user/$U/m2-probe.count 2>/dev/null | wc -l)"
              ",$(sudo -n cat /run/user/$U/m2-once.count 2>/dev/null | wc -l)"
              ",$(sudo -n cat /run/user/$U/m2-tick.count 2>/dev/null | wc -l); "
-             "sudo -n grep -h '\"user-units\"' /home/ana/.local/state/osyr/tools.log | tail -n 2")
+             "sudo -n grep -h '\"user-units\"' /home/ana/.local/state/osyr/tools.log | tail -n 2; "
+             "echo UULINES=$(sudo -n grep -c '\"user-units\"' /home/ana/.local/state/osyr/tools.log)")
 
     def judge(name, out):
         ok = (len(re.findall(r"^ACTIVE active\r?$", out, re.M)) == 2 and re.search(r"^COUNTS=1,1,0\r?$", out, re.M)
@@ -1268,6 +1269,10 @@ def m2_user_units(s, q, mon, kb, ana_pw, keys, log_out_by_keys):
                         "pgrep -u ana -x sway >/dev/null && echo ANA''-SWAY; " + check, 900)
     open(f"{RESULTS}/m2-units-screen.txt", "w").write(out)
     report("m2-units-screen-login", said(out, "ANA-SWAY"), out[-300:])
+    # (the console's check below reads only the user-units lines written after these: the screen login's own line
+    # must not answer for the console's)
+    m = re.search(r"^UULINES=(\d+)", out, re.M)
+    uu_before = int(m.group(1)) if m else 0
     judge("m2-units-start-after-screen-login", out)
     # ana logs out (her units end with her manager, her runtime folder goes), then logs in on a text console
     log_out_by_keys("ana", "units")
@@ -1288,9 +1293,9 @@ def m2_user_units(s, q, mon, kb, ana_pw, keys, log_out_by_keys):
                         "echo COUNTS=$(cat $XDG_RUNTIME_DIR/m2-probe.count 2>/dev/null | wc -l)"
                         ",$(cat $XDG_RUNTIME_DIR/m2-once.count 2>/dev/null | wc -l)"
                         ",$(cat $XDG_RUNTIME_DIR/m2-tick.count 2>/dev/null | wc -l); "
-                        "grep -h '\"user-units\"' ~/.local/state/osyr/tools.log | tail -n 2", 300)
+                        f"grep -h '\"user-units\"' ~/.local/state/osyr/tools.log | tail -n +{uu_before + 1}", 300)
     open(f"{RESULTS}/m2-units-console.txt", "w").write(out)
-    judge("m2-units-start-after-console-login", out)
+    judge("m2-units-start-after-console-login", out if uu_before else "no count of the screen's lines: " + out)
     s.buf = b""
     s.send("exit")
     serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)

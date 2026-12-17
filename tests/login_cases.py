@@ -1751,11 +1751,30 @@ def user_units(sess, prof, base, home, marker):
 
     def console(extra, interactive=True):
         argv = ["bash", "--norc", "--noprofile"] + (["-i"] if interactive else []) + \
-            ["-c", f". {prof}; echo REACHED"]
+            ["-c", f". {prof}; echo REACHED UU=$OSYR_USER_UNITS"]
         return run(argv, extra, "\n")
     p = console({})
-    check("units-console-open-home", reloaded(15) and "REACHED" in p.stdout and "[1]" not in p.stderr,
+    check("units-console-open-home", reloaded(15) and "REACHED UU=started" in p.stdout and "[1]" not in p.stderr,
           (p.stdout[-200:], p.stderr[-200:]))
+    # once per login: a nested login shell (bash -l, a tmux window) inherits the mark and starts nothing again
+    p = console({"OSYR_USER_UNITS": "started"})
+    check("units-console-nested-shell-once", not reloaded(3) and "REACHED UU=started" in p.stdout, p.stdout[-200:])
+    nested = run(["bash", "--norc", "--noprofile", "-i", "-c",
+                  f". {prof}; bash --norc --noprofile -i -c '. {prof}; echo INNER'; echo OUTER"], {}, "\n")
+    end = time.time() + 15
+    while time.time() < end and not (os.path.exists(log) and "daemon-reload" in read(log)):
+        time.sleep(0.1)
+    time.sleep(2)
+    count = read(log).count("--user daemon-reload") if os.path.exists(log) else 0
+    if os.path.exists(log):
+        os.unlink(log)
+    check("units-console-nested-real-once", count == 1 and "INNER" in nested.stdout and "OUTER" in nested.stdout,
+          (count, nested.stdout[-200:]))
+    prof_text = read(prof)
+    check("units-console-never-root", '[ "$(id -u)" != 0 ]' in prof_text
+          and prof_text.index('[ "$(id -u)" != 0 ]') < prof_text.index("osyr-user-units >/dev/null"))
+    run(["sh", sess, "--login"], {"OSYR_USER_UNITS": "started"})
+    check("units-session-login-once", not reloaded(3))
     console({"OSYR_HOME_LOCKED": "1"})
     check("units-console-locked-never", not reloaded(3))
     console({"OSYR_MUST_CHANGE": "1"})

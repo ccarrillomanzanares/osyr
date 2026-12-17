@@ -129,6 +129,25 @@ def walk():
     units["ok.service"] = unit("ok.service")
     got = userunits.to_start(fake_show(units))
     check("walk-odd-names-skipped", got == ["ok.service"], got)
+    stats = {}
+    userunits.to_start(fake_show(units), stats)
+    check("walk-odd-names-counted", stats == {"skipped": 1, "cut": 0}, stats)
+    # names as systemctl show prints them: an escaped one (systemd-escape, a template's instance) comes in double
+    # quotes with its backslash doubled; the unit's real name keeps one backslash
+    units["default.target"] = unit("default.target", "active", "5",
+                                   wants='-dash.service "tpl@a\\\\x2db.service" "odd\\\\x20name.service"')
+    for n in ("-dash.service", "tpl@a\\x2db.service", "odd\\x20name.service"):
+        units[n] = unit(n)
+    got = userunits.to_start(fake_show(units))
+    check("walk-escaped-names", got == ["-dash.service", "tpl@a\\x2db.service", "odd\\x20name.service"], got)
+    check("names-of-unreadable", userunits.names_of('"open.service') == [])
+    # the bound on the walk: counted, never silent
+    big = {"default.target": unit("default.target", "active", "5",
+                                  wants=" ".join(f"u{i}.service" for i in range(userunits.MAX_UNITS + 5)))}
+    big.update({f"u{i}.service": unit(f"u{i}.service") for i in range(userunits.MAX_UNITS + 5)})
+    stats = {}
+    got = userunits.to_start(fake_show(big), stats)
+    check("walk-cut-counted", stats["cut"] == 1 and len(got) == userunits.MAX_UNITS - 1, (stats, len(got)))
 
 
 # --- 2. refresh() and the program, with a recording systemctl --------------------------------------------------
@@ -154,7 +173,8 @@ if a[:1] == ["show"]:
     print("\n\n".join(blocks))
     sys.exit(0)
 if a[:1] == ["start"]:
-    sys.exit(int(os.environ.get("FAKE_START_RC", "0")))
+    bad = os.environ.get("FAKE_START_FAIL", "")
+    sys.exit(1 if bad == "*" or bad in a[a.index("--") + 1:] else 0)
 sys.exit(1)
 '''
 
@@ -207,15 +227,16 @@ def recorded():
     p, c = run()
     verbs = [x[1] for x in c]
     check("program-exits-0", p.returncode == 0 and p.stdout == "" and p.stderr == "", (p.returncode, p.stderr[-300:]))
-    check("program-reload-first", verbs[:1] == ["daemon-reload"] and verbs[-1:] == ["start"]
-          and all(v == "show" for v in verbs[1:-1]), verbs)
-    start = c[-1] if c else []
-    check("program-starts-new-only", start[:4] == ["--user", "start", "--no-block", "--"]
-          and sorted(start[4:]) == ["mine.service", "mine.timer"], start)
+    check("program-reload-first", verbs[:1] == ["daemon-reload"] and verbs[-2:] == ["start", "start"]
+          and all(v == "show" for v in verbs[1:-2]), verbs)
+    starts = [x for x in c if x[1] == "start"]
+    check("program-starts-new-only-one-by-one", all(x[:4] == ["--user", "start", "--no-block", "--"] and len(x) == 5
+                                                    for x in starts)
+          and sorted(x[4] for x in starts) == ["mine.service", "mine.timer"], starts)
     check("program-every-call-user", all(x[0] == "--user" for x in c), c)
     t = tools_log()
     check("program-traced", bool(t) and t[-1].get("event") == "ok" and t[-1].get("code") == "OK"
-          and t[-1].get("detail") == "2 started", t[-1:])
+          and t[-1].get("detail") == "2 started, 0 failed, 0 skipped", t[-1:])
     p, c = run(OSYR_HOME_LOCKED="1")
     check("program-locked-home-nothing", p.returncode == 0 and c == [], c)
     check("program-locked-home-traced", tools_log()[-1].get("code") == "HOME_LOCKED", tools_log()[-1:])
@@ -228,14 +249,30 @@ def recorded():
     p, c = run(FAKE_RELOAD_RC="1")
     check("program-reload-failed-no-start", p.returncode == 0 and [x[1] for x in c] == ["daemon-reload"]
           and tools_log()[-1].get("event") == "fail" and tools_log()[-1].get("code") == "RELOAD_FAILED", c)
-    p, c = run(FAKE_START_RC="1")
-    check("program-start-failed-traced", p.returncode == 0 and tools_log()[-1].get("code") == "START_FAILED", c)
+    # one unit that cannot be queued: the other still starts, the run is partial, counts only
+    p, c = run(FAKE_START_FAIL="mine.timer")
+    t = tools_log()[-1]
+    check("program-one-bad-unit-partial", p.returncode == 0 and len([x for x in c if x[1] == "start"]) == 2
+          and t.get("event") == "partial" and t.get("code") == "PARTIAL"
+          and t.get("detail") == "1 started, 1 failed, 0 skipped", t)
+    p, c = run(FAKE_START_FAIL="*")
+    check("program-all-bad-partial", tools_log()[-1].get("detail") == "0 started, 2 failed, 0 skipped", tools_log()[-1])
     p, c = run(PATH="/nonexistent")
     check("program-no-systemctl-exits-0", p.returncode == 0 and tools_log()[-1].get("event") == "fail",
           (p.returncode, tools_log()[-1:]))
     # the lock: in the person's runtime folder, private
     st = os.stat(os.path.join(TMP, "rec", "run", "osyr", "user-units.lock"))
     check("program-lock-private", st.st_mode & 0o077 == 0, oct(st.st_mode))
+    # OSYR's own code that cannot be loaded (a broken update): still a trace, through osyr-trace
+    broken = os.path.join(TMP, "broken")
+    shutil.copytree(LIB, broken, ignore=shutil.ignore_patterns("__pycache__"))
+    with open(os.path.join(broken, "osyr", "userunits.py"), "a") as f:
+        f.write("\ndef (:\n")
+    p = subprocess.run([os.path.join(broken, "osyr-user-units")], env=dict(env, OSYR_USER_UNITS_TREE="1"),
+                       capture_output=True, text=True, timeout=60)
+    t = tools_log()[-1]
+    check("program-import-error-traced", p.returncode == 0 and p.stderr == "" and t.get("event") == "fail"
+          and t.get("code") == "IMPORT" and t.get("detail") == "SyntaxError", (p.stderr[-300:], t))
     # root: never (root's own manager is not a person's)
     src = open(os.path.join(LIB, "osyr", "userunits.py")).read()
     check("program-root-skipped", 'os.getuid() == 0:\n        return "ROOT"' in src)
@@ -323,16 +360,23 @@ def real_manager():
         write(os.path.join(user, "mine-t.service"), counting("mine-t", typ="oneshot"))
         write(os.path.join(user, "mine-t.timer"), "[Timer]\nOnCalendar=*-*-* 04:00:00\nPersistent=true\n"
                                                    "[Install]\nWantedBy=timers.target\n")
-        for u, t in (("mine.service", "default"), ("mine-once.service", "default"), ("mine-t.timer", "timers")):
+        # names systemd escapes (a template's instance from systemd-escape, an escaped space), and a unit that cannot
+        # be queued (it requires one that does not exist): it fails alone, the others start
+        write(os.path.join(user, "tpl@.service"), counting("tpl", typ="oneshot"))
+        write(os.path.join(user, "odd\\x20name.service"), counting("odd", typ="oneshot"))
+        write(os.path.join(user, "badreq.service"), counting("badreq", cond="Requires=missing-xyz.service"))
+        for u, t, link in (("mine.service", "default", None), ("mine-once.service", "default", None),
+                           ("mine-t.timer", "timers", None), ("tpl@.service", "default", "tpl@a\\x2db.service"),
+                           ("odd\\x20name.service", "default", None), ("badreq.service", "default", None)):
             os.makedirs(os.path.join(user, f"{t}.target.wants"), exist_ok=True)
-            os.symlink(os.path.join(user, u), os.path.join(user, f"{t}.target.wants", u))
+            os.symlink(os.path.join(user, u), os.path.join(user, f"{t}.target.wants", link or u))
         write(os.path.join(cfg, "osyr", "accounts.json"), "{}\n")
         time.sleep(1.5)
         check("real-bug-without-the-program", counts() == before
               and sc("is-active", "mine.service").stdout.strip() != "active", counts())
         p = subprocess.run([PROGRAM], env=dict(env, OSYR_USER_UNITS_TREE="1"), capture_output=True, text=True,
                            timeout=120)
-        want = {"shipped": 1, "shipped-once": 1, "shipped-cond": 1, "mine": 1, "mine-once": 1}
+        want = {"shipped": 1, "shipped-once": 1, "shipped-cond": 1, "mine": 1, "mine-once": 1, "tpl": 1, "odd": 1}
         for _ in range(100):
             if counts() == want:
                 break
@@ -341,6 +385,8 @@ def real_manager():
         check("real-program-exits-0", p.returncode == 0, p.stderr[-300:])
         check("real-enabled-units-start", got.get("mine") == 1 and got.get("mine-once") == 1, got)
         check("real-condition-now-true-starts", got.get("shipped-cond") == 1, got)
+        check("real-escaped-names-start", got.get("tpl") == 1 and got.get("odd") == 1, got)
+        check("real-bad-unit-alone", "badreq" not in got, got)
         check("real-nothing-twice", got.get("shipped") == 1 and got.get("shipped-once") == 1, got)
         act = sc("is-active", "mine.service", "mine-t.timer", "shipped-cond.service").stdout.split()
         check("real-active", act == ["active", "active", "active"], act)
@@ -354,8 +400,10 @@ def real_manager():
         check("real-second-run-starts-nothing", again == want, again)
         check("real-stopped-by-hand-stays-stopped", sc("is-active", "mine.service").stdout.strip() == "inactive")
         t = tools_log()
-        check("real-traced", len(t) >= 2 and t[-2].get("detail") == "4 started" and t[-1].get("detail") == "0 started",
-              t[-2:])
+        check("real-traced", len(t) >= 2 and t[-2].get("detail") == "6 started, 1 failed, 0 skipped"
+              and t[-2].get("code") == "PARTIAL"
+              # (the unit that cannot be queued is tried again and counted again: systemd keeps no mark of it)
+              and t[-1].get("detail") == "0 started, 1 failed, 0 skipped", t[-2:])
     finally:
         sc("exit")
         try:
@@ -376,8 +424,41 @@ def real_manager():
                             pass
 
 
+# --- 4. what the help and OSYR's hints tell people to enable can be enabled ----------------------------------------
+
+def enable_hints():
+    """Every unit shipped in /usr/lib/systemd/user that help.md or a hint in OSYR's code tells people to turn on with
+    `systemctl --user enable` has an [Install] section (without one, enable makes no link and the unit never starts
+    at a later login: osyr-call-ring until 17 Dec 2026), and stays opt-in: no link for everyone in post-build.sh, and
+    the user preset disables it."""
+    import re
+    units = os.path.join(OVERLAY, "usr", "lib", "systemd", "user")
+    texts = [open(os.path.join(OVERLAY, "usr", "share", "osyr", "help.md")).read()]
+    for root, _, files in os.walk(os.path.join(LIB, "osyr")):
+        texts += [open(os.path.join(root, f)).read() for f in files if f.endswith(".py")]
+    named = set()
+    for t in texts:
+        for m in re.finditer(r"systemctl --user enable (?:--now )?([A-Za-z0-9@_.-]+)", t):
+            n = m.group(1).rstrip(".")
+            if n.upper() == "NAME":
+                continue
+            named.add(n if n.endswith((".service", ".timer", ".socket", ".path")) else n + ".service")
+    shipped = {n for n in named if os.path.exists(os.path.join(units, n))}
+    check("hints-found", {"osyr-call-ring.service", "osyr-sync.timer"} <= shipped, sorted(named))
+    for n in sorted(shipped):
+        text = open(os.path.join(units, n)).read()
+        check(f"hint-{n}-has-install", re.search(r"^\[Install\]\s*\n(?:.*\n)*?WantedBy=\S+", text, re.M) is not None,
+              text[-200:])
+    postbuild = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
+    preset = open(os.path.join(OVERLAY, "etc", "systemd", "user-preset", "10-osyr.preset")).read()
+    for n in ("osyr-call-ring.service", "osyr-sync.timer"):
+        check(f"opt-in-{n}-not-for-everyone", n not in postbuild, n)
+        check(f"opt-in-{n}-preset-disabled", re.search(rf"^disable {re.escape(n)}$", preset, re.M) is not None, preset)
+
+
 walk()
 recorded()
+enable_hints()
 real_manager()
 print(f"userunits: {TOTAL - len(FAILED)}/{TOTAL} passed")
 sys.exit(1 if FAILED else 0)

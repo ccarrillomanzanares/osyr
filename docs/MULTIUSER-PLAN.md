@@ -279,11 +279,23 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   `/etc/profile.d/osyr-home.sh`). It does `systemctl --user daemon-reload` (the manager reads the units, the links and
   environment.d again, now readable), then walks what `default.target` pulls in (Wants, Requires, Upholds) through
   every unit that runs or waits to start, and starts with `--no-block` each unit there that this manager has **never**
-  started: inactive, no job, `InactiveExitTimestampMonotonic` 0 (kept across a reload). Nothing starts twice: a unit
-  that runs, ran (a finished oneshot), failed or was stopped by hand is left alone; two logins at once are serialised
-  by a lock in `$XDG_RUNTIME_DIR/osyr`; a second login runs it again and finds nothing to start. Never for a locked
-  home (`OSYR_HOME_LOCKED=1`), for root, or without a user manager (ssh: no `pam_systemd`); its result is a
-  `user-units` line in `tools.log`. Left as it is: a unit that already runs is not restarted, so the person's
+  started: inactive, no job, `InactiveExitTimestampMonotonic` 0 (kept across a reload), one `start --no-block` per
+  unit. Names come from `systemctl show` with systemd's quoting undone (an escaped name such as a template's instance,
+  `tpl@a\x2db.service`, keeps its own `\x2d`). Nothing starts twice: a unit that runs, ran (a finished oneshot),
+  failed or was stopped by hand is left alone; two logins at once are serialised by a lock in `$XDG_RUNTIME_DIR/osyr`;
+  it runs once per login (`OSYR_USER_UNITS=started` is exported, so a nested `bash -l` or a tmux window does not run
+  it again), and a second login finds nothing to start. Never for a locked home (`OSYR_HOME_LOCKED=1`), for root
+  (`sudo -i` included), or without a user manager (ssh: no `pam_systemd`). Its result is a `user-units` line in
+  `tools.log` with counts only: `ok OK` or `partial PARTIAL` with "N started, M failed, K skipped" (skipped: names that
+  are not unit names; ", walk cut" past 1000 units); `fail IMPORT` (written by `osyr-trace` when OSYR's own code
+  cannot be loaded), `RELOAD_FAILED`, `SHOW_FAILED`. A unit that cannot even be queued (it requires one that does not
+  exist) fails alone and is tried, and counted, again at each login: systemd keeps no mark to tell it apart. Known
+  limits: a unit with `RefuseManualStart=yes` is not started (its own start was refused at login; it starts only when
+  a unit that pulls it in starts); a mask the person made of a shipped unit takes effect at login only for the units
+  not yet started then (the ones enabled for everyone start with the manager, before the home opens). The opt-in units
+  shipped in `/usr/lib/systemd/user` that help tells people to enable (`osyr-call-ring`, `osyr-sync.timer`) have an
+  `[Install]` section and are disabled by `etc/systemd/user-preset/10-osyr.preset` (`osyr-call-ring` had none until
+  17 Dec 2026: `enable` made no link, so it never started at a later login). Left as it is: a unit that already runs is not restarted, so the person's
   drop-ins for it, and whatever it reads from the home only when it starts, wait for its next restart. PipeWire and
   WirePlumber (enabled for everyone) start with the manager, before the home opens: the volumes and devices
   WirePlumber keeps in `~/.local/state/wireplumber` may not be restored at login (to measure on a laptop; restarting

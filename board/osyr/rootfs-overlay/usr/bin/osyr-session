@@ -34,7 +34,9 @@ forced_change() {
 # in the desktop's way; a subshell, so no job notice on a console. Never when the home stayed locked.
 user_units() {
     [ "$OSYR_HOME_LOCKED" = 1 ] && return 0
+    [ "$OSYR_USER_UNITS" = started ] && return 0
     ( "$LIB/osyr-user-units" >/dev/null 2>&1 & )
+    export OSYR_USER_UNITS=started      # (once per login: the shells started from this one inherit it)
 }
 case $1 in
     --locked-home)
