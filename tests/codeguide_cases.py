@@ -361,6 +361,146 @@ def translation_staleness():
     return all(res.values()), res
 
 
+# --- colour themes ---------------------------------------------------------------------------------------------
+
+THEME_NAMES = ("dark", "light", "contrast", "classic")
+SITE = os.path.join(ROOT, "codeguide", "site")
+
+
+def css_palettes():
+    """({theme: {variable: colour}} of the four named blocks, the light and contrast blocks of the system's choice)."""
+    css = open(os.path.join(SITE, "guide.css"), encoding="utf-8").read()
+
+    def block(selector):
+        m = re.search(re.escape(selector) + r"\{([^}]*)\}", css)
+        return dict(re.findall(r"--([a-z0-9]+):([^;]+);", m.group(1))) if m else {}
+    named = {n: block(f':root[data-theme="{n}"]') for n in THEME_NAMES}
+    m0 = re.search(r":root\{\s*color-scheme:dark;([^}]*)\}", css)
+    system = {"dark": dict(re.findall(r"--([a-z0-9]+):([^;]+);", m0.group(1))) if m0 else {}}
+    # the two @media blocks hold one :root:not([data-theme]) each: light first, then contrast
+    both = re.findall(r":root:not\(\[data-theme\]\)\{([^}]*)\}", css)
+    system["light"] = dict(re.findall(r"--([a-z0-9]+):([^;]+);", both[0])) if both else {}
+    system["contrast"] = dict(re.findall(r"--([a-z0-9]+):([^;]+);", both[1])) if len(both) > 1 else {}
+    return named, system, css
+
+
+def lum(h):
+    h = h.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def ratio(a, b):
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def theme_contrast_table():
+    """[(theme, pair, ratio, needed)] for every text/surface pair; the failures are those below needed."""
+    named, _system, _css = css_palettes()
+    rows = []
+    for name, v in named.items():
+        if not v:
+            continue
+        text_need = 7.0 if name == "contrast" else 4.5
+        surfaces = ("panel", "well", "hover", "box", "boxhl")
+        for fg in ("text", "bright", "muted", "link", "linkv"):
+            for bg in surfaces:
+                rows.append((name, f"{fg} on {bg}", ratio(v[fg], v[bg]), text_need))
+        rows.append((name, "warn on warnbg", ratio(v["warn"], v["warnbg"]), text_need))
+        rows.append((name, "warn on panel", ratio(v["warn"], v["panel"]), text_need))
+        rows.append((name, "text on bg", ratio(v["text"], v["bg"]), text_need))
+        # lines and focus rings you must see: 3:1 (the classic green's borders are the guide's first look, kept
+        # exactly: its decorative lines stay under 3:1 and the focus ring and every text pair are checked)
+        for bg in ("panel", "well"):
+            rows.append((name, f"focus on {bg}", ratio(v["focus"], v[bg]), 3.0))
+            if name != "classic":
+                rows.append((name, f"line on {bg}", ratio(v["line"], v[bg]), 3.0))
+    return rows
+
+
+def themes_contrast():
+    rows = theme_contrast_table()
+    bad = [f"{t}: {p} {r:.2f} < {n}" for t, p, r, n in rows if r < n]
+    seen = {t for t, *_ in rows}
+    return not bad and seen == set(THEME_NAMES) and len(rows) > 80, bad or sorted(seen)
+
+
+def themes_in_css():
+    named, system, css = css_palettes()
+    keys = set(named["dark"])
+    checks = {
+        "four named blocks, same variables": all(set(named[n]) == keys for n in THEME_NAMES) and len(keys) >= 20,
+        "system light equals light": system["light"] == named["light"],
+        "system contrast equals contrast": system["contrast"] == named["contrast"],
+        "default root equals dark": all(system["dark"].get(k) == named["dark"][k] for k in keys if k != "mono"),
+        "the system's light in a media query": "@media (prefers-color-scheme:light)" in css,
+        "prefers-contrast more": "@media (prefers-contrast:more)" in css,
+        "classic is the old look": named["classic"]["panel"] == "#001100" and named["classic"]["bright"] == "#00ff00"
+                                  and named["classic"]["line"] == "#006400" and named["classic"]["text"] == "#22cc22",
+        "desktop colours": named["dark"]["panel"] == "#12161e" and named["light"]["panel"] == "#faf9f5"
+                           and named["dark"]["text"] == "#e4e8ef" and named["light"]["text"] == "#1f1e1d",
+        "print follows no theme": "@media print{" in css and "--panel:#fff" in css,
+    }
+    # no hard-coded colour outside the palettes and the print block
+    body = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    body = re.sub(r":root[^{]*\{[^}]*\}", "", body)
+    body = body[:body.index("@media print")] + body[body.index("@media print"):].split("}}", 1)[-1]
+    stray = re.findall(r"#[0-9a-fA-F]{3,6}\b|rgba?\(", body)
+    checks["no stray colour"] = not stray
+    bad = [k for k, v in checks.items() if not v]
+    return not bad, bad or stray
+
+
+def theme_chooser_site():
+    files = dict(BASE, **{"es/alpha": translation("alpha", "## Parte {#part}\n\nTexto.")})
+    ok, pages = built(files)
+    page, es = pages.get("en/alpha.html", ""), pages.get("es/alpha.html", "")
+    head = page.split("</head>")[0]
+    root = pages.get("index.html", "")
+    js = pages.get("assets/guide.js", "")
+    script = re.search(r"<script>(\(function\(\)\{try\{var t=localStorage.*?)</script>", head, re.S)
+    checks = {
+        "head script before the stylesheet": bool(script) and head.index("osyr-code-theme") < head.index("guide.css"),
+        "script reads the key and the four names": bool(script) and all(
+            f't==="{n}"' in script.group(1) for n in THEME_NAMES),
+        "tolerates private mode": bool(script) and "catch(e){}" in script.group(1),
+        "color-scheme": '<meta name="color-scheme" content="dark light">' in head,
+        "theme-color for both schemes": head.count('<meta name="theme-color"') == 2 and "(prefers-color-scheme: light)" in head,
+        "root page has it too": "osyr-code-theme" in root and "color-scheme" in root,
+        "chooser hidden until the script": '<div class="theme" hidden>' in page and 'id="theme-pick"' in page,
+        "five entries": page.count('<option value="') == 5 and 'value="auto"' in page,
+        "accessible name": '<label for="theme-pick" class="vh">Colours</label>' in page,
+        "translated": "<option value=\"dark\">Oscuro</option>" in es and ">Colores</label>" in es,
+        "chooser after the language switch": page.index('class="langs"') < page.index('class="theme"'),
+        "js remembers": "removeItem" in js and "setItem" in js and "data-theme" in js,
+        "no inline colour in the logo": 'fill="#00' not in page and 'stroke="#00' not in page,
+        "no external resource": not re.search(r'(src|href)="https?://(?!github\.com|ccmai\.org)', page),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return ok and not bad, bad
+
+
+def theme_strings():
+    import json
+    s = json.load(open(os.path.join(SITE, "strings.json"), encoding="utf-8"))
+    keys = ("theme_label", "theme_auto", "theme_dark", "theme_light", "theme_contrast", "theme_classic")
+    langs = ("en", "es", "ca", "fr", "de", "it", "pt")
+    bad = [f"{l}.{k}" for l in langs for k in keys if not s.get(l, {}).get(k, "").strip()]
+    labels = [tuple(s[l][k] for k in keys[1:]) for l in langs]
+    return not bad and len(set(labels)) == 7, bad or labels
+
+
+def theme_script_hash():
+    """The head script's CSP hash is stable: any change of the script changes it (the deployment lists it if a policy
+    is ever added to /osyr/); this just checks the builder's script is one self-contained statement."""
+    s = cg.THEME_SCRIPT
+    return s.startswith("(function(){") and s.endswith("})();") and "\n" not in s and "http" not in s, s
+
+
 CASES = [
     ("the-real-guide-checks", the_real_guide_checks),
     ("inline-subset", inline_subset),
@@ -382,6 +522,11 @@ CASES = [
     ("shown-paths", shown_paths),
     ("stale-ignores-guide-content", stale_ignores_guide_content),
     ("translation-staleness", translation_staleness),
+    ("themes-contrast", themes_contrast),
+    ("themes-in-css", themes_in_css),
+    ("theme-chooser-site", theme_chooser_site),
+    ("theme-strings", theme_strings),
+    ("theme-script-hash", theme_script_hash),
 ]
 
 if __name__ == "__main__":

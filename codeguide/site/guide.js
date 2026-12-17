@@ -1,4 +1,4 @@
-/* OSYR code guide — the only script: the search box, the language remembered, the map's captions.
+/* OSYR code guide — the only script: the search box, the language and colour theme remembered, the map's captions.
    Every page works without it (the search box stays hidden). No network: the index is the language's search.js. */
 (function () {
   "use strict";
@@ -8,6 +8,40 @@
       try { localStorage.setItem("osyr-code-lang", a.getAttribute("data-lang")); } catch (e) { /* private mode */ }
     });
   });
+
+  // The colour theme: the chooser (hidden without this script) sets and remembers html[data-theme]; "auto" removes
+  // both, so the CSS follows the system. The head script applied the saved choice before the first paint.
+  var pick = document.getElementById("theme-pick");
+  if (pick) {
+    var key = pick.getAttribute("data-key") || "osyr-code-theme";
+    var colours = { dark: "#0c0f14", light: "#f0eee6", contrast: "#000000", classic: "#000000" };
+    var saved = "auto";
+    try { saved = localStorage.getItem(key) || "auto"; } catch (e) { /* private mode */ }
+    if (!colours.hasOwnProperty(saved)) saved = "auto";
+    pick.value = saved;
+    pick.parentNode.hidden = false;
+    pick.addEventListener("change", function () {
+      var v = pick.value, root = document.documentElement;
+      var tc = document.querySelectorAll('meta[name="theme-color"]');
+      if (colours.hasOwnProperty(v)) {
+        root.setAttribute("data-theme", v);
+        for (var i = tc.length - 1; i > 0; i--) tc[i].parentNode.removeChild(tc[i]);
+        tc[0].setAttribute("content", colours[v]); tc[0].removeAttribute("media");
+      } else {
+        root.removeAttribute("data-theme");
+        // back to the system: the two media-bound tags are rebuilt (the head script may have removed one)
+        for (var j = tc.length - 1; j > 0; j--) tc[j].parentNode.removeChild(tc[j]);
+        tc[0].setAttribute("content", colours.light); tc[0].setAttribute("media", "(prefers-color-scheme: light)");
+        var d = document.createElement("meta");
+        d.setAttribute("name", "theme-color"); d.setAttribute("content", colours.dark);
+        d.setAttribute("media", "(prefers-color-scheme: dark)");
+        tc[0].parentNode.insertBefore(d, tc[0].nextSibling);
+      }
+      try {
+        if (colours.hasOwnProperty(v)) localStorage.setItem(key, v); else localStorage.removeItem(key);
+      } catch (e) { /* private mode */ }
+    });
+  }
 
   // The map: a box's summary under the map while it is pointed at or focused
   document.querySelectorAll("figure.map").forEach(function (fig) {

@@ -40,6 +40,21 @@ BASE_URL = "https://ccmai.org/osyr/code/"
 LANGS = (("en", "English"), ("es", "Español"), ("ca", "Català"), ("fr", "Français"), ("de", "Deutsch"),
          ("it", "Italiano"), ("pt", "Português"))
 LANG_CODES = tuple(c for c, _ in LANGS)
+THEMES = ("dark", "light", "contrast", "classic")        # the desktop's own names (theme.py)
+THEME_KEY = "osyr-code-theme"                            # localStorage: absent or "auto" = follow the system
+THEME_COLOURS = {"dark": "#0c0f14", "light": "#f0eee6", "contrast": "#000000", "classic": "#000000"}   # theme-color
+# The head script: puts the reader's saved theme on <html> before the first paint (no flash). Inline like the root
+# page's language script; ccmai.org sends no Content-Security-Policy for /osyr/ (only call.ccmai.org has one).
+THEME_SCRIPT = (
+    '(function(){try{var t=localStorage.getItem("%s");if(%s){document.documentElement.setAttribute("data-theme",t);'
+    'var m=document.querySelectorAll(\'meta[name="theme-color"]\');for(var i=m.length-1;i>0;i--)m[i].remove();'
+    'm[0].setAttribute("content",({%s})[t]);m[0].removeAttribute("media")}}catch(e){}})();'
+    % (THEME_KEY, "||".join(f't==="{n}"' for n in THEMES),
+       ",".join(f'{n}:"{c}"' for n, c in THEME_COLOURS.items())))
+THEME_HEAD = (f'<meta name="color-scheme" content="dark light">\n'
+              f'<meta name="theme-color" content="{THEME_COLOURS["light"]}" media="(prefers-color-scheme: light)">\n'
+              f'<meta name="theme-color" content="{THEME_COLOURS["dark"]}" media="(prefers-color-scheme: dark)">\n'
+              f'<script>{THEME_SCRIPT}</script>')
 KINDS = ("overview", "piece", "journey", "reference")
 FIELDS = ("id", "title", "short", "summary", "order", "kind", "status", "files", "commands", "pieces", "commit")
 STATUSES = ("stub",)          # a chapter not written yet: its front matter is the plan, its page says so
@@ -1086,6 +1101,12 @@ class Site:
                          f'data-lang="{code}"{cur}{mark}>{esc(name)}{"" if real else " *"}</a></li>')
         return (f'<nav class="langs" aria-label="{esc(self.t(lang, "language"))}"><ul>{"".join(links)}</ul></nav>')
 
+    def theme_switch(self, lang):
+        """The colour chooser: hidden until guide.js runs (it does nothing without it); CSS alone follows the system."""
+        opts = "".join(f'<option value="{n}">{esc(self.t(lang, "theme_" + n))}</option>' for n in ("auto",) + THEMES)
+        return (f'<div class="theme" hidden><label for="theme-pick" class="vh">{esc(self.t(lang, "theme_label"))}</label>'
+                f'<select id="theme-pick" data-key="{THEME_KEY}">{opts}</select></div>')
+
     def sidebar(self, lang, order, current):
         groups = []
         for kind in KINDS:
@@ -1115,6 +1136,7 @@ class Site:
                                          ensure_ascii=False)),
             "OSYR_HOME": esc(self.t(lang, "back_to_osyr")), "REPO": esc(self.t(lang, "repo")),
             "REPO_URL": REPO_URL, "BUILT": esc(self.t(lang, "built", commit=self.head)),
+            "THEME_HEAD": THEME_HEAD, "THEME_SWITCH": self.theme_switch(lang),
             "ROBOTS": "", "ALTERNATES": "", "PREVNEXT": "", "FILES": "", "CHECKED": "", "ON_PAGE": "",
         }
         values.update(v)
@@ -1239,6 +1261,7 @@ class Site:
 <link rel="canonical" href="{self.base}">
 {alts}
 <link rel="alternate" hreflang="x-default" href="{self.base}en/index.html">
+{THEME_HEAD}
 <link rel="stylesheet" href="assets/guide.css">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 116'%3E%3Cpolygon points='50,4 92,30 92,86 50,112 8,86 8,30' fill='%23001100' stroke='%2300ff00' stroke-width='8'/%3E%3Ccircle cx='50' cy='58' r='16' fill='%2300ff00' opacity='0.9'/%3E%3C/svg%3E">
 <script>
