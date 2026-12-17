@@ -2,7 +2,7 @@
 id: when-you-call
 title: Ce qui se passe quand vous passez un appel privé
 summary: De « appelle Ana » à sa voix : la salle sur le serveur d'appels, le lien par courriel, les clés et le code de vérification, l'assistant média et le relais.
-commit: 76d6fee2
+commit: b6e87a63
 ---
 
 Ce parcours est un **appel privé 1:1** lancé avec `osyr call private`, comme le fait l'assistant quand vous dites « appelle Ana ». Un appel téléphonique ([[glossary#sip|SIP]]) est un autre chemin ([[calls]]). Les numéros ci-dessous suivent

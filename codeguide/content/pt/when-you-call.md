@@ -2,7 +2,7 @@
 id: when-you-call
 title: O que acontece quando faz uma chamada privada
 summary: De "liga à Ana" até à voz dela: a sala no servidor de chamadas, a ligação por correio, as chaves e o código de verificação, o auxiliar de multimédia e o repetidor.
-commit: 76d6fee2
+commit: b6e87a63
 ---
 
 Este percurso é uma **chamada privada 1:1** iniciada com `osyr call private`, tal como o assistente a faz quando diz "liga à Ana". Uma chamada de telefone ([[glossary#sip|SIP]]) é outro caminho ([[calls]]). Os números abaixo estão
