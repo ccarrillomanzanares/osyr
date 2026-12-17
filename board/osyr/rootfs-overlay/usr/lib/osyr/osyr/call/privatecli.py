@@ -308,12 +308,36 @@ def link_cmd(args, server=None, start=None, put=None):
                        "(The link is not shown to the assistant.)")
 
 
+def _stored_keys():
+    """The folded names that already key something about a contact: main cards, other devices' cards, verified marks
+    (each store folds its names as ct.fold does)."""
+    keys = set()
+    try:
+        with open(store.cards_file()) as f:
+            d = json.load(f)
+        keys |= {ct.fold(k) for k in d} if isinstance(d, dict) else set()
+    except (OSError, ValueError):
+        pass
+    keys |= {ct.fold(k) for k in trust._more_file()}
+    try:
+        keys |= {ct.fold(k) for k in trust.load()}
+    except pv.filekey.Locked:
+        pass
+    return keys
+
+
 def contact_name(typed, lookup=None):
-    """(name, None) or (None, failure): the contact a typed name means, as `private` and `mailring always` find it
-    (a first name is enough when one contact matches); a name that is no contact stays as typed (a card may be saved
-    for one); several matches are refused, never guessed: this decides whose device card is listed, removed or trusted."""
+    """(name, None) or (None, failure): the name a device command works under.
+    1. A name already keying something in the stores (main cards, devices, verified marks) is used as typed: what was
+       saved under the name the person typed stays reachable by it.
+    2. Otherwise the contact it means, as `private` and `mailring always` find it (a first name is enough when one
+       contact matches): its full name; several matches are refused, never guessed (this decides whose device card is
+       listed, removed or trusted); a name that is no contact stays as typed.
+    Nothing stored is renamed or merged here."""
     typed = " ".join(str(typed).split())
-    people = (lookup or ct.lookup)(typed) if typed else []
+    if not typed or ct.fold(typed) in _stored_keys():
+        return typed, None
+    people = (lookup or ct.lookup)(typed)
     if len(people) > 1:
         from . import cli
         return None, cli._ambiguous(typed, people)

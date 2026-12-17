@@ -480,13 +480,13 @@ def review_cases():
           and "Other" in mf, mf)
     # a short name is resolved like `private` and `mailring always` do (a first name is enough when one contact
     # matches); several matches are refused, never guessed; a name that is no contact stays as typed (17 Dec 2026)
-    people = [{"name": "Bea Marín"}, {"name": "Carl Soto"}, {"name": "Carl Pons"}]
+    people = [{"name": "Dora Marín"}, {"name": "Carl Soto"}, {"name": "Carl Pons"}]
     look = lambda t: [p for p in people if all(w in ct_fold(p["name"]).split() for w in ct_fold(t).split())]   # noqa: E731
-    store.write_private(store.more_cards_file(), json.dumps({"Bea Marín": [card()[1]], "Carl Soto": [card()[1]]}))
+    store.write_private(store.more_cards_file(), json.dumps({"Dora Marín": [card()[1]], "Carl Soto": [card()[1]]}))
     dev = lambda w, js=True, **kw: pc.card_cmd(argparse.Namespace(words=["card", "devices"] + w, json=js, device=False),   # noqa: E731
                                               lookup=look, **kw)
-    d1, d2, d3 = dev(["Bea"]), dev(["Bea", "Marín"]), dev(["Zed"])
-    check("devices: a first name finds the contact's devices", d1.ok and d1.data["name"] == "Bea Marín"
+    d1, d2, d3 = dev(["Dora"]), dev(["Dora", "Marín"]), dev(["Zed"])
+    check("devices: a first name finds the contact's devices", d1.ok and d1.data["name"] == "Dora Marín"
           and len(d1.data["devices"]) == 1, d1.as_dict())
     check("devices: the full name still works", d2.ok and d2.data == d1.data, d2.as_dict())
     check("devices: an unknown name stays as typed", d3.ok and d3.data["name"] == "Zed" and d3.data["devices"] == [], d3.as_dict())
@@ -494,18 +494,48 @@ def review_cases():
     check("devices: an ambiguous name is refused, not guessed", amb.code == "CALL_AMBIGUOUS"
           and amb.data["people"] == ["Carl Soto", "Carl Pons"], amb.as_dict())
     rmv = lambda w, **kw: pc.card_cmd(argparse.Namespace(words=["card", "remove"] + w, json=True, device=True), lookup=look, **kw)   # noqa: E731
-    check("remove: a first name reaches the user-only answer (not CALL_NO_DEVICE)", rmv(["Bea", "1"]).code == "USER_ONLY"
-          and len(trust.more_cards("Bea Marín")) == 1)
+    check("remove: a first name reaches the user-only answer (not CALL_NO_DEVICE)", rmv(["Dora", "1"]).code == "USER_ONLY"
+          and len(trust.more_cards("Dora Marín")) == 1)
     check("remove: an ambiguous name is refused", rmv(["Carl", "1"], ask=yes).code == "CALL_AMBIGUOUS"
           and len(trust.more_cards("Carl Soto")) == 1)
-    check("remove: by a first name with a yes removes that contact's device", rmv(["Bea", "1"], ask=yes).ok
-          and trust.more_cards("Bea Marín") == [] and len(trust.more_cards("Carl Soto")) == 1)
+    check("remove: by a first name with a yes removes that contact's device", rmv(["Dora", "1"], ask=yes).ok
+          and trust.more_cards("Dora Marín") == [] and len(trust.more_cards("Carl Soto")) == 1)
     sv = lambda n, **kw: pc.card_cmd(argparse.Namespace(words=["card", "save", n, card()[1]], json=True, device=True),   # noqa: E731
                                      lookup=look, **kw)
     check("save --device: an ambiguous name is refused", sv("Carl", ask=yes).code == "CALL_AMBIGUOUS"
           and len(trust.more_cards("Carl Soto")) == 1 and trust.more_cards("Carl Pons") == [])
-    check("save --device: a first name saves under the contact's name", sv("Bea", ask=yes).ok
-          and len(trust.more_cards("Bea Marín")) == 1 and trust.more_cards("Bea") == [])
+    check("save --device: a first name saves under the contact's name", sv("Dora", ask=yes).ok
+          and len(trust.more_cards("Dora Marín")) == 1 and trust.more_cards("Dora") == [])
+    # what is stored under the name as typed stays reachable by it; the contact is resolved only otherwise; a
+    # device card goes under the key its person's main card has; nothing is renamed or merged (17 Dec 2026)
+    ann = [{"name": "Ann Smith"}]
+    look_a = lambda t: [p for p in ann if all(w in ct_fold(p["name"]).split() for w in ct_fold(t).split())]   # noqa: E731
+    dv = lambda w, **kw: pc.card_cmd(argparse.Namespace(words=["card", "devices"] + w, json=True, device=False), lookup=look_a, **kw)   # noqa: E731
+    rm2 = lambda w, **kw: pc.card_cmd(argparse.Namespace(words=["card", "remove"] + w, json=True, device=True), lookup=look_a, **kw)   # noqa: E731
+    sv2 = lambda n, c, **kw: pc.card_cmd(argparse.Namespace(words=["card", "save", n, c], json=True, device=True), lookup=look_a, **kw)   # noqa: E731
+    ca, cb = card()[1], card()[1]
+    store.write_private(store.more_cards_file(), json.dumps({"ann": [ca]}))   # legacy: saved under the typed first name
+    check("legacy key: typing the first name still lists it", dv(["Ann"]).data["name"] == "Ann" and len(dv(["Ann"]).data["devices"]) == 1, dv(["Ann"]).as_dict())
+    check("legacy key: the full name does not reach it (no silent merge)", dv(["Ann", "Smith"]).data["devices"] == [])
+    check("legacy key: still removable by the first name", rm2(["Ann", "1"], ask=yes).ok and trust.more_cards("ann") == [])
+    store.write_private(store.more_cards_file(), json.dumps({"Ann Smith": [ca]}))
+    check("full-name key: reachable by the first name", dv(["Ann"]).data["name"] == "Ann Smith" and len(dv(["Ann"]).data["devices"]) == 1)
+    check("full-name key: reachable by the full name", dv(["Ann", "Smith"]).data["name"] == "Ann Smith" and len(dv(["Ann", "Smith"]).data["devices"]) == 1)
+    store.write_private(store.cards_file(), json.dumps({"Ann": card()[1]}))
+    store.write_private(store.more_cards_file(), "{}")
+    check("save --device with a main card under the typed name: same key", sv2("Ann", cb, ask=yes).ok
+          and len(trust.more_cards("Ann")) == 1 and trust.more_cards("Ann Smith") == [], json.load(open(store.more_cards_file())))
+    store.write_private(store.more_cards_file(), json.dumps({"ann": [ca], "ann smith": [cb]}))
+    check("both keys present: the typed one wins (first name)", dv(["Ann"]).data["name"] == "Ann" and len(dv(["Ann"]).data["devices"]) == 1)
+    check("both keys present: the typed one wins (full name)", dv(["Ann", "Smith"]).data["name"] == "Ann Smith" and len(dv(["Ann", "Smith"]).data["devices"]) == 1)
+    check("both keys: remove under the first name touches only that key", rm2(["Ann", "1"], ask=yes).ok
+          and trust.more_cards("ann") == [] and len(trust.more_cards("ann smith")) == 1)
+    store.write_private(store.cards_file(), "{}")
+    store.write_private(store.more_cards_file(), "{}")
+    ann.append({"name": "Ann Jones"})
+    check("ambiguous and not stored: still refused", dv(["Ann"]).code == "CALL_AMBIGUOUS")
+    ann.pop()
+    check("unknown name: unchanged", dv(["Zed"]).data["name"] == "Zed")
     # an address beyond ASCII fails closed: no tag is made, none checks
     for a in ("josé@ejemplo.es", "ana@exämple.org", "ana@xn--exmple-cua.org\u200b"):
         try:
