@@ -79,7 +79,7 @@ FRIENDLY = {
     "magick": "an image converter", "gimp": "GIMP", "soffice.bin": "LibreOffice", "libreoffice": "LibreOffice",
     "tracker-miner": "the file indexer", "tracker-miner-f": "the file indexer", "baloo_file": "the file indexer",
     "updatedb": "the file indexer", "mandb": "the manual indexer", "fstrim": "disk maintenance",
-    "whisper-cli": "speech recognition", "piper": "the voice", "espeak": "the voice", "htop": "a process viewer",
+    "asr-server": "speech recognition", "piper": "the voice", "espeak": "the voice", "htop": "a process viewer",
     "top": "a process viewer", "make": "a build", "cc1": "a build", "gcc": "a build", "node": "a Node.js program",
     "java": "a Java program", "kswapd0": "the system swapping memory", "systemd-journal": "the system log",
 }

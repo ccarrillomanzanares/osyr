@@ -2,7 +2,7 @@
 
 Why (diag report of 8 Dec 2026, an HP laptop with an AMD A8): the built-in microphone had
 'Internal Mic Boost' at 3 of 3 (+36 dB) and 'Capture' at 63 of 63 (+30 dB). Speech reached 0 dB and
-12-16 % of the frames were clipped, and whisper read the distorted sound as nothing. A clipped
+12-16 % of the frames were clipped, and the recogniser (whisper then) read the distorted sound as nothing. A clipped
 sound cannot be mended after the card made it: the gain has to come down before the converter.
 
 - Watch: conversation mode feeds it the microphone's frames. When 2 s of speech have more than

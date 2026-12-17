@@ -8,7 +8,6 @@ with wpctl (WirePlumber). Maximum volume 100 %: no amplification, no clipping.
 import json
 import os
 import re
-import shutil
 import subprocess
 import signal
 import sys
@@ -18,7 +17,6 @@ import wave
 
 from . import miclevel as ml
 from . import voice as vc
-from .image import USER_AGENT, file_sha256
 from .result import REPORT, Result, fail
 
 SINK, SOURCE = "@DEFAULT_AUDIO_SINK@", "@DEFAULT_AUDIO_SOURCE@"
@@ -360,11 +358,10 @@ def voice_status(args):
         name = open(os.path.join(vc.PIPER_DIR, lang, "voice")).read().split(":")[0].split("-")[1]
     except (OSError, IndexError):
         pass
-    listen = "fast" if vc.prefs().get("listen") == "fast" else "accurate"
-    fast_file = os.path.join(vc.USER_MODELS, vc.FAST_MODEL["file"])
-    data = {"language": lang, "heard_as": vc.usual_language(), "voice": name or ("espeak" if not n else ""), "speakers": n,
-            "speaker": vc.speaker(lang) + 1 if n else None, "listen": listen,
-            "fast_downloaded": os.path.exists(fast_file), "listen_model": os.path.basename(vc.model() or "")}
+    heard_as = vc.usual_language()
+    data = {"language": lang, "heard_as": heard_as, "voice": name or ("espeak" if not n else ""), "speakers": n,
+            "speaker": vc.speaker(lang) + 1 if n else None, "listen_model": os.path.basename(vc.model() or ""),
+            "listen_languages": list(vc.HEARD)}
     if n > 1:
         speak = (f'Voice: {name or "Piper"} ({lang}), speaker {data["speaker"]} of {n}. '
                  f"Change it: osyr audio voice speaker <1-{n}>")
@@ -372,8 +369,10 @@ def voice_status(args):
         speak = f'Voice: {name or "Piper"} ({lang}), the only speaker in this language.'
     else:
         speak = f"Voice: eSpeak ({lang}): there is no natural voice for this language."
-    hear = ("Listening: fast (whisper base: about twice as fast, makes more mistakes)." if listen == "fast" else
-            "Listening: accurate (whisper small). On a slow computer: osyr audio voice listen fast")
+    hear = ("Listening: Cohere Transcribe 2.0 Nano, in Spanish, English, French, German, Italian and Portuguese "
+            "(not Catalan yet: type in Catalan).")
+    if heard_as in vc.NOT_HEARD:
+        hear += " " + vc.not_heard_line()
     engine, why = vc.tts_engine(lang)
     data.update(engine=engine, engine_why=why, engine_choice=vc.engine_choice())
     if n and engine == "espeak":
@@ -401,51 +400,11 @@ def voice_speaker(args):
                   text=f"Speaker {args.number} of {n} for '{lang}'. Spoken answers use it from now on.")
 
 
-NET_HINT = "Check the Internet connection: osyr net status"
-
-
-def _download_fast():
-    """Downloads whisper base to the person's folder (resumable, like the system update)
-    and checks its sha256. None, or (what went wrong, hint)."""
-    m = vc.FAST_MODEL
-    os.makedirs(vc.USER_MODELS, exist_ok=True)
-    dst = os.path.join(vc.USER_MODELS, m["file"])
-    part = dst + ".part"
-    have = os.path.getsize(part) if os.path.exists(part) else 0
-    need = m["size"] - have + 64 * 1024 * 1024  # a margin so the home folder is not left full
-    free = shutil.disk_usage(vc.USER_MODELS).free
-    if free < need:
-        return (f"not enough free space ({need >> 20} MB needed, {free >> 20} MB free)",
-                "Free some space in your folder: osyr disk list")
-    tty = sys.stderr.isatty()
-    print("Downloading the fast listening model (60 MB)" + (f", resuming at {have >> 20} MB" if have else "")
-          + "...", file=sys.stderr, flush=True)
-    try:
-        p = subprocess.run(["curl", "-fL", "-C", "-", "--retry", "5", "--retry-delay", "5",
-                            "-A", USER_AGENT, "-o", part, m["url"]] + (["-#"] if tty else ["-sS"]),
-                           stdin=subprocess.DEVNULL, timeout=3600)
-    except OSError as e:
-        return str(e), REPORT
-    except subprocess.TimeoutExpired:
-        return "the download took too long; run it again to resume it", NET_HINT
-    if p.returncode != 0:
-        return "the download stopped; run it again to resume it", NET_HINT
-    try:
-        if os.path.getsize(part) != m["size"]:
-            os.unlink(part)
-            return "the downloaded file has the wrong size; try again", NET_HINT
-        if file_sha256(part) != m["sha256"]:
-            os.unlink(part)
-            return "the download is corrupt (checksum mismatch); try again", NET_HINT
-        os.replace(part, dst)
-    except OSError as e:
-        return str(e), REPORT
-    return None
 
 
 def voice_language(args):
-    """The language spoken to the microphone: a code, or 'auto' (whisper's own guess, helped by
-    the last language it was sure of)."""
+    """The language spoken to the microphone: a code, or 'auto' (the model finds it, and the language of the words
+    is guessed for the answer). Catalan is kept (the answers are spoken in it) but cannot be listened to yet: said."""
     code = args.code.lower()
     if code != "auto" and not re.fullmatch(r"[a-z]{2,3}", code):
         return fail("VOICE_BAD_LANGUAGE", "A language code such as es, en, fr, de, it, pt, ca; or auto.",
@@ -455,6 +414,9 @@ def voice_language(args):
     if code != "auto":
         p["language"] = code
     vc.save_prefs(p)
+    if code in vc.NOT_HEARD:
+        return Result(True, "OK", {"language": code, "listening": False}, text=vc.not_heard_line(code), hint=(
+            "Typing in Catalan works. To speak to it: osyr audio voice language es (or en, fr, de, it, pt)"))
     return Result(True, "OK", {"language": code}, text=(
         "The language of what you say is detected by itself again." if code == "auto" else
         f"What you say is taken as {code} whenever the recognition is not sure of the language."))
@@ -516,15 +478,15 @@ def voice_echo(args):
 
 
 def voice_detect(args):
-    """osyr audio voice detect [on|off]: recognise every sentence in the language it is spoken in (whisper
-    detects it) and answer in that language. Off by default: detecting costs about twice the time of
-    understanding, and a short phrase can be taken for another language. When whisper is not sure it reads
-    in the language you set (osyr audio voice language) or the usual one."""
+    """osyr audio voice detect [on|off]: recognise every sentence in the language it is spoken in (the model finds
+    it; the language of the words is guessed) and answer in that language. Off by default: a short phrase can be
+    taken for another language. When the guess is not clear it uses the language you set (osyr audio voice
+    language) or the usual one."""
     now = _switch("detect", args.state, default="off")
     if now not in ("on", "off"):
         now = "off"
     text = ("Language detection: on. Each sentence is understood in the language you speak it in, and answered in "
-            "it; when it is not sure it uses your usual language. It takes about twice as long to understand. "
+            "it; when it is not sure it uses your usual language. Catalan cannot be listened to yet. "
             "From the next /talk. osyr audio voice detect off goes back." if now == "on" else
             "Language detection: off. What you say is understood in your usual language (osyr audio voice "
             "language). osyr audio voice detect on lets each sentence be in any language.")
@@ -541,18 +503,14 @@ def voice_interrupt(args):
 
 
 def voice_listen(args):
-    if args.mode == "fast" and not os.path.exists(os.path.join(vc.USER_MODELS, vc.FAST_MODEL["file"])):
-        err = _download_fast()
-        if err:
-            return fail("VOICE_DOWNLOAD_FAILED", err[1], {"error": err[0]},
-                        text=f"Could not download the fast model: {err[0]}")
-    p = vc.prefs()  # read after the download: it may have taken minutes
-    p["listen"] = args.mode
-    vc.save_prefs(p)
-    text = ("Listening fast from now on (whisper base): about twice as fast, but it makes more "
-            "mistakes. Back: osyr audio voice listen accurate" if args.mode == "fast" else
-            "Listening accurately from now on (whisper small).")
-    return Result(True, "OK", {"listen": args.mode, "model": os.path.basename(vc.model() or "")}, text=text)
+    """osyr audio voice listen ...: there was a choice of listening models (whisper small or base) until v0.63.0;
+    now there is one, Cohere Transcribe 2.0 Nano. Kept so the old command says so instead of failing."""
+    p = vc.prefs()
+    if p.pop("listen", None) is not None:
+        vc.save_prefs(p)
+    return Result(True, "OK", {"listen": "one", "model": os.path.basename(vc.model() or "")}, text=(
+        "There is one listening model now (Cohere Transcribe 2.0 Nano): nothing to choose. A whisper base model "
+        "downloaded before is no longer used: ~/.local/share/osyr/models/whisper can be deleted."))
 
 
 def register(sub):
@@ -579,7 +537,7 @@ def register(sub):
     t.add_argument("text", nargs="?")
     t.add_argument("--voice", default="es", help="espeak voice (default: es)")
     t.set_defaults(func=test)
-    v = s.add_parser("voice", help="the assistant's voice: speaker, engine, listening speed, "
+    v = s.add_parser("voice", help="the assistant's voice: speaker, engine, "
                     "echo (osyr audio voice echo on|off|auto), interrupt, language")
     vs = v.add_subparsers(dest="voice_action")
     v.set_defaults(func=voice_status)
@@ -603,12 +561,12 @@ def register(sub):
     ec.add_argument("state", nargs="?", choices=["on", "off", "auto"])
     ec.set_defaults(func=voice_echo)
     dt = vs.add_parser("detect", help="understand each sentence in the language it is spoken in and answer in it: "
-                       "off (default) or on (about twice the time; falls back to your usual language when unsure)")
+                       "off (default) or on (falls back to your usual language when unsure)")
     dt.add_argument("state", nargs="?", choices=["on", "off"])
     dt.set_defaults(func=voice_detect)
     it = vs.add_parser("interrupt", help="whether speaking over the voice stops it: on (default) or off")
     it.add_argument("state", nargs="?", choices=["on", "off"])
     it.set_defaults(func=voice_interrupt)
-    ls = vs.add_parser("listen", help="fast (whisper base, downloads 60 MB) or accurate (small)")
-    ls.add_argument("mode", choices=["fast", "accurate"])
+    ls = vs.add_parser("listen", help="(no longer a choice: one listening model since v0.63.0)")
+    ls.add_argument("mode", nargs="?")
     ls.set_defaults(func=voice_listen)

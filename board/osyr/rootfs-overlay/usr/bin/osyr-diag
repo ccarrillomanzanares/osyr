@@ -287,12 +287,12 @@ run audio-alsa.txt sh -c 'for c in /proc/asound/card[0-9]*; do n=${c##*card}; ec
 # hold steps, times, levels and error reasons, no words and no audio). The microphone is not probed here
 # (this report does not record from it): the default input is named, and its level is in the talk events.
 run voice.txt sh -c '
-    echo "== whisper models (image)"; ls -l /usr/share/osyr/models/whisper 2>&1
-    echo; echo "== whisper models (chosen by the person)"; ls -l "$HOME/.local/share/osyr/models/whisper" 2>&1
+    echo "== speech models (image)"; ls -l /usr/share/osyr/models/stt 2>&1
     echo; echo "== piper voices"; ls -l /usr/share/osyr/models/piper 2>&1
-    echo; echo "== programs"; ls -l /opt/whisper/bin/whisper-server /opt/whisper/bin/whisper-cli \
+    echo; echo "== programs"; ls -l /opt/asr/bin/asr-server \
         /opt/sherpa-onnx/bin/sherpa-onnx-offline-tts /usr/lib/spa-0.2/aec/libspa-aec-webrtc.so 2>&1
-    echo; echo "== whisper-server --help"; timeout 5 /opt/whisper/bin/whisper-server --help >/dev/null 2>&1; echo "exit $?"
+    echo; echo "== asr-server --version"; timeout 5 env -i /opt/asr/bin/asr-server --version 2>&1 | tail -n 2; echo "exit $?"
+    echo; echo "== asr-server errors (push to talk, conversation mode)"; tail -n 5 "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/osyr/ptt-asr.err 2>&1
     echo; echo "== espeak"; command -v espeak pw-record pw-play wpctl 2>&1
     echo; echo "== echo cancellation: pipewire -c conf for 3 s (exit 124 = it loaded and kept running)"
     if pw-cli ls Node 2>/dev/null | grep -q "osyr-talk-sink"; then echo "skipped: talk mode running (a second canceller would duplicate its nodes)"

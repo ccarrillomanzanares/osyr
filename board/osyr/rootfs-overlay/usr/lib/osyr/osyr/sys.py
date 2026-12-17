@@ -201,8 +201,8 @@ def t_model():
 
 
 def t_voice():
-    """Speech recognition: espeak says a sentence and whisper transcribes it."""
-    if not voice.model() or not os.path.exists(voice.WHISPER):
+    """Speech recognition: espeak says a sentence and the speech model (asr-server) transcribes it."""
+    if not voice.model() or not voice.encoder() or not os.path.exists(voice.ASR_SERVER):
         return "fail", "speech recognition not installed"
     tmp = tempfile.mkdtemp()
     raw, wav16 = f"{tmp}/say.wav", f"{tmp}/say16.wav"

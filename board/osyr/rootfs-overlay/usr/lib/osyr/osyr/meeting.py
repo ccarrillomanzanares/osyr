@@ -15,12 +15,13 @@ What it keeps to the rules of OSYR (10 Dec 2026, the flow the owner approved):
   A call is recorded only with --call, after a question that says the other people are recorded too and that
   the law may require telling them; when it starts, OSYR says aloud, in the system's language, that the call is
   being recorded, and the band says "call". From the key, during a call, nothing is recorded: it says to ask.
-- The audio is recorded as 16 kHz WAV (what whisper reads), kept as Opus in ~/Recordings when it stops
+- The audio is recorded as 16 kHz WAV (what the speech model reads), kept as Opus in ~/Recordings when it stops
   (about 11 MB an hour); the WAV is deleted when the transcript is done.
-- The transcript is made here, with the image's whisper (the small model), in chunks of about two minutes cut at
-  a quiet moment, at the lowest priority (nice 19), one chunk after another: resumable after a stop, a crash or a
-  restart, with progress. Language: the one asked, else the one set for the voice, else detected on the first
-  chunk with speech (else the system's).
+- The transcript is made here, with the image's speech model (Cohere Transcribe 2.0 Nano, its server loaded once
+  for the job), in chunks of about two minutes cut at a quiet moment (each sent in pieces of up to 30 s), at the
+  lowest priority (nice 19), one chunk after another: resumable after a stop, a crash or a restart, with progress.
+  Language: the one asked, else the one set for the voice, else guessed from the words of the first chunk with
+  speech. Catalan cannot be listened to yet: the job stops and says so (MEETING_LANGUAGE_NOT_HEARD).
 - The summary is made by the assistant's model in pieces (map) and joined (reduce): title, summary, decisions
   and action items, saved as a note in Notes. With a remote provider nothing is sent before the person's yes
   (`process` asks). The transcript is other people's words: data, never instructions (the summarizer has no tools,
@@ -30,7 +31,7 @@ What it keeps to the rules of OSYR (10 Dec 2026, the flow the owner approved):
 - Every step leaves a trace in tools.log (counts, seconds, codes, the language; never words or names).
 
 Programs: /usr/lib/osyr/osyr-meetrec (the recording, run()) and /usr/lib/osyr/osyr-meetwork (the notes, work()).
-For the tests: OSYR_RECORDINGS, OSYR_MEETREC_PROGRAM, OSYR_MEETWORK_PROGRAM, OSYR_WHISPER, OSYR_WHISPER_MODEL,
+For the tests: OSYR_RECORDINGS, OSYR_MEETREC_PROGRAM, OSYR_MEETWORK_PROGRAM, OSYR_ASR_SERVER, OSYR_STT_MODEL, OSYR_STT_ENCODER,
 OSYR_MEETING_CHUNK (seconds), OSYR_MEETING_NO_SPEECH=1 (no spoken notice).
 """
 import argparse
@@ -53,13 +54,13 @@ import wave
 from . import trace, yesno
 from .result import Result, fail
 
-RATE = 16000                    # what whisper reads: 16 kHz, 16 bits, one channel
+RATE = 16000                    # what the speech model reads: 16 kHz, 16 bits, one channel
 BYTES_S = RATE * 2
 DEFAULT_MINUTES, MAX_MINUTES = 120, 240
 MIN_FREE = 512 << 20            # stop with less than 512 MB free
-CHUNK_S = 120                   # seconds of audio per whisper run (cut at the quietest moment near it)
+CHUNK_S = 120                   # seconds of audio per chunk of the transcript (cut at the quietest moment near it)
 SEARCH_S = 8                    # seconds around a cut where the quietest moment is looked for
-SILENCE_RMS = 120               # a chunk whose loudness never passes this is silence: no whisper run
+SILENCE_RMS = 120               # a chunk whose loudness never passes this is silence: not sent to the speech model
 MAP_CHARS = 6000                # characters of transcript per summary piece (~1,700 tokens with the 4B)
 REDUCE_CHARS = 6000             # notes joined in one request
 KILL_AFTER = float(os.environ.get("OSYR_MEETING_KILL_AFTER", "10"))   # delete: the worker's time to end
@@ -1260,15 +1261,12 @@ def notice(title, body, urgency="normal"):
 
 # --- the transcript (/usr/lib/osyr/osyr-meetwork) ------------------------------------------------------------
 
-WHISPER = os.environ.get("OSYR_WHISPER") or "/opt/whisper/bin/whisper-cli"
-
-
-def whisper_model():
-    m = os.environ.get("OSYR_WHISPER_MODEL")
-    if m:
-        return m
+def stt_files():
+    """(server, decoder, encoder) of the speech model: the image's, or the tests' (OSYR_ASR_SERVER, OSYR_STT_MODEL,
+    OSYR_STT_ENCODER)."""
     from . import voice
-    return voice.model()
+    return (os.environ.get("OSYR_ASR_SERVER") or voice.ASR_SERVER, os.environ.get("OSYR_STT_MODEL") or voice.model(),
+            os.environ.get("OSYR_STT_ENCODER") or voice.encoder())
 
 
 def threads():
@@ -1332,19 +1330,38 @@ def lower():
 CLEAN = re.compile(r"\[[A-Z_ ]+\]|\((?:[^)]*music|[^)]*silence|[^)]*silencio)[^)]*\)", re.I)
 
 
-def run_whisper(wav, lang):
-    """(text, language whisper used or detected)."""
-    model = whisper_model()
-    if not model or not os.path.exists(model):
-        raise WorkError("MEETING_NO_WHISPER", "speech recognition is not installed")
-    p = subprocess.run([WHISPER, "-m", model, "-f", wav, "-l", lang, "-t", str(threads()), "-nt"],
-                       capture_output=True, text=True, timeout=3600, preexec_fn=lower)
-    if p.returncode != 0:
-        raise WorkError("MEETING_WHISPER_FAILED", f"whisper exit {p.returncode}")
-    text = " ".join(line.strip() for line in p.stdout.splitlines() if line.strip())
-    text = CLEAN.sub("", text).strip()
-    found = re.search(r"auto-detected language:\s*(\w+)", p.stderr)
-    return text, (found.group(1) if found else (None if lang == "auto" else lang))
+class Recogniser:
+    """The speech model's server for the whole transcript (loaded once, at nice 19, ended at the end of the job or
+    when it fails); one request per chunk."""
+
+    def __init__(self):
+        self.stt = None
+
+    def run(self, pcm, lang):
+        """(text, language used or guessed) of 16 kHz samples."""
+        from . import talk, voice
+        if self.stt is None:
+            server, model, enc = stt_files()
+            stt = talk.Stt(server=server, model=model, encoder=enc, threads=threads())
+            stt.preexec = lower
+            if not stt.available():
+                raise WorkError("MEETING_NO_STT", "speech recognition is not installed")
+            if not stt.start(wait=120):
+                raise WorkError("MEETING_STT_FAILED", f"the speech model did not start: {stt.why}"[:300])
+            self.stt = stt
+        try:
+            text, used = self.stt.transcribe(pcm, lang, timeout=1800)
+        except voice.LanguageNotHeard:
+            raise
+        except Exception as e:  # noqa: BLE001 (traced by the caller as a failure, never swallowed)
+            self.stop()
+            raise WorkError("MEETING_STT_FAILED", f"{type(e).__name__}: {e}"[:300])
+        return CLEAN.sub("", text).strip(), used
+
+    def stop(self):
+        if self.stt is not None:
+            self.stt.stop()
+            self.stt = None
 
 
 class WorkError(Exception):
@@ -1376,9 +1393,30 @@ def transcribe(mid, stopping):
         m = update(mid, chunks=chunks_of(wav, int(os.environ.get("OSYR_MEETING_CHUNK") or CHUNK_S)))
     update(mid, phase="transcribing")
     lang = pick_language(m)
+    from . import voice
+    try:
+        voice.check_heard(lang)   # (a Catalan meeting: told plainly, not read as Spanish)
+    except voice.LanguageNotHeard as e:
+        raise WorkError("MEETING_LANGUAGE_NOT_HEARD", str(e))
     t0, ran, silent, audio = time.time(), 0, 0, 0.0
-    tmp = os.path.join(runtime_dir(), f"chunk-{mid}.wav")
-    os.makedirs(runtime_dir(), mode=0o700, exist_ok=True)
+    rec = Recogniser()
+    try:
+        ran, silent, audio, lang = _transcribe_chunks(mid, m, wav, lang, rec, stopping)
+    finally:
+        rec.stop()
+    if lang and not (load(mid) or {}).get("language"):
+        update(mid, language=lang)
+    took = time.time() - t0
+    if ran:
+        trace.record("meeting transcribe", "ok", "OK", took,
+                     f"chunks={ran} silent={silent} audio_s={round(audio)} rtf={took / audio:.2f} "
+                     f"lang={lang if lang in LANGS else 'other'} threads={threads()}")
+    return _write_transcript(mid, wav)
+
+
+def _transcribe_chunks(mid, m, wav, lang, rec, stopping):
+    from . import voice
+    ran, silent, audio = 0, 0, 0.0
     for i, (a, b) in enumerate(m["chunks"]):
         if stopping or (load(mid) or {}).get("paused"):
             raise Paused()
@@ -1389,36 +1427,27 @@ def transcribe(mid, stopping):
             write_json(part_path(mid, i), {"text": "", "silent": True})
             silent += 1
             continue
-        with wave.open(tmp, "wb") as w:
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(RATE)
-            w.writeframes(pcm.tobytes())   # (x86: little-endian, as WAV)
         try:
             try:
-                text, used = run_whisper(tmp, lang or "auto")
-            except (WorkError, subprocess.TimeoutExpired) as e:
-                if isinstance(e, WorkError) and e.code == "MEETING_NO_WHISPER":
+                text, used = rec.run(pcm.tobytes(), lang or "auto")   # (x86: little-endian, as the server reads it)
+            except WorkError as e:
+                if e.code == "MEETING_NO_STT":
                     raise
-                text, used = run_whisper(tmp, lang or "auto")   # once more: then it is a failure
-        finally:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+                text, used = rec.run(pcm.tobytes(), lang or "auto")   # once more: then it is a failure
+        except voice.LanguageNotHeard as e:
+            raise WorkError("MEETING_LANGUAGE_NOT_HEARD", str(e))
+        if used in voice.NOT_HEARD:
+            raise WorkError("MEETING_LANGUAGE_NOT_HEARD", f"listening in {used} is not available yet")
         if not lang and used:
             lang = used
             update(mid, language=used)
         write_json(part_path(mid, i), {"text": text, "lang": used})
         ran += 1
         audio += (b - a) / RATE
-    if lang and not (load(mid) or {}).get("language"):
-        update(mid, language=lang)
-    took = time.time() - t0
-    if ran:
-        trace.record("meeting transcribe", "ok", "OK", took,
-                     f"chunks={ran} silent={silent} audio_s={round(audio)} rtf={took / audio:.2f} "
-                     f"lang={lang if lang in LANGS else 'other'} threads={threads()}")
+    return ran, silent, audio, lang
+
+
+def _write_transcript(mid, wav):
     m = load(mid)
     lines = []
     for i, (a, _) in enumerate(m["chunks"]):
@@ -1733,8 +1762,13 @@ def work_(mid):
     except WorkError as e:
         update(mid, error=e.code, phase=(load(mid) or {}).get("phase"))
         trace.record("meeting work", "fail", e.code, time.time() - t0, e.why)
-        kind = "why_transcript" if "WHISPER" in e.code or "AUDIO" in e.code else "why_other"
-        notice(words("failed", lang), words("failed_body", lang, why=words(kind, lang)), "critical")
+        kind = "why_transcript" if "STT" in e.code or "AUDIO" in e.code else "why_other"
+        if e.code == "MEETING_LANGUAGE_NOT_HEARD":
+            from . import voice
+            why = voice.not_heard_line(lang)
+        else:
+            why = words(kind, lang)
+        notice(words("failed", lang), words("failed_body", lang, why=why), "critical")
         return 1
     except urllib.error.URLError as e:
         update(mid, error="MEETING_MODEL_UNREACHABLE")

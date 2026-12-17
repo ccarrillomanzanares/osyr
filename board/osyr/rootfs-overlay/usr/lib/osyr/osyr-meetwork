@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """OSYR — makes a meeting's notes in the background, at the lowest priority (osyr/meeting.py work()): the
-transcript with whisper, chunk by chunk, then the summary and the note. Started when a recording ends and by
+transcript with the speech model, chunk by chunk, then the summary and the note. Started when a recording ends and by
 `osyr meeting process`; `osyr meeting pause` stops it, and it goes on where it was when started again."""
 import os
 import sys

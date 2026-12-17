@@ -8,7 +8,7 @@
   osyr-voice talk             turns the chat's hands-free conversation on or off
                               (Super+Alt+Space; the same as /talk in the chat)
   osyr-voice transcribe FILE  only transcribes a WAV (tests)
-  osyr-voice serve            keeps whisper's model loaded a few minutes (started by 'start')
+  osyr-voice serve            keeps the speech model loaded a few minutes (started by 'start')
 """
 import os
 import signal
@@ -22,7 +22,7 @@ if __name__ == "__main__":
 from osyr import miclevel, notify, ptt, trace, voice  # noqa: E402
 
 # What tools.log gets of a press (osyr/trace.py): a code, and numbers (the time held against the audio
-# kept, the first audio, waiting, understanding) and fixed words (which whisper, the language): never the words heard
+# kept, the first audio, waiting, understanding) and fixed words (which server, the language): never the words heard
 OUTCOME = {"code": "OK", "detail": None}
 
 
@@ -71,6 +71,10 @@ def dictate():
     notify.send("Dictation", "Transcribing...", "low", timeout_ms=3000)
     try:
         text, _ = voice.transcribe(wav)
+    except voice.LanguageNotHeard as e:
+        outcome("LANGUAGE_NOT_HEARD", f"lang {e.lang}")
+        notify.send("Dictation", voice.not_heard_line())
+        return 1
     except (RuntimeError, OSError) as e:
         outcome("TRANSCRIBE_FAILED", trace.crash(e))
         notify.send("Dictation failed", str(e))
@@ -107,7 +111,7 @@ def main():
         outcome("OK", ", ".join(x for x in (
             f"key to recorder {spawn:.2f} s" if isinstance(spawn, (int, float)) else "",
             f"first audio {first:.2f} s" if isinstance(first, (int, float)) else "no audio yet",
-            f"whisper {ptt.LAST.get('whisper') or 'cli'}",
+            f"stt {ptt.LAST.get('stt') or 'own'}",
             "a recording whose release was lost was dropped" if ptt.LAST.get("lost") else "") if x))
         return 0
     if cmd == "serve":
@@ -129,6 +133,12 @@ def main():
             return 0  # press too short: nothing to do
         try:
             text, lang = voice.transcribe(wav)
+        except voice.LanguageNotHeard as e:
+            # (Catalan: not read as Spanish; said plainly, and traced)
+            outcome("LANGUAGE_NOT_HEARD", f"lang {e.lang}")
+            print(f"osyr-voice: {e}", file=sys.stderr)
+            notify.send("Voice", voice.not_heard_line())
+            return 1
         except (RuntimeError, OSError) as e:
             outcome("TRANSCRIBE_FAILED", trace.crash(e))
             print(f"osyr-voice: {e}", file=sys.stderr)

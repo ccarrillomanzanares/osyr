@@ -8,8 +8,8 @@ While it is on, the chat process
     an adaptive noise floor and zero crossings, 20 ms frames; the end of an utterance is
     END_MS of silence), and lets go in silence what has no voice in it (voice_seconds: a pitch that lasts a
     vowel; typing, knocks and burps have none),
-  - transcribes each utterance with whisper.cpp kept loaded (Stt: whisper-server on a Unix
-    socket that only this user can open; a patched server without /load or static files),
+  - transcribes each utterance with Cohere Transcribe 2.0 Nano kept loaded (Stt: llama.cpp's server, asr-server,
+    on a Unix socket that only this user can open; no web page, no slots, a clean environment),
   - and speaks the answer sentence by sentence as the model writes it (Speaker: Piper through
     sherpa-onnx, espeak for languages without a Piper voice).
 
@@ -64,10 +64,10 @@ ECHO_TAIL_S = 0.5   # after the voice stops, the room still has it (the player's
 UNCLEAR_EVERY_S = 20.0  # "I didn't catch that" is said at most this often
 TIMEOUTS_OFF = 3    # transcriptions past their budget in a row that switch the model or turn the mode off...
 UNEXPLAINED_OFF = 2  # ...or this many with nothing in the sound to explain them (_timeout_reason)
-CLIPPED_SLOW_PCT = 2.0  # an utterance this clipped (%, miclevel.CLIP_HIGH) can take whisper far longer: not the computer
-LONG_SLOW_S = 15.0  # nor one this long (whisper reads it twice when it loops: stt-loop)
+CLIPPED_SLOW_PCT = 2.0  # an utterance this clipped (%, miclevel.CLIP_HIGH) can take the recogniser far longer: not the computer
+LONG_SLOW_S = 15.0  # nor one this long
 TICK_S = 1.0        # how often the watchdog looks (the idle time, a stalled microphone, the echo canceller)
-WHISPER_SERVER = "/opt/whisper/bin/whisper-server"
+ASR_SERVER = voice.ASR_SERVER
 AEC_LIB = "/usr/lib/spa-0.2/aec/libspa-aec-webrtc.so"
 AEC_CONF = "/usr/share/osyr/pipewire/talk-echo-cancel.conf"
 AEC_SOURCE, AEC_SINK = "osyr-talk-source", "osyr-talk-sink"
@@ -341,7 +341,7 @@ def _die_with_parent(sig=signal.SIGTERM):
 
 
 def _kill_with_parent():
-    """preexec_fn for whisper-server and pw-record: SIGKILL, not SIGTERM, when the chat goes away. On SIGTERM it
+    """preexec_fn for pw-record (and the like): SIGKILL, not SIGTERM, when the chat goes away. On SIGTERM it
     shuts down "gracefully", which waits for the transcription running: on a slow computer it went
     on for minutes at full CPU after the chat had gone (and starved the voice)."""
     _die_with_parent(signal.SIGKILL)
@@ -607,10 +607,10 @@ class Vad:
 # room). A voice is periodic: the vocal folds give a pitch (60-500 Hz) that lasts the length of a vowel. Keys
 # and knocks are impulses (broadband, or one ringing tone that dies at once), a burp is rough and low.
 
-VOICE_MIN_S = 0.06     # less voiced sound than this (one 60 ms run) is not a person: not even sent to whisper
+VOICE_MIN_S = 0.06     # less voiced sound than this (one 60 ms run) is not a person: not even sent to the recogniser
 UNCLEAR_VOICE_S = 0.35  # "I didn't catch that" only after this much voice (shorter: a noise, silently): a short
                         # question misread must still get it
-UNSURE_LOGPROB = -1.5  # whisper's mean log-probability of its words under this, from little voice, two words or
+UNSURE_LOGPROB = -1.5  # (used when the recogniser gives one: whisper, before v0.63.0, did) mean log-probability of its words under this, from little voice, two words or
                        # more: a noise. Piper's short answers and questions in the seven languages: -0.03 to -0.87,
                        # 10 dB quieter up to -1.62 (a "sí" read "a todos."); a one-word answer is never cut on it
                        # ("Si" at -1.28). The "y" whisper wrote for keys, a knock or a burp: -1.6 to -1.8
@@ -1175,7 +1175,7 @@ def _unlink(path):
         pass
 
 
-# --- Listening: whisper.cpp kept loaded ------------------------------------------------
+# --- Listening: the speech model kept loaded ------------------------------------------
 
 class UnixHTTP(http.client.HTTPConnection):
     def __init__(self, path, timeout=120):
@@ -1211,16 +1211,29 @@ def clean_text(text):
     return text
 
 
-CTX_PER_S = 50      # whisper's encoder: 1500 positions for its 30 s window
-CTX_PAD_S = 1.0     # (a little more than the utterance: a word cut at the end of the context is lost)
+CTX_PAD_S = 1.0     # (the time to understand an utterance grows with it plus about this much: expected_s)
+PIECE_S = 30.0      # audio longer than this is sent in pieces cut at its quietest moments: the model reads up to
+                    # 35 s at once (llama.cpp cuts longer audio itself, but then one reading holds all of it)
+PIECE_SEARCH_S = 5.0  # (where the cut is looked for: the last seconds before PIECE_S)
 
 
-def fit_ctx(seconds):
-    """The audio context for an utterance this long (0: the whole 30 s window). whisper always encodes
-    30 s, also for a sentence of 2 s: cut to the utterance, the small model took 3.3-3.7 s instead of
-    30.5 s for 2.4-2.7 s of Spanish on an AMD A8-7410 (no AVX2), with the same words."""
-    ctx = int(math.ceil((max(0.0, seconds) + CTX_PAD_S) * CTX_PER_S))
-    return 0 if ctx >= 1500 else ctx
+def pieces(pcm, piece_s=PIECE_S, search_s=PIECE_SEARCH_S):
+    """The audio in pieces of at most piece_s, each cut at the quietest 0.1 s of its last search_s."""
+    n, size, search, win = len(pcm) // 2, int(piece_s * RATE), int(search_s * RATE), RATE // 10
+    if n <= size:
+        return [pcm]
+    a = array.array("h", bytes(pcm[:n * 2]))
+    out, at = [], 0
+    while n - at > size:
+        best, cut = None, at + size
+        for i in range(at + size - search, at + size - win, win):
+            e = sum(x * x for x in a[i:i + win:4])
+            if best is None or e < best:
+                best, cut = e, i + win // 2
+        out.append(pcm[at * 2:cut * 2])
+        at = cut
+    out.append(pcm[at * 2:])
+    return out
 
 
 def stuck_limit(seconds):
@@ -1314,12 +1327,12 @@ def unloop(text, seconds):
 
 
 class SttTimeout(RuntimeError):
-    """Understanding an utterance took longer than its budget (Talk.budget_s): whisper-server was
-    stopped (it would have gone on reading it, and every next utterance would have waited). Talk starts it
-    again, with the faster model after two in a row, or turns the mode off."""
+    """Understanding an utterance took longer than its budget (Talk.budget_s): the server was stopped (it would
+    have gone on reading it, and every next utterance would have waited). Talk starts it again, or turns the mode
+    off."""
 
 
-# whisper-server's niceness: the sound (PipeWire at -11) goes first, but never under the local model (osyr-llama at
+# The recogniser's niceness: the sound (PipeWire at -11) goes first, but never under the local model (osyr-llama at
 # 5): at 10 it starved while the model wrote, and what was said then timed out and was lost
 STT_NICE = 4
 
@@ -1347,8 +1360,8 @@ def _aec_child():
         pass
 
 
-def _whisper_child():
-    """preexec_fn for whisper-server: dies with the chat (SIGKILL) and runs at a lower priority."""
+def _stt_child():
+    """preexec_fn for the recogniser: dies with the chat (SIGKILL) and runs at a lower priority."""
     _kill_with_parent()
     try:
         os.nice(STT_NICE)
@@ -1356,54 +1369,70 @@ def _whisper_child():
         pass
 
 
+def asr_argv(server, model, encoder, threads, sock):
+    """llama.cpp's server for speech: the model and its audio encoder, on a Unix socket (a --host ending in .sock),
+    one request at a time, without its web page, its slots endpoint or any download. (Never --no-warmup: with
+    Cohere's encoder-decoder it aborts, "llama_encode must be called first".)"""
+    return [server, "-m", model, "--mmproj", encoder, "-t", str(threads), "--host", sock, "-np", "1",
+            "--no-webui", "--no-slots", "--offline"]
+
+
+def asr_env():
+    """A clean environment for the recogniser: llama.cpp reads options from LLAMA_ARG_* variables (one could
+    turn on its web proxy or tools), so nothing of the session's goes to it but the basics."""
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+    for k in ("HOME", "XDG_RUNTIME_DIR"):
+        if os.environ.get(k):
+            env[k] = os.environ[k]
+    return env
+
+
 _SOCKS = itertools.count(1)  # (each server its own socket: the speed measure may keep one running)
 
 
 class Stt:
-    """whisper-server with the model loaded once for the whole conversation, on a Unix socket
-    in the user's runtime folder (mode 0600: no other user, and no web page, can reach it)."""
+    """The speech model (Cohere Transcribe 2.0 Nano) loaded once for the whole conversation in llama.cpp's server,
+    on a Unix socket in the user's runtime folder (osyr/, 0700: no other user, and no web page, can reach it)."""
 
     takes_budget = True   # transcribe(..., budget=seconds): Talk bounds each utterance
 
-    def __init__(self, server=WHISPER_SERVER, model=None, threads=None, fit=True):
+    def __init__(self, server=ASR_SERVER, model=None, threads=None, encoder=None):
         self.server = server
         self.model = model or voice.model()
-        self.fit = fit     # whisper's audio context cut to the utterance (audio_ctx): see fit_ctx()
+        self.encoder = encoder or voice.encoder()
         self.threads = threads or stt_threads()
-        self.sock = os.path.join(voice.runtime_dir(), "osyr", f"whisper-{os.getpid()}-{next(_SOCKS)}.sock")
+        self.sock = os.path.join(voice.runtime_dir(), "osyr", f"asr-{os.getpid()}-{next(_SOCKS)}.sock")
         self.proc = None
         self.why = ""      # why start() failed, for the person and the log
-        self.last_sure = None  # how sure whisper was of the language it detected (the last "auto" request)
-        self.last_logprob = None  # how sure it was of the words of the last request (mean avg_logprob; 0 is sure)
+        self.last_sure = None  # how sure the guess of the language was (the last "auto" request)
+        self.last_logprob = None  # (whisper gave how sure it was of its words; this model's server does not)
+        self.looped = False
 
     def available(self):
-        return bool(self.model) and os.path.exists(self.model) and os.access(self.server, os.X_OK)
+        return (bool(self.model) and os.path.exists(self.model) and bool(self.encoder)
+                and os.path.exists(self.encoder) and os.access(self.server, os.X_OK))
 
     def adopt(self, other):
         """Takes over another Stt's running server (the one the speed measure started)."""
         self.stop()
-        self.model, self.proc, self.sock, self.fit = other.model, other.proc, other.sock, other.fit
+        self.model, self.encoder, self.proc, self.sock = other.model, other.encoder, other.proc, other.sock
         other.proc = None
 
     def argv(self):
-        # (-nfa with a cut context: with flash attention whisper.cpp 1.9.5 read part of the utterance before
-        # as if it were this one: "¿Qué hora es?" after "...hace hoy en Madrid?" came out as "que ahora es lo
-        # que hace hoy en Madrid", and it looped on others; without it the same words, in the same time)
-        return [self.server, "-m", self.model, "-t", str(self.threads), "--unix", self.sock, "-nt",
-                "--suppress-nst", "-nlp"] + (["-nfa"] if self.fit else [])
+        return asr_argv(self.server, self.model, self.encoder, self.threads, self.sock)
 
     def start(self, wait=60):
-        os.makedirs(os.path.dirname(self.sock), exist_ok=True)
+        os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
         _unlink(self.sock)
         self.why = ""
-        errpath, err = _err_file("whisper.err")
+        errpath, err = _err_file("asr.err")
         try:
             # (a session of its own, like the voice's: Ctrl+C in the chat, to cancel /report, went to the
-            # whole terminal group and killed this server in the middle of a transcription:
+            # whole terminal group and killed the server in the middle of a transcription:
             # "RemoteDisconnected", diag report of 8 Dec 2026; it still dies with the chat)
-            self.proc = subprocess.Popen(self.argv(),
+            self.proc = subprocess.Popen(self.argv(), env=asr_env(),
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                         stderr=err, preexec_fn=_whisper_child,
+                                         stderr=err, preexec_fn=getattr(self, "preexec", None) or _stt_child,
                                          cwd=os.path.dirname(self.sock), start_new_session=True)
         except OSError as e:
             self.why = f"{type(e).__name__}: {e}"[:200]
@@ -1443,64 +1472,43 @@ class Stt:
         _unlink(self.sock)
 
     def transcribe(self, pcm, language, timeout=300, budget=None):
-        """(text, language). language: a code, or 'auto' to detect it (the server runs with -nlp:
-        asking how sure it is costs a second pass, 13 s instead of 4-6 s for 3 s of speech).
-        With the audio context cut to the utterance (fit), a transcription that loops is read once more
-        with a longer context, and what still repeats is said once (looping, unloop); not when the first
-        reading already took half the budget. budget: seconds for the whole utterance; past it the
-        server is restarted and SttTimeout raised."""
+        """(text, language). language: a code, or 'auto' (the model finds it; the language of the words is guessed,
+        voice.guess_language, and how sure in last_sure). Audio over PIECE_S goes in pieces. A text that repeats
+        itself more than anyone says in that time is said once (looping, unloop, unstuck; looped tells Talk).
+        budget: seconds for the whole utterance; past it the server is stopped and SttTimeout raised."""
+        voice.check_heard(language)
         seconds = len(pcm) / (2 * RATE)
-        self.looped = False   # (set when the text was still a loop after a second reading: Talk drops it, silently)
+        self.looped = False
         end = time.monotonic() + budget if budget else None
 
         def left():
             return timeout if end is None else max(1.0, min(timeout, end - time.monotonic()))
-        if not self.fit:
-            return self._request(pcm, language, 0, left(), budget)
-        t0 = time.monotonic()
-        text, lang = self._request(pcm, language, fit_ctx(seconds), left(), budget)
-        if not looping(text, seconds):
-            return text, lang
-        tracer = getattr(self, "tracer", None)
-        if budget and time.monotonic() - t0 > budget / 2:
+        texts = [self._request(p, language, left(), budget) for p in pieces(pcm)]
+        text = " ".join(t for t in texts if t)
+        if language == "auto":
+            lang, self.last_sure = voice.guess_language(text)
+        else:
+            lang, self.last_sure = language, None
+        if text and looping(text, seconds):
+            tracer = getattr(self, "tracer", None)
             if tracer:
                 try:
-                    tracer(step="stt-loop", fixed=False, skipped="budget", audio_s=round(seconds, 1))
+                    tracer(step="stt-loop", fixed=False, audio_s=round(seconds, 1))
                 except Exception:  # noqa: BLE001
                     pass
             self.looped = True
-            return unstuck(unloop(text, seconds), seconds), lang
-        again, lang2 = self._request(pcm, language, fit_ctx(seconds + 1.0), left(), budget)
-        fixed = not looping(again, seconds)
-        if tracer:
-            try:
-                tracer(step="stt-loop", fixed=fixed, audio_s=round(seconds, 1))
-            except Exception:  # noqa: BLE001
-                pass
-        if fixed:
-            return again, lang2
-        # (one word over and over, more than the time holds, is not speech: said once, or not understood when
-        # nothing else was said)
-        self.looped = True
-        return unstuck(unloop(again, seconds), seconds), lang2
+            text = unstuck(unloop(text, seconds), seconds)
+        return text, lang
 
     def restart(self):
         self.stop()
         return self.start()
 
-    def _request(self, pcm, language, ctx, timeout, budget=None):
+    def _request(self, pcm, language, timeout, budget=None):
         boundary = uuid.uuid4().hex
-        # (temperature_inc 0: no fallback. A decoding whisper finds unsure was decoded again at higher
-        # temperatures, up to five times: 36-56 s instead of 3-4 on the bench laptop, for the same words)
-        fields = {"language": language, "temperature": "0", "temperature_inc": "0",
-                  # (verbose_json also for a known language: each segment says how sure whisper was of its words,
-                  # avg_logprob. It costs nothing more: -nt leaves the token timestamps off)
-                  "response_format": "verbose_json",
-                  # (how sure it is of the language: one more pass, asked only when detecting; always sent,
-                  # whisper-server keeps a request's settings)
-                  "no_language_probabilities": "false" if language == "auto" else "true"}
-        # (always sent, also 0 for the whole window: whisper-server keeps a request's settings for the next ones)
-        fields["audio_ctx"] = str(ctx)
+        # (no language: the model's own detection, its prompt <|unklang|>; temperature 0: the same words every time;
+        # json is the only format the server gives)
+        fields = {"language": "" if language == "auto" else language, "temperature": "0", "response_format": "json"}
         body = b""
         for k, v in fields.items():
             body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").encode()
@@ -1508,7 +1516,8 @@ class Stt:
                  "Content-Type: audio/wav\r\n\r\n").encode() + wav_bytes(pcm) + f"\r\n--{boundary}--\r\n".encode()
         c = UnixHTTP(self.sock, timeout)
         try:
-            c.request("POST", "/inference", body, {"Content-Type": f"multipart/form-data; boundary={boundary}"})
+            c.request("POST", "/v1/audio/transcriptions", body,
+                      {"Content-Type": f"multipart/form-data; boundary={boundary}"})
             r = c.getresponse()
             data = r.read()
         except (socket.timeout, TimeoutError):
@@ -1519,25 +1528,18 @@ class Stt:
             raise SttTimeout(f"over {budget:.0f} s")
         finally:
             c.close()
-        if r.status != 200:
-            raise RuntimeError(f"whisper-server: HTTP {r.status}")
-        res = json.loads(data.decode("utf-8", "replace"))
-        if "error" in res:
-            raise RuntimeError(f"whisper-server: {res['error']}")
-        text = clean_text(res.get("text", ""))
-        probs = [x.get("avg_logprob") for x in res.get("segments") or () if isinstance(x, dict)]
-        probs = [float(x) for x in probs if isinstance(x, (int, float)) and math.isfinite(x)]
-        self.last_logprob = round(sum(probs) / len(probs), 2) if probs else None
-        self.last_sure = None
-        if language != "auto":
-            return text, language
-        sure = res.get("detected_language_probability")
-        self.last_sure = float(sure) if isinstance(sure, (int, float)) else None
-        return text, _code(res.get("detected_language") or res.get("language"))
+        try:
+            res = json.loads(data.decode("utf-8", "replace"))
+        except ValueError:
+            res = {}
+        if r.status != 200 or not isinstance(res, dict) or "error" in res:
+            err = res.get("error") if isinstance(res, dict) else None
+            msg = err.get("message") if isinstance(err, dict) else err
+            raise RuntimeError(f"asr-server: HTTP {r.status}" + (f": {str(msg)[:200]}" if msg else ""))
+        return clean_text(res.get("text", ""))
 
 
-SURE = 0.8   # how sure whisper must be of another language than the expected one to switch to it
-DETECT_MAX = 1.5    # the language is detected only when that costs at most this many times the utterance
+SURE = 0.8   # how sure the guess of another language than the expected one must be to switch to it
 STT_FACTOR = 2.5    # an utterance may take this many times what the speed measure expects...
 STT_MIN_S = 10.0    # ...but never less than this
 BUSY_SLACK = 2.0    # the budget while the model writes
@@ -1551,7 +1553,7 @@ def set_language():
 
 
 def hint_language():
-    """The language expected when none is set: the one whisper was last sure of, else the system's (LANG
+    """The language expected when none is set: the one last heard clearly, else the system's (LANG
     and the like), else the usual one."""
     code = voice.prefs().get("heard")
     if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code):
@@ -1580,13 +1582,12 @@ def _code(name):
 # --- Is this computer fast enough for a conversation? -------------------------------------
 #
 # Measured, not guessed from the CPU's flags: the first /talk transcribes a short sentence said by
-# espeak with each model it has (the image's, then the fast one if it was downloaded) and keeps the
-# result in ~/.local/state/osyr/talk-speed.json. It is measured again when whisper-server, a model,
-# the listening choice (osyr audio voice listen) or the processor change.
+# espeak with the speech model and keeps the result in ~/.local/state/osyr/talk-speed.json. It is measured
+# again when the server, the model or the processor change.
 
-SPEED_VERSION = 2   # (a new way of measuring: everything is measured again; 2: Piper's speed too)
-FAST_ENOUGH = 3.5   # seconds for the test sentence: with this, no other model is tried
-TOO_SLOW = 6.0      # seconds: slower than this with every model it has, the mode is not offered
+SPEED_VERSION = 3   # (a new way of measuring: everything is measured again; 2: Piper's speed too; 3: Cohere's model)
+FAST_ENOUGH = 3.5   # seconds for the test sentence: under this the computer is not "slow here"
+TOO_SLOW = 6.0      # seconds: slower than this, the mode is not offered
 SLOW_NOTE = 10.0    # an utterance that takes (or will take) longer than this is told, once
 RECHECK_REFUSAL = 86400        # a refusal older than a day is measured again at the next /talk
 REFUSAL_KEEP = 7 * 86400       # ...and after a week the chat no longer tells the model the mode is not here
@@ -1602,27 +1603,10 @@ def speed_file():
     return voice.speed_file()
 
 
-def image_model():
-    """The image's whisper model (the accurate one), whatever the listening choice."""
-    try:
-        files = sorted(f for f in os.listdir(voice.MODEL_DIR) if f.endswith(".bin"))
-    except OSError:
-        files = []
-    return os.path.join(voice.MODEL_DIR, files[0]) if files else None
-
-
-def fast_model():
-    path = os.path.join(voice.USER_MODELS, voice.FAST_MODEL["file"])
-    return path if os.path.exists(path) else None
-
-
 def candidates():
-    """The models to measure, in order: only the fast one when the person chose it; else the image's
-    and, if it was downloaded, the fast one."""
-    fast = fast_model()
-    if voice.prefs().get("listen") == "fast" and fast:
-        return [fast]
-    return [m for m in (image_model(), fast) if m]
+    """The models to measure: the image's speech model (one since v0.63.0), when it is there."""
+    m = voice.model()
+    return [m] if m else []
 
 
 def _cpu_name():
@@ -1634,10 +1618,10 @@ def _cpu_name():
         return "?"
 
 
-def speed_key(models, server=WHISPER_SERVER):
+def speed_key(models, server=ASR_SERVER):
     """What the measure depends on: change any of it and it is measured again."""
-    parts = [str(SPEED_VERSION), _cpu_name(), str(os.cpu_count()), str(voice.prefs().get("listen"))]
-    for path in [server] + list(models):
+    parts = [str(SPEED_VERSION), _cpu_name(), str(os.cpu_count())]
+    for path in [server, voice.encoder() or "-"] + list(models):
         try:
             st = os.stat(path)
             parts.append(f"{path}:{st.st_size}:{int(st.st_mtime)}")
@@ -1764,7 +1748,7 @@ def measure_tts(lang, run=None):
 
 def measure(model, lang, limit=TOO_SLOW * 3, servers=None):
     """Seconds to transcribe the test sentence with this model (after loading it), None if it could
-    not be measured (no espeak, whisper-server did not start), float('inf') past `limit`. With a list
+    not be measured (no espeak, the server did not start), float('inf') past `limit`. With a list
     in `servers`, the server is left running and added to it (the conversation can keep it: the model
     is not loaded twice); the caller stops it."""
     pcm, _ = probe_pcm(lang)
@@ -1793,8 +1777,8 @@ def speed_check(lang, show=None, measure_fn=None, models=None, force=False, now=
     """Which model talk mode uses here, and whether it is offered at all.
     {"ok": True/False/None (None: could not be measured, the mode tries anyway), "model": path,
      "seconds": the test sentence with it, "probe_s": the sentence's length, "tried": {model: seconds},
-     "fast_missing": the fast model was not downloaded, "measured": measured now (not from the file),
-     "server": (measured now, default measure only) the chosen model's whisper-server, still running}
+     "measured": measured now (not from the file),
+     "server": (measured now, default measure only) the model's server, still running}
     A kept "yes" is used until something changes (speed_key). A kept refusal is measured again when it
     is older than RECHECK_REFUSAL (a busy computer the first time must not lock the mode out), and
     with force (/talk check). A refusal needs two measures of every model over TOO_SLOW."""
@@ -1835,10 +1819,10 @@ def speed_check(lang, show=None, measure_fn=None, models=None, force=False, now=
                 s.stop()
     if best_s is None:
         return {"ok": None, "model": models[0] if models else None, "seconds": None, "tried": tried,
-                "probe_s": 0, "fast_missing": fast_model() is None, "measured": True}
+                "probe_s": 0, "measured": True}
     probe_s = round(len(probe_pcm(lang)[0] or b"") / (2 * RATE), 2)
     result = {"ok": best_s <= TOO_SLOW, "model": best, "seconds": round(best_s, 2) if best_s != float("inf") else -1,
-              "tried": tried, "probe_s": probe_s, "fast_missing": fast_model() is None}
+              "tried": tried, "probe_s": probe_s}
     if tts_fn is not None:
         try:
             tts = tts_fn(lang)
@@ -1858,8 +1842,6 @@ def too_slow_line(result):
     took = f"{secs:.0f} s" if isinstance(secs, (int, float)) and secs > 0 else "too long"
     line = (f"This computer is too slow for conversation mode (a short sentence took {took} to understand; "
             f"it needs under {TOO_SLOW:.0f}). Hold Super+Space while you speak instead (push to talk).")
-    if result.get("fast_missing"):
-        line += " Or try 'osyr audio voice listen fast' (a faster model, 60 MB) and /talk again."
     line += " (/talk check measures again.)"
     return line
 
@@ -2158,7 +2140,6 @@ class Talk:
         self.watch = None
         self.timeouts = 0           # utterances in a row that ran past their budget
         self.unexplained = 0        # ...and of them, those with nothing in the sound to explain it
-        self.detect = True          # whisper detects the language (off after it was unsure once: twice the time)
         self.interrupt = True       # speaking over the voice stops it (osyr audio voice interrupt off: not heard)
         self.light = False          # no canceller and not listening while it speaks: chosen on a slow computer
         self.echo_db = None         # the last loud sentence's echo (dB under what is played)
@@ -2222,7 +2203,6 @@ class Talk:
         self.noted = set()
         self.empties = 0
         self.timeouts = self.unexplained = 0
-        self.detect = True
         self._clear_phase()
         self.heard_counts = {"noise": 0, "kept": 0, "unclear": 0}   # (each conversation counts its own)
         self.trace(step="on", by=by, language=self.lang or voice.usual_language(), **({"check": True} if check else {}))
@@ -2232,15 +2212,18 @@ class Talk:
             except AttributeError:
                 pass
         if self.own_stt:
-            self.stt.model = voice.model()  # (the one picked last time may be gone: the fast one deleted)
+            self.stt.model, self.stt.encoder = voice.model(), voice.encoder()
         if not self.stt.available():
-            model = getattr(self.stt, "model", None)
-            have = {"model": bool(model and os.path.exists(model)),
-                    "server": os.access(getattr(self.stt, "server", WHISPER_SERVER), os.X_OK)}
-            if os.path.exists(voice.WHISPER) and not os.path.exists(WHISPER_SERVER):
-                return self.fail_start("whisper", "Talk: it needs a newer OSYR image (whisper-server is missing): /update",
-                                       **have)
-            return self.fail_start("whisper", "Talk: speech recognition is not installed (no model or no server)", **have)
+            model, enc = getattr(self.stt, "model", None), getattr(self.stt, "encoder", None)
+            have = {"model": bool(model and os.path.exists(model)), "encoder": bool(enc and os.path.exists(enc)),
+                    "server": os.access(getattr(self.stt, "server", ASR_SERVER), os.X_OK)}
+            return self.fail_start("stt-server", "Talk: speech recognition is not installed (no model or no server)",
+                                   **have)
+        unheard = self.unheard_language()
+        if unheard:
+            # (listening in Catalan: not available yet; said plainly, never read as Spanish)
+            return self.fail_start("language", "Talk: " + voice.not_heard_line(), language=unheard,
+                                   code="LANGUAGE_NOT_HEARD")
         self.too_slow = False
         if self.own_stt:
             try:  # (push to talk's model, kept loaded after a press: not two models in a small laptop's memory)
@@ -2279,8 +2262,8 @@ class Talk:
         if not started:
             why = getattr(self.stt, "why", "")
             self.stt.stop()
-            return self.fail_start("whisper", "Talk: speech recognition did not start", error=why)
-        self.trace(step="whisper", ok=True, ms=int((time.monotonic() - t0) * 1000),
+            return self.fail_start("stt-server", "Talk: speech recognition did not start", error=why)
+        self.trace(step="stt-server", ok=True, ms=int((time.monotonic() - t0) * 1000),
                    model=os.path.basename(getattr(self.stt, "model", "") or ""))
         # the real microphone first: the echo canceller's capture stream follows it too (not WirePlumber's
         # default source, which may be a loudspeaker's monitor: it would record silence)
@@ -2418,7 +2401,7 @@ class Talk:
         _unlink(phase_file())
 
     def _phase(self, what):
-        """What the bar shows next to ● TALK: "hearing" (someone is speaking), "understanding" (whisper is
+        """What the bar shows next to ● TALK: "hearing" (someone is speaking), "understanding" (the recogniser is
         working on it) or nothing (listening). Under the mode's lock: stop() (which takes it to turn the
         mode off) cannot come between the check and the write and leave a "hearing" behind."""
         with self.lock:
@@ -2445,22 +2428,24 @@ class Talk:
             return None
         return secs * (seconds + CTX_PAD_S) / (probe + CTX_PAD_S)
 
-    def detect_too_slow(self, seconds):
-        """Would detecting the language (twice the time) take more than DETECT_MAX times the utterance? On the
-        A8 laptop a 6.9 s utterance took 60.5 s with the detection and a reading again (8 Dec 2026)."""
-        expect = self.expected_s(seconds)
-        return expect is not None and 2 * expect > DETECT_MAX * seconds
+    def unheard_language(self):
+        """The language the conversation would listen in when the recogniser does not know it (Catalan: set, or
+        expected with none set), or None. In detect mode each utterance's own language decides (transcribe_detect)."""
+        if voice.detect_on():
+            return None
+        lang = (self.lang or set_language() or hint_language() or "")[:2]
+        return lang if lang in voice.NOT_HEARD else None
 
     def budget_s(self, seconds, detect=False):
         """Seconds understanding an utterance this long may take before it is given up: STT_FACTOR times
-        what the measure expects (twice that while whisper detects the language), within STT_MIN_S and
+        what the measure expects (detect: kept for callers, no longer costs more), within STT_MIN_S and
         STT_MAX_S. On the A8 laptop (1 s of speech in about 1 s): 6.4 s of speech, 18 s."""
         expect = self.expected_s(seconds)
         if expect is None:
             expect = 1.5 * seconds + 2.0
         # (while the model writes it shares the processor: understanding takes longer then)
         busy = BUSY_SLACK if self.busy_turn else 1.0
-        return min(STT_MAX_S * busy, max(STT_MIN_S, STT_FACTOR * expect * (2 if detect else 1) * busy))
+        return min(STT_MAX_S * busy, max(STT_MIN_S, STT_FACTOR * expect * busy))
 
     def _stt(self, pcm, language, budget):
         if getattr(self.stt, "takes_budget", False):
@@ -2473,12 +2458,10 @@ class Talk:
             return
         self.slow_told = True
         model = os.path.basename(getattr(self.stt, "model", "") or "")
-        fast = voice.FAST_MODEL["file"]
-        tip = "" if model == fast else " Faster, with a few more mistakes: osyr audio voice listen fast."
         what = (f"Talk: that was long; understanding it will take about {secs:.0f} s." if before else
                 f"Talk: that took {secs:.0f} s to understand. Short sentences are understood sooner.")
         self.trace(step="slow", seconds=round(secs, 1), before=before, model=model)
-        self.show(f"[{what}{tip}]")
+        self.show(f"[{what}]")
 
     # listening
     AEC_GONE = ("[conversation mode off: the echo canceller stopped, so the microphone is closed rather "
@@ -2942,8 +2925,8 @@ class Talk:
             voiced = voice_seconds(pcm, floor_db, enough=UNCLEAR_VOICE_S)
         self.trace(step="utterance", seconds=round(seconds, 1), db=level, voice_s=round(voiced, 2), **extra)
         if voiced < VOICE_MIN_S:
-            # no voice in it (no pitch that lasts a vowel): typing, a knock, a burp. Not even sent to whisper, which
-            # read such sounds as one letter, "y", and "I didn't catch that" followed every time (10 Dec 2026)
+            # no voice in it (no pitch that lasts a vowel): typing, a knock, a burp. Not even sent to the recogniser:
+            # whisper (before v0.63.0) read such sounds as one letter, "y", and "I didn't catch that" followed (10 Dec)
             self.noise("no voice", seconds, voiced)
             if self.cut_by_voice:  # (it cut its voice for nothing: as for an utterance with no words)
                 self.cut_by_voice = False
@@ -2973,6 +2956,18 @@ class Talk:
         t0 = time.monotonic()
         try:
             text, lang = self.transcribe(pcm)
+        except voice.LanguageNotHeard as e:
+            # (Catalan, guessed in detect mode or expected: told plainly, never read as Spanish; traced)
+            self.trace(step="stt", ok=False, error="LANGUAGE_NOT_HEARD", lang=e.lang,
+                       ms=int((time.monotonic() - t0) * 1000))
+            line = voice.not_heard_line()
+            now = self.clock()
+            if self.unclear_at is None or now - self.unclear_at >= UNCLEAR_EVERY_S:
+                self.unclear_at = now
+                self.show(f"[Talk: {line}]")
+                if self.speaker:
+                    self.speaker.say(line, self.speech_lang())
+            return
         except SttTimeout as e:
             self.timeouts += 1
             why = self._timeout_reason(measure, seconds)
@@ -3005,7 +3000,7 @@ class Talk:
             self.echo_signs += 1  # (it cut its voice for its own echo, or for nothing)
             self._echo_decide()
         if getattr(self.stt, "looped", False) or (text and looping(text, seconds)):
-            # whisper stuck on noise or near-silence ("y no al, y no al, ..."): background sound, not a request.
+            # the recogniser stuck on noise or near-silence ("y no al, y no al, ..."): background sound, not a request.
             # Dropped silently (the owner, 12 Dec 2026), only traced; a real sentence with a loop at its end keeps
             # what was said once
             fixed = unstuck(unloop(text, seconds), seconds) if text else ""
@@ -3030,7 +3025,7 @@ class Talk:
                 self.noise("no words", seconds, voiced, chars=len(text))
             return
         if sure is not None and sure < UNSURE_LOGPROB and voiced < UNCLEAR_VOICE_S and len(_norm_words(text)) > 1:
-            # words whisper itself does not believe, from little voice: a guess at a noise
+            # words the recogniser itself does not believe, from little voice: a guess at a noise
             self.noise("unsure", seconds, voiced, chars=len(text), logprob=sure)
             return
         if echo_of(text, said):
@@ -3089,17 +3084,13 @@ class Talk:
         return None
 
     def _after_timeout(self, why=None):
-        """whisper-server was stopped past an utterance's budget: start it again. The computer is judged too slow
-        after UNEXPLAINED_OFF in a row with nothing in the sound to explain them, or TIMEOUTS_OFF in a row whatever
-        the sound (a microphone that clips and cannot be lowered must not keep it on for ever): then the faster
-        model if there is one (and the person is told); without one the mode goes off, saying why, instead of
-        starting it again and again. A server that does not start turns the mode off, as at the start.
-        why: _timeout_reason's for this one (clipped: the person is told the microphone is too loud)."""
+        """The server was stopped past an utterance's budget: start it again. The computer is judged too slow after
+        UNEXPLAINED_OFF in a row with nothing in the sound to explain them, or TIMEOUTS_OFF in a row whatever the
+        sound (a microphone that clips and cannot be lowered must not keep it on for ever): then the mode goes off,
+        saying why, instead of starting it again and again. A server that does not start turns the mode off, as at
+        the start. why: _timeout_reason's for this one (clipped: the person is told the microphone is too loud)."""
         model = os.path.basename(getattr(self.stt, "model", "") or "")
-        fast = fast_model()
-        slow = self.unexplained >= UNEXPLAINED_OFF or self.timeouts >= TIMEOUTS_OFF
-        switch = slow and fast and getattr(self.stt, "model", None) not in (None, fast)
-        if slow and not switch:
+        if self.unexplained >= UNEXPLAINED_OFF or self.timeouts >= TIMEOUTS_OFF:
             self.trace(step="stt", ok=False, line="too slow", model=model, in_a_row=self.timeouts,
                        unexplained=self.unexplained,
                        why="unexplained" if self.unexplained >= UNEXPLAINED_OFF else "in a row")
@@ -3107,13 +3098,7 @@ class Talk:
                       "(the model may be busy); hold Super+Space while you speak, or /talk again later]")
             self.stop("slow")
             return
-        if switch:
-            self.stt.model = fast
-            self.trace(step="stt", switched="fast", model=os.path.basename(fast), in_a_row=self.timeouts,
-                       unexplained=self.unexplained)
-            self.show("[Talk: understanding was too slow; I switched to the faster listening model "
-                      "(a few more mistakes). Say it again]")
-        elif why == "clipped":
+        if why == "clipped":
             self.show("[Talk: understanding that took too long: the microphone is too loud (its sound is clipped); "
                       "say it again]")
         else:
@@ -3128,12 +3113,12 @@ class Talk:
             self.stt.why = f"{type(e).__name__}"
         if not ok:
             why = getattr(self.stt, "why", "") or "?"
-            self.trace(step="whisper", ok=False, line="did not start again", error=why)
+            self.trace(step="stt-server", ok=False, line="did not start again", error=why)
             self.show(f"[conversation mode off: speech recognition did not start again ({why})]")
-            self.stop("whisper")
+            self.stop("stt-server")
 
     def unclear(self, chars, seconds, voiced=None):
-        """A person spoke (UNCLEAR_VOICE_S or more of voice) and whisper made one or two letters or a grunt of it:
+        """A person spoke (UNCLEAR_VOICE_S or more of voice) and the recogniser made one or two letters or a grunt of it:
         never sent to the model. A short "I didn't catch that" instead, at most every UNCLEAR_EVERY_S (a noisy
         room must not make it talk on and on). Less voice than that is a noise, let go in silence (noise())."""
         now = self.clock()
@@ -3149,74 +3134,49 @@ class Talk:
             self.speaker.say(words(self.speech_lang(), "unclear"), self.speech_lang())
 
     def transcribe(self, pcm):
-        """(text, language). Once the conversation's language is known it is given to whisper
-        (faster, and a short "sí" is not taken for English). Before that, the language the person set
-        or speaks (voice.py), else the system's: detected only when there is none of them. Detecting
-        it on a long utterance took 30 s of a noisy room for English, and the whole conversation went
-        on in English for a person speaking Spanish (diag report of 8 Dec 2026)."""
+        """(text, language). Once the conversation's language is known it is given to the model (a short "sí" is
+        not taken for English). Before that, the language the person set; with none, the utterance is read without
+        a language (the model finds it by itself, at no extra cost) and the language of its words is guessed: it
+        pins the conversation only when clear (SURE), else the expected one (hint_language) is used. Catalan is
+        never read (voice.LanguageNotHeard)."""
         seconds = len(pcm) / (2 * RATE)
         budget = self.budget_s(seconds)
         if voice.detect_on():
             return self.transcribe_detect(pcm, seconds)
-        if self.lang:
-            return self._stt(pcm, self.lang, budget)
-        chosen = set_language()
-        if chosen:
-            return self._stt(pcm, chosen, budget)
+        lang = self.lang or set_language()
+        if lang:
+            return self._stt(pcm, lang, budget)
         hint = hint_language()
-        # (detecting the language also costs about twice the time: 6-8 s instead of 3-5 on the bench laptop)
-        if seconds < voice.SHORT or self.slow_here() or not self.detect or self.detect_too_slow(seconds):
-            return self._stt(pcm, hint, budget)
-        t0 = time.monotonic()
-        text, lang = self._stt(pcm, "auto", self.budget_s(seconds, detect=True))
-        took = time.monotonic() - t0
-        sure = getattr(self.stt, "last_sure", None)
-        sure = sure if isinstance(sure, (int, float)) else None
-        ok = meaningful(text)
-        switch = bool(ok and lang and lang != hint and sure is not None and sure >= SURE)
-        # read again in the expected language only when the first reading has words in another language
-        # (a language OSYR knows by name) and time is left: never for nothing, noise, or a name whisper
-        # gave to distorted sound (diag report of 8 Dec 2026: sure 0.29, nothing, then 32 s)
-        again = bool(ok and not switch and lang and lang != hint and took < budget / 2)
-        self.trace(step="language", detected=lang, sure=None if sure is None else round(sure, 2), hint=hint,
-                   used=lang if (switch or (ok and lang == hint)) else hint, reread=again, ms=int(took * 1000))
-        if ok and lang == hint:
-            self.lang = hint
-            return text, hint
-        if switch:
-            self.lang = lang
-            return text, lang
-        if not ok and (sure is None or sure < SURE):
-            # (no words, unsure of the language: distorted or noisy sound, and detecting it again costs
-            # twice the time for nothing. Read in the expected language from now on; /talk off and on
-            # starts over)
-            self.detect = False
-        if not again:
-            return text, hint
-        return self._stt(pcm, hint, max(STT_MIN_S, budget - took))[0], hint
-
-    def transcribe_detect(self, pcm, seconds):
-        """(text, language) in detect mode (osyr audio voice detect on): every utterance is detected, none
-        pins the conversation's language, so each answer follows what was spoken. When whisper is not sure
-        (voice.DETECT_SURE), says nothing, or names a language OSYR does not have, the utterance is read again
-        in the language the person set (else the one expected) if there is time: detecting costs about twice."""
-        fallback = set_language() or hint_language()
-        budget = self.budget_s(seconds, detect=True)
+        voice.check_heard(hint)
         t0 = time.monotonic()
         text, lang = self._stt(pcm, "auto", budget)
-        took = time.monotonic() - t0
         sure = getattr(self.stt, "last_sure", None)
         sure = sure if isinstance(sure, (int, float)) and not isinstance(sure, bool) else None
         ok = meaningful(text)
-        use = voice.detected(lang, sure, ok)
-        again = bool(ok and not use and lang != fallback and took < budget / 2)
-        self.trace(step="language", mode="detect", detected=lang, sure=None if sure is None else round(sure, 2),
-                   fallback=fallback, used=use or fallback, reread=again, ms=int(took * 1000))
-        if use:
-            return text, use
-        if not again:
-            return text, fallback
-        return self._stt(pcm, fallback, max(STT_MIN_S, budget - took))[0], fallback
+        switch = bool(ok and lang and lang in voice.LANGS and sure is not None and sure >= SURE)
+        self.trace(step="language", detected=lang, sure=sure, hint=hint, used=lang if switch else hint,
+                   ms=int((time.monotonic() - t0) * 1000))
+        if switch:
+            voice.check_heard(lang)
+            self.lang = lang
+            return text, lang
+        return text, hint
+
+    def transcribe_detect(self, pcm, seconds):
+        """(text, language) in detect mode (osyr audio voice detect on): every utterance is read without a language,
+        none pins the conversation's, so each answer follows what was spoken. When the language of its words is not
+        clear (voice.DETECT_SURE) the one the person set (else the expected one) is used. Catalan, guessed or
+        fallen back to, is not read (voice.LanguageNotHeard)."""
+        fallback = set_language() or hint_language()
+        t0 = time.monotonic()
+        text, lang = self._stt(pcm, "auto", self.budget_s(seconds))
+        sure = getattr(self.stt, "last_sure", None)
+        sure = sure if isinstance(sure, (int, float)) and not isinstance(sure, bool) else None
+        use = voice.detected(lang, sure, meaningful(text))
+        self.trace(step="language", mode="detect", detected=lang, sure=sure, fallback=fallback,
+                   used=use or fallback, ms=int((time.monotonic() - t0) * 1000))
+        voice.check_heard(use or fallback)
+        return text, use or fallback
 
     # speaking
     def speech_lang(self, lang=None):

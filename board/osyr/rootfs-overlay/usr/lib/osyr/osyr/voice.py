@@ -1,4 +1,4 @@
-"""voice — talk to OSYR: record (PipeWire), transcribe (whisper.cpp, locally)
+"""voice — talk to OSYR: record (PipeWire), transcribe (Cohere Transcribe 2.0 Nano with llama.cpp's server, locally)
 and read aloud (Piper, or espeak for languages without a Piper voice).
 
 Holding Super+Space records; on release it is transcribed and the text reaches
@@ -16,20 +16,17 @@ import signal
 import subprocess
 import time
 
-WHISPER = "/opt/whisper/bin/whisper-cli"
-MODEL_DIR = "/usr/share/osyr/models/whisper"
+# The recogniser: llama.cpp's server built for speech (package/llama-cpp-asr) with Cohere Transcribe 2.0 Nano,
+# its decoder and its audio encoder (mmproj-*.gguf) in MODEL_DIR. One model for everyone (whisper and its
+# "fast"/"accurate" choice went in v0.63.0: Cohere was both faster and far more accurate on the 2014 laptop).
+ASR_SERVER = "/opt/asr/bin/asr-server"
+MODEL_DIR = "/usr/share/osyr/models/stt"
 MIN_SECONDS = 0.6   # shorter presses are ignored
 
-# The person's choices (osyr audio voice): which speaker of each language's voice,
-# and "fast" listening (whisper base, downloaded to their folder) or "accurate"
-# (small, in the image). Missing file or key: the image's defaults.
+# The person's choices (osyr audio voice): which speaker of each language's voice, the language they speak,
+# detection... Missing file or key: the image's defaults.
 PREFS = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
                      "osyr", "voice.json")
-USER_MODELS = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
-                           "osyr", "models", "whisper")
-FAST_MODEL = {"file": "ggml-base-q5_1.bin", "size": 59707625,
-              "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
-              "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"}
 
 
 def prefs():
@@ -98,7 +95,7 @@ def refresh_bar():
 
 
 def start():
-    """Starts recording in the background (16 kHz mono, what Whisper wants).
+    """Starts recording in the background (16 kHz mono, what the recogniser wants).
     It also silences OSYR's voice (the person wants to talk, and the microphone must not hear it), but only
     once the recorder is on its way: on the A8 laptop a press of 8 s gave 2.8 s of audio (8 Dec 2026), so
     nothing that can wait goes before pw-record. The pid file's time is when the press began (stop()
@@ -149,24 +146,22 @@ def stop():
     return p["wav"] if size > 44 + 16000 * 2 * MIN_SECONDS else None
 
 
-def model():
-    """The whisper model to use: the fast one if the person chose it and it is
-    downloaded; otherwise the image's (the first .bin in MODEL_DIR)."""
-    fast = os.path.join(USER_MODELS, FAST_MODEL["file"])
-    if prefs().get("listen") == "fast" and os.path.exists(fast):
-        return fast
+def _model_file(encoder):
     try:
-        files = sorted(f for f in os.listdir(MODEL_DIR) if f.endswith(".bin"))
+        files = sorted(f for f in os.listdir(MODEL_DIR) if f.endswith(".gguf") and f.startswith("mmproj-") == encoder)
     except OSError:
         files = []
     return os.path.join(MODEL_DIR, files[0]) if files else None
 
 
-SURE = 0.8     # from here up, whisper's guess of the language is taken as the person's usual one
-UNSURE = 0.5   # below this, its guess is not trusted
+def model():
+    """The speech model's decoder (the first .gguf in MODEL_DIR that is not an encoder), or None."""
+    return _model_file(False)
 
 
-SHORT = 5      # seconds: a recording shorter than this is read at once in the usual language
+def encoder():
+    """The speech model's audio encoder (mmproj-*.gguf in MODEL_DIR), or None."""
+    return _model_file(True)
 
 
 def seconds(wav):
@@ -178,8 +173,8 @@ def seconds(wav):
 
 
 def usual_language():
-    """The language the person usually speaks: the one they set, else the last one whisper
-    was sure of, else the system's."""
+    """The language the person usually speaks: the one they set, else the last one its words were
+    clearly in (guess_language), else the system's."""
     p = prefs()
     for code in (p.get("language"), p.get("heard")):
         if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code):
@@ -187,88 +182,118 @@ def usual_language():
     return lang_code()[:2]
 
 
-def fast_args(wav):
-    """whisper-cli's arguments that make a short clip fast: the audio context cut to the clip (whisper
-    always encodes 30 s: 30 s -> ~3.5 s for a sentence on an AMD A8 without AVX2, same words), which needs
-    flash attention off (-nfa: with it whisper.cpp 1.9.5 loops) and no temperature fallback (-tpi 0: it
-    turned a loop into 36-56 s). Same computation as conversation mode (talk.fit_ctx)."""
-    try:
-        from . import talk
-        ctx = talk.fit_ctx(seconds(wav))
-    except Exception:  # noqa: BLE001 (the plain way still works)
-        return []
-    return ["-ac", str(ctx), "-nfa", "-tpi", "0"] if ctx else []
+class LanguageNotHeard(RuntimeError):
+    """The language to listen in is one the recogniser does not know (Catalan): nothing is transcribed, and
+    the person is told plainly (not_heard_line), never given Catalan read as Spanish."""
+
+    def __init__(self, lang):
+        super().__init__(f"listening in {lang} is not available yet")
+        self.lang = lang
 
 
-def chosen_model():
-    """The model the conversation mode's speed check found best here (talk-speed.json), if it is
-    still valid and on disk; else model()."""
-    try:
-        from . import talk
-        r = talk.load_speed(talk.speed_key(talk.candidates()))
-        if r and r.get("model") and os.path.exists(r["model"]):
-            return r["model"]
-    except Exception:  # noqa: BLE001
-        pass
-    return model()
+# OSYR speaks seven languages; Cohere Transcribe 2.0 Nano understands 14, six of them OSYR's (es en fr de it pt):
+# not Catalan (measured on the 2014 laptop, 17 Dec 2026: 76 % of the words wrong, read as Spanish)
+HEARD = ("es", "en", "fr", "de", "it", "pt")
+NOT_HEARD = ("ca",)
+NOT_HEARD_LINE = {
+    "es": "Todavía no puedo escuchar en catalán: el reconocimiento de voz no lo entiende. Escribe, o elige otro idioma "
+          "para hablarme (osyr audio voice language es). En catalán sí te hablo.",
+    "en": "I cannot listen in Catalan yet: speech recognition does not understand it. Type instead, or choose another "
+          "language to speak to me in (osyr audio voice language en). I still speak Catalan.",
+    "fr": "Je ne peux pas encore écouter en catalan : la reconnaissance vocale ne le comprend pas. Écris, ou choisis une "
+          "autre langue pour me parler (osyr audio voice language fr). Je parle toujours catalan.",
+    "ca": "Encara no puc escoltar en català: el reconeixement de veu no l'entén. Escriu, o tria una altra llengua per "
+          "parlar-me (osyr audio voice language es). En català sí que et parlo.",
+    "de": "Ich kann noch nicht auf Katalanisch zuhören: Die Spracherkennung versteht es nicht. Schreib stattdessen, oder "
+          "wähle eine andere Sprache zum Sprechen (osyr audio voice language de). Katalanisch spreche ich weiterhin.",
+    "it": "Non posso ancora ascoltare in catalano: il riconoscimento vocale non lo capisce. Scrivi, oppure scegli un'altra "
+          "lingua per parlarmi (osyr audio voice language it). In catalano continuo a parlare.",
+    "pt": "Ainda não consigo ouvir em catalão: o reconhecimento de voz não o entende. Escreve, ou escolhe outra língua "
+          "para me falares (osyr audio voice language pt). Em catalão continuo a falar.",
+}
 
 
-def whisper(wav, language):
-    """One run of whisper.cpp: (text, language it worked in, how sure it was of it or None)."""
+def not_heard_line(lang=None):
+    """What the person is told when listening in Catalan is asked, in their language (the system's)."""
+    return NOT_HEARD_LINE.get((lang or usual_language() or "")[:2], NOT_HEARD_LINE["en"])
+
+
+def check_heard(lang):
+    """Raises LanguageNotHeard for a language the recogniser does not know (Catalan)."""
+    if (lang or "")[:2] in NOT_HEARD:
+        raise LanguageNotHeard(lang[:2])
+
+
+# Words that only one of OSYR's languages writes this way (articles, pronouns, common verbs): the language of a
+# transcription made without one (the recogniser's own detection does not say which it heard)
+_ONLY = {
+    "es": "los las y con para está están pero muy qué cómo hay tengo quiero puedes hola gracias sí también ahora "
+          "dónde cuándo esto eso usted yo él ella nosotros hacer poner pon dime necesito",
+    "en": "the and of to is are you what how this that it for with on can please my i do does hello thanks yes not "
+          "be have will would your me we they there",
+    "fr": "le les et est je tu vous qui avec pas ce cette quel quelle comment bonjour merci oui il elle dans sur "
+          "mais très au aux ne nous ils",
+    "ca": "els amb és això aquest aquesta gràcies molt també perquè però què vull tinc fer avui jo ell nosaltres "
+          "ets sóc meu teva aquí",
+    "de": "der die das und ist ich du nicht ein eine mit für auf wie was bitte danke hallo ja den dem zu sie wir "
+          "auch noch kannst",
+    "it": "il gli è che non per sono ciao grazie sì mi ti questo questa della anche come cosa perché voglio",
+    "pt": "os é não você eu olá obrigado obrigada sim isso também muito tenho quero fazer então mas onde agora",
+}
+_WORD_LANGS = {}
+for _code, _words in _ONLY.items():
+    for _w in _words.split():
+        _WORD_LANGS.setdefault(_w, set()).add(_code)
+
+
+def guess_language(text):
+    """(language, how sure 0-1) of a transcription, from the words only one language writes; (None, None) when
+    fewer than two such words are in it (a short command: the caller keeps the expected language)."""
+    counts = {}
+    for w in re.findall(r"\w+", (text or "").lower()):
+        langs = _WORD_LANGS.get(w)
+        if langs and len(langs) == 1:
+            code = next(iter(langs))
+            counts[code] = counts.get(code, 0) + 1
+    if not counts:
+        return None, None
+    best = max(counts, key=counts.get)
+    if counts[best] < 2:
+        return None, None
+    return best, round(counts[best] / sum(counts.values()), 2)
+
+
+def recognise(wav, language):
+    """One reading of a WAV: (text, language, how sure of it or None). language: a code, or "auto" (the model's
+    own detection; the language is then guessed from the words). The model already loaded is used (asr-server,
+    started at the key press: osyr/ptt.py, or conversation mode's); else one is started here for this reading
+    and ended after it. All cores but one, at nice 4 (ptt.NICE)."""
     from . import ptt
-    # The model already loaded (whisper-server, started at the key press: osyr/ptt.py), else whisper-cli,
-    # which loads it for each press. Both on all cores but one, at nice 4 (ptt.NICE).
     sock, how = ptt.server_socket()
     if sock:
         try:
             out = ptt.transcribe_with_server(sock, wav, language)
-            ptt.LAST["whisper"] = how
-            return out[0], out[1] or (None if language == "auto" else language), out[2]
-        except Exception as e:  # noqa: BLE001 (whisper-cli still works)
-            how = f"cli after server {type(e).__name__}"
-    ptt.LAST["whisper"] = how
-    m = chosen_model()
-    if not m or not os.path.exists(WHISPER):
-        raise RuntimeError("speech recognition is not installed")
-    # (without -np: the line that says which language it detected is among what -np hides)
-    p = subprocess.run([WHISPER, "-m", m, "-f", wav, "-l", language, "-t", str(ptt.threads()), "-nt"]
-                       + fast_args(wav),
-                       capture_output=True, text=True, timeout=300, preexec_fn=ptt.lower_priority)
-    if p.returncode != 0:
-        raise RuntimeError(p.stderr.strip()[-300:] or "whisper failed")
-    text = " ".join(line.strip() for line in p.stdout.splitlines() if line.strip())
-    text = re.sub(r"\[[A-Z_ ]+\]|\((?:[^)]*music|[^)]*silence)[^)]*\)", "", text, flags=re.I).strip()
-    found = re.search(r"auto-detected language:\s*(\w+)(?:\s*\(p\s*=\s*([0-9.]+)\))?", p.stderr)
-    if not found:
-        return text, (None if language == "auto" else language), None
-    return text, found.group(1), (float(found.group(2)) if found.group(2) else None)
-
-
-SLOW = 15  # seconds of waiting for the text after which the faster way is offered, once
+            ptt.LAST["stt"] = how
+            return out
+        except LanguageNotHeard:
+            raise
+        except Exception as e:  # noqa: BLE001 (its own server still works: traced in LAST)
+            how = f"own after server {type(e).__name__}"
+    ptt.LAST["stt"] = how if how != "cli" else "own"
+    return ptt.transcribe_own(wav, language)
 
 
 def transcribe(wav, language="auto"):
-    """transcribe_() timed: on a computer where the accurate model keeps the person waiting
-    (31 s for one second of speech on an AMD A8), a notice says once that there is a faster one."""
+    """transcribe_() timed, one at a time (ptt.queue: two at once took 31 s and 20 s for 2 s of speech on an A8)."""
     from . import ptt
-    t0 = time.time()
 
     def queued():
         from . import notify
         notify.send("Voice", "Still understanding what you said before; this comes next.", "low", timeout_ms=4000)
-    with ptt.queue(queued):  # (one at a time: two at once took 31 s and 20 s for 2 s of speech on an A8)
+    with ptt.queue(queued):
         t1 = time.time()
         out = transcribe_(wav, language)
     ptt.LAST.update(text_s=round(time.time() - t1, 1), lang=out[1])
-    try:
-        p = prefs()
-        if time.time() - t0 > SLOW and p.get("listen") != "fast" and not p.get("slow_told"):
-            from . import notify
-            if notify.send("Voice", f"That took {time.time() - t0:.0f} seconds to understand. Faster, with a few "
-                           "more mistakes: tell the assistant 'listen fast' (osyr audio voice listen fast)."):
-                save_prefs(dict(p, slow_told=True))
-    except Exception:  # (a notice that fails never costs the text)
-        pass
     return out
 
 
@@ -284,12 +309,12 @@ DETECT_SURE = 0.8   # detect mode: a detected language is taken from this certai
 
 def detect_on():
     """Is detect mode on (osyr audio voice detect on)? Off unless the person asked: then each utterance is
-    recognised in the language whisper detects in it, and answered in that language."""
+    recognised without a language and answered in the language its words are in (guess_language)."""
     return prefs().get("detect") == "on"
 
 
 def detected(lang, sure, text_ok=True):
-    """The language to use for an utterance whisper detected as `lang` with certainty `sure`, or None when it
+    """The language to use for an utterance guessed as `lang` with certainty `sure`, or None when it
     is not clear (a language OSYR does not know, unsure, nothing said): the caller falls back to the usual one."""
     if text_ok and lang in LANGS and isinstance(sure, (int, float)) and sure >= DETECT_SURE:
         return lang
@@ -305,58 +330,36 @@ def system_language():
     return None
 
 
-def slow_here():
-    """Is understanding slow on this computer (conversation mode's measured test sentence)?"""
-    try:
-        from . import talk
-        r = talk.load_speed(talk.speed_key(talk.candidates()), talk.candidates())[0] or {}
-        secs = r.get("seconds")
-        return isinstance(secs, (int, float)) and (secs < 0 or secs > talk.FAST_ENOUGH)
-    except Exception:  # noqa: BLE001
-        return False
-
-
 def transcribe_(wav, language="auto"):
-    """(text, language) with whisper.cpp. The policy of conversation mode (talk.Talk.transcribe): the
-    language the person set is always given to whisper (it was detected over it for anything over 5 s:
-    'osyr audio voice language es' and 30 s of Spanish read with -l auto, 102 s on an AMD A8, 8 Dec 2026).
-    With none set: the one whisper was last sure of, else the system's, for a short clip or on a slow
-    computer (a detection pass costs about as much as the reading); a long clip elsewhere is detected,
-    and read again in the expected language when whisper is not sure of another one."""
+    """(text, language). A language given, or the one the person set (osyr audio voice language), is given to the
+    model. Without one: read without a language (the model finds it by itself), and the language of the words
+    is guessed (guess_language) for the answer; when that is not clear, the one heard last, else the system's.
+    Catalan is never read (LanguageNotHeard): set, expected, or guessed in detect mode."""
     if language != "auto":
-        return whisper(wav, language)[:2]
-    if detect_on():
-        fallback = set_language() or prefs().get("heard") or system_language() or usual_language()
-        text, lang, sure = whisper(wav, "auto")
-        use = detected(lang, sure, bool(text.strip()))
-        if use:
-            return text, use
-        if text.strip() and lang != fallback and not slow_here():
-            return whisper(wav, fallback)[0], fallback   # (unsure: read again in the usual language)
-        return text, fallback
+        check_heard(language)
+        return recognise(wav, language)[0], language
     chosen = set_language()
-    if chosen:
-        return whisper(wav, chosen)[0], chosen
+    if chosen and not detect_on():
+        check_heard(chosen)
+        return recognise(wav, chosen)[0], chosen
     heard = prefs().get("heard")
-    hint = heard if isinstance(heard, str) and re.fullmatch(r"[a-z]{2,3}", heard) else (
-        system_language() or usual_language())
-    if seconds(wav) < SHORT or slow_here():
-        return whisper(wav, hint)[0], hint
-    text, lang, sure = whisper(wav, "auto")
-    if sure is None:
-        return text, lang or hint
-    usual = hint
-    if sure < UNSURE and lang != usual:
-        try:
-            return whisper(wav, usual)[0], usual
-        except (RuntimeError, OSError, subprocess.TimeoutExpired):
-            return text, lang
-    if sure >= SURE and lang and prefs().get("heard") != lang:
-        try:
-            save_prefs(dict(prefs(), heard=lang))
-        except OSError:
-            pass
-    return text, lang
+    hint = chosen or (heard if isinstance(heard, str) and re.fullmatch(r"[a-z]{2,3}", heard) else (
+        system_language() or usual_language()))
+    if not detect_on():
+        check_heard(hint)   # (a Catalan system with no language set: not read as Spanish)
+    text, lang, sure = recognise(wav, "auto")
+    use = detected(lang, sure, bool(text.strip()))
+    if lang in NOT_HEARD and use:
+        raise LanguageNotHeard(lang)
+    if use:
+        if not detect_on() and prefs().get("heard") != use and use in HEARD:
+            try:
+                save_prefs(dict(prefs(), heard=use))
+            except OSError:
+                pass
+        return text, use
+    check_heard(hint)
+    return text, hint
 
 
 def deliver(text, lang):
