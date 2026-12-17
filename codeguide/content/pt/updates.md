@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um portátil: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: 454272b3
+commit: ab783f1a
 ---
 
 ## Porque existe esta peça {#why}

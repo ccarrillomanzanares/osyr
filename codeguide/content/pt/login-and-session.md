@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, terminar a sessão e o ecrã de bloqueio.
-commit: 454272b3
+commit: ab783f1a
 ---
 
 ## Porque existe esta peça {#why}

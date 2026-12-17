@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, la déconnexion, et l'écran de verrouillage.
-commit: 454272b3
+commit: ab783f1a
 ---
 
 ## Pourquoi cette pièce existe {#why}

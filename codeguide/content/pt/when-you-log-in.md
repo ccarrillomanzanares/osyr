@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: O que acontece quando escreve a sua palavra-passe no ecrã de início de sessão
 summary: Passo a passo, da lista de nomes ao seu ambiente de trabalho: o osyr-getty, o greetd, o ecrã desenhado num terminal, as verificações do PAM, a chave da sua pasta pessoal a ir para o kernel, e o osyr-session a iniciar o sway.
-commit: 454272b3
+commit: ab783f1a
 ---
 
 Este percurso é o início de sessão de todos os dias num OSYR **instalado**: o computador arrancou, o volume `/home` cifrado

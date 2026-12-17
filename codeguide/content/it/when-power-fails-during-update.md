@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Cosa succede quando manca la corrente durante un aggiornamento
 summary: Perché un'interruzione in qualunque momento di un aggiornamento lascia un computer che si avvia: cosa è stato scritto dove, e cosa fa l'avvio successivo.
-commit: 14afd744
+commit: ab783f1a
 ---
 
 La batteria di un portatile può esaurirsi, o qualcuno può staccare la spina, in qualunque secondo di un aggiornamento dell'immagine. Questo percorso ripercorre

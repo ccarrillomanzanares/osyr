@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, tancar la sessió i la pantalla de bloqueig.
-commit: 454272b3
+commit: ab783f1a
 ---
 
 ## Per què existeix aquesta peça {#why}

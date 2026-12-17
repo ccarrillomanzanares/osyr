@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, cerrar la sesión y la pantalla de bloqueo.
-commit: 454272b3
+commit: ab783f1a
 ---
 
 ## Por qué existe esta pieza {#why}

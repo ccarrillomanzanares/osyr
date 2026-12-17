@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Was passiert, wenn ein Update eintrifft
 summary: Die tägliche Prüfung, die Meldung, die Signatur und die Kopie in den anderen Slot, der Probestart und das Behalten der neuen Version oder der Weg zurück.
-commit: 454272b3
+commit: ab783f1a
 ---
 
 Dieser Ablauf folgt einem neuen **System-Image** (nicht nur neuem Code) auf einem auf einem Datenträger installierten OSYR, von dem Tag an, an dem das
