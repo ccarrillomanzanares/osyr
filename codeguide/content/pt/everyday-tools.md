@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: a2ae121a
+commit: 38592567
 ---
 
 ## Porque existe esta peça {#why}
@@ -169,7 +169,7 @@ deixar que ele pergunte, ou `--password-stdin`. A firewall é [[glossary#nftable
 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-wififind.service|a sua unidade}}, arrancado por
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-wififind|um lançador de três linhas}}). Existe porque, num computador com placa Realtek RTL8723BE, o iwd demorou 4,5 minutos depois de um arranque a encontrar uma rede que conhecia, embora o rádio ouvisse os vizinhos e mais uma procura a tenha encontrado de imediato; o diário não dizia o que cada procura via, por isso não se conseguia distinguir a placa do router. Faz duas coisas, e só enquanto o computador tem um dispositivo wifi, o iwd conhece uma rede com ligação automática, o wifi está ligado e a estação do iwd está em `disconnected`:
 
-- **Um rasto.** `Service.tick` olha e escreve uma linha JSON no diário com a etiqueta `osyr-wififind`: os segundos desde o início da procura, o estado da estação, quantas redes o iwd lista, quantas delas não são conhecidas e, de cada rede conhecida, se foi vista e com que sinal. As redes conhecidas são `known#1`, `known#2`... pela ordem dos seus nomes: **não se regista o nome de nenhuma rede**. Não há canal nem frequência, porque a API D-Bus do iwd não os dá. O `osyr-diag` já recolhe o diário inteiro do arranque, por isso as linhas chegam ao relatório.
+- **Um rasto.** `Service.tick` olha e escreve uma linha JSON no diário com a etiqueta `osyr-wififind`: os segundos desde o início da procura, o estado da estação, quantas redes o iwd lista, quantas delas não são conhecidas e, de cada rede conhecida, se foi vista e com que sinal. As redes conhecidas são `known#1`, `known#2`... pela ordem dos seus nomes: **não se regista o nome de nenhuma rede**. A API D-Bus do iwd não dá canal nem frequência; por isso, enquanto falta uma rede conhecida, cada linha leva também um objeto `radio` que `Radio.probe` pergunta ao núcleo e ao BlueZ (três leituras do `iw`, o rfkill do sysfs e o estado do BlueZ; só contagens e números, nunca um nome nem um endereço): as redes ouvidas por frequência, o sinal mais forte e o mais fraco, o domínio regulatório, a sondagem de canais do controlador, se a lista de varrimento do próprio núcleo tem a rede guardada e em que frequência, e o estado do Bluetooth. Isto distingue um rádio surdo em alguns canais de um ponto de acesso mudo e de um Bluetooth que ocupa a antena partilhada. Um problema com estas perguntas extra é registado uma vez (`diag_error`), nunca a cada olhadela. O `osyr-diag` já recolhe o diário inteiro do arranque, por isso as linhas chegam ao relatório.
 - **Uma escada.** `Ladder.step` decide, sem entrada nem saída próprias, a partir dos tempos de `LADDER`:
 
   | Segundos sem a rede | O que faz |
@@ -198,7 +198,7 @@ Uma linha de rasto só se escreve quando algo muda (o estado, uma ação, um sin
 de falhas. Corre com uma conta própria, `osyr-wififind` (em {{file:board/osyr/users.txt}}), em nenhum grupo: a política D-Bus do iwd só deixa
 falar root, `wheel` e `netdev`, e `netdev` pode chamar tudo, por isso {{file:board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf|um ficheiro de política}} deixa esta única conta chamar só a lista de
 objetos, `Properties` e `Station.Scan` e `GetOrderedNetworks`; a unidade não lhe dá capacidades, um sistema só de
-leitura, só sockets Unix e nenhuma rede. Escreve um único ficheiro, `/run/osyr-wififind/state.json`, que o
+leitura, só sockets Unix e netlink (`AF_NETLINK`, só para as leituras do `iw`, que não precisam de root) e nenhuma rede IP. Escreve um único ficheiro, `/run/osyr-wififind/state.json`, que o
 `looking_for`, em `net.py`, lê (com `read_state`, que não confia em nada do que lá está, e `describe`) para que o `osyr
 net status` possa dizer `Looking for "HomeNet": not seen for 270 s (4 other networks heard).` ou, quando a rede se ouve
 mas não se liga, que a palavra-passe guardada pode estar errada.

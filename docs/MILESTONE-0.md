@@ -3044,10 +3044,40 @@ told apart.
   `osyr-wififind`, so every `osyr-diag` report has it in `journal-boot.txt`): seconds since the search began, the
   state, how many networks iwd lists (`nets`), how many are not known (`others`), and for each known
   network `known#N` (by name order; **no name of any network is logged**, the report would carry it) whether it was
-  seen and its signal in dBm, whether a cable is up, and the action taken with its reason and result. **No frequency or
-  channel:** iwd 3.12's D-Bus API has none (`Network`: Name, Connected, Device, Type, KnownNetwork,
-  ExtendedServiceSet; the BSS object has only Address; `GetDiagnostics` is for the connected network only), and `iw` is not
-  in the image.
+  seen and its signal in dBm, whether a cable is up, and the action taken with its reason and result. **iwd gives no frequency
+  or channel** (3.12's D-Bus API: `Network` has Name, Connected, Device, Type, KnownNetwork, ExtendedServiceSet; the BSS object
+  only Address; `GetDiagnostics` is for the connected network only), so see the radio trace below.
+- **Radio trace (18 Dec 2026, diagnosis only: no change in how the wifi behaves).** After the 17 Dec boot the saved
+  network was missing from iwd's scans for ~4.5-5 min (seen 10 Dec and twice on 17 Dec, always about as long) while 12-21
+  neighbours were heard in every scan; the card off and on at 90 s did not help in that window; later it was heard at once.
+  The home access point is on channel 11 (2462 MHz); the card (RTL8723BE) is wifi and Bluetooth on one chip and one antenna.
+  Suspects: the radio deaf on some channels, the access point silent, Bluetooth holding the antenna. So the image now has `iw`
+  (`BR2_PACKAGE_IW`, with libnl; ISC and LGPL-2.1+ licences, handled by Buildroot's own legal-info like every package; size
+  not measured, no image built: iw is ~0.15 MB and libnl's libraries about 1 MB) and util-linux's `rfkill` (`BR2_PACKAGE_UTIL_LINUX_RFKILL`,
+  ~40 KB, libsmartcols was already there; the finder reads rfkill from sysfs, the tool is for a person). Each look
+  line the finder writes **while a known network is missing** (never connected or idle) now has a `radio` object: `bss` and
+  `freqs` (BSS heard per frequency, from `iw dev <if> scan dump`, the kernel's list of what the last scans heard), `sig_max` and
+  `sig_min`, `age_s` (age of the newest result), `known_dump` (per saved network: is it in the kernel's list although iwd
+  does not show it, on what frequency and signal; the match is made in memory, the name is never written), `survey` (the driver's
+  noise, active and busy time per frequency since it started, `{}` when the driver has none), `reg` (regulatory domain, global
+  and per phy), `rfkill` (soft and hard block of wlan and Bluetooth), `bt` (adapters, connection links from sysfs, and from
+  BlueZ: powered, discovering, connected devices), and `last_freq` (the channel the network was last joined on; the `found`
+  line has it as `freq`, from `iw dev <if> link`). Read as: the survey or `freqs` empty at 2462 while the neighbours
+  fill the other channels is a deaf radio; `freqs` with 2462 neighbours but `in_dump` false for the saved network is an
+  access point that is silent; `bt.discovering` or `connected` during the window, and no change after `bt` goes quiet, is the
+  antenna. One example look line (sorted keys, one line in the journal):
+  `{"acts":[{"do":"scan","res":"ok","why":"30s"}],"dev":"wlan0","ev":"look","known":[{"id":"known#1","seen":false}],"nets":4,"others":4,"radio":{"age_s":0,"bss":5,"bt":{"adapters":1,"bluez":true,"connected":1,"discovering":0,"links":1,"powered":1},"freqs":{"2412":1,"2437":2,"2462":1},"known_dump":[{"id":"known#1","in_dump":false}],"reg":{"global":"ES","phy#0":"00"},"rfkill":{"bluetooth":"s0h0","wlan":"s0h0"},"sig_max":-48,"sig_min":-90,"survey":{"2412":[-95,10000,2500],"2462":[-93,9000,900]}},"scanning":false,"state":"disconnected","t":30,"why":"scan","wired":false}`
+  (made-up numbers from the test).
+  **Volume:** the probes run only on a line that is written, so the quiet-trace rules bound them: 15 minutes away from home
+  is 51 lines, 28 KB (asserted: at most 80 lines, 64 KB; a day: at most 400 lines), the longest line 633 bytes, five small
+  programs per line (three `iw`, two `busctl`), within 8 s in all. **Privileges:** the `iw` reads are nl80211 reads that need no
+  root and no capability (taken from the kernel's op table, not yet seen on the laptop; if wrong the trace says `diag_error`
+  with kind `denied` once and goes on), but they need a netlink socket: the unit's `RestrictAddressFamilies` is now
+  `AF_UNIX AF_NETLINK` (the only sandbox change; reason in the unit and in `docs/SECURITY.md`). BlueZ needed **no** D-Bus
+  line: its own policy lets any account send to `org.bluez`. Not readable without root, so not asked: iwd's known-frequency
+  file. Problems with the extra questions are traced once per kind (`diag_error`), never at every look; every parse skips
+  lines it does not know. `tests/wififind_cases.py` covers fake `iw` outputs (normal, empty, garbage, survey present and absent,
+  permission denied, no `iw`, a hung one), BlueZ present, absent, denied and garbage, the 15-minute volume, the unit and the policy.
 - **The ladder** (`Ladder.step`, constants in `LADDER`): 30 s and 60 s after the search began, `Station.Scan` (a
   "busy" answer is fine); 90 s: the card off and on (`Device.Powered` false, 2 s, true; a marker file in the service's run
   folder says it was us, so that a kill in between never leaves it off as if the person had done it) and a scan; then
@@ -3093,7 +3123,7 @@ told apart.
   and checks the rest is denied. dbus-daemon reads groups from `/etc/group`, so a `DynamicUser` could not be named in a policy.
   The unit: no capabilities, `NoNewPrivileges`, `ProtectSystem=strict` (writes only its `RuntimeDirectory`
   `/run/osyr-wififind`), `ProtectHome`, `PrivateTmp`, `PrivateDevices`, kernel tunables/modules/logs/cgroups protected,
-  `RestrictAddressFamilies=AF_UNIX`, `IPAddressDeny=any`, `MemoryMax=96M`; `After=` and `PartOf=iwd.service`, `WantedBy=iwd.service`,
+  `RestrictAddressFamilies=AF_UNIX AF_NETLINK` (netlink for the `iw` reads only), `IPAddressDeny=any`, `MemoryMax=96M`; `After=` and `PartOf=iwd.service`, `WantedBy=iwd.service`,
   no `Wants=` (iwd restarted: so is it, and the search starts again; where iwd is disabled this is not started, and it asks
   the bus `NameHasOwner` before any call to iwd, so it never D-Bus-activates iwd).
 - **No wakeups while connected:** `gdbus monitor --system --dest net.connman.iwd` only as an alarm (an unprivileged

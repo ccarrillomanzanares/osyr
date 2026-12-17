@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: a2ae121a
+commit: 38592567
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -169,7 +169,7 @@ ordre `sudo` sense contrasenya. Els fitxers que ho configuren:
 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-wififind.service|la seva unitat}}, l'arrenca
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-wififind|un llançador de tres línies}}). Existeix perquè en un ordinador amb targeta Realtek RTL8723BE iwd va tardar 4,5 minuts després d'un arrencada a trobar una xarxa que coneixia, tot i que la ràdio sentia els veïns i un escaneig més la va trobar a l'instant; el diari no deia què veia cada escaneig, de manera que no es podia distingir entre la targeta i el router. Fa dues coses, i només mentre l'ordinador té un dispositiu wifi, iwd coneix una xarxa amb connexió automàtica, el wifi és encès i l'estació d'iwd és en `disconnected`:
 
-- **Una traça.** `Service.tick` mira i escriu una línia JSON al diari amb l'etiqueta `osyr-wififind`: els segons des que va començar la cerca, l'estat de l'estació, quantes xarxes llista iwd, quantes no són conegudes i, de cada xarxa coneguda, si es va veure i amb quin senyal. Les xarxes conegudes són `known#1`, `known#2`... per l'ordre dels seus noms: **no es registra el nom de cap xarxa**. No hi ha canal ni freqüència, perquè l'API D-Bus d'iwd no els dona. `osyr-diag` ja recull el diari sencer de l'arrencada, de manera que les línies arriben a l'informe.
+- **Una traça.** `Service.tick` mira i escriu una línia JSON al diari amb l'etiqueta `osyr-wififind`: els segons des que va començar la cerca, l'estat de l'estació, quantes xarxes llista iwd, quantes no són conegudes i, de cada xarxa coneguda, si es va veure i amb quin senyal. Les xarxes conegudes són `known#1`, `known#2`... per l'ordre dels seus noms: **no es registra el nom de cap xarxa**. L'API D-Bus d'iwd no dona canal ni freqüència, de manera que, mentre falta una xarxa coneguda, cada línia du també un objecte `radio` que `Radio.probe` pregunta al nucli i a BlueZ (tres lectures d'`iw`, rfkill des de sysfs i l'estat de BlueZ; només comptes i números, mai un nom ni una adreça): les xarxes sentides per freqüència, el senyal més fort i el més feble, el domini reglamentari, el sondeig de canals del controlador, si la llista d'escaneig del propi nucli té la xarxa desada i en quina freqüència, i l'estat del Bluetooth. Això distingeix una ràdio sorda en alguns canals d'un punt d'accés mut i d'un Bluetooth que ocupa l'antena compartida. Un problema amb aquestes preguntes extra s'anota una vegada (`diag_error`), mai a cada mirada. `osyr-diag` ja recull el diari sencer de l'arrencada, de manera que les línies arriben a l'informe.
 - **Una escala.** `Ladder.step` decideix, sense entrada ni sortida pròpies, a partir dels temps de `LADDER`:
 
   | Segons sense la xarxa | Què fa |
@@ -197,8 +197,7 @@ s'escriu només quan alguna cosa canvia (l'estat, una acció, un senyal que es m
 minuts. Tot error es captura, s'anota i va seguit d'una pausa més llarga: no pot entrar en un bucle de caigudes. Corre amb
 el seu propi compte, `osyr-wififind` (a {{file:board/osyr/users.txt}}), sense cap grup: la política D-Bus d'iwd només deixa parlar root, `wheel` i
 `netdev`, i `netdev` ho pot cridar tot, així que {{file:board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf|un fitxer de política}} deixa aquest únic compte cridar només la llista d'objectes,
-`Properties` i `Station.Scan` i `GetOrderedNetworks`; la unitat no li dona capacitats, un sistema de només lectura, només
-sòcols Unix i cap xarxa. Escriu un únic fitxer, `/run/osyr-wififind/state.json`, que `looking_for`, a `net.py`, llegeix
+`Properties` i `Station.Scan` i `GetOrderedNetworks`; la unitat no li dona capacitats, un sistema de només lectura, només sòcols Unix i netlink (`AF_NETLINK`, només per a les lectures d'`iw`, que no necessiten root) i cap xarxa IP. Escriu un únic fitxer, `/run/osyr-wififind/state.json`, que `looking_for`, a `net.py`, llegeix
 (amb `read_state`, que no es refia de res del que hi ha, i `describe`) perquè `osyr net status` pugui dir `Looking for
 "HomeNet": not seen for 270 s (4 other networks heard).` o, quan la xarxa se sent però no s'hi uneix, que la contrasenya
 desada pot ser errònia.

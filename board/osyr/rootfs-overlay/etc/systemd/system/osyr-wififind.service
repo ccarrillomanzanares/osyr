@@ -1,6 +1,6 @@
 # OSYR — watches the wifi search and helps it along (osyr/wififind.py; docs/MILESTONE-0.md, 17 Dec 2026).
 # While a known network exists, the wifi is on and iwd is not connected, it writes one line per look to the journal
-# (tag osyr-wififind: counts and signal, never a network's name) and asks iwd for a scan at 30 s and 60 s, then
+# (tag osyr-wififind: counts, signal and what the radio hears per frequency, never a network's name) and asks iwd for a scan at 30 s and 60 s, then
 # switches the card off and on at 90 s (never after a person's own Disconnect or while one joins by hand); it stops after
 # 15 minutes. It sleeps while connected.
 [Unit]
@@ -26,7 +26,7 @@ RuntimeDirectory=osyr-wififind
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=restart
 # Confinement (docs/SECURITY.md "The running system's settings"): it talks to iwd over the system bus (a socket),
-# reads /sys and /proc, writes only its own /run folder; no network at all.
+# reads /sys and /proc, writes only its own /run folder; no network at all (netlink reads of the kernel's wifi data only).
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -46,7 +46,11 @@ ProtectControlGroups=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX
+# AF_NETLINK (18 Dec 2026) only for `iw dev <if> scan dump|survey dump|link` and `iw reg get` (osyr/wififind.py, class
+# Radio): nl80211 reads that need no root and no capability, to trace which frequencies the radio hears while the known
+# network is missing. The unit has no capabilities, so a netlink socket can read and cannot change anything. Still
+# no AF_INET, AF_INET6 or AF_PACKET. Bluetooth's state comes over D-Bus (a Unix socket) and sysfs.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
 IPAddressDeny=any
 MemoryMax=96M
 

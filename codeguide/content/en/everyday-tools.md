@@ -59,7 +59,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 6f87d6e4
+commit: 04e2ae20
 ---
 
 ## Why this piece exists {#why}
@@ -232,7 +232,7 @@ network with autoconnect, the wifi is on and iwd's station is `disconnected`:
 - **A trace.** `Service.tick` looks and writes one JSON line to the journal under the tag `osyr-wififind`: the seconds
   since the search began, the station's state, how many networks iwd lists, how many of them are not known, and for
   each known network whether it was seen and its signal. The known networks are `known#1`, `known#2`... in the order
-  of their names: **no network's name is logged**. There is no channel or frequency, because iwd's D-Bus API has none.
+  of their names: **no network's name is logged**. iwd's D-Bus API has no channel or frequency, so while a known network is missing each line also has a `radio` object that `Radio.probe` asks of the kernel and BlueZ (three `iw` reads, rfkill from sysfs and BlueZ's state; counts and numbers only, never a name or an address): the networks heard per frequency, the strongest and weakest signal, the regulatory domain, the driver's channel survey, whether the kernel's own scan list has the saved network and on what frequency, and Bluetooth's state. That tells a radio that is deaf on some channels from a silent access point from Bluetooth holding the shared antenna. A problem with these extra questions is traced once (`diag_error`), never at every look.
   `osyr-diag` already collects the whole journal of the boot, so the lines reach the report.
 - **A ladder.** `Ladder.step` decides, with no input or output of its own, from the times in `LADDER`:
 
@@ -260,7 +260,7 @@ signal that moves 6 dB or more), otherwise every 10 s, 30 s or 5 minutes. Every 
 longer pause: it cannot crash-loop. It runs as its own account, `osyr-wififind` (in {{file:board/osyr/users.txt}}), in no group: iwd's D-Bus
 policy lets only root, `wheel` and `netdev` talk to it, and `netdev` may call everything, so {{file:board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf|a policy file}} lets this one account
 call only the list of objects, `Properties` and `Station.Scan` and `GetOrderedNetworks`; the unit gives it no
-capabilities, a read-only system, Unix sockets only and no network. It writes one file, `/run/osyr-wififind/state.json`,
+capabilities, a read-only system, Unix sockets and netlink (`AF_NETLINK`, only for the `iw` reads, which need no root) and no IP network. It writes one file, `/run/osyr-wififind/state.json`,
 which `looking_for` in `net.py` reads (through `read_state`, which trusts nothing in it, and `describe`) so that `osyr net
 status` can say `Looking for "HomeNet": not seen for 270 s (4 other networks heard).` or, when the network is heard but
 not joined, that the saved password may be wrong.

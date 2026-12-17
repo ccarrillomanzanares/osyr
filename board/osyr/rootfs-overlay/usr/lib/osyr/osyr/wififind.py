@@ -5,7 +5,7 @@ known network for 4.5 minutes without finding it, although the radio heard the n
 at once. The journal said nothing about what each scan saw, so card and router could not be told apart.
 
 osyr-wififind.service runs this as its own account (osyr-wififind, not in netdev: a D-Bus policy file,
-etc/dbus-1/system.d/osyr-wififind.conf, lets it call only what is used here), confined (no network, no files but its
+etc/dbus-1/system.d/osyr-wififind.conf, lets it call only what is used here), confined (no network but the netlink reads of iw, no files but its
 own /run folder). It does two things, only while a known network with autoconnect exists, the wifi is on and iwd is
 not connected:
 
@@ -13,7 +13,12 @@ not connected:
    state, how many networks iwd lists, how many of them are not known, and for each known network whether it was
    seen and at what signal. No name of any network (the known ones are "known#1", "known#2"...): only counts.
    iwd's D-Bus API (3.12) gives no frequency or channel (Network has Name, Connected, Device, Type, KnownNetwork,
-   ExtendedServiceSet; the BSS object only its Address), so there is none. A line is written when something that
+   ExtendedServiceSet; the BSS object only its Address), so each line also carries a "radio" object asked of the kernel
+   and of BlueZ (class Radio, 18 Dec 2026): the networks heard per frequency, the strongest and weakest signal, the
+   regulatory domain, the driver's channel survey, whether the kernel's own list has the saved network (and where), the
+   rfkill state of wifi and Bluetooth, and Bluetooth's state, so that "the radio is deaf on some channels", "the access
+   point is silent" and "Bluetooth holds the antenna" can be told apart. Only on the lines it writes (never while
+   connected or idle), only counts and numbers. A line is written when something that
    matters changes (state, seen or not, an action, a signal change of 6 dB or more) and otherwise every 10 s for the
    first 2 minutes, every 30 s until the ladder stops, every 5 minutes after that.
 2. Ladder: after 30 s and 60 s without the network, ask iwd for a scan (Station.Scan; "in progress" is fine); after 90 s
@@ -181,8 +186,9 @@ class Client:
                 else:
                     others += 1
             snap["total"], snap["others"] = len(ordered), others
-            snap["known"] = [{"id": f"known#{i}", "autoconnect": ac, "seen": kp in seen, "signal": seen.get(kp)}
-                             for i, (_, kp, ac) in enumerate(known, 1)]
+            # "_ssid" stays in memory: it is only compared with the kernel's scan list (Radio) and never traced
+            snap["known"] = [{"id": f"known#{i}", "autoconnect": ac, "seen": kp in seen, "signal": seen.get(kp),
+                              "_ssid": nm} for i, (nm, kp, ac) in enumerate(known, 1)]
             out.append(snap)
         if not out:
             out.append({"device": None, "name": "", "powered": False, "state": "", "scanning": False, "total": 0,
@@ -206,6 +212,284 @@ class Client:
     def set_powered(self, device, on):
         self._owned()
         self._call("set-property", IWD, device, IWD + ".Device", "Powered", "b", "true" if on else "false")
+
+
+# --- what the radio hears: iw (nl80211), BlueZ and rfkill, read only while a known network is missing --------------------
+# iwd's D-Bus API has no frequency, so the trace asks the kernel: `iw dev <if> scan dump` (the kernel's list of what the
+# last scans heard, with the frequency of each), `survey dump` (the driver's per-channel busy time and noise, if it has
+# one), `reg get` and `link`. All four are nl80211 *reads* (no GENL_ADMIN_PERM): no root and no capability, only the
+# netlink socket (RestrictAddressFamilies=AF_UNIX AF_NETLINK in the unit). Bluetooth: BlueZ's own bus policy lets any
+# account read it (bluetooth.conf, context default), so the account needs no D-Bus line of its own; sysfs says the rest.
+# Nothing here names a network, a BSS address or a Bluetooth device: counts, frequencies and signals only.
+IW = os.environ.get("OSYR_WIFIFIND_IW", "/usr/sbin/iw")
+BLUEZ = "org.bluez"
+IFNAME = re.compile(r"[\w.:-]{1,16}")
+DIAG_OUT_MAX = 262144           # bytes of one iw answer that are read
+DIAG_BUDGET = 8.0               # seconds for all the questions of one look: the ladder must not wait on them
+FREQ_MIN, FREQ_MAX, FREQ_KEYS = 2300, 7200, 64
+DENIED = re.compile(r"not permitted|permission denied|eperm|not allowed|access denied|accessdenied|\(-1\)", re.I)
+
+
+def iw_unescape(s):
+    """iw prints an SSID with \\xNN for what is not plain printable text: back to the bytes (as latin-1 characters)."""
+    return re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), s)
+
+
+def parse_scan(text):
+    """`iw dev X scan dump` -> [{"f": MHz|None, "s": dBm|None, "n": ssid-as-latin-1|None, "age": ms|None}]. Lines it does
+    not know are skipped; a block can be half there."""
+    out, cur = [], None
+    for raw in text.splitlines():
+        if raw.startswith("BSS "):
+            cur = {"f": None, "s": None, "n": None, "age": None}
+            if len(out) < 2000:
+                out.append(cur)
+            continue
+        s = raw.strip()
+        if cur is None or not s:
+            continue
+        m = re.match(r"freq:\s*(\d{4,5})(?:\.\d+)?\b", s)
+        if m:
+            cur["f"] = int(m.group(1))
+            continue
+        m = re.match(r"signal:\s*(-?\d+(?:\.\d+)?)\s*dBm", s)
+        if m:
+            v = float(m.group(1))
+            cur["s"] = round(v) if -130 <= v <= 20 else None
+            continue
+        m = re.match(r"last seen:\s*(\d+) ms ago", s)
+        if m:
+            cur["age"] = int(m.group(1))
+            continue
+        if s.startswith("SSID:"):
+            cur["n"] = iw_unescape(s[5:].lstrip(" "))
+    return out
+
+
+def summarize_scan(bss, known=()):
+    """Counts only: BSS heard per frequency, the strongest and weakest signal, how old the newest result is, and for each
+    saved network (id, ssid) whether the kernel's list has it, on what frequency and how strong. known: [(id, name)]."""
+    freqs, sigs, ages = {}, [], []
+    for b in bss:
+        if b["f"] is not None and FREQ_MIN <= b["f"] <= FREQ_MAX and (str(b["f"]) in freqs or len(freqs) < FREQ_KEYS):
+            freqs[str(b["f"])] = freqs.get(str(b["f"]), 0) + 1
+        if b["s"] is not None:
+            sigs.append(b["s"])
+        if b["age"] is not None:
+            ages.append(b["age"])
+    res = {"bss": len(bss), "freqs": freqs}
+    if sigs:
+        res["sig_max"], res["sig_min"] = max(sigs), min(sigs)
+    if ages:
+        res["age_s"] = int(min(ages) / 1000)
+    kd = []
+    for kid, name in known:
+        try:
+            want = name.encode("utf-8").decode("latin-1")
+        except (UnicodeError, AttributeError):
+            continue
+        hit = [b for b in bss if b["n"] is not None and b["n"] == want]
+        e = {"id": kid, "in_dump": bool(hit)}
+        if hit:
+            best = max(hit, key=lambda b: -999 if b["s"] is None else b["s"])
+            if best["f"] is not None:
+                e["freq"] = best["f"]
+            if best["s"] is not None:
+                e["dbm"] = best["s"]
+        kd.append(e)
+    if kd:
+        res["known_dump"] = kd
+    return res
+
+
+def parse_survey(text):
+    """`iw dev X survey dump` -> {"2412": [noise dBm|None, active ms|None, busy ms|None]} (the driver's counters since it
+    started; the difference between two lines is the busy share in between). {} when the driver gives no survey."""
+    out, cur = {}, None
+    for raw in text.splitlines():
+        s = raw.strip()
+        if s.startswith("Survey data"):
+            cur = None
+            continue
+        m = re.match(r"frequency:\s*(\d{4,5})\s*MHz", s)
+        if m:
+            cur = None
+            if FREQ_MIN <= int(m.group(1)) <= FREQ_MAX and len(out) < 40:
+                cur = out.setdefault(m.group(1), [None, None, None])
+            continue
+        if cur is None:
+            continue
+        for i, pat in enumerate((r"noise:\s*(-?\d+)\s*dBm", r"channel active time:\s*(\d+)\s*ms",
+                                 r"channel busy time:\s*(\d+)\s*ms")):
+            m = re.match(pat, s)
+            if m:
+                cur[i] = int(m.group(1))
+    return out
+
+
+def parse_reg(text):
+    """`iw reg get` -> {"global": "00", "phy#0": "ES"}: the country code of each section."""
+    out, sec = {}, "global"
+    for raw in text.splitlines():
+        s = raw.strip()
+        if s.startswith("global"):
+            sec = "global"
+        elif s.startswith("phy#"):
+            sec = s.split()[0][:12]
+        else:
+            m = re.match(r"country ([A-Z0-9]{2}):", s)
+            if m and len(out) < 8:
+                out.setdefault(sec, m.group(1))
+    return out
+
+
+def rfkill_states(root=""):
+    """{"bluetooth": "s0h0", "wlan": "s0h0"}: soft and hard block of each radio switch (several of a type: joined by a
+    comma), from sysfs (readable by anyone)."""
+    base = f"{root}/sys/class/rfkill"
+    out = {}
+    try:
+        names = sorted(os.listdir(base))[:32]
+    except OSError:
+        return out
+    for n in names:
+        t = _read(f"{base}/{n}/type")
+        if t in ("wlan", "bluetooth"):
+            out.setdefault(t, []).append("s%sh%s" % (_read(f"{base}/{n}/soft")[:1] or "?", _read(f"{base}/{n}/hard")[:1] or "?"))
+    return {t: ",".join(v) for t, v in out.items()}
+
+
+class Radio:
+    """The questions of the trace. probe() returns (what it learned, [(what, kind)] problems) and never raises; the
+    service says each problem once. A key that is missing means "could not ask" (see the problems); an empty value
+    means the driver or the kernel had nothing."""
+
+    def __init__(self, iw=None, busctl=None, root=None, timeout=4):
+        self.iw = iw or IW
+        self.client = Client(busctl=busctl, timeout=timeout)
+        self.root = ROOT if root is None else root
+        self.timeout = timeout
+        self.deadline = 0
+
+    def available(self):
+        return os.access(self.iw, os.X_OK)
+
+    def _iw(self, what, args, errors):
+        """The text iw printed, or None (the problem goes in errors)."""
+        if time.monotonic() > self.deadline:
+            errors.append((what, "slow"))
+            return None
+        try:
+            p = subprocess.run([self.iw, *args], capture_output=True, timeout=self.timeout, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            errors.append((what, "timeout"))
+        except FileNotFoundError:
+            errors.append((what, "missing"))
+        except PermissionError:
+            errors.append((what, "noexec"))
+        except (OSError, ValueError):
+            errors.append((what, "oserror"))
+        else:
+            if p.returncode == 0:
+                return p.stdout[:DIAG_OUT_MAX].decode("latin-1")
+            err = (p.stderr or b"")[:300].decode("latin-1")
+            errors.append((what, "denied" if DENIED.search(err) else "nodev" if "no such device" in err.lower() else "failed"))
+        return None
+
+    def bluetooth(self, errors):
+        names = []
+        try:
+            names = os.listdir(f"{self.root}/sys/class/bluetooth")
+        except OSError:
+            pass
+        res = {"adapters": sum(1 for n in names if re.fullmatch(r"hci\d+", n)),
+               "links": sum(1 for n in names if re.fullmatch(r"hci\d+:\d+", n))}
+        try:      # (the owner first: a call to a name nobody owns could start bluetoothd, if it can be activated)
+            if self.client._call("call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                 "NameHasOwner", "s", BLUEZ) != [True]:
+                res["bluez"] = False
+                return res
+            r = self.client._call("call", BLUEZ, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+            objs = r[0] if isinstance(r, list) and r else None
+            if not isinstance(objs, dict):
+                errors.append(("bt", "bad"))
+                return res
+            n = {"adapters": 0, "powered": 0, "discovering": 0, "connected": 0}
+            for ifaces in objs.values():
+                if not isinstance(ifaces, dict):
+                    continue
+                a, d = ifaces.get(BLUEZ + ".Adapter1"), ifaces.get(BLUEZ + ".Device1")
+                if isinstance(a, dict):
+                    n["adapters"] += 1
+                    n["powered"] += a.get("Powered") is True
+                    n["discovering"] += a.get("Discovering") is True
+                if isinstance(d, dict):
+                    n["connected"] += d.get("Connected") is True
+            res.update(n, bluez=True)
+        except IwdError as e:
+            res["bluez"] = False if e.kind == "absent" else None
+            if e.kind != "absent":
+                errors.append(("bt", "denied" if DENIED.search(str(e)) else e.kind))
+        return res
+
+    def probe(self, ifname, known=()):
+        errors, rec = [], {}
+        self.deadline = time.monotonic() + DIAG_BUDGET
+
+        def step(what, fn):
+            try:
+                fn()
+            except Exception as e:           # (an odd answer must cost one trace line at most)
+                errors.append((what, type(e).__name__))
+        if not self.available():
+            errors.append(("iw", "missing"))
+        elif not IFNAME.fullmatch(ifname or ""):
+            errors.append(("iw", "no_interface"))
+        else:
+            def scan():
+                t = self._iw("scan", ["dev", ifname, "scan", "dump"], errors)
+                if t is None:
+                    return
+                bss = parse_scan(t)
+                if t.strip() and not bss:
+                    errors.append(("scan", "unparsed"))
+                else:
+                    rec.update(summarize_scan(bss, known))
+
+            def survey():
+                t = self._iw("survey", ["dev", ifname, "survey", "dump"], errors)
+                if t is None:
+                    return
+                s = parse_survey(t)
+                if t.strip() and not s and "Survey data" not in t:
+                    errors.append(("survey", "unparsed"))
+                else:
+                    rec["survey"] = s
+
+            def reg():
+                t = self._iw("reg", ["reg", "get"], errors)
+                if t is None:
+                    return
+                r = parse_reg(t)
+                if t.strip() and not r:
+                    errors.append(("reg", "unparsed"))
+                elif r:
+                    rec["reg"] = r
+            step("scan", scan)
+            step("survey", survey)
+            step("reg", reg)
+        step("rfkill", lambda: rec.update(rfkill=rfkill_states(self.root)))
+        step("bt", lambda: rec.update(bt=self.bluetooth(errors)))
+        return rec, errors
+
+    def link_freq(self, ifname, errors):
+        """The frequency (MHz) of the network the card is joined to, or None."""
+        if not self.available() or not IFNAME.fullmatch(ifname or ""):
+            return None
+        self.deadline = time.monotonic() + DIAG_BUDGET
+        t = self._iw("link", ["dev", ifname, "link"], errors)
+        m = re.search(r"^\s*freq:\s*(\d{4,5})\b", t or "", re.M)
+        return int(m.group(1)) if m and FREQ_MIN <= int(m.group(1)) <= FREQ_MAX else None
 
 
 # --- what is around iwd: the cable, rfkill, a person's own wifi commands ----------------------------------------------
@@ -519,7 +803,7 @@ class Monitor:
 
 class Service:
     def __init__(self, client=None, monitor=None, clock=None, out=None, run_dir=None, cfg=None, probe=None, hand=None,
-                 rfkill=None, visible=None):
+                 rfkill=None, visible=None, radio=None):
         self.client = client or Client()
         self.monitor = monitor or Monitor()
         self.clock = clock or Clock()
@@ -546,6 +830,9 @@ class Service:
         self.person_off_loaded = set()
         self.disc_seen = False
         self.loaded = False
+        self.radio = radio                 # the trace's extra questions (None: the tests that do not ask)
+        self.diag_said = set()
+        self.last_freq = {}
 
     @property
     def ladder(self):
@@ -661,7 +948,9 @@ class Service:
             ep = (ld.start, ld.scans, ld.resets)
             acts, why, t = ld.step(now, snap, blocked, other_up, bool(busy))
             if why == "connected" and ep[0] is not None:
-                self.trace("found", dev=name, after=int(now - ep[0]), scans=ep[1], resets=ep[2])
+                fr = self.link_freq(name)
+                self.trace("found", dev=name, after=int(now - ep[0]), scans=ep[1], resets=ep[2],
+                           **({"freq": fr} if fr else {}))
             results = [(kind, reason, self.act(kind, snap)) for kind, reason in acts]
             if why in IDLE or t is None:
                 self.idle_trace(name, why, snap, other_up, blocked)
@@ -699,9 +988,45 @@ class Service:
                "others": snap["others"], "wired": wired, "why": why,
                "known": [{k: v for k, v in (("id", n["id"]), ("seen", n["seen"]), ("dbm", n["signal"])) if v is not None}
                          for n in snap["known"]]}
+        if self.radio is not None:
+            rec["radio"] = self.diag(name, snap)
         if results:
             rec["acts"] = [{"do": k, "why": r, "res": res} for k, r, res in results]
         self.trace("look", **rec)
+
+    def say_once(self, errs):
+        """A problem of the extra questions is traced once per kind, not at every look."""
+        for what, kind in errs:
+            if (what, kind) not in self.diag_said and len(self.diag_said) < 40:
+                self.diag_said.add((what, kind))
+                self.trace("diag_error", what=what, kind=kind)
+
+    def diag(self, name, snap):
+        """What the radio hears, for the look being written (only while a known network is missing)."""
+        try:
+            known = [(k["id"], k["_ssid"]) for k in snap["known"] if k.get("autoconnect") and isinstance(k.get("_ssid"), str)]
+            rec, errs = self.radio.probe(name, known)
+            rec = dict(rec)
+        except Exception as e:
+            rec, errs = {}, [("probe", type(e).__name__)]
+        self.say_once(errs)
+        if self.last_freq.get(name):
+            rec["last_freq"] = self.last_freq[name]
+        return rec
+
+    def link_freq(self, name):
+        """On joining: the frequency of the network (one `iw link`), kept as the last known one."""
+        if self.radio is None:
+            return None
+        errs = []
+        try:
+            fr = self.radio.link_freq(name, errs)
+        except Exception as e:
+            fr, errs = None, [("link", type(e).__name__)]
+        self.say_once(errs)
+        if fr:
+            self.last_freq[name] = fr
+        return fr
 
     def state_file(self, wall, now, shown):
         """The first card that is searching (else the first card), for osyr net status."""
@@ -825,7 +1150,7 @@ class Service:
 
     def run(self, max_ticks=None):
         self.trace("start", ladder=[*self.ladder.cfg["scans"], self.ladder.cfg["reset"], self.ladder.cfg["stop"]],
-                   freq="not in iwd's D-Bus API")
+                   freq="iw" if self.radio is not None and self.radio.available() else "not available")
         n = 0
         while not self.stop and (max_ticks is None or n < max_ticks):
             n += 1
@@ -924,7 +1249,7 @@ def describe(state, names, now=None):
 
 
 def main():
-    svc = Service()
+    svc = Service(radio=Radio())
 
     def bye(*_):
         svc.stop = True
