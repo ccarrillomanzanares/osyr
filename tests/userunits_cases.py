@@ -451,7 +451,7 @@ def enable_hints():
               text[-200:])
     postbuild = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
     preset = open(os.path.join(OVERLAY, "etc", "systemd", "user-preset", "10-osyr.preset")).read()
-    for n in ("osyr-call-ring.service", "osyr-sync.timer"):
+    for n in ("osyr-call-ring.service", "osyr-mail-ring.service", "osyr-sync.timer"):
         check(f"opt-in-{n}-not-for-everyone", n not in postbuild, n)
         check(f"opt-in-{n}-preset-disabled", re.search(rf"^disable {re.escape(n)}$", preset, re.M) is not None, preset)
 

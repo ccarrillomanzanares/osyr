@@ -2,4 +2,5 @@
 # `systemctl --user preset` or `preset-all` never enables them for everyone. osyr-call.service and
 # osyr-docsearch.timer are on for everyone (board/osyr/post-build.sh links them in /etc/systemd/user).
 disable osyr-call-ring.service
+disable osyr-mail-ring.service
 disable osyr-sync.timer
