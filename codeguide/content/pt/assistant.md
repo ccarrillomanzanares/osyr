@@ -19,17 +19,17 @@ Duas escolhas de desenho moldam o código.
   primeiro e o que o modelo pode ler são decididos por programas fixos, nunca só pelo prompt. Este capítulo diz onde
   esses programas são chamados; o que decidem está em [[guards]].
 - **Um agente, dois programas.** As regras de um turno vivem numa biblioteca, `osyr/agent/`, para que o chat do
-  portátil e a aplicação do telemóvel (`osyr-mobile`, um projeto separado) mantenham uma só cópia. A biblioteca nunca
+  computador e a aplicação do telemóvel (`osyr-mobile`, um projeto separado) mantenham uma só cópia. A biblioteca nunca
   escreve e nunca lê uma chave: pede tudo através de uma pequena interface,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}.
-  {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} é o lado do portátil: fornece o terminal, a shell, o comando
+  {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} é o lado do computador: fornece o terminal, a shell, o comando
   `osyr`, o ecrã e as conversas guardadas.
 
 ## As peças {#pieces}
 
 | Peça | Ficheiro | Trabalho |
 | --- | --- | --- |
-| O programa de chat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, as definições das ferramentas, os comandos com barra, a classe `Chat` do portátil |
+| O programa de chat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, as definições das ferramentas, os comandos com barra, a classe `Chat` do computador |
 | O turno | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py}} | `Agent`, `Session`, `Context`: o ciclo, os pedidos, as chamadas |
 | Regras sem pergunta | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py}} | marcar conteúdo de fora, `sealed()`, `undoable()` |
 | Aplicações como ferramentas | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/apps.py}} | `Applications`: ferramentas construídas a partir do que cada aplicação diz que sabe fazer |
@@ -242,16 +242,16 @@ dizer.
 
 ## Acrescentar um fornecedor remoto: /pair {#pair}
 
-Escrever uma chave de 100 caracteres num portátil é penoso, por isso `/pair` executa `osyr ai pair`
+Escrever uma chave de 100 caracteres num computador é penoso, por isso `/pair` executa `osyr ai pair`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
 
-1. O portátil faz um par de chaves RSA com o `openssl` (3072 bits) numa pasta privada sob `XDG_RUNTIME_DIR` e envia
+1. O computador faz um par de chaves RSA com o `openssl` (3072 bits) numa pasta privada sob `XDG_RUNTIME_DIR` e envia
    apenas a chave **pública** ao servidor de emparelhamento.
-2. O servidor responde com um código curto e um endereço web, que o portátil mostra (e como código QR se o `qrencode`
+2. O servidor responde com um código curto e um endereço web, que o computador mostra (e como código QR se o `qrencode`
    existir).
 3. Num telemóvel ou noutro computador abre {{file:scripts/pair.html}}, escolhe o fornecedor e cola a chave. A página
-   cifra-a no navegador com a chave pública do portátil (RSA-OAEP, SHA-256).
-4. O portátil pergunta de dois em dois segundos (até 600 vezes), descarrega a chave cifrada, decifra-a com a chave
+   cifra-a no navegador com a chave pública do computador (RSA-OAEP, SHA-256).
+4. O computador pergunta de dois em dois segundos (até 600 vezes), descarrega a chave cifrada, decifra-a com a chave
    privada e apaga a pasta.
 5. Mostra o que chegou, deixa-o dar um nome ao fornecedor, verifica que o servidor responde, deixa-o escolher um
    modelo, guarda-o (`ai.add`) e oferece-se para mudar para ele.

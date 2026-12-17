@@ -269,7 +269,7 @@ nele, atrás da guarda do modelo. Veja [[model-server]].
 
 ### Modelo local {#local-model}
 
-O modelo de linguagem que corre no próprio processador do portátil, para que nada saia do computador. O outro tipo de
+O modelo de linguagem que corre no próprio processador do computador, para que nada saia do computador. O outro tipo de
 fornecedor é um remoto. Veja [[assistant#providers]].
 
 ### logind {#logind}
@@ -597,7 +597,7 @@ usam-na. Veja [[calls#who]].
 
 ### whisper.cpp {#whisper}
 
-O programa que transforma fala em texto, no portátil. Veja [[voice#pieces]].
+O programa que transforma fala em texto, no computador. Veja [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 
@@ -612,5 +612,5 @@ um ficheiro do sistema), que decide se o assistente o pode ler ou escrever. Veja
 
 ### zram {#zram}
 
-Espaço de swap que vive na memória, comprimido, para que um portátil sem partição de swap possa comprimir a memória
+Espaço de swap que vive na memória, comprimido, para que um computador sem partição de swap possa comprimir a memória
 pouco usada em vez de bloquear. Veja [[boot-and-slots#zram]].

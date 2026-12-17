@@ -14,7 +14,7 @@ pessoa inicia sessão automaticamente, passo 1 abaixo.) Os nomes a negrito são 
 1. O **osyr-getty** corre na primeira consola, o [[glossary#tty1|tty1]], no lugar do habitual `agetty`
    (o `getty@tty1.service.d/autologin.conf` inicia-o). Decide como as pessoas iniciam sessão: na pen USB, um início de sessão
    automático como `osyr`; num disco instalado, sempre com palavra-passe. Veja {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty}}.
-2. Espera por uma placa gráfica a sério, até 45 segundos (`gpu_ready`): num portátil lento a placa pode aparecer depois de o
+2. Espera por uma placa gráfica a sério, até 45 segundos (`gpu_ready`): num computador lento a placa pode aparecer depois de o
    início de sessão ter começado.
 3. Executa `osyr-homekey sweep`, que retira do kernel a chave de cada pessoa que não tem sessão iniciada, e
    garante que cada pasta pessoal tem o modo 0700 (`close_home`). Nada aqui lê o interior de uma pasta pessoal.

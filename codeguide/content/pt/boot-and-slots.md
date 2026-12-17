@@ -210,7 +210,7 @@ nada sensível toque alguma vez no disco em claro ([[install-and-first-start]]).
 
 ## zram: memória comprimida {#zram}
 
-O modelo ocupa a maior parte da memória de um portátil de 8 GB, e não há partição de swap. Sem ajuda, quando a
+O modelo ocupa a maior parte da memória de um computador de 8 GB, e não há partição de swap. Sem ajuda, quando a
 memória enche o sistema bloqueia ou o kernel mata algo. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-zram}}
 (`start`/`stop`, chamado por {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-zram.service}}) cria **zram**:
 espaço de swap que vive na RAM e é comprimido (cerca de 2 para 1), para que a memória pouco usada seja comprimida em
