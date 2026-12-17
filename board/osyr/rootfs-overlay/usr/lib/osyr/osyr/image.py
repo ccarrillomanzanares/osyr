@@ -868,7 +868,9 @@ ACCOUNT_FILES = (("shadow", 0o600), ("gshadow", 0o600), ("group", 0o644), ("pass
 def _write_table(path, rows, mode):
     """Replaces an account file whole: a new file (made 0600, then given the old file's mode, or `mode`), written and
     flushed to the disk, renamed over the old one, and the folder flushed, so a power cut leaves either file, whole,
-    and the files are on the disk in the order they were written."""
+    and the files are on the disk in the order they were written. `rows` is a table by name, or (subuid and subgid,
+    where a name may have several lines) the list of lines."""
+    lines = list(rows.values()) if isinstance(rows, dict) else list(rows)
     st = os.stat(path) if os.path.exists(path) else None
     tmp = path + ".osyr-tmp"
     with contextlib.suppress(FileNotFoundError):
@@ -876,39 +878,60 @@ def _write_table(path, rows, mode):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     with os.fdopen(fd, "w") as f:
         os.fchmod(f.fileno(), st.st_mode & 0o7777 if st else mode)
-        f.write("\n".join(rows.values()) + "\n")
+        f.write("".join(l + "\n" for l in lines))
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
     _fsync_dir(os.path.dirname(path) or ".")
 
 
+def _subid_lines(path):
+    """The lines of etc/subuid or etc/subgid, in order. A name may have several (usermod --add-subuids gives a second
+    range), so these files are never read as one line per name."""
+    try:
+        return [l for l in (x.rstrip("\n") for x in open(path)) if l and not l.startswith("#")]
+    except OSError:
+        return []
+
+
+def _subid_span(line):
+    f = line.split(":")
+    return int(f[1]), int(f[1]) + int(f[2])
+
+
 def merge_subids(src, dst, names):
-    """etc/subuid and etc/subgid: the subordinate ranges of `names` (the people) from src go into dst, src's line
-    winning for a name both have. A range that overlaps another name's in dst is not carried (the files of that
-    person's home were made with it, so it cannot be moved): its name is in the list returned."""
+    """etc/subuid and etc/subgid: the subordinate ranges of `names` (the people) from src go into dst, all of them
+    (a person may have several), src's lines replacing dst's for a name both have. A range that overlaps another
+    name's in dst is not carried (the files of that person's home were made with it, so it cannot be moved): its
+    name is in the list returned. Lines of other names in dst stay as they are."""
     clash = []
     for n in ("subuid", "subgid"):
-        old, new = _table(f"{src}/etc/{n}"), _table(f"{dst}/etc/{n}")
+        old, new = _subid_lines(f"{src}/etc/{n}"), _subid_lines(f"{dst}/etc/{n}")
         if not old:
             continue
-
-        def span(line):
-            f = line.split(":")
-            return int(f[1]), int(f[1]) + int(f[2])
         for who in sorted(names):
-            if who not in old:
+            mine = [l for l in old if l.split(":", 1)[0] == who]
+            if not mine:
                 continue
-            try:
-                lo, hi = span(old[who])
-                taken = [span(l) for k, l in new.items() if k != who]
-            except (IndexError, ValueError):
-                continue
-            if any(lo < b and a < hi for a, b in taken):
-                if who not in clash:
-                    clash.append(who)
-                continue
-            new[who] = old[who]
+            taken = []
+            for l in new:
+                if l.split(":", 1)[0] != who:
+                    with contextlib.suppress(IndexError, ValueError):
+                        taken.append(_subid_span(l))
+            carried = []
+            for l in mine:
+                try:
+                    lo, hi = _subid_span(l)
+                except (IndexError, ValueError):
+                    continue
+                if any(lo < b and a < hi for a, b in taken):
+                    if who not in clash:
+                        clash.append(who)
+                    continue
+                if l not in carried:
+                    carried.append(l)
+            if carried:
+                new = [l for l in new if l.split(":", 1)[0] != who] + carried
         _write_table(f"{dst}/etc/{n}", new, 0o644)
     return clash
 
@@ -933,9 +956,10 @@ def _drop_from(tables, dst, u, keep_group=False):
                 f[3] = ",".join(m for m in f[3].split(",") if m and m != u)
                 table[name] = ":".join(f)
     for n in ("subuid", "subgid"):
-        rows = _table(f"{dst}/etc/{n}")
-        if rows.pop(u, None) is not None:
-            _write_table(f"{dst}/etc/{n}", rows, 0o644)
+        rows = _subid_lines(f"{dst}/etc/{n}")
+        kept = [l for l in rows if l.split(":", 1)[0] != u]
+        if len(kept) != len(rows):
+            _write_table(f"{dst}/etc/{n}", kept, 0o644)
     return True
 
 
