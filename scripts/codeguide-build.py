@@ -792,7 +792,7 @@ print(json.dumps(rows))
 """
         lib = os.path.join(ROOT, LIBDIR)
         try:
-            p = subprocess.run([sys.executable, "-I", "-B", "-c", code, lib], capture_output=True, text=True,
+            p = subprocess.run([sys.executable, "-I", "-B", "-", lib], input=code, capture_output=True, text=True,
                                timeout=120, cwd=ROOT, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                                                            "HOME": "/nonexistent", "LANG": "C.UTF-8"})
             rows = json.loads(p.stdout) if p.returncode == 0 else None
