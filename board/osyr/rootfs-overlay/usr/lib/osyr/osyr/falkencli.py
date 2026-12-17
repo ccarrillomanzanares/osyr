@@ -438,8 +438,9 @@ def mail_account(manifest, as_json):
                   None if code == 0 else "The account was not saved.")
 
 
-def run(app, words, as_json=False):
-    """`osyr <app> <words...>`."""
+def run(app, words, as_json=False, meta=None):
+    """`osyr <app> <words...>`. `meta` (only from another OSYR command in this process, never from words or a tool
+    call): extra _meta of the real call's request, on the application's stdin (the call's ring tags for Mail)."""
     h = host()
     manifest = h.load_manifests().get(app)
     if manifest is None:
@@ -478,7 +479,7 @@ def run(app, words, as_json=False):
             args, token = parse(tool, rest)
         except Usage as e:
             return help_result(info, f"{app} {cap}: {e}", tool)
-        return to_result(h._call(client, app, cap, args, token, request, session=session), app, cap, as_json)
+        return to_result(h._call(client, app, cap, args, token, request, session=session, request_meta=meta), app, cap, as_json)
     except Exception as e:
         if type(e).__name__ != "RPCError":
             raise

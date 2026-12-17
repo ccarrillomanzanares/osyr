@@ -623,7 +623,7 @@ def call(target, args=None, token=None, request=None, views=True, session=None):
         client.close()
 
 
-def _call(client, app_name, cap_name, args, token, request, views=True, undoes=None, session=None):
+def _call(client, app_name, cap_name, args, token, request, views=True, undoes=None, session=None, request_meta=None):
     tools = {t["name"]: t for t in client.list_tools()}
     tool = tools.get(cap_name)
     if tool is None:
@@ -702,7 +702,10 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
             entry["args"] = redact(args, secret_names, props)
 
     try:
-        body = _structured(client.call_tool(cap_name, args))
+        # request_meta: what a program on this machine adds to the request (never the agent's arguments: they are
+        # args); it travels on the application's stdin, is not written to the audit log, and only the real call gets it
+        extra = {k: v for k, v in (request_meta or {}).items() if k != META_DRY_RUN}
+        body = _structured(client.call_tool(cap_name, args, extra or None))
     except mcp.RPCError as e:
         body = {"ok": False, "code": "APP_ERROR", "data": {}, "hint": e.message}
 
