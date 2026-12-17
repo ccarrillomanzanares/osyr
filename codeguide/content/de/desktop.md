@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: 198f4c76
+commit: 4438b18e
 ---
 
 ## Warum es diesen Baustein gibt {#why}
