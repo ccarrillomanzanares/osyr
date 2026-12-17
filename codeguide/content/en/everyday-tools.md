@@ -20,6 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/wififind.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-wififind
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-wififind.service
+  - board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-automount
@@ -58,7 +59,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 56776885
+commit: acb3c581
 ---
 
 ## Why this piece exists {#why}
@@ -242,17 +243,27 @@ network with autoconnect, the wifi is on and iwd's station is `disconnected`:
   | then every 60 | a scan; at most one more card reset per 10 minutes |
   | 900 | stops asking; it only traces every 5 minutes. A new search starts when iwd connects, the wifi is switched off and on, iwd restarts or the computer wakes from sleep |
 
-  It does nothing when the person turned the wifi off (`Powered` false, or an rfkill block: `rfkill_blocked`), while a
-  connection is being made (`connecting`), without a known network, or when iwd already has the network in its list.
-  With a cable that has a default route (`wired_up`) it still scans but never resets the card.
+It does nothing when the person turned the wifi off (`Powered` false, or an rfkill block of that card: `rfkill_blocked`), while a
+connection is being made (`connecting`), without a known network, or when iwd already has the network in its list. It
+also never works against a person's own choice: after a `Disconnect` (state `disconnecting` seen in a look or in
+gdbus's output) it does nothing at all, because iwd turns autoconnect off for that station and a card switched off and
+on would turn it on again; while an `iwctl`, or a `busctl` of someone else, talks to iwd (`foreign_wifi_activity`, a
+look at the process list) it neither scans nor resets, nor for 5 minutes after. With a cable that has a default route
+(`wired_up`), or another wifi card connected, it still scans but never resets the card. Each wifi card has its own ladder.
 
-It asks iwd with `busctl` (`Client.snapshot`, which answers with a plain dictionary and raises `IwdError` for anything
-odd) and is woken by `gdbus monitor` (`Monitor.wait`) instead of a timer, so while connected it only looks once every 10
-minutes. Every error is caught, traced and followed by a longer pause: it cannot crash-loop. It runs as its own account,
-`osyr-wififind` (in {{file:board/osyr/users.txt}}), in the group `netdev`, which is one of the three iwd's D-Bus policy lets talk to
-it (root, `wheel`, `netdev`); the unit gives it no capabilities, a read-only system, Unix sockets only and no network.
-It writes one file, `/run/osyr-wififind/state.json`, which `looking_for` in `net.py` reads (through `read_state` and
-`describe`) so that `osyr net status` can say `Looking for "HomeNet": not seen for 270 s (4 other networks heard).`
+Before any call it asks the bus whether iwd has an owner (`NameHasOwner`), so it never starts iwd; then it asks iwd with
+`busctl` (`Client.snapshots`, which answers with plain dictionaries and raises `IwdError` for anything odd) and is woken
+by `gdbus monitor` (`Monitor.wait`) instead of a timer: while connected it sleeps until iwd signals, with a safety look
+every 10 minutes, and a search that goes nowhere (the 15 minutes over, or the network heard for 2 minutes without iwd
+joining it) looks at most every 2 minutes. A trace line is written only when something changes (the state, an action, a
+signal that moves 6 dB or more), otherwise every 10 s, 30 s or 5 minutes. Every error is caught, traced and followed by a
+longer pause: it cannot crash-loop. It runs as its own account, `osyr-wififind` (in {{file:board/osyr/users.txt}}), in no group: iwd's D-Bus
+policy lets only root, `wheel` and `netdev` talk to it, and `netdev` may call everything, so {{file:board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf|a policy file}} lets this one account
+call only the list of objects, `Properties` and `Station.Scan` and `GetOrderedNetworks`; the unit gives it no
+capabilities, a read-only system, Unix sockets only and no network. It writes one file, `/run/osyr-wififind/state.json`,
+which `looking_for` in `net.py` reads (through `read_state`, which trusts nothing in it, and `describe`) so that `osyr net
+status` can say `Looking for "HomeNet": not seen for 270 s (4 other networks heard).` or, when the network is heard but
+not joined, that the saved password may be wrong.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} is `osyr bt status|on|off|scan|connect|disconnect|remove`, over BlueZ with `busctl`. `connect` pairs
 if needed, marks the device trusted and connects. A device is found by address or name; if two match, **nothing is

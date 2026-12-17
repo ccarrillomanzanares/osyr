@@ -141,8 +141,7 @@ Dues taules gestionen el que una còpia de fitxers no pot dir:
   contrasenya, carpeta personal, shell, grups addicionals. Fa l'única persona del llapis USB, `osyr`, amb el número fix 1000 (un número
   inferior a 1000 faria que logind la tractés com un compte del sistema); el grup `osyr-people`, número 990, al qual s'afegeix cada
   persona de l'ordinador ([[people-and-homes]]); el compte de la pantalla `osyr-greeter`, sense contrasenya, sense
-  carpeta personal i sense shell ([[login-and-session]]); i el compte del cercador de wifi `osyr-wififind`, un compte de sistema del grup
-  `netdev`, amb el qual la política D-Bus d'iwd el deixa parlar, també sense contrasenya, carpeta personal ni shell ([[everyday-tools#wififind]]). Ningú és als grups `audio`, `video` o `render`: la persona
+  carpeta personal i sense shell ([[login-and-session]]); i el compte del cercador de wifi `osyr-wififind`, un compte de sistema sense cap grup (un fitxer de política D-Bus el deixa cridar només el que fa servir), també sense contrasenya, carpeta personal ni shell ([[everyday-tools#wififind]]). Ningú és als grups `audio`, `video` o `render`: la persona
   que és davant la pantalla rep la targeta de so, la càmera i la GPU de logind.
 - {{file:board/osyr/permissions.txt}} fixa propietaris i modes. La compilació s'executa sense root, de manera que no pot fer `chown`; la
   taula s'aplica quan s'empaqueta la imatge. Fa `unix_chkpwd` setuid (el bloqueig de pantalla el necessita), manté el

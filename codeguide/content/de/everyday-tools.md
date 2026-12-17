@@ -179,9 +179,29 @@ danach fragen zu lassen oder `--password-stdin` zu nutzen. Die Firewall ist [[gl
   | danach alle 60 | ein Scan; höchstens ein weiteres Zurücksetzen der Karte alle 10 Minuten |
   | 900 | hört auf zu fragen; er schreibt nur noch alle 5 Minuten eine Spur. Eine neue Suche beginnt, wenn iwd sich verbindet, das WLAN aus- und eingeschaltet wird, iwd neu startet oder der Computer aus dem Ruhezustand erwacht |
 
-  Er tut nichts, wenn die Person das WLAN ausgeschaltet hat (`Powered` auf false oder eine rfkill-Sperre: `rfkill_blocked`), während eine Verbindung aufgebaut wird (`connecting`), ohne bekanntes Netz oder wenn iwd das Netz schon in seiner Liste hat. Mit einem Kabel, das eine Standardroute hat (`wired_up`), scannt er weiter, setzt die Karte aber nie zurück.
+Er tut nichts, wenn die Person das WLAN ausgeschaltet hat (`Powered` auf false, oder eine rfkill-Sperre dieser Karte: `rfkill_blocked`),
+während eine Verbindung aufgebaut wird (`connecting`), ohne bekanntes Netz, oder wenn iwd das Netz schon in seiner Liste
+hat. Er arbeitet auch nie gegen eine eigene Entscheidung der Person: nach einem `Disconnect` (Zustand `disconnecting` in
+einem Blick oder in der Ausgabe von gdbus gesehen) tut er gar nichts, weil iwd das automatische Verbinden dieser Station
+ausschaltet und eine aus- und eingeschaltete Karte es wieder einschalten würde; solange ein `iwctl`, oder ein `busctl`
+von jemand anderem, mit iwd spricht (`foreign_wifi_activity`, ein Blick in die Prozessliste), scannt er nicht und setzt
+nicht zurück, auch 5 Minuten danach nicht. Mit einem Kabel, das eine Standardroute hat (`wired_up`), oder einer anderen
+verbundenen WLAN-Karte scannt er weiter, setzt die Karte aber nie zurück. Jede WLAN-Karte hat ihre eigene Leiter.
 
-Er fragt iwd mit `busctl` (`Client.snapshot`, das mit einem einfachen Dictionary antwortet und bei allem Ungewöhnlichen `IwdError` auslöst) und wird von `gdbus monitor` (`Monitor.wait`) statt von einem Timer geweckt, sodass er bei bestehender Verbindung nur alle 10 Minuten nachsieht. Jeder Fehler wird abgefangen, protokolliert und von einer längeren Pause gefolgt: Er kann nicht in eine Absturzschleife geraten. Er läuft unter einem eigenen Konto, `osyr-wififind` (in {{file:board/osyr/users.txt}}), in der Gruppe `netdev`, einer der drei, denen die D-Bus-Richtlinie von iwd das Sprechen mit iwd erlaubt (root, `wheel`, `netdev`); die Unit gibt ihm keine Capabilities, ein schreibgeschütztes System, nur Unix-Sockets und kein Netz. Er schreibt nur eine Datei, `/run/osyr-wififind/state.json`, die `looking_for` in `net.py` liest (mit `read_state` und `describe`), damit `osyr net status` sagen kann: `Looking for "HomeNet": not seen for 270 s (4 other networks heard).`
+Vor jedem Aufruf fragt er den Bus, ob iwd einen Besitzer hat (`NameHasOwner`), startet also iwd nie; dann fragt er iwd
+mit `busctl` (`Client.snapshots`, das mit einfachen Wörterbüchern antwortet und bei allem Seltsamen `IwdError` auslöst)
+und wird von `gdbus monitor` (`Monitor.wait`) statt von einem Zeitgeber geweckt: solange verbunden, schläft er, bis iwd
+etwas meldet, mit einem Sicherheitsblick alle 10 Minuten, und eine Suche, die nirgends hinführt (die 15 Minuten um, oder
+das Netz 2 Minuten gehört, ohne dass iwd sich verbindet), schaut höchstens alle 2 Minuten. Eine Spurzeile wird nur
+geschrieben, wenn sich etwas ändert (der Zustand, eine Aktion, ein Signal, das sich um 6 dB oder mehr bewegt), sonst alle
+10 s, 30 s oder 5 Minuten. Jeder Fehler wird abgefangen, protokolliert und von einer längeren Pause gefolgt: er kann
+nicht in eine Absturzschleife geraten. Er läuft unter einem eigenen Konto, `osyr-wififind` (in {{file:board/osyr/users.txt}}), in keiner Gruppe:
+die D-Bus-Richtlinie von iwd lässt nur root, `wheel` und `netdev` sprechen, und `netdev` darf alles aufrufen, also lässt
+{{file:board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf|eine Richtliniendatei}} dieses eine Konto nur die Objektliste, `Properties` und `Station.Scan` und `GetOrderedNetworks` aufrufen; die Unit
+gibt ihm keine Fähigkeiten, ein schreibgeschütztes System, nur Unix-Sockets und kein Netz. Er schreibt eine einzige Datei,
+`/run/osyr-wififind/state.json`, die `looking_for` in `net.py` liest (über `read_state`, das nichts darin für bare Münze
+nimmt, und `describe`), damit `osyr net status` sagen kann `Looking for "HomeNet": not seen for 270 s (4 other networks
+heard).` oder, wenn das Netz gehört, aber nicht verbunden wird, dass das gespeicherte Passwort falsch sein kann.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} ist `osyr bt status|on|off|scan|connect|disconnect|remove`, über BlueZ mit `busctl`. `connect` koppelt,
 falls nötig, markiert das Gerät als vertrauenswürdig und verbindet. Ein Gerät wird über Adresse oder Name gefunden; passen zwei, wird **nichts

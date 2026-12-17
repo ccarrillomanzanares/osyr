@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: 56776885
+commit: acb3c581
 ---
 
 ## Why this piece exists {#why}
@@ -161,8 +161,7 @@ Two tables handle what a file copy cannot say:
   password, home, shell, extra groups. It makes the USB stick's one person, `osyr`, with fixed number 1000 (a number
   below 1000 would make logind treat it as a system account); the group `osyr-people`, number 990, which every
   person of the computer joins ([[people-and-homes]]); the screen's account `osyr-greeter`, with no password, no
-  home and no shell ([[login-and-session]]); and the wifi finder's account `osyr-wififind`, a system account in the group
-  `netdev` that iwd's D-Bus policy lets talk to it, also with no password, home or shell ([[everyday-tools#wififind]]). Nobody is in the `audio`, `video` or `render` groups: the person on
+  home and no shell ([[login-and-session]]); and the wifi finder's account `osyr-wififind`, a system account in no group (a D-Bus policy file lets it call only what it uses), also with no password, home or shell ([[everyday-tools#wififind]]). Nobody is in the `audio`, `video` or `render` groups: the person on
   screen gets the sound card, camera and GPU from logind.
 - {{file:board/osyr/permissions.txt}} sets owners and modes. The build runs without root, so it cannot `chown`; the
   table is applied when the image is packed. It makes `unix_chkpwd` setuid (the screen lock needs it), keeps the
