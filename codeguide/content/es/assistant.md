@@ -13,13 +13,13 @@ El pequeño modelo local de OSYR no conoce tu ordenador, y una persona no deber�
 Dos decisiones de diseño dan forma al código.
 
 - **No se confía en el modelo, así que las reglas viven en código normal.** Lo que puede ejecutarse, lo que te pregunta antes y lo que el modelo puede leer lo deciden programas fijos, nunca solo el prompt. Este capítulo dice dónde se llama a esos programas; lo que deciden está en [[guards]].
-- **Un agente, dos programas.** Las reglas de un turno viven en una biblioteca, `osyr/agent/`, para que el chat del portátil y la aplicación del móvil (`osyr-mobile`, un proyecto aparte) conserven una sola copia. La biblioteca nunca imprime y nunca lee una clave: lo pide todo mediante una interfaz pequeña, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} es el lado del portátil: aporta el terminal, el shell, la orden `osyr`, la pantalla y las conversaciones guardadas.
+- **Un agente, dos programas.** Las reglas de un turno viven en una biblioteca, `osyr/agent/`, para que el chat del ordenador y la aplicación del móvil (`osyr-mobile`, un proyecto aparte) conserven una sola copia. La biblioteca nunca imprime y nunca lee una clave: lo pide todo mediante una interfaz pequeña, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} es el lado del ordenador: aporta el terminal, el shell, la orden `osyr`, la pantalla y las conversaciones guardadas.
 
 ## Las piezas {#pieces}
 
 | Pieza | Archivo | Trabajo |
 | --- | --- | --- |
-| El programa del chat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, las definiciones de las herramientas, las órdenes con barra, la clase `Chat` del portátil |
+| El programa del chat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, las definiciones de las herramientas, las órdenes con barra, la clase `Chat` del ordenador |
 | El turno | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py}} | `Agent`, `Session`, `Context`: el bucle, las peticiones, las llamadas |
 | Reglas sin pregunta | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py}} | marcar el contenido de fuera, `sealed()`, `undoable()` |
 | Las aplicaciones como herramientas | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/apps.py}} | `Applications`: herramientas construidas a partir de lo que cada aplicación dice que puede hacer |
@@ -131,12 +131,12 @@ Las líneas que empiezan por `/` son solo para ti; el modelo no puede ejecutarla
 
 ## Añadir un proveedor remoto: /pair {#pair}
 
-Escribir una clave de 100 caracteres en un portátil es un fastidio, así que `/pair` ejecuta `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
+Escribir una clave de 100 caracteres en un ordenador es un fastidio, así que `/pair` ejecuta `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
 
-1. El portátil crea un par de claves RSA con `openssl` (3072 bits) en una carpeta privada bajo `XDG_RUNTIME_DIR` y envía solo la clave **pública** al servidor de emparejamiento.
-2. El servidor responde con un código corto y una dirección web, que el portátil muestra (y como código QR si existe `qrencode`).
-3. En un móvil u otro ordenador abres {{file:scripts/pair.html}}, eliges el proveedor y pegas la clave. La página la cifra en el navegador con la clave pública del portátil (RSA-OAEP, SHA-256).
-4. El portátil consulta cada dos segundos (hasta 600 veces), descarga la clave cifrada, la descifra con la clave privada y borra la carpeta.
+1. El ordenador crea un par de claves RSA con `openssl` (3072 bits) en una carpeta privada bajo `XDG_RUNTIME_DIR` y envía solo la clave **pública** al servidor de emparejamiento.
+2. El servidor responde con un código corto y una dirección web, que el ordenador muestra (y como código QR si existe `qrencode`).
+3. En un móvil u otro ordenador abres {{file:scripts/pair.html}}, eliges el proveedor y pegas la clave. La página la cifra en el navegador con la clave pública del ordenador (RSA-OAEP, SHA-256).
+4. El ordenador consulta cada dos segundos (hasta 600 veces), descarga la clave cifrada, la descifra con la clave privada y borra la carpeta.
 5. Muestra lo que llegó, te deja poner un nombre al proveedor, comprueba que el servidor responde, te deja elegir un modelo, lo guarda (`ai.add`) y ofrece cambiar a él.
 
 El servidor solo guarda texto cifrado, como máximo diez minutos (`PAIR_TTL`), y lo borra en cuanto se entrega. Es {{file:scripts/diag-server.py}}, en el servidor web de OSYR, en `https://ccmai.org/osyr-diag/pair` salvo que se fije `OSYR_PAIR_SERVER` ([[diagnostics]] trata el resto de ese programa).

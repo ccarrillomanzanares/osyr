@@ -13,7 +13,7 @@ piezas se explican en [[updates]]; lo que ocurre si se va la luz a mitad está e
 ## El ordenador se entera {#finds-out}
 
 1. **systemd** lanza {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} 15 minutos después del
-   arranque y luego una vez al día. Si el portátil estaba apagado a esa hora, la comprobación se ejecuta cuando se enciende.
+   arranque y luego una vez al día. Si el ordenador estaba apagado a esa hora, la comprobación se ejecuta cuando se enciende.
 2. El temporizador lanza `osyr-update-check.service`, que ejecuta `osyr update code notify` como root: `code_notify` en
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py#code_notify}}. Se detiene enseguida si `AUTO_CHECK` en
    `/etc/osyr/update.conf` no es `yes`.

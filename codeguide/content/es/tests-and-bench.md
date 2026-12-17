@@ -46,7 +46,7 @@ los que fallaron o se quedaron sin tiempo. Su cabecera dice por qué existe: la 
 conjuntos, y uno que nadie se acordó de ejecutar falló durante un día sin que se viera. **Antes de fusionar con la rama principal, esta
 ejecución completa debe pasar.**
 
-### Dobles: un portátil de mentira {#doubles}
+### Dobles: un ordenador de mentira {#doubles}
 
 La mayor parte de OSYR habla con hardware y con servicios del sistema: wifi, Bluetooth, sonido, la batería, `systemctl`. Una prueba
 no puede depender de ellos. La carpeta {{dir:tests/doubles/}} contiene **dobles**: programas pequeños que ocupan el lugar de los
@@ -86,7 +86,7 @@ temporales se quiten, aunque la prueba se interrumpa.
 parte inicial del script). Cada comprobación imprime `PASS nombre` o `FAIL nombre: detalle`.
 
 Dos límites honestos, ambos escritos en los archivos. El QEMU de la máquina de compilación no tiene [[glossary#kvm|KVM]] (aceleración por hardware), así que una
-ejecución completa tarda unas dos horas, y las comprobaciones de voz agotan el tiempo allí; se prueban en un portátil real. Y el proyecto
+ejecución completa tarda unas dos horas, y las comprobaciones de voz agotan el tiempo allí; se prueban en un ordenador real. Y el proyecto
 decidió (30 de noviembre de 2026) que **la prueba completa va después de publicar, no antes**: antes de publicar una imagen
 solo tiene que arrancar ([[build-and-image]], [[updates]]).
 
@@ -130,7 +130,7 @@ entrenar, diga lo que diga cualquier archivo.
 
 La sesión llega al modelo solo a través de una puerta: {{file:sandbox/modelgate.py}} (la única salida del contenedor,
 que reconstruye cada petición y limita su tamaño y su número) o {{file:sandbox/relay.py}} (que le da al chat un puerto
-local, como en un portátil). {{file:sandbox/seccomp.py}} escribe el filtro de llamadas al sistema que cierra las puertas del kernel que una sesión
+local, como en un ordenador). {{file:sandbox/seccomp.py}} escribe el filtro de llamadas al sistema que cierra las puertas del kernel que una sesión
 nunca necesita, y {{file:sandbox/inside.sh}} es lo que se ejecuta dentro para hacer la carpeta personal de una máquina que ya ha tenido
 su primer arranque.
 
@@ -179,10 +179,10 @@ Un benchmark que no se puede aprobar, o que se aprueba por la razón equivocada,
 | Archivo | Qué añade |
 | --- | --- |
 | {{file:bench/realvm.py}} con {{file:bench/realguest.py}} y {{file:bench/slotgate.py}} | «modo de imagen real»: una variante ejecutada sobre la imagen real en una máquina virtual, varias VM compartiendo un servidor de modelo |
-| {{file:bench/real.py}} con {{file:bench/real_remote.py}} | variantes en un portátil real por `ssh`, con un límite de cuántas conversaciones se pagan |
+| {{file:bench/real.py}} con {{file:bench/real_remote.py}} | variantes en un ordenador real por `ssh`, con un límite de cuántas conversaciones se pagan |
 | {{file:bench/website.py}} | un pequeño sitio web sin conexión que visitan las familias del navegador |
 | {{file:bench/pdf_fixtures.py}} | formularios PDF escritos a mano para las familias de formularios |
-| {{file:scripts/bench-setup.sh}} | convierte una máquina en un portátil de pruebas que llega al desarrollador por un túnel `ssh` inverso (no forma parte de la imagen) |
+| {{file:scripts/bench-setup.sh}} | convierte una máquina en un ordenador de pruebas que llega al desarrollador por un túnel `ssh` inverso (no forma parte de la imagen) |
 
 ### Del benchmark al entrenamiento {#training}
 

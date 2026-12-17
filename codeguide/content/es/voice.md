@@ -11,7 +11,7 @@ commit: 1bdfbf54
 OSYR está pensado para personas que quizá no quieran escribir. Por eso se puede hablar con el asistente y él puede responder hablando. Dos reglas dan forma a todo el código:
 
 - **La voz nunca sale del ordenador.** El reconocimiento (de sonido a texto) y la síntesis (de texto a sonido) funcionan siempre en local, también cuando el modelo del chat es un proveedor de fuera: a él solo va el texto (mira la cabecera de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}}). El audio no se guarda.
-- **Tiene que funcionar en un portátil lento y viejo.** Gran parte del código trata de no dejar sin recursos a un procesador de cuatro núcleos: una transcripción a la vez, modelos que se mantienen cargados, prioridades bajas, medir el ordenador y elegir una forma más ligera.
+- **Tiene que funcionar en un ordenador lento y viejo.** Gran parte del código trata de no dejar sin recursos a un procesador de cuatro núcleos: una transcripción a la vez, modelos que se mantienen cargados, prioridades bajas, medir el ordenador y elegir una forma más ligera.
 
 Hay tres formas de hablar, y una forma de escuchar la respuesta.
 
@@ -34,7 +34,7 @@ Las tres teclas se fijan en {{file:board/osyr/rootfs-overlay/etc/sway/config}} y
 | **espeak** | una voz pequeña y robótica: el respaldo para un idioma sin voz de Piper, y la voz «rápida». |
 | **Cancelador de eco** | un módulo de PipeWire que quita la propia voz del asistente de lo que oye el micrófono. |
 
-Dos paquetes solo hacen que funcione el hardware: {{dir:package/sof-bin/}} instala el firmware de audio de Intel (SOF) en `/lib/firmware/intel`, y {{dir:package/alsa-ucm-conf/}} instala los perfiles UCM de ALSA (las descripciones que dicen al sistema cómo está cableado el chip de sonido de un portátil). Sin ellos algunos portátiles no muestran micrófono.
+Dos paquetes solo hacen que funcione el hardware: {{dir:package/sof-bin/}} instala el firmware de audio de Intel (SOF) en `/lib/firmware/intel`, y {{dir:package/alsa-ucm-conf/}} instala los perfiles UCM de ALSA (las descripciones que dicen al sistema cómo está cableado el chip de sonido de un portátil). Sin ellos algunos ordenadores no muestran micrófono.
 
 El paquete de whisper lleva un parche, `0001-server-listen-on-a-unix-socket.patch`: el `whisper-server` original escucha en un puerto TCP al que podría llegar cualquier usuario local o página web, y tiene una petición `/load` que podría cambiar el modelo. El parche añade `--unix PATH`: un socket que solo su propietario puede abrir, sin `/load` y sin archivos estáticos.
 
@@ -42,7 +42,7 @@ El paquete de whisper lleva un parche, `0001-server-listen-on-a-unix-socket.patc
 
 El programa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} tiene estas órdenes: `start`, `stop`, `dictate`, `talk`, `transcribe FILE` (para pruebas) y `serve`. Cada pulsación es un proceso, arrancado por sway.
 
-1. **Tecla pulsada: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}) permite una sola grabación a la vez. `voice.start()` arranca `pw-record` a 16 kHz, mono, 16 bits y escribe su número de proceso en un archivo pid en la carpeta de ejecución (`/run/user/<uid>`). Solo entonces silencia la propia voz de OSYR (`stop_speaking`): los comentarios dicen que en un portátil lento todo lo que puede esperar va después del grabador.
+1. **Tecla pulsada: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}) permite una sola grabación a la vez. `voice.start()` arranca `pw-record` a 16 kHz, mono, 16 bits y escribe su número de proceso en un archivo pid en la carpeta de ejecución (`/run/user/<uid>`). Solo entonces silencia la propia voz de OSYR (`stop_speaking`): los comentarios dicen que en un ordenador lento todo lo que puede esperar va después del grabador.
 2. **Whisper empieza a cargarse mientras hablas.** `ensure_server()` arranca `osyr-voice serve` en segundo plano. Ese proceso ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) ejecuta `whisper-server` en un socket de la carpeta de ejecución, con el modelo cargado, y lo mantiene `IDLE_S` (300 segundos) después de la última pulsación. Usa todos los núcleos menos uno (como máximo 4: `threads()`) con nice 4, para que el servidor de sonido conserve un núcleo y el modelo local no quede sin recursos. Si el modo conversación ya tiene un servidor en marcha, se usa ese.
 3. **Tecla soltada: `osyr-voice stop`.** `ptt.stop()` detiene el grabador. Una grabación más corta que `MIN_SECONDS` (0,6 s, en `voice.py`) se descarta. Si la suelta se ejecutó antes de que la pulsación hubiera arrancado siquiera el grabador (un toque muy rápido), un archivo de marca `osyr-voice.released` le dice a la pulsación que se rinda.
 4. **Esperar tu turno.** `ptt.queue()` da a cada transcripción un número y las sirve en orden, una a la vez. El comentario da la razón: dos `whisper-cli` con cuatro hilos en cuatro núcleos tardaron 31 s y 20 s para 2 s de voz que a solas tardan 5 s.
@@ -76,7 +76,7 @@ Cualquier parte de OSYR que necesite decir algo llama a `speak()` en {{file:boar
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} es el archivo más grande de esta pieza (unas 3300 líneas). El proceso del chat lo posee: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) solo lo enciende y lo apaga la persona. `Talk._start()` hace esto, en orden:
 
 1. Si una llamada usa el micrófono, no arranca (las llamadas se llevan el micrófono, mira [[calls]]).
-2. Detiene el whisper cargado de pulsar para hablar (dos modelos no cabrían en la memoria de un portátil pequeño).
+2. Detiene el whisper cargado de pulsar para hablar (dos modelos no cabrían en la memoria de un ordenador pequeño).
 3. **Comprobación de velocidad** (`speed_check`): transcribe una frase de prueba y guarda el resultado en `talk-speed.json` (en `~/.local/state/osyr`). Hasta `FAST_ENOUGH` (3,5 s) se usa el modelo de la imagen; más lento que `TOO_SLOW` (6 s) con todos los modelos, el modo no se ofrece y dice que se use pulsar para hablar. La misma medida elige el modelo para pulsar para hablar (`voice.chosen_model()`) y dice si Piper es demasiado lento.
 4. Arranca su propio `whisper-server` (clase `Stt`) en un socket con modo 0600.
 5. Elige si usar el cancelador de eco (`choose_echo`): sí, salvo que lo desactives o que el ordenador se haya medido como lento; entonces habla sin el cancelador y no escucha mientras habla (modo «ligero»).
@@ -97,7 +97,7 @@ El vigilante apaga el modo tras `IDLE_S` (300 s) sin habla, cuando el micrófono
 
 ## El nivel del micrófono {#miclevel}
 
-Un micrófono demasiado alto produce sonido **recortado** (picos cortados en plano), y whisper lo lee como nada. El informe que llevó a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} era un portátil cuyo refuerzo de micrófono y ganancia de captura estaban al máximo: se recortaba el 12-16 % de los fotogramas. El módulo lee y cambia la ganancia propia de la tarjeta de sonido mediante `amixer`, o el volumen de la fuente de PipeWire. En modo conversación, cuando dos segundos de habla tienen más de `CLIP_HIGH` (2 %) de sus fotogramas recortados, baja la ganancia un paso y mide otra vez, nunca por debajo de un mínimo; la persona recibe un aviso una vez. Después de una grabación de pulsar para hablar, `review_wav()` hace lo mismo, como mucho un paso por grabación, y un aviso lo dice. Los niveles se guardan por micrófono en `~/.local/state/osyr/mic-level.json`; solo un nivel que eligió la persona (`osyr audio mic level`) se restablece al empezar la sesión (una línea de la configuración de sway) y cuando arranca el modo conversación. Una fuente sin tarjeta ALSA debajo (Bluetooth, virtual) se deja en paz.
+Un micrófono demasiado alto produce sonido **recortado** (picos cortados en plano), y whisper lo lee como nada. El informe que llevó a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} era un ordenador cuyo refuerzo de micrófono y ganancia de captura estaban al máximo: se recortaba el 12-16 % de los fotogramas. El módulo lee y cambia la ganancia propia de la tarjeta de sonido mediante `amixer`, o el volumen de la fuente de PipeWire. En modo conversación, cuando dos segundos de habla tienen más de `CLIP_HIGH` (2 %) de sus fotogramas recortados, baja la ganancia un paso y mide otra vez, nunca por debajo de un mínimo; la persona recibe un aviso una vez. Después de una grabación de pulsar para hablar, `review_wav()` hace lo mismo, como mucho un paso por grabación, y un aviso lo dice. Los niveles se guardan por micrófono en `~/.local/state/osyr/mic-level.json`; solo un nivel que eligió la persona (`osyr audio mic level`) se restablece al empezar la sesión (una línea de la configuración de sway) y cuando arranca el modo conversación. Una fuente sin tarjeta ALSA debajo (Bluetooth, virtual) se deja en paz.
 
 ## La orden `osyr audio` {#audio}
 

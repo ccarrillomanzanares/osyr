@@ -2,13 +2,13 @@
 id: updates
 title: "Actualizaciones: código firmado e imágenes nuevas del sistema"
 short: Actualizaciones
-summary: Cómo llega una versión nueva a un portátil: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
+summary: Cómo llega una versión nueva a un ordenador: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
 commit: 7cc7ac05
 ---
 
 ## Por qué existe esta pieza {#why}
 
-OSYR no tiene gestor de paquetes ([[the-box]]). Un portátil recibe una versión nueva de una de dos formas, ambas ejecutadas por `osyr update`:
+OSYR no tiene gestor de paquetes ([[the-box]]). Un ordenador recibe una versión nueva de una de dos formas, ambas ejecutadas por `osyr update`:
 
 - **Código**: los scripts, los ajustes y los archivos Python de la carpeta overlay de la imagen (`board/osyr/rootfs-overlay`). Se
   traen del repositorio git del proyecto y se copian sobre el sistema en marcha, normalmente sin reiniciar. Esto
@@ -19,8 +19,8 @@ OSYR no tiene gestor de paquetes ([[the-box]]). Un portátil recibe una versión
 
 Tres problemas dan forma al código:
 
-1. **Confianza.** Un portátil nunca debe instalar algo que el proyecto no haya hecho. Cada versión se firma con una clave que
-   no está en el servidor de compilación, y el portátil comprueba la firma con claves que ya tiene.
+1. **Confianza.** Un ordenador nunca debe instalar algo que el proyecto no haya hecho. Cada versión se firma con una clave que
+   no está en el servidor de compilación, y el ordenador comprueba la firma con claves que ya tiene.
 2. **Una versión mala no debe dejar el ordenador muerto.** El sistema antiguo queda intacto hasta que el nuevo ha demostrado
    que funciona, y el camino de vuelta es automático.
 3. **Personas y contraseñas.** Desde la v0.60 varias personas comparten un ordenador, y cada ranura guarda su propia copia de los
@@ -93,7 +93,7 @@ descarga ambos y {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#ver
 imagen comprimida, de la partición raíz que lleva dentro y (para la actualización archivo a archivo) de la lista de archivos. Una raíz
 nunca se conserva si lo que se escribió no coincide con el hash firmado.
 
-El manifiesto también tiene una fecha `EXPIRES`, 90 días después de hacerse (`--days` en `image-manifest.py`). Un portátil rechaza
+El manifiesto también tiene una fecha `EXPIRES`, 90 días después de hacerse (`--days` en `image-manifest.py`). Un ordenador rechaza
 un manifiesto caducado (`expired`): sin fecha, un servidor podría mostrar para siempre la misma versión firmada antigua. No se confía
 solo en el reloj: `today` toma lo más tardío entre el reloj, la fecha de compilación de la imagen en marcha y la fecha de la
 última versión aplicada.
@@ -290,7 +290,7 @@ su propio grupo y sus pertenencias), y el grupo propio de una persona que se enc
 
 ## Publicar: cómo se hace una versión {#publishing}
 
-Esta parte se ejecuta en el servidor de compilación y en el ordenador del propietario, no en los portátiles.
+Esta parte se ejecuta en el servidor de compilación y en el ordenador del propietario, no en los ordenadores.
 
 1. **Compilar.** `make` construye `osyr.img`, a partir de un commit limpio. La versión necesita una entrada en `web/changelog.html`.
 2. **Primera ejecución: `scripts/publish.sh img vX.Y.Z`.** Sube `main` (el script de firma trae el commit de
@@ -314,7 +314,7 @@ hasta la v0.40.0 y no se usa desde la v0.41.0.
 
 :::why
 La clave de publicación nunca toca el servidor de compilación, así que alguien que entrara en él podría construir una imagen pero no firmar ninguna.
-El portátil comprueba dos veces más: el manifiesto debe nombrar el hash de lo que descarga, y la lista firmada debe coincidir con
+El ordenador comprueba dos veces más: el manifiesto debe nombrar el hash de lo que descarga, y la lista firmada debe coincidir con
 cada archivo que escribe.
 :::
 
@@ -322,7 +322,7 @@ cada archivo que escribe.
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} lanza
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.service}} 15 minutos después del arranque y luego a diario
-(`Persistent=true`, así que un portátil que estuvo apagado se pone al día; hasta 30 minutos de retraso aleatorio). El servicio ejecuta
+(`Persistent=true`, así que un ordenador que estuvo apagado se pone al día; hasta 30 minutos de retraso aleatorio). El servicio ejecuta
 `osyr update code notify` (`code_notify`) como root, con límites de systemd, y **no instala nada**. Si `AUTO_CHECK=yes`,
 busca una imagen nueva (disco instalado), luego código nuevo, y avisa a un administrador una vez por versión
 (`notify_once`, recordado en `/var/lib/osyr/update-notified`; `send_to_admin` en `notify.py` guarda el aviso para el

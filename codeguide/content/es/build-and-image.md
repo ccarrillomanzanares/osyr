@@ -42,7 +42,7 @@ La construcción lee el archivo `build/output/.config`. Ese archivo sale del [[g
 
 Un **defconfig** es la forma corta de una configuración de Buildroot: solo las opciones que difieren de las predeterminadas. {{file:configs/osyr_x86_64_defconfig}} se lee de arriba abajo como la lista de decisiones. Las principales:
 
-- **x86-64 básico.** El sistema se compila para el PC de 64 bits más sencillo, así que arranca en cualquier portátil de 64 bits. La velocidad de la IA viene de otro sitio: mira llama.cpp en [[build-and-image#externalmk|external.mk]].
+- **x86-64 básico.** El sistema se compila para el PC de 64 bits más sencillo, así que arranca en cualquier ordenador de 64 bits. La velocidad de la IA viene de otro sitio: mira llama.cpp en [[build-and-image#externalmk|external.mk]].
 - **systemd** como sistema de inicio (`BR2_INIT_SYSTEMD`), el programa que arranca cada servicio.
 - **Endurecimiento de la construcción:** programas independientes de la posición, RELRO completo, [[glossary#protector|protector]] de pila fuerte y fortify de nivel 2 (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Los valores predeterminados de Buildroot ya daban casi todos; se dejan escritos para que un valor predeterminado nuevo no pueda quitar uno sin un cambio visible.
 - **Una carpeta por paquete** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot construye varios paquetes a la vez, cada uno en su propia copia de sus dependencias. Es rápido y causa el único problema del que la construcción tiene que protegerse: mira [[build-and-image#stale|Copias viejas]].
@@ -157,5 +157,5 @@ Al final, Buildroot tiene el archivo raíz ext4 (`rootfs.ext4`) y ejecuta {{file
 El resultado es `build/output/images/osyr.img`. Lo que hace `grub.cfg` al arrancar está en [[boot-and-slots]]. Publicar la imagen y firmarla es otro trabajo ([[updates]]); también lo es el appliance de VirtualBox, que hace `scripts/publish.sh`.
 
 :::why
-Todo lo que se puede comprobar durante la construcción se comprueba allí, y la construcción se detiene. Una imagen mal hecha de forma silenciosa (sin búsqueda de texto completo, sin sonido, con una copia vieja de una biblioteca) es mucho más cara de encontrar en un portátil que de rechazar aquí. La mayoría de las comprobaciones de `post-build.sh` llevan un comentario con el fallo que las causó.
+Todo lo que se puede comprobar durante la construcción se comprueba allí, y la construcción se detiene. Una imagen mal hecha de forma silenciosa (sin búsqueda de texto completo, sin sonido, con una copia vieja de una biblioteca) es mucho más cara de encontrar en un ordenador que de rechazar aquí. La mayoría de las comprobaciones de `post-build.sh` llevan un comentario con el fallo que las causó.
 :::

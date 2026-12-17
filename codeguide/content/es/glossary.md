@@ -209,7 +209,7 @@ El programa del proyecto llama.cpp que ejecuta un modelo de lenguaje y responde 
 
 ### Modelo local {#local-model}
 
-El modelo de lenguaje que funciona en el propio procesador del portátil, de modo que nada sale del ordenador. La otra clase de proveedor es uno remoto. Mira [[assistant#providers]].
+El modelo de lenguaje que funciona en el propio procesador del ordenador, de modo que nada sale del ordenador. La otra clase de proveedor es uno remoto. Mira [[assistant#providers]].
 
 ### logind {#logind}
 
@@ -465,7 +465,7 @@ La forma estándar en que los navegadores envían voz y vídeo directamente entr
 
 ### whisper.cpp {#whisper}
 
-El programa que convierte la voz en texto, en el portátil. Mira [[voice#pieces]].
+El programa que convierte la voz en texto, en el ordenador. Mira [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 
@@ -477,4 +477,4 @@ En las guardias, la clase de lugar en que está una ruta (por ejemplo un lugar o
 
 ### zram {#zram}
 
-Espacio de intercambio que vive en la memoria, comprimido, para que un portátil sin partición de intercambio pueda comprimir la memoria poco usada en vez de congelarse. Mira [[boot-and-slots#zram]].
+Espacio de intercambio que vive en la memoria, comprimido, para que un ordenador sin partición de intercambio pueda comprimir la memoria poco usada en vez de congelarse. Mira [[boot-and-slots#zram]].

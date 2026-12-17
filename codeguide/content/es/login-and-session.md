@@ -14,7 +14,7 @@ Cuando el ordenador arranca, alguien tiene que decidir quién puede usarlo y lue
 - en un **disco instalado**, donde cada persona tiene una contraseña y una carpeta personal cifrada ([[people-and-homes]]): una pantalla de entrada debe listar a las personas, comprobar la contraseña y pasársela al programa que abre la carpeta personal;
 - cuando algo **se rompe** (no hay tarjeta gráfica, la pantalla gráfica se cae): tiene que seguir habiendo una forma de entrar.
 
-Un segundo trabajo va junto al primero: cuando una persona se levanta de su sitio, o el portátil se duerme, la pantalla debe bloquearse, y la pantalla bloqueada debe decir qué hacer.
+Un segundo trabajo va junto al primero: cuando una persona se levanta de su sitio, o el ordenador se duerme, la pantalla debe bloquearse, y la pantalla bloqueada debe decir qué hacer.
 
 El diseño es una cadena de programas pequeños, cada uno con un solo trabajo y fiándose lo menos posible. El suceso completo, paso a paso, se cuenta en [[when-you-log-in]]; este capítulo explica cada pieza de la cadena y dónde vive.
 
@@ -60,7 +60,7 @@ Todo fallo acaba en el inicio de sesión de texto con contraseña, nunca en una 
 
 Para el camino gráfico, `graphical()` hace estos pasos en orden:
 
-1. Espera una tarjeta gráfica de verdad, hasta `GPU_WAIT` = 45 segundos (`gpu_ready`). Se salta el framebuffer sencillo del firmware (`simpledrm`, `efifb`...) porque en algunos portátiles el controlador real lo sustituye unos segundos después, y una pantalla dibujada sobre el viejo muere. Si no llega nada más, usa el framebuffer sencillo; si no hay ninguna tarjeta, se rinde (código 2).
+1. Espera una tarjeta gráfica de verdad, hasta `GPU_WAIT` = 45 segundos (`gpu_ready`). Se salta el framebuffer sencillo del firmware (`simpledrm`, `efifb`...) porque en algunos ordenadores el controlador real lo sustituye unos segundos después, y una pantalla dibujada sobre el viejo muere. Si no llega nada más, usa el framebuffer sencillo; si no hay ninguna tarjeta, se rinde (código 2).
 2. Ejecuta `sweep`: `osyr-homekey sweep` (limitado a `SWEEP_WAIT` = 30 segundos) quita las claves de todos los que no han iniciado sesión ([[people-and-homes]]).
 3. Ejecuta `close_homes`: cada carpeta personal se pone en modo 0700, y las carpetas propias de OSYR dentro de ella también se cierran (`ownfolders.py`). No se lee nada dentro de una carpeta personal.
 4. Escribe la lista de nombres en `/run/osyr/login-users` (`write_users`).
