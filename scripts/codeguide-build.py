@@ -21,6 +21,7 @@ Exit 0 when there is no error, 1 otherwise, 2 for bad arguments.
 import argparse
 import html
 import json
+import hashlib
 import os
 import re
 import shutil
@@ -1061,8 +1062,21 @@ class Site:
     def write(self, rel, text):
         path = os.path.join(self.out, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        if rel.endswith(".html"):
+            # The style and the script carry their content's hash in the address, so a browser (or a cache in
+            # between) that kept the old ones for hours never shows a new page with an old script.
+            for name, tag in self.asset_tags().items():
+                text = text.replace(name + '"', name + "?v=" + tag + '"')
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
+
+    def asset_tags(self):
+        if not hasattr(self, "_asset_tags"):
+            self._asset_tags = {}
+            for name in ("guide.css", "guide.js"):
+                with open(os.path.join(SITE, name), "rb") as f:
+                    self._asset_tags[name] = hashlib.sha256(f.read()).hexdigest()[:10]
+        return self._asset_tags
 
     def build(self):
         prepare_out(self.out)
