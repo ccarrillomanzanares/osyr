@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 33cbe81c
+commit: 7cb05fe1
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -203,6 +203,7 @@ des familles à partir de tableaux. Comment fonctionne l'entraînement et pourqu
   la moindre erreur, et `--strict` transforme les avertissements en erreurs ; le second sert avant la publication. Son avertissement « files changed since »
   ignore les chapitres eux-mêmes (`GUIDE_CONTENT`, `codeguide/content/`), si bien que ce chapitre, qui liste
   `codeguide/`, n'est pas signalé à chaque modification du texte.
+- Les pages du guide existent en quatre thèmes de couleur portant les noms du bureau (sombre, clair, contraste élevé, vert classique), choisis dans une liste de la barre du haut et mémorisés par le navigateur (`localStorage`). Une première visite suit le réglage du système. Les palettes sont des variables CSS dans `guide.css`, et `tests/codeguide_cases.py` calcule avec elles le contraste de chaque paire texte et fond.
 
 ## Ce que cela ne couvre pas {#limits}
 

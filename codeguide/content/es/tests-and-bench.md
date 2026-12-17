@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: 33cbe81c
+commit: 7cb05fe1
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -203,6 +203,7 @@ familias a partir de tablas. Cómo funciona el entrenamiento y por qué está en
   cualquier error, y `--strict` convierte los avisos en errores; esto último se usa antes de publicar. Su aviso de «archivos cambiados desde»
   ignora los propios capítulos (`GUIDE_CONTENT`, `codeguide/content/`), de modo que este capítulo, que enumera
   `codeguide/`, no recibe un aviso en cada edición del texto.
+- Las páginas de la guía tienen cuatro temas de color con los nombres del escritorio (oscuro, claro, alto contraste, verde clásico), que se eligen en una lista de la barra superior y el navegador recuerda (`localStorage`). La primera visita sigue el ajuste del sistema. Las paletas son variables CSS en `guide.css`, y `tests/codeguide_cases.py` calcula con ellas el contraste de cada pareja de texto y fondo.
 
 ## Lo que esto no cubre {#limits}
 

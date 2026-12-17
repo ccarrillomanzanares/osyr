@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 33cbe81c
+commit: 7cb05fe1
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -203,6 +203,7 @@ famílies a partir de taules. Com funciona l'entrenament i per què està en pau
   qualsevol error, i `--strict` converteix els avisos en errors; el segon es fa servir abans de publicar. El seu avís «files changed since»
   ignora els mateixos capítols (`GUIDE_CONTENT`, `codeguide/content/`), de manera que aquest capítol, que llista
   `codeguide/`, no rep l'avís a cada edició del text.
+- Les pàgines de la guia tenen quatre temes de color amb els noms de l'escriptori (fosc, clar, alt contrast, verd clàssic), que es trien en una llista de la barra superior i el navegador recorda (`localStorage`). La primera visita segueix l'ajust del sistema. Les paletes són variables CSS a `guide.css`, i `tests/codeguide_cases.py` calcula amb elles el contrast de cada parella de text i fons.
 
 ## El que això no cobreix {#limits}
 

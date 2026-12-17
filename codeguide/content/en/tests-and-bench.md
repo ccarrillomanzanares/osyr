@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 73c7d875
+commit: 7cb05fe1
 ---
 
 ## Why this piece exists {#why}
@@ -214,6 +214,7 @@ families from tables. How training works and why it is paused is in `docs/TRAINI
   any error, and `--strict` makes warnings errors; the second is used before publishing. Its "files changed since"
   warning ignores the chapters themselves (`GUIDE_CONTENT`, `codeguide/content/`), so this chapter, which lists
   `codeguide/`, is not warned about at every edit of the text.
+- The guide's pages come in four colour themes with the desktop's own names (dark, light, high contrast, classic green), chosen from a list in the top bar and remembered in the browser (`localStorage`). A first visit follows the system setting. The palettes are CSS variables in `guide.css`, and `tests/codeguide_cases.py` computes the contrast of every text and background pair from them.
 
 ## What this does not cover {#limits}
 

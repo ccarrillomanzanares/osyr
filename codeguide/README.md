@@ -7,7 +7,7 @@ exists, and which files to open. It is served at `https://ccmai.org/osyr/code/` 
 | --- | --- |
 | `codeguide/content/<lang>/<id>.md` | one chapter in one language (English, `en`, is the source of truth) |
 | `codeguide/site/page.html` | the page template |
-| `codeguide/site/guide.css`, `guide.js` | the look (that of `web/`) and the only script (search, language memory, map captions) |
+| `codeguide/site/guide.css`, `guide.js` | the look (that of `web/`, in four colour themes) and the only script (search, language and theme memory, map captions) |
 | `codeguide/site/strings.json` | the interface words in the seven languages |
 | `scripts/codeguide-build.py` | the builder and validator (Python standard library only, no network) |
 | `tests/codeguide_cases.py` | its tests (`python3 tests/codeguide_cases.py`) |
@@ -254,3 +254,24 @@ for canonical, `hreflang` and the sitemap.
 Deploying (the coordinator's job, not a writer's): copy `build/codeguide/` to the web root's `osyr/code/`, and merge
 `sitemap-fragment.xml` into the main sitemap (its `<urlset>` must declare `xmlns:xhtml`). Before publishing, `--check
 --strict` should pass with no stub left.
+
+### 6.1 Colour themes
+
+Four themes with the desktop's own names and palettes (`board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py`): `dark`
+(blue accent), `light` (warm ivory), `contrast` (white and yellow on black) and `classic` (the guide's first look, green
+on black, kept exactly). The palettes are CSS variables at the top of `guide.css`; every colour in the file comes from
+them, and the print style is black on white in every theme.
+
+- **Default.** Without a saved choice the page follows the system through CSS alone (it works without JavaScript):
+  `light` for `prefers-color-scheme: light`, `contrast` for `prefers-contrast: more`, otherwise `dark`.
+- **Chooser.** A `<select>` after the language links (five entries: Automatic, Dark, Light, High contrast, Classic
+  green; words in `strings.json`, keys `theme_*`). `guide.js` shows it, applies the choice as `html[data-theme]` and
+  keeps it in `localStorage` under `osyr-code-theme` (Automatic removes the key). Private mode is tolerated.
+- **No flash.** A small inline script in `<head>`, before the stylesheet (`THEME_SCRIPT` in the builder; the root page has
+  it too), sets `data-theme` and `theme-color` from the saved choice before the first paint. It is inline like the root
+  page's language script: ccmai.org sends no Content-Security-Policy for `/osyr/`. If one is ever added, list the
+  script's hash (`base64 of sha256(THEME_SCRIPT)`) in `script-src`; any edit of the script changes it.
+- **Contrast.** Text is at least 4.5:1 on every surface it sits on (7:1 in `contrast`); focus rings and borders you must
+  see are at least 3:1. `themes-contrast` in `tests/codeguide_cases.py` reads the palettes from the CSS and fails below
+  those limits; `themes-in-css` checks that the system's variants equal the named ones and that no colour is written
+  outside the palettes. Change a palette in both places (the named block and, for light and contrast, the `@media` one).

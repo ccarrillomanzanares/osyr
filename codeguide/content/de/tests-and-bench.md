@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 33cbe81c
+commit: 7cb05fe1
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -203,6 +203,7 @@ Familien aus Tabellen. Wie das Training funktioniert und warum es pausiert, steh
   jedem Fehler fehl, und `--strict` macht Warnungen zu Fehlern; Letzteres wird vor dem Veröffentlichen benutzt. Seine Warnung „files changed since“
   ignoriert die Kapitel selbst (`GUIDE_CONTENT`, `codeguide/content/`), sodass dieses Kapitel, das
   `codeguide/` auflistet, nicht bei jeder Änderung des Textes eine Warnung bekommt.
+- Die Seiten des Leitfadens gibt es in vier Farbthemen mit den Namen des Desktops (dunkel, hell, hoher Kontrast, klassisch grün); man wählt sie in einer Liste in der oberen Leiste, der Browser merkt sich die Wahl (`localStorage`). Beim ersten Besuch gilt die Einstellung des Systems. Die Paletten sind CSS-Variablen in `guide.css`, und `tests/codeguide_cases.py` berechnet daraus den Kontrast jedes Paars aus Text und Hintergrund.
 
 ## Was das nicht abdeckt {#limits}
 
