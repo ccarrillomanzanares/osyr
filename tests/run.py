@@ -574,8 +574,9 @@ finally:
         ok, out = pty_run(chat, dict(chat_env, XDG_CONFIG_HOME=f"{tmp}/cfg"),
                           [(rb"to mock, so the assistant remembers it\? \[y/N\] $", "n"), (rb"> $", "hello"),
                            (rb"Remote answer", "/exit")], timeout=60)
-        # (17 Dec 2026: the start screen's footer names the provider, in the chat's language: "● Assistant: mock")
-        report("chat-remote-provider", ok and re.search(r"● \w+: mock", out), out[-200:])
+        # (17 Dec 2026: the start screen's footer names the provider, in the chat's language, as the bar names it:
+        # "● Assistant: MOCK 35B", osyr/ai.py assistant_label)
+        report("chat-remote-provider", ok and re.search(r"● \w+: MOCK 35B", out), out[-200:])
         report("chat-remote-asks-before-digest", "held on this computer" in out, out[-400:])
 
         # Switching to a remote provider while the local model is still warming up

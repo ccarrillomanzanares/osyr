@@ -32,9 +32,16 @@ from datetime import datetime, timedelta
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-welcome-"))
 SYSFS = os.path.join(HOME, "sys")
 UPSTATE = os.path.join(HOME, "varlib")
+LLAMA_CONF = os.path.join(HOME, "llama.conf")      # (the local model's name: what osyr-llama is told to load)
+CHANGES = os.path.join(HOME, "changes.md")         # (the version: the newest entry of the changes)
 os.environ.update(HOME=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"), XDG_STATE_HOME=os.path.join(HOME, ".state"),
                   XDG_RUNTIME_DIR=os.path.join(HOME, "run"), LANG="en_GB.UTF-8", OSYR_SYSFS=SYSFS,
-                  OSYR_UPDATE_STATE=UPSTATE)
+                  OSYR_UPDATE_STATE=UPSTATE, OSYR_LLAMA_CONF=LLAMA_CONF, OSYR_MODELS=os.path.join(HOME, "models"),
+                  OSYR_CHANGES=CHANGES)
+with open(LLAMA_CONF, "w") as f:
+    f.write("MODEL=Qwen3.5-4B-Q4_K_M.gguf\n")
+with open(CHANGES, "w") as f:
+    f.write("# Changes\n\n## v0.63.0 — 17 Dec 2026\n")
 os.makedirs(os.environ["XDG_RUNTIME_DIR"], mode=0o700)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
@@ -53,6 +60,7 @@ CARDS = {"today": ["19:30 Dinner with Luis", "Tomorrow 9:00 Dentist"], "mail": [
          "computer": ["Battery 82 %", "OSYR 0.62.0"]}
 LOCAL = {"name": "local", "local": True}
 REMOTE = {"name": "vps", "local": False}
+REMOTE_35B = {"name": "vps", "local": False, "model": "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"}
 
 
 def check(name, ok, detail=""):
@@ -212,7 +220,7 @@ def summary_layouts():
                     check(tag + "-same-layout", [plain(x) for x in lines] == plain_lines and plain(foot) == plain_foot)
                 boxes = [plain(x) for x in lines if "╭" in x or "│" in x or "╰" in x]
                 if cols >= welcome.SIDE_BY_SIDE:
-                    check(tag + "-three-boxes", len(boxes) == 5 and plain(boxes[0]).count("╭") == 3
+                    check(tag + "-three-boxes", len(boxes) == 6 and plain(boxes[0]).count("╭") == 3
                           and len({welcome.width(b) for b in boxes}) == 1, boxes)
                 else:
                     check(tag + "-plain-lines", not boxes and any(x.startswith("TODAY  ") for x in map(plain, lines)),
@@ -276,7 +284,7 @@ def other_screens():
     check("greeting-footer-local-not-strict", foot.startswith("● Assistant on this computer ")
           and "stay" not in foot and "Super+F1 help" in foot, foot)
     _, foot, _ = welcome.screen("greeting", "en", "Ana", NOW, 170, st, REMOTE, private=True)
-    check("greeting-footer-remote", "stay" not in foot and "Assistant: vps" in foot, foot)
+    check("greeting-footer-remote", "stay" not in foot and "Assistant: VPS" in foot, foot)
     for lang in LANGS:
         _, foot, _ = welcome.screen("summary", lang, "Ana", NOW, 170, st, LOCAL, CARDS, private=True)
         check(f"summary-footer-names-only-{lang}", welcome.said("nothing_leaves", lang) not in foot, foot)
@@ -320,7 +328,7 @@ def footers():
         check(f"footer-{lang}", f.startswith("● " + welcome.said("local", lang)) and "/help" in f
               and f.endswith(welcome.said("k_talk", lang)) and welcome.width(f) == 100, f)
     f = welcome.footer("en", REMOTE, 40, st, ("k_help", "k_talk", "k_f1"))
-    check("footer-drops-keys", welcome.width(f) <= 40 and "Assistant: vps" in f, f)
+    check("footer-drops-keys", welcome.width(f) <= 40 and "Assistant: VPS" in f, f)
     f = welcome.footer("en", {"name": "a\x1b[2Jb", "local": False}, 100, st)
     check("footer-name-cleaned", "\x1b" not in f, f)
     dark = welcome.Style(True, "dark", "blue", True)
@@ -364,6 +372,185 @@ def languages():
           == ["morning", "afternoon", "evening", "evening"])
 
 
+# --- A new, empty computer: no agenda, no mail account, no battery (17 Dec 2026: on the owner's laptop the summary fell
+# back to plain text there and did not look like the design he chose) -------------------------------------------------
+
+EMPTY = {}   # lang -> the cards the real sources gave on the empty computer (filled by empty_computer)
+
+
+def empty_gather(lang, connection=("off", "")):
+    """The real sources on this suite's empty home, the network as given (osyr/net.py connection stood in for), with
+    every way out of this process refused and counted: no network, no model, no other program."""
+    import socket as sk
+    import urllib.request
+    from osyr import net
+    used = []
+
+    def refuse(*a, **k):
+        used.append(a[:1])
+        raise OSError("refused by the test")
+    saved = (sk.socket.connect, sk.create_connection, urllib.request.urlopen, subprocess.Popen, net.connection,
+             welcome.is_admin)
+    sk.socket.connect, sk.create_connection, urllib.request.urlopen, subprocess.Popen = refuse, refuse, refuse, refuse
+    net.connection, welcome.is_admin = (lambda: connection), (lambda: False)
+    try:
+        events = []
+        g = welcome.Gather(lang, NOW, lambda e, **kw: events.append((e, kw)), budget=2)
+        got = g.take()
+        prov_label = welcome.assistant_name(LOCAL), welcome.assistant_name(REMOTE_35B)
+    finally:
+        (sk.socket.connect, sk.create_connection, urllib.request.urlopen, subprocess.Popen, net.connection,
+         welcome.is_admin) = saved
+    return got, g, used, events, prov_label
+
+
+EMPTY_EN_80 = """\
+Good afternoon, Marta.                                      Thursday 17 December
+
+╭───────────────────────╮  ╭───────────────────────╮  ╭───────────────────────╮
+│ TODAY                 │  │ MAIL                  │  │ THIS COMPUTER         │
+│ Agenda empty          │  │ No mail account yet   │  │ Assistant: Qwen3.5 4B │
+│ Try: "Put the dentist │  │ Add one:              │  │ Offline               │
+│ on Tuesday at five"   │  │ /mail account         │  │ OSYR 0.63.0           │
+╰───────────────────────╯  ╰───────────────────────╯  ╰───────────────────────╯
+
+What shall we do?"""
+
+EMPTY_ES_80 = """\
+Buenas tardes, Marta.                                    jueves, 17 de diciembre
+
+╭───────────────────────╮  ╭───────────────────────╮  ╭───────────────────────╮
+│ HOY                   │  │ CORREO                │  │ ESTE ORDENADOR        │
+│ Nada en tu agenda     │  │ Sin cuenta de correo  │  │ Asistente: Qwen3.5 4B │
+│ "Pon el dentista el   │  │ Añádela:              │  │ Sin red               │
+│ martes a las cinco"   │  │ /mail account         │  │ OSYR 0.63.0           │
+╰───────────────────────╯  ╰───────────────────────╯  ╰───────────────────────╯
+
+¿Qué hacemos?"""
+
+EMPTY_EN_148 = """\
+Good afternoon, Marta.                                                                              Thursday 17 December
+
+╭────────────────────────────────────╮  ╭────────────────────────────────────╮  ╭────────────────────────────────────╮
+│ TODAY                              │  │ MAIL                               │  │ THIS COMPUTER                      │
+│ Nothing in your agenda             │  │ No mail account yet                │  │ Assistant: Qwen3.5 4B              │
+│ Try: "Put the dentist on Tuesday   │  │ Add one: /mail account             │  │ Offline                            │
+│ at five"                           │  │                                    │  │ OSYR 0.63.0                        │
+╰────────────────────────────────────╯  ╰────────────────────────────────────╯  ╰────────────────────────────────────╯
+
+What shall we do?"""
+
+EMPTY_ES_60 = """\
+Buenas tardes, Marta.                jueves, 17 de diciembre
+
+HOY  Agenda vacía · Prueba: "Pon el dentista el martes a la…
+CORREO  Sin cuenta de correo · Añádela: /mail account
+ESTE ORDENADOR  Qwen3.5 4B · Sin red · OSYR 0.63.0
+
+¿Qué hacemos?"""
+
+
+def empty_computer():
+    """Three cards, always: in each language and layout, with honest lines from local data only."""
+    st = welcome.Style(False)
+    for lang in LANGS:
+        got, g, used, events, _ = empty_gather(lang)
+        EMPTY[lang] = got
+        check(f"empty-{lang}-three-cards", sorted(got) == ["computer", "mail", "today"], (got, events))
+        check(f"empty-{lang}-nothing-out", not used, used)
+        check(f"empty-{lang}-nothing-to-read", g.read_text(got) == "", g.read_text(got))
+        for cols in (40, 60, 69, 70, 80, 100, 148, 170):
+            for look, sty in looks().items():
+                lines, foot, offered = welcome.screen("summary", lang, "Marta", NOW, cols, sty, LOCAL, got)
+                tag = f"empty-{lang}-{cols}-{look}"
+                text = plain("\n".join(lines))
+                ok = all_fit(lines + [foot], cols) and not offered and welcome.said("what_now", lang) in text
+                ok = ok and all(welcome.said(k, lang) in text for k in ("today", "mail", "computer"))
+                ok = ok and welcome.said("empty", lang) not in text and welcome.said("read_offer", lang) not in text
+                boxes = [plain(x) for x in lines if x and plain(x)[:1] in "╭│╰"]
+                if cols >= welcome.SIDE_BY_SIDE:
+                    ok = ok and len(boxes) == 6 and boxes[0].count("╭") == 3 and len({welcome.width(b) for b in boxes}) == 1
+                else:
+                    ok = ok and not boxes and sum(1 for x in lines if plain(x).startswith(
+                        tuple(welcome.said(k, lang) + "  " for k in ("today", "mail", "computer")))) == 3
+                if not ok:
+                    check(tag, False, text + "\n" + plain(foot))
+                if look == "none":
+                    ok = "\x1b" not in "".join(lines) + foot
+                    if not ok:
+                        check(tag + "-no-colour", False)
+        check(f"empty-{lang}-all-layouts", True)
+        # (every card's lines inside the box: at most LINES under the label)
+        lines, _, _ = welcome.screen("summary", lang, "Marta", NOW, 80, st, LOCAL, got)
+        check(f"empty-{lang}-calm", sum(1 for x in lines if x.startswith("│")) <= 1 + welcome.LINES, lines)
+    for lang, cols, want in (("en", 80, EMPTY_EN_80), ("es", 80, EMPTY_ES_80), ("en", 148, EMPTY_EN_148),
+                             ("es", 60, EMPTY_ES_60)):
+        lines, foot, _ = welcome.screen("summary", lang, "Marta", NOW, cols, st, LOCAL, EMPTY[lang])
+        check(f"empty-literal-{lang}-{cols}", "\n".join(lines) == want, "\n" + "\n".join(lines))
+    lines, foot, _ = welcome.screen("summary", "en", "Marta", NOW, 80, st, LOCAL, EMPTY["en"])
+    check("empty-literal-en-footer", foot == "● Assistant on this computer                 /help everything · "
+          "Super+Space talk", foot)
+    # the network as the bar shows it: wifi with its name, a cable; unknown leaves the line out
+    for conn, en, es in ((("wifi", "Casa 5G"), "Wi-Fi Casa 5G", "Wi-Fi Casa 5G"), (("eth", ""), "Cable", "Cable"),
+                         (("?", ""), None, None)):
+        for lang, want in (("en", en), ("es", es)):
+            got = empty_gather(lang, conn)[0]
+            comp = list(got["computer"])
+            check(f"empty-network-{conn[0]}-{lang}", (comp[0] == want and len(comp) == 2) if want
+                  else comp == ["OSYR 0.63.0"], comp)
+    # a battery: beside the network, said short in a narrow card
+    bat = os.path.join(SYSFS, "class", "power_supply", "BAT0")
+    os.makedirs(bat, exist_ok=True)
+    open(os.path.join(bat, "capacity"), "w").write("64\n")
+    open(os.path.join(bat, "status"), "w").write("Discharging\n")
+    try:
+        got = empty_gather("es", ("wifi", "Casa de Marta 5G"))[0]
+        check("empty-battery-beside-network", got["computer"] == ["Wi-Fi Casa de Marta 5G · Batería 64 %", "OSYR 0.63.0"]
+              and got["computer"][0].short == "Wi-Fi Casa de Marta 5G · Bat 64 %", got["computer"])
+        lines, _, _ = welcome.screen("summary", "es", "Marta", NOW, 80, st, LOCAL, got)
+        check("empty-battery-narrow", "│ Wi-Fi Casa de Marta … │" in "\n".join(lines), "\n".join(lines))
+    finally:
+        os.unlink(os.path.join(bat, "capacity"))
+        os.unlink(os.path.join(bat, "status"))
+
+
+def bar_and_footer_names():
+    """One name for the assistant: the bar (osyr-status), the footer and the THIS COMPUTER card (osyr/ai.py
+    assistant_label). On the owner's laptop the bar said "VPS QWEN4 35B" and the footer "Asistente: vps"."""
+    import runpy
+    from osyr import ai
+    status = runpy.run_path(os.path.join(OVERLAY, "usr", "bin", "osyr-status"), run_name="osyr_status")
+    check("names-bar-uses-shared", status["remote_label"] is ai.remote_label and status["short_model"] is ai.short_model)
+    st = welcome.Style(False)
+    bar = status["remote_label"](REMOTE_35B)
+    check("names-bar-label", bar == "VPS QWEN4 35B", bar)
+    for lang in LANGS:
+        lines, foot, _ = welcome.screen("summary", lang, "Marta", NOW, 148, st, REMOTE_35B, EMPTY.get(lang) or CARDS)
+        card = welcome.said("remote", lang, name=bar)
+        check(f"names-{lang}-footer-is-bar", foot.startswith("● " + card + " "), foot)
+        check(f"names-{lang}-card-is-bar", card in "\n".join(lines), "\n".join(lines))
+        bw = __import__("osyr.theme", fromlist=["x"]).bar_words(lang)
+        check(f"names-{lang}-same-words-as-bar", bw["remote"].format(name=bar) == card, (bw["remote"], card))
+    lines, foot, _ = welcome.screen("summary", "es", "Marta", NOW, 80, st, REMOTE_35B, EMPTY["es"])
+    check("names-literal-es-80", foot.startswith("● Asistente: VPS QWEN4 35B ")
+          and "│ Asistente: VPS QWEN4… │" not in "\n".join(lines) and "│ VPS QWEN4 35B         │" in "\n".join(lines),
+          "\n".join(lines) + "\n" + foot)
+    # the local model: its short name from llama.conf (the bar says "Assistant ready" without a name; the footer
+    # says "Assistant on this computer", the card names the model)
+    check("names-local-label", ai.assistant_label(LOCAL) == "Qwen3.5 4B", ai.assistant_label(LOCAL))
+    open(LLAMA_CONF, "w").write("MODEL=/home/.osyr/models/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf\n")
+    check("names-local-downloaded", ai.assistant_label(LOCAL) == "Qwen3.6 35B", ai.assistant_label(LOCAL))
+    open(LLAMA_CONF, "w").write("# nothing chosen\n")
+    lines, _, _ = welcome.screen("summary", "en", "Marta", NOW, 148, st, LOCAL, EMPTY["en"])
+    check("names-local-unknown", "│ Assistant on this computer " in "\n".join(lines), "\n".join(lines))
+    open(LLAMA_CONF, "w").write("MODEL=Qwen3.5-4B-Q4_K_M.gguf\n")
+    # the name is read, never asked of a server
+    src = open(os.path.join(LIB, "osyr", "ai.py"), encoding="utf-8").read()
+    body = src[src.index("def local_label():"):src.index("def assistant_label(")]
+    check("names-local-no-server", "urlopen" not in body and "get_json" not in body and "local_model_name" not in body)
+
+
+
 # --- The cards' sources ----------------------------------------------------------------------------------------
 
 ICS = """BEGIN:VCALENDAR
@@ -399,7 +586,9 @@ END:VCALENDAR
 
 def sources():
     cal = os.path.join(HOME, "Calendar")
-    check("agenda-no-file", welcome.agenda_card("en", NOW) is None)
+    got = welcome.agenda_card("en", NOW)
+    check("agenda-no-file-empty-card", got == ["Nothing in your agenda", 'Try: "Put the dentist on Tuesday at five"']
+          and got[1].hint and got.read == "", (got, getattr(got, "read", None)))
     os.makedirs(cal, exist_ok=True)
     with open(os.path.join(cal, "agenda.ics"), "w") as f:
         f.write(ICS.replace("\\x1b", "\x1b"))
@@ -423,7 +612,9 @@ def sources():
         f.write(ICS.replace("\\x1b", "\x1b"))
     check("agenda-spanish", welcome.agenda_card("es", NOW) == ["19:30 Dinner with Luis [2J", "Mañana 9:00 Dentist"])
     check("agenda-late-evening", welcome.agenda_card("en", NOW.replace(hour=22)) == ["Tomorrow 9:00 Dentist"])
-    check("agenda-nothing-ahead", welcome.agenda_card("en", NOW + timedelta(days=4)) is None)
+    got = welcome.agenda_card("es", NOW + timedelta(days=4))
+    check("agenda-nothing-ahead", got == ["Nada en tu agenda", 'Prueba: "Pon el dentista el martes a las cinco"']
+          and got.read == "", got)
     os.chmod(os.path.join(cal, "agenda.ics"), 0)
     try:
         welcome.agenda_card("en", NOW)
@@ -433,12 +624,19 @@ def sources():
     os.chmod(os.path.join(cal, "agenda.ics"), 0o600)
     check("agenda-unreadable-raises", unreadable)
     # mail: no account, then the copy's unread mails of the last days
-    check("mail-no-account", welcome.mail_card("en", datetime.now()) is None)
+    got = welcome.mail_card("en", datetime.now())
+    check("mail-no-account", got == ["No mail account yet", "Add one: /mail account"] and got[1].hint
+          and got.read == "", got)
+    got = welcome.mail_card("es", datetime.now())
+    check("mail-no-account-es", got == ["Aún no hay cuenta de correo", "Añádela: /mail account"], got)
+    help_md = open(os.path.join(OVERLAY, "usr", "share", "osyr", "help.md"), encoding="utf-8").read()
+    check("mail-no-account-real-command", "| `/mail account` |" in help_md)
     acc = os.path.join(HOME, ".config", "osyr", "mail")
     os.makedirs(acc, exist_ok=True)
     open(os.path.join(acc, "account.json"), "w").write("{}")
     now = datetime.now()
-    check("mail-account-no-copy-hidden", welcome.mail_card("en", now) is None, welcome.mail_card("en", now))
+    got = welcome.mail_card("en", now)
+    check("mail-account-no-copy-nothing-new", got == ["Nothing new"] and got.read == "", got)
     inbox = os.path.join(HOME, "Mail", "Inbox")
     for sub in ("new", "cur", "tmp"):
         os.makedirs(os.path.join(inbox, sub), exist_ok=True)
@@ -473,7 +671,7 @@ def sources():
     os.chmod(os.path.join(state, "index.json"), 0o600)
     json.dump({"version": 1, "synced": synced.timestamp()}, open(os.path.join(state, "index.json"), "w"))
     # this computer: no battery and no news, then a battery, then the update check's answer (administrators only)
-    check("computer-desktop-none", welcome.computer_card("en", NOW) is None)
+    check("computer-desktop-version", welcome.computer_card("en", NOW) == ["OSYR 0.63.0"], welcome.computer_card("en", NOW))
     bat = os.path.join(SYSFS, "class", "power_supply", "BAT0")
     os.makedirs(bat, exist_ok=True)
     open(os.path.join(bat, "capacity"), "w").write("82\n")
@@ -493,23 +691,24 @@ def sources():
     try:
         # the USB stick (no install.conf): /update is not offered, the new version may need a new image
         slots.INSTALL_INFO = os.path.join(HOME, "no-install.conf")
-        check("computer-update-stick", welcome.computer_card("en", NOW) == ["Battery 82 % · charging",
-                                                                             "New OSYR version available"],
+        check("computer-update-stick", welcome.computer_card("en", NOW) == [
+            "Battery 82 % · charging", "OSYR 0.63.0 · New OSYR version available"],
               welcome.computer_card("en", NOW))
         # an installed computer: /update brings the new version (code or image)
         slots.INSTALL_INFO = os.path.join(HOME, "install.conf")
         open(slots.INSTALL_INFO, "w").write("SLOT=a\n")
         check("computer-update-admin", welcome.computer_card("en", NOW) == ["Battery 82 % · charging",
-                                                                             "Update available: /update"],
+                                                                             "OSYR 0.63.0 · Update available: /update"]
+              and welcome.computer_card("en", NOW)[1].short == "Update available: /update",
               welcome.computer_card("en", NOW))
         open(os.path.join(UPSTATE, "code-commit"), "w").write("abc123\n")
         got = welcome.computer_card("en", NOW)
         check("computer-up-to-date", got[1].startswith("OSYR"), got)
         os.unlink(os.path.join(bat, "capacity"))
-        check("computer-desktop-no-news", welcome.computer_card("en", NOW) is None)
+        check("computer-desktop-no-news", welcome.computer_card("en", NOW) == ["OSYR 0.63.0"])
         open(os.path.join(UPSTATE, "update-notified"), "w").write("zzz\n")
         got = welcome.computer_card("en", NOW)
-        check("computer-desktop-update", got and got[0] == "Update available: /update" and got[1].startswith("OSYR"), got)
+        check("computer-desktop-update", got == ["OSYR 0.63.0 · Update available: /update"], got)
     finally:
         welcome.is_admin = is_admin
         slots.INSTALL_INFO = install_info
@@ -751,7 +950,7 @@ def chat_cases():
         check("chat-opens-in-time", time.monotonic() - t0 < 20)
         check("chat-disclaimer-first-time", shown.count("OSYR is still in development") == 2, shown[:600])
         check("chat-summary", "Mañana 9:00 Dentista" in shown and "HOY" in shown and "¿Te lo leo" in shown, shown)
-        check("chat-footer", "● Asistente: mock" in shown and "/help todo" in shown and "\x1b[1A\r> " in out, out[-600:])
+        check("chat-footer", "● Asistente: MOCK 35B" in shown and "/help todo" in shown and "\x1b[1A\r> " in out, out[-600:])
         check("chat-no-banner", "LOGON" not in shown and "OSYR LOCAL TERMINAL" not in shown and "REMOTE AI" not in shown)
         check("chat-footer-cleared", "\x1b[J" in out)
         check("chat-help-has-everything", "/permissions shows" in shown and "/mail account" in shown)
@@ -801,7 +1000,7 @@ def chat_cases():
         screen_part = out[:out.rfind("> ")]
         screen_part = screen_part[screen_part.rfind("\x1b[3J") + 4:] if "\x1b[3J" in screen_part else screen_part
         check("chat-dumb-no-colour", ok and "HOY" in screen_part and "\x1b[" not in screen_part
-              and "● Asistente: mock" in out, repr(screen_part))
+              and "● Asistente: MOCK 35B" in out, repr(screen_part))
         # a first message that wraps over the footer's row: every row it took is cleared and the line written again
         subprocess.run(cl + ["ui", "welcome", "greeting"], env=env, capture_output=True)
         long = "pon el dentista el martes a las cinco y avisame"   # (2 + 47 columns: two rows of 40)
@@ -873,7 +1072,7 @@ def provider_situations(cl, port):
                 continue
             strict = tag == "strict"
             if kind == "greeting":
-                check(name, (claim in shown) == strict and ("● Asistente: mock" in shown) == (tag == "remote")
+                check(name, (claim in shown) == strict and ("● Asistente: MOCK 35B" in shown) == (tag == "remote")
                       and ("● Asistente en este ordenador" in shown) == (tag != "remote"), shown[-400:])
             else:
                 check(name, (stays in shown) == strict and ("Modelo local" in shown) == strict
@@ -897,6 +1096,8 @@ def main():
     other_screens()
     footers()
     languages()
+    empty_computer()
+    bar_and_footer_names()
     sources()
     gathering()
     names()

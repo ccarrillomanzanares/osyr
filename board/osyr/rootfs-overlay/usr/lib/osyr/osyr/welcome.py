@@ -2,8 +2,11 @@
 
 Three start screens the person chooses, like the look (osyr ui theme):
 - summary (the default, "your day at a glance"): a greeting by the time of day with the person's name and the date,
-  then up to three cards (TODAY: the next agenda entries; MAIL: the new mails of the local copy; THIS COMPUTER: the
-  battery and the version, or an update waiting), then one line and the prompt;
+  then always three cards, also on a new, empty computer (TODAY: the next agenda entries, or "Nothing in your
+  agenda" and an example request; MAIL: the new mails of the local copy, or "Nothing new", with when it was last
+  checked, or "No mail account yet" and /mail account; THIS COMPUTER: the assistant that answers, named as the bar
+  names it, the network as the bar shows it, the battery, the version or an update waiting), then one line and
+  the prompt;
 - greeting: "Hello, <name>.", one sentence on what the assistant is, and four example requests;
 - brand: OSYR in large letters, one line on what it is, and only the claims that are true on this computer now
   (the model is local; the home or its disk is encrypted).
@@ -15,10 +18,12 @@ the default. `osyr ui welcome` shows it, `osyr ui welcome <name>` sets it (from 
 The cards read only what is already on this computer, never the network nor a service: the agenda's file
 (~/Calendar/agenda.ics, through the Agenda application's own reader), the mail's local copy (~/Mail/Inbox and Mail's
 index, the time of the last copy), the battery (osyr/power.py), the version (osyr/login.py) and the update check's
-stored answer (/var/lib/osyr/update-notified, written by the daily check). Each card is gathered in a thread of its
-own; what is not ready within BUDGET seconds (0.5) is left out, and a card that fails is left out and traced (the
-chat's log: event "welcome_card"), never shown as an error. No card has empty boxes: a card with nothing to say is
-not drawn, and with no card at all the screen says so in one line and offers three example requests.
+stored answer (/var/lib/osyr/update-notified, written by the daily check), the network (osyr/net.py connection, the
+bar's: addresses and iwd, never a request out) and the local model's name (llama.conf, osyr/ai.py assistant_label).
+Each card is gathered in a thread of its own (the network too); what is not ready within BUDGET seconds (0.5) is left
+out, and a card that fails is left out and traced (the chat's log: event "welcome_card"), never shown as an error. At
+most LINES (3) lines in a card. With no card at all (all late or failed) the screen says so in one line and offers
+three example requests.
 
 Everything is measured in terminal cells (display width: accents take one, CJK and other wide characters two), so
 the boxes stay square with any name or title; text from outside (an agenda title, the account's name) is cleaned of
@@ -61,6 +66,9 @@ GAP = 2                 # columns between two cards
 
 TEXTS = {
     "en": {
+        "agenda_empty": "Nothing in your agenda", "agenda_empty_short": "Agenda empty", "hint_try": 'Try: "{x}"',
+        "mail_none": "No mail account yet", "mail_none_short": "No mail account", "mail_add": "Add one: /mail account",
+        "mail_nothing": "Nothing new",
         "morning": "Good morning", "afternoon": "Good afternoon", "evening": "Good evening",
         "today": "TODAY", "mail": "MAIL", "computer": "THIS COMPUTER", "tomorrow": "Tomorrow",
         "new_one": "1 new", "new_many": "{n} new", "checked": "Checked {when}",
@@ -93,6 +101,9 @@ TEXTS = {
         "read_mail_many": "You have {n} new mails.",
     },
     "es": {
+        "agenda_empty": "Nada en tu agenda", "agenda_empty_short": "Agenda vacía", "hint_try": 'Prueba: "{x}"',
+        "mail_none": "Aún no hay cuenta de correo", "mail_none_short": "Sin cuenta de correo",
+        "mail_add": "Añádela: /mail account", "mail_nothing": "Nada nuevo",
         "morning": "Buenos días", "afternoon": "Buenas tardes", "evening": "Buenas noches",
         "today": "HOY", "mail": "CORREO", "computer": "ESTE ORDENADOR", "tomorrow": "Mañana",
         "new_one": "1 nuevo", "new_many": "{n} nuevos", "checked": "Revisado {when}",
@@ -124,6 +135,9 @@ TEXTS = {
         "read_mail_many": "Tienes {n} correos nuevos.",
     },
     "fr": {
+        "agenda_empty": "Rien dans ton agenda", "agenda_empty_short": "Agenda vide", "hint_try": "Essaie : « {x} »",
+        "mail_none": "Pas encore de compte mail", "mail_none_short": "Pas de compte mail",
+        "mail_add": "Ajoute-le : /mail account", "mail_nothing": "Rien de nouveau",
         "morning": "Bonjour", "afternoon": "Bonjour", "evening": "Bonsoir",
         "today": "AUJOURD'HUI", "mail": "COURRIER", "computer": "CET ORDINATEUR", "tomorrow": "Demain",
         "new_one": "1 nouveau", "new_many": "{n} nouveaux", "checked": "Relevé {when}",
@@ -156,6 +170,9 @@ TEXTS = {
         "read_mail_many": "Tu as {n} nouveaux courriels.",
     },
     "ca": {
+        "agenda_empty": "Res a la teva agenda", "agenda_empty_short": "Agenda buida", "hint_try": 'Prova: "{x}"',
+        "mail_none": "Encara no hi ha compte de correu", "mail_none_short": "Sense correu",
+        "mail_add": "Afegeix-lo: /mail account", "mail_nothing": "Res de nou",
         "morning": "Bon dia", "afternoon": "Bona tarda", "evening": "Bona nit",
         "today": "AVUI", "mail": "CORREU", "computer": "AQUEST ORDINADOR", "tomorrow": "Demà",
         "new_one": "1 nou", "new_many": "{n} nous", "checked": "Revisat {when}",
@@ -187,6 +204,9 @@ TEXTS = {
         "read_mail_many": "Tens {n} correus nous.",
     },
     "de": {
+        "agenda_empty": "Nichts im Kalender", "agenda_empty_short": "Kalender leer", "hint_try": "Versuch: „{x}“",
+        "mail_none": "Noch kein Mailkonto", "mail_none_short": "Kein Mailkonto", "mail_add": "Einrichten: /mail account",
+        "mail_nothing": "Nichts Neues",
         "morning": "Guten Morgen", "afternoon": "Guten Tag", "evening": "Guten Abend",
         "today": "HEUTE", "mail": "MAIL", "computer": "DIESER COMPUTER", "tomorrow": "Morgen",
         "new_one": "1 neue", "new_many": "{n} neue", "checked": "Abgerufen {when}",
@@ -220,6 +240,9 @@ TEXTS = {
         "read_mail_many": "Du hast {n} neue Mails.",
     },
     "it": {
+        "agenda_empty": "Niente in agenda", "agenda_empty_short": "Agenda vuota", "hint_try": 'Prova: "{x}"',
+        "mail_none": "Ancora nessun account di posta", "mail_none_short": "Nessun account email",
+        "mail_add": "Aggiungilo: /mail account", "mail_nothing": "Niente di nuovo",
         "morning": "Buongiorno", "afternoon": "Buon pomeriggio", "evening": "Buonasera",
         "today": "OGGI", "mail": "POSTA", "computer": "QUESTO COMPUTER", "tomorrow": "Domani",
         "new_one": "1 nuova", "new_many": "{n} nuove", "checked": "Controllata {when}",
@@ -251,6 +274,9 @@ TEXTS = {
         "read_mail_many": "Hai {n} nuove email.",
     },
     "pt": {
+        "agenda_empty": "Nada na tua agenda", "agenda_empty_short": "Agenda vazia", "hint_try": 'Experimenta: "{x}"',
+        "mail_none": "Ainda sem conta de correio", "mail_none_short": "Sem conta de correio",
+        "mail_add": "Adiciona-a: /mail account", "mail_nothing": "Nada de novo",
         "morning": "Bom dia", "afternoon": "Boa tarde", "evening": "Boa noite",
         "today": "HOJE", "mail": "CORREIO", "computer": "ESTE COMPUTADOR", "tomorrow": "Amanhã",
         "new_one": "1 novo", "new_many": "{n} novos", "checked": "Verificado {when}",
@@ -540,20 +566,51 @@ def clock(t):
 # --- The cards' data: local only -------------------------------------------------------------------------------
 
 class Card(list):
-    """A card's lines (the first two are drawn) and what "Shall I read it to you?" says of it (read): made from the
-    same data, at the same time, so what is read is what the card showed, in full."""
+    """A card's lines (at most LINES are drawn) and what "Shall I read it to you?" says of it (read): made from the
+    same data, at the same time, so what is read is what the card showed, in full. A card with nothing to read (an
+    empty agenda, no new mail, the computer's own lines) has read ''."""
 
     def __init__(self, lines, read=""):
         super().__init__(lines)
         self.read = read
 
 
+class Line(str):
+    """One line of a card. short: the same said in fewer columns, drawn when the line does not fit (narrow boxes, the
+    one-line layout); hint: a dim suggestion (an example request, the command that sets something up), wrapped
+    over the card's free rows instead of cut; whole: words of it never split over two rows (a command)."""
+
+    def __new__(cls, text, short=None, hint=False, whole=""):
+        obj = super().__new__(cls, text)
+        obj.short = str(short or text)
+        obj.hint = bool(hint)
+        obj.whole = str(whole or "")
+        return obj
+
+
+def cleaned(line):
+    """A card's line through safe(), with what it says in fewer columns, whether it is a hint and what of it stays
+    whole."""
+    return Line(safe(line, 200), safe(getattr(line, "short", line), 200), getattr(line, "hint", False),
+                safe(getattr(line, "whole", ""), 200))
+
+
+LINES = 3          # lines inside a card at most, under its label (calm: the first thing a new person sees)
+SHOWN = {"today": 2}   # (the agenda shows its next two entries; reading says them all)
+
+
 AGENDA_MOST = 12   # entries of today and tomorrow read aloud at most (the card shows two)
+
+def empty_agenda(lang):
+    """TODAY with nothing ahead: says so, and a dim example of a request that fills it (nothing to read)."""
+    return Card([Line(said("agenda_empty", lang), said("agenda_empty_short", lang)),
+                 Line(said("hint_try", lang, x=said("examples", lang)[1]), f'"{said("examples", lang)[1]}"', hint=True)])
+
 
 def agenda_card(lang, now):
     """TODAY: the entries still to come today, then tomorrow's (the card shows the first two; reading says them
-    all, up to AGENDA_MOST), from the agenda's file through the Agenda application's own reader. None when there
-    are none."""
+    all, up to AGENDA_MOST), from the agenda's file through the Agenda application's own reader. With none, the
+    empty agenda's card (empty_agenda); None only when the Agenda application itself is not there."""
     from . import remind
     app = remind.agenda_app()
     if app is None:
@@ -581,7 +638,7 @@ def agenda_card(lang, now):
         if len(days[True]) + len(days[False]) == AGENDA_MOST:
             break
     if not days[True] and not days[False]:
-        return None
+        return empty_agenda(lang)
     lines = days[True] + [f"{said('tomorrow', lang)} {x}" for x in days[False]]
     read = [said(key, lang, items="; ".join(days[today])) for key, today in (("read_today", True),
                                                                             ("read_tomorrow", False)) if days[today]]
@@ -599,11 +656,12 @@ def mail_paths():
 
 def mail_card(lang, now):
     """MAIL: the unread mails of the Inbox copied in the last MAIL_DAYS days (the local copy: Maildir flags and the
-    time each file arrived), and when the copy was last brought up to date. None without a mail account or with
-    nothing new (a card is shown only when it has something to say)."""
+    time each file arrived), or "Nothing new", and when the copy was last brought up to date. Without a mail
+    account: says so, and the command that sets one up (/mail account, the chat's own). Only new mail is read."""
     mail_dir, account, index = mail_paths()
     if not os.path.lexists(account):
-        return None
+        return Card([Line(said("mail_none", lang), said("mail_none_short", lang)),
+                     Line(said("mail_add", lang), "/mail account", hint=True, whole="/mail account")])
     since = (datetime.combine(now.date(), datetime.min.time()) - timedelta(days=MAIL_DAYS - 1)).timestamp()
     n = 0
     for sub in ("new", "cur"):
@@ -623,9 +681,7 @@ def mail_card(lang, now):
                         n += 1
                 except FileNotFoundError:
                     continue
-    if n == 0:
-        return None
-    lines = [said("new_one", lang) if n == 1 else said("new_many", lang, n=n)]
+    lines = [said("mail_nothing", lang) if n == 0 else said("new_one", lang) if n == 1 else said("new_many", lang, n=n)]
     try:   # (when the copy was brought up to date: an index that cannot be read only leaves that line out)
         with open(index, encoding="utf-8") as f:
             idx = json.load(f)
@@ -635,7 +691,7 @@ def mail_card(lang, now):
         t = None
     if t is not None:
         lines.append(said("checked", lang, when=clock(t) if t.date() == now.date() else short_date(lang, t)))
-    return Card(lines, said("read_mail_one", lang) if n == 1 else said("read_mail_many", lang, n=n))
+    return Card(lines, "" if n == 0 else said("read_mail_one", lang) if n == 1 else said("read_mail_many", lang, n=n))
 
 
 def is_admin():
@@ -648,13 +704,14 @@ def is_admin():
 
 
 def computer_card(lang, now):
-    """THIS COMPUTER: the battery (osyr/power.py) and the version (osyr/login.py), or the update waiting: the daily
-    check's stored answer (update-notified names a newer code than the one installed) and the restart an update
-    asked for; both only for an administrator (who can do /update). /update is offered only where it can bring the
-    new version: an installed computer (update.code_notify's own distinction: there /update applies the new image
-    too); on the USB stick the line only says a new version is out, since it may need a new image. None on a
-    computer without a battery and with no update news."""
-    from . import login, power
+    """THIS COMPUTER, what is read here (the assistant's line is added when the screen is drawn, from the provider
+    the chat uses then, and the network's from network_part): the battery (osyr/power.py; no line without one), the
+    version (osyr/login.py) and the update waiting: the daily check's stored answer (update-notified names a newer
+    code than the one installed) and the restart an update asked for; both only for an administrator (who can do
+    /update). /update is offered only where it can bring the new version: an installed computer
+    (update.code_notify's own distinction: there /update applies the new image too); on the USB stick the line only
+    says a new version is out, since it may need a new image. Always a card: the version at least."""
+    from . import login, power, theme
     bat = power.battery()
     news = None
     if is_admin():
@@ -670,22 +727,67 @@ def computer_card(lang, now):
             if key and key != (update.installed_commit() or ""):
                 from . import slots
                 news = said("update" if os.path.exists(slots.INSTALL_INFO) else "update_image", lang)
-    if bat is None and news is None:
-        return None
     lines = []
     if bat is not None:
-        line = said("battery", lang, p=bat["percent"])
-        if (bat.get("status") or "").lower() == "charging":
-            line += f" · {said('charging', lang)}"
-        lines.append(line)
-    if news:
-        lines.append(news)
-    if len(lines) < 2:
-        lines.append(login.osyr_version())
-    return lines
+        charging = (bat.get("status") or "").lower() == "charging"
+        tail = f" · {said('charging', lang)}" if charging else ""
+        lines.append(Line(said("battery", lang, p=bat["percent"]) + tail,
+                          f"{theme.bar_words(lang_of(lang))['bat']} {bat['percent']} %" + tail))
+    version = login.osyr_version()
+    lines.append(Line(f"{version} · {news}", news) if news else Line(version))
+    card = Card(lines)
+    card.battery = bat is not None
+    return card
 
 
-CARDS = (("today", agenda_card), ("mail", mail_card), ("computer", computer_card))
+def network_part(lang, now):
+    """How this computer is connected, in the bar's own words (osyr/net.py connection, theme.bar_words: "Wi-Fi
+    <network>", "Cable", "Offline"); None when it cannot be told. Gathered on its own (it asks iwd), so a slow
+    answer drops only this line."""
+    from . import net, theme
+    kind, ssid = net.connection()
+    words = theme.bar_words(lang_of(lang))
+    text = {"wifi": f"{words['wifi']} {safe(ssid, 40)}", "eth": words["wired"], "off": words["nonet"]}.get(kind)
+    return [Line(text)] if text else None
+
+
+def with_network(card, part):
+    """The computer's card with the network's line: beside the battery ("Wi-Fi Home · Battery 82 %"), else on a
+    line of its own before the version."""
+    out = Card(card, card.read)
+    out.battery = getattr(card, "battery", False)
+    if not part:
+        return out
+    netline = part[0]
+    if out.battery and len(out) > 1:
+        bat = out[0]
+        out[0] = Line(f"{netline} · {bat}", f"{netline} · {getattr(bat, 'short', bat)}")
+    else:
+        out.insert(0, netline)
+    return out
+
+
+def assistant_name(provider):
+    """The assistant's name as the bar shows it (osyr/ai.py assistant_label: one function for the bar, the footer
+    and the card): 'VPS QWEN4 35B' for a remote provider, 'Qwen3.5 4B' for the local model; '' when unknown."""
+    from . import ai
+    p = provider or {}
+    try:
+        return safe(ai.assistant_label(p), 40)
+    except Exception:  # noqa: BLE001 (a name that cannot be worked out: the provider's own, or none)
+        return "" if p.get("local", True) else safe(p.get("name"), 30)
+
+
+def assistant_line(lang, provider):
+    """THIS COMPUTER's first line: "Assistant: <the bar's name>" (short: the name alone), or "Assistant on this
+    computer" when the local model's name is not known. Never a claim that things stay here."""
+    name = assistant_name(provider)
+    if not name:
+        return Line(said("local", lang))
+    return Line(said("remote", lang, name=name), name)
+
+
+CARDS = (("today", agenda_card), ("mail", mail_card), ("computer", computer_card), ("network", network_part))
 
 
 class Gather:
@@ -727,12 +829,18 @@ class Gather:
             elif got[0] == "error":
                 self.trace("welcome_card", card=name, outcome="failed", error=got[1], seconds=round(got[2], 3))
             elif got[1]:
-                out[name] = [safe(x, 200) for x in got[1][:2]]
                 self.read[name] = safe(getattr(got[1], "read", ""), 2000)
+                card = Card([cleaned(x) for x in got[1][:SHOWN.get(name, LINES)]], self.read[name])
+                card.battery = getattr(got[1], "battery", False)
+                out[name] = card
+        part = out.pop("network", None)   # (not a card: a line of the computer's)
+        if "computer" in out:
+            out["computer"] = with_network(out["computer"], part)
         return out
 
     def read_text(self, shown):
-        """What "Shall I read it to you?" reads: the agenda and the mail of the cards shown (take()'s), in full."""
+        """What "Shall I read it to you?" reads: the agenda and the mail of the cards shown (take()'s), in full (an
+        empty agenda and "Nothing new" have nothing to read)."""
         return " ".join(self.read[k] for k in ("today", "mail") if k in shown and self.read.get(k))
 
 
@@ -750,32 +858,62 @@ def two_sides(left, right, w, st, left_kind="", right_kind="dim"):
     return st(left_kind, cut(left, w))
 
 
+def fit(lines, inner, most=LINES):
+    """A card's lines in `inner` columns, at most `most`: [(text, dim)]. A line too long says it in fewer columns
+    (Line.short) or is cut; a hint is wrapped over the free rows, its `whole` words never split (in its fewer
+    columns when the long one does not fit them), its last row ending in … if it still had to stop."""
+    out = []
+    for ln in lines:
+        text = str(ln)
+        if getattr(ln, "hint", False):
+            free = max(1, most - len(out))
+            whole = getattr(ln, "whole", "")
+            glue = whole.replace(" ", "\0")   # (its spaces held while wrapping: one word)
+            for cand in (text, getattr(ln, "short", text)):
+                rows = [r.replace("\0", " ") for r in wrap(cand.replace(whole, glue) if whole else cand, inner)]
+                if len(rows) <= free:
+                    break
+            out += [(x, True) for x in rows]
+        else:
+            if width(text) > inner:
+                text = getattr(ln, "short", text)
+            out.append((cut(text, inner), False))
+    if len(out) > most:
+        out = out[:most]
+        t, dim = out[-1]
+        out[-1] = (t + "…" if width(t) < inner else cut(t + "  ", inner), dim)
+    return out
+
+
 def box(label, lines, inner, st, rows):
-    """A card: a thin rounded border, the label, its lines; `rows` lines inside in all (the tallest card's)."""
+    """A card: a thin rounded border, the label, its lines (fit()'s: (text, dim)); `rows` lines inside in all (the
+    tallest card's)."""
     top = st("border", "╭" + "─" * (inner + 2) + "╮")
     bottom = st("border", "╰" + "─" * (inner + 2) + "╯")
     side = st("border", "│")
     body = [st("label", pad(cut(label, inner), inner))]
-    body += [pad(cut(x, inner), inner) for x in lines]
+    body += [st("dim" if dim else "", pad(x, inner)) for x, dim in lines]
     body += [" " * inner] * (rows - len(body))
     return [top] + [f"{side} {x} {side}" for x in body] + [bottom]
 
 
 def cards_block(cards, lang, w, st):
-    """The cards side by side in boxes, or as plain lines under SIDE_BY_SIDE columns."""
+    """The cards side by side in boxes, or as plain lines under SIDE_BY_SIDE columns (each line said short there:
+    "TODAY  Agenda empty · Try: ...")."""
     order = [(said(k, lang), cards[k]) for k in ("today", "mail", "computer") if k in cards]
     if not order:
         return []
     if w < SIDE_BY_SIDE:
         out = []
         for label, lines in order:
-            text = " · ".join(lines)
+            text = " · ".join(str(x) if getattr(x, "hint", False) else getattr(x, "short", str(x)) for x in lines)
             out.append(st("label", label) + "  " + cut(text, max(1, w - width(label) - 2)))
         return out
     each = (w - GAP * 2) // 3
     inner = each - 4
-    rows = 1 + max(len(lines) for _, lines in order)
-    drawn = [box(label, lines, inner, st, rows) for label, lines in order]
+    fitted = [(label, fit(lines, inner)) for label, lines in order]
+    rows = 1 + max(len(lines) for _, lines in fitted)
+    drawn = [box(label, lines, inner, st, rows) for label, lines in fitted]
     return [(" " * GAP).join(d[i] for d in drawn) for i in range(rows + 2)]
 
 
@@ -783,8 +921,8 @@ def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, clai
     """The line under the prompt: a green dot and which assistant answers (the provider the chat uses now); the
     keys on the right. With claim, and only when `private` (the chat's strictly_local(): the local model chosen,
     no second provider, no fallback), it adds that conversations stay on this computer."""
-    local = bool((provider or {}).get("local", True))
-    who = said("local", lang) if local else said("remote", lang, name=safe((provider or {}).get("name"), 30))
+    local = bool((provider or {}).get("local", True))   # (the local model: as the bar, "ready", no model name)
+    who = said("local", lang) if local else said("remote", lang, name=assistant_name(provider))
     if claim and private and local:
         who += " · " + said("nothing_leaves", lang)
     dot = "● "
@@ -798,17 +936,20 @@ def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, clai
     return st("dot", "●") + " " + st("dim", cut(who, w - 2))
 
 
-def summary(lang, name, now, cards, cols, st):
+def summary(lang, name, now, cards, cols, st, provider=None):
     """Design B, 'your day at a glance'. (lines above the prompt, offered): offered is True when the screen asks
-    "Shall I read it to you" (there is agenda or mail to read)."""
+    "Shall I read it to you" (there are appointments or new mail to read: a card's read). THIS COMPUTER starts
+    with the assistant that answers (assistant_line, the provider the chat uses now)."""
     w = block_width(cols)
     hello = said(part_of_day(now), lang) + (f", {name}." if name else ".")
     lines = [two_sides(hello, date_text(lang, now), w, st, "bold"), ""]
+    if "computer" in cards:
+        cards = dict(cards, computer=[assistant_line(lang, provider)] + list(cards["computer"])[:LINES - 1])
     drawn = cards_block(cards, lang, w, st)
     offered = False
     if drawn:
         lines += drawn + [""]
-        offered = "today" in cards or "mail" in cards
+        offered = any(getattr(cards[k], "read", True) for k in ("today", "mail") if k in cards)
         lines += [st("dim", x) for x in wrap(said("read_offer" if offered else "what_now", lang), w)]
     else:
         lines += [x for x in wrap(said("empty", lang), w)]
@@ -941,7 +1082,7 @@ def screen(kind, lang, name, now, cols, st, provider, cards=None, encrypted=Fals
         lines = brand(lang, name, cols, st, private, encrypted)
         foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"))
     else:
-        lines, offered = summary(lang, name, now, cards or {}, cols, st)
+        lines, offered = summary(lang, name, now, cards or {}, cols, st, provider)
         foot = footer(lang, provider, w, st)
     return lines, foot, offered
 

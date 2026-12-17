@@ -181,6 +181,22 @@ def looking_for(objs):
     return (text, {k: state.get(k) for k in ("since", "seen", "others", "stopped")}) if text else None
 
 
+def connection():
+    """How this computer is connected, as the bar shows it (osyr-status) and the chat's start screen (osyr/welcome.py):
+    ('wifi', ssid) | ('eth', '') | ('off', '') | ('?', ''). Local state only (addresses, iwd), never a request out."""
+    try:
+        ifaces = status(check_internet=False).data.get("interfaces", [])
+    except Exception:  # noqa: BLE001 (unknown: '?', shown as nothing)
+        return "?", ""
+    for i in ifaces:  # connected wifi first, then wired with an address
+        if i["type"] == "wifi" and i.get("ssid") and i["ipv4"]:
+            return "wifi", i["ssid"]
+    for i in ifaces:
+        if i["type"] == "ethernet" and i["ipv4"]:
+            return "eth", ""
+    return "off", ""
+
+
 def status(check_internet=True):
     ifaces = iface_list()
     objs = iwd_objects() or {}
