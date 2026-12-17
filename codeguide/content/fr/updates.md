@@ -263,7 +263,7 @@ connaître les mêmes personnes ([[people-and-homes#both-slots]]). Les règles s
   compte, la copie du nouvel emplacement est supprimée (`drop_stick_user`), si bien qu'une mise à jour ne ramène jamais
   un mot de passe connu.
 - **Les plages d'identifiants subordonnés** (utilisées par les conteneurs sans root) sont fusionnées sauf si elles chevauchent celles d'une autre personne
-  (`merge_subids`).
+  (`merge_subids`). Une personne peut avoir plusieurs plages (`usermod --add-subuids` en donne une seconde) : toutes sont reportées (`_subid_lines` lit les fichiers comme des listes de lignes, et `_write_table` accepte une simple liste pour eux) ; une plage qui chevauche celle d'une autre personne est laissée et le nom est signalé, tandis que les autres plages de la personne passent, et les lignes des autres noms dans la destination restent telles quelles.
 
 **Écrire d'abord.** Chaque changement de compte est d'abord noté dans `/home/.osyr-accounts/pending` (`pending_add` ; dossier de
 root, mode 0700, ajouté à la fin et synchronisé, et seulement tant que `/home` est monté), puis fait, puis transporté vers l'autre emplacement :

@@ -263,7 +263,7 @@ que escribe son `accounts_note` y `accounts_carry` en `people.py`:
   tiene personas pero no esa cuenta, se descarta la copia de la ranura nueva (`drop_stick_user`), de modo que una actualización nunca devuelve
   una contraseña conocida.
 - **Los rangos de id subordinados** (usados por los contenedores sin root) se fusionan salvo que se solapen con los de otra persona
-  (`merge_subids`).
+  (`merge_subids`). Una persona puede tener varios rangos (`usermod --add-subuids` da un segundo): se llevan todos (`_subid_lines` lee los archivos como listas de líneas, y `_write_table` acepta una lista simple para ellos); un rango que se solapa con el de otra persona se deja y se avisa del nombre, mientras los demás rangos de esa persona sí pasan, y las líneas de otros nombres en el destino se quedan como están.
 
 **Apuntar antes de escribir.** Cada cambio de cuentas se anota primero en `/home/.osyr-accounts/pending` (`pending_add`; carpeta
 de root, modo 0700, añadido al final y sincronizado, y solo mientras `/home` está montado), luego se hace, y luego se lleva a la otra ranura:

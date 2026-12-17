@@ -263,7 +263,7 @@ que escreve é `accounts_note` e `accounts_carry` em `people.py`:
   tem pessoas mas não essa conta, a cópia da ranhura nova é descartada (`drop_stick_user`), para que uma atualização nunca traga
   de volta uma palavra-passe conhecida.
 - **Intervalos de ids subordinados** (usados por contentores sem root) são fundidos a menos que se sobreponham aos de outra pessoa
-  (`merge_subids`).
+  (`merge_subids`). Uma pessoa pode ter vários intervalos (`usermod --add-subuids` dá um segundo): todos são levados (`_subid_lines` lê os ficheiros como listas de linhas, e `_write_table` aceita uma lista simples para eles); um intervalo que se sobrepõe ao de outra pessoa fica para trás e o nome é assinalado, enquanto os outros intervalos da pessoa passam, e as linhas de outros nomes no destino ficam como estão.
 
 **Escrever primeiro.** Cada alteração de conta é primeiro escrita em `/home/.osyr-accounts/pending` (`pending_add`; pasta do
 root, modo 0700, acrescentada e sincronizada, e só enquanto `/home` está montado), depois feita, depois levada para a outra ranhura:

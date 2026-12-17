@@ -252,7 +252,7 @@ escriure al llançador (Súper+D). Primer pregunta, a la llengua de la persona, 
 l'arbre de sway; com a màxim `MAX_LISTED` = 8, després «and N more», i N més), perquè el seu treball sense desar es perd. Escape o «Cancel»
 no canvia res. En «Log out», `leave()` escriu un fitxer de marca, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, mai
 mitjançant un enllaç), i executa `swaymsg exit`; si sway no ho accepta, la marca es treu de nou i un avís diu que la
-sessió continua oberta. `osyr-logout --now` se salta la pregunta. Fora de l'escriptori es nega (sortida 2,
+sessió continua oberta. Un `exit` fallit compta igualment com a acceptat si sway ja no respon just després (`sway_answers()` pregunta `swaymsg -t get_version` fins a tres vegades): sway sovint acaba abans d'enviar la resposta a `exit`, i sense això la marca es trauria encara que la sessió s'estigués tancant. `osyr-logout --now` se salta la pregunta. Fora de l'escriptori es nega (sortida 2,
 `NOT_IN_DESKTOP`).
 
 Quan sway acaba, `osyr-session` decideix què ha passat. Treu qualsevol marca antiga abans que sway arrenqui i mesura quant

@@ -263,7 +263,7 @@ di scrittura è `accounts_note` e `accounts_carry` in `people.py`:
   ha persone ma non quell'account, la copia del nuovo slot viene scartata (`drop_stick_user`), così un aggiornamento non riporta mai
   indietro una password nota.
 - **Intervalli di id subordinati** (usati dai container rootless) vengono uniti a meno che non si sovrappongano a quelli di un'altra persona
-  (`merge_subids`).
+  (`merge_subids`). Una persona può avere più intervalli (`usermod --add-subuids` ne dà un secondo): vengono portati tutti (`_subid_lines` legge i file come liste di righe, e `_write_table` accetta per loro una semplice lista); un intervallo che si sovrappone a quello di un'altra persona viene lasciato e il nome segnalato, mentre gli altri intervalli della persona passano, e le righe di altri nomi nella destinazione restano come sono.
 
 **Scrivere prima.** Ogni modifica agli account viene prima annotata in `/home/.osyr-accounts/pending` (`pending_add`; cartella
 di root, modo 0700, aggiunta in coda e sincronizzata, e solo mentre `/home` è montata), poi fatta, poi portata all'altro slot:

@@ -263,7 +263,7 @@ d'escriptura és `accounts_note` i `accounts_carry` a `people.py`:
   persones però cap compte així, la còpia de la ranura nova s'elimina (`drop_stick_user`), de manera que una actualització mai no torna a portar
   una contrasenya coneguda.
 - **Els rangs d'id subordinats** (que fan servir els contenidors sense root) es fusionen tret que se superposin amb els d'una altra persona
-  (`merge_subids`).
+  (`merge_subids`). Una persona pot tenir diversos rangs (`usermod --add-subuids` en dona un segon): es porten tots (`_subid_lines` llegeix els fitxers com a llistes de línies, i `_write_table` accepta una llista simple per a ells); un rang que se superposa amb el d'una altra persona es deixa i s'avisa del nom, mentre que els altres rangs d'aquella persona sí que passen, i les línies d'altres noms a la destinació es queden com estan.
 
 **Escriure abans.** Cada canvi de compte primer s'anota a `/home/.osyr-accounts/pending` (`pending_add`; carpeta del root,
 mode 0700, afegit i sincronitzat, i només mentre `/home` és muntat), després es fa, després es porta a l'altra ranura:

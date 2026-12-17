@@ -275,7 +275,7 @@ può anche digitare nel lanciatore (Super+D). Prima chiede, nella lingua della p
 di sway; al massimo `MAX_LISTED` = 8, poi "and N more"), perché il lavoro non salvato in esse va perso. Escape o
 "Cancel" non cambiano nulla. Su "Log out", `leave()` scrive un file segno, `$XDG_RUNTIME_DIR/osyr/logout` (modalità
 0600, mai attraverso un link), ed esegue `swaymsg exit`; se sway non lo accetta, il segno viene rimosso di nuovo e un
-avviso dice che la sessione è ancora aperta. `osyr-logout --now` salta la domanda. Fuori dal desktop si rifiuta (uscita
+avviso dice che la sessione è ancora aperta. Un `exit` fallito conta comunque come accettato se sway non risponde più subito dopo (`sway_answers()` chiede `swaymsg -t get_version` fino a tre volte): sway spesso termina prima di inviare la risposta a `exit`, e senza questo il segno verrebbe rimosso anche se la sessione si stava chiudendo. `osyr-logout --now` salta la domanda. Fuori dal desktop si rifiuta (uscita
 2, `NOT_IN_DESKTOP`).
 
 Quando sway termina, `osyr-session` decide cosa è successo. Rimuove qualsiasi vecchio segno prima di avviare sway e

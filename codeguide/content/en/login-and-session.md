@@ -37,7 +37,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
-commit: 454272b3
+commit: ce77f0c7
 ---
 
 ## Why this piece exists {#why}
@@ -287,7 +287,7 @@ also be typed in the launcher (Super+D). It asks first, in the person's language
 sway's tree; at most `MAX_LISTED` = 8, then "and N more"), because their unsaved work is lost. Escape or "Cancel"
 changes nothing. On "Log out", `leave()` writes a marker file, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, never
 through a link), and runs `swaymsg exit`; if sway does not take it, the marker is removed again and a notice says the
-session is still open. `osyr-logout --now` skips the question. Outside the desktop it refuses (exit 2,
+session is still open. A failed `exit` still counts as told when sway no longer answers right afterwards (`sway_answers()` asks `swaymsg -t get_version` up to three times): sway often ends before it sends its reply to `exit`, and without this the marker would be removed although the session was ending. `osyr-logout --now` skips the question. Outside the desktop it refuses (exit 2,
 `NOT_IN_DESKTOP`).
 
 When sway ends, `osyr-session` decides what happened. It removes any old marker before sway starts and times how

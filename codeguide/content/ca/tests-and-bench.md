@@ -77,7 +77,7 @@ temporals s'eliminin, fins i tot quan la prova s'interromp.
 | `native` | els programes de la mateixa imatge (llama-server, l'agent, la visió, la parla) s'executen a la màquina de compilació, amb el model real |
 | `vm` | la imatge arrencada a QEMU en un disc de 16 GiB (una capa copy-on-write damunt de la imatge, que mai no es canvia); {{file:tests/vm-checks.sh}} s'hi executa a dins per la consola sèrie |
 | `install` | `osyr-install` del llapis a un segon disc, que després s'arrenca en BIOS i en UEFI |
-| `install`, part `multiuser` | una instal·lació amb una primera persona i un `/home` xifrat, una segona persona afegida amb `osyr people add` (el primer inici de sessió de la qual, a la consola sèrie, respon els passos del primer inici de sessió: una contrasenya i una frase de recuperació pròpies, `first_login_change`), i les comprovacions `[multiuser]` s'executen com a cadascuna (part d'`install`; sola: `ONLY=multiuser`) |
+| `install`, part `multiuser` | una instal·lació amb una primera persona i un `/home` xifrat, una segona persona afegida amb `osyr people add` (el primer inici de sessió de la qual, a la consola sèrie, respon els passos del primer inici de sessió: una contrasenya i una frase de recuperació pròpies, `first_login_change`), i les comprovacions `[multiuser]` s'executen com a cadascuna (part d'`install`; sola: `ONLY=multiuser`); quan falla un pas de les rondes de la pantalla, la prova desa `m2-diag-<pas>.txt` (marques, sessions, traces, registre de sway, focus, diari, text de tty1) |
 | `boot DISK` | arrenca un disc publicable en BIOS i UEFI; `scripts/publish.sh` ho fa servir ([[updates]]) |
 
 {{file:tests/vm-checks.sh}} és un script de shell llarg tallat en seccions, cadascuna començant amb `# --- [name]`

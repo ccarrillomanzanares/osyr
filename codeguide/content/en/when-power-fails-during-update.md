@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slots.py
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: 14afd744
+commit: ce77f0c7
 ---
 
 A laptop's battery can run out, or someone can pull the plug, at any second of an image update. This journey walks

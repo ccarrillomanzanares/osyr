@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: eb2dcea0
+commit: ce77f0c7
 ---
 
 ## Why this piece exists {#why}
@@ -88,7 +88,7 @@ folders removed, even when the test is interrupted.
 | `native` | the image's own programs (llama-server, the agent, vision, speech) run on the build machine, with the real model |
 | `vm` | the image booted in QEMU on a 16 GiB disk (a copy-on-write layer over the image, which is never changed); {{file:tests/vm-checks.sh}} runs inside it over the serial console |
 | `install` | `osyr-install` from the stick to a second disk, which is then booted in BIOS and in UEFI |
-| `install`, part `multiuser` | an install with a first person and an encrypted `/home`, a second person added with `osyr people add` (whose first login, on the serial console, answers the first-login steps: a password and a recovery phrase of their own, `first_login_change`), and the `[multiuser]` checks run as each of them (part of `install`; alone: `ONLY=multiuser`) |
+| `install`, part `multiuser` | an install with a first person and an encrypted `/home`, a second person added with `osyr people add` (whose first login, on the serial console, answers the first-login steps: a password and a recovery phrase of their own, `first_login_change`), and the `[multiuser]` checks run as each of them (part of `install`; alone: `ONLY=multiuser`); when a step of the screen's rounds fails, the test saves `m2-diag-<step>.txt` (marks, sessions, traces, sway log, focus, journal, tty1's text) |
 | `boot DISK` | boots a publishable disk in BIOS and UEFI; `scripts/publish.sh` uses it ([[updates]]) |
 
 {{file:tests/vm-checks.sh}} is one long shell script cut into sections, each starting with `# --- [name]`

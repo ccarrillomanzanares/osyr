@@ -24,7 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
 commands: [update]
-commit: 454272b3
+commit: ce77f0c7
 ---
 
 ## Why this piece exists {#why}
@@ -284,7 +284,7 @@ side is `accounts_note` and `accounts_carry` in `people.py`:
   from has people but no such account, the new slot's copy is dropped (`drop_stick_user`), so an update never brings
   back a known password.
 - **Subordinate id ranges** (used by rootless containers) are merged unless they overlap another person's
-  (`merge_subids`).
+  (`merge_subids`). A person may have several ranges (`usermod --add-subuids` gives a second): all are carried (`_subid_lines` reads the files as lists of lines, and `_write_table` takes a plain list for them), a range that overlaps another person's is left and the name reported while the person's other ranges still go, and other names' lines in the destination stay as they are.
 
 **Write ahead.** Every account change is first written down in `/home/.osyr-accounts/pending` (`pending_add`; root's
 folder, mode 0700, appended and synced, and only while `/home` is mounted), then made, then carried to the other slot:

@@ -77,7 +77,7 @@ temporanee rimosse, anche quando il test viene interrotto.
 | `native` | i programmi dell'immagine stessa (llama-server, l'agente, la visione, il parlato) girano sulla macchina di build, con il modello vero |
 | `vm` | l'immagine avviata in QEMU su un disco da 16 GiB (uno strato copy-on-write sopra l'immagine, che non viene mai cambiata); {{file:tests/vm-checks.sh}} gira al suo interno tramite la console seriale |
 | `install` | `osyr-install` dalla chiavetta a un secondo disco, che viene poi avviato in BIOS e in UEFI |
-| `install`, parte `multiuser` | un'installazione con una prima persona e una `/home` cifrata, una seconda persona aggiunta con `osyr people add` (il cui primo accesso, sulla console seriale, risponde ai passi del primo accesso: una password e una frase di recupero proprie, `first_login_change`), e i controlli `[multiuser]` eseguiti come ciascuna di loro (parte di `install`; da solo: `ONLY=multiuser`) |
+| `install`, parte `multiuser` | un'installazione con una prima persona e una `/home` cifrata, una seconda persona aggiunta con `osyr people add` (il cui primo accesso, sulla console seriale, risponde ai passi del primo accesso: una password e una frase di recupero proprie, `first_login_change`), e i controlli `[multiuser]` eseguiti come ciascuna di loro (parte di `install`; da solo: `ONLY=multiuser`); quando un passo dei giri della schermata fallisce, il test salva `m2-diag-<passo>.txt` (segni, sessioni, tracce, log di sway, focus, journal, testo di tty1) |
 | `boot DISK` | avvia un disco pubblicabile in BIOS e UEFI; lo usa `scripts/publish.sh` ([[updates]]) |
 
 {{file:tests/vm-checks.sh}} è un lungo script di shell diviso in sezioni, ognuna che comincia con `# --- [name]`

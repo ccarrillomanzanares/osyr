@@ -261,7 +261,7 @@ sind `accounts_note` und `accounts_carry` in `people.py`:
   Konto, wird die Kopie des neuen Slots verworfen (`drop_stick_user`), sodass ein Update nie ein bekanntes Passwort
   zurückbringt.
 - **Bereiche untergeordneter IDs** (von rootlosen Containern benutzt) werden zusammengeführt, außer sie überlappen den einer anderen Person
-  (`merge_subids`).
+  (`merge_subids`). Eine Person kann mehrere Bereiche haben (`usermod --add-subuids` gibt einen zweiten): alle werden übernommen (`_subid_lines` liest die Dateien als Listen von Zeilen, und `_write_table` nimmt dafür eine einfache Liste); ein Bereich, der den einer anderen Person überlappt, bleibt zurück und der Name wird gemeldet, während die übrigen Bereiche der Person weiterkommen, und die Zeilen anderer Namen im Ziel bleiben, wie sie sind.
 
 **Erst aufschreiben.** Jede Kontoänderung wird zuerst in `/home/.osyr-accounts/pending` notiert (`pending_add`; Ordner von root,
 Modus 0700, angehängt und synchronisiert, und nur solange `/home` eingehängt ist), dann ausgeführt, dann in den anderen Slot getragen:
