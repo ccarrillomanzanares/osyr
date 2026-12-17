@@ -1064,6 +1064,62 @@ INSTALL_PP = "kettle-river-lamp-7"
 PRIVATE_PLACES = ("/var/lib/iwd", "/var/lib/bluetooth", "/var/spool/cron", "/var/log/journal", "/var/cache/private/osyr-llama")
 
 
+# The USB's first start answered before the encrypted install (osyr/carry.py carries it to the first person): a
+# language (English: the checks after it read English messages), a keyboard, a look, a provider WITH a key (a test value: not active, so the disk's assistant stays the
+# local model), its flag; and a chat, which must NOT be carried. The plain install runs from a fresh USB (snapshot):
+# nothing answered there, nothing carried.
+CARRY_KEY = "sk-qemu-carry-test-0123456789abcdef"
+CARRY_AI = json.dumps({"active": "local", "second": "off", "providers": {"carrytest": {
+    "url": "https://llm.invalid/v1", "model": "m", "key_header": "Authorization", "api_key": CARRY_KEY,
+    "context": 8192}}})
+
+
+def stick_answers(s):
+    """As osyr-firstboot and /pair leave the USB's home (written directly: the wizard waits in the desktop's window)."""
+    return serial_run(s, "mkdir -p ~/.config/osyr ~/.config/sway/config.d ~/.local/state/osyr ~/.local/share/osyr/chats; "
+                         "printf 'LANG=en_US.UTF-8\\n' > ~/.config/osyr/lang; "
+                         "printf 'input type:keyboard xkb_layout fr\\n' > ~/.config/sway/config.d/10-osyr-keyboard.conf; "
+                         "printf 'THEME=light\\nACCENT=teal\\n' > ~/.config/osyr/theme.conf; "
+                         f"(umask 077; printf '%s' '{CARRY_AI}' > ~/.config/osyr/ai.json); "
+                         "echo private > ~/.local/share/osyr/chats/carry-test.txt; "
+                         "touch ~/.local/state/osyr/firstboot-done; echo STICK-ANSWERED")
+
+
+def carry_checks(s, password, carried=True):
+    """On the disk, logged in as the first person: what the USB's first start answered is in their home (the provider's
+    key in ai.json 0600, theirs), the chat is not, both first-start flags are there, osyr-firstboot asks nothing, and
+    the key is nowhere outside the home. carried=False (the USB's first start not done): no flag, nothing carried."""
+    sudo = f"echo '{password}' | sudo -S -p ''"
+    out = serial_run(s, "cat ~/.config/osyr/lang 2>&1; grep -o 'xkb_layout [a-z]*' ~/.config/sway/config.d/10-osyr-keyboard.conf; "
+                        "grep '^THEME=' ~/.config/osyr/theme.conf; stat -c 'AI=%U %a' ~/.config/osyr/ai.json; "
+                        "osyr ai list --json | tail -1; "
+                        "test -e ~/.local/state/osyr/firstboot-done && echo HOME-FLAG; "
+                        "test -e /var/lib/osyr/machine-setup-done && echo MACHINE-FLAG; "
+                        "test -e ~/.local/share/osyr/chats/carry-test.txt && echo CHAT-CARRIED; "
+                        "timeout 60 osyr-firstboot </dev/null > /tmp/fb-out 2>&1; echo FB-RC=$?; "
+                        "echo FB-SAID=$(grep -c 'FIRST START' /tmp/fb-out); "
+                        # (the key in a file of the person's /run/user, given to grep with -f: on sudo's command
+                        # line it would be in the journal, which is searched too)
+                        f"(umask 077; printf '%s\\n' '{CARRY_KEY}' > /run/user/$(id -u)/carry-key); "
+                        f"echo LEAK=$({sudo} grep -rlsF -f /run/user/$(id -u)/carry-key /etc /var /root /home/.osyr-state "
+                        "2>/dev/null | wc -l); rm -f /run/user/$(id -u)/carry-key",
+                     300)
+    open(f"{RESULTS}/install-carry{'' if carried else '-none'}.txt", "w").write(out)
+    if carried:
+        me = INSTALL_USER
+        report("install-carry-answers", re.search(r"^LANG=en_US\.UTF-8\r?$", out, re.M) is not None
+               and "xkb_layout fr" in out and re.search(r"^THEME=light\r?$", out, re.M) is not None, out[-500:])
+        report("install-carry-provider-key", f"AI={me} 600" in out and '"carrytest"' in out
+               and re.search(r'"name": "carrytest"[^}]*"api_key": true', out) is not None, out[-500:])
+        report("install-carry-flags", said(out, "HOME-FLAG") and said(out, "MACHINE-FLAG"), out[-300:])
+        report("install-carry-first-start-asks-nothing", "FB-RC=0" in out and "FB-SAID=0" in out, out[-300:])
+        report("install-carry-nothing-else", not said(out, "CHAT-CARRIED"), out[-300:])
+        report("install-carry-key-only-in-home", "LEAK=0" in out, out[-300:])
+    else:
+        report("install-carry-none-without-first-start", not said(out, "HOME-FLAG") and not said(out, "MACHINE-FLAG")
+               and "AI=" not in out, out[-400:])
+
+
 def own_password(s):
     serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd; usermod -L root'; sudo -k")
 
@@ -1267,6 +1323,7 @@ def install():
                                 "/tmp/uph; echo RC=$?")
             report("install-needs-recovery-key-file", "RC=1" in out and "--recovery-key-file" in out, out[-300:])
             user_files(s)
+            report("install-carry-stick-answered", said(stick_answers(s), "STICK-ANSWERED"), "")
             out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
                                 f"--passphrase-file /tmp/pp --recovery-key-file /tmp/rk {INSTALL_USER_ARGS} /tmp/uph; "
                                 "echo RC=$?; "
@@ -1279,6 +1336,8 @@ def install():
             recovery_key = m.group(1) if m else None
             report("install-recovery-key-file", recovery_key is not None and "RKMODE=600" in out, out[-300:])
             report("install-first-person-phrase-file", "PHRASEMODE=600" in out, out[-300:])
+            report("install-carry-said", f"Carried from this USB's first start to {INSTALL_USER}:" in out
+                   and "Nothing is asked again" in out and CARRY_KEY not in out, out[-400:])
             q.kill()
             q.wait()
             if "RC=0" not in out:
@@ -1357,6 +1416,8 @@ def install():
                                for p in PRIVATE_PLACES)
                        and "STORE=root 700" in out and "KEYS=root 700" in out, out[-600:])
                 report("install-private-state-nothing-in-clear", re.search(r"^CLEAR=0$", out, re.M) is not None, out[-300:])
+                # The USB's first-start answers came with the first person: nothing is asked again
+                carry_checks(s, INSTALL_USER_PW)
                 # M1: the first person by name, an administrator; osyr people add / list / remove
                 m1_people_checks(s, INSTALL_USER, INSTALL_USER_PW)
                 serial_run(s, f"echo {INSTALL_USER_PW} | sudo -S -p '' journalctl --sync; sync", 120)
@@ -1419,6 +1480,8 @@ def install():
                                     "ls /etc/crypttab 2>&1")
                 report("install-home-plain", re.search(r"^/dev/vda4 ext4$", out, re.M) is not None
                        and "ENCRYPTED=no" in out and "No such file" in out, out[-300:])
+                # this USB's first start was never done: nothing carried, the disk's first start will ask
+                carry_checks(s, INSTALL_USER_PW, carried=False)
                 # unencrypted: /home nosuid,nodev too, and the personal places stay where they are (nothing bound;
                 # v0.60: the state folder exists on every install, for the home keys, but holds no bound places)
                 out = serial_run(s, "findmnt -no OPTIONS /home; systemctl is-active osyr-private-state; "
