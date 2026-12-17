@@ -39,6 +39,15 @@ WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
 mkdir -p "$DEST/whisper"
 get "$WHISPER_URL/ggml-small-q5_1.bin" "whisper/ggml-small-q5_1.bin" ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
 
+# Speech recognition: Cohere Transcribe 2.0 Nano (Apache-2.0; 14 languages, among them es, en, fr, de, it
+# and pt, not Catalan), the official GGUF of ggml-org pinned to one commit of its repo: the decoder (Q4_K_M,
+# 54 MB) and the audio encoder (mmproj, Q8_0, 383 MB; no smaller official one). Run by /opt/asr/bin/asr-server
+# (package/llama-cpp-asr); post-build.sh copies them to /usr/share/osyr/models/stt.
+STT_URL="https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/5f9f904d20e6f5184dbf8458400d4782dc272b58"
+mkdir -p "$DEST/stt"
+get "$STT_URL/cohere-transcribe-2.0-nano-Q4_K_M.gguf" "stt/cohere-transcribe-2.0-nano-Q4_K_M.gguf" ca088f52a8fccaf02a176610f0dc9cc5ea02337a6d94a43d480980addad0c74b
+get "$STT_URL/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf" "stt/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf" d62d82cb2613505342c83d78e0fee9d4b63aaad858f7c6d71a899e1e1f94c569
+
 # Document search (osyr files search): IBM's granite-embedding-107m-multilingual (Apache 2.0; 12 languages,
 # among them es, en, fr, de, it and pt), Q8_0, ~115 MB; post-build.sh copies it to /usr/share/osyr/models/embed
 mkdir -p "$DEST/embed"
@@ -82,4 +91,4 @@ for v in $PIPER_VOICES; do
     echo "$name:$sid" > "$DEST/piper/$lang/voice"
     rm -rf "$x" "$tmp"
 done
-ls -lh "$DEST"/*.gguf "$DEST"/embed/*.gguf "$DEST"/whisper/*.bin "$DEST"/piper/*/model.onnx
+ls -lh "$DEST"/*.gguf "$DEST"/embed/*.gguf "$DEST"/whisper/*.bin "$DEST"/stt/*.gguf "$DEST"/piper/*/model.onnx

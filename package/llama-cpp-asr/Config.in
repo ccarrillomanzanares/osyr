@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LLAMA_CPP_ASR
+	bool "llama-cpp-asr"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	help
+	  Local speech recognition on the CPU: llama.cpp's server, new
+	  enough for Cohere Transcribe 2.0 Nano, installed as
+	  /opt/asr/bin/asr-server with its own ggml in /opt/asr/lib
+	  (the assistant's llama.cpp is another version and the
+	  libggml*.so libraries would clash in /usr/lib).
+
+	  https://github.com/ggml-org/llama.cpp

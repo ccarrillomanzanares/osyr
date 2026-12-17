@@ -201,6 +201,17 @@ else
     echo "post-build: WARNING: no speech model in models/whisper (run 'make model')"
 fi
 
+# Speech recognition (Cohere Transcribe 2.0 Nano, run by /opt/asr/bin/asr-server): the decoder and its audio
+# encoder (mmproj-*), in their own folder so that osyr-llama never takes them for the agent's model
+rm -rf "$TARGET_DIR/usr/share/osyr/models/stt"
+mkdir -p "$TARGET_DIR/usr/share/osyr/models/stt"
+if ls "$ROOT_DIR"/models/stt/*.gguf >/dev/null 2>&1; then
+    cp -f "$ROOT_DIR"/models/stt/*.gguf "$TARGET_DIR/usr/share/osyr/models/stt/"
+    echo "post-build: speech model: $(ls "$ROOT_DIR"/models/stt/*.gguf | xargs -n1 basename | tr '\n' ' ')"
+else
+    echo "post-build: WARNING: no speech model in models/stt (run 'make model')"
+fi
+
 # --- Voices for reading aloud (Piper, with sherpa-onnx) ------------------------
 # 'make model' leaves them in models/piper/<language>/ (model.onnx, tokens.txt, sid) and
 # models/piper/espeak-ng-data (one copy for all). Without them, voice.py uses espeak.
