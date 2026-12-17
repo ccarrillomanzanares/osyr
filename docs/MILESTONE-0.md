@@ -3062,6 +3062,17 @@ told apart.
   minutes and a card with no rfkill block, so a card the person switched off after our off is never switched on. Per day
   away from home (iwd scanning every 30 s, neighbours moving): 289 journal lines and 2,525 busctl runs; with the saved
   network heard but never joined: 251 lines and 2,205 runs (asserted: at most 400 and 3,000).
+  **Sleep and process visibility (follow-up):** iwd 3.12 has no suspend or resume handling (grep of `src/`); the
+  station is made again, with autoconnect on, only when its netdev goes DOWN and UP again (`station_netdev_watch`,
+  rfkill or the driver), which the finder sees as wifi off. So a resume does not clear the Disconnect mark; it ends
+  on `connected` or when the card is seen off. The hand-join test reads other accounts' `/proc` entries, so the unit
+  says `ProtectProc=default` and `ProcSubset=all` on purpose (`invisible`, `pid`, `PrivateUsers`, `PrivatePIDs` would
+  blind it or hide `/proc/net/route`; the image has no `hidepid`, decided 13 Dec), and `tests/hardening_cases.py`
+  expects that. At start it traces `{"ev":"proc","others_visible":true|false}`; if blind, it never resets while a scan
+  it did not ask for is seen (state `disconnected`, `Scanning` true, outside 15 s after its own scan) for 5 minutes.
+  The processes it looks for are the ones `net.py` really starts: `iwctl` (with `--dont-ask station X connect Y`, or
+  alone on a pty) and `busctl ... net.connman.iwd ... Scan|Disconnect|Connect|ConnectHiddenNetwork`; the read-only
+  busctl of `osyr net status` does not count.
 - **Privileges:** its own system account `osyr-wififind` (`board/osyr/users.txt`, **no group**, no home, no shell,
   no password). iwd's D-Bus policy (`iwd-dbus.conf`) lets only root, `wheel` and `netdev` call it, and `netdev` may call
   everything (Connect, Forget, agents, access points), so instead `etc/dbus-1/system.d/osyr-wififind.conf` lets this one

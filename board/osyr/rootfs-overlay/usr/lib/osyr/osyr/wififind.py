@@ -262,10 +262,25 @@ def rfkill_blocked(root=None, ifname=None):
     return False
 
 
+# What a person's wifi work looks like in the process list (read from osyr/net.py): `iwctl` (its passphrase prompt, run
+# as "iwctl" or "iwctl --dont-ask station X connect Y") and a busctl that asks iwd to scan, disconnect or connect:
+# `busctl --system --json=short -- call net.connman.iwd <path> net.connman.iwd.Station Scan` (osyr net wifi scan|connect).
+# The busctl of `osyr net status` only reads (GetManagedObjects, GetOrderedNetworks): that is not a hand join.
+HAND_MEMBERS = (b"Scan", b"Disconnect", b"Connect", b"ConnectHiddenNetwork")
+
+
+def others_visible(root=None):
+    """True when other accounts' processes can be seen: pid 1 is listed and has a readable name. (hidepid on /proc, or
+    ProtectProc=invisible in the unit, would hide them and foreign_wifi_activity would never fire.)"""
+    root = ROOT if root is None else root
+    return os.path.isdir(f"{root}/proc/1") and _read(f"{root}/proc/1/comm") != ""
+
+
 def foreign_wifi_activity(root=None, own=None):
     """True while a person (or `osyr net wifi connect|scan`) is working on the wifi: an iwctl process, or a busctl that
-    is not our child and talks to iwd. (The station is still "disconnected" during iwctl's password prompt, and
-    iwd's own scans set Scanning too, so this is the sign that can be told. Needs /proc as it is, no hidepid.)"""
+    is not our child and asks iwd to scan, disconnect or connect. (The station is still "disconnected" during iwctl's
+    password prompt, and iwd's own scans set Scanning too, so this is the sign that can be told. Needs /proc as it is:
+    no hidepid, no ProtectProc=invisible; others_visible() says whether it can see.)"""
     root = ROOT if root is None else root
     own = os.getpid() if own is None else own
     try:
@@ -281,12 +296,12 @@ def foreign_wifi_activity(root=None, own=None):
         if comm == "busctl":
             try:
                 with open(f"{root}/proc/{p}/cmdline", "rb") as f:
-                    cmd = f.read(4096)
+                    args = f.read(4096).split(b"\0")
                 with open(f"{root}/proc/{p}/stat") as f:
                     ppid = int(f.read().rsplit(")", 1)[1].split()[1])
             except (OSError, ValueError, IndexError):
                 continue
-            if b"net.connman.iwd" in cmd and ppid != own:
+            if b"net.connman.iwd" in args and ppid != own and any(a in HAND_MEMBERS for a in args):
                 return True
     return False
 
@@ -504,7 +519,7 @@ class Monitor:
 
 class Service:
     def __init__(self, client=None, monitor=None, clock=None, out=None, run_dir=None, cfg=None, probe=None, hand=None,
-                 rfkill=None):
+                 rfkill=None, visible=None):
         self.client = client or Client()
         self.monitor = monitor or Monitor()
         self.clock = clock or Clock()
@@ -515,6 +530,9 @@ class Service:
         self.probe = probe or (lambda: (wired_up(), None))
         self.rfkill = rfkill or (lambda name: rfkill_blocked(ifname=name))
         self.hand = hand or foreign_wifi_activity
+        self.visible_fn = visible or others_visible
+        self.visible = None            # can other accounts' processes be seen (said once at the start)
+        self.own_scan_until = 0        # until then a Scanning state is our own scan's
         self.errors = 0
         self.last = (None, None)           # (mono, boot) of the last tick
         self.stop = False
@@ -600,8 +618,8 @@ class Service:
             gap = (boot - self.last[1]) - (now - self.last[0])      # time that passed while the computer slept
             if gap > 5:
                 for ld in self.ladders.values():
-                    ld.reset()
-                    ld.person_off = False
+                    ld.reset()          # (not person_off: iwd has no suspend handling, so a Disconnect stays in force
+                                        # across a sleep; the mark ends on "connected" or when the card is seen off)
                 self.mem.clear()
                 self.last_why.clear()
                 self.trace("resume", slept=int(gap))
@@ -616,6 +634,9 @@ class Service:
                 self.trace("error", kind=e.kind, n=self.errors)
                 return min(300, 10 * 2 ** min(self.errors, 5))
         wired, rk = self.probe()
+        if self.visible is None:
+            self.visible = bool(self.visible_fn())
+            self.trace("proc", others_visible=self.visible)
         if snaps is not None and self.recover(snaps, wall, rk):
             return 1
         wakes, shown = [], []
@@ -634,6 +655,9 @@ class Service:
             blocked = rk if rk is not None else (self.rfkill(name) if snap else False)
             if busy is None and snap and snap["device"] and snap["state"] == "disconnected":
                 busy = bool(self.hand())
+            if (not self.visible and snap and snap["state"] == "disconnected" and snap["scanning"]
+                    and now >= self.own_scan_until):
+                ld.last_hand = now      # blind: a scan we did not ask for may be a person's join: no reset for 5 minutes
             ep = (ld.start, ld.scans, ld.resets)
             acts, why, t = ld.step(now, snap, blocked, other_up, bool(busy))
             if why == "connected" and ep[0] is not None:
@@ -699,6 +723,7 @@ class Service:
     # -- what it does
     def act(self, kind, snap):
         dev = snap["device"]
+        self.own_scan_until = self.clock.mono() + (20 if kind == "reset" else 15)
         try:
             if kind == "scan":
                 return self.client.scan(dev)

@@ -103,7 +103,7 @@ class World:
         heard = self.heard() or self.state == "connected"
         known = [{"id": f"known#{i}", "autoconnect": ac, "seen": heard and i == 1, "signal": -52 if heard and i == 1 else None}
                  for i, (_, ac) in enumerate(self.known, 1)]
-        return {"device": self.device, "powered": True, "state": self.state, "scanning": False,
+        return {"device": self.device, "powered": True, "state": self.state, "scanning": getattr(self, "scanning", False),
                 "total": self.others + (1 if heard else 0), "others": self.others, "known": known}
 
     def scan(self, device):
@@ -137,6 +137,7 @@ def build(world=None, probe=None, cfg=None, hand=None, **kw):
     lines = []
     svc = Service(client=world, monitor=NoMonitor(), clock=clock, out=lines.append, run_dir=run, cfg=cfg,
                   probe=probe or (lambda: (False, False)), hand=hand or (lambda: False))
+    svc.visible = True               # (the "proc" line at the start is tested on its own)
     return svc, world, clock, lines
 
 
@@ -999,9 +1000,51 @@ def hand_join():
     proc(71, "busctl", b"busctl\0--system\0--json=short\0--\0call\0net.connman.iwd\0/x\0net.connman.iwd.Station\0Scan\0", 50)
     check("detector-a-persons-busctl-to-iwd", wififind.foreign_wifi_activity(root, own=900) is True)
     shutil.rmtree(os.path.join(root, "proc", "71"))
-    proc(80, "iwctl")
+    # `osyr net status` only reads: its busctl is not a hand join (it would hold the reset back for 5 minutes each time)
+    proc(72, "busctl", b"busctl\0--system\0--json=short\0--\0call\0net.connman.iwd\0/\0org.freedesktop.DBus.ObjectManager\0GetManagedObjects\0", 50)
+    check("detector-status-busctl-is-not-a-join", wififind.foreign_wifi_activity(root, own=900) is False)
+    shutil.rmtree(os.path.join(root, "proc", "72"))
+    # what net.py runs: `iwctl --dont-ask station wlan0 connect X`, or a pty `iwctl` with no arguments
+    proc(80, "iwctl", b"iwctl\0--dont-ask\0station\0wlan0\0connect\0HomeNet\0", 50)
     check("detector-iwctl", wififind.foreign_wifi_activity(root, own=900) is True)
+    check("others-visible", wififind.others_visible(root) is True)
+    check("others-not-visible-without-pid-1", wififind.others_visible(os.path.join(TMP, "nothing")) is False)
     check("detector-no-proc", wififind.foreign_wifi_activity(os.path.join(TMP, "nothing"), own=900) is False)
+
+
+def blind_and_resume():
+    # the finder cannot see other accounts' processes: it says so once, and never resets while a scan it did not ask
+    # for is going on (a person's join); scans themselves still go
+    svc, w, c, lines = build()
+    svc.visible, svc.visible_fn = None, (lambda: False)
+    w.scanning = True
+    drive(svc, c, 200)
+    ev = [e for e in events(lines) if e["ev"] == "proc"]
+    check("blind-says-so-once", len(ev) == 1 and ev[0]["others_visible"] is False, str(ev))
+    check("blind-foreign-scan-no-reset", not acts(w, "power_off"), str(w.calls))
+    check("blind-scans-still-go", acts(w, "scan"), str(w.calls))
+    w.scanning = False
+    drive(svc, c, 400)
+    check("blind-resets-again-once-quiet", len(acts(w, "power_off")) == 1, str(w.calls))
+    svc, w, c, lines = build()
+    svc.visible = None
+    drive(svc, c, 5)
+    ev = [e for e in events(lines) if e["ev"] == "proc"]
+    check("visible-says-so", len(ev) == 1 and ev[0]["others_visible"] is True, str(ev))
+    # a person's Disconnect survives a sleep (iwd has no suspend handling: the mark ends on "connected")
+    svc, w, c, lines = build()
+    drive(svc, c, 20)
+    svc.monitor.disc = True
+    drive(svc, c, 40)
+    c.extra_boot += 3600
+    drive(svc, c, 600)
+    check("resume-keeps-person-off", w.calls == [] and any(e["ev"] == "resume" for e in events(lines)), str(w.calls))
+    w.state = "connected"
+    svc.tick()
+    w.state = "disconnected"
+    c.t += 5
+    drive(svc, c, 100)
+    check("connected-ends-person-off-after-resume", acts(w, "power_off"), str(w.calls))
 
 
 class Card:
@@ -1358,7 +1401,7 @@ def monitor_extra():
 for fn in (found_at_once, the_17_dec_timeline, switched_off_by_the_person, no_known_networks, wired_cable, connecting_by_hand,
            iwd_trouble, resume_from_suspend, fifteen_minutes, reset_rate_limit, crash_in_the_reset, the_loop_survives,
            real_client_cases, monitor_cases, status_cases, shipped_cases, name_leak_cases, person_disconnect, hand_join,
-           two_cards, iwd_not_started, dbus_policy, volume_cases, seen_pacing, state_file_cases, monitor_extra):
+           blind_and_resume, two_cards, iwd_not_started, dbus_policy, volume_cases, seen_pacing, state_file_cases, monitor_extra):
     try:
         fn()
     except Exception as e:           # a case that cannot run is a failure, not a crash

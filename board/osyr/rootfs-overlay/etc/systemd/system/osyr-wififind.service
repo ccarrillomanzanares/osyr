@@ -34,6 +34,11 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
+# /proc as it is, on purpose: the finder must see the processes of other accounts (a person's iwctl, `osyr net wifi
+# connect|scan`) to leave a hand join alone, and /proc/net/route for the cable. ProtectProc=invisible, ProcSubset=pid,
+# PrivateUsers and PrivatePIDs would blind it (it also checks and traces at start whether it can see them).
+ProtectProc=default
+ProcSubset=all
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
