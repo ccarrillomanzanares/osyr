@@ -1158,13 +1158,17 @@ def hostile_cases():
     tidy.conn.untagged_responses.update({"OK": [b"x"] * 1000, "EXISTS": [b"3"], "RECENT": [b"1"]})
     tidy._tidy()
     check("untagged answers dropped after a command (EXISTS remembered)", tidy.conn.untagged_responses == {"EXISTS": [b"1"]})
-    # a session that worked starts the backoff again
+    # a session that worked a while starts the backoff again; sessions that keep dying young let it grow
     fresh_state()
+    lived = [0.0]
 
     class Breaks(Conn):
         def uid(self, cmd, *a):
+            lived[0] += step[0]                    # (the session's life, on the watcher's clock)
             raise OSError("connection reset")      # (right after INBOX was examined)
-    w = mr.Watcher(lambda: mr.ImapClient(Breaks(), ME), Stub(), MY, Rec().ring, Rec().notice)
+    step = [mr.SESSION_OK_S]
+    w = mr.Watcher(lambda: mr.ImapClient(Breaks(), ME), Stub(), MY, Rec().ring, Rec().notice,
+                   clock=lambda: time.time() + lived[0])
     waits = []
 
     def fake_wait(t):
@@ -1175,7 +1179,15 @@ def hostile_cases():
     w.stop.wait = fake_wait
     w.run()
     sessions = [x for x in waits if x == mr.BACKOFF[0]]
-    check("backoff: reset after a session that examined INBOX", len(sessions) == len(waits) == 6, waits)
+    check("backoff: reset after a session that examined INBOX and lived", len(sessions) == len(waits) == 6, waits)
+    fresh_state()
+    step[0] = 1                                    # (each session dies a second after it began)
+    w = mr.Watcher(lambda: mr.ImapClient(Breaks(), ME), Stub(), MY, Rec().ring, Rec().notice,
+                   clock=lambda: time.time() + lived[0])
+    waits = []
+    w.stop.wait = fake_wait
+    w.run()
+    check("backoff: grows when sessions keep dying young", waits == [30, 60, 120, 240, 480, 900], waits)
     fresh_state()
 
     def never():
@@ -1189,6 +1201,66 @@ def hostile_cases():
     check("TCP keepalive on the mailbox socket", k.conn.sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
           and k.conn.sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE) == mr.KEEPALIVE[0])
     k.conn.sock.close()
+
+
+# --- the phone's review (R3): what the server sends before the login is bounded too ------------------------------------
+def prelogin_cases():
+    import socketserver
+    fresh_state()
+
+    class Greedy(socketserver.StreamRequestHandler):
+        """A server that announces a 200 kB literal: in its greeting, or in its CAPABILITY answer."""
+        def handle(self):
+            where = self.server.where
+            try:
+                if where == "greeting":
+                    self.wfile.write(b"* OK {200000}\r\n")
+                    self.wfile.write(b"x" * 200000 + b"\r\n")
+                    return
+                self.wfile.write(b"* OK ready\r\n")
+                line = self.rfile.readline()
+                tag = line.split(b" ", 1)[0]
+                self.wfile.write(b"* CAPABILITY IMAP4rev1 {200000}\r\n" + b"x" * 200000 + b"\r\n")
+                self.wfile.write(tag + b" OK done\r\n")
+                self.rfile.readline()
+            except OSError:
+                pass
+    for where in ("greeting", "capability"):
+        srv = mf.TLSServer(Greedy, mf.tls_context())
+        srv.where = where
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        path = os.path.join(HOME, ".config", "osyr", "mail", "account.json")
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump({"address": ME, "name": "Me", "username": ME, "password": PASSWORD, "imap_host": "127.0.0.1",
+                       "imap_port": srv.server_address[1], "smtp_host": "127.0.0.1", "smtp_port": 1,
+                       "smtp_security": "ssl"}, f)
+        os.chmod(path, 0o600)
+        reads = []
+        real_guard = mr._guard
+
+        def spy(conn):
+            reads.append(type(conn).__name__)
+            return real_guard(conn)
+        mr._guard = spy
+        try:
+            mr.mail_connect()
+            code = None
+        except mr.MailringError as e:
+            code = e.code
+        finally:
+            mr._guard = real_guard
+            srv.shutdown()
+            srv.server_close()
+        check(f"before login ({where}): an oversized literal is MAILRING_TOO_BIG, never read", code == "MAILRING_TOO_BIG",
+              (code, reads))
+        check(f"before login ({where}): guarded from the greeting on", reads[:1] == ["Guarded"], reads)
+    # a connection guarded twice counts each byte once (mail_connect's, then ImapClient's own)
+    conn = SimpleNamespace(read=lambda n: b"x" * n, readline=lambda: b"y\r\n", sock=None, untagged_responses={})
+    mr._guard(conn)
+    first = conn.read
+    mr.ImapClient(conn, ME)
+    check("the guard is put on once", conn.read is first)
 
 
 # --- the review's other notes: midnight, clock, state, hung listener --------------------------------------------------
@@ -1447,6 +1519,7 @@ def main():
         connect_fail_cases()
         ring_cases()
         hostile_cases()
+        prelogin_cases()
         notes_cases()
         cli_cases()
         files_cases()

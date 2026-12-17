@@ -81,6 +81,7 @@ PEEK_BUDGET = (5, 60)            # room.peek before a ring, at most 5 a minute (
                                  # minute per address, shared with room.join; a waiting room costs none)
 BACKOFF = (30, 900)              # seconds between connection attempts: first, most
 REFUSED_WAIT = 1800              # after a refused login or certificate (the person must fix the account)
+SESSION_OK_S = 300               # a session that lived this long starts the backoff again; shorter ones let it grow
 LITERAL_MAX = 65536      # a literal the server announces above this drops the connection (ours are at most PART_MAX)
 READ_MAX = 4 << 20       # bytes read from the server for one command (or one wait), whatever they are
 HANDOFF_WAIT = 3         # seconds the card listener has to take a hand-off ...
@@ -366,8 +367,8 @@ def _guard(conn):
     attributes, imaplib's own _get_response calls them): a literal above LITERAL_MAX, or more than READ_MAX bytes
     for one command, shuts the socket and raises TooMuch."""
     read, readline = getattr(conn, "read", None), getattr(conn, "readline", None)
-    if read is None or readline is None:
-        return
+    if read is None or readline is None or hasattr(conn, "_mailring_used"):
+        return       # (no reader, or guarded already: from the greeting on, by mail_connect)
     conn._mailring_used = 0
 
     def too_much():
@@ -566,13 +567,28 @@ def mail_connect():
     except net.MailError:
         raise MailringError("MAILRING_NO_ACCOUNT") from None
     address = acc.get("address") or ""
+    made = []
+
+    class Guarded(net.IMAPConnection):
+        """Mail's connection, bounded (_guard) from the greeting on: the greeting, CAPABILITY and LOGIN answers are
+        read under the same limits as the rest (imaplib reads a literal whole, whatever size is announced)."""
+        def open(self, *a, **kw):
+            super().open(*a, **kw)
+            made.append(self)
+            _guard(self)
+    net.IMAPConnection = Guarded     # (this module copy only: _mail_net loads a new one for each connection)
+
+    def too_much():
+        return bool(made) and getattr(made[0], "_mailring_too_much", False)
     try:
         conn = net.imap_login(acc)
     except net.MailError as e:
+        if too_much():
+            raise MailringError("MAILRING_TOO_BIG") from None
         raise MailringError({"LOGIN_FAILED": "MAILRING_LOGIN", "BAD_CERTIFICATE": "MAILRING_CERT"}.get(
             e.code, "MAILRING_CONNECT")) from None
     except (OSError, ValueError, imaplib.IMAP4.error):
-        raise MailringError("MAILRING_CONNECT") from None
+        raise MailringError("MAILRING_TOO_BIG" if too_much() else "MAILRING_CONNECT") from None
     finally:
         acc.clear()
         del acc
@@ -965,12 +981,14 @@ class Watcher:
                 wait = min(BACKOFF[1], wait * 2)
                 continue
             self.examined = False
+            began = self.clock()
             try:
                 self.session()
                 wait = BACKOFF[0]
             except Exception as e:  # noqa: BLE001 (nothing the server sends may end the watcher)
-                if self.examined:
-                    wait = BACKOFF[0]     # (that session worked: a drop after it starts the backoff again)
+                if self.examined and self.clock() - began >= SESSION_OK_S:
+                    wait = BACKOFF[0]     # (that session worked a while: a drop after it starts the backoff again;
+                                          # sessions that keep dying young let it grow)
                 if not self.stop.is_set():
                     if isinstance(e, MailringError):
                         code = e.code
