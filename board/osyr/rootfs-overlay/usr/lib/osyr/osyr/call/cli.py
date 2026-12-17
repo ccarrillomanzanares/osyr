@@ -4,7 +4,7 @@
     osyr call account list | account remove <name>
     osyr call <number | sip:address | contact> [--account <name>] [--phone]
     osyr call answer | hangup | mute [on|off] | hold [on|off] | dtmf <digits> | status | history [n]
-    osyr call private <contact> [--mail | --ring] [--video] | link [--ttl N] | card [save <name> <card> [--device]] | mylink [new|off|name <t>|hours HH-HH] | listen | window
+    osyr call private <contact> [--mail | --ring] [--video] | link [--ttl N] | card [save <name> <card> [--device] | devices <name> | remove <name> <n> --device] | mylink [new|off|name <t>|hours HH-HH] | listen | window
     osyr call verify <contact> | unverify <contact> | say-code [on|off]     (verified contacts, the code read aloud)
     osyr call camera on|off | share [window|screen] | share stop | video   (videocli.py: ON is the person's own act)
     osyr call group <contacts...> | link | join | admit [N] | deny [N] | remove N | lock | unlock | status | leave
@@ -456,7 +456,7 @@ def main(args):
 
 def register(sub):
     p = sub.add_parser("call", help="phone, SIP and private calls: osyr call <number|sip:address|contact>, private <contact>, "
-                       "link, card, mylink [new|off|name|hours], verify, unverify, say-code, group <contacts>|link|join|admit|remove|lock, camera on|off, share [stop], video, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
+                       "link, card [save|devices|remove], mylink [new|off|name|hours], verify, unverify, say-code, group <contacts>|link|join|admit|remove|lock, camera on|off, share [stop], video, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
     _arguments(p)
     p.set_defaults(func=main)
 
@@ -510,8 +510,8 @@ def _arguments(p):
     p.add_argument("--email", help="private: which of the contact's addresses")
     p.add_argument("--video", action="store_true", help="private: the invitation mail says video call (the camera "
                    "still turns on only when the person turns it on)")
-    p.add_argument("--device", action="store_true", help="card save: another device of the same contact (for mail "
-                   "ring tags; card rings still go to the main card)")
+    p.add_argument("--device", action="store_true", help="card save / remove: another device of the same contact (for "
+                   "mail ring tags; card rings still go to the main card)")
     p.add_argument("--ttl", type=int, help="link: seconds the link stays open for someone to join (60 to 86400)")
     p.add_argument("--confirm", metavar="TOKEN")  # the chat's yes to a call
 

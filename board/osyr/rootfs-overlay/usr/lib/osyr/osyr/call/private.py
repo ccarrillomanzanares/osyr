@@ -331,19 +331,26 @@ for _l, _w in SHARE_WORDS.items():
 # an invitation to a video call (ring mode, CALLS-PLAN 5.10): its subject and the first sentence of its body (the
 # rest of "body" follows it); the camera still turns on only by the person's own act during the call
 RING_WORDS = {
-    "en": {"subject_video": "{who} invites you to a private video call",
+    "en": {"q_mail_video": 'Send a private VIDEO call link to {who} ({addr}) by mail? Only they open it; the call is end-to-end encrypted; your camera turns on only when you turn it on.',
+           "subject_video": "{who} invites you to a private video call",
            "lead_video": "{who} invites you to a private video call."},
-    "es": {"subject_video": "{who} te invita a una videollamada privada",
+    "es": {"q_mail_video": '¿Enviar por correo un enlace de VIDEOLLAMADA privada a {who} ({addr})? Solo ella o él lo abre; la llamada va cifrada; tu cámara solo se enciende cuando tú la enciendas.',
+           "subject_video": "{who} te invita a una videollamada privada",
            "lead_video": "{who} te invita a una videollamada privada."},
-    "ca": {"subject_video": "{who} et convida a una videotrucada privada",
+    "ca": {"q_mail_video": "Enviar per correu un enllaç de VIDEOTRUCADA privada a {who} ({addr})? Només aquesta persona l'obre; la trucada va xifrada; la teva càmera només s'encén quan tu l'encenguis.",
+           "subject_video": "{who} et convida a una videotrucada privada",
            "lead_video": "{who} et convida a una videotrucada privada."},
-    "fr": {"subject_video": "{who} t'invite à un appel vidéo privé",
+    "fr": {"q_mail_video": "Envoyer par courrier un lien d'APPEL VIDÉO privé à {who} ({addr}) ? Seule cette personne l'ouvre ; l'appel est chiffré de bout en bout ; ta caméra ne s'allume que quand tu l'allumes.",
+           "subject_video": "{who} t'invite à un appel vidéo privé",
            "lead_video": "{who} t'invite à un appel vidéo privé."},
-    "de": {"subject_video": "{who} lädt dich zu einem privaten Videoanruf ein",
+    "de": {"q_mail_video": 'Einen Link zu einem privaten VIDEOANRUF per Mail an {who} ({addr}) senden? Nur diese Person öffnet ihn; der Anruf ist Ende-zu-Ende-verschlüsselt; deine Kamera geht nur an, wenn du sie einschaltest.',
+           "subject_video": "{who} lädt dich zu einem privaten Videoanruf ein",
            "lead_video": "{who} lädt dich zu einem privaten Videoanruf ein."},
-    "it": {"subject_video": "{who} ti invita a una videochiamata privata",
+    "it": {"q_mail_video": 'Inviare per posta un link di VIDEOCHIAMATA privata a {who} ({addr})? Solo questa persona lo apre; la chiamata è cifrata end-to-end; la tua fotocamera si accende solo quando la accendi tu.',
+           "subject_video": "{who} ti invita a una videochiamata privata",
            "lead_video": "{who} ti invita a una videochiamata privata."},
-    "pt": {"subject_video": "{who} convida-te para uma videochamada privada",
+    "pt": {"q_mail_video": 'Enviar por correio uma ligação de VIDEOCHAMADA privada a {who} ({addr})? Só essa pessoa a abre; a chamada é cifrada de ponta a ponta; a tua câmara só liga quando tu a ligares.',
+           "subject_video": "{who} convida-te para uma videochamada privada",
            "lead_video": "{who} convida-te para uma videochamada privada."},
 }
 for _l, _w in RING_WORDS.items():
@@ -729,15 +736,9 @@ def name_of_card(card_text):
         got = parse_card(text)
         if got and got["pk"] == want["pk"]:
             return str(name)[:60]
-    more = {}
-    try:
-        with open(store.more_cards_file()) as f:
-            more = json.load(f)
-    except (OSError, ValueError):
-        pass
-    for name, texts in (more.items() if isinstance(more, dict) else []):   # (another device of a contact, 5.10)
-        for text in (texts if isinstance(texts, list) else [])[:trust.MAX_MORE]:
-            got = parse_card(text) if isinstance(text, str) else None
+    for name in trust._more_file():   # (another device of a contact, 5.10: the same cards trust.py counts)
+        for text in trust.more_cards(name):
+            got = parse_card(text)
             if got and got["pk"] == want["pk"]:
                 return str(name)[:60]
     return ""
@@ -1179,6 +1180,9 @@ class Session:
             except filekey.Locked:   # (the verified contacts do not open: shown as not verified, nothing saved)
                 self.trust = "new"
                 self.trace("identity", "CALL_KEYS_LOCKED")
+            except OSError:          # (a changed key whose mark could not be written: warned as changed all the same)
+                self.trust = "changed"
+                self.trace("identity", "CALL_TRUST_WRITE_FAILED")
             self._pair = self.peer.pair_ring_key()
             if self.trust == "verified":
                 self.keep_pair_key()
@@ -1229,8 +1233,8 @@ class Session:
         if self._pair is None or not self.identity:
             return
         try:
-            ringkey.remember(trust.fingerprint(self.identity["peer"]), trust.fingerprint(self.identity["pk"]), self._pair)
-            self.trace("pair key", "OK")
+            kept = trust.remember_pair(self.identity["peer"], self.identity["pk"], self._pair)
+            self.trace("pair key", "OK" if kept else "PAIRKEY_NOT_VERIFIED")
         except filekey.Locked:
             self.trace("pair key", "CALL_KEYS_LOCKED")
         except (OSError, ValueError):
@@ -1268,6 +1272,9 @@ class Session:
             trust.mark(self.name, self.identity["peer"])
         except filekey.Locked:
             return {"ok": False, "code": "CALL_KEYS_LOCKED"}
+        except OSError:
+            self.trace("verify", "CALL_TRUST_WRITE_FAILED")
+            return {"ok": False, "code": "CALL_TRUST_WRITE_FAILED"}
         self.trust = "verified"
         self.keep_pair_key()
         self.write_state()

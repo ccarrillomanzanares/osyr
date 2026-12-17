@@ -30,11 +30,14 @@ and compares in constant time.
 Nothing here talks to the network, writes a trace or logs: the callers trace fixed codes only.
 """
 import base64
+import contextlib
+import fcntl
 import hashlib
 import hmac
 import json
 import os
 import re
+import threading
 import time
 
 from .. import filekey
@@ -86,8 +89,9 @@ def mac_input(kid, t, kind, room, recipient, sender_fp, recipient_fp):
     if not (isinstance(sender_fp, str) and FP_RE.fullmatch(sender_fp) and isinstance(recipient_fp, str)
             and FP_RE.fullmatch(recipient_fp)):
         raise ValueError("fingerprint")
-    if not isinstance(recipient, str) or not recipient.strip() or "\n" in recipient or "\r" in recipient:
-        raise ValueError("recipient")
+    if (not isinstance(recipient, str) or not recipient.strip() or not recipient.isascii() or "\n" in recipient
+            or "\r" in recipient):
+        raise ValueError("recipient")   # (an address beyond ASCII, IDN or not, gets no tag: one spelling only)
     return (MAC_INFO + bytes(kid) + t.to_bytes(8, "big") + KIND_BYTE[kind] + bytes(room) + address_hash(recipient)
             + bytes.fromhex(sender_fp) + bytes.fromhex(recipient_fp))
 
@@ -157,7 +161,7 @@ def ring_tag_check(values, keys, room, recipient, me_fp):
                 try:
                     want = _mac(e["key_b"], mac_input(kid, t, kind, room, recipient, fp, me_fp))
                 except ValueError:
-                    return None
+                    continue   # (this value cannot be a tag for this mail; another value may be)
                 if hmac.compare_digest(want, mac):
                     return {"card": fp, "t": t, "kind": kind}
     return None
@@ -203,19 +207,58 @@ def _save(d):
     store.write_private(path(), json.dumps(d, separators=(",", ":")))
 
 
-def remember(peer_fp, my_fp, key, now=None):
+_tls = threading.local()
+
+
+@contextlib.contextmanager
+def locked():
+    """One writer at a time for the pair keys AND the marks they belong to (trust.py takes it around its own
+    read-modify-writes): an exclusive flock on secrets/pairkeys.lock, re-entrant within a thread."""
+    if getattr(_tls, "depth", 0):
+        _tls.depth += 1
+        try:
+            yield
+        finally:
+            _tls.depth -= 1
+        return
+    store.private_dir(store.conf_dir())
+    store.private_dir(store.secrets_dir())
+    fd = os.open(os.path.join(store.secrets_dir(), "pairkeys.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        _tls.depth = 1
+        try:
+            yield
+        finally:
+            _tls.depth = 0
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def remember(peer_fp, my_fp, key, now=None, keep=None):
     """Keeps P for the card `peer_fp` (newest first, KEEP of them). Entries made with another card of this device are
-    dropped everywhere. Returns the kid (bytes)."""
+    dropped everywhere, and so are the cards not in `keep` (the verified cards of every contact, from trust.py: no
+    orphan key is kept); a `peer_fp` not in `keep` is not stored (-> None). Returns the kid (bytes)."""
     if not (FP_RE.fullmatch(peer_fp or "") and FP_RE.fullmatch(my_fp or "") and len(key) == KEY_LEN):
         raise ValueError("shape")
+    with locked():
+        return _remember(peer_fp, my_fp, key, now, keep)
+
+
+def _remember(peer_fp, my_fp, key, now, keep):
     d = load()
     kid = kid_of(key)
     e = {"kid": b64url(kid), "key": b64url(key), "me": my_fp, "t": int(now or time.time())}
     cards = {}
     for fp, entries in d["cards"].items():
         good = [{k: x[k] for k in ("kid", "key", "me", "t") if k in x} for x in _good_entries(entries) if x["me"] == my_fp]
-        if FP_RE.fullmatch(str(fp)) and good:
+        if FP_RE.fullmatch(str(fp)) and good and (keep is None or fp in keep):
             cards[fp] = good
+    if keep is not None and peer_fp not in keep:
+        if cards != d["cards"]:
+            _save({"v": 1, "cards": cards})
+        return None
     cards[peer_fp] = ([e] + [x for x in cards.get(peer_fp, []) if x["kid"] != e["kid"]])[:KEEP]
     _save({"v": 1, "cards": cards})
     return kid
@@ -227,6 +270,11 @@ def forget_cards(fps):
     fps = {f for f in fps if isinstance(f, str)}
     if not fps or not os.path.exists(path()):
         return 0
+    with locked():
+        return _forget_cards(fps)
+
+
+def _forget_cards(fps):
     d = load()
     gone = [f for f in list(d["cards"]) if f in fps]
     for f in gone:
@@ -246,8 +294,8 @@ def newest(fp, my_fp, cards=None):
 
 
 def tags_for(card_fps, my_fp, room, recipient, kind="voice", now=None):
-    """The tag values for an invitation to `recipient`: one per card of `card_fps` (in that order) that has a pair
-    key made with this device's card, MAX_TAGS at most."""
+    """The tag values for an invitation to `recipient`: one per card of `card_fps` (in that order; the caller gives
+    only verified cards, trust.ring_cards) that has a pair key made with this device's card, MAX_TAGS at most."""
     cards = load()["cards"]
     t = int(now or time.time())
     out = []

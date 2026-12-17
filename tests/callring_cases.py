@@ -326,12 +326,185 @@ def sources_cases():
         check("traces hold no tag or key", "X-OSYR" not in t and not re.search(r"v1\.[A-Za-z0-9_-]{11}\.", t))
 
 
+def review_cases():
+    """The independent review of 17 Dec 2026: promotion of a device card, the key lifecycle, a bad value ahead of a
+    good one, removing a device, names that fold together, an address beyond ASCII."""
+    import threading
+    me_c, me_t = card()
+    store.write_private(store.card_file(), json.dumps(me_c))
+    my_fp = trust.fingerprint(pk_of(me_t))
+    store.write_private(trust.path(), json.dumps({}))
+    for f in (store.cards_file(), store.more_cards_file()):
+        if os.path.exists(f):
+            os.unlink(f)
+    yes = lambda q: True   # noqa: E731
+    save = lambda name, c, device=False, ask=None: pc.card_cmd(   # noqa: E731
+        argparse.Namespace(words=["card", "save", name, c], json=True, device=device), ask=ask)
+    A, D = card()[1], card()[1]
+    fA, fD = trust.fingerprint(pk_of(A)), trust.fingerprint(pk_of(D))
+    room, addr = os.urandom(16), "bea@example.org"
+
+    def setup(verify_d):
+        store.write_private(trust.path(), json.dumps({}))
+        for f in (store.cards_file(), store.more_cards_file(), rk.path()):
+            if os.path.exists(f):
+                os.unlink(f)
+        save("Bea", A)
+        trust.mark("Bea", pk_of(A))
+        check("setup: A kept", trust.remember_pair(pk_of(A), pk_of(me_t), os.urandom(32)))
+        check("setup: D saved as a device", save("Bea", D, True, yes).ok)
+        if verify_d:
+            trust.mark("Bea", pk_of(D))
+            check("setup: D kept", trust.remember_pair(pk_of(D), pk_of(me_t), os.urandom(32)))
+    # 1. must-fix: the assistant saves the (unverified) device card D as the main card
+    setup(False)
+    r = save("Bea", D)
+    check("promote unverified: says changed", r.ok and r.data.get("verified") == "changed", r.as_dict())
+    check("promote unverified: A is no longer verified", trust.state("Bea", pk_of(A)) == "changed"
+          and trust.word("Bea") == "changed", trust.load())
+    check("promote unverified: A's keys gone", fA not in rk.load()["cards"])
+    check("promote unverified: no ring card", trust.ring_cards("Bea") == [] and pv.ring_tags("Bea", room, addr) == [])
+    check("promote unverified: D left the other devices", trust.more_cards("Bea") == [] and "more" not in trust.load()["bea"])
+    check("promote unverified: D warns as changed", trust.state("Bea", pk_of(D)) == "changed")
+    trust.mark("Bea", pk_of(D))
+    check("verifying D then marks the main card", trust.load()["bea"] == {"fp": fD, "state": "verified"}
+          and trust.ring_cards("Bea") == [fD], trust.load())
+    # 1b. a device D verified by its own call, then saved as the main card: promoted, A dropped
+    setup(True)
+    r = save("Bea", D)
+    check("promote verified: says verified", r.ok and r.data.get("verified") == "verified", r.as_dict())
+    check("promote verified: D is the verified main card", trust.load()["bea"] == {"fp": fD, "state": "verified"}, trust.load())
+    check("promote verified: A's keys gone, D's kept", fA not in rk.load()["cards"] and fD in rk.load()["cards"])
+    check("promote verified: D not a device any more", trust.more_cards("Bea") == [] and trust.ring_cards("Bea") == [fD], (trust.more_cards("Bea"), trust.ring_cards("Bea"), fD))
+    check("promote verified: a call from the old main card A warns (and drops the mark until compared)",
+          trust.state("Bea", pk_of(A)) == "changed")
+    # 1c. only a verified device, then the assistant saves a main card X: quiet, X not verified, the device stays
+    store.write_private(trust.path(), json.dumps({}))
+    for f in (store.cards_file(), store.more_cards_file(), rk.path()):
+        if os.path.exists(f):
+            os.unlink(f)
+    save("Bea", D, True, yes)
+    trust.mark("Bea", pk_of(D))
+    X = card()[1]
+    r = save("Bea", X)
+    check("device only + main saved: quiet", r.ok and "verified" not in r.data, r.as_dict())
+    check("device only + main saved: X new, device verified", trust.state("Bea", pk_of(X)) == "new"
+          and trust.ring_cards("Bea") == [fD] and trust.state("Bea", pk_of(D)) == "verified")
+    check("save --device of the main card is refused", save("Bea", X, True, yes).code == "CALL_MAIN_CARD")
+    # 2. key lifecycle: a failing forget leaves the mark (never keys without a mark... nor a mark change half-done)
+    setup(False)
+    real = rk.forget_cards
+
+    def broken(fps):
+        raise OSError("disk")
+    rk.forget_cards = broken
+    try:
+        try:
+            trust.forget("Bea")
+            got = "forgot"
+        except OSError:
+            got = "raised"
+        check("failing forget: raises, mark kept", got == "raised" and trust.ring_cards("Bea") == [fA])
+        try:
+            trust.state("Bea", pk_of(card()[1]))
+            got = "ok"
+        except OSError:
+            got = "raised"
+        check("failing forget in state: raises, mark kept", got == "raised" and trust.load()["bea"]["state"] == "verified")
+        r = pc.unverify_cmd(argparse.Namespace(words=["unverify", "Bea"], json=True),
+                            lambda w: [{"name": "Bea", "sip": [], "phones": [], "emails": [], "card": ""}])
+        check("failing unverify: a code, nothing changed", r.code == "CALL_TRUST_WRITE_FAILED" and trust.ring_cards("Bea") == [fA])
+        # the session: an OSError in the trust check is warned as changed, with a fixed trace code
+        ident = pv.identity_for(card()[1], me_c)
+        sess = pv.Session("a", os.urandom(32), cap="0" * 32, name="Bea", server=pv.Server("http://127.0.0.1:9/x"),
+                          helper=None, run=os.path.join(HOME, "run-rev"), notice=lambda *a: None, identity=ident,
+                          speak=lambda *a: None)
+        sess.peer.pair_ring_key = lambda: None
+        sess.on_event("identity", True)
+        tl = open(trace.log_path()).read()
+        check("session: trust write failure -> changed + trace", sess.trust == "changed" and "CALL_TRUST_WRITE_FAILED" in tl,
+              sess.trust)
+    finally:
+        rk.forget_cards = real
+    # orphans: a key for a card nobody verified is not kept, and remembering prunes orphans
+    stranger = card()[1]
+    check("no key for an unverified card", not trust.remember_pair(pk_of(stranger), pk_of(me_t), os.urandom(32))
+          and trust.fingerprint(pk_of(stranger)) not in rk.load()["cards"])
+    d = rk.load()
+    d["cards"][fp()] = d["cards"][fA]
+    rk._save(d)
+    trust.remember_pair(pk_of(A), pk_of(me_t), os.urandom(32))
+    check("remember prunes orphan cards", set(rk.load()["cards"]) == {fA}, list(rk.load()["cards"]))
+    # remember racing unverify: whatever the order, never a key without its mark
+    bad = 0
+    for _ in range(30):
+        trust.mark("Bea", pk_of(A))
+        t1 = threading.Thread(target=lambda: trust.remember_pair(pk_of(A), pk_of(me_t), os.urandom(32)))
+        t2 = threading.Thread(target=lambda: trust.forget("Bea"))
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+        if fA in rk.load()["cards"] and fA not in trust.all_ring_cards():
+            bad += 1
+    check("remember racing unverify: no orphan key", bad == 0, bad)
+    check("lock file 0600 in the secrets folder", stat.S_IMODE(os.stat(os.path.join(store.secrets_dir(), "pairkeys.lock")).st_mode) == 0o600)
+    # 4. a value that parses but cannot be a tag (time 0000000001) ahead of the right one
+    P, B = os.urandom(32), fp()
+    good = rk.ring_tag_make(P, T, "voice", room, addr, fA, B)
+    early = "v1." + good.split(".")[1] + ".0000000001.voice." + good.split(".")[4]
+    keys = {fA: [{"kid": rk.b64url(rk.kid_of(P)), "key": rk.b64url(P), "me": B, "t": T}]}
+    check("bad-time value parses", rk.ring_tag_parse(early) is not None)
+    check("bad-time value ahead of the good one: still rings", (rk.ring_tag_check([early, good], keys, room, addr, B) or {}).get("card") == fA)
+    # 5. card devices / remove
+    setup(True)
+    lst = pc.card_cmd(argparse.Namespace(words=["card", "devices", "Bea"], json=True, device=False))
+    check("devices: listed with numbers, no fingerprint for the assistant", lst.ok and lst.data["devices"] == [{"n": 1, "verified": "verified"}]
+          and fD[:12] not in json.dumps(lst.as_dict()) + (lst.text or ""), lst.as_dict())
+    rm = lambda w, ask=None: pc.card_cmd(argparse.Namespace(words=["card", "remove", "Bea", w], json=True, device=True), ask=ask)   # noqa: E731
+    check("remove: the assistant gets USER_ONLY", rm("1").code == "USER_ONLY" and trust.more_cards("Bea"))
+    check("remove: no such device", rm("7", yes).code == "CALL_NO_DEVICE")
+    check("remove: needs --device", pc.card_cmd(argparse.Namespace(words=["card", "remove", "Bea", "1"], json=True, device=False)).code == "USAGE")
+    r = rm(fD[:10], yes)
+    check("remove by fingerprint start", r.ok and trust.more_cards("Bea") == [] and fD not in trust.ring_cards("Bea")
+          and fD not in rk.load()["cards"] and trust.ring_cards("Bea") == [fA], (r.as_dict(), trust.load()))
+    check("removed device's calls no longer named", pv.name_of_card(D) == "")
+    # names that fold to one key: a hand-edited file
+    c1, c2 = card()[1], card()[1]
+    store.write_private(store.more_cards_file(), json.dumps({"bea": [c1], "Bea": [c2], "Other": [card()[1]]}))
+    check("fold: both spellings are Bea's devices", trust.more_cards("BEA") == [c1, c2] and trust.is_more("Bea", pk_of(c2)))
+    check("fold: a call from either is Bea's", ct_fold(pv.name_of_card(c1)) == ct_fold(pv.name_of_card(c2)) == "bea")
+    save("BEA", card()[1], True, yes)
+    mf = json.load(open(store.more_cards_file()))
+    check("fold: saving merges into one name", len([k for k in mf if ct_fold(k) == "bea"]) == 1 and len(trust.more_cards("Bea")) == 3
+          and "Other" in mf, mf)
+    # an address beyond ASCII fails closed: no tag is made, none checks
+    for a in ("josé@ejemplo.es", "ana@exämple.org", "ana@xn--exmple-cua.org\u200b"):
+        try:
+            rk.ring_tag_make(P, T, "voice", room, a, fA, B)
+            got = "made"
+        except ValueError:
+            got = "refused"
+        check("non-ASCII address: no tag " + a[:12], got == "refused")
+        check("non-ASCII address: nothing checks " + a[:12], rk.ring_tag_check(good, keys, room, a, B) is None)
+    trust.mark("Bea", pk_of(A))
+    trust.remember_pair(pk_of(A), pk_of(me_t), os.urandom(32))
+    check("non-ASCII address: the invitation has no tag", pv.ring_tags("Bea", room, "josé@ejemplo.es") == []
+          and pv.ring_tags("Bea", room, addr) != [])
+
+
+def ct_fold(x):
+    from osyr.call import contacts as ct
+    return ct.fold(x)
+
+
 def main():
     tag_cases()
     store_cases()
     trust_cases()
     words_cases()
     sources_cases()
+    review_cases()
     if FAILED:
         print(f"{len(FAILED)} of {TOTAL} callring checks failed: {', '.join(FAILED)}")
         return 1
