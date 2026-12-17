@@ -9,6 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/bin/osyr-install
   - board/osyr/rootfs-overlay/usr/bin/osyr-firstboot
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/carry.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/factorypw.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-factory-check
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-factory-check.path
@@ -20,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: 454272b3
+commit: 3b190495
 ---
 
 ## Why this piece exists {#why}
@@ -120,6 +121,8 @@ share one):
    `osyr people add`). The person is an administrator ([[people-and-homes]]).
 8. **Configure the root** (`configure_root()`): `/etc/crypttab`, a line in `/etc/fstab`, and `/etc/osyr/install.conf`
    (see below).
+   Then **carry the stick's first-start answers** (`carry_first_start()`, see [[install-and-first-start#carry|below]]), if the stick's first
+   start was finished.
 9. **Install GRUB** (`install_grub()`): the first 440 bytes of `boot.img` into the first sector (the partition table is left
    alone), the BIOS core in the gap before partition 1, `BOOTX64.EFI` on the ESP, and the `grub.cfg` and `grubenv` made by
    `slots.grub_cfg()` and `slots.grubenv("a")` ([[boot-and-slots]]).
@@ -139,6 +142,39 @@ The files it writes in the new root:
 
 Nobody is logged in automatically on a disk: the login screen asks ([[login-and-session]]).
 
+### The stick's answers go with the first person: carry.py {#carry}
+
+The stick's home is not copied, but what its first start asked should not be asked twice.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/carry.py}} keeps an explicit list, and only that list is carried:
+
+| Answer | File in the home |
+| --- | --- |
+| language | `~/.config/osyr/lang` |
+| keyboard | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
+| look | `~/.config/osyr/theme.conf` (and the sway file made from it) |
+| assistant | `~/.config/osyr/ai.json`: the providers, **with their API keys**, the active and second one, the temperature |
+
+The machine's answers (its language, time zone, console keyboard, wifi) are already in the system copy. Nothing else
+of the stick's home goes: not the chats, notes, mail or browser data.
+
+The installer treats the stick's home as data its account could have shaped. `carry.read_file()` opens each file from
+the home down, one name at a time, without following a link, and accepts only a regular file under a size bound;
+each file is then parsed (a language and a keyboard from the first start's own lists, the look's own names, `ai.json`
+field by field, with `http(s)` addresses and keys without control characters). What is written is made from the
+values that passed, never the bytes read; anything wrong in `ai.json` leaves the whole file behind.
+
+Writing needs the new home open: it is encrypted with the person's own key ([[people-and-homes]]). The installer
+checks that the home has its encryption policy, runs `osyr-homekey open` with the person's password on standard input
+(as the login's PAM module does), writes each file 0600 (new folders 0700) owned by the person through a temporary file
+renamed into place, and then takes the key away itself through the kernel. It never uses the helper's `close` or
+`lock`: they end every process of the person's uid, and the new person's uid is usually the stick's own (1000), whose
+session is running the installer.
+
+When the stick's first start was finished, the installer also writes the machine flag
+`/var/lib/osyr/machine-setup-done`, and the person's `firstboot-done` when everything answered was carried. It says in
+one line what it carried. If something could not be carried, it says which and why, the installation goes on, and the
+first start on the disk asks again. If the stick's first start was never finished, nothing is carried.
+
 ### The encryption parameters: diskcrypt.py {#diskcrypt}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} is 33 lines and only holds the parameters, so that no
@@ -157,7 +193,9 @@ The root partitions are not encrypted: OSYR boots without an initramfs, so the k
 
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} is started by `osyr-console`, the window on the first
 workspace, before the assistant ([[desktop]]). It does nothing if the person's flag file
-`~/.local/state/osyr/firstboot-done` exists, unless run with `--force`. It writes that file when it ends well.
+`~/.local/state/osyr/firstboot-done` exists, unless run with `--force`. It writes that file when it ends well; the
+installer writes it too, for the first person, when it carried every answer of the stick's first start
+([[install-and-first-start#carry|above]]), so that person is asked nothing again.
 
 It works in one of two **modes**, from `mode()`:
 
