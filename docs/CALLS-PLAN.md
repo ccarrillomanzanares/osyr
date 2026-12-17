@@ -674,7 +674,10 @@ text: only verified contacts can ring by mail (no "known address" level at all).
   verified other devices) is the list an invitation carries tags for.
   `osyr call card devices <name>` lists them (number and verified or not; the start of each fingerprint only at a
   terminal); `osyr call card remove <name> <n | fingerprint start> --device` (the person's alone, like save) drops
-  one: its card, its fingerprint in `"more"` and its pair keys.
+  one: its card, its fingerprint in `"more"` and its pair keys. The name in these three commands (17 Dec 2026,
+  `privatecli.contact_name`): a name that already keys a main card, a device card or a verified mark is used as typed;
+  otherwise a first name is enough when one contact matches (as `private` and `mailring always` find it), several
+  matches are refused, never guessed, and a name that is no contact stays as typed. Nothing stored is renamed or merged.
 - **Promotion rule** (review of 17 Dec 2026): `osyr call card save <name> <card>` (the main card; the assistant may
   run it) takes the card out of the other devices if it was one, and the old main card's pair keys go in every
   case. If the new main card had been verified **by a call of its own** (it was in `"more"`), it becomes the
