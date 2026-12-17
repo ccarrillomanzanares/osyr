@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring off"
+   }
+  },
+  {
+   "say": "Done: call invitations by mail no longer ring. They stay in your mail with their link."
+  }
+ ]
+]

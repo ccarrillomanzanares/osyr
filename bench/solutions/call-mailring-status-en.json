@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring status"
+   }
+  },
+  {
+   "say": "Ringing for call invitations by mail is on. Quiet hours: 23:00-07:00."
+  }
+ ]
+]

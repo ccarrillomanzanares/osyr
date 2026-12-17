@@ -867,7 +867,27 @@ def quoted(h):
     return head + "\n" + "\n".join("> " + ln for ln in text.split("\n")) + ("\n> […]" if was_cut else "")
 
 
-def compose(acc, to, cc, subject, text, files, mid, answering=None):
+# Ring mode (OSYR docs/CALLS-PLAN.md 5.10): an OSYR call invitation may carry X-OSYR-Ring headers. They come only in
+# the send request's _meta (RING_META, put there by `osyr call private` in the same machine, on this program's stdin),
+# never from an argument of the capability, so the agent cannot set a header. Each must match this pattern (the same
+# as osyr/call/ringkey.py TAG_RE), at most RING_MAX; anything else and nothing is sent.
+RING_META = "osyr/ring"
+RING_MAX = 4
+RING_RE = re.compile(r"v1\.[A-Za-z0-9_-]{11}\.[0-9]{10}\.(voice|video)\.[A-Za-z0-9_-]{22}", re.ASCII)
+
+
+def ring_tags():
+    """(tags, error) from the request's _meta: ([], None) when there are none."""
+    tags = app.meta.get(RING_META)
+    if tags is None:
+        return [], None
+    if (not isinstance(tags, list) or not 1 <= len(tags) <= RING_MAX
+            or not all(isinstance(t, str) and RING_RE.fullmatch(t) for t in tags)):
+        return None, fail("BAD_RING_TAG", "The call's ring tag is not valid: nothing was sent.")
+    return list(tags), None
+
+
+def compose(acc, to, cc, subject, text, files, mid, answering=None, ring=()):
     msg = EmailMessage()
     msg["From"] = email.utils.formataddr((acc.get("name") or "", acc["address"]))
     msg["To"] = ", ".join(email.utils.formataddr((n, a)) for n, a in to)
@@ -876,6 +896,8 @@ def compose(acc, to, cc, subject, text, files, mid, answering=None):
     msg["Subject"] = subject
     msg["Date"] = email.utils.formatdate(localtime=True)
     msg["Message-ID"] = mid
+    for tag in ring:
+        msg["X-OSYR-Ring"] = tag     # (checked by RING_RE in ring_tags: no line break can get in)
     if answering:
         msg["In-Reply-To"] = answering["mid"]
         refs = [r for r in net.header(answering["msg"], "References").split()
@@ -1463,9 +1485,14 @@ def cap_send(**args):
     if err:
         return err
     acc = mail["acc"]
+    tags, err = ring_tags()
+    if err:
+        return err
+    if tags and (len(mail["to"]) != 1 or mail["cc"]):
+        return fail("BAD_RING_TAG", "A call's ring tag is for one recipient: nothing was sent.")
     try:
         msg = compose(acc, mail["to"], mail["cc"], mail["subject"], mail["text"], mail["files"], mail["mid"],
-                      mail["answering"])
+                      mail["answering"], ring=tags)
     except OSError:
         return fail("FILE_CHANGED", "A file to attach cannot be read as it was when the user was asked: nothing was "
                                     "sent.")

@@ -90,6 +90,12 @@ def cards_file():
     return os.path.join(conf_dir(), "cards.json")
 
 
+def more_cards_file():
+    """Other devices' call cards of contacts (ring mode, CALLS-PLAN 5.10), `osyr call card save <name> <card> --device`:
+    name -> [card string, ...]. A card ring still goes only to the main card (cards_file)."""
+    return os.path.join(conf_dir(), "morecards.json")
+
+
 def private_dir(path):
     """Makes a folder only its owner can open (and its parents if missing)."""
     os.makedirs(path, mode=0o700, exist_ok=True)

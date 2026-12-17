@@ -374,6 +374,9 @@ def native():
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/callprivate_cases.py"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=300)
         report("callprivate-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/mailring_cases.py"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=300)
+        report("mailring-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/callgroup_cases.py"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=300)
         report("callgroup-cases", p.returncode == 0, cases_detail(p))

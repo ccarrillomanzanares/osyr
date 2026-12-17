@@ -6,7 +6,8 @@ The server runs in a thread of this process on a random free port, with an injec
 short long-poll; nothing is installed, no root. One case starts the real `serve` command as a child process on a
 free port to read its log and its files. Covers: create/join/send/recv/end, one guest only, caps, expiry (unjoined
 ttl, joined 4 h), forget 10 s after the end, proof of work, limits (rooms, wrong proofs, messages, waits, rings,
-whole-service), malformed input, mailboxes, long-poll timing, nothing on disk, no ids or addresses in the log.
+whole-service), malformed input, mailboxes, long-poll timing, nothing on disk, no ids or addresses in the log;
+room.peek (ring mode, CALLS-PLAN 5.10).
 """
 import hashlib
 import http.client
@@ -79,7 +80,72 @@ def new_room(srv, ip=None, ttl=3600):
     return room, join.hex(), st, r
 
 
+def peek_cases():
+    """room.peek (ring mode, docs/CALLS-PLAN.md 5.10): waiting / gone, read only, a wrong join costs a guess, an unknown
+    room answers and costs exactly as a gone one, nothing stored, nothing logged but counts."""
+    app, srv = start()
+    ip = "198.51.100.61"
+
+    def peek(room, join, who=ip):
+        return post(srv, {"op": "room.peek", "room": room, "join": join}, ip=who)
+    room, join, st, r = new_room(srv, ip=ip)
+    cap_a = r["cap"]
+    before = (dict(app.rooms[room].__dict__, cond=None, q=None), app.counts(), app.bytes)
+    check("peek waiting", peek(room, join) == (200, {"r": "waiting"}), peek(room, join))
+    after = (dict(app.rooms[room].__dict__, cond=None, q=None), app.counts(), app.bytes)
+    check("peek sets nothing and stores nothing", before == after and not app.rooms[room].joined
+          and app.rooms[room].cap["b"] is None, (before, after))
+    check("peek does not consume: the guest still joins", post(srv, {"op": "room.join", "room": room, "join": join},
+                                                               ip="198.51.100.62")[1].get("r") == "ok")
+    check("peek after join -> gone", peek(room, join) == (200, {"r": "gone"}))
+    check("a right join on a joined room costs no guess", not app.hits["wrong"].get(ip))
+    room2, join2, st, r = new_room(srv, ip=ip)
+    check("peek a second room waiting", peek(room2, join2)[1] == {"r": "waiting"})
+    post(srv, {"op": "room.end", "room": room2, "cap": r["cap"]})
+    check("peek after end -> gone", peek(room2, join2) == (200, {"r": "gone"}))
+    T[0] += 11
+    app.purge()
+    check("peek after the room is forgotten -> gone", peek(room2, join2, "198.51.100.63") == (200, {"r": "gone"}))
+    check("... which costs a guess (it is unknown now)", len(app.hits["wrong"].get("198.51.100.63", ())) == 1)
+    room3, join3, st, r = new_room(srv, ip=ip)
+    wrong = secrets.token_bytes(32).hex()
+    check("peek wrong join -> gone", peek(room3, wrong, "198.51.100.64") == (200, {"r": "gone"}))
+    check("... counted as a wrong guess", len(app.hits["wrong"].get("198.51.100.64", ())) == 1, dict(app.hits["wrong"]))
+    check("peek wrong join leaves the room waiting", peek(room3, join3)[1] == {"r": "waiting"})
+    check("peek wrong join on a joined room -> gone and a guess", peek(room, wrong, "198.51.100.65") == (200, {"r": "gone"})
+          and len(app.hits["wrong"].get("198.51.100.65", ())) == 1)
+    unknown = secrets.token_hex(16)
+    a1 = peek(unknown, wrong, "198.51.100.66")
+    check("peek unknown room -> gone, same answer as a gone one", a1 == (200, {"r": "gone"}) == peek(room, wrong, "198.51.100.67"))
+    check("... and the same cost", len(app.hits["wrong"]["198.51.100.66"]) == len(app.hits["wrong"]["198.51.100.67"]) == 1)
+    for i in range(S.LIM_WRONG[0]):
+        peek(secrets.token_hex(16), wrong, "198.51.100.68")
+    check("too many wrong peeks -> limit", peek(room3, join3, "198.51.100.68") == (429, {"r": "limit"}))
+    check("... and room.join is blocked for that visitor too",
+          post(srv, {"op": "room.join", "room": room3, "join": join3}, ip="198.51.100.68")[0] == 429)
+    for body, why in (({"room": "zz", "join": join3}, "room"), ({"room": room3, "join": "1" * 63}, "join"),
+                      ({"room": room3}, "join"), ({"join": join3}, "room"), ({"room": 5, "join": join3}, "room"),
+                      ({"room": room3.upper(), "join": join3}, "room")):
+        st, rr = post(srv, dict(body, op="room.peek"), ip="198.51.100.69")
+        check("peek malformed -> 400: " + why, st == 400, (st, rr))
+    check("peek counted by kind only", app.stats.get("op_room_peek", 0) > 0 and app.stats.get("wrong_peek", 0) >= 3
+          and not any(room in k or join in k for k in app.stats), dict(app.stats))
+    check("a peeked waiting room still creates exists", post(srv, {"op": "room.create", "room": room3, "join_hash": "0" * 64,
+                                                                   "ttl": 3600, "pow": "x"})[1] == {"r": "exists"})
+    # a room past its ttl that the upkeep has not cleared yet: gone, a right join costs nothing, a wrong one a guess
+    room4, join4, st, r = new_room(srv, ip=ip, ttl=60)
+    T[0] += 61
+    check("expired room still held (not purged yet)", room4 in app.rooms)
+    check("peek expired room -> gone", peek(room4, join4, "198.51.100.70") == (200, {"r": "gone"}))
+    check("... a right join costs no guess", not app.hits["wrong"].get("198.51.100.70"))
+    check("peek expired room, wrong join -> gone and a guess", peek(room4, wrong, "198.51.100.71") == (200, {"r": "gone"})
+          and len(app.hits["wrong"].get("198.51.100.71", ())) == 1)
+    post(srv, {"op": "room.end", "room": room, "cap": cap_a})
+    srv.shutdown()
+
+
 def main():
+    peek_cases()
     app, srv = start()
     # -- create, join, relay -------------------------------------------------------------------
     room, join, st, r = new_room(srv)

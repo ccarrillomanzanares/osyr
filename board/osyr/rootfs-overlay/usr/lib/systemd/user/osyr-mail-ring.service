@@ -1,0 +1,29 @@
+# OSYR: ring for call invitations in the person's mail (ring mode, docs/CALLS-PLAN.md 5.10), only if the person turns
+# it on: osyr call mailring on (at a terminal, after the consent text; it enables this unit), off with osyr call
+# mailring off. One per person, while they are logged in. It keeps a second IMAP connection to their own Mail account
+# (TLS, certificate checked, INBOX read-only) and rings only for an invitation from a verified contact. Nothing starts
+# without the Mail account and the call card.
+[Unit]
+Description=OSYR private calls: ring for call invitations in the mail
+ConditionPathExists=%h/.config/osyr/mail/account.json
+ConditionPathExists=%h/.config/osyr/call/secrets/private.json
+After=network-online.target pipewire.service
+# (a crash loop gives up after 10 starts in an hour; the watcher keeps its limits and the seen mails on disk)
+StartLimitIntervalSec=1h
+StartLimitBurst=10
+
+[Service]
+ExecStart=/usr/lib/osyr/osyr-mail-ring
+Restart=on-failure
+RestartSec=30
+RestartSteps=5
+RestartMaxDelaySec=15min
+# (no core dump: the process holds the mail password while it logs in, and the call keys while it rings)
+LimitCORE=0
+# what a hostile mail server can make it hold is bounded in the code too (64 KB literals, 4 MB a command)
+MemoryHigh=192M
+MemoryMax=256M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

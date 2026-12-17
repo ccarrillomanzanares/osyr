@@ -130,6 +130,7 @@ class App:
         self.title = title
         self.instructions = instructions
         self.caps = {}
+        self.meta = {}   # the _meta of the request being answered (set by the host, never an argument)
 
     def capability(self, risk, description, params=None, required=None, postcondition=None,
                    preview=None, network=False, secrets=None, idempotent=None, name=None,
@@ -196,11 +197,15 @@ class App:
         elif dry_run and cap.preview is None:
             res = fail("NO_PREVIEW", hint=f"{cap.name} has no preview")
         else:
+            meta = params.get("_meta")
+            self.meta = dict(meta) if isinstance(meta, dict) else {}
             try:
                 res = (cap.preview if dry_run else cap.fn)(**args)
             except Exception:
                 traceback.print_exc(file=sys.stderr)
                 res = fail("INTERNAL", hint="unexpected error in the application")
+            finally:
+                self.meta = {}
         if not isinstance(res, Result):
             res = Result(data=res)
         body = res.as_dict()

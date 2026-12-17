@@ -797,6 +797,46 @@ account. What protects what:
   synced). Same key next time: "verified contact", no comparing. Another key: a warning in every call, in 7 languages,
   until compared and confirmed again. The model sees only the words verified / changed / not verified. Link calls
   (browser guests) have no long-term key and are unchanged. The check code itself is unchanged.
+- **Ring mode by mail, the sender's half** (v0.61.0, CALLS-PLAN.md 5.10).
+  After a verified call each side also keeps a **pair ring key** for the other card (derived from the same secrets
+  as the identity proof; only those two devices have it) in `~/.config/osyr/call/secrets/pairkeys.json` (0600, a
+  secret zone, not synced), newest 3 per card, deleted when the contact is unverified, its key changes or another
+  card replaces it. An invitation mail to a verified contact then carries an `X-OSYR-Ring` header: a MAC with that
+  key over the link's room, the time, voice or video, the recipient's address and both cards in sender-to-recipient
+  order, so it cannot be moved to another link, address, kind or direction. The command gives the header to Mail
+  in the request it writes to Mail's standard input, never as an argument: the assistant cannot set a mail header;
+  Mail checks it against a strict pattern and sends it to one recipient only. Neither the tag nor the key is ever
+  in a result, a trace or a log. The call server's new `room.peek` only says whether a link still waits (a wrong
+  guess costs like a wrong join) and stores nothing.
+- **Ring mode by mail, the receiver's half** (v0.61.0, CALLS-PLAN.md 5.10 "R2 as built"). Off until the person turns
+  it on at a terminal after a consent text (`osyr call mailring on`; the assistant gets `USER_ONLY`, also for anything
+  that makes the device ring more). A user unit, `osyr-mail-ring.service`, keeps a second IMAP connection to the
+  person's own Mail account with Mail's rules (the account file must be the person's own 0600 file; TLS with the
+  certificate checked, no plain text), opens INBOX read-only, reads only with BODY.PEEK and only a few header fields
+  and the first 16 KB of the text, and never moves, flags or deletes a mail. A hostile mail server cannot make it hold
+  more than a 64 KB literal or 4 MB for one command (the connection is dropped and that mail skipped; the unit has
+  `MemoryMax=256M`), nor end it: whatever it sends is skipped and traced, and the watching goes on. **A mail is a mail** unless it carries a
+  tag whose MAC checks with a pair ring key of a contact verified now, for this account's address (never the mail's
+  `To`) and this device's card, and exactly one call link of the configured server; the name shown is the contact's
+  from the person's own contacts, never anything of the mail; nothing of a mail reaches the assistant. Checks in that
+  order, then the tag's time against the provider's receipt and the clock (180 s; older: a missed call), a seen-set
+  and per-contact and overall ring limits kept on disk (a restart or a crash loop resets neither), quiet hours and a
+  mute; **only then** one `room.peek` (at most 5 a minute), so a stranger's mails never make the device talk to the
+  call server. On answer the call proves the card again (5.6); only a proof that arrives and is wrong ends the call
+  with the identity warning and deletes that card's pair keys; a proof that never comes (a hang-up, an end sent by the
+  call server, a stall) ends the call quietly as not verified and keeps them, so neither the call server nor a
+  network fault can make a contact's keys go. The hand-off to the running card listener goes over its control socket
+  (0600 in the runtime folder; every connection's peer uid is checked, now for all of its ops), and the listener
+  checks the card, the time and its own seen-set of rooms again itself. Programs of the same user that reach that
+  socket are trusted as the person (they could read the person's call card anyway); the assistant reaches it only
+  through `osyr call` commands, none of which sends `ring_mail`, because `$XDG_RUNTIME_DIR/osyr` is a hidden zone
+  (`zones.HIDDEN_RUNTIME`, covered with a folder of its own in the box). When the watcher's state file cannot be
+  read or written, it fails closed (older tags count as seen) and `status` says so. The mail password is read from Mail's file for each login only and dropped; the process is not
+  dumpable (no core file, no ptrace or `/proc/PID/mem` by the person's other programs, as the vault). Its files (0600):
+  settings in `~/.config/osyr/call/mailring.json`, state in `~/.local/state/osyr/mailring.json` (no address, name, link
+  or key: room and contact hashes). Its traces are fixed codes, throttled. What it gives away: the mail provider sees
+  a device always connected, that a mail is an OSYR invitation, and (until the next verified call) which invitations
+  come from the same person; the call server sees the ringing device's address a few seconds before an answer.
 - **The personal call link** (CALLS-PLAN.md 5.7, `osyr call mylink`): a link of the person's own so that someone
   without OSYR can call them from a browser. The server knows only a link id (not the mailbox id, not the secret in
   the fragment) and keeps the link's card (the link's own key, chosen name, hours) sealed with a key it never gets;

@@ -831,8 +831,24 @@ it (`--phone`).
 - If your network changes during the call (wifi to mobile data, a short cut), the call says "reconnecting" and comes
   back by itself with the same protection; if it cannot within 45 seconds, it ends and says the connection was lost
   (`CONNECTION_LOST` for the assistant).
+- **Ring for call invitations in your mail** (off until you turn it on): `osyr call mailring on`, in a terminal (the
+  assistant cannot turn it on). It shows what it does and asks; it also offers quiet hours (23:00-07:00). Then this
+  computer keeps a connection to your mail account and, when a call invitation comes from a **verified contact**
+  (someone you compared the 4 pictures with in an OSYR-to-OSYR call), it rings like a phone: "Private call from Ana ·
+  verified contact", Super+Alt+A answers, Super+Alt+H declines. Invitations from anybody else never ring: they stay
+  ordinary mails, and every invitation keeps working as a link. Nothing of your mail is shown to the assistant; your
+  mails are not marked read, moved or deleted. Only while it rings, this computer asks the call server whether the
+  call is still waiting, so it stops when the caller hangs up or another of your devices answered. A late invitation
+  (more than 3 minutes), one during quiet hours or a mute, or more than 3 from one person in 10 minutes becomes a quiet
+  "missed call" notice and an entry in `osyr call history`. `osyr call mailring status` says whether it is watching
+  (or checking every minute, when the mail server cannot tell at once) and `off` turns it off; `hours 23-7` or `hours
+  off`, `mute 60` (minutes) or `mute off`, `always Ana` (rings for Ana also in quiet hours and when muted) and `always
+  remove Ana`. Turning off or making it quieter works from the chat too; anything that makes it ring more is yours, in
+  a terminal. Your mail provider sees that this computer is always connected, that a mail is an OSYR call invitation,
+  and which invitations come from the same person. **Several people on one computer**: only the person logged in is
+  rung; another person's invitations stay mails and show as missed calls (within the hour) when they log in.
 
-<!-- search: private call link enlace llamada privada privada sin número browser navegador check code pictures emoji verify verificar verified contact mylink my call link card tarjeta listener reconnecting reconectando connection lost appel privé trucada privada privater Anruf chiamata privata chamada privada -->
+<!-- search: private call link enlace llamada privada privada sin número mailring ring mail invitation sonar invitación correo llamada perdida missed call quiet hours horas de silencio browser navegador check code pictures emoji verify verificar verified contact mylink my call link card tarjeta listener reconnecting reconectando connection lost appel privé trucada privada privater Anruf chiamata privata chamada privada -->
 
 ## Private group calls (up to 8 people)
 

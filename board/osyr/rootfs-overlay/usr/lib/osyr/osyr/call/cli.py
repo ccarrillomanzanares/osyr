@@ -4,8 +4,10 @@
     osyr call account list | account remove <name>
     osyr call <number | sip:address | contact> [--account <name>] [--phone]
     osyr call answer | hangup | mute [on|off] | hold [on|off] | dtmf <digits> | status | history [n]
-    osyr call private <contact> [--mail | --ring] | link [--ttl N] | card [save <name> <card>] | mylink [new|off|name <t>|hours HH-HH] | listen | window
+    osyr call private <contact> [--mail | --ring] [--video] | link [--ttl N] | card [save <name> <card> [--device] | devices <name> | remove <name> <n> --device] | mylink [new|off|name <t>|hours HH-HH] | listen | window
     osyr call verify <contact> | unverify <contact> | say-code [on|off]     (verified contacts, the code read aloud)
+    osyr call mailring on | off | status | hours HH-HH|off | mute <min>|off | always [remove] <contact>
+        (ring for call invitations in the mail, ring mode: mailringcli.py, docs/CALLS-PLAN.md 5.10)
     osyr call camera on|off | share [window|screen] | share stop | video   (videocli.py: ON is the person's own act)
     osyr call group <contacts...> | link | join | admit [N] | deny [N] | remove N | lock | unlock | status | leave
         (private group calls, up to 8 people through the forwarder: groupcli.py, docs/GROUP-CALLS-PLAN.md)
@@ -33,7 +35,7 @@ from . import contacts as ct
 from . import daemon, groupcli, private, privatecli, store
 
 ACTIONS = ("account", "answer", "hangup", "mute", "hold", "dtmf", "status", "history", "private", "link", "card", "mylink",
-           "listen", "window", "verify", "unverify", "say-code", "group", "camera", "share", "video")
+           "listen", "window", "verify", "unverify", "say-code", "group", "camera", "share", "video", "mailring")
 SERVICE = "osyr-call.service"
 # 12 Dec 2026 (pilot 5, call-answer): the hint said "start it with: systemctl --user restart osyr-call" and the models
 # followed it into the shell, where it cannot be fixed. It is for the person to hear, not for the model to run.
@@ -446,6 +448,9 @@ def main(args):
         return privatecli.unverify_cmd(args)
     if first == "say-code":
         return privatecli.say_code_cmd(args)
+    if first == "mailring":
+        from . import mailringcli
+        return mailringcli.mailring_cmd(args)
     if first == "group":
         return groupcli.group_cmd(args)
     if first in ("camera", "share", "video"):
@@ -456,7 +461,7 @@ def main(args):
 
 def register(sub):
     p = sub.add_parser("call", help="phone, SIP and private calls: osyr call <number|sip:address|contact>, private <contact>, "
-                       "link, card, mylink [new|off|name|hours], verify, unverify, say-code, group <contacts>|link|join|admit|remove|lock, camera on|off, share [stop], video, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
+                       "link, card [save|devices|remove], mylink [new|off|name|hours], mailring [on|off|status|hours|mute|always], verify, unverify, say-code, group <contacts>|link|join|admit|remove|lock, camera on|off, share [stop], video, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
     _arguments(p)
     p.set_defaults(func=main)
 
@@ -508,6 +513,10 @@ def _arguments(p):
     p.add_argument("--mail", action="store_true", help="private: a link by mail even when there is a call card")
     p.add_argument("--ring", action="store_true", help="private: ring their OSYR (needs their call card)")
     p.add_argument("--email", help="private: which of the contact's addresses")
+    p.add_argument("--video", action="store_true", help="private: the invitation mail says video call (the camera "
+                   "still turns on only when the person turns it on)")
+    p.add_argument("--device", action="store_true", help="card save / remove: another device of the same contact (for "
+                   "mail ring tags; card rings still go to the main card)")
     p.add_argument("--ttl", type=int, help="link: seconds the link stays open for someone to join (60 to 86400)")
     p.add_argument("--confirm", metavar="TOKEN")  # the chat's yes to a call
 

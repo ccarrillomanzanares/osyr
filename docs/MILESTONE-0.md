@@ -3016,3 +3016,15 @@ owner's decisions (D1 to D16) and the interface are in [MULTIUSER-PLAN.md](MULTI
   notice there and keeps the console open). Native suites pass; QEMU still to run: `ONLY=multiuser` (the second
   person's first serial login: `multiuser-second-first-login-own-password-and-phrase`), the M2 screen step
   (`m2-first-login-*`), `[homekey]`'s `homekey-first-*` and `ONLY=update-image` (`accounts-pending-written`).
+
+## Ring mode by mail (17 Dec 2026, branch `ringmode`; docs/CALLS-PLAN.md 5.10)
+
+R0 (`room.peek` on the call server), R1 (the sender's tag, pair ring keys, several cards per contact) and R2 (the
+receiver's half on OSYR) are built; R3 (the phone) is not. R2: `osyr/call/mailring.py` (the watcher: IMAP with IDLE,
+read-only, the order of checks, persisted seen-set and limits, peek only before ringing), `osyr call mailring
+on|off|status|hours|mute|always` (`mailringcli.py`; on, and anything that rings more, only by the person at a
+terminal), the user unit `osyr-mail-ring.service` (off by default) and `/usr/lib/osyr/osyr-mail-ring`; the card
+listener takes the ring over its control socket (`ring_mail`, peer uid checked) or the watcher rings with a listener of
+its own. Tests: `tests/mailring_cases.py` (in the native phase of `tests/run.py`); bench families
+`call-mailring-{status,off,on}-{en,es}`. Still to do: an independent security review; the live call server has no
+`room.peek` yet (the watcher rings anyway and says so in `status`); a real-mailbox test on the laptop.

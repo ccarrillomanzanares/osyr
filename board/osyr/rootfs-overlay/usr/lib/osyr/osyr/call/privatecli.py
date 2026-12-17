@@ -85,15 +85,24 @@ def start_session(side, secret, cap, name, server_url, peer_card=""):
     return p
 
 
-def send_link_mail(addr, name, link, mail=None, ttl=None):
+def send_link_mail(addr, name, link, mail=None, ttl=None, kind="voice", room=None):
     """The mail with the link, sent by this command through Mail (osyr mail send): Mail's limits and rules apply;
     the person's yes to this recipient was this command's question, so Mail may take that address.
     Plain text (pv.invitation: who sends it, validity, never asks for data). -> (ok, code). The text, the address
-    and Mail's own answer stay here."""
+    and Mail's own answer stay here.
+    Ring mode (CALLS-PLAN 5.10): with `room` (the link's room id, 16 bytes) and a verified contact `name` whose cards
+    have pair ring keys, the mail also carries one X-OSYR-Ring header per such card. They go to Mail in the request's
+    _meta on the Mail app's stdin (falkencli.run meta), never as an argument: no tool call of the assistant can set a
+    header. Only their number is traced."""
     if mail is None:
         mail = _mail_run
-    subject, body = pv.invitation(link, ttl or min(pv.settings()["ttl"], pv.DEFAULT_TTL))
-    return mail(addr, subject, body)
+    kind = "video" if kind == "video" else "voice"
+    subject, body = pv.invitation(link, ttl or min(pv.settings()["ttl"], pv.DEFAULT_TTL), kind=kind)
+    tags = pv.ring_tags(name, room, addr, kind) if room is not None else []
+    if not tags:
+        return mail(addr, subject, body)
+    _trace("ring tag", "OK", f"tags {len(tags)}")
+    return mail(addr, subject, body, ring=tags)
 
 
 # Mail's answers that mean the mail server ACCEPTED the mail (Mail only answers ok once it did): the mail went out even
@@ -119,16 +128,21 @@ def mail_outcome(r):
     return False, r.code
 
 
-def _mail_run(addr, subject, body):
+RING_META = "osyr/ring"   # the key of Mail's send request that carries the ring tags (falken/apps/mail/mail_app.py)
+
+
+def _mail_run(addr, subject, body, ring=()):
     from .. import falkencli
     typed = (os.environ.get("FALKEN_TYPED") or "") + " " + addr
     old = os.environ.get("FALKEN_TYPED")
     os.environ["FALKEN_TYPED"] = typed
     try:
         words = ["send", "--to", addr, "--subject", subject, "--text", body]
-        r = falkencli.run("mail", words, True)
+        meta = {RING_META: list(ring)} if ring else None
+        r = falkencli.run("mail", words, True, meta=meta) if meta else falkencli.run("mail", words, True)
         if r.code == "CONFIRM_REQUIRED" and r.confirm:
-            r = falkencli.run("mail", words + ["--confirm", r.confirm], True)
+            words = words + ["--confirm", r.confirm]
+            r = falkencli.run("mail", words, True, meta=meta) if meta else falkencli.run("mail", words, True)
         return mail_outcome(r)
     except Exception as e:  # noqa: BLE001 (a broken Mail is an answer, not a crash)
         # (it broke somewhere in the send, perhaps after the server took the mail: maybe sent, never sent again)
@@ -186,9 +200,12 @@ def private_call(args, lookup=None, mail=None, server=None, start=None):
     if how is None:
         return what
     name = person["name"]
-    question = (pv.words("q_ring", who=name) if how == "ring" else pv.words("q_mail", who=name, addr=what))
+    kind = "video" if getattr(args, "video", False) else "voice"
+    question = (pv.words("q_ring", who=name) if how == "ring" else
+                pv.words("q_mail_video" if kind == "video" else "q_mail", who=name, addr=what))
     data = {"to": name, "via": how}
-    tok = store.token("send", "private", f"{how}:{what if how == 'mail' else pv.parse_card(what)['box']}")
+    # (the yes is for this recipient AND this kind: a yes to a voice invitation is not a yes to --video)
+    tok = store.token("send", "private", f"{how}:{what if how == 'mail' else pv.parse_card(what)['box']}:{kind}")
     if getattr(args, "confirm", None) != tok:
         here = None if args.json else _ask_here(question)
         if here is None:
@@ -220,7 +237,7 @@ def private_call(args, lookup=None, mail=None, server=None, start=None):
             return fail("CALL_RING_FAILED", "Tell the user the ring did not go (their device may be off); they can try "
                         "a link by mail: osyr call private <name> --mail.", data, text="The ring did not go.")
     else:
-        ok, code = send_link_mail(what, name, room["link"], mail)
+        ok, code = send_link_mail(what, name, room["link"], mail, kind=kind, room=bytes.fromhex(room["room"]))
         if ok is False:
             _end_room(srv, room)
             _trace("fail", "MAIL_" + str(code)[:20])
@@ -291,15 +308,19 @@ def link_cmd(args, server=None, start=None, put=None):
                        "(The link is not shown to the assistant.)")
 
 
-def card_cmd(args, server=None, put=None):
+def card_cmd(args, server=None, put=None, ask=None):
     """osyr call card [save <name> <card>]: the person's card; `save` keeps a contact's."""
     w = args.words[1:]
+    if w[:1] in (["remove"], ["devices"]):
+        return device_cmd(args, ask)
     if w[:1] == ["save"]:
         if len(w) < 3:
             return fail("USAGE", "osyr call card save <name> <card>")
         name, card = " ".join(w[1:-1]), w[-1]
         if not pv.parse_card(card):
             return fail("CALL_BAD_CARD", "That is not a call card.", text="That is not a call card.")
+        if getattr(args, "device", False):
+            return save_more_card(name[:60], card, args, ask)
         try:
             with open(store.cards_file()) as f:
                 d = json.load(f)
@@ -309,7 +330,19 @@ def card_cmd(args, server=None, put=None):
         d[name[:60]] = card
         store.private_dir(store.conf_dir())
         store.write_private(store.cards_file(), json.dumps(d))
-        if trust.card_saved(name[:60], pv.parse_card(card)["pk"]):
+        try:
+            saved = trust.card_saved(name[:60], pv.parse_card(card)["pk"])
+        except OSError:
+            _trace("card", "CALL_TRUST_WRITE_FAILED")
+            return fail("CALL_TRUST_WRITE_FAILED", "The card was saved but its verified mark could not be updated. Tell "
+                        "the user to compare the 4 emoji in the next call with this person.", {"saved": True},
+                        text="Card saved, but the verified contacts could not be updated: compare the emoji in your next "
+                             "call with this person.")
+        if saved == "promoted":
+            return Result(True, "OK", {"saved": True, "verified": "verified"},
+                          text="Card saved as the main card: it is a device of this contact you verified in a call "
+                               "before. The previous main card is no longer verified.")
+        if saved == "changed":
             return Result(True, "OK", {"saved": True, "verified": "changed"},
                           "Tell the user: compare the 4 emoji in the next private call with this person before talking.",
                           text="Card saved. Warning: this contact's security key changed — compare the emoji before "
@@ -329,6 +362,91 @@ def card_cmd(args, server=None, put=None):
     return Result(True, "OK", {"shown": where, "mailbox": "open"},
                   "To be rung, turn on the listener: systemctl --user enable --now osyr-call-ring (opt-in).",
                   text=note + " Whoever has it can ring this computer; keep it for people you trust.")
+
+
+def _devices(name):
+    """[(n, fingerprint, verified bool)] of the contact's other devices, numbered from 1 as saved."""
+    marks = set(trust.ring_cards(name))
+    out = []
+    for i, c in enumerate(trust.more_cards(name), 1):
+        f = trust._fp_of_card(c)
+        if f:
+            out.append((i, f, f in marks))
+    return out
+
+
+def device_cmd(args, ask=None):
+    """osyr call card devices <name>: the contact's other devices (number, verified or not; the start of each card's
+    fingerprint only at a terminal). osyr call card remove <name> <n | fingerprint start> --device: drops one: its card,
+    its verified mark and its pair ring keys. Removing is the person's alone (USER_ONLY for the assistant)."""
+    w = args.words[1:]
+    if w[0] == "devices":
+        name = " ".join(w[1:])
+        if not name:
+            return fail("USAGE", "osyr call card devices <name>")
+        devs = _devices(name)
+        here = not getattr(args, "json", True)
+        lines = [f"{n}. {'verified' if v else 'not verified'}" + (f"  {f[:12]}" if here else "") for n, f, v in devs]
+        return Result(True, "OK", {"name": name, "devices": [{"n": n, "verified": "verified" if v else "not verified"}
+                                                               for n, f, v in devs]},
+                      text=(f"{name}'s other devices:\n" + "\n".join(lines)) if devs else f"{name} has no other device saved.")
+    if len(w) < 3 or not getattr(args, "device", False):
+        return fail("USAGE", "osyr call card remove <name> <n | fingerprint start> --device")
+    name, which = " ".join(w[1:-1]), w[-1].lower()
+    devs = _devices(name)
+    hit = [d for d in devs if (which.isdigit() and int(which) == d[0])
+           or (len(which) >= 8 and all(ch in "0123456789abcdef" for ch in which) and d[1].startswith(which))]
+    if len(hit) != 1:
+        return fail("CALL_NO_DEVICE", "No such device: osyr call card devices <name> lists them.", {"name": name},
+                    text=f"{name} has no such device (osyr call card devices {name}).")
+    question = f"Remove device {hit[0][0]} of {name}? Its calls will no longer show {name}, and mails will not ring it."
+    here = None if getattr(args, "json", True) and ask is None else (ask or _ask_here)(question)
+    if here is None:
+        return fail("USER_ONLY", "Only the user can remove a device's card, at a terminal: osyr call card remove <name> "
+                    "<n> --device. Tell them.", {"device": True}, text="Only you can remove a device's card, at a terminal.")
+    if not here:
+        return fail("USER_DECLINED", None, {"device": True}, text="Not removed.")
+    try:
+        trust.remove_device(name, hit[0][1])
+    except (OSError, pv.filekey.Locked):
+        _trace("card", "CALL_TRUST_WRITE_FAILED")
+        return fail("CALL_TRUST_WRITE_FAILED", "Nothing was removed. Tell the user.", {"name": name},
+                    text="The device could not be removed (the files could not be written).")
+    _trace("card", "OK", "device removed")
+    return Result(True, "OK", {"name": name, "removed": hit[0][0]}, text=f"Device {hit[0][0]} of {name} removed.")
+
+
+def save_more_card(name, card, args=None, ask=None):
+    """osyr call card save <name> <card> --device: another device of the same contact (ring mode, CALLS-PLAN 5.10).
+    Its calls get the contact's name; it is verified only by a verified call from it, and only then can an invitation
+    mail carry a ring tag for it. A card ring still goes to the main card. At most trust.MAX_MORE.
+    The person's alone, at a terminal (USER_ONLY for the assistant): a card added this way is never "changed" for a
+    verified contact, so a card slipped in by someone else must not get the contact's name without the person."""
+    question = (f"Save this card as another device of {name}? Calls from it will show {name}, not verified until you "
+                "compare the 4 emoji in a call from it.")
+    here = None if getattr(args, "json", True) and ask is None else (ask or _ask_here)(question)
+    if here is None:
+        return fail("USER_ONLY", "Only the user can add another device's card, at a terminal: osyr call card save "
+                    "<name> <card> --device. Tell them.", {"device": True},
+                    text="Only you can add another device's card, at a terminal.")
+    if not here:
+        return fail("USER_DECLINED", None, {"device": True}, text="Not saved.")
+    pk = pv.parse_card(card)["pk"]
+    if trust.is_main(name, pk):
+        return fail("CALL_MAIN_CARD", "That card is this contact's main card already.", {"device": True},
+                    text="That card is already this contact's main card.")
+    have = [c for c in trust.more_cards(name) if pv.parse_card(c)]
+    if any(pv.parse_card(c)["pk"] == pk for c in have):
+        return Result(True, "OK", {"saved": True, "device": True}, text="That device's card was already saved.")
+    if len(have) >= trust.MAX_MORE:
+        return fail("CALL_TOO_MANY_CARDS", f"A contact has at most {trust.MAX_MORE} other devices' cards. Tell the user.",
+                    {"device": True}, text=f"{name} already has {trust.MAX_MORE} other devices saved.")
+    with trust.ringkey.locked():
+        trust.set_more_cards(name, have + [card])
+    _trace("card", "OK", "device")
+    return Result(True, "OK", {"saved": True, "device": True},
+                  "Tell the user: it counts as verified only after they compare the 4 emoji in a call from that device.",
+                  text=f"Card saved as another device of {name}. Compare the 4 emoji in a call from that device to verify it.")
 
 
 # --- The personal call link (plan 5.7) ----------------------------------------------------------------------
@@ -450,6 +568,8 @@ VERIFY_TEXT = {
     "CALL_VERIFY_NOT_YET": ("The other side has not proven its key yet; try again in a moment.", "Try again in a few seconds."),
     "CALL_KEYS_LOCKED": ("The list of verified contacts is there but does not open with this device's key, so "
                          "nothing was saved (it was not replaced).", "Tell the user; nothing was saved."),
+    "CALL_TRUST_WRITE_FAILED": ("The list of verified contacts could not be written: nothing was saved.",
+                                "Tell the user; nothing was saved."),
     "CALL_VERIFY_UNKNOWN": ("The caller is not in your contacts: save their call card first (osyr call card save).",
                             "Tell the user."),
 }
@@ -497,7 +617,12 @@ def unverify_cmd(args, lookup=None):
     if failure:
         return failure
     name = person["name"]
-    had = trust.forget(name)
+    try:
+        had = trust.forget(name)
+    except OSError:
+        _trace("unverify", "CALL_TRUST_WRITE_FAILED")
+        return fail("CALL_TRUST_WRITE_FAILED", "Nothing was changed: the verified contacts could not be written. Tell "
+                    "the user.", {"name": name}, text=f"{name} could not be unverified (the file could not be written).")
     call = _live_call()
     if call and ct.fold(call.get("peer") or "") == ct.fold(name):
         pv.request("unverify")

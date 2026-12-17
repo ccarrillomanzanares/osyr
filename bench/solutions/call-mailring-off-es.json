@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring off"
+   }
+  },
+  {
+   "say": "Hecho: las invitaciones de llamada del correo ya no suenan. Siguen en tu correo con su enlace."
+  }
+ ]
+]

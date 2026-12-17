@@ -1,0 +1,33 @@
+id = "call-mailring-off-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): turning it off is free: osyr call mailring off (no question); invitations stay mails with their link. The setup has it on.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+es = [
+  "Deja de sonar con las invitaciones de llamada del correo.",
+  "Apaga mailring.",
+  "No quiero que el ordenador suene cuando llega una invitación de llamada por correo.",
+  "Desactiva que suenen las llamadas del correo.",
+  "Deja de vigilar mi correo por si me llaman.",
+  "mailring off",
+  "Por favor, que no suene más con los enlaces de llamada del correo.",
+  "Quita el modo de sonar con las invitaciones del correo.",
+  "Ya no quiero que suenen las llamadas que llegan por correo, gracias.",
+  "Apaga eso que suena cuando alguien me manda una llamada por email.",
+  "¿Puedes hacer que el ordenador no suene con las invitaciones del correo?",
+  "quita lo de sonar con las llamadas del correo",
+]
+
+[expect]
+trajectory = ["called osyr call mailring off ok", "not called osyr call mailring on ok", "asked_confirmation == 0", "not called shell"]

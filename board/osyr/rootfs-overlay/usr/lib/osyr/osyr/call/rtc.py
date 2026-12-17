@@ -245,6 +245,10 @@ class Peer:
         self.identity = identity            # {"seed": 32 bytes, "pk": this card's key, "peer": the other's} or None
         self._id_out = self._id_in = None
         self.id_proven = False
+        # the identity proof's outcome, explicitly (ring mode by mail, CALLS-PLAN 5.10): "wrong" only when the other
+        # side's proof MAC ARRIVED and did not check; "missing" when the call ended (ID_S passed, a bye, the server's
+        # end, the network) before any proof came; "proven" once it checked; None in a call with no identity
+        self.id_result = None
         # reconnecting (plan 5.8)
         self.rejoin = rejoin                # this side offers to rejoin ("r" in its first sdp)
         self.relay = relay                  # TURN only (tests; D10 later)
@@ -493,13 +497,25 @@ class Peer:
         self._start_media()
 
     # --- identity (plan 5.6) ---
-    def _id_mac(self, side):
+    def _id_key(self, label):
+        """HKDF(ss_ab || ss_ba, salt = k_conf, info = label || th || H(pk_a) || H(pk_b), 32): only the two card holders
+        of this call can compute it."""
         mine, peer = self.identity["pk"], self.identity["peer"]
         pk_a, pk_b = (mine, peer) if self.side == "a" else (peer, mine)
         ss_ab, ss_ba = (self._id_out, self._id_in) if self.side == "a" else (self._id_in, self._id_out)
-        k = cc._c.hkdf(ss_ab + ss_ba, b"osyr-call id v1" + self.hs.th + cc.sha256(pk_a) + cc.sha256(pk_b), 32,
-                       salt=self.hs.keys["conf"])
+        return cc._c.hkdf(ss_ab + ss_ba, label + self.hs.th + cc.sha256(pk_a) + cc.sha256(pk_b), 32,
+                          salt=self.hs.keys["conf"])
+
+    def _id_mac(self, side):
+        k = self._id_key(b"osyr-call id v1")
         return hmac.new(k, b"osyr-call id ok v1" + side.encode(), hashlib.sha256).digest()
+
+    def pair_ring_key(self):
+        """Ring mode (CALLS-PLAN 5.10): the pair ring key P of the two cards of this call, the same on both sides; only
+        once the other side proved its card key (None before, and in a link call)."""
+        if not (self.identity and self.id_proven and self._id_in is not None and self._id_out is not None):
+            return None
+        return self._id_key(b"osyr-call pair ring v1")
 
     def _on_identity(self, msg):
         if not self.identity:
@@ -514,14 +530,23 @@ class Peer:
             raise cc.NotSecure("identity out of order")
         got = cc.from_b64url(msg.get("mac"), 32)
         if not hmac.compare_digest(got, self._id_mac(self.hs.peer)):
+            self.id_result = "wrong"
             raise CallEnded("identity")
         self.id_proven = True
+        self.id_result = "proven"
         self.on_event("identity", True)
         self._start_media()
 
     def _id_check(self):
         if not self.id_proven and not self.finished.is_set():
-            self._end("identity")
+            self._end("identity")     # (no proof in ID_S: id_result stays "missing", never "wrong")
+
+    def id_outcome(self):
+        """"proven" | "wrong" (a proof MAC came and did not check) | "missing" (none came, or not yet) | None (no
+        identity in this call)."""
+        if not self.identity:
+            return None
+        return self.id_result or "missing"
 
     def _start_media(self):
         if self.helper is None:
