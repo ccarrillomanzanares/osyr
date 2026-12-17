@@ -37,6 +37,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta
 
+from . import yesno
 from .result import Result, fail
 
 SCREENS = ("summary", "greeting", "brand")
@@ -998,7 +999,11 @@ def _phrases(*groups):
     return {tuple(p.split()) for g in groups for p in g}
 
 
-READ_YES = _phrases(("y", "yes", "s", "si", "o", "oui", "j", "ja", "sim"),   # (yesno.YES, without accents)
+def _plain(word):
+    return "".join(ch for ch in unicodedata.normalize("NFD", word) if not unicodedata.combining(ch))
+
+
+READ_YES = _phrases({_plain(w) for w in yesno.YES},   # (yesno.py's own words, without accents)
                     ("ok", "okay", "okey", "vale", "claro", "sure", "yeah", "yep", "of course", "go ahead",
                      "venga", "dale", "bueno", "por supuesto", "adelante", "claro que si",
                      "d'accord", "dac", "ouais", "bien sur", "volontiers", "vas-y", "allez",
@@ -1020,7 +1025,7 @@ POLITE = _phrases(("please", "thanks", "thank you", "thank you very much", "chee
                    "bitte", "danke", "danke schon", "bitte schon", "vielen dank",
                    "per favore", "grazie", "grazie mille",
                    "obrigado", "obrigada", "se faz favor", "muito obrigado", "muito obrigada"))
-READ_NO = _phrases(("n", "no", "non", "nein", "nao"),   # (yesno.NO, without accents)
+READ_NO = _phrases({_plain(w) for w in yesno.NO},
                    ("nope", "nah", "no way", "not now", "later", "maybe later",
                     "ahora no", "luego", "despues", "mas tarde", "otro rato",
                     "pas maintenant", "plus tard", "non merci",
