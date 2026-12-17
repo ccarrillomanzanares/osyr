@@ -490,7 +490,7 @@ def transcribe_own(wav, language):
     server that does not start raises with its reason."""
     from . import talk
     voice.check_heard(language)
-    stt = talk.Stt(threads=threads())
+    stt = talk.Stt(server=SERVER, threads=threads())
     if not stt.available():
         raise RuntimeError("speech recognition is not installed")
     try:
@@ -535,7 +535,7 @@ def serve():
     try:
         with open(errpath, "w") as err:
             proc = subprocess.Popen(argv, env=talk.asr_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
-                                    preexec_fn=lower_priority, cwd=folder())
+                                    preexec_fn=talk._private(lower_priority), cwd=folder())
         _touch(_file("ptt-asr.used"))
         while True:
             if proc.poll() is not None:

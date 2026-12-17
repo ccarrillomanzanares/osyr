@@ -1369,6 +1369,15 @@ def _stt_child():
         pass
 
 
+def _private(preexec):
+    """preexec, and a umask that leaves the server's socket 0600 (llama.cpp creates it with the process's umask; its
+    folder, osyr/ in the runtime folder, is 0700 as well)."""
+    def child():
+        os.umask(0o177)
+        preexec()
+    return child
+
+
 def asr_argv(server, model, encoder, threads, sock):
     """llama.cpp's server for speech: the model and its audio encoder, on a Unix socket (a --host ending in .sock),
     one request at a time, without its web page, its slots endpoint or any download. (Never --no-warmup: with
@@ -1432,7 +1441,7 @@ class Stt:
             # "RemoteDisconnected", diag report of 8 Dec 2026; it still dies with the chat)
             self.proc = subprocess.Popen(self.argv(), env=asr_env(),
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                         stderr=err, preexec_fn=getattr(self, "preexec", None) or _stt_child,
+                                         stderr=err, preexec_fn=_private(getattr(self, "preexec", None) or _stt_child),
                                          cwd=os.path.dirname(self.sock), start_new_session=True)
         except OSError as e:
             self.why = f"{type(e).__name__}: {e}"[:200]
@@ -1539,7 +1548,7 @@ class Stt:
         return clean_text(res.get("text", ""))
 
 
-SURE = 0.8   # how sure the guess of another language than the expected one must be to switch to it
+SURE = voice.GUESS_SURE   # how sure the guess of another language than the expected one must be to switch to it
 STT_FACTOR = 2.5    # an utterance may take this many times what the speed measure expects...
 STT_MIN_S = 10.0    # ...but never less than this
 BUSY_SLACK = 2.0    # the budget while the model writes

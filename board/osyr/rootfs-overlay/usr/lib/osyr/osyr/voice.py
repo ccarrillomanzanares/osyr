@@ -224,43 +224,63 @@ def check_heard(lang):
         raise LanguageNotHeard(lang[:2])
 
 
-# Words that only one of OSYR's languages writes this way (articles, pronouns, common verbs): the language of a
-# transcription made without one (the recogniser's own detection does not say which it heard)
-_ONLY = {
-    "es": "los las y con para está están pero muy qué cómo hay tengo quiero puedes hola gracias sí también ahora "
-          "dónde cuándo esto eso usted yo él ella nosotros hacer poner pon dime necesito",
-    "en": "the and of to is are you what how this that it for with on can please my i do does hello thanks yes not "
-          "be have will would your me we they there",
-    "fr": "le les et est je tu vous qui avec pas ce cette quel quelle comment bonjour merci oui il elle dans sur "
-          "mais très au aux ne nous ils",
-    "ca": "els amb és això aquest aquesta gràcies molt també perquè però què vull tinc fer avui jo ell nosaltres "
-          "ets sóc meu teva aquí",
-    "de": "der die das und ist ich du nicht ein eine mit für auf wie was bitte danke hallo ja den dem zu sie wir "
-          "auch noch kannst",
-    "it": "il gli è che non per sono ciao grazie sì mi ti questo questa della anche come cosa perché voglio",
-    "pt": "os é não você eu olá obrigado obrigada sim isso também muito tenho quero fazer então mas onde agora",
+# The most common words of each of OSYR's languages (shared ones included) and the letters only some of them write:
+# the language of a transcription made without one (the recogniser's own detection does not say which it heard)
+_COMMON = {
+    "es": "de la que el en y a los se del las un por con no una su para es al lo como más pero sus le ya o este sí "
+          "porque esta entre cuando muy sin sobre también me hasta hay donde quien desde todo nos durante todos uno les "
+          "ni contra otros ese eso ante ellos e esto antes algunos qué unos yo otro otras otra él tanto esa estos mucho "
+          "nada muchos cual poco ella estar estas algunas algo mi mis tú te tu tus fue ser son está han ha puede pueden "
+          "hace había pon dime quiero tengo",
+    "en": "the of and to a in is it you that he was for on are with as i his they be at one have this from or had by "
+          "not but what some we can out other were all there when up use your how said an each she which do their if "
+          "will way about many then them would like so these her see him has more could go come did my no most who "
+          "over know than call first may down been now find any new work part take get made after back only please",
+    "fr": "de la le et les des en un du une que est pour qui dans par plus pas au sur ne se ce il sont avec ou son mais "
+          "comme on tout nous sa aux elle ses leur cette été ont fait peut aussi bien être très où sans deux je tu vous "
+          "y d l qu c n s j quel quelle",
+    "ca": "de la el i que a els en les un per amb no una del es és al com més però dels seu seva va ser ha són entre "
+          "també aquest aquesta això quan sense molt fins tot pot han hi ho ens li l d s n m t des dins on sobre perquè "
+          "ja jo tu ell ella nosaltres vull fer",
+    "de": "der die und in den von zu das mit sich des auf für ist im dem nicht ein eine als auch es an werden aus er "
+          "hat dass sie nach wird bei einer um am sind noch wie einem über einen so zum war haben nur oder aber vor zur "
+          "bis mehr durch man sein wurde sei ich du wir bitte",
+    "it": "di e il la che a per un in è del non le si da una con i dei sono gli al della alla anche come ma più nel lo "
+          "ha questo questa delle nella ci essere stato può tra fra loro molto cui se ed hanno era solo dopo l d "
+          "dell nell all sull",
+    "pt": "de a o que e do da em um para é com não uma os no se na por mais as dos como mas foi ao ele das tem à seu "
+          "sua ou ser quando muito há nos já está eu também só pelo pela até isso ela entre era depois sem mesmo aos "
+          "ter seus quem nas me esse eles estão você tinha foram essa num nem suas meu às minha têm numa pelos elas",
 }
-_WORD_LANGS = {}
-for _code, _words in _ONLY.items():
-    for _w in _words.split():
-        _WORD_LANGS.setdefault(_w, set()).add(_code)
+_COMMON_SETS = {code: set(words.split()) for code, words in _COMMON.items()}
+_LETTERS = {"ñ": ("es",), "ã": ("pt",), "õ": ("pt",), "ß": ("de",), "ä": ("de",), "ö": ("de",), "ü": ("de",),
+            "l·l": ("ca",), "ç": ("fr", "ca", "pt"), "è": ("ca", "it", "fr"), "ò": ("ca", "it"),
+            "ê": ("fr", "pt"), "â": ("fr", "pt"), "î": ("fr",), "û": ("fr",), "œ": ("fr",)}
+GUESS_MIN = 3   # words (or telling letters) of the best language: below this, no guess
+# The lead (guess_language's "how sure") from which a guess is used. On the 210 test sentences of 17 Dec 2026 (30 per
+# language, the reference texts and Cohere's own readings): from 0.3 up no guess was wrong; 0.0 is a tie
+GUESS_SURE = 0.3
 
 
 def guess_language(text):
-    """(language, how sure 0-1) of a transcription, from the words only one language writes; (None, None) when
-    fewer than two such words are in it (a short command: the caller keeps the expected language)."""
-    counts = {}
-    for w in re.findall(r"\w+", (text or "").lower()):
-        langs = _WORD_LANGS.get(w)
-        if langs and len(langs) == 1:
-            code = next(iter(langs))
-            counts[code] = counts.get(code, 0) + 1
-    if not counts:
+    """(language, how sure 0-1) of a transcription, or (None, None) when it says too little (a short command: the
+    caller keeps the expected language). Each language scores its common words and telling letters; how sure is the
+    best one's lead over the second (1: no other language scored)."""
+    low = (text or "").lower()
+    score = {code: 0 for code in _COMMON_SETS}
+    for w in re.findall(r"\w+", low):
+        for code, words in _COMMON_SETS.items():
+            if w in words:
+                score[code] += 1
+    for mark, codes in _LETTERS.items():
+        n = low.count(mark)
+        for code in codes:
+            score[code] += n
+    ranked = sorted(score.items(), key=lambda kv: -kv[1])
+    (best, top), (_, second) = ranked[0], ranked[1]
+    if top < GUESS_MIN:
         return None, None
-    best = max(counts, key=counts.get)
-    if counts[best] < 2:
-        return None, None
-    return best, round(counts[best] / sum(counts.values()), 2)
+    return best, round((top - second) / top, 2)
 
 
 def recognise(wav, language):
@@ -304,7 +324,7 @@ def set_language():
 
 
 LANGS = ("es", "en", "fr", "ca", "de", "it", "pt")   # the seven OSYR speaks
-DETECT_SURE = 0.8   # detect mode: a detected language is taken from this certainty up (else the usual one)
+DETECT_SURE = GUESS_SURE   # detect mode: a guessed language is taken from this lead up (else the usual one)
 
 
 def detect_on():
