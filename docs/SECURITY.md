@@ -458,7 +458,17 @@ several: each person's home opens only with their own password, so the login scr
 encrypted disk logged its one account in once per start, after the disk passphrase). `/usr/lib/osyr/osyr-getty`
 decides from `/etc/osyr/install.conf` and `/etc/fstab`; anything unclear ends in the password prompt. The installer
 refuses to start while root still has the factory password, and makes the first person on the disk itself (the
-USB's account is not copied). A forgotten password is reset with the person's recovery phrase ("Forgot your
+USB's account is not copied). Since 17 Dec 2026 it carries the answers of the USB's first start to
+that person (`osyr/carry.py`): an explicit list (language, keyboard, look, the AI providers with their API keys), each
+read from the stick's home without following links, as a regular file under a size bound, parsed and written again
+from the values that passed; written 0600 (folders 0700), owned by the person, only into their new encrypted home,
+which the installer opens with their password through `osyr-homekey open` and closes by removing the key itself (the
+helper's close would end every process of the uid, and the new person's uid can be the stick session's). Nothing else
+of the stick's home goes, and a key never lands outside that home. Everything is mounted under the installer's own
+folder, root's 0700 (the stick's session cannot reach the new home while its key is loaded), the first person never
+gets the uid of the stick's account, the key is removed whatever happens, and a failed unmount at the end is said.
+A provider the conversations would be sent to (or one without certificate checks) is used on the disk only after a
+yes to the same sentence `osyr ai use` shows; a scripted install starts with the local model. A forgotten password is reset with the person's recovery phrase ("Forgot your
 password?" on the login screen, layer 16), or by an administrator, and then the person's files are lost to them.
 The lock screen and `sudo` are unchanged.
 
@@ -1535,6 +1545,10 @@ limits below.
   locking homes on suspend; converting a plain home in place (a computer updated from an older OSYR keeps its plain
   `/home/osyr` and `osyr security status` says so: reinstall); the model's saved prompts inside the person's home.
   Crontabs, timers, sync and calls of a person run only while they are logged in; logging out ends their terminal jobs.
+  The person's own systemd user units (and the shipped ones they enabled) start only once their home is open: the user
+  manager starts before the key is added (the order of opening is unchanged), so the session then has it read its units
+  again and start what it never started (`osyr-user-units`, 17 Dec 2026); nothing of a person whose home stayed locked
+  is run.
 - **Both system slots know the same people.** The accounts live in each system slot (A/B), so a person removed, a
   password changed or an administrator demoted on one is carried to the other (the other slot is marked to merge at
   its next start, a removed person is taken out of it at once): a rollback or an update never brings back a removed

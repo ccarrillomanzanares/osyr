@@ -259,6 +259,14 @@ ANTHROPIC_HOSTS = ("api.anthropic.com",)
 ANTHROPIC_VERSION = "2023-06-01"
 
 
+API_KINDS = ("anthropic", "openai")   # a provider's optional "api" field (is_anthropic, messages_api)
+
+
+def send_notice(p):
+    """What `osyr ai use` (and the installer, carrying a USB's providers) says before conversations leave the computer."""
+    return f'Your conversations will be sent to {p["url"]} ({p.get("model") or "remote model"}).'
+
+
 def is_anthropic(p):
     """Anthropic's API: by its host, or "api": "anthropic" in the provider (the tests' stand-in)."""
     return (p.get("api") == "anthropic"
@@ -561,8 +569,7 @@ def use(args):
         # Data leaves the computer: explicit confirmation (contract: token)
         token = "send-" + args.name
         if args.confirm != token:
-            msg = (f'Your conversations will be sent to {p["url"]} '
-                   f'({p.get("model") or "remote model"}).')
+            msg = send_notice(p)
             if not args.json and sys.stdin.isatty() and args.confirm is None:
                 print(msg)
                 if not yesno.yes(input("Continue? [y/N] ")):

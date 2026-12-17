@@ -2,7 +2,7 @@
 id: login-and-session
 title: The login screen, the session and the lock screen
 short: Login & session
-summary: Who logs in and how: osyr-getty on tty1, the greetd login screen drawn in a terminal, the PAM stacks, osyr-session starting sway, logging out, and the lock screen.
+summary: Who logs in and how: osyr-getty on tty1, the greetd login screen drawn in a terminal, the PAM stacks, osyr-session starting sway, the person's own services once the home is open, logging out, and the lock screen.
 order: 40
 kind: piece
 files:
@@ -22,6 +22,9 @@ files:
   - board/osyr/rootfs-overlay/usr/bin/osyr-logout
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
   - board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-user-units
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py
+  - board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset
   - board/osyr/rootfs-overlay/etc/osyr/greeter/
   - board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/
   - board/osyr/rootfs-overlay/etc/systemd/system/user-970.slice.d/
@@ -37,7 +40,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
-commit: 3d8b6ac4
+commit: e022bef8
 ---
 
 ## Why this piece exists {#why}
@@ -259,7 +262,8 @@ log, and always exits 1.
   administrator made or reset the password), a password of the person's own and a recovery phrase of their own
   (`forced_change_main`; leaving it empty or running out of tries ends the session); otherwise, if the reminder file
   `~/.local/state/osyr/phrase-due` is there, only the phrase still owed (`phrase_due_main`, which never ends the
-  session). It then exports `OSYR_MUST_CHANGE=done`, so nothing runs twice, and starts the person's login shell.
+  session). It then exports `OSYR_MUST_CHANGE=done`, so nothing runs twice, starts `osyr-user-units` in the
+  background (below) and starts the person's login shell.
 - **`osyr-session`** (from `~/.bash_profile` on tty1): reads the person's language, creates `~/.local/state/osyr`
   with mode 0700, updates the shell files (`osyr-skel-sync`), starts `osyr-login-sync` and `osyr-notices show` in the
   background, waits for the graphics card, runs `osyr-gpu-probe` (without a usable 3D driver it sets
@@ -273,12 +277,49 @@ log, and always exits 1.
   these steps (the file starts the helper from a subshell that ignores them, then `exec`): a login shell whose child
   died of Ctrl+C would stop reading `/etc/profile` and give a shell, which would skip the change. When the PAM module set `OSYR_HOME_LOCKED=1`, the same
   file prints the "home could not be opened" notice instead, goes to `/`, and leaves the console open, because an
-  administrator may need it for repairs. It does nothing in a graphical terminal (`WAYLAND_DISPLAY` set), in a shell
-  that is not interactive, or once `OSYR_MUST_CHANGE=done`.
+  administrator may need it for repairs. With the home open, after those steps if there were any, it starts
+  `osyr-user-units` in the background, as the screen's path does. It does nothing in a graphical terminal
+  (`WAYLAND_DISPLAY` set), in a shell that is not interactive, or once `OSYR_MUST_CHANGE=done`.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} is what sway runs in its first window ([[desktop]]): it
 starts `osyr-firstboot`, and if that finished, the assistant `osyr-chat` ([[assistant]]) in a loop. Leaving the
 assistant offers Enter to open it again, or `shell` to stay in a terminal.
+
+### The person's own services: osyr-user-units {#user-units}
+
+`pam_systemd` starts the person's systemd user manager (`systemd --user`) and waits for it, and only then does
+`pam_osyr_home open` add the home's key, about three seconds later. When the manager starts, it reads its unit folders
+and works out what `default.target` wants: with the home still locked it cannot read `~/.config/systemd/user`. So the
+services and timers a person made, the `systemctl --user enable` links (also to units shipped in
+`/usr/lib/systemd/user`, such as `osyr-call-ring` or `osyr-sync.timer`; those two have an `[Install]` section for
+that and stay off for everyone through {{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}), every `osyr schedule`, and
+`~/.config/environment.d` were invisible at login, and a shipped unit whose condition looks in the home
+(`osyr-call.service`) was skipped. Seen on a laptop on 17 Dec 2026: two enabled units started only after a
+`systemctl --user restart` by hand.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-user-units}} (code in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py}}) repairs that once the home is open. It runs as the
+person, never as root, and never when `OSYR_HOME_LOCKED=1`:
+
+1. `systemctl --user daemon-reload`: the manager reads its folders, the links and `environment.d` again.
+2. `to_start` walks what `default.target` pulls in (Wants, Requires, Upholds) through every unit that runs or is still
+   waiting to start, and keeps each unit that this manager has **never** started: inactive, no job queued, and
+   `InactiveExitTimestampMonotonic` equal to 0 (systemd keeps that time across a reload).
+3. One `systemctl --user start --no-block` for each of those units, so one that cannot even be queued (it requires a
+   unit that does not exist) fails alone. The names are read with systemd's quoting undone by `names_of`: an escaped
+   name, such as a template's instance made with `systemd-escape`, comes in double quotes with its backslash doubled.
+
+Nothing starts twice: a unit that runs, a oneshot that already ran, a unit that failed and one the person stopped all
+have a time and are left alone. A plain `systemctl --user start default.target` was tested and rejected: it ran a
+finished oneshot again and did not start the new timers, because `timers.target` was already active. Two logins at
+the same moment take turns on a lock in `$XDG_RUNTIME_DIR/osyr`. It runs once per login: the first login shell exports `OSYR_USER_UNITS=started`, so a nested
+`bash -l` or a tmux window does not run it again, and `sudo -i` (root) never runs it. The result is one `user-units`
+line in `tools.log` ([[diagnostics]]) with counts only, for example `ok OK "3 started, 0 failed, 0 skipped"`, or
+`partial PARTIAL` when a unit failed; skipped counts names that are not unit names, and ", walk cut" says the
+1000-unit bound ended the walk. If OSYR's own code cannot even be loaded, the program still leaves
+`user-units fail IMPORT` through `osyr-trace`. An error never stops the login. Started from the tree, for example by a test on a developer's
+computer, it does nothing unless the test asks (`OSYR_USER_UNITS_TREE=1`), so it never touches the developer's own
+manager.
 
 ### Logging out {#logout}
 

@@ -2,8 +2,8 @@
 id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
-summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, terminar a sessão e o ecrã de bloqueio.
-commit: 7cc7ac05
+summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
+commit: daff5d2c
 ---
 
 ## Porque existe esta peça {#why}
@@ -256,9 +256,51 @@ sessão.
   administrador pode precisar dela para reparações. Não faz nada num terminal gráfico (`WAYLAND_DISPLAY` definido),
   numa shell que não é interativa, ou depois de `OSYR_MUST_CHANGE=done`.
 
+Os dois caminhos, o `osyr-session --login` do ecrã (depois de `forced_change`) e o `osyr-home.sh` numa consola de texto com a pasta pessoal aberta (depois desses passos, se os houve), arrancam o `osyr-user-units` em segundo plano (abaixo).
+
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} é o que o sway executa na sua primeira janela
 ([[desktop]]): arranca o `osyr-firstboot` e, se terminou, o assistente `osyr-chat` ([[assistant]]) num ciclo. Sair do
 assistente oferece Enter para o abrir de novo, ou `shell` para ficar num terminal.
+
+### Os serviços próprios da pessoa: osyr-user-units {#user-units}
+
+O `pam_systemd` arranca o gestor de utilizador do systemd da pessoa (`systemd --user`) e espera por ele, e só depois o
+`pam_osyr_home open` junta a chave da pasta pessoal, uns três segundos mais tarde. Quando o gestor arranca, lê as suas
+pastas de unidades e calcula o que o `default.target` quer: com a pasta pessoal ainda fechada não consegue ler
+`~/.config/systemd/user`. Assim, os serviços e temporizadores que uma pessoa tinha feito, as ligações de
+`systemctl --user enable` (também a unidades fornecidas em `/usr/lib/systemd/user`, como `osyr-call-ring` ou
+`osyr-sync.timer`), cada `osyr schedule` e `~/.config/environment.d` eram invisíveis ao iniciar sessão, e uma unidade
+fornecida cuja condição olha para a pasta pessoal (`osyr-call.service`) era saltada. Visto num portátil a 17 Dec 2026:
+duas unidades ativadas só arrancaram depois de um `systemctl --user restart` à mão.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-user-units}} (código em
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py}}) repara isso depois de a pasta pessoal abrir. Corre
+como a pessoa, nunca como root, e nunca quando `OSYR_HOME_LOCKED=1`:
+
+1. `systemctl --user daemon-reload`: o gestor volta a ler as suas pastas, as ligações e o `environment.d`.
+2. `to_start` percorre o que o `default.target` puxa (Wants, Requires, Upholds) através de cada unidade que corre ou
+   ainda espera para arrancar, e fica com cada unidade que este gestor **nunca** arrancou: inativa, sem trabalho em
+   fila e com `InactiveExitTimestampMonotonic` igual a 0 (o systemd guarda esse tempo ao recarregar).
+3. Um `systemctl --user start --no-block` para cada uma dessas unidades, de modo que uma que nem sequer pode ser posta
+   na fila (requer uma unidade que não existe) falha sozinha. `names_of` lê os nomes desfazendo as aspas do systemd: um
+   nome escapado, como a instância de um modelo feita com `systemd-escape`, chega entre aspas duplas com a barra
+   invertida dobrada.
+
+Nada arranca duas vezes: uma unidade que corre, um oneshot que já correu, uma unidade que falhou e uma que a pessoa
+parou têm todas um tempo e são deixadas em paz. Um simples `systemctl --user start default.target` foi testado e
+posto de parte: voltava a correr um oneshot já terminado e não arrancava os temporizadores novos, porque o
+`timers.target` já estava ativo. Dois inícios de sessão no mesmo momento revezam-se com um trinco em
+`$XDG_RUNTIME_DIR/osyr`. O resultado é uma linha `user-units` em `tools.log` ([[diagnostics]]); um erro nunca para o
+início de sessão. Arrancado a partir da árvore, por exemplo por um teste no computador de um programador, não faz nada
+a menos que o teste o peça (`OSYR_USER_UNITS_TREE=1`), por isso nunca toca no gestor do próprio programador.
+
+Corre uma vez por início de sessão: a primeira shell de entrada exporta `OSYR_USER_UNITS=started`, de modo que um
+`bash -l` aninhado ou uma janela de tmux não o voltam a correr, e `sudo -i` (root) nunca o corre. A linha `user-units`
+de `tools.log` leva só contagens, por exemplo `ok OK "3 started, 0 failed, 0 skipped"`, ou `partial PARTIAL` quando
+uma unidade falhou; skipped conta os nomes que não são nomes de unidade, e ", walk cut" diz que o limite de 1000
+unidades cortou o percurso. Se nem sequer o código do OSYR se pode carregar, o programa deixa mesmo assim
+`user-units fail IMPORT` através de `osyr-trace`. `osyr-call-ring` e `osyr-sync.timer` têm uma secção `[Install]` para
+que `enable` funcione, e continuam desligados para todos graças a {{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.
 
 ### Terminar a sessão {#logout}
 

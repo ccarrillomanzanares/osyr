@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 454272b3
+commit: c450bb41
 ---
 
 ## Porque existe esta peça {#why}
@@ -113,6 +113,7 @@ instalado nunca partilhem uma):
    cifrada e a [[glossary#recovery-phrase|frase de recuperação]]. A pessoa escreveu ela própria esta palavra-passe, por
    isso o `must_change` do ficheiro de chave fica desligado (ao contrário de `osyr people add`). A pessoa é um
    administrador ([[people-and-homes]]).
+   Depois, **levar as respostas do primeiro arranque da pen** (`carry_first_start()`, veja [[install-and-first-start#carry|abaixo]]), se o primeiro arranque da pen terminou.
 8. **Configurar a raiz** (`configure_root()`): `/etc/crypttab`, uma linha em `/etc/fstab` e `/etc/osyr/install.conf`
    (veja abaixo).
 9. **Instalar o GRUB** (`install_grub()`): os primeiros 440 bytes de `boot.img` no primeiro setor (a tabela de
@@ -134,6 +135,56 @@ Os ficheiros que escreve na raiz nova:
 
 Ninguém inicia sessão automaticamente num disco: o ecrã de início de sessão pergunta ([[login-and-session]]).
 
+### As respostas da pen vão com a primeira pessoa: carry.py {#carry}
+
+A pasta pessoal da pen não é copiada, mas o que o seu primeiro arranque perguntou não devia ser perguntado duas vezes.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/carry.py}} tem uma lista explícita, e só essa lista é levada:
+
+| Resposta | Ficheiro na pasta pessoal |
+| --- | --- |
+| idioma | `~/.config/osyr/lang` |
+| teclado | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
+| aspeto | `~/.config/osyr/theme.conf` (e o ficheiro do sway feito a partir dele) |
+| assistente | `~/.config/osyr/ai.json`: os fornecedores, **com as suas chaves de API**, o ativo e o segundo, a temperatura |
+
+As respostas da máquina (o seu idioma, fuso horário, teclado da consola, wifi) já estão na cópia do sistema. Nada mais
+da pasta da pen vai: nem as conversas, nem as notas, nem o correio, nem os dados do navegador.
+
+O instalador trata a pasta da pen como dados que a sua conta pode ter preparado. `carry.read_file()` abre cada ficheiro
+a partir da pasta, um nome de cada vez, sem seguir nenhuma ligação, e só aceita um ficheiro normal abaixo de um tamanho
+máximo; depois cada ficheiro é analisado (um idioma e um teclado das listas do primeiro arranque, os nomes próprios do
+aspeto, `ai.json` campo a campo, com endereços `http(s)` e chaves sem caracteres de controlo). O que se escreve é feito
+com os valores que passaram, nunca com os bytes lidos; qualquer erro em `ai.json` deixa para trás o ficheiro inteiro.
+
+Tudo o que o `osyr ai` pode ter escrito passa e tudo o que não pode ter escrito é recusado; uma ligação física também
+é recusada. Nenhum erro aí pode parar a instalação, nem sequer um ficheiro aninhado fundo demais para o analisador de
+JSON.
+
+Um fornecedor para onde as conversas seriam enviadas (o ativo ou o segundo), ou um marcado como inseguro, não é usado no
+disco sem o sim da pessoa. Antes de apagar o que quer que seja, o instalador mostra cada um com a frase que o
+`osyr ai use` mostra («Your conversations will be sent to ...», e «sem verificar o certificado do servidor» se for
+inseguro) e pergunta uma vez; Enter é sim. Com um não, ou numa instalação por guião (`--user`), os fornecedores são
+levados mas o disco começa com o modelo local: `active` é `local`, `second` é `off` e não vai nenhuma marca `insecure`.
+A linha que diz o que foi levado nomeia o fornecedor em uso e o seu servidor.
+
+Escrever precisa da pasta nova aberta: está cifrada com a chave própria da pessoa ([[people-and-homes]]). O instalador
+verifica que a pasta tem a sua política de cifra, corre `osyr-homekey open` com a palavra-passe da pessoa pela entrada
+padrão (como faz o módulo PAM do início de sessão), escreve cada ficheiro 0600 (as pastas novas 0700) em nome da pessoa
+através de um ficheiro temporário que é renomeado para o seu lugar, e depois tira a chave ele próprio através do
+núcleo, aconteça o que acontecer à volta do `open` (um tempo esgotado, Ctrl+C, um erro). Nunca usa o `close` nem o
+`lock` do ajudante: terminam todos os processos do uid da pessoa. Três coisas mantêm a sessão da própria pen fora da
+pasta nova enquanto a sua chave está carregada: toda a montagem do destino vive sob a pasta do instalador
+`/run/osyr-install`, de root e 0700 seja qual for a umask (uma pasta que lá fique e não seja de root para a instalação
+antes de tocar no disco); a primeira pessoa nunca recebe o uid da conta da pen (`first_person()` regista-o como dado
+antes de tirar a conta, por isso recebe o seguinte); e o `osyr-homekey create` só entrega a pasta à pessoa quando a sua
+chave já lá não está. Se no fim falhar uma desmontagem ou tirar a chave, o instalador di-lo e pede para desligar o
+computador antes de o deixar.
+
+Quando o primeiro arranque da pen terminou, o instalador também escreve a marca da máquina
+`/var/lib/osyr/machine-setup-done`, e o `firstboot-done` da pessoa quando tudo o que foi respondido foi levado. Diz numa
+linha o que levou. Se algo não pôde ser levado, diz o quê e porquê, a instalação continua e o primeiro arranque no disco
+volta a perguntar. Se o primeiro arranque da pen nunca terminou, não se leva nada.
+
 ### Os parâmetros de cifra: diskcrypt.py {#diskcrypt}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} tem 33 linhas e só contém os parâmetros, para que
@@ -153,7 +204,8 @@ As partições raiz não são cifradas: o OSYR arranca sem initramfs, por isso o
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} é arrancado pelo `osyr-console`, a janela do primeiro espaço
 de trabalho, antes do assistente ([[desktop]]). Não faz nada se o ficheiro de marca da pessoa
 `~/.local/state/osyr/firstboot-done` existir, a não ser que corra com `--force`. Escreve esse ficheiro quando termina
-bem.
+bem; o instalador também o escreve, para a primeira pessoa, quando levou todas as respostas do primeiro arranque
+da pen ([[install-and-first-start#carry|acima]]), por isso não se volta a perguntar nada a essa pessoa.
 
 Trabalha num de dois **modos**, vindos de `mode()`:
 

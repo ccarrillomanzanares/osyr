@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 7cc7ac05
+commit: 76871157
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -85,7 +85,7 @@ Hi ha quatre aspectes: `dark` (el valor per defecte), `light`, `contrast` (alt c
 barra a baix). Hi ha vuit colors d'accent (`blue`, `green`, `teal`, `orange`, `pink`, `purple`, `amber`,
 `phosphor`). L'elecció de la persona viu a `~/.config/osyr/theme.conf` (`THEME=`, `ACCENT=`), escrit per
 `osyr ui theme` i `osyr ui accent` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#theme_cmd}} i
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}). `contrast` no es desa a `theme.conf`: és l'interruptor d'accessibilitat
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}); l'instal·lador també l'escriu, a partir del del llapis, per a la primera persona del disc ([[install-and-first-start#carry]]). `contrast` no es desa a `theme.conf`: és l'interruptor d'accessibilitat
 (`osyr a11y contrast`) damunt d'un dels altres aspectes, i `theme.effective()` els combina.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py}} conté les taules: `PALETTES` (colors de fosc i clar), `ACCENTS` (un color per a fosc i un

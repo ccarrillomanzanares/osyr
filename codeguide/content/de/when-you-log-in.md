@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Was passiert, wenn man auf dem Anmeldebildschirm sein Passwort tippt
 summary: Schritt für Schritt von der Liste der Namen bis zum Desktop: osyr-getty, greetd, der in einem Terminal gezeichnete Bildschirm, die PAM-Prüfungen, der Schlüssel des Homes auf dem Weg zum Kernel und osyr-session, das sway startet.
-commit: 7cc7ac05
+commit: daff5d2c
 ---
 
 Dieser Ablauf ist die alltägliche Anmeldung auf einem **installierten** OSYR: Der Computer ist gestartet, das verschlüsselte `/home`-Volume
@@ -66,6 +66,9 @@ greetd gibt das Passwort an [[glossary#pam|PAM]] weiter, die Linux-Bibliothek, d
 12. greetd öffnet nun die Sitzung. Die **session**-Schritte von PAM laufen: Limits, Umgebung, die Sprache der Person aus
     `/etc/locale.conf`, dann `pam_systemd.so`, das die Sitzung bei [[glossary#logind|logind]] anmeldet (dem Teil von systemd, der
     weiß, wer wo angemeldet ist) und den Laufzeitordner `/run/user/<uid>` anlegt.
+    Außerdem startet es den eigenen Dienstmanager der Person (`systemd --user`), der seine Liste der Dienste jetzt
+    liest, solange das Home noch gesperrt ist: Was dort aktiviert wurde, ist noch nicht sichtbar (Schritt 14 holt das
+    nach).
 13. Zuletzt führt `pam_osyr_home.so open` **osyr-homekey open** aus und schreibt das behaltene Passwort auf dessen Standardeingabe. In
     `cmd_open` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.cmd_open}}) macht der Helfer Folgendes:
     - prüft das Konto erneut;
@@ -85,6 +88,10 @@ greetd gibt das Passwort an [[glossary#pam|PAM]] weiter, die Linux-Bibliothek, d
     (`forced_change_main`, [[people-and-homes#must-change]]); von da an öffnen das Passwort und der Satz
     des Administrators das Home nicht mehr (der eigene Schlüssel des Homes bleibt derselbe: [[people-and-homes#limits]]). Ist noch ein Satz aus einer solchen abgebrochenen ersten Anmeldung offen, fragt es nur
     danach. Dann startet es die Login-Shell.
+    Davor lässt **osyr-user-units** im Hintergrund den Dienstmanager seine Liste neu lesen, jetzt, da das Home offen
+    ist, und starten, was aktiviert ist und nie gestartet wurde: eigene Dienste und Timer, `osyr schedule`, das Warten
+    auf Anrufe, falls eingeschaltet (`to_start` in
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
 15. Die Shell liest `~/.bash_profile` (ausgeliefert in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     das auf tty1 `osyr-session` erneut startet, diesmal für den Desktop. Es liest die Sprache, aktualisiert die Shell-
     Dateien (`osyr-skel-sync`), kopiert das Aussehen im Hintergrund auf den Anmeldebildschirm (`osyr-login-sync`), wartet auf die

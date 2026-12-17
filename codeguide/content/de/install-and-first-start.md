@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: 454272b3
+commit: c450bb41
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -61,6 +61,7 @@ Der Reihe nach: welche Festplatte; eine Zusammenfassung dessen, was darauf liegt
 5. **Die privaten Orte verstecken.** Bei Verschlüsselung werden die Ordner für WLAN, Bluetooth, Crontab, Journal und Modell-Cache von einem leeren `tmpfs` verdeckt, während das System kopiert wird, und dann mit `privstate.fill()` in `/home/.osyr-state` auf dem verschlüsselten Volume gefüllt. So berühren sie nie die unverschlüsselte Festplatte ([[boot-and-slots#privstate]]).
 6. **Das System kopieren** mit `cp -a`, mit Prozentanzeige. Das `/home` des USB-Sticks wird nicht kopiert. Die WLAN-Netze des USB-Sticks schon.
 7. **Die erste Person anlegen** im neuen System (`first_person()`, mit `chroot`): Es entfernt das Konto `osyr` des USB-Sticks, legt den Zustandsordner an und ruft `people.create_account()` mit `admin=True` auf. Das erzeugt das Konto, das verschlüsselte Home und den [[glossary#recovery-phrase|Wiederherstellungssatz]]. Die Person hat dieses Passwort selbst getippt, also bleibt `must_change` der Schlüsseldatei aus (anders als bei `osyr people add`). Die Person ist Administrator ([[people-and-homes]]).
+   Dann **die Antworten des ersten Starts vom Stick mitnehmen** (`carry_first_start()`, siehe [[install-and-first-start#carry|unten]]), wenn der erste Start des Sticks abgeschlossen war.
 8. **Die Wurzel konfigurieren** (`configure_root()`): `/etc/crypttab`, eine Zeile in `/etc/fstab` und `/etc/osyr/install.conf` (siehe unten).
 9. **GRUB installieren** (`install_grub()`): die ersten 440 Bytes von `boot.img` in den ersten Sektor (die Partitionstabelle bleibt unberührt), der BIOS-Kern in die Lücke vor Partition 1, `BOOTX64.EFI` auf die ESP, und die `grub.cfg` und `grubenv`, die `slots.grub_cfg()` und `slots.grubenv("a")` erzeugen ([[boot-and-slots]]).
 10. **Synchronisieren und aufräumen.** Alles Eingebundene wird in `finally` wieder ausgehängt. Während des Kopierens ist die Bildschirmsperre angehalten (`/run/osyr/no-idle`), weil der Bildschirm am Ende eines langen Kopiervorgangs einmal schwarz wurde.
@@ -77,6 +78,62 @@ Die Dateien, die es in die neue Wurzel schreibt:
 
 Auf einer Festplatte meldet sich niemand automatisch an: Der Anmeldebildschirm fragt ([[login-and-session]]).
 
+### Die Antworten des Sticks gehen mit der ersten Person: carry.py {#carry}
+
+Der persönliche Ordner des Sticks wird nicht kopiert, aber was sein erster Start gefragt hat, soll nicht zweimal gefragt
+werden. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/carry.py}} hält eine ausdrückliche Liste, und nur diese
+Liste wird mitgenommen:
+
+| Antwort | Datei im persönlichen Ordner |
+| --- | --- |
+| Sprache | `~/.config/osyr/lang` |
+| Tastatur | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
+| Aussehen | `~/.config/osyr/theme.conf` (und die daraus erzeugte sway-Datei) |
+| Assistent | `~/.config/osyr/ai.json`: die Anbieter, **mit ihren API-Schlüsseln**, der aktive und der zweite, die Temperatur |
+
+Die Antworten der Maschine (ihre Sprache, Zeitzone, Konsolentastatur, WLAN) sind schon in der Kopie des Systems. Nichts
+anderes aus dem Ordner des Sticks geht mit: keine Chats, Notizen, E-Mails oder Browserdaten.
+
+Das Installationsprogramm behandelt den Ordner des Sticks als Daten, die sein Konto geformt haben könnte.
+`carry.read_file()` öffnet jede Datei vom Ordner abwärts, einen Namen nach dem anderen, ohne einem Link zu folgen, und
+nimmt nur eine reguläre Datei unter einer Größengrenze an; danach wird jede Datei gelesen und geprüft (eine Sprache und
+eine Tastatur aus den eigenen Listen des ersten Starts, die eigenen Namen des Aussehens, `ai.json` Feld für Feld, mit
+`http(s)`-Adressen und Schlüsseln ohne Steuerzeichen). Geschrieben wird aus den Werten, die die Prüfung bestanden haben,
+nie aus den gelesenen Bytes; jeder Fehler in `ai.json` lässt die ganze Datei zurück.
+
+Alles, was `osyr ai` geschrieben haben könnte, geht durch, alles, was es nicht geschrieben haben kann, wird abgelehnt; ein
+harter Link wird ebenfalls abgelehnt. Kein Fehler dort kann die Installation anhalten, nicht einmal eine Datei, die für
+den JSON-Parser zu tief verschachtelt ist.
+
+Ein Anbieter, an den die Unterhaltungen gesendet würden (der aktive oder der zweite), oder einer, der als unsicher
+markiert ist, wird auf der Festplatte nicht ohne das Ja der Person benutzt. Bevor etwas gelöscht wird, zeigt das
+Installationsprogramm jeden mit dem Satz, den `osyr ai use` zeigt („Your conversations will be sent to ...“, und „ohne
+das Zertifikat des Servers zu prüfen“ bei einem unsicheren) und fragt einmal; Enter heißt Ja. Mit einem Nein oder bei
+einer Installation per Skript (`--user`) werden die Anbieter mitgenommen, aber die Festplatte startet mit dem lokalen
+Modell: `active` ist `local`, `second` ist `off`, und kein `insecure`-Flag geht mit. Die Zeile, die sagt, was
+mitgenommen wurde, nennt den benutzten Anbieter und seinen Server.
+
+Zum Schreiben muss der neue Ordner offen sein: Er ist mit dem eigenen Schlüssel der Person verschlüsselt
+([[people-and-homes]]). Das Installationsprogramm prüft, dass der Ordner seine Verschlüsselungsrichtlinie hat, ruft
+`osyr-homekey open` mit dem Passwort der Person auf der Standardeingabe auf (wie das PAM-Modul der Anmeldung), schreibt
+jede Datei mit 0600 (neue Ordner 0700) im Besitz der Person über eine temporäre Datei, die an ihren Platz umbenannt
+wird, und nimmt den Schlüssel danach selbst über den Kernel wieder weg, egal was rund um `open` passiert (eine
+Zeitüberschreitung, Strg+C, ein Fehler). Es benutzt nie `close` oder `lock` des Helfers: Sie beenden jeden Prozess der
+uid der Person. Drei Dinge halten die Sitzung des Sticks selbst aus dem neuen Ordner heraus, solange sein Schlüssel
+geladen ist: Jede Einhängung des Ziels liegt unter dem Ordner des Installationsprogramms `/run/osyr-install`, der root
+gehört und 0700 ist, egal welche umask gilt (ein dort zurückgebliebener Ordner, der nicht root gehört, hält die
+Installation an, bevor die Festplatte berührt wird); die erste Person bekommt nie die uid des Kontos des Sticks
+(`first_person()` vermerkt sie als vergeben, bevor es das Konto entfernt, also bekommt sie die nächste); und
+`osyr-homekey create` übergibt den Ordner der Person erst, wenn ihr Schlüssel wieder weg ist. Scheitert am Ende ein
+Aushängen oder das Entfernen des Schlüssels, sagt das Installationsprogramm es und bittet, den Computer auszuschalten,
+bevor man ihn verlässt.
+
+Wenn der erste Start des Sticks abgeschlossen war, schreibt das Installationsprogramm auch die Markierung der Maschine
+`/var/lib/osyr/machine-setup-done`, und das `firstboot-done` der Person, wenn alles Beantwortete mitgenommen wurde. Es
+sagt in einer Zeile, was es mitgenommen hat. Konnte etwas nicht mitgenommen werden, sagt es was und warum, die
+Installation geht weiter, und der erste Start auf der Festplatte fragt noch einmal. War der erste Start des Sticks nie
+abgeschlossen, wird nichts mitgenommen.
+
 ### Die Verschlüsselungsparameter: diskcrypt.py {#diskcrypt}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} hat 33 Zeilen und enthält nur die Parameter, damit kein Standardwert eines neueren `cryptsetup` sie unbemerkt ändern kann: LUKS2, die Chiffre `aes-xts-plain64` mit einem 512-Bit-Schlüssel (XTS teilt ihn, also AES-256 für die Daten) und die Schlüsselableitung `argon2id`. Ihren Speicher- und Zeitbedarf überlässt es `cryptsetup` (`PBKDF_MEMORY_KIB = None`), das den Computer misst und den Speicher durch den RAM begrenzt, sodass auch ein 4-GB-Laptop von 2014 die Festplatte noch öffnen kann, in etwa 2 Sekunden. `format_options()` und `pbkdf_options()` liefern die Befehlszeilenoptionen; `osyr-install` und `osyr security status` benutzen beide.
@@ -87,7 +144,7 @@ Die Wurzelpartitionen sind nicht verschlüsselt: OSYR startet ohne initramfs, al
 
 ## Der erste Start: osyr-firstboot {#firstboot}
 
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} wird von `osyr-console` gestartet, dem Fenster auf dem ersten Arbeitsbereich, vor dem Assistenten ([[desktop]]). Es tut nichts, wenn die Flag-Datei der Person `~/.local/state/osyr/firstboot-done` existiert, außer es läuft mit `--force`. Es schreibt diese Datei, wenn es gut endet.
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} wird von `osyr-console` gestartet, dem Fenster auf dem ersten Arbeitsbereich, vor dem Assistenten ([[desktop]]). Es tut nichts, wenn die Flag-Datei der Person `~/.local/state/osyr/firstboot-done` existiert, außer es läuft mit `--force`. Es schreibt diese Datei, wenn es gut endet; das Installationsprogramm schreibt sie auch, für die erste Person, wenn es alle Antworten des ersten Starts vom Stick mitgenommen hat ([[install-and-first-start#carry|oben]]), sodass diese Person nichts noch einmal gefragt wird.
 
 Es arbeitet in einem von zwei **Modi**, aus `mode()`:
 

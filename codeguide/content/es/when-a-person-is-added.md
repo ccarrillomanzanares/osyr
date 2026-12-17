@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: Qué ocurre cuando un administrador añade a una persona
 summary: De osyr people add en la terminal al primer inicio de sesión de la persona nueva: sudo, la cuenta, la carpeta personal cifrada, la frase de recuperación y la otra ranura.
-commit: 454272b3
+commit: c450bb41
 ---
 
 Este recorrido sigue una orden, `osyr people add ana`, escrita por un administrador en un OSYR **instalado**, hasta que
@@ -47,8 +47,7 @@ negrita son los programas que actúan en cada paso. Qué son las piezas, y por q
    La contraseña llega por su entrada estándar; la frase de recuperación nueva vuelve por el descriptor de archivo 3. En `make_home`
    crea el `/home/ana` vacío, sortea una clave aleatoria, da la clave al kernel, fija la política de cifrado en la
    carpeta vacía, escribe el [[glossary#key-file|archivo de clave]] con dos [[glossary#protector|protectores]] (uno sellado por la contraseña, otro por la frase de recuperación),
-   copia `/etc/skel` a la carpeta personal mientras la clave está cargada, da la carpeta a Ana, fija su contraseña con
-   `chpasswd` y vuelve a quitar la clave. Como un administrador eligió esta contraseña, `create_account` la llama como
+   copia `/etc/skel` a la carpeta personal mientras la clave está cargada, vuelve a quitar la clave y solo entonces da la carpeta a Ana y fija su contraseña con `chpasswd`. Como un administrador eligió esta contraseña, `create_account` la llama como
    `osyr-homekey create ana --must-change`, y el archivo de clave queda marcado como `must_change`. Después `people.py` fija la contraseña una vez más y quita cualquier caducidad de contraseña (`set_password`).
 9. Si algo en los pasos 7 u 8 falla, la cuenta se vuelve a eliminar (`userdel`) y la carpeta personal nueva y el archivo de clave se
    borran: no queda ninguna cuenta que pueda iniciar sesión sin una carpeta personal cifrada.

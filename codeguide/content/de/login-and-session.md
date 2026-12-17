@@ -2,8 +2,8 @@
 id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
-summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, das Abmelden und der Sperrbildschirm.
-commit: 7cc7ac05
+summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
+commit: daff5d2c
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -137,7 +137,52 @@ Zwei Anmeldungen mit einem Stack bedeuten, dass sie immer gleich prüfen. In `gr
 - **`osyr-session`** (aus `~/.bash_profile` auf tty1): liest die Sprache der Person, legt `~/.local/state/osyr` mit Modus 0700 an, aktualisiert die Shell-Dateien (`osyr-skel-sync`), startet `osyr-login-sync` und `osyr-notices show` im Hintergrund, wartet auf die Grafikkarte, führt `osyr-gpu-probe` aus (ohne brauchbaren 3D-Treiber setzt es `WLR_RENDERER=pixman`, weil die Threads des Prozessors vom Modell gebraucht werden) und startet `sway -c /etc/sway/config`. Scheitert sway mit „Found 0 GPUs“ oder „Failed to create renderer“, versucht es einmal erneut. Das Protokoll ist `~/.local/state/osyr/sway.log`. Wie es endet, steht unten in „Abmelden“.
 - **`osyr-session --first-login`**: nur die Schritte der ersten Anmeldung, für eine Anmeldung auf einer **Textkonsole** (tty2, die serielle Leitung, die Textanmeldung von tty1). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, das `/etc/profile` vor den eigenen Dateien der Person liest, führt es aus, wenn das PAM-Modul `OSYR_MUST_CHANGE=1` gesetzt hat oder die Erinnerung `phrase-due` da ist; das Passwort leer zu lassen (oder Strg+D) meldet ab, wie auf dem Bildschirm. Strg+C und Strg+\ werden während dieser Schritte ignoriert (die Datei startet den Helfer aus einer Subshell, die sie ignoriert, dann `exec`): Eine Login-Shell, deren Kindprozess an Strg+C gestorben wäre, würde aufhören, `/etc/profile` zu lesen, und eine Shell liefern, die die Änderung übersprungen hätte. Hat das PAM-Modul `OSYR_HOME_LOCKED=1` gesetzt, gibt dieselbe Datei stattdessen den Hinweis „home could not be opened“ aus, wechselt nach `/` und lässt die Konsole offen, weil ein Administrator sie für Reparaturen brauchen kann. In einem grafischen Terminal (`WAYLAND_DISPLAY` gesetzt), in einer nicht interaktiven Shell oder sobald `OSYR_MUST_CHANGE=done` gilt, tut es nichts.
 
+Beide Wege, `osyr-session --login` des Bildschirms (nach `forced_change`) und `osyr-home.sh` auf einer Textkonsole mit offenem Home (nach diesen Schritten, falls es welche gab), starten `osyr-user-units` im Hintergrund (unten).
+
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} ist das, was sway in seinem ersten Fenster ausführt ([[desktop]]): Es startet `osyr-firstboot` und, wenn das fertig wurde, den Assistenten `osyr-chat` ([[assistant]]) in einer Schleife. Verlässt man den Assistenten, wird angeboten, mit Enter wieder zu öffnen oder mit `shell` in einem Terminal zu bleiben.
+
+### Die eigenen Dienste der Person: osyr-user-units {#user-units}
+
+`pam_systemd` startet den systemd-Benutzermanager der Person (`systemd --user`) und wartet auf ihn, und erst danach
+fügt `pam_osyr_home open` den Schlüssel des Homes hinzu, etwa drei Sekunden später. Wenn der Manager startet, liest er
+seine Unit-Ordner und berechnet, was `default.target` will: Mit dem noch gesperrten Home kann er
+`~/.config/systemd/user` nicht lesen. So waren die Dienste und Timer, die eine Person angelegt hatte, die Links von
+`systemctl --user enable` (auch auf Units aus `/usr/lib/systemd/user`, etwa `osyr-call-ring` oder `osyr-sync.timer`),
+jedes `osyr schedule` und `~/.config/environment.d` bei der Anmeldung unsichtbar, und eine mitgelieferte Unit, deren
+Bedingung im Home nachsieht (`osyr-call.service`), wurde übersprungen. Gesehen auf einem Laptop am 17 Dec 2026: Zwei
+aktivierte Units starteten erst nach einem `systemctl --user restart` von Hand.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-user-units}} (Code in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py}}) behebt das, sobald das Home offen ist. Es läuft als
+die Person, nie als root, und nie, wenn `OSYR_HOME_LOCKED=1` gilt:
+
+1. `systemctl --user daemon-reload`: Der Manager liest seine Ordner, die Links und `environment.d` neu.
+2. `to_start` geht durch, was `default.target` nach sich zieht (Wants, Requires, Upholds), über jede Unit, die läuft
+   oder noch auf ihren Start wartet, und behält jede Unit, die dieser Manager **nie** gestartet hat: inaktiv, kein
+   Job in der Warteschlange und `InactiveExitTimestampMonotonic` gleich 0 (systemd behält diese Zeit über ein Neuladen
+   hinweg).
+3. Ein `systemctl --user start --no-block` für jede dieser Units, sodass eine Unit, die sich nicht einmal einreihen
+   lässt (sie verlangt eine Unit, die es nicht gibt), allein scheitert. `names_of` liest die Namen und macht dabei die
+   Anführungszeichen von systemd rückgängig: ein maskierter Name, etwa die Instanz einer Vorlage aus `systemd-escape`,
+   kommt in doppelten Anführungszeichen mit verdoppeltem Backslash.
+
+Nichts startet doppelt: Eine Unit, die läuft, ein Oneshot, der schon lief, eine fehlgeschlagene Unit und eine, die
+die Person angehalten hat, haben alle eine Zeit und bleiben unberührt. Ein einfaches
+`systemctl --user start default.target` wurde getestet und verworfen: Es führte einen schon beendeten Oneshot erneut
+aus und startete die neuen Timer nicht, weil `timers.target` schon aktiv war. Zwei Anmeldungen im selben Moment
+wechseln sich über eine Sperre in `$XDG_RUNTIME_DIR/osyr` ab. Das Ergebnis ist eine Zeile `user-units` in `tools.log`
+([[diagnostics]]); ein Fehler hält die Anmeldung nie auf. Aus dem Quellbaum gestartet, etwa von einem Test auf dem
+Rechner eines Entwicklers, tut es nichts, außer der Test verlangt es (`OSYR_USER_UNITS_TREE=1`), und berührt so nie
+den eigenen Manager des Entwicklers.
+
+Es läuft einmal pro Anmeldung: die erste Anmelde-Shell exportiert `OSYR_USER_UNITS=started`, sodass ein
+verschachteltes `bash -l` oder ein tmux-Fenster es nicht noch einmal startet, und `sudo -i` (root) startet es nie. Die
+Zeile `user-units` in `tools.log` enthält nur Zählungen, etwa `ok OK "3 started, 0 failed, 0 skipped"`, oder
+`partial PARTIAL`, wenn eine Unit scheiterte; skipped zählt Namen, die keine Unit-Namen sind, und ", walk cut" sagt,
+dass die Grenze von 1000 Units den Durchlauf beendet hat. Lässt sich OSYRs eigener Code nicht einmal laden, hinterlässt
+das Programm trotzdem `user-units fail IMPORT` über `osyr-trace`. `osyr-call-ring` und `osyr-sync.timer` haben einen
+Abschnitt `[Install]`, damit `enable` funktioniert, und bleiben für alle aus dank
+{{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.
 
 ### Abmelden {#logout}
 

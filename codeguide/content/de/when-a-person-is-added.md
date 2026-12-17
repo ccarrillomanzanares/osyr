@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: Was passiert, wenn ein Administrator eine Person hinzufügt
 summary: osyr people add im Terminal bis zur ersten Anmeldung der neuen Person: sudo, das Konto, das verschlüsselte Home, der Wiederherstellungssatz und der andere Slot.
-commit: 454272b3
+commit: c450bb41
 ---
 
 Dieser Ablauf folgt einem Befehl, `osyr people add ana`, den ein Administrator auf einem **installierten** OSYR tippt, bis
@@ -47,8 +47,7 @@ die Programme, die in jedem Schritt handeln. Was die Bausteine sind und warum ei
    Das Passwort kommt auf seiner Standardeingabe; der neue Wiederherstellungssatz kommt auf dem Dateideskriptor 3 zurück. In `make_home`
    legt es das leere `/home/ana` an, zieht einen zufälligen Schlüssel, gibt den Schlüssel dem Kernel, setzt die Verschlüsselungsrichtlinie auf den
    leeren Ordner, schreibt die [[glossary#key-file|Schlüsseldatei]] mit zwei [[glossary#protector|Schlüsselschützern]] (einer vom Passwort versiegelt, einer vom Wiederherstellungssatz),
-   kopiert `/etc/skel` in das Home, solange der Schlüssel geladen ist, gibt den Ordner Ana, setzt ihr Passwort mit
-   `chpasswd` und entfernt den Schlüssel wieder. Weil ein Administrator dieses Passwort gewählt hat, ruft `create_account` es als
+   kopiert `/etc/skel` in das Home, solange der Schlüssel geladen ist, entfernt den Schlüssel wieder und gibt erst dann den Ordner Ana und setzt ihr Passwort mit `chpasswd`. Weil ein Administrator dieses Passwort gewählt hat, ruft `create_account` es als
    `osyr-homekey create ana --must-change` auf, und die Schlüsseldatei wird mit `must_change` markiert. Dann setzt `people.py` das Passwort noch einmal und entfernt jede Passwortalterung (`set_password`).
 9. Schlägt irgendetwas in Schritt 7 oder 8 fehl, wird das Konto wieder entfernt (`userdel`), und das neue Home und die Schlüsseldatei werden
    gelöscht: Es bleibt kein Konto übrig, das sich anmelden könnte, ohne ein verschlüsseltes Home zu haben.

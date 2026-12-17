@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Installare su disco e il primo avvio
 short: Installazione e primo avvio
 summary: osyr-install cancella un disco e vi prepara i due slot del sistema e una /home cifrata; osyr-firstboot poi, al primo avvio, chiede lingua, tastiera, fuso orario, password, rete e assistente.
-commit: 454272b3
+commit: c450bb41
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -61,6 +61,7 @@ In ordine: quale disco; un riepilogo di ciò che c'è sopra e della nuova strutt
 5. **Nascondere i posti privati.** Se cifrato, le cartelle di wifi, Bluetooth, crontab, journal e cache del modello sono coperte da un `tmpfs` vuoto mentre il sistema viene copiato, e poi riempite in `/home/.osyr-state` sul volume cifrato con `privstate.fill()`. Così non toccano mai il disco in chiaro ([[boot-and-slots#privstate]]).
 6. **Copiare il sistema** con `cp -a`, con una percentuale. La `/home` della chiavetta non viene copiata. Le reti wifi della chiavetta sì.
 7. **Creare la prima persona** dentro il nuovo sistema (`first_person()`, con `chroot`): rimuove l'account `osyr` della chiavetta, crea la cartella dello stato e chiama `people.create_account()` con `admin=True`. Questo crea l'account, la cartella personale cifrata e la [[glossary#recovery-phrase|frase di recupero]]. La persona ha digitato questa password da sé, quindi `must_change` del file della chiave resta spento (a differenza di `osyr people add`). La persona è un amministratore ([[people-and-homes]]).
+   Poi **portare le risposte del primo avvio della chiavetta** (`carry_first_start()`, vedi [[install-and-first-start#carry|sotto]]), se il primo avvio della chiavetta era finito.
 8. **Configurare la radice** (`configure_root()`): `/etc/crypttab`, una riga in `/etc/fstab` e `/etc/osyr/install.conf` (vedi sotto).
 9. **Installare GRUB** (`install_grub()`): i primi 440 byte di `boot.img` nel primo settore (la tabella delle partizioni non viene toccata), il core BIOS nello spazio prima della partizione 1, `BOOTX64.EFI` sull'ESP, e il `grub.cfg` e il `grubenv` fatti da `slots.grub_cfg()` e `slots.grubenv("a")` ([[boot-and-slots]]).
 10. **Sincronizzare e ripulire.** Tutto ciò che è montato viene smontato di nuovo in `finally`. Durante la copia il blocco dello schermo è sospeso (`/run/osyr/no-idle`), perché lo schermo una volta è diventato nero alla fine di una lunga copia.
@@ -77,6 +78,60 @@ I file che scrive nella nuova radice:
 
 Su un disco nessuno accede automaticamente: la schermata di accesso lo chiede ([[login-and-session]]).
 
+### Le risposte della chiavetta vanno con la prima persona: carry.py {#carry}
+
+La cartella personale della chiavetta non viene copiata, ma ciò che ha chiesto il suo primo avvio non dovrebbe essere
+chiesto due volte. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/carry.py}} tiene una lista esplicita, e viene
+portata solo quella lista:
+
+| Risposta | File nella cartella personale |
+| --- | --- |
+| lingua | `~/.config/osyr/lang` |
+| tastiera | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
+| aspetto | `~/.config/osyr/theme.conf` (e il file di sway fatto da esso) |
+| assistente | `~/.config/osyr/ai.json`: i fornitori, **con le loro chiavi API**, quello attivo e il secondo, la temperatura |
+
+Le risposte della macchina (la sua lingua, il fuso orario, la tastiera della console, il wifi) sono già nella copia del
+sistema. Nient'altro della cartella della chiavetta viene portato: né le chat, né le note, né la posta, né i dati del
+browser.
+
+L'installatore tratta la cartella della chiavetta come dati che il suo account potrebbe aver preparato.
+`carry.read_file()` apre ogni file dalla cartella in giù, un nome alla volta, senza seguire nessun link, e accetta solo
+un file normale sotto una dimensione massima; poi ogni file viene analizzato (una lingua e una tastiera dalle liste del
+primo avvio, i nomi propri dell'aspetto, `ai.json` campo per campo, con indirizzi `http(s)` e chiavi senza caratteri di
+controllo). Ciò che viene scritto è fatto dai valori che sono passati, mai dai byte letti; qualsiasi errore in `ai.json`
+lascia indietro l'intero file.
+
+Tutto ciò che `osyr ai` potrebbe aver scritto passa e tutto ciò che non potrebbe aver scritto viene rifiutato; anche un
+hard link viene rifiutato. Nessun errore lì può fermare l'installazione, nemmeno un file annidato troppo in profondità
+per l'analizzatore JSON.
+
+Un fornitore a cui verrebbero inviate le conversazioni (quello attivo o il secondo), o uno segnato come insicuro, non
+viene usato sul disco senza il sì della persona. Prima di cancellare qualsiasi cosa, l'installatore mostra ciascuno con
+la frase che mostra `osyr ai use` («Your conversations will be sent to ...», e «senza controllare il certificato del
+server» se è insicuro) e chiede una volta; Invio vuol dire sì. Con un no, o in un'installazione da script (`--user`), i
+fornitori vengono portati ma il disco parte con il modello locale: `active` è `local`, `second` è `off` e nessun segno
+`insecure` viene portato. La riga che dice cosa è stato portato nomina il fornitore in uso e il suo server.
+
+Per scrivere serve la nuova cartella aperta: è cifrata con la chiave propria della persona ([[people-and-homes]]).
+L'installatore controlla che la cartella abbia la sua politica di cifratura, esegue `osyr-homekey open` con la password
+della persona sull'input standard (come fa il modulo PAM dell'accesso), scrive ogni file 0600 (le nuove cartelle 0700)
+a nome della persona tramite un file temporaneo rinominato al suo posto, e poi toglie la chiave da sé attraverso il
+kernel, qualunque cosa succeda intorno a `open` (un tempo scaduto, Ctrl+C, un errore). Non usa mai `close` o `lock`
+dell'aiutante: terminano ogni processo dell'uid della persona. Tre cose tengono la sessione della chiavetta stessa fuori
+dalla nuova cartella mentre la sua chiave è caricata: ogni montaggio della destinazione vive sotto la cartella
+dell'installatore `/run/osyr-install`, di root e 0700 qualunque sia la umask (una cartella rimasta lì che non è di root
+ferma l'installazione prima di toccare il disco); la prima persona non riceve mai l'uid dell'account della chiavetta
+(`first_person()` lo segna come già dato prima di togliere l'account, quindi riceve il successivo); e
+`osyr-homekey create` dà la cartella alla persona solo quando la sua chiave non c'è più. Se alla fine uno smontaggio o la
+rimozione della chiave non riesce, l'installatore lo dice e chiede di spegnere il computer prima di lasciarlo.
+
+Quando il primo avvio della chiavetta era finito, l'installatore scrive anche il flag della macchina
+`/var/lib/osyr/machine-setup-done`, e il `firstboot-done` della persona quando tutto ciò che era stato risposto è stato
+portato. Dice in una riga ciò che ha portato. Se qualcosa non si è potuto portare, dice cosa e perché, l'installazione
+continua e il primo avvio sul disco chiede di nuovo. Se il primo avvio della chiavetta non è mai finito, non si porta
+nulla.
+
 ### I parametri di cifratura: diskcrypt.py {#diskcrypt}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} è di 33 righe e contiene solo i parametri, così che nessun valore predefinito di un `cryptsetup` più recente possa cambiarli in silenzio: LUKS2, il cifrario `aes-xts-plain64` con una chiave a 512 bit (XTS la divide, quindi AES-256 per i dati) e la derivazione della chiave `argon2id`. La sua memoria e il suo tempo sono lasciati a `cryptsetup` (`PBKDF_MEMORY_KIB = None`), che misura il computer e limita la memoria in base alla sua RAM, così un portatile da 4 GB del 2014 può comunque aprire il disco, in circa 2 secondi. `format_options()` e `pbkdf_options()` danno le opzioni della riga di comando; `osyr-install` e `osyr security status` le usano entrambi.
@@ -87,7 +142,7 @@ Le partizioni radice non sono cifrate: OSYR si avvia senza initramfs, quindi il 
 
 ## Il primo avvio: osyr-firstboot {#firstboot}
 
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} è avviato da `osyr-console`, la finestra sul primo spazio di lavoro, prima dell'assistente ([[desktop]]). Non fa nulla se esiste il file flag della persona `~/.local/state/osyr/firstboot-done`, a meno che sia eseguito con `--force`. Scrive quel file quando finisce bene.
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} è avviato da `osyr-console`, la finestra sul primo spazio di lavoro, prima dell'assistente ([[desktop]]). Non fa nulla se esiste il file flag della persona `~/.local/state/osyr/firstboot-done`, a meno che sia eseguito con `--force`. Scrive quel file quando finisce bene; anche l'installatore lo scrive, per la prima persona, quando ha portato tutte le risposte del primo avvio della chiavetta ([[install-and-first-start#carry|sopra]]), così a quella persona non viene richiesto nulla.
 
 Lavora in una di due **modalità**, da `mode()`:
 

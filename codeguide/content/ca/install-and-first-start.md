@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instal·lar al disc i la primera arrencada
 short: Instal·lació i 1a arrencada
 summary: osyr-install esborra un disc i hi prepara les dues ranures del sistema i un /home xifrat; osyr-firstboot pregunta després, a la primera arrencada, la llengua, el teclat, el fus horari, la contrasenya, la xarxa i l'assistent.
-commit: 454272b3
+commit: c450bb41
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -101,6 +101,7 @@ en comparteixin mai):
    fa la carpeta d'estat i crida `people.create_account()` amb `admin=True`. Això fa el compte, la carpeta personal xifrada i
    la [[glossary#recovery-phrase|frase de recuperació]]. La persona ha escrit aquesta contrasenya ella mateixa, de manera que el `must_change` del fitxer de clau queda apagat (a diferència de
    `osyr people add`). La persona és administradora ([[people-and-homes]]).
+   Després, **portar les respostes de la primera arrencada del llapis** (`carry_first_start()`, vegeu [[install-and-first-start#carry|més avall]]), si la primera arrencada del llapis es va acabar.
 8. **Configurar l'arrel** (`configure_root()`): `/etc/crypttab`, una línia a `/etc/fstab` i `/etc/osyr/install.conf`
    (vegeu més avall).
 9. **Instal·lar GRUB** (`install_grub()`): els primers 440 bytes de `boot.img` al primer sector (la taula de particions es deixa
@@ -122,6 +123,58 @@ Els fitxers que escriu a l'arrel nova:
 
 Ningú no inicia sessió automàticament en un disc: la pantalla d'inici de sessió ho demana ([[login-and-session]]).
 
+### Les respostes del llapis van amb la primera persona: carry.py {#carry}
+
+La carpeta personal del llapis no es copia, però el que va preguntar la seva primera arrencada no s'hauria de preguntar
+dues vegades. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/carry.py}} té una llista explícita, i només es porta
+aquesta llista:
+
+| Resposta | Fitxer a la carpeta personal |
+| --- | --- |
+| idioma | `~/.config/osyr/lang` |
+| teclat | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
+| aspecte | `~/.config/osyr/theme.conf` (i el fitxer de sway fet a partir d'ell) |
+| assistent | `~/.config/osyr/ai.json`: els proveïdors, **amb les seves claus d'API**, l'actiu i el segon, la temperatura |
+
+Les respostes de la màquina (el seu idioma, fus horari, teclat de la consola, wifi) ja són a la còpia del sistema. Res
+més de la carpeta del llapis no hi va: ni els xats, ni les notes, ni el correu, ni les dades del navegador.
+
+L'instal·lador tracta la carpeta del llapis com a dades que el seu compte podria haver preparat. `carry.read_file()`
+obre cada fitxer des de la carpeta cap avall, un nom cada vegada, sense seguir cap enllaç, i només accepta un fitxer
+normal per sota d'una mida màxima; després cada fitxer s'analitza (un idioma i un teclat de les llistes de la primera
+arrencada, els noms propis de l'aspecte, `ai.json` camp per camp, amb adreces `http(s)` i claus sense caràcters de
+control). El que s'escriu es fa amb els valors que han passat, mai amb els bytes llegits; qualsevol error a `ai.json`
+deixa enrere el fitxer sencer.
+
+Tot el que `osyr ai` podria haver escrit passa i tot el que no podria haver escrit es rebutja; un enllaç dur també es
+rebutja. Cap error aquí no pot aturar la instal·lació, ni tan sols un fitxer imbricat massa endins per a l'analitzador de
+JSON.
+
+Un proveïdor a qui s'enviarien les converses (l'actiu o el segon), o un de marcat com a insegur, no es fa servir al disc
+sense el sí de la persona. Abans d'esborrar res, l'instal·lador mostra cadascun amb la frase que mostra `osyr ai use`
+(«Your conversations will be sent to ...», i «sense comprovar el certificat del servidor» si és insegur) i pregunta una
+vegada; Retorn és sí. Amb un no, o en una instal·lació per guió (`--user`), els proveïdors s'hi porten però el disc
+comença amb el model local: `active` és `local`, `second` és `off` i no hi va cap marca `insecure`. La línia que diu el
+que s'ha portat anomena el proveïdor en ús i el seu servidor.
+
+Escriure necessita la carpeta nova oberta: està xifrada amb la clau pròpia de la persona ([[people-and-homes]]).
+L'instal·lador comprova que la carpeta té la seva política de xifratge, executa `osyr-homekey open` amb la contrasenya de
+la persona per l'entrada estàndard (com fa el mòdul PAM de l'inici de sessió), escriu cada fitxer 0600 (les carpetes
+noves 0700) a nom de la persona mitjançant un fitxer temporal que es reanomena al seu lloc, i després treu la clau ell
+mateix a través del nucli, passi el que passi al voltant d'`open` (un temps esgotat, Ctrl+C, un error). Mai no fa servir
+`close` ni `lock` de l'ajudant: acaben tots els processos de l'uid de la persona. Tres coses mantenen la sessió del
+mateix llapis fora de la carpeta nova mentre la seva clau és carregada: tot muntatge del destí viu sota la carpeta de
+l'instal·lador `/run/osyr-install`, de root i 0700 sigui quina sigui la umask (una carpeta que hi quedi i no sigui de
+root atura la instal·lació abans de tocar el disc); la primera persona mai no rep l'uid del compte del llapis
+(`first_person()` l'anota com a donat abans de treure el compte, de manera que rep el següent); i `osyr-homekey create`
+dona la carpeta a la persona només quan la seva clau ja no hi és. Si al final falla un desmuntatge o treure la clau,
+l'instal·lador ho diu i demana apagar l'ordinador abans de deixar-lo.
+
+Quan la primera arrencada del llapis es va acabar, l'instal·lador també escriu la marca de la màquina
+`/var/lib/osyr/machine-setup-done`, i el `firstboot-done` de la persona quan s'ha portat tot el que es va respondre. Diu
+en una línia el que ha portat. Si alguna cosa no s'ha pogut portar, diu què i per què, la instal·lació continua i la
+primera arrencada al disc torna a preguntar. Si la primera arrencada del llapis no es va acabar mai, no es porta res.
+
 ### Els paràmetres de xifratge: diskcrypt.py {#diskcrypt}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} fa 33 línies i només conté els paràmetres, de manera que cap
@@ -140,7 +193,7 @@ Les particions d'arrel no són xifrades: OSYR arrenca sense initramfs, de manera
 
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} l'arrenca `osyr-console`, la finestra de
 la primera àrea de treball, abans de l'assistent ([[desktop]]). No fa res si el fitxer de marca de la persona
-`~/.local/state/osyr/firstboot-done` existeix, tret que s'executi amb `--force`. Escriu aquest fitxer quan acaba bé.
+`~/.local/state/osyr/firstboot-done` existeix, tret que s'executi amb `--force`. Escriu aquest fitxer quan acaba bé; l'instal·lador també l'escriu, per a la primera persona, quan ha portat totes les respostes de la primera arrencada del llapis ([[install-and-first-start#carry|més amunt]]), de manera que a aquesta persona no se li torna a preguntar res.
 
 Treballa d'un de dos **modes**, segons `mode()`:
 

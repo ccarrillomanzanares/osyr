@@ -265,6 +265,51 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   adds the key. A failure leaves the home locked and `osyr-session` is never run from it: greetd/getty start
   `osyr-session --locked-home` (from `/usr`, not the person's `bash -l`), which shows "your home could not be opened:
   use your recovery phrase or ask an administrator" and offers to log out.
+- **User units after the home opens** (17 Dec 2026, `usr/lib/osyr/osyr-user-units`, `lib/userunits.py`). The order
+  above has a cost: `pam_systemd` starts the person's user manager (`user@UID.service`) and waits for it before
+  `pam_osyr_home.so open` runs, so the manager reads its unit folders and computes what `default.target` wants while
+  the home is still locked (about 3 s before the key is added: argon2id is slow on purpose). Seen on a laptop on
+  v0.60/v0.61: two units the person had enabled did not start at login, only after a `systemctl --user restart` by
+  hand. Everything of the person's in `~/.config/systemd/user` was invisible (their services, timers, paths, drop-ins,
+  and the `systemctl --user enable` links, also to units shipped in `/usr/lib/systemd/user`, such as
+  `osyr-call-ring`, `osyr-sync.timer` and every `osyr schedule`), as was `~/.config/environment.d`, and the conditions
+  of the shipped units that look in the home were false (`osyr-call.service`, enabled for everyone, never started).
+  The fix: once the home is open, and after the first-login password change when there is one, the session runs
+  `osyr-user-units` as the person, in the background (the screen's `osyr-session --login`; a text console's
+  `/etc/profile.d/osyr-home.sh`). It does `systemctl --user daemon-reload` (the manager reads the units, the links and
+  environment.d again, now readable), then walks what `default.target` pulls in (Wants, Requires, Upholds) through
+  every unit that runs or waits to start, and starts with `--no-block` each unit there that this manager has **never**
+  started: inactive, no job, `InactiveExitTimestampMonotonic` 0 (kept across a reload), one `start --no-block` per
+  unit. Names come from `systemctl show` with systemd's quoting undone (an escaped name such as a template's instance,
+  `tpl@a\x2db.service`, keeps its own `\x2d`). Nothing starts twice: a unit that runs, ran (a finished oneshot),
+  failed or was stopped by hand is left alone; two logins at once are serialised by a lock in `$XDG_RUNTIME_DIR/osyr`;
+  it runs once per login (`OSYR_USER_UNITS=started` is exported, so a nested `bash -l` or a tmux window does not run
+  it again), and a second login finds nothing to start. Never for a locked home (`OSYR_HOME_LOCKED=1`), for root
+  (`sudo -i` included), or without a user manager (ssh: no `pam_systemd`). Its result is a `user-units` line in
+  `tools.log` with counts only: `ok OK` or `partial PARTIAL` with "N started, M failed, K skipped" (skipped: names that
+  are not unit names; ", walk cut" past 1000 units); `fail IMPORT` (written by `osyr-trace` when OSYR's own code
+  cannot be loaded), `RELOAD_FAILED`, `SHOW_FAILED`. A unit that cannot even be queued (it requires one that does not
+  exist) fails alone and is tried, and counted, again at each login: systemd keeps no mark to tell it apart. Known
+  limits: a unit with `RefuseManualStart=yes` is not started (its own start was refused at login; it starts only when
+  a unit that pulls it in starts); a mask the person made of a shipped unit takes effect at login only for the units
+  not yet started then (the ones enabled for everyone start with the manager, before the home opens). The opt-in units
+  shipped in `/usr/lib/systemd/user` that help tells people to enable (`osyr-call-ring`, `osyr-sync.timer`) have an
+  `[Install]` section and are disabled by `etc/systemd/user-preset/10-osyr.preset` (`osyr-call-ring` had none until
+  17 Dec 2026: `enable` made no link, so it never started at a later login). Left as it is: a unit that already runs is not restarted, so the person's
+  drop-ins for it, and whatever it reads from the home only when it starts, wait for its next restart. PipeWire and
+  WirePlumber (enabled for everyone) start with the manager, before the home opens: the volumes and devices
+  WirePlumber keeps in `~/.local/state/wireplumber` may not be restored at login (to measure on a laptop; restarting
+  them after the open would cut any sound already playing).
+  Rejected: (a) opening the home before `pam_systemd` (the manager would see everything): the key would be loaded
+  before the logind session exists, so the sweep could remove it under the login, and the key must not come earlier
+  than it did; (b) a user unit that holds `basic.target` until the key is in: `pam_systemd` waits for the manager to
+  reach `basic.target` before the session's `open` runs, so the login would hang; holding only `default.target` does
+  not help either, since the units were loaded, and their links read, at the manager's start; (c) `daemon-reload` then
+  `systemctl --user start default.target`: tested on systemd 259 (17 Dec 2026), it starts the new wants of
+  `default.target` itself but runs again a oneshot that already ran, and does not pull the new wants of
+  `timers.target`, already active (a person's timers stayed off); (d) a separate `osyr-home-ready.target`: the
+  person's `enable` links name `default.target` and `timers.target`, so it would need a generator copying them, more
+  moving parts for the same walk. No polling anywhere: the session already knows the moment the home opened.
 - **Lock** (`close` and `lock <uid>`): kills the uid's remaining processes (`loginctl terminate-user`, then SIGKILL of
   any process with that uid, cron jobs included: they run in `crond.service`, not in the person's session), removes
   the key, and retries once after 2 s if the kernel says "files busy"; a home still busy is logged and shown by
@@ -592,7 +637,9 @@ refused; rollback after `people add` keeps the person.
 **M6 · First start split · S** — owns `usr/bin/osyr-firstboot`, `lib/factorypw.py`, `tests/factory_cases.py`. Machine
 steps once per machine for an administrator; personal steps per person; every password change through `osyr-homekey
 passwd`; the strength rule (12 characters, common-password list, not the name, not the factory one) lives in
-`factorypw.py` and E's helper calls it; the `must_change` flag handled at first login.
+`factorypw.py` and E's helper calls it; the `must_change` flag handled at first login. An install from a stick whose
+first start was finished writes both flags (section 5, item 3): neither the machine steps nor the personal ones are
+asked again on the disk.
 
 **M7 · Security status · S** — owns `lib/secchecks.py`, `lib/secstatus.py`, `tests/secstatus_cases.py`,
 `tests/hardening_cases.py`. Per 2.7, plus: each person's home has a v2 policy matching its key file; a recovery
@@ -673,7 +720,29 @@ M2 (PAM) reviewed on their own. Release: MINOR, v0.60.0, "breaking" note.
    with the strength rule of 2.3.3 ("this password also locks your files"); create it with `useradd -M` in
    `osyr-people` and `wheel`, then `osyr-homekey create` in the target (the home made by the helper, the key present
    while the skeleton and any chosen settings are copied), then show the recovery phrase and ask two groups back.
-   The USB stick's `/home/osyr` is **not** copied whole any more.
+   The USB stick's `/home/osyr` is **not** copied whole any more. Only the answers of the stick's first start are
+   carried (17 Dec 2026, after a report from the owner's laptop: the disk's first start asked everything again):
+   `osyr/carry.py` keeps the list (language `~/.config/osyr/lang`, keyboard `10-osyr-keyboard.conf`, look
+   `theme.conf` and its sway file, the assistant `~/.config/osyr/ai.json` with the providers' keys). Each file is read
+   from the stick's home without following links, regular and under a size bound, parsed and rewritten; written 0600
+   (folders 0700), the person's, into the new home while `osyr-install` holds it open (`osyr-homekey open` with the
+   person's password, as PAM does; the key taken away by the installer itself through the kernel, never by the
+   helper's `close`/`lock`, which end every process of the uid: the new person's uid is usually the stick's 1000).
+   Only when the stick's first start was finished: then the machine flag (`/var/lib/osyr/machine-setup-done`) is
+   written too, and the person's `firstboot-done` when nothing answered was left behind (otherwise the disk's first
+   start runs, with the carried answers as what is there now). `osyr-firstboot --force` still asks everything.
+   After the independent review (17 Dec 2026): nothing in the carry can stop the installation (every error, a JSON
+   nesting too deep for the parser and Ctrl+C included, is said, logged and the install goes on); the installer's
+   folder `/run/osyr-install`, under which every mount of the target lives, is root's 0700 whatever the umask (a
+   folder left there that is not root's is refused before the disk is touched); the first person never gets the
+   stick account's uid (the installer records it as given before removing the account, so `people.next_uid` gives the
+   next one: no live process of the stick's session shares the new person's uid; `image.drop_stick_user` already
+   removes the image's own `osyr` at updates, so nothing expects 1000); `osyr-homekey create` hands the home to the
+   person only after its key is gone again; the key of the carried-into home is removed whatever happens around
+   `open`; an unmount or key removal that fails at the end is said (and the person told to turn the computer off).
+   A provider that conversations are sent to (active or second) or one marked insecure is used on the disk only if
+   the person says yes to the installer's question (the sentence of `osyr ai use`, asked before erasing; a scripted
+   install never asks): otherwise the providers are carried with active `local`, second `off`, no `insecure`.
 4. **No automatic login**: drop "autologin once" for `ENCRYPTED=yes`; write `ADMINS=<name>` (keep reading
    `LOGIN_USER=` from older installs).
 5. **Argon2id**: one parameter set (`p=1`, `t=3`, `m` for ~2 s on the A8), shared by the LUKS volume and the

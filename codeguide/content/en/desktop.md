@@ -45,7 +45,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 3d8b6ac4
+commit: 3b190495
 ---
 
 ## Why this piece exists {#why}
@@ -127,7 +127,8 @@ Four looks exist: `dark` (the default), `light`, `contrast` (high contrast) and 
 bar at the bottom). There are eight accent colours (`blue`, `green`, `teal`, `orange`, `pink`, `purple`, `amber`,
 `phosphor`). The person's choice lives in `~/.config/osyr/theme.conf` (`THEME=`, `ACCENT=`), written by
 `osyr ui theme` and `osyr ui accent` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#theme_cmd}} and
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}). `contrast` is not stored in `theme.conf`: it is the accessibility switch
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}); the installer also writes it, from the
+stick's own, for the disk's first person ([[install-and-first-start#carry]]). `contrast` is not stored in `theme.conf`: it is the accessibility switch
 (`osyr a11y contrast`) over one of the other looks, and `theme.effective()` combines them.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py}} holds the tables: `PALETTES` (colours of dark and light), `ACCENTS` (a colour for dark and one

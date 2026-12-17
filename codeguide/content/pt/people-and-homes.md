@@ -3,7 +3,7 @@ id: people-and-homes
 title: Pessoas, pastas pessoais cifradas e recuperação
 short: Pessoas e pastas pessoais
 summary: Como um computador serve várias pessoas: contas e administradores, uma pasta pessoal cifrada com a chave de cada pessoa, como o início de sessão a abre, a frase de recuperação e como as duas ranhuras do sistema guardam as mesmas pessoas.
-commit: 454272b3
+commit: c450bb41
 ---
 
 ## Porque existe esta peça {#why}
@@ -146,8 +146,7 @@ caracteres, não o nome de utilizador, nem uma palavra-passe comum ou de fábric
    grupos `osyr-people` e, para um administrador, `wheel`. A conta ainda não pode iniciar sessão;
 2. chama `osyr-homekey create`, cujo `make_home` faz a pasta vazia, cria uma chave aleatória, acrescenta-a ao kernel,
    define a política de cifra na pasta vazia, escreve o ficheiro de chave com os dois protetores, copia `/etc/skel`
-   para a pasta pessoal **enquanto a chave está carregada**, dá a pasta à pessoa, define a palavra-passe com
-   `chpasswd` (na sua entrada padrão) e retira a chave outra vez. `osyr people add` chama-o como
+   para a pasta pessoal **enquanto a chave está carregada**, retira a chave outra vez e só então dá a pasta à pessoa (nenhum processo desse uid consegue entrar enquanto a chave está carregada) e define a palavra-passe com `chpasswd` (na sua entrada padrão). `osyr people add` chama-o como
    `osyr-homekey create NAME --must-change` (`create_account(..., must_change=True)` em `_add`), por isso o ficheiro
    de chave fica marcado `must_change`: a palavra-passe é do administrador, não da pessoa (veja "Palavras-passe"
    abaixo). A primeira pessoa do instalador escreveu a sua própria palavra-passe, por isso o instalador deixa a marca

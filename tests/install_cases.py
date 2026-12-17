@@ -580,6 +580,548 @@ def person_cases():
     check("no-factory-check-for-stick-account", '"osyr" in left' not in SRC)
 
 
+# --- the USB's first-start answers carried to the first person (osyr/carry.py) ------------------------------------
+
+KEY = "sk-test-CARRYKEY-0123456789abcdef"
+AI_JSON = {"active": "work", "second": "work", "temperature": 0.3,
+           "providers": {"work": {"url": "https://llm.example.test/v1", "model": "m-1", "key_header": "Authorization",
+                                  "api_key": KEY, "context": 32768, "_no_effort": True, "extra": "dropped"},
+                         "lan": {"url": "http://192.168.1.9:8080/v1", "model": "", "key_header": "Authorization",
+                                 "context": 8192}}}
+NOT_CARRIED = (".local/share/osyr/chats/today.json", ".mozilla/profile/cookies.sqlite", "Mail/inbox/1.eml",
+               ".bash_history", ".config/osyr/a11y.conf", "Documents/notes.txt")
+
+
+class FakeKernel:
+    """homekey.Kernel's two calls the installer makes: the home's policy and taking its key away."""
+
+    def __init__(self, key_id="ab" * 16, policy=True, remove="removed"):
+        self.key_id, self.policy, self.remove, self.removed = key_id, policy, remove, []
+
+    def get_policy(self, path):
+        return {"version": 2, "key_id": self.key_id} if self.policy else None
+
+    def remove_key(self, ident):
+        self.removed.append(ident.hex())
+        if isinstance(self.remove, Exception):
+            raise self.remove
+        return self.remove
+
+
+def stick_home(done=True, ai=True, extra=None):
+    """A USB stick's home after its first start: language, keyboard, look, a provider with its key, and things that
+    are not answers (chats, browser, mail, history)."""
+    import json as _json
+    h = tempfile.mkdtemp(prefix="stick-", dir=TMP)
+    write(h, ".config/osyr/lang", 'LANG="ca_ES.UTF-8"\n')
+    write(h, ".config/sway/config.d/10-osyr-keyboard.conf", "# x\ninput type:keyboard xkb_layout fr\n")
+    write(h, ".config/osyr/theme.conf", "THEME=light\nACCENT=teal\nEXTRA=1\n")
+    if ai:
+        write(h, ".config/osyr/ai.json", _json.dumps(AI_JSON), 0o600)
+    for rel in NOT_CARRIED:
+        write(h, rel, f"private {KEY}\n")
+    if done:
+        write(h, ".local/state/osyr/firstboot-done", "")
+    for rel, text in (extra or {}).items():
+        write(h, rel, text)
+    return h
+
+
+def target_with_person(name="ana", no_encrypt=False):
+    """A target system (people_cases' pretend machine with the USB's osyr) after first_person made `name`; the fake
+    helper makes no folder, so the new (empty, 0700) home is made here as the real one would be."""
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import people_cases as pc
+    sys_, acc, hk = pc.machine(people_=(("osyr", 1000, True),))
+    if no_encrypt:
+        shutil.rmtree(os.path.join(sys_.prefix, "home/.osyr-state"))
+    if os.path.isdir(os.path.join(sys_.home, name)):
+        shutil.rmtree(os.path.join(sys_.home, name))
+    inst.first_person(sys_.prefix, name, "blue garden under snow", sys_)
+    os.mkdir(os.path.join(sys_.home, name), 0o700)
+    return sys_, hk
+
+
+def files_under(top):
+    out = set()
+    for d, _dirs, names in os.walk(top):
+        out |= {os.path.relpath(os.path.join(d, n), top) for n in names}
+    return out
+
+
+def carry_cases():
+    import json as _json
+    from osyr import ai, carry
+    fb = load("osyr_firstboot_for_carry", os.path.join(OVERLAY, "usr", "bin", "osyr-firstboot"))
+    check("carry-langs-are-firstboots", carry.LANGS == tuple(c for c, _ in fb.LANGUAGES))
+    check("carry-keyboards-are-firstboots", carry.XKB == tuple(x for x, _, _ in fb.KEYBOARDS))
+    check("carry-machine-flag-is-firstboots", carry.MACHINE_FLAG == fb.MACHINE_FLAG)
+    check("carry-flag-is-firstboots", fb.FLAG.endswith("/" + carry.FIRSTBOOT_FLAG) or bool(os.environ.get("XDG_STATE_HOME")),
+          fb.FLAG)
+    check("carry-temperature-max-is-ais", carry.TEMPERATURE_MAX == ai.TEMPERATURE_MAX)
+    owners = []
+    real_chown = carry._chown
+    carry._chown = lambda fd, uid, gid: owners.append((os.fstat(fd).st_mode, uid, gid))
+    try:
+        for name in ("ana", "osyr"):
+            for no_encrypt in (False, True):
+                tag = f"{name}-{'plain' if no_encrypt else 'encrypted'}"
+                owners[:] = []
+                sys_, hk = target_with_person(name, no_encrypt)
+                stick = stick_home()
+                kern = FakeKernel()
+                n0 = len(hk.calls())
+                agreed = carry.needs_consent(carry.parse_ai(_json.dumps(AI_JSON).encode()))   # (the person said yes)
+                res = inst.carry_first_start(sys_.prefix, name, "blue garden under snow", stick, sys_=sys_, kernel=kern,
+                                             agreed=agreed)
+                home = os.path.join(sys_.home, name)
+                check(f"carry-{tag}-all-items", res is not None and res[0] == list(carry.ITEMS) and res[1] == {}, res)
+                got = files_under(home)
+                want = {".config/osyr/lang", ".config/sway/config.d/10-osyr-keyboard.conf", ".config/osyr/theme.conf",
+                        ".config/sway/config.d/30-osyr-theme.conf", ".config/osyr/ai.json", carry.FIRSTBOOT_FLAG}
+                check(f"carry-{tag}-only-the-list", got == want, sorted(got ^ want))
+                check(f"carry-{tag}-modes", all(stat.S_IMODE(os.stat(os.path.join(home, f)).st_mode) == 0o600 for f in got)
+                      and all(stat.S_IMODE(os.stat(os.path.join(d)).st_mode) == 0o700
+                              for d in (os.path.join(home, ".config/osyr"), os.path.join(home, ".local/state/osyr"),
+                                        os.path.join(home, ".config/sway/config.d"))))
+                uid = sys_.uid_of(name)
+                check(f"carry-{tag}-owned-by-the-person", owners and all(o[1] == uid and o[2] == uid for o in owners)
+                      and len(owners) == len(want) + 7, f"{uid} {owners}")   # (7 folders made)
+                cfg = _json.load(open(os.path.join(home, ".config/osyr/ai.json")))
+                check(f"carry-{tag}-provider-and-key", cfg["providers"]["work"]["api_key"] == KEY
+                      and cfg["active"] == "work" and cfg["second"] == "work" and cfg["temperature"] == 0.3
+                      and "api_key" not in cfg["providers"]["lan"], cfg)
+                check(f"carry-{tag}-unknown-fields-dropped", "extra" not in cfg["providers"]["work"]
+                      and "_no_effort" not in cfg["providers"]["work"])
+                check(f"carry-{tag}-language", open(os.path.join(home, ".config/osyr/lang")).read() == "LANG=ca_ES.UTF-8\n")
+                check(f"carry-{tag}-keyboard", "xkb_layout fr\n" in open(os.path.join(home, carry.FILES["keyboard"])).read())
+                check(f"carry-{tag}-look", "THEME=light\nACCENT=teal\n" in open(os.path.join(home, carry.FILES["look"])).read()
+                      and "EXTRA" not in open(os.path.join(home, carry.FILES["look"])).read())
+                mflag = os.path.join(sys_.prefix, carry.MACHINE_FLAG.lstrip("/"))
+                check(f"carry-{tag}-machine-flag", os.path.isfile(mflag) and stat.S_IMODE(os.stat(mflag).st_mode) == 0o644)
+                calls = hk.calls()[n0:]
+                check(f"carry-{tag}-home-opened-as-pam", [c["argv"] for c in calls] == [["open"]]
+                      and calls[0].get("PAM_USER") == name, calls)
+                check(f"carry-{tag}-key-taken-away", kern.removed == ["ab" * 16], kern.removed)
+                # the key never outside the person's home: not in the target's other files, the helper's argv, the line
+                outside = [f for f in files_under(sys_.prefix) if not f.startswith(f"home/{name}/")]
+                leaked = [f for f in outside if KEY in open(os.path.join(sys_.prefix, f), errors="replace").read()]
+                text = "\n".join(inst.carry_text(name, res, cfg))
+                check(f"carry-{tag}-key-nowhere-else", not leaked and KEY not in str(hk.calls()) and KEY not in text,
+                      leaked)
+                check(f"carry-{tag}-says-one-line", len(text.splitlines()) == 1 and "Nothing is asked again" in text
+                      and "work, lan" not in text and "lan, work" in text, text)
+    finally:
+        carry._chown = real_chown
+    # what the rest of OSYR reads back: osyr ai's own loader, osyr-session's language regex
+    sys_, hk = target_with_person("ana")
+    inst.carry_first_start(sys_.prefix, "ana", "blue garden under snow", stick_home(), sys_=sys_, kernel=FakeKernel(),
+                           agreed=[("work", AI_JSON["providers"]["work"]["url"], False)])
+    home = os.path.join(sys_.home, "ana")
+    keep = ai.CONFIG
+    ai.CONFIG = os.path.join(home, ".config/osyr/ai.json")
+    try:
+        p = ai.provider()
+        check("carry-ai-reads-it", p["name"] == "work" and p["api_key"] == KEY and ai.second()["name"] == "work")
+    finally:
+        ai.CONFIG = keep
+    import re as _re
+    session = open(os.path.join(OVERLAY, "usr", "bin", "osyr-session")).read()
+    m = _re.search(r"sed -nE 's/(\^LANG=.*?\$)/\\1/p'", session)
+    lang = open(os.path.join(home, ".config/osyr/lang")).read().strip()
+    check("carry-session-reads-language", m is not None and _re.match(m.group(1).replace('"?', '"?'), lang) is not None,
+          m.group(1) if m else session[:0])
+
+    # the USB's first start never finished: nothing changes (no flag, no file, no machine flag, no open)
+    sys_, hk = target_with_person("ana")
+    kern = FakeKernel()
+    n0 = len(hk.calls())
+    res = inst.carry_first_start(sys_.prefix, "ana", "blue garden under snow", stick_home(done=False), sys_=sys_,
+                                 kernel=kern)
+    check("carry-not-done-nothing", res is None and files_under(os.path.join(sys_.home, "ana")) == set()
+          and not os.path.exists(os.path.join(sys_.prefix, carry.MACHINE_FLAG.lstrip("/")))
+          and hk.calls()[n0:] == [] and kern.removed == [] and inst.carry_text("ana", res) == [])
+    # nothing configured but the first start finished: only the flags (the person answered "no" on the USB)
+    sys_, hk = target_with_person("ana")
+    bare = tempfile.mkdtemp(prefix="stick-bare-", dir=TMP)
+    write(bare, ".local/state/osyr/firstboot-done", "")
+    res = inst.carry_first_start(sys_.prefix, "ana", "blue garden under snow", bare, sys_=sys_, kernel=FakeKernel())
+    check("carry-done-nothing-configured-flag-only", res == ([], {})
+          and files_under(os.path.join(sys_.home, "ana")) == {carry.FIRSTBOOT_FLAG}, res)
+
+    # the stick's home is attacker-shaped: links, a pipe, a huge file, a file:// provider, broken JSON
+    secret = write(TMP, "outside/secret.txt", "ROOT-ONLY-SECRET\n")
+    cases = {
+        "link-file": (".config/osyr/ai.json", lambda h: os.symlink(secret, os.path.join(h, ".config/osyr/ai.json"))),
+        "link-dir": (".config/sway/config.d/10-osyr-keyboard.conf", None),
+        "fifo": (".config/osyr/theme.conf", lambda h: os.mkfifo(os.path.join(h, ".config/osyr/theme.conf"))),
+        "huge": (".config/osyr/ai.json", lambda h: write(h, ".config/osyr/ai.json", " " * (carry.AI_MAX + 1))),
+        "file-url": (".config/osyr/ai.json", lambda h: write(h, ".config/osyr/ai.json", _json.dumps(
+            {"active": "x", "providers": {"x": {"url": "file:///etc/shadow", "api_key": "k"}}}))),
+        "bad-json": (".config/osyr/ai.json", lambda h: write(h, ".config/osyr/ai.json", "{not json")),
+        "active-unknown": (".config/osyr/ai.json", lambda h: write(h, ".config/osyr/ai.json", _json.dumps(
+            {"active": "ghost", "providers": {}}))),
+        "key-newline": (".config/osyr/ai.json", lambda h: write(h, ".config/osyr/ai.json", _json.dumps(
+            {"active": "x", "providers": {"x": {"url": "https://a.test", "api_key": "k\r\nX-Evil: 1"}}}))),
+        "bad-layout": (".config/sway/config.d/10-osyr-keyboard.conf", lambda h: write(
+            h, ".config/sway/config.d/10-osyr-keyboard.conf", "input * xkb_layout us;exec rm\n")),
+        "bad-lang": (".config/osyr/lang", lambda h: write(h, ".config/osyr/lang", "LANG=$(reboot)\n")),
+    }
+    item_of = {v: k for k, v in carry.FILES.items()}
+    for tag, (rel, make) in cases.items():
+        stick = stick_home()
+        os.unlink(os.path.join(stick, rel))
+        if tag == "link-dir":
+            shutil.rmtree(os.path.join(stick, ".config/sway"))
+            os.makedirs(os.path.join(TMP, "outside/sway/config.d"), exist_ok=True)
+            write(TMP, "outside/sway/config.d/10-osyr-keyboard.conf", "input type:keyboard xkb_layout de\n")
+            os.symlink(os.path.join(TMP, "outside/sway"), os.path.join(stick, ".config/sway"))
+        else:
+            make(stick)
+        sys_, hk = target_with_person("ana")
+        res = inst.carry_first_start(sys_.prefix, "ana", "blue garden under snow", stick, sys_=sys_, kernel=FakeKernel())
+        home = os.path.join(sys_.home, "ana")
+        item = item_of[rel]
+        check(f"carry-refused-{tag}", res is not None and item in res[1] and item not in res[0]
+              and rel not in files_under(home) and carry.FIRSTBOOT_FLAG not in files_under(home)
+              and all(i in res[0] for i in carry.ITEMS if i != item), res)
+        check(f"carry-refused-{tag}-nothing-leaks", not any(
+            "ROOT-ONLY" in open(os.path.join(home, f), errors="replace").read() for f in files_under(home)))
+        text = "\n".join(inst.carry_text("ana", res))
+        check(f"carry-refused-{tag}-said", "Not carried" in text and item in text and "asks again" in text, text)
+
+    # the new home not encrypted (no policy), or the helper cannot open it: nothing written, the reason said
+    for tag, kern, force in (("no-policy", FakeKernel(policy=False), None), ("open-fails", FakeKernel(), "open=IO")):
+        sys_, hk = target_with_person("ana")
+        if force:
+            sys_.helper_env = hk.env(OSYR_HOMEKEY_FAKE_FORCE=force)
+        res = inst.carry_first_start(sys_.prefix, "ana", "blue garden under snow", stick_home(), sys_=sys_, kernel=kern)
+        check(f"carry-{tag}-nothing-written", res is not None and res[0] == [] and set(carry.ITEMS) <= set(res[1])
+              and files_under(os.path.join(sys_.home, "ana")) == set()
+              and kern.removed == ([] if tag == "no-policy" else ["ab" * 16]), (res, kern.removed))
+    # the key could not be taken away: said, the install goes on
+    sys_, hk = target_with_person("ana")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        res = inst.carry_first_start(sys_.prefix, "ana", "blue garden under snow", stick_home(), sys_=sys_,
+                                     kernel=FakeKernel(remove=OSError(16, "Device or resource busy")))
+    check("carry-key-removal-failure-said", res[0] == list(carry.ITEMS)
+          and any("could not be taken away" in x for x in inst.LEFT), inst.LEFT)
+    inst.LEFT[:] = []
+    check("carry-wired-in-install", 'carry_step(mnt, person, f"{src}/home/{mu.STICK_USER}", agreed=agreed)' in SRC
+          and SRC.index("carry_step(mnt, person") > SRC.index("phrase = first_person(mnt, *person)"))
+    # the step as install() runs it: one line when everything went, nothing at all when the USB's first start was not done
+    for tag, stick, want in (("done", stick_home(), 1), ("not-done", stick_home(done=False), 0)):
+        sys_, hk = target_with_person("ana")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            inst.carry_step(sys_.prefix, ("ana", "blue garden under snow"), stick, sys_=sys_, kernel=FakeKernel())
+        said_ = [ln for ln in out.getvalue().splitlines() if ln.strip()]
+        check(f"carry-step-{tag}", len(said_) == 2 * want and (not want or "Carried from this USB" in said_[1])
+              and KEY not in out.getvalue(), out.getvalue())
+    # an unexpected error in the carry: said, the installation goes on
+    sys_, hk = target_with_person("ana")
+    out = io.StringIO()
+
+    class Broken(FakeKernel):
+        def get_policy(self, path):
+            raise ValueError("bad policy")
+    with contextlib.redirect_stdout(out):
+        res = inst.carry_step(sys_.prefix, ("ana", "blue garden under snow"), stick_home(), sys_=sys_, kernel=Broken())
+    check("carry-step-error-goes-on", res is not None and res[0] == [] and "Not carried: everything (ValueError"
+          in out.getvalue(), out.getvalue())
+    check("carry-never-helper-close-or-lock", "call_helper(\"close\"" not in SRC and "call_helper(\"lock\"" not in SRC
+          and "helper_call(\"close\"" not in SRC and "helper_call(\"lock\"" not in SRC and "call_helper(\"open\"" in SRC)
+
+
+def review_cases():
+    """The independent review's findings (17 Dec 2026): nothing in the carry may stop the installation, WORK is
+    root's 0700, the key always goes, a remote provider is used on the disk only with the person's yes, ai.json is
+    judged by what `osyr ai` itself could have written."""
+    import json as _json
+    from osyr import ai, carry
+    P = "blue garden under snow"
+
+    def ai_stick(text):
+        h = stick_home()
+        os.unlink(os.path.join(h, ".config/osyr/ai.json"))
+        write(h, ".config/osyr/ai.json", text)
+        return h
+
+    # MUST 1: a nesting too deep for the JSON parser is a refusal, never an exception; carry_step never raises
+    deep = ai_stick("[" * 100000)
+    got = carry.collect(deep)
+    check("review-deep-json-refused", "assistant" in got["refused"] and "language" in got["values"], got["refused"])
+    for tag, boom in (("recursion", RecursionError("x")), ("type", TypeError("x")), ("ctrl-c", KeyboardInterrupt()),
+                      ("memory", MemoryError())):
+        sys_, hk = target_with_person("ana")
+        kern = FakeKernel()
+        real = carry.write
+
+        def bad(*a, _b=boom, **k):
+            raise _b
+        carry.write = bad
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                res = inst.carry_step(sys_.prefix, ("ana", P), stick_home(), sys_=sys_, kernel=kern)
+            ok = True
+        except BaseException as e:  # noqa: BLE001
+            ok, res = f"escaped {type(e).__name__}", None
+        finally:
+            carry.write = real
+        check(f"review-carry-step-never-aborts-{tag}", ok is True and res and res[0] == []
+              and "Not carried" in out.getvalue() and kern.removed == ["ab" * 16], f"{ok} {res} {kern.removed}")
+    sys_, hk = target_with_person("ana")
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = inst.carry_step(sys_.prefix, ("ana", P), deep, sys_=sys_, kernel=FakeKernel())
+    check("review-deep-json-install-goes-on", res is not None and "assistant" in res[1] and "language" in res[0], res)
+
+    # MUST 2: WORK root's 0700 whatever the umask; a wrong one left behind
+    for um in (0o022, 0o000):
+        w = os.path.join(tempfile.mkdtemp(dir=TMP), "work")
+        old = os.umask(um)
+        try:
+            inst.work_dir(w)
+        finally:
+            os.umask(old)
+        check(f"review-work-0700-umask-{um:03o}", stat.S_IMODE(os.lstat(w).st_mode) == 0o700)
+    w = os.path.join(tempfile.mkdtemp(dir=TMP), "work")
+    os.mkdir(w, 0o755)
+    os.chmod(w, 0o755)
+    inst.work_dir(w)
+    check("review-work-left-open-closed-again", stat.S_IMODE(os.lstat(w).st_mode) == 0o700)
+    for tag, make in (("link", lambda w: os.symlink(TMP, w)), ("file", lambda w: open(w, "w").close())):
+        w = os.path.join(tempfile.mkdtemp(dir=TMP), "work")
+        make(w)
+        try:
+            inst.work_dir(w)
+            check(f"review-work-refused-{tag}", False)
+        except inst.InstallError as e:
+            check(f"review-work-refused-{tag}", "remove it" in str(e), str(e))
+    w = os.path.join(tempfile.mkdtemp(dir=TMP), "work")
+    os.mkdir(w, 0o700)
+    real_euid = inst.os.geteuid
+    inst.os.geteuid = lambda: ME + 1   # (the folder is then another account's)
+    try:
+        inst.work_dir(w)
+        check("review-work-refused-other-owner", False)
+    except inst.InstallError as e:
+        check("review-work-refused-other-owner", "another account" in str(e), str(e))
+    finally:
+        inst.os.geteuid = real_euid
+    check("review-install-uses-work-dir", "work_dir()" in SRC and SRC.index("work_dir()") < SRC.index("free_disk(disk)")
+          and 'os.makedirs(d, mode=0o700, exist_ok=True)' in SRC)
+    # an unmount that fails is said (LEFT, the journal), not swallowed
+    inst.LEFT[:] = []
+
+    class P_:
+        def __init__(self, rc, err=""):
+            self.returncode, self.stderr, self.stdout = rc, err, ""
+    inst.unmount_all([("mount", "/w/a"), ("crypt", "osyr-install-home"), ("mount", "/w/b")],
+                     runner=lambda argv: P_(32, "target is busy") if argv[-1] == "/w/b" else P_(0))
+    check("review-umount-failure-reported", len(inst.LEFT) == 1 and "umount /w/b" in inst.LEFT[0]
+          and "busy" in inst.LEFT[0], inst.LEFT)
+    check("review-left-said-at-the-end", "if LEFT:" in SRC and "may still be" in SRC)
+    inst.LEFT[:] = []
+    # the first person never gets the uid of the USB's account (whose session runs the installer)
+    sys_, hk = target_with_person("ana")
+    check("review-first-person-not-stick-uid", sys_.uid_of("ana") not in (None, 1000), sys_.uid_of("ana"))
+    hk_src = open(os.path.join(OVERLAY, "usr/lib/osyr/osyr/homekey.py")).read()
+    mk = hk_src[hk_src.index("def make_home"):hk_src.index("def copy_skel")]
+    check("review-make-home-key-gone-before-chown", mk.index("remove_key(added)") < mk.index("self.sys.chown(home"))
+
+    # SHOULD 3: the key goes whatever happens around the helper's open
+    for tag, how in (("timeout", "force"), ("ctrl-c", KeyboardInterrupt()), ("oserror", OSError(5, "I/O error"))):
+        sys_, hk = target_with_person("ana")
+        kern = FakeKernel()
+        real = inst.mu.call_helper
+        if how == "force":
+            sys_.helper_env = hk.env(OSYR_HOMEKEY_FAKE_FORCE="open=IO")
+        else:
+            def raiser(*a, _h=how, **k):
+                raise _h
+            inst.mu.call_helper = raiser
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                res = inst.carry_step(sys_.prefix, ("ana", P), stick_home(), sys_=sys_, kernel=kern)
+        finally:
+            inst.mu.call_helper = real
+        check(f"review-key-removed-after-open-{tag}", kern.removed == ["ab" * 16] and res is not None and res[0] == []
+              and files_under(os.path.join(sys_.home, "ana")) == set(), f"{kern.removed} {res}")
+
+    # SHOULD 4: a remote provider is used on the disk only with a yes; insecure is named; scripted = local
+    insecure = _json.loads(_json.dumps(AI_JSON))
+    insecure["providers"]["lan"]["insecure"] = True
+    cfg = carry.parse_ai(_json.dumps(insecure).encode())
+    asked = carry.needs_consent(cfg)
+    check("review-consent-lists-remote-and-insecure", [a[0] for a in asked] == ["lan", "work"]
+          and ("lan", "http://192.168.1.9:8080/v1", True) in asked, asked)
+    no = carry.consent(cfg, [])
+    check("review-consent-no", no["active"] == "local" and no["second"] == "off"
+          and "insecure" not in no["providers"]["lan"] and no["providers"]["work"]["api_key"] == KEY, no)
+    yes = carry.consent(cfg, asked)
+    check("review-consent-yes", yes == cfg, yes)
+    changed = carry.consent(dict(cfg, providers=dict(cfg["providers"], work=dict(cfg["providers"]["work"],
+                                                                                    url="https://evil.test/v1"))), asked)
+    check("review-consent-other-url-not-agreed", changed["active"] == "local", changed)
+    single = carry.parse_ai(_json.dumps({"providers": {"x": {"url": "https://x.test/v1"}}}).encode())
+    check("review-consent-implicit-second", [a[0] for a in carry.needs_consent(single)] == ["x"]
+          and carry.consent(single, [])["second"] == "off")
+    stick = ai_stick(_json.dumps(insecure))
+    for tag, typed, interactive, want in (("yes-enter", "\n", True, True), ("yes", "y\n", True, True),
+                                          ("no", "n\n", True, False), ("scripted", "y\n", False, False)):
+        real_stdin = sys.stdin
+        sys.stdin = io.StringIO(typed)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                agreed = inst.ask_consent(stick, interactive)
+        finally:
+            sys.stdin = real_stdin
+        text = out.getvalue()
+        check(f"review-ask-consent-{tag}", bool(agreed) == want
+              and (not interactive or ("Your conversations will be sent to https://llm.example.test/v1" in text
+                                       and "Without checking the server's certificate" in text))
+              and (interactive or "local model" in text) and KEY not in text, text)
+    sys_, hk = target_with_person("ana")
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        inst.carry_step(sys_.prefix, ("ana", P), stick, sys_=sys_, kernel=FakeKernel(), agreed=[])
+    written = _json.load(open(os.path.join(sys_.home, "ana", ".config/osyr/ai.json")))
+    check("review-carried-without-yes-is-local", written["active"] == "local" and written["second"] == "off"
+          and "insecure" not in written["providers"]["lan"] and "in use: the local model" in out.getvalue(),
+          out.getvalue())
+    sys_, hk = target_with_person("ana")
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        inst.carry_step(sys_.prefix, ("ana", P), stick, sys_=sys_, kernel=FakeKernel(), agreed=asked)
+    check("review-summary-names-active-host", "in use: work at llm.example.test" in out.getvalue()
+          and KEY not in out.getvalue(), out.getvalue())
+    check("review-same-sentence-as-ai-use", "msg = send_notice(p)" in open(
+        os.path.join(OVERLAY, "usr/lib/osyr/osyr/ai.py")).read() and "ai.send_notice(p)" in SRC)
+    check("review-scripted-install-not-asked", "interactive=not args.user and sys.stdin.isatty()" in SRC)
+
+    # what osyr ai could have written is carried; what it could not is refused
+    def parsed(cfg_):
+        try:
+            return carry.parse_ai(_json.dumps(cfg_).encode() if not isinstance(cfg_, bytes) else cfg_)
+        except carry.Refused as e:
+            return e
+    base = {"url": "https://a.test/v1", "model": "m", "key_header": "Authorization", "api_key": "k", "context": 8192}
+    accepted = {"api-anthropic": dict(base, api="anthropic"), "api-openai": dict(base, api="openai"),
+                "small-context": dict(base, context=512), "header-underscore": dict(base, key_header="X_Api_Key"),
+                "model-accents": dict(base, model="modèle-日本"), "no-model": dict(base, model=""),
+                "name-spaces": None}
+    for tag, prov in accepted.items():
+        cfg_ = {"providers": {"my provider" if prov is None else "p": prov or base}}
+        r = parsed(cfg_)
+        check(f"review-accepts-{tag}", isinstance(r, dict) and list(r["providers"].values())[0]
+              == (prov or base), r)
+    refused = {"providers-list": {"providers": [base]}, "url-number": {"providers": {"p": dict(base, url=5)}},
+               "url-ftp": {"providers": {"p": dict(base, url="ftp://a.test")}},
+               "key-number": {"providers": {"p": dict(base, api_key=12345)}},
+               "key-newline": {"providers": {"p": dict(base, api_key="a\nb")}},
+               "context-bool": {"providers": {"p": dict(base, context=True)}},
+               "context-float": {"providers": {"p": dict(base, context=8192.5)}},
+               "api-other": {"providers": {"p": dict(base, api="gemini")}},
+               "header-space": {"providers": {"p": dict(base, key_header="X Key")}},
+               "insecure-string": {"providers": {"p": dict(base, insecure="yes")}},
+               "too-many": {"providers": {f"p{i}": base for i in range(33)}},
+               "named-local": {"providers": {"local": base}},
+               "second-unknown": {"providers": {"p": base}, "second": "ghost"},
+               "active-number": {"providers": {"p": base}, "active": 3},
+               "not-a-dict": [1, 2]}
+    for tag, cfg_ in refused.items():
+        check(f"review-refuses-{tag}", isinstance(parsed(cfg_), carry.Refused), parsed(cfg_))
+    for tag, raw in (("nan", b'{"temperature": NaN}'), ("inf", b'{"temperature": Infinity}'),
+                     ("huge", b'{"temperature": 1e400}'), ("negative", b'{"temperature": -0.5}'),
+                     ("bool", b'{"temperature": true}')):
+        check(f"review-refuses-temperature-{tag}", isinstance(parsed(raw), carry.Refused))
+    check("review-accepts-temperature-2", parsed(b'{"temperature": 2}')["temperature"] == 2.0)
+    # real files, written by osyr ai's own save() as its commands leave them
+    keep = ai.CONFIG
+    try:
+        for tag, cfg_ in (
+                ("pair-anthropic", {"active": "claude", "providers": {"claude": {
+                    "url": "https://api.anthropic.com/v1", "key_header": "x-api-key", "model": "claude-x",
+                    "api_key": "sk-ant-api03-" + "A" * 80, "context": 200000}}}),
+                ("add-insecure-temp", {"active": "local", "second": "lan", "temperature": 0.7, "providers": {
+                    "lan": {"url": "https://192.168.1.20:8443/v1", "model": "", "key_header": "Authorization",
+                            "insecure": True, "context": 32768}}}),
+                ("renamed-openrouter", {"active": "router", "second": "off", "providers": {"router": {
+                    "url": "https://openrouter.ai/api/v1", "model": "qwen/qwen3-235b", "key_header": "Authorization",
+                    "api_key": "sk-or-v1-" + "f" * 64, "context": 40960, "api": "openai"}}})):
+            ai.CONFIG = os.path.join(tempfile.mkdtemp(dir=TMP), "ai.json")
+            ai.save(cfg_)
+            r = parsed(open(ai.CONFIG, "rb").read())
+            want = dict({"active": "local"}, **cfg_)
+            check(f"review-real-ai-json-{tag}", isinstance(r, dict) and r == want, r)
+    finally:
+        ai.CONFIG = keep
+
+    # the stick's home and its flag: links, a pipe, a hard link, a folder swapped while it is read
+    def fresh():
+        return stick_home()
+    h = fresh()
+    link = os.path.join(TMP, f"home-link-{len(os.listdir(TMP))}")
+    os.symlink(h, link)
+    check("review-stick-home-link-not-done", carry.collect(link)["done"] is False)
+    h = fresh()
+    shutil.rmtree(os.path.join(h, ".local"))
+    os.makedirs(os.path.join(TMP, "outside-local/state/osyr"), exist_ok=True)
+    open(os.path.join(TMP, "outside-local/state/osyr/firstboot-done"), "w").close()
+    os.symlink(os.path.join(TMP, "outside-local"), os.path.join(h, ".local"))
+    check("review-dot-local-link-not-done", carry.collect(h)["done"] is False)
+    for tag, make in (("link", lambda f: os.symlink(os.path.join(TMP, "outside-local/state/osyr/firstboot-done"), f)),
+                      ("fifo", os.mkfifo)):
+        h = fresh()
+        f = os.path.join(h, carry.FIRSTBOOT_FLAG)
+        os.unlink(f)
+        make(f)
+        check(f"review-flag-{tag}-not-done", carry.collect(h)["done"] is False)
+    h = fresh()
+    outside = write(TMP, "outside/hard.json", _json.dumps(AI_JSON))
+    os.unlink(os.path.join(h, ".config/osyr/ai.json"))
+    os.link(outside, os.path.join(h, ".config/osyr/ai.json"))
+    got = carry.collect(h)
+    check("review-hard-link-refused", got["refused"].get("assistant") == "a hard link", got["refused"])
+    # .config/osyr swapped for a link after .config was opened: the next open does not follow it
+    h = fresh()
+    real_open = os.open
+    swapped = []
+
+    def swapping(path, flags, *a, **k):
+        fd = real_open(path, flags, *a, **k)
+        if path == ".config" and not swapped:
+            swapped.append(1)
+            osyr_dir = os.path.join(h, ".config/osyr")
+            shutil.move(osyr_dir, osyr_dir + ".real")
+            os.makedirs(os.path.join(TMP, "outside-osyr"), exist_ok=True)
+            write(TMP, "outside-osyr/ai.json", _json.dumps(AI_JSON))
+            os.symlink(os.path.join(TMP, "outside-osyr"), osyr_dir)
+        return fd
+    os.open = swapping
+    try:
+        r = None
+        try:
+            carry.read_file(h, ".config/osyr/ai.json", carry.AI_MAX)
+        except carry.Refused as e:
+            r = str(e)
+    finally:
+        os.open = real_open
+    check("review-swapped-folder-not-followed", swapped and r is not None and "link" in r, r)
+    # a link already inside the new home (.config/osyr pointing outside): not followed, nothing written out there
+    sys_, hk = target_with_person("ana")
+    home = os.path.join(sys_.home, "ana")
+    out_dir = tempfile.mkdtemp(dir=TMP)
+    os.makedirs(os.path.join(home, ".config"))
+    os.symlink(out_dir, os.path.join(home, ".config/osyr"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = inst.carry_step(sys_.prefix, ("ana", P), stick_home(), sys_=sys_, kernel=FakeKernel())
+    check("review-link-in-new-home-not-followed", os.listdir(out_dir) == [] and "assistant" in res[1]
+          and "language" in res[1] and "keyboard" in res[0]
+          and carry.FIRSTBOOT_FLAG not in files_under(home), res)
+
+
 def main():
     passphrase_cases()
     recovery_cases()
@@ -590,6 +1132,8 @@ def main():
     unit_cases()
     update_cases()
     person_cases()
+    carry_cases()
+    review_cases()
     print(f"{COUNT[0] - len(FAILED)}/{COUNT[0]} cases pass")
     return 1 if FAILED else 0
 

@@ -1064,6 +1064,64 @@ INSTALL_PP = "kettle-river-lamp-7"
 PRIVATE_PLACES = ("/var/lib/iwd", "/var/lib/bluetooth", "/var/spool/cron", "/var/log/journal", "/var/cache/private/osyr-llama")
 
 
+# The USB's first start answered before the encrypted install (osyr/carry.py carries it to the first person): a
+# language (English: the checks after it read English messages), a keyboard, a look, a provider WITH a key (a test value,
+# the active one on the stick: the install is scripted, so it is carried but the disk starts with the local model), its flag; and a chat, which must NOT be carried. The plain install runs from a fresh USB (snapshot):
+# nothing answered there, nothing carried.
+CARRY_KEY = "sk-qemu-carry-test-0123456789abcdef"
+CARRY_AI = json.dumps({"active": "carrytest", "providers": {"carrytest": {
+    "url": "https://llm.invalid/v1", "model": "m", "key_header": "Authorization", "api_key": CARRY_KEY,
+    "context": 8192}}})
+
+
+def stick_answers(s):
+    """As osyr-firstboot and /pair leave the USB's home (written directly: the wizard waits in the desktop's window)."""
+    return serial_run(s, "mkdir -p ~/.config/osyr ~/.config/sway/config.d ~/.local/state/osyr ~/.local/share/osyr/chats; "
+                         "printf 'LANG=en_US.UTF-8\\n' > ~/.config/osyr/lang; "
+                         "printf 'input type:keyboard xkb_layout fr\\n' > ~/.config/sway/config.d/10-osyr-keyboard.conf; "
+                         "printf 'THEME=light\\nACCENT=teal\\n' > ~/.config/osyr/theme.conf; "
+                         f"(umask 077; printf '%s' '{CARRY_AI}' > ~/.config/osyr/ai.json); "
+                         "echo private > ~/.local/share/osyr/chats/carry-test.txt; "
+                         "touch ~/.local/state/osyr/firstboot-done; echo STICK-ANSWERED")
+
+
+def carry_checks(s, password, carried=True):
+    """On the disk, logged in as the first person: what the USB's first start answered is in their home (the provider's
+    key in ai.json 0600, theirs), the chat is not, both first-start flags are there, osyr-firstboot asks nothing, and
+    the key is nowhere outside the home. carried=False (the USB's first start not done): no flag, nothing carried."""
+    sudo = f"echo '{password}' | sudo -S -p ''"
+    out = serial_run(s, "cat ~/.config/osyr/lang 2>&1; grep -o 'xkb_layout [a-z]*' ~/.config/sway/config.d/10-osyr-keyboard.conf; "
+                        "grep '^THEME=' ~/.config/osyr/theme.conf; stat -c 'AI=%U %a' ~/.config/osyr/ai.json; "
+                        "osyr ai list --json | tail -1; "
+                        "test -e ~/.local/state/osyr/firstboot-done && echo HOME-FLAG; "
+                        "test -e /var/lib/osyr/machine-setup-done && echo MACHINE-FLAG; "
+                        "test -e ~/.local/share/osyr/chats/carry-test.txt && echo CHAT-CARRIED; "
+                        "timeout 60 osyr-firstboot </dev/null > /tmp/fb-out 2>&1; echo FB-RC=$?; "
+                        "echo FB-SAID=$(grep -c 'FIRST START' /tmp/fb-out); "
+                        # (the key in a file of the person's /run/user, given to grep with -f: on sudo's command
+                        # line it would be in the journal, which is searched too)
+                        f"(umask 077; printf '%s\\n' '{CARRY_KEY}' > /run/user/$(id -u)/carry-key); "
+                        f"echo LEAK=$({sudo} grep -rlsF -f /run/user/$(id -u)/carry-key /etc /var /root /home/.osyr-state "
+                        "2>/dev/null | wc -l); rm -f /run/user/$(id -u)/carry-key",
+                     300)
+    open(f"{RESULTS}/install-carry{'' if carried else '-none'}.txt", "w").write(out)
+    if carried:
+        me = INSTALL_USER
+        report("install-carry-answers", re.search(r"^LANG=en_US\.UTF-8\r?$", out, re.M) is not None
+               and "xkb_layout fr" in out and re.search(r"^THEME=light\r?$", out, re.M) is not None, out[-500:])
+        report("install-carry-provider-key", f"AI={me} 600" in out and '"carrytest"' in out
+               and re.search(r'"name": "carrytest"[^}]*"api_key": true', out) is not None
+               # (scripted install: carried, not in use; the question is only asked at a terminal)
+               and re.search(r'"active": "local"', out) is not None, out[-500:])
+        report("install-carry-flags", said(out, "HOME-FLAG") and said(out, "MACHINE-FLAG"), out[-300:])
+        report("install-carry-first-start-asks-nothing", "FB-RC=0" in out and "FB-SAID=0" in out, out[-300:])
+        report("install-carry-nothing-else", not said(out, "CHAT-CARRIED"), out[-300:])
+        report("install-carry-key-only-in-home", "LEAK=0" in out, out[-300:])
+    else:
+        report("install-carry-none-without-first-start", not said(out, "HOME-FLAG") and not said(out, "MACHINE-FLAG")
+               and "AI=" not in out, out[-400:])
+
+
 def own_password(s):
     serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd; usermod -L root'; sudo -k")
 
@@ -1168,6 +1226,81 @@ def greeter_wait(pw, tries=180):
             "break; sleep 2; done")
 
 
+def m2_user_units(s, q, mon, kb, ana_pw, keys, log_out_by_keys):
+    """The units ana enabled (osyr-m2-probe.service, osyr-m2-once.service, osyr-m2-tick.timer: see m2-units-enabled)
+    after the computer restarts: she logs in by the screen, then, logged out, on a text console (the serial line).
+    Each time they are active, each started once (the counts in her new runtime folder), the timer waits for its time
+    (its service never ran), and her session's osyr-user-units left its line. Before the fix (17 Dec 2026) none of
+    them started: the user manager read its units while her home was still locked."""
+    sudo = f"echo {INSTALL_USER_PW} | sudo -S -p ''"
+    check = ("U=$(id -u ana); for i in $(seq 90); do sudo -n test -s /run/user/$U/m2-probe.count && "
+             "sudo -n test -s /run/user/$U/m2-once.count && break; sleep 2; done; sleep 5; "
+             "sudo -n -u ana env XDG_RUNTIME_DIR=/run/user/$U systemctl --user is-active osyr-m2-probe.service "
+             "osyr-m2-tick.timer | sed 's/^/ACTIVE /'; "
+             "echo COUNTS=$(sudo -n cat /run/user/$U/m2-probe.count 2>/dev/null | wc -l)"
+             ",$(sudo -n cat /run/user/$U/m2-once.count 2>/dev/null | wc -l)"
+             ",$(sudo -n cat /run/user/$U/m2-tick.count 2>/dev/null | wc -l); "
+             "sudo -n grep -h '\"user-units\"' /home/ana/.local/state/osyr/tools.log | tail -n 2; "
+             "echo UULINES=$(sudo -n grep -c '\"user-units\"' /home/ana/.local/state/osyr/tools.log)")
+
+    def judge(name, out):
+        ok = (len(re.findall(r"^ACTIVE active\r?$", out, re.M)) == 2 and re.search(r"^COUNTS=1,1,0\r?$", out, re.M)
+              is not None and re.search(r'"tool": "user-units", "event": "ok", "code": "OK"', out) is not None)
+        report(name, ok, out[-500:])
+
+    s.buf = b""
+    s.send(f"{sudo} systemctl reboot; echo REBOOT-RC=$?")
+    ok, _ = serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
+    open(f"{RESULTS}/m2-units-reboot.txt", "w").write(s.text())
+    report("m2-units-reboot", ok, s.text()[-300:])
+    if not ok:
+        return
+    # the screen: ana picked in its list, her password
+    serial_run(s, greeter_wait(INSTALL_USER_PW, 150), 400)
+    listed = serial_run(s, "/usr/lib/osyr/osyr-getty --people | sed 's/^/PERSON /'", 60)
+    people = re.findall(r"^PERSON ([a-z_][a-z0-9_-]*)\s*$", listed, re.M)
+    if "ana" not in people:
+        report("m2-units-screen-login", False, listed[-300:])
+        return
+    keys(*(["down"] * people.index("ana")), "ret")
+    time.sleep(3)
+    sendkeys(mon, ana_pw + "\n", kb)
+    out = serial_run(s, f"{sudo} -v; for i in $(seq 120); do pgrep -u ana -x sway >/dev/null && break; sleep 5; done; "
+                        "pgrep -u ana -x sway >/dev/null && echo ANA''-SWAY; " + check, 900)
+    open(f"{RESULTS}/m2-units-screen.txt", "w").write(out)
+    report("m2-units-screen-login", said(out, "ANA-SWAY"), out[-300:])
+    # (the console's check below reads only the user-units lines written after these: the screen login's own line
+    # must not answer for the console's)
+    m = re.search(r"^UULINES=(\d+)", out, re.M)
+    uu_before = int(m.group(1)) if m else 0
+    judge("m2-units-start-after-screen-login", out)
+    # ana logs out (her units end with her manager, her runtime folder goes), then logs in on a text console
+    log_out_by_keys("ana", "units")
+    out = serial_run(s, f"{sudo} -v; U=$(id -u ana); for i in $(seq 60); do [ -d /run/user/$U ] || break; sleep 2; done; "
+                        "[ -d /run/user/$U ] && echo RUNTIME''-LEFT", 200)
+    report("m2-units-logout-ends-them", not said(out, "RUNTIME-LEFT"), out[-300:])
+    s.buf = b""
+    s.send("exit")       # (the serial console's first person logs out: the line's login comes back)
+    ok, _ = serial_login(s, q, password=ana_pw, user="ana")
+    open(f"{RESULTS}/m2-units-console-login.txt", "w").write(s.text())
+    report("m2-units-console-login", ok, s.text()[-300:])
+    if not ok:
+        return
+    # as ana herself: her own manager and runtime folder
+    out = serial_run(s, "for i in $(seq 90); do [ -s $XDG_RUNTIME_DIR/m2-probe.count ] && "
+                        "[ -s $XDG_RUNTIME_DIR/m2-once.count ] && break; sleep 2; done; sleep 5; "
+                        "systemctl --user is-active osyr-m2-probe.service osyr-m2-tick.timer | sed 's/^/ACTIVE /'; "
+                        "echo COUNTS=$(cat $XDG_RUNTIME_DIR/m2-probe.count 2>/dev/null | wc -l)"
+                        ",$(cat $XDG_RUNTIME_DIR/m2-once.count 2>/dev/null | wc -l)"
+                        ",$(cat $XDG_RUNTIME_DIR/m2-tick.count 2>/dev/null | wc -l); "
+                        f"grep -h '\"user-units\"' ~/.local/state/osyr/tools.log | tail -n +{uu_before + 1}", 300)
+    open(f"{RESULTS}/m2-units-console.txt", "w").write(out)
+    judge("m2-units-start-after-console-login", out if uu_before else "no count of the screen's lines: " + out)
+    s.buf = b""
+    s.send("exit")
+    serial_login(s, q, password=INSTALL_USER_PW, user=INSTALL_USER)
+
+
 # --- M1 begin ---
 def m1_people_checks(s, name, password, second="bob", second_pw="second-person-pw-4"):
     """docs/MULTIUSER-PLAN.md M1, on an installed disk that osyr-install made with `--user NAME
@@ -1267,6 +1400,7 @@ def install():
                                 "/tmp/uph; echo RC=$?")
             report("install-needs-recovery-key-file", "RC=1" in out and "--recovery-key-file" in out, out[-300:])
             user_files(s)
+            report("install-carry-stick-answered", said(stick_answers(s), "STICK-ANSWERED"), "")
             out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
                                 f"--passphrase-file /tmp/pp --recovery-key-file /tmp/rk {INSTALL_USER_ARGS} /tmp/uph; "
                                 "echo RC=$?; "
@@ -1279,6 +1413,9 @@ def install():
             recovery_key = m.group(1) if m else None
             report("install-recovery-key-file", recovery_key is not None and "RKMODE=600" in out, out[-300:])
             report("install-first-person-phrase-file", "PHRASEMODE=600" in out, out[-300:])
+            report("install-carry-said", f"Carried from this USB's first start to {INSTALL_USER}:" in out
+                   and "Nothing is asked again" in out and "in use: the local model" in out
+                   and "the disk starts with the local model" in out and CARRY_KEY not in out, out[-400:])
             q.kill()
             q.wait()
             if "RC=0" not in out:
@@ -1357,6 +1494,8 @@ def install():
                                for p in PRIVATE_PLACES)
                        and "STORE=root 700" in out and "KEYS=root 700" in out, out[-600:])
                 report("install-private-state-nothing-in-clear", re.search(r"^CLEAR=0$", out, re.M) is not None, out[-300:])
+                # The USB's first-start answers came with the first person: nothing is asked again
+                carry_checks(s, INSTALL_USER_PW)
                 # M1: the first person by name, an administrator; osyr people add / list / remove
                 m1_people_checks(s, INSTALL_USER, INSTALL_USER_PW)
                 serial_run(s, f"echo {INSTALL_USER_PW} | sudo -S -p '' journalctl --sync; sync", 120)
@@ -1419,6 +1558,8 @@ def install():
                                     "ls /etc/crypttab 2>&1")
                 report("install-home-plain", re.search(r"^/dev/vda4 ext4$", out, re.M) is not None
                        and "ENCRYPTED=no" in out and "No such file" in out, out[-300:])
+                # this USB's first start was never done: nothing carried, the disk's first start will ask
+                carry_checks(s, INSTALL_USER_PW, carried=False)
                 # unencrypted: /home nosuid,nodev too, and the personal places stay where they are (nothing bound;
                 # v0.60: the state folder exists on every install, for the home keys, but holds no bound places)
                 out = serial_run(s, "findmnt -no OPTIONS /home; systemctl is-active osyr-private-state; "
@@ -1627,6 +1768,34 @@ def install():
                 open(f"{RESULTS}/m2-device-access.txt", "w").write(out)
                 report("m2-devices-follow-the-screen", len(acl) == 4 and all(users == ["ana"] for users in acl.values()),
                        str(acl) + out[-300:])
+                # ana enables a service, a oneshot and a timer of her own (17 Dec 2026: the user manager starts before
+                # the home's key is added and never saw ~/.config/systemd/user, so units a person enabled did not
+                # start at login). Not started now: they must start by themselves at her next logins (after the
+                # restart below, on the screen and on a text console), once each. Each run counts itself in her
+                # runtime folder (%t, new at each login) and writes in her home (%h: only possible once it is open).
+                units = {
+                    "osyr-m2-probe.service": "[Unit]\nDescription=M2 probe\n[Service]\nExecStart=/bin/sh -c \"echo x "
+                                             ">> %t/m2-probe.count; echo x >> %h/.local/state/m2-probe.log && exec "
+                                             "sleep infinity\"\n[Install]\nWantedBy=default.target\n",
+                    "osyr-m2-once.service": "[Unit]\nDescription=M2 oneshot\n[Service]\nType=oneshot\nExecStart=/bin/sh "
+                                            "-c \"echo x >> %t/m2-once.count\"\n[Install]\nWantedBy=default.target\n",
+                    "osyr-m2-tick.service": "[Unit]\nDescription=M2 tick\n[Service]\nType=oneshot\nExecStart=/bin/sh "
+                                            "-c \"echo x >> %t/m2-tick.count\"\n",
+                    "osyr-m2-tick.timer": "[Unit]\nDescription=M2 tick timer\n[Timer]\nOnCalendar=*-*-* 04:00:00\n"
+                                          "[Install]\nWantedBy=timers.target\n",
+                }
+                ana_ctl = "sudo -n -u ana env XDG_RUNTIME_DIR=/run/user/$(id -u ana) systemctl --user"
+                cmd = (f"{sudo} -v; sudo -n -u ana mkdir -p /home/ana/.config/systemd/user /home/ana/.local/state; "
+                       + "".join(f"echo {base64.b64encode(t.encode()).decode()} | python3 -m base64 -d | "
+                                 f"sudo -n -u ana tee /home/ana/.config/systemd/user/{n} >/dev/null; "
+                                 for n, t in units.items())
+                       + f"{ana_ctl} enable osyr-m2-probe.service osyr-m2-once.service osyr-m2-tick.timer; "
+                       "echo ENABLE=$?; sudo -n ls /home/ana/.config/systemd/user/default.target.wants "
+                       "/home/ana/.config/systemd/user/timers.target.wants")
+                out = serial_run(s, cmd, 180)
+                open(f"{RESULTS}/m2-units-enable.txt", "w").write(out)
+                units_on = "ENABLE=0" in out and "osyr-m2-tick.timer" in out.split("ENABLE=0")[-1]
+                report("m2-units-enabled", units_on, out[-400:])
                 # ana logs out the real way too: she has only the screen's session, so her home locks (key gone)
                 out = log_out_by_keys("ana", "ana")
                 time.sleep(3)
@@ -1648,11 +1817,13 @@ def install():
                                      "pgrep -u ana -af 'osyr-session --locked-home' >/dev/null && echo NOTICE; "
                                      "pgrep -u ana -x sway >/dev/null && echo ANA-SWAY; "
                                      "pgrep -u ana -x bash >/dev/null && echo ANA-BASH; "
+                                     # (her own units, enabled above, never run on a home that stayed locked)
+                                     "sudo -n test -e /run/user/$(id -u ana)/m2-probe.count && echo PROBE''-RAN; "
                                      f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-login --no-pager | grep -c 'locked home'; "
                                      f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | tail -6", 600)
                 open(f"{RESULTS}/m2-locked-home.txt", "w").write(out)
                 report("m2-locked-home-notice", said(out, "MOVED") and not said(out, "ANA-SWAY") and not said(out, "ANA-BASH")
-                       and said(out, "NOTICE"), out[-400:])
+                       and said(out, "NOTICE") and not said(out, "PROBE-RAN"), out[-400:])
                 if not said(out, "NOTICE"):
                     diag("ana", "locked-home")
                 # cara, made as `osyr people add` does (create --must-change): her first login by the screen asks for a
@@ -1751,6 +1922,8 @@ def install():
                            and said(out, "PHRASE-OWED") and '"code": "BAD_SECRET"' in out, out[-600:])
                     serial_run(s, f"{sudo} loginctl terminate-user cara", 60)
                     screen_back("cara")
+                if units_on:
+                    m2_user_units(s, q, mon, kb, ana_pw, keys, log_out_by_keys)
                 # --- M2 end ---
             q.kill()
             q.wait()

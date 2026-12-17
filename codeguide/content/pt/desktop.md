@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 7cc7ac05
+commit: 76871157
 ---
 
 ## Porque existe esta peça {#why}
@@ -90,7 +90,7 @@ Existem quatro aspetos: `dark` (o predefinido), `light`, `contrast` (alto contra
 verde, barra em baixo). Há oito cores de destaque (`blue`, `green`, `teal`, `orange`, `pink`, `purple`, `amber`,
 `phosphor`). A escolha da pessoa vive em `~/.config/osyr/theme.conf` (`THEME=`, `ACCENT=`), escrita por
 `osyr ui theme` e `osyr ui accent` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#theme_cmd}} e
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}). `contrast` não é guardado em `theme.conf`: é
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py#accent_cmd}}); o instalador também o escreve, a partir do da pen, para a primeira pessoa do disco ([[install-and-first-start#carry]]). `contrast` não é guardado em `theme.conf`: é
 o interruptor de acessibilidade (`osyr a11y contrast`) sobre um dos outros aspetos, e `theme.effective()` combina-os.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py}} contém as tabelas: `PALETTES` (cores de escuro e claro),

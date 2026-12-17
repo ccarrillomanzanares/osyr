@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: Ce qui se passe quand un administrateur ajoute une personne
 summary: De osyr people add dans le terminal à la première connexion de la nouvelle personne : sudo, le compte, le dossier personnel chiffré, la phrase de récupération et l'autre emplacement.
-commit: 454272b3
+commit: c450bb41
 ---
 
 Ce parcours suit une commande, `osyr people add ana`, tapée par un administrateur sur un OSYR **installé**, jusqu'à ce que
@@ -47,8 +47,7 @@ gras sont les programmes qui agissent à chaque étape. Ce que sont les pièces,
    Le mot de passe arrive sur son entrée standard ; la nouvelle phrase de récupération revient sur le descripteur de fichier 3. Dans `make_home`
    il fabrique le `/home/ana` vide, tire une clé au hasard, donne la clé au noyau, pose la politique de chiffrement sur le
    dossier vide, écrit le [[glossary#key-file|fichier de clé]] avec deux [[glossary#protector|protecteurs]] (un scellé par le mot de passe, un par la phrase de récupération),
-   copie `/etc/skel` dans le dossier personnel pendant que la clé est chargée, donne le dossier à Ana, règle son mot de passe avec
-   `chpasswd` et retire la clé de nouveau. Parce qu'un administrateur a choisi ce mot de passe, `create_account` l'appelle comme
+   copie `/etc/skel` dans le dossier personnel pendant que la clé est chargée, retire la clé de nouveau et seulement alors donne le dossier à Ana et règle son mot de passe avec `chpasswd`. Parce qu'un administrateur a choisi ce mot de passe, `create_account` l'appelle comme
    `osyr-homekey create ana --must-change`, et le fichier de clé est marqué `must_change`. Puis `people.py` règle le mot de passe une fois de plus et retire tout vieillissement de mot de passe (`set_password`).
 9. Si quoi que ce soit échoue aux étapes 7 ou 8, le compte est de nouveau supprimé (`userdel`) et le nouveau dossier personnel et le fichier de clé sont
    supprimés : aucun compte qui pourrait se connecter n'est laissé sans dossier personnel chiffré.
