@@ -308,11 +308,23 @@ def link_cmd(args, server=None, start=None, put=None):
                        "(The link is not shown to the assistant.)")
 
 
-def card_cmd(args, server=None, put=None, ask=None):
+def contact_name(typed, lookup=None):
+    """(name, None) or (None, failure): the contact a typed name means, as `private` and `mailring always` find it
+    (a first name is enough when one contact matches); a name that is no contact stays as typed (a card may be saved
+    for one); several matches are refused, never guessed: this decides whose device card is listed, removed or trusted."""
+    typed = " ".join(str(typed).split())
+    people = (lookup or ct.lookup)(typed) if typed else []
+    if len(people) > 1:
+        from . import cli
+        return None, cli._ambiguous(typed, people)
+    return (people[0]["name"] if people else typed), None
+
+
+def card_cmd(args, server=None, put=None, ask=None, lookup=None):
     """osyr call card [save <name> <card>]: the person's card; `save` keeps a contact's."""
     w = args.words[1:]
     if w[:1] in (["remove"], ["devices"]):
-        return device_cmd(args, ask)
+        return device_cmd(args, ask, lookup)
     if w[:1] == ["save"]:
         if len(w) < 3:
             return fail("USAGE", "osyr call card save <name> <card>")
@@ -320,6 +332,9 @@ def card_cmd(args, server=None, put=None, ask=None):
         if not pv.parse_card(card):
             return fail("CALL_BAD_CARD", "That is not a call card.", text="That is not a call card.")
         if getattr(args, "device", False):
+            name, failure = contact_name(name, lookup)
+            if failure:
+                return failure
             return save_more_card(name[:60], card, args, ask)
         try:
             with open(store.cards_file()) as f:
@@ -375,7 +390,7 @@ def _devices(name):
     return out
 
 
-def device_cmd(args, ask=None):
+def device_cmd(args, ask=None, lookup=None):
     """osyr call card devices <name>: the contact's other devices (number, verified or not; the start of each card's
     fingerprint only at a terminal). osyr call card remove <name> <n | fingerprint start> --device: drops one: its card,
     its verified mark and its pair ring keys. Removing is the person's alone (USER_ONLY for the assistant)."""
@@ -384,6 +399,9 @@ def device_cmd(args, ask=None):
         name = " ".join(w[1:])
         if not name:
             return fail("USAGE", "osyr call card devices <name>")
+        name, failure = contact_name(name, lookup)
+        if failure:
+            return failure
         devs = _devices(name)
         here = not getattr(args, "json", True)
         lines = [f"{n}. {'verified' if v else 'not verified'}" + (f"  {f[:12]}" if here else "") for n, f, v in devs]
@@ -393,6 +411,9 @@ def device_cmd(args, ask=None):
     if len(w) < 3 or not getattr(args, "device", False):
         return fail("USAGE", "osyr call card remove <name> <n | fingerprint start> --device")
     name, which = " ".join(w[1:-1]), w[-1].lower()
+    name, failure = contact_name(name, lookup)
+    if failure:
+        return failure
     devs = _devices(name)
     hit = [d for d in devs if (which.isdigit() and int(which) == d[0])
            or (len(which) >= 8 and all(ch in "0123456789abcdef" for ch in which) and d[1].startswith(which))]

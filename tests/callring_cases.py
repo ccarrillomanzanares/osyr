@@ -478,6 +478,34 @@ def review_cases():
     mf = json.load(open(store.more_cards_file()))
     check("fold: saving merges into one name", len([k for k in mf if ct_fold(k) == "bea"]) == 1 and len(trust.more_cards("Bea")) == 3
           and "Other" in mf, mf)
+    # a short name is resolved like `private` and `mailring always` do (a first name is enough when one contact
+    # matches); several matches are refused, never guessed; a name that is no contact stays as typed (17 Dec 2026)
+    people = [{"name": "Bea Marín"}, {"name": "Carl Soto"}, {"name": "Carl Pons"}]
+    look = lambda t: [p for p in people if all(w in ct_fold(p["name"]).split() for w in ct_fold(t).split())]   # noqa: E731
+    store.write_private(store.more_cards_file(), json.dumps({"Bea Marín": [card()[1]], "Carl Soto": [card()[1]]}))
+    dev = lambda w, js=True, **kw: pc.card_cmd(argparse.Namespace(words=["card", "devices"] + w, json=js, device=False),   # noqa: E731
+                                              lookup=look, **kw)
+    d1, d2, d3 = dev(["Bea"]), dev(["Bea", "Marín"]), dev(["Zed"])
+    check("devices: a first name finds the contact's devices", d1.ok and d1.data["name"] == "Bea Marín"
+          and len(d1.data["devices"]) == 1, d1.as_dict())
+    check("devices: the full name still works", d2.ok and d2.data == d1.data, d2.as_dict())
+    check("devices: an unknown name stays as typed", d3.ok and d3.data["name"] == "Zed" and d3.data["devices"] == [], d3.as_dict())
+    amb = dev(["Carl"])
+    check("devices: an ambiguous name is refused, not guessed", amb.code == "CALL_AMBIGUOUS"
+          and amb.data["people"] == ["Carl Soto", "Carl Pons"], amb.as_dict())
+    rmv = lambda w, **kw: pc.card_cmd(argparse.Namespace(words=["card", "remove"] + w, json=True, device=True), lookup=look, **kw)   # noqa: E731
+    check("remove: a first name reaches the user-only answer (not CALL_NO_DEVICE)", rmv(["Bea", "1"]).code == "USER_ONLY"
+          and len(trust.more_cards("Bea Marín")) == 1)
+    check("remove: an ambiguous name is refused", rmv(["Carl", "1"], ask=yes).code == "CALL_AMBIGUOUS"
+          and len(trust.more_cards("Carl Soto")) == 1)
+    check("remove: by a first name with a yes removes that contact's device", rmv(["Bea", "1"], ask=yes).ok
+          and trust.more_cards("Bea Marín") == [] and len(trust.more_cards("Carl Soto")) == 1)
+    sv = lambda n, **kw: pc.card_cmd(argparse.Namespace(words=["card", "save", n, card()[1]], json=True, device=True),   # noqa: E731
+                                     lookup=look, **kw)
+    check("save --device: an ambiguous name is refused", sv("Carl", ask=yes).code == "CALL_AMBIGUOUS"
+          and len(trust.more_cards("Carl Soto")) == 1 and trust.more_cards("Carl Pons") == [])
+    check("save --device: a first name saves under the contact's name", sv("Bea", ask=yes).ok
+          and len(trust.more_cards("Bea Marín")) == 1 and trust.more_cards("Bea") == [])
     # an address beyond ASCII fails closed: no tag is made, none checks
     for a in ("josé@ejemplo.es", "ana@exämple.org", "ana@xn--exmple-cua.org\u200b"):
         try:
