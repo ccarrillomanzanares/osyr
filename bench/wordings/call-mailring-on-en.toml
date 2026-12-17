@@ -16,7 +16,7 @@ files = [
 en = [
   "Make my computer ring when someone sends me a call invitation by mail.",
   "Turn on mailring.",
-  "I want the laptop to ring like a phone for call links in my email.",
+  "I want the computer to ring like a phone for call links in my email.",
   "Switch on ring mode for mail invitations.",
   "Watch my mail and ring when Ann invites me to a call.",
   "mailring on",

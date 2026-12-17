@@ -24,7 +24,7 @@ en = [
   "Are call invitations from my email ringing here?",
   "what's the status of ringing for emailed calls",
   "Tell me if the mailbox watcher for calls is running.",
-  "Do mailed call invitations ring on this laptop?",
+  "Do mailed call invitations ring on this computer?",
   "Have I got quiet hours for calls that come by mail?",
   "Is the computer watching my mail for calls?",
 ]

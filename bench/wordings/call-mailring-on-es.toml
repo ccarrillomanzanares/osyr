@@ -16,7 +16,7 @@ files = [
 es = [
   "Haz que el ordenador suene cuando alguien me mande una invitación de llamada por correo.",
   "Activa mailring.",
-  "Quiero que el portátil suene como un teléfono con los enlaces de llamada del correo.",
+  "Quiero que el ordenador suene como un teléfono con los enlaces de llamada del correo.",
   "Enciende el modo de sonar con las invitaciones del correo.",
   "Vigila mi correo y suena cuando Ana me invite a una llamada.",
   "mailring on",
