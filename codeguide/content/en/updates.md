@@ -24,7 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
 commands: [update]
-commit: 4e25fdaa
+commit: 64649aca
 ---
 
 ## Why this piece exists {#why}
