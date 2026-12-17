@@ -29,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: 0a87ee45
+commit: 24b304e4
 ---
 
 ## Why this piece exists {#why}
@@ -221,7 +221,10 @@ on, and it works in four steps. The design and its review are in `docs/CALLS-PLA
    video, and a MAC over the room, the recipient's address, and the two card fingerprints in sender-then-recipient order
    (a tag never checks the other way round). The several cards come from the **several cards per contact** feature: a
    contact keeps one main card and up to 3 more, one per other device (`osyr call card save --device`, the person's alone
-   at a terminal; `trust.ring_cards` lists the verified ones). The tags go to Mail in the request's `_meta`, never as an
+   at a terminal; `trust.ring_cards` lists the verified ones). `card devices`, `card remove` and `card save --device`
+   find the contact with {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#contact_name}}: a name
+   that already keys a card, a device or a verified mark is used as typed; otherwise a first name is enough when one
+   contact matches, several matches are refused (never guessed), and nothing stored is renamed or merged. The tags go to Mail in the request's `_meta`, never as an
    argument, so neither a command word nor the assistant can set a header, and Mail refuses a tag that does not match
    the strict pattern ([[falken-apps#host]]). `--video` makes the same invitation for a video call.
 3. **The watcher.** `osyr call mailring on` (the person's alone, at a terminal: it shows what will happen, asks, and offers quiet hours)
