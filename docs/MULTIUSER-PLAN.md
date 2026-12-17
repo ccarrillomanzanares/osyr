@@ -592,7 +592,9 @@ refused; rollback after `people add` keeps the person.
 **M6 · First start split · S** — owns `usr/bin/osyr-firstboot`, `lib/factorypw.py`, `tests/factory_cases.py`. Machine
 steps once per machine for an administrator; personal steps per person; every password change through `osyr-homekey
 passwd`; the strength rule (12 characters, common-password list, not the name, not the factory one) lives in
-`factorypw.py` and E's helper calls it; the `must_change` flag handled at first login.
+`factorypw.py` and E's helper calls it; the `must_change` flag handled at first login. An install from a stick whose
+first start was finished writes both flags (section 5, item 3): neither the machine steps nor the personal ones are
+asked again on the disk.
 
 **M7 · Security status · S** — owns `lib/secchecks.py`, `lib/secstatus.py`, `tests/secstatus_cases.py`,
 `tests/hardening_cases.py`. Per 2.7, plus: each person's home has a v2 policy matching its key file; a recovery
@@ -673,7 +675,17 @@ M2 (PAM) reviewed on their own. Release: MINOR, v0.60.0, "breaking" note.
    with the strength rule of 2.3.3 ("this password also locks your files"); create it with `useradd -M` in
    `osyr-people` and `wheel`, then `osyr-homekey create` in the target (the home made by the helper, the key present
    while the skeleton and any chosen settings are copied), then show the recovery phrase and ask two groups back.
-   The USB stick's `/home/osyr` is **not** copied whole any more.
+   The USB stick's `/home/osyr` is **not** copied whole any more. Only the answers of the stick's first start are
+   carried (17 Dec 2026, after a report from the owner's laptop: the disk's first start asked everything again):
+   `osyr/carry.py` keeps the list (language `~/.config/osyr/lang`, keyboard `10-osyr-keyboard.conf`, look
+   `theme.conf` and its sway file, the assistant `~/.config/osyr/ai.json` with the providers' keys). Each file is read
+   from the stick's home without following links, regular and under a size bound, parsed and rewritten; written 0600
+   (folders 0700), the person's, into the new home while `osyr-install` holds it open (`osyr-homekey open` with the
+   person's password, as PAM does; the key taken away by the installer itself through the kernel, never by the
+   helper's `close`/`lock`, which end every process of the uid: the new person's uid is usually the stick's 1000).
+   Only when the stick's first start was finished: then the machine flag (`/var/lib/osyr/machine-setup-done`) is
+   written too, and the person's `firstboot-done` when nothing answered was left behind (otherwise the disk's first
+   start runs, with the carried answers as what is there now). `osyr-firstboot --force` still asks everything.
 4. **No automatic login**: drop "autologin once" for `ENCRYPTED=yes`; write `ADMINS=<name>` (keep reading
    `LOGIN_USER=` from older installs).
 5. **Argon2id**: one parameter set (`p=1`, `t=3`, `m` for ~2 s on the A8), shared by the LUKS volume and the

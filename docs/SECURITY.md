@@ -458,7 +458,13 @@ several: each person's home opens only with their own password, so the login scr
 encrypted disk logged its one account in once per start, after the disk passphrase). `/usr/lib/osyr/osyr-getty`
 decides from `/etc/osyr/install.conf` and `/etc/fstab`; anything unclear ends in the password prompt. The installer
 refuses to start while root still has the factory password, and makes the first person on the disk itself (the
-USB's account is not copied). A forgotten password is reset with the person's recovery phrase ("Forgot your
+USB's account is not copied). Since 17 Dec 2026 it carries the answers of the USB's first start to
+that person (`osyr/carry.py`): an explicit list (language, keyboard, look, the AI providers with their API keys), each
+read from the stick's home without following links, as a regular file under a size bound, parsed and written again
+from the values that passed; written 0600 (folders 0700), owned by the person, only into their new encrypted home,
+which the installer opens with their password through `osyr-homekey open` and closes by removing the key itself (the
+helper's close would end every process of the uid, and the new person's uid can be the stick session's). Nothing else
+of the stick's home goes, and a key never lands outside that home. A forgotten password is reset with the person's recovery phrase ("Forgot your
 password?" on the login screen, layer 16), or by an administrator, and then the person's files are lost to them.
 The lock screen and `sudo` are unchanged.
 
