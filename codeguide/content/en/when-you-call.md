@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py
   - scripts/call-server.py
 pieces: [calls, assistant, everyday-tools]
-commit: 5e8583d0
+commit: 0a87ee45
 ---
 
 This journey is a **private 1:1 call** started with `osyr call private`, the way the assistant does it when you say "call Ana". A phone ([[glossary#sip|SIP]]) call is a different path ([[calls]]). The numbers below are in

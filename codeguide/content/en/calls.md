@@ -29,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: 5e8583d0
+commit: 0a87ee45
 ---
 
 ## Why this piece exists {#why}
