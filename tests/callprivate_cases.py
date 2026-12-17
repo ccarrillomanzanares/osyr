@@ -969,6 +969,17 @@ def _ring_mail_cases():
     start = lambda *a, peer_card="": started.append(a)   # noqa: E731
     lucia = lambda w: [{"name": "Lucía Ruiz", "sip": [], "phones": [], "emails": ["lucia@example.org"], "card": ""}] \
         if "luc" in ct.fold(w) else []   # noqa: E731
+    # the yes is for one kind: a yes to a voice invitation cannot be reused with --video, nor the other way round
+    qv = pc.private_call(ns(["private", "Lucía"]), lucia, mail, srv, start)
+    qd = pc.private_call(ns(["private", "Lucía"], video=True), lucia, mail, srv, start)
+    check("video-question-says-video", "VIDEO" in qd.text and "VIDEO" not in qv.text and qd.confirm != qv.confirm, (qv.text, qd.text))
+    r = pc.private_call(ns(["private", "Lucía"], confirm=qv.confirm, video=True), lucia, mail, srv, start)
+    check("video-yes-of-voice-refused", r.code == "CONFIRM_REQUIRED" and not sent and not started, r.code)
+    r = pc.private_call(ns(["private", "Lucía"], confirm=qd.confirm), lucia, mail, srv, start)
+    check("voice-yes-of-video-refused", r.code == "CONFIRM_REQUIRED" and not sent and not started, r.code)
+    for lang_ in pv.WORDS:
+        check(f"q-mail-video-{lang_}", "{" not in pv.WORDS[lang_]["q_mail_video"].format(who="x", addr="y")
+              and pv.WORDS[lang_]["q_mail_video"] != pv.WORDS[lang_]["q_mail"])
     for video in (False, True):
         q = pc.private_call(ns(["private", "Lucía"], video=video), lucia, mail, srv, start)
         r = pc.private_call(ns(["private", "Lucía"], confirm=q.confirm, video=video), lucia, mail, srv, start)

@@ -132,6 +132,14 @@ def peek_cases():
           and not any(room in k or join in k for k in app.stats), dict(app.stats))
     check("a peeked waiting room still creates exists", post(srv, {"op": "room.create", "room": room3, "join_hash": "0" * 64,
                                                                    "ttl": 3600, "pow": "x"})[1] == {"r": "exists"})
+    # a room past its ttl that the upkeep has not cleared yet: gone, a right join costs nothing, a wrong one a guess
+    room4, join4, st, r = new_room(srv, ip=ip, ttl=60)
+    T[0] += 61
+    check("expired room still held (not purged yet)", room4 in app.rooms)
+    check("peek expired room -> gone", peek(room4, join4, "198.51.100.70") == (200, {"r": "gone"}))
+    check("... a right join costs no guess", not app.hits["wrong"].get("198.51.100.70"))
+    check("peek expired room, wrong join -> gone and a guess", peek(room4, wrong, "198.51.100.71") == (200, {"r": "gone"})
+          and len(app.hits["wrong"].get("198.51.100.71", ())) == 1)
     post(srv, {"op": "room.end", "room": room, "cap": cap_a})
     srv.shutdown()
 

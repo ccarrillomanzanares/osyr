@@ -672,6 +672,40 @@ text: only verified contacts can ring by mail (no "known address" level at all).
   never `changed`. Verifying such a call adds its fingerprint to the contact's entry in `verified.json` as `"more":
   [fp, ...]` (an entry without it reads as before). `trust.ring_cards(name)` (the verified main card, then the
   verified other devices) is the list an invitation carries tags for.
+  `osyr call card devices <name>` lists them (number and verified or not; the start of each fingerprint only at a
+  terminal); `osyr call card remove <name> <n | fingerprint start> --device` (the person's alone, like save) drops
+  one: its card, its fingerprint in `"more"` and its pair keys.
+- **Promotion rule** (review of 17 Dec 2026): `osyr call card save <name> <card>` (the main card; the assistant may
+  run it) takes the card out of the other devices if it was one, and the old main card's pair keys go in every
+  case. If the new main card had been verified **by a call of its own** (it was in `"more"`), it becomes the
+  verified main card and the old main mark is dropped (the answer says so). Otherwise the old mark becomes
+  `changed` (the warning of every next call until the person compares the emoji with the new card), and nothing
+  is verified. Saving a card never makes a contact verified by itself. A key that is the contact's main card in
+  `cards.json` is always marked as the main card, never as another device.
+- **Key lifecycle**: every change of a mark and of the pair keys runs under one exclusive lock
+  (`flock` on `secrets/pairkeys.lock`, `ringkey.locked()`), and the keys go **before** the mark is written away
+  (unverify, `changed`, a new main card, a removed device): a failure leaves the mark and its keys, never keys
+  without a mark. A key is kept only for a card that is a verified card of some contact at that moment
+  (`trust.remember_pair`, under the same lock), and keeping one drops the keys of every card that is not
+  (orphans). A write that fails while a call checks the other side's key is warned as `changed` with the trace
+  code `CALL_TRUST_WRITE_FAILED`. The yes of `osyr call private` is bound to the kind: a yes to a voice invitation
+  is not a yes to `--video` (and the question says VIDEO).
+- An address beyond ASCII (IDN or not) gets no tag and no tag checks for it (one spelling only; such an invitation is
+  an ordinary mail).
+
+**Notes for R2 (the watcher), from the review:**
+- It must check itself that the card `ring_tag_check` returns is still in `trust.ring_cards` of a contact (a key
+  could outlive its mark only through a failure; never rely on that not happening), and name the contact from that.
+- Order: tag, freshness and the seen-set **before** any `room.peek`; stop peeking at the first `gone`. Keep a peek
+  budget well under the server's wrong-guess limit (10 per 60 s per address, shared with `room.join`): a replayed old
+  tagged mail for a room already forgotten costs a wrong guess per peek, and a flood of them must not block the
+  person's own calls.
+- `ring_tag_check` returns the tag's `t` and `kind`; a value that cannot be a tag for this mail is skipped, the
+  others still count.
+- Privacy, to say in help.md and the consent text: the `kid` stays the same between two verified calls, so the
+  provider can link invitations from the same person until the next verified call; the number of `X-OSYR-Ring`
+  headers tells how many verified devices the recipient has (up to 4); `room.peek` lets whoever holds a link see
+  whether the invitation was answered, without joining it.
 
 ## 6. Components
 
