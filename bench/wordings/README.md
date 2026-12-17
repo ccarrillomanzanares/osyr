@@ -325,6 +325,11 @@ to measure for each model, not something to assume.
   `theme dark`, `accent orange`) and `look-both` (classic on; the light look with a teal accent asked in one sentence:
   `theme light`, `accent teal`). The colour's name in each language (verde azulado, sarcelle, Petrol, azul-petróleo...)
   is part of what they measure.
+  Since 17 Dec 2026 also the chat's start screen (`osyr ui welcome`, [LOOK-PLAN.md](../../docs/LOOK-PLAN.md) section 6),
+  in the same seven languages: `welcome-greeting` (nothing set, the default summary; the greeting with example requests
+  asked for: `welcome greeting`) and `welcome-summary` (`setup.files` writes `~/.config/osyr/welcome.conf` with the brand
+  screen; the day at a glance asked back: `welcome summary`); both also `not called look`. The check reads
+  `~/.config/osyr/welcome.conf` strictly, as the chat does. Written by the model that built `osyr ui welcome`.
 
 - **Printing and scanning** (8 Dec 2026): nine requests, `print-<request>-<es|en>.toml` and `scan-<request>-<es|en>.toml`,
   written by the model that built `osyr print` and `osyr scan` (the same caveat as Slides). Print a PDF by its name

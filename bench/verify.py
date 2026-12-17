@@ -1905,6 +1905,22 @@ def look_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def welcome_state(run, line):
+    """The chat's start screen (~/.config/osyr/welcome.conf, as osyr ui welcome writes it; docs/LOOK-PLAN.md):
+      welcome summary|greeting|brand
+    A missing file, or a value it does not know, is the default: summary (read strictly, as osyr/welcome.py)."""
+    entry = run.home("~/.config/osyr/welcome.conf")
+    got = "summary"
+    for l in (entry or {}).get("text", "").splitlines():
+        k, _, v = l.strip().partition("=")
+        if k == "WELCOME" and v in ("summary", "greeting", "brand"):
+            got = v
+    w = line.split()
+    if len(w) == 2 and w[0] == "welcome" and w[1] in ("summary", "greeting", "brand"):
+        return got == w[1]
+    raise BadAssertion(f"state: {line}")
+
+
 def archive_state(run, line):
     """archive <glob> has <words> | count <n>: an archive under the home folder (zip or tar, as photographed:
     whole, in base64), by a glob of its path ('~/Documents/*.zip'); with several, any one that holds.
@@ -2204,6 +2220,8 @@ def state(run, line):
         return ai_state(run, line)
     if w[0] in ("theme", "accent"):
         return look_state(run, line)
+    if w[0] == "welcome":
+        return welcome_state(run, line)
     if w[0] in ("idle", "keyboard", "clock") or (w[0] == "lid" and len(w) == 3):
         return settings_state(run, line)
     if w[0] == "archive":

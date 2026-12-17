@@ -9,7 +9,8 @@ again. This module carries those answers, and only those, from an explicit list:
   language   ~/.config/osyr/lang                           LANG=xx_YY.UTF-8, one of the first start's languages
   keyboard   ~/.config/sway/config.d/10-osyr-keyboard.conf  the layout, one of the first start's keyboards
   look       ~/.config/osyr/theme.conf                      THEME= and ACCENT=, the look's own names (and the sway file
-                                                            made from them, ~/.config/sway/config.d/30-osyr-theme.conf)
+                                                            made from them, ~/.config/sway/config.d/30-osyr-theme.conf),
+             ~/.config/osyr/welcome.conf                    and WELCOME=, the chat's start screen (osyr/welcome.py)
   assistant  ~/.config/osyr/ai.json                         the providers of `osyr ai add` / `/pair`, WITH their API
                                                             keys, the active and second one, the temperature
 
@@ -47,6 +48,8 @@ ITEMS = ("language", "keyboard", "look", "assistant")
 FILES = {"language": ".config/osyr/lang", "keyboard": ".config/sway/config.d/10-osyr-keyboard.conf",
          "look": ".config/osyr/theme.conf", "assistant": ".config/osyr/ai.json"}
 THEME_SWAY = ".config/sway/config.d/30-osyr-theme.conf"
+WELCOME_FILE = ".config/osyr/welcome.conf"   # (part of the look: carried with it, osyr/welcome.py)
+WELCOME_TEXT = "# OSYR — the chat's start screen (written by 'osyr ui welcome')\nWELCOME={}\n"
 SMALL, AI_MAX = 4096, 256 * 1024
 LIMITS = {"language": SMALL, "keyboard": SMALL, "look": SMALL, "assistant": AI_MAX}
 FILE_MODE, DIR_MODE = 0o600, 0o700
@@ -164,6 +167,17 @@ def parse_look(data):
         elif k == "ACCENT" and v in theme.ACCENTS:
             st["accent"] = v
     return st
+
+
+def parse_welcome(data):
+    """The start screen's name, read as welcome.load reads it (the last known one), or None: the default stays."""
+    from . import welcome
+    got = None
+    for line in _text(data).splitlines():
+        k, _, v = line.strip().partition("=")
+        if k == "WELCOME" and v in welcome.SCREENS:
+            got = v
+    return got
 
 
 def _text_ok(s, limit, spaces=True):
@@ -310,6 +324,14 @@ def collect(home):
             res["refused"][item] = str(e)
         except Exception as e:  # noqa: BLE001  (never out of here: the installation goes on)
             res["refused"][item] = f"{type(e).__name__}: {getattr(e, 'strerror', None) or 'could not be read'}"
+    if "look" in res["values"]:   # (the start screen goes with the look; one that cannot be read is the default)
+        try:
+            data = read_file(home, WELCOME_FILE, SMALL)
+            name = parse_welcome(data) if data is not None else None
+            if name:
+                res["values"]["look"]["welcome"] = name
+        except Exception:  # noqa: BLE001
+            pass
     return res
 
 
@@ -326,6 +348,8 @@ def files_for(values):
         sway = theme.user_sway_text(st)
         if sway:
             out.append(("look", THEME_SWAY, sway))
+        if st.get("welcome"):
+            out.append(("look", WELCOME_FILE, WELCOME_TEXT.format(st["welcome"])))
     if "assistant" in values:
         out.append(("assistant", FILES["assistant"], json.dumps(values["assistant"], indent=1) + "\n"))
     return out

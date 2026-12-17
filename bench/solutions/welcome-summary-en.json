@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "ui welcome summary"
+   }
+  },
+  {
+   "say": "Done: the chat will open with your day at a glance again."
+  }
+ ]
+]

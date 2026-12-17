@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 0f450275
+commit: 198f4c76
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -198,7 +198,10 @@ Il modello può essere lento, perciò tre pezzi ti tengono informato e occupato.
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fa lo stesso e misura la sua velocità di lettura.
 - **Un fornitore remoto all'avvio.** Se non è raggiungibile in rete entro 10 minuti dall'avvio, dalla ripresa o dall'accesso,
   `wait_remote()` riprova ogni 5 secondi fino a 120 secondi (`REMOTE_WAIT`) prima di tornare al modello
-  locale. Un server che risponde con un rifiuto non viene aspettato.
+  locale. Un server che risponde con un rifiuto non viene aspettato. Quando la chat ripiega sul modello locale lo dice con una frase semplice nella tua lingua (`welcome.fallback_said()`); l'errore stesso va nel registro (`unreachable`).
+- **La schermata iniziale.** Prima del primo prompt, `main()` mostra la schermata scelta dalla persona (`show_welcome()`; vedi
+  [[desktop#welcome]]), l'avviso d'uso solo la prima volta (`welcome.disclaimer_due()`) e una riga a piè di pagina, sotto il
+  prompt, che nomina l'assistente che risponde. Un «sì» (o «va bene», «leggimelo»...) come primo messaggio dopo «Te lo leggo?» legge ciò che mostravano le schede, per intero, dai dati raccolti per loro (`read_summary()`), senza modello e senza rete; un «no» viene accolto senza altro; tutto il resto va al modello (`welcome.read_answer()`).
 - **Scrivere durante un turno** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` legge la tastiera mentre il modello lavora, `Queue`
   conserva ciò che hai scritto o detto e risponde subito dopo, e `StatusLine` disegna una riga che dice che cosa sta succedendo
   ("Reading the instructions 47 %", "Using Notes...").

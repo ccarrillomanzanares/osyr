@@ -2,7 +2,7 @@
 id: start-here
 title: Pour commencer : OSYR en une page
 summary: De quoi OSYR est fait, comment les pièces s'empilent, où chacune se trouve dans le dépôt, et comment lire le reste de ce guide.
-commit: 0f450275
+commit: 4438b18e
 ---
 
 ## Ce qu'est OSYR {#what}

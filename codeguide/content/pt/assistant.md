@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 0f450275
+commit: 198f4c76
 ---
 
 ## Porque existe esta peça {#why}
@@ -219,7 +219,10 @@ O modelo pode ser lento, por isso três peças mantêm-no informado e ocupado.
   de leitura.
 - **Um fornecedor remoto no arranque.** Se não pode ser alcançado pela rede nos 10 minutos a seguir ao arranque, à
   retoma ou ao início de sessão, `wait_remote()` pergunta de novo de 5 em 5 segundos até 120 segundos
-  (`REMOTE_WAIT`) antes de recorrer ao modelo local. Um servidor que responde com uma recusa não é esperado.
+  (`REMOTE_WAIT`) antes de recorrer ao modelo local. Um servidor que responde com uma recusa não é esperado. Quando o chat recorre ao modelo local, di-lo numa frase simples na sua língua (`welcome.fallback_said()`); o erro em si vai para o registo (`unreachable`).
+- **O ecrã inicial.** Antes do primeiro indicador, `main()` mostra o ecrã que a pessoa escolheu (`show_welcome()`; ver
+  [[desktop#welcome]]), o aviso de utilização só da primeira vez (`welcome.disclaimer_due()`) e uma linha de rodapé, por baixo do
+  indicador, que nomeia o assistente que responde. Um «sim» (ou «está bem», «lê-mo»...) como primeira mensagem depois de «Leio-te isto?» lê o que os cartões mostravam, por inteiro, a partir dos dados reunidos para eles (`read_summary()`), sem modelo e sem rede; um «não» é aceite sem mais; qualquer outra coisa vai para o modelo (`welcome.read_answer()`).
 - **Escrever durante um turno** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` lê o
   teclado enquanto o modelo trabalha, `Queue` guarda o que escreveu ou disse e responde-lhe logo a seguir, e
   `StatusLine` desenha uma linha a dizer o que está a acontecer ("Reading the instructions 47 %", "Using Notes...").

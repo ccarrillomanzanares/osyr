@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 76d6fee2
+commit: 4438b18e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -30,6 +30,7 @@ les notificacions; **swayidle** executa ordres quan l'ordinador ha estat inactiu
 | finestres, tecles, àrees de treball | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
 | la barra | la barra de sway | `osyr-status` |
 | l'aspecte | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
+| la pantalla d'inici del xat | el terminal | `welcome.py`, `osyr ui welcome` |
 | notificacions | mako | `notify.py` |
 | historial del porta-retalls | wl-clipboard | `clipboard.py` |
 | pantalles | sortides de sway, wl-mirror | `display.py` |
@@ -115,6 +116,27 @@ Emoji ve de {{file:package/noto-emoji/noto-emoji.mk}}. {{file:board/osyr/rootfs-
 nom «Inter» vol dir «Inter Variable», i que DejaVu Sans Mono i després el tipus de lletra d'emojis en color són els recursos per als
 caràcters que un tipus de lletra no té. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fontcache.py#refresh}} executa `fc-cache` una vegada després de cada imatge nova (a l'inici de sessió, des
 d'`osyr-skel-sync`), perquè els tipus de lletra nous d'una imatge actualitzada no es veien darrere d'una memòria cau vella.
+
+## La pantalla d'inici del xat {#welcome}
+
+El que el xat mostra en obrir-se es tria com l'aspecte: `osyr ui welcome summary|greeting|brand`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), desat per a cada persona a
+`~/.config/osyr/welcome.conf` (`WELCOME=`) i llegit de manera estricta: qualsevol altra cosa és `summary`, la de sèrie. `summary` saluda
+la persona segons l'hora i mostra fins a tres targetes (les properes cites de l'agenda, els correus nous de la còpia local,
+la bateria o una actualització pendent); `greeting` mostra quatre peticions d'exemple; `brand` mostra OSYR en lletres grans i
+només les afirmacions que són certes en aquest ordinador (una carpeta personal xifrada, no cal cap compte a internet). El xat la dibuixa amb
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Afirmacions de privadesa només quan són del tot certes.** «Les teves converses es queden en aquest ordinador» i «Model local» només es mostren quan `strictly_local()` del xat ho diu: el model local és l'assistent triat, no hi ha cap segon proveïdor configurat i el xat no és al model local només perquè el de fora ha fallat. Si no, la línia al peu només anomena qui respon.
+
+- **Només dades locals, en mig segon.** `Gather` llegeix cada targeta en un fil propi tan bon punt arrenca el xat,
+  de fitxers que ja són a l'ordinador (el fitxer de l'agenda amb el lector de l'aplicació Agenda, la carpeta del correu i
+  l'índex de Correu, `power.battery()`, la resposta desada de la comprovació d'actualitzacions). El que no és a punt 0,5 s després es deixa fora; una
+  targeta que falla es deixa fora i queda al registre del xat (`welcome_card`).
+- **Text, no imatges.** Els requadres són línies Unicode mesurades en cel·les del terminal (`width()`: els accents ocupen una cel·la, el xinès, japonès o coreà
+  dues), de manera que les vores queden rectes amb qualsevol nom. Per sota de 70 columnes les targetes passen a ser línies simples. `Style` agafa els
+  colors de l'aspecte: el d'èmfasi en fosc i clar, només negreta i els colors del terminal en alt contrast i
+  clàssic, res sense un terminal de color.
+- **Set idiomes** a `TEXTS`. L'aspecte clàssic encara escriu abans el seu vell rètol i una frase de pel·lícula.
 
 ## Terminal, llançador i programes petits {#small}
 

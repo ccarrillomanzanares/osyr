@@ -21,6 +21,7 @@ import re
 os.environ["INPUTRC"] = "/etc/osyr/inputrc"
 import builtins
 import contextlib
+import datetime
 import readline  # (history and line editing in input(); a line typed during a turn is put back in it)
 import shlex
 import shutil
@@ -67,6 +68,7 @@ from osyr import ptt  # noqa: E402  (push to talk and /voice: one at a time, tim
 from osyr import talk  # noqa: E402  (hands-free conversation: /talk, Super+Alt+Space)
 from osyr import chatline  # noqa: E402  (typing and the status line while a turn runs)
 from osyr import miclevel  # noqa: E402  (the microphone's hardware level: a recording that clipped lowers it)
+from osyr import welcome  # noqa: E402  (the start screen: summary, greeting or brand; osyr ui welcome)
 
 SLOT = 0  # local model slot for the chat; /look and diag use slot 1 (see osyr-llama)
 # The local model, through the model guard's socket (osyr/llamaclient.py; OSYR_LLAMA_PORT: tests, benchmark). The
@@ -352,7 +354,8 @@ TOOLS = [
             "- ui brightness [<percent>|up|down] | ui lock|screen-off|suspend [--battery|--plugged] [<minutes>|off]: lock, "
             "screen off, sleep when unused | ui suspend now: sleep right now | ui lid suspend|lock|nothing --plugged | ui keyboard <layout code: es, us, gb, fr, "
             "de, it, pt, latam...> | ui clock 24|12 "
-            "| ui theme dark|light|contrast|classic | ui accent blue|green|teal|orange|pink|purple|amber|phosphor\n"
+            "| ui theme dark|light|contrast|classic | ui accent blue|green|teal|orange|pink|purple|amber|phosphor "
+            "| ui welcome summary|greeting|brand: the chat's start screen\n"
             "- sys time | sys time zones <country or city> | sys time zone <Area/City>\n"
             "- ui display list|extend|mirror | "
             "ui display mode <name> <1920x1080> | ui display off|on <name> | ui screenshot\n"
@@ -586,8 +589,9 @@ READ_ONLY = [("net", "status"), ("net", "firewall"),
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
              # in the way of a screen reader is a barrier, and its text never comes back to the model)
              ("a11y",),
-             # the look (osyr ui theme|accent): colours and fonts only, undone by asking again (docs/LOOK-PLAN.md)
-             ("ui", "theme"), ("ui", "accent"),
+             # the look (osyr ui theme|accent): colours and fonts only, undone by asking again (docs/LOOK-PLAN.md);
+             # the chat's start screen (osyr ui welcome): what the next chat shows, undone the same way
+             ("ui", "theme"), ("ui", "accent"), ("ui", "welcome"),
              ("camera", "status"),
              # ('call ...' is decided by call_action, through the command's own parser: CALL_NO_QUESTION)
              ("print", "list"), ("print", "queue"), ("scan", "list"),
@@ -624,7 +628,7 @@ VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
               "sys selftest, ai status")
 
-# Movie quotes for the greeting
+# Movie quotes for the classic look's typed banner (the other looks open with the start screen: osyr/welcome.py)
 QUOTES = [
     "Greetings, Professor Falken.",
     "Shall we play a game?",
@@ -2869,7 +2873,9 @@ def typed_line():
     if buf:
         readline.set_startup_hook(lambda: readline.insert_text(buf))
     try:
-        return input("> ").strip()
+        line = input("> ")
+        TYPED[0] = line
+        return line.strip()
     finally:
         if buf:
             readline.set_startup_hook(None)
@@ -2971,6 +2977,7 @@ def permissions(words):
     print(f"{DIM}/permissions remove <number|all> takes one back{RESET}")
 
 
+# /help: every command of the chat (the start screen no longer lists them: osyr/welcome.py)
 HELP = ("Type a message. /voice to speak (or hold Super+Space), /look [question] to show "
         "the screen,\n/talk for a hands-free conversation (or Super+Alt+Space; /talk off ends it),\n"
         "/speak on|off, /history, /resume [n], /clear (or /new) starts over, /exit quits.\n"
@@ -2991,7 +2998,8 @@ SANDBOX_HELP = ("THIS IS THE OSYR SANDBOX: a pretend computer, yours for a few m
                 "It asks before it changes anything: answer y or n.\n"
                 "/clear starts over, /history shows the conversation, /exit ends the session.\n"
                 "The real OSYR also speaks, listens, looks at the screen and installs programs; not here.")
-# Usage notice: the same text at first boot, in the help and on the website
+# Usage notice: the same text at first boot, in /help and on the website; at the start only until the person has seen
+# it once (welcome.disclaimer_due: the first start shows it, else the first chat)
 DISCLAIMER = ("OSYR is still in development and can make mistakes (so can its AI): check what it says and what it will do before you confirm.\n"
               "Do not give it sensitive data or use it for delicate operations (banking, payments, important files).\n"
               "It is provided as is, without warranty: you use it at your own risk.")
@@ -3067,17 +3075,132 @@ def voice_gone():
         pass
 
 
+# --- The start screen (osyr/welcome.py; docs/LOOK-PLAN.md "The chat's start screen") -----------------------------------
+
+FOOTER = []     # the start screen's last line, shown under the first prompt (then cleared)
+OFFERED = [False]   # the summary asked "Shall I read it to you?": the first message may answer it
+READ = [""]     # what a yes reads: the cards shown, in full (welcome.Gather.read_text: no network, no model)
+TYPED = [""]    # the last line typed, as typed (footer_clear: the rows it took)
+
+
+def strictly_local():
+    """True only when every conversation stays on this computer: the CONFIGURED active provider is the local model,
+    there is no second provider (osyr ai second: aiconf.second, which also counts the only remote one configured),
+    and the chat is not on the local model because the remote one failed (LOCAL_FALLBACK). Every start-screen
+    claim that things stay here needs it."""
+    try:
+        return bool(aiconf.provider()["local"]) and aiconf.second() is None and not LOCAL_FALLBACK[0]
+    except Exception as e:  # noqa: BLE001 (unknown: nothing is claimed)
+        dbg("strictly_local", error=f"{type(e).__name__}: {e}"[:200])
+        return False
+
+
+def start_gather(lang):
+    """The summary's cards, gathered in threads of their own; a failure to start them leaves the screen without
+    cards (traced), never the chat."""
+    try:
+        return welcome.Gather(lang, trace=dbg)
+    except Exception as e:  # noqa: BLE001
+        dbg("welcome_card", card="all", outcome="not started", error=f"{type(e).__name__}: {e}"[:200])
+        return None
+
+
+def login_name():
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):
+        return "?"
+
+
+def show_welcome(kind, lang, provider, cards, style):
+    """The chosen start screen, above the prompt; its footer waits for the first prompt (FOOTER). Any failure is
+    traced and the chat opens with a plain prompt."""
+    try:
+        cols = shutil.get_terminal_size((80, 24)).columns
+        got = cards.take() if cards is not None else {}
+        encrypted = welcome.home_encrypted() if kind == "brand" else False
+        private = strictly_local()
+        lines, foot, offered = welcome.screen(kind, lang, welcome.display_name(), datetime.datetime.now(), cols,
+                                              style, provider, got, encrypted, private)
+        READ[0] = cards.read_text(got) if offered and cards is not None else ""
+    except Exception as e:  # noqa: BLE001 (the screen is a greeting: never a reason for the chat not to open)
+        dbg("welcome", kind=kind, outcome="failed", error=f"{type(e).__name__}: {e}"[:300])
+        return
+    sys.stdout.write(style.keep("\n".join(lines) + "\n\n", clean))   # (its marks kept: not through print)
+    sys.stdout.flush()
+    FOOTER[:] = [style.keep(foot, clean)]
+    OFFERED[0] = offered
+    dbg("welcome", kind=kind, lang=lang, cards=",".join(sorted(got)), columns=cols, offered=offered,
+        colour=style.colour, look=style.theme, private=private)
+
+
+def footer_show():
+    """The footer line under the prompt: written below, the cursor back up to the prompt's line (a real terminal);
+    elsewhere (the bench's dumb terminal, a pipe) one plain line before the prompt."""
+    if not FOOTER:
+        return False
+    foot = FOOTER.pop()
+    if chatline.enabled():
+        sys.stdout.write("\n" + foot + "\033[1A\r")
+        sys.stdout.flush()
+        return True
+    sys.stdout.write(foot + "\n")   # (already cleaned, its marks kept: show_welcome)
+    sys.stdout.flush()
+    return False
+
+
+def footer_clear(typed=None):
+    """After the first message: the footer goes. A typed line that wrapped wrote over the footer's row and left the
+    rest of it there: the cursor goes back up the rows the prompt and the line took (counted in the terminal's
+    columns now), everything from there down is cleared and the line written again."""
+    if typed is None:
+        sys.stdout.write("\033[J")
+    else:
+        try:
+            size = shutil.get_terminal_size((80, 24))
+            cols, rows = max(1, size.columns), max(2, size.lines)
+        except (OSError, ValueError):
+            cols, rows = 80, 24
+        # (a line that fills the last column exactly: readline has moved to the next row already, so +1, not ceil)
+        took = max(1, min((2 + welcome.width(typed)) // cols + 1, rows - 1))
+        sys.stdout.write(f"\033[{took}A\r\033[J" + clean(f"> {typed}") + "\n")
+    sys.stdout.flush()
+
+
+def read_summary(lang):
+    """'Yes' to "Shall I read it to you?": the cards shown, in full (today's and tomorrow's entries, the same count
+    of new mail: welcome.Gather.read_text, read when the screen was drawn; no network, no model). Always written;
+    said aloud after this explicit yes even with /speak off, its failure told as answered() tells it."""
+    text = READ[0]
+    if not text:
+        dbg("welcome_read", outcome="failed", error="nothing gathered")
+        print(welcome.said("read_failed", lang))
+        return
+    print(clean(text))
+    if not talking():
+        voice.speak(text, lang=lang)
+    told = voice.take_failure()
+    if told:
+        print(f"[{told}]")
+    dbg("welcome_read", outcome="read", chars=len(text))
+
+
 def main():
     # --continue [conversation]: relaunched after an update (no intro)
     cont = "--continue" in sys.argv
     rest = sys.argv[sys.argv.index("--continue") + 1:] if cont else []
     cont_name = rest[0] if rest else None
+    lang_ui = welcome.lang_of(typed_language())
+    style = welcome.style_for()
+    kind_w = welcome.load()
+    # (the cards are read at once, in threads of their own, while the model or the network is waited for)
+    cards = start_gather(lang_ui) if not cont and not SANDBOX and kind_w == "summary" else None
     if not cont:
         os.system("clear")
     with NoEcho():
-        if not cont:
+        if not cont and style.theme == "classic":   # (the classic look keeps its typed banner and a film quote)
             typewriter("OSYR LOCAL TERMINAL")
-            typewriter("LOGON: osyr")
+            typewriter(f"LOGON: {login_name()}")
             print()
             typewriter(random.choice(QUOTES).upper(), delay=0.05)
             print()
@@ -3095,10 +3218,8 @@ def main():
                     print("THE ASSISTANT IS NOT ANSWERING RIGHT NOW. TRY AGAIN IN A FEW MINUTES.")
                     voice_gone()
                     return 1
-            elif ok:
-                print(f'REMOTE AI: {provider["name"]} ({provider["url"]})')
-            else:
-                print(f'REMOTE AI {provider["name"]} NOT REACHABLE ({err}). USING LOCAL MODEL.')
+            elif not ok:   # (reached: the footer under the prompt names it; the error itself is in the log)
+                print(welcome.fallback_said(lang_ui, provider["name"], kind))
                 why = f'{provider["name"]} not reachable'
                 provider = aiconf.provider("local")
                 LOCAL_FALLBACK[0] = True  # (its fixed prompt is not read ahead: Chat.warmer)
@@ -3107,11 +3228,17 @@ def main():
     if not ready:
         voice_gone()
         return 1
-    if not cont:
-        print((SANDBOX_HELP if SANDBOX else HELP) + "\n")
+    if not cont and SANDBOX:
+        print(SANDBOX_HELP + "\n")
         print(f"{DIM}{DISCLAIMER}{RESET}\n")
-        if saved_chats():
-            print(f"{DIM}Last conversation: {first_question(saved_chats()[0])} (/resume){RESET}\n")
+    elif not cont:
+        if welcome.disclaimer_due():   # (in full once per person: the first start shows it, else the first chat)
+            print(f"{DIM}{DISCLAIMER}{RESET}\n")
+            try:
+                welcome.disclaimer_seen()
+            except OSError as e:
+                dbg("disclaimer_seen", error=f"{type(e).__name__}: {e}"[:200])
+        show_welcome(kind_w, lang_ui, provider, cards, style)
 
     # (osyr-voice's pidfile and SIGUSR1 are set before the wait for a remote provider: voice_ready)
     signal.signal(signal.SIGUSR2, on_talk_key)
@@ -3145,16 +3272,23 @@ def main():
     digest_question(sess.provider)
     while True:
         talk_pending()
+        under = footer_show()
         try:
             text, lang, how = read_message()
         except TalkKey:
+            if under:
+                footer_clear()
             print()
             if not talk_pending():
                 talk_toggle()
             continue
         except (EOFError, KeyboardInterrupt):
             print()
+            if under:
+                footer_clear()
             break
+        if under:
+            footer_clear(TYPED[0] if how == "typed" else None)
         typed, heard = how in ("typed", "queued"), how == "heard"
         if how != "typed":
             if not text:
@@ -3163,6 +3297,16 @@ def main():
             print(f"\n{DIM}[{how}]{RESET} {text}")
         if not text:
             continue
+        if OFFERED[0]:   # (only the first message can answer the start screen's question)
+            OFFERED[0] = False
+            ans = welcome.read_answer(text)
+            dbg("welcome_answer", answer=ans or "other")
+            if ans == "yes":
+                read_summary(lang_ui)
+                continue
+            if ans == "no":
+                print(f"{DIM}{welcome.said('what_now', lang_ui)}{RESET}")
+                continue
         if text in ("/exit", "/quit"):
             break
         if text in ("/clear", "/new"):  # (/new: the word the slow-answer notice uses)
@@ -3177,6 +3321,9 @@ def main():
             continue
         if text in ("/help", "/?"):
             print(HELP)
+            print(f"\n{DIM}{DISCLAIMER}{RESET}")
+            if saved_chats():
+                print(f"{DIM}Last conversation: {first_question(saved_chats()[0])} (/resume){RESET}")
             continue
         if text == "/history":
             history()

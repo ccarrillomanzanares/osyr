@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: dcb8c5eb
+commit: 9f455255
 ---
 
 ## Why this piece exists {#why}
@@ -151,7 +151,7 @@ The stick's home is not copied, but what its first start asked should not be ask
 | --- | --- |
 | language | `~/.config/osyr/lang` |
 | keyboard | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| look | `~/.config/osyr/theme.conf` (and the sway file made from it) |
+| look | `~/.config/osyr/theme.conf` (and the sway file made from it), and `~/.config/osyr/welcome.conf`, the chat's start screen ([[desktop#welcome]]) |
 | assistant | `~/.config/osyr/ai.json`: the providers, **with their API keys**, the active and second one, the temperature |
 
 The machine's answers (its language, time zone, console keyboard, wifi) are already in the system copy. Nothing else
@@ -223,7 +223,7 @@ It works in one of two **modes**, from `mode()`:
 
 Each step is a function. What they do:
 
-- **Before you start:** a notice that OSYR is in development, can make mistakes, and that you should not give it sensitive data.
+- **Before you start:** a notice that OSYR is in development, can make mistakes, and that you should not give it sensitive data. The chat shows it once more only to a person with no record of this step (no `firstboot-done` flag, for example a chat opened before the first start ran), then remembers it (`welcome.disclaimer_due()`, [[desktop#welcome]]).
 - **Language** (stick, machine): writes `/etc/locale.conf` through `sudo`. A person's own language goes to `~/.config/osyr/lang` (`LANG=xx_YY`), read by
   `osyr-session`. The seven languages are in `LANGUAGES`.
 - **Keyboard:** writes `~/.config/sway/config.d/10-osyr-keyboard.conf` and tells sway; on the stick it also writes `/etc/vconsole.conf`.

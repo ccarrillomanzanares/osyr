@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 0f450275
+commit: 198f4c76
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -118,7 +118,10 @@ L'appel d'une application passe par `Agent.run_app`. Il vérifie si un fournisse
 Le modèle peut être lent, donc trois pièces vous gardent informé et occupé.
 
 - **La lecture anticipée** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py}}). Pendant que vous tapez, le chat lit dans le modèle le prompt fixe (texte système et outils, les mêmes dans chaque chat), si bien que votre première question ne lit qu'elle-même. Pour le modèle local, `warm_prefix()` dans `osyr-chat` enregistre cet état sur le disque et le restaure en quelques millisecondes la fois suivante, sous un nom fait de l'identifiant d'utilisateur du compte et d'une empreinte du modèle, de la construction de llama.cpp et du prompt (`slot_name()`). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py#plan}} saute la lecture quand la vitesse mesurée dit qu'elle ne peut pas finir en 300 secondes (`WARM_LIMIT`, avec une marge de 25 %). Sur un ordinateur avec plus d'une personne, le garde refuse l'enregistrement et la restauration, donc le prompt n'est lu que pour cette session. Pour un serveur llama.cpp distant, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fait la même chose et mesure sa vitesse de lecture.
-- **Un fournisseur distant au démarrage.** S'il ne peut pas être atteint par le réseau dans les 10 minutes qui suivent le démarrage, la reprise ou la connexion, `wait_remote()` redemande toutes les 5 secondes jusqu'à 120 secondes (`REMOTE_WAIT`) avant de se rabattre sur le modèle local. On n'attend pas un serveur qui répond par un refus.
+- **Un fournisseur distant au démarrage.** S'il ne peut pas être atteint par le réseau dans les 10 minutes qui suivent le démarrage, la reprise ou la connexion, `wait_remote()` redemande toutes les 5 secondes jusqu'à 120 secondes (`REMOTE_WAIT`) avant de se rabattre sur le modèle local. On n'attend pas un serveur qui répond par un refus. Quand le chat se rabat sur le modèle local, il le dit en une phrase simple dans votre langue (`welcome.fallback_said()`) ; l'erreur elle-même va dans le journal (`unreachable`).
+- **L'écran d'accueil.** Avant la première invite, `main()` montre l'écran choisi par la personne (`show_welcome()` ; voir
+  [[desktop#welcome]]), l'avis d'utilisation seulement la première fois (`welcome.disclaimer_due()`) et une ligne de pied, sous
+  l'invite, qui nomme l'assistant qui répond. Un « oui » (ou « d'accord », « lis-le-moi »...) comme premier message après « Je te le lis ? » lit ce que montraient les cartes, en entier, à partir des données réunies pour elles (`read_summary()`), sans modèle ni réseau ; un « non » est pris sans rien dire ; tout le reste va au modèle (`welcome.read_answer()`).
 - **Taper pendant un tour** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` lit le clavier pendant que le modèle travaille, `Queue` garde ce que vous avez tapé ou dit et y répond juste après, et `StatusLine` dessine une ligne qui dit ce qui se passe (« Reading the instructions 47 % », « Using Notes... »).
 
 ## Regarder l'écran {#look}

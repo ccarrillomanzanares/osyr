@@ -8,6 +8,7 @@ kind: piece
 files:
   - board/osyr/rootfs-overlay/etc/sway/
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/theme.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screen.py
@@ -45,7 +46,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 5e8583d0
+commit: 8da0363c
 ---
 
 ## Why this piece exists {#why}
@@ -72,6 +73,7 @@ notifications; **swayidle** runs commands after the computer has been idle. The 
 | windows, keys, workspaces | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
 | the bar | sway's bar | `osyr-status` |
 | the look | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
+| the chat's start screen | the terminal | `welcome.py`, `osyr ui welcome` |
 | notifications | mako | `notify.py` |
 | clipboard history | wl-clipboard | `clipboard.py` |
 | screens | sway outputs, wl-mirror | `display.py` |
@@ -158,6 +160,30 @@ Emoji comes from {{file:package/noto-emoji/noto-emoji.mk}}. {{file:board/osyr/ro
 name "Inter" means "Inter Variable", and that DejaVu Sans Mono and then the colour emoji font are the fallbacks for
 characters a font lacks. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fontcache.py#refresh}} runs `fc-cache` once after each new image (at login, from
 `osyr-skel-sync`), because an updated image's new fonts had gone unseen behind a stale cache.
+
+## The chat's start screen {#welcome}
+
+What the chat shows when it opens is chosen like the look: `osyr ui welcome summary|greeting|brand`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), saved per person in
+`~/.config/osyr/welcome.conf` (`WELCOME=`) and read strictly: anything else is `summary`, the default. `summary` greets
+the person by the time of day and shows up to three cards (the next agenda entries, the new mails of the local copy,
+the battery or an update waiting); `greeting` shows four example requests; `brand` shows OSYR in block letters and
+only the claims that are true on this computer (an encrypted home, no online account needed). The chat draws it with
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Claims about privacy only when strictly true.** "Your conversations stay on this computer" and "Local model" are
+  shown only when the chat's `strictly_local()` says so: the local model is the chosen assistant, no second provider
+  is set up, and the chat is not on the local model only because the outside one failed. Otherwise the footer just
+  names who answers.
+
+- **Local data only, in half a second.** `Gather` reads each card in a thread of its own as soon as the chat starts,
+  from files already on the computer (the agenda's file through the Agenda application's reader, the mail folder and
+  Mail's index, `power.battery()`, the update check's stored answer). What is not ready 0.5 s later is left out; a
+  card that fails is left out and traced in the chat's log (`welcome_card`).
+- **Text, not pictures.** Boxes are Unicode lines measured in terminal cells (`width()`: accents take one cell, CJK
+  two), so borders stay straight with any name. Under 70 columns the cards become plain lines. `Style` takes the
+  colours from the look: the accent in dark and light, only bold and the terminal's colours in high contrast and
+  classic, nothing without a colour terminal.
+- **Seven languages** in `TEXTS`. The classic look still types its old banner and a film quote first.
 
 ## Terminal, launcher and small programs {#small}
 

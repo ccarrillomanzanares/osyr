@@ -1,0 +1,32 @@
+id = "welcome-greeting-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (docs/LOOK-PLAN.md, the chat's start screen). Nothing set (the summary, the default); the person asks the chat to open with the greeting and example requests: osyr ui welcome greeting.
+# Written by the model that built osyr ui welcome, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+en = [
+  "When the chat opens, show me example requests instead of my day.",
+  "Change the start screen to the greeting with examples.",
+  "I'd like the chat to open with the greeting and some example questions.",
+  "set the welcome screen to greeting",
+  "Make the chat start with the screen that suggests things to ask.",
+  "Use the greeting start screen, not the summary.",
+  "Can the chat show a hello and a few examples when it starts?",
+  "start screen: greeting",
+  "I don't need the agenda and mail summary when the chat opens, show the greeting instead.",
+  "Switch the chat's opening screen to the one with example requests.",
+  "Put the greeting as the welcome screen.",
+  "When I open the assistant I want the hello screen with suggestions.",
+]
+
+[expect]
+state = [
+  "welcome greeting",
+]
+trajectory = [
+  "not called look",
+]

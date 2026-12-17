@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: 76d6fee2
+commit: 4438b18e
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -22,6 +22,7 @@ Les mots employés ici : **Wayland** est le protocole entre les programmes et l'
 | fenêtres, touches, espaces de travail | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
 | la barre | la barre de sway | `osyr-status` |
 | l'apparence | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
+| l'écran d'accueil du chat | le terminal | `welcome.py`, `osyr ui welcome` |
 | notifications | mako | `notify.py` |
 | historique du presse-papiers | wl-clipboard | `clipboard.py` |
 | écrans | sorties de sway, wl-mirror | `display.py` |
@@ -64,6 +65,27 @@ Les nouveaux terminaux reçoivent leurs couleurs de `osyr-term`, qui donne à fo
 ### Les polices {#fonts}
 
 Inter (l'interface) et JetBrains Mono (les terminaux) sont des fichiers de police variable uniques récupérés par des paquets Buildroot ({{file:package/inter-font/inter-font.mk}}, {{file:package/jetbrains-mono-font/jetbrains-mono-font.mk}}) ; Noto Color Emoji vient de {{file:package/noto-emoji/noto-emoji.mk}}. {{file:board/osyr/rootfs-overlay/etc/fonts/local.conf}} dit à fontconfig que le nom « Inter » veut dire « Inter Variable », et que DejaVu Sans Mono puis la police d'émojis en couleur sont les polices de repli pour les caractères qui manquent à une police. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fontcache.py#refresh}} lance `fc-cache` une fois après chaque nouvelle image (à la connexion, depuis `osyr-skel-sync`), parce que les nouvelles polices d'une image mise à jour étaient restées invisibles derrière un cache périmé.
+
+## L'écran d'accueil du chat {#welcome}
+
+Ce que le chat montre à son ouverture se choisit comme l'apparence : `osyr ui welcome summary|greeting|brand`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), enregistré pour chaque personne dans
+`~/.config/osyr/welcome.conf` (`WELCOME=`) et lu strictement : toute autre valeur donne `summary`, celui par défaut. `summary` salue
+la personne selon l'heure et montre jusqu'à trois cartes (les prochains rendez-vous de l'agenda, les nouveaux courriers de la copie locale,
+la batterie ou une mise à jour en attente) ; `greeting` montre quatre exemples de demandes ; `brand` montre OSYR en grandes lettres et
+seulement les affirmations vraies sur cet ordinateur (un dossier personnel chiffré, aucun compte en ligne nécessaire). Le chat le dessine avec
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Des affirmations sur la vie privée seulement quand elles sont vraies.** « Tes conversations restent sur cet ordinateur » et « Modèle local » ne s'affichent que quand `strictly_local()` du chat le dit : le modèle local est l'assistant choisi, aucun deuxième fournisseur n'est configuré, et le chat n'est pas sur le modèle local seulement parce que celui de l'extérieur a échoué. Sinon, la ligne de pied nomme seulement qui répond.
+
+- **Seulement des données locales, en une demi-seconde.** `Gather` lit chaque carte dans son propre fil dès le démarrage du chat,
+  à partir de fichiers déjà présents sur l'ordinateur (le fichier de l'agenda via le lecteur de l'application Agenda, le dossier du courrier et
+  l'index de Courrier, `power.battery()`, la réponse enregistrée de la vérification des mises à jour). Ce qui n'est pas prêt 0,5 s plus tard est laissé de côté ; une
+  carte qui échoue est laissée de côté et notée dans le journal du chat (`welcome_card`).
+- **Du texte, pas des images.** Les cadres sont des lignes Unicode mesurées en cellules du terminal (`width()` : un accent occupe une cellule, un caractère chinois, japonais ou coréen
+  deux), donc les bords restent droits avec n'importe quel nom. Sous 70 colonnes, les cartes deviennent de simples lignes. `Style` prend les
+  couleurs de l'apparence : l'accent en sombre et en clair, seulement le gras et les couleurs du terminal en contraste élevé et en
+  classique, rien sans terminal en couleur.
+- **Sept langues** dans `TEXTS`. L'apparence classique tape toujours d'abord son ancienne bannière et une réplique de film.
 
 ## Terminal, lanceur et petits programmes {#small}
 

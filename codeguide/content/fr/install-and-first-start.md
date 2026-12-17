@@ -3,7 +3,7 @@ id: install-and-first-start
 title: L'installation sur disque et le premier démarrage
 short: Installation, 1er démarrage
 summary: osyr-install efface un disque et y installe les deux emplacements système et un /home chiffré ; osyr-firstboot demande ensuite, au premier démarrage, la langue, le clavier, le fuseau horaire, le mot de passe, le réseau et l'assistant.
-commit: 76d6fee2
+commit: 198f4c76
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -88,7 +88,7 @@ est emportée :
 | --- | --- |
 | langue | `~/.config/osyr/lang` |
 | clavier | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| apparence | `~/.config/osyr/theme.conf` (et le fichier sway fait à partir de lui) |
+| apparence | `~/.config/osyr/theme.conf` (et le fichier sway fait à partir de lui), et `~/.config/osyr/welcome.conf`, l'écran d'accueil du chat ([[desktop#welcome]]) |
 | assistant | `~/.config/osyr/ai.json` : les fournisseurs, **avec leurs clés d'API**, l'actif et le second, la température |
 
 Les réponses de la machine (sa langue, son fuseau horaire, le clavier de la console, le wifi) sont déjà dans la copie du
@@ -158,7 +158,7 @@ Il fonctionne dans l'un de deux **modes**, d'après `mode()` :
 
 Chaque étape est une fonction. Ce qu'elles font :
 
-- **Avant de commencer :** un avis qui dit qu'OSYR est en développement, peut se tromper, et qu'il ne faut pas lui donner de données sensibles.
+- **Avant de commencer :** un avis qui dit qu'OSYR est en développement, peut se tromper, et qu'il ne faut pas lui donner de données sensibles. Le chat le montre encore une seule fois, et seulement à une personne sans trace de cette étape (pas de marque `firstboot-done`, par exemple un chat ouvert avant que le premier démarrage ait tourné), puis s'en souvient (`welcome.disclaimer_due()`, [[desktop#welcome]]).
 - **Langue** (clé, machine) : écrit `/etc/locale.conf` par `sudo`. La langue propre d'une personne va dans `~/.config/osyr/lang` (`LANG=xx_YY`), lue par `osyr-session`. Les sept langues sont dans `LANGUAGES`.
 - **Clavier :** écrit `~/.config/sway/config.d/10-osyr-keyboard.conf` et prévient sway ; sur la clé, il écrit aussi `/etc/vconsole.conf`.
 - **Fuseau horaire :** l'un de douze fuseaux ou un nom tapé ; il lie `/etc/localtime` avec `sudo`.

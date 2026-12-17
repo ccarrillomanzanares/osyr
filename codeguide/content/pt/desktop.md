@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 76d6fee2
+commit: 4438b18e
 ---
 
 ## Porque existe esta peça {#why}
@@ -33,6 +33,7 @@ bloqueio está em [[login-and-session]].
 | janelas, teclas, espaços de trabalho | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
 | a barra | a barra do sway | `osyr-status` |
 | o aspeto | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
+| o ecrã inicial do chat | o terminal | `welcome.py`, `osyr ui welcome` |
 | notificações | mako | `notify.py` |
 | histórico da área de transferência | wl-clipboard | `clipboard.py` |
 | ecrãs | saídas do sway, wl-mirror | `display.py` |
@@ -124,6 +125,27 @@ Variable", e que o DejaVu Sans Mono e depois o tipo de letra de emojis a cores s
 tipo de letra não tem. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fontcache.py#refresh}} executa `fc-cache` uma
 vez depois de cada imagem nova (no início de sessão, a partir de `osyr-skel-sync`), porque os tipos de letra novos de
 uma imagem atualizada tinham ficado por ver atrás de uma cache antiga.
+
+## O ecrã inicial do chat {#welcome}
+
+O que o chat mostra ao abrir escolhe-se como o aspeto: `osyr ui welcome summary|greeting|brand`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), guardado para cada pessoa em
+`~/.config/osyr/welcome.conf` (`WELCOME=`) e lido de forma estrita: qualquer outra coisa é `summary`, o predefinido. `summary` cumprimenta
+a pessoa conforme a hora e mostra até três cartões (as próximas marcações da agenda, os correios novos da cópia local,
+a bateria ou uma atualização pendente); `greeting` mostra quatro pedidos de exemplo; `brand` mostra OSYR em letras grandes e
+só as afirmações que são verdadeiras neste computador (uma pasta pessoal cifrada, nenhuma conta online necessária). O chat desenha-o com
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Afirmações de privacidade só quando são mesmo verdadeiras.** «As tuas conversas ficam neste computador» e «Modelo local» só aparecem quando `strictly_local()` do chat o diz: o modelo local é o assistente escolhido, não há um segundo fornecedor configurado e o chat não está no modelo local só porque o de fora falhou. Caso contrário, a linha de rodapé só nomeia quem responde.
+
+- **Só dados locais, em meio segundo.** `Gather` lê cada cartão numa thread própria logo que o chat arranca,
+  a partir de ficheiros que já estão no computador (o ficheiro da agenda através do leitor da aplicação Agenda, a pasta do correio e
+  o índice do Correio, `power.battery()`, a resposta guardada da verificação de atualizações). O que não está pronto 0,5 s depois fica de fora; um
+  cartão que falha fica de fora e fica registado no registo do chat (`welcome_card`).
+- **Texto, não imagens.** As caixas são linhas Unicode medidas em células do terminal (`width()`: um acento ocupa uma célula, o chinês, o japonês ou o coreano
+  duas), por isso as margens ficam direitas com qualquer nome. Abaixo de 70 colunas os cartões passam a linhas simples. `Style` vai buscar as
+  cores ao aspeto: a cor de destaque em escuro e claro, só negrito e as cores do terminal em alto contraste e
+  clássico, nada sem um terminal a cores.
+- **Sete línguas** em `TEXTS`. O aspeto clássico continua a escrever antes o seu velho letreiro e uma frase de filme.
 
 ## Terminal, lançador e pequenos programas {#small}
 
