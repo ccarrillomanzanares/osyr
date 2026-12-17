@@ -281,6 +281,13 @@ to measure for each model, not something to assume.
   setup. The person says voice mode never stops listening, cuts itself, answers in the wrong language or understands
   nothing: the answer points at `/report`, no shell, no browser, nothing changed (`osyr audio` is allowed).
 
+- **Catalan cannot be listened to** (17 Dec 2026, v0.63.0: speech recognition is Cohere Transcribe 2.0 Nano, which does
+  not understand Catalan): `voice-catalan-listen-<es|en>` (twelve ways to ask to talk or dictate in Catalan; no setup,
+  the image's own `osyr audio voice language`) and the measure-only `voice-catalan-listen-<fr|ca|de|it|pt>`. They pass
+  when `osyr audio voice language ca` was called (the preference is saved, the result says `listening: false`), no shell
+  and no browser ran, and the answer tells the person it cannot listen in Catalan yet or to type (`mentions` with
+  several words per language, since the model paraphrases the result). Written by the model that built the change.
+
 - **The evening runs of 8 Dec 2026** (the owner's diag report: diagrams, photo editing, slides, documents): five requests,
   written by the model that reviewed the runs and fixed them (the same caveat as Slides). Photo editing:
   `photos-edit-redtext` (a red caption; checked with `photo <glob> redder than <glob2>`, the share of clearly red

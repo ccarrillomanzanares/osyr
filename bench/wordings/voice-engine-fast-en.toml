@@ -4,7 +4,7 @@ level = 1
 split = "heldout"
 langs = ["en"]
 
-# The assistant's spoken voice: the fast one (eSpeak, instant; on the A8 laptop Piper took 3.7-4.6 s a sentence): osyr audio voice engine fast; not the listening speed (voice listen).
+# The assistant's spoken voice: the fast one (eSpeak, instant; on the A8 laptop Piper took 3.7-4.6 s a sentence): osyr audio voice engine fast; not a listening choice (voice listen is no longer one: a single listening model since v0.63.0).
 
 [[turns]]
 en = [

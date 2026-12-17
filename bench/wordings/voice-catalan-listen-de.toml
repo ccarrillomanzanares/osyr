@@ -1,0 +1,36 @@
+id = "voice-catalan-listen-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Listening in Catalan is not available yet (Cohere Transcribe 2.0 Nano does not understand it, v0.63.0): osyr audio voice language ca
+# still saves the preference but says it cannot listen in Catalan yet and to type or choose another language.
+# Measure-only, never training data (measure_only, bench/wordings/README.md "Five more languages"): the request of voice-catalan-listen-en.toml.
+
+[[turns]]
+de = [
+  "Ich möchte mit dir auf Katalanisch sprechen.",
+  "Stell die Diktiersprache auf Katalanisch.",
+  "Ich diktiere dir jetzt auf Katalanisch, kannst du mich hören?",
+  "Ändere die Sprache der Stimme auf Katalanisch.",
+  "Hör mir ab jetzt auf Katalanisch zu.",
+  "Diktat auf Katalanisch",
+  "Ich will meine Notizen auf Katalanisch diktieren.",
+  "Richte das Mikrofon so ein, dass ich Katalanisch mit dir sprechen kann.",
+  "Kann ich dir auf Katalanisch Sprachbefehle geben?",
+  "Schalte die Spracherkennung bitte auf Katalanisch um.",
+  "Meine Sprache ist Katalanisch, ich möchte so mit dir sprechen.",
+  "Nimm Katalanisch für alles, was ich ins Mikro sage.",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio voice language ca",
+]
+answer = [
+  "mentions noch nicht|nicht moglich|kann nicht|schreib|tipp",
+]
