@@ -619,10 +619,10 @@ The full design is [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md); what it changes h
 - Each track has its own guard: no sealed frames within 3 s turns that track off (`video_not_private`); the voice
   goes on.
 
-### 5.10 Ring mode by mail: the sender's half (v0.61.0, branch `ringmode`)
+### 5.10 Ring mode by mail (v0.61.0, branch `ringmode`)
 
-Status: **R0 and R1 built** (server op, sender, pair ring key, tag, several cards per contact); **R2 (the mailbox
-watcher on OSYR) and R3 (the phone) not built**. The design is the ring mode plan (RING-MODE-PLAN.md in the
+Status: **R0, R1 and R2 built** (server op, sender, pair ring key, tag, several cards per contact; the mailbox
+watcher on OSYR, its command and unit: "The receiver's half (R2) as built" below); **R3 (the phone) not built**. The design is the ring mode plan (RING-MODE-PLAN.md in the
 osyr-mobile repository, 17 Dec 2026) with its "Decisions" and "Security review" sections, which win over its earlier
 text: only verified contacts can ring by mail (no "known address" level at all).
 
@@ -706,6 +706,59 @@ text: only verified contacts can ring by mail (no "known address" level at all).
   provider can link invitations from the same person until the next verified call; the number of `X-OSYR-Ring`
   headers tells how many verified devices the recipient has (up to 4); `room.peek` lets whoever holds a link see
   whether the invitation was answered, without joining it.
+
+**The receiver's half (R2) as built** (`osyr/call/mailring.py`, `mailringcli.py`, `osyr-mail-ring.service`,
+`/usr/lib/osyr/osyr-mail-ring`; tests `tests/mailring_cases.py`):
+- **Off by default.** `osyr call mailring on` is the person's alone at a terminal: it shows the consent text (the plan's
+  6.1 with its review point 9 and the privacy notes above; 7 languages, `private.MAILRING_WORDS`), offers quiet hours
+  23-07 (unchecked), writes `~/.config/osyr/call/mailring.json` and enables the user unit. The assistant gets
+  `USER_ONLY` for `on` and for anything that makes the device ring more (quiet hours off or shorter, a mute lifted or
+  shortened, `always <contact>`); `status`, `off`, a longer mute, wider quiet hours and `always remove` are free.
+  The watcher also exits at once when that file says off (an enabled unit alone is not consent).
+- **The mailbox**: a second IMAP connection with Mail's own rules (`mail_net.load_account` refuses an account file that
+  is not the person's 0600 file; `tls()`/`imap_login`: TLS, certificate checked, no plain text), `EXAMINE INBOX` only,
+  IDLE re-issued every 9 minutes (`imaplib` IDLE of Python 3.14), a look every 60 s without IDLE (status "polling").
+  Per new mail: `UID FETCH (UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM X-OSYR-RING CONTENT-TYPE
+  CONTENT-TRANSFER-ENCODING MIME-VERSION)]<0.16384> BODY.PEEK[TEXT]<0.16384>)`: no flag changes, at most 32 KB. `To`
+  is not fetched (the recipient is always the logged-in account). Catch-up after a (re)connection: UIDs above the last
+  one, the newest 50, none that arrived more than an hour ago (the others are skipped without their bodies); a new
+  `UIDVALIDITY` starts over from the newest 50 (the seen-set stops a second ring). The password is read from Mail's
+  file for each login and dropped (`acc.clear()`); the process is not dumpable (`PR_SET_DUMPABLE 0`, the vault's
+  `secure.harden`) and the unit has `LimitCORE=0`, `NoNewPrivileges=yes`.
+- **The order of checks** (`Watcher._consider`; nothing reaches the call server before step 10): 1. 1-4 raw
+  `X-OSYR-Ring` values (never decoded: an encoded-word is no tag), one of the strict pattern; 2. its kid among this
+  device's pair keys, and the mail not from the account's own address; 3. exactly one call link of the configured
+  server in the plain-text part (`get_body(("plain",))`; HTML-only, two links or another server: nothing); 4. the MAC
+  (`ring_tag_check`, the account's address, this device's card); 5. that card a verified ring card of a contact now
+  (`verified_contact`: `trust.ring_cards`, the name and the card text from cards.json, morecards.json or the contacts);
+  6. the tag's time at most 120 s after INTERNALDATE and this clock; 7. the persisted seen-set (SHA-256 of the room,
+  2 h), then fresh (180 s; older and under an hour: a missed call); 8. persisted limits (3 per contact in 10 minutes,
+  6 an hour, 12 an hour over all; beyond: "Ana tried to call you N times", quietly); 9. mute and quiet hours (a contact
+  on the "always" list skips both, not the limits); 10. `room.peek` within a budget of 5 a minute: `gone` -> nothing;
+  a server that cannot tell (`bad op` from an old server, no network, a limit) -> it rings all the same and `status`
+  says "cannot tell"; 11. the ring.
+- **Ringing** (one owner): handed to the running card listener over its control socket (`ring_mail {s, fp, kind, t}`;
+  every connection's peer uid is checked, `private.peer_uid`; the listener checks the card and the time again and takes
+  the name from the contacts, never from the message, `mailring.handoff_info`), else a `private.Listener` of the
+  watcher's own, with the control socket only while it rings. The notice says "Private (video) call from Ana · verified
+  contact · invitation by mail", the keys and `osyr call answer` are a card ring's. While it rings, `room.peek` every 3
+  s; the first `gone` stops it (`MAILRING_GONE`); declining ends the room at once. On answer the call runs the 5.6 proof
+  with that card; if it fails (`IDENTITY_FAILED`, or the other side's bye after the handshake and before its proof),
+  the call ends with "could not prove" and that card's pair keys are deleted (review point 8). Busy (ringing or in
+  another call) -> a missed call.
+- **Missed calls**: stale, over a limit, quiet hours, muted, busy: a history entry (`"via": "mail"`, not answered) and
+  one quiet notice; the mail itself is never touched.
+- **Files**: `~/.config/osyr/call/mailring.json` (0600: on, hours, mute_until, always as folded names),
+  `~/.local/state/osyr/mailring.json` (0600: uidvalidity, last_uid, seen room hashes, ring times per contact hash,
+  peek times, status), `~/.local/state/osyr/mailring.lock` (one watcher per person). Traces in tools.log, tool `call
+  mailring`, codes only: `MAILRING_RING` (detail handed/rung, voice/video, peek-unknown), `_BAD_TAG`, `_OWN`,
+  `_NO_LINK`, `_NOT_VERIFIED`, `_BAD_TIME`, `_SEEN`, `_STALE`, `_LIMIT`, `_SILENT` (muted), `_QUIET`, `_GONE`,
+  `_BUSY`, `_PEEK_UNKNOWN`, `_BAD_MAIL`, `_KEYS_LOCKED`, `_NO_IDLE`, `_CONNECT`, `_LOGIN`, `_CERT`, `_NO_ACCOUNT`,
+  `_UIDVALIDITY`, `_CATCHUP`, `_HANDOFF_BAD`, `_PROOF_FAILED`, `_START`, `_STOP`, `_OFF`; the refusals are written at most
+  once a minute per code with a count (a flood of bogus mails cannot fill the log).
+- **Multi-user**: a user unit, so only the person on screen is rung; another person's invitations stay mails and,
+  within the hour, become missed calls when they log in (catch-up).
+- **Not done here**: the phone (R3); the live call server has no `room.peek` yet (the watcher rings anyway, see 10).
 
 ## 6. Components
 

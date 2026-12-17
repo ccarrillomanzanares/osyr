@@ -787,7 +787,7 @@ account. What protects what:
   synced). Same key next time: "verified contact", no comparing. Another key: a warning in every call, in 7 languages,
   until compared and confirmed again. The model sees only the words verified / changed / not verified. Link calls
   (browser guests) have no long-term key and are unchanged. The check code itself is unchanged.
-- **Ring mode by mail, the sender's half** (v0.61.0, CALLS-PLAN.md 5.10; the watcher that rings is not built yet).
+- **Ring mode by mail, the sender's half** (v0.61.0, CALLS-PLAN.md 5.10).
   After a verified call each side also keeps a **pair ring key** for the other card (derived from the same secrets
   as the identity proof; only those two devices have it) in `~/.config/osyr/call/secrets/pairkeys.json` (0600, a
   secret zone, not synced), newest 3 per card, deleted when the contact is unverified, its key changes or another
@@ -798,6 +798,27 @@ account. What protects what:
   Mail checks it against a strict pattern and sends it to one recipient only. Neither the tag nor the key is ever
   in a result, a trace or a log. The call server's new `room.peek` only says whether a link still waits (a wrong
   guess costs like a wrong join) and stores nothing.
+- **Ring mode by mail, the receiver's half** (v0.61.0, CALLS-PLAN.md 5.10 "R2 as built"). Off until the person turns
+  it on at a terminal after a consent text (`osyr call mailring on`; the assistant gets `USER_ONLY`, also for anything
+  that makes the device ring more). A user unit, `osyr-mail-ring.service`, keeps a second IMAP connection to the
+  person's own Mail account with Mail's rules (the account file must be the person's own 0600 file; TLS with the
+  certificate checked, no plain text), opens INBOX read-only, reads only with BODY.PEEK and only a few header fields
+  and the first 16 KB of the text, and never moves, flags or deletes a mail. **A mail is a mail** unless it carries a
+  tag whose MAC checks with a pair ring key of a contact verified now, for this account's address (never the mail's
+  `To`) and this device's card, and exactly one call link of the configured server; the name shown is the contact's
+  from the person's own contacts, never anything of the mail; nothing of a mail reaches the assistant. Checks in that
+  order, then the tag's time against the provider's receipt and the clock (180 s; older: a missed call), a seen-set
+  and per-contact and overall ring limits kept on disk (a restart or a crash loop resets neither), quiet hours and a
+  mute; **only then** one `room.peek` (at most 5 a minute), so a stranger's mails never make the device talk to the
+  call server. On answer the call proves the card again (5.6); a proof that fails ends the call and deletes that
+  card's pair keys. The hand-off to the running card listener goes over its control socket (0600 in the runtime
+  folder; every connection's peer uid is checked, now for all of its ops), and the listener checks the card and the
+  time again itself. The mail password is read from Mail's file for each login only and dropped; the process is not
+  dumpable (no core file, no ptrace or `/proc/PID/mem` by the person's other programs, as the vault). Its files (0600):
+  settings in `~/.config/osyr/call/mailring.json`, state in `~/.local/state/osyr/mailring.json` (no address, name, link
+  or key: room and contact hashes). Its traces are fixed codes, throttled. What it gives away: the mail provider sees
+  a device always connected, that a mail is an OSYR invitation, and (until the next verified call) which invitations
+  come from the same person; the call server sees the ringing device's address a few seconds before an answer.
 - **The personal call link** (CALLS-PLAN.md 5.7, `osyr call mylink`): a link of the person's own so that someone
   without OSYR can call them from a browser. The server knows only a link id (not the mailbox id, not the secret in
   the fragment) and keeps the link's card (the link's own key, chosen name, hours) sealed with a key it never gets;
