@@ -17,6 +17,11 @@ gets, so the answer tells nobody which rooms exist.
   room.create {room, join_hash, ttl, challenge, pow} -> ok + cap (side a) | exists | limit.  ttl in seconds,
         60..MAX_TTL. join_hash = SHA-256 of the 32 join bytes. "exists" also for a link already used (see Lifetime).
   room.join   {room, join}                 -> ok + cap (side b) the first time only | gone (also: second guest)
+  room.peek   {room, join}                 -> waiting | gone (v0.61.0, ring mode, docs/CALLS-PLAN.md 5.10). Read only:
+        "waiting" when the room is live, not joined and not ended, and SHA-256(join) is its join_hash; "gone" for
+        everything else (unknown, joined, ended, wrong join). Sets nothing, stores nothing. A wrong join costs a wrong
+        guess like room.join, and so does an unknown room; a joined or ended room's join is checked too, so the
+        answer and the cost never tell an unknown room from a gone one to somebody without the join.
   room.send   {room, side, cap, seq, blob} -> ok + n | gone       (side "a" or "b"; 192 sends per side). The same
         seq and blob as that side's last send (a retry after a lost answer, CALLS-PLAN 5.8) answers ok with the
         same n and is not queued again.
@@ -1093,7 +1098,7 @@ class App(SfuMixin, GroupMixin):
     def handle(self, who, d):
         """Returns (http status, answer dict). `d` is a decoded JSON object."""
         op = d.get("op")
-        fn = {"pow.challenge": self.pow_challenge, "room.create": self.room_create, "room.join": self.room_join, "room.send": self.room_send,
+        fn = {"pow.challenge": self.pow_challenge, "room.create": self.room_create, "room.join": self.room_join, "room.peek": self.room_peek, "room.send": self.room_send,
               "room.recv": self.room_recv, "room.end": self.room_end, "turn.cred": self.turn_cred, "box.open": self.box_open,
               "box.ring": self.box_ring, "box.wait": self.box_wait, "link.set": self.link_set,
               "link.off": self.link_off, "link.get": self.link_get, "link.ring": self.link_ring,
@@ -1175,6 +1180,26 @@ class App(SfuMixin, GroupMixin):
             r.expires = self.clock() + JOINED_MAX
             r.cap["b"] = secrets.token_hex(16)
             return 200, {"r": "ok", "cap": r.cap["b"]}
+
+    def room_peek(self, who, d):
+        """Ring mode (docs/CALLS-PLAN.md 5.10): is this room still waiting for its guest? Read only."""
+        room, join = d.get("room"), d.get("join")
+        if not (isinstance(room, str) and HEX32.fullmatch(room)):
+            return self.bad("room")
+        if not (isinstance(join, str) and HEX64.fullmatch(join)):
+            return self.bad("join")
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            r = self.rooms.get(room)
+            h = hashlib.sha256(binascii.unhexlify(join)).hexdigest()
+            if r is None or not hmac.compare_digest(h, r.join_hash):
+                self.count_wrong(who)
+                self.stats["wrong_peek"] += 1
+                return 200, {"r": "gone"}
+            if self.live_room(room) is None or r.ended_at is not None or r.joined:
+                return 200, {"r": "gone"}
+            return 200, {"r": "waiting"}
 
     def side_room(self, who, d):
         """(room, side) when the room is live and the cap is that side's; else None (lock held)."""
