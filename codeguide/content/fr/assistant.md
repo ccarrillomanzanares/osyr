@@ -13,13 +13,13 @@ Le petit modèle local d'OSYR ne connaît pas votre ordinateur, et une personne 
 Deux choix de conception façonnent le code.
 
 - **On ne fait pas confiance au modèle, donc les règles vivent dans du code ordinaire.** Ce qui peut s'exécuter, ce qui vous interroge d'abord et ce que le modèle peut lire sont décidés par des programmes fixes, jamais par le prompt seul. Ce chapitre dit où ces programmes sont appelés ; ce qu'ils décident est dans [[guards]].
-- **Un seul agent, deux programmes.** Les règles d'un tour vivent dans une bibliothèque, `osyr/agent/`, si bien que le chat du portable et l'application du téléphone (`osyr-mobile`, un projet séparé) gardent une seule copie. La bibliothèque n'affiche jamais rien et ne lit jamais de clé : elle demande tout à travers une petite interface, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} est le côté du portable : il fournit le terminal, le shell, la commande `osyr`, l'écran et les conversations enregistrées.
+- **Un seul agent, deux programmes.** Les règles d'un tour vivent dans une bibliothèque, `osyr/agent/`, si bien que le chat de l'ordinateur et l'application du téléphone (`osyr-mobile`, un projet séparé) gardent une seule copie. La bibliothèque n'affiche jamais rien et ne lit jamais de clé : elle demande tout à travers une petite interface, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} est le côté de l'ordinateur : il fournit le terminal, le shell, la commande `osyr`, l'écran et les conversations enregistrées.
 
 ## Les pièces {#pieces}
 
 | Pièce | Fichier | Rôle |
 | --- | --- | --- |
-| Le programme de chat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, les définitions des outils, les commandes à barre oblique, la classe `Chat` du portable |
+| Le programme de chat | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, les définitions des outils, les commandes à barre oblique, la classe `Chat` de l'ordinateur |
 | Le tour | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py}} | `Agent`, `Session`, `Context` : la boucle, les requêtes, les appels |
 | Règles sans question | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py}} | marquer le contenu extérieur, `sealed()`, `undoable()` |
 | Les applications comme outils | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/apps.py}} | `Applications` : des outils construits à partir de ce que chaque application dit savoir faire |
@@ -131,12 +131,12 @@ Les lignes qui commencent par `/` sont pour vous seul ; le modèle ne peut pas l
 
 ## Ajouter un fournisseur distant : /pair {#pair}
 
-Taper une clé de 100 caractères sur un portable est pénible, donc `/pair` lance `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}) :
+Taper une clé de 100 caractères sur un ordinateur est pénible, donc `/pair` lance `osyr ai pair` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}) :
 
-1. Le portable fabrique une paire de clés RSA avec `openssl` (3 072 bits) dans un dossier privé sous `XDG_RUNTIME_DIR` et n'envoie que la clé **publique** au serveur d'appairage.
-2. Le serveur répond avec un court code et une adresse web, que le portable affiche (et sous forme de QR code si `qrencode` existe).
-3. Sur un téléphone ou un autre ordinateur, vous ouvrez {{file:scripts/pair.html}}, choisissez le fournisseur et collez la clé. La page la chiffre dans le navigateur avec la clé publique du portable (RSA-OAEP, SHA-256).
-4. Le portable interroge toutes les deux secondes (jusqu'à 600), télécharge la clé chiffrée, la déchiffre avec la clé privée et supprime le dossier.
+1. L'ordinateur fabrique une paire de clés RSA avec `openssl` (3 072 bits) dans un dossier privé sous `XDG_RUNTIME_DIR` et n'envoie que la clé **publique** au serveur d'appairage.
+2. Le serveur répond avec un court code et une adresse web, que l'ordinateur affiche (et sous forme de QR code si `qrencode` existe).
+3. Sur un téléphone ou un autre ordinateur, vous ouvrez {{file:scripts/pair.html}}, choisissez le fournisseur et collez la clé. La page la chiffre dans le navigateur avec la clé publique de l'ordinateur (RSA-OAEP, SHA-256).
+4. L'ordinateur interroge toutes les deux secondes (jusqu'à 600), télécharge la clé chiffrée, la déchiffre avec la clé privée et supprime le dossier.
 5. Il montre ce qui est arrivé, vous laisse nommer le fournisseur, vérifie que le serveur répond, vous laisse choisir un modèle, l'enregistre (`ai.add`) et propose de passer à lui.
 
 Le serveur ne détient jamais que du texte chiffré, pendant dix minutes au plus (`PAIR_TTL`), et le supprime une fois livré. C'est {{file:scripts/diag-server.py}}, sur le serveur web d'OSYR, à `https://ccmai.org/osyr-diag/pair` sauf si `OSYR_PAIR_SERVER` est fixé ([[diagnostics]] couvre le reste de ce programme).

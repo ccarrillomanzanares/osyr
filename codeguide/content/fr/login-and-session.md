@@ -14,7 +14,7 @@ Une fois l'ordinateur démarré, quelqu'un doit décider qui a le droit de s'en 
 - sur un **disque installé**, où chaque personne a un mot de passe et un dossier personnel chiffré ([[people-and-homes]]) : un écran de connexion doit lister les personnes, vérifier le mot de passe et le transmettre au programme qui ouvre le dossier personnel ;
 - quand quelque chose **casse** (pas de carte graphique, l'écran graphique plante) : il doit quand même rester un moyen d'entrer.
 
-Un second travail se tient à côté du premier : quand une personne quitte son poste, ou que le portable se met en veille, l'écran doit se verrouiller, et l'écran verrouillé doit dire quoi faire.
+Un second travail se tient à côté du premier : quand une personne quitte son poste, ou que l'ordinateur se met en veille, l'écran doit se verrouiller, et l'écran verrouillé doit dire quoi faire.
 
 La conception est une chaîne de petits programmes, chacun faisant un seul travail et faisant confiance le moins possible. L'événement entier, pas à pas, est raconté dans [[when-you-log-in]] ; ce chapitre explique chaque pièce de la chaîne et où elle se trouve.
 
@@ -60,7 +60,7 @@ Chaque échec se termine dans la connexion en texte simple, jamais dans une cons
 
 Pour le chemin graphique, `graphical()` fait ces étapes dans l'ordre :
 
-1. Attend une vraie carte graphique, jusqu'à `GPU_WAIT` = 45 secondes (`gpu_ready`). Elle ignore le framebuffer simple du micrologiciel (`simpledrm`, `efifb`...) parce que, sur certains portables, le vrai pilote le remplace quelques secondes plus tard, et un écran dessiné sur l'ancien meurt. Si rien d'autre ne vient, elle utilise le framebuffer simple ; s'il n'y a aucune carte, elle abandonne (code 2).
+1. Attend une vraie carte graphique, jusqu'à `GPU_WAIT` = 45 secondes (`gpu_ready`). Elle ignore le framebuffer simple du micrologiciel (`simpledrm`, `efifb`...) parce que, sur certains ordinateurs, le vrai pilote le remplace quelques secondes plus tard, et un écran dessiné sur l'ancien meurt. Si rien d'autre ne vient, elle utilise le framebuffer simple ; s'il n'y a aucune carte, elle abandonne (code 2).
 2. Lance `sweep` : `osyr-homekey sweep` (limité à `SWEEP_WAIT` = 30 secondes) retire les clés de toutes les personnes qui ne sont pas connectées ([[people-and-homes]]).
 3. Lance `close_homes` : chaque dossier personnel passe en mode 0700, et les dossiers propres à OSYR à l'intérieur sont fermés aussi (`ownfolders.py`). Rien n'est lu à l'intérieur d'un dossier personnel.
 4. Écrit la liste des noms dans `/run/osyr/login-users` (`write_users`).

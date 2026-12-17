@@ -7,7 +7,7 @@ commit: c450bb41
 
 ## Ce qu'est OSYR {#what}
 
-OSYR est un système d'exploitation pour des ordinateurs portables ordinaires, avec un assistant IA qui tourne **sur l'ordinateur lui-même**, sur son processeur, même sans Internet. Vous parlez ou vous écrivez à l'assistant, et il fait des choses sur l'ordinateur à votre place : se connecter au wifi, écrire une note, retrouver un document, passer un appel, mettre le système à jour.
+OSYR est un système d'exploitation pour des ordinateurs ordinaires, avec un assistant IA qui tourne **sur l'ordinateur lui-même**, sur son processeur, même sans Internet. Vous parlez ou vous écrivez à l'assistant, et il fait des choses sur l'ordinateur à votre place : se connecter au wifi, écrire une note, retrouver un document, passer un appel, mettre le système à jour.
 
 Ce n'est pas un programme installé par-dessus un autre système. Tout le système est construit à partir des sources avec **Buildroot**, un outil qui compile un noyau Linux et un ensemble choisi de programmes en une seule image disque. Cette image est la même sur une clé USB, dans une machine virtuelle et sur les machines de test.
 
@@ -25,7 +25,7 @@ Qui est au clavier | login-and-session, people-and-homes
 Rester à jour et sûr | updates, security-hardening, diagnostics
 Démarrer l'ordinateur | boot-and-slots, install-and-first-start
 Où il est fabriqué et vérifié | build-and-image, tests-and-bench
-L'ordinateur portable | "processeur, mémoire, disque", "écran, clavier, son, caméra", "réseau"
+L'ordinateur | "processeur, mémoire, disque", "écran, clavier, son, caméra", "réseau"
 :::
 
 En clair, depuis le bas :
@@ -41,12 +41,12 @@ En clair, depuis le bas :
 
 Elles viennent de `docs/ARCHITECTURE.md`. Quand un bout de code paraît étrange, l'une d'elles en est généralement la raison.
 
-1. **Le petit modèle commande.** Tout est conçu pour qu'un petit modèle (4 milliards de paramètres) qui tourne sur le processeur d'un portable s'en sorte bien. Ce qui demande un gros modèle est un supplément.
+1. **Le petit modèle commande.** Tout est conçu pour qu'un petit modèle (4 milliards de paramètres) qui tourne sur le processeur d'un ordinateur s'en sorte bien. Ce qui demande un gros modèle est un supplément.
 2. **Le système parle en données structurées.** L'assistant travaille par `osyr ... --json`, jamais en lisant le texte libre des outils Linux, là où les petits modèles échouent le plus.
 3. **Le savoir va dans les poids et la documentation, pas dans le prompt.** Les instructions fixes données au modèle restent courtes ; les détails se cherchent avec un outil (`osyr doc`, le `--help` d'une commande).
 4. **La sécurité vit dans le système.** Un système en lecture seule, des emplacements A/B, des questions et des blocages sont imposés par du code, pas demandés poliment au modèle.
 5. **Tout est vérifiable.** Chaque fonction vient avec des cas de test et une vérification de l'état final. Ce sont aussi le banc d'essai et les données d'entraînement.
-6. **Une seule image, partout.** Le portable, [[glossary#qemu|QEMU]] et les machines d'entraînement font tourner exactement la même image.
+6. **Une seule image, partout.** L'ordinateur, [[glossary#qemu|QEMU]] et les machines d'entraînement font tourner exactement la même image.
 
 ## Où se trouvent les choses dans le dépôt {#layout}
 
