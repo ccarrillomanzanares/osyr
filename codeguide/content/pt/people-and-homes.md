@@ -3,7 +3,7 @@ id: people-and-homes
 title: Pessoas, pastas pessoais cifradas e recuperação
 short: Pessoas e pastas pessoais
 summary: Como um computador serve várias pessoas: contas e administradores, uma pasta pessoal cifrada com a chave de cada pessoa, como o início de sessão a abre, a frase de recuperação e como as duas ranhuras do sistema guardam as mesmas pessoas.
-commit: 97f3832b
+commit: 032df760
 ---
 
 ## Porque existe esta peça {#why}

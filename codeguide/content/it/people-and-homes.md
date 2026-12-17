@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persone, cartelle personali cifrate e recupero
 short: Persone e cartelle
 summary: Come un solo computer serve più persone: account e amministratori, una cartella personale cifrata con la chiave di ciascuna persona, come l'accesso la apre, la frase di recupero, e come i due slot del sistema conservano le stesse persone.
-commit: 97f3832b
+commit: 032df760
 ---
 
 ## Perché esiste questo pezzo {#why}
