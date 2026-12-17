@@ -719,7 +719,13 @@ text: only verified contacts can ring by mail (no "known address" level at all).
   is not the person's 0600 file; `tls()`/`imap_login`: TLS, certificate checked, no plain text), `EXAMINE INBOX` only,
   IDLE re-issued every 9 minutes (`imaplib` IDLE of Python 3.14), a look every 60 s without IDLE (status "polling").
   Per new mail: `UID FETCH (UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM X-OSYR-RING CONTENT-TYPE
-  CONTENT-TRANSFER-ENCODING MIME-VERSION)]<0.16384> BODY.PEEK[TEXT]<0.16384>)`: no flag changes, at most 32 KB. `To`
+  CONTENT-TRANSFER-ENCODING MIME-VERSION)]<0.16384> BODY.PEEK[TEXT]<0.16384>)`: no flag changes. The partial fetch is
+  a request, not a limit, so against a hostile server what holds is `mailring._guard`: a literal announced above 64 KB,
+  or more than 4 MB read for one command or one wait, drops the connection (`MAILRING_TOO_BIG`; that mail is skipped,
+  then the backoff); untagged answers are dropped after each command; the unit has `MemoryMax=256M`. Nothing a server
+  sends ends the watcher: a date, a FETCH answer or a mail it cannot read is traced (`MAILRING_BAD_FETCH`), skipped
+  (the last UID moves past it) and the watching goes on; TCP keepalive notices a dead connection in about two minutes;
+  the reconnection backoff (30 s doubling to 15 minutes) starts again after any session that opened INBOX. `To`
   is not fetched (the recipient is always the logged-in account). Catch-up after a (re)connection: UIDs above the last
   one, the newest 50, none that arrived more than an hour ago (the others are skipped without their bodies); a new
   `UIDVALIDITY` starts over from the newest 50 (the seen-set stops a second ring). The password is read from Mail's
@@ -731,21 +737,28 @@ text: only verified contacts can ring by mail (no "known address" level at all).
   server in the plain-text part (`get_body(("plain",))`; HTML-only, two links or another server: nothing); 4. the MAC
   (`ring_tag_check`, the account's address, this device's card); 5. that card a verified ring card of a contact now
   (`verified_contact`: `trust.ring_cards`, the name and the card text from cards.json, morecards.json or the contacts);
-  6. the tag's time at most 120 s after INTERNALDATE and this clock; 7. the persisted seen-set (SHA-256 of the room,
-  2 h), then fresh (180 s; older and under an hour: a missed call); 8. persisted limits (3 per contact in 10 minutes,
+  6. the tag's time at most 120 s after INTERNALDATE (else nothing); a tag that fits the provider's time but is more
+  than 120 s ahead of this clock means this computer's clock is behind: a missed call (`MAILRING_CLOCK`), and `status`
+  says "the clock may be wrong" (also after two `BAD_TIME` in a day); 7. the persisted seen-set (SHA-256 of the room,
+  2 h; when the state file cannot be read at start, or written, it fails closed: every tag older than the watcher's
+  start counts as seen, persisted as `closed_before`, and `status` says so), then fresh (180 s; older and under an hour: a missed call); 8. persisted limits (3 per contact in 10 minutes,
   6 an hour, 12 an hour over all; beyond: "Ana tried to call you N times", quietly); 9. mute and quiet hours (a contact
   on the "always" list skips both, not the limits); 10. `room.peek` within a budget of 5 a minute: `gone` -> nothing;
   a server that cannot tell (`bad op` from an old server, no network, a limit) -> it rings all the same and `status`
   says "cannot tell"; 11. the ring.
 - **Ringing** (one owner): handed to the running card listener over its control socket (`ring_mail {s, fp, kind, t}`;
   every connection's peer uid is checked, `private.peer_uid`; the listener checks the card and the time again and takes
-  the name from the contacts, never from the message, `mailring.handoff_info`), else a `private.Listener` of the
+  the name from the contacts, never from the message, `mailring.handoff_info`, and keeps a seen-set of rooms of its own
+  in memory; a listener that is there but does not answer within 3 s is left alone for 5 minutes, its rings missed
+  calls meanwhile, never a second ringing owner), else a `private.Listener` of the
   watcher's own, with the control socket only while it rings. The notice says "Private (video) call from Ana · verified
   contact · invitation by mail", the keys and `osyr call answer` are a card ring's. While it rings, `room.peek` every 3
   s; the first `gone` stops it (`MAILRING_GONE`); declining ends the room at once. On answer the call runs the 5.6 proof
-  with that card; if it fails (`IDENTITY_FAILED`, or the other side's bye after the handshake and before its proof),
-  the call ends with "could not prove" and that card's pair keys are deleted (review point 8). Busy (ringing or in
-  another call) -> a missed call.
+  with that card. Only a proof MAC that ARRIVED and was wrong (`rtc.Peer.id_outcome() == "wrong"`) ends the call
+  with "could not prove" and deletes that card's pair keys (review point 8). A proof that never came (none within
+  `rtc.ID_S`, the other side's bye, an end sent by the call server, the network) proves nothing either way: the call
+  ends with "The call with Ana ended before it was verified." and the keys stay. Busy (ringing or in another call) ->
+  a missed call.
 - **Missed calls**: stale, over a limit, quiet hours, muted, busy: a history entry (`"via": "mail"`, not answered) and
   one quiet notice; the mail itself is never touched.
 - **Files**: `~/.config/osyr/call/mailring.json` (0600: on, hours, mute_until, always as folded names),
@@ -754,7 +767,8 @@ text: only verified contacts can ring by mail (no "known address" level at all).
   mailring`, codes only: `MAILRING_RING` (detail handed/rung, voice/video, peek-unknown), `_BAD_TAG`, `_OWN`,
   `_NO_LINK`, `_NOT_VERIFIED`, `_BAD_TIME`, `_SEEN`, `_STALE`, `_LIMIT`, `_SILENT` (muted), `_QUIET`, `_GONE`,
   `_BUSY`, `_PEEK_UNKNOWN`, `_BAD_MAIL`, `_KEYS_LOCKED`, `_NO_IDLE`, `_CONNECT`, `_LOGIN`, `_CERT`, `_NO_ACCOUNT`,
-  `_UIDVALIDITY`, `_CATCHUP`, `_HANDOFF_BAD`, `_PROOF_FAILED`, `_START`, `_STOP`, `_OFF`; the refusals are written at most
+  `_UIDVALIDITY`, `_CATCHUP`, `_HANDOFF_BAD`, `_PROOF_FAILED`, `_CLOCK`, `_TOO_BIG`, `_BAD_FETCH`, `_INTERNAL`,
+  `_STATE_BAD`, `_STATE_WRITE_FAILED`, `_LISTENER_HUNG`, `_START`, `_STOP`, `_OFF`; the refusals are written at most
   once a minute per code with a count (a flood of bogus mails cannot fill the log).
 - **Multi-user**: a user unit, so only the person on screen is rung; another person's invitations stay mails and,
   within the hour, become missed calls when they log in (catch-up).

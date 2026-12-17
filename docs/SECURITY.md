@@ -803,17 +803,25 @@ account. What protects what:
   that makes the device ring more). A user unit, `osyr-mail-ring.service`, keeps a second IMAP connection to the
   person's own Mail account with Mail's rules (the account file must be the person's own 0600 file; TLS with the
   certificate checked, no plain text), opens INBOX read-only, reads only with BODY.PEEK and only a few header fields
-  and the first 16 KB of the text, and never moves, flags or deletes a mail. **A mail is a mail** unless it carries a
+  and the first 16 KB of the text, and never moves, flags or deletes a mail. A hostile mail server cannot make it hold
+  more than a 64 KB literal or 4 MB for one command (the connection is dropped and that mail skipped; the unit has
+  `MemoryMax=256M`), nor end it: whatever it sends is skipped and traced, and the watching goes on. **A mail is a mail** unless it carries a
   tag whose MAC checks with a pair ring key of a contact verified now, for this account's address (never the mail's
   `To`) and this device's card, and exactly one call link of the configured server; the name shown is the contact's
   from the person's own contacts, never anything of the mail; nothing of a mail reaches the assistant. Checks in that
   order, then the tag's time against the provider's receipt and the clock (180 s; older: a missed call), a seen-set
   and per-contact and overall ring limits kept on disk (a restart or a crash loop resets neither), quiet hours and a
   mute; **only then** one `room.peek` (at most 5 a minute), so a stranger's mails never make the device talk to the
-  call server. On answer the call proves the card again (5.6); a proof that fails ends the call and deletes that
-  card's pair keys. The hand-off to the running card listener goes over its control socket (0600 in the runtime
-  folder; every connection's peer uid is checked, now for all of its ops), and the listener checks the card and the
-  time again itself. The mail password is read from Mail's file for each login only and dropped; the process is not
+  call server. On answer the call proves the card again (5.6); only a proof that arrives and is wrong ends the call
+  with the identity warning and deletes that card's pair keys; a proof that never comes (a hang-up, an end sent by the
+  call server, a stall) ends the call quietly as not verified and keeps them, so neither the call server nor a
+  network fault can make a contact's keys go. The hand-off to the running card listener goes over its control socket
+  (0600 in the runtime folder; every connection's peer uid is checked, now for all of its ops), and the listener
+  checks the card, the time and its own seen-set of rooms again itself. Programs of the same user that reach that
+  socket are trusted as the person (they could read the person's call card anyway); the assistant reaches it only
+  through `osyr call` commands, none of which sends `ring_mail`, because `$XDG_RUNTIME_DIR/osyr` is a hidden zone
+  (`zones.HIDDEN_RUNTIME`, covered with a folder of its own in the box). When the watcher's state file cannot be
+  read or written, it fails closed (older tags count as seen) and `status` says so. The mail password is read from Mail's file for each login only and dropped; the process is not
   dumpable (no core file, no ptrace or `/proc/PID/mem` by the person's other programs, as the vault). Its files (0600):
   settings in `~/.config/osyr/call/mailring.json`, state in `~/.local/state/osyr/mailring.json` (no address, name, link
   or key: room and contact hashes). Its traces are fixed codes, throttled. What it gives away: the mail provider sees
