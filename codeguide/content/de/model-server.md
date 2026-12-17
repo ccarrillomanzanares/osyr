@@ -8,7 +8,7 @@ commit: d7fdc456
 
 ## Warum es diesen Baustein gibt {#why}
 
-Der Assistent ([[assistant]]) braucht ein Sprachmodell, und OSYR führt eines auf dem Prozessor des Laptops selbst aus, damit nichts, was man schreibt, den Computer verlässt. Das Modell wird von **llama-server** ausgeführt, einem Programm des Projekts llama.cpp. Es lädt eine Modelldatei (eine `.gguf`-Datei) und antwortet über HTTP.
+Der Assistent ([[assistant]]) braucht ein Sprachmodell, und OSYR führt eines auf dem Prozessor des Computers selbst aus, damit nichts, was man schreibt, den Computer verlässt. Das Modell wird von **llama-server** ausgeführt, einem Programm des Projekts llama.cpp. Es lädt eine Modelldatei (eine `.gguf`-Datei) und antwortet über HTTP.
 
 [[glossary#llama-server|llama-server]] wurde dafür gebaut, von einer Person auf ihrer eigenen Maschine ausgeführt zu werden. So, wie es ausgeliefert wird, antwortet es jedem, der sich verbindet, und es behält, was es gelesen hat, in **Slots** (ein Slot ist ein Gespräch, das es sich merkt, damit es denselben Text nicht erneut lesen muss). Seine Seite `/slots` gibt den Text dieser Gespräche zurück, und andere Seiten speichern oder laden sie. Auf einem Computer mit mehreren Personen ([[people-and-homes]]) ist das ein Leck: Der Chat einer Person, mit ihren Merknotizen darin, könnte von einer anderen gelesen werden.
 

@@ -14,7 +14,7 @@ Nachdem der Computer gestartet ist, muss jemand entscheiden, wer ihn benutzen da
 - auf einer **installierten Festplatte**, wo jede Person ein Passwort und ein verschlüsseltes Home hat ([[people-and-homes]]): Ein Anmeldebildschirm muss die Personen auflisten, das Passwort prüfen und es an das Programm weitergeben, das das Home öffnet;
 - wenn etwas **kaputtgeht** (keine Grafikkarte, der grafische Bildschirm stürzt ab): Es muss trotzdem einen Weg hinein geben.
 
-Eine zweite Aufgabe steht neben der ersten: Wenn eine Person den Platz verlässt oder der Laptop schläft, muss der Bildschirm sperren, und der gesperrte Bildschirm muss sagen, was zu tun ist.
+Eine zweite Aufgabe steht neben der ersten: Wenn eine Person den Platz verlässt oder der Computer schläft, muss der Bildschirm sperren, und der gesperrte Bildschirm muss sagen, was zu tun ist.
 
 Der Entwurf ist eine Kette kleiner Programme, von denen jedes eine Aufgabe erledigt und so wenig wie möglich vertraut. Das ganze Ereignis, Schritt für Schritt, erzählt [[when-you-log-in]]; dieses Kapitel erklärt jedes Glied der Kette und wo es liegt.
 
@@ -60,7 +60,7 @@ Jeder Fehler endet in der einfachen Textanmeldung, nie in einer Konsole ohne Pas
 
 Für den grafischen Weg führt `graphical()` diese Schritte der Reihe nach aus:
 
-1. Es wartet auf eine echte Grafikkarte, bis zu `GPU_WAIT` = 45 Sekunden (`gpu_ready`). Es überspringt den einfachen Framebuffer der Firmware (`simpledrm`, `efifb` ...), weil auf manchen Laptops der echte Treiber ihn einige Sekunden später ersetzt und ein auf dem alten gezeichneter Bildschirm stirbt. Kommt nichts anderes, benutzt es den einfachen Framebuffer; gibt es gar keine Karte, gibt es auf (Code 2).
+1. Es wartet auf eine echte Grafikkarte, bis zu `GPU_WAIT` = 45 Sekunden (`gpu_ready`). Es überspringt den einfachen Framebuffer der Firmware (`simpledrm`, `efifb` ...), weil auf manchen Computern der echte Treiber ihn einige Sekunden später ersetzt und ein auf dem alten gezeichneter Bildschirm stirbt. Kommt nichts anderes, benutzt es den einfachen Framebuffer; gibt es gar keine Karte, gibt es auf (Code 2).
 2. Es führt `sweep` aus: `osyr-homekey sweep` (begrenzt auf `SWEEP_WAIT` = 30 Sekunden) entfernt die Schlüssel aller, die nicht angemeldet sind ([[people-and-homes]]).
 3. Es führt `close_homes` aus: Jeder Home-Ordner bekommt den Modus 0700, und auch die eigenen Ordner von OSYR darin werden geschlossen (`ownfolders.py`). In einem Home wird nichts gelesen.
 4. Es schreibt die Namensliste nach `/run/osyr/login-users` (`write_users`).

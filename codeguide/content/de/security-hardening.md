@@ -8,7 +8,7 @@ commit: d7fdc456
 
 ## Warum es diesen Baustein gibt {#why}
 
-Ein Laptop mit einem lokalen Assistenten, der Befehle ausführt, mehreren Personen, die ihn teilen, und einem Netz im Café: Jedes davon
+Ein Computer mit einem lokalen Assistenten, der Befehle ausführt, mehreren Personen, die ihn teilen, und einem Netz im Café: Jedes davon
 ist eine Möglichkeit, dass etwas schiefgeht. Dieses Kapitel handelt von den Schutzmaßnahmen des **Systems selbst**, denen, die
 da sind, wer auch immer den Computer benutzt, und von dem Befehl, der sie prüft.
 

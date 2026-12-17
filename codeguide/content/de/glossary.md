@@ -209,7 +209,7 @@ Das Programm aus dem Projekt llama.cpp, das ein Sprachmodell ausführt und über
 
 ### Lokales Modell {#local-model}
 
-Das Sprachmodell, das auf dem eigenen Prozessor des Laptops läuft, sodass nichts den Computer verlässt. Die andere Art von Anbieter ist ein entfernter. Siehe [[assistant#providers]].
+Das Sprachmodell, das auf dem eigenen Prozessor des Computers läuft, sodass nichts den Computer verlässt. Die andere Art von Anbieter ist ein entfernter. Siehe [[assistant#providers]].
 
 ### logind {#logind}
 
@@ -465,7 +465,7 @@ Der Standardweg, wie Browser Sprache und Video direkt zwischen zwei Computern se
 
 ### whisper.cpp {#whisper}
 
-Das Programm, das Sprache in Text umwandelt, auf dem Laptop. Siehe [[voice#pieces]].
+Das Programm, das Sprache in Text umwandelt, auf dem Computer. Siehe [[voice#pieces]].
 
 ### X-Wing {#x-wing}
 
@@ -477,4 +477,4 @@ Bei den Wächtern die Art von Ort, an dem ein Pfad liegt (zum Beispiel ein verst
 
 ### zram {#zram}
 
-Swap-Platz, der komprimiert im Speicher liegt, sodass ein Laptop ohne Swap-Partition wenig benutzten Speicher zusammenpressen kann, statt einzufrieren. Siehe [[boot-and-slots#zram]].
+Swap-Platz, der komprimiert im Speicher liegt, sodass ein Computer ohne Swap-Partition wenig benutzten Speicher zusammenpressen kann, statt einzufrieren. Siehe [[boot-and-slots#zram]].

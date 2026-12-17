@@ -7,7 +7,7 @@ commit: c450bb41
 
 ## Was OSYR ist {#what}
 
-OSYR ist ein Betriebssystem für gewöhnliche Laptops mit einem KI-Assistenten, der **auf dem Laptop selbst** läuft, auf dessen Prozessor, auch ohne Internet. Man spricht oder schreibt mit dem Assistenten, und er erledigt Dinge auf dem Computer: sich mit dem WLAN verbinden, eine Notiz schreiben, ein Dokument finden, einen Anruf machen, das System aktualisieren.
+OSYR ist ein Betriebssystem für gewöhnliche Computer mit einem KI-Assistenten, der **auf dem Computer selbst** läuft, auf dessen Prozessor, auch ohne Internet. Man spricht oder schreibt mit dem Assistenten, und er erledigt Dinge auf dem Computer: sich mit dem WLAN verbinden, eine Notiz schreiben, ein Dokument finden, einen Anruf machen, das System aktualisieren.
 
 Es ist kein Programm, das auf einem anderen System installiert wird. Das ganze System wird aus dem Quellcode mit **Buildroot** gebaut, einem Werkzeug, das einen Linux-Kernel und eine ausgewählte Menge von Programmen zu einem einzigen Festplatten-Image zusammenbaut. Dieses Image ist auf einem USB-Stick, in einer virtuellen Maschine und in den Testmaschinen dasselbe.
 
@@ -25,7 +25,7 @@ Wer an der Tastatur sitzt | login-and-session, people-and-homes
 Aktuell und sicher halten | updates, security-hardening, diagnostics
 Den Computer starten | boot-and-slots, install-and-first-start
 Wo es gebaut und geprüft wird | build-and-image, tests-and-bench
-Der Laptop | "Prozessor, Speicher, Festplatte", "Bildschirm, Tastatur, Ton, Kamera", "Netzwerk"
+Der Computer | "Prozessor, Speicher, Festplatte", "Bildschirm, Tastatur, Ton, Kamera", "Netzwerk"
 :::
 
 In Worten, von unten:
@@ -41,12 +41,12 @@ In Worten, von unten:
 
 Sie stammen aus `docs/ARCHITECTURE.md`. Wenn Code seltsam aussieht, ist meist eine davon der Grund.
 
-1. **Das kleine Modell bestimmt.** Alles ist so entworfen, dass ein kleines Modell (4 Milliarden Parameter) auf dem Prozessor eines Laptops es gut bewältigt. Was ein großes Modell braucht, ist eine Zugabe.
+1. **Das kleine Modell bestimmt.** Alles ist so entworfen, dass ein kleines Modell (4 Milliarden Parameter) auf dem Prozessor eines Computers es gut bewältigt. Was ein großes Modell braucht, ist eine Zugabe.
 2. **Das System spricht in strukturierten Daten.** Der Assistent arbeitet über `osyr ... --json` und liest nie den freien Text von Linux-Werkzeugen, an dem kleine Modelle am häufigsten scheitern.
 3. **Wissen steckt in den Gewichten und in der Dokumentation, nicht im Prompt.** Die festen Anweisungen an das Modell sind kurz gehalten; Einzelheiten schlägt man mit einem Werkzeug nach (`osyr doc`, das `--help` eines Befehls).
 4. **Sicherheit steckt im System.** Ein schreibgeschütztes System, A/B-Slots, Rückfragen und Sperren werden vom Code erzwungen, nicht dem Modell höflich aufgetragen.
 5. **Alles ist überprüfbar.** Zu jeder Funktion gehören Testfälle und eine Prüfung des Endzustands. Sie sind zugleich der Benchmark und die Trainingsdaten.
-6. **Ein Image, überall.** Der Laptop, [[glossary#qemu|QEMU]] und die Trainingsmaschinen führen genau dasselbe Image aus.
+6. **Ein Image, überall.** Der Computer, [[glossary#qemu|QEMU]] und die Trainingsmaschinen führen genau dasselbe Image aus.
 
 ## Wo im Repository was liegt {#layout}
 

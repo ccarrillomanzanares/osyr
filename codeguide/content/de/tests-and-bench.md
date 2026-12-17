@@ -46,7 +46,7 @@ derer, die fehlschlugen oder die Zeit überschritten. Sein Kopf sagt, warum es i
 Suiten, und eine, die niemand zu starten daran dachte, schlug einen Tag lang unbemerkt fehl. **Vor dem Merge in den Hauptzweig muss dieser
 ganze Lauf bestehen.**
 
-### Testattrappen: ein vorgetäuschter Laptop {#doubles}
+### Testattrappen: ein vorgetäuschter Computer {#doubles}
 
 Das meiste von OSYR spricht mit Hardware und mit Systemdiensten: WLAN, Bluetooth, Ton, dem Akku, `systemctl`. Ein Test
 darf nicht von ihnen abhängen. Der Ordner {{dir:tests/doubles/}} enthält **Testattrappen** (doubles): kleine Programme, die für die echten
@@ -86,7 +86,7 @@ Ordner entfernt werden, auch wenn der Test unterbrochen wird.
 Anfangsteil des Skripts). Jede Prüfung gibt `PASS name` oder `FAIL name: detail` aus.
 
 Zwei ehrliche Grenzen, beide in den Dateien festgehalten. Das QEMU der Build-Maschine hat kein [[glossary#kvm|KVM]] (Hardwarebeschleunigung), sodass ein
-voller Lauf etwa zwei Stunden dauert und Sprachprüfungen dort die Zeit überschreiten; sie werden auf einem echten Laptop getestet. Und das Projekt
+voller Lauf etwa zwei Stunden dauert und Sprachprüfungen dort die Zeit überschreiten; sie werden auf einem echten Computer getestet. Und das Projekt
 hat entschieden (30. November 2026), dass der **volle Test nach dem Veröffentlichen kommt, nicht davor**: Vor dem Veröffentlichen eines Images
 muss es nur starten ([[build-and-image]], [[updates]]).
 
@@ -130,7 +130,7 @@ Training genutzt, was auch immer eine Datei sagt.
 
 Die Sitzung erreicht das Modell nur über ein Tor: {{file:sandbox/modelgate.py}} (der einzige Weg aus dem Container,
 der jede Anfrage neu aufbaut und ihre Größe und Anzahl begrenzt) oder {{file:sandbox/relay.py}} (der dem Chat einen lokalen
-Port gibt, wie auf einem Laptop). {{file:sandbox/seccomp.py}} schreibt den Systemaufruf-Filter, der Kernel-Türen schließt, die eine Sitzung
+Port gibt, wie auf einem Computer). {{file:sandbox/seccomp.py}} schreibt den Systemaufruf-Filter, der Kernel-Türen schließt, die eine Sitzung
 nie braucht, und {{file:sandbox/inside.sh}} läuft darin, um das Home einer Maschine anzulegen, die ihren
 ersten Start schon hinter sich hat.
 
@@ -179,10 +179,10 @@ Ein Benchmark, der nicht bestanden werden kann oder der aus dem falschen Grund b
 | Datei | Was sie hinzufügt |
 | --- | --- |
 | {{file:bench/realvm.py}} mit {{file:bench/realguest.py}} und {{file:bench/slotgate.py}} | „Echt-Image-Modus“: eine Variante auf dem echten Image in einer virtuellen Maschine, mehrere VMs teilen sich einen Modellserver |
-| {{file:bench/real.py}} mit {{file:bench/real_remote.py}} | Varianten auf einem echten Laptop über `ssh`, mit einer Grenze, wie viele Unterhaltungen bezahlt werden |
+| {{file:bench/real.py}} mit {{file:bench/real_remote.py}} | Varianten auf einem echten Computer über `ssh`, mit einer Grenze, wie viele Unterhaltungen bezahlt werden |
 | {{file:bench/website.py}} | eine winzige Offline-Website, die die Browser-Familien besuchen |
 | {{file:bench/pdf_fixtures.py}} | handgeschriebene PDF-Formulare für die Formular-Familien |
-| {{file:scripts/bench-setup.sh}} | macht eine Maschine zu einem Testlaptop, der den Entwickler über einen umgekehrten `ssh`-Tunnel erreicht (nicht Teil des Images) |
+| {{file:scripts/bench-setup.sh}} | macht eine Maschine zu einem Testcomputer, der den Entwickler über einen umgekehrten `ssh`-Tunnel erreicht (nicht Teil des Images) |
 
 ### Vom Benchmark zum Training {#training}
 

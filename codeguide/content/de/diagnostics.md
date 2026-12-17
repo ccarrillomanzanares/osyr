@@ -2,19 +2,19 @@
 id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
-summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Laptop, osyr-hwtest sowie der Problembericht und sein Empfänger.
+summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
 commit: 7cc7ac05
 ---
 
 ## Warum es diesen Baustein gibt {#why}
 
-OSYR läuft auf gewöhnlichen Laptops, die vorher niemand getestet hat: ein WLAN-Chip mit schlechtem Treiber, ein verstopfter Lüfter, ein
+OSYR läuft auf gewöhnlichen Computern, die vorher niemand getestet hat: ein WLAN-Chip mit schlechtem Treiber, ein verstopfter Lüfter, ein
 verschlissener Akku. Wenn etwas schiefgeht, kann der Besitzer nicht immer sagen, was, und wer es repariert,
 kann die Maschine nicht sehen. Deshalb hat OSYR vier Helfer, vom kleinsten zum größten:
 
 1. **Eine Spur.** Jedes Werkzeug schreibt über jeden Lauf eine Zeile, sodass ein späterer Bericht sagen kann, was wann fehlschlug.
 2. **Selbsttests.** `osyr sys selftest` und `osyr-hwtest` prüfen die Hardware und sagen, was funktioniert.
-3. **Eine Diagnose.** `osyr sys diagnose` beantwortet „Warum ist mein Laptop langsam?“ und schlägt Abhilfen vor.
+3. **Eine Diagnose.** `osyr sys diagnose` beantwortet „Warum ist mein Computer langsam?“ und schlägt Abhilfen vor.
 4. **Ein Problembericht.** `osyr-diag` packt die Logs und die Testergebnisse und sendet sie, wenn die Person zustimmt, an einen
    Empfänger, den das Projekt betreibt.
 
@@ -84,12 +84,12 @@ und danach so zurückgesetzt, wie sie war. Ein kurzer Piepton ist mit Absicht zu
 
 ### Temperatur und Drosselung {#thermal}
 
-Das lokale Modell hält den Prozessor Minuten lang beschäftigt, und ein dünner Laptop wird dann heiß und senkt seine eigene Geschwindigkeit
+Das lokale Modell hält den Prozessor Minuten lang beschäftigt, und ein dünner Computer wird dann heiß und senkt seine eigene Geschwindigkeit
 (*Throttling*, Drosselung), sodass Antworten ohne sichtbaren Grund langsam werden. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/thermal.py}} liest die
 Zahlen aus `/sys`: die Temperatur (`cpu_temp`, vom eigenen Sensor der CPU, sonst von der Package-Zone, sonst von der heißesten
 Zone), wie oft die Zähler von Intel sagen, dass die CPU seit dem Start gedrosselt wurde (`throttle_count`), und die durchschnittliche
 Geschwindigkeit als Anteil des Maximums (`freq_percent`). Ab `HOT = 90` Grad warnt es. `osyr sys thermal`, die Leiste, der
-Selbsttest (`selftest_check`) und die Diagnose für den langsamen Laptop lesen alle dieselben Funktionen.
+Selbsttest (`selftest_check`) und die Diagnose für den langsamen Computer lesen alle dieselben Funktionen.
 
 ### Das Energieprofil {#power}
 
@@ -134,10 +134,10 @@ Ein paar kleine Dateien im Image gibt es wegen echter Laptops:
 - {{dir:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/}} enthält ein Drop-in, das `sleep.target` die Einheit hineinziehen lässt, die
   den Bildschirm vor dem Ruhezustand sperrt. Die Sperre selbst wird in [[login-and-session]] erklärt.
 
-## „Warum ist mein Laptop langsam?“ {#slow}
+## „Warum ist mein Computer langsam?“ {#slow}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py}} ist die längste Datei dieses Bausteins, und es gibt sie, weil die häufigste
-Beschwerde bei einem alten Laptop „er ist langsam“ ist. `osyr sys diagnose` schaut in wenigen Sekunden und ohne etwas zu
+Beschwerde bei einem alten Computer „er ist langsam“ ist. `osyr sys diagnose` schaut in wenigen Sekunden und ohne etwas zu
 ändern auf das, was es gewöhnlich verursacht, und ordnet die Ursachen.
 
 **Anschauen.** `gather` sammelt die Fakten, jeden Teil für sich, sodass einer, der fehlschlägt, vermerkt wird (eine `step_fail`-Zeile in
@@ -145,7 +145,7 @@ der Spur und eine Liste `skipped` in der Antwort) und der Rest weitergeht: die P
 `sample`), Speicher und Swap (`memory`), freier Plattenplatz und Wartezeiten (`disks`), Temperatur und Lüfter (`thermal`, `fans`),
 das Energieprofil, ausgefallene oder neu startende Dienste (`services`), Fehler der letzten Stunde im Journal (`journal`),
 die eigenen Threads und der Speicher des Modells (`model`) und Hintergrundaufträge (`background`). Die Standardwerkzeuge (`ps`,
-`systemctl`, `journalctl`, `df`) und `/proc` und `/sys` sind die Quellen, sodass die Tests einen ganzen Laptop
+`systemctl`, `journalctl`, `df`) und `/proc` und `/sys` sind die Quellen, sodass die Tests einen ganzen Computer
 durch einen vorgetäuschten ersetzen können.
 
 **Beurteilen.** `analyse` macht aus den Fakten **Ursachen**, jede mit einer Punktzahl, Belegen in einfachen Worten und vorgeschlagenen

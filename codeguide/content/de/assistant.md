@@ -13,13 +13,13 @@ Das kleine lokale Modell von OSYR kennt den eigenen Computer nicht, und eine Per
 Zwei Entwurfsentscheidungen prägen den Code.
 
 - **Dem Modell wird nicht vertraut, also stehen die Regeln in gewöhnlichem Code.** Was laufen darf, was zuerst fragt und was das Modell lesen darf, entscheiden feste Programme, nie der Prompt allein. Dieses Kapitel sagt, wo diese Programme aufgerufen werden; was sie entscheiden, steht in [[guards]].
-- **Ein Agent, zwei Programme.** Die Regeln einer Runde liegen in einer Bibliothek, `osyr/agent/`, sodass der Chat des Laptops und die Handy-App (`osyr-mobile`, ein eigenes Projekt) eine Kopie teilen. Die Bibliothek druckt nie und liest nie einen Schlüssel: Sie fragt alles über eine kleine Schnittstelle, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} ist die Seite des Laptops: Es liefert das Terminal, die Shell, den Befehl `osyr`, den Bildschirm und die gespeicherten Gespräche.
+- **Ein Agent, zwei Programme.** Die Regeln einer Runde liegen in einer Bibliothek, `osyr/agent/`, sodass der Chat des Computers und die Handy-App (`osyr-mobile`, ein eigenes Projekt) eine Kopie teilen. Die Bibliothek druckt nie und liest nie einen Schlüssel: Sie fragt alles über eine kleine Schnittstelle, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/ui.py#UI}}. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} ist die Seite des Computers: Es liefert das Terminal, die Shell, den Befehl `osyr`, den Bildschirm und die gespeicherten Gespräche.
 
 ## Die Teile {#pieces}
 
 | Teil | Datei | Aufgabe |
 | --- | --- | --- |
-| Das Chat-Programm | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, die Definitionen der Werkzeuge, die Slash-Befehle, die Klasse `Chat` des Laptops |
+| Das Chat-Programm | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat}} | `main()`, die Definitionen der Werkzeuge, die Slash-Befehle, die Klasse `Chat` des Computers |
 | Die Runde | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py}} | `Agent`, `Session`, `Context`: die Schleife, die Anfragen, die Aufrufe |
 | Regeln ohne Frage | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py}} | Inhalte von außen markieren, `sealed()`, `undoable()` |
 | Anwendungen als Werkzeuge | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/apps.py}} | `Applications`: Werkzeuge, gebaut aus dem, was jede Anwendung zu können sagt |
@@ -131,12 +131,12 @@ Zeilen, die mit `/` beginnen, sind nur für einen selbst; das Modell kann sie ni
 
 ## Einen entfernten Anbieter hinzufügen: /pair {#pair}
 
-Einen Schlüssel von 100 Zeichen auf einem Laptop zu tippen ist mühsam, also führt `/pair` `osyr ai pair` aus ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
+Einen Schlüssel von 100 Zeichen auf einem Computer zu tippen ist mühsam, also führt `/pair` `osyr ai pair` aus ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pair.py#pair}}):
 
-1. Der Laptop erzeugt mit `openssl` ein RSA-Schlüsselpaar (3.072 Bit) in einem privaten Ordner unter `XDG_RUNTIME_DIR` und sendet nur den **öffentlichen** Schlüssel an den Kopplungsserver.
-2. Der Server antwortet mit einem kurzen Code und einer Webadresse, die der Laptop zeigt (und als QR-Code, wenn `qrencode` existiert).
-3. Auf einem Handy oder einem anderen Computer öffnet man {{file:scripts/pair.html}}, wählt den Anbieter und fügt den Schlüssel ein. Die Seite verschlüsselt ihn im Browser mit dem öffentlichen Schlüssel des Laptops (RSA-OAEP, SHA-256).
-4. Der Laptop fragt alle zwei Sekunden ab (bis zu 600 Mal), lädt den verschlüsselten Schlüssel herunter, entschlüsselt ihn mit dem privaten Schlüssel und löscht den Ordner.
+1. Der Computer erzeugt mit `openssl` ein RSA-Schlüsselpaar (3.072 Bit) in einem privaten Ordner unter `XDG_RUNTIME_DIR` und sendet nur den **öffentlichen** Schlüssel an den Kopplungsserver.
+2. Der Server antwortet mit einem kurzen Code und einer Webadresse, die der Computer zeigt (und als QR-Code, wenn `qrencode` existiert).
+3. Auf einem Handy oder einem anderen Computer öffnet man {{file:scripts/pair.html}}, wählt den Anbieter und fügt den Schlüssel ein. Die Seite verschlüsselt ihn im Browser mit dem öffentlichen Schlüssel des Computers (RSA-OAEP, SHA-256).
+4. Der Computer fragt alle zwei Sekunden ab (bis zu 600 Mal), lädt den verschlüsselten Schlüssel herunter, entschlüsselt ihn mit dem privaten Schlüssel und löscht den Ordner.
 5. Er zeigt, was angekommen ist, lässt einen den Anbieter benennen, prüft, dass der Server antwortet, lässt ein Modell wählen, speichert es (`ai.add`) und bietet an, dorthin zu wechseln.
 
 Der Server hält immer nur Chiffretext, höchstens zehn Minuten lang (`PAIR_TTL`), und löscht ihn, sobald er zugestellt ist. Es ist {{file:scripts/diag-server.py}} auf dem OSYR-Webserver, unter `https://ccmai.org/osyr-diag/pair`, außer `OSYR_PAIR_SERVER` ist gesetzt ([[diagnostics]] behandelt den Rest dieses Programms).

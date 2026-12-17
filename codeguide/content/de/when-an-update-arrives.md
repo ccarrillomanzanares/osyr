@@ -13,7 +13,7 @@ Bausteine werden in [[updates]] erklärt; was geschieht, wenn mittendrin der Str
 ## Der Computer erfährt es {#finds-out}
 
 1. **systemd** startet {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer}} 15 Minuten nach dem
-   Start und dann einmal am Tag. War der Laptop zu dieser Zeit aus, läuft die Prüfung, wenn er eingeschaltet wird.
+   Start und dann einmal am Tag. War der Computer zu dieser Zeit aus, läuft die Prüfung, wenn er eingeschaltet wird.
 2. Der Timer startet `osyr-update-check.service`, das `osyr update code notify` als root ausführt: `code_notify` in
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/update.py#code_notify}}. Es hält sofort an, wenn `AUTO_CHECK` in
    `/etc/osyr/update.conf` nicht `yes` ist.
