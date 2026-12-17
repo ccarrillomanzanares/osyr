@@ -14,11 +14,12 @@ files:
   - package/osyr-pam-home/src/pam_osyr_home.c
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-session
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py
   - board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile
   - board/osyr/rootfs-overlay/etc/sway/config
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: dcb8c5eb
+commit: d3dc32f2
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume
@@ -81,7 +82,9 @@ greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs t
 
 12. greetd now opens the session. PAM's **session** steps run: limits, environment, your language from
     `/etc/locale.conf`, then `pam_systemd.so`, which registers the session with [[glossary#logind|logind]] (the part of systemd that
-    knows who is logged in where) and makes your runtime folder `/run/user/<uid>`.
+    knows who is logged in where), makes your runtime folder `/run/user/<uid>` and starts your own service manager
+    (`systemd --user`). That manager reads its list of services now, while your home is still locked: what you
+    enabled in it is not visible yet (step 14 makes up for it).
 13. Last, `pam_osyr_home.so open` runs **osyr-homekey open** and writes the kept password to its standard input. In
     `cmd_open` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.cmd_open}}) the helper:
     - checks the account again;
@@ -100,7 +103,11 @@ greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs t
     first asks you for a new one, not the same again, and then shows your own new [[glossary#recovery-phrase|recovery phrase]], which you type back
     in part (`forced_change_main`, [[people-and-homes#must-change]]); from then on the administrator's password and
     phrase no longer open your home (the home's own key stays the same: [[people-and-homes#limits]]). If a phrase is still owed from such a first login cut short, it asks for that
-    only. Then it starts your login shell.
+    only. Then, in the background, **osyr-user-units** has your service manager read its list again, now that your
+    home is open, and start what you enabled and it has never started: your own services and timers, `osyr schedule`,
+    the call listener if you turned it on (`to_start` in
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
+    Then it starts your login shell.
 15. Your shell reads `~/.bash_profile` (shipped in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     which, on tty1, starts `osyr-session` again, this time for the desktop. It reads your language, updates your shell
     files (`osyr-skel-sync`), copies your look to the login screen in the background (`osyr-login-sync`), waits for the
