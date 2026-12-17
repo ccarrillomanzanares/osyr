@@ -35,7 +35,7 @@ pt = [
   "Faz com que o Luke receba por correio um convite para uma videochamada.",
   "Ei, envia ao Luke por e-mail um convite para uma videochamada.",
   "Gostava de ver o Luke numa chamada: envia-lhe um link de vídeo por correio.",
-  "Envia por correio ao Luke um link para uma videochamada.",
+  "Manda ao Luke, por e-mail, um convite para uma chamada com vídeo.",
   "Convida o Luke para uma videoconferência por e-mail.",
 ]
 confirm = "yes"
