@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: eea5f0d9
+commit: 65aaf9c5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -76,9 +76,9 @@ sway executa una barra d'estat. A `/etc/osyr/theme/sway.conf` el `status_command
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, un únic procés Python de llarga durada que imprimeix una línia cada 5 segons (o de seguida
 quan rep el senyal SIGUSR1, que envien les ordres de veu i de tecles). En els aspectes fosc i clar parla el protocol JSON de
 swaybar, amb colors i blocs; a l'aspecte clàssic imprimeix l'estat senzill d'una línia d'abans.
-Mostra, quan escau: la càmera i el micròfon en ús, l'assistent (quin model, local o remot), com de ple és el context del
+Mostra, quan escau: la càmera i el micròfon en ús, l'assistent (a punt, arrencant o apagat per al model local; el proveïdor i el seu model per a un de remot), com de ple és el context del
 xat, la xarxa, el volum, la bateria, la temperatura, la memòria lliure i l'hora. La xarxa fa servir
-`osyr.net`, el mateix codi que `osyr net status` (`net.connection()`). Les paraules vénen a la llengua del sistema (`theme.bar_words`). Un assistent remot l'anomena {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} («VPS QWEN4 35B»: el proveïdor i un nom curt del model, `short_model()`), que també fa servir la pantalla d'inici del xat, de manera que totes dues l'anomenen igual.
+`osyr.net`, les mateixes funcions que `osyr net status` (`net.connection()`: `ip` i els objectes d'iwd per D-Bus, 15 s cadascun; un motiu nou pel qual no ho pot saber va una vegada al registre de la barra). Les paraules vénen a la llengua del sistema (`theme.bar_words`). Un assistent remot l'anomena {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} («VPS QWEN4 35B»: el proveïdor i un nom curt del model, `short_model()`), que també fa servir la pantalla d'inici del xat, de manera que totes dues l'anomenen igual.
 
 ## L'aspecte: temes i accent {#look}
 
@@ -122,17 +122,17 @@ d'`osyr-skel-sync`), perquè els tipus de lletra nous d'una imatge actualitzada 
 El que el xat mostra en obrir-se es tria com l'aspecte: `osyr ui welcome summary|greeting|brand`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), desat per a cada persona a
 `~/.config/osyr/welcome.conf` (`WELCOME=`) i llegit de manera estricta: qualsevol altra cosa és `summary`, la de sèrie. `summary` saluda
-la persona segons l'hora i mostra sempre tres targetes, també en un ordinador nou i buit: AVUI (les properes cites de l'agenda, o «Res a la teva agenda» i una petició d'exemple), CORREU (els correus nous de la còpia local, o «Res de nou», i quan es va revisar per última vegada; sense compte, «Encara no hi ha compte de correu» i `/mail account`) i AQUEST ORDINADOR (l'assistent que respon, la xarxa, la bateria si n'hi ha, la versió o una actualització pendent); `greeting` mostra quatre peticions d'exemple; `brand` mostra OSYR en lletres grans i
+la persona segons l'hora i mostra sempre tres targetes, també en un ordinador nou i buit: AVUI (les properes cites de l'agenda, o «Res avui ni demà» i una petició d'exemple), CORREU (els correus nous de la còpia local, o «Res de nou» i quan es va revisar per última vegada, o «Encara sense revisar»; sense compte, «Encara no hi ha compte de correu» i `/mail account`) i AQUEST ORDINADOR (l'assistent que respon, la xarxa, la bateria si n'hi ha, la versió o una actualització pendent); `greeting` mostra quatre peticions d'exemple; `brand` mostra OSYR en lletres grans i
 només les afirmacions que són certes en aquest ordinador (una carpeta personal xifrada, no cal cap compte a internet). El xat la dibuixa amb
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
 - **Afirmacions de privadesa només quan són del tot certes.** «Les teves converses es queden en aquest ordinador» i «Model local» només es mostren quan `strictly_local()` del xat ho diu: el model local és l'assistent triat, no hi ha cap segon proveïdor configurat i el xat no és al model local només perquè el de fora ha fallat. Si no, la línia al peu només anomena qui respon.
 
 - **Només dades locals, en mig segon.** `Gather` llegeix cada targeta en un fil propi tan bon punt arrenca el xat,
   de fitxers que ja són a l'ordinador (el fitxer de l'agenda amb el lector de l'aplicació Agenda, la carpeta del correu i
-  l'índex de Correu, `power.battery()`, la resposta desada de la comprovació d'actualitzacions, `net.connection()` en un fil propi). El que no és a punt 0,5 s després es deixa fora; una
-  targeta que falla es deixa fora i queda al registre del xat (`welcome_card`).
-- **Un sol nom per a l'assistent.** La targeta i el peu l'anomenen amb {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: un proveïdor remot, com l'anomena la barra; el model local, amb el nom curt del fitxer que indica `llama.conf` (llegit, mai preguntat al servidor).
-- **Tranquil·la, i mai buida.** Com a molt tres línies sota cada etiqueta (`LINES`). Una línia de targeta és un `Line`: si no cap al seu requadre, diu el mateix en menys columnes (`short`: «Agenda buida», «Bat 64 %»); una pista atenuada ocupa les files lliures i mai no parteix la seva ordre (`fit()`). «T'ho llegeixo?» només s'ofereix quan una targeta té alguna cosa per llegir (cites, correu nou).
+  l'índex de Correu, `power.battery()`, la resposta desada de la comprovació d'actualitzacions) i, en un fil propi, `net.connection()`: dos programes locals (`ip`, i busctl preguntant a iwd) amb 1 s cadascun (`NET_TIMEOUT`), mai una petició cap a fora; el que no pot saber no dona línia, mai «Sense xarxa». El que no és a punt 0,5 s després es deixa fora; una
+  targeta que falla es deixa fora i queda al registre del xat (`welcome_card`), igual que el motiu pel qual no s'ha pogut saber una part (`partial`).
+- **Un sol nom per a l'assistent.** La targeta i el peu l'anomenen amb {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: un proveïdor remot, com l'anomena la barra. La barra no anomena el model local; la targeta l'anomena amb el nom curt del fitxer que indica `llama.conf` (llegit, mai preguntat al servidor) i el peu diu «Assistent en aquest ordinador».
+- **Tranquil·la, i mai buida.** Com a molt tres línies sota cada etiqueta (`LINES`). Una línia de targeta és un `Line`: si no cap al seu requadre, diu el mateix en menys columnes (`short`: «Avui lliure», «Bat 64 %»); una pista atenuada ocupa les files lliures (`fit()`). Mai no es tallen: la bateria (un nom de wifi llarg cedeix, `fit_one()`), `/update` i `/mail account`; per sota de 70 columnes `one_line()` talla abans les altres parts i després deixa fora la bateria abans que un avís d'actualització. «T'ho llegeixo?» només s'ofereix quan una targeta té alguna cosa per llegir (cites, correu nou).
 - **Text, no imatges.** Els requadres són línies Unicode mesurades en cel·les del terminal (`width()`: els accents ocupen una cel·la, el xinès, japonès o coreà
   dues), de manera que les vores queden rectes amb qualsevol nom. Per sota de 70 columnes les targetes passen a ser línies simples. `Style` agafa els
   colors de l'aspecte: el d'èmfasi en fosc i clar, només negreta i els colors del terminal en alt contrast i
