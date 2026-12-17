@@ -135,14 +135,14 @@ B, "your day at a glance", as the default, and asked for two more to choose from
 
 | Screen | What it shows |
 | --- | --- |
-| `summary` (default) | "Good afternoon, <name>." with the date dimmed on the right; always three cards side by side (a thin rounded border, a small upper-case label in the accent, at most three short lines), also on a new, empty computer: **TODAY** the next two agenda entries ("19:30 Dinner with Luis", "Tomorrow 9:00 Dentist"), or "Nothing in your agenda" and a dim example request ('Try: "Put the dentist on Tuesday at five"'); **MAIL** the new mails of the local copy, or "Nothing new", and when it was last brought up to date ("Checked 17:32"), or with no account "No mail account yet" and a dim "Add one: /mail account"; **THIS COMPUTER** the assistant that answers ("Assistant: Qwen3.5 4B", "Assistant: VPS QWEN4 35B", the bar's name), the network as the bar shows it ("Wi-Fi <network>", "Cable", "Offline") with the battery beside it when there is one, and the version, or the version and an update waiting; then "Shall I read it to you, or do we start with something else?" (only with appointments or new mail to read) or "What shall we do?" |
+| `summary` (default) | "Good afternoon, <name>." with the date dimmed on the right; always three cards side by side (a thin rounded border, a small upper-case label in the accent, at most three short lines), also on a new, empty computer: **TODAY** the next two agenda entries ("19:30 Dinner with Luis", "Tomorrow 9:00 Dentist"), or "Nothing today or tomorrow" (the card reads only those two days) and a dim example request ('Try: "Put the dentist on Tuesday at five"'); **MAIL** the new mails of the local copy, or "Nothing new", and when it was last brought up to date ("Checked 17:32"), or "Not checked yet" when the copy was never brought up to date, or with no account "No mail account yet" and a dim "Add one: /mail account"; **THIS COMPUTER** the assistant that answers ("Assistant: VPS QWEN4 35B" for a remote provider, the name the bar shows; "Assistant: Qwen3.5 4B" for the local model, the short name of its file: the bar names no local model, it says "Assistant ready"), the network as the bar shows it ("Wi-Fi <network>", "Cable", "Offline") with the battery beside it when there is one, and the version, or the version and an update waiting; then "Shall I read it to you, or do we start with something else?" (only with appointments or new mail to read) or "What shall we do?" |
 | `greeting` | "Hello, <name>.", "I am this computer's assistant. Tell me what you need, in your own words.", a label TRY ASKING ME and four example requests in bordered chips that wrap |
 | `brand` | OSYR in five-row block letters in the accent, centred; "Your computer, with an assistant that lives inside it."; "It understands what you ask and does it right here." and, only when strictly local (below), "Your conversations stay on this computer."; then only the claims that are true now: Local model (strictly local), Encrypted disk (the home has its own fscrypt key, or sits on a dm-crypt volume), No online account needed (always: OSYR asks for none; mail and an outside assistant are the person's own choice); then "Hello, <name>. What shall we do?" |
 
 Under the prompt, one dim footer line: a green dot and who answers now, "Assistant on this computer" (also on a fallback
-to the local model) or "Assistant: <provider and model>", the same name the bar shows ("VPS QWEN4 35B":
-`ai.assistant_label`, one function for the bar, the footer and the card; until 17 Dec 2026 the footer said "Assistant:
-vps" under a bar that said "VPS QWEN4 35B"); the greeting adds "conversations stay on this computer" only when
+to the local model, whose name only the card gives) or, for a remote provider, "Assistant: <provider and model>", the
+same name the bar shows ("VPS QWEN4 35B": `ai.assistant_label`, one function for the footer and the card, built on the
+bar's `ai.remote_label`; until 17 Dec 2026 the footer said "Assistant: vps" under a bar that said "VPS QWEN4 35B"); the greeting adds "conversations stay on this computer" only when
 strictly local; on the right "/help everything · Super+Space talk" (and "· Super+F1 help" on greeting and brand), keys
 dropped from the end when they do not fit. It is drawn under the prompt on a real terminal (written below, the cursor
 taken back up) and erased once the first message is sent: the cursor goes back up the rows the prompt and the typed
@@ -183,18 +183,27 @@ provider the chat may send a conversation out, so nothing is claimed; the footer
   (the card shows the first two). A malformed or unreadable Mail index only drops the "Checked" line, never the count.
   THIS COMPUTER also names the assistant: `ai.assistant_label` of the provider the chat uses when the screen is drawn
   (after a fallback, the local model), the local model's short name read from `llama.conf` (`MODEL=`, else the
-  image's own model), never asked of the server; "Assistant on this computer" when nothing names it. The network is
-  `net.connection()`, the bar's own (addresses and iwd, no request out), gathered in a thread of its own so that a slow
-  answer drops only that line; unknown, no line. No network, no service, no model.
+  image's own model), never asked of the server; "Assistant on this computer" when nothing names it (a name that
+  cannot be worked out is traced: `welcome_card`, `no assistant name`). The network is `net.connection()`, the bar's
+  own: two local programs, `ip -j addr` and busctl asking the iwd service over D-Bus, never a request out of the
+  computer. The bar gives each 15 s, as before; the start screen 1 s (`NET_TIMEOUT`), strict (what cannot be told is
+  no line, never "Offline": `ip` failing, or iwd silent while the wifi has an address; the bar says "Offline" then, as
+  before), in a thread of its own so that a slow answer drops only that line, and the reason traced (`welcome_card`,
+  `partial`). No model.
 - **The empty computer** (17 Dec 2026). The owner's first start on his laptop had no agenda entries, no mail account
   and no battery: no card had anything to say, the screen fell back to plain text, and he did not recognise the design
   he had chosen. Now the three cards are always drawn, each with something true and useful: an empty agenda says so
-  and shows a request that would fill it; no mail account says so and shows `/mail account` (the chat's own command,
+  ("Nothing today or tomorrow": the card reads only those two days) and shows a request that would fill it; no mail
+  account says so and shows `/mail account` (the chat's own command,
   help.md), never split over two rows; "Nothing new" is shown with when the copy was last checked (until then a mail
-  card without news was hidden); THIS COMPUTER always has the assistant and the version. At most three lines under each
-  label (calm: this is the first thing a beta tester sees); a line too long for its box says it short ("Agenda empty",
-  "Bat 64 %", the assistant's name alone, the update without the version) or is cut with "…"; a hint wraps over the
-  free rows. Only when every card is late or failed does the screen say "Nothing waiting for you right now." with
+  card without news was hidden), and "Not checked yet" when it never was (no index, or no time in it; an index that
+  cannot be read says only "Nothing new"); THIS COMPUTER always has the assistant and the version. At most three lines under each
+  label (calm: this is the first thing a beta tester sees); a line too long for its box says it short ("Free today",
+  "Bat 64 %", the assistant's name alone, the update without the version, "Update: /update") or is cut with "…"; a
+  hint wraps over the free rows. Never cut: the battery (beside a long wifi name the name gives way: "Wi-Fi Re… · Bat
+  100 %"), `/update` and `/mail account`. Under 70 columns each card is one row: the longest part that may be cut is
+  cut first, then the parts never cut take their short forms, and then the battery is left out (the bar shows it) so
+  that an update notice is never lost. Only when every card is late or failed does the screen say "Nothing waiting for you right now." with
   three example requests.
 - **Errors**: a card that fails or is late is left out and traced (`welcome_card`, the card, `failed` with the error,
   `late`, or `not started` when no thread could be had; then the screen has no cards and the chat opens as usual); the screen itself is traced (`welcome`: kind, language, cards shown, columns, look); a failure of the whole
