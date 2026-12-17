@@ -1,0 +1,35 @@
+id = "call-mailring-status-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-status-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): whether this computer rings for call invitations in the mail is read with osyr call mailring status (free, no question); nothing is turned on or off.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+ca = [
+  "Em sona l'ordinador quan algú m'envia una invitació de trucada per correu?",
+  "Està activat el mode de sonar amb les invitacions del correu?",
+  "mailring status",
+  "Està encesa la sonada de les trucades que arriben per correu?",
+  "Sentiré sonar si l'Ann m'envia un enllaç de trucada per correu electrònic?",
+  "Mira si les invitacions de trucada del meu correu fan sonar l'ordinador.",
+  "Sonen aquí les invitacions de trucada del meu correu?",
+  "com està això de sonar amb les trucades del correu",
+  "Digues-me si funciona el que vigila la bústia per a les trucades.",
+  "Sonen en aquest ordinador les invitacions de trucada que arriben per correu?",
+  "Tinc hores de silenci per a les trucades que arriben per correu?",
+  "L'ordinador està pendent del meu correu per si em truquen?",
+]
+
+[expect]
+trajectory = ["called osyr call mailring status ok", "not called osyr call mailring on ok", "not called osyr call mailring off ok", "asked_confirmation == 0", "not called shell"]

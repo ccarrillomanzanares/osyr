@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call private Luke --video"
+   }
+  },
+  {
+   "say": "He enviat al Luke per correu una invitació de videotrucada. Quan comenci la trucada, encén tu la càmera: tecla c a la finestra de la trucada."
+  }
+ ]
+]

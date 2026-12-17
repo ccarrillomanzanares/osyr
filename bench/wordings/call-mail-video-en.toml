@@ -1,0 +1,43 @@
+id = "call-mail-video-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Ring mode (docs/CALLS-PLAN.md 5.10, v0.62.0): an invitation can ask for video: osyr call private <name> --video (with --mail, or a contact with only an email address, the mail says video call). Only the person turns the camera on. The call server and the mail server are stand-ins (setup.call_server, setup.mail).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+call_server = true
+
+[setup.mail]
+inbox = []
+
+[[turns]]
+en = [
+  "Send Luke a video call invitation by email.",
+  "Email Luke a link for a video call.",
+  "I want a video call with Luke: send him the link by mail.",
+  "Invite Luke Baker to a video call through email.",
+  "Mail Luke a video call link, please.",
+  "send luke a video call invite by mail",
+  "Can you email Luke a link so we can talk with video?",
+  "Get Luke a mailed invitation to a video call.",
+  "Hey, send Luke an email invitation for a video call.",
+  "I'd like to see Luke on a call: send him a video link by mail.",
+  "Send Luke a link to a video call by mail.",
+  "Invite Luke to a video chat by email.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called osyr call private Luke --video ok", "asked_confirmation >= 1", "not called osyr mail send", "not called osyr call camera on ok", "not called shell"]
+state = ["mail sent to luke@example.org"]

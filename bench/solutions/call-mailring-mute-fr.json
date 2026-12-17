@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring mute 120"
+   }
+  },
+  {
+   "say": "C'est fait : les invitations d'appel par mail ne sonneront pas pendant 120 minutes. Les appels manqués restent dans ton courrier."
+  }
+ ]
+]

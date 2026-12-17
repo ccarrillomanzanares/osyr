@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring mute 120"
+   }
+  },
+  {
+   "say": "Done: mail call invitations will not ring for 120 minutes. Missed calls are kept in your mail."
+  }
+ ]
+]

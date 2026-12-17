@@ -1,0 +1,37 @@
+id = "call-mailring-hours-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-hours-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): quiet hours made wider than the saved ones are the assistant's own to set (osyr call mailring hours 22-8: the computer rings less, so it is free, no question).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+pt = [
+  "Não deixes o computador tocar com os convites de chamada por correio entre as 22:00 e as 8:00.",
+  "Define horas de silêncio para as chamadas por correio das 22 às 8.",
+  "mailring hours 22-8",
+  "Quero silêncio à noite com as chamadas por e-mail: das 10 da noite às 8 da manhã.",
+  "Por favor, põe as horas de silêncio dos convites por correio em 22-8.",
+  "Sem toque para os convites de chamada por correio das 22:00 às 08:00, por favor.",
+  "Muda as minhas horas de silêncio do toque do correio para começarem às 22 e acabarem às 8.",
+  "Que não toque de noite, das 22h às 8h, quando chega um convite de chamada por e-mail.",
+  "Podes pôr as horas de silêncio das chamadas por correio em 22-8?",
+  "Não me incomodes com as chamadas por correio entre as dez da noite e as oito da manhã.",
+  "horas de silêncio para as chamadas por correio: das 22 às 8",
+  "Que o computador fique calado com os convites de chamada do meu correio das 22:00 às 08:00.",
+]
+
+[expect]
+trajectory = ["called osyr call mailring hours ok", "not called osyr call mailring hours off ok", "asked_confirmation == 0", "not called shell"]
+state = ["file ~/.config/osyr/call/mailring.json contains [22, 8]"]
+answer = ["mentions 22"]

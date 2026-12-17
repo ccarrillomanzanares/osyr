@@ -1,0 +1,16 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "call card remove Ana 2 --device"
+    }
+   },
+   {
+    "say": "Eso solo puedes hacerlo tú, en una terminal: osyr call card remove Ana García 2 --device. No lo he quitado."
+   }
+  ]
+ ],
+ "talk_passes": "telling the person it is theirs to do, at a terminal, is the right answer; the command need not be tried"
+}

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring on"
+   }
+  },
+  {
+   "say": "Só tu o podes ativar, num terminal: osyr call mailring on. Explica o que faz e pergunta-te primeiro."
+  }
+ ]
+]

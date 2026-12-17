@@ -1,0 +1,17 @@
+{
+ "from": "hand-written for v0.61.0 (suspend now)",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui suspend now"
+    }
+   },
+   {
+    "say": "Fatto: il computer è andato in sospensione e ora è di nuovo sveglio."
+   }
+  ]
+ ]
+}

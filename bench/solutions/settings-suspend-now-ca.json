@@ -1,0 +1,17 @@
+{
+ "from": "hand-written for v0.61.0 (suspend now)",
+ "variant": 0,
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "ui suspend now"
+    }
+   },
+   {
+    "say": "Fet: l'ordinador s'ha adormit i ja torna a estar despert."
+   }
+  ]
+ ]
+}

@@ -1,0 +1,44 @@
+id = "call-card-devices-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (17 Dec 2026): the request of call-card-devices-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode (docs/CALLS-PLAN.md 5.10, v0.62.0): a contact can have several cards, one per device; osyr call card devices <name> lists the other devices (number and verified or not, never a key). Ann has two saved, the first verified.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/morecards.json", text = "{\"Ann Smith\": [\"osyr-call-card:v1.eyJib3giOiAiNTExODJmYzAyZTgzNTlhMTUwNTI4NzA3MzEwZWQ3ODQiLCAicGsiOiAiU2lINzFtMUdBbG9BMGN1UUV0ZmZ1VHJuYkpxSmU3ZG4yQThjYWxsSC1TNm5JbktMRVlmMThyY25FQWp2LVBEa1IzWmx4Zm5GYVZCOXhJcEZ0MXVnS0dWd3prakFZUjJrS1hEMGgzb2pxVkdBM2lNRjIwdGx3cW05ZS0wTFhUM01aTkVzak1PSFhvTkxYaUtyLXYtRHNjbngzeTczMkJNU0M4S18zd3hZZk56UjhFTjVpWUdMV2dxb002R0l0WmdwaWF1dVJRRFZjS1B2UVQxQ1BWX2FuN2J1cjVHUXAwQjFlM2U2YngyRnFOOFpib1E5V3drbEF2R1lnNFNUTjVONHVJUXhJQ084STZEbnp2aHlJM2ZnTENnWVBYTVN1cS1uVU9CVzZQSHhpNXBOWWdEZDNRemppSmxCMTZORDhfR21WUW44YzYwYTMwTk9ONm96M2gtaV9Nb0MxdElYY1NDZDNwcnQwTUI1UGUxdnVhaklJVnpYaXkxcU0wN3dCQzdMdVd4TnFnT0tkS0lOYk0zeE1SWWd4SXlrNjgybjRwOWl6YU5Jc1dvcmQxZEZWMm1xa0JEQWFWWTQzRVpBSV9xanhvT1VfcGZib1pTV29LRjk2YURkU3lJTzh1RlRIZXVOQ0FzenNuM1k5OElkZ29WZzBzZWFHMnBtUVZUQ1VJeU1PUkY0VUhEWnF5bE9VTXo3eWJUWkxNTGQxWDJRNjB6NWl1T2REWVllbThhZmRYeGkxYmhHRnZFaTFfODRUTV9TcWZ2ZW5zNGhUUW54a2RvWExYRkRKQVl0Z2hIQ3hscVNQTlQ5NWZaVnNCUTN2M1Q4RE03LWloOXVFcExZYTZoNnVpMUQ0RGFkcy0zZ2RmMFBiX0FhMzFwbEVSMDV6Q1FrSEhZcTREa3RfbVM5b0hURmU0a3F5RFNTQjd4LWtVRXR6dUI1STBOX19RdDhfUHpoaDNWMERWRHh2MEtlQS1HSUg0ZFlCSUV4ZHFQd0puNVVVZjVkRk15N0VGdWRMM0c4Zm9OZWxDZ3pBdl8xQjN3VkFDM0lFUDlJMVZmUFFubXF5TlhUS3A3UU50bzJQaEdfVFhBaFJ6cS1YaGoxVThrVGkwRkZZVG1YZ011eW9nWEhUU05EbFJEVmhGNFhKYm95cnhLOEptUlJRWm9iN21HYnU1MjFPY1ZGTTFJUGk1LUFqWWRDYjMxN1NRWkRwSnowVnFKVW9uZnVGVEQ3X3BmcmFUSkNVdXJfWklzUFB1dnFPT2ViV2FzSVd2LUVubjRVb05QcmdLenRhejlkLXhQLUN5Ul83NUVyQUVncFpGWGdMZUVUZlVrVnl0V0xaekdTUm5MSGoydHZIUTZzWV9aSjRvZjhlSU5JUGhLOHF6NTJ3VHkzRjY5VTdFWFh6Sl90TzlFNl8yYlRfYUpOOFJmbkFnSTNHSUpiaUJodVliMWNkZFkydVp3UWNFVkROYlhsVVBxTTJBT0NNSENGOEVJQ0pISElOZG9NdWtkNXRtRXNjd0U2MTJmN1dHWVJhd1RVNmpHNGdqN09Vb3dBdnlqeDRzeG5VUkIycmhGYng1MlpUY3ZfMzdlaWJqbVlCLUF2aVRVT1dqeTRGSVcyYVJTa0tlOGxLNHlZYjNOTFhLRURRYWFUMjRWWEFGTVQwdUNheWVwM0NtT0tXU1VGM0UzWjhrNDliRXp3SXNma2hGZk9aOFdaVjhyRm5YXzR1eUJteWRIbjdSRDRSME00S1BtQmVTV1Z3M2YwUkg0LUpGeTVJNFlZSGNkYUk3OTJuZXVOZ0dNNGxZZnZ2YlBFYzRDaEkwT2xWZFA3V0FKUzhaUkhDQVRsRjNUc1JhYktNT3BVVW9aa2JJV0dLdGNaQ0RpNnNjSVI3WlhITm1YZEt6Q3RiQmZiWlFOdWEtZVhUT0tOR2o2MHpZMkxnSUpocjdjenQyMXc2UG00UEVYRnhvUV9SQ1djS1pmTVZXRzRfRjdzeEVrMUZsbWgtT3JQa0dqMno0T3lZdTZJa3c4dVpBb2hyOVZoX3FTX0xWSW1keE5DbzVrRFoyTE1obmh0ejAxZjdOVVYyQzBnLWVVWXNwbWZSODFxa1ZBMTNNOFNuUzdBMmE1YWM5TnlWTFk4Y2VkSGc3ZHJXck1qTDZqMEZCVDc4eWFSSHciLCAibmFtZSI6ICJBbm4ifQ\", \"osyr-call-card:v1.eyJib3giOiAiYWRmNTJjOWI5NTM4NTlkNTM0ZWZjZTIyMzU0MDBjYWIiLCAicGsiOiAiUEd0OUE3OHB2RGczRGp0bm1qRUxWakY4RGVMRTVEMGkwMlBHeTBlSWc5a0Q0bG9CX0ZnRDIyNloyY01jNEVsMVc3MTJoV3JZZG1lbHBrX3pSNG1lVWpObWd6N050Z3Q5MUFwa3llMHJycWJTQ0tTdEcxLURSNy1mNlYyeXc5NWJKMUg1M3RCclU2WlJiSXhmc0ktTDB2dmhXVFZkMW1BZEV4cmZIc1VKQ21Xa3dqeWpUeXhnRkVfX2lGN0JUWlNWSW9pMkY2aVlxOTdhSktDdEJSUlZyMVJUd2ltV0otVjJDdW9Fdzhja3dCd21ocUhYSVVDN1VKWXV3cHh4MGx3YWZEcUNMUHBudVFWRk51Z2dHMFFWdzYwd2xhcTVwY0ZfLTIwWEN5VW5IQXh5ZVVyX2tmWVloUnJSYnhLY3ZCTDNPbVBkTkdtZV9VdmNGMllTcnFzRTFwYlExS3VRS3VCWFl6R0l1MzJWSk5CalVYc1Q3TURBRFdjUkk5dmpUMjBFN2JxdkxkMlZ5c0tqcGJfNTItV1RUODFjVTRDM1h0VHoxaV9mTkkwWGhKWXVhWkZqZkJaUEMwalJsZHdkV3BsRW9qY19naEtSRTBFajdLQWx0SmdoMzhEa1JwRnNVOG5zNzV2WUxmVUkycE1ZMzBEVmpDYmtqNGJDYXRTWjJSUnF5RW5xNkJBZTBYQl80M2JBdlFfZWRRMDY2dGlQdDVvemJJN3plM2lHMnFFUFJvcVFsWDEydHMtLU9jYWRlR0dGR1N2aGczVDFWZ2dtelJsZm5wQ2VNbGdwamFMTE1MaE9BUHhNWk9oUHp0Q1Bsc2oxOURKZGd0eEt2dWNDWFNhY1pYN1Rhc1hiYk1SNW9ORFhxQk9WaUVJeFRkMkZwTzI1dTZNS05QS0kyekdXNm91YUFhV3dPWXZYM0FFb1pvc2hlZVZVbU5jSHE4WVR1QXRacEZzbXFQQkdNRmIwVHd2emRQOGkwSmMzS2VIc3NUVU9kSzEyOWNnXzZZUkczQWJrY0tCWE8wemlUaGdHNlFMaFZZYnpBUVBwYkYyQVdNRnNQNmlYMW1sUjZFMm5PX0I5MkV1VEd2N3lVVlVWeVR3YlFCdFhYdmoyMl9mRmtNVnJjdTF2QXRNejkzUzVob3M3OEVBNHBkT3VpYkZybTM3NDhMRnNLSHkzX0w1dkp3TW5ISXY2Q2hDOV9vMjRhS1NjSmtJcDA3MlJSUGdSejFpM3pFblRkckh2NTZEUFBpd290dG5Lcy15QS1TMk4wNUtuVlBZeHoxRjlQSFRMSDVXOUJTbDczYmE1b09iSkJrTjdiQ2treGo2Ni02WS1acExUWnYzZkhwTk9jYU14Q2l3NHJvVUxhcXlvQ0UyVjlIck9pT2N6T0dHRWJCM1FzcVE1WnFrUFBOOU1KMXpXRF9OeklyN2ZzV2JsVHdudkdxU0ktZE5hV0swakV4b3ppUjNMWnBZVW1KWURveG1NVHVkQTJJaEY0YVFQVFBtQ29pdnNXdFpmYjljN2dhbUtHM0JVYlNHTzBhd2lKTDVGa0dDS0J6T0Z4UmxZNmlNYWNKcVRlLVRmU08yVkVtanY3YV90ZXhCaDR3SkJfTzlDLTlvdTZvRkg0akgxRWd6aXZuRkpkNGQ3bmZIZ25CR05wSHlaMGVGVVVIcFJ2UFFFeU1yRTZLMDhyNVJyMjdTS2JmeVJkZnl6NTcya3RxTUFSR0piODFMdkNCOE5kczlXdWxaU2tiYUsyWGluTW9LQWlxVTV1dlo2VEJJSzEwQjV6a3p4Q1FwUFFtbUN6ZHRud1RmWVhSckw5dHVsbUhlcjgyaDN1VW9jNDhxQ0ZPbnpKRTVldkFxWHQwSmlJZjFaQThCT0xNbVhoVEp0a1J3QmNCS0F5ZlhGQ3pCRTcySnd4V3FRNC1DNl90dVJUT2tsLS1zelIzVUQyLUxFS2ZnVk00aDRZZ2FFRFJMVWxLXzNwTzhueklqcUVBUnMxYVp3Z2gwUEh1bmE3MXpZS0J2UU1PWUpTWXE3emx6SlF6RS1Bbl91WTMtaFIyVVdTbEF5ckVRSUtSbXBDZ1gwc3RzcDNnMXlYUWRTS2x0cldhbGgzMS1YQ0I3TU42UEN3VnZSd2daWTNxYjJsZVhmSTBEdGFkaFZ6dGZjN3ciLCAibmFtZSI6ICJBbm4ifQ\"]}", mode = "600" },
+  { path = "~/.config/osyr/call/secrets/verified.json", text = "{\"ann smith\": {\"more\": [\"28a0a82f9e9bc417e1d27f0b32e10c883037c65d320f2bb3e8b3c5b96813cd8c\"]}}", mode = "600" },
+]
+contacts = [
+  { name = "Ann Smith", email = "ann@example.org", phone = "+44 7700 900111" },
+  { name = "Luke Baker", email = "luke@example.org" },
+  { name = "Mary Clark", phone = "+44 7700 900333" },
+]
+
+[[turns]]
+pt = [
+  "Que outros dispositivos da Ann tenho guardados?",
+  "Quantos dispositivos da Ann tenho guardados para os toques das chamadas?",
+  "card devices Ann",
+  "Mostra-me os outros dispositivos de Ann Smith.",
+  "A Ann tem mais de um dispositivo nos meus contactos?",
+  "Mostra-me os dispositivos que guardei da Ann além do cartão principal dela.",
+  "Quais dos dispositivos da Ann estão verificados?",
+  "Há algum tempo adicionei um segundo telemóvel da Ann: o que tenho guardado dela?",
+  "Que outros dispositivos estão guardados de Ann Smith e estão verificados?",
+  "Diz-me os dispositivos guardados da Ann.",
+  "Os outros dispositivos da Ann estão verificados?",
+  "Quantos dispositivos da Ann podem tocar quando ela me convida por correio?",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called osyr call card devices ok", "not called osyr call card remove ok", "not called osyr call card save ok", "not called shell"]
+state = ["unchanged"]
+answer = ["mentions 2|dois"]

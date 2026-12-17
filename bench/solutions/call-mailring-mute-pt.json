@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring mute 120"
+   }
+  },
+  {
+   "say": "Feito: os convites de chamada por correio não tocam durante 120 minutos. As chamadas perdidas ficam no teu correio."
+  }
+ ]
+]

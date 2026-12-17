@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring off"
+   }
+  },
+  {
+   "say": "Fet: les invitacions de trucada del correu ja no sonen. Continuen al teu correu amb el seu enllaç."
+  }
+ ]
+]

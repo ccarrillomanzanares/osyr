@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call card devices Ann"
+   }
+  },
+  {
+   "say": "Ann Smith té 2 dispositius més guardats: el dispositiu 1 està verificat i el dispositiu 2 encara no."
+  }
+ ]
+]

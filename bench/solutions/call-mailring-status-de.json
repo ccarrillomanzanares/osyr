@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring status"
+   }
+  },
+  {
+   "say": "Ja: Anrufeinladungen, die per Mail kommen, lassen den Computer klingeln. Ruhezeiten: 23:00-07:00."
+  }
+ ]
+]

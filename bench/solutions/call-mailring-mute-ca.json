@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring mute 120"
+   }
+  },
+  {
+   "say": "Fet: les invitacions de trucada del correu no sonaran durant 120 minuts. Les trucades perdudes es guarden al teu correu."
+  }
+ ]
+]

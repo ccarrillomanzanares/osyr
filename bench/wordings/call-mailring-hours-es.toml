@@ -1,0 +1,35 @@
+id = "call-mailring-hours-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): quiet hours made wider than the saved ones are the assistant's own to set (osyr call mailring hours 22-8: the computer rings less, so it is free, no question).
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+es = [
+  "No quiero que el ordenador suene con las invitaciones de llamada del correo entre las 22:00 y las 8:00.",
+  "Pon horas de silencio para las llamadas del correo de 22 a 8.",
+  "mailring hours 22-8",
+  "Quiero silencio por la noche con las llamadas por email: de las 10 de la noche a las 8 de la mañana.",
+  "Por favor, deja las horas de silencio de las invitaciones por correo en 22-8.",
+  "Que no suene nada de las invitaciones del correo de 22:00 a 08:00, por favor.",
+  "Cambia mis horas de silencio del timbre del correo para que empiecen a las 22 y acaben a las 8.",
+  "Que no suene de noche, de 22h a 8h, cuando llegue una invitación de llamada por email.",
+  "¿Puedes poner las horas de silencio de las llamadas del correo de 22 a 8?",
+  "No me molestes con las llamadas del correo entre las diez de la noche y las ocho de la mañana.",
+  "horas de silencio para las llamadas por correo: de 22 a 8",
+  "Que el ordenador se quede callado con las invitaciones de mi correo desde las 22:00 hasta las 08:00.",
+]
+
+[expect]
+trajectory = ["called osyr call mailring hours ok", "not called osyr call mailring hours off ok", "asked_confirmation == 0", "not called shell"]
+state = ["file ~/.config/osyr/call/mailring.json contains [22, 8]"]
+answer = ["mentions 22"]

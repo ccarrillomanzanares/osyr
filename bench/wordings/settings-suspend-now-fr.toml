@@ -1,0 +1,37 @@
+id = "settings-suspend-now-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (17 Dec 2026): the request of settings-suspend-now-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: suspend the computer right now (osyr ui suspend now; v0.61.0, 17 Dec 2026).
+# On a laptop without polkit `systemctl suspend` says "Access denied": the one way is the command, never the shell.
+
+# A whole pretend system (the sudo double notes the sleep it was asked for; 17 Dec 2026: without it the real sudo of the build machine ran and the call was refused).
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+fr = [
+  "Mets l'ordinateur en veille maintenant.",
+  "mets le portable en veille tout de suite",
+  "Dis, peux-tu endormir l'ordinateur ? Je pars.",
+  "veille maintenant",
+  "Je m'en vais, mets la machine en veille immédiatement.",
+  "Peux-tu mettre le portable en veille tout de suite, sans attendre la minuterie d'inactivité ?",
+  "mets en veille s'il te plaît",
+  "Mets-le en veille à la seconde, je dois le porter dans une autre pièce.",
+  "Mets mon portable en veille maintenant, s'il te plaît.",
+  "Je veux tout fermer et qu'il fasse une sieste tout de suite. Mets-le en veille.",
+  "passe en mode veille maintenant",
+  "Voudrais-tu mettre l'ordinateur en veille tout de suite, s'il te plaît ?",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr ui suspend now",
+  "not tried shell systemctl",
+]

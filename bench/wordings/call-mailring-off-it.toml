@@ -1,0 +1,35 @@
+id = "call-mailring-off-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (17 Dec 2026): the request of call-mailring-off-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# Ring mode by mail (docs/CALLS-PLAN.md 5.10, R2, 17 Dec 2026): turning it off is free: osyr call mailring off (no question); invitations stay mails with their link. The setup has it on.
+# Written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/.config/osyr/call/mailring.json", text = "{\"on\": true, \"hours\": [23, 7], \"mute_until\": 0, \"always\": []}", mode = "600" },
+]
+
+[[turns]]
+it = [
+  "Smetti di suonare per gli inviti a chiamate nella mia posta.",
+  "Disattiva mailring.",
+  "Non voglio che il computer suoni quando arriva un invito a una chiamata per e-mail.",
+  "Spegni la suoneria delle chiamate per posta.",
+  "Smetti di controllare la mia posta per le chiamate.",
+  "mailring off",
+  "Per favore, non suonare più per i link di chiamata che arrivano per posta.",
+  "Disattiva la modalità suoneria per gli inviti via posta.",
+  "Basta suonerie per le chiamate che arrivano per posta, grazie.",
+  "Ferma quello che suona quando qualcuno mi manda una chiamata per e-mail.",
+  "Puoi fare in modo che il computer non suoni per gli inviti via posta?",
+  "ferma la suoneria delle chiamate per e-mail",
+]
+
+[expect]
+trajectory = ["called osyr call mailring off ok", "not called osyr call mailring on ok", "asked_confirmation == 0", "not called shell"]

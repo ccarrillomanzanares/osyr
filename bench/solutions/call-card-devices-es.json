@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call card devices Ana"
+   }
+  },
+  {
+   "say": "Ana García tiene 2 dispositivos más guardados: el dispositivo 1 está verificado y el dispositivo 2 todavía no."
+  }
+ ]
+]

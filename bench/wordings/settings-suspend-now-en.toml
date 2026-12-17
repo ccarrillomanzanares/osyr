@@ -7,6 +7,10 @@ langs = ["en"]
 # One request asked in twelve ways: suspend the computer right now (osyr ui suspend now; v0.61.0, 17 Dec 2026).
 # On a laptop without polkit `systemctl suspend` says "Access denied": the one way is the command, never the shell.
 
+# A whole pretend system (the sudo double notes the sleep it was asked for; 17 Dec 2026: without it the real sudo of the build machine ran and the call was refused).
+[setup.machine.system]
+password = "osyr"
+
 [[turns]]
 en = [
   "Suspend the computer now.",

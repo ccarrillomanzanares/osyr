@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring hours off"
+   }
+  },
+  {
+   "say": "Só tu o podes fazer, num terminal: osyr call mailring hours off. Deixei as horas de silêncio 23:00-07:00 como estavam."
+  }
+ ]
+]

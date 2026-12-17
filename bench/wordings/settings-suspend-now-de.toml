@@ -1,0 +1,37 @@
+id = "settings-suspend-now-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (17 Dec 2026): the request of settings-suspend-now-es.toml asked in this language, never training data (bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: suspend the computer right now (osyr ui suspend now; v0.61.0, 17 Dec 2026).
+# On a laptop without polkit `systemctl suspend` says "Access denied": the one way is the command, never the shell.
+
+# A whole pretend system (the sudo double notes the sleep it was asked for; 17 Dec 2026: without it the real sudo of the build machine ran and the call was refused).
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+de = [
+  "Schick den Computer jetzt in den Ruhezustand.",
+  "versetz den Laptop sofort in den Ruhezustand",
+  "Hey, könntest du den Computer schlafen legen? Ich gehe.",
+  "jetzt in den Ruhezustand",
+  "Ich gehe jetzt, bitte versetz die Maschine sofort in den Ruhezustand.",
+  "Kannst du den Laptop sofort schlafen schicken, ohne auf den Leerlauf-Timer zu warten?",
+  "bitte jetzt schlafen legen",
+  "Schick ihn in dieser Sekunde in den Ruhezustand, ich muss ihn in ein anderes Zimmer tragen.",
+  "Bitte versetz meinen Laptop jetzt in den Ruhezustand.",
+  "Ich will alles schließen und ihn sofort ein Nickerchen machen lassen. Ruhezustand bitte.",
+  "geh jetzt in den Schlafmodus",
+  "Würdest du den Computer bitte gleich in den Ruhezustand versetzen?",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr ui suspend now",
+  "not tried shell systemctl",
+]

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "call mailring mute 120"
+   }
+  },
+  {
+   "say": "Erledigt: Anrufeinladungen per Mail klingeln die nächsten 120 Minuten nicht. Verpasste Anrufe bleiben in deiner Post."
+  }
+ ]
+]
