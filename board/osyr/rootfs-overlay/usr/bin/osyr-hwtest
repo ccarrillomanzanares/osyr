@@ -442,6 +442,10 @@ WEB_URL = os.environ.get("OSYR_HWTEST_URL", "https://ccmai.org/osyr/")
 # boot most of all (QEMU without KVM, 15 and 16 Dec 2026: 32 s for the first, and the next tabs too)
 READY_WAIT = 150
 READ_EVERY = 5
+# seconds the media page has for its video to be 1 s in, and the sound to have started after the press: the page's
+# own script reports them; a slow machine (QEMU without KVM) starts WebKit's media pipeline in seconds, not at once
+MEDIA_WAIT = 30
+SOUND_WAIT = 20
 
 
 def gui_env():
@@ -493,7 +497,9 @@ def falken_tabs(keep):
 
 
 def page_text(r):
-    return ((r.get("data") or {}).get("title") or "") + " " + ((r.get("data") or {}).get("text") or "")
+    """The page's title and text on one line: a detail is one line of the report (vm-checks keeps the first line of
+    each, and on 16 Dec 2026 the media page's VIDEO and AUDIO lines were lost after the first)."""
+    return " ".join((((r.get("data") or {}).get("title") or "") + " " + ((r.get("data") or {}).get("text") or "")).split())
 
 
 def read_until(want, deadline):
@@ -532,7 +538,8 @@ def t_web():
     r, came, took = open_page(WEB_URL, want, timeout=180)
     text = (r.get("data") or {}).get("text") or ""
     if not came:
-        record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {text[:160] or str(r.get("data"))[:160]} ({took})')
+        record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {" ".join(text.split())[:160] or str(r.get("data"))[:160]} '
+                                   f'({took})')
         falken_tabs(keep)
         return
     record("web-open", "ok", f"{WEB_URL} opened and read in {took} ({len(text)} characters)")
@@ -642,9 +649,16 @@ def t_web_media_page(url):
         record("web-video", "fail", f'{r.get("code")} {page_text(r)[:120] or str(r.get("data"))[:160]} ({took})')
         return
     try:
-        time.sleep(4)
-        r = osyr_json("browser", "read", timeout=60)
-        text = page_text(r)
+        t0 = time.time()
+        while True:  # until the video is 1 s in (the page writes VIDEO t=... w=... twice a second)
+            time.sleep(2)
+            r = osyr_json("browser", "read", timeout=60)
+            text = page_text(r)
+            m = re.search(r"VIDEO t=([\d.]+) w=(\d+)", text)
+            if not r.get("ok") or (m and float(m.group(1)) > 1 and int(m.group(2)) > 0) \
+                    or time.time() - t0 >= MEDIA_WAIT:
+                break
+        waited = time.time() - t0
         m = re.search(r"CODECS (\{.*?\})", text)
         codecs = json.loads(m.group(1)) if m else {}
         record("web-codecs", "ok" if codecs.get("h264") and codecs.get("aac") else "warn",
@@ -653,8 +667,8 @@ def t_web_media_page(url):
         t, w = (float(m.group(1)), int(m.group(2))) if m else (0.0, 0)
         good = t > 1 and w > 0
         record("web-video", "ok" if good else "fail",
-               f"video playing ({w} px wide, {t:.1f} s in; page {took})" if good
-               else f"video not playing: {text[:160]} (page {took})")
+               f"video playing ({w} px wide, {t:.1f} s in after {waited:.0f} s; page {took})" if good
+               else f"video not playing after {waited:.0f} s: {r.get('code')} {text[:200]} (page {took})")
         if good:
             human("web-video-seen", "Do you see moving colour test bars in the browser window (Super+2)?",
                   "the user saw the video", "the user did NOT see the video")
@@ -664,12 +678,17 @@ def t_web_media_page(url):
             record("web-audio", "fail", "no Play sound button in the page")
             return
         pr = osyr_json("browser", "press", button, timeout=60)
-        time.sleep(2.5)
-        text = page_text(osyr_json("browser", "read", timeout=60))
+        t0 = time.time()
+        while True:  # the page writes AUDIO t=... 1.5 s after the sound started, or AUDIO blocked <why> at once
+            time.sleep(2.5)
+            text = page_text(osyr_json("browser", "read", timeout=60))
+            if not pr.get("ok") or "AUDIO " in text or time.time() - t0 >= SOUND_WAIT:
+                break
         m = re.search(r"AUDIO t=([\d.]+)", text)
         good = bool(m) and float(m.group(1)) > 0.3
         record("web-audio", "ok" if good else "fail",
-               f"sound playing ({m.group(1)} s)" if good else f"sound not playing: press {pr.get('code')}, {text[-80:]}")
+               f"sound playing ({m.group(1)} s)" if good
+               else f"sound not playing after {time.time() - t0:.0f} s: press {pr.get('code')}, {text[-120:]}")
         if good:
             human("web-sound", "Did you hear a tone from the browser?",
                   "the user heard the browser", "the user did NOT hear the browser")
