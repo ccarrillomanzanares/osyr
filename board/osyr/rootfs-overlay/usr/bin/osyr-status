@@ -70,10 +70,20 @@ def ai(state=None):
     return {"ready": "AI ONLINE", "loading": "AI LOADING", "off": "AI OFFLINE"}[kind]
 
 
+NET_WHY = [""]   # the last reason the network could not be told (written to the bar's log once, when it changes)
+
+
 def network_state():
     """('wifi', ssid) | ('eth', '') | ('off', '') | ('?', ''): osyr/net.py connection(), shared with the chat's
-    start screen."""
-    return net.connection()
+    start screen. What did not answer goes to stderr (sway's log), once per new reason; the bar shows the same."""
+    why = []
+    state = net.connection(why=why)
+    said = "; ".join(why)
+    if said != NET_WHY[0]:
+        NET_WHY[0] = said
+        if said:
+            print(f"osyr-status: network: {said}", file=sys.stderr, flush=True)
+    return state
 
 
 def network(state=None):

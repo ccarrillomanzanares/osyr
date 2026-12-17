@@ -392,7 +392,7 @@ def empty_gather(lang, connection=("off", "")):
     saved = (sk.socket.connect, sk.create_connection, urllib.request.urlopen, subprocess.Popen, net.connection,
              welcome.is_admin)
     sk.socket.connect, sk.create_connection, urllib.request.urlopen, subprocess.Popen = refuse, refuse, refuse, refuse
-    net.connection, welcome.is_admin = (lambda: connection), (lambda: False)
+    net.connection, welcome.is_admin = (lambda **kw: connection), (lambda: False)
     try:
         events = []
         g = welcome.Gather(lang, NOW, lambda e, **kw: events.append((e, kw)), budget=2)
@@ -409,7 +409,7 @@ Good afternoon, Marta.                                      Thursday 17 December
 
 ╭───────────────────────╮  ╭───────────────────────╮  ╭───────────────────────╮
 │ TODAY                 │  │ MAIL                  │  │ THIS COMPUTER         │
-│ Agenda empty          │  │ No mail account yet   │  │ Assistant: Qwen3.5 4B │
+│ Free today            │  │ No mail account yet   │  │ Assistant: Qwen3.5 4B │
 │ Try: "Put the dentist │  │ Add one:              │  │ Offline               │
 │ on Tuesday at five"   │  │ /mail account         │  │ OSYR 0.63.0           │
 ╰───────────────────────╯  ╰───────────────────────╯  ╰───────────────────────╯
@@ -421,7 +421,7 @@ Buenas tardes, Marta.                                    jueves, 17 de diciembre
 
 ╭───────────────────────╮  ╭───────────────────────╮  ╭───────────────────────╮
 │ HOY                   │  │ CORREO                │  │ ESTE ORDENADOR        │
-│ Nada en tu agenda     │  │ Sin cuenta de correo  │  │ Asistente: Qwen3.5 4B │
+│ Nada hoy ni mañana    │  │ Sin cuenta de correo  │  │ Asistente: Qwen3.5 4B │
 │ "Pon el dentista el   │  │ Añádela:              │  │ Sin red               │
 │ martes a las cinco"   │  │ /mail account         │  │ OSYR 0.63.0           │
 ╰───────────────────────╯  ╰───────────────────────╯  ╰───────────────────────╯
@@ -433,7 +433,7 @@ Good afternoon, Marta.                                                          
 
 ╭────────────────────────────────────╮  ╭────────────────────────────────────╮  ╭────────────────────────────────────╮
 │ TODAY                              │  │ MAIL                               │  │ THIS COMPUTER                      │
-│ Nothing in your agenda             │  │ No mail account yet                │  │ Assistant: Qwen3.5 4B              │
+│ Nothing today or tomorrow          │  │ No mail account yet                │  │ Assistant: Qwen3.5 4B              │
 │ Try: "Put the dentist on Tuesday   │  │ Add one: /mail account             │  │ Offline                            │
 │ at five"                           │  │                                    │  │ OSYR 0.63.0                        │
 ╰────────────────────────────────────╯  ╰────────────────────────────────────╯  ╰────────────────────────────────────╯
@@ -443,7 +443,7 @@ What shall we do?"""
 EMPTY_ES_60 = """\
 Buenas tardes, Marta.                jueves, 17 de diciembre
 
-HOY  Agenda vacía · Prueba: "Pon el dentista el martes a la…
+HOY  Hoy libre · Prueba: "Pon el dentista el martes a las c…
 CORREO  Sin cuenta de correo · Añádela: /mail account
 ESTE ORDENADOR  Qwen3.5 4B · Sin red · OSYR 0.63.0
 
@@ -508,7 +508,7 @@ def empty_computer():
         check("empty-battery-beside-network", got["computer"] == ["Wi-Fi Casa de Marta 5G · Batería 64 %", "OSYR 0.63.0"]
               and got["computer"][0].short == "Wi-Fi Casa de Marta 5G · Bat 64 %", got["computer"])
         lines, _, _ = welcome.screen("summary", "es", "Marta", NOW, 80, st, LOCAL, got)
-        check("empty-battery-narrow", "│ Wi-Fi Casa de Marta … │" in "\n".join(lines), "\n".join(lines))
+        check("empty-battery-narrow", "│ Wi-Fi Cas… · Bat 64 % │" in "\n".join(lines), "\n".join(lines))
     finally:
         os.unlink(os.path.join(bat, "capacity"))
         os.unlink(os.path.join(bat, "status"))
@@ -551,6 +551,203 @@ def bar_and_footer_names():
 
 
 
+# --- The review of 17 Dec 2026: every line true, nothing important cut, nothing swallowed ----------------------------
+
+def review_fixes():
+    st = welcome.Style(False)
+    # 1. TODAY reads only today and tomorrow: it says so, never "nothing in your agenda"
+    for lang in LANGS:
+        got = welcome.empty_agenda(lang)
+        check(f"today-says-two-days-{lang}", got[0] == welcome.said("agenda_empty", lang)
+              and "agenda" not in got[0].lower().replace("agenda_", ""), got)
+    check("today-en-words", list(welcome.empty_agenda("en"))[0] == "Nothing today or tomorrow"
+          and welcome.empty_agenda("en")[0].short == "Free today")
+    # 8. the short hint keeps the long one's quotation marks
+    for lang, q in (("fr", ("« ", " »")), ("de", ("„", "“")), ("en", ('"', '"'))):
+        h = welcome.empty_agenda(lang)[1]
+        check(f"hint-quotes-{lang}", h.short.startswith(q[0]) and h.short.endswith(q[1]) and q[0] in str(h), h.short)
+    check("catalan-short-says-account", "compte" in welcome.TEXTS["ca"]["mail_none_short"])
+    # 2. the battery is never cut: a 20-character wifi name, battery at 100 %, at 80 and 120 columns
+    from osyr import net
+    bat = os.path.join(SYSFS, "class", "power_supply", "BAT0")
+    os.makedirs(bat, exist_ok=True)
+    wifi = "Red de la casa 5 GHz"   # (20 characters)
+    try:
+        for status, tail in (("Discharging", ""), ("Charging", " · charging")):
+            open(os.path.join(bat, "capacity"), "w").write("100\n")
+            open(os.path.join(bat, "status"), "w").write(status + "\n")
+            for lang, word in (("en", "Bat 100 %"), ("es", "Bat 100 %"), ("de", "Akku 100 %")):
+                got = empty_gather(lang, ("wifi", wifi))[0]
+                for cols in (80, 100, 120, 148):
+                    lines, _, _ = welcome.screen("summary", lang, "Marta", NOW, cols, st, LOCAL, got)
+                    row = next((x for x in lines if "Wi-Fi" in x or "WLAN" in x), "")
+                    cell = row.split("│")[-2] if row.count("│") >= 2 else row
+                    tag = f"battery-whole-{lang}-{cols}-{status}"
+                    check(tag, ("100 %" in cell) and "100 …" not in cell and "1…" not in cell and all_fit(lines, cols),
+                          "\n".join(lines))
+                for cols in (40, 60, 69):
+                    lines, _, _ = welcome.screen("summary", lang, "Marta", NOW, cols, st, LOCAL, got)
+                    row = next(x for x in lines if x.startswith(welcome.said("computer", lang)))
+                    check(f"battery-whole-{lang}-{cols}-{status}-one-line", word in row and all_fit(lines, cols), row)
+        open(os.path.join(bat, "status"), "w").write("Discharging\n")
+        got = empty_gather("en", ("wifi", wifi))[0]
+        lines, _, _ = welcome.screen("summary", "en", "Marta", NOW, 80, st, LOCAL, got)
+        check("battery-literal-80", "│ Wi-Fi Re… · Bat 100 % │" in "\n".join(lines), "\n".join(lines))
+        lines, _, _ = welcome.screen("summary", "en", "Marta", NOW, 120, st, LOCAL, got)
+        check("battery-literal-120", "│ Wi-Fi Red de la casa… · Bat 100 %  │" in "\n".join(lines), "\n".join(lines))
+        # 7. /update is never cut, in a box or in the one-line row
+        is_admin = welcome.is_admin
+        from osyr import slots
+        info = slots.INSTALL_INFO
+        os.makedirs(UPSTATE, exist_ok=True)
+        open(os.path.join(UPSTATE, "update-notified"), "w").write("new1\n")
+        open(os.path.join(UPSTATE, "code-commit"), "w").write("old1\n")
+        slots.INSTALL_INFO = os.path.join(HOME, "install.conf")
+        open(slots.INSTALL_INFO, "w").write("SLOT=a\n")
+        try:
+            for lang in LANGS:
+                got = empty_gather(lang, ("wifi", wifi))[0]
+                welcome.is_admin = lambda: True
+                comp = welcome.computer_card(lang, NOW)
+                clean = welcome.Card([welcome.cleaned(x) for x in comp])
+                clean.battery = comp.battery
+                got = dict(got, computer=welcome.with_network(clean, [welcome.Line(f"Wi-Fi {wifi}")]))
+                welcome.is_admin = is_admin
+                for cols in (40, 50, 60, 69, 70, 80, 100, 120, 148):
+                    lines, _, _ = welcome.screen("summary", lang, "Marta", NOW, cols, st, REMOTE_35B, got)
+                    text = "\n".join(lines)
+                    if not ("/update" in text and "/upd…" not in text and all_fit(lines, cols)):
+                        check(f"update-whole-{lang}-{cols}", False, text)
+                    if cols < welcome.SIDE_BY_SIDE:
+                        row = next(x for x in lines if x.startswith(welcome.said("computer", lang)))
+                        if not ("/update" in row and ("100 %" in row or cols < 50)):
+                            check(f"update-and-battery-one-line-{lang}-{cols}", False, row)
+            check("update-whole-all", True)
+            lines, _, _ = welcome.screen("summary", "en", "Marta", NOW, 80, st, REMOTE_35B, got)
+        finally:
+            welcome.is_admin = is_admin
+            slots.INSTALL_INFO = info
+            os.unlink(os.path.join(UPSTATE, "update-notified"))
+    finally:
+        for f in ("capacity", "status"):
+            if os.path.exists(os.path.join(bat, f)):
+                os.unlink(os.path.join(bat, f))
+    # 6. the start screen asks the network with short timeouts; 3. what did not answer is traced, never "Offline"
+    calls = []
+    real = (net.run, net.iwd_objects)
+
+    def fake_run(answer):
+        def run(args, timeout=15):
+            calls.append((args[0], timeout))
+            return answer
+        return run
+    wifi_up = json.dumps([{"ifname": "wlan0", "operstate": "UP", "address": "x", "addr_info": [
+        {"family": "inet", "local": "192.168.1.5", "prefixlen": 24}]}])
+    exists = os.path.exists
+    try:
+        os.path.exists = lambda p: True if p.startswith("/sys/class/net/wlan0") else exists(p)
+        net.run = fake_run((0, wifi_up, ""))
+        net.iwd_objects = lambda timeout=15: (calls.append(("busctl", timeout)), None)[1]
+        why = []
+        check("net-iwd-silent-strict-unknown", net.connection(timeout=1, strict=True, why=why) == ("?", "")
+              and why == ["iwd: no answer"], why)
+        check("net-iwd-silent-bar-as-before", net.connection() == ("off", ""))
+        net.run = fake_run((1, "", "ip: not found"))
+        why = []
+        check("net-ip-fails-strict", net.connection(strict=True, why=why) == ("?", "") and "ip: not found" in why[0], why)
+        check("net-ip-fails-bar-as-before", net.connection() == ("off", ""))
+        net.run = fake_run((0, "{not json", ""))
+        why = []
+        check("net-ip-garbage", net.connection(strict=True, why=why) == ("?", "") and "unreadable" in why[0], why)
+
+        def boom(*a, **k):
+            raise RuntimeError("bus on fire")
+        net.run = boom
+        why = []
+        check("net-exception-reason-kept", net.connection(why=why) == ("?", "") and "bus on fire" in why[0], why)
+        # the start screen's own call: 1 s each, strict, the reason traced as welcome_card partial
+        net.run = fake_run((0, wifi_up, ""))
+        calls.clear()
+        part = welcome.network_part("en", NOW)
+        check("net-start-screen-timeouts", calls and all(t == welcome.NET_TIMEOUT == 1.0 for _, t in calls)
+              and {c for c, _ in calls} == {"ip", "busctl"}, calls)
+        check("net-start-screen-no-false-offline", list(part) == [] and part.why == "iwd: no answer", (part, part.why))
+        events = []
+        g = welcome.Gather("en", NOW, lambda e, **kw: events.append((e, kw)), budget=2,
+                           cards=(("computer", lambda l, n: welcome.Card(["OSYR 0.63.0"])),
+                                  ("network", welcome.network_part)))
+        got = g.take()
+        check("net-why-traced", ("welcome_card", {"card": "network", "outcome": "partial", "error": "iwd: no answer",
+                                                  "seconds": events[0][1].get("seconds") if events else None}) in events
+              and got["computer"] == ["OSYR 0.63.0"], events)
+    finally:
+        net.run, net.iwd_objects = real
+        os.path.exists = exists
+    # the bar: the same answer, the reason once in its log (stderr), not on every redraw
+    import runpy
+    import contextlib
+    status = runpy.run_path(os.path.join(OVERLAY, "usr", "bin", "osyr-status"), run_name="osyr_status")
+    saved = net.connection
+
+    def silent(timeout=15, strict=False, why=None):
+        why.append("iwd: no answer")
+        return "off", ""
+    net.connection = silent
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            a, b = status["network_state"](), status["network_state"]()
+    finally:
+        net.connection = saved
+    check("bar-net-same-answer-reason-logged-once", a == b == ("off", "")
+          and err.getvalue().count("osyr-status: network: iwd: no answer") == 1, err.getvalue())
+    # 3. an assistant name that cannot be worked out: traced, the provider's own name used
+    from osyr import ai
+    real_label = ai.assistant_label
+
+    def broken(p):
+        raise ValueError("llama.conf unreadable")
+    ai.assistant_label = broken
+    events = []
+    try:
+        lines, foot, _ = welcome.screen("summary", "en", "Marta", NOW, 148, st, REMOTE_35B, CARDS,
+                                        trace=lambda e, **kw: events.append((e, kw)))
+        l2, f2, _ = welcome.screen("summary", "en", "Marta", NOW, 148, st, LOCAL, CARDS)
+    finally:
+        ai.assistant_label = real_label
+    check("name-failure-traced-once", len(events) == 1 and events[0][1].get("outcome") == "no assistant name"
+          and "llama.conf unreadable" in events[0][1].get("error", ""), events)
+    check("name-failure-falls-back", "Assistant: vps" in foot and "│ Assistant: vps " in "\n".join(lines), foot)
+    check("name-failure-local", "│ Assistant on this computer " in "\n".join(l2), l2)
+    # 4. mail: never checked, checked, an index that cannot be read
+    acc = os.path.join(HOME, "mail-review")
+    os.makedirs(os.path.join(acc, "Inbox", "new"), exist_ok=True)
+    env = {"MAIL_DIR": acc, "MAIL_ACCOUNT": os.path.join(acc, "account.json"), "FALKEN_STATE": os.path.join(acc, "st")}
+    open(env["MAIL_ACCOUNT"], "w").write("{}")
+    saved_env = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        check("mail-never-checked", welcome.mail_card("en", datetime.now()) == ["Not checked yet"])
+        os.makedirs(os.path.join(acc, "st", "mail"))
+        idx = os.path.join(acc, "st", "mail", "index.json")
+        open(idx, "w").write('{"version": 1}')
+        check("mail-index-without-time", welcome.mail_card("en", datetime.now()) == ["Not checked yet"])
+        open(idx, "w").write("{broken")
+        check("mail-index-unreadable-not-a-claim", welcome.mail_card("en", datetime.now()) == ["Nothing new"])
+        json.dump({"synced": datetime.now().replace(hour=7, minute=5).timestamp()}, open(idx, "w"))
+        check("mail-checked-nothing-new", welcome.mail_card("en", datetime.now()) == ["Nothing new", "Checked 7:05"])
+        for lang in LANGS:
+            if welcome.width(welcome.said("mail_unchecked", lang)) > 21:
+                check(f"mail-unchecked-fits-80-{lang}", False, welcome.said("mail_unchecked", lang))
+    finally:
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+
 # --- The cards' sources ----------------------------------------------------------------------------------------
 
 ICS = """BEGIN:VCALENDAR
@@ -587,7 +784,7 @@ END:VCALENDAR
 def sources():
     cal = os.path.join(HOME, "Calendar")
     got = welcome.agenda_card("en", NOW)
-    check("agenda-no-file-empty-card", got == ["Nothing in your agenda", 'Try: "Put the dentist on Tuesday at five"']
+    check("agenda-no-file-empty-card", got == ["Nothing today or tomorrow", 'Try: "Put the dentist on Tuesday at five"']
           and got[1].hint and got.read == "", (got, getattr(got, "read", None)))
     os.makedirs(cal, exist_ok=True)
     with open(os.path.join(cal, "agenda.ics"), "w") as f:
@@ -613,7 +810,7 @@ def sources():
     check("agenda-spanish", welcome.agenda_card("es", NOW) == ["19:30 Dinner with Luis [2J", "Mañana 9:00 Dentist"])
     check("agenda-late-evening", welcome.agenda_card("en", NOW.replace(hour=22)) == ["Tomorrow 9:00 Dentist"])
     got = welcome.agenda_card("es", NOW + timedelta(days=4))
-    check("agenda-nothing-ahead", got == ["Nada en tu agenda", 'Prueba: "Pon el dentista el martes a las cinco"']
+    check("agenda-nothing-ahead", got == ["Nada hoy ni mañana", 'Prueba: "Pon el dentista el martes a las cinco"']
           and got.read == "", got)
     os.chmod(os.path.join(cal, "agenda.ics"), 0)
     try:
@@ -636,7 +833,8 @@ def sources():
     open(os.path.join(acc, "account.json"), "w").write("{}")
     now = datetime.now()
     got = welcome.mail_card("en", now)
-    check("mail-account-no-copy-nothing-new", got == ["Nothing new"] and got.read == "", got)
+    check("mail-account-never-checked", got == ["Not checked yet"] and got.read == "", got)
+    check("mail-account-never-checked-es", welcome.mail_card("es", now) == ["Aún sin revisar"])
     inbox = os.path.join(HOME, "Mail", "Inbox")
     for sub in ("new", "cur", "tmp"):
         os.makedirs(os.path.join(inbox, sub), exist_ok=True)
@@ -1098,6 +1296,7 @@ def main():
     languages()
     empty_computer()
     bar_and_footer_names()
+    review_fixes()
     sources()
     gathering()
     names()
