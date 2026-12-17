@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: dcb8c5eb
+commit: 96879b3f
 ---
 
 ## Why this piece exists {#why}
@@ -223,7 +223,7 @@ It works in one of two **modes**, from `mode()`:
 
 Each step is a function. What they do:
 
-- **Before you start:** a notice that OSYR is in development, can make mistakes, and that you should not give it sensitive data.
+- **Before you start:** a notice that OSYR is in development, can make mistakes, and that you should not give it sensitive data. The chat shows it once more only to a person with no record of this step (no `firstboot-done` flag, for example a chat opened before the first start ran), then remembers it (`welcome.disclaimer_due()`, [[desktop#welcome]]).
 - **Language** (stick, machine): writes `/etc/locale.conf` through `sudo`. A person's own language goes to `~/.config/osyr/lang` (`LANG=xx_YY`), read by
   `osyr-session`. The seven languages are in `LANGUAGES`.
 - **Keyboard:** writes `~/.config/sway/config.d/10-osyr-keyboard.conf` and tells sway; on the stick it also writes `/etc/vconsole.conf`.

@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 5e8583d0
+commit: 96879b3f
 ---
 
 ## Why this piece exists {#why}
@@ -213,7 +213,12 @@ The model can be slow, so three pieces keep you informed and busy.
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} does the same and measures its reading speed.
 - **A remote provider at start.** If it cannot be reached over the network within 10 minutes of boot, resume or login,
   `wait_remote()` asks again every 5 seconds for up to 120 seconds (`REMOTE_WAIT`) before falling back to the local
-  model. A server that answers with a refusal is not waited for.
+  model. A server that answers with a refusal is not waited for. When the chat falls back, it says so in one plain
+  sentence in your language (`welcome.fallback_said()`); the error itself goes to the log (`unreachable`).
+- **The start screen.** Before the first prompt `main()` shows the screen the person chose (`show_welcome()`; see
+  [[desktop#welcome]]), the usage notice only the first time (`welcome.disclaimer_due()`), and a footer line under the
+  prompt that names the assistant answering. A "yes" as the first message after "Shall I read it to you?" reads the
+  morning brief's agenda and mail parts aloud (`read_summary()`), with no model.
 - **Typing during a turn** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` reads the keyboard while the model works, `Queue`
   holds what you typed or said and answers it right after, and `StatusLine` draws one line saying what is happening
   ("Reading the instructions 47 %", "Using Notes...").
