@@ -192,7 +192,7 @@ def all_fit(lines, cols):
 
 
 def summary_layouts():
-    for name in ("Carlos", "José Núñez", "王小明", ""):
+    for name in ("Marta", "José Núñez", "王小明", ""):
         for cols in (60, 80, 100, 170):
             for look, st in looks().items():
                 lines, foot, offered = welcome.screen("summary", "en", name, NOW, cols, st, LOCAL, CARDS)
