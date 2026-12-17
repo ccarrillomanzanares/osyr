@@ -18,11 +18,13 @@ The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and 
 
 The OSYR terminal opens when the session starts. Type a message and press Enter, or hold Super+Space and speak.
 
-When it opens it shows your day at a glance: a greeting, then up to three cards, **Today** (your next appointments),
-**Mail** (new mails in the copy on this computer, and when it was last brought up to date) and **This computer** (the
-battery, and an update waiting, if there is one). Only what has something to say is shown. Answer "yes" (or "vale",
-"ok", "léemelo"...) to "Shall I read it to you?" and it reads what the cards show, in full, aloud; "no" just goes on.
-The line under the prompt says which assistant answers (the one on this computer, or the outside provider's name); it
+When it opens it shows your day at a glance: a greeting, then three cards, **Today** (your next appointments, or an
+example of how to add one), **Mail** (new mails in the copy on this computer, or "Nothing new", and when it was last
+brought up to date; with no account yet, `/mail account` sets one up) and **This computer** (the assistant that
+answers, with the name the top bar shows, the network, the battery if there is one, the OSYR version and an update
+waiting). When you have appointments or new mail, answer "yes" (or "vale", "ok", "léemelo"...) to "Shall I read it to
+you?" and it reads what the cards show, in full, aloud; "no" just goes on.
+The line under the prompt says which assistant answers (the one on this computer, or the outside provider and its model, as the top bar names them); it
 says your conversations stay on this computer only when no outside provider is set up at all. To open with example requests instead, or with OSYR in large
 letters, see `osyr ui welcome` in "The look" below. The full list of chat commands is in `/help`.
 
