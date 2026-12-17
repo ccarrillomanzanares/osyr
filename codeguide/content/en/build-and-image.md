@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: 1bdfbf54
+commit: 3d8b6ac4
 ---
 
 ## Why this piece exists {#why}
@@ -106,6 +106,8 @@ VFAT. The comments record the failures that taught this ("a root on a USB stick 
 The rest of the fragment is of three kinds: speed settings for the local AI (voluntary preemption, 1000 Hz,
 huge pages on request), the pieces the security of the system relies on ([[glossary#fscrypt|fscrypt]] for the encrypted homes, dm-crypt,
 [[glossary#seccomp|seccomp]]), and "hardening that costs nothing" (no FireWire, no `/proc/kcore`, strict DMA, no debugfs).
+
+**Hyper-V (experimental).** Since v0.61.0 the fragment has a block for running OSYR as a guest of Microsoft Hyper-V; the project has not tested it on a real Hyper-V. The base configuration comes from Ubuntu, where `CONFIG_HYPERV` is a three-state option (off, module, built in); here it is a yes/no option, so the base's Hyper-V `=m` lines were silently dropped. The fragment sets `CONFIG_HYPERV=y` (this gives VMBus, the bus Hyper-V uses to show devices to the guest) and builds in the synthetic SCSI disk (`CONFIG_HYPERV_STORAGE=y`): with no initramfs, the disk driver must be part of the kernel. That needs `CONFIG_SCSI_FC_ATTRS=y` as well, because the kernel's rules forbid the one to be built in while the other is a module. Network, keyboard, mouse, video (`hyperv_drm`; the older framebuffer driver is off), shutdown and time sync, memory ballooning, PCI and vsock stay modules that udev loads. `scripts/publish.sh hyperv` makes the download from the published image ([[updates#publishing]]).
 
 ## Our own packages {#packages}
 

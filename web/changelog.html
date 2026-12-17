@@ -57,13 +57,14 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
-<h2>v0.61.0 — 2026-12-15</h2>
+<h2>v0.61.0 — 2026-12-17</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
 <ul><li>New: <code>osyr ui suspend now</code> puts the laptop to sleep right away (the screen locks first), for every person of the computer and without a password; before, there was no command for it and <code>systemctl suspend</code> said "Access denied" on a laptop without polkit. You can ask the assistant: "suspend the computer now".</li>
 <li>New, experimental: OSYR can run under Microsoft Hyper-V (Windows 10 and 11 Pro, Enterprise and Server). The kernel now has the Hyper-V drivers (the VMBus bus, the disk, the network, the keyboard and mouse, the video, shutdown and time sync, memory ballooning), and there is a new download, <code>osyr.vhdx.zip</code>: a 32 GB disk that takes only what is written, for a Generation 2 (UEFI) virtual machine with Secure Boot turned off, or a Generation 1 one. The steps are on the <a href="/osyr/releases/">download page</a>. <b>We have not tested it on Hyper-V yet</b>: the disk boots in QEMU in BIOS and UEFI and the kernel has the drivers, nothing more. If it works for you, or it does not, tell us at <a href="mailto:contact@ccmai.org">contact@ccmai.org</a>. The USB stick and the VirtualBox appliance are unchanged.</li></ul>
 <h3>fixes</h3>
-<ul><li>The login screen now reads the list of people again every few seconds while it is shown, so a person added or removed with <code>osyr people</code> appears or disappears without restarting the computer (before, the list was read once when the screen started). If the screen cannot read the list, it keeps the one it has.</li>
+<ul><li>The login screen now reads the list of people again every 2 seconds while it is shown, so a person added or removed with <code>osyr people</code> appears or disappears without restarting the computer (before, the list was read once when the screen started). If the screen cannot read the list, it keeps the one it has.</li>
+<li>The guided hardware test (<code>osyr-hwtest</code>) no longer reports a false failure of the browser's video and sound checks on a slow machine: it waits until the video is 1 second in (up to 30 seconds) and until the page reports the sound (up to 20 seconds after the press), and it keeps each detail of the report on one line, so none is lost.</li>
 </ul>
 </div>
 
