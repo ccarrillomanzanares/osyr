@@ -625,11 +625,21 @@ S(sock, H).serve_forever()
     v.MODEL_DIR, ptt.SERVER, v.PREFS = fake_dir, fake, os.path.join(HOME, "voice-prefs.json")
     calls = os.path.join(fake_dir, "calls")
     EN, ES = "Hello, can you please tell me the time", "Hola, ¿qué tal? Quiero que me digas la hora"
-    CA = "Vull que em diguis què fa avui perquè no tinc temps i també ets aquí"
+    CA = "Aquesta tarda anem al cinema amb els meus amics"
 
-    long_wav, short_wav = os.path.join(HOME, "long.wav"), os.path.join(HOME, "short.wav")
-    open(long_wav, "wb").write(b"\0" * (44 + 32000 * 8))
-    open(short_wav, "wb").write(b"\0" * (44 + 32000 * 2))
+    def voiced_wav(path, seconds):
+        """A voiced sound (harmonics of 140 Hz with syllables): recognition is never asked about silence."""
+        import math
+        import wave
+        one = [int(3000 * (0.55 + 0.45 * math.sin(2 * math.pi * 4 * i / 16000))
+                   * sum(math.sin(2 * math.pi * 140 * k * i / 16000) / k for k in (1, 2, 3, 4)) / 2) for i in range(16000)]
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+            w.writeframes(b"".join(x.to_bytes(2, "little", signed=True) for x in (one * int(seconds))))
+        return path
+    long_wav, short_wav = voiced_wav(os.path.join(HOME, "long.wav"), 8), voiced_wav(os.path.join(HOME, "short.wav"), 2)
+    silent_wav = os.path.join(HOME, "silent.wav")
+    open(silent_wav, "wb").write(b"\0" * (44 + 32000 * 5))
 
     def heard(text, wav=None):
         open(calls, "w").close()
@@ -642,21 +652,30 @@ S(sock, H).serve_forever()
 
     try:
         json.dump({"heard": "es"}, open(v.PREFS, "w"))
-        check("voice-clear-words-are-kept-and-learned", heard(EN) == ((EN, "en"), ["auto"])
-              and v.prefs().get("heard") == "en", (heard(EN), v.prefs()))
-        check("voice-unsure-words-keep-the-usual-language-in-one-reading", heard("Pon música") == (("Pon música", "en"), ["auto"]),
-              heard("Pon música"))
+        check("voice-one-clear-reading-does-not-flip-the-heard-language", heard(EN) == ((EN, "en"), ["auto"])
+              and v.prefs().get("heard") == "es" and v.prefs().get("heard_once") == "en", (heard(EN), v.prefs()))
+        check("voice-two-in-a-row-learn-it", heard(EN) == ((EN, "en"), ["auto"]) and v.prefs().get("heard") == "en",
+              v.prefs())
+        check("voice-unclear-words-keep-the-usual-language-in-one-reading",
+              heard("Pon música") == (("Pon música", "en"), ["auto"]), heard("Pon música"))
         json.dump({"heard": "en", "language": "es"}, open(v.PREFS, "w"))
         # (the language set is given to the recogniser for any length, never detected over; conversation mode's policy)
         check("voice-the-language-set-is-never-detected", heard(EN) == ((EN, "es"), ["es"])
               and v.prefs().get("heard") == "en", (heard(EN), v.prefs()))
         check("voice-short-is-read-once", heard(ES, short_wav) == ((ES, "es"), ["es"]))
+        json.dump({"heard": "en"}, open(v.PREFS, "w"))
+        check("voice-short-clip-uses-the-heard-language", heard(ES, short_wav) == ((ES, "en"), ["en"]),
+              heard(ES, short_wav))
         os.remove(v.PREFS)
-        # (none set or heard: the system's language for what the words do not decide)
+        # (none set or heard: the system's language for what the words do not decide; under 3 s it is given)
         os.environ["LANG"] = "es_ES.UTF-8"
-        check("voice-no-usual-language-short-command-uses-the-systems",
-              heard("Pon música", short_wav) == (("Pon música", "es"), ["auto"]), heard("Pon música", short_wav))
+        check("voice-no-usual-language-short-clip-uses-the-systems",
+              heard("Pon música", short_wav) == (("Pon música", "es"), ["es"]), heard("Pon música", short_wav))
         check("voice-no-usual-language-clear-words-win", heard(EN) == ((EN, "en"), ["auto"]), heard(EN))
+        os.remove(v.PREFS) if os.path.exists(v.PREFS) else None
+        # nothing to read: nothing asked, nothing made up
+        check("voice-silence-asks-nothing", heard("So, this is the first time that we have to do this.", silent_wav)
+              == (("", "es"), []), heard("x", silent_wav))
         # Catalan: told, never read as Spanish
         json.dump({"language": "ca"}, open(v.PREFS, "w"))
         check("voice-catalan-set-reads-nothing", heard(CA) == (("not heard", "ca"), []), heard(CA))
@@ -665,6 +684,8 @@ S(sock, H).serve_forever()
         check("voice-catalan-system-reads-nothing", heard(CA) == (("not heard", "ca"), []), heard(CA))
         os.environ["LANG"] = "es_ES.UTF-8"
         check("voice-catalan-heard-from-the-words-is-refused", heard(CA) == (("not heard", "ca"), ["auto"]), heard(CA))
+        check("voice-spanish-va-is-not-catalan", heard("Va a ser difícil") == (("Va a ser difícil", "es"), ["auto"]),
+              heard("Va a ser difícil"))
     finally:
         v.MODEL_DIR, ptt.SERVER, v.PREFS = real
 
