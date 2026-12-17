@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 76d6fee2
+commit: a2ae121a
 ---
 
 ## Perché esiste questo pezzo {#why}
