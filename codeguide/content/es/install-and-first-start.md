@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar en el disco y el primer arranque
 short: Instalar y primer arranque
 summary: osyr-install borra un disco y prepara las dos ranuras del sistema y una /home cifrada; osyr-firstboot pregunta después, en el primer arranque, el idioma, el teclado, la zona horaria, la contraseña, la red y el asistente.
-commit: 76871157
+commit: 4f86bcb5
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -61,8 +61,8 @@ En orden: qué disco; un resumen de lo que hay en él y de la disposición nueva
 5. **Ocultar los lugares privados.** Si está cifrado, las carpetas de wifi, Bluetooth, crontab, journal y caché del modelo se cubren con un `tmpfs` vacío mientras se copia el sistema, y luego se rellenan en `/home/.osyr-state` en el volumen cifrado con `privstate.fill()`. Así nunca tocan el disco en claro ([[boot-and-slots#privstate]]).
 6. **Copiar el sistema** con `cp -a`, con un porcentaje. La `/home` de la memoria USB no se copia. Las redes wifi de la memoria USB sí.
 7. **Crear la primera persona** dentro del sistema nuevo (`first_person()`, con `chroot`): quita la cuenta `osyr` de la memoria USB, crea la carpeta de estado y llama a `people.create_account()` con `admin=True`. Eso crea la cuenta, la carpeta personal cifrada y la [[glossary#recovery-phrase|frase de recuperación]]. La persona escribió esta contraseña ella misma, así que el `must_change` del archivo de clave sigue apagado (a diferencia de `osyr people add`). La persona es administradora ([[people-and-homes]]).
-8. **Configurar la raíz** (`configure_root()`): `/etc/crypttab`, una línea en `/etc/fstab` y `/etc/osyr/install.conf` (mira más abajo).
    Después, **llevar las respuestas del primer arranque del pendrive** (`carry_first_start()`, mira [[install-and-first-start#carry|más abajo]]), si el primer arranque del pendrive terminó.
+8. **Configurar la raíz** (`configure_root()`): `/etc/crypttab`, una línea en `/etc/fstab` y `/etc/osyr/install.conf` (mira más abajo).
 9. **Instalar GRUB** (`install_grub()`): los primeros 440 bytes de `boot.img` en el primer sector (la tabla de particiones no se toca), el núcleo de BIOS en el hueco anterior a la partición 1, `BOOTX64.EFI` en la ESP, y el `grub.cfg` y el `grubenv` hechos por `slots.grub_cfg()` y `slots.grubenv("a")` ([[boot-and-slots]]).
 10. **Sincronizar y limpiar.** Todo lo montado se desmonta de nuevo en `finally`. Durante la copia, el bloqueo de pantalla se pausa (`/run/osyr/no-idle`), porque la pantalla se quedó una vez en negro al final de una copia larga.
 

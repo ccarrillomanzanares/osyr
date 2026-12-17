@@ -3,7 +3,7 @@ id: install-and-first-start
 title: L'installation sur disque et le premier démarrage
 short: Installation, 1er démarrage
 summary: osyr-install efface un disque et y installe les deux emplacements système et un /home chiffré ; osyr-firstboot demande ensuite, au premier démarrage, la langue, le clavier, le fuseau horaire, le mot de passe, le réseau et l'assistant.
-commit: 76871157
+commit: 4f86bcb5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -61,8 +61,8 @@ Dans l'ordre : quel disque ; un résumé de ce qu'il contient et de la nouvelle 
 5. **Cacher les endroits privés.** Si c'est chiffré, les dossiers du wifi, du Bluetooth, des crontabs, du journal et du cache du modèle sont recouverts par un `tmpfs` vide pendant la copie du système, puis remplis dans `/home/.osyr-state` sur le volume chiffré avec `privstate.fill()`. Ils ne touchent donc jamais le disque en clair ([[boot-and-slots#privstate]]).
 6. **Copier le système** avec `cp -a`, avec un pourcentage. Le `/home` de la clé n'est pas copié. Les réseaux wifi de la clé le sont.
 7. **Créer la première personne** dans le nouveau système (`first_person()`, avec `chroot`) : il retire le compte `osyr` de la clé, crée le dossier d'état, et appelle `people.create_account()` avec `admin=True`. Cela crée le compte, le dossier personnel chiffré et la [[glossary#recovery-phrase|phrase de récupération]]. La personne a tapé ce mot de passe elle-même, donc le `must_change` du fichier de clé reste désactivé (contrairement à `osyr people add`). La personne est administratrice ([[people-and-homes]]).
-8. **Configurer la racine** (`configure_root()`) : `/etc/crypttab`, une ligne dans `/etc/fstab`, et `/etc/osyr/install.conf` (voir plus bas).
    Puis **emporter les réponses du premier démarrage de la clé** (`carry_first_start()`, voir [[install-and-first-start#carry|plus bas]]), si le premier démarrage de la clé est terminé.
+8. **Configurer la racine** (`configure_root()`) : `/etc/crypttab`, une ligne dans `/etc/fstab`, et `/etc/osyr/install.conf` (voir plus bas).
 9. **Installer GRUB** (`install_grub()`) : les 440 premiers octets de `boot.img` dans le premier secteur (la table de partitions est laissée telle quelle), le noyau BIOS dans l'espace avant la partition 1, `BOOTX64.EFI` sur l'ESP, et le `grub.cfg` et le `grubenv` fabriqués par `slots.grub_cfg()` et `slots.grubenv("a")` ([[boot-and-slots]]).
 10. **Synchroniser et nettoyer.** Tout ce qui est monté est démonté à nouveau dans `finally`. Pendant la copie, le verrouillage de l'écran est suspendu (`/run/osyr/no-idle`), parce que l'écran était une fois devenu noir à la fin d'une longue copie.
 

@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 76871157
+commit: 4f86bcb5
 ---
 
 ## Porque existe esta peça {#why}
@@ -113,9 +113,9 @@ instalado nunca partilhem uma):
    cifrada e a [[glossary#recovery-phrase|frase de recuperação]]. A pessoa escreveu ela própria esta palavra-passe, por
    isso o `must_change` do ficheiro de chave fica desligado (ao contrário de `osyr people add`). A pessoa é um
    administrador ([[people-and-homes]]).
+   Depois, **levar as respostas do primeiro arranque da pen** (`carry_first_start()`, veja [[install-and-first-start#carry|abaixo]]), se o primeiro arranque da pen terminou.
 8. **Configurar a raiz** (`configure_root()`): `/etc/crypttab`, uma linha em `/etc/fstab` e `/etc/osyr/install.conf`
    (veja abaixo).
-   Depois, **levar as respostas do primeiro arranque da pen** (`carry_first_start()`, veja [[install-and-first-start#carry|abaixo]]), se o primeiro arranque da pen terminou.
 9. **Instalar o GRUB** (`install_grub()`): os primeiros 440 bytes de `boot.img` no primeiro setor (a tabela de
    partições fica em paz), o núcleo BIOS no espaço antes da partição 1, `BOOTX64.EFI` na ESP, e o `grub.cfg` e o
    `grubenv` feitos por `slots.grub_cfg()` e `slots.grubenv("a")` ([[boot-and-slots]]).

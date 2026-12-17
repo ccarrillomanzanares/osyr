@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: 76871157
+commit: 4f86bcb5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -61,8 +61,8 @@ Der Reihe nach: welche Festplatte; eine Zusammenfassung dessen, was darauf liegt
 5. **Die privaten Orte verstecken.** Bei Verschlüsselung werden die Ordner für WLAN, Bluetooth, Crontab, Journal und Modell-Cache von einem leeren `tmpfs` verdeckt, während das System kopiert wird, und dann mit `privstate.fill()` in `/home/.osyr-state` auf dem verschlüsselten Volume gefüllt. So berühren sie nie die unverschlüsselte Festplatte ([[boot-and-slots#privstate]]).
 6. **Das System kopieren** mit `cp -a`, mit Prozentanzeige. Das `/home` des USB-Sticks wird nicht kopiert. Die WLAN-Netze des USB-Sticks schon.
 7. **Die erste Person anlegen** im neuen System (`first_person()`, mit `chroot`): Es entfernt das Konto `osyr` des USB-Sticks, legt den Zustandsordner an und ruft `people.create_account()` mit `admin=True` auf. Das erzeugt das Konto, das verschlüsselte Home und den [[glossary#recovery-phrase|Wiederherstellungssatz]]. Die Person hat dieses Passwort selbst getippt, also bleibt `must_change` der Schlüsseldatei aus (anders als bei `osyr people add`). Die Person ist Administrator ([[people-and-homes]]).
-8. **Die Wurzel konfigurieren** (`configure_root()`): `/etc/crypttab`, eine Zeile in `/etc/fstab` und `/etc/osyr/install.conf` (siehe unten).
    Dann **die Antworten des ersten Starts vom Stick mitnehmen** (`carry_first_start()`, siehe [[install-and-first-start#carry|unten]]), wenn der erste Start des Sticks abgeschlossen war.
+8. **Die Wurzel konfigurieren** (`configure_root()`): `/etc/crypttab`, eine Zeile in `/etc/fstab` und `/etc/osyr/install.conf` (siehe unten).
 9. **GRUB installieren** (`install_grub()`): die ersten 440 Bytes von `boot.img` in den ersten Sektor (die Partitionstabelle bleibt unberührt), der BIOS-Kern in die Lücke vor Partition 1, `BOOTX64.EFI` auf die ESP, und die `grub.cfg` und `grubenv`, die `slots.grub_cfg()` und `slots.grubenv("a")` erzeugen ([[boot-and-slots]]).
 10. **Synchronisieren und aufräumen.** Alles Eingebundene wird in `finally` wieder ausgehängt. Während des Kopierens ist die Bildschirmsperre angehalten (`/run/osyr/no-idle`), weil der Bildschirm am Ende eines langen Kopiervorgangs einmal schwarz wurde.
 

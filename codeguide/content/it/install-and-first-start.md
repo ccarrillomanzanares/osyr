@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Installare su disco e il primo avvio
 short: Installazione e primo avvio
 summary: osyr-install cancella un disco e vi prepara i due slot del sistema e una /home cifrata; osyr-firstboot poi, al primo avvio, chiede lingua, tastiera, fuso orario, password, rete e assistente.
-commit: 76871157
+commit: 4f86bcb5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -61,8 +61,8 @@ In ordine: quale disco; un riepilogo di ciò che c'è sopra e della nuova strutt
 5. **Nascondere i posti privati.** Se cifrato, le cartelle di wifi, Bluetooth, crontab, journal e cache del modello sono coperte da un `tmpfs` vuoto mentre il sistema viene copiato, e poi riempite in `/home/.osyr-state` sul volume cifrato con `privstate.fill()`. Così non toccano mai il disco in chiaro ([[boot-and-slots#privstate]]).
 6. **Copiare il sistema** con `cp -a`, con una percentuale. La `/home` della chiavetta non viene copiata. Le reti wifi della chiavetta sì.
 7. **Creare la prima persona** dentro il nuovo sistema (`first_person()`, con `chroot`): rimuove l'account `osyr` della chiavetta, crea la cartella dello stato e chiama `people.create_account()` con `admin=True`. Questo crea l'account, la cartella personale cifrata e la [[glossary#recovery-phrase|frase di recupero]]. La persona ha digitato questa password da sé, quindi `must_change` del file della chiave resta spento (a differenza di `osyr people add`). La persona è un amministratore ([[people-and-homes]]).
-8. **Configurare la radice** (`configure_root()`): `/etc/crypttab`, una riga in `/etc/fstab` e `/etc/osyr/install.conf` (vedi sotto).
    Poi **portare le risposte del primo avvio della chiavetta** (`carry_first_start()`, vedi [[install-and-first-start#carry|sotto]]), se il primo avvio della chiavetta era finito.
+8. **Configurare la radice** (`configure_root()`): `/etc/crypttab`, una riga in `/etc/fstab` e `/etc/osyr/install.conf` (vedi sotto).
 9. **Installare GRUB** (`install_grub()`): i primi 440 byte di `boot.img` nel primo settore (la tabella delle partizioni non viene toccata), il core BIOS nello spazio prima della partizione 1, `BOOTX64.EFI` sull'ESP, e il `grub.cfg` e il `grubenv` fatti da `slots.grub_cfg()` e `slots.grubenv("a")` ([[boot-and-slots]]).
 10. **Sincronizzare e ripulire.** Tutto ciò che è montato viene smontato di nuovo in `finally`. Durante la copia il blocco dello schermo è sospeso (`/run/osyr/no-idle`), perché lo schermo una volta è diventato nero alla fine di una lunga copia.
 

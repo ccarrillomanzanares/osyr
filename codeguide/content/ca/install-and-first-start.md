@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instal·lar al disc i la primera arrencada
 short: Instal·lació i 1a arrencada
 summary: osyr-install esborra un disc i hi prepara les dues ranures del sistema i un /home xifrat; osyr-firstboot pregunta després, a la primera arrencada, la llengua, el teclat, el fus horari, la contrasenya, la xarxa i l'assistent.
-commit: 76871157
+commit: 4f86bcb5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -101,9 +101,9 @@ en comparteixin mai):
    fa la carpeta d'estat i crida `people.create_account()` amb `admin=True`. Això fa el compte, la carpeta personal xifrada i
    la [[glossary#recovery-phrase|frase de recuperació]]. La persona ha escrit aquesta contrasenya ella mateixa, de manera que el `must_change` del fitxer de clau queda apagat (a diferència de
    `osyr people add`). La persona és administradora ([[people-and-homes]]).
+   Després, **portar les respostes de la primera arrencada del llapis** (`carry_first_start()`, vegeu [[install-and-first-start#carry|més avall]]), si la primera arrencada del llapis es va acabar.
 8. **Configurar l'arrel** (`configure_root()`): `/etc/crypttab`, una línia a `/etc/fstab` i `/etc/osyr/install.conf`
    (vegeu més avall).
-   Després, **portar les respostes de la primera arrencada del llapis** (`carry_first_start()`, vegeu [[install-and-first-start#carry|més avall]]), si la primera arrencada del llapis es va acabar.
 9. **Instal·lar GRUB** (`install_grub()`): els primers 440 bytes de `boot.img` al primer sector (la taula de particions es deixa
    estar), el nucli BIOS al buit abans de la partició 1, `BOOTX64.EFI` a l'ESP, i el `grub.cfg` i el `grubenv` fets per
    `slots.grub_cfg()` i `slots.grubenv("a")` ([[boot-and-slots]]).
