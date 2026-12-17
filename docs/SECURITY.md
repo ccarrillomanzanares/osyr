@@ -1037,11 +1037,16 @@ while the person holds Super+Space or Super+Ctrl+Space, during `/voice`, or whil
 is turned on only by the person (Super+Alt+Space or `/talk`), never by the assistant or a tool, the bar shows
 `● TALK` the whole time, and it turns off with the same key, `/talk off`, five minutes without speech or the chat
 closing (the recorder is the chat's child, writes into a pipe and gets SIGTERM if the chat goes away). Recognition
-(whisper.cpp) and synthesis (Piper, eSpeak) always run on the computer, also with a remote provider: only the text
+(Cohere Transcribe 2.0 Nano through llama.cpp's server; whisper.cpp until v0.63.0) and synthesis (Piper, eSpeak) always run on the computer, also with a remote provider: only the text
 reaches the provider, as if typed. The audio goes from `pw-record` through a pipe into the chat's memory and to the
-recogniser; it is never written to disk. The recogniser kept loaded for the conversation (`whisper-server`) listens
-on a Unix socket in the user's runtime folder with mode 0600 (OSYR's patch to whisper.cpp: no TCP port that other
-users or a web page could reach, no `/load` to swap the model, no static files). A question that needs a yes is read
+recogniser; it is never written to disk. The recogniser (`/opt/asr/bin/asr-server`, llama-server of llama.cpp v1.2.0 renamed) is one process per use: kept
+warm for push to talk, for the conversation, and one per meeting job. It listens only on a Unix socket (mode 0600) in
+`$XDG_RUNTIME_DIR/osyr` (0700): no TCP port that other users or a web page could reach. It starts with a clean
+environment (no `LLAMA_ARG_*` variables), `--no-webui --no-slots --offline`; `/load`, `/slots`, `/metrics` and props
+changes are refused (no swapping the model, no reading other state) and its CORS proxy is disabled. It runs on the CPU
+only, has no network access to use and no model download (offline), at nice 4 on all cores but one (nice 19 for
+meetings). Its model files are pinned by commit and sha256 at build time. Its errors go to a file in the runtime
+folder that the problem report collects. A question that needs a yes is read
 aloud but answered only by key, and the microphone is not listened to while it waits: a voice (or a recording, or
 the assistant's own echo) cannot say yes.
 
@@ -1196,7 +1201,7 @@ when asked, after a question that says the others are recorded and that the law 
 says aloud on the laptop that the call is being recorded.
 
 The audio (Opus) and the transcript are in `~/Recordings` (0600, the folder 0700 when OSYR makes it) and never leave
-the computer by themselves; the transcription is local (whisper.cpp). With a remote provider, the transcript is sent
+the computer by themselves; the transcription is local (Cohere Transcribe through asr-server; whisper.cpp until v0.63.0). With a remote provider, the transcript is sent
 for the summary only after a yes. What the model wrote from other people's words (titles, action items) comes back to
 the chat as an application's data, so it taints the turn. Action items go to the agenda only after a question with the
 exact list. `osyr meeting delete` asks, then removes the audio, the transcript and the working files. The trace holds

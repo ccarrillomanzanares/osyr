@@ -14,7 +14,7 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 - **Shell with protections**: for what the `osyr` commands do not cover, the assistant runs shell commands. The system, not the model, decides: what only reads runs without asking; what changes something shows the command and asks (yes, always or no); what is destructive is blocked. Design: [docs/SHELL-DESIGN.md](docs/SHELL-DESIGN.md).
 - **Security**: see [Security](#security) below, and [docs/SECURITY.md](docs/SECURITY.md) for every layer and the limits it has by design today.
 - **Installing programs**: `osyr box install <program>` puts them in a Debian container, the box, without touching the system; `osyr app` opens and closes them. See [Installing software](#installing-software-the-box).
-- **Voice**: hold Super+Space and speak (whisper.cpp); a hands-free conversation (Super+Alt+Space); natural spoken answers with Piper voices (sherpa-onnx) in seven languages, with a choice of speaker; dictation into any window; optionally each sentence understood and answered in the language it is spoken in (`osyr audio voice detect on`). On a slow computer the conversation works without the echo canceller and does not listen while it speaks (`osyr audio voice echo auto|on|off`).
+- **Voice**: hold Super+Space and speak (Cohere Transcribe 2.0 Nano, run with llama.cpp; it listens in Spanish, English, French, German, Italian and Portuguese, not yet Catalan); a hands-free conversation (Super+Alt+Space); natural spoken answers with Piper voices (sherpa-onnx) in seven languages, with a choice of speaker; dictation into any window; optionally each sentence understood and answered in the language it is spoken in (`osyr audio voice detect on`). OSYR still speaks and translates Catalan. On a slow computer the conversation works without the echo canceller and does not listen while it speaks (`osyr audio voice echo auto|on|off`).
 - **Screen and clipboard**: `/look` shows the screen to the model; it can summarise or translate what you copied, or paste an earlier copy.
 - **Where the AI runs**: the small model on this computer by default; a large model on this computer for 32 GB machines (`osyr ai local get large`); or an optional remote provider (your own llama.cpp or other server, OpenAI, Anthropic's Claude through its own API, Gemini, Ollama Cloud, OpenRouter, any OpenAI-compatible API). `/pair` adds one: its key is entered on your phone through an encrypted pairing page, never typed on screen. `/ai` lists them and `/ai <name>` switches (`/ai rename <old> <new>` gives one another name; a server `/pair` does not know is named after its address), or ask the assistant to switch ("use Claude"): moving to a remote provider asks first, since what you write then leaves the computer. If the server stops answering, the chat stops waiting and says so; `osyr ai advise` says which choice suits this computer, and the local model can hand a hard task to a provider you added, after asking (`osyr ai second`).
 - **Desktop**: sway + foot (JetBrains Mono), a dark, light, high-contrast or classic WarGames look with an accent colour (`osyr ui theme`, [docs/LOOK-PLAN.md](docs/LOOK-PLAN.md)); the chat opens with your day at a glance (agenda, mail, battery) or another start screen you choose (`osyr ui welcome`), PipeWire sound, Bluetooth, several screens, screen lock, notifications.
@@ -176,7 +176,7 @@ flowchart TB
 
 ```bash
 git clone https://github.com/ccarrillomanzanares/osyr && cd osyr
-make model        # base Qwen3.5-4B Q4_K_M + vision projector, whisper, voices and the document-search model into models/
+make model        # base Qwen3.5-4B Q4_K_M + vision projector, the speech-recognition model (Cohere Transcribe), voices and the document-search model into models/
                   # (not the fine-tuned model: see below)
 make              # clones Buildroot 2026.08.1 into build/buildroot the first time
 make qemu         # or 'make qemu-uefi'; QEMU_DISPLAY=vnc=:1 on a headless server
@@ -216,7 +216,7 @@ Publishing (maintainers): `OSYR_FILE_UPDATE=1 scripts/publish.sh img vX.Y.Z` wri
 | `board/osyr/rootfs-overlay/` | everything OSYR adds: the `osyr` CLI (`usr/lib/osyr`), the chat and agent, session, services, themes, help |
 | `board/osyr/rootfs-overlay/usr/lib/falken/` | the Falken applications (Notes, Agenda, Mail, the browser and the others), synced from their repository by `scripts/falken-sync.sh` |
 | `bench/` | the assistant's benchmark: task families, wordings, the runner and the verifier |
-| `package/` | extra packages (whisper.cpp, grim, swaylock, wl-clipboard...) |
+| `package/` | extra packages (llama-cpp-asr for speech recognition, grim, swaylock, wl-clipboard...) |
 | `tests/` | `make test` |
 | `web/` | website templates for ccmai.org/osyr |
 | `scripts/` | publishing, release signing, model download, diagnostics receiver |

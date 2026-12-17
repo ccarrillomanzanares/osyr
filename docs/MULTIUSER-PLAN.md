@@ -87,7 +87,7 @@ people; **P** gives an ordinary person too much; **T** tests only.
 | `usr/bin/osyr-chat:70`, `lib/ai.py`, `lib/sys.py`, `lib/power.py`, `usr/bin/osyr-status`, `osyr-diag`, `osyr-hwtest` | clients of port 8083 | B | all go through the guard |
 | `etc/systemd/system/osyr-embed*.{service,socket}` | embeddings on `127.0.0.1:8086`, stateless, `-np 4` | ok | nothing kept between requests; shared is fine |
 | `osyr-llama-vision*` on 8085 | `-np 1`, no slot save | L (small) | prompt cache of the last image; erase on person change (2.5) |
-| `lib/voice.py:666-689`, `lib/talk.py`, `lib/ptt.py` (`$XDG_RUNTIME_DIR/osyr`) | whisper and Piper run per session | ok | per person already |
+| `lib/voice.py:666-689`, `lib/talk.py`, `lib/ptt.py` (`$XDG_RUNTIME_DIR/osyr`) | the speech recogniser (asr-server; whisper until v0.63.0) and Piper run per session | ok | per person already |
 | `etc/security/limits.d/osyr-audio.conf` (`@audio nice -11`), `etc/systemd/system/user@.service.d/osyr-audio-rt.conf` | priority by group `audio` | B | if people leave `audio` (2.6), the login session limit must follow another group |
 | `/home/.osyr/models` (`lib/models.py:30`, both llama units' `BindReadOnlyPaths`) | shared models, root-written | ok | shared on purpose |
 
