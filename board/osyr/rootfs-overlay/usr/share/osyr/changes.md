@@ -5,6 +5,8 @@
 ### changes
 - New: `osyr ui suspend now` puts the laptop to sleep right away (the screen locks first), for every person of the computer and without a password; before, there was no command for it and `systemctl suspend` said "Access denied" on a laptop without polkit. You can ask the assistant: "suspend the computer now".
 - New, experimental: OSYR can run under Microsoft Hyper-V (Windows 10 and 11 Pro, Enterprise and Server). The kernel now has the Hyper-V drivers (the VMBus bus, the disk, the network, the keyboard and mouse, the video, shutdown and time sync, memory ballooning), and there is a new download, `osyr.vhdx.zip`: a 32 GB disk that takes only what is written, for a Generation 2 (UEFI) virtual machine with Secure Boot turned off, or a Generation 1 one. The steps are on the download page. We have not tested it on Hyper-V yet: the disk boots in QEMU in BIOS and UEFI and the kernel has the drivers, nothing more. If it works for you, or it does not, tell us at contact@ccmai.org. The USB stick and the VirtualBox appliance are unchanged.
+### fixes
+- The login screen now reads the list of people again every few seconds while it is shown, so a person added or removed with `osyr people` appears or disappears without restarting the computer (before, the list was read once when the screen started). If the screen cannot read the list, it keeps the one it has.
 
 ## v0.60.0 — 2026-12-16
 ### changes
