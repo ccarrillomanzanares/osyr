@@ -787,6 +787,17 @@ account. What protects what:
   synced). Same key next time: "verified contact", no comparing. Another key: a warning in every call, in 7 languages,
   until compared and confirmed again. The model sees only the words verified / changed / not verified. Link calls
   (browser guests) have no long-term key and are unchanged. The check code itself is unchanged.
+- **Ring mode by mail, the sender's half** (v0.61.0, CALLS-PLAN.md 5.10; the watcher that rings is not built yet).
+  After a verified call each side also keeps a **pair ring key** for the other card (derived from the same secrets
+  as the identity proof; only those two devices have it) in `~/.config/osyr/call/secrets/pairkeys.json` (0600, a
+  secret zone, not synced), newest 3 per card, deleted when the contact is unverified, its key changes or another
+  card replaces it. An invitation mail to a verified contact then carries an `X-OSYR-Ring` header: a MAC with that
+  key over the link's room, the time, voice or video, the recipient's address and both cards in sender-to-recipient
+  order, so it cannot be moved to another link, address, kind or direction. The command gives the header to Mail
+  in the request it writes to Mail's standard input, never as an argument: the assistant cannot set a mail header;
+  Mail checks it against a strict pattern and sends it to one recipient only. Neither the tag nor the key is ever
+  in a result, a trace or a log. The call server's new `room.peek` only says whether a link still waits (a wrong
+  guess costs like a wrong join) and stores nothing.
 - **The personal call link** (CALLS-PLAN.md 5.7, `osyr call mylink`): a link of the person's own so that someone
   without OSYR can call them from a browser. The server knows only a link id (not the mailbox id, not the secret in
   the fragment) and keeps the link's card (the link's own key, chosen name, hours) sealed with a key it never gets;

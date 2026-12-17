@@ -408,6 +408,7 @@ logs). Responses within 25 s (long-poll; Cloudflare cuts at 100 s). Stdlib only,
 | `pow.challenge` | — | `challenge` (expiry, random, HMAC; 2 minutes), `bits` |
 | `room.create` | `room, join_hash, ttl` (≤ 1 h), `challenge`, `pow` (D3) | `ok` / `exists` (also: a spent link) / `limit` |
 | `room.join` | `room, join` | `ok` (first time) / `gone` |
+| `room.peek` | `room, join` | `waiting` / `gone` (v0.61.0, ring mode, 5.10): read only, nothing set or stored; a wrong `join` and an unknown room cost a wrong guess like `room.join`, and an unknown room is never told apart from a joined or ended one |
 | `room.send` | `room, side ("a"/"b"), cap, seq, blob` (≤ 8 KB, base64) | `ok` |
 | `room.recv` | `room, side, cap, after` | messages of the other side after `after`, or `[]` at 25 s |
 | `room.end` | `room, cap` | room and its messages dropped now |
@@ -617,6 +618,59 @@ The full design is [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md); what it changes h
   synthetic VP8 prefix stays clear; the sealed frame is padded to buckets. Counters live across reconnect legs (5.8).
 - Each track has its own guard: no sealed frames within 3 s turns that track off (`video_not_private`); the voice
   goes on.
+
+### 5.10 Ring mode by mail: the sender's half (v0.61.0, branch `ringmode`)
+
+Status: **R0 and R1 built** (server op, sender, pair ring key, tag, several cards per contact); **R2 (the mailbox
+watcher on OSYR) and R3 (the phone) not built**. The design is the ring mode plan (RING-MODE-PLAN.md in the
+osyr-mobile repository, 17 Dec 2026) with its "Decisions" and "Security review" sections, which win over its earlier
+text: only verified contacts can ring by mail (no "known address" level at all).
+
+- **`room.peek {room, join}`** (5.2): `waiting` while the link's room waits for its guest, `gone` for anything else.
+  A ringing device asks it every few seconds and stops at the first `gone` (the caller hung up, or another of the
+  person's devices answered). Read only: the room is not joined, nothing is stored, the log has counts. The join is
+  checked for any room the server holds (waiting, joined or ended), and a miss costs a wrong guess; an unknown room
+  costs one too: the answer and its cost never tell an unknown room from a gone one to someone without the join.
+  Client: `private.peek_room(server, secret)`. A watcher stops at the first `gone` (a room forgotten 10 s after its
+  end is unknown, so asking on would cost wrong guesses).
+- **Pair ring key** (`rtc.Peer.pair_ring_key`, `ringkey.py`): `P = HKDF-SHA256(ikm = ss_ab || ss_ba, salt = k_conf,
+  info = "osyr-call pair ring v1" || th || SHA-256(pk_a) || SHA-256(pk_b), 32)`, the inputs of the identity proof of
+  5.6 with another label, so only the two card holders of a call can compute it and it is fresh per call (both
+  encapsulations are). `kid = SHA-256("osyr-call pair kid v1" || P)[:8]`. A session keeps P in memory and stores it
+  **only for a verified card**: at once when the contact is verified, else when the person confirms the emoji in
+  that call (`Session.keep_pair_key`). Kept in `~/.config/osyr/call/secrets/pairkeys.json` (0600, the 0700 secrets
+  folder, `store.write_private`; sealed by the file key on the phone), newest 3 per card, each with the fingerprint
+  of this device's own card at the time (an entry made with another card of this device is dropped). Deleted with
+  the card's mark: `osyr call unverify`, a changed key (`trust.state` -> changed), another main card verified or saved
+  in its place. Never synced; never in a result, a state file, a trace or a log.
+- **Tag**: an invitation mail to a verified contact carries one `X-OSYR-Ring` header per card of that contact that has
+  a pair key, at most 4: `v1.<kid b64url 11>.<t 10 digits>.<voice|video>.<mac b64url 22>`, `mac =
+  HMAC-SHA256(P, input)[:16]` over 146 fixed-size bytes: `"osyr-ring mail v1"` (17) || kid (8) || t (u64 big-endian,
+  8) || kind (1: 0x01 voice, 0x02 video) || room (16) || SHA-256(recipient address, stripped, lower case) (32) ||
+  fingerprint of the sender's card (32) || fingerprint of the recipient's card (32). The two fingerprints in
+  sender-then-recipient order are the direction (review point 3): a tag never checks the other way round. The
+  fingerprint is `trust.fingerprint` (`SHA-256("osyr-call identity v1" || pk)`). `ringkey.ring_tag_make` builds it
+  and checks its own output against the strict pattern `v1\.[A-Za-z0-9_-]{11}\.[0-9]{10}\.(voice|video)\.[A-Za-z0-9_-]{22}`;
+  `ringkey.ring_tag_check(values, keys, room, recipient, me_fp)` (for R2) parses with the same pattern first (only
+  spaces and tabs around a value are forgiven; canonical base64url only; a value over 128 characters or more than 4
+  values -> nothing), looks the kid up among this device's keys, compares in constant time and returns `{"card",
+  "t", "kind"}` or None. Freshness, trust state, seen-set, limits and only then `room.peek` are the watcher's (R2).
+- **How the header reaches the mail**: `osyr call private <contact>` (mail route) computes the tags itself and gives
+  them to Mail in the send request's `_meta` (`"osyr/ring"`), which `falkencli.run(..., meta=)` passes through
+  `falken.host._call(request_meta=)` on the Mail app's stdin. It is never an argument of `mail.send`: neither a
+  command word nor a chat tool argument can set a header (checked). Mail refuses (nothing sent, `BAD_RING_TAG`) a tag
+  that does not match the same pattern, more than 4, or a mail with tags to more than one recipient. The audit log
+  and Mail's sent log never hold a tag; the trace says only how many.
+- **Video**: `osyr call private <contact> --video` sends the same invitation saying "video call" (subject and first
+  sentence, 7 languages, `private.RING_WORDS`) and tags it `video`. The camera still turns on only by the person's own
+  act during the call (VIDEO-CALLS-PLAN 7.1).
+- **Several devices of one contact** (review point 2), the smallest storage change: a contact keeps ONE main card
+  (`cards.json` or their vCard) and a card ring goes there exactly as before. Up to 3 more cards, one per other
+  device, are saved with `osyr call card save <name> <card> --device` in `~/.config/osyr/call/morecards.json` (0600,
+  `{name: [card, ...]}`): a call from one of them gets the contact's name (`name_of_card`) and is `new` or `verified`,
+  never `changed`. Verifying such a call adds its fingerprint to the contact's entry in `verified.json` as `"more":
+  [fp, ...]` (an entry without it reads as before). `trust.ring_cards(name)` (the verified main card, then the
+  verified other devices) is the list an invitation carries tags for.
 
 ## 6. Components
 
