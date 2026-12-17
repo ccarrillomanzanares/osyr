@@ -24,6 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-user-units
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py
+  - board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset
   - board/osyr/rootfs-overlay/etc/osyr/greeter/
   - board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/
   - board/osyr/rootfs-overlay/etc/systemd/system/user-970.slice.d/
@@ -39,7 +40,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
-commit: d3dc32f2
+commit: e022bef8
 ---
 
 ## Why this piece exists {#why}
@@ -290,7 +291,8 @@ assistant offers Enter to open it again, or `shell` to stay in a terminal.
 `pam_osyr_home open` add the home's key, about three seconds later. When the manager starts, it reads its unit folders
 and works out what `default.target` wants: with the home still locked it cannot read `~/.config/systemd/user`. So the
 services and timers a person made, the `systemctl --user enable` links (also to units shipped in
-`/usr/lib/systemd/user`, such as `osyr-call-ring` or `osyr-sync.timer`), every `osyr schedule`, and
+`/usr/lib/systemd/user`, such as `osyr-call-ring` or `osyr-sync.timer`; those two have an `[Install]` section for
+that and stay off for everyone through {{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}), every `osyr schedule`, and
 `~/.config/environment.d` were invisible at login, and a shipped unit whose condition looks in the home
 (`osyr-call.service`) was skipped. Seen on a laptop on 17 Dec 2026: two enabled units started only after a
 `systemctl --user restart` by hand.
@@ -303,13 +305,19 @@ person, never as root, and never when `OSYR_HOME_LOCKED=1`:
 2. `to_start` walks what `default.target` pulls in (Wants, Requires, Upholds) through every unit that runs or is still
    waiting to start, and keeps each unit that this manager has **never** started: inactive, no job queued, and
    `InactiveExitTimestampMonotonic` equal to 0 (systemd keeps that time across a reload).
-3. One `systemctl --user start --no-block` for those units.
+3. One `systemctl --user start --no-block` for each of those units, so one that cannot even be queued (it requires a
+   unit that does not exist) fails alone. The names are read with systemd's quoting undone by `names_of`: an escaped
+   name, such as a template's instance made with `systemd-escape`, comes in double quotes with its backslash doubled.
 
 Nothing starts twice: a unit that runs, a oneshot that already ran, a unit that failed and one the person stopped all
 have a time and are left alone. A plain `systemctl --user start default.target` was tested and rejected: it ran a
 finished oneshot again and did not start the new timers, because `timers.target` was already active. Two logins at
-the same moment take turns on a lock in `$XDG_RUNTIME_DIR/osyr`. The result is one `user-units` line in `tools.log`
-([[diagnostics]]); an error never stops the login. Started from the tree, for example by a test on a developer's
+the same moment take turns on a lock in `$XDG_RUNTIME_DIR/osyr`. It runs once per login: the first login shell exports `OSYR_USER_UNITS=started`, so a nested
+`bash -l` or a tmux window does not run it again, and `sudo -i` (root) never runs it. The result is one `user-units`
+line in `tools.log` ([[diagnostics]]) with counts only, for example `ok OK "3 started, 0 failed, 0 skipped"`, or
+`partial PARTIAL` when a unit failed; skipped counts names that are not unit names, and ", walk cut" says the
+1000-unit bound ended the walk. If OSYR's own code cannot even be loaded, the program still leaves
+`user-units fail IMPORT` through `osyr-trace`. An error never stops the login. Started from the tree, for example by a test on a developer's
 computer, it does nothing unless the test asks (`OSYR_USER_UNITS_TREE=1`), so it never touches the developer's own
 manager.
 
