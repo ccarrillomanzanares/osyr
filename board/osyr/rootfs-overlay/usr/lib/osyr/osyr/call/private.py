@@ -1885,8 +1885,8 @@ class Listener:
             # (rtc's id_outcome, never inferred from how the call ended): the pair ring keys of that card go (review
             # point 8). A proof that never came (a hang-up, the server's end, a stall, the network) proves nothing
             # either way: the call ends quietly and the keys stay (Session.close_out says "ended before verified")
-            failed = sess.peer.id_outcome() == "wrong"
-            if via_mail and failed:
+            peer = getattr(sess, "peer", None)    # (a group call's session has none: never a mail ring)
+            if via_mail and peer is not None and peer.id_outcome() == "wrong":
                 try:
                     ringkey.forget_cards([info["fp"]])
                     trace.record("call mailring", "proof", "MAILRING_PROOF_FAILED")
