@@ -46,7 +46,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 96879b3f
+commit: 9f455255
 ---
 
 ## Why this piece exists {#why}
@@ -168,8 +168,12 @@ What the chat shows when it opens is chosen like the look: `osyr ui welcome summ
 `~/.config/osyr/welcome.conf` (`WELCOME=`) and read strictly: anything else is `summary`, the default. `summary` greets
 the person by the time of day and shows up to three cards (the next agenda entries, the new mails of the local copy,
 the battery or an update waiting); `greeting` shows four example requests; `brand` shows OSYR in block letters and
-only the claims that are true on this computer (a local model, an encrypted home). The chat draws it with
+only the claims that are true on this computer (an encrypted home, no online account needed). The chat draws it with
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
+- **Claims about privacy only when strictly true.** "Your conversations stay on this computer" and "Local model" are
+  shown only when the chat's `strictly_local()` says so: the local model is the chosen assistant, no second provider
+  is set up, and the chat is not on the local model only because the outside one failed. Otherwise the footer just
+  names who answers.
 
 - **Local data only, in half a second.** `Gather` reads each card in a thread of its own as soon as the chat starts,
   from files already on the computer (the agenda's file through the Agenda application's reader, the mail folder and

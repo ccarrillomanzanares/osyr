@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: 96879b3f
+commit: 9f455255
 ---
 
 ## Why this piece exists {#why}
@@ -151,7 +151,7 @@ The stick's home is not copied, but what its first start asked should not be ask
 | --- | --- |
 | language | `~/.config/osyr/lang` |
 | keyboard | `~/.config/sway/config.d/10-osyr-keyboard.conf` |
-| look | `~/.config/osyr/theme.conf` (and the sway file made from it) |
+| look | `~/.config/osyr/theme.conf` (and the sway file made from it), and `~/.config/osyr/welcome.conf`, the chat's start screen ([[desktop#welcome]]) |
 | assistant | `~/.config/osyr/ai.json`: the providers, **with their API keys**, the active and second one, the temperature |
 
 The machine's answers (its language, time zone, console keyboard, wifi) are already in the system copy. Nothing else
