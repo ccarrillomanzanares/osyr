@@ -1044,9 +1044,12 @@ warm for push to talk, for the conversation, and one per meeting job. It listens
 `$XDG_RUNTIME_DIR/osyr` (0700): no TCP port that other users or a web page could reach. It starts with a clean
 environment (no `LLAMA_ARG_*` variables), `--no-webui --no-slots --offline`; `/load`, `/slots`, `/metrics` and props
 changes are refused (no swapping the model, no reading other state) and its CORS proxy is disabled. It runs on the CPU
-only, has no network access to use and no model download (offline), at nice 4 on all cores but one (nice 19 for
-meetings). Its model files are pinned by commit and sha256 at build time. Its errors go to a file in the runtime
-folder that the problem report collects. A question that needs a yes is read
+only and downloads nothing (`--offline`), at nice 4 on all cores but one (nice 19 for meetings), with
+`oom_score_adj` 500 so that when memory runs out it is ended before the session. It is **not sandboxed**: it runs as
+the person, with the person's rights (it could reach the network or the person's files if it were compromised). Its
+only input is the person's own audio, which OSYR's Python code re-wraps as a plain 16 kHz WAV, sent over that private
+socket; audio with no voice in it is not sent at all. Its model files are pinned by commit and sha256, and the build
+fails without them. Its errors go to a file in the runtime folder that the problem report collects. A question that needs a yes is read
 aloud but answered only by key, and the microphone is not listened to while it waits: a voice (or a recording, or
 the assistant's own echo) cannot say yes.
 
