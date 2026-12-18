@@ -3,7 +3,7 @@ id: security-hardening
 title: Enduriment i osyr security status
 short: Enduriment i estat
 summary: Les proteccions del sistema mateix (tallafoc, paràmetres del kernel, regles de sudo, programes setuid, carpetes privades) i la comprovació de només lectura que diu quines es compleixen.
-commit: 1bdfbf54
+commit: 9c10e340
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -120,6 +120,8 @@ horari sense ser administradora, i una persona no pot canviar els fils del model
 (la de per defecte: una vegada, i no de nou durant 5 minuts). És cada quant les ordres d'administrador de l'*assistent* demanen la
 contrasenya. Es canvia amb `osyr sys sudo`, que demana primer la contrasenya, de manera que l'assistent no pot afeblir el seu propi
 límit ([[guards]]).
+
+El paràmetre regeix les eines de l'assistent que escriuen o editen fitxers. Una ordre de **shell** com a administrador demana sempre la contrasenya de nou, sigui quin sigui el valor: quan acaba, tot el que va deixar en marxa s'atura i `sudo -k` fa que sudo oblidi la contrasenya ([[guards#fence]]).
 
 ## Programes amb drets addicionals {#setuid}
 

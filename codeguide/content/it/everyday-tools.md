@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: f8652f8b
+commit: 9c10e340
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -157,6 +157,8 @@ usando `qpdf`, che è nell'immagine come parte del sistema di stampa. Un modulo 
 comando lo dice. Una firma non viene mai compilata e nulla viene mai firmato o inviato. L'originale resta intatto: il
 risultato viene fatto in una cartella privata, riletto e confrontato con ciò che era stato chiesto, poi copiato in
 `<name>-filled.pdf` (il suffisso è tradotto, `SUFFIX`), con script e azioni rimossi. `fill` chiede prima.
+
+Un solo esame di un PDF decide se è un modulo (`pdf_is_form`): una scansione dei byte dei primi 8 MB e, per oggetti compressi o un file più grande, `qpdf` con limite di tempo. Una richiesta che esamina più file (`osyr files find` segnala i moduli tra i primi tre risultati) condivide un solo budget di 20 secondi, così un `qpdf` lento non può consumare i 30 secondi di una richiesta.
 
 ## Rete e Bluetooth {#net-bt}
 

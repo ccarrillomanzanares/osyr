@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Was passiert, wenn man den Assistenten bittet, etwas zu tun
 summary: Eine Bitte von der Tastatur bis zum Ergebnis: osyr-chat, das Modell, ein Werkzeugaufruf, die Wächter, der osyr-Befehl und die zurückgelesene Antwort.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 Dieser Ablauf folgt einer Bitte: Man tippt **„Mach den Bildschirm dunkler, 30 Prozent“** in das Fenster des Assistenten. Der
@@ -77,6 +77,8 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
 12. Hat das Modell etwas verlangt, während die Runde verunreinigt war, oder will der Assistent den Inhalt einer
     Datei an einen entfernten Anbieter senden, kommen zusätzliche Fragen hinzu („Send the content of ... to ...?“, Den Inhalt von ... an ... senden?). Beim lokalen Modell
     verlässt nichts den Computer, deshalb erscheint diese Frage nicht.
+
+Shell-Zeilen bekommen mehr Prüfungen, als diese Liste zeigt. Eine Zeile, die ein Programm außerhalb des Zauns des Chats startet oder einen Helfer aufruft, der `sudo -n` ausführt (`crontab`), wird jedes Mal gefragt, mit gedrucktem Grund, und „immer" wird nicht angeboten (`special` in `run_shell`). Eine Zeile mit Administratorrechten läuft in einer eigenen Kontrollgruppe, die beim Zurückkehren mit `sudo -k` beendet wird; jede andere Zeile läuft vom Kernel vom Terminal des Chats ferngehalten. Siehe [[guards#fence]].
 
 ## Der Befehl läuft {#run}
 

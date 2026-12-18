@@ -2,7 +2,7 @@
 id: when-you-ask
 title: O que acontece quando pede ao assistente para fazer algo
 summary: Um pedido do teclado ao resultado: o osyr-chat, o modelo, uma chamada de ferramenta, as guardas, o comando osyr e a resposta lida de volta.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 Este percurso segue um pedido: escreve **"escurece o ecrã, 30 por cento"** na janela do assistente. O
@@ -77,6 +77,8 @@ passos perguntam antes de enviar algo guardado neste computador: veja o passo 12
 12. Se o modelo pediu algo enquanto o turno estava contaminado, ou o assistente está prestes a enviar o conteúdo de um
     ficheiro para um fornecedor remoto, acrescentam-se perguntas extra ("Send the content of ... to ...?", Enviar o conteúdo de ... para ...?). Com o modelo local
     nada sai do computador, por isso essa pergunta não aparece.
+
+As linhas de shell têm mais verificações do que esta lista mostra. Uma linha que arranca um programa fora da vedação do chat, ou chama um auxiliar que executa `sudo -n` (`crontab`), é perguntada sempre, com o motivo impresso, e não se oferece «sempre» (`special` em `run_shell`). Uma linha com direitos de administrador corre num grupo de controlo próprio que termina, com `sudo -k`, quando volta; qualquer outra linha corre vedada pelo kernel longe do terminal do chat. Ver [[guards#fence]].
 
 ## O comando executa-se {#run}
 

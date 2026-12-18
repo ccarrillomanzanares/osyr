@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -116,6 +116,8 @@ Le navigateur ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) e
 Diagrammes garde chaque diagramme dans un fichier `.drawio`. Pour « ouvre-le que je le modifie », OSYR livre l'éditeur draw.io, hors ligne : {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} télécharge les fichiers web de la version (empreinte vérifiée) et **supprime** ce qui ne doit pas être là : servlets, services distants (OneDrive, plugins, PlantUML, pages d'export), modèles et toutes les langues sauf les sept d'OSYR. `PreConfig.js` et `PostConfig.js` désactivent tout service distant. L'éditeur est servi sur 127.0.0.1 par l'aide de l'application Diagrammes, avec une Content-Security-Policy qui ne le laisse rien charger d'autre.
 
 Un diagramme écrit en simples boîtes, sans dire de quel genre il est, devient un diagramme d'infrastructure quand ses boîtes sont nommées comme telles : `plain_infrastructure()` dans `diagrams_app.py` demande au moins trois types d'infrastructure différents, dont un mot qui ne veut rien dire d'autre (un pare-feu, un répartiteur de charge ou une boîte appelée DMZ). Routeur, commutateur ou nuage seuls ne comptent pas, car « Scie -> Routeur -> Ponceuse » est un organigramme. Les mots des types (`diagrams_kinds.py`) sont connus dans les sept langues, au singulier et au pluriel.
+
+Lire ou trouver un PDF qui contient un formulaire (`pdf_is_form` dans `documents_app.py`, qui utilise le même examen que `osyr files`, avec un seul budget de 20 secondes pour tous les examens d'une requête) ajoute une indication : c'est un formulaire avec des cases à remplir, donc on n'écrit pas un nouveau document ; la voie est `osyr pdf form fields` et `osyr pdf form fill`. Avant, un modèle suivait l'indication pour copier un document, écrivait un nouveau `.odt` et disait que le formulaire était rempli.
 
 ## Garder la copie à jour {#sync}
 

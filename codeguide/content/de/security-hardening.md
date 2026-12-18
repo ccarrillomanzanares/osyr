@@ -3,7 +3,7 @@ id: security-hardening
 title: Härtung und osyr security status
 short: Härtung & Status
 summary: Die eigenen Schutzmaßnahmen des Systems (Firewall, Kernel-Einstellungen, sudo-Regeln, setuid-Programme, private Ordner) und die nur lesende Prüfung, die sagt, welche davon gelten.
-commit: 76d6fee2
+commit: 9c10e340
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -120,6 +120,8 @@ ohne Administrator zu sein, und eine Person die Threads des Modells nicht änder
 (der Standard: einmal, dann 5 Minuten nicht wieder). Sie bestimmt, wie oft die Administratorbefehle des *Assistenten* nach dem
 Passwort fragen. Sie wird mit `osyr sys sudo` geändert, das zuerst nach dem Passwort fragt, sodass der Assistent seine eigene
 Grenze nicht schwächen kann ([[guards]]).
+
+Die Einstellung gilt für die Werkzeuge des Assistenten, die Dateien schreiben oder bearbeiten. Ein **Shell**-Befehl als Administrator fragt immer erneut nach dem Passwort, egal welcher Wert: Wenn er endet, wird alles beendet, was er laufen ließ, und `sudo -k` lässt sudo das Passwort vergessen ([[guards#fence]]).
 
 ## Programme mit zusätzlichen Rechten {#setuid}
 

@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -47,6 +47,8 @@ Suiten, und eine, die niemand zu starten daran dachte, schlug einen Tag lang unb
 ganze Lauf bestehen.**
 
 Zwei weitere Dateien gehören zur Modellseite der Tests. `tests/toolcmds_cases.py` vergleicht die Befehle im Text des Werkzeugs `osyr` mit denen des Parsers ([[assistant]]). `bench/dead-kinds.json` listet die Benchmark-Arten auf, deren Fehler unsere Schuld waren (zum Beispiel ein Befehl, der in diesem Text fehlte); ihre Werte sagen nichts über ein Modell, bis sie neu gemessen sind; `bench/exam6_split.py` schreibt die Aufteilung der Prüfung 6.
+
+Der Shell-Wächter hat eigene Suiten: `tests/shellguard_cases.py` (der Leser und das Auffangnetz, mit den Listen für Konten und Hüllen, die ganz gegen die Dateien des Images geprüft werden) und `tests/security_cases.py`, das ein eigenes Pty öffnet, um zu prüfen, dass der Zaun des Kernels wirklich jeden Weg zum Terminal des Chats verweigert und dass die Reste einer Administratorzeile beendet werden.
 
 ### Testattrappen: ein vorgetäuschter Computer {#doubles}
 

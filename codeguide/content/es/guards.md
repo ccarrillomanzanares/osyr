@@ -3,7 +3,7 @@ id: guards
 title: "Guardias: lo que el asistente puede ejecutar y las preguntas que hace"
 short: Guardias y preguntas
 summary: El código fijo entre el modelo y el sistema: el clasificador del shell, los lugares protegidos, la pregunta sí/siempre/no, las órdenes de administrador y el camino de vuelta de las herramientas de archivos.
-commit: 14afd744
+commit: 9c10e340
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -124,12 +124,25 @@ El asistente nunca tiene la contraseña de administrador. Cuando una orden usa `
 | Valor | La contraseña se escribe |
 | --- | --- |
 | `always` | para cada orden de administrador, y se olvida enseguida |
-| `task` | una vez por cada cosa que la persona pide (hasta que termina el turno) |
-| `minutes` (el valor por omisión) | una vez, y sudo la recuerda durante 5 minutos (`/etc/sudoers.d/00-osyr-defaults`) |
+| `task` | para las herramientas de archivos: una vez por cada cosa que pide la persona (hasta que acaba el turno). Un comando de **shell** como administrador pregunta siempre de nuevo |
+| `minutes` (por defecto) | para las herramientas de archivos: una vez, y sudo la recuerda 5 minutos (`/etc/sudoers.d/00-osyr-defaults`). Un comando de **shell** como administrador pregunta siempre de nuevo |
 
 El valor está en `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). Un archivo ausente da el valor por omisión; un valor ilegible o mal escrito da el **más estricto**, `always` (`parse`). El chat llama a `verify()` antes de una orden de administrador, a `after_command()` tras cada llamada a una herramienta y a `turn_ended()` cuando termina el turno.
 
 Dos puntos mantienen esto honrado. Primero, una orden que *no* se aprobó como administrador se ejecuta en una sesión nueva sin terminal (`run` en `shell.py`, `admin=False`), así que no puede usar la contraseña que sudo recuerda. Segundo, cambiar el ajuste está protegido en sí mismo: `osyr sys sudo always|task|minutes` pide siempre primero la contraseña a la persona (tras `sudo -k`), el chat nunca ofrece «siempre» para ello, y el archivo solo lo escribe la segunda mitad de la orden, arrancada bajo `sudo` con `--elevated`.
+
+## La valla del terminal y lo que deja una línea {#fence}
+
+Un hecho causaba dos riesgos: un comando del modelo comparte con la persona el terminal del chat. Una línea podía imprimir allí una falsa pregunta de contraseña o leer las teclas pulsadas, y un trabajo que una línea de administrador dejó en marcha podía usar la contraseña que sudo recuerda para ese terminal. Desde la v0.65.0 cuatro capas lo resuelven.
+
+- **Una línea sin derechos de administrador queda cercada por el kernel.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} construye un conjunto de reglas de Landlock que permite todo salvo los dispositivos de terminal (`/dev/pts`, `ptmx`, `tty` y el dispositivo de consola o serie del propio chat, hallado por su número de dispositivo); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} lo aplica, con `no_new_privs`, justo antes de que arranque bash. El kernel juzga el archivo al que lleva la ruta, así que ninguna forma de escribirla lo esquiva. Donde falta Landlock o falla el lanzador, la línea no se ejecuta salvo que se pregunte a la persona por esa misma línea, sin «siempre». El precio: los programas que crean un terminal propio (`tmux`, `screen`, `script`, `ssh -t`) y los ayudantes setuid (`swaylock` o `podman` a mano) no funcionan desde la shell del asistente; las herramientas `osyr` del bloqueo y la caja no están cercadas.
+- **Una línea con derechos de administrador conserva el terminal**, porque sudo lo necesita, así que no se puede cercar. `terminal_reach` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} rechaza lo que puede leer: una palabra que es o puede ser un dispositivo de terminal (también construida con variables, patrones, enlaces o `$(...)`), y `sudo -S` y `-A`. Esta comprobación no es completa; el control es la aprobación de la persona de la línea que se le muestra.
+- **Cada línea de administrador corre en un grupo de control propio** (`_admin_line` y `end_line` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): se lanza con `systemd-run --user --scope`. Cuando la línea acaba, vence el tiempo o se interrumpe, el chat hace que el kernel termine todo lo del grupo (`cgroup.kill`), barre la sesión del terminal buscando lo que la línea arrancó (`sweep`, `strays`) y ejecuta `sudo -k`. Nada de lo que deja una línea de administrador sigue en marcha ni conserva la contraseña, y por eso `task` y `minutes` ya no se arrastran entre dos comandos de shell como administrador. En la imagen, si no se puede crear el grupo la línea se rechaza; un resto que no se puede matar hace que se rechace la siguiente línea de administrador. El propio chat no es volcable (`protect_self`).
+- **Las líneas que piden a un programa fuera de la valla que actúe** (`systemd-run --user`, `swaymsg exec`, `at`, una entrada de cron, `dbus-send`, pulsar teclas) preguntan siempre, nunca ofrecen «siempre» y dicen por qué (`outside`). `crontab`, `osyr-status` y `osyr-firstboot` llaman ellos mismos a `sudo -n`, que la valla impediría, así que solo corren en formas enteras conocidas (`wrapper_shape`), en una sesión sin terminal.
+
+Las cuentas son de la persona: las herramientas de cuentas y los archivos que definen quién existe y quién administra (`useradd`, `passwd`, `usermod`, `/etc/passwd`, las reglas de sudo, `pam.d`...) se rechazan con `USER_ONLY` y se le dice al modelo que remita a `osyr people`. `account_line` lee la línea como lo hará bash, y una red de seguridad (`backstop`) rechaza lo que no puede leer entero siempre que la línea corra con los derechos.
+
+Sin cubrir: una falsa ventana de contraseña dibujada en el escritorio; un resto que se mueve a otro grupo de control y llama a `setsid`; el código que ejecuta un intérprete; y cualquier programa arrancado fuera de la valla, que corre con todos los derechos de la persona.
 
 ## El editor que nunca se abre: `no-editor` {#no-editor}
 

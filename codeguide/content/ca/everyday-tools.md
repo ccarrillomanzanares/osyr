@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: f8652f8b
+commit: 9c10e340
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -157,6 +157,8 @@ amb `qpdf`, que és a la imatge com a part del sistema d'impressió. Un formular
 l'ordre ho diu. Una signatura no s'omple mai i res no se signa ni s'envia mai. L'original no es toca: el
 resultat es fa en una carpeta privada, es torna a llegir i es compara amb el que s'havia demanat, i després es copia a
 `<name>-filled.pdf` (el sufix es tradueix, `SUFFIX`), amb els scripts i les accions eliminats. `fill` pregunta primer.
+
+Una sola mirada a un PDF decideix si és un formulari (`pdf_is_form`): un escombrat de bytes dels primers 8 MB i, per a objectes empaquetats o un fitxer més gran, `qpdf` amb límit de temps. Una petició que mira diversos fitxers (`osyr files find` assenyala formularis entre els seus tres primers resultats) comparteix un sol pressupost de 20 segons, així que un `qpdf` lent no pot gastar els 30 segons que té una petició.
 
 ## Xarxa i Bluetooth {#net-bt}
 

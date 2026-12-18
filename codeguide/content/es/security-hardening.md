@@ -3,7 +3,7 @@ id: security-hardening
 title: Endurecimiento y osyr security status
 short: Endurecimiento y estado
 summary: Las protecciones del propio sistema (cortafuegos, ajustes del kernel, reglas de sudo, programas setuid, carpetas privadas) y la comprobación de solo lectura que dice cuáles se cumplen.
-commit: 1bdfbf54
+commit: 9c10e340
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -120,6 +120,8 @@ horaria sin ser administradora, y de que una persona no pueda cambiar los hilos 
 (la predeterminada: una vez, y no otra durante 5 minutos). Es la frecuencia con que las órdenes de administrador del *asistente* piden la
 contraseña. Se cambia con `osyr sys sudo`, que pide primero la contraseña, de modo que el asistente no puede debilitar su propio
 límite ([[guards]]).
+
+El ajuste rige las herramientas del asistente que escriben o editan archivos. Un comando de **shell** como administrador pide siempre la contraseña de nuevo, sea cual sea el valor: cuando acaba, todo lo que dejó en marcha se detiene y `sudo -k` hace que sudo olvide la contraseña ([[guards#fence]]).
 
 ## Programas con derechos extra {#setuid}
 

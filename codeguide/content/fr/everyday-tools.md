@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: f8652f8b
+commit: 9c10e340
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -156,6 +156,8 @@ avec `qpdf`, qui est dans l'image avec le système d'impression. Un formulaire �
 commande le dit. Une signature n'est jamais remplie et rien n'est jamais signé ni envoyé. L'original reste intact : le
 résultat est fabriqué dans un dossier privé, relu et comparé à ce qui était demandé, puis copié dans
 `<name>-filled.pdf` (le suffixe est traduit, `SUFFIX`), avec les scripts et les actions retirés. `fill` demande d'abord.
+
+Un seul examen d'un PDF décide s'il s'agit d'un formulaire (`pdf_is_form`) : un balayage des octets des 8 premiers Mo et, pour des objets empaquetés ou un fichier plus gros, `qpdf` sous limite de temps. Une requête qui examine plusieurs fichiers (`osyr files find` signale les formulaires parmi ses trois premiers résultats) partage un seul budget de 20 secondes, si bien qu'un `qpdf` lent ne peut pas épuiser les 30 secondes d'une requête.
 
 ## Réseau et Bluetooth {#net-bt}
 

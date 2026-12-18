@@ -3,7 +3,7 @@ id: guards
 title: Guardes: què pot executar l'assistent i les preguntes que fa
 short: Guardes i preguntes
 summary: El codi fix entre el model i el sistema: el classificador del shell, els llocs protegits, la pregunta sí/sempre/no, les ordres d'administrador i el camí de tornada de les eines de fitxers.
-commit: 14afd744
+commit: 9c10e340
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -199,8 +199,8 @@ la recorda* és un ajust, gestionat per {{file:board/osyr/rootfs-overlay/usr/lib
 | Valor | La contrasenya s'escriu |
 | --- | --- |
 | `always` | per a cada ordre d'administrador, i s'oblida de seguida |
-| `task` | una vegada per cada cosa que demana la persona (fins que acaba el torn) |
-| `minutes` (el valor per defecte) | una vegada, i sudo la recorda durant 5 minuts (`/etc/sudoers.d/00-osyr-defaults`) |
+| `task` | per a les eines de fitxers: una vegada per cada cosa que demana la persona (fins que acaba el torn). Una ordre de **shell** com a administrador pregunta sempre de nou |
+| `minutes` (per defecte) | per a les eines de fitxers: una vegada, i sudo la recorda 5 minuts (`/etc/sudoers.d/00-osyr-defaults`). Una ordre de **shell** com a administrador pregunta sempre de nou |
 
 El valor és a `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). Un fitxer que falta dona el valor per defecte; un valor il·legible o
 mal escrit dona el **més estricte**, `always` (`parse`). El xat crida `verify()` abans d'una ordre d'administrador,
@@ -211,6 +211,19 @@ terminal (`run` a `shell.py`, `admin=False`), de manera que no pot fer servir la
 l'ajust és en si mateix vigilat: `osyr sys sudo always|task|minutes` demana sempre primer la contrasenya a la persona (després de
 `sudo -k`), el xat mai no hi ofereix «sempre», i el fitxer només l'escriu la segona meitat de l'ordre, arrencada
 sota `sudo` amb `--elevated`.
+
+## La tanca del terminal i el que una línia deixa enrere {#fence}
+
+Un sol fet causava dos riscos: una ordre del model comparteix amb la persona el terminal del xat. Una línia podia imprimir-hi una falsa pregunta de contrasenya o llegir les tecles premudes, i una feina que una línia d'administrador va deixar en marxa podia fer servir la contrasenya que sudo recorda per a aquell terminal. Des de la v0.65.0 quatre capes ho resolen.
+
+- **Una línia sense drets d'administrador queda tancada pel nucli.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} construeix un conjunt de regles de Landlock que permet tot excepte els dispositius de terminal (`/dev/pts`, `ptmx`, `tty` i el dispositiu de consola o sèrie del mateix xat, trobat pel seu número de dispositiu); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} l'aplica, amb `no_new_privs`, just abans que arrenqui bash. El nucli jutja el fitxer on porta una ruta, així que cap manera d'escriure-la l'esquiva. On falta Landlock o falla el llançador, la línia no s'executa tret que es pregunti a la persona per aquella mateixa línia, sense «sempre». El preu: els programes que creen un terminal propi (`tmux`, `screen`, `script`, `ssh -t`) i els ajudants setuid (`swaylock` o `podman` a mà) no funcionen des de la shell de l'assistent; les eines `osyr` del bloqueig i la caixa no estan tancades.
+- **Una línia amb drets d'administrador conserva el terminal**, perquè sudo el necessita, així que no es pot tancar. `terminal_reach` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} rebutja el que pot llegir: una paraula que és o pot ser un dispositiu de terminal (també construïda amb variables, patrons, enllaços o `$(...)`), i `sudo -S` i `-A`. Aquesta comprovació no és completa; el control és l'aprovació de la persona de la línia que se li mostra.
+- **Cada línia d'administrador corre en un grup de control propi** (`_admin_line` i `end_line` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): es llança amb `systemd-run --user --scope`. Quan la línia acaba, vença el temps o s'interromp, el xat fa que el nucli acabi tot el que hi ha al grup (`cgroup.kill`), escombra la sessió del terminal buscant el que la línia ha arrencat (`sweep`, `strays`) i executa `sudo -k`. Res del que deixa una línia d'administrador continua en marxa ni conserva la contrasenya, i per això `task` i `minutes` ja no s'arrosseguen entre dues ordres de shell com a administrador. A la imatge, si no es pot crear el grup la línia es rebutja; un romanent que no es pot matar fa que es rebutgi la línia d'administrador següent. El xat mateix no és bolcable (`protect_self`).
+- **Les línies que demanen a un programa fora de la tanca que actuï** (`systemd-run --user`, `swaymsg exec`, `at`, una entrada de cron, `dbus-send`, prémer tecles) pregunten sempre, mai ofereixen «sempre» i diuen per què (`outside`). `crontab`, `osyr-status` i `osyr-firstboot` criden ells mateixos `sudo -n`, que la tanca aturaria, així que només corren en formes senceres conegudes (`wrapper_shape`), en una sessió sense terminal.
+
+Els comptes són de la persona: les eines de comptes i els fitxers que defineixen qui existeix i qui administra (`useradd`, `passwd`, `usermod`, `/etc/passwd`, les regles de sudo, `pam.d`...) es rebutgen amb `USER_ONLY`, i es diu al model que remeti a `osyr people`. `account_line` llegeix la línia com ho farà bash, i una xarxa de seguretat (`backstop`) rebutja el que no pot llegir sencer sempre que la línia correria amb els drets.
+
+Sense cobrir: una falsa finestra de contrasenya dibuixada a l'escriptori; un romanent que es mou a un altre grup de control i crida `setsid`; el codi que executa un intèrpret; i qualsevol programa arrencat fora de la tanca, que corre amb tots els drets de la persona.
 
 ## L'editor que no s'obre mai: `no-editor` {#no-editor}
 

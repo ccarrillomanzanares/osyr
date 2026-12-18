@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -198,6 +198,8 @@ totes les llengües excepte les set d'OSYR. `PreConfig.js` i `PostConfig.js` des
 a 127.0.0.1 per l'ajudant de l'aplicació Diagrams, amb una Content-Security-Policy que no el deixa carregar res més.
 
 Un diagrama escrit com a caixes senzilles, sense dir de quin tipus és, passa a ser un diagrama d'infraestructura quan les seves caixes es diuen com a tal: `plain_infrastructure()` a `diagrams_app.py` demana almenys tres tipus d'infraestructura diferents, un d'ells una paraula que no és cap altra cosa (un tallafocs, un balancejador de càrrega o una caixa anomenada DMZ). Router, switch o núvol sols no compten, perquè «Serra -> Router -> Llima» és un diagrama de flux. Les paraules dels tipus (`diagrams_kinds.py`) es coneixen en els set idiomes, en singular i en plural.
+
+Llegir o trobar un PDF que conté un formulari (`pdf_is_form` a `documents_app.py`, que fa servir el mateix examen que `osyr files`, amb un sol pressupost de 20 segons per a tots els exàmens d'una petició) afegeix una indicació: és un formulari amb caselles per omplir, així que no s'escriu un document nou; el camí són `osyr pdf form fields` i `osyr pdf form fill`. Abans, un model va seguir la indicació de copiar un document, va escriure un `.odt` nou i va dir que el formulari estava omplert.
 
 ## Mantenir la còpia al dia {#sync}
 

@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -116,6 +116,8 @@ Der Browser ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) ist
 Diagramme speichert jedes Diagramm als `.drawio`-Datei. Für „öffne es, damit ich es bearbeiten kann“ liefert OSYR den draw.io-Editor, offline: {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} lädt die Web-Dateien des Releases herunter (mit Hash-Prüfung) und **löscht**, was nicht da sein darf: Servlets, entfernte Dienste (OneDrive, Plugins, PlantUML, Exportseiten), Vorlagen und alle Sprachen außer OSYRs sieben. `PreConfig.js` und `PostConfig.js` schalten jeden entfernten Dienst aus. Der Editor wird auf 127.0.0.1 vom Helfer der Anwendung Diagramme ausgeliefert, mit einer Content-Security-Policy, die ihn nichts anderes laden lässt.
 
 Ein Diagramm aus einfachen Kästen, bei dem keine Art genannt wird, wird zu einem Infrastrukturdiagramm, wenn seine Kästen so heißen: `plain_infrastructure()` in `diagrams_app.py` verlangt mindestens drei verschiedene Infrastrukturtypen, einer davon ein Wort, das nichts anderes bedeutet (eine Firewall, ein Lastverteiler oder ein Kasten namens DMZ). Router, Switch oder Cloud allein zählen nicht, denn „Säge -> Router -> Schleifer" ist ein Flussdiagramm. Die Typwörter (`diagrams_kinds.py`) sind in den sieben Sprachen bekannt, im Singular und im Plural.
+
+Wer ein PDF mit einem Formular liest oder findet (`pdf_is_form` in `documents_app.py`, das dieselbe Prüfung wie `osyr files` nutzt, mit einem einzigen 20-Sekunden-Budget für alle Prüfungen einer Anfrage), bekommt einen Hinweis: Es ist ein Formular mit auszufüllenden Feldern, also wird kein neues Dokument dafür geschrieben; der Weg sind `osyr pdf form fields` und `osyr pdf form fill`. Früher folgte ein Modell dem Hinweis zum Kopieren eines Dokuments, schrieb eine neue `.odt` und sagte, das Formular sei ausgefüllt.
 
 ## Die Kopie aktuell halten {#sync}
 

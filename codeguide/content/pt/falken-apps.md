@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Porque existe esta peça {#why}
@@ -205,6 +205,8 @@ todos os serviços remotos. O editor é servido em 127.0.0.1 pelo auxiliar da ap
 Content-Security-Policy que não o deixa carregar mais nada.
 
 Um diagrama escrito como caixas simples, sem dizer de que tipo é, passa a ser um diagrama de infraestrutura quando as suas caixas se chamam como tal: `plain_infrastructure()` em `diagrams_app.py` exige pelo menos três tipos de infraestrutura diferentes, um deles uma palavra que não é outra coisa (uma firewall, um balanceador de carga ou uma caixa chamada DMZ). Router, switch ou nuvem sozinhos não contam, porque «Serra -> Router -> Lixadeira» é um fluxograma. As palavras dos tipos (`diagrams_kinds.py`) são conhecidas nos sete idiomas, no singular e no plural.
+
+Ler ou encontrar um PDF que contém um formulário (`pdf_is_form` em `documents_app.py`, que usa o mesmo exame que `osyr files`, com um único orçamento de 20 segundos para todos os exames de um pedido) acrescenta uma indicação: é um formulário com caixas por preencher, por isso não se escreve um documento novo; o caminho são `osyr pdf form fields` e `osyr pdf form fill`. Antes, um modelo seguia a indicação de copiar um documento, escrevia um `.odt` novo e dizia que o formulário estava preenchido.
 
 ## Manter a cópia atualizada {#sync}
 

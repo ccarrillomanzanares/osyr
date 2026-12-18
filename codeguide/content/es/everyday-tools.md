@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: f8652f8b
+commit: 9c10e340
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -157,6 +157,8 @@ con `qpdf`, que está en la imagen como parte del sistema de impresión. Un form
 orden lo dice. Una firma nunca se rellena y nunca se firma ni se envía nada. El original queda intacto: el
 resultado se hace en una carpeta privada, se vuelve a leer y se compara con lo pedido, y luego se copia a
 `<nombre>-filled.pdf` (el sufijo se traduce, `SUFFIX`), con los scripts y las acciones quitados. `fill` pregunta primero.
+
+Una sola mirada a un PDF decide si es un formulario (`pdf_is_form`): un barrido de bytes de los primeros 8 MB y, para objetos empaquetados o un archivo mayor, `qpdf` con límite de tiempo. Una petición que mira varios archivos (`osyr files find` señala formularios entre sus tres primeros resultados) comparte un único presupuesto de 20 segundos, así que un `qpdf` lento no puede gastar los 30 segundos que tiene una petición.
 
 ## Red y Bluetooth {#net-bt}
 

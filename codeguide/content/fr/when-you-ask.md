@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Ce qui se passe quand vous demandez à l'assistant de faire quelque chose
 summary: Une demande, du clavier au résultat : osyr-chat, le modèle, un appel d'outil, les garde-fous, la commande osyr et la réponse relue.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 Ce parcours suit une demande : vous tapez **« rends l'écran plus sombre, 30 pour cent »** dans la fenêtre de l'assistant. L'
@@ -77,6 +77,8 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
 12. Si le modèle a demandé quelque chose pendant que le tour était souillé, ou si l'assistant est sur le point d'envoyer le contenu d'un
     fichier à un fournisseur distant, des questions supplémentaires s'ajoutent (« Send the content of ... to ...? », Envoyer le contenu de ... à ... ?). Avec le modèle local,
     rien ne quitte l'ordinateur, donc cette question n'apparaît pas.
+
+Les lignes shell subissent plus de vérifications que cette liste n'en montre. Une ligne qui lance un programme hors de la clôture du chat, ou appelle une aide qui exécute `sudo -n` (`crontab`), est demandée à chaque fois, avec la raison affichée, et « toujours » n'est pas offert (`special` dans `run_shell`). Une ligne avec droits d'administrateur tourne dans un groupe de contrôle à elle, terminé, avec `sudo -k`, quand elle revient ; toute autre ligne tourne clôturée par le noyau loin du terminal du chat. Voir [[guards#fence]].
 
 ## La commande s'exécute {#run}
 

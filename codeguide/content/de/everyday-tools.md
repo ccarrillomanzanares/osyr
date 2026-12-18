@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: f8652f8b
+commit: 9c10e340
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -157,6 +157,8 @@ mit `qpdf`, das als Teil des Drucksystems im Image ist. Ein flaches oder nur-XFA
 Befehl sagt das. Eine Unterschrift wird nie ausgefüllt, und nichts wird je unterschrieben oder gesendet. Das Original bleibt unberührt: Das
 Ergebnis entsteht in einem privaten Ordner, wird zurückgelesen und mit dem Verlangten verglichen und dann nach
 `<name>-filled.pdf` kopiert (die Endung wird übersetzt, `SUFFIX`), wobei Skripte und Aktionen entfernt werden. `fill` fragt zuerst.
+
+Ein einziger Blick auf ein PDF entscheidet, ob es ein Formular ist (`pdf_is_form`): ein Byte-Scan der ersten 8 MB und, bei gepackten Objekten oder einer größeren Datei, `qpdf` mit Zeitlimit. Eine Anfrage, die mehrere Dateien ansieht (`osyr files find` zeigt Formulare unter den ersten drei Treffern), teilt sich ein Budget von 20 Sekunden, sodass ein langsames `qpdf` nicht die 30 Sekunden einer Anfrage aufbrauchen kann.
 
 ## Netzwerk und Bluetooth {#net-bt}
 

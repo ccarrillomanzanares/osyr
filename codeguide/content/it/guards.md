@@ -3,7 +3,7 @@ id: guards
 title: Le guardie: che cosa può eseguire l'assistente e le domande che pone
 short: Guardie e domande
 summary: Il codice fisso tra il modello e il sistema: il classificatore della shell, i luoghi protetti, la domanda sì/sempre/no, i comandi da amministratore e la strada indietro degli strumenti per i file.
-commit: 14afd744
+commit: 9c10e340
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -198,8 +198,8 @@ la ricorda* a essere un'impostazione, gestita da {{file:board/osyr/rootfs-overla
 | Valore | La password si digita |
 | --- | --- |
 | `always` | per ogni comando da amministratore, e viene dimenticata subito |
-| `task` | una volta per ogni cosa che la persona chiede (finché il turno non finisce) |
-| `minutes` (il predefinito) | una volta, e sudo la ricorda per 5 minuti (`/etc/sudoers.d/00-osyr-defaults`) |
+| `task` | per gli strumenti dei file: una volta per ogni cosa che la persona chiede (fino alla fine del turno). Un comando di **shell** da amministratore chiede sempre di nuovo |
+| `minutes` (predefinito) | per gli strumenti dei file: una volta, e sudo la ricorda per 5 minuti (`/etc/sudoers.d/00-osyr-defaults`). Un comando di **shell** da amministratore chiede sempre di nuovo |
 
 Il valore sta in `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). Un file mancante dà il predefinito; un valore illeggibile o
 scritto male dà il **più severo**, `always` (`parse`). La chat chiama `verify()` prima di un comando da
@@ -210,6 +210,19 @@ terminale (`run` in `shell.py`, `admin=False`), così non può usare la password
 l'impostazione è a sua volta protetto: `osyr sys sudo always|task|minutes` chiede sempre prima la password alla persona (dopo
 `sudo -k`), la chat non offre mai "sempre" per questo, e il file viene scritto solo dalla seconda metà del comando, avviata
 sotto `sudo` con `--elevated`.
+
+## La recinzione del terminale e ciò che una riga lascia dietro di sé {#fence}
+
+Un solo fatto causava due rischi: un comando del modello condivide con la persona il terminale della chat. Una riga poteva stampare lì una falsa domanda di password o leggere i tasti digitati, e un lavoro lasciato in esecuzione da una riga da amministratore poteva usare la password che sudo ricorda per quel terminale. Dalla v0.65.0 quattro livelli rispondono.
+
+- **Una riga senza diritti di amministratore è recintata dal kernel.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} costruisce un insieme di regole Landlock che permette tutto tranne i dispositivi del terminale (`/dev/pts`, `ptmx`, `tty` e il dispositivo di console o seriale della chat stessa, trovato dal suo numero di dispositivo); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} lo applica, con `no_new_privs`, subito prima che parta bash. Il kernel giudica il file a cui porta un percorso, quindi nessun modo di scriverlo lo aggira. Dove manca Landlock o il lanciatore fallisce, la riga non gira se non si chiede alla persona proprio di quella riga, senza «sempre». Il prezzo: i programmi che creano un terminale proprio (`tmux`, `screen`, `script`, `ssh -t`) e gli aiutanti setuid (`swaylock` o `podman` a mano) non funzionano dalla shell dell'assistente; gli strumenti `osyr` del blocco e della scatola non sono recintati.
+- **Una riga con diritti di amministratore conserva il terminale**, perché sudo ne ha bisogno, quindi non si può recintare. `terminal_reach` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} rifiuta ciò che sa leggere: una parola che è o può essere un dispositivo del terminale (anche costruita con variabili, schemi, link o `$(...)`), e `sudo -S` e `-A`. Questo controllo non è completo; il controllo vero è l'approvazione della persona della riga che le viene mostrata.
+- **Ogni riga da amministratore gira in un gruppo di controllo proprio** (`_admin_line` e `end_line` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): è avviata con `systemd-run --user --scope`. Quando la riga finisce, scade o è interrotta, la chat fa terminare al kernel tutto ciò che sta nel gruppo (`cgroup.kill`), spazza la sessione del terminale per ciò che la riga ha avviato (`sweep`, `strays`) ed esegue `sudo -k`. Nulla di ciò che lascia una riga da amministratore continua a girare o conserva la password, ed è per questo che `task` e `minutes` non valgono più tra due comandi shell da amministratore. Sull'immagine, se non si può creare il gruppo la riga è rifiutata; un residuo che non si può uccidere fa rifiutare la riga da amministratore successiva. La chat stessa non è scaricabile (`protect_self`).
+- **Le righe che chiedono a un programma fuori dalla recinzione di agire** (`systemd-run --user`, `swaymsg exec`, `at`, una voce di cron, `dbus-send`, digitare tasti) chiedono sempre, non offrono mai «sempre» e dicono perché (`outside`). `crontab`, `osyr-status` e `osyr-firstboot` chiamano da sé `sudo -n`, che la recinzione fermerebbe, quindi girano solo in forme intere note (`wrapper_shape`), in una sessione senza terminale.
+
+Gli account sono della persona: gli strumenti degli account e i file che definiscono chi esiste e chi amministra (`useradd`, `passwd`, `usermod`, `/etc/passwd`, le regole di sudo, `pam.d`...) sono rifiutati con `USER_ONLY`, e al modello si dice di rimandare a `osyr people`. `account_line` legge la riga come farà bash, e una rete di sicurezza (`backstop`) rifiuta ciò che non sa leggere per intero ogni volta che la riga girerebbe con i diritti.
+
+Non coperto: una finta finestra di password disegnata sul desktop; un residuo che si sposta in un altro gruppo di controllo e chiama `setsid`; il codice che esegue un interprete; e qualsiasi programma avviato fuori dalla recinzione, che gira con tutti i diritti della persona.
 
 ## L'editor che non si apre mai: `no-editor` {#no-editor}
 

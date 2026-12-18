@@ -3,7 +3,7 @@ id: guards
 title: "Wächter: was der Assistent ausführen darf und welche Fragen er stellt"
 short: Wächter & Fragen
 summary: Der feste Code zwischen dem Modell und dem System: der Shell-Klassifizierer, die geschützten Orte, die Frage Ja/Immer/Nein, Administratorbefehle und der Weg zurück bei den Datei-Werkzeugen.
-commit: d7fdc456
+commit: 9c10e340
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -124,12 +124,25 @@ Der Assistent hat nie das Administratorpasswort. Benutzt ein Befehl `sudo`, tipp
 | Wert | Das Passwort wird getippt |
 | --- | --- |
 | `always` | bei jedem Administratorbefehl, und sofort vergessen |
-| `task` | einmal für jede Sache, die die Person verlangt (bis die Runde endet) |
-| `minutes` (der Standard) | einmal, und sudo merkt es sich 5 Minuten (`/etc/sudoers.d/00-osyr-defaults`) |
+| `task` | für die Dateiwerkzeuge: einmal für jede Sache, die die Person verlangt (bis der Zug endet). Ein **Shell**-Befehl als Administrator fragt immer wieder |
+| `minutes` (Standard) | für die Dateiwerkzeuge: einmal, und sudo merkt es sich 5 Minuten (`/etc/sudoers.d/00-osyr-defaults`). Ein **Shell**-Befehl als Administrator fragt immer wieder |
 
 Der Wert steht in `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). Eine fehlende Datei ergibt den Standard; ein unlesbarer oder falsch getippter Wert ergibt den **strengsten**, `always` (`parse`). Der Chat ruft `verify()` vor einem Administratorbefehl auf, `after_command()` nach jedem Werkzeugaufruf und `turn_ended()`, wenn die Runde endet.
 
 Zwei Punkte halten das ehrlich. Erstens läuft ein Befehl, der *nicht* als Administrator genehmigt wurde, in einer neuen Sitzung ohne Terminal (`run` in `shell.py`, `admin=False`), kann also das von sudo gemerkte Passwort nicht benutzen. Zweitens ist das Ändern der Einstellung selbst bewacht: `osyr sys sudo always|task|minutes` fragt die Person immer zuerst nach dem Passwort (nach `sudo -k`), der Chat bietet dafür nie „immer“ an, und die Datei wird nur von der zweiten Hälfte des Befehls geschrieben, die unter `sudo` mit `--elevated` gestartet wird.
+
+## Der Zaun um das Terminal und was eine Zeile zurücklässt {#fence}
+
+Eine Tatsache verursachte zwei Risiken: Ein Befehl des Modells teilt das Terminal des Chats mit der Person. Eine Zeile konnte dort eine falsche Passwortfrage ausgeben oder getippte Tasten mitlesen, und eine Aufgabe, die eine Administratorzeile laufen ließ, konnte das Passwort benutzen, das sudo sich für dieses Terminal merkt. Seit v0.65.0 antworten vier Schichten darauf.
+
+- **Eine Zeile ohne Administratorrechte wird vom Kernel eingezäunt.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} baut einen Landlock-Regelsatz, der alles erlaubt außer den Terminalgeräten (`/dev/pts`, `ptmx`, `tty` und das Konsolen- oder serielle Gerät des Chats selbst, gefunden über seine Gerätenummer); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} wendet ihn mit `no_new_privs` an, kurz bevor bash startet. Der Kernel beurteilt die Datei, bei der ein Pfad endet, daher umgeht ihn keine Schreibweise. Wo Landlock fehlt oder der Starter scheitert, läuft die Zeile nur, wenn die Person genau zu dieser Zeile gefragt wird, ohne „immer". Der Preis: Programme, die ein eigenes Terminal anlegen (`tmux`, `screen`, `script`, `ssh -t`), und setuid-Helfer (`swaylock` oder `podman` von Hand) funktionieren nicht aus der Shell des Assistenten; die `osyr`-Werkzeuge für Sperre und Box sind nicht eingezäunt.
+- **Eine Zeile mit Administratorrechten behält das Terminal**, weil sudo es braucht; ein Zaun ist daher nicht möglich. `terminal_reach` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} verweigert, was es lesen kann: ein Wort, das ein Terminalgerät ist oder sein kann (auch mit Variablen, Mustern, Links oder `$(...)` gebaut), sowie `sudo -S` und `-A`. Diese Prüfung ist nicht vollständig; die Kontrolle ist die Zustimmung der Person zu der Zeile, die ihr gezeigt wird.
+- **Jede Administratorzeile läuft in einer eigenen Kontrollgruppe** (`_admin_line` und `end_line` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): Sie wird über `systemd-run --user --scope` gestartet. Endet die Zeile, läuft sie ab oder wird sie unterbrochen, lässt der Chat den Kernel alles in der Gruppe beenden (`cgroup.kill`), durchsucht die Sitzung des Terminals nach dem, was die Zeile gestartet hat (`sweep`, `strays`), und führt `sudo -k` aus. Nichts, was eine Administratorzeile hinterlässt, läuft weiter oder behält das Passwort; darum wirken `task` und `minutes` nicht mehr über zwei Administrator-Shellbefehle hinweg. Auf dem Image wird die Zeile verweigert, wenn keine Gruppe angelegt werden kann; ein Rest, der sich nicht beenden lässt, lässt die nächste Administratorzeile scheitern. Der Chat selbst ist nicht dumpbar (`protect_self`).
+- **Zeilen, die ein Programm außerhalb des Zauns zum Handeln bitten** (`systemd-run --user`, `swaymsg exec`, `at`, ein Cron-Eintrag, `dbus-send`, Tastendrücke), fragen immer, bieten nie „immer" an und sagen warum (`outside`). `crontab`, `osyr-status` und `osyr-firstboot` rufen selbst `sudo -n` auf, was der Zaun stoppen würde; sie laufen daher nur in ganzen bekannten Formen (`wrapper_shape`), in einer Sitzung ohne Terminal.
+
+Konten gehören der Person: Die Konten-Werkzeuge und die Dateien, die festlegen, wer existiert und wer verwaltet (`useradd`, `passwd`, `usermod`, `/etc/passwd`, die sudo-Regeln, `pam.d`...), werden mit `USER_ONLY` verweigert, und das Modell soll auf `osyr people` verweisen. `account_line` liest die Zeile, wie bash es tun wird, und ein Auffangnetz (`backstop`) verweigert, was es nicht vollständig lesen kann, sobald die Zeile mit den Rechten liefe.
+
+Nicht abgedeckt: ein falsches Passwortfenster auf dem Desktop; ein Rest, der sich in eine andere Kontrollgruppe verschiebt und `setsid` aufruft; Code, den ein Interpreter ausführt; und jedes Programm, das außerhalb des Zauns gestartet wird und mit allen Rechten der Person läuft.
 
 ## Der Editor, der sich nie öffnet: `no-editor` {#no-editor}
 

@@ -3,7 +3,7 @@ id: security-hardening
 title: Rafforzamento e osyr security status
 short: Rafforzamento e stato
 summary: Le protezioni del sistema stesso (firewall, impostazioni del kernel, regole sudo, programmi setuid, cartelle private) e il controllo di sola lettura che dice quali reggono.
-commit: 1bdfbf54
+commit: 9c10e340
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -120,6 +120,8 @@ orario senza essere amministratore, e una persona non può cambiare i thread del
 (il valore predefinito: una volta, poi non più per 5 minuti). È quanto spesso i comandi da amministratore dell'*assistente* chiedono la
 password. Si cambia con `osyr sys sudo`, che chiede prima la password, così l'assistente non può indebolire il proprio
 limite ([[guards]]).
+
+L'impostazione governa gli strumenti dell'assistente che scrivono o modificano file. Un comando di **shell** da amministratore chiede sempre di nuovo la password, qualunque sia il valore: quando finisce, tutto ciò che ha lasciato in esecuzione viene fermato e `sudo -k` fa dimenticare la password a sudo ([[guards#fence]]).
 
 ## Programmi con diritti in più {#setuid}
 

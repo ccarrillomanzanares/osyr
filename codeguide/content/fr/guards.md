@@ -3,7 +3,7 @@ id: guards
 title: Les garde-fous : ce que l'assistant peut exécuter, et les questions qu'il pose
 short: Garde-fous et questions
 summary: Le code fixe entre le modèle et le système : le classeur de commandes shell, les endroits protégés, la question oui/toujours/non, les commandes d'administrateur et le chemin de retour des outils de fichiers.
-commit: d7fdc456
+commit: 9c10e340
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -124,12 +124,25 @@ L'assistant n'a jamais le mot de passe de l'administrateur. Quand une commande u
 | Valeur | Le mot de passe est tapé |
 | --- | --- |
 | `always` | pour chaque commande d'administrateur, et oublié aussitôt |
-| `task` | une fois pour chaque chose que la personne demande (jusqu'à la fin du tour) |
-| `minutes` (la valeur par défaut) | une fois, et sudo s'en souvient pendant 5 minutes (`/etc/sudoers.d/00-osyr-defaults`) |
+| `task` | pour les outils de fichiers : une fois pour chaque chose que la personne demande (jusqu'à la fin du tour). Une commande **shell** d'administrateur demande toujours à nouveau |
+| `minutes` (par défaut) | pour les outils de fichiers : une fois, et sudo s'en souvient 5 minutes (`/etc/sudoers.d/00-osyr-defaults`). Une commande **shell** d'administrateur demande toujours à nouveau |
 
 La valeur est dans `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). Un fichier manquant donne la valeur par défaut ; une valeur illisible ou mal tapée donne la **plus stricte**, `always` (`parse`). Le chat appelle `verify()` avant une commande d'administrateur, `after_command()` après chaque appel d'outil et `turn_ended()` quand le tour se termine.
 
 Deux points gardent cela honnête. Premièrement, une commande qui n'a *pas* été approuvée comme administrateur s'exécute dans une nouvelle session sans terminal (`run` dans `shell.py`, `admin=False`), donc elle ne peut pas utiliser le mot de passe dont sudo se souvient. Deuxièmement, changer le réglage est lui-même gardé : `osyr sys sudo always|task|minutes` demande toujours d'abord le mot de passe à la personne (après `sudo -k`), le chat ne propose jamais « toujours » pour cela, et le fichier n'est écrit que par la seconde moitié de la commande, lancée sous `sudo` avec `--elevated`.
+
+## La clôture du terminal et ce qu'une ligne laisse derrière elle {#fence}
+
+Un seul fait causait deux risques : une commande du modèle partage avec la personne le terminal du chat. Une ligne pouvait y afficher une fausse question de mot de passe ou lire les touches tapées, et une tâche laissée en marche par une ligne d'administrateur pouvait utiliser le mot de passe que sudo retient pour ce terminal. Depuis la v0.65.0, quatre couches y répondent.
+
+- **Une ligne sans droits d'administrateur est clôturée par le noyau.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} construit un jeu de règles Landlock qui permet tout sauf les périphériques de terminal (`/dev/pts`, `ptmx`, `tty` et le périphérique de console ou série du chat lui-même, trouvé par son numéro de périphérique) ; {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} l'applique, avec `no_new_privs`, juste avant le démarrage de bash. Le noyau juge le fichier où mène un chemin, donc aucune façon de l'écrire ne le contourne. Là où Landlock manque ou où le lanceur échoue, la ligne ne s'exécute que si l'on interroge la personne sur cette ligne même, sans « toujours ». Le prix : les programmes qui créent un terminal à eux (`tmux`, `screen`, `script`, `ssh -t`) et les aides setuid (`swaylock` ou `podman` à la main) ne marchent pas depuis le shell de l'assistant ; les outils `osyr` du verrouillage et de la boîte ne sont pas clôturés.
+- **Une ligne avec droits d'administrateur garde le terminal**, car sudo en a besoin ; aucune clôture n'est possible. `terminal_reach` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} refuse ce qu'il peut lire : un mot qui est ou peut être un périphérique de terminal (même construit avec des variables, des motifs, des liens ou `$(...)`), et `sudo -S` et `-A`. Cette vérification n'est pas complète ; le contrôle est l'approbation par la personne de la ligne qu'on lui montre.
+- **Chaque ligne d'administrateur tourne dans un groupe de contrôle à elle** (`_admin_line` et `end_line` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}) : elle est lancée par `systemd-run --user --scope`. Quand la ligne se termine, dépasse le temps ou est interrompue, le chat fait terminer par le noyau tout ce qui est dans le groupe (`cgroup.kill`), balaie la session du terminal pour ce que la ligne a lancé (`sweep`, `strays`) et exécute `sudo -k`. Rien de ce qu'une ligne d'administrateur laisse ne continue de tourner ni ne garde le mot de passe, et c'est pourquoi `task` et `minutes` ne se prolongent plus entre deux commandes shell d'administrateur. Sur l'image, si aucun groupe ne peut être créé, la ligne est refusée ; un reste impossible à tuer fait refuser la ligne d'administrateur suivante. Le chat lui-même n'est pas « dumpable » (`protect_self`).
+- **Les lignes qui demandent à un programme hors de la clôture d'agir** (`systemd-run --user`, `swaymsg exec`, `at`, une entrée cron, `dbus-send`, frappe de touches) demandent toujours, n'offrent jamais « toujours » et disent pourquoi (`outside`). `crontab`, `osyr-status` et `osyr-firstboot` appellent eux-mêmes `sudo -n`, que la clôture arrêterait, donc ils ne tournent que sous des formes entières connues (`wrapper_shape`), dans une session sans terminal.
+
+Les comptes appartiennent à la personne : les outils de comptes et les fichiers qui définissent qui existe et qui administre (`useradd`, `passwd`, `usermod`, `/etc/passwd`, les règles de sudo, `pam.d`...) sont refusés avec `USER_ONLY`, et l'on dit au modèle de renvoyer vers `osyr people`. `account_line` lit la ligne comme le fera bash, et un filet (`backstop`) refuse ce qu'il ne peut lire en entier chaque fois que la ligne tournerait avec les droits.
+
+Non couvert : une fausse fenêtre de mot de passe dessinée sur le bureau ; un reste qui se déplace dans un autre groupe de contrôle et appelle `setsid` ; le code qu'exécute un interpréteur ; et tout programme lancé hors de la clôture, qui tourne avec tous les droits de la personne.
 
 ## L'éditeur qui ne s'ouvre jamais : `no-editor` {#no-editor}
 

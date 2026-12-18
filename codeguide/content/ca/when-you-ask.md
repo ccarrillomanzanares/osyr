@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Què passa quan demanes a l'assistent que faci alguna cosa
 summary: Una petició del teclat al resultat: osyr-chat, el model, una crida a una eina, les guardes, l'ordre osyr i la resposta que torna.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 Aquest recorregut segueix una petició: escrius **«fes la pantalla més fosca, un 30 per cent»** a la finestra de l'assistent. L'
@@ -77,6 +77,8 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
 12. Si el model ha demanat alguna cosa mentre el torn era contaminat, o l'assistent està a punt d'enviar el contingut d'un
     fitxer a un proveïdor remot, s'afegeixen preguntes addicionals («Send the content of ... to ...?», Enviar el contingut de ... a ...?). Amb el model local
     res no surt de l'ordinador, de manera que aquesta pregunta no apareix.
+
+Les línies de shell tenen més comprovacions de les que mostra aquesta llista. Una línia que arrenca un programa fora de la tanca del xat, o crida un ajudant que executa `sudo -n` (`crontab`), es pregunta sempre, amb el motiu imprès, i no s'ofereix «sempre» (`special` a `run_shell`). Una línia amb drets d'administrador corre en un grup de control propi que s'acaba, amb `sudo -k`, quan torna; qualsevol altra línia corre tancada pel nucli lluny del terminal del xat. Vegeu [[guards#fence]].
 
 ## L'ordre s'executa {#run}
 

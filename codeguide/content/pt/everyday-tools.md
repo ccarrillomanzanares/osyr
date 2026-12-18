@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: f8652f8b
+commit: 9c10e340
 ---
 
 ## Porque existe esta peça {#why}
@@ -157,6 +157,8 @@ com o `qpdf`, que está na imagem como parte do sistema de impressão. Um formul
 comando di-lo. Uma assinatura nunca é preenchida e nada é alguma vez assinado ou enviado. O original fica intacto: o
 resultado é feito numa pasta privada, lido de volta e comparado com o que foi pedido, e depois copiado para
 `<name>-filled.pdf` (o sufixo é traduzido, `SUFFIX`), com os scripts e as ações retirados. O `fill` pergunta primeiro.
+
+Um único exame de um PDF decide se é um formulário (`pdf_is_form`): uma varredura de bytes dos primeiros 8 MB e, para objetos empacotados ou um ficheiro maior, `qpdf` com limite de tempo. Um pedido que examina vários ficheiros (`osyr files find` assinala formulários entre os seus três primeiros resultados) partilha um único orçamento de 20 segundos, para que um `qpdf` lento não possa gastar os 30 segundos de um pedido.
 
 ## Rede e Bluetooth {#net-bt}
 

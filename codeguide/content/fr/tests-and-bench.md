@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -47,6 +47,8 @@ suites, et une que personne n'avait pensé à lancer a échoué pendant un jour 
 exécution complète doit réussir.**
 
 Deux fichiers de plus appartiennent au côté du modèle dans les tests. `tests/toolcmds_cases.py` compare les commandes du texte de l'outil `osyr` avec celles de l'analyseur ([[assistant]]). `bench/dead-kinds.json` liste les types du benchmark dont les échecs étaient de notre faute (par exemple une commande absente de ce texte) : leurs scores ne disent rien d'un modèle tant qu'ils ne sont pas remesurés ; `bench/exam6_split.py` écrit la répartition de l'examen 6.
+
+La garde du shell a ses propres suites : `tests/shellguard_cases.py` (le lecteur et le filet, avec les listes de comptes et d'enveloppes vérifiées en entier contre les fichiers de l'image) et `tests/security_cases.py`, qui ouvre un pty à lui pour vérifier que la clôture du noyau refuse vraiment toutes les voies vers le terminal du chat et que ce qu'une ligne d'administrateur laisse est terminé.
 
 ### Les doublures : un ordinateur pour de faux {#doubles}
 

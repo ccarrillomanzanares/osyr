@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -196,6 +196,8 @@ tutte le lingue tranne le sette di OSYR. `PreConfig.js` e `PostConfig.js` disatt
 su 127.0.0.1 dall'aiuto dell'applicazione Diagrammi, con una Content-Security-Policy che non gli lascia caricare nient'altro.
 
 Un diagramma scritto come semplici riquadri, senza dire di che tipo è, diventa un diagramma di infrastruttura quando i suoi riquadri si chiamano come tali: `plain_infrastructure()` in `diagrams_app.py` chiede almeno tre tipi di infrastruttura diversi, uno dei quali una parola che non significa altro (un firewall, un bilanciatore di carico o un riquadro chiamato DMZ). Router, switch o cloud da soli non bastano, perché «Sega -> Router -> Levigatrice» è un diagramma di flusso. Le parole dei tipi (`diagrams_kinds.py`) sono note nelle sette lingue, al singolare e al plurale.
+
+Leggere o trovare un PDF che contiene un modulo (`pdf_is_form` in `documents_app.py`, che usa lo stesso esame di `osyr files`, con un solo budget di 20 secondi per tutti gli esami di una richiesta) aggiunge un'indicazione: è un modulo con caselle da compilare, quindi non si scrive un documento nuovo; la via sono `osyr pdf form fields` e `osyr pdf form fill`. Prima, un modello seguiva l'indicazione per copiare un documento, scriveva un nuovo `.odt` e diceva che il modulo era compilato.
 
 ## Tenere aggiornata la copia {#sync}
 

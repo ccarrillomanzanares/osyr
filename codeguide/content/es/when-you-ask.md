@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Qué ocurre cuando le pides algo al asistente
 summary: Una petición, del teclado al resultado: osyr-chat, el modelo, una llamada a una herramienta, las guardias, la orden osyr y la respuesta devuelta.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 Este recorrido sigue una petición: escribes **«oscurece la pantalla, un 30 por ciento»** en la ventana del asistente. El
@@ -77,6 +77,8 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
 12. Si el modelo pidió algo mientras el turno estaba contaminado, o el asistente está a punto de enviar el contenido de un
     archivo a un proveedor remoto, se añaden preguntas extra («Send the content of ... to ...?», ¿Enviar el contenido de ... a ...?). Con el modelo local
     no sale nada del ordenador, así que esa pregunta no aparece.
+
+A las líneas de shell se les hacen más comprobaciones de las que muestra esta lista. Una línea que arranca un programa fuera de la valla del chat, o llama a un ayudante que ejecuta `sudo -n` (`crontab`), se pregunta siempre, con el motivo impreso, y no se ofrece «siempre» (`special` en `run_shell`). Una línea con derechos de administrador corre en un grupo de control propio que se termina, con `sudo -k`, cuando vuelve; cualquier otra línea corre cercada por el kernel lejos del terminal del chat. Véase [[guards#fence]].
 
 ## Se ejecuta la orden {#run}
 

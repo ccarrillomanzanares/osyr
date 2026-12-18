@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -47,6 +47,8 @@ conjunts, i un que ningú no va recordar d'executar va fallar un dia sense que e
 execució sencera ha de passar.**
 
 Dos fitxers més pertanyen al costat del model a les proves. `tests/toolcmds_cases.py` compara les ordres del text de l'eina `osyr` amb les de l'analitzador ([[assistant]]). `bench/dead-kinds.json` llista els tipus del benchmark els errors dels quals eren culpa nostra (per exemple una ordre que faltava en aquest text), així que les seves puntuacions no diuen res d'un model fins que es tornin a mesurar; `bench/exam6_split.py` escriu la divisió de l'examen 6.
+
+La guarda de la shell té les seves pròpies bateries: `tests/shellguard_cases.py` (el lector i la xarxa de seguretat, amb les llistes de comptes i d'envolcalls comprovades senceres contra els fitxers de la imatge) i `tests/security_cases.py`, que obre un pty propi per comprovar que la tanca del nucli rebutja de debò tots els camins al terminal del xat i que el que deixa una línia d'administrador s'acaba.
 
 ### Dobles: un ordinador de mentida {#doubles}
 

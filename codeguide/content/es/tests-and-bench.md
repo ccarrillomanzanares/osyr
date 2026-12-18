@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: 4fc51bf0
+commit: 9c10e340
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -47,6 +47,8 @@ conjuntos, y uno que nadie se acordó de ejecutar falló durante un día sin que
 ejecución completa debe pasar.**
 
 Dos archivos más pertenecen al lado del modelo en las pruebas. `tests/toolcmds_cases.py` compara los comandos del texto de la herramienta `osyr` con los del analizador ([[assistant]]). `bench/dead-kinds.json` lista los tipos del benchmark cuyos fallos fueron culpa nuestra (por ejemplo un comando que faltaba en ese texto), así que sus puntuaciones no dicen nada de un modelo hasta que se midan de nuevo; `bench/exam6_split.py` escribe la división del examen 6.
+
+La guarda de la shell tiene sus propias baterías: `tests/shellguard_cases.py` (el lector y la red de seguridad, con las listas de cuentas y de envoltorios comprobadas enteras contra los archivos de la imagen) y `tests/security_cases.py`, que abre un pty propio para comprobar que la valla del kernel rechaza de verdad todos los caminos al terminal del chat y que lo que deja una línea de administrador se termina.
 
 ### Dobles: un ordenador de mentira {#doubles}
 

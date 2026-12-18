@@ -3,7 +3,7 @@ id: security-hardening
 title: Le durcissement et osyr security status
 short: Durcissement et état
 summary: Les protections propres au système (pare-feu, réglages du noyau, règles sudo, programmes setuid, dossiers privés) et le contrôle en lecture seule qui dit lesquelles tiennent.
-commit: 76d6fee2
+commit: 9c10e340
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -120,6 +120,8 @@ horaire sans être administrateur, et qu'une personne ne peut pas changer les fi
 (la valeur par défaut : une fois, puis plus pendant 5 minutes). C'est la fréquence à laquelle les commandes d'administrateur *de l'assistant* demandent le
 mot de passe. Elle se change avec `osyr sys sudo`, qui demande d'abord le mot de passe, si bien que l'assistant ne peut pas affaiblir sa propre
 limite ([[guards]]).
+
+Le réglage gouverne les outils de l'assistant qui écrivent ou modifient des fichiers. Une commande **shell** d'administrateur redemande toujours le mot de passe, quelle que soit la valeur : quand elle se termine, tout ce qu'elle a laissé en marche est arrêté et `sudo -k` fait oublier le mot de passe à sudo ([[guards#fence]]).
 
 ## Les programmes avec des droits supplémentaires {#setuid}
 

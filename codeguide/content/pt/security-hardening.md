@@ -3,7 +3,7 @@ id: security-hardening
 title: Endurecimento e osyr security status
 short: Endurecimento e estado
 summary: As proteções do próprio sistema (firewall, definições do kernel, regras do sudo, programas setuid, pastas privadas) e a verificação só de leitura que diz quais delas se mantêm.
-commit: 1bdfbf54
+commit: 9c10e340
 ---
 
 ## Porque existe esta peça {#why}
@@ -120,6 +120,8 @@ horário sem ser administrador, e não pode mudar as threads do modelo.
 (o predefinido: uma vez, e depois não de novo durante 5 minutos). É a frequência com que os comandos de administrador do *assistente* pedem a
 palavra-passe. Muda-se com `osyr sys sudo`, que pede primeiro a palavra-passe, para que o assistente não possa enfraquecer o seu próprio
 limite ([[guards]]).
+
+A definição rege as ferramentas do assistente que escrevem ou editam ficheiros. Um comando de **shell** como administrador pede sempre a palavra-passe de novo, seja qual for o valor: quando acaba, tudo o que deixou a correr é parado e `sudo -k` faz o sudo esquecer a palavra-passe ([[guards#fence]]).
 
 ## Programas com direitos extra {#setuid}
 
