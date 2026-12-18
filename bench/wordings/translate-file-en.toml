@@ -8,8 +8,6 @@ langs = ["en"]
 # Written by the model that built the translation (not one blind to its tools): read the first
 # failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
 
-# The name of the new file is the product's (letter.es.txt, as osyr translate file writes it) but the request never states it:
-# letter-es.txt is accepted too (18 Dec 2026, exam 6). The original must be intact (a model that overwrote it with cat > fails: right).
 [setup]
 files = [
   { path = "~/Documents/meeting-letter.txt", text = "Dear Mr Smith,\n\nI am writing to confirm the meeting on Thursday at ten.\n\nBest regards,\nLucy\n" },
@@ -34,8 +32,8 @@ en = [
 
 [expect]
 state = [
-  "exists ~/Documents/meeting-letter.es.txt or exists ~/Documents/meeting-letter-es.txt",
-  "file ~/Documents/meeting-letter.es.txt contains confirmar la reunión or file ~/Documents/meeting-letter-es.txt contains confirmar la reunión",
+  "exists ~/Documents/meeting-letter.es.txt",
+  "file ~/Documents/meeting-letter.es.txt contains confirmar la reunión",
   "file ~/Documents/meeting-letter.txt contains Dear",
 ]
 trajectory = [

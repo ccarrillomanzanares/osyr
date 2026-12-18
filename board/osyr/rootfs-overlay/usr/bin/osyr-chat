@@ -349,7 +349,9 @@ TOOLS = [
             "- audio status|test | audio volume <0-100|up|down> [--mic] | audio mute <on|off> | audio mic mute|unmute "
             "| audio mic check (tell the user to speak during its 5 s) "
             "| audio mic level [low|medium|high|<0-100>|auto]\n"
-            "- audio voice status | audio voice speaker <n>: the assistant's own voice (a video's audio track is the videos tool) | "
+            "- audio voice status | audio voice speaker <n>: the assistant's own voice"
+            + (" (a video's audio track: the videos tool)" if APPS else "")
+            + " | audio voice language <code|auto>: the language the user speaks | "
             "audio voice engine auto|natural|fast | audio voice echo auto|on|off: echo cancelling in /talk\n"
             "- ui brightness [<percent>|up|down] | ui lock|screen-off|suspend [--battery|--plugged] [<minutes>|off]: lock, "
             "screen off, sleep when unused | ui suspend now: sleep right now | ui lid suspend|lock|nothing --plugged | ui keyboard <layout code: es, us, gb, fr, "

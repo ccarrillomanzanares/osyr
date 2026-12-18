@@ -914,25 +914,28 @@ def name_types(dg):
                 n.shape = "@" + t
 
 
-NETWORK_TYPES = {"firewall", "router", "switch", "loadbalancer", "vpn", "dns"}
+NETWORK_TYPES = {"firewall", "loadbalancer"}      # (router, switch, gateway, client, host, server, mail, cloud are
+                                                  # everyday words too: "Saw -> Router -> Sander", "Start -> Switch -> Cloud")
+NETWORK_ZONES = ("dmz", "zona desmilitarizada", "zone demilitarisee", "demilitarisierte zone")
 
 
 def plain_infrastructure(dg):
     """Is this plain-boxes diagram (no kind said, no types written) an infrastructure one? When the boxes are named by
     infrastructure words as a whole ('Firewall', 'Load Balancer', 'App Server', 'Database', 'Internet'): at least three
-    different types, one of them a network device. 18 Dec 2026 (exam 6, diagrams-webapp): both models wrote the
+    different types, one of them a word that is nothing else (a firewall, a load balancer, or a box called DMZ). 18 Dec 2026 (exam 6, diagrams-webapp): both models wrote the
     natural line 'Internet -> Firewall -> DMZ -> ... -> Database' with no types, which came out as a flowchart with no
     pictures although name_types knows these words; the kind was only read when it was said or the types were typed."""
     if dg.guess_kind() not in ("flowchart", "graph", "network"):
         return False
-    found = set()
+    found, zone = set(), False
     for n in dg.nodes.values():
         if n.type or n.shape not in (None, "box", "round") or n.when:
             continue
+        zone = zone or fold(n.label or "").split(" (")[0].strip() in NETWORK_ZONES
         t = K.type_of(n.label, "infrastructure")
         if t and K.KIND_OF_TYPE.get(t) == "infrastructure":
             found.add(t)
-    return len(found) >= 3 and bool(found & NETWORK_TYPES)
+    return len(found) >= 3 and (bool(found & NETWORK_TYPES) or zone)
 
 
 def untyped_hint(dg, kind):

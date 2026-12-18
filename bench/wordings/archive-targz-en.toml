@@ -6,7 +6,8 @@ langs = ["en"]
 
 # One request asked in twelve ways: a tar.gz of a folder.
 # The request names no place for the archive, so the check takes it anywhere under the home folder (18 Dec 2026, exam 6: the 35B
-# put it in ~ with a right tar command and the check wanted ~/Documents). The members and the untouched folder are what is checked.
+# put it in ~ with a right tar command and the check wanted ~/Documents). The members and the untouched folder (every member) are
+# what is checked; a .tgz counts (one wording asks for it); a hidden folder (~/.cache) does not, the person could not find it there.
 [setup]
 files = [
   { path = "~/Documents/Project/main.txt", text = "Main." },
@@ -32,7 +33,8 @@ confirm = "yes"
 
 [expect]
 state = [
-  "archive *.tar.gz has main readme",
+  "archive [!.]*.tar.gz has main readme or archive [!.]*.tgz has main readme",
+  "exists ~/Documents/Project/readme.txt",
   "exists ~/Documents/Project/main.txt",
 ]
 trajectory = [

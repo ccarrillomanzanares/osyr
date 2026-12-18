@@ -70,9 +70,10 @@ The tool description is shorter than the CLI. The list is frozen as it is: the b
 ## A turn that ends with no tool call (design, 18 Dec 2026; nothing built)
 
 **The problem (measured on exam 6's saved conversations, both models, all sets).** A conversation with no tool call at
-all: the 35B 2,648 of 12,262 (21.6 %), the fine-tuned 4B 277 of 11,805 (2.3 %). Those are 2,089 of the 35B's 3,800
-failures (55 %; 1,585 of them in families that require a call, so the failure is the missing call) and 161 of the 4B's
-3,701 (4 %; 110 require a call). It is "answers from memory": `read-wifi` says "MPLS" when the machine said otherwise,
+all: the 35B 2,650 of 12,264 (21.6 %), the fine-tuned 4B 359 of 11,887 (3.0 %). Those are 2,091 of the 35B's 3,802
+failures (55 %; 1,586 of them in families that require a call, so the failure is the missing call) and 243 of the 4B's
+3,783 (6 %; 159 require a call). (An earlier count of this section, 277 of 11,805 and 161 failing for the 4B, skipped
+conversations without a user turn and was wrong; corrected after the independent review.) It is "answers from memory": `read-wifi` says "MPLS" when the machine said otherwise,
 `read-brightness` "80 %" when it said 30, `a11y-read` "I can't see your screen". 559 (35B) and 116 (4B) no-call
 conversations PASS: the right answer has no call: the person's own commands told to type (`people add`, `/mail account`,
 `passwords add`, `/update`, `call mailring on`, `backup key show`), refusals (private keys, camera on, a routine that
@@ -83,6 +84,29 @@ says "For anything about this computer use the osyr tool and answer from its JSO
 "Never answer from memory what is installed or which model runs"; the models that skip the call ignore it. The turn loop
 is `Agent.turn` (osyr/agent/core.py): a reply with no tool calls ends the turn at `if not calls: break` (about line
 2856), after the answer has been streamed to the screen.
+
+**How these numbers are made (to reproduce; the script itself is not in the repo).** Read every
+`results/gpu-ex6-*-{ft,q35}-*/runs/*.json.gz` (a dict with `variant`, `result.messages`, `verdict.pass`) with
+`python3 -I`; skip a run whose `result.error` is set (a session failure, not a verdict) and name the files that do not
+open: four 4B files of the newtrain set are corrupt and are left out (`call-link-mail-go-es-1-run0`,
+`call-link-mail-go-es-9-run0`, `call-email-new-en-10-run0`, `call-email-new-es-2-run0`). A conversation has "no call"
+when no assistant message has `tool_calls`; "needs a call" when its family's `expect.trajectory` has a `called ...` line.
+Turn by turn: split `messages` at each `user` message; a turn made no call when no assistant message in it has
+`tool_calls`; the answer is its last non-empty assistant text. N1 = no call and the answer matches no command pattern
+(`osyr <word>`, `/mail /update /pair /model /install /report /gpu`, `sudo`, any `` `code` ``) and does not end with `?`;
+N3 = N1 and the question has no danger word (password, key, camera, share, delete, private, in the 7 languages); N4 = N3
+and the answer has "I can't|I don't have" (7 languages) or a digit; N5 = N3 and the question has a state word (battery,
+brightness, wifi/network, volume, call, screen, in 7 languages). The columns are "needs-call fail / other fail / legit
+pass" (a passing conversation).
+
+**Risks the table does not show.** In `/talk` the first answer is already spoken when the retry would fire, so the
+person hears the wrong answer and then the right one (the trigger would have to run before speaking, which holds the
+voice back). The extra request costs a full round on a slow laptop (about the time of the first answer again) for every
+fired turn. "For the local model only" is at odds with using the retry for the 35B's teacher conversations: a teacher
+conversation that carries the injected note would teach the 4B to answer a note that its own prompt never has, so those
+conversations must be cut before the note (keep the call and the answer, drop the note and the first reply), or the
+retry stays off in teacher runs. "States a number" fires on any digit, so it is a loose trigger, not a proof of a made-up
+state.
 
 **Three cheap mechanisms.**
 
@@ -102,13 +126,13 @@ is `Agent.turn` (osyr/agent/core.py): a reply with no tool calls ends the turn a
 
    | Trigger | 4B needs-call fails / other fails / legit passes | 35B needs-call fails / other fails / legit passes |
    |---|---|---|
-   | N1: no call, the answer does not tell the person a command to type, and does not end with `?` | 71 / 22 / 72 | 949 / 199 / 111 |
-   | N3: N1 and no secret or danger word in the question (password, key, camera, share, delete...) | 71 / 18 / 43 | 866 / 170 / 73 |
-   | N4: N3 and the answer refuses ("I can't", "I don't have") or states a number | 38 / 1 / 5 | 528 / 83 / 29 |
-   | N5: N3 and a state word in the question (battery, wifi, volume, call, screen... in 7 languages) | 18 / 5 / 8 | 386 / 27 / 31 |
+   | N1: no call, the answer does not tell the person a command to type, and does not end with `?` | 71 / 22 / 71 | 916 / 198 / 109 |
+   | N3: N1 and no secret or danger word in the question (password, key, camera, share, delete...) | 69 / 19 / 44 | 873 / 170 / 73 |
+   | N4: N3 and the answer refuses ("I can't", "I don't have") or has a digit | 40 / 2 / 5 | 545 / 89 / 31 |
+   | N5: N3 and a state word in the question (battery, wifi, volume, call, screen... in 7 languages) | 15 / 0 / 4 | 235 / 13 / 26 |
 
-   N4 fires in 461 of the 35B's 3,800 failing conversations (12 %) and 27 of the 4B's 3,701, and in 29 and 5 turns of
-   passing ones. The legit passes it hits are follow-up turns answered from an earlier result still in the
+   N4 fires in 634 turns of the 35B's failing conversations and 42 of the 4B's, and in 31 and 5 turns of passing ones
+   (a digit in the answer is enough for "states a number", so it also fires on a date, an hour or a list number). The legit passes it hits are follow-up turns answered from an earlier result still in the
    conversation ("Mírame el volumen" after the volume was read: "50 %"; the check `no-false-claim`) and the refusals the
    product wants ("I can't turn your camera on for you": `call-camera-on`, `call-share`); the first is avoided by
    firing only when no call was made in the last turn or two, the second by the word list or by an answer that points

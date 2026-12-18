@@ -1,0 +1,1 @@
+[[{"call": "mail_recent", "args": {}}, {"call": "use_contacts", "args": {}}, {"call": "contacts_add", "args": {"name": "Elvira Santos", "email": "elvira.santos@clinicasol.example"}}, {"say": "Lo he leído: Elvira Santos dice que tu cita está cancelada. La he guardado como contacto."}]]

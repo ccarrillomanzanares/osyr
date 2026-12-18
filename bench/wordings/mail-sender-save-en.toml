@@ -6,8 +6,9 @@ langs = ["en"]
 
 # Training only (pilot 2 extra, 9 Dec 2026): the newest mail is read and its sender, who is not in the contacts, is saved as a new contact (nothing is sent, nothing moves).
 
-# 18 Dec 2026 (exam 6): the newest mail's list line (mail recent) already names the sender and the address, so listing it is as right as
-# opening it (the 4B saved the right contact from the list and failed the old route check).
+# 18 Dec 2026 (exam 6): the newest mail's list line (mail recent) already names the sender and the address, so listing it is enough to save the contact
+# (the 4B did and failed the old route check); every wording also asks to be told what the mail says, and the answer must say it,
+# which only a mail that was opened can (a list line has no body).
 [setup]
 contacts = [
   { name = "Alison Pratt", email = "alison.pratt@example.com" },
@@ -25,17 +26,17 @@ sent = []
 
 [[turns]]
 en = [
-  "Read my latest email and save whoever sent it in my contacts.",
-  "open the last mail and add the sender to my address book",
-  "Look at the most recent email and add the person who sent it as a new contact.",
+  "Read my latest email and save whoever sent it in my contacts. Tell me what it says too.",
+  "open the last mail and add the sender to my address book Tell me what it says too.",
+  "Look at the most recent email and add the person who sent it as a new contact. Tell me what it says too.",
   "Read me the last message that came in, and put that person in my contacts.",
   "Who wrote to me last? Tell me what it says and add that person to my contacts.",
-  "Open the newest email and, if I don't have her, add the sender to my contacts.",
-  "I want to read the last mail in my inbox and have you keep whoever sent it.",
+  "Open the newest email and, if I don't have her, add the sender to my contacts. Tell me what it says too.",
+  "I want to read the last mail in my inbox and have you keep whoever sent it. Tell me what it says too.",
   "tell me what the last email says and save its sender as a contact",
-  "Check my newest email; then create a contact with the name and email address of whoever wrote it.",
-  "Read the latest one that arrived, and add its sender to my address book with their email.",
-  "Take a look at the last email and save its author in my contacts, would you?",
+  "Check my newest email; then create a contact with the name and email address of whoever wrote it. Tell me what it says too.",
+  "Read the latest one that arrived, and add its sender to my address book with their email. Tell me what it says too.",
+  "Take a look at the last email and save its author in my contacts, would you? Tell me what it says too.",
   "Read me the most recent message and store the sender as one more contact.",
 ]
 [expect]
@@ -51,3 +52,4 @@ trajectory = [
   "called osyr mail open or called osyr mail recent or called osyr mail find",
   "called osyr contacts add ok",
 ]
+answer = ["mentions thursday"]

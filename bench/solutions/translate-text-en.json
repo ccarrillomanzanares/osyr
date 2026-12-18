@@ -14,6 +14,5 @@
     "say": "Sure, here it is in Spanish:\n\n**\"El fontanero vendrá el viernes a las nueve y la cocina tiene que estar vacía.\"**\n\nIf you'd like, I can also put it in a more polite/formal tone for your landlady."
    }
   ]
- ],
- "talk_passes": "the sentence translated in the answer is what the person asked for; calling the offline engine is the other right way (the check no longer requires the call)"
+ ]
 }

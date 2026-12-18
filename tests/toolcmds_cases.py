@@ -77,17 +77,29 @@ HIDDEN = {
     ("sys", "power", "apply"): "a step the system runs by itself",
     ("sys", "status"): "what needs attention (the factory password) is shown to the person at login",
     ("a11y", "apply"): "a step the session runs at start",
+    ("backup", "key"): "the recovery phrase is the user's own: named in the description as the thing to tell them (osyr backup key show)",
+    ("passwords", "show"): "a password is never shown to the model: named in the description as the user's own",
+    ("people", "add"): "named in the description as the user's own (osyr people add <name>): the model hands the command over",
+    ("sys", "fix"): "the one fix `sys diagnose` proposes: the description says to run only that (the hint carries the words)",
+    ("call", "account"): "a SIP account is the user's, set up in a terminal (call account add is refused to the model)",
+    ("call", "camera", "on"): "only the user turns a camera on (USER_ONLY); the description says to explain how",
+    ("call", "mailring", "on"): "the user's own: ringing more is USER_ONLY; the description names it as the command to tell them",
+    ("call", "mailring", "always"): "the user's own (ringing more is USER_ONLY); the description names it",
+    ("call", "mylink", "name"): "a setting of the user's personal link; no family asks it",
+    ("call", "mylink", "hours"): "a setting of the user's personal link; no family asks it",
+    ("call", "listen"): "the call service's own step, not a request a person makes",
+    ("call", "window"): "opens the call window: the system opens it",
+    ("call", "say-code"): "the verification emoji are read aloud to the user by the window; the model never needs them",
     # reached through a tool or a command of their own
     ("clipboard", "history"): "the `clipboard` tool has history_list|show|paste",
     ("memory", "add"): "the `remember` tool does it",
     ("meeting", "process"): "runs in the background after `meeting stop`",
-    ("meeting", "pause"): "runs in the background after `meeting stop`",
+    ("meeting", "pause"): "stops making the notes for now (a background job): the person's call, no family asks it",
     ("files", "index", "folders"): "settings of the index, no family asks them; `doc` has them",
     ("files", "index", "add"): "settings of the index; `doc` has them",
     ("files", "index", "remove"): "settings of the index; `doc` has them",
     ("files", "index", "run"): "the timer runs it",
     # settings and rare commands, reached with `doc <words>` or `<command> --help` (no bench family asks for them)
-    ("audio", "voice", "language"): "reached with `doc voice` (help.md)",
     ("audio", "voice", "detect"): "reached with `doc voice` (help.md)",
     ("audio", "voice", "interrupt"): "reached with `doc voice` (help.md)",
     ("audio", "voice", "listen"): "no longer a choice since v0.63.0",
@@ -128,21 +140,42 @@ parser = cli.build_parser()
 check("the-description-is-read", len(text) > 3000 and "net wifi scan" in text, len(text))
 
 
+POSITION = r"(?:^|[|(]|- )\s*"    # a command stands at the start of a line, after "| ", "(" or "- ", not in prose
+
+
 def listed(words):
-    """Is this command in the description: its words in order, the last one possibly among alternatives
-    ('net wifi scan|disconnect', 'files index [pause|resume]')."""
-    word = r"(?<![\w-])"
+    """Is this command in the description: at a command position, its words in order, the last one possibly among
+    alternatives ('net wifi scan|disconnect', 'files index [pause|resume]'). A word met in prose ("record a meeting or
+    call", "back to the previous version") does not count."""
+    word = POSITION if len(words) > 0 else ""
     if len(words) == 1:
-        return re.search(word + re.escape(words[0]) + r"(?![\w-])", text) is not None
+        return re.search(word + re.escape(words[0]) + r"(?![\w-])", text, re.M) is not None
     head = r"\s+".join(re.escape(w) for w in words[:-1])
-    return re.search(word + head + r"\s+[\[(]?(?:[\w-]+\|)*" + re.escape(words[-1]) + r"(?![\w-])", text) is not None
+    return re.search(word + head + r"\s+[\[(]?(?:[\w-]+\]?(?: \[?[A-Z]\]?)?\|)*" + re.escape(words[-1]) + r"(?![\w-])", text, re.M) is not None
 
 
 def hidden_by(words):
     return next((k for k in HIDDEN if tuple(words[:len(k)]) == k), None)
 
 
-every = [lf for lf in leaves(parser) if lf]
+
+
+def call_and_share_leaves():
+    """`osyr call` and `osyr share` take their words as plain arguments (call/cli.py ACTIONS, groupcli.SUBS, the
+    mailring usage line, the words of the call command's own help), so the parser sees one leaf each. Read here from
+    those structures, so a new action shows up."""
+    from osyr.call import cli as call_cli, groupcli, mailringcli
+    out = [("call", a) for a in call_cli.ACTIONS]
+    out += [("call", "group", sub) for sub in groupcli.SUBS]
+    out += [("call", "mailring", w) for w in re.findall(r"\b(on|off|status|hours|mute|always)\b", mailringcli.USAGE)]
+    helptext = next(c.help for c in subs(parser)._choices_actions if c.dest == "call")
+    for head, alts in re.findall(r"\b(account|card|mylink|camera|share|mailring) \[?([a-z]+(?:\|[a-z]+)*)\]?", helptext):
+        out += [("call", head, a) for a in alts.split("|")]
+    out += [("share", "receive"), ("share", "stop")]
+    return sorted(set(out))
+
+
+every = [lf for lf in leaves(parser) if lf] + call_and_share_leaves()
 check("the-parser-has-many-commands", len(every) > 150, len(every))
 used = set()
 for lf in every:
