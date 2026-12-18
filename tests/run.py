@@ -220,11 +220,13 @@ def image_libcrypto():
 def imagecrypto_python(tmp):
     """A throwaway virtual environment of this Python for the suites (its bin first on PATH, so sys.executable in them
     is its python3), whose site-packages import tests/imagecrypto/osyr_imagecrypto.py at every start, -I included:
-    ctypes.util.find_library("crypto") answers the image's libcrypto. A .pth adds this Python's own site-packages
-    (a venv's Pillow). The folder of its bin, or None when it cannot be made."""
+    ctypes.util.find_library("crypto") answers the image's libcrypto. A .pth adds exactly this Python's own
+    site-packages (the system's, or a venv's Pillow); not --system-site-packages, which from a venv reaches the base
+    interpreter's and, with a deadsnakes 3.14, Ubuntu's 3.12 builds (cryptography's Rust part panicked). The folder
+    of its bin, or None when it cannot be made."""
     import site
     venv = os.path.join(tmp, "imagecrypto-venv")
-    p = subprocess.run([sys.executable, "-m", "venv", "--without-pip", "--system-site-packages", venv],
+    p = subprocess.run([sys.executable, "-m", "venv", "--without-pip", venv],
                        capture_output=True, text=True)
     found = glob.glob(f"{venv}/lib/python*/site-packages")
     if p.returncode != 0 or not found:
