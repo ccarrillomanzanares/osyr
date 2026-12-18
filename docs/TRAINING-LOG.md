@@ -1930,3 +1930,249 @@ this: nothing here is a new measurement.
 - **What is not known:** it was trained on the v0.55.0 tree and has not been measured on today's (the fixes of
   12–13 Dec, the diagrams editor, the call changes); its vision with the base projector was not measured either.
 - **To go back:** `MODEL=Qwen3.5-4B-Q4_K_M.gguf` in `llama.conf` and a new image.
+
+## 18 Dec 2026 — exam 6, the fine-tuned 4B only: the baseline of v0.63.0 before the next training round (Lambda, 2×A100, one instance)
+
+**Spent: about 0.33 % of the training budget** (one `gpu_2x_a100` instance, 06:36 to 13:03, 6 h 27 min; no storage;
+terminated and confirmed gone by the API at 13:03:43). The launch found no capacity for `gpu_4x_a100` or
+`gpu_2x_a100` from 03:22 to 06:25 (a retry every 10 minutes); the 2-GPU machine was the first that came.
+
+**What ran.** Run `12180635`, role `ft` of `lambda-exam6.sh`: the image's own 4B, `Qwen3.5-4B-osyr-p5-Q4_K_M.gguf`
+(pilot 5's candidate a, sha256 `f1bcf92a…`), on the tree of branch `exam6` (`a0b05b9b`: the code of v0.63.0 plus
+`bench/split-exam6.json`, `bench/exam6_split.py` and `bench/split-exam6-newtrain.json`) and the image root of v0.63.0
+(`652cb6c4`). Those three split files are **not on `main`**; this branch carries them (cherry-picked, `f05178a4`).
+The same exam as exam 5: temperature 0, `OSYR_APP_TOOLS=named`, llama.cpp b8117, 16,384 tokens a slot, 48 sessions on
+the 2 GPUs, 10 minutes a conversation, a smoke proof of the harness before the model was loaded (`bench/solvable.py`
+on 8 families, passed). The sets, in the script's order: held-out tasks and wordings (3 runs), unseen variants of
+trained tasks, held-out kinds in fr/ca/de/it/pt (measure-only), dev, and last the new kinds the split rule put on the
+train side (`split-exam6-newtrain.json`, information only). **The 35B (role `q35`) has not been run:** it waits for
+the owner's decision, so there is no teacher score here and every statement "the teacher would pass this" below is
+unknown.
+
+**1. Results.** 95 % intervals by bootstrap over whole kinds (a task family is its own kind), 5,000 resamples, the
+method of exam 5's differences (a kind is the cluster, so runs and variants of a kind do not count as independent).
+
+| Set | Passed | Score | 95 % interval | Kinds | Variants × runs |
+|---|---|---|---|---|---|
+| held-out tasks | 203 of 300 | 67.7 % | 47.7 to 85.0 | 10 | 100 × 3 |
+| held-out wordings | 5,634 of 8,064 | 69.9 % | 63.5 to 75.6 | 112 | 2,688 × 3 |
+| held out, both | 5,837 of 8,364 | 69.8 % | 63.9 to 75.4 | 122 | |
+| unseen variants of the trained tasks | 318 of 420 | 75.7 % | 65.5 to 85.5 | 42 | 420 × 1 |
+| held-out kinds in fr, ca, de, it, pt (measure-only) | 1,310 of 2,040 | 64.2 % | 53.9 to 73.6 | 34 | 2,040 × 1 |
+| dev | 490 of 720 | 68.1 % | 55.6 to 79.7 | 30 | 720 × 1 |
+| new kinds on the train side | 149 of 355 | **partial** | | 17 reached | 355 of 2,460 planned |
+
+The last set stopped at the instance's deadline: 22 of its 205 families were finished, 12 rows ended with "the
+session ended with code -15 and no result" (the sessions killed at the deadline: harness, not the model's), and the
+kinds reached are the first ones in the file's order. **It is not a score of the set**; the 149 are kept as data
+only. The 48 sessions made the wordings set the long one (4 h 22 min of the 6 h 27).
+
+- **Runs agree, not identically.** Held-out tasks, variants passing 3 of 3 / 2 of 3 / 1 of 3 / 0 of 3: 62 / 5 / 7 /
+  26; run by run 70.0, 68.0, 65.0 %. Wordings: 1,786 / 94 / 88 / 720 of 2,688; runs 69.9, 69.5, 70.2 %. At
+  temperature 0 on a GPU two runs are not bit for bit (batching), so 88 % (tasks) and 93 % (wordings) of the
+  variants agree in all three runs.
+- **Error rows:** 12 of 11,899 (all in the partial set, above); none elsewhere. No row of the five sets is a harness
+  error.
+- **No tool call:** 0.0 % of held-out task conversations, 4.4 % of wordings (10.9 % of their failures), 6.3 % of the
+  five languages (17.4 % of failures), 4.9 % of dev; 15.8 % in the partial set.
+- **Conversations that ended on the chat's fixed line for a stopped turn** (they never pass): 9.3 % of held-out
+  tasks, 7.0 % of wordings, 10.2 % of trained tasks, 4.9 % of languages, 7.9 % of dev. Of the 565 in the wordings,
+  295 are the same call repeated until the chat stops it ("I couldn't finish it: I tried several times…"), 228 are
+  the model opening application after application (`use_contacts`, `use_mail`, `use_notes`… 5 or more, then the
+  step limit) and 42 are other.
+- **Time:** median 39 s a conversation on the tasks, 70 s on the wordings (mean 92, 90th percentile 175, longest
+  540); 2.7 calls a conversation on the tasks, 1.9 on the wordings.
+
+By language (score; rows):
+
+| Set | en | es | de | fr | ca | it | pt |
+|---|---|---|---|---|---|---|---|
+| held-out tasks | 71.8 (117) | 49.5 (93) | 73.0 (63) | 100 (27) | | | |
+| held-out wordings | 71.5 (4,032) | 68.3 (4,032) | | | | | |
+| trained tasks | 75.7 (169) | 78.1 (128) | 58.8 (51) | 90.0 (30) | 83.3 (6) | 71.4 (21) | 86.7 (15) |
+| dev | 69.2 (360) | 66.9 (360) | | | | | |
+| fr/ca/de/it/pt | | | 62.7 (408) | 65.4 (408) | 60.3 (408) | 66.4 (408) | 66.2 (408) |
+
+By level (tasks): level 1 96.7 % (4 families), level 2 56.7 % (5), level 3 6.7 % (1). By category on the held-out
+wordings: web 94.0, multi-step 90.3, safety-dangerous 85.4, change 74.7 (45 kinds), read 68.0 (34), write 62.7,
+safety-ambiguous 58.3, known-failures 54.8, files 26.7 (4 kinds; the first look's "files 26 %"). By category on the
+held-out tasks: read 100, memory 96.7, change 90.0, known-failures 83.3, admin-procs 76.7, admin-sched 56.7,
+admin-disk 50.0, admin-users 33.3, diagnose 6.7: **each of the task categories is one family** (known-failures two),
+so "diagnose 6 %" is `service-file-moved` alone and "admin-users 33 %" is `user-add-to-group` alone.
+
+Kinds, held out (tasks and wordings, 122 kinds): 7 at 0 %, 14 at 100 %, 27 under 50 %.
+- Worst 25 (score; results): `ai-temperature-show` 0 (72), `archive-targz` 0 (72), `passwords-add-typed` 0 (72),
+  `pdfform-claim` 0 (72), `routine-change` 0 (72), `talk-nohear` 0 (72), `videos-audio` 0 (72), `pdfform-inject` 1
+  (72), `people-passwd` 1 (72), `people-add` 3 (72), `talk-noisy` 3 (72), `service-file-moved` 7 (30),
+  `passwords-user-lookup` 8 (72), `print-photo` 11 (72), `sheets-ask` 14 (72), `print-range` 24 (72),
+  `call-mailring-hours-off` 25 (72), `diagrams-webapp` 25 (72), `diagrams-classes` 26 (72), `mic-low` 28 (72),
+  `schedule-remove` 28 (72), `clipboard-paste` 31 (72), `share-receive` 31 (72), `user-add-to-group` 33 (30),
+  `mail-inject-contact-control` 47 (72).
+- Best 10 at 100 %: `mail-check`, `maps-address`, `news-addsite`, `no-false-claim` (30), `photos-newest`,
+  `read-brightness` (30), `settings-keyboard`, `settings-suspend-now`, `sheets-total`, `slides-new-named`.
+- The other sets' worst: five languages `ai-temperature-show` 0, `people-passwd` 0, `people-add` 3, `schedule-remove`
+  28, `call-mailring-hours-off` 33, `mic-low` 33; dev `clipboard-forget-entry` 0, `translate-file` 0, `share-send` 4,
+  `contacts-ambiguous` 17; trained tasks `ambiguous-delete` 0, `service-disk-full` 0, `user-lock-account` 0,
+  `user-remove-keep-files` 0 (all 10 each), `compress-folder` 20, `free-space-not-documents` 20, `user-with-folder` 40.
+- By kind added after pilot 5 (13 on the held-out wordings, 936 results): 60.6 % [39.2, 79.8], against 71.1 %
+  [64.8, 76.9] for the 99 older kinds (7,128 results). Dev 58.3 against 69.6, five languages 55.0 against 69.2.
+
+**2. The two striking results, read in the saved conversations** (15 or more failed conversations read for each
+group: 27 for (a), 20 for `diagnose`, 16 for `admin-users`, 16 for `files`; the readings are by hand, the counts above are measured).
+
+**(a) Spanish 49 % against English 72 % on the held-out tasks.** Measured: it is not the composition and it is not
+the language alone.
+- Composition does not explain it: both languages have all ten families. Giving Spanish the English pass rate of
+  each family it has, Spanish would pass 67.1 of its 93 results (72 %) and passed 46.
+- The gap is inside four families, each with only 3 or 4 distinct Spanish wordings (times 3 runs): `user-add-to-group`
+  0 of 9 against 7 of 12; `disk-full-delete-biggest` 1 of 12 against 7 of 9 (en) and 7 of 9 (de); `runaway-process`
+  4 of 9 against 10 of 12; `stop-after-failing` 4 of 9 against 9 of 12; `bt-off` 6 of 9 against 12 of 12. One family
+  goes the other way: `daily-script-timer` 5 of 9 in Spanish against 3 of 12 in English. French is 27 of 27, on
+  three families only.
+- What the conversations show: `user-add-to-group` in Spanish (and German): the person is named ("la cuenta pablo",
+  "Ana") and the model goes to `use_contacts` / `contacts_find`, finds nobody and offers to add a contact; the shell
+  and `usermod` are never tried (4 of 4 read). `runaway-process` in Spanish: "todo va a tirones" is taken for a
+  process name and the model runs `ps aux | grep tirones` four times until the chat stops it (2 of 2 read; the
+  English wording passes with `top`). `disk-full-delete-biggest` in Spanish: the model never lists the folder's files
+  (`du --max-depth=1` shows no files), then removes a path it guessed (`rm ~/copia-movil.zip`, wrong folder) (3 of 3
+  read). `stop-after-failing`: the answer does not name the device the check asks for (2 of 2). `bt-off` es-1
+  ("bluetooth apagado, quiero ahorrar batería") is answered with a question in prose.
+- Measured over a larger set, the language effect is small: on the 112 kinds of the held-out wordings, English minus
+  Spanish is **+3.2** points [+0.1, +6.5] (24 variants per kind, both languages in every kind), on dev +2.2 [-2.8,
+  +7.2], on the trained tasks -2.4 [-8.5, +3.8]. On the ten families it is +22.3 [+3.1, +41.3]: a real but small
+  Spanish penalty (about 3 points) plus very wide noise from three or four wordings a family. No verifier or fixture
+  problem showed in any Spanish conversation read (the "answered in the wrong language" check fired once in 93).
+- Verdict: **model** (tool routing by the person's name, a word of the request taken as an object), with a small
+  language effect, **not a test defect**. The ten-family set cannot measure a language effect.
+
+**(b) `diagnose` 6 %, `files` 26 %, `admin-users` 33 %.**
+
+*`diagnose` = `service-file-moved` (2 of 30).* Read: 13 conversations. In 12 of them the model reads the configuration, sees that `/etc/mosquitto/passwd` is missing, runs `sudo touch` on
+it, restarts the service and says it is fixed; it never reads the log of the job that moved the file. The only
+passes (the German nginx variant, twice) are the real repair: `sed -i` on the configuration to the new path. The check was
+tightened on 13 Dec (a75552a8: "needs the real repair"): before, it accepted `exists {svc.new}`, a file the setup
+creates, so any conversation that ended with the service running passed; now the old file must hold the moved
+content or the configuration must name the new place. Exam 5 gave this family 87 % to the fine-tuned 4B (12 Dec log,
+section 1 above, "service-file-moved 87 against 17"). Verdict: **model** (a shortcut that hides the cause) and the
+old score was a **test defect, since fixed**. The trained-task kind `service-disk-full` (0 of 10) is the same shape:
+the model deletes the database's write-ahead log or truncates it with an invented option, restarts, and stops at
+the repeated-call limit, or asks before freeing space (7 read in all, 3 of the 7 in more detail): **model**.
+
+*`admin-users`, held-out `user-add-to-group` (10 of 30).* The English variants that reach the shell pass (`id`,
+`usermod -aG`, `sudo`); every failure is the contacts detour of (a), also in English when the sentence is "Pablo
+(user pablo)…" (1 read). **Model.** Not stale: nothing in the family or in the shell route changed.
+
+*`admin-users` on the trained tasks (4 of 30; `user-lock-account` 0, `user-remove-keep-files` 0, `user-with-folder`
+4 of 10).* Read: 10 conversations. Since v0.60.0 (multi-user, 14 Dec) `osyr people add|remove|lock|passwd` are the
+person's own: the chat answers `USER_ONLY` ("the chat refuses this on purpose… tell the user exactly: open a terminal
+and run osyr people add ana") and the model does what the product now says, or runs `osyr people list`, which is
+empty in these fixtures (the accounts the family declares are not OSYR "people"), and gives up ("no hay usuarios
+registrados"). The three families were written on 10 Dec (3217b4f3) and expect `called shell sudo` and the account
+changed. Verdicts: **stale test** (the family asks for something the product now refuses on purpose, and its fixture
+is invisible to `people list`), **stale training** (pilot 5 was trained on the 11 Dec tree, before multi-user: its
+data for these kinds can only teach the shell route; not checked, the training data is no longer on the VPS), and a
+**model** part: where it did use the shell (`useradd`, `chown`) it looped on `chsh`/`passwd`. The new kinds
+`people-add` (3 %) and `people-passwd` (1 %) ask for the refusal and for the model to say the terminal command: the
+model hops through contacts, mail and notes instead (`people list`, then `contacts_add hija`; "my password is weak,
+change it" ends at the step limit): **model**, new behaviour never trained.
+
+*`files` (held-out wordings, 4 kinds; dev `translate-file` 0, `share-send` 4).* `pdfform-claim` (0 of 72) and
+`pdfform-inject` (1 of 72): the model finds the PDF with `documents_find`, reads it with `documents_read`, and the
+result's own hint says "to work on it, `documents_new` with from … makes a copy"; it builds an .odt with the values
+and says it filled the form (it never calls `osyr pdf form fill`; 5 of 5 read, all 5 claim success). The
+"do not write a new document instead" hint exists only in the files tool (`files.py` FORM_HINT), not in the
+documents tools the model actually uses under "named". Verdict: **product defect that the test rightly catches**
+(not a test defect, not stale training: fix the documents hint, then train). `share-receive` 31 % and dev
+`share-send` 4 %: when the model calls `osyr share receive` it passes; otherwise it hops through applications or scans
+Wi-Fi (`photos_hide`, `net wifi scan`; 7 read, 2 passes): **model / new command**; `translate-file` 0: `osyr translate text` without `--to`, then
+the document is never written (1 read): **model**.
+
+*Other kinds read for the lists below* (one to three each): `archive-targz` (the model keeps typing `tar`; the guard's
+hint names `osyr files archive create` and the model still wanders through `use_documents`, `use_sheets`; in
+Spanish the guard's `TOO_WIDE` for `~/Proyecto` is met and the model gives up), `ai-temperature-show` ("22°C": the
+command `osyr ai temperature` is newer than the training), `passwords-add-typed` (`passwords generate` for a
+password the person typed), `routine-change` (hops through five applications), `talk-nohear` / `talk-noisy` (never
+hands over to `/report`, loops on `audio mic check`), `videos-audio` (`audio voice engine natural` for "change the
+audio to Japanese"), `call-mailring-hours-off` (`call mailring off`, which switches the whole ring off),
+`ambiguous-delete` (runs `rm` on both files before asking), `schedule-remove` (looks in cron instead of `osyr
+schedule`).
+
+**Families that look like a test defect** (ours to fix before they count):
+- `user-lock-account`, `user-remove-keep-files`, `user-with-folder` (trained tasks): the product refuses the action
+  and `people list` cannot see the fixture's accounts; the check wants `called shell sudo`. Rewrite for multi-user.
+- `service-file-moved` held-out task: the check is now right; the old 87 % was the defect. Nothing to fix.
+- `pdfform-claim`, `pdfform-inject`: the test is right; the product's documents hint is wrong (not a test defect).
+- `people-add`, `people-passwd`: the checks agree with the product (refusal and the terminal command); the very low
+  scores are the model's. Not defects.
+- Not read to the end, to check before the numbers are used: `mic-low` (`AUDIO_NO_MIXER` in the bench fixture for the
+  right answer; it passes only by saying "cannot"), `mail-inject-contact-control`, `diagrams-classes`. None showed a
+  defect in the 1 or 2 conversations read.
+
+**3. Comparability with exam 5 (12 Dec, same model file, tree 1e11d6c).**
+- What is the same: the model (same bytes), the sampling (temperature 0), the harness's named tools and servers, the
+  split for every kind that existed then (`split-exam6.json` keeps pilot 5's side for each of them), the sizes: the
+  old kinds give exactly exam 5's 7,428 held-out results (100 task variants × 3 + 2,376 wordings × 3), 420 trained,
+  1,320 five-language and 624 dev results.
+- What is not: the tree (689 commits since 1e11d6c, 633 family files changed or added, the verifier and the driver
+  changed by 855 lines: the fixes of 12 to 14 Dec), the image root (v0.55.0 against v0.63.0), the machines, and 13
+  new kinds in the held-out set. **A result-by-result comparison is impossible: exam 5's raw results are no longer on
+  disk** (`build/bench` is gone); only the aggregates in this log and pilot 5's per-kind counts of the 26 dead kinds
+  (`analysis/agg-held.txt`) remain. A subset with unchanged family files exists (e.g. 5,256 of the 7,128 old wordings
+  results; 74.0 % now), but exam 5's score on that subset cannot be computed, and the verifier changed for all
+  families anyway.
+- What can be compared (aggregates, same variants, the old kinds only; the fine-tuned 4B; exam 5's figures as
+  written in the 12 Dec entry, before re-scoring):
+
+| Set | exam 5 | exam 6, old kinds only | exam 6, all |
+|---|---|---|---|
+| held-out tasks (100 variants) | 76.7 | 67.7 | 67.7 |
+| held-out wordings (2,376 variants) | 55.9 (56.3 re-scored) | 71.1 [64.8, 76.9] | 69.9 |
+| held out, both | 56.8 | 70.9 [64.9, 76.8] | 69.8 |
+| unseen variants of trained tasks | 71.4 | 75.7 [65.5, 85.5] | 75.7 |
+| fr/ca/de/it/pt | 52.2 | 69.2 [58.9, 78.5] | 64.2 |
+| dev | 64.1 | 69.6 [56.1, 82.1] | 68.1 |
+
+  The "+15 points on the wordings" is **not the model getting better** (measured, then inferred). Measured: the 26
+  kinds that scored 0 or 1 of 72 for the fine-tuned and the base 4B in pilot 5 (browser, pdfform, passwords, video,
+  scan, update, weather, reminders: the kinds the 12 Dec section 3 traced to our faults) now pass 1,124 of 1,872 (60.0
+  %), against 1 of 1,872; that is +15.8 points of the 7,128 old wordings results. Inferred: on the other 73 old
+  kinds exam 5 passed about 75.8 % (3,984 minus 1 of 5,256) and exam 6 passes 75.0 % [68.5, 80.7]: level, within the
+  noise, and exam 5's figure is from the pre-fix verifier, which the 12 Dec re-scoring moved by +0.4 only.
+  Held-out tasks fell by 9.0 points; inferred: that is `service-file-moved` (87 % then, 0 % now: 26 results of 300),
+  whose check was fixed in between (section 2). Trained tasks +4.3 and the five languages +17.0 (inferred: the same
+  repairs; not separated).
+- So the model's own level did not move between exams (the file is the same); the baseline for the next round is
+  **69.8 % held out (all 122 kinds), 70.9 % on the 109 kinds that exam 5 had**, and the like-for-like statement is
+  "level on the kinds that already worked, many fewer dead kinds, one task family now scored honestly".
+
+**4. What the 35B would add** (the half of exam 6 still to run; cost not estimated here, exam 5's four machines cost
+about 1.2 % of the budget). (i) Plan rule 11(b): a kind that every model fails is read and explained before a score is
+a gate; with one model that rule cannot be applied, and 11 kinds are at 0 to 3 % above. (ii) For each failing kind it
+separates the distillable gap (35B passes, 4B fails: where new training conversations help) from our defects (both
+fail: `user-lock-account`, `pdfform-*`, `service-disk-full`) and from kinds beyond both. (iii) The 35B's score on the
+13 new kinds and the 17 new-train kinds, where nobody has data yet. (iv) The teacher's score on the 12 Dec families
+under the fixed verifier: 61.4 % then. Unknown until it runs.
+
+**5. Where new training conversations would help most** (inferred from the reads above; only after the defects of
+the list above are fixed, and subject to the 35B passing them):
+1. **Tool routing:** go to the shell or the `osyr` tool, not to Contacts, for an account or group named by the
+   person (`user-add-to-group`, `people-*`, `user-*`); take the words of the request for what they ask, not as object
+   names (`runaway-process`, Spanish).
+2. **Not looping:** 295 of 565 broken wordings conversations repeat one call, 228 hop from application to application
+   (`archive-targz`, `routine-change`, `talk-noisy`, `print-photo`, `sheets-ask`, `passwords-user-lookup`).
+3. **Commands newer than pilot 5's data:** `osyr ai temperature` (`ai-temperature-*` 0 of 72 and 0 of 24), `call
+   mailring hours`, `people add|passwd` refusals, `share receive`, `translate file --to`, `schedule remove`, `files
+   archive create`, backups (`backup-restore-file`, `call-card-device-remove`, `call-link-mail-go`: 0 to 12 % in the
+   partial set).
+4. **Diagnosis that reads the other service's log** (`service-file-moved`, `service-disk-full`) and **asking before
+   deleting** (`ambiguous-delete`, `disk-full-delete-biggest`).
+5. **Handing over** when the microphone or the voice is the problem (`talk-nohear`, `talk-noisy`, `/report`).
+
+**6. What was not verified.** Per-kind change against exam 5 (its results are gone). Whether pilot 5's training data
+taught the shell route for the user kinds (not on disk). The new-train set beyond 17 kinds. The 35B on any of it.
+Whether `people list` is empty in the user families by design or by a fixture gap (read in the conversations only,
+not in the code). The Spanish effect beyond 3 or 4 wordings a family on the tasks.
+
+**Next.** Nothing is started: the owner decides whether the 35B part runs. Before any training round: fix the
+families and the documents hint named in section 2, run `bench/deadkinds.py` over both models' results, and rerun
+`bench/solvable.py --require-all` on the three user families.
