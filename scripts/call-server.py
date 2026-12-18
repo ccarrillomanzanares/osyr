@@ -177,22 +177,24 @@ B64_RE = re.compile(r"[A-Za-z0-9+/_=-]{1,%d}" % MAX_BLOB)
 # stack (make_server), "[" * 15000 crashed the whole process with a segmentation fault before any RecursionError
 # (Python 3.12 of the night test's machine, 18 Dec 2026; 3.14 raises the error). Every request is a flat object.
 MAX_DEPTH = 32
-_JSON_OPEN, _JSON_CLOSE = frozenset(b"[{"), frozenset(b"]}")
+_JSON_OPEN, _JSON_CLOSE = frozenset("[{"), frozenset("]}")
 
 
-def json_depth(raw):
-    """The deepest nesting of [ and { in a JSON text, outside its strings."""
+def json_depth(text):
+    """The deepest nesting of [ and { in a JSON text (a str: the body is decoded as strict UTF-8 first, so that a
+    UTF-16 or UTF-32 body, which json.loads(bytes) would have accepted, cannot hide its brackets from this scan),
+    outside its strings."""
     depth = deepest = 0
     in_str = esc = False
-    for c in raw:
+    for c in text:
         if in_str:
             if esc:
                 esc = False
-            elif c == 0x5c:      # backslash
+            elif c == "\\":
                 esc = True
-            elif c == 0x22:      # "
+            elif c == '"':
                 in_str = False
-        elif c == 0x22:
+        elif c == '"':
             in_str = True
         elif c in _JSON_OPEN:
             depth += 1
@@ -1717,7 +1719,8 @@ class Handler(BaseHTTPRequestHandler):
         if len(raw) != int(cl):
             return self.refuse(400, "body truncated")
         try:
-            d = json.loads(raw) if json_depth(raw) <= MAX_DEPTH else None
+            text = raw.decode("utf-8")          # strict: anything else is malformed (UnicodeDecodeError)
+            d = json.loads(text) if json_depth(text) <= MAX_DEPTH else None
         except (ValueError, RecursionError):
             d = None
         if not isinstance(d, dict):
