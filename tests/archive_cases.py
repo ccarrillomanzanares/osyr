@@ -325,6 +325,13 @@ def main():
     check("a huge long-name header: memory stays small", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss < 400_000)
     r = res(archive.do_list(ns(path=path("longname.tar.gz"))))
     check("a huge long-name header: list refuses too", r["code"] == "ARCHIVE_UNSAFE_NAME", r)
+    # a pax header that claims 1000 MB: refused by its size, before any of it is read (Python 3.14.5 and later read
+    # such a header 1 MiB at a time, so the one-read guard alone never saw it)
+    pax = tarfile.TarInfo("././@PaxHeader")
+    pax.type, pax.size = tarfile.XHDTYPE, 1000 << 20
+    with open(path("pax.tar"), "wb") as f:
+        f.write(pax.tobuf(format=tarfile.USTAR_FORMAT) + b"1 x=y\n" * 2000 + b"\0" * 1024)
+    refused("a huge pax header", path("pax.tar"), "ARCHIVE_UNSAFE_NAME")
     # --to the home folder: every target is checked, not only the folder
     for f in (".ssh/authorized_keys", ".profile", ".config/osyr/permissions.json", ".config/autostart/x.desktop"):
         refused(f"extract into ~: {f}", make_zip("home.zip", [("ok.txt", b"x", None, None), (f, b"evil", None, None)]),

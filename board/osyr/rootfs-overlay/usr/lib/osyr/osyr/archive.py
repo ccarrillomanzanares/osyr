@@ -161,6 +161,24 @@ class Guard:
         return getattr(self._f, name)
 
 
+class GuardedInfo(tarfile.TarInfo):
+    """A GNU long name or a pax header bigger than HEADER_READ_MAX is refused before it is read. Guard alone stopped
+    it only while tarfile asked for it in one read: Python 3.14.5 and later read it 1 MiB at a time (gh-151497), and
+    the image's 3.14.8 took 2 GB for a 1 MB .tar.gz claiming a 1000 MB name (18 Dec 2026)."""
+
+    def _proc_gnulong(self, tarfile):
+        self._bounded()
+        return super()._proc_gnulong(tarfile)
+
+    def _proc_pax(self, tarfile):
+        self._bounded()
+        return super()._proc_pax(tarfile)
+
+    def _bounded(self):
+        if self.size > HEADER_READ_MAX:
+            raise Refused("ARCHIVE_UNSAFE_NAME", "The archive has a header of absurd size; it is not opened.")
+
+
 def open_tar(path):
     with open(path, "rb") as f:
         head = f.read(6)
@@ -179,7 +197,7 @@ def open_tar(path):
     else:
         raw = open(path, "rb")
     try:
-        return tarfile.open(fileobj=Guard(raw), mode="r:")
+        return tarfile.open(fileobj=Guard(raw), mode="r:", tarinfo=GuardedInfo)
     except BaseException:
         raw.close()
         raise
