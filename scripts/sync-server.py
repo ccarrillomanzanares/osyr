@@ -597,8 +597,8 @@ class Handler(BaseHTTPRequestHandler):
         if raw is None:
             return
         try:
-            d = json.loads(raw)
-        except ValueError:
+            d = json.loads(raw.decode("utf-8"))   # strict UTF-8 (json.loads(bytes) would guess UTF-16 and UTF-32)
+        except (ValueError, RecursionError):      # (4 KB of "[" is deeper than Python's recursion limit)
             d = None
         if not isinstance(d, dict) or not isinstance(d.get("code"), str) or not good_text(d.get("name"), 64):
             return self.error(400, "code and name required")

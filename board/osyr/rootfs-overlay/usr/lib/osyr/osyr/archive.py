@@ -21,6 +21,8 @@ reads them; encrypted ones it cannot). Nothing here ever lets an archive decide 
   files, setuid, hard links to outside) and only then moved to its place.
 - A password is typed by the person (a prompt in the terminal; the chat asks for it privately and
   gives it to the command on stdin). It is never an argument, never in a result and never traced.
+- list, test and extract read in a child process with a memory and a CPU limit (in_child), and tarfile's header
+  readers have limits of their own (GuardedInfo): a crafted header ends as a refusal, never as gigabytes.
 - The traces (tools.log) get counts, sizes and codes: never a name.
 """
 import errno
@@ -144,21 +146,173 @@ def zip_entries(zf):
 
 
 HEADER_READ_MAX = 2 << 20   # tarfile reads a GNU long name or a pax header whole: one read this big is refused
+HEADER_BYTES_MAX = 4 << 20  # all the extension headers in front of one member together
+HEADER_CHAIN_MAX = 4        # headers in front of one member (a global pax, a per-file pax; a GNU long link and name)
+PAX_RECORDS_MAX = 10_000    # records in one pax header (a path, times, a few dozen xattrs in real archives)
+SPARSE_MAX = 1 << 17        # regions of one sparse file (GNU extension blocks, or the pax sparse 1.0 map)
+ZSTD_WINDOW_MB = 128        # what Python's zstd decoder accepts by default (zstd --long=27); larger is refused
+
+ABSURD = "The archive has headers far larger or more numerous than any real archive needs; it is not opened."
+
+
+def absurd(what):
+    return Refused("ARCHIVE_UNSAFE_NAME", ABSURD, header=what)
 
 
 class Guard:
-    """The unpacked stream under tarfile, refusing the one huge read a crafted long-name or pax header asks for."""
+    """The unpacked stream under tarfile, refusing the one huge read a crafted long-name or pax header asks for.
+    unread() gives back bytes GuardedInfo looked at first (a pax header's records are counted before tarfile
+    parses them)."""
 
     def __init__(self, f):
         self._f = f
+        self._back = b""
 
     def read(self, n=-1):
         if n is None or n < 0 or n > HEADER_READ_MAX:
-            raise Refused("ARCHIVE_UNSAFE_NAME", "The archive has a header of absurd size; it is not opened.")
+            raise absurd("read")
+        if self._back:
+            out, self._back = self._back[:n], self._back[n:]
+            if len(out) < n:
+                out += self._f.read(n - len(out))
+            return out
         return self._f.read(n)
+
+    def unread(self, data):
+        self._back = data + self._back
+
+    def tell(self):
+        return self._f.tell() - len(self._back)
+
+    def seek(self, pos, whence=0):
+        if whence == 1:
+            pos, whence = self.tell() + pos, 0
+        self._back = b""
+        return self._f.seek(pos, whence)
 
     def __getattr__(self, name):
         return getattr(self._f, name)
+
+
+EXT_TYPES = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE,
+             tarfile.SOLARIS_XHDTYPE)
+PAX_FILE_TYPES = (tarfile.XHDTYPE, tarfile.SOLARIS_XHDTYPE)
+tarfile_mod = tarfile   # (in GuardedInfo's methods, "tarfile" is the TarFile being read, as in the stdlib)
+
+
+class GuardedInfo(tarfile.TarInfo):
+    """tarfile's header readers with limits, so that no header makes it hold more than a few MB:
+
+    - a GNU long name or a pax header bigger than HEADER_READ_MAX is refused before it is read (Guard alone
+      stopped it only while tarfile asked for it in one read: Python 3.14.5 and later read it 1 MiB at a time,
+      gh-151497, and the image's 3.14.8 took 2 GB for a 1 MB .tar.gz claiming a 1000 MB name, 18 Dec 2026);
+    - the extension headers in front of one member are at most HEADER_CHAIN_MAX and HEADER_BYTES_MAX together,
+      and a per-file pax header followed by another is refused (tarfile keeps every buffer of such a chain and
+      recurses once per header: 82 KB of .tar.gz held 672 MB, and 5,000 tiny ones ran out of stack);
+    - a pax header has at most PAX_RECORDS_MAX records;
+    - a sparse file has at most SPARSE_MAX regions, in GNU extension blocks (tarfile read them while the archive
+      said "one more": 2.9 GB) or in a pax 1.0 map (whose declared count it trusted: MemoryError).
+    The limits are far above what tar, bsdtar and Python write (checked with GNU tar: 300-character paths,
+    sparse files in every format, xattrs). The process that reads also has a memory limit (in_child)."""
+
+    def _proc_member(self, tarfile):
+        depth = getattr(tarfile, "_osyr_depth", 0)
+        if depth == 0:
+            tarfile._osyr_bytes, tarfile._osyr_pax = 0, False
+        if self.type in EXT_TYPES:
+            if depth >= HEADER_CHAIN_MAX:
+                raise absurd("chain")
+            if self.type in PAX_FILE_TYPES:
+                if tarfile._osyr_pax:
+                    raise absurd("pax-chain")
+                tarfile._osyr_pax = True
+            self._count(tarfile, self.size)
+        tarfile._osyr_depth = depth + 1
+        try:
+            return super()._proc_member(tarfile)
+        finally:
+            tarfile._osyr_depth = depth
+
+    def _count(self, tarfile, n):
+        if n > HEADER_READ_MAX:
+            raise absurd("size")
+        tarfile._osyr_bytes = getattr(tarfile, "_osyr_bytes", 0) + n
+        if tarfile._osyr_bytes > HEADER_BYTES_MAX:
+            raise absurd("bytes")
+
+    def _proc_gnulong(self, tarfile):
+        if self.size > HEADER_READ_MAX:
+            raise absurd("size")
+        return super()._proc_gnulong(tarfile)
+
+    def _proc_pax(self, tarfile):
+        if self.size > HEADER_READ_MAX:
+            raise absurd("size")
+        f = tarfile.fileobj
+        if isinstance(f, Guard):
+            want, buf = self._block(self.size), b""
+            while len(buf) < want:
+                part = f.read(min(CHUNK, want - len(buf)))
+                if not part:
+                    break
+                buf += part
+            f.unread(buf)
+            if buf[:self.size].count(b"\n") > PAX_RECORDS_MAX:
+                raise absurd("pax-records")
+        return super()._proc_pax(tarfile)
+
+    def _proc_sparse(self, tarfile):
+        structs, isextended, origsize = self._sparse_structs
+        del self._sparse_structs
+        while isextended:
+            if len(structs) > SPARSE_MAX:
+                raise absurd("sparse")
+            self._count(tarfile, tarfile_mod.BLOCKSIZE)
+            buf = tarfile.fileobj.read(tarfile_mod.BLOCKSIZE)
+            if len(buf) < tarfile_mod.BLOCKSIZE:
+                raise tarfile_mod.ReadError("unexpected end of data")
+            pos = 0
+            for _ in range(21):
+                try:
+                    offset = tarfile_mod.nti(buf[pos:pos + 12])
+                    numbytes = tarfile_mod.nti(buf[pos + 12:pos + 24])
+                except ValueError:
+                    break
+                if offset and numbytes:
+                    structs.append((offset, numbytes))
+                pos += 24
+            isextended = bool(buf[504])
+        self.sparse = structs
+        self.offset_data = tarfile.fileobj.tell()
+        tarfile.offset = self.offset_data + self._block(self.size)
+        self.size = origsize
+        return self
+
+    def _proc_gnusparse_10(self, next, pax_headers, tarfile):
+        sparse = []
+        buf = tarfile.fileobj.read(tarfile_mod.BLOCKSIZE)
+        self._count(tarfile, tarfile_mod.BLOCKSIZE)
+        fields, _, buf = buf.partition(b"\n")
+        try:
+            fields = int(fields)
+        except ValueError:
+            raise tarfile_mod.InvalidHeaderError("invalid header") from None
+        if not 0 <= fields <= SPARSE_MAX:
+            raise absurd("sparse")
+        while len(sparse) < fields * 2:
+            if b"\n" not in buf:
+                more = tarfile.fileobj.read(tarfile_mod.BLOCKSIZE)
+                if not more or len(buf) > 64:
+                    raise tarfile_mod.InvalidHeaderError("invalid header")
+                self._count(tarfile, tarfile_mod.BLOCKSIZE)
+                buf += more
+            number, buf = buf.split(b"\n", 1)
+            try:
+                sparse.append(int(number))
+            except ValueError:
+                raise tarfile_mod.InvalidHeaderError("invalid header") from None
+        next.offset_data = tarfile.fileobj.tell()
+        next.sparse = list(zip(sparse[::2], sparse[1::2]))
 
 
 def open_tar(path):
@@ -179,7 +333,7 @@ def open_tar(path):
     else:
         raw = open(path, "rb")
     try:
-        return tarfile.open(fileobj=Guard(raw), mode="r:")
+        return tarfile.open(fileobj=Guard(raw), mode="r:", tarinfo=GuardedInfo)
     except BaseException:
         raw.close()
         raise
@@ -631,9 +785,147 @@ def stat_trace(tool, fmt, entries=None, size=None, extra=""):
                  + (f" bytes={size}" if size is not None else "") + extra)
 
 
+# ---------------------------------------------------------------- reading in a child process
+# list, test and extract read an archive somebody else made. Whatever the parsers above miss, the reading runs in a
+# child process (a fork: no new program, nothing more on a command line, the same user and rights) with an address
+# space of AS_LIMIT and CPU_LIMIT seconds. A child that runs out, is killed or dies without an answer becomes
+# ARCHIVE_UNREADABLE "too large to read safely", with a trace line; only that child's PID is ever signalled.
+# AS_LIMIT from what honest archives need (18 Dec 2026, Python 3.14, the child's peak address space, VmPeak):
+# Python and these modules ~36 MB; a .tar.xz -9 (64 MB dictionary) ~100 MB; a .tar.zst with --long=27 (128 MB, the
+# largest window the decoder takes; a larger one is refused with its own message) ~170 MB; a zip of 100,000
+# entries ~150 MB. 1 GiB leaves several times that and stops the bombs (a 2.9 GB sparse map, 672 MB of pax
+# buffers) long before they hurt a 16 GB laptop. bsdtar (.7z, .rar) runs under the same limit.
+
+AS_LIMIT = 1 << 30
+CPU_LIMIT = {"list": 600, "test": 3600, "extract": 3600}
+TOO_LARGE = "The archive is too large to read safely; it was not opened."
+_CHANNEL = None    # in the child: the pipe to the parent
+
+
+def note_stage(path):
+    """In the child: tell the parent where the hidden extraction folder is, so it is removed if the child dies."""
+    if _CHANNEL is not None:
+        _send({"stage": path})
+
+
+def _send(msg):
+    import json
+    os.write(_CHANNEL, (json.dumps(msg) + "\n").encode("utf-8"))
+
+
+def _limit(tool):
+    """Lower the child's limits (never raise one that is already lower)."""
+    import resource
+    inf = resource.RLIM_INFINITY
+    for what, soft, hard in ((resource.RLIMIT_AS, AS_LIMIT, AS_LIMIT),
+                             (resource.RLIMIT_CPU, CPU_LIMIT[tool], CPU_LIMIT[tool] + 5),   # SIGXCPU, then SIGKILL
+                             (resource.RLIMIT_CORE, 0, 0)):
+        now_soft, now_hard = resource.getrlimit(what)
+        hard = hard if now_hard == inf else min(hard, now_hard)
+        soft = min(soft, hard) if now_soft == inf else min(soft, now_soft, hard)
+        resource.setrlimit(what, (soft, hard))
+
+
+def _mapped(tool, e):
+    """A Result for an exception the readers do not turn into one themselves, or None."""
+    if isinstance(e, (MemoryError, RecursionError)):
+        stat_trace(tool, "?", extra=f" code=ARCHIVE_UNREADABLE limit={type(e).__name__}")
+        return fail("ARCHIVE_UNREADABLE", TOO_LARGE)
+    if type(e).__name__ == "ZstdError" and "memory" in str(e):
+        stat_trace(tool, "?", extra=" code=ARCHIVE_UNREADABLE limit=zstd-window")
+        return fail("ARCHIVE_UNREADABLE", f"It was packed with a zstd window over {ZSTD_WINDOW_MB} MB (zstd --long); "
+                    "OSYR does not use that much memory to read an archive. It can be repacked with a smaller one.",
+                    {"zstd_window_max_mb": ZSTD_WINDOW_MB})
+    return None
+
+
+def in_child(tool, func, args):
+    """func(args) in a forked child with limits; its Result comes back as JSON on a pipe."""
+    global _CHANNEL
+    import json
+    import signal
+    r, w = os.pipe()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    pid = os.fork()
+    if pid == 0:
+        status = 70
+        try:
+            os.close(r)
+            _CHANNEL = w
+            _limit(tool)
+            try:
+                res = func(args)
+            except BaseException as e:
+                res = _mapped(tool, e)
+                if res is None:
+                    _send({"crash": trace.crash(e), "interrupted": isinstance(e, KeyboardInterrupt)})
+                    raise
+            _send({"result": {"ok": res.ok, "code": res.code, "data": res.data, "hint": res.hint,
+                              "confirm": res.confirm, "text": res.text, "say": res.say, "trace": res.trace}})
+            status = 0
+        except BaseException:
+            pass
+        finally:
+            try:
+                sys.stderr.flush()
+            finally:
+                os._exit(status)
+    os.close(w)
+    raw, stage, waited = b"", None, False
+    try:
+        while True:
+            part = os.read(r, 65536)
+            if not part:
+                break
+            raw += part
+        os.waitpid(pid, 0)
+        waited = True
+    except KeyboardInterrupt:
+        os.waitpid(pid, 0)   # (the child got the same Ctrl-C and cleans up its own folder)
+        raise
+    finally:
+        os.close(r)
+        if not waited:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+            except (ProcessLookupError, ChildProcessError):
+                pass
+    result = crash = None
+    for line in raw.decode("utf-8", "replace").splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if "stage" in msg:
+            stage = msg["stage"]
+        elif "result" in msg:
+            result = msg["result"]
+        elif "crash" in msg:
+            crash = msg
+    if result is None and stage and os.path.basename(stage).startswith(".osyr-extract-") \
+            and os.path.isdir(stage) and not os.path.islink(stage):
+        shutil.rmtree(stage, ignore_errors=True)
+    if result is not None:
+        res = Result(result["ok"], result["code"], result["data"], result["hint"], result["confirm"], result["text"])
+        res.say, res.trace = result["say"], result["trace"]
+        return res
+    if crash is not None:
+        if crash.get("interrupted"):
+            raise KeyboardInterrupt
+        raise ReaderCrash(crash["crash"])
+    stat_trace(tool, "?", extra=" code=ARCHIVE_UNREADABLE limit=killed")
+    return fail("ARCHIVE_UNREADABLE", TOO_LARGE)
+
+
+class ReaderCrash(Exception):
+    """A fault in the child that read the archive (its place, from trace.crash, is the message)."""
+
+
 # ---------------------------------------------------------------- commands
 
-def do_list(args):
+def read_list(args):
     p, err = locate(args.path)
     if err:
         return err
@@ -667,7 +959,7 @@ def do_list(args):
         return r.result()
 
 
-def do_test(args):
+def read_test(args):
     p, err = locate(args.path)
     if err:
         return err
@@ -758,7 +1050,7 @@ def writable(path):
     return err
 
 
-def do_extract(args):
+def read_extract(args):
     p, err = locate(args.path)
     if err:
         return err
@@ -783,6 +1075,7 @@ def do_extract(args):
             if pw is not None and a.zf:
                 a.zf.setpassword(pw.encode("utf-8"))
             stage = tempfile.mkdtemp(prefix=".osyr-extract-", dir=parent)
+            note_stage(stage)
             os.chmod(stage, 0o700)
             if a.native:
                 write_tree(entries, a.opener, stage, cap)
@@ -1110,6 +1403,18 @@ def write_7z(tmp, items, sources):
 
 
 # ---------------------------------------------------------------- registration
+
+def do_list(args):
+    return in_child("list", read_list, args)
+
+
+def do_test(args):
+    return in_child("test", read_test, args)
+
+
+def do_extract(args):
+    return in_child("extract", read_extract, args)
+
 
 def register(s):
     a = s.add_parser("archive", help="list, test, extract and create .zip, .tar.gz, .7z and .rar files")

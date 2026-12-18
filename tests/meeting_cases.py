@@ -17,6 +17,7 @@ import importlib.util
 import json
 import math
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -869,14 +870,24 @@ def real():
         return
     loader = [os.path.join(target, "lib", "ld-linux-x86-64.so.2"), "--library-path"]
     libs = f"{target}/opt/asr/lib:{target}/usr/lib:{target}/lib"
-    # the image's binary runs with its own glibc and libraries: a wrapper the server's argv goes through
+    # the image's binary runs with its own glibc and libraries: a wrapper the server's argv goes through. Its ggml
+    # looks for the CPU code in /opt/asr/lib (GGML_BACKEND_DIR), which is not this machine's: the variant is named
+    # (as tests/run.py does; without it the server aborted, "GGML_ASSERT(device) failed", night test of 18 Dec 2026)
+    flags = open("/proc/cpuinfo").read()
+    variant = "haswell" if " avx2" in flags else "sandybridge" if " avx" in flags else "x64"
+    backend = f"{target}/opt/asr/lib/libggml-cpu-{variant}.so"
     wrapper = os.path.join(BIN, "real-asr-server")
     with open(wrapper, "w") as f:
-        f.write("#!/bin/sh\nexec %s %s %s %s \"$@\"\n" % (loader[0], loader[1], libs, server))
+        f.write("#!/bin/sh\nexec env GGML_BACKEND_PATH=%s %s %s %s %s \"$@\"\n"
+                % (shlex.quote(backend), loader[0], loader[1], libs, server))
     os.chmod(wrapper, 0o755)
     said = os.path.join(HOME, "said.wav")
+    # (long enough for a sure guess: "Hola, esto es la prueba de la reunión. Decidimos retrasar el lanzamiento al
+    # lunes." alone shares most of its common words with Catalan, voice.guess_language 0.14 < GUESS_SURE, and a
+    # meeting pins only a sure guess)
     subprocess.run(loader + [f"{target}/usr/lib:{target}/lib", espeak, "-v", "es", "-s", "140", "-w", said,
-                             "Hola, esto es la prueba de la reunión. Decidimos retrasar el lanzamiento al lunes."],
+                             "Hola, esto es la prueba de la reunión. Decidimos retrasar el lanzamiento al lunes porque "
+                             "todavía no está todo listo y queremos hacerlo bien."],
                    env=dict(os.environ, ESPEAK_DATA_PATH=f"{target}/usr/share"), capture_output=True, timeout=60)
     out = os.path.join(HOME, "said16.wav")
     subprocess.run(["/usr/bin/ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", said, "-ar", "16000", "-ac", "1", out],

@@ -166,7 +166,10 @@ def judging(vs):
                           "owners": {"/srv/fotos": {"user": "ana", "group": "familia", "deep": True}}},
                "box": {"packages": ["vlc"], "opened": [{"app": "vlc", "pid": 52, "open": False},
                                                        {"app": "gimp", "pid": 60, "open": True}]}}
-    photo = {"now": 1000.0, "jobs": [
+    # (the reminder's `when` below is written in this machine's time zone: the photograph says which, as the driver's
+    # does; without it the verifier read it as Madrid time and failed on a UTC machine, night test of 18 Dec 2026)
+    import calendar
+    photo = {"now": 1000.0, "tz_offset": calendar.timegm(time.localtime(1000 + 1200)) - (1000 + 1200), "jobs": [
         {"where": "system", "name": "copia.timer", "command": "/home/osyr/bin/copia.sh", "calendar": "* *-*-* 03:00:00",
          "raw": "*-*-* 03:00", "active": True, "enabled": True},
         {"where": "cron", "name": "osyr", "command": "/home/osyr/otro.sh", "calendar": "* *-*-* 04:00:00", "raw": "0 4 * * *",

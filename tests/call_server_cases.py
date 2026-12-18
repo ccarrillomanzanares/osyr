@@ -306,6 +306,23 @@ def main():
     for name, kw in cases:
         st, r = post(srv, kw.get("body"), raw=kw.get("raw"))
         check("malformed: " + name, st == 400, (st, r))
+    # (deep nesting is refused before it is parsed: Python 3.12 crashed in a 512 KiB thread on "[" * 15000)
+    check("json depth", S.json_depth('{"a": "[[[[{{"}') == 1 and S.json_depth('{"a": [{"b": "\\"]"}]}') == 3
+          and S.json_depth("[" * 15000) == S.MAX_DEPTH + 1 and S.json_depth("{}") == 1 and S.json_depth("") == 0,
+          [S.json_depth(x) for x in ('{"a": "[[[[{{"}', '{"a": [{"b": "\\"]"}]}', "[" * 15000)])
+    # a UTF-16 or UTF-32 body (json.loads(bytes) guesses those) is malformed: the depth scan reads UTF-8 text only
+    # ('["\u225b", ' hides the rest from a byte scan: in UTF-16-LE that character is the bytes [ and ")
+    for enc, n in (("utf-16-le", 3900), ("utf-16", 3900), ("utf-32-le", 1900)):
+        deep = '["\u225b", ' + "[" * n + "]" * n + "]"
+        st, r = post(srv, None, raw=deep.encode(enc))
+        check(f"deep json body in {enc} -> 400", st == 400 and r == {"error": "a JSON object is required"}, (st, r))
+        st, r = post(srv, None, raw=json.dumps({"op": "room.send", "room": "a" * 32}).encode(enc))
+        check(f"flat json object in {enc} -> 400 (not parsed)", st == 400
+              and r == {"error": "a JSON object is required"}, (st, r))
+    st, r = post(srv, None, raw=b'{"op": "room.send", "x": "\xff"}')
+    check("json body not UTF-8 -> 400", st == 400, (st, r))
+    st, r = post(srv, None, raw=json.dumps({"op": "ping"}))
+    check("server still answers after the encoded bodies", st in (200, 400) and isinstance(r, dict), (st, r))
     st, r = post(srv, None, raw=json.dumps({"op": "room.send", "room": "a" * 32, "side": "a", "cap": "0" * 32,
                                             "seq": 0, "blob": "A" * 8192}))
     check("blob of exactly 8192 accepted shape", st == 200 and r == {"r": "gone"}, (st, r))

@@ -48,8 +48,13 @@ def overlay(rel):
 
 
 def head(rel):
-    return subprocess.run(["git", "-C", ROOT, "show", f"v051:board/osyr/rootfs-overlay/{rel}"], capture_output=True,
-                          text=True).stdout
+    """The file as v0.51.0 shipped it (the release tag: a clone has it; the local branch v051 the suite named before
+    is only in the VPS's repository, and the night test's clone stopped here with an IndexError, 18 Dec 2026)."""
+    p = subprocess.run(["git", "-C", ROOT, "show", f"v0.51.0:board/osyr/rootfs-overlay/{rel}"], capture_output=True,
+                       text=True)
+    if p.returncode != 0 or not p.stdout:
+        sys.exit(f"theme cases need the v0.51.0 tag of this repository: {p.stderr.strip()[:200]}")
+    return p.stdout
 
 
 def settings():
