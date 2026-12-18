@@ -82,6 +82,14 @@ PROCESS_CALLS = {"Popen", "run", "call", "check_call", "check_output", "getoutpu
 # Reviewed findings: (path, a regular expression the source line matches, why it stays). An entry that matches
 # nothing any more fails too (stale-allow): the list says only what is true.
 ALLOW = [
+    ("board/osyr/rootfs-overlay/usr/bin/osyr-chat",
+     r"""return \["sh", "-c", '"\$@"; trap "" INT; printf "\\\\n%s " "\$0"; read _; :', line, \*argv\]""",
+     "held_command: the words are the fixed command of the window (osyr mail account) and the fixed, translated "
+     "'Press Enter to close this window' line; no address, password or text of the person goes in"),
+    ("board/osyr/rootfs-overlay/usr/bin/osyr-chat",
+     r'\[\*a11y\.foot_command\(\), "--title", "Mail account", "-e", \*held_command\(',
+     "the mail account window: foot is given the fixed words of held_command(['osyr', 'mail', 'account']); the "
+     "account's address and password are typed inside that window and never pass on a command line"),
     ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py",
      r'(?m)^\s*return done\(\["sh", "-c", (text\]\)|v\[1\] if len\(v\) > 1 else ""\]\)|" "\.join\(v\)\] if "-x" not in '
      r'names and "--exec" not in names else v\))$',
