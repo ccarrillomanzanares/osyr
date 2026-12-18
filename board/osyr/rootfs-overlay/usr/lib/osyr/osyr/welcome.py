@@ -83,6 +83,7 @@ TEXTS = {
         "examples": ["What's the weather tomorrow?", "Put the dentist on Tuesday at five",
                      "Turn the volume down a bit"],
         "local": "Assistant on this computer", "remote": "Assistant: {name}",
+        "local_second": "Assistant on this computer + server",
         "nothing_leaves": "conversations stay on this computer",
         "k_help": "/help everything", "k_talk": "Super+Space talk", "k_f1": "Super+F1 help",
         "hello": "Hello, {name}.", "hello_plain": "Hello.",
@@ -118,6 +119,7 @@ TEXTS = {
         "what_now": "¿Qué hacemos?", "empty": "Ahora mismo no tienes nada pendiente.", "try": "Prueba a pedir:",
         "examples": ["¿Qué tiempo hará mañana?", "Pon el dentista el martes a las cinco", "Baja un poco el volumen"],
         "local": "Asistente en este ordenador", "remote": "Asistente: {name}",
+        "local_second": "Asistente en este ordenador + servidor",
         "nothing_leaves": "las conversaciones se quedan en este ordenador",
         "k_help": "/help todo", "k_talk": "Super+Space hablar", "k_f1": "Super+F1 ayuda",
         "hello": "Hola, {name}.", "hello_plain": "Hola.",
@@ -154,6 +156,7 @@ TEXTS = {
         "examples": ["Quel temps fera-t-il demain ?", "Mets le dentiste mardi à cinq heures",
                      "Baisse un peu le volume"],
         "local": "Assistant sur cet ordinateur", "remote": "Assistant : {name}",
+        "local_second": "Assistant sur cet ordinateur + serveur",
         "nothing_leaves": "les conversations restent sur cet ordinateur",
         "k_help": "/help tout", "k_talk": "Super+Space parler", "k_f1": "Super+F1 aide",
         "hello": "Bonjour, {name}.", "hello_plain": "Bonjour.",
@@ -189,6 +192,7 @@ TEXTS = {
         "what_now": "Què fem?", "empty": "Ara mateix no tens res pendent.", "try": "Prova de demanar:",
         "examples": ["Quin temps farà demà?", "Posa el dentista dimarts a les cinc", "Abaixa una mica el volum"],
         "local": "Assistent en aquest ordinador", "remote": "Assistent: {name}",
+        "local_second": "Assistent en aquest ordinador + servidor",
         "nothing_leaves": "les converses es queden en aquest ordinador",
         "k_help": "/help tot", "k_talk": "Super+Space parlar", "k_f1": "Super+F1 ajuda",
         "hello": "Hola, {name}.", "hello_plain": "Hola.",
@@ -225,6 +229,7 @@ TEXTS = {
         "examples": ["Wie wird das Wetter morgen?", "Trag den Zahnarzt am Dienstag um fünf ein",
                      "Mach die Lautstärke etwas leiser"],
         "local": "Assistent auf diesem Computer", "remote": "Assistent: {name}",
+        "local_second": "Assistent auf diesem Computer + Server",
         "nothing_leaves": "Gespräche bleiben auf diesem Computer",
         "k_help": "/help alles", "k_talk": "Super+Space sprechen", "k_f1": "Super+F1 Hilfe",
         "hello": "Hallo, {name}.", "hello_plain": "Hallo.",
@@ -261,6 +266,7 @@ TEXTS = {
         "what_now": "Cosa facciamo?", "empty": "Per ora non c'è niente in sospeso.", "try": "Prova a chiedere:",
         "examples": ["Che tempo farà domani?", "Metti il dentista martedì alle cinque", "Abbassa un po' il volume"],
         "local": "Assistente su questo computer", "remote": "Assistente: {name}",
+        "local_second": "Assistente su questo computer + server",
         "nothing_leaves": "le conversazioni restano su questo computer",
         "k_help": "/help tutto", "k_talk": "Super+Space parlare", "k_f1": "Super+F1 aiuto",
         "hello": "Ciao, {name}.", "hello_plain": "Ciao.",
@@ -296,6 +302,7 @@ TEXTS = {
         "what_now": "O que fazemos?", "empty": "Agora não tens nada pendente.", "try": "Experimenta pedir:",
         "examples": ["Como vai estar o tempo amanhã?", "Marca o dentista na terça às cinco", "Baixa um pouco o volume"],
         "local": "Assistente neste computador", "remote": "Assistente: {name}",
+        "local_second": "Assistente neste computador + servidor",
         "nothing_leaves": "as conversas ficam neste computador",
         "k_help": "/help tudo", "k_talk": "Super+Space falar", "k_f1": "Super+F1 ajuda",
         "hello": "Olá, {name}.", "hello_plain": "Olá.",
@@ -488,16 +495,21 @@ class Style:
             else:
                 acc = "\033[34m"
         if not colour:
-            self.marks = dict.fromkeys(("label", "dim", "bold", "border", "dot", "brand"), "")
+            self.marks = dict.fromkeys(("label", "dim", "bold", "border", "dot", "brand", "dot_good", "dot_warn",
+                                        "dot_bad"), "")
         elif theme in ("dark", "light"):
             self.marks = {"label": "\033[1m" + acc, "dim": "\033[2m", "bold": "\033[1m", "border": "\033[90m",
-                          "dot": "\033[32m", "brand": "\033[1m" + acc}
+                          "dot": "\033[32m", "brand": "\033[1m" + acc,
+                          # (the assistant's dot, as the bar's: green, amber, red; osyr/ai.py dot_tone)
+                          "dot_good": "\033[32m", "dot_warn": "\033[33m", "dot_bad": "\033[31m"}
         elif theme == "contrast":   # (no dim, no grey: full contrast; the terminal's own white and yellow)
             self.marks = {"label": "\033[1m", "dim": "", "bold": "\033[1m", "border": "", "dot": "\033[1;32m",
-                          "brand": "\033[1m"}
+                          "brand": "\033[1m", "dot_good": "\033[1;33m", "dot_warn": "\033[1;33m",
+                          "dot_bad": "\033[1;33m"}   # (as the bar's high contrast: one yellow dot, the words say)
         else:                       # classic: the green phosphor terminal's own colours, bold and dim
             self.marks = {"label": "\033[1m", "dim": "\033[2m", "bold": "\033[1m", "border": "\033[2m",
-                          "dot": "\033[1m", "brand": "\033[1m"}
+                          "dot": "\033[1m", "brand": "\033[1m",
+                          "dot_good": "\033[1m", "dot_warn": "\033[1m", "dot_bad": "\033[1m"}
 
     def keep(self, text, clean):
         """The text for the terminal: this style's own marks kept, everything else through `clean` (the chat's: no
@@ -1028,24 +1040,32 @@ def cards_block(cards, lang, w, st):
     return [(" " * GAP).join(d[i] for d in drawn) for i in range(rows + 2)]
 
 
-def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, claim=False, name=None):
-    """The line under the prompt: a green dot and which assistant answers (the provider the chat uses now); the
+def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, claim=False, name=None, up=None,
+           second=False):
+    """The line under the prompt: a dot (the bar's colour for this assistant: green on this computer, amber for an
+    outside provider, red when `up` says it does not answer; `up` None = not asked) and which assistant answers (the provider the chat uses now); the
     keys on the right. With claim, and only when `private` (the chat's strictly_local(): the local model chosen,
     no second provider, no fallback), it adds that conversations stay on this computer."""
     local = bool((provider or {}).get("local", True))   # (the local model: as the bar, "ready", no model name)
-    who = said("local", lang) if local else said("remote", lang,
+    who = said("local_second" if second and local and up is not False else "local", lang) if local else said("remote", lang,
                                                   name=assistant_name(provider) if name is None else name)
     if claim and private and local:
         who += " · " + said("nothing_leaves", lang)
     dot = "● "
+    from . import ai
+    # (up: None = not asked; True = the chat found the outside provider answering; False = it did not and the chat
+    # fell back to the local model. The bar's red is the theme's own, the footer's the terminal's red: shades can differ)
+    # (second: a second, outside provider is set up, so the local model's dot is amber and the words say "+ server".
+    # The footer is drawn after wait_for_server(): the local model is ready by then, never "loading")
+    tone = "bad" if up is False else ai.dot_tone("ready" if local else "remote", up, not second)
     keys = list(keys)
     while keys:   # (the keys from the last one dropped until they fit beside it)
         right = " · ".join(said(k, lang) for k in keys)
         if width(dot + who) + 2 + width(right) <= w:
-            return (st("dot", "●") + " " + st("dim", who) + " " * (w - width(dot + who) - width(right))
+            return (st("dot_" + tone, "●") + " " + st("dim", who) + " " * (w - width(dot + who) - width(right))
                     + st("dim", right))
         keys.pop()
-    return st("dot", "●") + " " + st("dim", cut(who, w - 2))
+    return st("dot_" + tone, "●") + " " + st("dim", cut(who, w - 2))
 
 
 def summary(lang, name, now, cards, cols, st, provider=None, label=None):
@@ -1180,23 +1200,25 @@ def brand(lang, name, cols, st, private, encrypted):
     return lines
 
 
-def screen(kind, lang, name, now, cols, st, provider, cards=None, encrypted=False, private=False, trace=None):
+def screen(kind, lang, name, now, cols, st, provider, cards=None, encrypted=False, private=False, trace=None,
+           up=None, second=False):
     """(lines above the prompt, the footer line, offered) of the chosen start screen. provider: the one the chat
     uses now (the footer names it, and the summary's THIS COMPUTER: the same name, worked out once); private: the
-    chat's strictly_local(), which every claim that things stay on this computer needs; trace: the chat's log."""
+    chat's strictly_local(), which every claim that things stay on this computer needs; trace: the chat's log; up: the footer's dot, see footer()."""
     lang = lang_of(lang)
     w = block_width(cols)
     offered = False
     label = assistant_name(provider, trace)
     if kind == "greeting":
         lines = greeting(lang, name, cols, st)
-        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), private, claim=True, name=label)
+        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), private, claim=True, name=label,
+                      up=up, second=second)
     elif kind == "brand":
         lines = brand(lang, name, cols, st, private, encrypted)
-        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), name=label)
+        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), name=label, up=up, second=second)
     else:
         lines, offered = summary(lang, name, now, cards or {}, cols, st, provider, label)
-        foot = footer(lang, provider, w, st, name=label)
+        foot = footer(lang, provider, w, st, name=label, up=up, second=second)
     return lines, foot, offered
 
 

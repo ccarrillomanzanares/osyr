@@ -158,6 +158,30 @@ def assistant_label(p):
     return local_label() if p.get("local", True) else remote_label(p)
 
 
+# --- The assistant's status dot: one rule for the bar (osyr-status) and the chat's footer (osyr/welcome.py) ------
+
+def local_only(p=None):
+    """True when nothing is set up to send a conversation out: the active provider is the local model and there is no
+    second provider (osyr ai second; second() also counts the only outside provider configured). Reads the config
+    only. The chat's strictly_local() adds that it is not on a fallback; the dot and every "stays on this computer"
+    sentence need this, so they cannot disagree."""
+    p = p or provider()
+    return bool(p["local"]) and second() is None   # (no default: a provider without the key is not called local)
+
+
+def dot_tone(kind, up=True, local_only=True):
+    """'good' (green), 'warn' (amber) or 'bad' (red) for the assistant's state, the same everywhere it is drawn.
+    kind: 'ready' (the local model answers; green only when local_only(): nothing is set up to send a conversation
+    out, else amber: a second, outside provider can take a task), 'loading' (it is starting), 'off' (it is not
+    running) or 'remote' (an outside provider: conversations are sent to a server; amber while it answers, red when
+    it does not; up None = not asked, as on the start screen, which makes no network call)."""
+    if kind == "remote":
+        return "bad" if up is False else "warn"
+    if kind == "ready":
+        return "good" if local_only else "warn"
+    return {"loading": "warn", "off": "bad"}[kind]
+
+
 def second(cfg=None):
     """The second model: the provider the local model hands a task to when the task is
     beyond it (the ask_server tool of the chat). The one chosen with 'osyr ai second';

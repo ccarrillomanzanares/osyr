@@ -416,11 +416,10 @@ def blocks(look, words, s):
         if s.get(key):
             out.append(block(key, s[key] if key == "call" else privacy_text(s[key], words), red, bold=True))
     kind, label, up = s["ai"]
-    if kind == "remote":
-        text = words["remote"].format(name=label) + ("" if up else f" ({words['down']})")
-        colour = (amber or "ffff00") if up else red
-    else:
-        text, colour = words[kind], {"ready": green, "loading": amber, "off": red}[kind] or "ffff00"
+    only = not s.get("second")     # (a second, outside provider is set up: amber and "(+ server)", not green)
+    text = words["remote"].format(name=label) + ("" if up else f" ({words['down']})") if kind == "remote" else (
+        words["ready_out"] if kind == "ready" and not only else words[kind])
+    colour = {"good": green, "warn": amber, "bad": red}[aiconf.dot_tone(kind, up, only)] or "ffff00"   # (osyr/ai.py)
     out += [dot("ffff00" if contrast else colour), block("ai", text, dim, gap=22)]
     if s.get("ctx") is not None and s["ctx"] >= CONTEXT_SHOWN:
         out.append(block("ctx", words["context"].format(n=s["ctx"]), amber if s["ctx"] < 90 else red))
@@ -445,7 +444,7 @@ def blocks(look, words, s):
 
 def states():
     CAMERA["text"] = cam()
-    return {"cam": CAMERA["text"], "call": call(), "mic": mic(), "ai": ai_state(), "ctx": context_percent(),
+    return {"cam": CAMERA["text"], "call": call(), "mic": mic(), "ai": ai_state(), "second": not aiconf.local_only(), "ctx": context_percent(),
             "net": network_state(), "vol": volume(), "bat": battery_state(), "heat": heat_state(), "ram": mem_gb(),
             "clock": clock()}
 

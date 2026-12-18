@@ -3208,3 +3208,13 @@ told apart.
   else half the CPUs between 2 and 6), with the image's libcrypto through a throwaway venv when the machine's OpenSSL
   is older than 3.5 (the product reads no variable for it; a buildcheck keeps `tests/imagecrypto` out of the image);
   the install test primes sudo again and waits out a stalled serial line; tests that assumed the build machine fixed.
+
+## The assistant's dot has one colour (18 Dec 2026, branch `dot-colour`, for the next release)
+
+- On the owner's laptop with a remote assistant the top bar showed an amber dot and the chat's footer a green one: the
+  footer's dot was always green. Now `ai.dot_tone(kind, up)` is the one rule (green: the local model is ready and nothing is
+  set up to send conversations out, `ai.local_only()`, the same test as the "stay on this computer" sentence; amber: a second
+  outside provider is set up (bar "Assistant ready (+ server)", footer "Assistant on this computer + server"), an outside server gets the conversations, or the local model is loading; red: not
+  answering) used by `osyr-status` and `welcome.footer`. The footer makes no network call, so a remote provider is
+  amber there, and red when the chat fell back to the local model (`up=False`); only the bar sees it go down later. help.md explains the colours (a table under the start screen's text,
+  also on the website). Tests: `tests/welcome_cases.py` (`bar_and_footer_dot`).
