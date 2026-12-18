@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 65aaf9c5
+commit: 4fc51bf0
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -81,6 +81,7 @@ solo las afirmaciones que son ciertas en este ordenador (una carpeta personal ci
   el índice de Correo, `power.battery()`, la respuesta guardada de la comprobación de actualizaciones) y, en un hilo propio, `net.connection()`: dos programas locales (`ip`, y busctl preguntando a iwd) con 1 s cada uno (`NET_TIMEOUT`), nunca una petición hacia fuera; lo que no puede saber no da línea, nunca «Sin red». Lo que no está listo 0,5 s después se deja fuera; una
   tarjeta que falla se deja fuera y queda en el registro del chat (`welcome_card`), igual que el motivo por el que no se pudo saber una parte (`partial`).
 - **Un solo nombre para el asistente.** La tarjeta y el pie lo nombran con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: a un proveedor remoto, como lo nombra la barra. La barra no nombra el modelo local; la tarjeta lo nombra con el nombre corto del archivo que indica `llama.conf` (leído, nunca preguntado al servidor) y el pie dice «Asistente en este ordenador».
+- **Una sola regla para el punto del asistente.** La barra y el pie bajo el prompt dibujan el mismo punto, que calcula {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#dot_tone}}: verde cuando {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}} dice que no hay nada preparado para enviar una conversación fuera (el modelo local es el asistente elegido y no hay segundo proveedor); ámbar con un proveedor externo, con un segundo proveedor externo (la barra dice «Asistente listo (+ servidor)», el pie «Asistente en este ordenador + servidor») y, en la barra, mientras arranca el modelo local; rojo cuando el asistente no responde. El pie no hace ninguna llamada a la red, así que con un proveedor externo sale ámbar (solo la barra pasa a rojo cuando deja de responder) y el pie sale rojo cuando el chat volvió al modelo local. Con alto contraste el punto es siempre amarillo y lo dicen las palabras. `strictly_local()` es `local_only()` más «no estar en un respaldo».
 - **Tranquila, y nunca vacía.** Como mucho tres líneas bajo cada etiqueta (`LINES`). Una línea de tarjeta es un `Line`: si no cabe en su recuadro, dice lo mismo en menos columnas (`short`: «Hoy libre», «Bat 64 %»); una pista atenuada ocupa las filas libres (`fit()`). Nunca se cortan: la batería (un nombre de wifi largo cede, `fit_one()`), `/update` y `/mail account`; por debajo de 70 columnas `one_line()` corta antes las otras partes y luego deja fuera la batería antes que un aviso de actualización. «¿Te lo leo?» solo se ofrece cuando una tarjeta tiene algo que leer (citas, correo nuevo).
 - **Texto, no imágenes.** Los recuadros son líneas Unicode medidas en celdas del terminal (`width()`: los acentos ocupan una celda, el chino, japonés o coreano
   dos), así que los bordes quedan rectos con cualquier nombre. Por debajo de 70 columnas las tarjetas pasan a ser líneas simples. `Style` toma los

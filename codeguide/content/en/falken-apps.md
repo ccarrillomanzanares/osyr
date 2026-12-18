@@ -14,7 +14,7 @@ files:
   - package/drawio/
   - package/falken-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-commit: 5e8583d0
+commit: 57841a50
 ---
 
 ## Why this piece exists {#why}
@@ -211,6 +211,8 @@ offline: {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} downloads th
 **deletes** what must not be there: servlets, remote services (OneDrive, plugins, PlantUML, export pages), templates and
 all languages but OSYR's seven. `PreConfig.js` and `PostConfig.js` switch off every remote service. The editor is served
 on 127.0.0.1 by the Diagrams application's helper, with a Content-Security-Policy that lets it load nothing else.
+
+A diagram written as plain boxes, with no kind said, becomes an infrastructure diagram when its boxes are named like one: `plain_infrastructure()` in `diagrams_app.py` asks for at least three different infrastructure types, one of them a word that is nothing else (a firewall, a load balancer, or a box called DMZ). Router, switch or cloud alone do not count, because "Saw -> Router -> Sander" is a flowchart. The type words (`diagrams_kinds.py`) are known in the seven languages, in the singular and the plural.
 
 ## Keeping the copy up to date {#sync}
 

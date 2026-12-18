@@ -57,6 +57,19 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.65.0 — 2026-12-18</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>The assistant's coloured dot now means the same in the top bar and under the prompt in the chat (under the prompt it was always green). Green: the assistant runs on this computer and nothing is set up to send your conversations out. Amber: your conversations can go to an outside server, because an outside provider is the assistant or a second outside provider is set up (<code>osyr ai second</code>); the bar then says "Assistant ready (+ server)" and the line under the prompt "Assistant on this computer + server". Red: the assistant does not answer (under the prompt, also when the chat could not reach the outside provider and fell back to the model on this computer). The help explains the colours.</li>
+<li>The assistant can now find settings it could not before. The list of commands it reads lacked <code>osyr ai temperature</code> (how varied its answers are), <code>osyr audio voice language</code> (the language you speak), turning quiet hours of call rings off (<code>osyr call mailring hours off</code>, which is yours to type: it tells you), <code>osyr files index status</code>, <code>osyr a11y status</code>, <code>osyr scan list</code> and <code>osyr routine discard</code>, so asking for them got "OSYR cannot do that yet" or a wrong command. The list is a little longer, so the first question after the update takes longer once while the assistant reads it again.</li>
+<li>Diagrams: a diagram described with plain boxes such as Internet, Firewall, DMZ, Load Balancer, App Server and Database now comes out as an infrastructure diagram, with pictures for the boxes and the DMZ as a zone, without saying "infrastructure" or typing the kind of each box. The names are known in the seven languages, also in the plural.</li>
+<li>The website has a new results page (linked from About as "How the AI scores") with the exam of 18 Dec 2026: OSYR's own 4B model against a 35B model on a server, task by task. The download page and the README now say that starting from a USB stick can be slow: on a 2019 laptop the first answer came about 10 minutes after turning it on, and later answers took 7 to 14 seconds; other computers were not measured.</li>
+</ul>
+<h3>fixes</h3>
+<ul><!-- PLACEHOLDER-GUARD-FIX: the coordinator replaces this with the entry for the chat shell guard fix (branch exam6-fix) after the merge, and deletes this marker --></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.64.0 — 2026-12-18</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

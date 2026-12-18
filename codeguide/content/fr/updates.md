@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: 3421bf8b
+commit: 4fc51bf0
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -311,6 +311,8 @@ Cette partie s'exécute sur le serveur de compilation et sur l'ordinateur du pro
 {{file:scripts/render-web.py}} remplit les modèles du site web avec ce qui est publié, et {{file:scripts/make-og.py}}
 fabrique l'image d'aperçu que montrent les réseaux sociaux. {{file:scripts/release.sh}} signait des tags avec une clé sur le serveur
 jusqu'à la v0.40.0 et n'est plus utilisé depuis la v0.41.0.
+
+Les pages qu'il remplit sont au nombre de six : la page d'accueil, à propos, résultats (la comparaison mesurée du modèle avec un plus grand), l'aide, le journal des changements et les téléchargements ; `publish.sh` copie les mêmes six.
 
 :::why
 La clé de publication ne touche jamais le serveur de compilation, si bien que quelqu'un qui s'y serait introduit pourrait construire une image mais pas en signer une.

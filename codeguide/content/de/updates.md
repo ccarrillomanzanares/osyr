@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: 3421bf8b
+commit: 4fc51bf0
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -309,6 +309,8 @@ Dieser Teil läuft auf dem Build-Server und auf dem Computer des Besitzers, nich
 {{file:scripts/render-web.py}} füllt die Vorlagen der Website mit dem Veröffentlichten, und {{file:scripts/make-og.py}}
 erzeugt das Vorschaubild, das soziale Netzwerke zeigen. {{file:scripts/release.sh}} signierte Tags mit einem Schlüssel auf dem Server
 bis v0.40.0 und wird seit v0.41.0 nicht mehr benutzt.
+
+Es füllt sechs Seiten: die Hauptseite, „Über", die Ergebnisse (der gemessene Vergleich des Modells mit einem größeren), die Hilfe, das Änderungsprotokoll und die Downloads; `publish.sh` kopiert dieselben sechs.
 
 :::why
 Der Release-Schlüssel berührt nie den Build-Server, sodass jemand, der dort eingebrochen ist, ein Image bauen, aber keines signieren könnte.

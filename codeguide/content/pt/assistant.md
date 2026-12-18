@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 65aaf9c5
+commit: 4fc51bf0
 ---
 
 ## Porque existe esta peça {#why}
@@ -73,6 +73,8 @@ O código trata os tipos de forma diferente, de propósito:
 `osyr ai second` nomeia um **segundo modelo** (sem escolha feita, o único fornecedor remoto, se houver só um). O modelo
 local recebe então uma ferramenta extra, `ask_server`, que lhe entrega a tarefa inteira. Isso tira a conversa do
 computador, por isso `run_ask_server()` pergunta-lhe primeiro.
+
+Saber se há algo preparado para enviar uma conversa para fora decide-se com um só teste, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}}: o fornecedor ativo é o modelo local e não há segundo fornecedor. O ponto de estado ([[desktop]]) e toda a afirmação de que as conversas ficam no computador usam-no, por isso não se podem contradizer; o `strictly_local()` do chat só acrescenta «e não estar numa alternativa».
 
 ## Um turno, passo a passo {#turn}
 
@@ -144,6 +146,8 @@ A descrição da ferramenta `osyr` é uma longa lista dos comandos que o modelo 
 `osyr-chat`. Cada ferramenta é executada por um tratador (`tool_osyr`, `tool_shell`, `tool_look`...) registado em
 `AGENT.handlers`. Para `osyr`, `run_osyr_args()` verifica primeiro o comando contra o analisador e devolve ao modelo,
 com a sua ajuda, um comando mal escrito, sem o incomodar a si.
+
+`tests/toolcmds_cases.py` mantém essa lista honesta: todo o comando que o analisador regista tem de estar no texto ou numa lista oculta com o motivo de ficar de fora, e um comando citado no texto que o analisador não conhece também falha. Existe porque `osyr ai temperature` não estava em nenhuma linha do texto e o modelo não o conseguia encontrar. Um texto mais longo faz o llama.cpp reler o prompt uma vez, como se diz mais abaixo para a lista de ferramentas.
 
 ### Aplicações como ferramentas {#apps}
 

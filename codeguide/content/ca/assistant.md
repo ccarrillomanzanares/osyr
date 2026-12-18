@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 65aaf9c5
+commit: 4fc51bf0
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -67,6 +67,8 @@ El codi tracta les menes de manera diferent a propòsit:
 
 `osyr ai second` anomena un **segon model** (si no s'ha triat res, l'únic proveïdor remot, si només n'hi ha un). El model local rep llavors una eina addicional, `ask_server`, que li lliura tota la
 tasca. Això treu la conversa de l'ordinador, de manera que `run_ask_server()` et pregunta primer.
+
+Que hi hagi alguna cosa preparada per enviar una conversa fora és una sola comprovació, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}}: el proveïdor actiu és el model local i no hi ha segon proveïdor. El punt d'estat ([[desktop]]) i qualsevol afirmació que les converses es queden a l'ordinador la fan servir, així que no es poden contradir; `strictly_local()` del xat només hi afegeix «i no estar en una alternativa».
 
 ## Un torn, pas a pas {#turn}
 
@@ -132,6 +134,8 @@ La descripció de l'eina `osyr` és una llista llarga de les ordres que el model
 Cada eina l'executa un gestor (`tool_osyr`, `tool_shell`, `tool_look`...) registrat a `AGENT.handlers`. Per a `osyr`,
 `run_osyr_args()` comprova primer l'ordre amb l'analitzador i envia una d'escrita malament de tornada al model amb la seva ajuda,
 sense molestar-te.
+
+`tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines.
 
 ### Aplicacions com a eines {#apps}
 

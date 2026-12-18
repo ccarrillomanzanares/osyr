@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: adfc3889
+commit: 57841a50
 ---
 
 ## Why this piece exists {#why}
@@ -84,6 +84,8 @@ The code treats the kinds differently on purpose:
 
 `osyr ai second` names a **second model** (with no choice made, the only remote provider, if there is just one). The local model then gets an extra tool, `ask_server`, that hands the whole
 task to it. That moves the conversation off the computer, so `run_ask_server()` asks you first.
+
+Whether anything is set up to send a conversation out is one test, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}}: the active provider is the local model and there is no second provider. The status dot ([[desktop]]) and every claim that conversations stay on the computer use it, so they cannot disagree; the chat's `strictly_local()` adds only "and not on a fallback".
 
 ## One turn, step by step {#turn}
 
@@ -149,6 +151,8 @@ The `osyr` tool's description is a long list of the commands the model may use; 
 Each tool is run by a handler (`tool_osyr`, `tool_shell`, `tool_look`...) registered in `AGENT.handlers`. For `osyr`,
 `run_osyr_args()` checks the command against the parser first and sends a mistyped one back to the model with its help,
 without bothering you.
+
+`tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list.
 
 ### Applications as tools {#apps}
 

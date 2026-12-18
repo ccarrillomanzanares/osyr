@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: 3421bf8b
+commit: 4fc51bf0
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -311,6 +311,8 @@ Questa parte gira sul server di build e sul computer del proprietario, non sui c
 {{file:scripts/render-web.py}} riempie i modelli del sito con ciò che è pubblicato, e {{file:scripts/make-og.py}}
 crea l'immagine di anteprima che mostrano i social network. {{file:scripts/release.sh}} firmava i tag con una chiave sul server
 fino alla v0.40.0 e non si usa più dalla v0.41.0.
+
+Le pagine che riempie sono sei: la principale, informazioni, risultati (il confronto misurato del modello con uno più grande), aiuto, il registro delle modifiche e i download; `publish.sh` copia le stesse sei.
 
 :::why
 La chiave della release non tocca mai il server di build, quindi chi vi si fosse introdotto potrebbe costruire un'immagine ma non firmarne una.

@@ -24,7 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
 commands: [update]
-commit: 64649aca
+commit: 57841a50
 ---
 
 ## Why this piece exists {#why}
@@ -332,6 +332,8 @@ This part runs on the build server and on the owner's computer, not on computers
 {{file:scripts/render-web.py}} fills the website's templates with what is published, and {{file:scripts/make-og.py}}
 makes the preview picture that social networks show. {{file:scripts/release.sh}} signed tags with a key on the server
 up to v0.40.0 and is not used since v0.41.0.
+
+The pages it fills are six: the main page, about, results (the measured comparison of the model with a larger one), help, the changelog and the downloads; `publish.sh` copies the same six.
 
 :::why
 The release key never touches the build server, so someone who broke into it could build an image but not sign one.

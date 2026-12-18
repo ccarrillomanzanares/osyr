@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: f8652f8b
+commit: 4fc51bf0
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -45,6 +45,8 @@ python3 tests/cases.py --list
 derer, die fehlschlugen oder die Zeit überschritten. Sein Kopf sagt, warum es ihn gibt: Der eigene Testlauf des Images listete nur einige
 Suiten, und eine, die niemand zu starten daran dachte, schlug einen Tag lang unbemerkt fehl (seit v0.64.0 führt die native Phase dieses Laufs sie auch alle aus). **Vor dem Merge in den Hauptzweig muss dieser
 ganze Lauf bestehen.**
+
+Zwei weitere Dateien gehören zur Modellseite der Tests. `tests/toolcmds_cases.py` vergleicht die Befehle im Text des Werkzeugs `osyr` mit denen des Parsers ([[assistant]]). `bench/dead-kinds.json` listet die Benchmark-Arten auf, deren Fehler unsere Schuld waren (zum Beispiel ein Befehl, der in diesem Text fehlte); ihre Werte sagen nichts über ein Modell, bis sie neu gemessen sind; `bench/exam6_split.py` schreibt die Aufteilung der Prüfung 6.
 
 ### Testattrappen: ein vorgetäuschter Computer {#doubles}
 

@@ -3383,3 +3383,28 @@ README state these figures and nothing beyond them.
   scope is no longer removed by the chat (the user manager kept ghost units). `busctl --user call ... StartUnit` asks
   like `systemd-run --user`. The suites no longer depend on the host's files or on TMPDIR's depth. Open, documented: a
   leftover that leaves its scope and session can still open the chat's terminal by path.
+
+## v0.65.0 (18 Dec 2026): one colour for the assistant's dot, the osyr tool's command list complete, plain infrastructure diagrams
+
+A MINOR release (a visible behaviour and the text a model reads change). Documented from the code between the image
+commit of v0.64.0 (9897cddd) and main.
+
+- **The dot** (branch `dot-colour`): `ai.local_only()` and `ai.dot_tone()` are the one rule for the bar (`osyr-status`)
+  and the chat's footer (`welcome.footer`); the section "The assistant's dot has one colour" above has the details.
+  help.md explains the colours (the website's help page is made from it). `ai.local_only()` has no default for the
+  provider's local key.
+- **The osyr tool's command list** (branch `exam6-os`, from exam 6): `ai temperature`, `audio voice language`,
+  `call mailring hours off`, `files index status`, `a11y status`, `scan list` and `routine discard` were registered in the
+  parser but in no text the model reads, so both models failed the kinds that need them. They are listed now, and
+  `tests/toolcmds_cases.py` fails when a registered command is neither listed nor hidden with a reason, or a listed one is
+  unknown to the parser. The text grows, so the saved prompt slot of the local model is invalidated once.
+  `bench/dead-kinds.json` marks the bench kinds whose failures were ours.
+- **Diagrams** (`diagrams_app.plain_infrastructure`, plural and seven-language type words in `diagrams_kinds.py`): plain
+  boxes named like infrastructure (at least three types, one of them a firewall, a load balancer or a DMZ) are drawn as
+  an infrastructure diagram without the kind being said; the hint for a zone says to use a group.
+- **Website**: `web/results.html` (the exam of 18 Dec, fine-tuned 4B against the 35B), linked from the about page, in
+  `render-web.py` and `publish.sh`; the download page and README state the measured first start from a USB stick.
+- **Tests and bench only** (not in the user changelog): exam 6's split (`bench/split-exam6.json`), checks that asked for a
+  place or route the request never states, stale wordings and solutions of several families, `tests/welcome_cases.py`
+  and `tests/diagrams_cases.py` cases; the training log and readiness notes of exam 6.
+- **Not in this section yet**: the chat shell guard fix (branch `exam6-fix`), added by the coordinator after its merge.

@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: 76d6fee2
+commit: 4fc51bf0
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -114,6 +114,8 @@ Der Browser ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) ist
 ## Der Editor für Diagramme {#drawio}
 
 Diagramme speichert jedes Diagramm als `.drawio`-Datei. Für „öffne es, damit ich es bearbeiten kann“ liefert OSYR den draw.io-Editor, offline: {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} lädt die Web-Dateien des Releases herunter (mit Hash-Prüfung) und **löscht**, was nicht da sein darf: Servlets, entfernte Dienste (OneDrive, Plugins, PlantUML, Exportseiten), Vorlagen und alle Sprachen außer OSYRs sieben. `PreConfig.js` und `PostConfig.js` schalten jeden entfernten Dienst aus. Der Editor wird auf 127.0.0.1 vom Helfer der Anwendung Diagramme ausgeliefert, mit einer Content-Security-Policy, die ihn nichts anderes laden lässt.
+
+Ein Diagramm aus einfachen Kästen, bei dem keine Art genannt wird, wird zu einem Infrastrukturdiagramm, wenn seine Kästen so heißen: `plain_infrastructure()` in `diagrams_app.py` verlangt mindestens drei verschiedene Infrastrukturtypen, einer davon ein Wort, das nichts anderes bedeutet (eine Firewall, ein Lastverteiler oder ein Kasten namens DMZ). Router, Switch oder Cloud allein zählen nicht, denn „Säge -> Router -> Schleifer" ist ein Flussdiagramm. Die Typwörter (`diagrams_kinds.py`) sind in den sieben Sprachen bekannt, im Singular und im Plural.
 
 ## Die Kopie aktuell halten {#sync}
 

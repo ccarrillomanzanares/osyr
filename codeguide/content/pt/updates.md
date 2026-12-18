@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um computador: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: 3421bf8b
+commit: 4fc51bf0
 ---
 
 ## Porque existe esta peça {#why}
@@ -311,6 +311,8 @@ Esta parte corre no servidor de construção e no computador do dono, não nos c
 {{file:scripts/render-web.py}} preenche os modelos do site com o que está publicado, e {{file:scripts/make-og.py}}
 faz a imagem de pré-visualização que as redes sociais mostram. {{file:scripts/release.sh}} assinava etiquetas com uma chave no servidor
 até à v0.40.0 e não é usado desde a v0.41.0.
+
+As páginas que preenche são seis: a principal, sobre, resultados (a comparação medida do modelo com um maior), ajuda, o registo de alterações e as transferências; o `publish.sh` copia as mesmas seis.
 
 :::why
 A chave de publicação nunca toca no servidor de construção, de modo que alguém que o tenha invadido poderia construir uma imagem mas não assinar uma.

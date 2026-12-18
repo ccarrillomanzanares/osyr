@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 785503e6
+commit: 57841a50
 ---
 
 ## Why this piece exists {#why}
@@ -57,6 +57,8 @@ the ones that failed or ran out of time. Its header says why it exists: the imag
 suites, and one that nobody remembered to run failed for a day unseen (since v0.64.0 that run's native phase runs
 them all too). **Before merging into the main branch, this
 whole run must pass.**
+
+Two more files belong to the model's side of the tests. `tests/toolcmds_cases.py` compares the commands in the `osyr` tool's text with the parser's ([[assistant]]). `bench/dead-kinds.json` lists the benchmark kinds whose failures were our fault (for example a command missing from that text), so their scores say nothing about a model until they are measured again; `bench/exam6_split.py` writes the split of exam 6.
 
 ### Doubles: a pretend computer {#doubles}
 
