@@ -381,7 +381,31 @@ def hyperv_cases():
     check("hyperv-changelog", "<h2>v0.61.0 " in open(os.path.join(ROOT, "web", "changelog.html")).read())
 
 
+def test_only_cases():
+    """tests/imagecrypto (the suites' image libcrypto, by a .pth in a throwaway venv) stays out of the image: no file
+    the image is made from names it or its variable, and none is a sitecustomize or a .pth (18 Dec 2026)."""
+    words = ("imagecrypto", "OSYR_TEST_IMAGE_LIBCRYPTO", "sitecustomize", "OSYR_TEST_LIBCRYPTO")
+    found = []
+    for top in ("board", "package", "configs"):
+        for d, _, files in os.walk(os.path.join(ROOT, top)):
+            for f in files:
+                path = os.path.join(d, f)
+                if f == "sitecustomize.py" or f.endswith(".pth"):
+                    found.append(path)
+                    continue
+                try:
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                except OSError:
+                    continue
+                if any(w.encode() in data for w in words):
+                    found.append(path)
+    check("test-only-libcrypto-not-in-image", not found and os.path.exists(
+        os.path.join(ROOT, "tests", "imagecrypto", "osyr_imagecrypto.py")), found[:5])
+
+
 def main():
+    test_only_cases()
     hyperv_cases()
     lf_pass_cases()
     fts5_cases()

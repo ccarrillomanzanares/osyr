@@ -16,7 +16,6 @@ cannot be zeroed: the vault keeps secrets in bytearrays as long as it can, and s
 """
 import ctypes
 import ctypes.util
-import os
 import threading
 
 TAG = 16
@@ -70,10 +69,7 @@ def _load():
     with _lock:
         if _lib is not None:
             return _lib
-        # (OSYR_TEST_LIBCRYPTO: the tests' image OpenSSL on an older machine, as osyr/sync/crypto.py test_library;
-        # an absolute path only, never for root)
-        p = os.environ.get("OSYR_TEST_LIBCRYPTO") or ""
-        names = [p] if os.path.isabs(p) and os.geteuid() != 0 else []
+        names = []
         try:
             found = ctypes.util.find_library("crypto")
         except Exception:  # find_library runs helpers that may be missing

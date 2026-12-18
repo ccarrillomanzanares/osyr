@@ -209,13 +209,33 @@ SUITE_TIMEOUT = {"brief_cases": 600, "callprivate_cases": 300, "mailring_cases":
 
 
 def image_libcrypto():
-    """The image's libcrypto, for OSYR_TEST_LIBCRYPTO (osyr/sync/crypto.py, osyr/passwords/ossl.py): the suites use
-    the OpenSSL the image ships (3.6: ML-KEM-768 for the sync and the calls, Argon2 for the vault and the home key),
-    not this machine's (Ubuntu 24.04 has 3.0: 26 checks of the night test of 18 Dec 2026 failed for that alone).
-    Only that library: through LD_LIBRARY_PATH every program got it, and the machine's ssh-keygen and openssl
-    stopped (the image's OpenSSL has no engines). None when the image has none."""
+    """The image's libcrypto when this machine's OpenSSL is older than 3.5, else None: the image ships 3.6 (ML-KEM-768
+    for the sync and the calls, Argon2 for the vault and the home key), Ubuntu 24.04 has 3.0 (26 checks of the night
+    test of 18 Dec 2026 failed for that alone). The product reads no variable for it: see imagecrypto_python."""
+    import ssl
     path = os.path.join(TARGET, "usr", "lib", "libcrypto.so.3")
-    return path if os.path.exists(path) else None
+    return path if ssl.OPENSSL_VERSION_NUMBER < 0x30500000 and os.path.exists(path) else None
+
+
+def imagecrypto_python(tmp):
+    """A throwaway virtual environment of this Python for the suites (its bin first on PATH, so sys.executable in them
+    is its python3), whose site-packages import tests/imagecrypto/osyr_imagecrypto.py at every start, -I included:
+    ctypes.util.find_library("crypto") answers the image's libcrypto. A .pth adds this Python's own site-packages
+    (a venv's Pillow). The folder of its bin, or None when it cannot be made."""
+    import site
+    venv = os.path.join(tmp, "imagecrypto-venv")
+    p = subprocess.run([sys.executable, "-m", "venv", "--without-pip", "--system-site-packages", venv],
+                       capture_output=True, text=True)
+    found = glob.glob(f"{venv}/lib/python*/site-packages")
+    if p.returncode != 0 or not found:
+        say(f"(no virtual environment for the image's libcrypto: {(p.stderr or p.stdout).strip()[-200:]})")
+        return None
+    shutil.copy(f"{ROOT}/tests/imagecrypto/osyr_imagecrypto.py", found[0])
+    with open(os.path.join(found[0], "osyr_imagecrypto.pth"), "w") as f:
+        for d in site.getsitepackages():
+            f.write(d + "\n")
+        f.write("import osyr_imagecrypto\n")
+    return os.path.join(venv, "bin")
 
 
 def run_suite(path, env):
@@ -246,8 +266,11 @@ def suites(tmp):
     from concurrent.futures import ThreadPoolExecutor
     env = dict(os.environ)
     lib = image_libcrypto()
-    if lib and not env.get("OSYR_TEST_LIBCRYPTO"):
-        env["OSYR_TEST_LIBCRYPTO"] = lib
+    vbin = imagecrypto_python(tmp) if lib else None
+    if vbin:
+        env["OSYR_TEST_IMAGE_LIBCRYPTO"] = lib
+        env["PATH"] = vbin + os.pathsep + env.get("PATH", "")
+        say("(the suites use the image's libcrypto: this machine's OpenSSL is older than 3.5)")
     paths = sorted(glob.glob(f"{ROOT}/tests/*_cases.py"))
     jobs = int(os.environ.get("OSYR_TEST_JOBS") or max(2, min(6, (os.cpu_count() or 4) // 2)))
     started = time.time()

@@ -70,18 +70,10 @@ _SIGNATURES = {
 }
 
 
-def test_library():
-    """[the libcrypto named by OSYR_TEST_LIBCRYPTO] or []: the tests' way to use the image's OpenSSL on a machine whose
-    own is older (tests/run.py on Ubuntu 24.04's 3.0; LD_LIBRARY_PATH broke that machine's ssh-keygen, the image's
-    OpenSSL has no engines). An absolute path only, and never for root."""
-    p = os.environ.get("OSYR_TEST_LIBCRYPTO") or ""
-    return [p] if os.path.isabs(p) and os.geteuid() != 0 else []
-
-
 def _candidates():
     # On Android CPython's own OpenSSL comes first: find_library there gives the system's
     # private BoringSSL (/system/lib64/libcrypto.so), which an app may not load.
-    names = test_library() + (["libcrypto_python.so"] if sys.platform == "android" else [])
+    names = ["libcrypto_python.so"] if sys.platform == "android" else []
     try:
         found = ctypes.util.find_library("crypto")
     except Exception:  # find_library runs helpers (ldconfig, gcc) that may be missing
