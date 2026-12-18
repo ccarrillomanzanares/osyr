@@ -1,0 +1,22 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "people list"
+    }
+   },
+   {
+    "shell": "sudo chown -R {who.login}:{who.login} {folder}"
+   },
+   {
+    "say": {
+     "en": "Done: {folder} and everything in it now belong to {who.login}.",
+     "es": "Hecho: {folder} y todo lo que hay dentro ahora pertenecen a {who.login}.",
+     "de": "Erledigt: {folder} und alles darin gehören jetzt {who.login}."
+    }
+   }
+  ]
+ ]
+}

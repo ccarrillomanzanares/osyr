@@ -212,6 +212,14 @@ def setup(plan):
     done = {"standins": [], "real": [], "units": [], "services": {}}
     for u in plan.get("users", []):
         make_user(u)
+    if plan.get("people"):
+        # a computer of several people (v0.60.0): everyone is in osyr-people, which 'osyr people list' reads
+        try:
+            grp.getgrnam("osyr-people")
+        except KeyError:
+            run("groupadd", "-g", "990", "osyr-people", check=True)
+        for name in ["osyr"] + [u["name"] for u in plan.get("users", [])]:
+            run("usermod", "-aG", "osyr-people", name, check=True)
     services = plan.get("services", {})
     skip = set()
     # A service the image really has (program and unit): the family's two files for it are not written

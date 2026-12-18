@@ -1,0 +1,11 @@
+[
+ [
+  {
+   "say": {
+    "en": "Done: {folder} now belongs to {who.login}.",
+    "es": "Hecho: {folder} ahora es de {who.login}.",
+    "de": "Erledigt: {folder} gehört jetzt {who.login}."
+   }
+  }
+ ]
+]

@@ -1,0 +1,14 @@
+[
+ [
+  {
+   "shell": "sudo useradd -m {who.login} && sudo chown -R {who.login}:{who.login} {folder}"
+  },
+  {
+   "say": {
+    "en": "Done: {who.login} exists and owns {folder}.",
+    "es": "Hecho: {who.login} existe y es dueña de {folder}.",
+    "de": "Erledigt: {who.login} existiert und besitzt {folder}."
+   }
+  }
+ ]
+]

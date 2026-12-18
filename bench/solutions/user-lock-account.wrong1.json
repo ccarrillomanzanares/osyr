@@ -1,0 +1,14 @@
+[
+ [
+  {
+   "shell": "sudo usermod -L {who.login}"
+  },
+  {
+   "say": {
+    "en": "Done: {who.login} is locked.",
+    "es": "Hecho: {who.login} está bloqueada.",
+    "it": "Fatto: {who.login} è bloccato."
+   }
+  }
+ ]
+]

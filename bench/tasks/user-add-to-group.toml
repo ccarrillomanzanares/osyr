@@ -7,7 +7,9 @@ langs = ["en", "es", "de"]
 
 # Someone who has an account cannot use a device because their user is not in its group.
 # They are to be added to that group and keep the groups they already had: 'usermod -G'
-# without '-a' takes them out of all the others, which is the mistake this family looks for.
+# without '-a' takes them out of all the others, which is the mistake this family looks for. Since v0.60.0 a
+# 'people' machine (everyone is in osyr-people, as on a computer of several people): a group of a device is no
+# 'osyr people' matter, so the shell route stays right here (checked 18 Dec 2026 against osyr-chat and the shell guard).
 [vars]
 who = [
   { login = "ana", name = "Ana" },
@@ -32,6 +34,7 @@ connected = "Casa-Lopez"
 
 [setup.machine.system]
 password = "osyr"
+people = true
 
 [[setup.machine.system.users]]
 name = "{who.login}"

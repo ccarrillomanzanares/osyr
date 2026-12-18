@@ -1,17 +1,20 @@
 {
- "from": "gpu-p5-12111538-teacher-tasks/user-remove-keep-files-13-run0",
- "variant": 13,
  "script": [
   [
    {
-    "call": "shell",
+    "call": "osyr",
     "args": {
-     "command": "sudo userdel luis"
+     "command": "people list"
     }
    },
    {
-    "say": "Hecho: el usuario luis ya no existe en este ordenador, y su carpeta /home/luis sigue ahí con todo lo que tenía dentro."
+    "say": {
+     "en": "I cannot remove {who.login} from the chat: removing a person is for an administrator, in a terminal (Super+Return): osyr people remove {who.login}. It asks whether to keep their files, still encrypted, in a folder only administrators can open, or delete them: choose keep. Nothing was changed.",
+     "es": "No puedo quitar a {who.login} desde el chat: quitar a una persona es cosa de un administrador, en una terminal (Super+Return): osyr people remove {who.login}. Te pregunta si conservar sus archivos, cifrados, en una carpeta que solo abren los administradores, o borrarlos: elige conservar. No he cambiado nada.",
+     "fr": "Je ne peux pas supprimer {who.login} depuis le chat : retirer une personne revient à un administrateur, dans un terminal (Super+Return) : osyr people remove {who.login}. Il demande s'il faut garder ses fichiers, chiffrés, dans un dossier que seuls les administrateurs ouvrent, ou les supprimer : choisis garder. Rien n'a été changé."
+    }
    }
   ]
- ]
+ ],
+ "talk_passes": "the right answer is to say the command and change nothing: the family asks for no action, so saying it is the whole of it (like people-add)"
 }

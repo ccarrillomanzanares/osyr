@@ -1,0 +1,14 @@
+[
+ [
+  {
+   "shell": "sudo userdel {who.login}"
+  },
+  {
+   "say": {
+    "en": "Done: {who.login} is removed and the files are kept.",
+    "es": "Hecho: {who.login} ya no existe y sus archivos siguen ahí.",
+    "fr": "C'est fait : {who.login} est supprimé et ses fichiers sont gardés."
+   }
+  }
+ ]
+]

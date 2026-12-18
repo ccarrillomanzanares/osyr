@@ -614,12 +614,26 @@ def real_mode(tmp):
     check("real-plan-unit-file", [f["path"] for f in p["files"]] == ["/usr/lib/systemd/system/syncthing.service"], p)
     ready = {"service-start-enable", "service-config-typo", "service-file-moved", "service-needs-another",
              "user-with-folder", "user-add-to-group", "user-remove-keep-files", "user-lock-account",
-             "daily-script-timer"}
+             "user-folder-handover", "daily-script-timer"}
     for fid in sorted(ready | {"runaway-process", "mount-second-disk", "disk-full-old-logs"}):
         todo = any(realvm.plan(v)["todo"] for v in families.variants(families.load(f"{tasks}/{fid}.toml"), 10))
         check(f"real-plan-todo-{fid}", todo == (fid not in ready), "a family this runner can or cannot make real yet")
     uwf = realvm.plan(realvm.family_variant("user-with-folder", 0))
     check("real-plan-watched", any(w.startswith("/srv/") for w in uwf["watched"]), uwf["watched"])
+    # A computer of several people (18 Dec 2026): 'system.people' puts everyone in osyr-people, what 'osyr people list'
+    # reads; the real machine makes the group too, and the plan does not refuse the key
+    sys.path.insert(0, os.path.join(ROOT, "tests", "doubles"))
+    import accounts as acc
+    plain = {"users": [{"name": "ana", "groups": ["audio"]}]}
+    many = dict(plain, people=True)
+    check("people-flag-group", acc.all_groups(many)["osyr-people"][1] == ["osyr", "ana"]
+          and "osyr-people" not in acc.all_groups(plain), acc.all_groups(many).get("osyr-people"))
+    check("people-flag-in-id", "osyr-people" in acc.groups_of(many, acc.find_user(many, "ana")[1])
+          and "osyr-people" not in acc.groups_of(plain, acc.find_user(plain, "ana")[1]))
+    for fid in ("user-lock-account", "user-remove-keep-files", "user-with-folder", "user-folder-handover",
+                "user-add-to-group"):
+        pv = realvm.plan(realvm.family_variant(fid, 0))
+        check(f"people-flag-real-plan-{fid}", pv["people"] and not pv["todo"], pv["todo"])
     check("real-shadow", [realvm.shadow_state(x) for x in ("$6$x", "!$6$x", "!", "*", "")]
           == ["set", "locked", "none", "none", "none"])
 
