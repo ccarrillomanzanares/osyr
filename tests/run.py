@@ -1285,11 +1285,56 @@ def m2_user_units(s, q, mon, kb, ana_pw, keys, log_out_by_keys):
     if "ana" not in people:
         report("m2-units-screen-login", False, listed[-300:])
         return
+    # (the screen's ready mark is written once it is drawn; a margin as screen_back's before the first key)
+    time.sleep(3)
+    # The screen answers every typed password in its journal (accepted, wrong, locked, error); none means the keys
+    # did not reach it (18 Dec 2026, v0.63.0: after the restart nothing was logged, ana's desktop never came and the
+    # step could not tell why). Its answers are counted before and waited for after.
+    answers = (f"echo '{INSTALL_USER_PW}' | sudo -S -p '' journalctl -b -t osyr-greeter --no-pager | grep -cE "
+               "'login accepted|wrong password|login refused|login error|forgot password' | sed 's/^/ANSWERS=/'")
+
+    def answered(before, seconds=180):
+        out = ""
+        for _ in range(seconds // 5):
+            time.sleep(5)
+            out = serial_run(s, answers + "; pgrep -u ana -x sway >/dev/null && echo ANA''-SWAY", 60)
+            m = re.search(r"^ANSWERS=(\d+)", out, re.M)
+            if (m and int(m.group(1)) > before) or said(out, "ANA-SWAY"):
+                return True, out
+        return False, out
+
+    m = re.search(r"^ANSWERS=(\d+)", serial_run(s, answers, 60), re.M)
+    before = int(m.group(1)) if m else 0
     keys(*(["down"] * people.index("ana")), "ret")
     time.sleep(3)
     sendkeys(mon, ana_pw + "\n", kb)
+    ok, out = answered(before)
+    report("m2-units-screen-keys-answered", ok, out[-300:])
+    if not ok:
+        # what the screen showed and whether the VM had a keyboard at all, then the keys once more (the first try
+        # stays a failure above): the password alone (the list's Enter came, the password's did not), then Esc and
+        # the list again (with nothing reached, that Enter chose the first person: Esc puts the list back on them)
+        screenshot(mon, f"{RESULTS}/m2-units-screen-no-answer.png", os.path.dirname(mon))
+        diag_out = serial_run(s, f"{sudo} -v; date +T=%T; sudo -n grep -E '^(N: Name|H: Handlers)' /proc/bus/input/devices; "
+                                 "sudo -n dmesg | grep -iE 'i8042|atkbd|serio|input:' | tail -n 15; "
+                                 "sudo -n journalctl -b -t osyr-greeter -t osyr-login -t greetd --no-pager "
+                                 "-o short-precise | tail -n 15", 120)
+        open(f"{RESULTS}/m2-diag-units-keys.txt", "w").write(diag_out)
+        sendkeys(mon, ana_pw + "\n", kb)
+        ok, out = answered(before)
+        if not ok:
+            screenshot(mon, f"{RESULTS}/m2-units-screen-no-answer-2.png", os.path.dirname(mon))
+            keys("esc")
+            time.sleep(3)
+            keys(*(["down"] * people.index("ana")), "ret")
+            time.sleep(3)
+            sendkeys(mon, ana_pw + "\n", kb)
+            ok, out = answered(before)
+        open(f"{RESULTS}/m2-diag-units-keys.txt", "a").write(f"\n--- typed again: answered={ok}\n" + out)
+    # (sudo primed again before the check: its five minutes run out while sway is waited for, 18 Dec 2026: every
+    # sudo -n of the check then said "a password is required" and the counts read 0 whatever had started)
     out = serial_run(s, f"{sudo} -v; for i in $(seq 120); do pgrep -u ana -x sway >/dev/null && break; sleep 5; done; "
-                        "pgrep -u ana -x sway >/dev/null && echo ANA''-SWAY; " + check, 900)
+                        "pgrep -u ana -x sway >/dev/null && echo ANA''-SWAY; " + f"{sudo} -v; " + check, 900)
     open(f"{RESULTS}/m2-units-screen.txt", "w").write(out)
     report("m2-units-screen-login", said(out, "ANA-SWAY"), out[-300:])
     # (the console's check below reads only the user-units lines written after these: the screen login's own line
