@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Sincronització entre dispositius i compartició de fitxers
 short: Sincronització i compartir
 summary: La sincronització xifrada dels dispositius d'una persona mitjançant el servidor de sincronització, i l'enviament de fitxers a un mòbil de la xarxa de casa.
-commit: 1bdfbf54
+commit: f8652f8b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -120,6 +120,7 @@ darrere d'Apache, sota `/osyr-sync/v1/`. Els seus recursos, a `route`: `enroll`,
 - Els testimonis (tokens), els codis de configuració i els codis d'invitació només es guarden com a hashes SHA-256. Els codis de configuració duren 7 dies (`SETUP_TTL`), els d'invitació 10 minuts (`INVITE_TTL`).
 - Els codis equivocats tenen un límit de freqüència per adreça (`WRONG_PER_ADDRESS`) i en total (`WRONG_ALL`). Un element fa com a màxim 64 MiB (`MAX_ITEM`).
 - El codi d'aparellament viatja en una capçalera (`X-Pair-Code`), no a l'URL, perquè els URL acaben als registres del servidor web. Els noms, els testimonis i les adreces no es registren.
+- Un cos JSON es descodifica com a UTF-8 estricte; un que no ho és, o que nia més endins del que Python pot analitzar, és un `400`.
 
 ## `filekey.py`: secrets en repòs al mòbil {#filekey}
 

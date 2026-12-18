@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
 summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -262,7 +262,7 @@ dal codice:
 - le segnalazioni più vecchie di `KEEP_DAYS` (30) vengono cancellate ogni ora (`expire_reports`).
 
 Lo stesso server fa anche l'abbinamento dei fornitori di IA (`osyr ai pair`); non è diagnostica e non viene spiegato
-qui. L'unità di servizio {{file:scripts/osyr-diag-receiver.service}} lo esegue con un proprio account, `osyr-diag`, senza
+qui, tranne che le sue piccole richieste JSON (`read_json`) devono essere UTF-8 rigoroso e non annidarsi più a fondo di quanto Python possa analizzare; altrimenti sono una richiesta errata. L'unità di servizio {{file:scripts/osyr-diag-receiver.service}} lo esegue con un proprio account, `osyr-diag`, senza
 vedere `/home`, solo con la rete di loopback, senza capability, e con un limite di memoria di 256 MB; la sua intestazione elenca i passi
 di installazione.
 

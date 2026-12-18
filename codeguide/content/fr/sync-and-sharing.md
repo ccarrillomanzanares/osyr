@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Synchronisation entre appareils et partage de fichiers
 short: Synchronisation et partage
 summary: La synchronisation chiffrée des appareils d'une personne par le serveur de synchronisation, et l'envoi de fichiers vers un téléphone du réseau domestique.
-commit: 76d6fee2
+commit: f8652f8b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -120,6 +120,7 @@ derrière Apache, sous `/osyr-sync/v1/`. Ses ressources, dans `route` : `enroll`
 - Les jetons, les codes de configuration et les codes d'invitation ne sont stockés que sous forme d'empreintes SHA-256. Les codes de configuration durent 7 jours (`SETUP_TTL`), les codes d'invitation 10 minutes (`INVITE_TTL`).
 - Les mauvais codes sont limités par adresse (`WRONG_PER_ADDRESS`) et au total (`WRONG_ALL`). Un élément fait au plus 64 Mio (`MAX_ITEM`).
 - Le code d'appairage voyage dans un en-tête (`X-Pair-Code`), pas dans l'URL, parce que les URL finissent dans les journaux du serveur web. Les noms, les jetons et les adresses ne sont pas journalisés.
+- Un corps JSON est décodé en UTF-8 strict ; un corps qui ne l'est pas, ou qui s'imbrique plus profondément que Python ne peut l'analyser, reçoit un `400`.
 
 ## `filekey.py` : les secrets au repos sur le téléphone {#filekey}
 

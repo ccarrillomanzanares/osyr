@@ -3,7 +3,7 @@ id: calls
 title: Chamadas: SIP, chamadas privadas, grupos e vídeo
 short: Chamadas
 summary: Chamadas SIP com o baresip, e chamadas privadas cifradas de ponta a ponta por link: as chaves em Python, o auxiliar de media em C++, o servidor de chamadas, o repetidor e o reenviador de grupo em Go.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Porque existe esta peça {#why}
@@ -249,7 +249,7 @@ As operações principais, como listadas no seu cabeçalho:
 | `group.*` | salas de grupo: bater à porta, admitir, enviar, receber, bilhete sfu |
 
 Tudo vive em memória e nada é escrito em disco. Os limites de bytes e de tempo (`MAX_BYTES`, limites por endereço)
-recusam antes de a memória acabar. Uma prova errada recebe `gone`, a mesma resposta que uma sala em falta, para que a
+recusam antes de a memória acabar. O corpo tem de ser UTF-8 estrito, e o `json_depth` ({{file:scripts/call-server.py#json_depth}}) recusa JSON aninhado a mais de `MAX_DEPTH` (32) níveis antes de o analisar: cada pedido é um objeto plano, e com o Python 3.12 um aninhamento profundo derrubava o servidor inteiro na pilha pequena de uma thread de pedido. Uma prova errada recebe `gone`, a mesma resposta que uma sala em falta, para que a
 resposta não diga a ninguém que salas existem. Como está instalado em ccmai.org é descrito por
 {{file:scripts/osyr-call.service}} (conta própria, sem `/home`, limite de memória) e
 {{file:scripts/osyr-call-apache.conf}} (o Apache passa `/api/` e `/sfu/`); está fora deste capítulo.

@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: 65aaf9c5
+commit: f8652f8b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -43,7 +43,7 @@ python3 tests/cases.py --list
 {{file:tests/cases.py}} è l'esecutore di tutti. Avvia ogni suite come processo a sé (`one`), quattro alla
 volta (`--jobs`), dà a ciascuna 1.800 secondi (`--timeout`) e stampa una riga per suite, più la fine dell'output di
 quelle fallite o scadute. La sua intestazione dice perché esiste: l'esecuzione dei test dell'immagine elencava solo alcune
-suite, e una che nessuno si ricordava di eseguire è fallita per un giorno senza che si vedesse. **Prima di unire nel ramo principale, questa
+suite, e una che nessuno si ricordava di eseguire è fallita per un giorno senza che si vedesse (dalla v0.64.0 la fase nativa di quell'esecuzione le esegue anche tutte). **Prima di unire nel ramo principale, questa
 esecuzione completa deve passare.**
 
 ### Sostituti di prova: un computer finto {#doubles}
@@ -74,7 +74,7 @@ temporanee rimosse, anche quando il test viene interrotto.
 
 | Fase | Cosa fa |
 | --- | --- |
-| `native` | i programmi dell'immagine stessa (llama-server, l'agente, la visione, il parlato) girano sulla macchina di build, con il modello vero |
+| `native` | i programmi dell'immagine stessa (llama-server, l'agente, la visione, il parlato) girano sulla macchina di build, con il modello vero; poi ogni suite `*_cases.py`, alcune alla volta (`OSYR_TEST_JOBS`, altrimenti metà dei processori, tra 2 e 6) |
 | `vm` | l'immagine avviata in QEMU su un disco da 16 GiB (uno strato copy-on-write sopra l'immagine, che non viene mai cambiata); {{file:tests/vm-checks.sh}} gira al suo interno tramite la console seriale |
 | `install` | `osyr-install` dalla chiavetta a un secondo disco, che viene poi avviato in BIOS e in UEFI |
 | `install`, parte `multiuser` | un'installazione con una prima persona e una `/home` cifrata, una seconda persona aggiunta con `osyr people add` (il cui primo accesso, sulla console seriale, risponde ai passi del primo accesso: una password e una frase di recupero proprie, `first_login_change`), e i controlli `[multiuser]` eseguiti come ciascuna di loro (parte di `install`; da solo: `ONLY=multiuser`); quando un passo dei giri della schermata fallisce, il test salva `m2-diag-<passo>.txt` (segni, sessioni, tracce, log di sway, focus, journal, testo di tty1) |
@@ -84,6 +84,13 @@ temporanee rimosse, anche quando il test viene interrotto.
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in
 `run.py` lo taglia a quelle intestazioni, così `make test-vm ONLY=models,firstboot` esegue solo le sezioni nominate (con la
 parte iniziale dello script). Ogni controllo stampa `PASS name` o `FAIL name: detail`.
+
+:::note
+Su una macchina il cui OpenSSL è anteriore alla 3.5 (le mancano ML-KEM e Argon2, che quello dell'immagine ha), `run.py` dà
+alle suite la libcrypto propria dell'immagine solo dal lato dei test: un ambiente virtuale Python usa e getta il cui file di avvio
+importa {{file:tests/imagecrypto/osyr_imagecrypto.py}}, che fa rispondere la ricerca delle librerie di Python con il file dell'immagine.
+Il prodotto non legge nessuna impostazione per questo, e un controllo di build tiene il file fuori dall'immagine.
+:::
 
 Due limiti onesti, entrambi scritti nei file. Il QEMU della macchina di build non ha [[glossary#kvm|KVM]] (accelerazione hardware), quindi un'
 esecuzione completa richiede circa due ore, e i controlli della voce vanno in timeout lì; vengono provati su un computer vero. E il progetto

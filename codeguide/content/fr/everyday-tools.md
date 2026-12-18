@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 65aaf9c5
+commit: f8652f8b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -138,7 +138,17 @@ peut encore montrer le mot de passe.
 - Elle extrait dans un **nouveau dossier** à côté de l'archive, d'abord dans un dossier de travail caché, et le met en place
   seulement après une seconde vérification. Elle n'écrit jamais par-dessus un fichier existant sans un oui.
 - Zip et tar utilisent les lecteurs propres de Python ; 7z et rar utilisent `bsdtar` (libarchive), qui ne peut pas ouvrir les archives chiffrées.
-  Un mot de passe est tapé par la personne ; il n'est jamais un argument ni dans un résultat.
+  Un mot de passe est tapé par la personne ; il n'est jamais un argument ni dans un résultat. Le Python de l'image a les modules `lzma`, `bz2` et `zstd` pour les tar compressés (activés dans le defconfig ; avant la v0.64.0 il n'en avait aucun, et chaque `.tar.xz`, `.tar.bz2` et `.tar.zst` était déclaré endommagé).
+- Le `tarfile` de Python se fie aux tailles et aux nombres écrits dans les en-têtes d'une archive. `GuardedInfo`
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py#GuardedInfo}}) met des limites à ses lecteurs d'en-têtes : un nom long
+  ou un en-tête pax de plus de `HEADER_READ_MAX` (2 Mo), plus de `HEADER_CHAIN_MAX` (4) en-têtes ou `HEADER_BYTES_MAX`
+  (4 Mo) devant un fichier, un en-tête pax de plus de `PAX_RECORDS_MAX` enregistrements ou un fichier creux en plus de
+  `SPARSE_MAX` morceaux sont refusés comme absurdes. Un `.tar.zst` compressé avec une fenêtre de plus de `ZSTD_WINDOW_MB` (128) est refusé aussi.
+- `list`, `test` et `extract` lisent dans un **processus enfant** (`in_child`) : un fork du même programme, avec les
+  mêmes droits, dont la mémoire est limitée à `AS_LIMIT` (1 Gio) et le temps CPU à `CPU_LIMIT` (600 s pour `list`,
+  3 600 s pour les autres) ; `bsdtar` hérite des limites. La réponse revient en JSON par un tube. Un enfant qui
+  épuise ses ressources ou meurt répond `ARCHIVE_UNREADABLE` (« trop grande pour être lue sans risque »), et le parent
+  supprime son dossier de travail caché.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py}} est `osyr pdf form fields` (les cases d'un formulaire : numéro, étiquette, genre, options) et
 `osyr pdf form fill FILE --values JSON`. Il remplit de vraies cases **AcroForm** (texte, cases à cocher, boutons radio, listes)

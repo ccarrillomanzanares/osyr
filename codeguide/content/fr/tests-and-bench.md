@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 65aaf9c5
+commit: f8652f8b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -43,7 +43,7 @@ python3 tests/cases.py --list
 {{file:tests/cases.py}} est le lanceur de toutes. Il démarre chaque suite comme son propre processus (`one`), quatre à la
 fois (`--jobs`), donne 1 800 secondes à chacune (`--timeout`) et affiche une ligne par suite, plus la fin de la sortie de
 celles qui ont échoué ou manqué de temps. Son en-tête dit pourquoi il existe : l'exécution des tests propre à l'image ne listait que certaines
-suites, et une que personne n'avait pensé à lancer a échoué pendant un jour sans qu'on le voie. **Avant de fusionner dans la branche principale, cette
+suites, et une que personne n'avait pensé à lancer a échoué pendant un jour sans qu'on le voie (depuis la v0.64.0 la phase native de cette exécution les lance toutes aussi). **Avant de fusionner dans la branche principale, cette
 exécution complète doit réussir.**
 
 ### Les doublures : un ordinateur pour de faux {#doubles}
@@ -74,7 +74,7 @@ temporaires supprimés, même quand le test est interrompu.
 
 | Phase | Ce qu'elle fait |
 | --- | --- |
-| `native` | les programmes propres à l'image (llama-server, l'agent, la vision, la parole) s'exécutent sur la machine de compilation, avec le vrai modèle |
+| `native` | les programmes propres à l'image (llama-server, l'agent, la vision, la parole) s'exécutent sur la machine de compilation, avec le vrai modèle ; puis chaque suite `*_cases.py`, quelques-unes à la fois (`OSYR_TEST_JOBS`, sinon la moitié des processeurs, entre 2 et 6) |
 | `vm` | l'image démarrée dans QEMU sur un disque de 16 Gio (une couche de copie à l'écriture au-dessus de l'image, qui n'est jamais modifiée) ; {{file:tests/vm-checks.sh}} s'y exécute par la console série |
 | `install` | `osyr-install` de la clé vers un second disque, qui est ensuite démarré en BIOS et en UEFI |
 | `install`, partie `multiuser` | une installation avec une première personne et un `/home` chiffré, une seconde personne ajoutée avec `osyr people add` (dont la première connexion, sur la console série, répond aux étapes de première connexion : un mot de passe et une phrase de récupération à elle, `first_login_change`), et les contrôles `[multiuser]` exécutés comme chacune d'elles (une partie de `install` ; seule : `ONLY=multiuser`); quand une étape des tours de l'écran échoue, le test enregistre `m2-diag-<étape>.txt` (repères, sessions, traces, journal de sway, focus, journal système, texte de tty1) |
@@ -84,6 +84,13 @@ temporaires supprimés, même quand le test est interrompu.
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` dans
 `run.py` le coupe à ces en-têtes, si bien que `make test-vm ONLY=models,firstboot` n'exécute que les sections nommées (avec la
 partie d'ouverture du script). Chaque contrôle affiche `PASS name` ou `FAIL name: detail`.
+
+:::note
+Sur une machine dont l'OpenSSL est antérieur à 3.5 (il lui manque ML-KEM et Argon2, que celui de l'image a), `run.py` donne
+aux suites la libcrypto propre à l'image uniquement du côté des tests : un environnement virtuel Python jetable dont le fichier de démarrage
+importe {{file:tests/imagecrypto/osyr_imagecrypto.py}}, qui fait répondre la recherche de bibliothèques de Python avec le fichier de l'image.
+Le produit ne lit aucun réglage pour cela, et une vérification de construction garde le fichier hors de l'image.
+:::
 
 Deux limites honnêtes, toutes deux écrites dans les fichiers. Le QEMU de la machine de compilation n'a pas de [[glossary#kvm|KVM]] (accélération matérielle), donc une
 exécution complète prend environ deux heures, et les contrôles de voix dépassent leur délai là-bas ; ils sont testés sur un vrai ordinateur. Et le projet

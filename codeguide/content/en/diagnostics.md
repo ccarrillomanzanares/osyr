@@ -25,7 +25,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: ede40ccd
+commit: 785503e6
 ---
 
 ## Why this piece exists {#why}
@@ -285,7 +285,8 @@ from the code:
 - reports older than `KEEP_DAYS` (30) are deleted every hour (`expire_reports`).
 
 The same server also does the pairing of AI providers (`osyr ai pair`); that is not diagnostics and is not explained
-here. The service unit {{file:scripts/osyr-diag-receiver.service}} runs it as its own account, `osyr-diag`, with no
+here, except that its small JSON requests (`read_json`) must be strict UTF-8 and nest no deeper than Python can
+parse, else they are a bad request. The service unit {{file:scripts/osyr-diag-receiver.service}} runs it as its own account, `osyr-diag`, with no
 view of `/home`, only the loopback network, no capabilities, and a 256 MB memory limit; its header lists the install
 steps.
 

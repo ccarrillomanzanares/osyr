@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Porque existe esta peça {#why}
@@ -263,7 +263,7 @@ a partir do código:
 - os relatórios com mais de `KEEP_DAYS` (30) são apagados todas as horas (`expire_reports`).
 
 O mesmo servidor faz também o emparelhamento de fornecedores de IA (`osyr ai pair`); isso não é diagnóstico e não é explicado
-aqui. A unidade de serviço {{file:scripts/osyr-diag-receiver.service}} corre-o com uma conta própria, `osyr-diag`, sem
+aqui, exceto que os seus pequenos pedidos JSON (`read_json`) têm de ser UTF-8 estrito e não aninhar mais fundo do que o Python consegue analisar; caso contrário, são um pedido inválido. A unidade de serviço {{file:scripts/osyr-diag-receiver.service}} corre-o com uma conta própria, `osyr-diag`, sem
 ver `/home`, apenas com a rede de loopback, sem capacidades, e com um limite de memória de 256 MB; o seu cabeçalho lista os passos
 de instalação.
 

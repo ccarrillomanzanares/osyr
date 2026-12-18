@@ -29,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: ede40ccd
+commit: 785503e6
 ---
 
 ## Why this piece exists {#why}
@@ -272,7 +272,9 @@ mail provider can see is in the consent text, `MAILRING_WORDS` in
 | `group.*` | group rooms: knock, admit, send, recv, sfu ticket |
 
 Everything lives in memory and nothing is written to disk. Byte and time limits (`MAX_BYTES`, per-address limits) refuse before memory
-runs out. A wrong proof gets `gone`, the same answer as a missing room, so the answer tells nobody which rooms exist. How it is installed on ccmai.org is
+runs out. The body must be strict UTF-8, and `json_depth` ({{file:scripts/call-server.py#json_depth}}) refuses JSON
+nested deeper than `MAX_DEPTH` (32) before it is parsed: every request is a flat object, and on Python 3.12 deep
+nesting crashed the whole server in a request thread's small stack. A wrong proof gets `gone`, the same answer as a missing room, so the answer tells nobody which rooms exist. How it is installed on ccmai.org is
 described by {{file:scripts/osyr-call.service}} (its own account, no `/home`, memory limit) and {{file:scripts/osyr-call-apache.conf}}
 (Apache passes `/api/` and `/sfu/`); it is outside this chapter.
 

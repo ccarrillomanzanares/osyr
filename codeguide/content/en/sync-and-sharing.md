@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sudoers.d/zz-osyr-share
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py
 commands: [sync, share]
-commit: 1bdfbf54
+commit: 785503e6
 ---
 
 ## Why this piece exists {#why}
@@ -133,6 +133,7 @@ behind Apache, under `/osyr-sync/v1/`. Its resources, in `route`: `enroll`, `inv
 - Tokens, setup codes and invite codes are stored only as SHA-256 hashes. Setup codes last 7 days (`SETUP_TTL`), invite codes 10 minutes (`INVITE_TTL`).
 - Wrong codes are rate limited per address (`WRONG_PER_ADDRESS`) and in all (`WRONG_ALL`). An item is at most 64 MiB (`MAX_ITEM`).
 - The pairing code travels in a header (`X-Pair-Code`), not in the URL, because URLs end up in web server logs. Names, tokens and addresses are not logged.
+- A JSON body is decoded as strict UTF-8; one that is not, or that nests deeper than Python can parse, is a `400`.
 
 ## `filekey.py`: secrets at rest on the phone {#filekey}
 

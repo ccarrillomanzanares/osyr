@@ -59,7 +59,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: adfc3889
+commit: 785503e6
 ---
 
 ## Why this piece exists {#why}
@@ -195,7 +195,18 @@ may still show the password.
 - It extracts into a **new folder** beside the archive, first into a hidden working folder, and moves it into place
   only after a second check. It never writes over an existing file without a yes.
 - Zip and tar use Python's own readers; 7z and rar use `bsdtar` (libarchive), which cannot open encrypted ones.
-  A password is typed by the person; it is never an argument and never in a result.
+  A password is typed by the person; it is never an argument and never in a result. The image's Python has the
+  `lzma`, `bz2` and `zstd` modules for the compressed tars (set in the defconfig; before v0.64.0 it had none of them,
+  and every `.tar.xz`, `.tar.bz2` and `.tar.zst` was reported as damaged).
+- Python's `tarfile` trusts the sizes and counts written in an archive's headers. `GuardedInfo`
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py#GuardedInfo}}) puts limits on its header readers: a long
+  name or pax header over `HEADER_READ_MAX` (2 MB), more than `HEADER_CHAIN_MAX` (4) headers or `HEADER_BYTES_MAX`
+  (4 MB) in front of one file, a pax header of more than `PAX_RECORDS_MAX` records, or a sparse file in more than
+  `SPARSE_MAX` pieces is refused as absurd. A `.tar.zst` packed with a window over `ZSTD_WINDOW_MB` (128) is refused too.
+- `list`, `test` and `extract` read in a **child process** (`in_child`): a fork of the same program, with the same
+  rights, whose memory is limited to `AS_LIMIT` (1 GiB) and whose CPU time to `CPU_LIMIT` (600 s for `list`, 3,600 s
+  for the others); `bsdtar` inherits the limits. The answer comes back as JSON on a pipe. A child that runs out or dies
+  answers `ARCHIVE_UNREADABLE` ("too large to read safely"), and the parent removes its hidden working folder.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py}} is `osyr pdf form fields` (the boxes of a form: number, label, kind, options) and
 `osyr pdf form fill FILE --values JSON`. It fills real **AcroForm** boxes (text, checkboxes, radio buttons, lists)

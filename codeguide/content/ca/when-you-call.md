@@ -2,7 +2,7 @@
 id: when-you-call
 title: Què passa quan fas una trucada privada
 summary: De «truca l'Ana» a la seva veu: la sala al servidor de trucades, l'enllaç per correu, les claus i el codi de verificació, l'ajudant de mitjans i el repetidor.
-commit: b6e87a63
+commit: f8652f8b
 ---
 
 Aquest recorregut és una **trucada privada 1:1** iniciada amb `osyr call private`, tal com ho fa l'assistent quan dius «truca l'Ana». Una trucada de telèfon ([[glossary#sip|SIP]]) és un camí diferent ([[calls]]). Els nombres de sota són en

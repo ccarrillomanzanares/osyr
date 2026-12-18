@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Sincronização entre dispositivos e partilha de ficheiros
 short: Sincronização e partilha
 summary: A sincronização cifrada dos dispositivos de uma pessoa através do servidor de sincronização, e o envio de ficheiros para um telemóvel na rede doméstica.
-commit: 1bdfbf54
+commit: f8652f8b
 ---
 
 ## Porque existe esta peça {#why}
@@ -120,6 +120,7 @@ atrás do Apache, em `/osyr-sync/v1/`. Os seus recursos, em `route`: `enroll`, `
 - Os tokens, os códigos de configuração e os códigos de convite são guardados apenas como hashes SHA-256. Os códigos de configuração duram 7 dias (`SETUP_TTL`), os de convite 10 minutos (`INVITE_TTL`).
 - Os códigos errados têm limite de frequência por endereço (`WRONG_PER_ADDRESS`) e no total (`WRONG_ALL`). Um item tem no máximo 64 MiB (`MAX_ITEM`).
 - O código de emparelhamento viaja num cabeçalho (`X-Pair-Code`), não no URL, porque os URL acabam nos registos do servidor web. Nomes, tokens e endereços não são registados.
+- Um corpo JSON é descodificado como UTF-8 estrito; um que não o seja, ou que aninhe mais fundo do que o Python consegue analisar, recebe um `400`.
 
 ## `filekey.py`: segredos em repouso no telemóvel {#filekey}
 
