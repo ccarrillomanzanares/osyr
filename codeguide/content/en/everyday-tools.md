@@ -59,7 +59,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 785503e6
+commit: 75c6adc7
 ---
 
 ## Why this piece exists {#why}
@@ -214,6 +214,8 @@ using `qpdf`, which is in the image as part of the printing system. A flat or XF
 command says so. A signature is never filled and nothing is ever signed or sent. The original is untouched: the
 result is made in a private folder, read back and compared with what was asked, then copied to
 `<name>-filled.pdf` (the suffix is translated, `SUFFIX`), with scripts and actions removed. `fill` asks first.
+
+One look at a PDF decides whether it is a form (`pdf_is_form`): a byte scan of the first 8 MB and, for packed objects or a bigger file, `qpdf` under a time limit. A request that looks at several files (`osyr files find` shows forms among its first three hits) shares one budget of 20 seconds, so a slow `qpdf` cannot use up the 30 seconds a request has.
 
 ## Network and Bluetooth {#net-bt}
 

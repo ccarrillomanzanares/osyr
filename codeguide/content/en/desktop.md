@@ -46,7 +46,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 57841a50
+commit: 75c6adc7
 ---
 
 ## Why this piece exists {#why}
@@ -192,6 +192,7 @@ only the claims that are true on this computer (an encrypted home, no online acc
   The bar names no local model; the card names it by the short name of the file `llama.conf` gives (read, never asked
   of the server), and the footer says "Assistant on this computer".
 - **One rule for the assistant's dot.** The bar and the footer under the prompt draw the same dot, worked out by {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#dot_tone}}: green when {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}} says nothing is set up to send a conversation out (the local model is the chosen assistant and there is no second provider); amber for an outside provider, for a second outside provider (the bar says "Assistant ready (+ server)", the footer "Assistant on this computer + server") and, in the bar, while the local model starts; red when the assistant does not answer. The footer makes no network call, so an outside provider is amber there (the bar alone goes red when it stops answering) and the footer is red when the chat fell back to the local model. In high contrast the dot is always yellow and the words say it. `strictly_local()` is `local_only()` plus "not on a fallback".
+- **Redrawn on resize.** The start screen is drawn again when the window changes size at the first, empty prompt (`REDRAW` in `osyr-chat`), and the cards are read again, so a mail account saved meanwhile shows. If anything else was written to the screen at the start (a notice, the news) it is not redrawn, which would lose it. The mail account window the chat opens (`held_command`) says "Press Enter to close this window" and closes on Enter, in the system's language.
 - **Calm, and never empty.** At most three lines under each label (`LINES`). A card line is a `Line`: too long for its
   box, it says the same in fewer columns (`short`: "Free today", "Bat 64 %"); a dim hint wraps over the free rows
   (`fit()`). Never cut: the battery (a long wifi name gives way, `fit_one()`), `/update` and `/mail account`; under 70

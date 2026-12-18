@@ -11,9 +11,12 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/edits.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/security.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: 14afd744
+commit: 75c6adc7
 ---
 
 ## Why this piece exists {#why}
@@ -209,8 +212,8 @@ remembers it* is a setting, handled by {{file:board/osyr/rootfs-overlay/usr/lib/
 | Value | The password is typed |
 | --- | --- |
 | `always` | for every administrator command, and forgotten at once |
-| `task` | once for each thing the person asks (until the turn ends) |
-| `minutes` (the default) | once, and sudo remembers it for 5 minutes (`/etc/sudoers.d/00-osyr-defaults`) |
+| `task` | for the file tools: once for each thing the person asks (until the turn ends). An administrator **shell** command always asks again |
+| `minutes` (the default) | for the file tools: once, and sudo remembers it for 5 minutes (`/etc/sudoers.d/00-osyr-defaults`). An administrator **shell** command always asks again |
 
 The value is in `/etc/osyr/security.conf` (`SUDO_PASSWORD=`). A missing file gives the default; an unreadable or
 mistyped value gives the **strictest** one, `always` (`parse`). The chat calls `verify()` before an administrator
@@ -221,6 +224,19 @@ terminal (`run` in `shell.py`, `admin=False`), so it cannot use the password sud
 setting is itself guarded: `osyr sys sudo always|task|minutes` always asks the person for the password first (after
 `sudo -k`), the chat never offers "always" for it, and the file is written only by the command's second half, started
 under `sudo` with `--elevated`.
+
+## The terminal fence and what a line leaves behind {#fence}
+
+One fact caused two risks: a command of the model shares the chat's terminal with the person. A line could print a fake password question there or read the keys typed, and a job an administrator line left running could use the password sudo remembers for that terminal. Since v0.65.0 four layers answer this.
+
+- **A line without administrator rights is fenced by the kernel.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} builds a Landlock ruleset that allows everything except the terminal devices (`/dev/pts`, `ptmx`, `tty`, and the chat's own console or serial device, found by its device number); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} applies it, with `no_new_privs`, just before bash starts. The kernel judges the file a path ends at, so no way of spelling a path gets round it. Where Landlock is missing or the launcher fails, the line does not run unless the person is asked about that very line, with no "always". The price: programs that make a terminal of their own (`tmux`, `screen`, `script`, `ssh -t`) and setuid helpers (`swaylock` or `podman` by hand) do not work from the assistant's shell; the `osyr` tools for the lock and the box are not fenced.
+- **A line with administrator rights keeps the terminal**, because sudo needs it, so no fence is possible. `terminal_reach` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} refuses what it can read: a word that is or may be a terminal device (also built with variables, patterns, links or `$(...)`), and `sudo -S` and `-A`. This check is not complete; the person's approval of the line they are shown is the control.
+- **Each administrator line runs in a control group of its own** (`_admin_line` and `end_line` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): it is started through `systemd-run --user --scope`. When the line ends, or times out, or is interrupted, the chat makes the kernel end everything in the scope (`cgroup.kill`), sweeps the terminal's session for what the line started (`sweep`, `strays`), and runs `sudo -k`. Nothing an administrator line leaves keeps running or keeps the password, and that is why `task` and `minutes` no longer carry between two administrator shell commands. On the image, if no scope can be made the line is refused; a leftover that cannot be killed makes the next administrator line refuse. The chat itself is not dumpable (`protect_self`).
+- **Lines that ask a program outside the fence to act** (`systemd-run --user`, `swaymsg exec`, `at`, a cron entry, `dbus-send`, typing keys) always ask, never offer "always", and print why (`outside`). `crontab`, `osyr-status` and `osyr-firstboot` call `sudo -n` themselves, which the fence would stop, so they run only in whole known shapes (`wrapper_shape`), in a session with no terminal.
+
+Accounts are the person's own: the account tools and the files that define who exists and who administers (`useradd`, `passwd`, `usermod`, `/etc/passwd`, sudo's rules, `pam.d`...) are refused with `USER_ONLY`, and the model is told to point to `osyr people`. `account_line` reads the line the way bash will, and a backstop (`backstop`) refuses what it cannot read in full whenever the line would run with the rights.
+
+Not covered: a fake password window drawn on the desktop; a leftover that moves itself into another control group and calls `setsid`; code an interpreter runs; and any program started outside the fence, which runs with all the person's rights.
 
 ## The editor that never opens: `no-editor` {#no-editor}
 

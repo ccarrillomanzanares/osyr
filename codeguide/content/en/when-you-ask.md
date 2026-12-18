@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: 57841a50
+commit: 75c6adc7
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The
@@ -85,6 +85,8 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
 12. If the model asked for something while the turn was tainted, or the assistant is about to send the content of a
     file to a remote provider, extra questions are added ("Send the content of ... to ...?"). With the local model
     nothing leaves the computer, so that question does not appear.
+
+Shell lines get more checks than this list shows. A line that starts a program outside the chat's fence, or calls a helper that runs `sudo -n` (`crontab`), is asked about every time, with the reason printed, and "always" is not offered (`special` in `run_shell`). A line with administrator rights runs in a control group of its own that is ended, with `sudo -k`, when it returns; any other line runs fenced by the kernel away from the chat's terminal. See [[guards#fence]].
 
 ## The command runs {#run}
 

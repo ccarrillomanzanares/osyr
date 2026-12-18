@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/pam.d/sshd
   - board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-avahi.conf
 commands: [security]
-commit: 1bdfbf54
+commit: 75c6adc7
 ---
 
 ## Why this piece exists {#why}
@@ -140,6 +140,8 @@ zone without being an administrator, and a person cannot change the model's thre
 (the default: once, then not again for 5 minutes). It is how often the *assistant's* administrator commands ask for the
 password. It is changed with `osyr sys sudo`, which asks for the password first, so the assistant cannot weaken its own
 limit ([[guards]]).
+
+The setting governs the assistant's tools that write or edit files. An administrator **shell** command always asks for the password again, whatever the value: when it ends, everything it left running is stopped and `sudo -k` makes sudo forget the password ([[guards#fence]]).
 
 ## Programs with extra rights {#setuid}
 
