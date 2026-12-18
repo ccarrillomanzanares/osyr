@@ -6,7 +6,9 @@ before it execs us, with a pipe's write end kept open for it):
 It reads its own control group (/proc/self/cgroup), checks that it is the scope UNIT, writes "OK <path>" to FD and
 closes it, then execs PROGRAM. So nothing of the line runs before it is in its control group, and the chat learns the
 group's path from the line's first process, before the line could move anywhere. On any failure it writes
-"FAIL <why>" and exits 125 without running the line. (Hexadecimal, because systemd-run expands "$NAME" and "$$" in the
+"FAIL <why>" and exits 125 without running the line. When the chat had to point systemd-run at the person's runtime
+folder (its own XDG_RUNTIME_DIR was missing or elsewhere), OSYR_LINE_RUNTIME holds the value the line must get back
+("" for none), and it is put back before the line starts. (Hexadecimal, because systemd-run expands "$NAME" and "$$" in the
 command it is given: a line's own "$$" would reach bash as "$".) Standard library only."""
 import os
 import sys
@@ -37,6 +39,12 @@ def main():
             pass
         sys.stderr.write(f"osyr-line: {e.strerror or e}\n")
         os._exit(125)
+    saved = os.environ.pop("OSYR_LINE_RUNTIME", None)
+    if saved is not None:
+        if saved:
+            os.environ["XDG_RUNTIME_DIR"] = saved
+        else:
+            os.environ.pop("XDG_RUNTIME_DIR", None)
     try:
         argv = [bytes.fromhex(a).decode("utf-8", "surrogateescape") for a in sys.argv[4:]]
         os.execvp(argv[0], argv)

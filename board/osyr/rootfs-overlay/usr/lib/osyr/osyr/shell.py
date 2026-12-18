@@ -327,6 +327,15 @@ def _marked(mark):
     return found
 
 
+def user_runtime():
+    """The person's runtime folder, where their user manager listens (systemd/private): $XDG_RUNTIME_DIR when it has
+    it, else /run/user/<uid> (a chat whose environment lacks it, an ssh command). None when neither has it."""
+    for d in (os.environ.get("XDG_RUNTIME_DIR") or "", f"/run/user/{os.getuid()}"):
+        if d and os.path.exists(os.path.join(d, "systemd", "private")):
+            return d
+    return None
+
+
 def cgroup_possible():
     """Can this computer give an administrator line a control group of its own: cgroup v2 with cgroup.kill (Linux 5.14),
     systemd-run, and the person's user manager running (its private socket)? (Asked before each administrator line.)"""
@@ -335,10 +344,8 @@ def cgroup_possible():
             own = next((l[3:].strip() for l in f if l.startswith("0::")), None)
     except OSError:
         return False
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or ""
     return bool(own and own != "/" and os.path.exists(os.path.join(CGROUP_FS + own, "cgroup.kill"))
-                and os.access(SYSTEMD_RUN, os.X_OK) and runtime
-                and os.path.exists(os.path.join(runtime, "systemd", "private")))
+                and os.access(SYSTEMD_RUN, os.X_OK) and user_runtime())
 
 
 def kill_cgroup(path, wait=5.0):
@@ -519,6 +526,11 @@ def _admin_line(bash, cwd, out, err, limit, mark, use_cgroup):
                 sys.executable, "-I", LINE_EXEC, str(wfd), unit + ".scope", "--",
                 *(a.encode("utf-8", "surrogateescape").hex() for a in bash)]   # (systemd-run expands $ in what it runs)
         env, keep = {**os.environ, **ENV}, (wfd,)
+        runtime = user_runtime()
+        if runtime and runtime != env.get("XDG_RUNTIME_DIR"):
+            # (systemd-run finds the user manager through XDG_RUNTIME_DIR; line_exec gives the line back its own value)
+            env["OSYR_LINE_RUNTIME"] = env.get("XDG_RUNTIME_DIR", "")
+            env["XDG_RUNTIME_DIR"] = runtime
     else:
         argv, env, keep = bash, {**os.environ, **ENV, LINE_ID: mark}, ()
     held = _HeldInterrupt()

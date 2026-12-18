@@ -96,7 +96,7 @@ out = {}
 cmd = 'cut -d" " -f6,7 /proc/$$/stat; ( : < /dev/tty ) 2>/dev/null && echo tty-open || echo tty-closed'
 for admin in (False, True):
     res, _ = shell.run(cmd, %r, admin=admin)
-    out[str(admin)] = res["data"]["stdout"].split()
+    out[str(admin)] = res.get("data", {}).get("stdout", "").split() or [res.get("code") or "none", str(res)[:300], ""]
 mine = open("/proc/self/stat").read().rsplit(")", 1)[1].split()
 out["me"] = [mine[3], mine[4]]          # session, controlling terminal
 json.dump(out, open(%r, "w"))
@@ -137,7 +137,7 @@ def shell_cases():
         res, _ = shell.run(f"sleep 300 & echo $! >> {pids}; sleep 300 & echo $! >> {pids}; wait", HOME,
                            timeout=1, admin=admin)
         time.sleep(0.5)
-        started = [int(x) for x in open(pids).read().split()]
+        started = [int(x) for x in open(pids).read().split()] if os.path.exists(pids) else []
         check(f"timeout-kills-group-admin-{admin}", res["code"] == "TIMEOUT" and len(started) == 2
               and not any(alive(p) for p in started), f"{res['code']} {started}")
     # The environment of the command is as before (nothing of the chat's terminal state leaks in)
@@ -249,7 +249,12 @@ def leftover_cases():
     res, _ = shell.run("exit 3", HOME, admin=True)
     check("admin-failing-line-forgets-sudo", res["code"] == "EXIT_NONZERO" and sudo_calls() == ["-k"], str(res))
     # The mark is in the administrator line's environment only, and it is different for every line
-    marks = [shell.run("echo $OSYR_LINE_ID", HOME, admin=True)[0]["data"]["stdout"].strip() for _ in range(2)]
+    saved_mode = shell.CGROUP_MODE
+    shell.CGROUP_MODE = "off"   # (the mark is the fallback route's: the control group route has no need of it)
+    try:
+        marks = [shell.run("echo $OSYR_LINE_ID", HOME, admin=True)[0]["data"]["stdout"].strip() for _ in range(2)]
+    finally:
+        shell.CGROUP_MODE = saved_mode
     sudo_calls()
     check("admin-mark-differs", len(set(marks)) == 2 and all(len(m) == 32 for m in marks), str(marks))
     check("plain-line-no-mark", shell.run("echo x$OSYR_LINE_ID", HOME)[0]["data"]["stdout"].strip() == "x")
@@ -556,6 +561,23 @@ def _leftover_hard_cases():
     finally:
         keeper.kill()
         keeper.wait()
+    # The user manager is found in /run/user/<uid> when XDG_RUNTIME_DIR does not lead to it (an ssh command; this
+    # suite sets it to its own folder), and the line gets the chat's own value back
+    if REAL_RUNTIME and os.path.exists(os.path.join(REAL_RUNTIME, "systemd", "private")) \
+            and REAL_RUNTIME == f"/run/user/{os.getuid()}":
+        os.environ["XDG_RUNTIME_DIR"] = HOME
+        try:
+            res, _ = shell.run("echo $XDG_RUNTIME_DIR; echo ${OSYR_LINE_RUNTIME-unset}; cat /proc/self/cgroup", HOME,
+                               admin=True)
+        finally:
+            os.environ["XDG_RUNTIME_DIR"] = REAL_RUNTIME
+        sudo_calls()
+        lines = res.get("data", {}).get("stdout", "").split("\n")
+        check("scope-found-without-runtime-in-environment", res.get("ok") and shell.cgroup_possible()
+              and res.get("cleanup", {}).get("cleanup") == "cgroup" and lines[:2] == [HOME, "unset"]
+              and "/osyr-line-" in lines[2], str(res))
+    else:
+        print("SKIP scope-found-without-runtime-in-environment: no user manager at /run/user/<uid>")
     # The routes: the fallback says so; on the image no control group means the line is not run
     saved_mode, saved_run = shell.CGROUP_MODE, shell.SYSTEMD_RUN
     marker = os.path.join(TMP, "ran-admin")
