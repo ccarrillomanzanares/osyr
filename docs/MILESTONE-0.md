@@ -3384,6 +3384,19 @@ README state these figures and nothing beyond them.
   like `systemd-run --user`. The suites no longer depend on the host's files or on TMPDIR's depth. Open, documented: a
   leftover that leaves its scope and session can still open the chat's terminal by path.
 
+## Fixes from the people-like use trial (19 Dec 2026, branch `use-fix`, for the next release)
+
+From the triage of the 18 Dec use of Agenda, Notes and the office suite (all in OSYR's copy of Falken, `usr/lib/falken`;
+`scripts/falken-sync.sh` was not run). The mail account window (`mail_account.py`) asks and answers in the person's
+language (es, en, fr, ca, de, it, pt; LC_ALL, then LC_MESSAGES, then LANG; English otherwise; the local yes letter or `y`);
+the server hints stay English; the model never reads it. A document made from a note starts with the note's title as its
+first part (a heading). Model-read: `documents.change` and `notes.change` say what a new part threw away (almost none of
+the old words left, or a piece of them gone) instead of staying silent; `documents.new` lists the parts with their numbers
+(`data.part_numbers`, up to 40) and the documents instructions say that lines with no blank line between them are one part;
+the Sheets instructions and the refusal of SUMIF/SUMIFS/COUNTIF/COUNTIFS say how to sum only some rows (a helper column of
+IF, then SUM) and that totals come from the sheet. Tests: `tests/mail_cases.py`, `documents_cases.py`, `falken_cases.py`,
+`sheets_cases.py`.
+
 ## v0.65.0 (18 Dec 2026): one colour for the assistant's dot, the osyr tool's command list complete, plain infrastructure diagrams
 
 A MINOR release (a visible behaviour and the text a model reads change). Documented from the code between the image

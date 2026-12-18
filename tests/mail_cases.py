@@ -250,6 +250,34 @@ def chat_cases(srv):
           and saved.get("password") == "abcdefghijklmnop" and "apppasswords" in said
           and "Run osyr mail account again" in said and "The user" not in said, (code, said))
 
+    # The dialog speaks the person's language (LC_ALL, LC_MESSAGES, LANG) and takes the local yes letter and y
+    keep = {k: os.environ.get(k) for k in ("LC_ALL", "LC_MESSAGES", "LANG")}
+    try:
+        for lang, first, yes in (("es_ES.UTF-8", "Cuenta de correo", "s"), ("fr_FR.UTF-8", "Compte de messagerie", "o"),
+                                 ("ca_ES.UTF-8", "Compte de correu", "s"), ("de_DE.UTF-8", "E-Mail-Konto", "j"),
+                                 ("it_IT.UTF-8", "Account di posta", "s"), ("pt_PT.UTF-8", "Conta de correio", "s"),
+                                 ("en_US.UTF-8", "Mail account.", "y"), ("C", "Mail account.", "y")):
+            os.environ.pop("LC_ALL", None)
+            os.environ.pop("LC_MESSAGES", None)
+            os.environ["LANG"] = lang
+            lines, asked = [], []
+            seq = iter(["me@example.org", "Me", yes, "bad", "x", "x", "x", "x", "x"])
+            code = mail_account.setup(read=lambda p: asked.append(p) or next(seq), secret=lambda p: "pw",
+                                      out=lines.append, test=refuse)
+            check(f"mail account dialog in {lang}", lines and lines[0].startswith(first)
+                  and any(f"({yes}/N)" in q for q in asked) and any("port" in q.lower() or "puerto" in q.lower()
+                  or "porta" in q.lower() or "port" in q.lower() for q in asked) and code == 1, (lines, asked))
+        os.environ["LC_ALL"] = "es_ES.UTF-8"
+        os.environ["LANG"] = "en_US.UTF-8"
+        lines = []
+        mail_account.setup(read=lambda p: next(iter(["me@gmail.com", "Me", "n", ""])), secret=lambda p: "pw", out=lines.append,
+                           test=refuse)
+        check("mail account dialog: LC_ALL wins over LANG", lines[0].startswith("Cuenta de correo"), lines)
+    finally:
+        for k, v in keep.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
     # Sending through the chat's tool: the person is asked with the whole mail; a no sends nothing
     asked = []
     chat.ask_yes = lambda q: asked.append(q) or False

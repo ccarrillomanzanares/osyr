@@ -42,7 +42,9 @@ app = App("sheets", "0.1.0", title="Sheets",
           instructions="A cell is named by its column letter and row number (B3); sheets.read gives the cells with "
                        "their names and row numbers. Read a sheet before changing it. Write what the user dictates in "
                        "their own words and language. The formulas computed here: + - * /, SUM, AVERAGE, MIN, MAX, "
-                       "COUNT, ROUND, IF.")
+                       "COUNT, ROUND, IF. To add up only some rows (what SUMIF does): a column of "
+                       "=IF(C2=\"food\",D2,0) for each row and a SUM of that column. A total the user asks for comes "
+                       "from a formula of the sheet, never added up in your head.")
 
 SHEET_EXTS = (".ods", ".xlsx", ".xlsm", ".csv", ".tsv")
 MAX_LIST = 20
