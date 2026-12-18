@@ -147,6 +147,113 @@ def shell_cases():
     check("shell-module-hint-box", "osyr box run python3 <file>" in (res.get("hint") or ""), str(res))
 
 
+# --- what a line leaves behind, and the chat's own /proc files (19 Dec 2026, review round 4) ---------------------------
+
+PROC_CHILD = r"""
+import json, os, subprocess, sys
+sys.path.insert(0, %r)
+from osyr import shell
+out = {"before": os.open("/proc/self/fd/0", os.O_RDONLY | os.O_NONBLOCK) >= 0}
+me = os.getpid()
+probe = ("import os, json\n"
+         "r = {}\n"
+         "for name in ('fd/0', 'fdinfo/0', 'environ'):\n"
+         "    try:\n"
+         "        os.open('/proc/%%d/' + name, os.O_RDONLY | os.O_NONBLOCK); r[name] = 'open'\n"
+         "    except OSError as e:\n"
+         "        r[name] = 'denied'\n"
+         "try:\n"
+         "    os.readlink('/proc/%%d/fd/0'); r['readlink'] = 'ok'\n"
+         "except OSError:\n"
+         "    r['readlink'] = 'denied'\n"
+         "for name in ('status', 'stat', 'cmdline', 'comm'):\n"
+         "    try:\n"
+         "        open('/proc/%%d/' + name).read(1); r[name] = 'ok'\n"
+         "    except OSError:\n"
+         "        r[name] = 'denied'\n"
+         "print(json.dumps(r))\n") %% (me, me, me)
+def sibling():
+    return json.loads(subprocess.run([sys.executable, "-B", "-c", probe], capture_output=True, text=True).stdout)
+out["open_before"] = sibling()
+out["protect"] = list(shell.protect_self())
+out["open_after"] = sibling()
+# the chat still starts its lines and reads its own files
+res, _ = shell.run("echo fine", %r)
+out["run"] = res["data"]["stdout"].strip()
+out["own"] = open("/proc/self/fd/0").fileno() >= 0
+json.dump(out, open(%r, "w"))
+"""
+
+
+def proc_cases():
+    result = os.path.join(TMP, "proc-result.json")
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, "-B", "-c", PROC_CHILD % (LIB, HOME, result)])
+    try:
+        while os.read(fd, 4096):
+            pass
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    try:
+        got = json.load(open(result))
+    except (OSError, ValueError):
+        got = None
+    check("proc-child-finished", got is not None)
+    if not got:
+        return
+    check("proc-readable-before", got["open_before"]["fd/0"] == "open" and got["open_before"]["readlink"] == "ok",
+          str(got))
+    check("protect-self-ok", got["protect"] == [True, ""], str(got))
+    after = got["open_after"]
+    check("proc-fd-closed-to-same-user", after["fd/0"] == "denied" and after["fdinfo/0"] == "denied"
+          and after["environ"] == "denied" and after["readlink"] == "denied", str(after))
+    check("proc-name-and-state-still-readable", all(after[k] == "ok" for k in ("status", "stat", "cmdline", "comm")),
+          str(after))
+    check("protected-chat-still-runs-lines", got["run"] == "fine" and got["own"] is True, str(got))
+
+
+def leftover_cases():
+    # A plain line leaves no sudo call and keeps what it started in the background (it asked for that)
+    sudo_calls()
+    pids = os.path.join(TMP, "left-plain")
+    res, _ = shell.run(f"sleep 120 & echo $! >> {pids}; echo {{done}}", HOME)
+    time.sleep(0.3)
+    plain = [int(x) for x in open(pids).read().split()]
+    check("plain-line-no-sudo-k", sudo_calls() == [] and res["ok"], str(res))
+    check("plain-line-has-no-mark", "OSYR_LINE_ID" not in
+          shell.run("env", HOME)[0]["data"]["stdout"])
+    for pid in plain:   # (our own test's sleep: ended by its pid)
+        os.kill(pid, 9)
+    # An administrator line: what it leaves in its group, and what it moved to another session, is ended, and sudo forgets
+    for kind, cmd in (("group", "sleep 130 & echo $! >> {f}; sleep 131 & echo $! >> {f}; echo returned"),
+                      ("session", "setsid sh -c 'echo $$ >> {f}; exec sleep 132' & sleep 0.3; echo returned"),
+                      ("nested", "( sleep 133 & echo $! >> {f} ) ; echo returned")):
+        f = os.path.join(TMP, f"left-{kind}")
+        open(f, "w").close()
+        sudo_calls()
+        res, _ = shell.run(cmd.format(f=f), HOME, admin=True)
+        time.sleep(0.4)
+        started = [int(x) for x in open(f).read().split()]
+        check(f"admin-line-leftovers-ended-{kind}", res["ok"] and "returned" in res["data"]["stdout"] and started
+              and not any(alive(p) for p in started), f"{res} {started}")
+        check(f"admin-line-forgets-sudo-{kind}", sudo_calls() == ["-k"], str(kind))
+    # ... also after a timeout, and for a line that fails
+    res, _ = shell.run("sleep 134 & echo $! > " + os.path.join(TMP, "left-timeout") + "; sleep 60", HOME, timeout=1,
+                       admin=True)
+    time.sleep(0.4)
+    check("admin-timeout-forgets-sudo", res["code"] == "TIMEOUT" and sudo_calls() == ["-k"], str(res["code"]))
+    check("admin-timeout-leftover-ended", not alive(int(open(os.path.join(TMP, "left-timeout")).read())))
+    res, _ = shell.run("exit 3", HOME, admin=True)
+    check("admin-failing-line-forgets-sudo", res["code"] == "EXIT_NONZERO" and sudo_calls() == ["-k"], str(res))
+    # The mark is in the administrator line's environment only, and it is different for every line
+    marks = [shell.run("echo $OSYR_LINE_ID", HOME, admin=True)[0]["data"]["stdout"].strip() for _ in range(2)]
+    sudo_calls()
+    check("admin-mark-differs", len(set(marks)) == 2 and all(len(m) == 32 for m in marks), str(marks))
+    check("plain-line-no-mark", shell.run("echo x$OSYR_LINE_ID", HOME)[0]["data"]["stdout"].strip() == "x")
+
+
 # --- the setting (lib/security.py) --------------------------------------------------------------
 
 def setting_cases():
@@ -695,6 +802,8 @@ def main():
     rtprio_cases()
     firewall_cases()
     shell_cases()
+    proc_cases()
+    leftover_cases()
     setting_cases()
     chat_cases("each")
     chat_cases("fixed")

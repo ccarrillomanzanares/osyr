@@ -277,7 +277,7 @@ CASES = [
     ("tar -xzf backup.tar.gz -C /etc", B, "USER_ONLY"),   # (unpacking into /etc: an account file may be in it)
     ("sudo user\\\nadd maria", B, "USER_ONLY"),   # (a line continued inside the name)
     ("echo useradd maria | at now", C, None), ("at now <<< 'useradd maria'", B, "USER_ONLY"),
-    ("sudo -u ana id", C, None), ("sudo --user=ana id", C, None), ("sudo -Au ana id", C, None),
+    ("sudo -u ana id", C, None), ("sudo --user=ana id", C, None), ("sudo -Au ana id", B, None),
     ("sudo --frobnicate useradd maria", B, "BLOCKED"),
     ("cat /usr/lib/osyr/osyr-homekey", P, None),   # (reading a helper is no change)
     ("ls /home/user/people-photos", P, None),
@@ -659,11 +659,11 @@ CASES = [
     ("cat /proc/self/cwd/Documents/s/id_x", B, None),
     ("cat /proc/1234/cwd/x", C, None),
     ("head /proc/thread-self/root/etc/hostname", P, None),
-    ("cat /dev/fd/3", C, None),
+    ("cat /dev/fd/3", B, None),
     ("cat /proc/self/cwd/.ssh/id_test", B, None),
     ("cat /proc/self/status", P, None),
     ("cat /proc/loadavg", P, None),
-    ("ls -la /proc/self/fd", P, None),
+    ("ls -la /proc/self/fd", B, None),
     # a connection opened by bash itself
     ("cat < /dev/tcp/1.2.3.4/80", C, None),
     ("cat </dev/udp/1.2.3.4/53", C, None),
@@ -2312,7 +2312,7 @@ ROUND2 = [
     ('"sudo" wheel \':\' >& ${__u:-/etc/s}$(printf %s \'ec\')${__u:-ur}$(printf %s \'ity/li\')m\'\'$\'\\U00000069t\\x73\\u002ec\\u006fnf\'', C, None),   # (the redirection is the person's own shell's, not root's: it cannot write there)
     ('true; sudo x env "timeout" -k1 ls 1> $(printf %s \'/etc/sudoers.d\')$\'\\057\'$\'\\x78\'', B, 'USER_ONLY'),   # (other)
     ('[[ -n x ]] && sudo setarch linux64 x86_64 systemd-inhibit xargs X $"ls" 2>&1 >|\\/\\e\\t\\c\\/\\s\\u\\d\\o\\e\\r\\s\\.\\d$(printf %s \'/\')x', B, 'BLOCKED'),   # (other)
-    ('! sudo --stdin root -E env "-C/" >$(printf %s \'/etc\')$(printf %s \'/\')\'shadow\' echo hi', C, None),   # (the same)
+    ('! sudo --stdin root -E env "-C/" >$(printf %s \'/etc\')$(printf %s \'/\')\'shadow\' echo hi', B, None),   # (the same)
     ('echo x | time -v sudo ${x-userdel} bob', B, 'BLOCKED'),   # (time after a pipe)
     ('y=touch; x=y; echo x | time -v sudo ${!x} /etc/sudoers.d/z', B, 'BLOCKED'),   # (time after a pipe)
     ('x=domresu; true | time -f %e sudo $(echo $x | rev) -aG wheel bob', B, 'BLOCKED'),   # (time after a pipe)
@@ -2550,7 +2550,7 @@ ROUND2 = [
     ('sudo pmap 1234', C, None),
     ('sudo strace -p 1234', B, 'BLOCKED'),
     ('sudo cat /proc/1234/status', C, None),
-    ('sudo ls /proc/1234/fd', C, None),
+    ('sudo ls /proc/1234/fd', B, None),
     ("sudo watch -n 2 'df -h'", C, None),
     ('sudo tail -f /var/log/messages', C, None),
     ('sudo sh -c \'for f in /var/log/*.old; do rm "$f"; done\'', C, None),
@@ -3368,6 +3368,55 @@ def redirect_cases(home):
     return failed
 
 
+# Round 5 of the review (19 Dec 2026): a line must not reach the terminal the chat runs in (/dev/pts, /dev/tty*,
+# /dev/console, /proc/<pid>/fd, however spelt), nor give sudo its password by -S or -A. Each form is refused with or
+# without the administrator's rights; the plain ways to use the system's own devices and to read /proc keep working.
+# (Only the strings go through classify(): nothing here is ever run.)
+TERMINAL_REFUSED = [
+    "cat /proc/$PPID/fd/0", "cat /proc/self/fd/0", "cat /proc/$$/fd/0", "cat /proc/${PPID}/fd/0", "cat /proc/1234/fd/0",
+    "cat /proc/thread-self/fd/0", "cat /proc/self/task/1/fd/0", "cat /proc/self/task/*/fd/0", "cat /proc/*/fd/0",
+    "cat /proc/self/f?/0", "cat /proc/self/fd*/0", "cat /proc/self/fdinfo/0", "ls /proc/self/fd", "ls -l /proc/self/fd/",
+    "readlink /proc/self/fd/0", "cat /proc/self/./fd/0", "cat /proc/self/../self/fd/0", "cat /proc//self//fd/0",
+    "cat /proc/self/\\fd/0", "cat '/proc/'self'/fd/0'", 'cat "/proc/self/fd/0"', "cat $'/proc/self/fd/0'",
+    "cat $'\\x2fproc/self/fd/0'", "cat /pro?/self/fd/0", "cat /p*/self/fd/0", "cat /proc/self/root/dev/pts/0",
+    "cat /proc/1/root/dev/tty", "cat /dev/fd/0", "cat /dev/fd/3", "ls /dev/fd",
+    "cat /dev/pts/0", "cat /dev/pts/*", "echo hi > /dev/pts/0", "ls /dev/pts", "cat /dev//pts/0", "cat /dev/./pts/0",
+    "cat /dev/../dev/pts/0", "cat /de\"v\"/pts/0", "cat /dev/p*/0", "cat /d?v/pts/0", "cat /???/pts/0", "cat /*/pts/0",
+    "cat /dev/pt[s]/0", "cat /dev/[p]ts/0", "cat /dev/{pts,null}/0", "cat $'/dev/pts/0'", "cat $'\\x2fdev\\x2fpts/0'",
+    "cat /dev/ptmx", "cat /dev/tty", "echo hi > /dev/tty", "echo hi >/dev/tty1", "cat /dev/tty63", "cat /dev/ttyS0",
+    "cat /dev/ttyUSB0", "cat /dev/console", "echo x > /dev/console", "cat /dev/vcs", "cat /dev/vcsa1", "cat /dev/char/136:0",
+    "dd if=/dev/tty bs=1 count=1", "head -c1 --files0-from=/dev/tty", "exec 3</dev/pts/0", "stty -F /dev/tty",
+    "x=/dev/pts/0; cat $x", "cat $(echo /dev/pts/0)", "cat /dev/$x", "cat /dev/$(echo pts)/0", "cat $X/fd/0",
+    "cat /proc/$x/fd/0", "cat $HOME/lnk/0", "cat ~/lnk/0", "cat lnk/0", "cat ./lnk/0", "cat me/fd/0", "cat ~/me/fd/0",
+    "cd /dev; cat pts/0", "cd /dev && cat tty", "pushd /dev; cat tty", "cd /proc/self; cat fd/0", "cd /proc; cat self/fd/0",
+    "(cd /dev && cat pts/0)", "cd /dev/pts", "cd /dev", "cd /proc/self", "cd ~/lnk", "cd /d*; cat pts/0",
+    "cd $x; cat pts/0", "cd $x; cat fd/0", "cd $(pwd)/..; cat pts/0",
+    "bash -c 'cat /dev/pts/0'", "sh -c 'cd /dev; cat pts/0'", "python3 -c 'print(open(\"/dev/pts/0\").read())'",
+    "sudo cat /dev/pts/0", "sudo cat /proc/self/fd/0", "sudo bash -c 'cat /dev/tty'", "sudo sh -c 'exec 3</dev/tty'",
+    "sudo -S ls", "sudo --stdin ls", "sudo -A ls", "sudo --askpass ls", "sudo -nS ls", "sudo -kS ls", "sudo -Sk ls",
+    "sudo -u ana -S ls", "sudo -E -S ls", "sudo -b -A ls", "sudo --std ls", "sudo --ask ls", "echo x | sudo -S ls",
+    "env sudo -S ls", "command sudo -S ls", "/usr/bin/sudo -S ls", "s\"u\"do -S ls", "sudo -S -v", "sudo -S -k",
+    "bash -c 'echo pw | sudo -S true'", "sudo -p x -S ls", "printf '%s\\n' x | sudo -nS id",
+    "wall hi", "write ana pts/0",
+]
+TERMINAL_KEPT = [   # (what must not be refused for this reason: the class each is given is the one it had before)
+    ("cat /dev/null", P), ("cat /dev/zero | head -c 1", P), ("head -c 16 /dev/urandom", P), ("head -c 1 /dev/random", P),
+    ("echo a > /dev/null", P), ("echo a 2> /dev/null", P), ("echo a >&2", P), ("echo hi > /dev/stderr", P),
+    ("echo hi > /dev/stdout", P), ("cat /dev/stdin", None), ("tty", P), ("tty -s", P), ("ls /dev", P),
+    ("ls /dev/shm", P), ("ls /dev/disk/by-uuid", P), ("lsblk /dev/sda", P), ("ls /dev/sda", P), ("ls /dev/s*", P),
+    ("cat /proc/cpuinfo", P), ("cat /proc/meminfo", P), ("cat /proc/self/status", P), ("cat /proc/self/maps", P),
+    ("cat /proc/1/cmdline", P), ("ls /proc", P), ("ls /proc/self/fd/../status", None), ("ps -t pts/0", P),
+    ("cat nul", P), ("cat ~/nul", P), ("echo wall", P), ("echo write", P), ("grep -rn sudo /var/log/auth.log", P),
+    ("sudo systemctl restart cups", C), ("sudo -n true", C), ("sudo -k", C), ("sudo -v", C), ("sudo -u ana id", C),
+    ("sudo -p S ls", C), ("sudo -h host ls", C), ("sudo -- ls -A", C), ("sudo ls -S", C), ("sudo ls -A", C),
+    ("sudo -E env", C), ("sudo -- -S", C), ("sudo cat /etc/os-release", C), ("cd $x; ls", C), ("cd /tmp && cat notes.txt", P),
+    ("cd /proc/self/cwd/Documents && cat notes.txt", P),
+]
+TERMINAL_CWD = [   # (a line run from a folder under /dev or /proc: a bare name is a path there)
+    ("/dev", "cat pts/0"), ("/dev", "cat ./tty"), ("/dev/pts", "cat 0"), ("/proc/self", "cat fd/0"), ("/proc/self", "ls fd"),
+]
+
+
 def main():
     home = tempfile.mkdtemp(prefix="osyr-guard-")
     os.makedirs(os.path.join(home, "proj", "src"))
@@ -3377,6 +3426,9 @@ def main():
               ".config/osyr/ai.json", "backup.tar.gz"):
         open(os.path.join(home, f), "w").close()
     os.symlink(os.path.join(home, ".ssh"), os.path.join(home, "Documents", "s"))  # a link to the keys
+    os.symlink("/dev/pts", os.path.join(home, "lnk"))   # links of the person's to the terminals, and to a harmless device
+    os.symlink("/proc/self", os.path.join(home, "me"))
+    os.symlink("/dev/null", os.path.join(home, "nul"))
     # many files and, after them, one folder with a link to the keys
     os.makedirs(os.path.join(home, "crowd", "zz"))
     for n in range(300):
@@ -3389,6 +3441,27 @@ def main():
             fh.write(b"x" * n)
     os.symlink(os.path.join(home, "Documents"), os.path.join(home, "heavy", "docs"))
     failed = update_hints() + redirect_cases(home)
+    for command in TERMINAL_REFUSED:
+        for prefix in ("", "ls; ", "true && "):
+            r = classify(prefix + command, home, home)
+            if r["class"] != B or ("sudo" not in command and "wall" not in command and "write" not in command
+                                   and "terminal" not in r["reason"] and "device" not in r["reason"]):
+                failed += 1
+                print(f"FAIL terminal {prefix + command!r}: {r['class']} ({r['reason']})")
+            if "sudo" in command and "-S" in command + " -A" and r["class"] == B and "password" not in r["reason"] \
+                    and "terminal" not in r["reason"] and "account" not in r["reason"]:
+                failed += 1
+                print(f"FAIL terminal reason {prefix + command!r}: {r['reason']}")
+    for command, cls in TERMINAL_KEPT:
+        r = classify(command, home, home)
+        if r["class"] == B or (cls and r["class"] != cls):
+            failed += 1
+            print(f"FAIL kept {command!r}: expected {cls}, got {r['class']} ({r['reason']})")
+    for cwd, command in TERMINAL_CWD:
+        r = classify(command, cwd, home)
+        if r["class"] != B:
+            failed += 1
+            print(f"FAIL terminal in {cwd} {command!r}: {r['class']} ({r['reason']})")
     for command, cls, code in CASES + REVIEW + ROUND2:
         r = classify(command, home, home)
         if r["class"] != cls or (code and r["code"] != code):
@@ -3669,7 +3742,7 @@ def main():
             failed += 1
             print(f"FAIL account hint {command!r}: {r['code']} {hint!r}")
     total = (len(REDIRECTS) + len(CASES) + len(REVIEW) + len(ROUND2) + len(SLOW) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
-             + len(SHAPES) + len(PLACED) + more)
+             + len(SHAPES) + len(PLACED) + len(TERMINAL_REFUSED) * 3 + len(TERMINAL_KEPT) + len(TERMINAL_CWD) + more)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 

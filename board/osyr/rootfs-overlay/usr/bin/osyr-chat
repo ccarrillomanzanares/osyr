@@ -3193,6 +3193,10 @@ def read_summary(lang):
 
 
 def main():
+    # The lines the assistant runs are programs of this person: they must not be able to open /proc/<this pid>/fd/0 (the
+    # terminal) to show a fake password question or read what is typed. A failure is not fatal; it is written down.
+    safe, why = oshell.protect_self()
+    dbg("proc-peek-off", ok=safe, **({"error": why} if why else {}))
     # --continue [conversation]: relaunched after an update (no intro)
     cont = "--continue" in sys.argv
     rest = sys.argv[sys.argv.index("--continue") + 1:] if cont else []

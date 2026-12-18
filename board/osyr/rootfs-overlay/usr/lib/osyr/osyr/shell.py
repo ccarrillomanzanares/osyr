@@ -8,6 +8,8 @@ English output whatever the system language, and with the output trimmed for
 the model and saved whole to a file.
 """
 from . import ownfolders
+from . import security
+import ctypes
 import json
 import os
 import re
@@ -46,6 +48,72 @@ ENV = {"LC_ALL": "C", "LANG": "C", "NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "
        "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false",
        "GIT_CONFIG_KEY_1": "protocol.ext.allow", "GIT_CONFIG_VALUE_1": "never",
        "GIT_CONFIG_KEY_2": "diff.ignoreSubmodules", "GIT_CONFIG_VALUE_2": "dirty"}
+
+
+def protect_self():
+    """The chat's own /proc/<pid> files (fd, fdinfo, environ, mem) stop being readable by the other programs of the same
+    person, which is who the lines the assistant runs are: PR_SET_DUMPABLE 0. Without it a line could open
+    /proc/$PPID/fd/0, which is the terminal the chat runs in, to show a fake password question on it or to read what
+    the person types. Only this process: a program it starts (the line's bash) is dumpable again once it execs, and
+    its own /proc files are its own. Returns (True, "") or (False, why not); the chat writes it down in its log.
+    The chat's name, command line and state (/proc/<pid>/comm, cmdline, stat, status) stay readable for ps and pgrep."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+            return False, os.strerror(ctypes.get_errno())
+        if libc.prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0:
+            return False, "the setting did not hold"
+    except (OSError, AttributeError, ValueError) as e:
+        return False, f"{type(e).__name__}: {e}"
+    return True, ""
+
+
+PR_GET_DUMPABLE, PR_SET_DUMPABLE = 3, 4
+LINE_ID = "OSYR_LINE_ID"   # (in the environment of an administrator line only: the mark its leftovers are found by)
+
+
+def _marked(mark):
+    """The processes of this person whose environment carries this line's mark (found in /proc/<pid>/environ, which a
+    program of the same person can read unless it made itself undumpable or cleared its environment)."""
+    want = f"{LINE_ID}={mark}".encode()
+    found = []
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return found
+    for name in names:
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{name}/environ", "rb") as f:
+                if want in f.read(1_000_000).split(b"\0"):
+                    found.append(int(name))
+        except OSError:
+            continue
+    return found
+
+
+def end_line(p, mark):
+    """An administrator line has returned: whatever it left running is ended (its process group, and the programs of
+    this person that carry the line's mark whatever group or session they moved to: setsid, a daemon), and sudo's
+    memory of the password goes (sudo -k; sudo keeps it per terminal, timestamp_type=tty in
+    /etc/sudoers.d/00-osyr-defaults, five minutes), so that nothing left behind can use it. Only this line's own
+    processes, found by the group and the random mark, never by a name."""
+    for _ in range(3):
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        pids = _marked(mark)
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        if not pids:
+            break
+        time.sleep(0.05)
+    security.forget()
 
 
 def trim(text, limit):
@@ -94,10 +162,12 @@ def run(command, cwd, timeout=None, admin=False):
     script = f"{command}\n__osyr_rc=$?\n{pwd} -P > {shlex.quote(cwd_path)} 2>/dev/null\nexit $__osyr_rc\n"
     t0 = time.monotonic()
     timed_out = False
+    mark = secrets.token_hex(16)
+    env = {**os.environ, **ENV, **({LINE_ID: mark} if admin else {})}
     with open(out_path, "wb") as out, open(err_path, "wb") as err:
         try:
             p = subprocess.Popen(["bash", "-c", script, "osyr-shell"], cwd=cwd,
-                                 env={**os.environ, **ENV},
+                                 env=env,
                                  stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  **({"preexec_fn": _child_admin} if admin else
                                     {"start_new_session": True, "preexec_fn": _child}))
@@ -124,7 +194,11 @@ def run(command, cwd, timeout=None, admin=False):
             except OSError:
                 pass
             p.wait()
+            if admin:
+                end_line(p, mark)
             raise
+        if admin:
+            end_line(p, mark)   # (after the timeout too: whatever the line left running goes, and sudo forgets)
     seconds = round(time.monotonic() - t0, 1)
 
     def text_of(path):

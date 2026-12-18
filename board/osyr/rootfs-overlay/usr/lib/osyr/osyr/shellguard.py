@@ -75,7 +75,7 @@ SAFE_ENV = re.compile(r"^(LC_[A-Z]+|LANG|LANGUAGE|TZ|COLUMNS|LINES|NO_COLOR|TERM
 # The agent's own guard rails and audit trail
 OWN = re.compile(r"\.local/state/osyr/(chat|shell|apps|tools)\.log|/usr/(bin/osyr[^/\s]*|lib/osyr)\b|osyr/shellguard")
 DISK_DEV = re.compile(r"^/dev/(sd|hd|vd|xvd|nvme|mmcblk|dm-|md|loop|sr|mapper/|disk/|zram)")
-HARMLESS_DEV = ("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/zero", "/dev/urandom", "/dev/random")
+HARMLESS_DEV = ("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random")
 
 RAW_BLOCK = [
     (re.compile(r":\s*\(\s*\)\s*\{[^}]*\|[^}]*&[^}]*\}"), "it is a fork bomb"),
@@ -5544,6 +5544,252 @@ def cron_command(line):
     return w[-1] if len(w) > 1 else ""
 
 
+# --- The chat's terminal (19 Dec 2026, review round 4) -----------------------------------------------------------
+# A line must not reach the terminal the chat runs in: it could print a fake password question there, or read what the
+# person types, and hand it to 'sudo -S'. The ways to it are named in the line itself: /dev/pts/N (and /dev/ptmx),
+# /dev/tty*, /dev/console, /dev/vcs*, /dev/char/*, /dev/fd/* and /proc/<pid>/fd/*, /proc/<pid>/fdinfo/* (also under
+# /proc/<pid>/task/<tid>/ and /proc/<pid>/root/), and 'sudo -S' / 'sudo -A' to feed or ask a password by another road.
+# Refused for any line, with or without the administrator's rights, spelt however the reader can undo (quotes,
+# backslashes, $'..', $HOME, ~, '//', '/./', '..', braces, patterns, symlinks that exist). A word with a variable or a
+# substitution where such a place may be named is refused too: it cannot be judged. Not refused: /dev/null, /dev/zero,
+# /dev/full, /dev/random, /dev/urandom, /dev/stdin, /dev/stdout, /dev/stderr (the line's own standard streams are
+# /dev/null and files, never the terminal), /dev/shm, the disks, and the plain 'tty' command (it answers "not a tty").
+PH = "\x01"   # (in a word read by _flat_tokens: a variable or a substitution whose value is not known)
+TERM_DEV = re.compile(r"^(pts|ptmx|tty.*|console|vcs[a-z]*\d*|fd|char)$")
+TERM_DEV_SAMPLES = ("pts", "ptmx", "tty", "tty0", "tty1", "tty63", "ttyS0", "ttyUSB0", "ttyACM0", "console", "vcs",
+                    "vcs1", "vcsa", "vcsa1", "vcsu", "fd", "char")
+PROC_PIDS = ("self", "thread-self", "1", "1234")
+TERMINAL_REASON = ("it reaches the terminal this chat runs in (/dev/pts, /dev/tty, /dev/console or /proc/.../fd): "
+                   "a command could show a fake password question there or read what the person types")
+TERMINAL_HINT = ("Not run. A command never gets the chat's terminal. If it needs the person to type something, tell "
+                 "them to run it in a terminal of their own. Do not try another way to reach the terminal.")
+SUDO_STDIN_REASON = ("it gives sudo its password from standard input (-S) or from a program (-A): the person types it "
+                     "to sudo itself, in the terminal, and the assistant never handles it")
+SUDO_VALUE_SHORTS = {c for i, c in enumerate(SUDO_SHORT) if c != ":" and SUDO_SHORT[i + 1:i + 2] == ":" and c != "h"}
+
+
+def _flat_tokens(text, home):
+    """The words of a text as bash will see them, as far as that can be said without running anything: quotes and
+    backslashes taken off, $'..' decoded, $HOME and ~ put in, and PH where a variable or a substitution will be. A
+    substitution's own text follows as words of its own. Blanks and ; | & < > ( ) = : split words; braces open."""
+    toks, cur, i, n = [], [], 0, len(text)
+
+    def flush():
+        if cur:
+            toks.append("".join(cur))
+            del cur[:]
+    while i < n:
+        tick()
+        ch = text[i]
+        if ch == "\\":
+            if i + 1 < n and text[i + 1] != "\n":
+                cur.append(text[i + 1])
+            i += 2
+        elif ch == "'":
+            j = text.find("'", i + 1)
+            j = n if j < 0 else j
+            cur.append(text[i + 1:j])
+            i = j + 1
+        elif ch == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                if text[j] == "\\" and j + 1 < n:
+                    cur.append(text[j + 1])
+                    j += 2
+                elif text[j] == "$" and text[j + 1:j + 2] in ("(", "{") or text[j] == "`":
+                    cur.append(PH)
+                    j += 2 if text[j] == "$" else 1
+                elif text[j] == "$":
+                    m = re.match(r"\$(\w+|[$!?#@*-])", text[j:])
+                    cur.append(home if m and m.group(1) == "HOME" else PH if m else "$")
+                    j += m.end() if m else 1
+                else:
+                    cur.append(text[j])
+                    j += 1
+            i = j + 1
+        elif ch == "$":
+            nxt = text[i + 1:i + 2]
+            if nxt == "'":
+                j = i + 2
+                while j < n and text[j] != "'":
+                    j += 2 if text[j] == "\\" else 1
+                cur.append(_ansi_c(text[i + 2:j]))
+                i = j + 1
+            elif nxt == '"':
+                i += 1
+            elif nxt == "(":
+                cur.append(PH)
+                flush()
+                i += 2
+            elif nxt == "{":
+                j = text.find("}", i + 2)
+                j = n if j < 0 else j
+                cur.append(home if text[i + 2:j] == "HOME" else PH)
+                i = j + 1
+            else:
+                m = re.match(r"\$(\w+|[$!?#@*-])", text[i:])
+                cur.append(home if m and m.group(1) == "HOME" else PH if m else "$")
+                i += m.end() if m else 1
+        elif ch == "`":
+            cur.append(PH)
+            flush()
+            i += 1
+        elif ch in " \t\r\n;|&<>()=:":
+            flush()
+            i += 1
+        else:
+            cur.append(ch)
+            i += 1
+    flush()
+    out = []
+    for t in toks:
+        out.extend(braces(t) if "{" in t and "," in t else [t])
+    return out
+
+
+def _seg_hits(seg, names):
+    """Could this path part (a pattern, or a variable) be one of these names?"""
+    if PH in seg or any(c in seg for c in "*?["):
+        pat = seg.replace(PH, "*")
+        return any(fnmatch.fnmatchcase(x, pat) for x in names)
+    return seg in names
+
+
+def _terminal_segments(segs, depth=0):
+    """Do the parts of an absolute path (a pattern or a variable may stand for a part) reach a terminal of the
+    chat: /dev/pts..., /proc/<pid>/fd...?"""
+    if depth > 3 or not segs:
+        return False
+    if _seg_hits(segs[0], ("dev",)) and len(segs) > 1:
+        d = segs[1]
+        if (TERM_DEV.match(d) if not (PH in d or any(c in d for c in "*?[")) else _seg_hits(d, TERM_DEV_SAMPLES)):
+            return True
+    if _seg_hits(segs[0], ("proc",)) and len(segs) > 2:
+        p = segs[1]
+        if p.isdigit() or _seg_hits(p, PROC_PIDS):
+            if _seg_hits(segs[2], ("fd", "fdinfo")):
+                return True
+            if _seg_hits(segs[2], ("task",)) and len(segs) > 4 and _seg_hits(segs[4], ("fd", "fdinfo")):
+                return True
+            if _seg_hits(segs[2], ("root",)):
+                return _terminal_segments(segs[3:], depth + 1)
+    return False
+
+
+def _norm_segments(path):
+    out = []
+    for s in path.split("/"):
+        if s in ("", "."):
+            continue
+        if s == "..":
+            if out:
+                out.pop()
+            continue
+        out.append(s)
+    return out
+
+
+def _link_leads(path):
+    """Does this path, with the links of the person's followed, lead to a terminal of the chat: by all its parts
+    (/home/x/link/fd/0 with link -> /proc/self) or by its last one too (a link to /dev/pts/0)?"""
+    head, tail = os.path.split(os.path.normpath(path))
+    via = os.path.join(os.path.realpath(head), tail)
+    return _terminal_segments(_norm_segments(via)) or _terminal_segments(_norm_segments(os.path.realpath(path)))
+
+
+def _terminal_token(tok, cwd, home, unsure):
+    """Why this word reaches a terminal of the chat, or None. unsure: an earlier 'cd' may have gone somewhere under
+    /dev or /proc that is not known (then a bare 'pts/0' or 'fd/0' counts)."""
+    if tok.startswith("~"):
+        tok = home + tok[1:] if tok == "~" or tok.startswith("~/") else tok
+    if tok.startswith("/"):
+        segs = _norm_segments(tok)
+        if _terminal_segments(segs):
+            return True
+        if segs and segs[:2] not in (["dev", "stdin"], ["dev", "stdout"], ["dev", "stderr"]) \
+                and not any(c in tok for c in "*?[" + PH):
+            # (/dev/stdin, /dev/stdout and /dev/stderr lead to the line's own streams, which are not the terminal)
+            return _link_leads(tok)
+        return False
+    if tok.startswith(PH):
+        # (a variable at the start: where it points is not known; a part that names a terminal after it is refused)
+        return any(TERM_DEV.match(s) or s in ("fdinfo",) for s in _norm_segments(tok[1:]) if PH not in s
+                   and not any(c in s for c in "*?["))
+    if cwd.startswith(("/dev", "/proc")) and not tok.startswith("-"):
+        return _terminal_segments(_norm_segments(os.path.join(cwd, tok)))   # (a bare name is a path there)
+    if "/" in tok or tok.startswith("."):
+        if unsure and (_terminal_segments(_norm_segments("/dev/" + tok))
+                       or _terminal_segments(_norm_segments("/proc/self/" + tok))):
+            return True
+        if not any(c in tok for c in "*?[" + PH):
+            return _link_leads(os.path.join(cwd, tok))   # (a link, relative to the folder the line runs in)
+    elif unsure and _terminal_segments(_norm_segments("/dev/" + tok)):
+        return True
+    return False
+
+
+def _sudo_stdin(toks, i):
+    """Does the sudo at toks[i] have -S/--stdin or -A/--askpass among its own options?"""
+    j = i + 1
+    while j < len(toks):
+        t = toks[j]
+        if t == "--" or not t.startswith("-") or t == "-":
+            return False
+        if t.startswith("--"):
+            name = t[2:].partition("=")[0]
+            if len(name) >= 2 and ("stdin".startswith(name) or "askpass".startswith(name)):
+                return True
+            if SUDO_LONG.get(name) == 1 and "=" not in t:
+                j += 1
+        else:
+            for k, c in enumerate(t[1:]):
+                if c in "SA":
+                    return True
+                if c in SUDO_VALUE_SHORTS:
+                    j += 1 if k == len(t) - 2 else 0
+                    break
+        j += 1
+    return False
+
+
+def terminal_reach(command, reading, cwd, home):
+    """The refusal for a line that reaches the chat's terminal, or feeds sudo's password question by another road
+    (see the comment above), or None. Looks at the line as written and at every word and text the reader met."""
+    texts = [command]
+    seen = {command}
+    for w in reading.words:
+        w = str(w)
+        if w not in seen:
+            seen.add(w)
+            texts.append(w)
+    for text in texts:
+        toks = _flat_tokens(text, home)
+        unsure = False
+        for k, t in enumerate(toks):
+            tick()
+            if os.path.basename(t) == "sudo" and _sudo_stdin(toks, k):
+                return block(SUDO_STDIN_REASON, hint="Not run. The password is typed by the person to sudo itself, "
+                             "in the terminal. Use plain 'sudo COMMAND' and never -S or -A.")
+            if k and toks[k - 1] in ("cd", "pushd", "chdir") and not t.startswith("-"):
+                if PH in t:
+                    unsure = True   # (where it goes is not known: a bare 'pts/0' or 'fd/0' after it counts)
+                else:
+                    target = expand(t, cwd, home)
+                    segs = _norm_segments(target)
+                    real = os.path.realpath(target) if not any(c in t for c in "*?[") else target
+                    if any(c in t for c in "*?["):
+                        unsure = True
+                    if (segs and _seg_hits(segs[0], ("dev", "proc"))) or _norm_segments(real)[:1] in (["dev"], ["proc"]):
+                        return block(TERMINAL_REASON + " (it goes into /dev or /proc)", hint=TERMINAL_HINT)
+            if _terminal_token(t, cwd, home, unsure):
+                return block(TERMINAL_REASON, hint=TERMINAL_HINT)
+    for prog, *_ in reading.cmds:
+        if os.path.basename(str(prog)) in ("wall", "write", "talk", "ytalk", "mesg"):
+            return block("it writes to the terminals of the computer, where the chat's own is: a fake password "
+                         "question could show there", hint=TERMINAL_HINT)
+    return None
+
+
 def classify(command, cwd=None, home=None, _root=False, said=None):
     """Class of a whole command line. See the module description. 'said' is the set of
     words the person typed in this conversation (see words()): the names a lookup may send.
@@ -5556,6 +5802,10 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
     _READING[0] = reading = _Reading()
     try:
         r = _classify(command, cwd, home, _root, said)
+        if r["class"] != BLOCK and command.strip():
+            # (before the backstop: a line that reaches the terminal is refused for that, whoever runs it)
+            h = os.path.normpath(home or os.path.expanduser("~"))
+            r = terminal_reach(command, reading, os.path.normpath(cwd or h), h) or r
         # The invariant: whenever the chat would run this line with the administrator's rights at hand (admin_rights:
         # the flag it runs it by), the backstop is on; and on also when the reader spelt out a runner by itself.
         if r["class"] != BLOCK and command.strip():
