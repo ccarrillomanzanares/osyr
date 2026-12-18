@@ -3208,3 +3208,12 @@ told apart.
   else half the CPUs between 2 and 6), with the image's libcrypto through a throwaway venv when the machine's OpenSSL
   is older than 3.5 (the product reads no variable for it; a buildcheck keeps `tests/imagecrypto` out of the image);
   the install test primes sudo again and waits out a stalled serial line; tests that assumed the build machine fixed.
+
+### First answer from a USB stick on the 2019 laptop (17 Dec 2026, measured)
+
+HP 15s-fq1xxx (i5-1035G1, 15.3 GiB), v0.60.0 on a USB stick already set up, plugged in, local model only (from its
+diagnostic report): the model was loaded 200 s after boot; the first request's fixed prompt (6,297 tokens, none cached)
+was read in 359 s at 17.5 tokens/s, so the first answer came 581 s after boot; the next answers took 7 to 14 s
+(generation 3.5 to 4.3 tokens/s). The processor reached 94 °C and its thermal throttle counters passed 4,000 in 12
+minutes: the speeds are those of a hot, throttled laptop, not of this processor at its best. The download page and the
+README state these figures and nothing beyond them.

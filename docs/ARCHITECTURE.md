@@ -497,7 +497,7 @@ Measured on real hardware (milestone 0, Qwen3.5-4B Q4_K_M, 4 threads):
 
 | Machine | CPU | Prompt reading | Generation | Local model? |
 | --- | --- | --- | --- | --- |
-| HP 15s-fq1xxx (2019) | i5-1035G1, AVX-512, 7.5 GiB | 14–24 tok/s | 3.5–4.1 tok/s | Yes (floor) |
+| HP 15s-fq1xxx (2019) | i5-1035G1, AVX-512, 7.5 GiB when measured (16 GB since: 15.3 GiB seen on 17 Dec 2026) | 14–24 tok/s | 3.5–4.1 tok/s | Yes (floor) |
 | HP 15-ba (old) | AMD A8-7410, AVX without AVX2, 6.7 GiB | ~3 tok/s | ~1.1 tok/s | No: the fixed prompt takes 5 min and a short answer, one minute |
 
 **Hardware limit**: without AVX2 the local model is not usable. OSYR boots and works the same (graphical session, sound, network, voice), but the agent must use a remote provider: the VPS server or a third-party one (`/pair`). Decided with the user (30 Oct): no smaller model is added for these machines.
