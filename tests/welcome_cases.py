@@ -1326,6 +1326,7 @@ def chat_cases():
               and all(welcome.width(x) <= 50 for x in plain(after.replace("\x1b[1A\r> ", "").replace("\x1b[H\x1b[2J\x1b[3J", "")).splitlines()),
               plain(after)[-600:])
         check("chat-resize-prompt-back", after.endswith("\x1b[1A\r> ") and "¿Te lo leo" in plain(after), repr(after[-120:]))
+        check("chat-resize-cards-read-again", "Dentista" in plain(after), plain(after)[-500:])
         check("chat-resize-not-while-typing", "\x1b[3J" not in again, repr(again[-200:]))
         # 'yes' to "Shall I read it to you?": what the cards showed, in full, from the same data; no model (the
         # pretend provider's "Remote answer" never shows), always written (the voice's failure told, as answers tell it)

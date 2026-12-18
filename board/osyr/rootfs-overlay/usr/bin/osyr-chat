@@ -3131,6 +3131,11 @@ def on_resize(signum=None, frame=None):
         if not (REDRAW.get("ok") and REDRAW.get("live") and WAITING_INPUT and chatline.enabled()
                 and readline.get_line_buffer() == ""):
             return
+        if REDRAW["args"][0] == "summary":   # (the cards read again, within the same budget: a mail account saved since shows)
+            fresh = start_gather(REDRAW["args"][1])
+            if fresh is not None:
+                got = fresh.take()
+                REDRAW["args"] = (*REDRAW["args"][:3], got, REDRAW["args"][4])
         body, foot = welcome_draw(shutil.get_terminal_size((80, 24)).columns)
         sys.stdout.write("\033[H\033[2J\033[3J" + body + "\n" + foot + "\033[1A\r> ")
         sys.stdout.flush()
