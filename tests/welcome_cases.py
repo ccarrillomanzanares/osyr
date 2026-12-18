@@ -514,6 +514,39 @@ def empty_computer():
         os.unlink(os.path.join(bat, "status"))
 
 
+def bar_and_footer_dot():
+    """The assistant's dot has one colour in the bar (osyr-status) and the footer: osyr/ai.py dot_tone. Strictly
+    local: green; a remote provider: amber, red when it does not answer (the footer does not ask: amber unless told);
+    a local model not running: red. The bar's colours come from its theme; the footer's are the terminal's."""
+    import runpy
+    from osyr import ai, theme
+    status = runpy.run_path(os.path.join(OVERLAY, "usr", "bin", "osyr-status"), run_name="osyr_status")
+    look = {"theme": "dark", "base": "dark", "accent": "blue", "contrast": False}
+    words = theme.bar_words("en")
+    bar_hex = {"good": "#4cbc78", "warn": "#d9a520", "bad": "#" + theme.PALETTES["dark"]["urgent"]}
+    ansi = {"good": "\x1b[32m", "warn": "\x1b[33m", "bad": "\x1b[31m"}
+
+    def bar_dot(state):
+        s = {"ai": state, "net": ("eth", ""), "heat": ("0%", 0, False, False), "clock": "10:00"}
+        return [b for b in status["blocks"](look, words, s) if b["name"] == "dot"][0]["color"]
+    dark = welcome.Style(True, "dark", "blue", True)
+    for name, p, state, up, tone in (("local", LOCAL, ("ready", "", True), None, "good"),
+                                     ("remote", REMOTE_35B, ("remote", "VPS QWEN4 35B", True), None, "warn"),
+                                     ("remote-down", REMOTE_35B, ("remote", "VPS QWEN4 35B", False), False, "bad")):
+        foot = welcome.footer("en", p, 100, dark, up=up)
+        check(f"dot-{name}-footer", foot.startswith(ansi[tone] + "\u25cf"), foot)
+        check(f"dot-{name}-bar", bar_dot(state) == bar_hex[tone], bar_dot(state))
+    for kind, up, tone in (("ready", True, "good"), ("loading", True, "warn"), ("off", True, "bad"),
+                           ("remote", True, "warn"), ("remote", False, "bad"), ("remote", None, "warn")):
+        check(f"dot-rule-{kind}-{up}", ai.dot_tone(kind, up) == tone and (
+            up is None or bar_dot((kind, "X", up)) == bar_hex[tone]), (ai.dot_tone(kind, up), tone))
+    con = welcome.Style(True, "contrast")
+    check("dot-contrast-one-yellow", {con.marks[k] for k in ("dot_good", "dot_warn", "dot_bad")} == {"\x1b[1;33m"})
+    check("dot-plain-no-escape", "\x1b" not in welcome.footer("en", REMOTE_35B, 100, welcome.Style(False), up=False))
+    helpmd = open(os.path.join(OVERLAY, "usr", "share", "osyr", "help.md")).read()
+    check("dot-help-explains", "| green |" in helpmd and "| amber (orange) |" in helpmd and "| red |" in helpmd)
+
+
 def bar_and_footer_names():
     """One name for the assistant: the bar (osyr-status), the footer and the THIS COMPUTER card (osyr/ai.py
     assistant_label). On the owner's laptop the bar said "VPS QWEN4 35B" and the footer "Asistente: vps"."""
@@ -1296,6 +1329,7 @@ def main():
     languages()
     empty_computer()
     bar_and_footer_names()
+    bar_and_footer_dot()
     review_fixes()
     sources()
     gathering()

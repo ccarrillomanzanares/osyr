@@ -488,16 +488,21 @@ class Style:
             else:
                 acc = "\033[34m"
         if not colour:
-            self.marks = dict.fromkeys(("label", "dim", "bold", "border", "dot", "brand"), "")
+            self.marks = dict.fromkeys(("label", "dim", "bold", "border", "dot", "brand", "dot_good", "dot_warn",
+                                        "dot_bad"), "")
         elif theme in ("dark", "light"):
             self.marks = {"label": "\033[1m" + acc, "dim": "\033[2m", "bold": "\033[1m", "border": "\033[90m",
-                          "dot": "\033[32m", "brand": "\033[1m" + acc}
+                          "dot": "\033[32m", "brand": "\033[1m" + acc,
+                          # (the assistant's dot, as the bar's: green, amber, red; osyr/ai.py dot_tone)
+                          "dot_good": "\033[32m", "dot_warn": "\033[33m", "dot_bad": "\033[31m"}
         elif theme == "contrast":   # (no dim, no grey: full contrast; the terminal's own white and yellow)
             self.marks = {"label": "\033[1m", "dim": "", "bold": "\033[1m", "border": "", "dot": "\033[1;32m",
-                          "brand": "\033[1m"}
+                          "brand": "\033[1m", "dot_good": "\033[1;33m", "dot_warn": "\033[1;33m",
+                          "dot_bad": "\033[1;33m"}   # (as the bar's high contrast: one yellow dot, the words say)
         else:                       # classic: the green phosphor terminal's own colours, bold and dim
             self.marks = {"label": "\033[1m", "dim": "\033[2m", "bold": "\033[1m", "border": "\033[2m",
-                          "dot": "\033[1m", "brand": "\033[1m"}
+                          "dot": "\033[1m", "brand": "\033[1m",
+                          "dot_good": "\033[1m", "dot_warn": "\033[1m", "dot_bad": "\033[1m"}
 
     def keep(self, text, clean):
         """The text for the terminal: this style's own marks kept, everything else through `clean` (the chat's: no
@@ -1028,8 +1033,9 @@ def cards_block(cards, lang, w, st):
     return [(" " * GAP).join(d[i] for d in drawn) for i in range(rows + 2)]
 
 
-def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, claim=False, name=None):
-    """The line under the prompt: a green dot and which assistant answers (the provider the chat uses now); the
+def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, claim=False, name=None, up=None):
+    """The line under the prompt: a dot (the bar's colour for this assistant: green on this computer, amber for an
+    outside provider, red when `up` says it does not answer; `up` None = not asked) and which assistant answers (the provider the chat uses now); the
     keys on the right. With claim, and only when `private` (the chat's strictly_local(): the local model chosen,
     no second provider, no fallback), it adds that conversations stay on this computer."""
     local = bool((provider or {}).get("local", True))   # (the local model: as the bar, "ready", no model name)
@@ -1038,14 +1044,16 @@ def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, clai
     if claim and private and local:
         who += " · " + said("nothing_leaves", lang)
     dot = "● "
+    from . import ai
+    tone = ai.dot_tone("ready" if local else "remote", up)
     keys = list(keys)
     while keys:   # (the keys from the last one dropped until they fit beside it)
         right = " · ".join(said(k, lang) for k in keys)
         if width(dot + who) + 2 + width(right) <= w:
-            return (st("dot", "●") + " " + st("dim", who) + " " * (w - width(dot + who) - width(right))
+            return (st("dot_" + tone, "●") + " " + st("dim", who) + " " * (w - width(dot + who) - width(right))
                     + st("dim", right))
         keys.pop()
-    return st("dot", "●") + " " + st("dim", cut(who, w - 2))
+    return st("dot_" + tone, "●") + " " + st("dim", cut(who, w - 2))
 
 
 def summary(lang, name, now, cards, cols, st, provider=None, label=None):

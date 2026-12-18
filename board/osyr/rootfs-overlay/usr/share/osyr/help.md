@@ -29,6 +29,17 @@ The line under the prompt says which assistant answers ("on this computer", or t
 says your conversations stay on this computer only when no outside provider is set up at all. To open with example requests instead, or with OSYR in large
 letters, see `osyr ui welcome` in "The look" below. The full list of chat commands is in `/help`.
 
+**The coloured dot before the assistant's name** (in the top bar, and under the prompt in the chat) always means the same:
+
+| Dot | Meaning |
+|---|---|
+| green | the assistant on this computer is ready: your conversations stay on this computer |
+| amber (orange) | your conversations go to an outside server (an outside provider is set), or the model on this computer is still starting |
+| red | the assistant does not answer: the outside server is down, or the model on this computer is not running |
+
+The line under the prompt does not ask the network, so for an outside provider it shows amber; only the top bar can tell
+that the server is down (red, and "down" after the name). In high contrast the dot is always yellow and the words say it.
+
 | In the chat | What it does |
 |---|---|
 | `/voice` | speak instead of typing (same as holding Super+Space) |

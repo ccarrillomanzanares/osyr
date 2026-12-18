@@ -158,6 +158,18 @@ def assistant_label(p):
     return local_label() if p.get("local", True) else remote_label(p)
 
 
+# --- The assistant's status dot: one rule for the bar (osyr-status) and the chat's footer (osyr/welcome.py) ------
+
+def dot_tone(kind, up=True):
+    """'good' (green), 'warn' (amber) or 'bad' (red) for the assistant's state, the same everywhere it is drawn.
+    kind: 'ready' (the local model answers, so conversations stay on this computer), 'loading' (it is starting),
+    'off' (it is not running) or 'remote' (an outside provider: conversations are sent to a server; amber while it
+    answers, red when it does not; up None = not asked, as on the start screen, which makes no network call)."""
+    if kind == "remote":
+        return "bad" if up is False else "warn"
+    return {"ready": "good", "loading": "warn", "off": "bad"}[kind]
+
+
 def second(cfg=None):
     """The second model: the provider the local model hands a task to when the task is
     beyond it (the ask_server tool of the chat). The one chosen with 'osyr ai second';
