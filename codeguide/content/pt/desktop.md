@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 4438b18e
+commit: 65aaf9c5
 ---
 
 ## Porque existe esta peça {#why}
@@ -81,9 +81,9 @@ O sway executa uma barra de estado. Em `/etc/osyr/theme/sway.conf` o `status_com
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, um processo Python de longa duração que escreve uma linha a cada
 5 segundos (ou logo que recebe o sinal SIGUSR1, que os comandos de voz e de teclas enviam). Nos aspetos escuro e claro
 fala o protocolo JSON da swaybar, com cores e blocos; no aspeto clássico escreve o estado simples de uma linha de
-antes. Mostra, quando relevante: a câmara e o microfone em uso, o assistente (que modelo, local ou remoto), quão cheio
+antes. Mostra, quando relevante: a câmara e o microfone em uso, o assistente (pronto, a arrancar ou desligado para o modelo local; o fornecedor e o seu modelo para um remoto), quão cheio
 está o contexto do chat, a rede, o volume, a bateria, a temperatura, a memória livre e a hora. A rede usa `osyr.net`, o
-mesmo código do `osyr net status`. As palavras vêm na língua do sistema (`theme.bar_words`).
+mesmas funções do `osyr net status` (`net.connection()`: o `ip` e os objetos do iwd por D-Bus, 15 s cada um; um motivo novo por que não o consegue saber vai uma vez para o registo da barra). As palavras vêm na língua do sistema (`theme.bar_words`). Um assistente remoto é nomeado por {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} («VPS QWEN4 35B»: o fornecedor e um nome curto do modelo, `short_model()`), que o ecrã inicial do chat também usa, por isso ambos o nomeiam da mesma forma.
 
 ## O aspeto: temas e destaque {#look}
 
@@ -131,16 +131,17 @@ uma imagem atualizada tinham ficado por ver atrás de uma cache antiga.
 O que o chat mostra ao abrir escolhe-se como o aspeto: `osyr ui welcome summary|greeting|brand`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), guardado para cada pessoa em
 `~/.config/osyr/welcome.conf` (`WELCOME=`) e lido de forma estrita: qualquer outra coisa é `summary`, o predefinido. `summary` cumprimenta
-a pessoa conforme a hora e mostra até três cartões (as próximas marcações da agenda, os correios novos da cópia local,
-a bateria ou uma atualização pendente); `greeting` mostra quatro pedidos de exemplo; `brand` mostra OSYR em letras grandes e
+a pessoa conforme a hora e mostra sempre três cartões, também num computador novo e vazio: HOJE (as próximas marcações da agenda, ou «Nada hoje nem amanhã» e um pedido de exemplo), CORREIO (os correios novos da cópia local, ou «Nada de novo» e quando foi verificado pela última vez, ou «Ainda não verificado»; sem conta, «Ainda sem conta de correio» e `/mail account`) e ESTE COMPUTADOR (o assistente que responde, a rede, a bateria se houver, a versão ou uma atualização pendente); `greeting` mostra quatro pedidos de exemplo; `brand` mostra OSYR em letras grandes e
 só as afirmações que são verdadeiras neste computador (uma pasta pessoal cifrada, nenhuma conta online necessária). O chat desenha-o com
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
 - **Afirmações de privacidade só quando são mesmo verdadeiras.** «As tuas conversas ficam neste computador» e «Modelo local» só aparecem quando `strictly_local()` do chat o diz: o modelo local é o assistente escolhido, não há um segundo fornecedor configurado e o chat não está no modelo local só porque o de fora falhou. Caso contrário, a linha de rodapé só nomeia quem responde.
 
 - **Só dados locais, em meio segundo.** `Gather` lê cada cartão numa thread própria logo que o chat arranca,
   a partir de ficheiros que já estão no computador (o ficheiro da agenda através do leitor da aplicação Agenda, a pasta do correio e
-  o índice do Correio, `power.battery()`, a resposta guardada da verificação de atualizações). O que não está pronto 0,5 s depois fica de fora; um
-  cartão que falha fica de fora e fica registado no registo do chat (`welcome_card`).
+  o índice do Correio, `power.battery()`, a resposta guardada da verificação de atualizações) e, num fio próprio, `net.connection()`: dois programas locais (`ip`, e busctl a perguntar ao iwd) com 1 s cada um (`NET_TIMEOUT`), nunca um pedido para fora; o que não consegue saber não dá linha, nunca «Sem rede». O que não está pronto 0,5 s depois fica de fora; um
+  cartão que falha fica de fora e fica registado no registo do chat (`welcome_card`), tal como o motivo por que não se conseguiu saber uma parte (`partial`).
+- **Um só nome para o assistente.** O cartão e o rodapé nomeiam-no com {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: um fornecedor remoto como a barra o nomeia. A barra não nomeia o modelo local; o cartão nomeia-o pelo nome curto do ficheiro que o `llama.conf` indica (lido, nunca perguntado ao servidor) e o rodapé diz «Assistente neste computador».
+- **Calmo, e nunca vazio.** No máximo três linhas sob cada etiqueta (`LINES`). Uma linha de cartão é uma `Line`: se não cabe na sua caixa, diz o mesmo em menos colunas (`short`: «Hoje livre», «Bat 64 %»); uma dica esbatida ocupa as linhas livres (`fit()`). Nunca cortados: a bateria (um nome de wifi longo cede, `fit_one()`), `/update` e `/mail account`; abaixo de 70 colunas `one_line()` corta primeiro as outras partes e depois deixa de fora a bateria antes de um aviso de atualização. «Leio-te isto?» só é oferecido quando um cartão tem algo para ler (marcações, correio novo).
 - **Texto, não imagens.** As caixas são linhas Unicode medidas em células do terminal (`width()`: um acento ocupa uma célula, o chinês, o japonês ou o coreano
   duas), por isso as margens ficam direitas com qualquer nome. Abaixo de 70 colunas os cartões passam a linhas simples. `Style` vai buscar as
   cores ao aspeto: a cor de destaque em escuro e claro, só negrito e as cores do terminal em alto contraste e

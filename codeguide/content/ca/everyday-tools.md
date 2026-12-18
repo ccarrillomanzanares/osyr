@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 10f2e6eb
+commit: 65aaf9c5
 ---
 
 ## Per què existeix aquesta peça {#why}

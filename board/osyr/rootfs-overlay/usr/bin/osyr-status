@@ -12,7 +12,6 @@ import glob
 import json
 import locale
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -45,36 +44,8 @@ def remote_up(p):
     return ok
 
 
-QUANT_TAG = re.compile(r"^(UD|GGUF|IQ\d\w*|Q\d(_\w+)*|BF16|F16|F32|A\d+(\.\d+)?B|\d{5}|of)$", re.I)
-
-
-def short_model(model):
-    """A readable short name for a model file name: 'Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf' -> 'Qwen4 35B'.
-    Drops the folder, .gguf, the shard numbers, the quantisation (UD, Q4_K_M, F16...), -GGUF and the active-expert
-    suffix (A3B), and keeps family, version and size. Names that are not a model file (an API model such as
-    'claude-sonnet-5-5') are returned as they are."""
-    name = (model or "").rsplit("/", 1)[-1]
-    parts = name.split("-")
-    gguf = name.lower().endswith(".gguf")
-    if gguf:
-        parts = name[:-5].split("-")
-    if not gguf and not any(QUANT_TAG.match(x) for x in parts[1:]):
-        return name
-    keep = [x for x in parts if not QUANT_TAG.match(x)]
-    return " ".join(keep) or name
-
-
-def remote_label(p):
-    """The provider and its model, 'CLAUDE SONNET-5-5': the model without its folder
-    ('qwen/qwen3.6-35b' -> 'qwen3.6-35b') and without the provider's name repeated in front,
-    cut so the bar still fits a small screen."""
-    name = (p.get("name") or "").upper()
-    model = short_model(p.get("model") or "").upper()
-    if model.startswith(name) and model[len(name):len(name) + 1] in ("-", "_", ":", " "):
-        model = model[len(name) + 1:]
-    if not model or model == name:
-        return name
-    return f"{name} {model[:24]}"
+# (one function for the assistant's name, shared with the chat's start screen: osyr/ai.py)
+short_model, remote_label = aiconf.short_model, aiconf.remote_label
 
 
 def ai_state():
@@ -99,19 +70,20 @@ def ai(state=None):
     return {"ready": "AI ONLINE", "loading": "AI LOADING", "off": "AI OFFLINE"}[kind]
 
 
+NET_WHY = [""]   # the last reason the network could not be told (written to the bar's log once, when it changes)
+
+
 def network_state():
-    """('wifi', ssid) | ('eth', '') | ('off', '') | ('?', '')."""
-    try:
-        ifaces = net.status(check_internet=False).data.get("interfaces", [])
-    except Exception:
-        return "?", ""
-    for i in ifaces:  # connected wifi first, then wired with an address
-        if i["type"] == "wifi" and i.get("ssid") and i["ipv4"]:
-            return "wifi", i["ssid"]
-    for i in ifaces:
-        if i["type"] == "ethernet" and i["ipv4"]:
-            return "eth", ""
-    return "off", ""
+    """('wifi', ssid) | ('eth', '') | ('off', '') | ('?', ''): osyr/net.py connection(), shared with the chat's
+    start screen. What did not answer goes to stderr (sway's log), once per new reason; the bar shows the same."""
+    why = []
+    state = net.connection(why=why)
+    said = "; ".join(why)
+    if said != NET_WHY[0]:
+        NET_WHY[0] = said
+        if said:
+            print(f"osyr-status: network: {said}", file=sys.stderr, flush=True)
+    return state
 
 
 def network(state=None):

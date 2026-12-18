@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: 4438b18e
+commit: 65aaf9c5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -76,9 +76,9 @@ sway fa girare una barra di stato. In `/etc/osyr/theme/sway.conf` lo `status_com
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, un unico processo Python di lunga durata che stampa una riga ogni 5 secondi (o subito
 quando riceve il segnale SIGUSR1, che i comandi vocali e dei tasti inviano). Negli aspetti scuro e chiaro parla il protocollo
 JSON di swaybar, con colori e blocchi; nell'aspetto classico stampa lo stato semplice su una riga di prima.
-Mostra, quando serve: la fotocamera e il microfono in uso, l'assistente (quale modello, locale o remoto), quanto è pieno il contesto
+Mostra, quando serve: la fotocamera e il microfono in uso, l'assistente (pronto, in avvio o spento per il modello locale; il fornitore e il suo modello per uno remoto), quanto è pieno il contesto
 della chat, rete, volume, batteria, temperatura, memoria libera e l'ora. La rete usa
-`osyr.net`, lo stesso codice di `osyr net status`. Le parole sono nella lingua del sistema (`theme.bar_words`).
+`osyr.net`, le stesse funzioni di `osyr net status` (`net.connection()`: `ip` e gli oggetti di iwd via D-Bus, 15 s ciascuno; un nuovo motivo per cui non può dirlo va una volta nel registro della barra). Le parole sono nella lingua del sistema (`theme.bar_words`). Un assistente remoto viene nominato da {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} («VPS QWEN4 35B»: il fornitore e un nome breve del modello, `short_model()`), che usa anche la schermata iniziale della chat, così entrambe lo chiamano allo stesso modo.
 
 ## L'aspetto: temi e accento {#look}
 
@@ -122,16 +122,17 @@ caratteri che un carattere non ha. {{file:board/osyr/rootfs-overlay/usr/lib/osyr
 Quello che la chat mostra quando si apre si sceglie come l'aspetto: `osyr ui welcome summary|greeting|brand`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), salvato per ogni persona in
 `~/.config/osyr/welcome.conf` (`WELCOME=`) e letto in modo rigoroso: qualsiasi altra cosa è `summary`, quella predefinita. `summary` saluta
-la persona secondo l'ora e mostra fino a tre schede (i prossimi impegni dell'agenda, le nuove mail della copia locale,
-la batteria o un aggiornamento in attesa); `greeting` mostra quattro richieste di esempio; `brand` mostra OSYR a lettere grandi e
+la persona secondo l'ora e mostra sempre tre schede, anche su un computer nuovo e vuoto: OGGI (i prossimi impegni dell'agenda, oppure «Niente oggi né domani» e una richiesta di esempio), POSTA (le nuove mail della copia locale, oppure «Niente di nuovo» e quando è stata controllata l'ultima volta, oppure «Ancora da controllare»; senza account, «Ancora nessun account di posta» e `/mail account`) e QUESTO COMPUTER (l'assistente che risponde, la rete, la batteria se c'è, la versione o un aggiornamento in attesa); `greeting` mostra quattro richieste di esempio; `brand` mostra OSYR a lettere grandi e
 solo le affermazioni vere su questo computer (una cartella personale cifrata, nessun account online necessario). La chat la disegna con
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
 - **Affermazioni sulla privacy solo quando sono davvero vere.** «Le tue conversazioni restano su questo computer» e «Modello locale» compaiono solo quando `strictly_local()` della chat lo dice: il modello locale è l'assistente scelto, nessun secondo fornitore è configurato e la chat non è sul modello locale solo perché quello esterno non ha risposto. Altrimenti la riga a piè di pagina nomina solo chi risponde.
 
 - **Solo dati locali, in mezzo secondo.** `Gather` legge ogni scheda in un thread proprio appena la chat parte,
   da file che sono già sul computer (il file dell'agenda tramite il lettore dell'applicazione Agenda, la cartella della posta e
-  l'indice di Posta, `power.battery()`, la risposta salvata del controllo degli aggiornamenti). Ciò che non è pronto 0,5 s dopo viene lasciato fuori; una
-  scheda che fallisce viene lasciata fuori e finisce nel registro della chat (`welcome_card`).
+  l'indice di Posta, `power.battery()`, la risposta salvata del controllo degli aggiornamenti) e, in un thread suo, `net.connection()`: due programmi locali (`ip`, e busctl che interroga iwd) con 1 s ciascuno (`NET_TIMEOUT`), mai una richiesta verso l'esterno; ciò che non può dire non dà nessuna riga, mai «Offline». Ciò che non è pronto 0,5 s dopo viene lasciato fuori; una
+  scheda che fallisce viene lasciata fuori e finisce nel registro della chat (`welcome_card`), così come il motivo per cui una parte non si è potuta dire (`partial`).
+- **Un solo nome per l'assistente.** La scheda e il piè di pagina lo nominano con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: un fornitore remoto come lo nomina la barra. La barra non nomina il modello locale; la scheda lo nomina con il nome breve del file indicato da `llama.conf` (letto, mai chiesto al server) e il piè di pagina dice «Assistente su questo computer».
+- **Calma, e mai vuota.** Al massimo tre righe sotto ogni etichetta (`LINES`). Una riga di scheda è una `Line`: se non entra nel suo riquadro, dice lo stesso in meno colonne (`short`: «Oggi libero», «Batt 64 %»); un suggerimento attenuato occupa le righe libere (`fit()`). Mai tagliati: la batteria (un nome wifi lungo cede, `fit_one()`), `/update` e `/mail account`; sotto le 70 colonne `one_line()` taglia prima le altre parti e poi lascia fuori la batteria piuttosto che un avviso di aggiornamento. «Te lo leggo?» viene offerto solo quando una scheda ha qualcosa da leggere (impegni, nuova posta).
 - **Testo, non immagini.** I riquadri sono linee Unicode misurate in celle del terminale (`width()`: un accento occupa una cella, il cinese, il giapponese o il coreano
   due), così i bordi restano dritti con qualsiasi nome. Sotto le 70 colonne le schede diventano righe semplici. `Style` prende i
   colori dall'aspetto: l'accento in scuro e chiaro, solo grassetto e i colori del terminale in alto contrasto e

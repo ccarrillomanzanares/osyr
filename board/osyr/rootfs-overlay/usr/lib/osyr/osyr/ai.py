@@ -110,6 +110,54 @@ def provider(name=None):
     return dict(p, name=name, local=False)
 
 
+# --- The name shown for the assistant (the bar, osyr-status; the chat's start screen, osyr/welcome.py) -------------
+
+QUANT_TAG = re.compile(r"^(UD|GGUF|IQ\d\w*|Q\d(_\w+)*|BF16|F16|F32|A\d+(\.\d+)?B|\d{5}|of)$", re.I)
+
+
+def short_model(model):
+    """A readable short name for a model file name: 'Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf' -> 'Qwen4 35B'.
+    Drops the folder, .gguf, the shard numbers, the quantisation (UD, Q4_K_M, F16...), -GGUF and the active-expert
+    suffix (A3B), and keeps family, version and size. Names that are not a model file (an API model such as
+    'claude-sonnet-5-5') are returned as they are."""
+    name = (model or "").rsplit("/", 1)[-1]
+    parts = name.split("-")
+    gguf = name.lower().endswith(".gguf")
+    if gguf:
+        parts = name[:-5].split("-")
+    if not gguf and not any(QUANT_TAG.match(x) for x in parts[1:]):
+        return name
+    keep = [x for x in parts if not QUANT_TAG.match(x)]
+    return " ".join(keep) or name
+
+
+def remote_label(p):
+    """The provider and its model, 'CLAUDE SONNET-5-5': the model without its folder
+    ('qwen/qwen3.6-35b' -> 'qwen3.6-35b') and without the provider's name repeated in front,
+    cut so the bar still fits a small screen."""
+    name = (p.get("name") or "").upper()
+    model = short_model(p.get("model") or "").upper()
+    if model.startswith(name) and model[len(name):len(name) + 1] in ("-", "_", ":", " "):
+        model = model[len(name) + 1:]
+    if not model or model == name:
+        return name
+    return f"{name} {model[:24]}"
+
+
+def local_label():
+    """The local model's short name ('Qwen3.5 4B'), from what osyr-llama is told to load (llama.conf's MODEL, else
+    the image's own model): a file read, never a question to the server. '' when nothing says."""
+    from . import models as local_models
+    model = local_models.conf_values()["MODEL"] or local_models.image_models()[0]
+    return short_model(os.path.basename(model)) if model else ""
+
+
+def assistant_label(p):
+    """The one name of the assistant that answers, for every place that shows it (the bar, the chat's footer and
+    its THIS COMPUTER card): a remote provider's remote_label, else the local model's short name."""
+    return local_label() if p.get("local", True) else remote_label(p)
+
+
 def second(cfg=None):
     """The second model: the provider the local model hands a task to when the task is
     beyond it (the ask_server tool of the chat). The one chosen with 'osyr ai second';

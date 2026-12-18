@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 63770b97
+commit: 65aaf9c5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -199,7 +199,7 @@ El model pot ser lent, de manera que tres peces et mantenen informat i ocupat.
   local. No s'espera un servidor que respon amb un rebuig. Quan el xat recorre al model local ho diu amb una frase senzilla en el teu idioma (`welcome.fallback_said()`); l'error mateix va al registre (`unreachable`).
 - **La pantalla d'inici.** Abans del primer indicador, `main()` mostra la pantalla que ha triat la persona (`show_welcome()`; vegeu
   [[desktop#welcome]]), l'avís d'ús només la primera vegada (`welcome.disclaimer_due()`) i una línia al peu, sota
-  l'indicador, que anomena l'assistent que respon. Un «sí» (o «d'acord», «llegeix-m'ho»...) com a primer missatge després de «T'ho llegeixo?» llegeix el que mostraven les targetes, sencer, amb les dades reunides per a elles (`read_summary()`), sense model i sense xarxa; un «no» s'accepta sense més; qualsevol altra cosa va al model (`welcome.read_answer()`).
+  l'indicador, que anomena l'assistent que respon (un proveïdor remot com l'anomena la barra superior, `ai.assistant_label()`; el model local com a «Assistent en aquest ordinador»). Un «sí» (o «d'acord», «llegeix-m'ho»...) com a primer missatge després de «T'ho llegeixo?» llegeix el que mostraven les targetes, sencer, amb les dades reunides per a elles (`read_summary()`), sense model i sense xarxa; un «no» s'accepta sense més; qualsevol altra cosa va al model (`welcome.read_answer()`).
 - **Escriure durant un torn** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` llegeix el teclat mentre el model treballa, `Queue`
   guarda el que has escrit o dit i ho respon tot seguit, i `StatusLine` dibuixa una línia que diu què està passant
   («Reading the instructions 47 %», «Using Notes...»).

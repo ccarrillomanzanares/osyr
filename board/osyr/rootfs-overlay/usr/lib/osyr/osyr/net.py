@@ -38,8 +38,8 @@ def run(args, timeout=15):
         return 1, "", str(e)
 
 
-def ip_json(*args):
-    rc, out, _ = run(["ip", "-j", *args])
+def ip_json(*args, timeout=15):
+    rc, out, _ = run(["ip", "-j", *args], timeout=timeout)
     try:
         return json.loads(out) if rc == 0 and out.strip() else []
     except ValueError:
@@ -70,9 +70,9 @@ def busctl(*args, timeout=15):
 
 # --- iwd -------------------------------------------------------------------------
 
-def iwd_objects():
+def iwd_objects(timeout=15):
     """{path: {interface: {property: value}}} or None if iwd does not respond."""
-    r = busctl("call", IWD, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+    r = busctl("call", IWD, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", timeout=timeout)
     if r is None:
         return None
     # "call" returns the list of return values; here, one: the dictionary
@@ -155,9 +155,10 @@ def internet_check():
     return dns, inet
 
 
-def iface_list():
+def iface_list(addrs=None):
+    """The physical interfaces from `ip -j addr show` (or its parsed answer, addrs)."""
     out = []
-    for a in ip_json("addr", "show"):
+    for a in ip_json("addr", "show") if addrs is None else addrs:
         name = a.get("ifname", "")
         if name == "lo" or not os.path.exists(f"/sys/class/net/{name}/device"):
             continue  # physical interfaces only
@@ -179,6 +180,47 @@ def looking_for(objs):
                    if isinstance(o.get(IWD + ".KnownNetwork"), dict) and o[IWD + ".KnownNetwork"].get("AutoConnect") is not False)
     text = wififind.describe(state, names)
     return (text, {k: state.get(k) for k in ("since", "seen", "others", "stopped")}) if text else None
+
+
+def connection(timeout=15, strict=False, why=None):
+    """How this computer is connected, as the bar shows it (osyr-status) and the chat's start screen (osyr/welcome.py):
+    ('wifi', ssid) | ('eth', '') | ('off', '') | ('?', ''). Local state only: `ip -j addr` and iwd's objects over
+    D-Bus (busctl), each given `timeout` seconds; never a request out of the computer.
+    why: a list that gets the reason when something did not answer (the callers trace it; the result is the same).
+    strict (the start screen): what cannot be told is '?', never 'off': `ip` failing, or iwd not answering while a
+    wifi interface has an address (the bar, as before, says 'off' then)."""
+    why = [] if why is None else why
+    try:
+        rc, out, err = run(["ip", "-j", "addr", "show"], timeout=timeout)
+        try:
+            addrs = json.loads(out) if rc == 0 and out.strip() else []
+        except ValueError as e:
+            rc, err, addrs = 1, f"unreadable answer ({e})", []
+        if rc != 0:
+            why.append(f"ip: {(err or f'exit {rc}').strip()[:160]}")
+            if strict:
+                return "?", ""
+        ifaces = iface_list(addrs)
+        objs = iwd_objects(timeout=timeout)
+        if objs is None:
+            why.append("iwd: no answer")
+            if strict and any(i["type"] == "wifi" and i["ipv4"] for i in ifaces):
+                return "?", ""
+            objs = {}
+        for d in wifi_devices(objs):
+            for i in ifaces:
+                if i["name"] == d["name"]:
+                    i["ssid"] = d["ssid"]
+    except Exception as e:  # noqa: BLE001 (unknown: '?', shown as nothing; the reason goes to why)
+        why.append(f"{type(e).__name__}: {e}"[:200])
+        return "?", ""
+    for i in ifaces:  # connected wifi first, then wired with an address
+        if i["type"] == "wifi" and i.get("ssid") and i["ipv4"]:
+            return "wifi", i["ssid"]
+    for i in ifaces:
+        if i["type"] == "ethernet" and i["ipv4"]:
+            return "eth", ""
+    return "off", ""
 
 
 def status(check_internet=True):

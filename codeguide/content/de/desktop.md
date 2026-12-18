@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: 4438b18e
+commit: 65aaf9c5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -46,7 +46,7 @@ Hier benutzte Wörter: **Wayland** ist das Protokoll zwischen Programmen und Bil
 
 ## Die Leiste: osyr-status {#bar}
 
-sway führt eine Statusleiste aus. In `/etc/osyr/theme/sway.conf` ist das `status_command` der Leiste {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, ein lang laufender Python-Prozess, der alle 5 Sekunden eine Zeile ausgibt (oder sofort, wenn er das Signal SIGUSR1 bekommt, das Sprach- und Tastenbefehle senden). In den dunklen und hellen Aussehen spricht er das JSON-Protokoll von swaybar, mit Farben und Blöcken; im klassischen Aussehen gibt er den einfachen einzeiligen Status von früher aus. Er zeigt, wenn relevant: die benutzte Kamera und das Mikrofon, den Assistenten (welches Modell, lokal oder entfernt), wie voll der Kontext des Chats ist, Netzwerk, Lautstärke, Akku, Temperatur, freien Speicher und die Uhrzeit. Das Netzwerk benutzt `osyr.net`, denselben Code wie `osyr net status`. Die Wörter kommen in der Sprache des Systems (`theme.bar_words`).
+sway führt eine Statusleiste aus. In `/etc/osyr/theme/sway.conf` ist das `status_command` der Leiste {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, ein lang laufender Python-Prozess, der alle 5 Sekunden eine Zeile ausgibt (oder sofort, wenn er das Signal SIGUSR1 bekommt, das Sprach- und Tastenbefehle senden). In den dunklen und hellen Aussehen spricht er das JSON-Protokoll von swaybar, mit Farben und Blöcken; im klassischen Aussehen gibt er den einfachen einzeiligen Status von früher aus. Er zeigt, wenn relevant: die benutzte Kamera und das Mikrofon, den Assistenten (bereit, startet oder aus beim lokalen Modell; Anbieter und Modell bei einem entfernten), wie voll der Kontext des Chats ist, Netzwerk, Lautstärke, Akku, Temperatur, freien Speicher und die Uhrzeit. Das Netzwerk benutzt `osyr.net`, dieselben Funktionen wie `osyr net status` (`net.connection()`: `ip` und die Objekte von iwd über D-Bus, je 15 s; ein neuer Grund, warum es nichts sagen kann, geht einmal ins Protokoll der Leiste). Die Wörter kommen in der Sprache des Systems (`theme.bar_words`). Einen entfernten Assistenten benennt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} („VPS QWEN4 35B“: der Anbieter und ein kurzer Modellname, `short_model()`), das auch der Startbildschirm des Chats benutzt, sodass beide ihn gleich nennen.
 
 ## Das Aussehen: Themen und Akzent {#look}
 
@@ -71,16 +71,17 @@ Inter (Oberfläche) und JetBrains Mono (Terminals) sind einzelne variable Schrif
 Was der Chat beim Öffnen zeigt, wird wie das Aussehen gewählt: `osyr ui welcome summary|greeting|brand`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#welcome_cmd}}), für jede Person gespeichert in
 `~/.config/osyr/welcome.conf` (`WELCOME=`) und streng gelesen: alles andere ist `summary`, die Voreinstellung. `summary` begrüßt
-die Person nach der Tageszeit und zeigt bis zu drei Karten (die nächsten Kalendereinträge, die neuen Mails der lokalen Kopie,
-den Akku oder ein wartendes Update); `greeting` zeigt vier Beispielanfragen; `brand` zeigt OSYR in großen Buchstaben und
+die Person nach der Tageszeit und zeigt immer drei Karten, auch auf einem neuen, leeren Computer: HEUTE (die nächsten Kalendereinträge, oder „Nichts heute oder morgen“ und eine Beispielanfrage), MAIL (die neuen Mails der lokalen Kopie, oder „Nichts Neues“ und wann zuletzt abgerufen wurde, oder „Noch nicht abgerufen“; ohne Konto „Noch kein Mailkonto“ und `/mail account`) und DIESER COMPUTER (der antwortende Assistent, das Netzwerk, der Akku, wenn es einen gibt, die Version oder ein wartendes Update); `greeting` zeigt vier Beispielanfragen; `brand` zeigt OSYR in großen Buchstaben und
 nur die Aussagen, die auf diesem Computer stimmen (ein verschlüsselter persönlicher Ordner, kein Online-Konto nötig). Der Chat zeichnet ihn mit
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/welcome.py#screen}}.
 - **Aussagen zur Privatsphäre nur, wenn sie wirklich stimmen.** „Deine Gespräche bleiben auf diesem Computer“ und „Lokales Modell“ erscheinen nur, wenn `strictly_local()` des Chats es sagt: Das lokale Modell ist der gewählte Assistent, kein zweiter Anbieter ist eingerichtet, und der Chat ist nicht nur deshalb beim lokalen Modell, weil der externe ausgefallen ist. Sonst nennt die Fußzeile nur, wer antwortet.
 
 - **Nur lokale Daten, in einer halben Sekunde.** `Gather` liest jede Karte in einem eigenen Thread, sobald der Chat startet,
   aus Dateien, die schon auf dem Computer liegen (die Kalenderdatei über den Leser der Anwendung Agenda, der Mail-Ordner und
-  der Index von Mail, `power.battery()`, die gespeicherte Antwort der Update-Prüfung). Was 0,5 s später nicht fertig ist, fällt weg; eine
-  Karte, die scheitert, fällt weg und landet im Protokoll des Chats (`welcome_card`).
+  der Index von Mail, `power.battery()`, die gespeicherte Antwort der Update-Prüfung) und, in einem eigenen Thread, `net.connection()`: zwei lokale Programme (`ip`, und busctl, das iwd fragt) mit je 1 s (`NET_TIMEOUT`), nie eine Anfrage nach außen; was es nicht sagen kann, gibt keine Zeile, nie „Offline“. Was 0,5 s später nicht fertig ist, fällt weg; eine
+  Karte, die scheitert, fällt weg und landet im Protokoll des Chats (`welcome_card`), ebenso der Grund, warum ein Teil nicht gesagt werden konnte (`partial`).
+- **Ein Name für den Assistenten.** Karte und Fußzeile nennen ihn mit {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: einen entfernten Anbieter so, wie die Leiste ihn nennt. Die Leiste nennt kein lokales Modell; die Karte nennt es mit dem kurzen Namen der Datei, die `llama.conf` angibt (gelesen, nie beim Server erfragt), und die Fußzeile sagt „Assistent auf diesem Computer“.
+- **Ruhig, und nie leer.** Höchstens drei Zeilen unter jeder Beschriftung (`LINES`). Eine Kartenzeile ist eine `Line`: Passt sie nicht in ihren Rahmen, sagt sie dasselbe in weniger Spalten (`short`: „Heute frei“, „Akku 64 %“); ein gedimmter Hinweis füllt die freien Zeilen (`fit()`). Nie gekürzt: der Akku (ein langer WLAN-Name weicht, `fit_one()`), `/update` und `/mail account`; unter 70 Spalten kürzt `one_line()` zuerst die anderen Teile und lässt dann eher den Akku weg als einen Update-Hinweis. „Soll ich es dir vorlesen?“ wird nur angeboten, wenn eine Karte etwas zum Vorlesen hat (Termine, neue Mail).
 - **Text, keine Bilder.** Die Rahmen sind Unicode-Linien, gemessen in Terminalzellen (`width()`: ein Akzent belegt eine Zelle, Chinesisch, Japanisch oder Koreanisch
   zwei), so bleiben die Ränder mit jedem Namen gerade. Unter 70 Spalten werden die Karten zu einfachen Zeilen. `Style` nimmt die
   Farben des Aussehens: die Akzentfarbe in Dunkel und Hell, nur Fett und die Farben des Terminals in hohem Kontrast und

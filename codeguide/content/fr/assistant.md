@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 63770b97
+commit: 65aaf9c5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -121,7 +121,7 @@ Le modèle peut être lent, donc trois pièces vous gardent informé et occupé.
 - **Un fournisseur distant au démarrage.** S'il ne peut pas être atteint par le réseau dans les 10 minutes qui suivent le démarrage, la reprise ou la connexion, `wait_remote()` redemande toutes les 5 secondes jusqu'à 120 secondes (`REMOTE_WAIT`) avant de se rabattre sur le modèle local. On n'attend pas un serveur qui répond par un refus. Quand le chat se rabat sur le modèle local, il le dit en une phrase simple dans votre langue (`welcome.fallback_said()`) ; l'erreur elle-même va dans le journal (`unreachable`).
 - **L'écran d'accueil.** Avant la première invite, `main()` montre l'écran choisi par la personne (`show_welcome()` ; voir
   [[desktop#welcome]]), l'avis d'utilisation seulement la première fois (`welcome.disclaimer_due()`) et une ligne de pied, sous
-  l'invite, qui nomme l'assistant qui répond. Un « oui » (ou « d'accord », « lis-le-moi »...) comme premier message après « Je te le lis ? » lit ce que montraient les cartes, en entier, à partir des données réunies pour elles (`read_summary()`), sans modèle ni réseau ; un « non » est pris sans rien dire ; tout le reste va au modèle (`welcome.read_answer()`).
+  l'invite, qui nomme l'assistant qui répond (un fournisseur distant comme la barre du haut le nomme, `ai.assistant_label()` ; le modèle local comme « Assistant sur cet ordinateur »). Un « oui » (ou « d'accord », « lis-le-moi »...) comme premier message après « Je te le lis ? » lit ce que montraient les cartes, en entier, à partir des données réunies pour elles (`read_summary()`), sans modèle ni réseau ; un « non » est pris sans rien dire ; tout le reste va au modèle (`welcome.read_answer()`).
 - **Taper pendant un tour** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` lit le clavier pendant que le modèle travaille, `Queue` garde ce que vous avez tapé ou dit et y répond juste après, et `StatusLine` dessine une ligne qui dit ce qui se passe (« Reading the instructions 47 % », « Using Notes... »).
 
 ## Regarder l'écran {#look}
