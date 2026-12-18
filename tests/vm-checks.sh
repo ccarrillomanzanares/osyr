@@ -1027,6 +1027,21 @@ osyr files read Documents/Bills/bill-october.txt --json | wj 'd["data"]["text"]'
 [ "$(osyr files find 'the bill of October' --json | wj 'd["data"]["files"][0]["path"]')" = "~/Documents/Bills/bill-october.txt" ] \
     && pass files-find-phrase || fail files-find-phrase "$(osyr files find 'the bill of October' 2>&1 | tail -2)"
 osyr files read bill-october.txt --json | wj 'd["data"]["text"]' | grep -q "54 EUR" && pass files-read-by-name || fail files-read-by-name "?"
+# The image's own Python opens .tar.xz, .tar.bz2 and .tar.zst (v0.63.0 and before had no lzma, bz2 or zstd in it, and
+# osyr files archive called every one "damaged": the suites ran on the build machine's Python; 18 Dec 2026)
+python3 -c 'import lzma, bz2; from compression import zstd' 2>/tmp/pymods.err && pass python-lzma-bz2-zstd \
+    || fail python-lzma-bz2-zstd "$(tail -1 /tmp/pymods.err)"
+ad=$(mktemp -d ~/arch-XXXXXX) && echo hello > "$ad/a.txt"
+python3 -c '
+import sys, tarfile
+for mode, name in (("w:xz", "a.tar.xz"), ("w:bz2", "a.tar.bz2"), ("w:zst", "a.tar.zst")):
+    with tarfile.open(sys.argv[1] + "/" + name, mode) as t:
+        t.add(sys.argv[1] + "/a.txt", "a.txt")' "$ad" 2>/dev/null
+for f in a.tar.xz a.tar.bz2 a.tar.zst; do
+    [ "$(osyr files archive list "$ad/$f" --json | wj 'd["data"]["entries"]')" = 1 ] && pass "archive-opens-${f#a.}" \
+        || fail "archive-opens-${f#a.}" "$(osyr files archive list "$ad/$f" --json 2>&1 | tail -1 | cut -c1-200)"
+done
+rm -rf "$ad"
 [ "$(osyr files read .config/osyr/providers.json --json | jcode)" = FILES_PRIVATE ] && pass files-private || fail files-private "?"
 [ "$(osyr files read /etc/shadow --json | jcode)" = FILES_OUTSIDE ] && pass files-outside || fail files-outside "?"
 # One list of hidden places for the whole system (osyr/zones.py): what the shell tool may not
