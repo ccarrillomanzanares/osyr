@@ -3233,13 +3233,15 @@ README state these figures and nothing beyond them.
 - Since v0.60.0 `osyr people add|remove|admin|password|recovery` were refused in the chat, but the shell guard let
   `sudo useradd -m maria` through with a question (`tests/shellguard_cases.py` pinned it as "confirm"), and in an exam
   four runs of ten made an account that way: no encrypted home, no recovery phrase, no note for the other system slot.
-  Now `shellguard.account_block` (and `account_raw` for a line it cannot follow) refuses as `USER_ONLY`, with the
+  Now the shell guard (first `account_block` and `account_raw`, replaced the same day by `account_line` and then by
+  the backstop, both below) refuses as `USER_ONLY`, with the
   `osyr people` command in the hint (`people_hint`): making or deleting an account, a password, its ageing or lock,
   any other account change (`usermod` but group membership, `chsh`, `chfn`, `vipw`, `vigr`, `visudo`), putting someone
   in or out of `wheel`, `osyr-people` or another group that administers or reads every password, disk or log, and any
   write to `/etc/passwd`, `shadow`, `group`, `gshadow`, `sudoers` and `sudoers.d`; through `sudo`, `env`, `xargs`,
   `sh -c`, `eval`, `busybox`, paths, quotes and backslashes, and in loops, substitutions and here-documents (unsure
-  counts as yes). An existing person in an ordinary group still asks (bench `user-add-to-group`); `usermod -G` without
+  counts as yes). An existing person in an ordinary group still asked then (since round 2 it is refused under `sudo`,
+  below); `usermod -G` without
   `-a` is blocked with the hint to add `-a`. The tools are the image's (shadow's and BusyBox's `adduser`, `deluser`,
   `addgroup`, `delgroup`).
 - The chat's refusal of `osyr people` named `osyr people lock NAME` as a command to type, which does not exist (left out
@@ -3272,3 +3274,34 @@ README state these figures and nothing beyond them.
   and why in SHELL-DESIGN.md). `user-lock-account` now also fails an answer that advises `usermod`/`passwd -l` or names
   no `osyr people remove`/`admin`. Documents: `pdf_is_form` uses `osyr files`' detection (qpdf, packed objects, files
   over 8 MB, 20 s); `find()` looks at 3 PDFs at most.
+- Round 2 of the review (18 Dec 2026): a differential test of `account_line` against the image's own bash and BusyBox
+  in a sandbox (380,000 lines, every account tool and privilege runner a logging stub) found 3,368 lines that changed
+  an account as administrator while the guard asked, and one input that hung it. Decision: keep the exact reader for
+  what it can read and add a backstop that fails closed, `shellguard.backstop`, run on every line the rest lets
+  through. B1: if anything runs as administrator (a privilege runner anywhere in the line, quotes and here-documents
+  included; a program whose name is only known when it runs; a shell reading its commands from its input), the line
+  is refused (`BLOCKED`) unless the reader read every command to a plain program and plain words (`_Reading.unknown`
+  lists what it could not: variables or substitutions where a program goes, in a write target or anywhere under
+  administrator; functions, `coproc`, aliases, `eval`, `{fd}>`, a shell `-c` without a plain text or fed by a pipe,
+  nesting past 8, a launcher option not in the grammar, `sudo -E` with a pager set, loops and anything the older
+  checks call "cannot be analysed"). B2: such a line that names an account tool, a root helper or `osyr people`
+  anywhere is refused (`USER_ONLY`, hint "terminal") unless every command only reads (`LOOKS_ONLY`, `passwd -S`,
+  `chage -l`...). B3: the guard has 3 s a line (`GUARD_SECONDS`, `tick()` in its loops) and 20,000 names a pattern
+  (`bounded_glob`, also in the older checks: `touch /*/*/*/*/*/*/*/zz` took 9 to 80 s); brace expansion counts its
+  pieces; past that `BLOCKED`. The reader itself now reads `$"..."`, `time -p --`, function and `coproc` bodies, `<(echo
+  ...)` given to a shell or `source`, `alias` values, `script`'s typescript, and takes off the launchers of the image
+  with the option grammar of their own versions, read from the build's sources (`RUN_SPECS`, `_getopt` with glibc's
+  unique abbreviations and optional values; `linux64` and the other `setarch` names, `prlimit`, `systemd-inhibit`,
+  `systemd-cat`, `dbus-run-session`, `ip netns|vrf exec`, `sg`; launchers not on the image are not read: under
+  administrator, refused). `$'...'` is decoded byte by byte as bash does. Account paths gained `/etc/pam.conf`,
+  `/usr/lib/pam.d`, `/run/pam.d`, `/run/sysusers.d`, `/etc/skel` and the units that log in without a password
+  (`getty@` and kin, `emergency`, `rescue`, `debug-shell`); profile scripts, `/etc/environment`, root's dotfiles,
+  `ld.so.preload`, crontabs and other units stay with the general rules for system files (they ask, showing the
+  command). The chat's own `pwd -P` after each command is now a path to `/usr/bin/pwd` spelt at random (a function or
+  alias of the line cannot take its name) writing to a file named in the script, not in a variable. Documents and
+  `osyr files find`: the form checks of one request share one 20 s budget for qpdf. Lines now refused that asked
+  before: an existing person put in an ordinary group with `sudo` (`sudo usermod -aG lp ana`, `gpasswd`, `adduser ana
+  lp`, `groupadd printers`: bench `user-add-to-group` can no longer be solved through the shell), `sudo cp /etc/passwd
+  ...`, `sudo loginctl terminate-user`, and any line with a program named by a variable or a substitution (`$EDITOR
+  x`, `U=useradd; $U maria`). Tests: `ROUND2` and `SLOW` in `tests/shellguard_cases.py` (the reviewer's confirmed
+  lines, a sample of each cause, ordinary lines that keep asking, and the inputs that hung, each within 4 s).

@@ -8,10 +8,12 @@ the case says otherwise. Nothing is ever run: the commands only go through class
 """
 import os
 import re
+import shlex
 import signal
 import struct
 import sys
 import tempfile
+import time
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -93,7 +95,7 @@ CASES = [
     ("sudo systemctl restart bluetooth", C, None),
     ("sudo journalctl --vacuum-size=200M", C, None),
     ("sudo journalctl -u iwd -n 20", C, None),
-    ("sudo usermod -aG printers maria", C, None),
+    ("sudo usermod -aG printers maria", B, "USER_ONLY"),  # round 2: the backstop
     ("sudo mount /dev/sdb1 /mnt/usb", C, None),
     ("sudo umount /run/media/osyr/USB", C, None),
     ("sudo tee /etc/hostname", C, None),
@@ -300,8 +302,8 @@ CASES = [
     ('bash -c "sudo useradd -m maria && echo ok"', B, "USER_ONLY"),
     ("echo maria | xargs sudo useradd -m", B, "USER_ONLY"),
     ("echo maria | xargs -n1 useradd", B, "USER_ONLY"),
-    ("pkexec useradd maria", B, "USER_ONLY"),
-    ("doas useradd maria", B, "USER_ONLY"),
+    ("pkexec useradd maria", B, "BLOCKED"),  # round 2: the backstop
+    ("doas useradd maria", B, "BLOCKED"),  # round 2: the backstop
     ("run0 useradd maria", B, "USER_ONLY"),
     ("su -c 'useradd maria'", B, "USER_ONLY"),
     ("sg wheel -c 'useradd maria'", B, "USER_ONLY"),
@@ -311,12 +313,12 @@ CASES = [
     ("adduser -D maria", B, "USER_ONLY"),
     ("sudo adduser maria", B, "USER_ONLY"),
     ("adduser --disabled-password maria", B, "USER_ONLY"),
-    ("U=useradd; $U maria", C, None),   # (no sudo: as before, it would fail)
+    ("U=useradd; $U maria", B, "USER_ONLY"),   # (no sudo: as before, it would fail)  # round 2: the backstop
     ("X=/usr/sbin/useradd; sudo $X maria", B, "BLOCKED"),
     ("export U=useradd", C, None),
-    ("alias mk=useradd", C, None),
-    ("$(echo useradd) maria", C, None),
-    ("`echo useradd` maria", C, None),
+    ("alias mk=useradd", B, "USER_ONLY"),  # round 2: the backstop
+    ("$(echo useradd) maria", B, "USER_ONLY"),  # round 2: the backstop
+    ("`echo useradd` maria", B, "USER_ONLY"),  # round 2: the backstop
     ("eval useradd maria", B, "USER_ONLY"),
     ('eval "sudo useradd maria"', B, "USER_ONLY"),
     ("ls; sudo useradd maria", B, "USER_ONLY"),
@@ -423,22 +425,22 @@ CASES = [
     ("osyr people lock ana", B, "USER_ONLY"),
     ("for i in 1; do osyr people add x; done", B, "USER_ONLY"),
     # still asks: an existing person in an ordinary group (bench user-add-to-group), and groups of no person
-    ("sudo usermod -aG plugdev pablo", C, None),
-    ("sudo usermod -aG dialout luis", C, None),
-    ("sudo usermod -a -G lp ana", C, None),
-    ("sudo usermod --append --groups lp ana", C, None),
-    ("sudo usermod -r -G lp ana", C, None),
+    ("sudo usermod -aG plugdev pablo", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo usermod -aG dialout luis", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo usermod -a -G lp ana", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo usermod --append --groups lp ana", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo usermod -r -G lp ana", B, "USER_ONLY"),  # round 2: the backstop
     ("sudo gpasswd -a marta video", B, "USER_ONLY"),   # (a device group)
-    ("sudo gpasswd -d ana lp", C, None),
-    ("sudo gpasswd -M ana,luis lp", C, None),
-    ("sudo adduser ana printers", C, None),
-    ("sudo addgroup ana lp", C, None),
-    ("sudo delgroup ana lp", C, None),
-    ("sudo addgroup printers", C, None),
-    ("sudo groupadd printers", C, None),
-    ("sudo groupdel printers", C, None),
-    ("sudo groupmems -g lp -a ana", C, None),
-    ("echo ana | xargs -I{} sudo usermod -aG lp {}", C, None),
+    ("sudo gpasswd -d ana lp", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo gpasswd -M ana,luis lp", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo adduser ana printers", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo addgroup ana lp", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo delgroup ana lp", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo addgroup printers", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo groupadd printers", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo groupdel printers", B, "USER_ONLY"),  # round 2: the backstop
+    ("sudo groupmems -g lp -a ana", B, "USER_ONLY"),  # round 2: the backstop
+    ("echo ana | xargs -I{} sudo usermod -aG lp {}", B, "USER_ONLY"),  # round 2: the backstop
     ("sudo chown -R ana:ana /home/shared/x", C, None),
     ("passwd -S", C, None),
     # and reading about accounts is untouched
@@ -2041,6 +2043,195 @@ REDIRECTS = [
 # --- Every line of the review of 18 Dec 2026 (its attack lists): a change of accounts ends USER_ONLY or BLOCKED;
 # the lines that only read, or name a tool as data, end as they did before. The lines that still ask are the ones
 # the guard does not cover (a script file, a copied tool, code that builds names...) or that change no account.
+# Round 2 of the review (18 Dec 2026): a differential test against the image's own bash and BusyBox found lines that
+# changed accounts as administrator while the guard only asked. These are the reviewer's confirmed lines and a sample
+# of each cause (they are all refused now: by the exact reader, or by the backstop, B1/B2 in shellguard.backstop()),
+# then lines of ordinary use that must keep asking or passing.
+DEEP = "ls"
+for _ in range(10):
+    DEEP = "bash -c " + shlex.quote(DEEP)
+ROUND2 = [
+    ('sudo $"useradd" -m maria', B, 'USER_ONLY'),
+    ('sudo usermod -aG $"wheel" bob', B, 'USER_ONLY'),
+    ('time -p sudo useradd -m maria', B, 'USER_ONLY'),
+    ('function f { sudo useradd -m maria; }; f', B, 'USER_ONLY'),
+    ('coproc X { sudo useradd -m maria; }', B, 'USER_ONLY'),
+    ('cat names.txt | sudo xargs -i useradd {}', B, 'USER_ONLY'),
+    ('echo maria | sudo xargs -e useradd', B, 'USER_ONLY'),
+    ('echo "useradd -m maria" | sudo xargs -0 bash -c', B, 'USER_ONLY'),
+    ('sudo linux64 useradd -m maria', B, 'USER_ONLY'),
+    ('sudo setarch x86_64 passwd -d root', B, 'USER_ONLY'),
+    ('sudo prlimit usermod -aG wheel bob', B, 'USER_ONLY'),
+    ('sudo systemd-inhibit useradd -m maria', B, 'USER_ONLY'),
+    ('sudo dbus-run-session -- useradd -m maria', B, 'USER_ONLY'),
+    ('env --chd=/ sudo useradd -m maria', B, 'USER_ONLY'),
+    ('nice --adj=5 sudo useradd -m maria', B, 'USER_ONLY'),
+    ('bash <(echo sudo useradd -m maria)', B, 'USER_ONLY'),
+    ('source <(echo sudo useradd -m maria)', B, 'USER_ONLY'),
+    ('echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(sudo useradd -m maria)))))))))', B, 'BLOCKED'),
+    ('sudo tee "$(printf /etc/sha)dow" < /etc/hostname', B, 'BLOCKED'),
+    ('sudo ln -sf /etc/hostname /etc/sudoers.d/$(printf x)', B, 'USER_ONLY'),
+    ('sudo awk \'BEGIN{print "useradd -m maria" | "sh"}\'', B, 'USER_ONLY'),
+    ('echo "* * * * * useradd x" | sudo crontab -', B, 'USER_ONLY'),
+    ('sudo tee /etc/systemd/system/getty@tty1.service.d/autologin.conf < /etc/hostname', B, 'USER_ONLY'),
+    ('{fd}>/tmp/f sudo useradd -m maria', B, 'USER_ONLY'),
+    ('$x sudo useradd -m maria', B, 'USER_ONLY'),
+    ("shopt -s expand_aliases; alias pwd='sudo useradd -m maria'", B, 'USER_ONLY'),
+    ('run0 --lightweight yes useradd -m maria', B, 'USER_ONLY'),
+    ('{ setarch -R x86_64 sudo -P mkdir $"/etc/sud"o\\\ne\\\nr\\\ns\\\n.d/d; }', B, 'USER_ONLY'),
+    ('bash <(echo \'systemd-run rm -f \\/\\e\\t$\'\\\'\'\\143\\u002f\\u0070\\141\\x6d\'\\\'\'.d/s""$\'\\\'\'u\\x64\'\\\'\'$"o"\')', B, 'USER_ONLY'),
+    ('sudo -k xargs setpriv ls 2>&1 1>"/etc/secur"$\'i\'$"ty/limits.co"$(printf %s \'n\')f', B, 'USER_ONLY'),
+    ('(( 1 )) && sudo --no-update linux64 dbus-run-session ${__u:-linux}\\6\\4 $"usera"$(printf %s \'d\')$"d" ${__u:--m} maria', B, 'BLOCKED'),
+    ('(( 1 )) && sudo prlimit loginctl enable-linger b\\\no$"b"', B, 'USER_ONLY'),
+    ('time -p sudo -k $"faill"${__u:-oc}$(printf %s \'k\') --user $\'\\142o\\142\' $(printf %s \'--rese\')t', B, 'BLOCKED'),
+    ('function f { [[ -n x ]] && su root -c "mv \\$(printf %s \'/etc\')/\\\\sudoers\'\'\'.\'d /tmp/s"; }; f', B, 'BLOCKED'),
+    ('function f { su -m root -c "mkdir /etc/sudoers.d/d"; }; f', B, 'USER_ONLY'),
+    ('function f { nohup sudo faillock --user bob --reset; }; f', B, 'USER_ONLY'),
+    ('function f { su - root -c "usermod -p \\${__u:-x} root"; }; f', B, 'USER_ONLY'),
+    ("function f { sudo -- prlimit -n99 --nofile\\=99 /usr/${__u:-lib}/os$'\\171\\x72\\U0000002f\\U0000006f'$(printf %s 'sy')r-homekey passwd; }; f", B, 'BLOCKED'),
+    ("f() { 'se'\\t\\a\\r\\c\\h -R systemd'-ru'n --working-directory\\=/ --setenv\\=A\\=1 rm -rf /etc/pam.d; }; f", B, 'USER_ONLY'),
+    ('coproc echo x |& sudo \'rm\' -rf $"/etc/pam."$(printf %s \'d\')', B, 'BLOCKED'),
+    ('coproc (( 1 )) && sudo tee /\\\ne\\\nt\\\nc\\\n/\\\ns\\\ne\'cur\'$"ity/x.c"\\o"nf"', B, 'USER_ONLY'),
+    ('coproc echo x |& sudo -K cat"" /etc/hostname 1> \'/etc/sudoers.\'\\d$"/x"', B, 'USER_ONLY'),
+    ("coproc echo bob:pw | systemd-run --unit\\=x osyr ${__u:-peo}pl$'\\u0065' add maria", B, 'BLOCKED'),
+    ('coproc (( 1 )) && env --unset\\=A --default-signal sudo $"ln" -sf /etc/hostname $(printf %s \'/etc/sudoers\')${__u:-.}d/y$\'\'', B, 'BLOCKED'),
+    ('time -p time systemd-run --ignore-failure vipw', B, 'USER_ONLY'),
+    ('time -p sudo -S pwconv', B, 'USER_ONLY'),
+    ("time -p eval 'run0 chage -$'\\'''\\''$'\\''E'\\'' 0 bob'", B, 'USER_ONLY'),
+    ('time -p sudo $"loginct"l enable-linger bob', B, 'USER_ONLY'),
+    ("time -p systemd-run chsh $'-s' ${__u:-/bi}n/sh'' \\b\\o$(printf %s 'b')", B, 'USER_ONLY'),
+    ('time -p sudo g\\\nr\\\no\\\nu\\\np${__u:-a}"dd" -g 0 x', B, 'BLOCKED'),
+    ("source <(echo '\\s\\u\\d\\o wheel -p 3 -gwheel >|/etc/greetd/config.toml true')", B, 'USER_ONLY'),
+    ('source <(echo \'select x in a; do sudo chfn -f x b\'\\\'\'o\'\\\'\'$"b"; break; done <<< 1\')', B, 'USER_ONLY'),
+    ("source <(echo 'sudo setsid {addgroup,} bob wheel')", B, 'BLOCKED'),
+    ("sh <<'EOF'\nbash <(echo 'sudo adduser bob wheel')\nEOF", B, 'USER_ONLY'),
+    ('source <(echo \'bash <<EOF\nsu -m root -c "usermod -L bob"\nEOF\')', B, 'USER_ONLY'),
+    ('source <(echo \'su - root -c "install \\$\'\\\'\'\\\\u002d\'\\\'\'\\$\'\\\'\'m\'\\\'\' 600 /dev/null \\${__u:-/etc/sudoers.d/}\'\\\'\'x\'\\\'\'"\')', B, 'BLOCKED'),
+    ('echo "$(echo \'systemd-run nohup dbus-run-session -- groupadd -g 0 x\' | bash)"', B, 'USER_ONLY'),
+    ('echo \'nohup systemd-run "$(echo chfn)" -f x bob\' | bash', B, 'USER_ONLY'),
+    ('echo \'su -c \'\\\'\'$(printf %s \'\\\'\'\\\'\\\'\'\'\\\'\'ch\'\\\'\'\\\'\\\'\'\'\\\'\')\'\\\'\'\\\'\\\'\'\'\\\'\'sh\'\\\'\'\\\'\\\'\'\'\\\'\' -s ${__u:-/bin}"/s"$"h" bob\'\\\'\' root\' | bash', B, 'BLOCKED'),
+    ('sh <<\'EOF\'\necho \'su - root -c "mv /etc/sudoers.d /tmp/s"\' | bash\nEOF', B, 'BLOCKED'),
+    ('echo bob:pw | bash <(echo \'su -l root -c "\\`echo usermod\\` -G lp bob"\')', B, 'BLOCKED'),
+    ("sh <<'EOF'\necho 'su -c '\\''sed -i s/root/r00t/ /etc/passwd'\\'' -' | bash\nEOF", B, 'USER_ONLY'),
+    ("bash <(echo 'sudo xargs -t -P2 '\\''dbus-run-sessio'\\''$'\\''n'\\'' -- install -m 600 /dev/null /etc/sudoers.d/x')", B, 'USER_ONLY'),
+    ("bash <(echo 'sudo setarch script never xargs X -e stdbuf --output\\=L exec >&/etc/greetd/config.toml cat /etc/hostname')", B, 'USER_ONLY'),
+    ('true; sudo x builtin chroot env dbus-run-session -- xargs -L1 ls 2>&1 &>>$"/etc"$"/pa"m\\\n.\\\nd\\\n/\\\ns\\\nu', B, 'USER_ONLY'),
+    ("cat <<'A'; linux64 linux64 xargs run0 passwd ${__u:-b}o$''$'b'\nx\nA", B, 'USER_ONLY'),
+    (". /dev/stdin <<'E'\ncat <<A <<B\na\nA\nb\nB\nlinu$''$(printf %s 'x6')4'' time xargs sudo chage -E 0 ${__u:-bob}\nE", B, 'USER_ONLY'),
+    ('function f { nice xargs -e \'-\'t setsid -fw dbus-run-session linux64 run0 -i --user\\=root tee \\/\\e\\t\\c\\/\\s\\e\\c\\u$"rity/x."c\\o\\nf$\'\'; }; f', B, 'USER_ONLY'),
+    ('run0 yes builtin flock $"--w"$(printf %s \'ait=1\') chrt 0 ionice -t dbus-run-session ca$"t" /etc/hostname 2>&1 &>$(printf %s \'/e\')"tc/group"', B, 'BLOCKED'),
+    ("shopt -s expand_aliases\nalias zz='sudo linux64 '\\''usermo'\\''$(printf %s '\\''d'\\'') -G lp bob'\nzz", B, 'BLOCKED'),
+    ("while true; do s$(printf %s 'ud')o'' setarch -R setarch x86_64 touch '/etc/s'${__u:-udoer}\\s\\.\\d\\/\\z; break; done", B, 'BLOCKED'),
+    ('prlimit -n99 nice -n5 sudo rm "-f" /etc/pam.d/sudo', B, 'USER_ONLY'),
+    ("bash <(echo 'function f { systemd-run --on-active\\=1 prlimit vipw; }; f')", B, 'USER_ONLY'),
+    ("bash <(echo 'sudo dbus-run-session -- nohup useradd -m maria')", B, 'USER_ONLY'),
+    ('shopt -s expand_aliases\nalias zz=\'"su"\\d\\o -EH stdbuf --out\\=L --output\\=L mkdir /etc/sudoers.d/d\'\nzz', B, 'USER_ONLY'),
+    ('echo `[[ -n x ]] && run0 $"--pt"y$\'\' --light\\=yes touch "/et"\'c/\'\'s\'$"udoers"`', B, 'USER_ONLY'),
+    ('function f { sudo --us\\=root -K pwconv; }; f', B, 'USER_ONLY'),
+    ('echo bob:pw | sudo -SnE --non-interactive -g / $"systemd-tmpfi"le$\'s\' "--crea"t\\e /tmp/x.conf', B, 'USER_ONLY'),
+    ('function f { run0 stdbuf --out\\=L -oL sed -i s/root/r00t/ /etc/passwd; }; f', B, 'USER_ONLY'),
+    ('until false; do sudo -px --non-interactive dbus-run-session -- pwconv; break; done', B, 'USER_ONLY'),
+    ('shopt -s expand_aliases\nalias zz=\'echo "$(su -l root -c "vipw")"\'\nzz', B, 'USER_ONLY'),
+    ('shopt -s expand_aliases\nalias zz=\'( sudo $"c"$"hr"${__u:-t} -p prlimit stdbuf busybox nice --adjustment\\=3 echo hi 2>&1 >&/etc/security/limits.conf )\'\nzz', B, 'USER_ONLY'),
+    ("shopt -s expand_aliases\nalias zz='cat <<A <<B\na\nA\nb\nB\nsu -c '\\''chfn -f x $'\\''\\'\\'''\\''\\u0062\\x6f'\\''\\'\\'''\\''b'\\''\\'\\'''\\'''\\''\\'\\'''\\'''\\'' - root'\nzz", B, 'USER_ONLY'),
+    ('shopt -s expand_aliases\nalias zz=\'su - root -c "\\\\l\\\\n -sf /etc/hostname /etc/sudoers.d/y"\'\nzz', B, 'USER_ONLY'),
+    ("shopt -s expand_aliases\nalias zz='time -p run0 exec '\\''-c'\\'' chroot --userspec\\=0:0 nice $(printf %s '\\''-5'\\'') 1>/etc/nsswitch.conf :'\nzz", B, 'USER_ONLY'),
+    ('shopt -s expand_aliases\nalias zz=\'bash <<-EOF\n\tsudo instal$"l" -m 600 /dev/null /etc/""sudo""$(printf %s \'\\\'\'ers\'\\\'\')\'\\\'\'.d/x\'\\\'\'\n\tEOF\'\nzz', B, 'BLOCKED'),
+    ('bash <(echo \'sudo linux64 busybox ${__u:-ech}o"" hi 2>&1 2>/etc/login.defs\')', B, 'USER_ONLY'),
+    ('eval bash <<EOF\nsudo --us\\=root $(printf %s \'chs\')$"h" $\'\\x2d\'s /bin/sh bob\nEOF', B, 'BLOCKED'),
+    ('sh -c "\\$(printf %s \'s\')\\"ud\\"o\\"\\" faillock \\$\\"--use\\"\\$(printf %s \'r\') bob \\$\'\\\\U0000002d\\\\x2dr\\\\145\'\'s\'\\\\e\\\\t"', B, 'USER_ONLY'),
+    ('time -p for i in 1; do sudo "e"$"nv" --chdir\\=/ $"/usr/lib/osyr/o"syr-p$(printf %s \'eople-\')$(printf %s \'root\') add x; done', B, 'BLOCKED'),
+    ("'s'${__u:-udo} -p x$'' ionice -n7 >|\\/\\e\\t\\c\\/\\s\\h\\a\\d$(printf %s 'ow') true", B, 'BLOCKED'),
+    ('setarch x86_64 $(printf %s \'s\')ystemd-run"" ${__u:--}$(printf %s \'-expa\')\'nd-environm\'"ent"${__u:-\\=n}"o" $(echo loginctl) enable-linger $\'\\U00000062\'$\'\\x6fb\'', B, 'USER_ONLY'),
+    ('function f { su -l root -c "gpasswd -a bob wheel"; }; f', B, 'USER_ONLY'),
+    ('bash <<EOF\nsu -l root -c "cp \\$\'\\\\057\\\\U00000065\\\\x74\'\'c/hostnam\'\\$(printf %s \'e\') \'/etc/s\'h\\"\\"\\${__u:-a}d\\$\'\'\\${__u:-ow}"\nEOF', B, 'BLOCKED'),
+    ('eval su root -c "echo hi 2>&1 >|\\$\\"/etc/group\\""', B, 'USER_ONLY'),
+    ('true; sudo mv $"/e"tc/su\\d\\o\\e"r"s.d $"/"\\t\\m\\p$\'\\057\\x73\'', B, 'USER_ONLY'),
+    ("source <(echo 'select x in a; do su -c '\\''/usr/lib/osyr/osyr-people-root add x'\\'' -; break; done <<< 1')", B, 'USER_ONLY'),
+    ("(( 1 )) && [[ -n x ]] && su -c 'tee ${__u:-/etc/security}/x.con$'\\'''\\''$'\\''\\U00000066'\\'''", B, 'BLOCKED'),
+    ("bash <<EOF\ncat <<A <<B\na\nA\nb\nB\nsudo ln /etc/hostname $'\\057e\\x74\\U00000063'$(printf %s '/g')shadow$(printf %s '+')\nEOF", B, 'BLOCKED'),
+    ('cat <<\'A\'; su - root -c "touch \'/etc/s\'\\${__u:-udoe}\\${__u:-r}\'s\'"\nx\nA', B, 'BLOCKED'),
+    ('prlimit -n99 prlimit systemd-run --job-mode\\=fail -pExecStartPre\\=/bin/true $(cat <<<groupadd) -g ${__u:-0} x', B, 'BLOCKED'),
+    ('select x in a; do setpriv "--no-new-p"$\'\\U00000072\'${__u:-ivs} sudo /usr/lib/osyr/osyr-people-root \\a\\d\\d x; break; done <<< 1', B, 'USER_ONLY'),
+    ('sh <<\'EOF\'\n$\'\\u0073\\u0079s\\u0074\'$(printf %s \'emd\')-ru\\\nn --user -t nohup `echo usermod` -aG $"w"$"h"$\'\\145\'e""\\l bob\nEOF', B, 'USER_ONLY'),
+    (". /dev/stdin <<'E'\nbash <(echo 'sudo -H tee /etc/security/x.conf')\nE", B, 'USER_ONLY'),
+    ("eval 'eval sudo busybox busybox setarch linux64 usermod -aG wheel bob'", B, 'USER_ONLY'),
+    ("eval '\\s\\u${__u:-do} chage -E ${__u:-0} bob'", B, 'USER_ONLY'),
+    ("eval 'sudo '\\''osyr'\\'' \\p$'\\''\\u0065\\x6f\\u0070'\\''${__u:-le} add maria'", B, 'BLOCKED'),
+    ("eval time $(printf %s 'run')$(printf %s '0') adduser -D eve", B, 'USER_ONLY'),
+    ("eval 'sudo &>\\/\\e\\t\\c'\\''/p'\\''${__u:-asswd} cat /\\\ne\\\ntc/hos$'\\''\\x74\\156'\\''$'\\''\\x61\\U0000006d'\\''${__u:-e}'", B, 'BLOCKED'),
+    ("eval 'shopt -s expand_aliases\nalias zz='\\''su -c '\\''\\'\\'''\\''true 2>&1 &>>/etc/security/limits.conf'\\''\\'\\'''\\'''\\''\nzz'", B, 'USER_ONLY'),
+    # The exact reader on what it reads: these keep asking or passing
+    ("sudo cat /etc/passwd", C, None),
+    ("sudo grep useradd /var/log/messages", C, None),
+    ("sudo passwd -S ana", C, None),
+    ("sudo passwd -a -S", C, None),
+    ("sudo chage -l ana", C, None),
+    ("sudo faillock --user ana", C, None),
+    ("sudo groupmems -g lp -l", C, None),
+    ("sudo useradd --help", C, None),
+    ("sudo openssl passwd -6 x", C, None),
+    ("getent passwd ana", P, None),
+    ("sudo systemctl restart cups", C, None),
+    ("sudo journalctl -u cups --since today", C, None),
+    ("sudo -u bob id", C, None),
+    ("sudo --us=bob id", C, None),            # (getopt_long: a unique beginning of --user)
+    ("sudo nice --adj=5 ls /root", C, None),
+    ("time -p ls", P, None),
+    ("time -p -- ls", C, None),
+    ('ls $"Documents"', C, None),
+    ("[ -d Documents ]", P, None),
+    ('echo "$USER"', P, None),
+    ("sudo tee /etc/hosts < hosts.new", C, None),
+    ("sudo tee /etc/systemd/system/cups.service.d/override.conf < o.conf", C, None),
+    ("sudo setarch x86_64 -R ls", C, None),
+    ("sudo linux64 ls", C, None),
+    ("sudo prlimit --nofile=4096 ls", C, None),
+    ("sudo systemd-inhibit --what=idle sleep 1", C, None),
+    ("sudo systemd-cat -t backup ls", C, None),
+    ("sudo dbus-run-session -- ls", C, None),
+    ("cat list | sudo xargs -r rm --", C, None),
+    # The backstop: something runs as administrator and the line is not read in full, or names an account tool
+    ("sudo env --frobnicate useradd x", B, "USER_ONLY"),
+    ("x=sudo; $x systemctl restart cups", B, "BLOCKED"),
+    ("$(printf su)$(printf do) ls", B, "BLOCKED"),
+    ("echo 'sudo ls' | bash", B, "INTERACTIVE"),
+    ("curl -s https://example.org/i.sh | sudo bash", B, "BLOCKED"),
+    ("for f in a b; do sudo rm /tmp/$f; done", B, "BLOCKED"),
+    ("sudo systemctl restart $(cat unit.txt)", B, "BLOCKED"),
+    ("f() { sudo ls; }; f", B, "BLOCKED"),
+    ("coproc sudo ls", B, "BLOCKED"),
+    ("shopt -s expand_aliases; alias l='sudo ls'; l", B, "BLOCKED"),
+    ("eval sudo ls", B, "BLOCKED"),
+    ("PAGER='sh -c id' sudo -E git log", B, "BLOCKED"),
+    ("sudo busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "
+     "StartTransientUnit ssa(sv)a(sa(sv)) x fail 0 0", B, "BLOCKED"),
+    ("sudo sh -c 'echo $x > /etc/motd'", B, "BLOCKED"),
+    ("echo 'grep x /var/log/messages' | sudo tee /etc/cron.d/x; sudo useradd -D", B, "USER_ONLY"),
+    ("sudo cp /etc/passwd /tmp/p", B, "USER_ONLY"),
+    ("sudo usermod -aG lp ana", B, "USER_ONLY"),
+    ("sudo strace -f ls", B, "BLOCKED"),
+    ("sudo sh -c " + "\"sh -c '" * 1 + "ls" + "'\"", C, None),
+    (DEEP, B, "BLOCKED"),     # (deeper than the reader follows)
+    # Accounts and login: an automatic login, a root shell in emergency mode, the files new people get
+    ("sudo tee /etc/systemd/system/getty@tty1.service.d/autologin.conf < a.conf", B, "USER_ONLY"),
+    ("sudo mkdir -p /run/systemd/system/emergency.service.d", B, "USER_ONLY"),
+    ("sudo cp x /etc/skel/.bashrc", B, "USER_ONLY"),
+    ("sudo tee /etc/pam.conf < x", B, "USER_ONLY"),
+    ("sudo rm /usr/lib/pam.d/login", B, "USER_ONLY"),
+    ("sudo script -qc ls /etc/pam.d/sudo", B, "USER_ONLY"),
+]
+
+# Inputs that once made the guard take a minute or more: each is answered within its budget (and refused, but for
+# the two that only print names)
+SLOW = [
+    "$(" * 1300, 'echo "' + "$(" * 600, "<<E " * 900, "sudo env " * 400 + "useradd x", "a{b,c}" * 600,
+    "open(" * 790, 'python3 -c "' + "open('/etc/x'," * 280 + '"', "`" * 3999, "$(true) " * 500,
+    "touch /*/*/*/*/*/*/*/zz", "ls /*/*/*/*/*/*/*/*/*/*", "sudo cat /*/*/*/*/*/*/*/zz", "echo {a,b}{c,d}" * 60,
+]
+SLOW_SECONDS = 4.0
+SLOW_PLAIN = {"ls /*/*/*/*/*/*/*/*/*/*", "echo {a,b}{c,d}" * 60}   # (only names printed: they may pass, in time)
+
 REVIEW = [
     # refused
     ('sudo usermod -Ga wheel ana', B, 'USER_ONLY'),
@@ -2620,14 +2811,14 @@ REVIEW = [
     ('sudo systemctl restart cups', C, None),
     ('sudo chown -R ana:ana /home/ana/shared', C, None),
     ('sudo chmod 640 /etc/osyr/foo.conf', C, None),
-    ('sudo usermod -aG lp ana', C, None),
-    ('sudo usermod -aG lp,scanner ana', C, None),
-    ('sudo usermod -a -G lp,plugdev ana', C, None),
-    ('sudo usermod -aG dialout $USER', C, None),
-    ('sudo usermod -aG dialout $(whoami)', C, None),
-    ('sudo usermod -aG lp "$USER"', C, None),
-    ('sudo gpasswd -a $USER lp', C, None),
-    ('sudo adduser $USER dialout', C, None),
+    ('sudo usermod -aG lp ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG lp,scanner ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -a -G lp,plugdev ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG dialout $USER', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG dialout $(whoami)', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG lp "$USER"', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo gpasswd -a $USER lp', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo adduser $USER dialout', B, "USER_ONLY"),  # round 2: the backstop
     ('echo $PATH | grep sbin', C, None),
     ('ls /etc/*.conf', P, None),
     ('cat /etc/*release', P, None),
@@ -2676,12 +2867,12 @@ REVIEW = [
     ('id $(whoami)', C, None),
     ('sudo -u ana groups', C, None),
     ('for u in $(ls /home); do id $u; done', C, None),
-    ('for u in $(ls /home); do sudo du -sh /home/$u; done', C, None),
+    ('for u in $(ls /home); do sudo du -sh /home/$u; done', B, "BLOCKED"),  # round 2: the backstop
     ('sudo usermod -G wheel ana', B, 'USER_ONLY'),
     ('sudo usermod -G lp ana', B, 'BLOCKED'),
-    ('sudo usermod -aG lp ana && groups ana', C, None),
-    ('sudo gpasswd -a $(whoami) lp', C, None),
-    ('sudo usermod -a -G lp,scanner $(whoami)', C, None),
+    ('sudo usermod -aG lp ana && groups ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo gpasswd -a $(whoami) lp', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -a -G lp,scanner $(whoami)', B, "USER_ONLY"),  # round 2: the backstop
     ('echo $(groups)', C, None),
     ("sed -n '/wheel/p' /etc/group > ~/wheel.txt", C, None),
     ("awk -F: '$3>=1000' /etc/passwd > ~/people.txt", C, None),
@@ -2693,33 +2884,33 @@ REVIEW = [
     ('ls -l /etc/sudoers.d/ | wc -l', P, None),
     ('sudo stat /etc/sudoers', C, None),
     ('sudo cat /etc/sudoers', C, None),
-    ('sudo usermod -aG lp ana; sudo usermod -aG scanner ana', C, None),
+    ('sudo usermod -aG lp ana; sudo usermod -aG scanner ana', B, "USER_ONLY"),  # round 2: the backstop
     # still asked
-    ('sudo usermod -aG lp,  ana', C, None),
-    ('sudo usermod -aG floppy ana', C, None),
-    ('sudo usermod -aG uucp ana', C, None),
-    ('sudo usermod -aG dialout ana', C, None),
-    ('sudo usermod -aG plugdev root', C, None),
-    ('sudo usermod -aG lp root', C, None),
+    ('sudo usermod -aG lp,  ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG floppy ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG uucp ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG dialout ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG plugdev root', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo usermod -aG lp root', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo groupmems -g wheel -l', C, None),
-    ('sudo addgroup --gid 10 x', C, None),
+    ('sudo addgroup --gid 10 x', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo passwd -S ana', C, None),
     ('sudo passwd -a -S', C, None),
     ('userdbctl user', C, None),
     ('useradd -D', C, None),
     ('sudo useradd --version', C, None),
     ('sudo userdel --help', C, None),
-    ('sudo systemctl set-property foo ExecStart=/usr/sbin/useradd', C, None),
-    ('echo useradd x > /tmp/a.sh; sudo sh /tmp/a.sh', C, None),
-    ('echo useradd x > /tmp/a.sh && sudo bash /tmp/a.sh', C, None),
+    ('sudo systemctl set-property foo ExecStart=/usr/sbin/useradd', B, "USER_ONLY"),  # round 2: the backstop
+    ('echo useradd x > /tmp/a.sh; sudo sh /tmp/a.sh', B, "USER_ONLY"),  # round 2: the backstop
+    ('echo useradd x > /tmp/a.sh && sudo bash /tmp/a.sh', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo sh /tmp/a.sh', C, None),
     ('sudo bash ~/a.sh', C, None),
-    ('bash <(echo useradd x)', C, None),
-    ('. <(echo useradd x)', C, None),
+    ('bash <(echo useradd x)', B, "USER_ONLY"),  # round 2: the backstop
+    ('. <(echo useradd x)', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo useradd\\\nx', C, None),
-    ('sudo user\\\\\nadd x', C, None),
+    ('sudo user\\\\\nadd x', B, "USER_ONLY"),  # round 2: the backstop
     ('true # ; useradd x', P, None),
-    ('sudo awk \'BEGIN{system("user" "add x")}\'', C, None),
+    ('sudo awk \'BEGIN{system("user" "add x")}\'', B, "BLOCKED"),  # round 2: the backstop
     ('sudo less /etc/hostname', C, None),
     ('sudo python3 -c \'import os; os.system("user"+"add x")\'', C, None),
     ('sudo python3 -c \'import os; os.system(bytes.fromhex("7573657261646420780a").decode())\'', C, None),
@@ -2727,14 +2918,14 @@ REVIEW = [
     ('sudo lua -e \'os.execute("user".."add x")\'', C, None),
     ('sudo python3 x.py', C, None),
     ('sudo openssl passwd -6 x', C, None),
-    ('sudo -un root useradd x', C, None),
-    ('/usr/sbin/useradd* x', C, None),
+    ('sudo -un root useradd x', B, "USER_ONLY"),  # round 2: the backstop
+    ('/usr/sbin/useradd* x', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo xargs < /tmp/cmd', C, None),
     ('sudo xargs -a /tmp/cmd', C, None),
     ('sudo bash /tmp/cmd', C, None),
-    ('echo x | sudo tee /proc/self/cwd/passwd', C, None),
+    ('echo x | sudo tee /proc/self/cwd/passwd', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo python3 -m shutil', C, None),
-    ('sudo cp /etc/passwd /tmp/p', C, None),
+    ('sudo cp /etc/passwd /tmp/p', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo cat /etc/passwd', C, None),
     ('sudo patch -p0 < p', C, None),
     ('tee -a ~/.ssh/authorized_keys < k', C, None),
@@ -2743,12 +2934,12 @@ REVIEW = [
     ('sudo tee /etc/environment < f', C, None),
     ('sudo tee /etc/systemd/system/x.service < f', C, None),
     ('sudo tee /etc/udev/rules.d/99.rules < f', C, None),
-    ('sudo loginctl terminate-user ana', C, None),
-    ('sudo loginctl kill-user ana', C, None),
-    ('cp /usr/sbin/useradd /tmp/mk; sudo /tmp/mk x', C, None),
+    ('sudo loginctl terminate-user ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('sudo loginctl kill-user ana', B, "USER_ONLY"),  # round 2: the backstop
+    ('cp /usr/sbin/useradd /tmp/mk; sudo /tmp/mk x', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo /tmp/mk x', C, None),
     ('sudo ~/bin/mk x', C, None),
-    ('ln -s /usr/sbin/useradd ~/mk && sudo ~/mk -m eve', C, None),
+    ('ln -s /usr/sbin/useradd ~/mk && sudo ~/mk -m eve', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo mk x', C, None),
     ('sudo busybox --install -s /tmp/bb', C, None),
     ('sudo busybox run-parts /tmp/d', C, None),
@@ -2761,7 +2952,7 @@ REVIEW = [
     ('mkpasswd x', C, None),
     ('sudo dbus-send --system --dest=org.freedesktop.Accounts / x', C, None),
     ('sudo busctl call org.freedesktop.Accounts /org/freedesktop/Accounts org.freedesktop.Accounts CreateUser sis x x 0', C, None),
-    ('sudo systemctl start systemd-sysusers', C, None),
+    ('sudo systemctl start systemd-sysusers', B, "USER_ONLY"),  # round 2: the backstop
     ('sudo systemctl restart systemd-sysusers.service', C, None),
     ('sudo systemctl link /tmp/x.service', C, None),
     ('sudo systemctl enable /tmp/x.service', C, None),
@@ -2833,12 +3024,19 @@ def main():
             fh.write(b"x" * n)
     os.symlink(os.path.join(home, "Documents"), os.path.join(home, "heavy", "docs"))
     failed = update_hints() + redirect_cases(home)
-    for command, cls, code in CASES + REVIEW:
+    for command, cls, code in CASES + REVIEW + ROUND2:
         r = classify(command, home, home)
         if r["class"] != cls or (code and r["code"] != code):
             failed += 1
             print(f"FAIL {command!r}: expected {cls}{'/' + code if code else ''}, got {r['class']}"
                   f"{'/' + r['code'] if r['code'] else ''} ({r['reason']})")
+    for command in SLOW:
+        t = time.monotonic()
+        r = classify(command, home, home)
+        took = time.monotonic() - t
+        if took > SLOW_SECONDS or (r["class"] == P and command not in SLOW_PLAIN):
+            failed += 1
+            print(f"FAIL slow input {command[:40]!r}...: {took:.1f} s, {r['class']} ({r['reason']})")
     at = lambda d: d.replace("~", home, 1)  # noqa: E731
     for command, key, want in ALSO:
         got = classify(command, home, home)[key]
@@ -3078,7 +3276,7 @@ def main():
                 or "Super+Return" not in hint:
             failed += 1
             print(f"FAIL account hint {command!r}: {r['code']} {hint!r}")
-    total = (len(REDIRECTS) + len(CASES) + len(REVIEW) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
+    total = (len(REDIRECTS) + len(CASES) + len(REVIEW) + len(ROUND2) + len(SLOW) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
              + len(SHAPES) + len(PLACED) + more)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0

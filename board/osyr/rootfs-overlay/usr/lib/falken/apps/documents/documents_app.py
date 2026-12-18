@@ -384,7 +384,10 @@ def osyr_files():
     return None
 
 
-def pdf_is_form(d):
+FORM_SECONDS = 20     # the most the form looks of one request spend in qpdf, all together (a request has 30 s)
+
+
+def pdf_is_form(d, until=None):
     """A PDF that holds a form (an AcroForm, or an XFA one): the same look as osyr files, a byte scan and, for packed
     objects or a file over 8 MB, qpdf under a time limit (osyr.files.pdf_is_form). Without the osyr library, only
     the byte scan of the file's first 8 MB."""
@@ -399,7 +402,7 @@ def pdf_is_form(d):
     files = osyr_files()
     if files is not None:
         try:
-            return bool(files.pdf_is_form(path))
+            return bool(files.pdf_is_form(path, until if until is not None else time.monotonic() + FORM_SECONDS))
         except Exception:   # noqa: BLE001 (a look at a file must never break reading it; no hint then)
             return False
     try:
@@ -706,7 +709,7 @@ def find(words="", offset=0):
         hint = ((hint + ". ") if hint else "") + WHAT_NEXT
         if any("found" in e for e in page):
             hint += " " + DATA_HINT
-        looked = 0
+        looked, until = 0, time.monotonic() + FORM_SECONDS
         for e in page:     # (a form among the first few PDFs of the page: it is no text to copy into a new document)
             p = path_of_id(e["id"]) if e.get("from_elsewhere") == "pdf" else None
             if not p:
@@ -714,7 +717,7 @@ def find(words="", offset=0):
             if looked >= FORM_LOOKS:
                 break
             looked += 1
-            if pdf_is_form({"ext": ".pdf", "path": p}):
+            if pdf_is_form({"ext": ".pdf", "path": p}, until):
                 hint += f" {e['id']} is a form with boxes. " + FORM_HINT.format(id=e["id"])
                 break
     elif want:

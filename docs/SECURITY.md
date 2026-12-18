@@ -1615,32 +1615,41 @@ limits below.
   `osyr people` command for the person to type, and without asking), the system's own account tools: whatever makes
   or deletes an account (`useradd`, `adduser`, `userdel`, `deluser`, `newusers`, `homectl`), changes a password, its
   ageing or its lock (`passwd`, `chpasswd`, `chage`, `usermod -L/-U/-p/-e`, `faillock --reset`) or anything else of an
-  account (`usermod -l/-d/-u/-s`, `chsh`, `chfn`, `vipw`, `vigr`, `visudo` but `-c`, `pwck`/`grpck` without `-r`), a
-  person's home key or linger (`fscryptctl add_key/remove_key`, `loginctl enable-linger`), puts someone in or out of
-  `wheel`, `osyr-people` or another group of the system, or in a group that opens everybody's devices (`audio`,
-  `video`, `input`, `render`, `tty`, `kvm`, `uinput`: its hint says OSYR gives each person their own devices by the
-  seat and it is the administrator's decision in a terminal), or runs OSYR's root helpers whatever runs them; and any
-  write, move, delete, mount over or permission change of the files and folders that define a person or who
-  administers (one list, `shellguard.account_path`: the account and group files, `subuid`, `subgid`, `login.defs`,
-  `shells`, `nsswitch.conf`, sudo's and doas's rules, `pam.d`, `security`, `polkit-1`, `greetd`, `sysusers.d`,
-  `tmpfiles.d`, `sshd_config`, root's and another person's `authorized_keys`, `/home/.osyr-state`, the linger folder),
-  also through `/proc/<pid>/root`, downloads (`curl -o`, `wget -O`), archives unpacked into a folder holding one,
-  `find -delete`/`-exec`, moving or deleting `/etc` or a parent, `mount`. The line is read as bash will read it
-  (quotes, `$'...'`, braces, substitutions, here-documents), through `sudo` with its real options and the other
-  launchers (`doas`, `run0`, `su -c`, `runuser`, `env -S`, `chrt`, `time`, `busybox`), and inside `sh -c`, `watch`,
-  `find -exec`, `xargs`, awk's `system()`, sed's `e`, git's and man's pager and interpreter code that writes or runs.
-  Run as administrator, a program whose name is not written plainly (a variable, a substitution, a pattern, braces,
-  a launcher option not known here) is refused (`BLOCKED`, with the hint to write it plainly). Before, all of these
-  asked a question, and in an exam four runs of ten made an account with `sudo useradd -m` after the person's yes:
-  without an encrypted home, a recovery phrase or the note that keeps both system slots in step. Still asked, as
-  before: putting an existing person in or out of an ordinary group (`sudo usermod -aG lp ana`, `gpasswd -a`,
-  `adduser ana lp`), and reading the account files. OSYR has no command to lock an account; the refusal says so and
-  names what an administrator can do instead (`osyr people remove`, which can keep the files, or `osyr people admin
-  NAME off`). Not covered, and asked about with the command shown, as anything else run as administrator: a script
-  file (`sudo bash script.sh`, `sudo python3 x.py`), interpreter code that builds a name, an account tool copied or
-  linked under another name, programs that build the command they run (an awk string join, a pager reached by hand),
-  and launchers not known here (`run-parts`, `busybox --install`). The shell tool is a guard against mistakes, the
-  person's question is the other layer, and root still needs the administrator's password.
+  account (`usermod`, `chsh`, `chfn`, `vipw`, `vigr`, `visudo` but `-c`, `pwck`/`grpck` without `-r`), a person's home
+  key or linger (`fscryptctl add_key/remove_key`, `loginctl enable-linger`), puts someone in or out of a group (an
+  administrators' group, a device group with its own hint: OSYR gives each person their own devices by the seat), or
+  runs OSYR's root helpers whatever runs them; and any write, move, delete, mount over or permission change of the
+  files and folders that define a person, who administers or how one logs in (one list, `shellguard.account_path`:
+  the account and group files, `subuid`, `subgid`, `login.defs`, `shells`, `nsswitch.conf`, sudo's and doas's rules,
+  `pam.conf`, `pam.d` (in `/etc`, `/usr/lib`, `/run`), `security`, `polkit-1`, `greetd`, `sysusers.d`, `tmpfiles.d`,
+  `/etc/skel`, `sshd_config`, root's and another person's `authorized_keys`, `/home/.osyr-state`, the linger folder,
+  and the systemd units and drop-ins that log in without a password: `getty@` and its kin, `emergency`, `rescue`,
+  `debug-shell`), also through `/proc/<pid>/root`, downloads (`curl -o`, `wget -O`), archives unpacked into a folder
+  holding one, `find -delete`/`-exec`, moving or deleting `/etc` or a parent, `mount`. Two layers do it. The exact
+  reader (`account_line`) reads the line as bash will (quotes, `$'...'` byte by byte, `$"..."`, braces, substitutions,
+  here-documents, function and `coproc` bodies), takes off `sudo` and the other launchers on the image with the option
+  grammar of their own versions (getopt's abbreviations and optional values included), and looks inside `sh -c`,
+  `<(echo ...)`, `watch`, `find -exec`, `xargs`, aliases, awk's `system()` and pipes, git's and man's pager and
+  interpreter code that writes or runs. Then a backstop that fails closed (`shellguard.backstop`): in a line where
+  anything runs as administrator (a privilege runner anywhere in it, even in quotes or a here-document; a program
+  whose name is only known when the line runs; a shell reading its commands from its input), every command must have
+  been read to a plain program and plain words, or the line is refused (`BLOCKED`, write it plainly: a variable or a
+  substitution in a program's place, a write target or a command run as administrator, a loop, a function, an alias,
+  `eval`, a launcher option not in the grammar, `sudo -E` with a pager or editor set, nesting deeper than 8...); and
+  if it names an account tool, a root helper or `osyr people` anywhere, it is refused (`USER_ONLY`) unless every
+  command only reads (`cat /etc/passwd`, `passwd -S`, `chage -l`...). So an existing person put in an ordinary group
+  (`sudo usermod -aG lp ana`) is now typed by the person in a terminal too. The guard has a budget of its own (3 s and
+  20,000 file names a line; past that `BLOCKED`, write it more simply). Before 18 Dec all of these asked a question;
+  in an exam four runs of ten made an account with `sudo useradd -m` after the person's yes, without an encrypted
+  home, a recovery phrase or the note that keeps both system slots in step, and a differential test of the first
+  version against the image's own bash and BusyBox found 3,368 account changes as administrator that only asked.
+  OSYR has no command to lock an account; the refusal says so and names what an administrator can do instead (`osyr
+  people remove`, which can keep the files, or `osyr people admin NAME off`). Not covered, and asked about with the
+  command shown, as anything else run as administrator: a script file or a copied tool run as administrator in a line
+  that names no account tool; code that builds names inside an interpreter the reader cannot follow, in a line with
+  no account word; and code run as root outside the list (a unit, a cron job or a profile script that runs later).
+  The shell tool is a guard against mistakes, the person's question is the other layer, and root still needs the
+  administrator's password.
 - **No automatic login on an installed disk**, with one person or several: a home opens only with its person's
   password, and only the login can give it. The USB stick keeps one person and an automatic login, with a plain home.
 - **Each person's home is encrypted** with its own random 64-byte key (fscrypt, policy v2, AES-256-XTS for contents and

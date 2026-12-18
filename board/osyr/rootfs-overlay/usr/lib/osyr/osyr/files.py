@@ -206,7 +206,9 @@ def find(args):
         data["folders"] = dirs
     hint = ("No name has all the words: these have some of them." if loose
             else "No name has these words: they are inside these files." if inside else None)
-    forms = [h["path"] for h in found[:3] if h["path"].lower().endswith(".pdf") and pdf_is_form(resolve(h["path"]))]
+    until = time.monotonic() + FORM_CHECK_SECONDS   # (one budget for the forms looked at in this answer)
+    forms = [h["path"] for h in found[:3] if h["path"].lower().endswith(".pdf")
+             and pdf_is_form(resolve(h["path"]), until)]
     if forms:     # (12 Dec 2026: nothing in a find said a PDF was a form to fill in)
         data["forms"] = forms
         hint = ((hint + " ") if hint else "") + f"{forms[0]} is a form with boxes: osyr pdf form fields {forms[0]}"
@@ -289,10 +291,12 @@ def is_archive(p, head=b""):
 FORM_CHECK_SECONDS = 20
 
 
-def pdf_is_form(p):
+def pdf_is_form(p, until=None):
     """Does this PDF hold a fillable form (an AcroForm, or an XFA one)? Looked for in the file's own words, and,
     when the objects are packed (nothing readable) or the file is over 8 MB, by qpdf through pdfform, which gets
-    FORM_CHECK_SECONDS in all. A failure of that second look is traced and counts as 'not a form'."""
+    FORM_CHECK_SECONDS in all. until: a time.monotonic() shared by every look of one request (find looks at several
+    files; a request has 30 s): qpdf stops there too, and is not started when less than a second is left. A failure
+    of that second look is traced and counts as 'not a form'."""
     try:
         with open(p, "rb") as f:
             raw = f.read(8_000_000)
@@ -304,9 +308,14 @@ def pdf_is_form(p):
     if b"/ObjStm" not in raw and not big:
         return False
     from . import pdfform, trace
+    end = time.monotonic() + FORM_CHECK_SECONDS
+    if until is not None:
+        end = min(end, until)
+    if end - time.monotonic() < 1:
+        return False
     try:
         pdfform.Work.start()
-        pdfform.Work.until = time.monotonic() + FORM_CHECK_SECONDS
+        pdfform.Work.until = end
         try:
             form = pdfform.read_form(p)
         finally:

@@ -11,6 +11,7 @@ from . import ownfolders
 import json
 import os
 import re
+import secrets
 import shlex
 import signal
 import subprocess
@@ -85,14 +86,18 @@ def run(command, cwd, timeout=None, admin=False):
     out_path, err_path, cwd_path = (os.path.join(OUTPUTS, f"{stamp}.{x}") for x in ("out", "err", "cwd"))
     if not os.path.isdir(cwd):
         cwd = os.path.expanduser("~")
-    # The folder a 'cd' leaves is written to a file, for the next command
-    script = f"{command}\n__osyr_rc=$?\npwd -P > \"$OSYR_CWD_FILE\" 2>/dev/null\nexit $__osyr_rc\n"
+    # The folder a 'cd' leaves is written to a file, for the next command. By a pwd that the line cannot replace: a
+    # function or an alias of the line's own may take the name 'pwd' (or 'builtin', 'command'...), so the program
+    # file is named by a spelling of its path that the line cannot know (random '/.' and '//' in it); and the file's
+    # name is written in the script itself, not taken from a variable the line could set.
+    pwd = "/usr/bin" + "".join(secrets.choice(("/.", "//")) for _ in range(32)) + "/pwd"
+    script = f"{command}\n__osyr_rc=$?\n{pwd} -P > {shlex.quote(cwd_path)} 2>/dev/null\nexit $__osyr_rc\n"
     t0 = time.monotonic()
     timed_out = False
     with open(out_path, "wb") as out, open(err_path, "wb") as err:
         try:
             p = subprocess.Popen(["bash", "-c", script, "osyr-shell"], cwd=cwd,
-                                 env={**os.environ, **ENV, "OSYR_CWD_FILE": cwd_path},
+                                 env={**os.environ, **ENV},
                                  stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  **({"preexec_fn": _child_admin} if admin else
                                     {"start_new_session": True, "preexec_fn": _child}))
