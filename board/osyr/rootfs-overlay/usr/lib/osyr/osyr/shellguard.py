@@ -4372,7 +4372,9 @@ def backstop(command, reading, admin=False):
     # (the system bus's systemd runs as root; a call to the person's own manager, --user or --session, is not that:
     # it starts a program with the person's rights, outside the fence, and is asked like systemd-run --user, outside())
     bus = bool(seen & BUS_WORDS) and any("systemd1" in t for t in seen) and not (
-        seen & {"--user", "--session"} and not seen & {"--system", "sudo", "doas", "pkexec", "run0", "su"})
+        seen & {"--user", "--session"} and not seen & {"--system", "sudo", "doas", "pkexec", "run0", "su", "-M", "-H"}
+        and not any(t.startswith(("--address", "--machine", "--host", "-M", "-H", "--bus=", "--dest=unix:"))
+                    for t in seen))   # (round 8: another bus, machine or host is not the person's own manager)
     names = _account_names(seen)
     if not (admin or reading.priv or bus) and not reading.unknown and reading.cmds and all(
             full and "/" not in written and (prog in FILE_PROGRAMS or prog in DATA_PROGRAMS - {"systemctl", "loginctl"})
@@ -5560,7 +5562,7 @@ def classify_simple(c, cwd, home):
 # The recognised forms add ONE line to the table the person already has: the table is read, the line is appended, the
 # result goes back to `crontab -`. Anything else around it (another program, a variable, a substitution) is not this form.
 _CRON_Q = r"""(?:'([^'$`\\\n]*)'|"([^"$`\\!\n]*)")"""
-_CRON_L = r"crontab\s+-l(?:\s+2>/dev/null)?(?:\s*\|\|\s*true)?"
+_CRON_L = r"crontab\s+-l(?:\s+2>(?:/dev/null|&1))?(?:\s*\|\|\s*true)?"
 _CRON_E = r"echo\s+" + _CRON_Q
 _CRON_FORMS = [re.compile(x + r"\s*\|\s*crontab\s+-\s*$") for x in (
     r"\(\s*" + _CRON_L + r"\s*;\s*" + _CRON_E + r"\s*;?\s*\)",
@@ -5579,7 +5581,7 @@ def crontab_add_line(command):
         if not m:
             continue
         line = (m.group(1) if m.group(1) is not None else m.group(2)).strip()
-        w = line.split(None, 5)
+        w = line.split(None, 1) if line.startswith("@") else line.split(None, 5)   # (round 8: "@daily /x --full")
         if len(w) == 2 and w[0] in ("@reboot", "@hourly", "@daily", "@weekly", "@monthly", "@yearly", "@midnight"):
             return line
         if len(w) == 6 and all(_CRON_FIELD.fullmatch(x) for x in w[:5]) and not line.startswith("#"):
@@ -5966,46 +5968,83 @@ SUDO_WRAPPERS = {"crontab": "/usr/lib/osyr/osyr-crontab",               # (exec 
 
 
 # What the person reads above the question, for each shape wrapper_shape() allows
-WRAPPER_SAYS = {"show": "it shows your scheduled jobs (crontab)", "add": "it changes what cron runs for you (crontab)",
-                "remove": "it changes what cron runs for you (crontab)", "replace": "it changes what cron runs for you (crontab)",
+WRAPPER_SAYS = {"show": "it shows your scheduled jobs (crontab)", "save": "it writes your scheduled jobs to {file} (crontab)",
+                "add": "it changes what cron runs for you (crontab)", "remove": "it changes what cron runs for you (crontab)",
+                "replace": "it replaces your scheduled jobs with the text it gives (crontab)",
+                "file": "it replaces your scheduled jobs with the content of {file} (crontab)",
+                "same": "it installs your scheduled jobs again as they are (crontab)",
                 "clear": "it removes every job cron runs for you (crontab)", "program": "it runs {name}"}
-_W_LIT = r"""(?:'[^'\n]*'|"[^"$`\\!\n]*"|[A-Za-z0-9_@%+=:,./*-]+)"""     # (a literal word: nothing expands in it)
+# What the model reads when a line runs one of them alone but in another form (round 8)
+WRAPPER_FORMS = {"crontab": "Use exactly one of: crontab -l | to add: (crontab -l 2>/dev/null; echo 'ENTRY') | crontab - "
+                            "| to remove: crontab -l | grep -v 'TEXT' | crontab -",
+                 "osyr-status": "Run osyr-status alone, with no words.",
+                 "osyr-firstboot": "Run osyr-firstboot alone, with no words."}
+# (a literal word: nothing expands in it; quoted, or plain with no pattern character; never one that starts with "-",
+# which grep or printf would take as an option)
+_W_LIT = r"""(?:'[^'\n-][^'\n]*'|"[^"$`\\!\n-][^"$`\\!\n]*"|[A-Za-z0-9_@%+=:,./][A-Za-z0-9_@%+=:,./-]*)"""
 _W_PATH = r"(?:~/|\./|[A-Za-z0-9_])[A-Za-z0-9_@%+=:,./-]*"                  # (a plain file of the person's)
 _W_CRON = r"(?:/usr/bin/)?crontab"
+_W_LIST = _W_CRON + r"\s+-l(?:\s+2>\s*(?:/dev/null|&1))?"
 _W_SHAPES = [
-    ("show", re.compile(_W_CRON + r"\s+-l(?:\s+2>\s*/dev/null)?(?:\s+>>?\s*" + _W_PATH + r")?\s*$")),
+    ("show", re.compile(_W_LIST + r"\s*$")),
+    ("save", re.compile(_W_LIST + r"\s+>>?\s*(" + _W_PATH + r")\s*$")),
     ("clear", re.compile(_W_CRON + r"\s+-r\s*$")),
-    ("replace", re.compile(_W_CRON + r"\s+" + _W_PATH + r"\s*$")),
+    ("same", re.compile(_W_LIST + r"\s*\|\s*" + _W_CRON + r"\s+-\s*$")),
+    ("file", re.compile(_W_CRON + r"\s+(" + _W_PATH + r")\s*$")),
     ("replace", re.compile(r"(?:echo|printf)(?:\s+" + _W_LIT + r")+\s*\|\s*" + _W_CRON + r"\s+-\s*$")),
-    ("remove", re.compile(_W_CRON + r"\s+-l(?:\s+2>\s*/dev/null)?\s*\|\s*grep\s+-v(?:\s+-F)?\s+" + _W_LIT
+    ("remove", re.compile(_W_LIST + r"\s*\|\s*grep\s+(?:-v|-vF|-Fv|-v\s+-F|-F\s+-v)\s+" + _W_LIT
                           + r"\s*\|\s*" + _W_CRON + r"\s+-\s*$")),
 ]
+FILE_HEAD_LINES = 10
 
 
-def wrapper_shape(command):
-    """The shape of a line that runs a program of SUDO_WRAPPERS outside the fence (round 7), or None when it is not one
-    of them. The whole line must be exactly one of:
-      - crontab -l [2>/dev/null] [> or >> a plain file], crontab -r, crontab FILE (a plain name, no $, no /dev);
-      - echo|printf LITERAL WORDS | crontab -  (single quotes, double quotes without $ ` \\ !, or plain words);
+def wrapper_shape(command, detail=False):
+    """The shape of a line that runs a program of SUDO_WRAPPERS outside the fence (rounds 7 and 8), or None when it is not
+    one of them. The whole line must be exactly one of:
+      - crontab -l [2>/dev/null | 2>&1] [> or >> a plain file], crontab -r, crontab FILE (a plain name, no $, no /dev),
+        crontab -l | crontab -;
+      - echo|printf LITERAL WORDS | crontab -  (single quotes, double quotes without $ ` \\ !, or plain words with no
+        pattern character; none starting with -);
       - the guard's own hint for adding a line (crontab_add_line(): (crontab -l 2>/dev/null; echo '...') | crontab -,
         with the variations a model makes, in _CRON_FORMS);
-      - crontab -l [2>/dev/null] | grep -v [-F] LITERAL | crontab -  (removing an entry);
+      - crontab -l | grep -v|-vF|-Fv LITERAL | crontab -  (removing an entry; the literal does not start with -);
       - osyr-status or osyr-firstboot alone, with no words.
     No assignment in front, no function, no other program, no other redirection; the command word is the bare name or
-    /usr/bin/<name>, and the chat runs it with a fixed PATH."""
+    /usr/bin/<name>, and the chat runs it with a fixed PATH. detail: (shape, the file named) instead."""
     c = command.strip()
+    got = None
     if crontab_add_line(c):
-        return "add"
-    if any(ch in c for ch in "\n\r"):
+        got = ("add", None)
+    elif not any(ch in c for ch in "\n\r"):
+        for shape, rx in _W_SHAPES:
+            m = rx.fullmatch(c)
+            if m:
+                if re.search(r"(^|\s)(/dev|/proc|/sys)/", re.sub(r"2>\s*(/dev/null|&1)", "", c)):
+                    return None
+                got = (shape, m.group(1) if m.groups() else None)
+                break
+        if not got and re.fullmatch(r"(?:/usr/bin/)?(osyr-status|osyr-firstboot)\s*", c):
+            got = ("program", None)
+    if not got:
         return None
-    for shape, rx in _W_SHAPES:
-        if rx.fullmatch(c):
-            if re.search(r"(^|\s)(/dev|/proc|/sys)/", c.replace("2>/dev/null", "").replace("2> /dev/null", "")):
-                return None
-            return shape
-    if re.fullmatch(r"(?:/usr/bin/)?(osyr-status|osyr-firstboot)\s*", c):
-        return "program"
-    return None
+    return got if detail else got[0]
+
+
+def file_head(path, lines=FILE_HEAD_LINES):
+    """The first lines of a file, for the person to read before it is installed: control characters shown as ^X, long
+    lines cut. None when the chat cannot read it."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(64 * 1024)
+    except OSError:
+        return None
+    out = []
+    for raw in data.decode("utf-8", "replace").split("\n")[:lines]:
+        shown = "".join(ch if ch == "\t" or (ord(ch) >= 32 and ord(ch) != 127 and not 0x80 <= ord(ch) < 0xa0)
+                        else "^" + chr((ord(ch) + 64) % 128) for ch in raw)
+        out.append(shown[:200])
+    more = data.count(b"\n") > lines or len(data) == 64 * 1024
+    return out + (["..."] if more else [])
 
 
 def sudo_wrappers(command, reading):
@@ -6083,14 +6122,29 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
             # make sudo refuse, so osyr-chat runs the line outside the fence, after the person's yes, with no terminal,
             # and with a fixed PATH. Only the shapes wrapper_shape() knows take that route; any other line with such a
             # program in it is refused: the model is told to run it on a line of its own)
-            shape = wrapper_shape(command)
-            if not shape:
-                name = wrappers[0]
+            got = wrapper_shape(command, detail=True)
+            name = wrappers[0]
+            if not got:
+                if reading.heads <= set(SUDO_WRAPPERS) | {"echo", "printf", "grep", "cat", "true"}:
+                    # (the program is alone on its line, in a form the chat does not run: say which forms it runs)
+                    return block(f"this {name} form is not one the chat runs", code="ALONE", hint=WRAPPER_FORMS[name])
                 return block(f"{name} must run on a line of its own", code="ALONE",
                              hint=f"Run {name} on a line of its own, with nothing else on it.")
-            r = dict(r, wrapper=wrappers, wrapper_shape=shape,
+            shape, named = got
+            extra = {}
+            if shape == "file":
+                h = os.path.normpath(home or os.path.expanduser("~"))
+                path = os.path.join(cwd or h, os.path.expanduser(named.replace("~", h, 1) if named.startswith("~/")
+                                                                  else named))
+                head = file_head(path)
+                if head is None:
+                    return block(f"{named} cannot be read here, so what it would install cannot be shown first",
+                                 code="ALONE", hint="Not run. Write the jobs to a file in the user's home first, then "
+                                                    "run crontab with that file.")
+                extra = {"file_head": head}
+            r = dict(r, wrapper=wrappers, wrapper_shape=shape, **extra,
                      **{"class": CONFIRM, "reason": r["reason"] if shape == "add" and r.get("reason")
-                        else WRAPPER_SAYS[shape].format(name=wrappers[0])})
+                        else WRAPPER_SAYS[shape].format(name=name, file=named)})
         if r["class"] != BLOCK and command.strip():
             # (before the backstop: a line that reaches the terminal is refused for that, whoever runs it)
             h = os.path.normpath(home or os.path.expanduser("~"))

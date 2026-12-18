@@ -446,6 +446,37 @@ line("with-orphan", "sleep 0.3; echo returned")
 time.sleep(0.2)
 out["orphan_alive"] = os.path.exists("/proc/%%d" %% orphan) and open("/proc/%%d/stat" %% orphan).read().rsplit(")", 1)[1].split()[0] != "Z"
 os.kill(orphan, 9)
+# 6. a job of the person's shell (its own group, same session, there before the line) that starts a child while the
+#    line runs: both stay (round 8)
+jobchild = tmp + "/job-child"
+r, w = os.pipe()
+pid = os.fork()
+if pid == 0:
+    os.setpgid(0, 0)
+    if os.fork() != 0:
+        os._exit(0)
+    os.write(w, str(os.getpid()).encode())
+    os.close(w)
+    os.execv("/bin/sh", ["sh", "-c", "sleep 0.4; sleep 30 & echo $! > " + jobchild + "; wait"])
+os.close(w)
+job = int(os.read(r, 32))
+os.waitpid(pid, 0)
+time.sleep(0.1)
+line("with-job", "sleep 0.8; echo returned")
+time.sleep(0.2)
+def _alive(x):
+    try:
+        return open("/proc/%%d/stat" %% x).read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+kid = int(open(jobchild).read()) if os.path.exists(jobchild) else 0
+out["job_alive"], out["job_child_alive"] = _alive(job), bool(kid) and _alive(kid)
+for x in (kid, job):
+    if x:
+        try:
+            os.kill(x, 9)
+        except OSError:
+            pass
 # 5. a leftover that could not be killed (here: a process of the test's, and the kill made to fail): the next
 #    administrator line is refused, naming its pid, until it is gone; then lines run again
 stuck = subprocess.Popen(["sleep", "30"])
@@ -455,6 +486,8 @@ real_kill = shell._kill_exact
 shell._kill_exact = lambda pid, start: False
 line("refused-while-alive", "echo should-not-run")
 out["refused_pid"] = out["refused-while-alive"]["code"] == "ADMIN_LEFTOVER" and stuck.pid in shell.check_session()
+out["refused_hint"] = shell.leftover_hint([stuck.pid])
+out["stuck_pid"] = stuck.pid
 shell._kill_exact = real_kill
 stuck.kill()
 stuck.wait()
@@ -490,7 +523,9 @@ def _leftover_hard_cases():
          9006: (50, 9006, sid, 1, 9),            # an orphan handed to a subreaper that is the chat's parent
          9007: (1, 9007, sid, 1, 3),             # an orphan started before the line (wl-copy keeping the clipboard)
          9008: (1, 9008, sid + 1, 0, 11),        # in another session (setsid): no terminal of the chat's
-         9009: (1, 9009, sid, 1, 20)}            # started after the line had ended
+         9009: (1, 9009, sid, 1, 20),            # started after the line had ended
+         9010: (1, 9010, sid, 1, 2),             # a job of the person's shell, there before the line
+         9011: (9010, 9010, sid, 1, 7)}          # ...and the child it starts during the line: the job's, not a stray
     got = shell.strays((6, 15), 9003, t)
     check("strays-are-the-lines-own-only", got == [9004, 9005, 9006], str(got))
     got = shell.strays((6, None), 9003, t)
@@ -543,6 +578,12 @@ def _leftover_hard_cases():
         check("helper-orphan-outside-admin-line-kept", got["orphan_in_session"] and got["check_with_orphan"] == []
               and got["with-orphan"]["code"] == "OK" and not got["with-orphan"]["cleanup"].get("strays")
               and got["orphan_alive"], str(got))
+        check("shell-job-and-its-new-child-kept", got["job_alive"] and got["job_child_alive"]
+              and got["with-job"]["code"] == "OK" and not got["with-job"]["cleanup"].get("strays"), str(got))
+        check("leftover-hint-names-it-and-says-sudo-kill",
+              got["refused_hint"] == "Not run: a program left by the previous administrator command is still running "
+              f"(sleep, pid {got['stuck_pid']}). Do not try to stop it yourself; tell the user to run "
+              f"`sudo kill {got['stuck_pid']}` in a terminal of their own, or to restart the computer.", str(got))
         check("unkillable-leftover-refuses-next-admin-line",
               got["refused_pid"] and got["refused-while-alive"]["code"] == "ADMIN_LEFTOVER"
               and "should-not-run" not in got["refused-while-alive"]["stdout"]
@@ -614,6 +655,24 @@ def _leftover_hard_cases():
             if not cg or not os.path.isdir(shell.CGROUP_FS + cg):
                 ghosts.append(u)
         check("no-line-unit-left-without-its-group", not ghosts, str(ghosts))
+    # user_runtime(): /run/user/<uid> first; another folder only if it is the person's and nobody else can write in it
+    fake = os.path.join(TMP, "fake-runtime")
+    os.makedirs(os.path.join(fake, "systemd"), exist_ok=True)
+    open(os.path.join(fake, "systemd", "private"), "w").close()
+    saved_env = os.environ.get("XDG_RUNTIME_DIR")
+    try:
+        os.environ["XDG_RUNTIME_DIR"] = fake
+        std = f"/run/user/{os.getuid()}"
+        has_std = os.path.exists(os.path.join(std, "systemd", "private"))
+        os.chmod(fake, 0o700)
+        first = shell.user_runtime()
+        os.chmod(fake, 0o777)
+        loose = shell.user_runtime()
+        check("user-runtime-standard-first-and-owned-only",
+              first == (std if has_std else fake) and loose == (std if has_std else None), f"{first} {loose}")
+    finally:
+        os.chmod(fake, 0o700)
+        os.environ["XDG_RUNTIME_DIR"] = saved_env or ""
     # The routes: the fallback says so; on the image no control group means the line is not run
     saved_mode, saved_run = shell.CGROUP_MODE, shell.SYSTEMD_RUN
     marker = os.path.join(TMP, "ran-admin")

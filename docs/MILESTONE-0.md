@@ -3383,6 +3383,12 @@ README state these figures and nothing beyond them.
   scope is no longer removed by the chat (the user manager kept ghost units). `busctl --user call ... StartUnit` asks
   like `systemd-run --user`. The suites no longer depend on the host's files or on TMPDIR's depth. Open, documented: a
   leftover that leaves its scope and session can still open the chat's terminal by path.
+- Round 8 of the review (19 Dec 2026): a child that a job of the person's shell starts during an administrator line is
+  the job's, not a stray, and a group is killed only when all of it is strays; crontab shapes widened where the review
+  found over-refusals (`@daily CMD ARGS`, `grep -vF`, `2>&1`, `crontab -l | crontab -`), `crontab FILE` shows the
+  file first, literals carry no pattern and no leading `-`, a lone crontab in another form is told the accepted forms;
+  `busctl --user` with another address, machine or host is refused; the leftover hint tells the model to have the
+  person run `sudo kill <pid>`; `user_runtime()` prefers `/run/user/<uid>` and an owned, closed folder.
 
 ## v0.65.0 (18 Dec 2026): one colour for the assistant's dot, the osyr tool's command list complete, plain infrastructure diagrams
 
