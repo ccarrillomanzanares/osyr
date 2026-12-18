@@ -9,7 +9,7 @@ files:
   - docs/ARCHITECTURE.md
   - board/osyr/rootfs-overlay/
   - configs/osyr_x86_64_defconfig
-commit: c3b000e2
+commit: 0b619212
 ---
 
 ## What OSYR is {#what}
