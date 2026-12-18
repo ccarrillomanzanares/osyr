@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: adfc3889
+commit: 785503e6
 ---
 
 ## Why this piece exists {#why}
@@ -54,7 +54,8 @@ python3 tests/cases.py --list
 {{file:tests/cases.py}} is the runner for all of them. It starts each suite as its own process (`one`), four at a
 time (`--jobs`), gives each 1,800 seconds (`--timeout`) and prints one line per suite, plus the end of the output of
 the ones that failed or ran out of time. Its header says why it exists: the image's own test run listed only some
-suites, and one that nobody remembered to run failed for a day unseen. **Before merging into the main branch, this
+suites, and one that nobody remembered to run failed for a day unseen (since v0.64.0 that run's native phase runs
+them all too). **Before merging into the main branch, this
 whole run must pass.**
 
 ### Doubles: a pretend computer {#doubles}
@@ -85,7 +86,7 @@ folders removed, even when the test is interrupted.
 
 | Phase | What it does |
 | --- | --- |
-| `native` | the image's own programs (llama-server, the agent, vision, speech) run on the build machine, with the real model |
+| `native` | the image's own programs (llama-server, the agent, vision, speech) run on the build machine, with the real model; then every `*_cases.py` suite, a few at a time (`OSYR_TEST_JOBS`, else half the processors, between 2 and 6) |
 | `vm` | the image booted in QEMU on a 16 GiB disk (a copy-on-write layer over the image, which is never changed); {{file:tests/vm-checks.sh}} runs inside it over the serial console |
 | `install` | `osyr-install` from the stick to a second disk, which is then booted in BIOS and in UEFI |
 | `install`, part `multiuser` | an install with a first person and an encrypted `/home`, a second person added with `osyr people add` (whose first login, on the serial console, answers the first-login steps: a password and a recovery phrase of their own, `first_login_change`), and the `[multiuser]` checks run as each of them (part of `install`; alone: `ONLY=multiuser`); when a step of the screen's rounds fails, the test saves `m2-diag-<step>.txt` (marks, sessions, traces, sway log, focus, journal, tty1's text) |
@@ -95,6 +96,13 @@ folders removed, even when the test is interrupted.
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in
 `run.py` cuts it at those headers, so `make test-vm ONLY=models,firstboot` runs only the sections named (with the
 script's opening part). Every check prints `PASS name` or `FAIL name: detail`.
+
+:::note
+On a machine whose OpenSSL is older than 3.5 (it lacks ML-KEM and Argon2, which the image's has), `run.py` gives the
+suites the image's own libcrypto from the test side only: a throwaway Python virtual environment whose start-up file
+imports {{file:tests/imagecrypto/osyr_imagecrypto.py}}, which makes Python's library lookup answer the image's file.
+The product itself reads no setting for this, and a build check keeps the file out of the image.
+:::
 
 Two honest limits, both written in the files. The QEMU of the build machine has no [[glossary#kvm|KVM]] (hardware acceleration), so a
 full run takes about two hours, and voice checks time out there; they are tested on a real computer. And the project
