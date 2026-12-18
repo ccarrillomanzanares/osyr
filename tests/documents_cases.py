@@ -61,6 +61,67 @@ def osyr(*args):
         return {"ok": False, "code": "NO_JSON", "data": {"out": p.stdout[-300:], "err": p.stderr[-300:]}}
 
 
+def find_qpdf():
+    """The qpdf on PATH (or OSYR_QPDF), else the image's, built in this tree or in ~/osyr, through a wrapper that
+    gives it its library (as tests/pdf_cases.py does); None when there is none."""
+    import shutil
+    if os.environ.get("OSYR_QPDF"):
+        return os.environ["OSYR_QPDF"]
+    if shutil.which("qpdf"):
+        return "qpdf"
+    for h in (ROOT, os.path.expanduser("~/osyr"), "/home/ccmai/osyr"):
+        target = os.path.join(h, "build", "output", "target")
+        exe, lib = os.path.join(target, "usr", "bin", "qpdf"), os.path.join(target, "usr", "lib", "libqpdf.so.30")
+        if os.path.isfile(exe) and os.path.exists(lib):
+            libdir = os.path.join(HOME, "qpdflib")
+            os.makedirs(libdir, exist_ok=True)
+            shutil.copy(os.path.realpath(lib), os.path.join(libdir, "libqpdf.so.30"))
+            wrapper = os.path.join(HOME, "qpdf")
+            with open(wrapper, "w") as f:
+                f.write(f"#!/bin/sh\nLD_LIBRARY_PATH={libdir} exec {exe} \"$@\"\n")
+            os.chmod(wrapper, 0o755)
+            if subprocess.run([wrapper, "--version"], capture_output=True).returncode == 0:
+                return wrapper
+    return None
+
+
+def big_pdf(form):
+    """A valid PDF of more than 8 MB: an unused stream of 9 MB comes first, the catalog (with a form, or without)
+    after it, so a look at the file's first 8 MB sees nothing."""
+    pad = b"x" * (9 << 20)
+    objs = [(5, f"<< /Length {len(pad)} >>".encode() + b"\nstream\n" + pad + b"\nendstream"),
+            (1, b"<< /Type /Catalog /Pages 2 0 R" + (b" /AcroForm << /Fields [6 0 R] >>" if form else b"") + b" >>"),
+            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+            (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [6 0 R] >>"),
+            (6, b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (Nombre) /Rect [50 700 300 720] /P 3 0 R >>")]
+    out = bytearray(b"%PDF-1.4\n")
+    offs = {}
+    for n, body in objs:
+        offs[n] = len(out)
+        out += f"{n} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 7\n0000000000 65535 f \n"
+    for n in range(1, 7):
+        out += (f"{offs[n]:010d} 00000 n \n" if n in offs else "0000000000 65535 f \n").encode()
+    out += f"trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+def packed_pdfs(qpdf):
+    """(a form, a flat PDF) with their objects packed into object streams: no '/AcroForm' in the clear."""
+    sys.path.insert(0, os.path.join(ROOT, "bench"))
+    import pdf_fixtures as fx
+    out = []
+    for name, data in (("form", fx.application()), ("flat", fx.flat())):
+        src, dst = os.path.join(HOME, f"{name}-src.pdf"), os.path.join(HOME, f"{name}-packed.pdf")
+        open(src, "wb").write(data)
+        subprocess.run([qpdf, "--object-streams=generate", "--", src, dst], check=True, capture_output=True, timeout=60)
+        out.append(open(dst, "rb").read())
+        os.remove(src)
+        os.remove(dst)
+    return out
+
+
 def load_chat(**env):
     env.setdefault("OSYR_APP_TOOLS", "each")
     old = {k: os.environ.get(k) for k in env}
@@ -171,6 +232,34 @@ def commands():
           and "makes a copy" not in (r.get("hint") or ""), r)
     r = osyr("documents", "find", "factura")
     check("find: an ordinary PDF has no form note", r.get("ok") and "form" not in (r.get("hint") or ""), r)
+    # A form whose objects are packed into object streams, and one over 8 MB, are forms too (the same look as
+    # osyr files: a byte scan, then qpdf under a time limit); a flat PDF of either kind is not.
+    qpdf = find_qpdf()
+    if not qpdf:
+        print("(no qpdf here, neither on PATH nor in a built image: the packed and big PDF form cases are skipped)")
+    else:
+        os.environ["OSYR_QPDF"] = qpdf
+        packed_form, packed_flat = packed_pdfs(qpdf)
+        check("the packed fixture hides its AcroForm", b"/ObjStm" in packed_form and b"/AcroForm" not in packed_form
+              and b"/ObjStm" in packed_flat, packed_form[:80])
+        cases = [("formpacked", packed_form, True), ("flatpacked", packed_flat, False),
+                 ("formbig", big_pdf(True), True), ("flatbig", big_pdf(False), False)]
+        check("the big fixtures are over 8 MB and hide the form from a look at the first 8 MB",
+              all(len(d) > 8_000_000 for n, d, f in cases if n.endswith("big"))
+              and b"/AcroForm" not in cases[2][1][:8_000_000], len(cases[2][1]))
+        for name, data, is_form in cases:
+            open(os.path.join(HOME, "Downloads", name + ".pdf"), "wb").write(data)
+            route = f"osyr pdf form fields ~/Downloads/{name}.pdf"
+            r = osyr("documents", "read", f"~/Downloads/{name}.pdf")
+            hint = r.get("hint") or ""
+            check(f"{name} read: " + ("the form's route" if is_form else "not a form, the copy hint stays"),
+                  r.get("ok") and (route in hint and "makes a copy" not in hint if is_form
+                                   else "pdf form" not in hint and "makes a copy" in hint), r)
+            r = osyr("documents", "find", name)
+            hint = r.get("hint") or ""
+            check(f"{name} find: " + ("names the form's route" if is_form else "no form note"),
+                  r.get("ok") and ((route in hint) if is_form else ("form" not in hint)), r)
+            os.remove(os.path.join(HOME, "Downloads", name + ".pdf"))
 
 
 def tools():

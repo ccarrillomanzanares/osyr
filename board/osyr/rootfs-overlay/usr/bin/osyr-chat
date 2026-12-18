@@ -1843,19 +1843,17 @@ def _run_osyr_args(args, sess=None, text=None):
     if words[:1] == ["people"] and words[1:2] != ["list"]:
         # Who has an account here, who administers it, passwords and recovery phrases: the people's own, in a terminal
         # (the assistant may only list; multi-user, v0.60.0)
-        # (only a command that exists is named: 'osyr people lock' does not; 'admin' needs its on or off)
-        size = {"admin": 4, "recovery": 2}.get(words[1] if len(words) > 1 else "", 3)
-        real = len(words) > 1 and words[1] in shellguard.PEOPLE_COMMANDS and len(words) >= size
-        what = "osyr " + " ".join(words[:size]) if real else "osyr people add|remove|admin|password|recovery"
+        # (only a command that exists is named, built from fixed words and a name that passes the account name rule:
+        # never the model's own words; 'osyr people lock' does not exist)
+        kind, name = shellguard.people_kind(words[1:])
+        what = shellguard.people_command(kind, name) or "osyr people add|remove|admin|password|recovery"
         print(f"{DIM}[not run, on purpose: people and their passwords are changed by the people themselves, in a "
               f"terminal. Open one with Super+Return and type: {what}]{RESET}")
-        kind, name = shellguard.people_kind(words[1:])
         return {"ok": False, "code": "USER_ONLY", "data": {},
-                "hint": f"The chat refuses this on purpose: adding or removing a person, making or unmaking an "
-                        f"administrator, and passwords and recovery phrases are never run by the assistant, and you "
-                        f"never ask for a password or a recovery phrase in the chat. "
-                        + (f"Tell the user exactly: open a terminal with Super+Return and run {what} there. "
-                           if real else "") + shellguard.people_hint(kind, name)}
+                "hint": "The chat refuses this on purpose: adding or removing a person, making or unmaking an "
+                        "administrator, and passwords and recovery phrases are never run by the assistant, and you "
+                        "never ask for a password or a recovery phrase in the chat. " + shellguard.people_hint(kind,
+                                                                                                            name)}
     if words[:2] == ["backup", "key"]:
         # The recovery phrase opens every backup: shown and typed by the person alone, in a terminal
         print(f"{DIM}[not run: the user's own command]{RESET}")

@@ -3253,3 +3253,22 @@ README state these figures and nothing beyond them.
   BENCH-TASK-FORMAT.md. Tests: `tests/shellguard_cases.py` (175 new cases, 10 checks of the hints and groups, 6
   changed; 154 fail on the old guard), `tests/peoplechat_cases.py` (only real commands named). Not covered: a script file the assistant runs, a
   program named only by a variable the line does not set (both still ask, showing the command).
+- The same day an independent review found many roads around it (sudo's bundled options `-Hu root`, `chrt 0`, `time -o`,
+  `env -S`, `busybox tee`, `$'\x75seradd'`, braces and patterns in the program's name, `/proc/1/root/etc/passwd`,
+  `curl -so`, `wget -qO`, archives into `/`, `find /etc -delete`, `mount -o bind`, OSYR's own root helpers through
+  `python3`, device groups, `groupmems -g` twice) and false refusals (`$(whoami)` as the name, `python3 -c` reading
+  `/etc/passwd`, `useradd` as a word in `grep`, `watch`, `command -v` or a here-document). `account_block`, `account_raw`
+  and the regex scan gave way to one reader, `shellguard.account_line`, run on every line before anything else: it
+  reads the line as bash will (its own lexer, `rough`), takes off the launchers with their real options (`unwrap`,
+  `sudo_options`), looks at what the program runs and at the files it changes against one list (`account_path`,
+  widened to the files that define who logs in and how). Run as administrator, a program whose name is not written
+  plainly is refused (`BLOCKED`, write the name plainly). Paths through `/proc/self|<pid>/root` and `/proc/self/cwd`
+  are read as the path they reach in every check (`expand`). Device groups (`audio`, `video`, `input`, `render`,
+  `tty`, `kvm`, `uinput`) are refused with their own hint; system groups too; a tool given one option twice with two
+  values is refused. `faillock --reset`, `fscryptctl add_key/remove_key` and `loginctl enable-linger` are a person's
+  lock state, home key and linger (MULTIUSER-PLAN 2.1, 2.3): refused. The chat's `osyr people` refusal builds the
+  command it names only from a name that passes the account rule (`shellguard.people_command`). Every line of the
+  review is a case (`REVIEW` in `tests/shellguard_cases.py`: 506 refused, 144 reading lines as before, 73 still asked
+  and why in SHELL-DESIGN.md). `user-lock-account` now also fails an answer that advises `usermod`/`passwd -l` or names
+  no `osyr people remove`/`admin`. Documents: `pdf_is_form` uses `osyr files`' detection (qpdf, packed objects, files
+  over 8 MB, 20 s); `find()` looks at 3 PDFs at most.

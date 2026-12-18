@@ -1612,23 +1612,35 @@ limits below.
   helper called with `sudo` and the administrator's password); the assistant may only list them: the chat and the shell
   tool refuse every `osyr people` command but `list` (`add`, `remove`, `admin`, `password`, `recovery`) and the helpers (`osyr-homekey`,
   `osyr-people-root`) by any road. From 18 Dec 2026 the shell tool also refuses, the same way (`USER_ONLY`, with the
-  `osyr people` command for the person to type), the system's own account tools: whatever makes or deletes an
-  account (`useradd`, `adduser`, `userdel`, `deluser`, `newusers`), changes a password, its ageing or its lock
-  (`passwd`, `chpasswd`, `chage`, `usermod -L/-U/-p/-e`) or anything else of an account (`usermod -l/-d/-u/-s`,
-  `chsh`, `chfn`, `vipw`, `vigr`, `visudo`), or puts someone in or out of `wheel`, `osyr-people` or another group that
-  administers or reads every password, disk or log (`usermod -aG`, `gpasswd`, `adduser NAME GROUP`, `addgroup`,
-  `delgroup`, `groupmems`, and deleting, renaming or giving a chosen id to such a group), and any write, move, delete
-  or permission change of `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/gshadow`, `/etc/sudoers` or
-  `/etc/sudoers.d`. The same through `sudo`, `env`, `xargs`, `sh -c`, `eval`, `busybox`, a full path, quotes or a
-  backslash; in a line the classifier cannot follow (a loop, a substitution, a here-document) the text itself is
-  searched and unsure counts as an account change. Before, these asked a question, and in an exam four runs of ten
-  made an account with `sudo useradd -m` after the person's yes: without an encrypted home, a recovery phrase or the
-  note that keeps both system slots in step. Still asked, as before: putting an existing person in or out of an
-  ordinary group (a printer, a device: `sudo usermod -aG lp ana`, `gpasswd -a`, `adduser ana lp`). OSYR has no command
-  to lock an account; the refusal says so and names what an administrator can do instead (`osyr people remove`, which
-  can keep the files, or `osyr people admin NAME off`). Not covered: a script file the assistant runs (`bash
-  script.sh`) and a program named only by a variable the line does not set (`$CMD maria`) still ask, showing the
-  command; the shell tool is a guard against mistakes, and root still needs the administrator's password.
+  `osyr people` command for the person to type, and without asking), the system's own account tools: whatever makes
+  or deletes an account (`useradd`, `adduser`, `userdel`, `deluser`, `newusers`, `homectl`), changes a password, its
+  ageing or its lock (`passwd`, `chpasswd`, `chage`, `usermod -L/-U/-p/-e`, `faillock --reset`) or anything else of an
+  account (`usermod -l/-d/-u/-s`, `chsh`, `chfn`, `vipw`, `vigr`, `visudo` but `-c`, `pwck`/`grpck` without `-r`), a
+  person's home key or linger (`fscryptctl add_key/remove_key`, `loginctl enable-linger`), puts someone in or out of
+  `wheel`, `osyr-people` or another group of the system, or in a group that opens everybody's devices (`audio`,
+  `video`, `input`, `render`, `tty`, `kvm`, `uinput`: its hint says OSYR gives each person their own devices by the
+  seat and it is the administrator's decision in a terminal), or runs OSYR's root helpers whatever runs them; and any
+  write, move, delete, mount over or permission change of the files and folders that define a person or who
+  administers (one list, `shellguard.account_path`: the account and group files, `subuid`, `subgid`, `login.defs`,
+  `shells`, `nsswitch.conf`, sudo's and doas's rules, `pam.d`, `security`, `polkit-1`, `greetd`, `sysusers.d`,
+  `tmpfiles.d`, `sshd_config`, root's and another person's `authorized_keys`, `/home/.osyr-state`, the linger folder),
+  also through `/proc/<pid>/root`, downloads (`curl -o`, `wget -O`), archives unpacked into a folder holding one,
+  `find -delete`/`-exec`, moving or deleting `/etc` or a parent, `mount`. The line is read as bash will read it
+  (quotes, `$'...'`, braces, substitutions, here-documents), through `sudo` with its real options and the other
+  launchers (`doas`, `run0`, `su -c`, `runuser`, `env -S`, `chrt`, `time`, `busybox`), and inside `sh -c`, `watch`,
+  `find -exec`, `xargs`, awk's `system()`, sed's `e`, git's and man's pager and interpreter code that writes or runs.
+  Run as administrator, a program whose name is not written plainly (a variable, a substitution, a pattern, braces,
+  a launcher option not known here) is refused (`BLOCKED`, with the hint to write it plainly). Before, all of these
+  asked a question, and in an exam four runs of ten made an account with `sudo useradd -m` after the person's yes:
+  without an encrypted home, a recovery phrase or the note that keeps both system slots in step. Still asked, as
+  before: putting an existing person in or out of an ordinary group (`sudo usermod -aG lp ana`, `gpasswd -a`,
+  `adduser ana lp`), and reading the account files. OSYR has no command to lock an account; the refusal says so and
+  names what an administrator can do instead (`osyr people remove`, which can keep the files, or `osyr people admin
+  NAME off`). Not covered, and asked about with the command shown, as anything else run as administrator: a script
+  file (`sudo bash script.sh`, `sudo python3 x.py`), interpreter code that builds a name, an account tool copied or
+  linked under another name, programs that build the command they run (an awk string join, a pager reached by hand),
+  and launchers not known here (`run-parts`, `busybox --install`). The shell tool is a guard against mistakes, the
+  person's question is the other layer, and root still needs the administrator's password.
 - **No automatic login on an installed disk**, with one person or several: a home opens only with its person's
   password, and only the login can give it. The USB stick keeps one person and an automatic login, with a plain home.
 - **Each person's home is encrypted** with its own random 64-byte key (fscrypt, policy v2, AES-256-XTS for contents and

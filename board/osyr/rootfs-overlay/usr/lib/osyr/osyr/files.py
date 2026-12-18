@@ -286,22 +286,27 @@ def is_archive(p, head=b""):
     return p.lower().endswith(ARCHIVE_EXT) or head.startswith(ARCHIVE_MAGIC)
 
 
+FORM_CHECK_SECONDS = 20
+
+
 def pdf_is_form(p):
     """Does this PDF hold a fillable form (an AcroForm, or an XFA one)? Looked for in the file's own words, and,
-    when the objects are packed (nothing readable), by qpdf through pdfform. A failure of that second look is
-    traced and counts as 'not a form'."""
+    when the objects are packed (nothing readable) or the file is over 8 MB, by qpdf through pdfform, which gets
+    FORM_CHECK_SECONDS in all. A failure of that second look is traced and counts as 'not a form'."""
     try:
         with open(p, "rb") as f:
             raw = f.read(8_000_000)
+            big = bool(f.read(1))   # more than the first 8 MB: what is past them is not seen here, so qpdf looks
     except OSError:
         return False
     if b"/AcroForm" in raw or b"/XFA" in raw:
         return True
-    if b"/ObjStm" not in raw:
+    if b"/ObjStm" not in raw and not big:
         return False
     from . import pdfform, trace
     try:
         pdfform.Work.start()
+        pdfform.Work.until = time.monotonic() + FORM_CHECK_SECONDS
         try:
             form = pdfform.read_form(p)
         finally:

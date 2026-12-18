@@ -53,6 +53,7 @@ FOREIGN_EXTS = (".odt", ".docx", ".docm", ".doc", ".pdf", ".txt", ".md", ".rtf")
 MAX_LIST = 20         # documents in one answer
 MAX_READ = 3000       # characters of a document's parts in one answer
 MAX_FOUND = 3         # parts shown of each document a search finds
+FORM_LOOKS = 3        # PDFs of one answer looked at for a form (each look may run qpdf)
 MAX_SCAN = 400        # files looked at in one search
 NAME_SHOWN = 80
 MAX_VERSIONS = 30
@@ -363,14 +364,49 @@ FORM_HINT = ("It is a PDF form with boxes to fill in: do not write a new documen
              "every value).")
 
 
+def osyr_files():
+    """The osyr library's files module (the detection of a PDF form lives there, once), or None when this process
+    cannot import it. It is next to the Falken library in the image; PYTHONPATH may name it too."""
+    try:
+        from osyr import files
+        return files
+    except ImportError:
+        pass
+    lib = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                       "osyr")
+    if os.path.isdir(os.path.join(lib, "osyr")) and lib not in sys.path:
+        sys.path.append(lib)
+        try:
+            from osyr import files
+            return files
+        except ImportError:
+            pass
+    return None
+
+
 def pdf_is_form(d):
-    """A PDF whose own words say it holds a form (an AcroForm, or an XFA one). Only a look at the file: a form whose
-    objects are packed is not seen here (osyr files find sees it, with qpdf)."""
+    """A PDF that holds a form (an AcroForm, or an XFA one): the same look as osyr files, a byte scan and, for packed
+    objects or a file over 8 MB, qpdf under a time limit (osyr.files.pdf_is_form). Without the osyr library, only
+    the byte scan of the file's first 8 MB."""
     if d.get("ext") != ".pdf":
         return False
+    path = d["path"]
     try:
-        raw = read_bytes(d["path"], 8 << 20)
-    except (Refused, OSError):
+        if os.path.islink(path) or not stat.S_ISREG(os.stat(path).st_mode):
+            return False
+    except OSError:
+        return False
+    files = osyr_files()
+    if files is not None:
+        try:
+            return bool(files.pdf_is_form(path))
+        except Exception:   # noqa: BLE001 (a look at a file must never break reading it; no hint then)
+            return False
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as fh:
+            raw = fh.read(8 << 20)
+    except OSError:
         return False
     return b"/AcroForm" in raw or b"/XFA" in raw
 
@@ -670,9 +706,15 @@ def find(words="", offset=0):
         hint = ((hint + ". ") if hint else "") + WHAT_NEXT
         if any("found" in e for e in page):
             hint += " " + DATA_HINT
+        looked = 0
         for e in page:     # (a form among the first few PDFs of the page: it is no text to copy into a new document)
             p = path_of_id(e["id"]) if e.get("from_elsewhere") == "pdf" else None
-            if p and pdf_is_form({"ext": ".pdf", "path": p}):
+            if not p:
+                continue
+            if looked >= FORM_LOOKS:
+                break
+            looked += 1
+            if pdf_is_form({"ext": ".pdf", "path": p}):
                 hint += f" {e['id']} is a form with boxes. " + FORM_HINT.format(id=e["id"])
                 break
     elif want:
