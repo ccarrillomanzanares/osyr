@@ -939,7 +939,9 @@ account. What protects what:
 
 ### 11. What leaves the computer
 
-With the local model nothing leaves. With a remote provider, the chat asks before the content of a file, the
+With the local model alone nothing leaves (the start screen's dot and the bar's are green only then; with a second
+provider set up, `osyr ai second`, a task beyond the local model can be handed to it, after asking, and both are amber).
+With a remote provider, the chat asks before the content of a file, the
 clipboard, a picture of the screen (every time the assistant wants to look; the person's own typed `/look` is
 their order) or a whole task is sent, and a saved conversation is given to a remote provider only if it was held
 with one or the person agreed.

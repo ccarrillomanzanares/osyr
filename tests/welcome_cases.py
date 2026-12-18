@@ -571,11 +571,63 @@ def bar_and_footer_dot():
     rows = {r.split("|")[1].strip(): r.split("|")[2].strip().lower() for r in helpmd.splitlines()
             if r.startswith(("| green |", "| amber (orange) |", "| red |"))}
     check("dot-help-rows", set(rows) == {"green", "amber (orange)", "red"}, rows)
-    check("dot-help-green-honest", "ready" in rows["green"] and "second provider" in rows["green"]
-          and "osyr ai second" in rows["green"] and not rows["green"].startswith("the assistant on this computer is ready: "),
+    check("dot-help-green-honest", "nothing is set up to send" in rows["green"] and "second" not in rows["green"],
           rows["green"])
+    check("dot-help-amber-second", "osyr ai second" in rows["amber (orange)"] and "(+ server)" in rows["amber (orange)"],
+          rows["amber (orange)"])
     check("dot-help-amber-red", "outside server" in rows["amber (orange)"] and "does not answer" in rows["red"])
     check("dot-help-fallback-classic", "fell back" in helpmd and "classic look the top bar has no dot" in helpmd)
+
+
+def bar_and_footer_matrix():
+    """Local only (green), local + a second outside provider (amber, "+ server" in both), remote (amber), fallback
+    (red), in dark, light, high contrast and classic: the bar's and the footer's dot agree, and the words carry it."""
+    import runpy
+    from osyr import ai, theme
+    status = runpy.run_path(os.path.join(OVERLAY, "usr", "bin", "osyr-status"), run_name="osyr_status")
+    ansi = {"good": "\x1b[32m", "warn": "\x1b[33m", "bad": "\x1b[31m"}
+    cases = (("only", LOCAL, ("ready", "", True), False, None, "good"),
+             ("second", LOCAL, ("ready", "", True), True, None, "warn"),
+             ("remote", REMOTE_35B, ("remote", "VPS QWEN4 35B", True), True, None, "warn"),
+             ("fallback", LOCAL, ("remote", "VPS QWEN4 35B", False), True, False, "bad"))
+    for tname, base, accent in (("dark", "dark", "blue"), ("light", "light", "blue"), ("contrast", "dark", "blue"),
+                                ("classic", "dark", "blue")):
+        look = {"theme": tname, "base": base, "accent": accent, "contrast": tname == "contrast"}
+        st = welcome.Style(True, tname, accent, True)
+        for lang in LANGS:
+            words = theme.bar_words(lang)
+            for name, p, state, second, up, tone in cases:
+                s2 = {"ai": state, "second": second, "net": ("eth", ""), "heat": ("0%", 0, False, False),
+                      "clock": "10:00"}
+                blocks = status["blocks"](look, words, s2)
+                bar_dot = [b for b in blocks if b["name"] == "dot"][0]["color"]
+                bar_text = [b for b in blocks if b["name"] == "ai"][0]["full_text"]
+                foot = welcome.footer(lang, p, 100, st, up=up, second=second and p["local"] and up is None)
+                if tname == "contrast":
+                    check(f"matrix-{tname}-{lang}-{name}-yellow", bar_dot == "#ffff00" and foot.startswith(
+                        st.marks["dot_good"] + "\u25cf"), (bar_dot, foot))
+                elif tname == "classic":
+                    check(f"matrix-{tname}-{lang}-{name}-same-as-dark", bar_dot == [
+                        b for b in status["blocks"](dict(look, theme="dark"), words, s2) if b["name"] == "dot"][0]["color"])
+                else:
+                    want = {"good": {"dark": "#4cbc78", "light": "#1f7a4a"}[tname],
+                            "warn": {"dark": "#d9a520", "light": "#8a6400"}[tname],
+                            "bad": "#" + theme.PALETTES[tname]["urgent"]}[tone]
+                    check(f"matrix-{tname}-{lang}-{name}", bar_dot == want and foot.startswith(ansi[tone] + "\u25cf"),
+                          (bar_dot, foot))
+                if name == "second":   # the words carry it: both say there is a server too
+                    check(f"matrix-{tname}-{lang}-second-words", bar_text == theme.BAR_WORDS[lang]["ready_out"]
+                          and welcome.said("local_second", lang) in foot and "(+" in bar_text, (bar_text, foot))
+                if name == "only":
+                    check(f"matrix-{tname}-{lang}-only-words", bar_text == theme.BAR_WORDS[lang]["ready"]
+                          and welcome.said("local", lang) in foot and welcome.said("local_second", lang) not in foot,
+                          (bar_text, foot))
+    # one rule: the chat's claim and the dot use ai.local_only()
+    check("matrix-rule", ai.dot_tone("ready", True, True) == "good" and ai.dot_tone("ready", True, False) == "warn"
+          and ai.dot_tone("loading") == "warn" and ai.dot_tone("off") == "bad")
+    for lang in LANGS:
+        check(f"matrix-{lang}-words-exist", theme.BAR_WORDS[lang]["ready_out"] and welcome.said("local_second", lang)
+              and welcome.said("local_second", lang) != welcome.said("local", lang) or lang == "xx")
 
 
 def bar_and_footer_names():
@@ -1361,6 +1413,7 @@ def main():
     empty_computer()
     bar_and_footer_names()
     bar_and_footer_dot()
+    bar_and_footer_matrix()
     review_fixes()
     sources()
     gathering()
