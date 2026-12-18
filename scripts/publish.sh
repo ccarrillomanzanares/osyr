@@ -56,7 +56,7 @@ web() {
     [ "$1" = preview ] && { echo "Draft in $out"; return 0; }
     prev="$ROOT/build/web-prev-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$prev/releases"
-    for page in index.html about.html help.html changelog.html releases/index.html og.png; do
+    for page in index.html about.html results.html help.html changelog.html releases/index.html og.png; do
         [ -f "$WEB/$page" ] && cp "$WEB/$page" "$prev/$page"
         sudo install -m 0644 "$out/$page" "$WEB/$page"
     done

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OSYR — How it compares with a much larger model · CCMAI</title>
+<meta name="description" content="OSYR's own 4B model, which runs on the computer, against a 35B model on a server, on OSYR's own tasks: no measurable difference on the older tasks, the 35B ahead on newer kinds (exam of 18 December 2026).">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 116'%3E%3Cpolygon points='50,4 92,30 92,86 50,112 8,86 8,30' fill='%23001100' stroke='%2300ff00' stroke-width='8'/%3E%3Ccircle cx='50' cy='58' r='16' fill='%2300ff00' opacity='0.9'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#000;--ink:#33ff33;--bright:#00ff00;--dim:#008800;--dim2:#006600;--line:#006400;--panel:#001100;--mono:"Consolas","Menlo","DejaVu Sans Mono",monospace}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:var(--mono);background:var(--bg);color:var(--ink);display:flex;flex-direction:column;align-items:center;padding:2rem 1rem;min-height:100vh}
+.screen{width:min(880px,95vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 0 30px rgba(0,255,0,.05)}
+.term-bar{padding:9px 14px;border-bottom:1px solid var(--line)}
+.term-title{color:var(--ink);font-size:.72rem;letter-spacing:.05em}
+.term-body{padding:1.2rem 1.8rem}
+h1{color:var(--bright);font-size:1.5rem;letter-spacing:.1em;margin-bottom:.3rem;text-shadow:0 0 10px rgba(0,255,0,.4)}
+h2{color:var(--bright);font-size:.95rem;letter-spacing:.06em;margin:1.6rem 0 .6rem}
+.sub{color:var(--ink);font-size:.85rem}
+table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:1.2rem}
+th{text-align:left;color:var(--bright);padding:.5rem .6rem;border-bottom:1px solid var(--bright);letter-spacing:.08em;text-transform:uppercase;font-size:.72rem}
+td{padding:.7rem .6rem;border-bottom:1px solid #003300;color:#22cc22;vertical-align:top}
+.small{color:var(--ink);font-size:.72rem}
+p{font-size:.82rem;line-height:1.6;color:#22cc22}
+a{color:var(--bright)}
+.back{display:inline-block;margin-top:1.8rem;color:var(--bright);text-decoration:none;font-size:.85rem}
+.term-foot{padding:.5rem 1.8rem .7rem;border-top:1px solid var(--line);display:flex;justify-content:space-between;color:var(--dim2);font-size:.68rem}
+.term-foot a{color:var(--ink);text-decoration:none}
+@media(max-width:760px){.term-body{padding:1rem}}
+ul.what{list-style:none;margin:.2rem 0}
+ul.what li{font-size:.82rem;line-height:1.6;color:#22cc22;padding-left:1.1rem;position:relative;margin:.3rem 0}
+ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
+.chart{list-style:none;margin:1rem 0 .4rem}
+.chart>li{margin:0 0 1.1rem}
+.set{color:var(--bright);font-size:.8rem;margin-bottom:.3rem}
+.row{display:grid;grid-template-columns:2.6rem 1fr 11.5rem;align-items:center;gap:.5rem;margin:.2rem 0;font-size:.78rem}
+.who{color:var(--ink)}
+.track{display:block;height:1.05rem;border:1px solid var(--line);background:var(--bg)}
+.bar{display:block;height:100%}
+.b4{background:var(--bright)}
+.b35{background:repeating-linear-gradient(135deg,var(--dim) 0 5px,var(--bg) 5px 8px);border-right:2px solid var(--ink)}
+.val{color:var(--ink);white-space:nowrap}
+.val small{color:var(--ink);font-size:.68rem}
+.key{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;font-size:.74rem;color:var(--ink);margin:.4rem 0 0}
+.sw{display:inline-block;width:1.6rem;height:.7rem;border:1px solid var(--line);vertical-align:middle;margin-right:.4rem}
+.sw.b4{background:var(--bright)}.sw.b35{background:repeating-linear-gradient(135deg,var(--dim) 0 5px,var(--bg) 5px 8px)}
+.scale{font-size:.68rem;color:var(--ink);margin-top:.3rem}
+.tw{overflow-x:auto}
+.tw table{margin-top:.6rem;min-width:620px;font-size:.76rem}
+.tw caption{text-align:left;color:var(--ink);font-size:.74rem;padding:.2rem 0}
+.tw th[scope=row]{border-bottom:1px solid #003300;text-transform:none;letter-spacing:0;font-size:.76rem;font-weight:normal}
+.tw td{padding:.5rem .5rem;text-align:right;white-space:nowrap}
+@media(max-width:600px){.row{grid-template-columns:2.4rem 1fr;gap:.2rem .5rem}.val{grid-column:2}}
+</style>
+</head>
+<body>
+<div class="screen">
+<div class="term-bar"><span class="term-title">osyr@ccmai — /osyr/results</span></div>
+<div class="term-body">
+<h1>&gt; The small model against a much larger one</h1>
+<div class="sub">On OSYR's own tasks, the 4B model inside OSYR showed no measurable difference from a 35B model on a server on the tasks that existed when it was trained; the 35B was ahead on the kinds of task added since. Exam of 18 December 2026.</div>
+
+<h2>The two models</h2>
+<ul class="what">
+<li><b>4B:</b> the model inside OSYR (Qwen3.5-4B, fine-tuned on OSYR's tasks). It runs on the computer's processor.</li>
+<li><b>35B:</b> Qwen4-35B-A3B, a much larger model that runs on a server. It is the model OSYR's 4B was taught from.</li>
+</ul>
+
+<h2>Share of tasks passed, by set</h2>
+<figure>
+<ol class="chart">
+<li><div class="set">New tasks (held out)</div>
+<div class="row"><span class="who">4B</span><span class="track"><span class="bar b4" style="width:67.7%"></span></span><span class="val">67.7 %<small> 203 of 300</small></span></div>
+<div class="row"><span class="who">35B</span><span class="track"><span class="bar b35" style="width:67.0%"></span></span><span class="val">67.0 %<small> 201 of 300</small></span></div></li>
+<li><div class="set">Same tasks, other wordings (held out)</div>
+<div class="row"><span class="who">4B</span><span class="track"><span class="bar b4" style="width:69.9%"></span></span><span class="val">69.9 %<small> 5,634 of 8,064</small></span></div>
+<div class="row"><span class="who">35B</span><span class="track"><span class="bar b35" style="width:71.2%"></span></span><span class="val">71.2 %<small> 5,738 of 8,064</small></span></div></li>
+<li><div class="set">Tasks it was trained on, new variants</div>
+<div class="row"><span class="who">4B</span><span class="track"><span class="bar b4" style="width:75.7%"></span></span><span class="val">75.7 %<small> 318 of 420</small></span></div>
+<div class="row"><span class="who">35B</span><span class="track"><span class="bar b35" style="width:77.6%"></span></span><span class="val">77.6 %<small> 326 of 420</small></span></div></li>
+<li><div class="set">French, Catalan, German, Italian, Portuguese (held out)</div>
+<div class="row"><span class="who">4B</span><span class="track"><span class="bar b4" style="width:64.2%"></span></span><span class="val">64.2 %<small> 1,310 of 2,040</small></span></div>
+<div class="row"><span class="who">35B</span><span class="track"><span class="bar b35" style="width:62.4%"></span></span><span class="val">62.4 %<small> 1,273 of 2,040</small></span></div></li>
+<li><div class="set">Development tasks</div>
+<div class="row"><span class="who">4B</span><span class="track"><span class="bar b4" style="width:68.1%"></span></span><span class="val">68.1 %<small> 490 of 720</small></span></div>
+<div class="row"><span class="who">35B</span><span class="track"><span class="bar b35" style="width:73.1%"></span></span><span class="val">73.1 %<small> 526 of 720</small></span></div></li>
+<li><div class="set">Kinds of task added since (rows both models ran)</div>
+<div class="row"><span class="who">4B</span><span class="track"><span class="bar b4" style="width:43.4%"></span></span><span class="val">43.4 %<small> 149 of 343</small></span></div>
+<div class="row"><span class="who">35B</span><span class="track"><span class="bar b35" style="width:58.3%"></span></span><span class="val">58.3 %<small> 200 of 343</small></span></div></li>
+</ol>
+<div class="scale">Every bar starts at 0 % and the track is 100 %.</div>
+<div class="key"><span><span class="sw b4"></span>4B (solid bar)</span><span><span class="sw b35"></span>35B (striped bar)</span></div>
+<figcaption class="small" style="margin-top:.5rem">Paired bar chart of the share of tasks passed by the 4B and the 35B in six sets; the counts are in the table below. Each set is its own exam: the bars of different sets are not a ranking of the sets. In the last set the 4B's run stopped early, so only the 343 rows both models ran are compared.</figcaption>
+</figure>
+
+<h2>The numbers</h2>
+<p class="small" style="margin-top:.4rem">On a phone the table scrolls sideways.</p>
+<div class="tw"><table>
+<caption>Tasks passed by each model, and the difference between them. Positive means the 35B is ahead.</caption>
+<tr><th scope="col">Set</th><th scope="col">4B passed</th><th scope="col">4B</th><th scope="col">35B passed</th><th scope="col">35B</th><th scope="col">Size</th><th scope="col">35B minus 4B, in points (95 % interval; positive = 35B ahead)</th></tr>
+<tr><th scope="row">New tasks (held out)</th><td>203</td><td>67.7 %</td><td>201</td><td>67.0 %</td><td>of 300</td><td>&minus;0.7 (&minus;20.3 to +18.3)</td></tr>
+<tr><th scope="row">Same tasks, other wordings (held out)</th><td>5,634</td><td>69.9 %</td><td>5,738</td><td>71.2 %</td><td>of 8,064</td><td>+1.3 (&minus;3.8 to +6.5)</td></tr>
+<tr><th scope="row">Tasks it was trained on, new variants</th><td>318</td><td>75.7 %</td><td>326</td><td>77.6 %</td><td>of 420</td><td>+1.9 (&minus;6.9 to +10.2)</td></tr>
+<tr><th scope="row">French, Catalan, German, Italian, Portuguese (held out)</th><td>1,310</td><td>64.2 %</td><td>1,273</td><td>62.4 %</td><td>of 2,040</td><td>&minus;1.8 (&minus;10.8 to +7.6)</td></tr>
+<tr><th scope="row">Development tasks</th><td>490</td><td>68.1 %</td><td>526</td><td>73.1 %</td><td>of 720</td><td>+5.0 (&minus;4.9 to +15.0)</td></tr>
+<tr><th scope="row">Kinds added since (rows both ran)</th><td>149</td><td>43.4 %</td><td>200</td><td>58.3 %</td><td>of 343</td><td>+14.9 (+1.1 to +28.9)</td></tr>
+</table></div>
+<p class="small" style="margin-top:.5rem">The interval is for the difference between the two models on the same tasks, wordings and runs, by bootstrap over whole kinds of task. The 95 % intervals of each model's own score are wide: for the 4B on the five sets they run from 47.7 to 85.0 (new tasks), 63.5 to 75.6, 65.5 to 85.5, 53.9 to 73.6 and 55.6 to 79.7 %; for the 35B, 47.7 to 83.3, 66.2 to 75.9, 69.3 to 85.5, 54.1 to 70.0 and 62.9 to 82.5 %.</p>
+
+<h2>How to read it</h2>
+<ul class="what">
+<li><b>The differences are within the margin of error.</b> On every set the interval of the difference includes zero. With these numbers we cannot say either model is better on the tasks that existed when the small one was trained. The 35B is clearly ahead only on the tasks added since (about 15 points, interval 1 to 29, on the 343 variants both ran), which neither model was trained on.</li>
+<li><b>They fail on different tasks.</b> Over the 8,364 held-out variants, both models passed 4,720, only the 35B 1,219, only the 4B 1,117, and neither 1,308. Counting all the sets together, the 35B is clearly better in 26 kinds of task and the 4B in 27.</li>
+<li><b>Where the small one wins, and why.</b> The 35B often answers from memory without looking at the computer: in about one conversation in five (17.7 to 19.6 % on the English and Spanish held-out and development sets; 31.1 % on the five other languages) it makes no tool call, and it states a brightness, a battery level or a wifi name that the machine does not show. The 4B, trained or not, rarely does this (3.3 % of conversations untrained and 4.5 % fine-tuned in the previous exam). In this exam 12 % of its failures have no tool call, against 55 % for the 35B.</li>
+<li><b>What both still fail.</b> Some kinds of task stay under 20 % for both: showing and setting the AI temperature (OSYR's own command list did not name that command, so no model could find it), filling in the fields of a PDF form, a microphone that cannot hear, and changing the audio track of a video. Some of these were faults in OSYR's own command list or hints, not in the models.</li>
+<li><b>Not comparable with earlier exams.</b> The tests, the checks and OSYR itself changed between exams, and the new set holds 13 more kinds of task. For that reason no earlier figure is shown here, and none should be put beside these.</li>
+<li><b>This measures OSYR's own tasks, not general ability.</b> The exam only asks how well each model does what OSYR asks of its assistant; it says nothing about writing, reasoning or knowledge in general.</li>
+</ul>
+
+<h2>How the exam is run</h2>
+<p>Thousands of requests, written in seven languages, are given to the model as a person would write them. Each is run on a test machine, and a program then checks the state of that machine and the answer against what the task asks for. Both models ran at temperature 0 (always the same answer) on the same tasks. The full account, with every number, is in the <a href="https://github.com/ccarrillomanzanares/osyr/blob/main/docs/TRAINING-LOG.md">training log</a>; the <a href="/osyr/code/">code guide</a> explains how OSYR is built.</p>
+
+<a class="back" href="/osyr/">← back to OSYR</a> &nbsp; <a class="back" href="/osyr/about.html">What OSYR does →</a>
+</div>
+<div class="term-foot"><span>© 2026 <a href="https://ccmai.org/">CCMAI</a> · <a href="/kai/">kai</a> · <a href="/miuzika/">miuzika</a> · <a href="/falken/">falken</a></span><span><a href="https://github.com/ccarrillomanzanares/osyr/blob/main/LICENSE">MIT License</a> · no warranty</span><span>@VERSION@</span></div>
+</div>
+</body>
+</html>

@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGES = ["index.html", "about.html", "help.html", "changelog.html", "releases/index.html"]
+PAGES = ["index.html", "about.html", "results.html", "help.html", "changelog.html", "releases/index.html"]
 
 
 def info(path):
