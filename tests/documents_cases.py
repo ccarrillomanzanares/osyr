@@ -144,6 +144,33 @@ def commands():
     check("osyr documents show without a screen says so", r.get("code") == "NO_VIEW", r)
     r = osyr("documents", "find", "alquiler")
     check("osyr documents find", r.get("ok") and [d["id"] for d in r["data"]["documents"]] == ["~/Downloads/aviso.docx"], r)
+    # A PDF form (18 Dec 2026): reading it must not point at 'documents_new makes a copy' (a model wrote a new .odt and
+    # said the form was filled); it points at the form's own route. An ordinary PDF keeps the old hint.
+    stub = os.path.join(HOME, "bin")
+    os.makedirs(stub)
+    with open(os.path.join(stub, "pdftotext"), "w") as f:     # (no poppler on every development machine)
+        f.write("#!/bin/sh\necho 'Solicitud de empadronamiento'\n")
+    os.chmod(os.path.join(stub, "pdftotext"), 0o755)
+    os.environ["PATH"] = stub + os.pathsep + os.environ["PATH"]
+    open(os.path.join(HOME, "Downloads", "solicitud.pdf"), "wb").write(
+        b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /AcroForm << /Fields [] >> >>\nendobj\n%%EOF\n")
+    open(os.path.join(HOME, "Downloads", "factura.pdf"), "wb").write(b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n")
+    r = osyr("documents", "read", "~/Downloads/solicitud.pdf")
+    hint = r.get("hint") or ""
+    check("a PDF form read: the form's route, no copy", r.get("ok") and "osyr pdf form fields ~/Downloads/solicitud.pdf" in hint
+          and "osyr pdf form fill" in hint and "do not write a new document" in hint and "makes a copy" not in hint
+          and "documents.new" not in hint, r)
+    r = osyr("documents", "read", "~/Downloads/factura.pdf")
+    check("an ordinary PDF read: the copy hint stays", r.get("ok") and "documents.new with from ~/Downloads/factura.pdf makes a copy"
+          in (r.get("hint") or "") and "pdf form" not in (r.get("hint") or ""), r)
+    r = osyr("documents", "add", "solicitud", "--text", "x")
+    check("a PDF form is never changed here, and the answer is the form's route", r.get("code") == "FROM_ELSEWHERE"
+          and "osyr pdf form fill" in (r.get("hint") or r.get("error") or json.dumps(r)) and "makes a copy" not in json.dumps(r), r)
+    r = osyr("documents", "find", "solicitud")
+    check("find names the PDF form's route", r.get("ok") and "osyr pdf form fields ~/Downloads/solicitud.pdf" in (r.get("hint") or "")
+          and "makes a copy" not in (r.get("hint") or ""), r)
+    r = osyr("documents", "find", "factura")
+    check("find: an ordinary PDF has no form note", r.get("ok") and "form" not in (r.get("hint") or ""), r)
 
 
 def tools():

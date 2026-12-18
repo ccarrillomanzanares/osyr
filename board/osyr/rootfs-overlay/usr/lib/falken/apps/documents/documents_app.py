@@ -355,6 +355,26 @@ def load(d):
     raise Refused("documents of this kind are not read")
 
 
+# A PDF with boxes to fill in is not a text to copy into a new document: the form's own route is osyr pdf form (the
+# application of the PDF forms, osyr/pdfform.py). 18 Dec 2026: a model read such a form here, followed the hint that
+# 'documents.new with from makes a copy', wrote a new .odt and said the form was filled.
+FORM_HINT = ("It is a PDF form with boxes to fill in: do not write a new document for it. osyr pdf form fields {id} "
+             "shows its boxes, and osyr pdf form fill {id} fills them into a new PDF beside it (the user checks "
+             "every value).")
+
+
+def pdf_is_form(d):
+    """A PDF whose own words say it holds a form (an AcroForm, or an XFA one). Only a look at the file: a form whose
+    objects are packed is not seen here (osyr files find sees it, with qpdf)."""
+    if d.get("ext") != ".pdf":
+        return False
+    try:
+        raw = read_bytes(d["path"], 8 << 20)
+    except (Refused, OSError):
+        return False
+    return b"/AcroForm" in raw or b"/XFA" in raw
+
+
 def pdf_text(path):
     exe = shutil.which("pdftotext")
     if not exe:
@@ -436,7 +456,9 @@ def read_parts(d, r, start=1):
     extra = notice(r)
     if extra:
         data["notice"] = extra
-    if not r.own:
+    if not r.own and pdf_is_form(d):
+        hint = (hint + " " if hint else "") + "It was not written here, so it is only read. " + FORM_HINT.format(id=d["id"])
+    elif not r.own:
         hint = (hint + " " if hint else "") + ("It was not written here, so it is only read; to work on it, "
                                                f"documents.new with from {d['id']} makes a copy.")
     return data, hint
@@ -500,6 +522,10 @@ def own_doc(document):
         r = load(d)
     except (Refused, OSError) as e:
         return None, None, fail("CANNOT_READ", f"'{d['id']}' cannot be read: {e}.", {"id": d["id"]})
+    if (not r.own or os.path.dirname(d["path"]) != docs_dir()) and pdf_is_form(d):
+        return None, None, fail("FROM_ELSEWHERE", f"'{d['id']}' was not written by this application, so it is only "
+                                                  f"read, never changed. " + FORM_HINT.format(id=d["id"]),
+                                {"id": d["id"]})
     if not r.own or os.path.dirname(d["path"]) != docs_dir():
         return None, None, fail("FROM_ELSEWHERE", f"'{d['id']}' was not written by this application, so it is only "
                                                   f"read, never changed. To work on it: documents.new with from "
@@ -644,6 +670,11 @@ def find(words="", offset=0):
         hint = ((hint + ". ") if hint else "") + WHAT_NEXT
         if any("found" in e for e in page):
             hint += " " + DATA_HINT
+        for e in page:     # (a form among the first few PDFs of the page: it is no text to copy into a new document)
+            p = path_of_id(e["id"]) if e.get("from_elsewhere") == "pdf" else None
+            if p and pdf_is_form({"ext": ".pdf", "path": p}):
+                hint += f" {e['id']} is a form with boxes. " + FORM_HINT.format(id=e["id"])
+                break
     elif want:
         hint = ("No document says those words. A note is in notes (notes.find); to write a new document: "
                 "documents.new.")
