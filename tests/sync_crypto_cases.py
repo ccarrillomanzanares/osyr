@@ -289,12 +289,22 @@ def pairing_and_rotation():
 
 
 def android_lookup():
-    real = crypto.sys.platform
+    real, hook = crypto.sys.platform, os.environ.pop("OSYR_TEST_LIBCRYPTO", None)
     try:
         crypto.sys.platform = "android"
         names = crypto._candidates()
+        # (the tests' image OpenSSL: an absolute path comes first, anything else is ignored)
+        os.environ["OSYR_TEST_LIBCRYPTO"] = "/x/libcrypto.so.3"
+        first = crypto._candidates()[0]
+        os.environ["OSYR_TEST_LIBCRYPTO"] = "libcrypto.so.3"
+        relative = crypto._candidates()
+        check("test-libcrypto-first", first == "/x/libcrypto.so.3" and relative[0] == "libcrypto_python.so",
+              (first, relative))
     finally:
         crypto.sys.platform = real
+        os.environ.pop("OSYR_TEST_LIBCRYPTO", None)
+        if hook is not None:
+            os.environ["OSYR_TEST_LIBCRYPTO"] = hook
     check("android-own-openssl-first", names[0] == "libcrypto_python.so" and names.count("libcrypto_python.so") == 1,
           names)
     check("linux-order", crypto._candidates()[-2:] == ["libcrypto.so.3", "libcrypto_python.so"], crypto._candidates())
