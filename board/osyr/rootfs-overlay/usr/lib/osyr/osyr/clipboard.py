@@ -354,7 +354,10 @@ def put(text):
     env = dict(os.environ)
     env.setdefault("WAYLAND_DISPLAY", "wayland-1")
     try:
-        p = subprocess.run(["wl-copy"], input=text.encode(), capture_output=True, env=env, timeout=10)
+        # (a session of its own: wl-copy stays in the background as the clipboard's owner, and must not sit in the
+        # chat's terminal session, where an administrator line's cleanup looks; shell.strays)
+        p = subprocess.run(["wl-copy"], input=text.encode(), capture_output=True, env=env, timeout=10,
+                           start_new_session=True)
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, type(e).__name__
     return p.returncode == 0, p.stderr.decode(errors="replace").strip()[:200]

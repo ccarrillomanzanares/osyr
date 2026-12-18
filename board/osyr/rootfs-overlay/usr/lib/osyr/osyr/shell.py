@@ -65,8 +65,6 @@ def protect_self():
             return False, os.strerror(ctypes.get_errno())
         if libc.prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0:
             return False, "the setting did not hold"
-        if own_terminal():
-            BASELINE[0] = session_members()
         # (Until round 6 of the review the chat was also a child subreaper, to find a line's orphans among its own
         # descendants; that made every orphan of every line a zombie of the chat. An administrator line now has a
         # control group of its own, end_line() below.)
@@ -86,12 +84,15 @@ SYSTEMD_RUN = "/usr/bin/systemd-run"
 # is not run), "auto" elsewhere (the control group when the computer can make one, else the fallback, which says so),
 # "off" (the fallback only; for tests). Set from the image's own file, never from the environment.
 CGROUP_MODE = "require" if os.path.exists("/etc/osyr/build-info") else "auto"
-# Set when something an administrator line left in the chat's session got out of the line's control group: from then on
-# this chat runs no administrator line (see end_line).
-LOCKED = {"why": None}
-LOCKED_HINT = ("Not run: an earlier administrator command left a program running in this chat's terminal outside its "
-               "control. Administrator commands are off in this chat. Tell the user to close this terminal window and "
-               "open a new chat.")
+# Programs an administrator line left in the chat's session that could not be killed: {(pid, start time): name}. While
+# one of them is alive, no administrator line runs (check_session(); it clears by itself when they are gone).
+LEFTOVERS = {}
+
+
+def leftover_hint(pids):
+    """The result's hint for a refused administrator line (read by the model)."""
+    return (f"Not run: a program left by the previous administrator command is still running (pid "
+            f"{', '.join(str(p) for p in pids)}). Tell the user to close it or restart the computer.")
 
 
 def _stat(pid):
@@ -126,16 +127,13 @@ def own_terminal():
     return s[3] if s else 0
 
 
-def session_members(table=None):
-    """{(pid, start time)} of the processes in the chat's session (the chat's own terminal session)."""
-    sid = os.getsid(0)
-    table = _table() if table is None else table
-    return {(pid, s[4]) for pid, s in table.items() if s[2] == sid}
+_HZ = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
-# The chat's session when it started (protect_self()): before each administrator line the chat checks that nothing new
-# is in it but its own descendants (check_session()).
-BASELINE = [None]
+def now_ticks():
+    """Now, in the unit and from the origin of a process's start time in /proc/<pid>/stat (clock ticks since boot,
+    CLOCK_BOOTTIME)."""
+    return int(time.clock_gettime(time.CLOCK_BOOTTIME) * _HZ)
 
 
 ANCESTORS = set()   # (the chat's ancestors as the last whole pass found them)
@@ -173,15 +171,17 @@ def protected(table, line_pid=0, base=frozenset()):
     return mine | ancestors
 
 
-def strays(before, line_pid, table=None, keep=None):
-    """The pids in the chat's session that are not the chat's own (protected()) and were not there before the line
-    started (pid and start time: `before`). A process leaves the session only with setsid, which also takes its
+def strays(window, line_pid, table=None, keep=None):
+    """The pids in the chat's session that started while the administrator line ran (window: (first, last) start times,
+    now_ticks(); `last` None while the cleanup still runs) and are not the chat's own (protected()). Nothing that
+    started at any other time is ever one: a helper the chat or the person's shell left in the session (wl-copy keeping
+    the clipboard, a job of the shell) stays. A process leaves the session only with setsid, which also takes its
     controlling terminal away, and with it sudo's ticket (sudo keeps it per terminal and session)."""
     table = _table() if table is None else table
     keep = protected(table, line_pid) if keep is None else keep
-    sid = os.getsid(0)
+    sid, (first, last) = os.getsid(0), window
     return sorted(pid for pid, s in table.items()
-                  if s[2] == sid and pid not in keep and pid != line_pid and (pid, s[4]) not in before)
+                  if s[2] == sid and pid not in keep and pid != line_pid and first <= s[4] and (last is None or s[4] <= last))
 
 
 def _kill_exact(pid, start):
@@ -210,70 +210,29 @@ def _own_cgroup(pid="self"):
         return None
 
 
-def _frozen_kill(pid, keep, sid):
-    """A stray that left its line's control group is in another of the person's: freeze that group (its members stop,
-    a fork included, and cannot move), kill the members that are in the chat's session and not the chat's own, thaw it.
-    Never the chat's own control group or one above it. True when it could."""
-    path = _own_cgroup(pid)
-    mine = _own_cgroup() or ""
-    if not path or path == "/" or mine == path or mine.startswith(path.rstrip("/") + "/"):
-        return False
-    base = CGROUP_FS + path
-    try:
-        with open(os.path.join(base, "cgroup.freeze"), "w") as f:
-            f.write("1")
-    except OSError:
-        return False
-    try:
-        end = time.monotonic() + 0.5
-        while time.monotonic() < end:
-            try:
-                with open(os.path.join(base, "cgroup.events")) as f:
-                    if "frozen 1" in f.read():
-                        break
-            except OSError:
-                break
-            time.sleep(0.005)
-        try:
-            with open(os.path.join(base, "cgroup.procs")) as f:
-                members = [int(x) for x in f.read().split()]
-        except (OSError, ValueError):
-            members = []
-        for m in members:
-            st = _stat(m)
-            if st and st[2] == sid and m not in keep:
-                _kill_exact(m, st[4])
-    finally:
-        try:
-            with open(os.path.join(base, "cgroup.freeze"), "w") as f:
-                f.write("0")
-        except OSError:
-            pass
-    return True
-
-
-def sweep(before, line_pid=0, passes=60):
-    """Kills what is in the chat's session and is not the chat's own nor in `before` (strays()), pass after pass until
-    four passes in a row find none (at most `passes`). A whole pass reads every process (some milliseconds); between two
-    of them, quick passes read only the processes newer than the line (a process that keeps changing its pid is new).
-    Each one found is killed by its process group when no process of the chat's is in that group (one call, which a fork
-    in progress cannot escape), by its pid, and in a frozen control group (_frozen_kill). Returns the pids found, []
-    when there were none. Does nothing for a chat with no controlling terminal: there is no session terminal to keep
-    then, and on a test host it would be someone else's session."""
+def sweep(window, line_pid=0, passes=60):
+    """Kills the processes the administrator line left in the chat's session (strays(): started during the line, not
+    the chat's own), pass after pass until four passes in a row find none (at most `passes`). A whole pass reads every
+    process (some milliseconds); between two of them, quick passes read only the processes newer than the line (a
+    process that keeps changing its pid is new). Each one is killed by its process group when no process of the chat's
+    is in that group (one call, which a fork in progress cannot escape), and by its pid (a pidfd: never another process
+    that got the same pid). No control group is ever frozen. Returns (found, alive): the pids found, and
+    {(pid, start): name} of those still alive at the end. Does nothing for a chat with no controlling terminal: there is
+    no session terminal to keep then, and on a test host it would be someone else's session."""
     if not own_terminal():
-        return []
-    found, quiet, sid = [], 0, os.getsid(0)
-    me = os.getpid()
+        return [], {}
+    found, quiet, me = [], 0, os.getpid()
     since = max(line_pid - 1, 0)
     full = _table()
     keep = protected(full, line_pid)
+    seen = {}
     for k in range(passes):
         if k % 4 == 0 and k:
             full = _table()
             keep = protected(full, line_pid)
         table = full if k % 4 == 0 else _table(since)
         kept = keep if k % 4 == 0 else protected(table, line_pid, keep)
-        now = strays(before, line_pid, table, kept)
+        now = strays(window, line_pid, table, kept)
         if not now:
             quiet += 1
             if quiet >= 4:
@@ -284,26 +243,54 @@ def sweep(before, line_pid=0, passes=60):
         for pid in now:
             if pid not in found:
                 found.append(pid)
+            seen[pid] = table[pid][4]
             pgid = table[pid][1]
             if pgid > 1 and pgid not in groups:
                 try:
                     os.killpg(pgid, signal.SIGKILL)
                 except OSError:
                     pass
-            _frozen_kill(pid, kept, sid)
             _kill_exact(pid, table[pid][4])
         time.sleep(0.002)
-    return found
+    time.sleep(0.05)
+    alive = {}
+    for pid, start in seen.items():
+        st = _stat(pid)
+        if st and st[4] == start and _state(pid) not in ("Z", "X"):
+            alive[(pid, start)] = _name(pid)
+    return found, alive
+
+
+def _state(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return "X"
+
+
+def _name(pid):
+    try:
+        with open(f"/proc/{pid}/comm") as f:
+            return f.read().strip()
+    except OSError:
+        return "?"
 
 
 def check_session():
-    """Before an administrator line (before its password is asked for): is anything in the chat's session that was not
-    there when the chat started and is not the chat's own? Then something got past an earlier line's end: it is
-    killed and administrator lines are switched off (LOCKED). Returns LOCKED["why"] (None: all clear)."""
-    if not LOCKED["why"] and BASELINE[0] is not None and own_terminal():
-        if sweep(BASELINE[0], 0):
-            LOCKED["why"] = "a program not of the chat's own was found in its terminal's session"
-    return LOCKED["why"]
+    """Before an administrator line (before its password is asked for): are programs an earlier administrator line left
+    and that could not be killed still running? They are tried once more; the pids of those still alive are returned
+    ([]: all clear), and while there are any no administrator line runs. Nothing else is looked at."""
+    for (pid, start) in list(LEFTOVERS):
+        st = _stat(pid)
+        if st and st[4] == start and _state(pid) not in ("Z", "X"):
+            _kill_exact(pid, start)
+    time.sleep(0.02 if LEFTOVERS else 0)
+    for (pid, start) in list(LEFTOVERS):
+        st = _stat(pid)
+        if not st or st[4] != start or _state(pid) in ("Z", "X"):
+            del LEFTOVERS[(pid, start)]
+    return sorted(pid for pid, _ in LEFTOVERS)
 
 
 def _marked(mark):
@@ -348,16 +335,21 @@ def cgroup_possible():
                 and os.access(SYSTEMD_RUN, os.X_OK) and user_runtime())
 
 
+SYSTEMCTL = "/usr/bin/systemctl"
+
+
 def kill_cgroup(path, wait=5.0):
     """Ends every process in this control group at once (cgroup.kill: the kernel kills all members, whatever their user,
-    and a fork in progress cannot escape it), waits until the group is empty (cgroup.events says populated 0) and
-    removes it (systemd removes its own scopes too; an error there changes nothing). Returns "" or why it failed."""
+    and a fork in progress cannot escape it) and waits until the group is empty (cgroup.events says populated 0). The
+    group is the user manager's to remove: an empty scope stops by itself and, made with --collect, is forgotten. (Until
+    round 7 the chat removed the directory itself, and the manager kept the unit "active" without a group.) If the unit is
+    still there a second later, it is stopped through the manager. Returns "" or why it failed."""
     base = CGROUP_FS + path
     try:
         with open(os.path.join(base, "cgroup.kill"), "w") as f:
             f.write("1")
     except FileNotFoundError:
-        return ""   # (already gone: empty, and removed by systemd)
+        return ""   # (already gone: empty, and removed by the manager)
     except OSError as e:
         return f"cgroup.kill: {e.strerror}"
     end = time.monotonic() + wait
@@ -373,11 +365,32 @@ def kill_cgroup(path, wait=5.0):
         if time.monotonic() > end:
             return "the control group did not empty"
         time.sleep(0.005)
-    try:
-        os.rmdir(base)
-    except OSError:
-        pass
+    end = time.monotonic() + 1.0
+    while os.path.exists(base) and time.monotonic() < end:
+        time.sleep(0.01)
+    if os.path.exists(base):
+        runtime = user_runtime()
+        try:
+            subprocess.run([SYSTEMCTL, "--user", "stop", os.path.basename(path)], capture_output=True, timeout=10,
+                           env={**os.environ, **({"XDG_RUNTIME_DIR": runtime} if runtime else {})})
+        except (OSError, subprocess.SubprocessError):
+            pass
     return ""
+
+
+def cgroup_members(path):
+    """{(pid, start): name} of the processes still in this control group."""
+    out = {}
+    try:
+        with open(os.path.join(CGROUP_FS + path, "cgroup.procs")) as f:
+            pids = [int(x) for x in f.read().split()]
+    except (OSError, ValueError):
+        return out
+    for pid in pids:
+        st = _stat(pid)
+        if st:
+            out[(pid, st[4])] = _name(pid)
+    return out
 
 
 def _line_cgroup(rfd):
@@ -393,26 +406,25 @@ def _line_cgroup(rfd):
     return None
 
 
-def end_line(p, mark, before=frozenset(), cgroup=None):
+def end_line(p, mark, first=0, cgroup=None):
     """An administrator line has returned (or timed out, or was interrupted): whatever it left running is ended, and
     sudo's memory of the password goes (sudo -k; sudo keeps it per terminal and session, timestamp_type=tty in
     /etc/sudoers.d/00-osyr-defaults, five minutes), so that nothing left behind can use it. Returns a dict for the log.
 
     cgroup (the route on the OSYR image): the line ran in a control group of its own; cgroup.kill ends every process
-    still in it at once, then the group is removed. A process of the person's can move itself to another control group
-    of the person's before that (the person owns the subtree systemd delegates to them), so the chat's session is
-    then searched (sweep(): `before` is the session's processes when the line started): anything from the line still
-    in it is killed, and administrator lines are switched off for the rest of this chat (LOCKED), because a process
-    that got out of its control group on purpose may also get past a search of /proc. Without a cgroup (fallback, a
-    test host): the line's process group and the processes that carry its mark are killed, then the same sweep.
-    The caller holds Ctrl-C back while this runs (run()); sudo -k runs whatever happens."""
+    still in it at once. A process of the person's can move itself to another control group of the person's before
+    that, so the chat's session is then searched (sweep(): what started there since `first`, the line's start, and is
+    not the chat's own): what is found is killed. What could not be killed is remembered (LEFTOVERS): no administrator
+    line runs while it lives (check_session()). Without a cgroup (fallback, a test host): the line's process group and
+    the processes that carry its mark are killed, then the same sweep. The caller holds Ctrl-C back while this runs
+    (run()); sudo -k runs whatever happens."""
     info = {"cleanup": "cgroup" if cgroup else "fallback"}
     try:
         if cgroup:
             why = kill_cgroup(cgroup)
             if why:
                 info["cgroup_error"] = why
-                LOCKED["why"] = LOCKED["why"] or f"the line's control group could not be ended ({why})"
+                LEFTOVERS.update(cgroup_members(cgroup))
         for _ in range(1 if cgroup else 5):
             try:
                 os.killpg(p.pid, signal.SIGKILL)
@@ -435,13 +447,12 @@ def end_line(p, mark, before=frozenset(), cgroup=None):
             p.wait(timeout=5)
         except (subprocess.TimeoutExpired, OSError):
             pass
-        found = sweep(before, p.pid)
+        found, alive = sweep((first, None), p.pid)
         if found:
             info["strays"] = len(found)
-            if cgroup:
-                LOCKED["why"] = LOCKED["why"] or "a program the line left in the chat's session got out of its control group"
-        if LOCKED["why"]:
-            info["locked"] = LOCKED["why"]
+        LEFTOVERS.update(alive)
+        if LEFTOVERS:
+            info["leftovers"] = sorted(pid for pid, _ in LEFTOVERS)
     finally:
         security.forget()
     return info
@@ -534,10 +545,10 @@ def _admin_line(bash, cwd, out, err, limit, mark, use_cgroup):
     else:
         argv, env, keep = bash, {**os.environ, **ENV, LINE_ID: mark}, ()
     held = _HeldInterrupt()
-    interrupted, timed_out, rc, p, info = False, False, -9, None, {}
+    interrupted, timed_out, rc, p, info, first = False, False, -9, None, {}, now_ticks() - 1
     try:
         try:
-            before = session_members() if own_terminal() else frozenset()
+            first = now_ticks() - 1   # (start times are whole ticks: one tick of margin)
             p = subprocess.Popen(argv, cwd=cwd, env=env, pass_fds=keep, stdin=subprocess.DEVNULL, stdout=out,
                                  stderr=err, preexec_fn=_child_admin)
         except OSError as e:
@@ -572,7 +583,7 @@ def _admin_line(bash, cwd, out, err, limit, mark, use_cgroup):
                         except subprocess.TimeoutExpired:
                             pass
                     else:
-                        info = end_line(p, mark, before, cgroup)
+                        info = end_line(p, mark, first, cgroup)
                     break
                 except KeyboardInterrupt:
                     interrupted = True
@@ -589,7 +600,12 @@ def _admin_line(bash, cwd, out, err, limit, mark, use_cgroup):
     return rc, timed_out, info
 
 
-def run(command, cwd, timeout=None, admin=False, unfenced=False):
+# The PATH of a line that runs one of the image's sudo -n programs outside the fence (shellguard.wrapper_shape): its
+# command word is a bare name, and it must be the image's program (round 7)
+WRAPPER_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+def run(command, cwd, timeout=None, admin=False, unfenced=False, wrapper=False):
     """Runs it and returns (result for the model, new current folder).
     admin: the command was approved as an administrator command. Any other command starts in
     a new session with no controlling terminal: it cannot use the password sudo remembers for
@@ -619,9 +635,10 @@ def run(command, cwd, timeout=None, admin=False, unfenced=False):
     bash = ["bash", "-c", script, "osyr-shell"]
     cleanup = None
     if admin:
-        if LOCKED["why"]:
+        left = check_session()
+        if left:
             security.forget()
-            return {"ok": False, "code": "ADMIN_LOCKED", "data": {"why": LOCKED["why"]}, "hint": LOCKED_HINT}, cwd
+            return {"ok": False, "code": "ADMIN_LEFTOVER", "data": {"pids": left}, "hint": leftover_hint(left)}, cwd
         route = "cgroup" if CGROUP_MODE != "off" and cgroup_possible() else "fallback"
         if route == "fallback" and CGROUP_MODE == "require":
             security.forget()   # (the chat may have had the password typed for it already)
@@ -668,6 +685,10 @@ def run(command, cwd, timeout=None, admin=False, unfenced=False):
                                 "Tell the user to run it in a terminal."}, cwd
             argv, keep = [sys.executable, "-I", FENCE_EXEC, str(ruleset), "--", *argv], (ruleset,)
         env = {**os.environ, **ENV}
+        if wrapper:
+            env = {k: v for k, v in env.items() if not k.startswith("BASH_FUNC_") and k not in ("BASH_ENV", "ENV",
+                                                                                                 "CDPATH", "GLOBIGNORE")}
+            env["PATH"] = WRAPPER_PATH
         with open(out_path, "wb") as out, open(err_path, "wb") as err:
             try:
                 p = subprocess.Popen(argv, cwd=cwd, env=env, pass_fds=keep,
@@ -729,11 +750,10 @@ def run(command, cwd, timeout=None, admin=False, unfenced=False):
     if new_cwd != cwd:
         data["cwd"] = new_cwd
     hint = None
-    if cleanup:
-        if cleanup.get("locked"):
-            hint = ("It left a program running in the chat's terminal outside its control: it was stopped, and "
-                    "administrator commands are now off in this chat. Tell the user to close this terminal window and "
-                    "open a new chat.")
+    if cleanup and cleanup.get("leftovers"):
+        hint = ("It left a program running that could not be stopped (pid "
+                + ", ".join(str(x) for x in cleanup["leftovers"]) + "): no administrator command runs until it is "
+                "gone. Tell the user.")
     if cut_out or cut_err:
         data["truncated"] = True
         data["full_output"] = out_path if cut_out else err_path

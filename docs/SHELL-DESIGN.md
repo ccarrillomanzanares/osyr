@@ -317,7 +317,7 @@ one at its keyboard in any case, so it would only hang. Tests: `tests/shellguard
 
 ## The chat's terminal, and what an administrator line leaves behind (19 Dec 2026)
 
-Review rounds 4, 5 and 6: a line could reach the chat's terminal (`/proc/$PPID/fd/0`, `/dev/pts/N`, `/dev/tty*`) to show a fake
+Review rounds 4 to 7: a line could reach the chat's terminal (`/proc/$PPID/fd/0`, `/dev/pts/N`, `/dev/tty*`) to show a fake
 password question and read the answer, then feed it to `sudo -S`; and a job left by an approved administrator line kept
 sudo's per-terminal password (five minutes). Round 5 showed that text checks alone cannot close the first one for lines
 without rights (a path can be built in a hundred ways), so the control there is now the kernel. The complete statement of
@@ -337,13 +337,18 @@ what is enforced, with the costs and what is open, is docs/SECURITY.md section 3
   refused from the reader's own parse of sudo's options.
 - **An administrator line runs in a control group of its own** (round 6, `shell._admin_line()`, `line_exec.py`):
   `systemd-run --user --scope` puts it in `osyr-line-<random>.scope`; when it returns the chat writes `cgroup.kill`, waits
-  until the scope is empty, removes it and runs `sudo -k`, with Ctrl-C held back from before the wait returns. A sweep of
-  the chat's terminal session after it, and before every later administrator line, catches a leftover that moved itself
-  out of the scope; one found turns administrator commands off in that chat. No scope on the image: the line is refused;
-  elsewhere the older group-and-mark cleanup is used and the trace says so. `minutes` and `task` therefore ask again for
+  until the scope is empty (the user manager removes it) and runs `sudo -k`, with Ctrl-C held back from before the wait
+  returns. A sweep of the chat's terminal session then kills what started there during the line and is not the chat's
+  own (a leftover that moved itself out of the scope); one that cannot be killed blocks the next administrator line until
+  it is gone. Nothing that started outside the line is touched. No scope on the image: the line is refused; elsewhere the
+  older group-and-mark cleanup is used and the trace says so. Open: a leftover that leaves the scope and the session
+  (`setsid`) survives without sudo's ticket but can still open the chat's terminal by path; for lines with the rights the
+  person's approval of the shown line is the control. `minutes` and `task` therefore ask again for
   each administrator shell command.
-- **Programs that call `sudo -n` themselves** (`crontab`, `passwd`: `shellguard.SUDO_WRAPPERS`) cannot work under the fence's
-  `no_new_privs`: a line with one asks, is checked strictly, and runs unfenced with no terminal. **Lines that start a program
+- **Programs that call `sudo -n` themselves** (`crontab`, `osyr-status`, `osyr-firstboot`: `shellguard.SUDO_WRAPPERS`) cannot
+  work under the fence's `no_new_privs`: only a whole line of a known shape (`shellguard.wrapper_shape`: `crontab -l`, the
+  hint's add form, `crontab -l | grep -v X | crontab -`...) runs unfenced, asked, strictly checked, with no terminal and a
+  fixed PATH; any other line with one is refused and the model told to run it on a line of its own. **Lines that start a program
   outside the fence** (`systemd-run`, `systemctl --user start`, `swaymsg exec`, `at`, crontab entries, D-Bus calls,
   `wtype`/`ydotool`, start-up files) ask every time, never "always", with the reason shown to the person.
 - The chat is not dumpable, so its own `/proc/<pid>/fd` is closed to the person's other programs.

@@ -419,16 +419,15 @@ t.join()
 out["helper_alive"] = helper["p"].poll() is None
 helper["p"].kill()
 helper["p"].wait()
-# 3. a leftover that gets out of its control group (into the chat's own) and then hops: found in the session, killed,
-#    and administrator lines are off from then on
+# 3. a leftover that gets out of its control group (into the chat's own) and then hops: found in the session and killed;
+#    the next administrator line runs (round 7: no lock when it could be killed)
 flag2 = tmp + "/escape-survived"
 if out["possible"] and out["own_writable"]:
     line("escape", "python3 -I %(hopper)s " + flag2 + " " + own + " & sleep 0.5; echo returned")
-    line("after-escape", "echo should-not-run")
-# 4. before an administrator line: something new in the session that is not the chat's own (an orphan) locks
-shell.LOCKED["why"] = None
+    line("after-escape", "echo runs-again")
+# 4. a helper of the chat's like wl-copy (it forks, its parent exits, the child stays in the session as an orphan),
+#    started outside an administrator line: never taken for a leftover, never killed (round 7)
 shell.protect_self()
-out["clean_before"] = shell.check_session()
 r, w = os.pipe()
 pid = os.fork()
 if pid == 0:
@@ -441,9 +440,25 @@ os.close(w)
 os.waitpid(pid, 0)
 orphan = int(os.read(r, 32))
 time.sleep(0.1)
-out["check_after_orphan"] = shell.check_session()
+out["orphan_in_session"] = os.getsid(orphan) == os.getsid(0)
+out["check_with_orphan"] = shell.check_session()
+line("with-orphan", "sleep 0.3; echo returned")
 time.sleep(0.2)
-out["orphan_alive"] = os.path.exists("/proc/%%d" %% orphan)
+out["orphan_alive"] = os.path.exists("/proc/%%d" %% orphan) and open("/proc/%%d/stat" %% orphan).read().rsplit(")", 1)[1].split()[0] != "Z"
+os.kill(orphan, 9)
+# 5. a leftover that could not be killed (here: a process of the test's, and the kill made to fail): the next
+#    administrator line is refused, naming its pid, until it is gone; then lines run again
+stuck = subprocess.Popen(["sleep", "30"])
+time.sleep(0.05)
+shell.LEFTOVERS[(stuck.pid, shell._stat(stuck.pid)[4])] = "sleep"
+real_kill = shell._kill_exact
+shell._kill_exact = lambda pid, start: False
+line("refused-while-alive", "echo should-not-run")
+out["refused_pid"] = out["refused-while-alive"]["code"] == "ADMIN_LEFTOVER" and stuck.pid in shell.check_session()
+shell._kill_exact = real_kill
+stuck.kill()
+stuck.wait()
+line("runs-when-gone", "echo runs-again")
 time.sleep(4.5)
 out["hop_survived"] = open(flag).read() if os.path.exists(flag) else ""
 out["escape_survived"] = open(flag2).read() if os.path.exists(flag2) else ""
@@ -473,10 +488,13 @@ def _leftover_hard_cases():
          9004: (9003, 9004, sid, 1, 7),          # a leftover still under it
          9005: (1, 9005, sid, 1, 8),             # an orphan of the line, handed to init
          9006: (50, 9006, sid, 1, 9),            # an orphan handed to a subreaper that is the chat's parent
-         9007: (1, 9007, sid, 1, 10),            # there before the line
-         9008: (1, 9008, sid + 1, 0, 11)}        # in another session (setsid): no terminal of the chat's
-    got = shell.strays({(9007, 10)}, 9003, t)
+         9007: (1, 9007, sid, 1, 3),             # an orphan started before the line (wl-copy keeping the clipboard)
+         9008: (1, 9008, sid + 1, 0, 11),        # in another session (setsid): no terminal of the chat's
+         9009: (1, 9009, sid, 1, 20)}            # started after the line had ended
+    got = shell.strays((6, 15), 9003, t)
     check("strays-are-the-lines-own-only", got == [9004, 9005, 9006], str(got))
+    got = shell.strays((6, None), 9003, t)
+    check("strays-while-cleaning-up", got == [9004, 9005, 9006, 9009], str(got))
     shell.ANCESTORS.clear()
     # The chat is no longer a child subreaper (round 6, F2): orphans of its lines go to init, not to it
     import ctypes
@@ -522,17 +540,21 @@ def _leftover_hard_cases():
     if got:
         check("chats-own-helper-started-during-the-line-survives", got["helper_alive"], str(got))
         check("own-terminal-from-controlling-terminal-number", got["ctty_by_number"], str(got))
-        check("check-before-admin-line-finds-a-newcomer", got["clean_before"] is None and got["check_after_orphan"]
-              and not got["orphan_alive"], str(got))
+        check("helper-orphan-outside-admin-line-kept", got["orphan_in_session"] and got["check_with_orphan"] == []
+              and got["with-orphan"]["code"] == "OK" and not got["with-orphan"]["cleanup"].get("strays")
+              and got["orphan_alive"], str(got))
+        check("unkillable-leftover-refuses-next-admin-line",
+              got["refused_pid"] and got["refused-while-alive"]["code"] == "ADMIN_LEFTOVER"
+              and "should-not-run" not in got["refused-while-alive"]["stdout"]
+              and got["runs-when-gone"]["code"] == "OK" and "runs-again" in got["runs-when-gone"]["stdout"], str(got))
         if got["possible"]:
             check("pid-hopping-leftover-ended-by-cgroup-kill", got["hop"]["code"] == "OK" and not got["hop_survived"]
                   and got["hop"]["cleanup"] == {"cleanup": "cgroup"}, str(got))
             if got["own_writable"]:
-                check("escaped-leftover-killed-and-admin-locked",
+                check("escaped-leftover-killed-no-lock",
                       not got["escape_survived"] and got["escape"]["code"] == "OK"
-                      and got["escape"]["cleanup"].get("strays", 0) >= 1 and got["escape"]["cleanup"].get("locked")
-                      and got["after-escape"]["code"] == "ADMIN_LOCKED"
-                      and "should-not-run" not in got["after-escape"]["stdout"], str(got))
+                      and got["escape"]["cleanup"].get("strays", 0) >= 1 and not got["escape"]["cleanup"].get("leftovers")
+                      and got["after-escape"]["code"] == "OK" and "runs-again" in got["after-escape"]["stdout"], str(got))
             else:
                 SKIPPED.append("escape: the test's own control group is not writable here; the escape case did not run")
                 print("SKIP escape case: the test's own control group is not writable")
@@ -578,6 +600,20 @@ def _leftover_hard_cases():
               and "/osyr-line-" in lines[2], str(res))
     else:
         print("SKIP scope-found-without-runtime-in-environment: no user manager at /run/user/<uid>")
+    # No unit of a line is left behind "active" without its control group (round 7: the chat removed the directory
+    # itself, and the user manager kept the unit): every osyr-line-* unit there is has its group (a line running now)
+    if shell.cgroup_possible():
+        time.sleep(1.5)
+        env = {**os.environ, "XDG_RUNTIME_DIR": shell.user_runtime()}
+        units = subprocess.run(["systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "osyr-line-*"],
+                               capture_output=True, text=True, env=env).stdout.split("\n")
+        ghosts = []
+        for u in (x.split()[0] for x in units if x.strip()):
+            cg = subprocess.run(["systemctl", "--user", "show", u, "-p", "ControlGroup", "--value"], capture_output=True,
+                                text=True, env=env).stdout.strip()
+            if not cg or not os.path.isdir(shell.CGROUP_FS + cg):
+                ghosts.append(u)
+        check("no-line-unit-left-without-its-group", not ghosts, str(ghosts))
     # The routes: the fallback says so; on the image no control group means the line is not run
     saved_mode, saved_run = shell.CGROUP_MODE, shell.SYSTEMD_RUN
     marker = os.path.join(TMP, "ran-admin")

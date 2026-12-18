@@ -4369,7 +4369,10 @@ def backstop(command, reading, admin=False):
     seen = set(raw)
     for w in reading.words:
         seen.update(_tokens(w))
-    bus = bool(seen & BUS_WORDS) and any("systemd1" in t for t in seen)
+    # (the system bus's systemd runs as root; a call to the person's own manager, --user or --session, is not that:
+    # it starts a program with the person's rights, outside the fence, and is asked like systemd-run --user, outside())
+    bus = bool(seen & BUS_WORDS) and any("systemd1" in t for t in seen) and not (
+        seen & {"--user", "--session"} and not seen & {"--system", "sudo", "doas", "pkexec", "run0", "su"})
     names = _account_names(seen)
     if not (admin or reading.priv or bus) and not reading.unknown and reading.cmds and all(
             full and "/" not in written and (prog in FILE_PROGRAMS or prog in DATA_PROGRAMS - {"systemctl", "loginctl"})
@@ -5951,15 +5954,58 @@ def terminal_reach(command, reading, cwd, home, admin=False):
 
 # --- Programs of the image that call sudo -n themselves (round 6 of the review, F3) ------------------------------------
 # A program in /usr/bin whose own text runs `sudo -n` one of the helpers /etc/sudoers.d lets the people run without a
-# password. (Programs that reach sudo -n only through OSYR's modules, osyr-idle, osyr-session, osyr-hwtest, osyr-llama,
+# password. (passwd, OSYR's own, also calls it, but never from a line: alone it is refused (USER_ONLY, it needs the
+# keyboard), and with any word it refuses before it reaches sudo. Programs that reach sudo -n only through OSYR's modules, osyr-idle, osyr-session, osyr-hwtest, osyr-llama,
 # osyr-install, are the session's and the installer's, not a line's: under the fence their sudo step fails, and says so.)
 # In a line without the rights the fence sets no_new_privs, and sudo refuses to run then; so a line that calls one runs
 # outside the fence (osyr-chat), after the person's yes, with no terminal and its input /dev/null, and it is checked as
 # strictly as a line with the rights. tests/shellguard_cases.py reads the overlay and fails when this list is not whole.
 SUDO_WRAPPERS = {"crontab": "/usr/lib/osyr/osyr-crontab",               # (exec sudo -n, a shell script)
-                 "passwd": "/usr/lib/osyr/osyr-homekey",                # (multiuser.call_helper(sudo=True))
                  "osyr-status": "/usr/bin/systemctl suspend",           # (the bar: suspends on a low battery)
                  "osyr-firstboot": "/usr/lib/osyr/osyr-homekey"}        # (the first start's own password change)
+
+
+# What the person reads above the question, for each shape wrapper_shape() allows
+WRAPPER_SAYS = {"show": "it shows your scheduled jobs (crontab)", "add": "it changes what cron runs for you (crontab)",
+                "remove": "it changes what cron runs for you (crontab)", "replace": "it changes what cron runs for you (crontab)",
+                "clear": "it removes every job cron runs for you (crontab)", "program": "it runs {name}"}
+_W_LIT = r"""(?:'[^'\n]*'|"[^"$`\\!\n]*"|[A-Za-z0-9_@%+=:,./*-]+)"""     # (a literal word: nothing expands in it)
+_W_PATH = r"(?:~/|\./|[A-Za-z0-9_])[A-Za-z0-9_@%+=:,./-]*"                  # (a plain file of the person's)
+_W_CRON = r"(?:/usr/bin/)?crontab"
+_W_SHAPES = [
+    ("show", re.compile(_W_CRON + r"\s+-l(?:\s+2>\s*/dev/null)?(?:\s+>>?\s*" + _W_PATH + r")?\s*$")),
+    ("clear", re.compile(_W_CRON + r"\s+-r\s*$")),
+    ("replace", re.compile(_W_CRON + r"\s+" + _W_PATH + r"\s*$")),
+    ("replace", re.compile(r"(?:echo|printf)(?:\s+" + _W_LIT + r")+\s*\|\s*" + _W_CRON + r"\s+-\s*$")),
+    ("remove", re.compile(_W_CRON + r"\s+-l(?:\s+2>\s*/dev/null)?\s*\|\s*grep\s+-v(?:\s+-F)?\s+" + _W_LIT
+                          + r"\s*\|\s*" + _W_CRON + r"\s+-\s*$")),
+]
+
+
+def wrapper_shape(command):
+    """The shape of a line that runs a program of SUDO_WRAPPERS outside the fence (round 7), or None when it is not one
+    of them. The whole line must be exactly one of:
+      - crontab -l [2>/dev/null] [> or >> a plain file], crontab -r, crontab FILE (a plain name, no $, no /dev);
+      - echo|printf LITERAL WORDS | crontab -  (single quotes, double quotes without $ ` \\ !, or plain words);
+      - the guard's own hint for adding a line (crontab_add_line(): (crontab -l 2>/dev/null; echo '...') | crontab -,
+        with the variations a model makes, in _CRON_FORMS);
+      - crontab -l [2>/dev/null] | grep -v [-F] LITERAL | crontab -  (removing an entry);
+      - osyr-status or osyr-firstboot alone, with no words.
+    No assignment in front, no function, no other program, no other redirection; the command word is the bare name or
+    /usr/bin/<name>, and the chat runs it with a fixed PATH."""
+    c = command.strip()
+    if crontab_add_line(c):
+        return "add"
+    if any(ch in c for ch in "\n\r"):
+        return None
+    for shape, rx in _W_SHAPES:
+        if rx.fullmatch(c):
+            if re.search(r"(^|\s)(/dev|/proc|/sys)/", c.replace("2>/dev/null", "").replace("2> /dev/null", "")):
+                return None
+            return shape
+    if re.fullmatch(r"(?:/usr/bin/)?(osyr-status|osyr-firstboot)\s*", c):
+        return "program"
+    return None
 
 
 def sudo_wrappers(command, reading):
@@ -6030,20 +6076,21 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
     _READING[0] = reading = _Reading()
     try:
         r = _classify(command, cwd, home, _root, said)
-        wrappers = sudo_wrappers(command, reading) if r["class"] != BLOCK and command.strip() else []
+        wrappers = (sudo_wrappers(command, reading) if r["class"] != BLOCK and command.strip()
+                    and not admin_rights(r) else [])
         if wrappers:
-            # (round 6, F3: it runs a program of the image that calls sudo -n itself; the fence's no_new_privs would make
-            # sudo refuse, so osyr-chat runs the line outside the fence, after the person's yes, with no terminal; the
-            # strict check below is the one for lines with the rights)
-            r = dict(r, wrapper=wrappers)
-            code = {h for h in reading.heads if h in INTERPRETERS or re.fullmatch(r"(python|perl|ruby|node|lua|php)[\d.]*", h)}
-            if code:
-                # (the code of an interpreter is not read, and this line runs without the fence: refused)
-                return block("it runs " + ", ".join(sorted(code)) + ", whose code is not read, in a line that runs without "
-                             "the chat's fence (" + ", ".join(wrappers) + " needs that); run them in two lines")
-            if r["class"] == PASS:
-                r = dict(r, **{"class": CONFIRM, "reason": "it uses " + ", ".join(wrappers) + ", which runs a helper "
-                                                           "with the administrator's rights"})
+            # (rounds 6 and 7: it runs a program of the image that calls sudo -n itself; the fence's no_new_privs would
+            # make sudo refuse, so osyr-chat runs the line outside the fence, after the person's yes, with no terminal,
+            # and with a fixed PATH. Only the shapes wrapper_shape() knows take that route; any other line with such a
+            # program in it is refused: the model is told to run it on a line of its own)
+            shape = wrapper_shape(command)
+            if not shape:
+                name = wrappers[0]
+                return block(f"{name} must run on a line of its own", code="ALONE",
+                             hint=f"Run {name} on a line of its own, with nothing else on it.")
+            r = dict(r, wrapper=wrappers, wrapper_shape=shape,
+                     **{"class": CONFIRM, "reason": r["reason"] if shape == "add" and r.get("reason")
+                        else WRAPPER_SAYS[shape].format(name=wrappers[0])})
         if r["class"] != BLOCK and command.strip():
             # (before the backstop: a line that reaches the terminal is refused for that, whoever runs it)
             h = os.path.normpath(home or os.path.expanduser("~"))

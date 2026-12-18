@@ -3375,3 +3375,11 @@ README state these figures and nothing beyond them.
   fence leaves out the chat's own terminal by device number (`ttyS0`, `hvc0`). Signals to the person's processes are
   documented, not fenced. Tests: `ROUND6_*` in `tests/shellguard_cases.py`; the cgroup, hopper, zombie, helper,
   fallback, refusal, Ctrl-C and device-number cases in `tests/security_cases.py`.
+- Round 7 of the review (19 Dec 2026, branch `exam6-fix`): the session check no longer locks the chat on its own helpers
+  (wl-copy's orphan, a shell's job): a stray is only what started in the chat's session while the administrator line
+  ran; it is killed, and only one that could not be killed refuses the next administrator line (`ADMIN_LEFTOVER`,
+  until it is gone); no cgroup is frozen; the chat's wl-copy calls start in a session of their own. The unfenced route
+  for `sudo -n` programs takes only whole lines of known shapes (`wrapper_shape`); others are refused (`ALONE`). The
+  scope is no longer removed by the chat (the user manager kept ghost units). `busctl --user call ... StartUnit` asks
+  like `systemd-run --user`. The suites no longer depend on the host's files or on TMPDIR's depth. Open, documented: a
+  leftover that leaves its scope and session can still open the chat's terminal by path.

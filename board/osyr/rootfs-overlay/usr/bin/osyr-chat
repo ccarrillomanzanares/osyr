@@ -1433,8 +1433,8 @@ def run_shell(command, sess, timeout=None):
             if g.get("outside"):
                 print(f"  {g['outside']}.")   # (shown to the person only, like the lines above; never to the model)
             if g.get("wrapper") and not admin:
-                print(f"  It uses {', '.join(g['wrapper'])}, which needs the administrator's helper: it runs without the "
-                      f"chat's fence, and without your terminal.")
+                print(f"  {g['reason'][:1].upper()}{g['reason'][1:]}. It runs outside the chat's fence, without your "
+                      f"terminal.")
             if g.get("unsure"):
                 print("  A file name in it could not be read from the line (it is only known when it runs: "
                       + ", ".join(g["unsure"][:3]) + "). Check what it opens before you say yes.")
@@ -1442,15 +1442,14 @@ def run_shell(command, sess, timeout=None):
             if answer == "no":
                 oshell.audit(**log, answer="no")
                 return declined("this command", said)
-    if admin:
-        oshell.check_session()   # (anything new in this window's session that is not the chat's own: locks, below)
-    if admin and oshell.LOCKED["why"]:
-        # (an earlier administrator line left something in this terminal's session outside its control group: no
-        # password is asked for in this window again; shell.end_line)
-        print(f"{DIM}[not run: administrator commands are off in this chat, because an earlier one left a program "
-              f"running in this window. Close this window and open a new chat.]{RESET}")
-        oshell.audit(**log, answer=answer, code="ADMIN_LOCKED", why=oshell.LOCKED["why"])
-        return {"ok": False, "code": "ADMIN_LOCKED", "data": {}, "hint": oshell.LOCKED_HINT}
+    left = oshell.check_session() if admin else []
+    if left:
+        # (a program an earlier administrator line left could not be killed: no password is asked for while it runs;
+        # checked again each time, shell.end_line)
+        print(f"{DIM}[not run: a program left by the previous administrator command is still running (pid "
+              f"{', '.join(str(x) for x in left)}). Close it, or restart the computer.]{RESET}")
+        oshell.audit(**log, answer=answer, code="ADMIN_LEFTOVER", pids=left)
+        return {"ok": False, "code": "ADMIN_LEFTOVER", "data": {"pids": left}, "hint": oshell.leftover_hint(left)}
     if admin and oshell.CGROUP_MODE == "require" and not oshell.cgroup_possible():
         # (on the OSYR image an administrator line runs only in a control group of its own: shell.end_line. Said before
         # the password is asked for)
@@ -1489,7 +1488,8 @@ def run_shell(command, sess, timeout=None):
         saved = None
     try:
         with keyboard():  # (a command may read the terminal: its password, a question)
-            res, sess.cwd = oshell.run(command, cwd, timeout, admin=admin, **({"unfenced": True} if unfenced else {}))
+            res, sess.cwd = oshell.run(command, cwd, timeout, admin=admin, **({"unfenced": True} if unfenced else {}),
+                                       **({"wrapper": True} if not admin and g.get("wrapper") else {}))
     finally:
         if saved is not None:
             try:
@@ -1499,13 +1499,13 @@ def run_shell(command, sess, timeout=None):
     cleanup = res.pop("cleanup", None)   # (how an administrator line was ended: the logs only, not the model)
     if cleanup:
         dbg("admin-line-end", **{k: v for k, v in cleanup.items() if k in ("cleanup", "strays", "cgroup_failed",
-                                                                            "cgroup_error")})
+                                                                            "cgroup_error", "leftovers")})
     if res.get("code") in ("CGROUP_UNAVAILABLE", "CGROUP_FAILED"):
         print(f"{DIM}[not run: this computer could not give the command a control group of its own, so what it leaves "
               f"running could not be ended for sure. Run it in a terminal of your own.]{RESET}")
-    elif cleanup and cleanup.get("locked"):
-        print(f"{DIM}[the command left a program running in this window outside its control: it was stopped, and "
-              f"administrator commands are now off in this chat. Close this window and open a new chat.]{RESET}")
+    elif cleanup and cleanup.get("leftovers"):
+        print(f"{DIM}[the command left a program running that could not be stopped (pid "
+              f"{', '.join(str(x) for x in cleanup['leftovers'])}): no administrator command runs until it is gone.]{RESET}")
     oshell.audit(**log, answer=answer, code=res.get("code"), exit=res.get("data", {}).get("exit"),
                  seconds=res.get("data", {}).get("seconds"), **({"cleanup": cleanup} if cleanup else {}))
     return oshell.after_start(command, res, sess.cwd)
@@ -2354,7 +2354,10 @@ def _run_clipboard(args, sess):
         text = str(args.get("text") or "")
         print(f"{DIM}[clipboard: copy {len(text)} characters]{RESET}")
         clipboard_history.mark_agent_copy(text)     # (osyr call group join refuses a link the assistant copied)
-        p = subprocess.run(["wl-copy"], input=text, capture_output=True, text=True, env=env, timeout=10)   # (stdin, never argv)
+        # (stdin, never argv; a session of its own: wl-copy stays as the clipboard's owner, outside this terminal's
+        # session, where an administrator line's cleanup looks)
+        p = subprocess.run(["wl-copy"], input=text, capture_output=True, text=True, env=env, timeout=10,
+                           start_new_session=True)
         return ({"ok": True, "data": {"copied": len(text)}} if p.returncode == 0 else
                 {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": p.stderr.strip()}})
     # A copy marked as a password (osyr passwords copy, or another password manager: the type

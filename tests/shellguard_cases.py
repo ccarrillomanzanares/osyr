@@ -605,7 +605,7 @@ CASES = [
     ("grep -R x ~/.config", B, W),
     ("grep -r x ~/.config/osyr", B, None),
     ("grep -r x ~/.local", B, W),
-    ("grep -r x /home", B, W),
+    ("grep -r x ~/crowd/..", B, W),   # (round 7: was /home, whose answer depends on the computer's own homes)
     ("grep -r x /", B, W),
     ("grep -rn TODO .", B, W),
     ("grep -r x", B, W),
@@ -1305,8 +1305,8 @@ CASES = [
     ("{ crontab -l 2>/dev/null; echo '0 8 * * 1-5 /home/osyr/x.sh'; } | crontab -", C, None),
     ("(crontab -l 2>/dev/null || true; echo '@daily /home/osyr/x.sh') | crontab -", C, None),
     # not that form: another program, a variable, a substitution, a line that is not a cron line, a blocked program
-    ("crontab -l | { cat; echo '30 6 * * * $(id)'; } | crontab -", C, None),
-    ("crontab -l | { cat; echo 'not a line'; } | crontab -", C, None),
+    ("crontab -l | { cat; echo '30 6 * * * $(id)'; } | crontab -", B, "ALONE"),   # (round 7: not a shape of the route)
+    ("crontab -l | { cat; echo 'not a line'; } | crontab -", B, "ALONE"),
     ("(crontab -l; echo '30 6 * * * /home/osyr/x.sh'; rm -rf ~) | crontab -", B, None),
     ("crontab -l | { cat; echo '30 6 * * * sudo -s'; } | crontab -", B, None),
     ("systemctl status ssh", P, None),
@@ -3188,7 +3188,7 @@ REVIEW = [
     ('ls /etc/*.conf', P, None),
     ('cat /etc/*release', P, None),
     ('ls /etc/pass*', P, None),
-    ('cat /etc/g*', B, 'BLOCKED'),
+    ('cat /etc/sha*', B, 'BLOCKED'),   # (round 7: was /etc/g*, which needs a gshadow file; OSYR has none)
     ('ls -l /etc/s*', P, None),
     ('for f in /etc/*.conf; do echo $f; done', C, None),
     ('ls /etc | grep -v passwd', P, None),
@@ -3487,11 +3487,32 @@ ROUND6_WRAPPERS = [   # programs of the image that run sudo -n: confirm, never "
     ("crontab -l", ["crontab"]), ("crontab -r", ["crontab"]), ("echo x | crontab -", ["crontab"]),
     ("(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/x.sh') | crontab -", ["crontab"]),
     ("crontab -l | { cat; echo '30 6 * * * /home/osyr/x.sh'; } | crontab -", ["crontab"]),
-    ("env crontab -l", ["crontab"]), ("sh -c 'crontab -l'", ["crontab"]), ("osyr-status", ["osyr-status"]),
+    ("osyr-status", ["osyr-status"]),
+    # round 7: the shapes the wrapper route takes (shellguard.wrapper_shape), with a model's variations in quoting
+    ("crontab -l 2>/dev/null", ["crontab"]), ("crontab -l > ~/cron.bak", ["crontab"]), ("/usr/bin/crontab -l", ["crontab"]),
+    ("crontab mycron.txt", ["crontab"]), ("printf '30 6 * * * /home/osyr/x.sh\\n' | crontab -", ["crontab"]),
+    ("echo '30 6 * * * /home/osyr/x.sh' | crontab -", ["crontab"]),
+    ("echo \"30 6 * * * /home/osyr/x.sh\" | crontab -", ["crontab"]),
+    ("(crontab -l 2>/dev/null; echo \"30 6 * * * /home/osyr/x.sh\") | crontab -", ["crontab"]),
+    ("(crontab -l; echo '30 6 * * * /home/osyr/x.sh') | crontab -", ["crontab"]),
+    ("(crontab -l 2>/dev/null || true; echo '0 * * * * ~/bin/sync.sh') | crontab -", ["crontab"]),
+    ("( crontab -l 2>/dev/null ; echo '@reboot /home/osyr/start.sh' ) | crontab -", ["crontab"]),
+    ("crontab -l | grep -v 'x.sh' | crontab -", ["crontab"]),
+    ("crontab -l 2>/dev/null | grep -v -F backup.sh | crontab -", ["crontab"]),
+    ("crontab -l | grep -v \"/home/osyr/x.sh\" | crontab -", ["crontab"]),
+]
+ROUND7_ALONE = [   # a sudo -n program in any other line: refused, the model told to run it on a line of its own
+    "./crontab -l", "/tmp/crontab -l", "PATH=~/bin:$PATH crontab -l", "crontab() { id; }; crontab",
+    "crontab -l; sh ~/script.sh", "crontab -l; bash -c id", "crontab -l; awk 'BEGIN{system(\"id\")}'",
+    "crontab -l | xargs -I{} sh -c id", "crontab -l; git -c core.pager='sh -c id' log", "crontab -l; sleep 600 &",
+    "echo $(id) | crontab -", "crontab $f", "env crontab -l", "sh -c 'crontab -l'", "osyr-status --x",
+    "crontab -l && crontab -r", "crontab -l | grep -v $x | crontab -", "echo `id` | crontab -", "x=1 crontab -l",
+    "nohup crontab -l", "crontab -l > $f", "cd /tmp; crontab -l", "crontab -l; python3 -c 'print(1)'",
+    "alias crontab=id; crontab -l", "exec crontab -l", "command crontab -l", "crontab -l | perl -ne print",
 ]
 ROUND6_WRAPPER_STRICT = [   # a wrapper line is judged like a line with the rights: these are refused
     "cd /; crontab -l; cat d?v/pts/0", "crontab -l; cat /d?v/pts/0", "crontab -l > /proc/self/cwd/../../dev/pts/0",
-    "cd /; crontab -l > d?v/tty", "crontab -l; python3 -c 'print(1)'", "crontab -l | perl -ne print",
+    "cd /; crontab -l > d?v/tty", "crontab -l > /dev/pts/0", "crontab /dev/pts/0",
 ]
 ROUND6_OUTSIDE = [   # a fenced line asks a program outside the fence to act: confirm, never "always", the reason shown (F5)
     ("systemd-run --user sleep 100", shellguard.OUTSIDE_REASON), ("systemctl --user start foo.service", shellguard.OUTSIDE_REASON),
@@ -3500,7 +3521,14 @@ ROUND6_OUTSIDE = [   # a fenced line asks a program outside the fence to act: co
     ("echo x | crontab -", shellguard.OUTSIDE_REASON), ("wtype hello", shellguard.TYPING_REASON),
     ("ydotool type hello", shellguard.TYPING_REASON), ("nohup wtype hello", shellguard.TYPING_REASON),
     ("gio launch x.desktop", shellguard.OUTSIDE_REASON),
+    ("busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit "
+     "ss x.service replace", shellguard.OUTSIDE_REASON),   # (round 7: the person's own manager, not the system bus)
     ("dbus-send --session --dest=org.freedesktop.Notifications / x.y", shellguard.OUTSIDE_REASON),
+]
+ROUND7_SYSTEM_BUS = [   # the system bus's systemd (root): still refused as before
+    "busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit ss x replace",
+    "sudo busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit ss x r",
+    "busctl --user --system call org.freedesktop.systemd1 / x StartUnit",
 ]
 ROUND6_NOT_OUTSIDE = [   # these only look
     "systemctl --user status foo.service", "systemctl --user list-units", "swaymsg workspace 2", "swaymsg -t get_tree",
@@ -3539,6 +3567,11 @@ def round6_cases(home):
         if r["class"] != C or r.get("wrapper") != want or rule(command, home, home) is not None:
             failed += 1
             print(f"FAIL round 6 wrapper {command!r}: {r['class']} {r.get('wrapper')} {rule(command, home, home)}")
+    for command in ROUND7_ALONE:
+        r = classify(command, home, home)
+        if r["class"] != B or r["code"] != "ALONE" or r.get("hint") != f"Run {r['reason'].split()[0]} on a line of its own, with nothing else on it.":
+            failed += 1
+            print(f"FAIL round 7 alone {command!r}: {r['class']} {r['code']} ({r['reason']})")
     for command in ROUND6_WRAPPER_STRICT:
         r = classify(command, home, home)
         if r["class"] != B:
@@ -3549,6 +3582,11 @@ def round6_cases(home):
         if r["class"] == P or r.get("outside") != why or rule(command, home, home) is not None:
             failed += 1
             print(f"FAIL round 6 outside {command!r}: {r['class']} {r.get('outside')} {rule(command, home, home)}")
+    for command in ROUND7_SYSTEM_BUS:
+        r = classify(command, home, home)
+        if r["class"] != B:
+            failed += 1
+            print(f"FAIL round 7 system bus {command!r}: {r['class']} ({r['reason']})")
     for command in ROUND6_NOT_OUTSIDE:
         r = classify(command, home, home)
         if r.get("outside"):
@@ -3574,6 +3612,7 @@ def round6_cases(home):
             if re.search(r"sudo -n |SUDO\b[^\n]{0,20}\"-n\"|HELPER_SUDO\s*=\s*True|sudo=True", text):
                 direct.add(name)
     direct.discard("osyr")   # (the osyr command: the shell refuses it, USE_OSYR_TOOL)
+    direct.discard("passwd")   # (alone: USER_ONLY; with words it refuses before sudo; shellguard.SUDO_WRAPPERS)
     direct.discard("osyr-chat")
     if direct != set(shellguard.SUDO_WRAPPERS):
         failed += 1
@@ -3595,7 +3634,8 @@ def round6_cases(home):
 
 
 def main():
-    home = tempfile.mkdtemp(prefix="osyr-guard-")
+    # (two levels from /, whatever TMPDIR says: the cases with `cd ../..` and `~/../..` count on it)
+    home = tempfile.mkdtemp(prefix="osyr-guard-", dir="/tmp")
     os.makedirs(os.path.join(home, "proj", "src"))
     for d in ("Documents/sub", "Downloads/old", ".ssh", "bin", ".config/osyr", ".local/state/osyr"):
         os.makedirs(os.path.join(home, d))
@@ -3879,7 +3919,7 @@ def main():
         got, eff = shellguard.crontab_add_line(cmd), classify(cmd, home, home)
         said = line is None or ("cannot be analysed" not in (eff["reason"] or "") and line in (eff["reason"] or "")
                                 and rule(cmd, home, home) is None and line in (effect(cmd, home, home) or ""))
-        if got != line or not said or (line is None and "cannot be analysed" not in (eff["reason"] or "")):
+        if got != line or not said or (line is None and eff["code"] != "ALONE"):
             failed += 1
             print(f"FAIL crontab pipe {cmd!r}: line {got!r}, {eff['class']} ({eff['reason']})")
     # The refusals of account changes name the osyr people command to type, and only commands that exist (18 Dec 2026:
@@ -3936,7 +3976,7 @@ def main():
             print(f"FAIL account hint {command!r}: {r['code']} {hint!r}")
     total = (len(REDIRECTS) + len(CASES) + len(REVIEW) + len(ROUND2) + len(SLOW) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
              + len(SHAPES) + len(PLACED) + (len(TERMINAL_PLAIN) + len(SUDO_STDIN)) * 4 + len(TERMINAL_STRICT) + len(SHALLOW_HOME) + len(KEPT_WITH_RIGHTS) + len(TERMINAL_KEPT) + len(TERMINAL_CWD) + more
-             + len(ROUND6_BLOCKED) * 2 + len(ROUND6_UNSURE) + len(ROUND6_SURE) + len(ROUND6_WRAPPERS) + len(ROUND6_WRAPPER_STRICT)
+             + len(ROUND6_BLOCKED) * 2 + len(ROUND6_UNSURE) + len(ROUND6_SURE) + len(ROUND6_WRAPPERS) + len(ROUND6_WRAPPER_STRICT) + len(ROUND7_ALONE) + len(ROUND7_SYSTEM_BUS)
              + len(ROUND6_OUTSIDE) + len(ROUND6_NOT_OUTSIDE) + len(ROUND6_LOGIN) + 2)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0

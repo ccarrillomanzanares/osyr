@@ -46,7 +46,8 @@ def put_secret(text):
     env = dict(os.environ)
     env.setdefault("WAYLAND_DISPLAY", "wayland-1")
     try:
-        p = subprocess.run(["wl-copy", "--sensitive"], input=text.encode(), capture_output=True, env=env, timeout=10)
+        p = subprocess.run(["wl-copy", "--sensitive"], input=text.encode(), capture_output=True, env=env, timeout=10,
+                           start_new_session=True)   # (it stays as the clipboard's owner: not in the chat's session)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return p.returncode == 0

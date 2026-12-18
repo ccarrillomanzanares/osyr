@@ -323,7 +323,7 @@ From v0.37.0:
   terminal of its own for the command, a password remembered for one terminal and five minutes at most (the chat also forgets it after each administrator shell command, below). Programs
   that run as administrator start with a fixed interpreter path and isolated Python.
 - `sudo` refuses an empty password, like the login and the lock screen.
-- **The chat's terminal and what a line leaves behind (19 Dec 2026, review rounds 4, 5 and 6).** A line could otherwise print
+- **The chat's terminal and what a line leaves behind (19 Dec 2026, review rounds 4 to 7).** A line could otherwise print
   a fake password question on the chat's terminal, or read what the person types, and hand it to `sudo -S`; and a job an
   administrator line left running could use sudo's per-terminal memory (`timestamp_type=tty`, five minutes). What is
   enforced, and by whom:
@@ -375,39 +375,54 @@ From v0.37.0:
      `user@<uid>.service/app.slice` and it runs in place, in the chat's terminal and session (sudo keeps its terminal).
      A small launcher checks it is in that scope before bash starts and tells the chat so (else the line counts as never
      started). When the line returns, also after a timeout or an interrupt, the chat writes `cgroup.kill` (the kernel ends
-     every process in the scope at once, whatever its pid, group or session), waits for `populated 0`, removes the scope,
-     and runs `sudo -k`; SIGINT is held back from before the wait returns until after `sudo -k` (`shell._HeldInterrupt`),
+     every process in the scope at once, whatever its pid, group or session), waits for `populated 0` (the user manager
+     then stops and forgets the empty scope; one still there a second later is stopped through it, so no `osyr-line-*`
+     unit stays "active"), and runs `sudo -k`; SIGINT is held back from before the wait returns until after `sudo -k` (`shell._HeldInterrupt`),
      so an interrupt can never skip it. The chat itself stays in the login session's scope (`session-N.scope`, root's),
      which a line cannot enter; nothing is snapshotted by pid and the chat is no subreaper (rounds 4-5 used both: a
      pid-hopping leftover could outrun the scan, orphans stayed as zombies, and a helper the chat started meanwhile was
      taken for a leftover). **Leaving the scope**: the scope's `cgroup.procs` belongs to the person, so a leftover can move
-     itself to a sibling cgroup of theirs before the kill. That takes a deliberate write; after the kill the chat sweeps the
-     chat's terminal session (`shell.sweep`: every process with the chat's session id that is not the chat, its ancestors,
-     what the chat itself started, or what was there before the line; by pidfd, by group, and by freezing the cgroup it
-     moved to); if it finds one, the chat **turns administrator commands off for the rest of that chat** (`ADMIN_LOCKED`)
-     and tells the person to close the window. Before every later administrator line the same check runs again
-     (`shell.check_session`). The property held: after an administrator line ends, no process of that line still has the
-     chat's terminal as its controlling terminal in the chat's session, or administrator lines are off in that chat.
+     itself to a sibling cgroup of theirs before the kill. After the kill the chat sweeps its terminal session
+     (`shell.sweep`, `shell.strays`, round 7): a process is taken for a leftover only if it is in the chat's session,
+     **started while the line ran** (its start time in `/proc/<pid>/stat`, from just before the line until the sweep ends),
+     and is not the chat, an ancestor of it (osyr-console, the person's shell) or something the chat itself started
+     outside the line's process tree. Nothing that started at any other time is touched: a clipboard owner (`wl-copy`)
+     or a job of the shell the chat was started from stays. Leftovers are killed by pidfd and by process group; no
+     control group is frozen. One that could not be killed is remembered: **the next administrator line is refused**
+     (`ADMIN_LEFTOVER`, its pid named), and checked again each time; it clears by itself when the process is gone
+     (`shell.check_session`). The chat's own background helpers that outlive their call (`wl-copy` in the chat, in
+     `osyr clipboard` and in `osyr call`) start in a session of their own, so they are never in the terminal session.
      **Where no scope can be made**: on the OSYR image (`/etc/osyr/build-info`) the line is refused, before the password
      is asked (`CGROUP_UNAVAILABLE`) or, if `systemd-run` fails, after (`CGROUP_FAILED`), shown and logged; elsewhere (a
      developer's machine) it falls back to the rounds 4-5 way (group kill and the random `OSYR_LINE_ID` mark, plus the
-     same session sweep) and the trace says `cleanup: fallback`. Consequence: the settings `minutes` and `task` no longer
+     same session sweep; the user manager is looked for at `$XDG_RUNTIME_DIR`, else `/run/user/<uid>`) and the trace says `cleanup: fallback`. Consequence: the settings `minutes` and `task` no longer
      spare the password between two administrator shell commands (each asks again; the write and edit tools still use the
      memory); a job an administrator line leaves in the background is stopped when the line returns.
   6. **The chat is not dumpable** (`PR_SET_DUMPABLE` 0, `shell.protect_self()`, logged as `proc-peek-off`; failure is logged,
      not fatal): another program of the person cannot open `/proc/<chat pid>/fd`, `fdinfo` or `environ`; name, command line,
      state and status stay readable for `ps`.
-  7. **Programs of the image that call `sudo -n` themselves** (`crontab`, `passwd`, `osyr-status`, `osyr-firstboot`;
-     `shellguard.SUDO_WRAPPERS`, kept whole by `tests/shellguard_cases.py`, which reads the overlay): under the fence's
-     `no_new_privs` their sudo step would fail. A line that runs one always asks (never "always"), is checked like a line
-     with the rights (the strict check of item 3; an interpreter in it is refused), and runs without the fence, in a
-     session of its own, with no terminal and `/dev/null` as its input.
+  7. **Programs of the image that call `sudo -n` themselves** (`crontab`, `osyr-status`, `osyr-firstboot`;
+     `shellguard.SUDO_WRAPPERS`, kept whole by `tests/shellguard_cases.py`, which reads the overlay; OSYR's `passwd`
+     also calls it but never from a line: alone it is refused, `USER_ONLY`, and with any word it refuses before sudo):
+     under the fence's `no_new_privs` their sudo step would fail. Since round 7 only these whole lines run without the
+     fence (`shellguard.wrapper_shape`): `crontab -l [2>/dev/null] [> or >> a plain file]`, `crontab -r`, `crontab FILE`,
+     `echo|printf LITERAL WORDS | crontab -`, the guard's own hint for adding an entry, `(crontab -l 2>/dev/null; echo
+     '...') | crontab -` (with the quoting variations of `crontab_add_line`), `crontab -l | grep -v LITERAL | crontab -`,
+     and `osyr-status` or `osyr-firstboot` alone; the command word is the bare name or `/usr/bin/<name>`, with no
+     assignment, function, alias or other program. They always ask (never "always"), saying what they do ("it shows your
+     scheduled jobs", "it changes what cron runs for you"), get the strict check of item 3, and run in a session of
+     their own, with no terminal, `/dev/null` as input and a fixed `PATH` (`shell.WRAPPER_PATH`, `BASH_FUNC_*`
+     removed). Any other line with one of these programs in command position is refused (`ALONE`); the model reads
+     "Run crontab on a line of its own, with nothing else on it."
   8. **Lines that ask a program outside the fence to act** always ask, never "always", and the person reads why above the
      question (`shellguard.outside`; printed only, never sent to the model): "This starts a program outside the chat's
      fence" for `systemd-run`, `systemctl --user start|enable|...`, `swaymsg exec`, `at`, `batch`, a crontab entry,
-     `gio launch`, `dbus-send`, `busctl|gdbus|qdbus call`; "This types keys or moves the mouse in your windows" for
+     `gio launch`, `dbus-send`, `busctl|gdbus|qdbus call` (also `busctl --user call ... StartUnit`: the person's own
+     manager; the same call on the system bus is refused, as before); "This types keys or moves the mouse in your windows" for
      `wtype`, `ydotool`, `dotool`, `xdotool`. Writes to the files read at login (`~/.bashrc`, `~/.profile`,
      `~/.config/autostart`, `~/.config/systemd/user`, sway's config...) already asked that way (`zones.login_note`).
+     These reasons, like the guard's other lines shown only to the person, are in English (the chat's interface
+     language); only the spoken confirmation word is translated.
   What the fence costs: it sets `no_new_privs`, so a program a line without rights starts gains nothing from a setuid bit.
   The image's setuid files are `sudo` (wanted), `unix_chkpwd`, `newuidmap`, `newgidmap` and the D-Bus launch helper
   (`board/osyr/permissions.txt`, `tests/hardening_cases.py`; no file capabilities; `su`, `mount`, `umount`, `ping`,
@@ -424,14 +439,18 @@ From v0.37.0:
   through the user manager, sway, at, cron, D-Bus, a virtual keyboard, a start-up file) runs with all the person's
   rights, and so does any program the person later runs by hand from a file a line wrote: the fence covers the line's
   own processes only. A fenced line can still signal the person's other processes, the chat included (`kill`; Landlock's
-  signal scoping is not used: it would also stop ordinary lines such as `pkill -f myscript`). A leftover of an
-  administrator line that leaves its scope and also escapes every scan of the session (it can only change its session
-  with `setsid`, losing the terminal as controlling terminal, and then holds no sudo memory; it could still hold an open
-  file of the terminal) is not found; a process of the person's that runs in the chat's session but was not started by
-  the chat (a background job of the shell that started osyr-chat) makes the check turn administrator commands off; a
-  chat killed while it has a cgroup frozen leaves that cgroup frozen until the person's session ends. Processes owned by
-  root that sudo started cannot be signalled by the person; the scope's `cgroup.kill` ends them too (the kernel does
-  not check owners there).
+  signal scoping is not used: it would also stop ordinary lines such as `pkill -f myscript`). **A leftover of an
+  approved administrator line that moves itself into another control group of the person's and then calls `setsid`
+  survives**: it is out of the scope that `cgroup.kill` ends and out of the session the sweep reads. It has no sudo
+  memory (sudo keeps it per terminal and session), but it can still open the chat's terminal by its path
+  (`/dev/pts/N`, which the person's own programs may open) and so show text or read keys in that window, a fake
+  password question included (round 7's review showed it). The control for lines with the rights is the person's
+  approval of the line they are shown; the sturdy fix (the scope made by root after `sudo -v`, so the line cannot leave
+  it, or a terminal of its own for administrator lines) is a later change. A program the chat itself starts from
+  another thread while an administrator line runs, and that orphans itself in the terminal session, would be taken for
+  a leftover (none of the chat's helpers does: those that outlive their call start in a session of their own).
+  Processes owned by root that sudo started cannot be signalled by the person; the scope's `cgroup.kill` ends them too
+  (the kernel does not check owners there).
 
 Some small helpers need no password, for the group of the people (`osyr-people`; until v0.59.0, for the one
 account): the person's own crontab, ejecting a disk OSYR mounted for them, suspending, reading the active firewall
