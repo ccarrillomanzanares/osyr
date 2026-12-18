@@ -230,22 +230,29 @@ def imagecrypto_python(tmp):
                        capture_output=True, text=True)
     found = glob.glob(f"{venv}/lib/python*/site-packages")
     if p.returncode != 0 or not found:
-        say(f"(no virtual environment for the image's libcrypto: {(p.stderr or p.stdout).strip()[-200:]})")
+        report("imagecrypto-venv", False, "no virtual environment for the image's libcrypto (python3-venv?): "
+               + (p.stderr or p.stdout).strip()[-200:])
         return None
     shutil.copy(f"{ROOT}/tests/imagecrypto/osyr_imagecrypto.py", found[0])
     with open(os.path.join(found[0], "osyr_imagecrypto.pth"), "w") as f:
+        # (addsitedir, not a plain line: the folders' own .pth files are read too; the user's site-packages only
+        # where this Python would read them, so a -I program still goes without them)
         for d in site.getsitepackages():
-            f.write(d + "\n")
+            f.write(f"import site; site.addsitedir({d!r})\n")
+        user = site.getusersitepackages()
+        if os.path.isdir(user):
+            f.write(f"import site, sys; sys.flags.no_user_site or site.addsitedir({user!r})\n")
         f.write("import osyr_imagecrypto\n")
     return os.path.join(venv, "bin")
 
 
-def run_suite(path, env):
+def run_suite(path, env, python):
     """(name, CompletedProcess or None when it ran out of time, seconds). Each in its own process group: the
-    sessions and servers a suite started go with it when it is stopped."""
+    sessions and servers a suite started go with it when it is stopped. python: the venv's when there is one,
+    else this one (the suites start the product with sys.executable: the same Python as the suite)."""
     suite = os.path.basename(path)[:-3]
     start = time.time()
-    p = subprocess.Popen(["python3", "-B", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    p = subprocess.Popen([python, "-B", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          stdin=subprocess.DEVNULL, text=True, errors="replace", env=env, start_new_session=True)
     try:
         out, err = p.communicate(timeout=SUITE_TIMEOUT.get(suite, 1800))
@@ -264,6 +271,16 @@ def run_suite(path, env):
         return suite, None, time.time() - start
 
 
+def test_jobs():
+    """How many suites at once: OSYR_TEST_JOBS, else half the CPUs between 2 and 6."""
+    given = os.environ.get("OSYR_TEST_JOBS", "").strip()
+    if not given:
+        return max(2, min(6, (os.cpu_count() or 4) // 2))
+    if not (given.isascii() and given.isdigit()) or int(given) < 1:
+        sys.exit(f"OSYR_TEST_JOBS must be a whole number of suites to run at once (1 or more), not {given!r}")
+    return int(given)
+
+
 def suites(tmp):
     from concurrent.futures import ThreadPoolExecutor
     env = dict(os.environ)
@@ -273,11 +290,12 @@ def suites(tmp):
         env["OSYR_TEST_IMAGE_LIBCRYPTO"] = lib
         env["PATH"] = vbin + os.pathsep + env.get("PATH", "")
         say("(the suites use the image's libcrypto: this machine's OpenSSL is older than 3.5)")
+    python = os.path.join(vbin, "python3") if vbin else sys.executable
     paths = sorted(glob.glob(f"{ROOT}/tests/*_cases.py"))
-    jobs = int(os.environ.get("OSYR_TEST_JOBS") or max(2, min(6, (os.cpu_count() or 4) // 2)))
+    jobs = test_jobs()
     started = time.time()
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for suite, p, seconds in pool.map(lambda path: run_suite(path, env), paths):
+        for suite, p, seconds in pool.map(lambda path: run_suite(path, env, python), paths):
             name = suite.replace("_", "-")
             if p is None:
                 report(name, False, f"no end after {SUITE_TIMEOUT.get(suite, 1800) // 60} minutes")
@@ -2738,6 +2756,7 @@ def main():
     if which == "boot":  # tests/run.py boot DISK [format]
         boot_check(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "raw")
     if which == "native" or which == "all" and not ONLY:
+        test_jobs()   # (a wrong OSYR_TEST_JOBS stops here, not minutes into the run)
         native()
     if which in ("vm", "all") and (not ONLY or any(x in vm_parts for x in ONLY)):
         vm()
