@@ -167,6 +167,280 @@ def crypt_zip(name, member, data, password):
     return path(name)
 
 
+# ---------------------------------------------------------------- the header limits and the child's limits
+# (bombs found by the review of 18 Dec 2026; each is refused by the parser's own limit, and again, with that limit
+# lifted, by the memory, stack or CPU limit of the child process that reads)
+
+BS = 512
+
+
+def max_rss():
+    import resource
+    return max(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+
+
+def raw_hdr(name, typ, size, fmt=tarfile.USTAR_FORMAT):
+    t = tarfile.TarInfo(name)
+    t.type, t.size = typ, size
+    return t.tobuf(format=fmt)
+
+
+def pax_record(k, v):
+    body = f" {k}={v}\n"
+    n = len(body) + 1
+    while len(str(n)) + len(body) != n:
+        n += 1
+    return (str(n) + body).encode()
+
+
+def padded(data):
+    return data + b"\0" * (-len(data) % BS)
+
+
+def write_gz(name, chunks, level=9):
+    import gzip
+    with gzip.open(path(name), "wb", compresslevel=level) as g:
+        for c in chunks:
+            g.write(c)
+    return path(name)
+
+
+def bomb_sparse(blocks):
+    """A GNU old-style sparse member whose extension blocks always say "one more"."""
+    b = bytearray(raw_hdr("s", tarfile.GNUTYPE_SPARSE, 0, tarfile.GNU_FORMAT))
+    b[482] = 1                                    # isextended
+    b[148:156] = b" " * 8
+    b[148:156] = b"%06o\0 " % sum(b[:BS])
+    yield bytes(b)
+    entry = b"%011o\0" % 1 + b"%011o\0" % 1
+    block = entry * 21 + b"\0" * (504 - 21 * 24) + b"\x01" + b"\0" * 7
+    for _ in range(blocks):
+        yield block
+
+
+def bomb_sparse10(blocks):
+    """A pax sparse 1.0 member whose map declares 999999999999999 regions."""
+    data = (pax_record("GNU.sparse.major", "1") + pax_record("GNU.sparse.minor", "0")
+            + pax_record("GNU.sparse.name", "x") + pax_record("GNU.sparse.realsize", "1"))
+    yield raw_hdr("././@PaxHeader", tarfile.XHDTYPE, len(data)) + padded(data)
+    yield raw_hdr("x", tarfile.REGTYPE, 0o77777777777)
+    yield b"999999999999999\n" + b"1\n" * 248
+    for _ in range(blocks):
+        yield b"1\n" * 256
+
+
+def pax_chain(n, data):
+    for _ in range(n):
+        yield raw_hdr("././@PaxHeader", tarfile.XHDTYPE, len(data)) + padded(data)
+    yield raw_hdr("f", tarfile.REGTYPE, 0) + b"\0" * 1024
+
+
+def long_chain(n, size):
+    data = b"a" * size
+    for _ in range(n):
+        yield raw_hdr("././@LongLink", tarfile.GNUTYPE_LONGNAME, size, tarfile.GNU_FORMAT) + padded(data)
+    yield raw_hdr("f", tarfile.REGTYPE, 0) + b"\0" * 1024
+
+
+class Chunked:
+    """A stream that never gives more than 1 MiB per read, like Python 3.14.5+'s tarfile asks (gh-151497)."""
+
+    def __init__(self, f):
+        self.f = f
+
+    def read(self, n=-1):
+        return self.f.read(n if 0 <= n <= (1 << 20) else (1 << 20))
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
+
+
+def lifted(**kw):
+    """Set archive's limits for one case; returns the old values to put back."""
+    old = {k: getattr(archive, k) for k in kw}
+    for k, v in kw.items():
+        setattr(archive, k, v)
+    return old
+
+
+def tools_log():
+    p = os.path.join(HOME, ".local", "state", "osyr", "tools.log")
+    try:
+        with open(p) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def guard_cases():
+    # 1. the parser's limits, each on its own bomb (list and extract both refuse, nothing left, memory small)
+    bombs = [("sparse-endless", write_gz("b-sparse.tar.gz", bomb_sparse(20_000)), "sparse"),
+             ("sparse-1.0-count", write_gz("b-sp10.tar.gz", bomb_sparse10(2000)), "sparse"),
+             ("pax-records", write_gz("b-paxrec.tar.gz", pax_chain(3, b"9 a=bbbb\n" * ((2 << 20) // 9 - 64))),
+              "pax-records"),
+             ("pax-chain", write_gz("b-paxchain.tar.gz", pax_chain(300, pax_record("a", "b" * 7000))), "pax-chain"),
+             ("pax-chain-tiny", write_gz("b-paxtiny.tar.gz", pax_chain(5000, pax_record("a", "b"))), "pax-chain"),
+             ("long-chain", write_gz("b-long.tar.gz", long_chain(10, 1000)), "chain"),
+             ("header-bytes", write_gz("b-bytes.tar.gz", long_chain(3, (2 << 20) - BS)), "bytes")]
+    for label, arch, why in bombs:
+        r = refused(f"bomb {label}", arch, "ARCHIVE_UNSAFE_NAME")
+        check(f"bomb {label}: the limit that refused it", r["data"].get("header") == why, r["data"])
+        r = res(archive.do_list(ns(path=arch)))
+        check(f"bomb {label}: list refuses too", r["code"] == "ARCHIVE_UNSAFE_NAME", r)
+        r = res(archive.do_test(ns(path=arch)))
+        check(f"bomb {label}: test refuses too", r["code"] == "ARCHIVE_UNSAFE_NAME", r)
+    check("bombs: memory stays small", max_rss() < 400_000, max_rss())
+
+    # 2. GuardedInfo itself refuses a huge header when the stream is read 1 MiB at a time (no Guard in front)
+    pax = raw_hdr("././@PaxHeader", tarfile.XHDTYPE, 1000 << 20)
+    try:
+        tarfile.open(fileobj=Chunked(io.BytesIO(pax + b"1 x=y\n" * 2000)), mode="r:", tarinfo=archive.GuardedInfo)
+        got = None
+    except archive.Refused as e:
+        got = e.data.get("header")
+    check("GuardedInfo refuses a 1000 MB pax header on a chunked stream", got == "size", got)
+    hdr = raw_hdr("././@LongLink", tarfile.GNUTYPE_LONGNAME, 1000 << 20, tarfile.GNU_FORMAT)
+    try:
+        tarfile.open(fileobj=Chunked(io.BytesIO(hdr + b"a" * 4096)), mode="r:", tarinfo=archive.GuardedInfo)
+        got = None
+    except archive.Refused as e:
+        got = e.data.get("header")
+    check("GuardedInfo refuses a 1000 MB long name on a chunked stream", got == "size", got)
+
+    # 3. the child process: with the parser's limits lifted, the same kind of bombs end as ARCHIVE_UNREADABLE
+    old = lifted(HEADER_CHAIN_MAX=10 ** 9, HEADER_BYTES_MAX=1 << 50, AS_LIMIT=256 << 20)
+    try:
+        arch = write_gz("c-long.tar.gz", long_chain(200, (2 << 20) - BS), level=1)
+        r = res(archive.do_list(ns(path=arch)))
+        check("child: 400 MB of chained headers -> ARCHIVE_UNREADABLE", r["code"] == "ARCHIVE_UNREADABLE"
+              and "too large to read safely" in (r["hint"] or ""), r)
+        os.unlink(arch)
+        r = res(archive.do_list(ns(path=write_gz("c-deep.tar.gz", long_chain(5000, 10)))))
+        check("child: 5,000 chained headers (RecursionError) -> ARCHIVE_UNREADABLE", r["code"] == "ARCHIVE_UNREADABLE", r)
+        r = res(archive.do_extract(ns(path=path("c-deep.tar.gz"))))
+        check("child: extract of it -> ARCHIVE_UNREADABLE, nothing left", r["code"] == "ARCHIVE_UNREADABLE"
+              and not left_over(), (r, left_over()))
+    finally:
+        lifted(**old)
+    check("child: the limit is in tools.log", "limit=RecursionError" in tools_log() and "limit=MemoryError" in tools_log()
+          or "limit=killed" in tools_log())
+
+    def burn(args):
+        while True:
+            pass
+    old = lifted(CPU_LIMIT={"list": 1, "test": 1, "extract": 1})
+    try:
+        r = res(archive.in_child("list", burn, ns()))
+    finally:
+        lifted(**old)
+    check("child: CPU limit -> ARCHIVE_UNREADABLE", r["code"] == "ARCHIVE_UNREADABLE", r)
+    check("child: CPU limit traced", "limit=killed" in tools_log())
+
+    def dies(args):
+        stage = tempfile.mkdtemp(prefix=".osyr-extract-", dir=path())
+        archive.note_stage(stage)
+        with open(os.path.join(stage, "half"), "w") as f:
+            f.write("x")
+        os.kill(os.getpid(), 9)
+    r = res(archive.in_child("extract", dies, ns()))
+    check("child killed mid-extract -> ARCHIVE_UNREADABLE", r["code"] == "ARCHIVE_UNREADABLE", r)
+    check("child killed mid-extract: its hidden folder is removed", not left_over(), left_over())
+
+    def faulty(args):
+        raise KeyError("x")
+    try:
+        archive.in_child("list", faulty, ns())
+        got = None
+    except archive.ReaderCrash as e:
+        got = str(e)
+    check("child: a fault comes back as ReaderCrash with its place, not a message", got and "KeyError" in got
+          and "faulty" in got and "'x'" not in got, got)
+
+    def answers(args):
+        return archive.fail("X_CODE", "hint", {"n": 1})
+    r = res(archive.in_child("list", answers, ns()))
+    check("child: its Result comes back whole", r == {"ok": False, "code": "X_CODE", "data": {"n": 1}, "hint": "hint",
+                                                     "confirm": None}, r)
+
+    # 4. a zstd window over 128 MB: a clear refusal, not a crash
+    try:
+        from compression import zstd  # noqa: F401
+        has_zstd = True
+    except ImportError:
+        has_zstd = False
+    if has_zstd and shutil.which("zstd"):
+        import subprocess
+        with open(path("w.tar.zst"), "wb") as out:
+            subprocess.run(["zstd", "-q", "--long=30", "-c"], input=tarfile.TarInfo("f").tobuf() + b"\0" * (1 << 20),
+                           stdout=out, check=True)
+        r = res(archive.do_list(ns(path=path("w.tar.zst"))))
+        check("zstd window of 1 GiB: ARCHIVE_UNREADABLE with the reason", r["code"] == "ARCHIVE_UNREADABLE"
+              and "zstd window" in (r["hint"] or ""), r)
+        r = extract(path("w.tar.zst"))
+        check("zstd window of 1 GiB: extract refuses too", r["code"] == "ARCHIVE_UNREADABLE" and not left_over(), r)
+    else:
+        print("SKIP zstd-window: no zstd program or no compression.zstd in this Python")
+
+    # 5. what GNU tar writes still opens (long paths and links, sparse files in every format, pax headers, xattrs)
+    tar = shutil.which("tar")
+    if not tar or b"GNU tar" not in __import__("subprocess").run([tar, "--version"], capture_output=True).stdout:
+        print("SKIP gnu-tar-archives: no GNU tar on this machine")
+        return
+    import subprocess
+    src = path("gsrc")
+    os.makedirs(src)
+    deep = os.path.join(src, "d" * 100, "e" * 100)
+    os.makedirs(deep)
+    long_file = os.path.join(deep, "f" * 98)          # 300 characters from the top of the tree
+    with open(long_file, "w") as f:
+        f.write("long path\n")
+    target = "t" * 150
+    with open(os.path.join(src, target), "w") as f:
+        f.write("target\n")
+    os.symlink(target, os.path.join(src, "link"))
+    marks = {0: b"start", 20 << 20: b"middle", (50 << 20) - 3: b"end"}
+    with open(os.path.join(src, "sparse.img"), "wb") as f:
+        f.truncate(50 << 20)
+        for off, data in marks.items():
+            f.seek(off)
+            f.write(data)
+    try:
+        os.setxattr(os.path.join(src, target), "user.osyr", b"x")
+    except OSError:
+        pass
+    variants = {"gnu": ["--format=gnu"], "gnu-sparse": ["--format=gnu", "--sparse"],
+                "pax": ["--format=pax"], "pax-sparse": ["--format=pax", "--sparse"],
+                "pax-sparse-0.1": ["--format=pax", "--sparse", "--sparse-version=0.1"],
+                "pax-sparse-1.0": ["--format=pax", "--sparse", "--sparse-version=1.0"],
+                "pax-global": ["--format=pax", "--pax-option=comment=made by a test"],
+                "posix-xattrs": ["--format=posix", "--xattrs"]}
+    for label, opts in variants.items():
+        arch = path(f"g-{label}.tar.gz")
+        p = subprocess.run([tar, "-czf", arch, *opts, "-C", src, "."], capture_output=True, text=True)
+        if p.returncode != 0:
+            check(f"gnu tar {label}: built", False, p.stderr[-300:])
+            continue
+        r = res(archive.do_list(ns(path=arch)))
+        check(f"gnu tar {label}: list", r["ok"] and r["data"]["would_refuse"] is None and r["data"]["entries"] >= 6, r["code"])
+        dest = path(f"g-out-{label}")
+        r = extract(arch, to=dest)
+        ok = r["ok"]
+        if ok:
+            with open(os.path.join(dest, "d" * 100, "e" * 100, "f" * 98)) as f:
+                ok = f.read() == "long path\n"
+            ok = ok and os.readlink(os.path.join(dest, "link")) == target
+            img = os.path.join(dest, "sparse.img")
+            ok = ok and os.path.getsize(img) == 50 << 20
+            with open(img, "rb") as f:
+                for off, data in marks.items():
+                    f.seek(off)
+                    ok = ok and f.read(len(data)) == data
+        check(f"gnu tar {label}: extract gives the same tree", ok, r)
+        shutil.rmtree(dest, ignore_errors=True)
+        os.unlink(arch)
+    shutil.rmtree(src, ignore_errors=True)
+
+
 def main():
     os.makedirs(os.path.join(HOME, ".ssh"))
     # The image's Python has the modules for .tar.xz, .tar.bz2 and .tar.zst (this machine's Python had them, the
@@ -322,7 +596,7 @@ def main():
         g.write(b"\0" * 1024)
     import resource
     refused("a huge long-name header", path("longname.tar.gz"), "ARCHIVE_UNSAFE_NAME")
-    check("a huge long-name header: memory stays small", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss < 400_000)
+    check("a huge long-name header: memory stays small", max_rss() < 400_000)
     r = res(archive.do_list(ns(path=path("longname.tar.gz"))))
     check("a huge long-name header: list refuses too", r["code"] == "ARCHIVE_UNSAFE_NAME", r)
     # a pax header that claims 1000 MB: refused by its size, before any of it is read (Python 3.14.5 and later read
@@ -332,6 +606,7 @@ def main():
     with open(path("pax.tar"), "wb") as f:
         f.write(pax.tobuf(format=tarfile.USTAR_FORMAT) + b"1 x=y\n" * 2000 + b"\0" * 1024)
     refused("a huge pax header", path("pax.tar"), "ARCHIVE_UNSAFE_NAME")
+    guard_cases()
     # --to the home folder: every target is checked, not only the folder
     for f in (".ssh/authorized_keys", ".profile", ".config/osyr/permissions.json", ".config/autostart/x.desktop"):
         refused(f"extract into ~: {f}", make_zip("home.zip", [("ok.txt", b"x", None, None), (f, b"evil", None, None)]),
